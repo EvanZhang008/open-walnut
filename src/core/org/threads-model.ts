@@ -138,6 +138,7 @@ export type { ThreadVia };
 import { validAckUndo, type AckUndo, type AckUndoTarget } from './thread-ack-undo.js';
 import { carriedDecision, shareDecisionId, waitingOn, wayRefusal, type MergeRefusal } from './thread-merge-way.js';
 import { normalizeCompact, type ThreadCompact } from './thread-compact.js';
+import { OUTDATED_WITH_CLOSE, outdatedHolds, outdatedWhyOf, validOutdated, type ThreadOutdated } from './organize/outdated.js';
 import { boxAnswersDecision, replyBoxSeen } from './thread-requests-ack.js';
 /** Who made a change: the user, or a task's session. */
 export type ThreadWriter = 'human' | 'agent' | `task:${string}`;
@@ -416,10 +417,17 @@ export interface ThreadClosed {
    * older phone, which decodes only how, at and by, reads an ordinary close by the node.
    */
   why?: string;
+  /**
+   * Who ran the Organize action that closed it (organize/close.action.ts; only with
+   * `settled: 'organize'`). Never in `by`: a close `by: 'human'` is his Acknowledge to every reader
+   * of the close, and a close by rule acknowledges nothing. An older build keeps it (normalizeThread
+   * spreads the close) and reads a close by Walnut.
+   */
+  pressedBy?: ThreadWriter;
 }
 
-/** `chat`: he read its answer in the chat and went on (thread-settle.ts); `day`: a done thread a day after its newest answer (thread-done-kind.ts); `complete`: answered on a task completed a day ago (thread-complete-close.ts). */
-export type ThreadSettled = 'chat' | 'day' | 'complete';
+/** `chat`: he read its answer in the chat and went on (thread-settle.ts); `day`: a done thread a day after its newest answer (thread-done-kind.ts); `complete`: answered on a task completed a day ago (thread-complete-close.ts); `organize`: closed by the Organize key's close action, every reply seen and nothing waiting on anyone (organize/close.action.ts; `by` is `agent` as every close by rule, `pressedBy` who ran it, `why` its one line). */
+export type ThreadSettled = 'chat' | 'day' | 'complete' | 'organize';
 
 /** He put the thread aside until `until` (the node may too); it comes back then, or on news. */
 export interface ThreadSnoozed {
@@ -701,6 +709,13 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
    * spreads unknown fields).
    */
   compact?: ThreadCompact;
+  /**
+   * Its agent flagged its words as no longer holding, with one line of why (experiment threads_organize,
+   * organize/outdated.ts): it never closes or moves the card and marks nothing read. Dropped when the
+   * node writes a new answer or summary on it, or it closes. An older build keeps it unread
+   * (normalizeThread spreads unknown fields).
+   */
+  outdated?: ThreadOutdated;
 }
 
 /**
@@ -1019,7 +1034,8 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (!messages.length && !x.opener && validMove(x.movedTo) && x.closed && isStr(x.title) && isStr(x.updatedAt)) {
     // No record of his presses: a pointer is no card he can take a press back on (thread-ack-undo.ts).
     // Nor a record of combined replies: a pointer holds no reply (thread-compact.ts).
-    const { ackUndo: _undo, compact: _compact, ...kept } = x;
+    // Nor an Outdated flag: a pointer holds no words (organize/outdated.ts).
+    const { ackUndo: _undo, compact: _compact, outdated: _outdated, ...kept } = x;
     return { ...kept, id: x.id, title: x.title, state: THREAD_STATES.includes(x.state as ThreadState) ? x.state as ThreadState : 'new', messages: [], createdAt: isStr(x.createdAt) ? x.createdAt : x.updatedAt, updatedAt: x.updatedAt, closed: { ...x.closed, by: isStr(x.closed.by) ? x.closed.by : 'human', at: isStr(x.closed.at) ? x.closed.at : x.updatedAt } } as OrgThread;
   }
   const o = x.opener;
@@ -1106,6 +1122,8 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.ackPlaced !== undefined && !validAckPlaced(next.ackPlaced)) delete next.ackPlaced;
   if (next.ackUndo !== undefined) { const kept = validAckUndo(next.ackUndo); if (kept.length) next.ackUndo = kept; else delete next.ackUndo; }
   if (next.compact !== undefined) { const c = normalizeCompact(next.compact); if (c) next.compact = c; else delete next.compact; }
+  // An Outdated flag stands only whole, on an open card the node wrote nothing on since (organize/outdated.ts).
+  if (next.outdated !== undefined) { const o = validOutdated(next.outdated); if (o && outdatedHolds({ ...next, outdated: o })) next.outdated = o; else delete next.outdated; }
   const letter = next.letter !== undefined ? normalizeThreadLetter(next.letter) : undefined;
   if (letter) next.letter = letter; else delete next.letter;
   const choice = next.choice !== undefined ? normalizeThreadChoice(next.choice) : undefined;
@@ -1861,6 +1879,8 @@ export interface ThreadPatch {
   branch_name?: string;
   /** With branch_of, an Undo of a move: who hung it there and how, so the record goes back as it was, never as his move. */
   branch_was?: { by: ThreadWriter; at: string; via?: BranchVia };
+  /** Its words no longer hold: one line of why, stored as `outdated` (organize/outdated.ts); null or "" takes the flag off. Never closes or moves the card, marks nothing read. */
+  outdated?: string | null;
 }
 
 /**
@@ -1933,6 +1953,8 @@ function checkPatch(p: ThreadPatch): void {
     throw new ThreadError('bad_input', 400, 'answer_off must be a message id of this thread (tm-...).');
   }
   if (p.answer_off !== undefined && p.close) throw new ThreadError('bad_input', 400, 'answer_off and close cannot go together: the question waits again.');
+  if (p.outdated !== undefined && outdatedWhyOf(p.outdated) === undefined) throw new ThreadError('bad_input', 400, 'outdated must be one line saying why its words no longer hold, or null to take the flag off.');
+  if (p.outdated && p.close) throw new ThreadError('bad_input', 400, OUTDATED_WITH_CLOSE);
 }
 
 export { lastReactionAt, lastUserAt, reactedSince } from './thread-reacted.js';
@@ -2279,6 +2301,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     throw new ThreadError('reply_pending', 409, `Thread ${id} holds his reply that has not reached you yet: read it whole first with thread_get {"id":"${id}","message":"${unread.id}"} (it also comes to you as his message).`);
   }
   if (onlyWatch(patch)) return watchOnly(file, cur, patch, by, at);
+  // An Outdated flag alone (organize/outdated.ts): only the flag is written, so the card neither moves nor reads newer.
+  if (onlyOutdated(patch)) return outdatedOnly(file, cur, patch, by, at);
   // A reopen is the one reopen write (thread-closed-by.ts reopened): its close, done mark and state mark go first; its state is settled below.
   const next: OrgThread = patch.reopen ? { ...reopened(cur, at, true), by } : { ...cur, updatedAt: at, by };
   if (patch.answer_off !== undefined) {
@@ -2465,6 +2489,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // change time, no overdue clock reset; 2026-11-09, ask-decision.ts).
   // Nor its latest line alone (thread-latest-write.ts): his list does not re-sort for it.
   if (onlyAskReworded(cur, next) || onlyLatestMoved(cur, next)) { next.updatedAt = cur.updatedAt; next.by = cur.by; }
+  // The Outdated flag given with other changes is set after them; one already there ends with a close or the node's new words.
+  if (patch.outdated !== undefined) setOutdated(next, patch.outdated, by, at);
+  if (next.outdated && !outdatedHolds(next)) delete next.outdated;
   // Never answered with nothing to read (thread-answered-readable.ts): a write that would leave it so
   // is refused and the thread keeps its state. A wrong answer taken off with no state of its own sets
   // working (above), so it is never refused; only a write that names answered over nothing is.
@@ -2506,6 +2533,27 @@ function applyWatch(next: OrgThread, cur: OrgThread, patch: Pick<ThreadPatch, 'w
 }
 
 /** A watch, an unwatch or a new place alone: nothing else of the thread moves (its change time keeps its place in its group). */
+/** The patch names only the Outdated flag. */
+function onlyOutdated(p: ThreadPatch): boolean {
+  return p.outdated !== undefined && Object.entries(p).every(([k, v]) => k === 'outdated' || v === undefined);
+}
+
+/** The flag as the patch says it, on `next`: its line stored with who and when, or taken off. A closed card takes none. */
+function setOutdated(next: OrgThread, raw: string | null, by: ThreadWriter, at: string): void {
+  const why = outdatedWhyOf(raw);
+  if (!why) { delete next.outdated; return; }
+  if (next.closed) throw new ThreadError('thread_closed', 409, `Thread ${next.id} is closed: there is nothing to flag as outdated.`);
+  next.outdated = { why, at, by };
+}
+
+/** A write of the Outdated flag alone: no other field moves (not `updatedAt`, not `by`, no read mark). */
+function outdatedOnly(file: ThreadsFile, cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, at: string): { file: ThreadsFile; thread: OrgThread } {
+  const next: OrgThread = { ...cur };
+  setOutdated(next, patch.outdated ?? null, by, at);
+  if (next.outdated?.why === cur.outdated?.why) return { file, thread: cur };
+  return { file: { ...file, threads: file.threads.map((t) => (t.id === next.id ? next : t)) }, thread: next };
+}
+
 function watchOnly(file: ThreadsFile, cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, at: string): { file: ThreadsFile; thread: OrgThread } {
   const next: OrgThread = { ...cur };
   applyWatch(next, cur, patch, by, at);

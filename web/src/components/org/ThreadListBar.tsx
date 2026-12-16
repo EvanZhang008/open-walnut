@@ -3,8 +3,10 @@
  * threads_sweep: ThreadSweepBar.tsx, the count key and the lines under it); at its right, the list's
  * keys: "Clear all (n)" (experiment threads_ack_clear), the list's own Clear all, the one a greyed
  * card's foot offers (stay-label.tsx), so he finds it without hunting for a greyed card. More keys
- * of the list go in the same slot as children. Drawn when anything is in it, else nothing: never an
- * empty bar.
+ * of the list go in the same slot as children, after Clear all (the Organize key, experiment
+ * threads_organize: ThreadOrganize.tsx): Clear all comes and goes with the greyed cards, so a key
+ * that is always there keeps its place at the row's right end. Drawn when anything is in it, else
+ * nothing: never an empty bar.
  *
  * `sticky` (the Threads list, OrgThreads.tsx): the row stays at the top of the list's own scroller,
  * marked LIST_BAR, the one mark every reader of "what covers the list's top" looks for
@@ -29,7 +31,7 @@ export interface ThreadListBarProps {
   /** The list's own Clear all (null: nothing greyed, or the switch off): the same one its cards' keys call. */
   clear: StayClear | null;
   sticky?: boolean;
-  /** More keys of the list, before Clear all (a key that is not there is passed as null, never as an empty element). */
+  /** More keys of the list, after Clear all (a key that is not there is passed as null, never as an empty element). */
   children?: ReactNode;
 }
 
@@ -42,8 +44,8 @@ export function ThreadListBar({ sweep, clear, sticky = true, children }: ThreadL
       {swept && sweep && <ThreadSweepBar sweep={sweep} />}
       {(more.length > 0 || clear) && (
         <div className="thread-list-bar-keys" data-testid="thread-list-bar-keys">
-          {more}
           {clear && <ClearAllKey clear={clear} />}
+          {more}
         </div>
       )}
     </BarRow>

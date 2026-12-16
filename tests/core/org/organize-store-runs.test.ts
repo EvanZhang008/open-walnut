@@ -1,0 +1,324 @@
+/**
+ * Organize on a real store (src/core/org/organize/), the parts that only a write under the node's
+ * lock can show:
+ *
+ *   close      a close pressed by him is stored as a close by rule and gives no answer a known mark;
+ *              past the model's reads, or in a read that failed, cards are LEFT, never closed unread
+ *              by the model; with no model the rule alone closes and the result says so; an ask that
+ *              appears while the model reads keeps its card open; a dropped Outdated flag is counted;
+ *   merge      a proposal one of whose threads closed since is gone from the list and refused in
+ *              words by Apply; an applied merge is listed for a split back, and gone after it;
+ *   split back one write: a failure in the middle writes nothing, and a reply that arrives while
+ *              it runs is on the thread that came back, still unseen;
+ *   preview    one read shared by every action, one deadline with `partial`.
+ * Invented garden data.
+ */
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-organize-store-runs'))
+
+const hook = vi.hoisted(() => ({ failSplitInto: false }))
+vi.mock('../../../src/core/org/threads-model.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/core/org/threads-model.js')>()
+  return {
+    ...actual,
+    // A split that fails on its second message: what a half-done split back would meet.
+    splitMessageInto: (...args: Parameters<typeof actual.splitMessageInto>) => {
+      if (hook.failSplitInto) throw new actual.ThreadError('bad_input', 409, 'The second message could not be split out.')
+      return actual.splitMessageInto(...args)
+    },
+  }
+})
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
+import * as store from '../../../src/core/org/threads-store.js'
+import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
+import { addTask, updateTaskRaw } from '../../../src/core/task-manager.js'
+import { exchangesOf, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, unreadReplyOf } from '../../../src/core/org/thread-view.js'
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
+import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
+import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
+import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
+import { _resetAuditWritesForTesting } from '../../../src/core/org/thread-audit-store.js'
+import { ORGANIZE_ACTIONS } from '../../../src/core/org/organize/registry.js'
+import { CLOSE_READ_MAX, CLOSE_READS_MAX, type CloseResult } from '../../../src/core/org/organize/close.action.js'
+import { CLOSE_WHY } from '../../../src/core/org/organize/closed-words.js'
+import { applyMerge, listMerges, mergePairs, mergePairsInTurns, splitBack } from '../../../src/core/org/organize/merge.action.js'
+import { organizePreview, previewShared } from '../../../src/core/org/organize/preview.js'
+import type { OrganizeAction, OrganizeActionId } from '../../../src/core/org/organize/types.js'
+
+const NODE = 'node-organize-runs'
+const MOMENT = '2026-12-01T00:00:00.000Z'
+const NOW = Date.now()
+const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
+
+let seq = 0
+const hex = (n: number) => n.toString(16).padStart(8, '0')
+/** His message asked `min` minutes ago, the node's answer a minute later; `seen`: he read it. */
+const q = (min: number, asked: string, said: string, seen = true) => ({
+  id: `tm-${hex(++seq)}`, at: ago(min), text: asked, via: 'chat', readsNothing: true,
+  answer: { text: said, at: ago(min - 1), part: true }, ...(seen ? { readAt: ago(min - 2) } : {}),
+})
+const thread = (title: string, messages: unknown[], extra: Record<string, unknown> = {}, idle = 60): OrgThread => ({
+  id: `th-${hex(++seq)}`, title, titled: true, state: 'answered', createdAt: ago(idle + 600), updatedAt: ago(idle), by: `task:${NODE}`, messages, ...extra,
+}) as unknown as OrgThread
+/** Answered, every reply seen: what the close action is for. */
+const seen = (title: string, extra: Record<string, unknown> = {}, idle = 60) => thread(title, [q(idle + 30, 'How does it stand?', 'It is done.')], extra, idle)
+
+async function seed(threads: OrgThread[]): Promise<ThreadsFile> {
+  const dir = path.join(WALNUT_HOME, 'org', 'threads')
+  await fsp.mkdir(dir, { recursive: true })
+  await fsp.writeFile(path.join(dir, `${NODE}.json`), JSON.stringify({ version: 1, taskId: NODE, threads }))
+  return store.readThreads(NODE)
+}
+const stored = async (id: string): Promise<OrgThread> => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
+const action = (id: OrganizeActionId) => ORGANIZE_ACTIONS.find((a) => a.id === id)!
+const close = (by: 'human' | `task:${string}` = 'human') => action('close').run(NODE, { by, prompt: 'Close what is finished.' }) as Promise<CloseResult>
+const numbers = (input: string): string[] => [...input.matchAll(/^\s*(\d+)\. /gm)].map((m) => m[1]!)
+const unseenIds = (t: OrgThread): string[] => exchangesOf(t).filter(unreadReplyOf).flatMap((x) => x.messages.map((m) => m.id))
+const marksOf = (file: ThreadsFile): Map<string, string | undefined> => new Map(file.threads.flatMap((t) => t.messages.map((m) => [m.id, m.readAt] as const)))
+
+beforeEach(async () => {
+  closeThreadsDb()
+  _resetAuditWritesForTesting()
+  hook.failSplitInto = false
+  seq = 0
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+  await fsp.mkdir(WALNUT_HOME, { recursive: true })
+  await updateConfig({ experimental: { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_compact: true, threads_organize: true } })
+  setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT)
+})
+afterEach(() => {
+  for (const read of ['compact', 'organize-close', 'organize-merge', 'propose'] as const) setAuditReadOverride(read, null)
+  setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined)
+})
+afterAll(async () => {
+  _resetThreadsBackendForTesting(undefined)
+  closeThreadsDb()
+  _resetAuditWritesForTesting()
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe('close', () => {
+  it('pressed by him it is stored as a close by rule, gives no answer a known mark, and his reopen opens it', async () => {
+    const before = await seed([seen('Hedge trimming'), thread('Pond liner', [q(80, 'Is the liner sound?', 'One small tear, patched today.', false)])])
+    const [hedge, pond] = before.threads
+    const r = await close('human')
+    expect(r).toEqual({ closed: [{ thread: hedge!.id, title: 'Hedge trimming', why: CLOSE_WHY, at: expect.any(String) }], kept: [], left: 0, model: false, outdatedDropped: 0 })
+    const closed = await stored(hedge!.id)
+    expect(closed.closed).toMatchObject({ how: 'acked', by: 'agent', settled: 'organize', why: CLOSE_WHY, pressedBy: 'human' })
+    expect(exchangesOf(closed).map((x) => x.known)).toEqual(exchangesOf(hedge!).map((x) => x.known))
+    expect({ ...closed, closed: undefined }).toEqual({ ...hedge, closed: undefined })
+    // The thread with a reply he has not seen is as it was.
+    expect(await stored(pond!.id)).toEqual(pond)
+    const open = await store.patchThread(NODE, hedge!.id, { reopen: true }, 'human')
+    expect([open.closed, open.state]).toEqual([undefined, 'answered'])
+    expect(open.messages.map((m) => m.readAt)).toEqual(hedge!.messages.map((m) => m.readAt))
+  }, 60_000)
+
+  it('past the model\'s reads, in a read that failed, and with no line of its own, a card is left for the next press', async () => {
+    const n = CLOSE_READ_MAX * CLOSE_READS_MAX + 10
+    const before = await seed(Array.from({ length: n }, (_, i) => seen(`Seed tray ${i + 1} washed`, {}, 60 + i)))
+    let reads = 0
+    setAuditReadOverride('organize-close', async (input) => {
+      reads++
+      // The second read fails; the third keeps its first card and gives its second no line at all.
+      if (reads === 2) throw new Error('the provider answered 503')
+      return numbers(input).filter((k) => !(reads === 3 && k === '2')).map((k) => (reads === 3 && k === '1' ? `${k} KEEP: the trays are used again in March` : `${k} CLOSE: finished`)).join('\n')
+    })
+    const r = await close()
+    expect(reads).toBe(CLOSE_READS_MAX)
+    expect(r.model).toBe(true)
+    expect(r.closed.length).toBe(2 * CLOSE_READ_MAX - 2)
+    expect(r.kept.map((k) => k.why)).toEqual(['the trays are used again in March'])
+    // The failed read's cards, the card with no line, and the ten past the last read.
+    expect(r.left).toBe(CLOSE_READ_MAX + 1 + 10)
+    const after = await store.readThreads(NODE)
+    expect(after.threads.filter((t) => t.closed).length).toBe(r.closed.length)
+    expect(r.closed.length + r.kept.length + r.left).toBe(before.threads.length)
+    // The next press takes what was left (the model reads them now).
+    setAuditReadOverride('organize-close', async (input) => numbers(input).map((k) => `${k} CLOSE: finished`).join('\n'))
+    const next = await close()
+    expect([next.closed.length, next.left, next.model]).toEqual([CLOSE_READ_MAX + 1 + 10 + 1, 0, true])
+  }, 120_000)
+
+  it('with no model at all the rule alone closes, and the result says so', async () => {
+    await seed([seen('Hedge trimming'), seen('Lawn mower blade')])
+    const r = await close()
+    expect([r.closed.length, r.left, r.model]).toEqual([2, 0, false])
+  }, 60_000)
+
+  it('with every read failed the rule alone closes, and the result says so', async () => {
+    await seed([seen('Hedge trimming'), seen('Lawn mower blade')])
+    setAuditReadOverride('organize-close', async () => { throw new Error('the provider is down') })
+    const r = await close()
+    expect([r.closed.length, r.left, r.model]).toEqual([2, 0, false])
+  }, 60_000)
+
+  it('a task that starts work again while the model reads keeps its card open', async () => {
+    const task = (await addTask({ title: 'Water system', project: 'Allotment', source: 'local' } as never)).task.id
+    await updateTaskRaw(task, { phase: 'COMPLETE' } as never, { source: 'test' })
+    const before = await seed([seen('Drip line pressure', { tasks: [task] }), seen('Hedge trimming')])
+    const [drip, hedge] = before.threads
+    let shown = ''
+    setAuditReadOverride('organize-close', async (input) => {
+      shown = input
+      // The read is pending: a new message reopened the linked task, which is at work again and will have something for him.
+      const moved = await updateTaskRaw(task, { phase: 'IN_PROGRESS' } as never, { source: 'test', reopenTerminal: true })
+      expect(moved.task?.phase).toBe('IN_PROGRESS')
+      return numbers(input).map((k) => `${k} CLOSE: finished`).join('\n')
+    })
+    const r = await close()
+    // The model was shown both (both were eligible when it read), and said CLOSE to both.
+    expect(shown).toContain('Drip line pressure')
+    expect(r.closed.map((c) => c.thread)).toEqual([hedge!.id])
+    expect(r.left).toBe(1)
+    expect(await stored(drip!.id)).toEqual(drip)
+  }, 60_000)
+
+  it('a close that takes an Outdated flag off says how many: a reopen does not bring it back', async () => {
+    const flag = { outdated: { why: 'The hedge was taken out in autumn.', at: ago(10), by: `task:${NODE}` } }
+    const before = await seed([seen('Hedge trimming', flag), seen('Lawn mower blade')])
+    expect((await stored(before.threads[0]!.id)).outdated?.why).toBe('The hedge was taken out in autumn.')
+    const r = await close()
+    expect([r.closed.length, r.outdatedDropped]).toEqual([2, 1])
+    expect((await store.patchThread(NODE, before.threads[0]!.id, { reopen: true }, 'human')).outdated).toBeUndefined()
+  }, 60_000)
+})
+
+describe('merge', () => {
+  /** One subject told twice: the moving card holds two messages, the kept one three; he has read them all. */
+  const pair = (): [OrgThread, OrgThread] => [
+    thread('Greenhouse heater trips again', [q(200, 'Does the heater still trip?', 'It tripped once more on Tuesday.'), q(190, 'And since?', 'Not since the fuse was changed.')], {}, 80),
+    thread('Greenhouse heater trips at night', [q(330, 'Why does the heater trip?', 'The breaker is too small.'), q(320, 'What do we do?', 'A bigger breaker is ordered.'), q(310, 'When?', 'It comes on Monday.')], {}, 100),
+  ]
+  const propose = async () => (await action('merge').run(NODE, { by: 'human', prompt: 'Are these one subject?' }) as { proposals: Array<{ from: { id: string }; into: { id: string } }> }).proposals
+
+  it('a proposal one of whose threads closed since is gone from the list, and Apply refuses it in words', async () => {
+    const [from, into] = pair()
+    await seed([from, into])
+    const proposals = await propose()
+    expect(proposals.map((p) => [p.from.id, p.into.id])).toEqual([[from.id, into.id]])
+    expect((await listMerges(NODE)).proposals.length).toBe(1)
+    // He acknowledged the moving card meanwhile.
+    await store.patchThread(NODE, from.id, { close: 'acked' }, 'human')
+    const held = await store.readThreads(NODE)
+    expect((await listMerges(NODE)).proposals).toEqual([])
+    const err = await applyMerge(NODE, from.id, into.id, 'human').then(() => null, (e: Error) => e)
+    expect(err?.message).toBe('Not merged. The thread "Greenhouse heater trips again" is closed now, so there is nothing to merge. Reopen it first if the two are still one subject.')
+    expect(err).toMatchObject({ status: 409, code: 'thread_closed' })
+    expect(await store.readThreads(NODE)).toEqual(held)
+  }, 60_000)
+
+  it('an applied merge is listed with what a split back needs, and is gone from the list once split back', async () => {
+    const [from, into] = pair()
+    await seed([from, into])
+    await propose()
+    await applyMerge(NODE, from.id, into.id, 'human')
+    const list = await listMerges(NODE)
+    expect(list.proposals).toEqual([])
+    expect(list.merged).toEqual([{ from: from.id, into: into.id, title: 'Greenhouse heater trips again', intoTitle: 'Greenhouse heater trips at night', at: expect.any(String) }])
+    const back = await splitBack(NODE, into.id, from.id, 'human')
+    expect(back.messages).toEqual(from.messages.map((m) => m.id))
+    expect((await listMerges(NODE)).merged).toEqual([])
+  }, 60_000)
+
+  it('mergePairsInTurns answers the pairs mergePairs does, and stops at `max`', async () => {
+    const [from, into] = pair()
+    const file = await seed([from, into, seen('Compost bins turning schedule'), seen('Compost bins turning by hand')])
+    const all = mergePairs(NODE, file, { ctx: { now: NOW } })
+    expect(all.length).toBe(2)
+    expect((await mergePairsInTurns(NODE, file, { ctx: { now: NOW }, max: 10 })).pairs.map((p) => p.key)).toEqual(all.map((p) => p.key))
+    expect(await mergePairsInTurns(NODE, file, { ctx: { now: NOW }, max: 1 })).toMatchObject({ pairs: [{ key: all[0]!.key }], cut: false })
+  }, 60_000)
+
+  describe('split back', () => {
+    async function merged(): Promise<{ from: OrgThread; into: OrgThread; file: ThreadsFile }> {
+      const [from, into] = pair()
+      await seed([from, into])
+      await propose()
+      await applyMerge(NODE, from.id, into.id, 'human')
+      return { from, into, file: await store.readThreads(NODE) }
+    }
+
+    it('gives the moved messages back as one thread with the title it had, every read mark as it was', async () => {
+      const { from, into, file } = await merged()
+      const back = await splitBack(NODE, into.id, from.id, 'human')
+      const after = await store.readThreads(NODE)
+      const restored = after.threads.find((t) => t.id === back.thread!.id)!
+      expect([restored.title, restored.closed]).toEqual(['Greenhouse heater trips again', undefined])
+      expect(restored.messages.map((m) => m.id)).toEqual(from.messages.map((m) => m.id))
+      expect((await stored(into.id)).messages.map((m) => m.id)).toEqual(into.messages.map((m) => m.id))
+      expect(marksOf(after)).toEqual(marksOf(file))
+      // Nothing left to take back.
+      expect(await splitBack(NODE, into.id, from.id, 'human')).toEqual({ thread: null, messages: [] })
+    }, 60_000)
+
+    it('a failure on the second message writes nothing: no half split', async () => {
+      const { from, into, file } = await merged()
+      hook.failSplitInto = true
+      await expect(splitBack(NODE, into.id, from.id, 'human')).rejects.toThrow('The second message could not be split out.')
+      hook.failSplitInto = false
+      expect(await store.readThreads(NODE)).toEqual(file)
+      // Still listed, and it goes through whole the next time.
+      expect((await listMerges(NODE)).merged.length).toBe(1)
+      expect((await splitBack(NODE, into.id, from.id, 'human')).messages).toEqual(from.messages.map((m) => m.id))
+    }, 60_000)
+
+    it('a reply that arrives while it runs is on the thread that came back, still unseen', async () => {
+      const { from, into } = await merged()
+      // His follow-up on the moved subject, filed on the kept card and not answered yet.
+      const asked = from.messages[1]!.id
+      await store.writeThreadsFor(NODE, (cur) => ({
+        file: { ...cur, threads: cur.threads.map((t) => (t.id === into.id ? { ...t, messages: t.messages.map((m) => { if (m.id !== asked) return m; const { answer: _a, readAt: _r, ...rest } = m; return rest as typeof m }) } : t)) },
+        out: undefined,
+      }))
+      const said = { text: 'The fuse blew again this morning.', at: new Date(NOW + 1000).toISOString(), part: true }
+      // Both start in the same turn: the reply's write and the split's, each under the node's lock.
+      const [filed, back] = await Promise.all([store.setThreadAnswers(NODE, new Map([[asked, said]])), splitBack(NODE, into.id, from.id, 'human')])
+      expect(filed).toBe(1)
+      const after = await store.readThreads(NODE)
+      const restored = after.threads.find((t) => t.id === back.thread!.id)!
+      expect(restored.messages.map((m) => m.id)).toEqual(from.messages.map((m) => m.id))
+      const m = restored.messages.find((x) => x.id === asked)!
+      expect(m.answer?.text).toBe(said.text)
+      expect(m.readAt).toBeUndefined()
+      expect(unseenIds(restored)).toContain(asked)
+      // Nothing of the merge is left on the kept card, and no message is on two cards.
+      const kept = after.threads.find((t) => t.id === into.id)!
+      expect(kept.messages.some((x) => x.mergedFrom === from.id)).toBe(false)
+      const ids = after.threads.flatMap((t) => t.messages.map((x) => x.id))
+      expect(new Set(ids).size).toBe(ids.length)
+    }, 60_000)
+  })
+})
+
+describe('the preview', () => {
+  it('counts for every action, each under the names it declares, from one read of the node', async () => {
+    await seed([seen('Hedge trimming'), seen('Greenhouse heater trips again'), seen('Greenhouse heater trips at night')])
+    const p = await organizePreview(NODE)
+    expect(p.partial).toBeUndefined()
+    for (const a of ORGANIZE_ACTIONS) expect(Object.keys(p[a.id]!).sort(), a.id).toEqual([...a.counts].sort())
+    expect(p.close).toEqual({ threads: 3 })
+    expect(p.merge).toEqual({ pairs: 1 })
+    expect(p.stale).toEqual({ agents: 0, cards: 0, unreached: 0 })
+    const shared = previewShared(NODE, NOW, 5000)
+    expect(shared.file()).toBe(shared.file())
+    expect(shared.context()).toBe(shared.context())
+    expect(shared.record()).toBe(shared.record())
+  }, 60_000)
+
+  it('answers at its deadline with what it has: an action that is not done counts as zero, and the answer says partial', async () => {
+    await seed([seen('Hedge trimming')])
+    const slow = { ...action('merge'), preview: () => new Promise<Record<string, number>>(() => {}) } as OrganizeAction
+    // The slow action never answers: a preview that waited for it would never end, and this test with it.
+    const p = await organizePreview(NODE, { ms: 2000, actions: [action('close'), slow] })
+    expect(p).toEqual({ close: { threads: 1 }, merge: { pairs: 0 }, partial: true })
+  }, 60_000)
+})

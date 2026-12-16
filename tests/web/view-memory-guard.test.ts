@@ -216,6 +216,7 @@ const PASSING: Record<string, string> = {
   'components/sessions/SessionUsageDialog.tsx#panel': 'a panel of the usage dialog',
   'components/org/AgentMemoryPanel.tsx#panel': 'the Director dialog\'s own element, for its focus handling (useDialogFocus)',
   'components/org/OrgRulesDialog.tsx#panel': 'the element of the ORG rules dialog, for its focus trap',
+  'components/org/ThreadOrganizePrompt.tsx#panel': 'the element of an Organize action\'s prompt dialog, for its focus trap',
   'components/tasks/FilterMenu.tsx#page': 'a level of the filter menu',
   'hooks/useReviewSidebar.ts#fullscreen': 'the question review blown up over the chat, an overlay',
   'components/org/OrgNodeDetail.tsx#focusSection': 'a one-time scroll to the section a header count names, not a choice (the section\'s fold is kept as node.sectionFlips2)',

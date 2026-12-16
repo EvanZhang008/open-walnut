@@ -33,9 +33,10 @@ const code = (f: string) => blankComments(fs.readFileSync(f, 'utf8'))
 /**
  * The calls of the thread APIs that write, read from their source (an async function whose body posts,
  * patches or deletes): the thread API itself, the Compact calls on a node's threads
- * (threads_compact), which change what a card draws as any write does.
+ * (threads_compact), which change what a card draws as any write does, and the Organize calls
+ * (threads_organize): a run, a merge he applies, skips or splits back, and a prompt he saves.
  */
-const APIS = ['web/src/api/org-threads.ts', 'web/src/api/org-threads-compact.ts']
+const APIS = ['web/src/api/org-threads.ts', 'web/src/api/org-threads-compact.ts', 'web/src/api/org-organize.ts']
 function writeCalls(): string[] {
   const out: string[] = []
   for (const api of APIS) {
@@ -56,6 +57,9 @@ const API_CALLERS: Record<string, string> = {
   'web/src/components/org/useOrgThreads.ts': 'the node\'s thread store: each failure kept per thread, said on its card',
   'web/src/components/org/PoppedThreadCard.tsx': 'his reply on a card of a task below: its own line in the card (org-thread-popped-failed), his words kept in its box',
   'web/src/components/org/useThreadCompact.ts': 'the Compact rows of a card\'s menu (threads_compact): a call that did not go is kept per drawn card and said on that card\'s own line (OrgThreads.tsx reads useCompactFailure into CardWriteFailure)',
+  'web/src/components/org/useThreadOrganize.ts': 'a run of Organize, the Undo of one of its compacts and the Reopen of one of its closes, through Organize\'s own reopen route, which checks the close is still Organize\'s (threads_organize): a step that did not go is said on its own row of the run\'s panel (ThreadOrganizeRun.tsx, with Retry), an Undo or a Reopen that did not go on the row of that change (ThreadOrganizeResult.tsx, CardWriteFailure), and one the server refused in the server\'s sentence in the key\'s place',
+  'web/src/components/org/useThreadOrganizeMerges.ts': 'his Apply, Skip and Split back on a merge proposal (threads_organize): a call that did not go is kept on that pair and said on it, the pair staying listed (ThreadOrganizeMerges.tsx, CardWriteFailure)',
+  'web/src/components/org/ThreadOrganizePrompt.tsx': 'his own version of an Organize prompt, saved or reset: a refusal is said under the field in the server\'s sentence (thread-organize-prompt-failed), his words kept in the field',
 }
 
 /** Every file that sends a card write through the store, and the file whose line says its failure. */

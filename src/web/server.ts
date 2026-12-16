@@ -3625,6 +3625,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   app.use('/api/v1', (await import('./routes/org-threads-sweep-v1.js')).orgThreadsSweepV1Router)
   // Compact: several replies he has not read on one thread, combined into one (experiment threads_compact, core/org/thread-compact-run.ts).
   app.use('/api/v1', (await import('./routes/org-threads-compact-v1.js')).orgThreadsCompactV1Router)
+  // Organize: the key at the top of a node's Threads and its four actions (experiment threads_organize, core/org/organize/).
+  app.use('/api/v1', (await import('./routes/org-organize-v1.js')).orgOrganizeV1Router)
   // Before the threads routes: its /tasks/:id/threads/duplicates is no thread id of theirs.
   app.use('/api/v1', (await import('./routes/thread-audit-v1.js')).threadAuditV1Router)
   app.use('/api/v1', (await import('./routes/thread-benchmark-v1.js')).threadBenchmarkV1Router)

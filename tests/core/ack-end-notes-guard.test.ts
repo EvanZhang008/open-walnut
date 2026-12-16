@@ -24,6 +24,7 @@ const SOURCES: Record<string, Entry> = {
   'thread-recheck': { builders: ['src/core/org/thread-recheck.ts'] },
   'thread-audit': { builders: ['src/core/org/thread-audit-tell.ts'] },
   'card-check': { builders: ['src/core/org/card-owed.ts'] },
+  'organize-stale': { builders: ['src/core/org/organize/stale.action.ts'] },
   'choice-recheck': { builders: ['src/core/sessions/needs-recheck.ts'] },
   'brief-refresh': { builders: ['src/core/sessions/brief-refresh.ts'] },
   // The needs and letter re-checks send their notes under wait-until; the source is shared with

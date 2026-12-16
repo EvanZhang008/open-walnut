@@ -648,6 +648,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_organize',
+    name: 'Organize the Threads view: compact, merge, close and refresh from one key',
+    description: 'Adds an Organize key at the top of a Threads view with four actions you run one by one or all four in order: combine replies you have not seen under one question into one card, propose one card for two threads that tell one subject twice (nothing merges until you apply it), close threads whose every reply you have seen and that wait on no one, and ask each agent to bring cards that have not moved in 3 days up to date or flag them Outdated. Each action has a prompt you can read and change. Whatever the prompt says, the server never marks anything as seen, never closes a thread that holds words you have not seen, and never merges a thread that waits on your decision. The request to agents goes out only at the last step and is sent once. It keeps its own switch: "Every experiment on" does not turn it on. Off: no Organize key, and its routes refuse.',
+    summary: 'An Organize key on a Threads view: compact, merge, close and refresh, each from a prompt you can read and change.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'ack_means_known',
     name: 'Acknowledge means you know',
     description: 'Acknowledging a card that already holds the result closes it, as before. Acknowledging a thread whose work is still open (a task it went to not done, your reply still on its way, its letter still waiting) no longer closes it: it moves to a Known group that says what it waits on. When that work ends it comes back to To read only if there is something new for you; otherwise it closes (Walnut closes it 10 minutes later if its agent has not). Neither buzzes your phone.',

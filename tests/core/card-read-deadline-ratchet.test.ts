@@ -56,6 +56,8 @@ const WRAPPED: Record<string, RegExp> = {
   // Every handler of the sweep's routes is wrapped by org-threads-v1.ts `route` (above): none is registered bare.
   'src/web/routes/org-threads-sweep-v1.ts': /import \{[^}]*\broute\b[^}]*\} from '\.\/org-threads-v1\.js'(?:(?!orgThreadsSweepV1Router\.\w+\('[^']+', (?!route\())[\s\S])*$/,
   // Compact: both handlers run in the threads routes' own `route` (its proof is the first entry above).
+  // Organize: every handler runs in the threads routes' own `route`.
+  'src/web/routes/org-organize-v1.ts': /import \{ callerOf, nodeTask, route \} from '\.\/org-threads-v1\.js'[\s\S]*\.post\('\/org\/organize\/run', route\(async[\s\S]*\.post\('\/org\/organize\/merges\/apply', route\(async/,
   'src/web/routes/org-threads-compact-v1.ts': /import \{ callerOf, nodeTask, route \} from '\.\/org-threads-v1\.js'[\s\S]*\.post\('\/org\/threads-compact\/run', route\(async[\s\S]*\.post\('\/org\/threads-compact\/undo', route\(async/,
 }
 /** Route files that import a door's module for something that waits on no read, and why. */
@@ -74,6 +76,8 @@ const WAITED_ON = [
   'src/core/org/card-reasons.ts', // the reasons read beside a door's gap read (threads_card_reasons), on the same cap (REASONS_CAP_MS), inside the write's deadline
   'src/core/org/done-has-result.ts', // the Done check's read (it opts out: outlivesCaller)
   'src/core/org/thread-compact-run.ts', // the combined words of a compact: the route's answer waits on it, and its own run by itself keeps the same cap
+  'src/core/org/organize/close.action.ts', // the Organize close's read of the threads the rule may close: the route's answer waits on it
+  'src/core/org/organize/merge.action.ts', // the Organize merge's read of the pairs it proposes: the route's answer waits on it
   'src/core/org/thread-one-matter-check.ts', // the matter read, before a card is made (thread_create, a status answer)
   'src/core/org/thread-seen-check.ts', // a known mark or a close waits on it
   'src/core/same-ask-meaning.ts', // the same-ask read, before a card that asks him is written

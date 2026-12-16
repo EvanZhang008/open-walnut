@@ -376,6 +376,8 @@ const UPDATE_INPUT = {
   snooze: z.string().max(40).optional().describe('Hide it (Snoozed) until an ISO time, a date or a duration ("4h", "3d"), at most a year (back sooner on news); "" ends it'),
   watch: z.boolean().optional().describe('true adds it to his Watching group, false takes it off; never unwatch or close his'),
   watch_at: z.string().max(40).optional().describe('Its place in Watching (ISO time, oldest first)'),
+  // The Organize key's stale request (core/org/organize/outdated.ts). A plain string, no union (thread-op-size.test.ts).
+  outdated: z.string().max(200).optional().describe('Its words no longer hold: one line why ("" clears); it stays open'),
   merge_into: THREAD_ID.optional().describe('Put this thread under that open one (same subject); alone in its call'),
   branch_of: BRANCH_OF_ARG,
   branch_name: z.string().max(120).optional().describe('With branch_of a tp- id no thread carries now: its name'),
@@ -413,7 +415,18 @@ defineOp({
     }
     let body: PatchAnswer
     try {
-      body = await patchThreadCall(call, id, String(threadId), patch)
+      // The Outdated flag has its own route (routes/org-organize-v1.ts): the thread's PATCH body does not carry it.
+      const { outdated, ...rest } = patch
+      const others = Object.keys(rest).some((k) => rest[k] !== undefined)
+      // Two writes: with Organize off (or a flag the route refuses) the second would fail after the first
+      // landed. The flag's route is asked first to check it (`check`: it writes nothing), so the whole call is refused.
+      // `closes`: the other fields close the thread (a close, or its place in Closed). A flag with a close is refused there, before anything lands.
+      if (others && outdated !== undefined) await call('POST', '/org/organize/outdated', { node: id, thread: String(threadId), why: outdated, check: true, ...(rest.close || rest.place === 'closed' ? { closes: true } : {}) })
+      body = others || outdated === undefined ? await patchThreadCall(call, id, String(threadId), rest) : { thread: undefined as unknown as ThreadView }
+      if (outdated !== undefined) {
+        const flagged = await call('POST', '/org/organize/outdated', { node: id, thread: body.thread?.id ?? String(threadId), why: outdated }) as { thread: ThreadView }
+        body = { ...body, thread: flagged.thread }
+      }
     } catch (err) { withCorrectedCall('thread_update', args as Record<string, unknown>, keysOf(UPDATE_INPUT), err) }
     const long = [skippedNote(body), body.title_kept, cardNext(body, await summaryLengthHint(typeof patch.reply === 'string' ? patch.reply : undefined))].filter(Boolean).join(' ') || null
     return withOutcome(

@@ -79,6 +79,7 @@ function usesIn(f: string, raw: string): Record<string, Carry> {
 
 /** `file#n` (its n-th call, in source order) with the carry it asks and who merges. */
 const LISTED: Record<string, [Carry, string]> = {
+  'src/core/org/organize/merge.action.ts#1': ['asks', 'applyMerge: his Apply of a merge Organize proposed, run dry under the lock and held to the three rules before the store makes it'],
   'src/core/org/reply-card-stop.ts#1': ['default', 'a session\'s card line merge, tried on a copy before the reply ends; his words (userWords) make it his own'],
   'src/core/org/thread-answered-check.ts#1': ['default', 'Walnut folds two messages one answer answered into one thread'],
   'src/core/org/thread-audit-merge.ts#1': ['asks', 'losesNothing: the trial of Walnut\'s own merge, which carries'],

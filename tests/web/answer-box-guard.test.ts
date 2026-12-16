@@ -59,6 +59,7 @@ const BOXES: Record<string, Kind> = {
   'components/org/AgentMemoryPanel.tsx': form("an agent's memory editor"),
   'components/org/NodeOrgRules.tsx': form("a node's ORG rules and memory editor"),
   'components/org/OrgNodeEditor.tsx': form("a VP's instructions editor"),
+  'components/org/ThreadOrganizePrompt.tsx': form("an Organize action's prompt, his own version of it, with the mic (MicField); never an answer to an ask"),
   'components/repositories/RepoForm.tsx': form("a repository's settings"),
   'components/routines/RoutineComposer.tsx': form("a routine's prompt"),
   'components/routines/RoutineForm.tsx': form("a routine's settings"),

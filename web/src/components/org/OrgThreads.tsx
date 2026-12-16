@@ -96,6 +96,8 @@ import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fo
 import { useTurnGroups } from './turn-groups';
 import type { FoldPlace } from './thread-fold-default';
 import { closedReason, type Writers } from './closed-reason';
+import { ThreadOrganize } from './ThreadOrganize';
+import { ThreadOutdated } from './ThreadOutdated';
 import { MergedThreadRow } from './MergedThreadRow';
 import { Answer, CardWords } from './thread-card-text';
 import { AskedIn, FollowUp, NeedsAnswer, ThreadTools, type OnFollowUp } from './thread-card-answer';
@@ -450,6 +452,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {closed && t.movedTo && <p className="org-thread-follows" data-testid="org-thread-moved-to" title={t.movedTo.why}>Moved to {t.movedTo.title}{t.movedTo.why ? `: ${t.movedTo.why}` : ''}</p>}
       {ackSays && <p className="org-thread-follows org-thread-ack-line" data-testid="org-thread-ack-line" data-deciding={deciding ? 'true' : undefined}>{ackSays}</p>}
       {overdue && <p className="org-thread-overdue" data-testid="org-thread-overdue">{overdue}</p>}
+      {/* Its agent flagged its words as no longer holding (threads_organize): one line of why; nothing closes by itself. */}
+      <ThreadOutdated t={t} />
       {asked && <AskedIn a={t.askedIn!} />}
       {held && !boxed && (
         <div className="org-thread-held-ask" data-testid="org-thread-held-ask" data-ask-id={held.id}>
@@ -844,7 +848,8 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
     <div ref={rootRef} className={`org-threads${stable ? ' is-feed-stable' : ''}`} data-testid="org-threads" {...sweep.rootProps} onClick={onEntityClick} {...hold.handlers}>
       {/* The feed's layer is out of the layout; before the bar, so the bar (the list's first row: the sweep's count at its left, the list's Clear all at its right) is drawn over its dots (thread-list-bar.css). */}
       <FeedLayer root={rootRef} feed={hold.feed} sections={hold.sections} />
-      <StayListBar sweep={sweep} />
+      {/* The list's ONE bar row, drawn here with what Organize hands it (threads_organize; off, no key): the Organize key in the row's keys, after Clear all. Under the row, the panel of an Organize run. */}
+      <ThreadOrganize node={owner?.id} state={state} bar={(key) => <StayListBar sweep={sweep}>{key}</StayListBar>} />
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
       {all === null && !state.error && <LoadingState size="section" title="Loading threads…" />}
       {/* His pick draws at once the cards it brings back (an empty list read as nothing); a new card held behind the feed's dot stays there (thread-origin.ts pickBrings). */}

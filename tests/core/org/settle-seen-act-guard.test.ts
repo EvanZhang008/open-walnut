@@ -156,6 +156,7 @@ describe('his act is read by its mark, decided once when filed', () => {
       'src/core/leader/switch/standby-page.ts': 'a key of the standby page',
       'web/src/components/sessions/SessionChatHistory.tsx': 'a hold step',
       'web/src/components/org/hold-order.ts': 'a hold step',
+      'web/src/components/org/ThreadOrganizeRun.tsx': 'what the continue key of an Organize run does (resume or refresh)',
       'web/src/popout/PopoutExtPanel.tsx': 'a home preset',
       'web/src/popout/ExtHome.tsx': 'a home choice or preset (may act on the page)',
       'web/src/popout/ext-home-model.ts': 'a started ask (may act on the page)',

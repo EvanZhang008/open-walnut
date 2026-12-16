@@ -574,6 +574,7 @@ describe('every path that tells an ask changed compares the decision', () => {
       'src/core/org/thread-for-now-propose.ts': 'rides one line telling a node which open thread Walnut reads his message\'s thread as the subject of, with the two lines that answer it (never one waiting on his decision), no ask of the user',
       'src/core/org/thread-followup-joins.ts': 'rides one line telling a node his follow-up\'s thread joined the card it is about instead of going under it (never one waiting on his decision), no ask of the user',
       'src/core/org/thread-answered-check.ts': 'moves a thread his question opened from working to answered through updateThread when the node\'s reply answered it, no ask of the user',
+      'src/core/org/organize/reopen.ts': 'takes back a close an Organize run made through updateThread (`reopen` alone: no ask and no state; Organize never closes a thread that waits on him), no ask of the user',
       'src/core/sessions/session-request-notify.ts': 'rides a line about a handed-on request, no ask of the user',
       'src/core/sessions/reply-handoff.ts': 'rides a line about a reply that went past it, no ask of the user',
       'src/core/sessions/safeguard-switch.ts': 'rides one line telling the lead its task moved to another model, no ask of the user',

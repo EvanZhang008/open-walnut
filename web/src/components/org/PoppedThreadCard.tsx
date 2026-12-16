@@ -37,6 +37,7 @@ import { AgentText } from '@/components/common/AgentText';
 import { threadSummarySource } from './thread-text-source';
 import type { OrgThreadsState } from './useOrgThreads';
 import { OrgThreadSnooze, SnoozedUntil } from './OrgThreadSnooze';
+import { ThreadOutdated } from './ThreadOutdated';
 import { threadBadge } from './thread-badge';
 import { useAtWork } from './at-work-hooks';
 import { FROM_BELOW, ownerName, threadOrigin } from './thread-origin';
@@ -219,6 +220,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           : detail?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detail} shortLinks testId="org-thread-popped-summary" /> : undefined}
         status={(<>
           {until && <SnoozedUntil until={until} now={now} />}
+          {/* Its agent flagged its words as no longer holding (threads_organize): one line of why. */}
+          <ThreadOutdated t={t} />
           {t.can_answer_now === false && <p className="org-thread-stand-in-note" data-testid="org-thread-not-now">{below.found ? below.title : 'The task below'} is not running now: your reply is kept and goes to it when it is back.</p>}
           {approvals}
           <ThreadSentWords t={t} owner={below.title} justSent={choiceHeld ? null : sent} />

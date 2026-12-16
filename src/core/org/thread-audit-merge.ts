@@ -286,7 +286,7 @@ async function mergePair(f: AuditFinding, all: readonly Task[], now: number, how
  * as the node's turn (threads-model.ts mergeThreads), which would take an answered card out of his
  * sight for words already answered. Never throws.
  */
-async function keepState(holder: string, intoId: string, kept: { state: ThreadState; answered: boolean }): Promise<void> {
+export async function keepState(holder: string, intoId: string, kept: { state: ThreadState; answered: boolean }): Promise<void> {
   if (!kept.answered || (kept.state !== 'answered' && kept.state !== 'pending')) return;
   try {
     const { writeThreadsFor } = await import('./threads-store.js');

@@ -69,6 +69,8 @@ const DYNAMIC_OUTCOMES: Record<string, string[]> = {
   // session-requests.ts: a request past its deadline, still queued or not.
   "stillQueued ? 'timeout' : 'error'": ['timeout', 'error'],
   QUIET_NOTES_OUTCOME: ['quiet-notes'],
+  // org/organize/stale.action.ts: the Organize key's request to the agent of stale cards.
+  ORGANIZE_STALE_OUTCOME: ['threads-stale'],
   // held-notices.ts renderTell: a sender's tell, by its kind (checked against TELL_OUTCOME below).
   'TELL_OUTCOME[kind]': ['note-dropped', 'note-held'],
   // topics/topic-text.ts: a topic's lines that did not wake the member.

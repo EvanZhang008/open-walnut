@@ -9,7 +9,9 @@
  * nowhere; the settle rule's own text says his words open such a card again.
  *
  *   walnut   Walnut closed it by itself as settled (thread-settle.ts, thread-done-kind.ts,
- *            thread-complete-close.ts: `by` agent with `settled`). It opens again (reopened, the one
+ *            thread-complete-close.ts: `by` agent with `settled`), or by rule when he ran Organize's
+ *            close (organize/close.action.ts: `by` agent with `settled: 'organize'`, who pressed the
+ *            key in `pressedBy`, never in `by`). It opens again (reopened, the one
  *            reopen write) for his message on it at any age (his Follow up, a join of it: merge), and,
  *            within REOPEN_WINDOW_MS of its close (opensForLine), for a session's line that brings him
  *            something to read: a state line or a thread_update with words, a needs line with its
@@ -33,7 +35,10 @@
  * Every card line kind (lib/card-tag.ts) has a case for each of these in
  * tests/e2e/thread-closed-lines.test.ts. Pure.
  */
-import { HIDDEN_STATES, type OrgThread, type ThreadPatch } from './threads-model.js';
+// The value from the facts file, the model as types only: the page reads this rule by relative path,
+// and a value import of threads-model.ts would carry the whole server model into its bundle.
+import { HIDDEN_STATES } from './threads-model-facts.js';
+import type { OrgThread, ThreadPatch } from './threads-model.js';
 import { bareHold } from './thread-answer-facts.js';
 
 export type ClosedBy = 'walnut' | 'him' | 'session' | 'gone';
@@ -52,6 +57,7 @@ type Closable = Pick<OrgThread, 'closed' | 'movedTo' | 'mergedInto'>;
 export function closedBy(t: Closable): ClosedBy | null {
   if (!t.closed) return null;
   if (t.movedTo || t.mergedInto) return 'gone';
+  // The Organize key's close (organize/close.action.ts) is a close by rule too: `by` agent, `settled: 'organize'`.
   if (t.closed.by === 'agent' && t.closed.settled) return 'walnut';
   // `reacted`: closed for him by a reaction he made elsewhere, never his own close of it (ThreadClosed.reacted).
   if ((t.closed.by === 'human' && !t.closed.reacted) || t.closed.onHisWord) return 'him';

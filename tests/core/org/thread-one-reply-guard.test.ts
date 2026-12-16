@@ -67,6 +67,8 @@ const OWN_WRITERS: Record<string, { calls: number; why: string }> = {
   'src/core/org/thread-parents.ts': { calls: 2, why: 'names or renames a parent over threads (threads_layers): only their branchOf changes; it lands no answer and joins no cards' },
   'src/core/org/thread-handed-settle.ts': { calls: 1, why: 'settleHandedHolds: puts the requests found and their settle time on hand-off rows; it lands no answer (a fill goes through setThreadAnswers, which merges) and changes no state' },
   'src/core/org/thread-entry-read.ts': { calls: 1, why: 'settleEntries: stores the entry a list read served (when the thread entered its group) on threads whose stamp it saw; it lands no answer and changes no state' },
+  'src/core/org/organize/merge.action.ts': { calls: 1, why: 'splitBack: a merge of the Organize key undone in one write; the messages the merge brought in go back out with the answers they had, so it lands no new answer and turns no thread answered' },
+  'src/core/org/organize/guards.ts': { calls: 1, why: 'guardedWrite: the Organize key\'s close of threads he has seen; it only closes cards, so it lands no answer, turns no thread answered and joins no cards' },
   'src/core/org/thread-audit-merge.ts': { calls: 1, why: 'keepState: gives a card Walnut merged back the state it had, when every message on it has its answer; it lands no answer and joins no cards' },
   'src/core/org/turn-wrote.ts': { calls: 1, why: 'markTurnLines: puts a turn\'s mark on threads its accepted card lines named (turnWrites only); it lands no answer and changes no state' },
   'src/core/org/act-reply-read.ts': { calls: 1, why: 'readActReplies: marks the whole reply already under his act nothing new for him (forAct); it lands no answer, moves no state and joins no cards' },

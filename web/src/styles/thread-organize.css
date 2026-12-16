@@ -1,0 +1,154 @@
+/* Organize on a node's Threads (experiment threads_organize; components/org/ThreadOrganize*.tsx):
+   its key in the list's bar row, the menu, the panel of a run and its result, the merge proposals,
+   the prompt dialog and the Outdated line of a card. Tokens only; the menu and the dialog are the
+   overlay family's own surfaces (overlay-family.css), the keys the button family's (buttons.css). */
+
+/* The key: among the keys of the list's one bar row (ThreadListBar.tsx, thread-list-bar.css), after Clear all. */
+.org-organize-key { display: inline-flex; align-items: center; gap: 4px; }
+
+/* The menu: the family's box, wide enough for a name over its line beside "View prompt". */
+.org-organize-menu {
+  width: min(440px, calc(100vw - 16px)); overflow-y: auto; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 2px;
+  font-size: var(--font-size-md);
+}
+.org-organize-menu:focus { outline: none; }
+.org-organize-menu > * { flex-shrink: 0; }
+.org-organize-menu-note { margin: 0; padding: 6px 12px; color: var(--fg-secondary); font-size: var(--font-size-sm); line-height: 1.4; }
+.org-organize-menu-note.is-failed { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--error); }
+/* The rows alone are the menu (role="menu"); the lines above and under them are the box's. */
+.org-organize-rows { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.org-organize-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.org-organize-row.is-all { margin-top: 2px; padding-top: 4px; border-top: 1px solid var(--border); }
+.org-organize-act {
+  flex: 1; min-width: 0;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 1px;
+  padding: 6px 12px; border: none; background: none; color: var(--fg);
+  font: inherit; text-align: left; cursor: pointer;
+}
+/* Lit where the pointer or the keyboard is, with the menu row's own grey as every menu row (buttons.css; a row with nothing to do is read, never lit). */
+.org-organize-act:is(:hover, :focus):not([aria-disabled='true']) { background: var(--bg-hover); }
+.org-organize-act:focus-visible, .org-organize-prompt-key:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.org-organize-act-name { grid-column: 1; font-weight: 500; overflow-wrap: anywhere; }
+.org-organize-act-line { grid-column: 1 / -1; grid-row: 2; color: var(--fg-secondary); font-size: var(--font-size-sm); line-height: 1.4; overflow-wrap: anywhere; }
+.org-organize-act-count { grid-column: 2; grid-row: 1; color: var(--fg-secondary); font-size: var(--font-size-sm); white-space: nowrap; align-self: baseline; }
+/* Nothing to do: the row is dimmed and its count says why. It stays a stop of the arrow keys
+   (aria-disabled, not disabled), so its words are read; a press on it does nothing. */
+.org-organize-act[aria-disabled='true'] { color: var(--btn-off-text); cursor: default; }
+.org-organize-act[aria-disabled='true'] :is(.org-organize-act-line, .org-organize-act-count) { color: var(--btn-off-text); }
+/* "View prompt": the family's quiet key in a cell at the row's end, clear of the menu's edge. */
+.org-organize-prompt-cell { flex: none; margin-right: 8px; }
+.org-organize-prompt-key { white-space: nowrap; }
+.org-organize-menu-foot {
+  margin: 2px 0 0; padding: 6px 12px 4px; border-top: 1px solid var(--border);
+  color: var(--fg-secondary); font-size: var(--font-size-sm); line-height: 1.4;
+}
+
+/* The confirm of "Run all four…": the steps with what each will touch, then what cannot be taken back. */
+.org-organize-confirm { display: flex; flex-direction: column; gap: 8px; white-space: normal; }
+.org-organize-confirm > p { margin: 0; }
+.org-organize-confirm-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.org-organize-confirm-steps > li { display: flex; flex-direction: column; min-width: 0; }
+.org-organize-confirm-name { color: var(--fg); font-weight: 500; }
+.org-organize-confirm-words { color: var(--fg-secondary); font-size: var(--font-size-sm); }
+.org-organize-confirm-send { color: var(--fg); }
+
+/* The panel of a run: a card of the list, above the cards. */
+.org-organize-panel {
+  /* Brought into view when a run starts, it stops clear of the list's bar row: ThreadOrganizeRun.tsx
+     says that row's own height then (it can hold the sweep's lines too); this is a row of keys alone. */
+  scroll-margin-top: 44px;
+  display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; background: var(--bg);
+  font-size: var(--font-size-md); color: var(--fg);
+}
+.org-organize-panel-head { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.org-organize-panel-said { flex: 1; min-width: 0; margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.org-organize-panel-said > strong { font-weight: 600; }
+/* The note goes to the next line whole, never broken inside "0 of 4 done"; a long one wraps in itself. */
+.org-organize-panel-said > .org-organize-panel-note { display: inline-block; margin-left: 8px; }
+.org-organize-panel-note { color: var(--fg-secondary); font-size: var(--font-size-sm); }
+.org-organize-panel-keys { flex: none; display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.org-organize-panel-close { flex: none; }
+.org-organize-step-mark { flex: none; width: 14px; height: 20px; display: inline-flex; align-items: center; justify-content: center; color: var(--fg-secondary); }
+.org-organize-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.org-organize-step {
+  /* What a step did never takes more than about half the row: its name keeps the rest and wraps. */
+  display: grid; grid-template-columns: 14px minmax(0, 1fr) fit-content(55%); column-gap: 8px; row-gap: 2px; align-items: start;
+  padding: 6px 0; min-width: 0;
+}
+.org-organize-step + .org-organize-step { border-top: 1px solid var(--border); }
+.org-organize-step-name { grid-column: 2; min-width: 0; overflow-wrap: anywhere; }
+.org-organize-step-words { grid-column: 3; min-width: 0; text-align: right; color: var(--fg-secondary); overflow-wrap: anywhere; }
+.org-organize-step[data-mark='next'] .org-organize-step-name,
+.org-organize-step[data-mark='not-run'] .org-organize-step-name { color: var(--fg-secondary); }
+.org-organize-step:is([data-mark='refused'], [data-mark='failed']) .org-organize-step-words { grid-column: 2 / -1; text-align: left; color: var(--error); }
+.org-organize-step-detail { grid-column: 2 / -1; color: var(--fg-secondary); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+/* The agents the request was not delivered to, with the Retry for them alone. */
+.org-organize-step-undelivered { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; color: var(--error); }
+.org-organize-continue { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+
+/* The result: each change with its way back. */
+.org-organize-result { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.org-organize-undo-all { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.org-organize-undo-note { flex: 1; min-width: 0; color: var(--fg-secondary); font-size: var(--font-size-sm); line-height: 1.4; }
+/* "Each change (5)": the rows of what the run changed, closed until he opens them. */
+.org-organize-each { display: flex; }
+.org-organize-each-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.org-organize-result-head { margin: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; color: var(--fg-secondary); font-size: var(--font-size-sm); }
+.org-organize-result-head > strong { color: var(--fg); font-size: var(--font-size-md); font-weight: 600; }
+.org-organize-changes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.org-organize-change {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; padding: 4px 0;
+}
+.org-organize-change + .org-organize-change { border-top: 1px solid var(--border); }
+.org-organize-change-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.org-organize-change-why { color: var(--fg-secondary); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.org-organize-change-done { color: var(--fg-secondary); font-size: var(--font-size-sm); }
+/* The server's own sentence for a change it would not take back: a line of its own under the title. */
+.org-organize-change-refused { flex-basis: 100%; overflow-wrap: anywhere; }
+.org-organize-change-failed { flex-basis: 100%; display: flex; }
+.org-organize-pair-refused { display: flex; }
+:is(.org-organize-change-failed, .org-organize-pair-refused) > .org-thread-write-failed { margin: 0; }
+.org-organize-closed, .org-organize-kept { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.org-organize-more { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 2px; color: var(--fg-secondary); font-size: var(--font-size-sm); }
+.org-organize-merges-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 6px; border-top: 1px solid var(--border); }
+
+/* The merge proposals: a section of the panel, each pair with its own keys. */
+.org-organize-merges { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--border); }
+.org-organize-merges-note { color: var(--fg-secondary); font-size: var(--font-size-sm); }
+.org-organize-pairs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.org-organize-pair { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px 12px; padding: 8px 0; min-width: 0; }
+.org-organize-pair + .org-organize-pair { border-top: 1px solid var(--border); }
+.org-organize-pair-said { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.org-organize-pair-said > p { margin: 0; overflow-wrap: anywhere; }
+.org-organize-pair-titles > strong { font-weight: 600; }
+.org-organize-pair-why, .org-organize-pair-keeps { color: var(--fg-secondary); font-size: var(--font-size-sm); line-height: 1.4; }
+.org-organize-pair-keys { flex: none; display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.org-organize-apply-all { display: flex; }
+
+/* The prompt dialog: the words in force (or his field), then what the server never lets the action do. */
+/* Wider than the product's small dialog: a prompt is a dozen sentences. */
+.app-modal.org-organize-prompt { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; }
+.org-organize-prompt > * { flex-shrink: 0; }
+/* The dialog's two quiet lines, one look: whose prompt this is, and the field's note while it is emptied (why Save is off). */
+.org-organize-prompt-owner, .org-organize-prompt-field-note { margin: 0; color: var(--fg-secondary); font-size: var(--font-size-sm); line-height: 1.4; }
+/* Read or edited, the prompt is the same words in the same type: sentences, not code. */
+.org-organize-prompt-text {
+  margin: 0; padding: 10px 12px; max-height: 40vh; overflow: auto;
+  border-radius: var(--radius-md); background: var(--bg-secondary); color: var(--fg);
+  font-family: inherit; font-size: var(--font-size-md); line-height: 1.5;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+/* The dialog's own gap stands above the field, as above the words it replaces. */
+.org-organize-prompt-field.app-modal-input { margin: 0; min-height: 200px; max-height: 40vh; resize: vertical; font-family: inherit; line-height: 1.5; }
+.org-organize-prompt-failed { margin: 0; }
+.org-organize-never { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.org-organize-never-head { margin: 0; font-size: var(--font-size-sm); font-weight: 600; color: var(--fg); }
+.org-organize-never-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; color: var(--fg-secondary); font-size: var(--font-size-sm); line-height: 1.4; }
+.org-organize-never-note { margin: 0; color: var(--fg-secondary); font-size: var(--font-size-sm); }
+.org-organize-prompt .app-modal-actions { margin-top: 4px; flex-wrap: wrap; }
+
+/* "Outdated" on a card: one quiet line with the card's other lines, its word in the text colour. */
+.org-thread-outdated { overflow-wrap: anywhere; }
+.org-thread-outdated-word { color: var(--fg); font-weight: 600; margin-right: 4px; }

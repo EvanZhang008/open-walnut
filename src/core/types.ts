@@ -1615,6 +1615,8 @@ export interface Config {
     /** threads_below (org/thread-below-notice.ts): his words on threads of tasks below a leader reach it batched,
      *  after this many minutes (default 15) or this many messages (default 5), whichever comes first. */
     below_notice_minutes?: number; below_notice_messages?: number;
+    /** His own version of an Organize action's prompt, per action id (org/organize/prompts.ts); absent: the action's default. */
+    organize_prompts?: Record<string, { text: string; at: string; by?: string }>;
   };
   /** Whether an agent's step waits for the person's yes (core/approvals/ask-me.ts). `ask_me`
    *  absent or false: none of Walnut's own steps waits (a post, a send, a browser step), each is

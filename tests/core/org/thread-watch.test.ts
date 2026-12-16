@@ -211,7 +211,9 @@ describe('thread write fields', () => {
   // unack: his Undo of one press, named by the record his press left (thread-ack-undo.ts): sent by the page, the phone, or a
   // session acting for him through the same route (the api op); the op keeps it out so its loaded schema stays small.
   const CARD_ONLY = new Set(['ack_answer_at', 'ack_answers', 'ack_skip_stale', 'unack'])
-  const fields = [...block.matchAll(/^\s{2}([a-z_]+)\?:/gm)].map((m) => m[1]).filter((k) => !LINE_ONLY.has(k))
+  // Read from the body by its own route (org-organize-v1.ts POST /org/organize/outdated), which the op thread_update calls for it.
+  const ORGANIZE_ROUTE = new Set(['outdated'])
+  const fields = [...block.matchAll(/^\s{2}([a-z_]+)\?:/gm)].map((m) => m[1]).filter((k) => !LINE_ONLY.has(k) && !ORGANIZE_ROUTE.has(k))
   it('lists the fields', () => {
     expect(fields).toEqual(expect.arrayContaining(['watch', 'watch_at', 'snooze', 'close', 'reopen', 'known']))
   })
@@ -222,6 +224,7 @@ describe('thread write fields', () => {
     const listed = new Set([...(/for \(const k of \[([^\]]+)\] as const\)/.exec(src)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]))
     const missing = fields.filter((k) => !listed.has(k) && !new RegExp(`\\bb\\.${k}\\b|ids\\(b, '${k}'\\)`).test(src))
     expect(missing).toEqual([])
+    expect(code('src/web/routes/org-organize-v1.ts')).toMatch(/outdatedWhyOf\(b\.why[\s\S]*?patchThread\(task\.id, id, \{ outdated: why \}/)
   })
   // Read from the registered op, not its source text: the input is a named const (UPDATE_INPUT) since 2026-11-21.
   it('the op offers every field', async () => {

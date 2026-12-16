@@ -89,6 +89,7 @@ const INTERRUPTING_SEND_SOURCES: ReadonlySet<string> = new Set([
   'thread-recheck', // org/thread-recheck.ts: a node asked about a thread that sat with no reply
   'thread-audit',  // org/thread-audit.ts: the thread check told a node what it found on its threads
   'card-check',    // org/card-owed.ts: a card's writer told what its card that asks the user leaves out
+  'organize-stale', // org/organize/stale.action.ts: the user asked a card's agent to bring its stale cards up to date
   'topic',         // topics/topic-delivery.ts: a group chat the task is in woke it
   'idle-compact',  // sessions/idle-compaction.ts: a quiet turn, which moves no phase anyway
   'context-compact', // sessions/context-full-recovery.ts: the same quiet /compact, for a full context
@@ -99,7 +100,7 @@ const INTERRUPTING_SEND_SOURCES: ReadonlySet<string> = new Set([
 /** Sends Walnut makes only to ask for words (a Brief, a check of a Board choice), or to hand over held notes: the wait they
  *  interrupt comes back at the turn end whatever held it, its clock included, because nothing the
  *  task waited for came (2026-10-31: a look at a parked lead lost the clock it had set). */
-const WORDS_ONLY_SOURCES: ReadonlySet<string> = new Set(['brief-refresh', 'choice-recheck', 'thread-recheck', 'thread-audit', 'card-check', 'idle-compact', 'context-compact', 'held-notes', 'direction-notice']);
+const WORDS_ONLY_SOURCES: ReadonlySet<string> = new Set(['brief-refresh', 'choice-recheck', 'thread-recheck', 'thread-audit', 'card-check', 'organize-stale', 'idle-compact', 'context-compact', 'held-notes', 'direction-notice']);
 
 /**
  * The cause a WAITING → IN_PROGRESS edge records, or null when its turn ends the wait for good.

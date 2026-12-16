@@ -1,0 +1,272 @@
+/**
+ * The three rules the server holds every Organize action to (experiment threads_organize), on the
+ * file as the action's own locked write leaves it. They are code, never the prompt: a wrong answer of
+ * the model, or a prompt he edited, cannot get past them. A write that breaks one throws
+ * (OrganizeGuardError) and nothing is written.
+ *
+ *   1. Nothing is marked seen. Every read mark of the file is the same after the write as before it:
+ *      each message's `readAt` and the acted marks of its replies (the request layer), each thread's
+ *      `known`, `entriesRead`, `ackedAt`, `ackedResult` and `reactedAt`. A merge moves messages
+ *      between threads: their marks are compared per message id, wherever the message lives after.
+ *      And nothing he had not seen reads as seen after: a reply under a message that lands under an
+ *      older known mark, or in front of a later word of his, on the card it was merged into; and the
+ *      node's own words, which no message carries (a summary, a first post): every piece of words
+ *      the card's own Acknowledge named before (thread-sweep.ts sweepUnseen, the ONE rule for
+ *      unseen) is still named after, on the card those words are on now.
+ *   2. A thread with words he has not seen is never closed: what its card's own Acknowledge would
+ *      read (thread-sweep.ts sweepUnseen, the ONE rule for unseen), or any exchange holding a reply
+ *      for him he has not read (unreadReplyOf).
+ *   3. A thread that waits on his decision is on neither side of a merge, as a proposal or applied:
+ *      needs, options, a decision another task asks (askOwner), the task's own ask or one the node
+ *      holds, a letter, a Board choice, a decision asked in a task (askedIn, what the node's view
+ *      adds: thread-settle-run.ts extrasOf), and what the settled rule reads as a decision.
+ *
+ * guardWrite checks all three on any write, whichever action made it, so an action cannot forget one.
+ * Pure but for the switches the card's view reads. tests/core/org/organize-guards.test.ts walks every
+ * action of the registry with a model that answers the worst thing.
+ */
+import { sweepUnseen } from '../thread-sweep.js';
+import { waitsOnHim, type SettleOpts, type ThreadExtras } from '../thread-settle.js';
+import { waitsOnHisDecision } from '../thread-one-matter.js';
+import { cardMessages, cardView, exchangesOf, inOneRead, sharedAnswers, unreadReplyOf } from '../thread-view.js';
+import { withoutEarlier } from '../reply-earlier-of.js';
+import type { OrgThread, ThreadsFile } from '../threads-model.js';
+import { clause } from '../../../utils/format.js';
+
+export const ORGANIZE_RULES = ['seen', 'unseen_closed', 'decision_merged'] as const;
+export type OrganizeRule = typeof ORGANIZE_RULES[number];
+
+/** The thread a refusal is about, and the message when it is about one: ids for a client, never in the sentence. */
+export interface RefusedWhere { thread?: string; messageId?: string }
+
+/**
+ * A write of an Organize action that broke one of the three rules: nothing was written. Its message
+ * is a sentence for a person (a thread by its title, never an id); `where` carries the ids.
+ */
+export class OrganizeGuardError extends Error {
+  readonly code = 'organize_refused';
+  readonly status = 409;
+  constructor(readonly rule: OrganizeRule, message: string, readonly where: RefusedWhere = {}) {
+    super(message);
+    this.name = 'OrganizeGuardError';
+  }
+}
+
+const TITLE_SAID_MAX = 60;
+const oneLine = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim();
+
+/** A thread as a sentence names it: its title in quotes, cut to TITLE_SAID_MAX; "this thread" with none. Pure. */
+export function titleSaid(t: { title?: string } | undefined): string {
+  const title = oneLine(t?.title);
+  if (!title) return 'this thread';
+  return `"${title.length > TITLE_SAID_MAX ? `${title.slice(0, TITLE_SAID_MAX - 1).trimEnd()}…` : title}"`;
+}
+
+/** What the rules read beside the two files: the time, and what the node's view adds to its stored threads. */
+export interface GuardContext extends Pick<SettleOpts, 'now' | 'tasks'> {
+  extras?: ReadonlyMap<string, ThreadExtras>;
+  /**
+   * Threads whose messages this write takes out on purpose (a split back out of a merge): their own
+   * marks may be re-pointed by the store (a known mark through a message that left). Their messages'
+   * marks, and what he has not seen, are still held to rule 1.
+   */
+  reshaped?: ReadonlySet<string>;
+}
+
+type File = Pick<ThreadsFile, 'taskId' | 'threads'>;
+
+/** Rule 2's reading: words on `t` he has not seen (as an open card: a close hides nothing from this). Pure. */
+export function unseenOn(t: OrgThread, now: number, shared: ReadonlySet<string>): boolean {
+  const open = t.closed ? { ...t, closed: undefined } as OrgThread : t;
+  return inOneRead(() => sweepUnseen(open, now, shared).length > 0 || exchangesOf(open).some(unreadReplyOf));
+}
+
+/** Rule 3's reading: why `t` waits on his decision, or null. `file`: the file it is in. Pure. */
+export function decisionHold(t: OrgThread, file: File, ctx: GuardContext): string | null {
+  const x = ctx.extras?.get(t.id);
+  if (t.state === 'needs') return 'it waits on your decision';
+  if (t.options?.length) return 'it holds choices for you';
+  if (t.askOwner) return 'a task asks you its decision';
+  if (t.reportAsk || x?.heldAsk || (t as { heldAsk?: unknown }).heldAsk) return 'it holds a question to you';
+  if (t.letter || (t.opener?.from === 'letter' && !!t.opener.ref)) return 'it holds a letter';
+  if (t.choice) return 'it holds a Board choice';
+  if (x?.askedIn || (t as { askedIn?: unknown }).askedIn) return 'its decision is asked in a task';
+  if (waitsOnHisDecision(t)) return 'it waits on your decision';
+  const stay = waitsOnHim(t, file as ThreadsFile, { now: ctx.now, ...(ctx.tasks ? { tasks: ctx.tasks } : {}), ...(ctx.extras ? { extras: ctx.extras } : {}) });
+  return stay === 'decision' || stay === 'needs' ? 'it waits on your decision' : null;
+}
+
+/** One piece of words on a card he has not seen, as its Acknowledge names it, with the words its box draws. */
+export interface UnseenWords { id: string; at: string; words: string }
+
+const NODE_WORDS: ReadonlySet<string> = new Set(['opener', 'description']);
+
+/**
+ * The words on `t` he has not seen, by the ONE rule for unseen (thread-sweep.ts sweepUnseen), each
+ * with what its box draws (the entry's words, the earlier note it keeps; an older summary under a
+ * newer answer by its own words). As an open card: a close hides nothing from this. Pure but for the
+ * switches the card's view reads.
+ */
+export function unseenWordsOf(t: OrgThread, now: number, shared: ReadonlySet<string>): UnseenWords[] {
+  const open = t.closed ? { ...t, closed: undefined } as OrgThread : t;
+  return inOneRead(() => {
+    const named = sweepUnseen(open, now, shared);
+    if (!named.length) return [];
+    const live = cardMessages(open, now);
+    const entries = cardView(live === open.messages ? open : { ...open, messages: live }, shared, { reply: true }).entries ?? [];
+    return named.map((u) => {
+      const e = entries.find((x) => (x.ackId ?? x.kind) === u.id && x.at === u.at);
+      if (e) return { id: u.id, at: u.at, words: oneLine(`${e.text} ${e.earlier ?? ''}`) };
+      const under = u.id === 'description' ? entries.find((x) => x.previous?.at === u.at) : undefined;
+      return { id: u.id, at: u.at, words: oneLine(under?.previous?.text) };
+    });
+  });
+}
+
+/** Every read mark of a file, and the words he has not seen, as rule 1 compares them. */
+export interface ReadMarks {
+  /** Per message id: its `readAt` and the acted marks of its replies. */
+  messages: Map<string, string>;
+  /** Per thread id: `known`, `entriesRead`, `ackedAt`, `ackedResult`, `reactedAt`, and the acted marks of its first post's replies. */
+  threads: Map<string, string>;
+  /** Message ids whose exchange holds a reply for him he has not read. */
+  unseen: Set<string>;
+}
+
+const acted = (replies: ReadonlyArray<{ name: string; acted?: unknown }> | undefined): unknown =>
+  (replies ?? []).map((r) => [r.name, r.acted ?? null]);
+
+/** The read marks of `file`. Pure. */
+export function readMarks(file: File): ReadMarks {
+  const out: ReadMarks = { messages: new Map(), threads: new Map(), unseen: new Set() };
+  inOneRead(() => {
+    for (const t of file.threads) {
+      out.threads.set(t.id, JSON.stringify([t.known ?? null, t.entriesRead ?? null, t.ackedAt ?? null, t.ackedResult ?? null, t.reactedAt ?? null, acted(t.opener?.replies)]));
+      for (const m of t.messages) {
+        const mark = JSON.stringify([m.readAt ?? null, acted(m.replies)]);
+        // An id the file holds twice (never written by Walnut): both marks, in the file's order.
+        out.messages.set(m.id, out.messages.has(m.id) ? `${out.messages.get(m.id)}\n${mark}` : mark);
+      }
+      // As an open card: whether a reply is read never depends on the close being checked.
+      const open = t.closed ? { ...t, closed: undefined } as OrgThread : t;
+      for (const x of exchangesOf(open)) if (unreadReplyOf(x)) for (const m of x.messages) out.unseen.add(m.id);
+    }
+  });
+  return out;
+}
+
+const mergedNow = (before: OrgThread | undefined, after: OrgThread): boolean => !!after.mergedInto && !before?.mergedInto;
+
+/**
+ * The three rules on one write: `before` the file under the lock, `after` what the action would
+ * write. Throws OrganizeGuardError for the first rule broken; returns for a write that keeps all three.
+ */
+export function guardWrite(before: File, after: File, ctx: GuardContext): void {
+  if (before === after) return;
+  const was = new Map(before.threads.map((t) => [t.id, t] as const));
+  const shared = sharedAnswers(before.threads);
+  /** The cards this write took away as cards on purpose: each merged into another. */
+  const gone = new Set<string>();
+  for (const t of after.threads) {
+    const b = was.get(t.id);
+    if (!b) continue;
+    if (mergedNow(b, t)) {
+      gone.add(t.id);
+      // Rule 3: neither the card that moved nor the one it went into waits on his decision.
+      const into = was.get(t.mergedInto!.id);
+      for (const side of [b, into]) {
+        const why = side ? decisionHold(side, before, ctx) : null;
+        if (why) throw new OrganizeGuardError('decision_merged', `Not merged: the thread ${titleSaid(side)} stays as it is, ${clause(why)}. A thread that waits on your decision is never merged by Organize.`, { thread: side!.id });
+      }
+      continue;
+    }
+    // Rule 2: a card closed by this write held nothing he had not seen.
+    if (!b.closed && t.closed && !t.movedTo && unseenOn(b, ctx.now, shared)) {
+      throw new OrganizeGuardError('unseen_closed', `Not closed: the thread ${titleSaid(b)} holds words you have not seen. Organize never closes such a thread.`, { thread: b.id });
+    }
+  }
+  // Rule 1: every read mark as it was, per message wherever it lives now, per thread that is still a card.
+  const marksBefore = readMarks(before);
+  const marksAfter = readMarks(after);
+  const home = new Map<string, OrgThread>();
+  for (const t of before.threads) for (const m of t.messages) if (!home.has(m.id)) home.set(m.id, t);
+  const seen = (what: string, t: OrgThread | undefined, messageId?: string): OrganizeGuardError =>
+    new OrganizeGuardError('seen', `Not written: ${what} Organize marks nothing as seen.`, { ...(t ? { thread: t.id } : {}), ...(messageId ? { messageId } : {}) });
+  for (const [id, mark] of marksBefore.messages) {
+    const now = marksAfter.messages.get(id);
+    const t = home.get(id);
+    if (now === undefined) throw new OrganizeGuardError('seen', `Not written: a message of the thread ${titleSaid(t)} would be gone from the node's threads. Organize removes no message.`, { ...(t ? { thread: t.id } : {}), messageId: id });
+    if (now !== mark) throw seen(`the read mark of a message on the thread ${titleSaid(t)} would change.`, t, id);
+  }
+  for (const [id, mark] of marksBefore.threads) {
+    if (gone.has(id) || ctx.reshaped?.has(id)) continue;
+    const now = marksAfter.threads.get(id);
+    // A thread no longer in the file was dropped by the store's own upkeep, never read.
+    if (now !== undefined && now !== mark) throw seen(`a read mark of the thread ${titleSaid(was.get(id))} would change.`, was.get(id));
+  }
+  for (const id of marksBefore.unseen) {
+    if (!marksAfter.unseen.has(id)) throw seen(`a reply on the thread ${titleSaid(home.get(id))}, which you have not seen, would read as seen.`, home.get(id), id);
+  }
+  unseenWordsKept(before, after, ctx, gone);
+}
+
+/**
+ * Rule 1 on the words themselves, by the ONE rule for unseen: every piece of words a card's own
+ * Acknowledge named before the write is still named after it. A reply under a message of his, by
+ * that message, on whichever card holds it now; the node's own words (a summary, a first post: no
+ * message carries them), by what they say, on the card they are on now (the card they were merged
+ * into, when this write merged theirs away). A card this write closed is rule 2's.
+ */
+function unseenWordsKept(before: File, after: File, ctx: GuardContext, gone: ReadonlySet<string>): void {
+  const sharedBefore = sharedAnswers(before.threads);
+  const sharedAfter = sharedAnswers(after.threads);
+  const now = new Map(after.threads.map((t) => [t.id, t] as const));
+  /** Per card after the write: what its Acknowledge names, read once. */
+  const named = new Map<string, UnseenWords[]>();
+  const namedOn = (t: OrgThread): UnseenWords[] => {
+    let hit = named.get(t.id);
+    if (!hit) { hit = unseenWordsOf(t, ctx.now, sharedAfter); named.set(t.id, hit); }
+    return hit;
+  };
+  let byMessage: Set<string> | undefined;
+  const messagesNamed = (): Set<string> => (byMessage ??= new Set(after.threads.filter((t) => !t.mergedInto && !t.movedTo).flatMap((t) => namedOn(t).filter((u) => !NODE_WORDS.has(u.id)).map((u) => u.id))));
+  for (const b of before.threads) {
+    // What a closed card, a pointer or a merged record holds is on no card of his.
+    if (b.closed || b.movedTo || b.mergedInto) continue;
+    const was = unseenWordsOf(b, ctx.now, sharedBefore);
+    if (!was.length) continue;
+    const same = now.get(b.id);
+    const dest = same && gone.has(b.id) && same.mergedInto ? now.get(same.mergedInto.id) : same;
+    // Closed by this write: rule 2 refused it above when it held anything unseen.
+    if (dest?.closed && !dest.mergedInto) continue;
+    for (const u of was) {
+      if (!NODE_WORDS.has(u.id)) {
+        if (!messagesNamed().has(u.id)) throw new OrganizeGuardError('seen', `Not written: a reply on the thread ${titleSaid(b)}, which you have not seen, would read as seen. Organize marks nothing as seen.`, { thread: b.id, messageId: u.id });
+        continue;
+      }
+      const own = oneLine(withoutEarlier(u.words));
+      if (!own) continue;
+      if (!dest || !namedOn(dest).some((a) => a.words.includes(own))) {
+        throw new OrganizeGuardError('seen', `Not written: words of the thread ${titleSaid(b)} you have not seen would read as seen, or be gone. Organize marks nothing as seen.`, { thread: b.id });
+      }
+    }
+  }
+}
+
+/** What an action's write hands back, as threads-store.ts writeThreadsFor takes it. */
+type Written<R> = { file: ThreadsFile; out: R; changed?: { kind: 'opened' | 'updated' | 'merged'; threadId: string } | { kind: 'swept' } };
+
+/**
+ * An action's write of a node's threads, under the node's lock, held to the three rules on the file
+ * as it is then: `mutate` runs on the current file and what it returns is checked before it is
+ * written. Throws OrganizeGuardError, nothing written, when a rule is broken.
+ */
+export async function guardedWrite<R>(taskId: string, ctx: GuardContext, mutate: (cur: ThreadsFile) => Written<R>): Promise<R> {
+  const { writeThreadsFor } = await import('../threads-store.js');
+  return writeThreadsFor(taskId, (cur) => {
+    const r = mutate(cur);
+    guardWrite(cur, r.file, ctx);
+    // What the action's write tells the pages (`changed`) goes on as the action said it.
+    return { file: r.file, out: r.out, ...(r.changed ? { changed: r.changed } : {}) };
+  });
+}

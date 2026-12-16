@@ -33,6 +33,8 @@ function walk(dir: string): string[] {
 const BUILT_NAMES: Record<string, string> = {
   'Collapse Satellite': 'Collapse <tier label> (web/src/components/tasks/TodoPanel.tsx), for the Satellite tier',
   'Open in Team Chat': 'Open in <link handler title> (web/src/plugins/LinkCaptureHost.tsx), the handler link-capture.spec.ts installs',
+  'View prompt: Compact replies': 'View prompt: <action name> (web/src/components/org/thread-organize-model.ts menuRows promptLabel), for the Organize key\'s Compact action',
+  'View prompt: Close threads you have seen': 'View prompt: <action name> (web/src/components/org/thread-organize-model.ts menuRows promptLabel), for the Organize key\'s Close action',
 }
 
 // `getByRole('menuitem', { name: ... })`: the name expression, up to the object's end.

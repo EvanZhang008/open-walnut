@@ -59,6 +59,7 @@ const MERGE_THREADS: Record<string, Array<[Way, string]>> = {
   'src/core/org/reply-card-stop.ts': [['trial', 'the Stop check\'s trial on a copy: kept with rememberRefusedJoin']],
   'src/core/org/thread-tree-merge.ts': [['trial', 'a trial on a copy of another task\'s Threads: the target is on another node, so nothing is kept and today\'s words stand']],
   'src/core/org/thread-audit-merge.ts': [['trial', 'losesNothing: a dry run on a two-card copy, merges nothing']],
+  'src/core/org/organize/merge.action.ts': [['trial', 'applyMerge: a dry run inside the store\'s merge write, read by the three rules (guardWrite) and dropped; a pair that waits on his decision was refused before it (mergeRefusal), so no join is kept']],
   'src/core/org/thread-audit-rules.ts': [['trial', 'mergeTakes: a dry run that only asks whether the merge takes a pair']],
   'src/core/org/thread-one-reply.ts': [['walnut', 'Walnut\'s grouping of threads one reply answered (by agent)']],
   'src/core/org/thread-answered-check.ts': [['walnut', 'Walnut\'s grouping of questions one answer covers (by agent)']],
@@ -71,6 +72,7 @@ const MERGE_THREAD: Record<string, Array<[Way, string]>> = {
   'src/core/org/reply-card-merged.ts': [['write', 'the reply\'s merge line at the turn end (writeMerges)']],
   'src/core/org/thread-tree-merge.ts': [['write', 'the merge after the move, on the node holding the target']],
   'src/core/org/thread-audit-merge.ts': [['walnut', 'the thread check\'s merge (by agent)'], ['walnut', 'the thread check\'s merge across tasks (by agent)']],
+  'src/core/org/organize/merge.action.ts': [['write', 'his Apply of a merge the Organize key proposed: the store\'s merge, uncaught here; a pair with a card waiting on his decision is refused before it (mergeRefusal in the write\'s `when`), whoever asks, and nothing is kept for later']],
   'src/core/org/thread-followup-joins.ts': [['write', 'threads_followup_joins: the store\'s merge, uncaught here; a branch of his message\'s thread read as the merge it means; its target is never one waiting on his decision (joinCandidates), and each caller writes the branch as asked when it is refused']],
 }
 

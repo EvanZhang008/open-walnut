@@ -29,6 +29,7 @@ import { readJsonFileShaped } from '../../utils/json-kept.js';
 import { AUDIT_KINDS, TELL_AGAIN_MS, type AuditCard, type AuditFinding, type AuditKind, type PairVerdict } from './thread-audit-rules.js';
 import { DUP_HOWS, DUP_REASONS, DUP_SOURCES, type DupHow, type DupReason, type DupSource } from './thread-dup-words.js';
 import type { MeaningProposal } from './thread-audit-meaning.js';
+import type { OrganizeMerges } from './organize/merge-record.js';
 import { normalizeWholeMark, type WholeMark } from './thread-audit-whole.js';
 
 export const DAYS_KEPT = 60;
@@ -66,6 +67,8 @@ export interface NodeAudit {
   again?: string[];
   /** Its last proposal by meaning (thread-audit-meaning.ts): no new call while its cards read the same. */
   proposal?: MeaningProposal;
+  /** The Organize key's merge proposals for this node and the pairs he kept apart (organize/merge-record.ts; read with validMerges). An older release keeps it as it is. */
+  organize?: OrganizeMerges;
   /** Per card waiting on him: whether it carries what it refers to, kept by its signature (thread-audit-whole.ts). */
   whole?: Record<string, WholeMark>;
   /** When the check last sent a note into the node's session (thread-audit-tell.ts): one with only repeats at most once a WAKE_GAP_MS. */
@@ -489,9 +492,15 @@ export async function readAudit(): Promise<AuditFile> {
   return doneWaiting.size ? withDoneReads(file, doneWaiting) : file;
 }
 
-/** Write what waits now (the server's stop, tests), whatever the gap. Never throws. */
-export async function flushAuditWrites(atStop = false): Promise<void> {
+/**
+ * Write what waits now (the server's stop, tests, a caller that must know its change is on disk
+ * before it acts), whatever the gap. Never throws. True when every change that waited at the call is
+ * in the file now; false when the write failed or was held back (a leader switch's stop): those
+ * changes wait on, readable here, for the next write.
+ */
+export async function flushAuditWrites(atStop = false): Promise<boolean> {
   if (atStop) stopping = true;
+  const asked = [...(writing?.changes ?? []), ...waiting];
   try {
     if (waiting.length) fileWrites.ask(FILE);
     await fileWrites.flush(FILE);
@@ -499,6 +508,7 @@ export async function flushAuditWrites(atStop = false): Promise<void> {
     // A server started again in this process (tests) is held back by a later switch's stop as before.
     if (atStop) stopping = false;
   }
+  return !asked.some((change) => waiting.includes(change));
 }
 
 /** Tests: forget the changes not yet written and when the file was last written. */

@@ -1368,6 +1368,72 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `404 no_thread`, `400 bad_request`, the threads
   routes' own refusals for a task that keeps no Threads, `501` on a replica. The user and a session
   call them alike.
+- Organize (additive, 2026-12-14, experiment `threads_organize`): the key at the top of a node's
+  Threads and its four actions (`compact`, `close`, `merge`, `stale`).
+  `GET /api/v1/org/organize/actions` answers `{ actions: [{ id, name, line, undo, never, prompt,
+  default, overridden, at?, by? }] }`: `never` are the plain sentences of what the server never lets
+  the action do, `prompt` the model's instruction in force, `default` the action's own.
+  `PUT /api/v1/org/organize/prompts/:id { text }` saves his version (an empty text or the default
+  restores the default; over 4,000 characters is `400 bad_prompt`), `DELETE` resets it; both answer
+  `{ prompt: { text, default, overridden, at?, by? } }`.
+  `GET /api/v1/org/organize/preview?node=` answers `{ compact: { threads, replies }, close:
+  { threads }, merge: { pairs }, stale: { agents, cards, unreached }, partial? }`: counts only, no
+  model call, nothing changed, nothing sent. `unreached` counts the stale cards no agent takes now;
+  a card asked within the hour is not counted. The preview answers by one deadline: `partial: true`
+  when a count was cut short (that count is then zero or a lower bound).
+  `POST /api/v1/org/organize/run { node, action, run? }` runs one action and answers `{ action,
+  result }`. `compact`: `{ compacted, skipped }` as the Compact run (a run of the whole node: a
+  thread whose only replies to combine are ones he undid is skipped `undone`, and the preview does
+  not count it), or `{ off: "threads_compact" }`.
+  `close`: `{ closed: [{ thread, title, why, at }], kept: [{ thread, title, why }], left, model,
+  outdatedDropped }`: `at` the time of that close (the thread's `closed.at`, what `reopen` below
+  takes), `left` threads the rule allows that the model did not read in this press (the
+  next press takes them), `model: false` when no model was reachable and the rule alone closed,
+  `outdatedDropped` closed threads whose Outdated flag the close took off (Reopen does not bring it
+  back). `merge`:
+  `{ proposals: [{ from: { id, title, task }, into: { id, title, task }, sure, why, keeps }], read }`
+  (nothing is merged). `stale`: `run` is required (the id of that press; `400 bad_request` without
+  it) and answers `{ agents, cards, sent: [{ task, title, session, cards }], unsure?, failed:
+  [{ task, title, error }], unreached, at, already?, askedBefore?, askedBy? }`. The request goes out
+  once: the same `run` on the same node sends nothing new and answers that press's result with
+  `already: true`, but for its rows in `failed`, which it tries once more; a card asked within the
+  hour by any press on any node is left out (`askedBefore`, how many; `askedBy: [{ node, title,
+  cards }]`, whose Organize asked them), and a press that so has nothing to send answers
+  `already: true` too, with its own `sent: []`, never another press's rows. `sent` holds only
+  requests handed to their session; `unsure` (rows shaped as `sent`) holds requests of that run
+  kept as asked before they left with no hand-over recorded (the server stopped in between): they
+  are not sent again within the hour. The record is on disk before the first request leaves, so
+  this holds across a restart; when it cannot be written nothing is sent and the call answers
+  `503 not_recorded`. Only `stale` sends anything to an agent.
+  `GET /api/v1/org/organize/merges?node=` answers `{ proposals, merged }`: the proposals still valid
+  now (one whose thread closed since is left out), and `merged: [{ from, into, title, intoTitle,
+  at }]`, the merges applied on this node that a split back still undoes, newest first, at most 20
+  (`from` and `into` are the ids `merges/split-back` takes, `title` the moved thread's).
+  `POST /api/v1/org/organize/merges/apply { node, from, into }` merges one pair (`{ merged, thread }`):
+  any pair of the node's threads, a stored proposal or not, held to the same check and the three
+  rules; `.../merges/skip` keeps it apart (`{ skipped }`), `.../merges/split-back` undoes an applied
+  merge in one write (`{ thread, messages }`; `409 not_merged` when there is none).
+  `POST /api/v1/org/organize/reopen { node, thread, at }` takes back a close of the close action
+  (`{ thread }`, open again): `at` is the `at` of its `closed` row. The check and the reopen are
+  one write: only while the thread is still closed by Organize at that time, else `409
+  not_organize_close` with a sentence in `message`, `thread`, `title` and `now`, what it is
+  instead: `open`, `him` (he closed it himself since), `organize` (a later run closed it),
+  `walnut`, `session`, `merged` or `moved`; nothing is written.
+  `POST /api/v1/org/organize/outdated { node, thread, why, check?, closes? }` flags a card as outdated with one
+  line (`why` null or `""` takes it off) and answers `{ thread }`; the op `thread_update` sends its
+  `outdated` argument here. `check: true` writes nothing and answers `{ ok: true }` when the same
+  call would be taken: `thread_update` asks it before it writes its other fields, so with Organize
+  off the whole call is refused and nothing is written; with `closes: true` (those other fields
+  close the thread) a flag is refused `400 bad_request`, as a closed thread carries none. A thread may then carry `outdated: { why, at, by }` on every read; an
+  older client ignores it. A thread closed by the close action carries `closed.by: "agent"`,
+  `closed.settled: "organize"`, `closed.why` and `closed.pressedBy` (who ran the action); it is a
+  close by rule, never his Acknowledge.
+  All: `409 organize_off` with the experiment off, `409 organize_refused` (with `rule`: `seen`,
+  `unseen_closed` or `decision_merged`, and `thread`, the id of the thread it is about) when a
+  result would break one of the server's three rules, nothing written; a refusal's `message` names
+  a thread by its title, never by its id; `404 no_action`; the threads routes' own refusals for a task that keeps no
+  Threads; `501` on a replica. The user and a session call them alike, and every write records who
+  asked.
 - Threads modes (additive, 2026-12-01, experiment `threads_modes`): `PATCH /api/v1/tasks/:id`
   also accepts `threads_only`: `true` sets Threads only (the session page is the task's threads),
   `false` or `null` clears it; anything else is `400 bad_request`. `threads_on: false` clears it

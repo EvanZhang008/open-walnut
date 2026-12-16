@@ -125,6 +125,8 @@ export const LIST_BAR = 'data-thread-list-bar';
  * a card of this one keeps its bar to itself.
  */
 export const listBarOf = (root: Element): HTMLElement | null => Array.from(root.children).find((el): el is HTMLElement => el.hasAttribute(LIST_BAR)) ?? null;
+/** The room a row brought to the top of the list `root` keeps above itself: the gap, below the bar row the list keeps there (whatever that row holds). */
+export const headRoomOf = (root: Element): number => HEAD_GAP + (listBarOf(root)?.offsetHeight || 0);
 
 /**
  * Bring a card's top into view (2026-11-21, a review on his data: Show all scrolled to the middle
@@ -156,8 +158,7 @@ function scrollToTop(root: HTMLElement, selector: string): () => void {
     card = root.querySelector<HTMLElement>(selector);
     if (!card) return;
     // Below a bar the list keeps at its top (ThreadListBar.tsx): the card's top is never under it.
-    const bar = listBarOf(root)?.offsetHeight || 0;
-    card.style.scrollMarginTop = `${HEAD_GAP + bar}px`;
+    card.style.scrollMarginTop = `${headRoomOf(root)}px`;
     // His own act: the list's keeper holds this card from here, never the row under a still pointer.
     // Where the pointer rests is read from the first jump that told it, as the keeper reads it.
     if (jumpTo(card, { block: 'start', behavior: 'auto' }) && first) { first = false; his.restart(); }

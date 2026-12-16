@@ -63,6 +63,7 @@ const HELD_READERS: Record<string, string> = {
   'src/core/org/ask-threads.ts': 'endedAskThread: an ask thread with a word of his still owed is not over',
   'src/core/org/threads-model.ts': 'ackReaction: a split source with a word still owed is not finished',
   'src/core/org/thread-one-reply.ts': 'one reply as one card: a message still owed is not answered',
+  'src/core/org/organize/merge.action.ts': 'applyMerge: the kept card gets its state back (keepState) only when every moved message has its answer; a word still owed is no finished one',
   'src/core/org/thread-audit-merge.ts': 'losesNothing and keepState: a card with a word still owed is no finished one',
   'src/core/org/thread-question.ts': 'ownQuestionRefusal and mergedState: his question with only holding words still waits',
   'src/core/org/thread-answered-check.ts': 'answerOne: holding words the reply may fill are still waiting',

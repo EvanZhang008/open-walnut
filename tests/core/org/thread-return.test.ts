@@ -177,7 +177,13 @@ describe('class guard: every way a thread is put before him runs both checks', (
     const direct = all.filter(({ f, s }) => f !== 'core/org/threads-model.ts' && /\b(?:openThread|updateThread)\(/.test(s)).map((a) => a.f).sort()
     // The answered check (threads_each_question) moves his question's thread from working to answered,
     // never before him in needs, so neither check has anything to judge there.
-    expect(direct).toEqual(['core/org/thread-ack.ts', 'core/org/thread-answered-check.ts', 'core/org/threads-store.ts'])
+    // Organize's Reopen (threads_organize) takes back a close an Organize run made, in one write with
+    // its check: `reopen` alone, no state. Organize never closes a card in needs, so none comes back before him in needs.
+    expect(direct).toEqual(['core/org/organize/reopen.ts', 'core/org/thread-ack.ts', 'core/org/thread-answered-check.ts', 'core/org/threads-store.ts'])
+    const reopen = all.find((a) => a.f === 'core/org/organize/reopen.ts')!.s
+    expect(reopen.match(/\bupdateThread\(/g)).toHaveLength(1)
+    expect(reopen).toMatch(/updateThread\(cur, threadId, \{ reopen: true \}, by, /)
+    expect(reopen).not.toMatch(/'needs'|state:/)
     const answered = all.find((a) => a.f === 'core/org/thread-answered-check.ts')!.s
     expect(answered.match(/\bupdateThread\(/g)).toHaveLength(1)
     expect(answered).toMatch(/updateThread\(answered, threadId, \{ state: 'answered',/)

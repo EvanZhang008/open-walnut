@@ -132,6 +132,8 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     'src/core/org/threads-store.ts': { calls: 1, word: 'the store\'s locked mergeThread, every caller\'s writer passed through' },
     'src/core/org/thread-tree-merge.ts': { calls: 3, word: 'a merge across the tree: a trial, the store\'s merge and its pointer, the caller\'s writer passed through' },
     'src/core/org/thread-merged-record.ts': { calls: 1, word: 'threadsAfterMerge builds the record' },
+    // Organize (threads_organize): Walnut only proposes a pair; nothing merges until he presses Apply on it.
+    'src/core/org/organize/merge.action.ts': { calls: 2, word: 'his press on Apply of a pair the Organize key proposed, under his writer: a trial inside the store\'s merge write for Organize\'s three rules, and that store merge' },
     // The status side question is no line of the chat's: it merges only a thread holding no message of his, never a pair kept apart.
     'src/core/sessions/status-thread-title.ts': { calls: 1, word: 'the status answer: a node-only thread; one of his is proposed (thread-for-now.ts proposeRead)', before: /if \(hasHisMessage\(t\)\) \{[\s\S]*walnutMayMerge\(t, into\)/ },
   }

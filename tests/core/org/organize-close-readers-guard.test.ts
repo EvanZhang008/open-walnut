@@ -1,0 +1,212 @@
+/**
+ * Guard: a thread the Organize key closed is never read as acknowledged by him.
+ *
+ * Many readers take `closed.by === 'human'` as "he acknowledged it": every answer on the card then
+ * reads known, each reply box in the chat says Acknowledged, the task's own thread reads as seen,
+ * and a session may no longer write on the card. Organize's close is a close by RULE (every reply
+ * seen, nothing waiting on anyone), whoever pressed the key: it is written `by: 'agent'` with
+ * `settled: 'organize'`, and who pressed is kept apart in `pressedBy`
+ * (src/core/org/organize/close.action.ts). A release that never heard of Organize reads that shape
+ * as a close Walnut made by itself, so his message opens the card again.
+ *
+ * The readers are enumerated from the source: every file under src/ and web/src/ that reads the
+ * close's writer. A NEW reader (a new file, or one more read in a file) fails this test until it is
+ * looked at and counted here, so nobody adds a "by human means he acknowledged" beside these
+ * without meeting Organize's close. Invented garden data.
+ *
+ * What counts as a read (closedByReads, each with a probe below): `closed.by` written out, with `?`
+ * or `!` between; `c.by` in a file that names `const c = ...closed`; and the writer taken out of the
+ * close by destructuring, on one line (`const { by } = t.closed`, with other fields, a new name, a
+ * `!` or a default after it, and `{ closed: { by } } = t`). Not seen: a destructuring spread over
+ * several lines, and a function that takes the close as its argument and names `by` in its
+ * parameter list; write those the plain way.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-organize-close-readers'))
+
+import { exchangesOf, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, sharedAnswers } from '../../../src/core/org/thread-view.js'
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
+import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
+import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
+import { closedBy, closedByHim, opensForLine, reopened, settledByWalnut } from '../../../src/core/org/thread-closed-by.js'
+import { closedOnHisWord } from '../../../src/core/org/thread-report-ask.js'
+import { closedAsFinished } from '../../../src/core/org/thread-groups.js'
+import { closedKept, normalizeThreads, type OrgThread, type ThreadWriter } from '../../../src/core/org/threads-model.js'
+import { sweepUnseen } from '../../../src/core/org/thread-sweep.js'
+import { organizeClosed } from '../../../src/core/org/organize/close.action.js'
+import { closeClass } from '../../../src/core/org/thread-benchmark-rules.js'
+import { CLOSE_WHY, organizeClosedReason } from '../../../src/core/org/organize/closed-words.js'
+
+const ROOT = path.resolve(__dirname, '../../..')
+const NODE = 'node-garden'
+const MOMENT = '2026-12-01T00:00:00.000Z'
+const NOW = Date.parse('2026-12-14T12:00:00.000Z')
+const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
+
+beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT) })
+afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
+
+/**
+ * How a file reads the close's writer, and why Organize's close (`by: 'agent'`) reads right there:
+ *   his      `by === 'human'` means his own act (an Acknowledge, his close): false for Organize's close;
+ *   not-his  `by !== 'human'` means a close Walnut or a node made: true for Organize's close;
+ *   agent    `by === 'agent'` with another fact of the close (settled, dropped);
+ *   copy     the writer is copied or reported, no decision rests on it.
+ * `n`: how many lines of the file read it.
+ */
+const READERS: Record<string, { n: number; how: Array<'his' | 'not-his' | 'agent' | 'copy'>; note: string }> = {
+  'src/core/org/thread-view.ts': { n: 1, how: ['his'], note: 'exchangesOf ackedByHim: every answer on a card he closed reads known' },
+  'src/core/org/thread-subject-pairs.ts': { n: 1, how: ['his'], note: 'seenThereAt: his close of a task\'s thread is when he read its result' },
+  'src/core/org/threads-model.ts': { n: 4, how: ['his', 'not-his', 'copy'], note: 'closedByHimJustNow (his follow-up reopens his own close), closedKept (a finished close kept while unread), normalizeThread (a missing writer reads human)' },
+  'src/core/org/thread-closed-by.ts': { n: 2, how: ['agent', 'his'], note: 'closedBy: agent with settled is a close by rule (walnut); human is his' },
+  'src/core/org/thread-report-ask.ts': { n: 1, how: ['his'], note: 'closedOnHisWord: his close keeps a standing ask\'s place' },
+  'src/core/org/thread-groups.ts': { n: 1, how: ['not-his'], note: 'closedAsFinished: a close with its why, not by him, is drawn as finished' },
+  'src/core/org/ask-threads.ts': { n: 1, how: ['agent'], note: 'an ask thread Walnut dropped (how dropped): never an acked close' },
+  'src/core/org/thread-merged-record.ts': { n: 1, how: ['copy'], note: 'the merged record keeps the writer it had' },
+  'src/core/org/threads-held.ts': { n: 1, how: ['copy'], note: 'the inventory says who ended a thread' },
+  'src/core/org/thread-capture.ts': { n: 1, how: ['copy'], note: 'a capture lists who closed it' },
+  'web/src/components/org/closed-reason.ts': { n: 3, how: ['his', 'not-his'], note: 'the Closed row: Organize\'s close is answered first, by its own words (organizeClosedReason)' },
+  'web/src/components/org/thread-fold-default.ts': { n: 1, how: ['not-his'], note: 'a close he did not make counts as news for the fold' },
+  'web/src/components/org/thread-moves.ts': { n: 2, how: ['his', 'not-his'], note: 'his Acknowledge is a move he made; a finished close is one Walnut made' },
+  'src/core/org/card-seen.ts': { n: 1, how: ['his'], note: 'boxReadByHim: his own close of the card after a box was filed reads that box seen (a reply box in the chat says Acknowledged after his close); a close by Organize is by the agent, so it reads no box seen' },
+  'src/core/org/thread-benchmark-rules.ts': { n: 2, how: ['his', 'agent'], note: 'closeClass: human is himself; agent with settled is walnut, which is where an Organize close counts' },
+  'src/core/org/organize/reopen.ts': { n: 1, how: ['agent'], note: 'organizeCloseNow: agent with settled organize is the close an Organize run made, told from every other close before a Reopen takes it back' },
+}
+
+const DIRECT = /\bclosed[?!]?\.by\b/
+const ALIAS = /\bconst c = [\w.?!]*\bclosed\b/
+const ALIAS_READ = /\bc\.by\b/
+/** `{ ..., by, ... } = <something>.closed`: the writer taken out of the close, alone or renamed, the close with `!`, a cast or a default after it. */
+const DESTRUCTURED = /\{[^{}=]*\bby\b[^{}=]*\}\s*=\s*[^;=]*\bclosed\b/
+/** `{ closed: { ..., by, ... } } = <thread>`: the same through the thread. An object that WRITES a close has no `=` after its brace. */
+const DESTRUCTURED_THROUGH = /\bclosed\s*:\s*\{[^{}]*\bby\b[^{}]*\}[^;=]*\}\s*=(?![=>])/
+
+/** How many code lines of `text` read the writer of a close. */
+function closedByReads(text: string): number {
+  if (!/\bby\b/.test(text)) return 0
+  const aliased = ALIAS.test(text)
+  return text.split('\n').filter((line) => {
+    const code = line.trim()
+    if (code.startsWith('*') || code.startsWith('//') || code.startsWith('/*')) return false
+    return DIRECT.test(line) || (aliased && ALIAS_READ.test(line)) || DESTRUCTURED.test(line) || DESTRUCTURED_THROUGH.test(line)
+  }).length
+}
+
+function sources(dir: string): string[] {
+  return fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? (e.name === 'node_modules' ? [] : sources(path.join(dir, e.name))) : /\.(ts|tsx)$/.test(e.name) ? [path.join(dir, e.name)] : [])
+}
+
+/** Every file that reads the writer of a thread's close, with how many of its code lines do. */
+function readersOfClosedBy(): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const file of [...sources('src'), ...sources('web/src')]) {
+    const n = closedByReads(fs.readFileSync(path.join(ROOT, file), 'utf8'))
+    if (n) out[file.split(path.sep).join('/')] = n
+  }
+  return out
+}
+
+let seq = 0
+const q = (min: number, asked: string, said: string, seen: boolean) => ({
+  id: `tm-${(++seq).toString(16).padStart(8, '0')}`, at: ago(min), text: asked, via: 'chat', readsNothing: true,
+  answer: { text: said, at: ago(min - 1), part: true }, ...(seen ? { readAt: ago(min - 2) } : {}),
+})
+const thread = (messages: unknown[], extra: Record<string, unknown> = {}): OrgThread => ({
+  id: `th-${(++seq).toString(16).padStart(8, '0')}`, title: 'Compost bins turned', titled: true, state: 'answered', createdAt: ago(900), updatedAt: ago(60), by: `task:${NODE}`, messages, ...extra,
+}) as unknown as OrgThread
+const PRESSERS: ThreadWriter[] = ['human', 'agent', `task:${NODE}`]
+
+describe('the scan sees every way a file reads the writer of a close (probe)', () => {
+  it.each([
+    ['written out', 'if (t.closed.by === \'human\') return true', 1],
+    ['with ? or ! between', 'const his = t.closed?.by === \'human\' || u.closed!.by === \'human\'', 1],
+    ['through the alias c', 'const c = thread.closed\nreturn c.by === \'human\'', 1],
+    ['destructured', 'const { by } = t.closed', 1],
+    ['destructured with other fields and a new name', 'const { at, by: who, why } = thread.closed!', 1],
+    ['destructured with a default after the close', 'const { by } = t.closed ?? {}', 1],
+    ['destructured with let, and with a cast', 'let { by } = (t.closed as ThreadClosed)', 1],
+    ['destructured through the thread', 'const { closed: { by } } = t', 1],
+    ['destructured through the thread, beside other fields', 'const { id, closed: { at, by: who }, title } = thread', 1],
+    ['two reads on two lines', 'const { by } = a.closed\nconst late = b.closed.by !== \'human\'', 2],
+  ])('%s', (_what, code, n) => {
+    expect(closedByReads(code)).toBe(n)
+  })
+
+  it.each([
+    ['a comment', '// const { by } = t.closed\n * reads closed.by here'],
+    ['a write of a close', 'return { ...rest, closed: { how: \'acked\', at, by: \'agent\', settled: \'organize\', why, pressedBy } }'],
+    ['a write of a close kept in a constant', 'const next = { ...t, closed: { how: \'acked\', at, by } }'],
+    ['the writer of something else', 'const { by } = input\nconst { at } = t.closed\nif (t.by === \'human\') return'],
+    ['another field of the close', 'const { at, why } = t.closed'],
+    ['c.by with no alias of a close', 'const c = card\nreturn c.by'],
+  ])('not a read: %s', (_what, code) => {
+    expect(closedByReads(code)).toBe(0)
+  })
+})
+
+describe('who reads the writer of a close', () => {
+  it('every reader is in the table, with as many reads as it has', () => {
+    const found = readersOfClosedBy()
+    expect(Object.keys(found).length).toBeGreaterThanOrEqual(10)
+    expect(found, 'a reader of closed.by that is not counted here: check that Organize\'s close (by agent, settled organize, pressedBy) reads right there, then count it in READERS').toEqual(Object.fromEntries(Object.entries(READERS).map(([file, r]) => [file, r.n])))
+  })
+
+  it('no file writes Organize\'s close with the presser as its writer', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src/core/org/organize/close.action.ts'), 'utf8')
+    expect(src).toMatch(/closed: \{ how: 'acked', at, by: 'agent', settled: 'organize', why, pressedBy \}/)
+    // The shape it wrote before (`by` the caller): gone.
+    expect(src).not.toMatch(/\bby, settled: 'organize'/)
+  })
+})
+
+describe.each(PRESSERS)('a thread Organize closed when %s pressed the key', (presser) => {
+  it('is a close by rule: by agent, settled organize, the presser kept apart', () => {
+    const closed = organizeClosed(thread([q(90, 'Turned?', 'Turned.', true)]), presser, ago(0)).closed!
+    expect(closed).toEqual({ how: 'acked', at: ago(0), by: 'agent', settled: 'organize', why: CLOSE_WHY, pressedBy: presser })
+  })
+
+  it('gains no known mark: an answer he has not read is still unread on it', () => {
+    // The pure close on a card with an unread reply (the action itself never closes one: rule 2).
+    const open = thread([q(90, 'Turned?', 'Turned.', true), q(40, 'And the lid?', 'The lid is cracked.', false)])
+    const closed = organizeClosed(open, presser, ago(0))
+    expect(exchangesOf(closed).map((x) => x.known)).toEqual(exchangesOf(open).map((x) => x.known))
+    expect(exchangesOf(closed).some((x) => !x.known)).toBe(true)
+    // Opened again, the card names the same unread words as before the close.
+    const again = reopened(closed, open.updatedAt)
+    expect(sweepUnseen(again, NOW, sharedAnswers([again]))).toEqual(sweepUnseen(open, NOW, sharedAnswers([open])))
+  })
+
+  it('reads to every rule as a close Walnut made by rule, never as his own', () => {
+    const t = organizeClosed(thread([q(90, 'Turned?', 'Turned.', true)]), presser, ago(5))
+    expect([closedBy(t), closedByHim(t), settledByWalnut(t), opensForLine(t, NOW)]).toEqual(['walnut', false, true, true])
+    expect(closedOnHisWord(t)).toBe(false)
+    expect(closedAsFinished(t)).toBe(true)
+    // The Threads benchmark counts it among the closes Walnut made, whoever pressed the key.
+    expect(closeClass(t)).toBe('walnut')
+    // Nothing unread on it, so it goes as any closed thread does.
+    expect(closedKept(t)).toBe(false)
+    expect(reopened(t, ago(0)).closed).toBeUndefined()
+  })
+
+  it('reads the same after the store wrote and read it, and to a release that never heard of Organize', () => {
+    const t = organizeClosed(thread([q(90, 'Turned?', 'Turned.', true)]), presser, ago(5))
+    const read = normalizeThreads(JSON.parse(JSON.stringify({ version: 1, taskId: NODE, threads: [t] })), NODE, 'en').threads[0]!
+    expect(read.closed).toEqual(t.closed)
+    // The previous release's own rules, word for word: a close by rule is `by` agent with `settled`
+    // (so his message opens it again), and the Closed row says "Closed by Walnut: <why>".
+    const c = read.closed!
+    expect(c.by === 'agent' && !!c.settled).toBe(true)
+    expect(!!c.why && c.by !== 'human').toBe(true)
+    expect(c.by === 'human').toBe(false)
+  })
+
+  it('says on its Closed row that Organize closed it, why, and who ran it', () => {
+    const c = organizeClosed(thread([q(90, 'Turned?', 'Turned.', true)]), presser, ago(5)).closed
+    expect(organizeClosedReason(c)).toBe(`Closed by Organize: ${CLOSE_WHY} (${presser === 'human' ? 'you ran it' : 'an agent ran it'})`)
+  })
+})

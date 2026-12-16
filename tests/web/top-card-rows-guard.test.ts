@@ -42,6 +42,8 @@ const CARD: Record<string, Kind> = {
   'org-thread-moved-to': as('banner'),
   'org-thread-ack-line': as('banner'),
   'org-thread-overdue': as('banner'),
+  // "Outdated" with its reason (threads_organize, ThreadOutdated.tsx): one more line of words among the card's lines.
+  ThreadOutdated: as('banner'),
   AskedIn: as('banner'),
   'org-thread-held-ask': as('banner'),
   KnownBlock: as('banner'),

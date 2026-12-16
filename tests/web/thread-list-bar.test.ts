@@ -176,10 +176,10 @@ describe('the row\'s place', () => {
 })
 
 describe('more keys of the list', () => {
-  it('go in the same slot, before Clear all; a key that is not there (null) takes no place', async () => {
+  it('go in the same slot, after Clear all, so a key that is always there keeps the row\'s right end; a key that is not there (null) takes no place', async () => {
     const more = createElement('button', { key: 'k', type: 'button', 'data-testid': 'another-key' }, 'Another')
     let list = await draw({ clear: { n: 1, run: () => {} } }, [], [more, null])
-    expect(Array.from(q(list, 'thread-list-bar-keys')!.children).map((c) => c.getAttribute('data-testid'))).toEqual(['another-key', 'thread-list-clear'])
+    expect(Array.from(q(list, 'thread-list-bar-keys')!.children).map((c) => c.getAttribute('data-testid'))).toEqual(['thread-list-clear', 'another-key'])
     // A key alone draws the row too, with no Clear all.
     list = await draw({}, [], [more])
     expect(Array.from(q(list, 'thread-list-bar-keys')!.children).map((c) => c.getAttribute('data-testid'))).toEqual(['another-key'])

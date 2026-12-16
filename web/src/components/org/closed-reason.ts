@@ -5,6 +5,7 @@
  * it, it was dropped, it moved to another node, or it was merged into another thread. Pure.
  */
 import type { OrgThread } from '@/api/org-threads';
+import { organizeClosedReason } from '../../../../src/core/org/organize/closed-words';
 
 /** The reason of a close Walnut made because nothing was left on the thread for him. */
 export const SETTLED_REASON = { chat: 'Answered in the chat', day: 'Done, a day passed' } as const;
@@ -27,6 +28,9 @@ export function closedReason(t: Pick<OrgThread, 'closed' | 'movedTo' | 'mergedIn
   if (!c) return '';
   if (t.mergedInto) return `Merged into \u201c${t.mergedInto.title}\u201d by ${whoDid(t.mergedInto.by, w)}`;
   if (t.movedTo) return `Moved to ${t.movedTo.title}`;
+  // The Organize key's close action closed it (src/core/org/organize/close.action.ts): it says so, with its one line.
+  const organized = organizeClosedReason(c);
+  if (organized) return organized;
   // Walnut closed it, nothing being left on it for him (src/core/org/thread-settle.ts).
   if (c.settled === 'chat' || c.settled === 'day') return SETTLED_REASON[c.settled];
   // The node closed it as finished, saying why (src/core/org/thread-node-close.ts), or Walnut did as its task completed

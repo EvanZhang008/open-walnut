@@ -27,6 +27,7 @@ const LISTED: Record<string, [number, string]> = {
   'web/src/components/org/thread-drawn-now.ts': [1, 'his own click, drawn before the server answers: an Acknowledge'],
   'web/src/components/org/thread-left.ts': [1, 'his own click, drawn before the server answers: "Acknowledge all" when it reads every entry left (answersReadOn, thread-answer-ack.ts ackClosesCard, the server\'s own rule)'],
   'src/core/org/thread-answer-ack.ts': [1, 'his own Acknowledge of one answer (ack_answer), holding words as of their own time; a node\'s only on his word, checked in updateThread as checkClose'],
+  'src/core/org/organize/close.action.ts': [1, 'the Organize key, at his press: an answered thread whose every reply he has seen, with nothing waiting on him or owed to him (closeStay), closed with its reason, nothing marked read (threads_organize)'],
   'src/core/org/thread-complete-close.ts': [1, 'an answered thread of a task completed a day ago, quiet a day, nothing waiting on him: closed by Walnut into Done with its reason, nothing marked read (threads_complete_task_closes)'],
 }
 
@@ -103,5 +104,10 @@ describe('every way a thread closes or reads as known without his reaction', () 
     expect(done).toMatch(/export function completeCloseVerdict[\s\S]*?const waits = waitsOnHim\(t, file, opts\)/)
     expect(done).toMatch(/export function completeCloseFile[\s\S]*?completeCloseVerdict\(t, file, task, \w+\)\.closes[\s\S]*?completeClosedThread\(/)
     for (const rel of sources('src')) if (rel !== 'src/core/org/thread-complete-close.ts') expect(fs.readFileSync(path.join(ROOT, rel), 'utf8'), rel).not.toMatch(/\bcompleteClosedThread\(/)
+    // The Organize key's close (organize/close.action.ts): its one writer closes only what closeStay lets through, which asks it.
+    const organize = fs.readFileSync(path.join(ROOT, 'src/core/org/organize/close.action.ts'), 'utf8')
+    expect(organize).toMatch(/export function closeStay[\s\S]*?if \(unseenOn\(t, ctx\.now, shared\)\) return 'unseen';[\s\S]*?if \(waitsOnHim\(t, file/)
+    expect(organize).toMatch(/export function closeFile[\s\S]*?closeStay\(t, file, ctx, shared\) !== null\) return t;[\s\S]*?organizeClosed\(/)
+    for (const rel of sources('src')) if (rel !== 'src/core/org/organize/close.action.ts') expect(fs.readFileSync(path.join(ROOT, rel), 'utf8'), rel).not.toMatch(/\borganizeClosed\(/)
   })
 })

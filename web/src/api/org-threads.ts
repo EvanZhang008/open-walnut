@@ -2,6 +2,7 @@ import { apiGet, apiPatch, apiPost } from './client';
 import type { ImageRef } from './image-upload';
 import type { AckPlaced, AckWaits, BranchVia, LayerParent, ThreadBranchOf, ThreadGroup } from '@open-walnut/thread-groups';
 import type { ThreadCompact } from '../../../src/core/org/thread-compact';
+import type { ThreadOutdated } from '../../../src/core/org/organize/outdated';
 
 /** An Org node's Threads: the user's own requests to it (src/core/org/threads-model.ts, the shape the route returns). */
 export type OrgThreadState = 'new' | 'working' | 'needs' | 'answered' | 'pending';
@@ -103,7 +104,7 @@ export interface OrgThread {
   updatedAt: string;
   by?: string;
   /** `settled`: Walnut closed it, nothing being left on it for him (src/core/org/thread-settle.ts), or its task completed (`complete`, thread-complete-close.ts). */
-  closed?: { how: 'acked' | 'dropped'; at: string; by: string; /** Walnut closed it from his reaction (a follow-up that left, a split), not a press of his (core/org/threads-model.ts ThreadClosed). */ reacted?: boolean; settled?: 'chat' | 'day' | 'complete'; /** Why the node, or Walnut, closed it as finished, one line (core/org/thread-node-close.ts). */ why?: string };
+  closed?: { how: 'acked' | 'dropped'; at: string; by: string; /** Walnut closed it from his reaction (a follow-up that left, a split), not a press of his (core/org/threads-model.ts ThreadClosed). */ reacted?: boolean; settled?: 'chat' | 'day' | 'complete' | 'organize'; /** Why the node, or Walnut, closed it as finished, one line (core/org/thread-node-close.ts). */ why?: string };
   /** Closed here because it moved to another node with its work (core/org/thread-follow.ts): the node it lives at now. */
   movedTo?: OrgThreadMove;
   /** It came from this node with its work. */
@@ -178,6 +179,8 @@ export interface OrgThread {
   parent?: LayerParent;
   /** Several replies he has not read, combined into one (experiment threads_compact, core/org/thread-compact.ts): drawn only through compactDrawn. */
   compact?: ThreadCompact;
+  /** Its agent flagged its words as no longer holding, with one line of why (experiment threads_organize, core/org/organize/outdated.ts): drawn only through outdatedOf. */
+  outdated?: ThreadOutdated;
   /** Drawn by this page only, never read from the server: he just took it out of his sight himself
    *  (web/src/components/org/thread-left.ts), so it leaves no "Moved to" line. */
   left?: { how: string; at: string };

@@ -5,7 +5,9 @@
  *   - his having seen the answer ('seen'): it goes through settleVerdict, whose rule 3 asks the one
  *     "he reacted to this card" check (thread-settle.ts reactedOnCard, gated by threads_settle_seen_own:
  *     with it on, only his words on or about the card count);
- *   - nothing on it for him ('done'): it asks the one "nothing waits on him" check (waitsOnHim).
+ *   - nothing on it for him ('done'): it asks the one "nothing waits on him" check (waitsOnHim);
+ *   - both, at his press ('both', the Organize key's close): it asks closeStay, which asks that no reply
+ *     on it is unseen (organize/guards.ts unseenOn), waitsOnHim, and owesHim.
  * A new reason, or a new function writing such a close (a declaration or an arrow, its reason a literal
  * or a variable), fails until it is listed and goes through its check; so does a new caller of
  * settleVerdict that lets a node's own close through (DOORS: closeSettles).
@@ -41,10 +43,11 @@ const functions = (text: string): Array<{ name: string; body: string }> =>
 const WRITES_CLOSE = /\bclosed: \{[^}]*\bsettled: /
 
 /** Each reason a close by Walnut may carry, and what it rests on. */
-const REASONS: Record<string, 'seen' | 'done'> = { chat: 'seen', day: 'done', complete: 'done' }
+const REASONS: Record<string, 'seen' | 'done' | 'both'> = { chat: 'seen', day: 'done', complete: 'done', organize: 'both' }
 
 /** Each function that writes a close by Walnut with a reason (itself, or through the two writers below), and what it rests on. */
-const WRITERS: Record<string, 'seen' | 'done'> = {
+const WRITERS: Record<string, 'seen' | 'done' | 'both'> = {
+  'src/core/org/organize/close.action.ts closeFile': 'both',
   'src/core/org/thread-settle.ts settleFile': 'seen',
   'src/core/org/thread-settle.ts doneDayFile': 'done',
   'src/core/org/thread-complete-close.ts completeCloseFile': 'done',
@@ -57,8 +60,9 @@ const WRITERS: Record<string, 'seen' | 'done'> = {
 const DOORS: Record<string, 'seen'> = {
   'src/core/org/thread-settle.ts closeSettles': 'seen',
 }
-/** The two functions that build such a close; only the writers above call them. */
-const BUILDERS = /\b(?:settledThread|completeClosedThread)\(/
+/** The functions that build such a close; only the writers above call them. */
+const BUILDER_NAMES = ['settledThread', 'completeClosedThread', 'organizeClosed']
+const BUILDERS = new RegExp(`\\b(?:${BUILDER_NAMES.join('|')})\\(`)
 
 /** Every function of `files` (path, code) that writes such a close, as `<path> <function>`. */
 function closeWriters(files: Array<[string, string]>): string[] {
@@ -66,7 +70,7 @@ function closeWriters(files: Array<[string, string]>): string[] {
   for (const [rel, text] of files) {
     if (!BUILDERS.test(text) && !WRITES_CLOSE.test(text)) continue
     for (const f of functions(text)) {
-      if (f.name === 'settledThread' || f.name === 'completeClosedThread') continue
+      if (BUILDER_NAMES.includes(f.name)) continue
       if (BUILDERS.test(f.body) || WRITES_CLOSE.test(f.body)) found.add(`${rel} ${f.name}`)
     }
   }
@@ -87,14 +91,18 @@ describe('every close Walnut makes by itself goes through its check', () => {
       const [rel, name] = key.split(' ')
       const body = functions(code(read(rel))).find((f) => f.name === name)!.body
       if (kind === 'seen') expect(body, key).toMatch(/\bsettleVerdict\(/)
+      else if (kind === 'both') expect(body, key).toMatch(/\bcloseStay\(/)
       else expect(body, key).toMatch(/\bwaitsOnHim\(|\bcompleteCloseVerdict\(/)
     }
     // A completed task's cards: its verdict asks waitsOnHim (thread-settle-ratchet.test.ts reads the same).
     expect(read('src/core/org/thread-complete-close.ts')).toMatch(/export function completeCloseVerdict[\s\S]*?const waits = waitsOnHim\(t, file, opts\)/)
+    // The Organize key's close: its verdict asks that nothing on the card is unseen, waitsOnHim, and owesHim.
+    const stay = functions(code(read('src/core/org/organize/close.action.ts'))).find((f) => f.name === 'closeStay')!.body
+    for (const check of [/\bunseenOn\(/, /\bwaitsOnHim\(/, /\bowesHim\(/]) expect(stay, 'closeStay').toMatch(check)
     // Only these writers build such a close.
     for (const rel of sources('src')) {
       for (const f of functions(code(read(rel)))) {
-        if (!BUILDERS.test(f.body) || f.name === 'settledThread' || f.name === 'completeClosedThread') continue
+        if (!BUILDERS.test(f.body) || BUILDER_NAMES.includes(f.name)) continue
         expect(WRITERS[`${rel} ${f.name}`], `${rel} ${f.name}`).toBeDefined()
       }
     }

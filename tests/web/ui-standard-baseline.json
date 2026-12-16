@@ -649,6 +649,7 @@
     "components/org/OrgThreads.tsx": 1,
     "components/org/OrgThreadsByState.tsx": 1,
     "components/org/PoppedThreadCard.tsx": 1,
+    "components/org/ThreadOrganizeMenu.tsx": 1,
     "components/org/ThreadTaskChips.tsx": 1,
     "components/org/TopThread.tsx": 2,
     "components/org/thread-reply-entries.tsx": 1,

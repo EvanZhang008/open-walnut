@@ -100,6 +100,7 @@ const STORE_READS: Table = {
 const MERGE_THREADS: Table = {
   'src/core/org/threads-store.ts#mergeThread': [['merge', 'the node\'s merge line, thread_update merge_into, Walnut\'s merges through the store']],
   'src/core/org/thread-join-due.ts#joinsDue': [['join', 'the remembered join: a folded card\'s own join into its decision card goes']],
+  'src/core/org/organize/merge.action.ts#applyMerge': [['merge', 'the Organize key\'s dry run of his Apply, held to its rules before the store makes the merge']],
   'src/core/org/reply-card-stop.ts#check': [['merge', 'the Stop check\'s trial on a copy']],
   'src/core/org/thread-answered-check.ts#markAnsweredGroup': [['merge', 'Walnut\'s grouping of questions one answer covers']],
   'src/core/org/thread-audit-merge.ts#losesNothing': [['merge', 'the thread check\'s dry run of a pair']],

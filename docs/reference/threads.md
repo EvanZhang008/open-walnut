@@ -2587,7 +2587,10 @@ says (`threads_sweep`: `ThreadSweepBar.tsx`). At its right, the list's keys: "Cl
 (`threads_ack_clear`), there whenever a card or a box of the list is greyed, so he need not find a
 greyed card to press it. It is the list's own Clear all, the one a greyed card's foot offers (the same
 `StayClear`: one count, one `run`), and its press starts from the first greyed card of the list, so the
-focus goes on to a card that stays by the list's one rule. On the Threads list the row stays at the top
+focus goes on to a card that stays by the list's one rule. After it in the same keys, the Organize key
+(`threads_organize`, `ThreadOrganize.tsx`): Clear all comes and goes with the greyed cards, so the key
+that is always there keeps the row's right end; with only `threads_organize` on the row holds that key
+alone. On the Threads list the row stays at the top
 of the list's scroller, marked `data-thread-list-bar` (`thread-focus.ts` `listBarOf`, the one lookup of
 what covers the list's top). On the new Threads screen (`threads_request_view`) it is a plain first row
 of the list with that screen's own Clear all: the screen's root clips its own overflow, so nothing
@@ -2656,6 +2659,109 @@ Tests: `tests/core/org/thread-compact.test.ts` (the rules), `tests/core/org/thre
 deadline, the switches named), `tests/web/thread-compact-parts-guard.test.ts` (over generated
 threads the parts are exactly the open boxes with an Acknowledge), `tests/e2e/thread-compact.test.ts`.
 
+### threads_organize: Organize, one key and four actions
+
+2026-12-14, the approved design (sections 5b and 5c). A key at the top of a node's Threads opens
+four actions he runs one by one, or all four in order. This slice is the server; the page draws the
+key, the menu and the prompt screen in the next one. Its own switch only ("Every experiment on" does
+not turn it on). Off: every route answers `409 organize_off` and nothing runs.
+
+Each action is one manifest file in `src/core/org/organize/` (`<id>.action.ts`), listed in
+`registry.ts` in the order "Run all four" runs them:
+
+| Action | What the server does | Taken back |
+|---|---|---|
+| `compact`, Compact replies | `compactNode` from two replies he has not seen, with the prompt in force. With Compact not in force it answers `{ off: 'threads_compact' }` | each, by the Compact undo |
+| `close`, Close threads you have seen | Closes the threads that are open, not watched, not snoozed, hold nothing he has not seen, wait on no one (`waitsOnHim`, with what the node's view adds), owe him no answer and stand answered. A reachable model reads them (20 cards a read, at most 3 reads) and may keep some open with a one-line reason; it can never close more than the rule allows, and only a card it read and called CLOSE closes: the rest are left for the next press (`left`). With no model at all the rule alone closes them and the result says so (`model: false`). The write sets only the close, as a close by rule (`by: 'agent'`, `settled: 'organize'`, `why`; who pressed the key in `pressedBy`) | each, by `POST /api/v1/org/organize/reopen { node, thread, at }` with the `at` the close row carries: the check and the reopen are one write under the node's lock (`reopen.ts`), so it reopens only while that close still stands. A thread he closed himself since, one a later run closed, one open, merged or moved by now is refused (`409 not_organize_close`, with a sentence and `now`) and nothing is written (an Outdated flag the close took off stays off: `outdatedDropped`) |
+| `merge`, Merge threads on one subject | Proposes pairs of the node's own threads that tell one subject twice (the thread check's finders and direction), each with how sure the read was, why, and what he keeps. Nothing merges until his Apply; a pair he skipped is not proposed again while both cards read the same | each, by split-back |
+| `stale`, Bring stale cards up to date | One request to each agent that owns cards nothing moved on for 3 days (`thread-tidy-stale.ts` `staleAnswered`, with no floor of three and no cap of eight; never a card already flagged Outdated): bring the words up to date, or flag the card Outdated. Never a close | none |
+
+**The three rules are code, not prompt** (`guards.ts`, called inside each action's own locked write;
+`tests/core/org/organize-guards.test.ts` walks every action of the registry with a model that
+answers the worst thing):
+
+1. Nothing is marked seen. Every read mark of the file is the same after the write: each message's
+   `readAt` and the acted marks of its replies, each thread's `known`, `entriesRead`, `ackedAt`,
+   `ackedResult` and `reactedAt`. A merge moves messages: their marks are compared per message id,
+   wherever the message lives after, and a reply he had not seen must still read as unseen there.
+   The node's own words have no message to carry a mark (a summary, a first post), so the guard
+   also compares the words themselves by the one rule for unseen: every piece of words a card's
+   own Acknowledge named before the write (`sweepUnseen`) is still named after it, on the card
+   those words are on now (`tests/core/org/organize-unseen-words.test.ts`).
+2. A thread with words he has not seen is never closed (`thread-sweep.ts` `sweepUnseen`, the one
+   rule for unseen, or any exchange `unreadReplyOf`).
+3. A thread that waits on his decision is on neither side of a merge, proposed or applied: needs,
+   options, a decision another task asks, the task's own ask, a letter, a Board choice, a decision
+   asked in a task.
+
+A write that breaks one throws and nothing is written (`409 organize_refused`). The refusal's
+sentence names a thread by its title, never by its id; the id is in the error body (`thread`).
+
+**The prompt** of each action is only the model's instruction. Its default is code, in the action's
+file; his own version is kept in the config as `org.organize_prompts.<action>` (`prompts.ts`), the
+way a message hint keeps its override. An empty save, or one equal to the default, restores the
+default; at most 4,000 characters. What the server adds after the prompt (the cards are data, the
+shape of the answer) is not his to change, so an edited prompt cannot break the read.
+
+**Merge** proposals are kept in the thread check's own store (`thread-audit-store.ts`, the node's
+`organize` record). Apply runs the store's merge with the moving card's summary carried, after the
+pair is checked again and the merge is run dry under the node's lock. Apply takes any pair of the
+node's threads the same check and the three rules allow, a stored proposal or not (a session may
+ask for a merge by itself). A proposal one of whose threads closed since is left out of the list and
+refused in words by Apply. The merges he applied are kept beside the proposals (`applied`), so the
+list answers `merged`, what a split back still undoes, after a reload too. Split back is one write
+under the node's lock: every message the merge brought in goes back out into one thread, held to
+rule 1 on the file as it is then; a failure in the middle writes nothing. Only pairs on the node's
+own threads are proposed: a pair across two nodes moves a thread before the merge, under two locks.
+
+**The stale request** is the only thing Organize sends, and only `action: 'stale'` sends it: one
+Walnut notification per agent (source `organize-stale`, outcome `threads-stale`), after the turn in
+progress. It goes out once. What was sent is kept with the node's Organize record
+(`organize/stale-record.ts`, in the thread check's store) and written to disk before the first
+request leaves, so a restart in the middle sends nothing again: per card (the task that owns it, its
+thread), a card asked within the hour is not asked again, whichever node the press was on (a press
+on a node, then on a node below it); per run id of the node, the same id again answers that press's
+result (`already: true`). A request that could not be handed to its session is not kept as asked:
+the result names it (`failed`), and the same run id again tries only those rows
+(`tests/core/org/organize-stale-once.test.ts`). The record says what is known and no more: before
+the send every row of the run is kept as `unsure` (asked, hand-over not recorded), and a row moves
+to `sent` only when its request was handed over, so a replay after a server that stopped in the
+middle never calls a request sent that may not have left. The write before the send must have
+succeeded: when it did not, nothing is sent and the call answers `503 not_recorded`. A new run id
+whose cards were all asked within the hour answers its own empty result (`sent: []`, `already:
+true`, `askedBefore`, and `askedBy`: which node's Organize asked them), never another press's rows.
+
+**The preview** reads the node once for all four counts and answers by one deadline (8 s, less when
+its caller stops waiting sooner): a count not done by then is zero and the answer says
+`partial: true`. Counting merge pairs runs each merge dry, so it lets the event loop go on every
+24 candidates.
+
+**Outdated**: an agent flags a card with `thread_update {"id":"th-...","outdated":"<one line why>"}`
+(`""` takes it off; a person may too). It is stored as `outdated: { why, at, by }`
+(`organize/outdated.ts`), never closes or moves the card and marks nothing read. It stands only
+while the card is open and the node wrote nothing on it since: a new answer or summary, or a close,
+ends it: the write that brings those words drops the record (both stores put a changed thread
+through `normalizeThread`), and a reader holding an older copy asks `outdatedOf`. An older build
+keeps the field unread. A `thread_update` that flags a card and closes it in the same call is
+refused whole before anything is written (the op's pre-check names the close: `closes`), with the
+model's own sentence (`OUTDATED_WITH_CLOSE`).
+
+A close by Organize is a close by rule, whoever pressed the key: `by: 'agent'` with
+`settled: 'organize'`, and who pressed in `closed.pressedBy`. It is never written `by: 'human'`:
+every reader of a close takes that as his Acknowledge (each answer on the card reads known, the
+chat's reply boxes say Acknowledged), and he acknowledged nothing. So it reads as a close Walnut
+made (`thread-closed-by.ts`), in a release that never heard of Organize too: his message on it
+opens it again at any age. The Closed row's words for it are `organize/closed-words.ts`
+(`"Closed by Organize: Every reply seen; nothing waits on anyone (you ran it)"`).
+`tests/core/org/organize-close-readers-guard.test.ts` lists every reader of a close's writer from
+the source: a new one fails it until it is counted there.
+
+Tests: `tests/core/org/organize-guards.test.ts`, `tests/core/org/organize-actions.test.ts`,
+`tests/core/org/organize-close-readers-guard.test.ts`, `tests/core/org/organize-unseen-words.test.ts`,
+`tests/core/org/organize-store-runs.test.ts`, `tests/core/org/organize-stale-once.test.ts`,
+`tests/core/org/organize-reopen.test.ts` (a close taken back only while it is still that close),
+`tests/core/org/organize-split-back-requests.test.ts` (split back and the store's own split door
+leave the same requests), `tests/e2e/thread-organize.test.ts`.
 
 ### threads_seen_check
 

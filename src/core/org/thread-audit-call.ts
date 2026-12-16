@@ -21,7 +21,11 @@
  *            experiment threads_compact): with no answer the newest reply's own words stand in;
  *   bench    the Threads benchmark's read of one node's day: which threads repeat another or hold
  *            several matters (thread-benchmark-read.ts, experiment threads_benchmark), counted under
- *            its own usage source.
+ *            its own usage source;
+ *   organize-close  the Organize key's close action: which of the threads the rule may close stay open
+ *            (organize/close.action.ts, experiment threads_organize): with no answer the rule alone decides;
+ *   organize-merge  the Organize key's merge action: how sure two cards are one subject, why, and what he
+ *            keeps (organize/merge.action.ts): with no answer nothing is proposed.
  * Each read has its own test seam; a read with none makes no call under a test run or while
  * background AI is off (callFastModel refuses there too). A call that fails or times out answers
  * null: the check goes on without it. Once a leader switch's stop began (lib/leader-clocks.ts), no
@@ -39,7 +43,7 @@ export const THREAD_AUDIT_SOURCE = 'thread-audit';
 /** A read's budget on a direct call (a CLI or a local model gets more: fastCallBudgetMs). */
 const DIRECT_MS = 30_000;
 
-export type AuditRead = 'judge' | 'propose' | 'merge' | 'join' | 'whole' | 'confirm' | 'ask' | 'reasons' | 'matter' | 'file' | 'group' | 'compact' | 'bench';
+export type AuditRead = 'judge' | 'propose' | 'merge' | 'join' | 'whole' | 'confirm' | 'ask' | 'reasons' | 'matter' | 'file' | 'group' | 'compact' | 'bench' | 'organize-close' | 'organize-merge';
 type Seam = (input: string) => Promise<string>;
 const seams: Partial<Record<AuditRead, Seam>> = {};
 

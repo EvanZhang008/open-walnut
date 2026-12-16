@@ -199,6 +199,9 @@ const SHORT_OR_ONE_KIND = new Set([
   'components/tasks/TagEditor.tsx', 'components/tasks/TaskBatchMenu.tsx',
   'components/tasks/TasksColumnsMenu.tsx', 'components/tasks/TasksPageTable.tsx',
   'components/tasks/TaskTagPills.tsx', 'components/topics/TopicComposer.tsx',
+  // Organize on a node's Threads: its four actions, one kind (a name, its line, its count, "View
+  // prompt"), then "Run all four…": five rows.
+  'components/org/ThreadOrganizeMenu.tsx',
 ]);
 
 describe('every menu surface is classified', () => {

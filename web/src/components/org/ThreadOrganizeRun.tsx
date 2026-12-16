@@ -1,0 +1,149 @@
+/**
+ * A run of Organize as he reads it (experiment threads_organize): what the confirm of "Run all
+ * four…" says, the progress of the steps, and the result, in ONE panel at the top of the node's
+ * Threads that stays until he closes it (never a toast that leaves).
+ *
+ *   the confirm   what each step will do with the preview's counts, and in plain words that the
+ *                 request to agents is sent only at the last step, when the run reaches it, and
+ *                 cannot be taken back once sent (the product's dialog draws it: useConfirm). A
+ *                 count the server could not finish in time is said as that, never as "nothing";
+ *   the progress  the steps in the registry's order: done with its numbers, running, next; the one
+ *                 that sends reads "next · not sent yet" until its call was made. Stop stops
+ *                 BETWEEN calls: while one runs it says "Stopping after this step";
+ *   the result    how it ended, each step's row (a refused one in the server's sentence, a failed
+ *                 one with Retry; one that gave no answer with Refresh, which only reads what is
+ *                 left for it; the agents the request was not delivered to, by name, with a Retry
+ *                 for them alone), "Run the other 2" after a stop, the changes with their way back
+ *                 (ThreadOrganizeResult.tsx) and the merges (ThreadOrganizeMerges.tsx).
+ *
+ * With no run the same panel holds the merges alone (the menu's "Merges" row). Its × gives the
+ * focus back to the Organize key (the handle's `close`).
+ *
+ * Every word comes from the pure reducer and models (thread-organize-run.ts, thread-organize-model.ts,
+ * thread-organize-undo.ts).
+ */
+import { useEffect, useId, useRef } from 'react';
+import { ICON_CHECK } from '@/components/common/Icons';
+import { NoticeClose } from '@/components/common/NoticeClose';
+import { SpinnerGlyph } from '@/components/settings/settings-glyphs';
+import type { OrganizeActionRow, OrganizePreview } from '@/api/org-organize';
+import { jumpTo } from '@/hooks/scroll-jump';
+import { CONFIRM_SEEN_WORDS, CONFIRM_UNDO_WORDS, PARTIAL_NOTE, RESEND_NOTE, RESEND_WORDS, confirmSendWords, confirmSteps, requestOf, type MenuKnows } from './thread-organize-model';
+import { continueOf, endedWhole, runBusy, runHead, stepLine, stepName, type OrganizeRun, type RunStep } from './thread-organize-run';
+import { headRoomOf } from './thread-focus';
+import { readsMerges } from './thread-organize-undo';
+import { ThreadOrganizeMerges } from './ThreadOrganizeMerges';
+import { ThreadOrganizeResult } from './ThreadOrganizeResult';
+import type { OrganizeRunHandle } from './useThreadOrganize';
+import { useOrganizeMerges } from './useThreadOrganizeMerges';
+import '@/styles/thread-organize.css';
+
+/**
+ * What the confirm of "Run all four…" says, under its title. `knows`: what the page knows beside the
+ * preview (Compact switched off). `replaces`: what the run takes away of the result still shown (the
+ * rows that undo the last run), said here so the press asks once.
+ */
+export function RunAllConfirm({ actions, preview, knows, replaces }: { actions: readonly OrganizeActionRow[]; preview: OrganizePreview; knows?: MenuKnows; replaces?: string | null }) {
+  return (
+    <div className="org-organize-confirm" data-testid="thread-organize-confirm">
+      <ol className="org-organize-confirm-steps">
+        {confirmSteps(actions, preview, knows).map((s) => (
+          <li key={s.id} data-action={s.id}>
+            <span className="org-organize-confirm-name">{s.name}</span>
+            <span className="org-organize-confirm-words">{s.words}</span>
+          </li>
+        ))}
+      </ol>
+      <p data-testid="thread-organize-confirm-undo">{CONFIRM_UNDO_WORDS}</p>
+      {/* A count the server could not finish is said as that, never as "nothing". */}
+      {preview.partial && <p data-testid="thread-organize-confirm-partial">{PARTIAL_NOTE}</p>}
+      <p className="org-organize-confirm-send" data-testid="thread-organize-confirm-send">{confirmSendWords(requestOf(preview))}</p>
+      <p>{CONFIRM_SEEN_WORDS}</p>
+      {replaces && <p data-testid="thread-organize-confirm-replaces">{replaces}</p>}
+    </div>
+  );
+}
+
+function StepRow({ run, step, onResend }: { run: OrganizeRun; step: RunStep; onResend: () => void }) {
+  const line = stepLine(run, step);
+  const dom = useId();
+  return (
+    <li className="org-organize-step" data-testid="thread-organize-step" data-action={step.id} data-mark={line.mark}>
+      <span className="org-organize-step-mark" aria-hidden="true">
+        {/* No check while its Retry stands: a request not delivered to everyone is not done. */}
+        {line.mark === 'done' && !line.undelivered ? ICON_CHECK : line.mark === 'running' ? <SpinnerGlyph /> : null}
+      </span>
+      <span className="org-organize-step-name">{stepName(run, step)}</span>
+      {/* A refusal or a failure is said aloud when it comes; it clears with its step (Retry, Refresh). */}
+      {line.mark === 'refused' || line.mark === 'failed'
+        ? <span className="org-organize-step-words" role="alert" data-testid="thread-organize-step-words">{line.words}</span>
+        : <span className="org-organize-step-words" data-testid="thread-organize-step-words">{line.words}</span>}
+      {line.details.map((d) => <span key={d} className="org-organize-step-detail" data-testid="thread-organize-step-detail">{d}</span>)}
+      {line.undelivered && (
+        <span className="org-organize-step-detail org-organize-step-undelivered" data-testid="thread-organize-undelivered">
+          <span id={`${dom}-who`}>{line.undelivered}</span>
+          <button type="button" className="btn btn-sm" aria-describedby={`${dom}-who ${dom}-how`} data-testid="thread-organize-resend" onClick={onResend}>{RESEND_WORDS}</button>
+          <span className="org-organize-panel-note" id={`${dom}-how`}>{RESEND_NOTE}</span>
+        </span>
+      )}
+    </li>
+  );
+}
+
+export function ThreadOrganizeRun({ node, handle }: { node: string; handle: OrganizeRunHandle }) {
+  const run = handle.run;
+  const panel = useRef<HTMLElement>(null);
+  const m = useOrganizeMerges(node);
+  // A run he started with the list scrolled down (the key stays at its top): its panel, the list's
+  // first row, is brought into view, clear of the list's bar row whatever that row holds (the sweep's
+  // lines too: thread-focus.ts headRoomOf). His own press, so the list's keepers are told (jumpTo).
+  // A run that was already here when the list was drawn moves nothing.
+  const id = run?.run;
+  const shown = useRef(id);
+  useEffect(() => {
+    const el = panel.current;
+    if (id && id !== shown.current && el) {
+      if (el.parentElement) el.style.scrollMarginTop = `${headRoomOf(el.parentElement)}px`;
+      jumpTo(el, { block: 'nearest' });
+    }
+    shown.current = id;
+  }, [id]);
+  const busy = runBusy(run);
+  // The node's merges, read once the run's merge read ended (or the merges were opened alone): the
+  // result counts what is left to check and what he merged from this list, not from the step's answer.
+  const reads = !!run && !busy && readsMerges(run);
+  const { load } = m;
+  useEffect(() => { if (reads) load(); }, [reads, id, node]); // eslint-disable-line react-hooks/exhaustive-deps -- once per run that read the merges
+  if (!run) return null;
+  const head = runHead(run);
+  const next = continueOf(run);
+  return (
+    <section ref={panel} className="org-organize-panel" aria-label="Organize" data-testid="thread-organize-panel" data-phase={run.phase} data-kind={run.kind} data-run={run.run}>
+      <div className="org-organize-panel-head">
+        <span className="org-organize-step-mark" aria-hidden="true">{busy ? <SpinnerGlyph /> : endedWhole(run) ? ICON_CHECK : null}</span>
+        <p className="org-organize-panel-said" role="status" data-testid="thread-organize-head">
+          <strong>{head.title}</strong>{head.note && <span className="org-organize-panel-note">{head.note}</span>}
+        </p>
+        {busy ? (
+          <span className="org-organize-panel-keys">
+            <span className="org-organize-panel-note">Stop keeps what is done</span>
+            <button type="button" className="btn btn-sm" disabled={run.phase === 'stopping'} data-testid="thread-organize-stop" onClick={handle.stop}>Stop</button>
+          </span>
+        ) : <NoticeClose onClose={handle.close} label={run.steps.length ? 'Close the Organize result' : 'Close the merges'} testId="thread-organize-panel-close" className="org-organize-panel-close" />}
+      </div>
+      {run.steps.length > 0 && (
+        <ol className="org-organize-steps" aria-label="Steps">
+          {run.steps.map((step) => <StepRow key={step.id} run={run} step={step} onResend={handle.resend} />)}
+        </ol>
+      )}
+      {next && (
+        <div className="org-organize-continue">
+          <button type="button" className="btn btn-sm btn-primary" data-primary="" disabled={next.busy} aria-busy={next.busy || undefined} data-testid="thread-organize-continue" data-act={next.act} onClick={next.act === 'refresh' ? handle.refresh : handle.resume}>{next.words}</button>
+          {next.note && <span className="org-organize-panel-note" data-testid="thread-organize-continue-note">{next.note}</span>}
+        </div>
+      )}
+      {!busy && run.steps.length > 0 && <ThreadOrganizeResult run={run} handle={handle} m={m} />}
+      {!busy && run.merges && <ThreadOrganizeMerges m={m} />}
+    </section>
+  );
+}

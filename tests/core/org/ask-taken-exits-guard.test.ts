@@ -68,6 +68,8 @@ const EXITS: Record<string, { threads: () => OrgThread[]; held: TakenHeld | null
   'closed.by:agent': { threads: () => [closed({ by: 'agent' })], held: null },
   'closed.reacted': { threads: () => [closed({ reacted: true })], held: 'his_close' },
   'closed.settled:chat': { threads: () => [closed({ settled: 'chat' })], held: 'his_close' },
+  // The Organize key's close (organize/close.action.ts): a close by rule, whoever pressed the key. It is never his word on the decision.
+  'closed.settled:organize': { threads: () => [closed({ how: 'acked', settled: 'organize', why: 'You have seen every reply.', pressedBy: 'human' })], held: null },
   'closed.onHisWord': { threads: () => [closed({ onHisWord: { quote: 'drop it' } })], held: 'his_close' },
   'closed.told': { threads: () => [closed({ told: true })], held: null },
   'closed.at': { threads: () => [closed({})], held: null },
@@ -87,7 +89,7 @@ const EXITS: Record<string, { threads: () => OrgThread[]; held: TakenHeld | null
 }
 
 /** Fields of ThreadClosed the cases above name (a new one fails: how does it read for the ask?). */
-const CLOSE_FIELDS = ['reacted', 'how', 'at', 'by', 'told', 'settled', 'onHisWord', 'quoted', 'why']
+const CLOSE_FIELDS = ['reacted', 'how', 'at', 'by', 'told', 'settled', 'onHisWord', 'quoted', 'why', 'pressedBy']
 /** Fields of a thread the predicates read that say a card still asks: each has an exit case. */
 const PREDICATE_READS: Record<string, string> = {
   closed: 'closed.*', movedTo: 'movedTo:carried there', state: 'state:*', askOwner: 'askOwner', snoozed: 'snoozed.by:*',
@@ -103,6 +105,7 @@ const WRITERS: Record<string, string[]> = {
   'src/core/org/ask-threads.ts': ['closed.by:agent'],
   'src/core/org/held-thread-model.ts': ['state:answered', 'closed.reacted', 'closed.by:human'],
   'src/core/org/one-decision-answered.ts': ['his message after the ask'],
+  'src/core/org/organize/close.action.ts': ['closed.settled:organize'],
   'src/core/org/reply-card-decision.ts': ['state:answered'],
   'src/core/org/thread-ack.ts': ['state:answered', 'state:pending', 'state:working', 'closed.reacted'],
   'src/core/org/thread-answer-ack.ts': ['state:working'],
