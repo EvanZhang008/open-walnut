@@ -86,6 +86,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     NeedsAnswer: card('the answer row of a card waiting on him'),
     'div.ask-card-answer': card('the actions row'),
     'org-thread-ack': card('the card\'s Acknowledge, "Acknowledge all · N"'),
+    'org-thread-ack-every': card('with threads_ack_every_card, the card\'s key for the unread words it draws with no key of their own: drawn by those words, gone once they are read'),
     FollowUp: card('the Follow up box'),
     MergedThreadRow: cards('a merged record, a kind of card (ThreadItem)'),
     'ThreadCardId.Provider': cards('a kind of card (ThreadItem)'),
