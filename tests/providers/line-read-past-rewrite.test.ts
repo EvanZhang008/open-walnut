@@ -35,6 +35,7 @@ import { ClaudeCodeSession, SessionRunner } from '../../src/providers/claude-cod
 import { enqueueMessage, getQueue, resetCache } from '../../src/core/session-message-queue.js'
 import { resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const SID = '10000000-0000-4000-8000-000000000b01'
 const PID = 23456
@@ -130,6 +131,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   Object.assign(knobs, saved)
   bus.unsubscribe('line-read-past-test')
   bus.clear()

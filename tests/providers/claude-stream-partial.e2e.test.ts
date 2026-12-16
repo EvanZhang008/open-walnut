@@ -33,6 +33,7 @@ import { bus, EventNames, type BusEvent } from '../../src/core/event-bus.js';
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js';
 import { resetCache as resetQueueCache } from '../../src/core/session-message-queue.js';
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js';
+import { endKeptWork } from '../helpers/end-kept-work.js';
 
 const MOCK_CLI = path.resolve(import.meta.dirname, 'mock-claude.mjs');
 
@@ -132,6 +133,7 @@ function waitForResult(c: Collected, timeoutMs = 15_000): Promise<void> {
 }
 
 beforeEach(async () => {
+  await endKeptWork();
   bus.clear();
   resetQueueCache();
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
@@ -141,6 +143,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await endKeptWork();
   bus.clear();
   await new Promise((r) => setTimeout(r, 200));
   await daemon.stop().catch(() => {});

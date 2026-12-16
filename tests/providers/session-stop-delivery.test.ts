@@ -13,6 +13,7 @@ import { ClaudeCodeSession, SessionRunner } from '../../src/providers/claude-cod
 import { sessionStops, SessionStopSupersededError } from '../../src/core/sessions/session-stop.js'
 import { enqueueMessage, getQueue, markProcessing, resetCache, loadQueue, unparkMessage } from '../../src/core/session-message-queue.js'
 import { bus } from '../../src/core/event-bus.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 function gate<T>() {
   let resolve!: (value: T) => void
@@ -42,6 +43,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   vi.restoreAllMocks()
   bus.clear()
   resetCache()

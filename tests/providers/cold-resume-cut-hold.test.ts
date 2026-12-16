@@ -41,6 +41,7 @@ import { awaitLine, lineRows, markUnconfirmed, resetLineConsumption } from '../.
 import { readQueueFileFresh } from '../../src/core/session-queue-store.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { warmColdResume } from '../helpers/cold-resume-warm-up.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const SID = '10000000-0000-4000-8000-000000000c02'
 
@@ -122,6 +123,7 @@ async function setUp(): Promise<void> {
 }
 
 async function tearDown(): Promise<void> {
+  await endKeptWork()
   h.make = null
   bus.clear()
   resetLineConsumption()

@@ -29,6 +29,7 @@ import {
 import { enqueueMessage, markProcessing, resetCache } from '../../src/core/session-message-queue.js';
 import fsp from 'node:fs/promises';
 import { WALNUT_HOME } from '../../src/constants.js';
+import { endKeptWork } from '../helpers/end-kept-work.js';
 
 const SID = 'echo-prep-sid';
 const LOCAL_TEXT = '[Images attached — use the Read tool to view them]\n- /Users/me/.open-walnut/images/img-1.png\n\nlook at this screenshot';
@@ -39,6 +40,7 @@ function echoLine(text: string, msgId: string): EchoBindableMessage {
 }
 
 beforeEach(async () => {
+  await endKeptWork();
   // maxRetries: a SessionRunner from the previous test can still be flushing
   // into WALNUT_HOME when this rm runs (observed as ENOTEMPTY on rmdir).
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });

@@ -32,6 +32,7 @@ import { enqueueMessage, getQueue, resetCache } from '../../src/core/session-mes
 import { onLinesReclaimed, resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { runnerQuiet } from '../helpers/runner-quiet.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const SID = '10000000-0000-4000-8000-000000000c04'
 const PID = 12345
@@ -63,6 +64,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   Object.assign(knobs, saved)
   bus.clear()
   resetLineConsumption()

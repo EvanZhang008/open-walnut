@@ -28,6 +28,7 @@ import {
   enqueueMessage, getQueue, markProcessing, getAllSessionsWithPending, resetCache,
 } from '../../src/core/session-message-queue.js';
 import type { QueuedMessage } from '../../src/core/session-message-queue.js';
+import { endKeptWork } from '../helpers/end-kept-work.js';
 
 type SettleAccess = {
   settleResumeFailure: (sid: string, msgs: QueuedMessage[], err: Error) => void;
@@ -66,6 +67,7 @@ async function waitForFailure(): Promise<void> {
 }
 
 beforeEach(async () => {
+  await endKeptWork();
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
   await fsp.mkdir(WALNUT_HOME, { recursive: true });
   resetCache();
@@ -82,6 +84,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await endKeptWork();
   bus.clear();
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {});
 });

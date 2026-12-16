@@ -17,17 +17,20 @@ vi.mock('../../src/core/server-role.js', async (orig) => ({ ...(await orig<objec
 import { ClaudeCodeSession } from '../../src/providers/claude-code-session.js'
 import { bus } from '../../src/core/event-bus.js'
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const SID = 'host-replica-turn-end'
 const line = (o: Record<string, unknown>) => JSON.stringify({ session_id: SID, ...o })
 
 beforeEach(async () => {
+  await endKeptWork()
   bus.clear()
   k.hostReplica = true
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(SESSION_STREAMS_DIR, { recursive: true })
 })
 afterEach(async () => {
+  await endKeptWork()
   bus.clear()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})
 })

@@ -37,6 +37,7 @@ import { resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { SendOutcomeUnknownError } from '../../src/providers/delivery-failure.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { runnerQuiet, trackSession, endStallTimers } from '../helpers/runner-quiet.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const SID = '10000000-0000-4000-8000-000000000a01'
 
@@ -116,6 +117,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   endStallTimers()
   bus.unsubscribe('line-delivery-once-test')
   bus.clear()

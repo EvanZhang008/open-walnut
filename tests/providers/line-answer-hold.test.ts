@@ -38,6 +38,7 @@ import { awaitLine, noteLineState, resetLineConsumption } from '../../src/provid
 import { parkMeansNeverRan, parkByStop } from '../../src/core/sessions/undelivered-requests.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { runnerQuiet, trackSession, endStallTimers } from '../helpers/runner-quiet.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const SID = '10000000-0000-4000-8000-000000000b01'
 
@@ -106,6 +107,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   endStallTimers()
   bus.unsubscribe('line-answer-hold-test')
   bus.clear()

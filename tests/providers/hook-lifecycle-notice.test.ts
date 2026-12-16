@@ -19,6 +19,7 @@ import { bus, EventNames } from '../../src/core/event-bus.js'
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
 import { hookFailureNotice } from '../../src/core/stream/hook-notice.js'
 import { parseSessionMessages } from '../../src/core/session-history.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const SID = 'sess-hooks'
 
@@ -60,12 +61,14 @@ function captureNotices(): Notice[] {
 }
 
 beforeEach(async () => {
+  await endKeptWork()
   bus.clear()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(SESSION_STREAMS_DIR, { recursive: true })
 })
 
 afterEach(async () => {
+  await endKeptWork()
   bus.clear()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})
 })

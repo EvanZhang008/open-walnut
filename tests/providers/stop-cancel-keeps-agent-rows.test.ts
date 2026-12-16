@@ -23,6 +23,7 @@ import { enqueueMessage, getQueue, markProcessing, resetCache, type QueuedMessag
 import { CANCELLED_UNRUN_REASON, STOP_PARKED_REASON } from '../../src/core/relay-fates.js'
 import { ClaudeCodeSession, sessionRunner } from '../../src/providers/claude-code-session.js'
 import { awaitLine, resetLineConsumption } from '../../src/providers/line-consumption.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const SID = 'stop-cancel-agent-rows'
 
@@ -33,6 +34,7 @@ type Inner = {
 }
 
 beforeEach(async () => {
+  await endKeptWork()
   closeDb()
   _resetSessionTrackerForTesting()
   bus.clear()
@@ -43,6 +45,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   vi.restoreAllMocks()
   resetCache()
   resetLineConsumption()

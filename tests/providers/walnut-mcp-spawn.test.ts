@@ -43,6 +43,7 @@ import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { hostWalnutMcpServer } from '../../src/core/sessions/walnut-mcp-mount.js'
 import type { SessionProfile } from '../../src/core/types.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, 'mock-claude.mjs')
 let daemon: MockDaemon
@@ -88,6 +89,7 @@ beforeAll(async () => { daemon = await createMockDaemon() })
 afterAll(async () => { await daemon.stop() })
 
 beforeEach(async () => {
+  await endKeptWork()
   serving.on = true
   hubNow.server = null
   bus.clear()
@@ -100,6 +102,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   bus.clear()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})
 })

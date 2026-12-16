@@ -30,6 +30,7 @@ import {
   _resetSnapshotGateForTests,
 } from '../../../src/core/session-snapshot-apply.js'
 import { ClaudeCodeSession } from '../../../src/providers/claude-code-session.js'
+import { endKeptWork } from '../../helpers/end-kept-work.js'
 
 let server: HttpServer
 let port: number
@@ -156,6 +157,7 @@ function recordStatusEvents(): Array<{ source?: string; status: unknown }> {
 const settle = () => new Promise((r) => setTimeout(r, 300))
 
 beforeAll(async () => {
+  await endKeptWork()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   server = await startServer({ port: 0, dev: true })
@@ -170,6 +172,7 @@ afterEach(() => {
 })
 
 afterAll(async () => {
+  await endKeptWork()
   await stopServer()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })

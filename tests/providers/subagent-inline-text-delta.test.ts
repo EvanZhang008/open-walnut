@@ -18,6 +18,7 @@ import { ClaudeCodeSession } from '../../src/providers/claude-code-session.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import type { BusEvent } from '../../src/core/event-bus.js'
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const SID = 'subagent-inline-session'
 const PARENT = 'toolu_parent_agent'
@@ -48,12 +49,14 @@ function feedLines(session: ClaudeCodeSession, lines: string[]): void {
 }
 
 beforeEach(async () => {
+  await endKeptWork()
   bus.clear()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(SESSION_STREAMS_DIR, { recursive: true })
 })
 
 afterEach(async () => {
+  await endKeptWork()
   bus.clear()
   await new Promise(r => setTimeout(r, 100))
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})

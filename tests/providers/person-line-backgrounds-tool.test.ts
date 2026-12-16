@@ -26,6 +26,7 @@ import { trackSession, endStallTimers } from '../helpers/runner-quiet.js'
 import { mutateStore } from '../../src/core/session-queue-store.js'
 import { _settleRecentTouchesForTesting } from '../../src/core/recent-task-touch.js'
 import { PERSON_LINE_GRACE_MS } from '../../src/providers/person-line-wait.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 let seq = 0
 const ROOT = resolve(import.meta.dirname, '..', '..')
@@ -116,6 +117,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   endStallTimers()
   // A person's queued line saves its Recent touch in the background (it reads the session store);
   // that, the queue's writes and the bus handlers end before the store and its home go.

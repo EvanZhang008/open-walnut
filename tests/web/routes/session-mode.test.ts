@@ -21,6 +21,7 @@ import { _resetForTesting as resetTaskManager } from '../../../src/core/task-man
 import { createSessionRecord, updateSessionRecord, getSessionByClaudeId } from '../../../src/core/session-tracker.js'
 import type { SessionMode } from '../../../src/core/types.js'
 import { sessionRunner } from '../../../src/providers/claude-code-session.js'
+import { endKeptWork } from '../../helpers/end-kept-work.js'
 
 let server: HttpServer
 let port: number
@@ -77,6 +78,7 @@ async function seedOwnSession(sessionId: string, mode: SessionMode, extra?: Reco
 }
 
 beforeAll(async () => {
+  await endKeptWork()
   // closeDb before the rm: a task/session DB handle inherited from an earlier
   // file in this Vitest worker keeps its fd on the unlinked inode and would
   // resurrect that file's rows here.
@@ -91,6 +93,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  await endKeptWork()
   await stopServer()
   closeTaskDb()
   closeSessionDb()

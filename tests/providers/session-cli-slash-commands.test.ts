@@ -12,6 +12,7 @@ vi.mock('../../src/constants.js', () => createMockConstants())
 import { ClaudeCodeSession } from '../../src/providers/claude-code-session.js'
 import { bus } from '../../src/core/event-bus.js'
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 function initLine(extra: Record<string, unknown>): string {
   return JSON.stringify({
@@ -25,12 +26,14 @@ function feed(session: ClaudeCodeSession, line: string): void {
 }
 
 beforeEach(async () => {
+  await endKeptWork()
   bus.clear()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(SESSION_STREAMS_DIR, { recursive: true })
 })
 
 afterEach(async () => {
+  await endKeptWork()
   bus.clear()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})
 })

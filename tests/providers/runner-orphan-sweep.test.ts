@@ -32,6 +32,7 @@ import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTestin
 import { closeDb } from '../../src/core/session-db.js'
 import { ORPHAN_STOP_CAPABILITY } from '../../src/core/sessions/owner-stop.js'
 import { WALNUT_HOME } from '../../src/constants.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const PID = 2 ** 22 + 61
 let signals: Array<[number, unknown]>
@@ -59,6 +60,7 @@ function sweep(runner: SessionRunner): Promise<void> {
 }
 
 beforeEach(async () => {
+  await endKeptWork()
   // A fresh store per test: the cases reuse session ids.
   closeDb()
   _resetSessionTrackerForTesting()
@@ -74,6 +76,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   expect(signals, 'the runner must never signal a pid it read from a record').toEqual([])
   state.conn = null
   vi.restoreAllMocks()

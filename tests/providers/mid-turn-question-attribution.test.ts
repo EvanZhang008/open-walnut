@@ -23,6 +23,7 @@ import { ClaudeCodeSession, SessionRunner } from '../../src/providers/claude-cod
 import { enqueueMessage, getQueue, resetCache } from '../../src/core/session-message-queue.js'
 import { noteTurnUserUuid, turnUserUuid } from '../../src/providers/batch-uuid.js'
 import { bus } from '../../src/core/event-bus.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const SID = '10000000-0000-4000-8000-000000000301'
 const HEAD = '20000000-0000-4000-8000-000000000301'
@@ -62,6 +63,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   noteTurnUserUuid(SID, undefined)
   bus.clear()
   resetCache()

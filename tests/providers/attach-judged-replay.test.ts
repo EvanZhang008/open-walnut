@@ -39,6 +39,7 @@ import { updateConfig } from '../../src/core/config-manager.js'
 import { LEADER_READ_ON_MAX_BYTES } from '../../src/providers/attach-evidence.js'
 import { RemoteSessionManager } from '../../src/providers/remote-session-manager.js'
 import { log } from '../../src/logging/index.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, 'mock-claude.mjs')
 const streams = fs.mkdtempSync(path.join(os.tmpdir(), 'judged-replay-'))
@@ -56,11 +57,13 @@ afterAll(async () => {
   await fsp.rm(streams, { recursive: true, force: true })
 })
 beforeEach(async () => {
+  await endKeptWork()
   bus.clear()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(SESSION_STREAMS_DIR, { recursive: true })
 })
 afterEach(async () => {
+  await endKeptWork()
   bus.clear()
   own.hostKey = ''
   setToldLines(null)

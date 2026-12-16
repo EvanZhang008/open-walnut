@@ -25,6 +25,7 @@ import { bus, EventNames, type BusEvent } from '../../src/core/event-bus.js';
 import { WALNUT_HOME } from '../../src/constants.js';
 import { enqueueMessage, getQueue, markProcessing, resetCache } from '../../src/core/session-message-queue.js';
 import type { QueuedMessage } from '../../src/core/session-message-queue.js';
+import { endKeptWork } from '../helpers/end-kept-work.js';
 
 type Access = {
   settleResumeFailure: (sid: string, msgs: QueuedMessage[], err: Error) => void;
@@ -60,6 +61,7 @@ async function armedClock(sid: string, delayMs: number, settle: () => Promise<vo
 const named = (name: string) => events.filter((e) => e.name === name);
 
 beforeEach(async () => {
+  await endKeptWork();
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
   await fsp.mkdir(WALNUT_HOME, { recursive: true });
   resetCache();
@@ -70,6 +72,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await endKeptWork();
   for (const e of access().slowHostRetries.values()) if (e.timer) clearTimeout(e.timer);
   vi.useRealTimers();
   bus.clear();

@@ -43,6 +43,7 @@ import { onLinesReclaimed, resetLineConsumption } from '../../src/providers/line
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { warmColdResume } from '../helpers/cold-resume-warm-up.js'
 import { runnerQuiet } from '../helpers/runner-quiet.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const SID = '10000000-0000-4000-8000-000000000c05'
 
@@ -107,6 +108,7 @@ async function setUp(): Promise<void> {
 }
 
 async function tearDown(): Promise<void> {
+  await endKeptWork()
   h.make = null
   bus.clear()
   resetLineConsumption()

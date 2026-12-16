@@ -35,6 +35,7 @@ import { enqueueMessage, getQueue, resetCache } from '../../src/core/session-mes
 import { mutateStore } from '../../src/core/session-queue-store.js'
 import { resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const SID = '10000000-0000-4000-8000-000000000c03'
 
@@ -87,6 +88,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   bus.clear()
   resetLineConsumption()
   resetCache()

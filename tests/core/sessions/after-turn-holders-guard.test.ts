@@ -34,12 +34,14 @@ import { _resetJudgeOfForTesting, forgetHostJudged, noteHostJudged } from '../..
 import {
   AFTER_TURN_REASON, holdsForRunningTurn, releaseAfterTurn, startQueueAfterTurn, stopQueueAfterTurn, sweepAfterTurnHolds,
 } from '../../../src/core/sessions/queue-after-turn.js'
+import { endKeptWork } from '../../helpers/end-kept-work.js'
 
 const running = new Set<string>()
 const backgroundOnly = new Set<string>()
 let sends: string[] = []
 
 beforeEach(async () => {
+  await endKeptWork()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   resetCache()
@@ -55,6 +57,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   stopQueueAfterTurn()
   bus.unsubscribe('test-holders-sends')
   vi.restoreAllMocks()

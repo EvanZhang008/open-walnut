@@ -41,6 +41,7 @@ import { resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { resetLineCarriesForTesting } from '../../src/providers/batch-uuid.js'
 import { bus, EventNames, type BusEvent } from '../../src/core/event-bus.js'
 import { warmColdResume } from '../helpers/cold-resume-warm-up.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const ROOT = join(__dirname, '..', '..')
 let seq = 0
@@ -90,6 +91,7 @@ async function setUp(): Promise<void> {
 }
 
 async function tearDown(): Promise<void> {
+  await endKeptWork()
   h.make = null
   bus.clear()
   resetCache()

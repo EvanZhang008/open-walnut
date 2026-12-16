@@ -20,6 +20,7 @@ import { bus, EventNames } from '../../src/core/event-bus.js'
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
 import { HELD_NOTE, QUIET_NOTE } from '../../src/providers/readback-guard-hook.js'
 import { replyLanguageStopReason } from '../../src/core/sessions/reply-language-stop.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const SID = '94876682-adb2-4c98-88aa-6e42d497901b'
 const MSG = 'msg_bdrk_heldreply0001'
@@ -53,12 +54,14 @@ function start(task: string): { session: ClaudeCodeSession; held: Array<Record<s
 }
 
 beforeEach(async () => {
+  await endKeptWork()
   bus.clear()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(SESSION_STREAMS_DIR, { recursive: true })
 })
 
 afterEach(async () => {
+  await endKeptWork()
   bus.clear()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})
 })

@@ -76,6 +76,7 @@ import type { BusEvent } from '../../src/core/event-bus.js'
 import { closeDb } from '../../src/core/session-db.js'
 import { _resetSessionTrackerForTesting } from '../../src/core/session-tracker.js'
 import { WALNUT_HOME, SESSION_STREAMS_DIR, TASKS_FILE } from '../../src/constants.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 // ── JSONL builders (exact production line shapes) ──
 function initLine(sessionId: string): string {
@@ -146,6 +147,7 @@ async function settle(): Promise<void> {
 }
 
 beforeEach(async () => {
+  await endKeptWork()
   bus.clear()
   liveSession = undefined
   liveSid = null
@@ -161,6 +163,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   vi.restoreAllMocks()
   bus.clear()
   closeDb()

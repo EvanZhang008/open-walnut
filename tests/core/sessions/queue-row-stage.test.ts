@@ -30,6 +30,7 @@ import { NO_LINE_WORDS, QUEUE_STAGES, queueRowFacts, queueRowView, queueImageUrl
 import { composeHinted } from '../../../src/core/hints/hint-format.js'
 import { withImagePaths } from '../../../src/core/sessions/cloud-images.js'
 import { withFilePaths } from '../../../src/core/sessions/session-uploads.js'
+import { endKeptWork } from '../../helpers/end-kept-work.js'
 
 const SID = '10000000-0000-4000-8000-000000000c01'
 
@@ -86,6 +87,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   bus.clear()
   resetLineConsumption()
   resetCache()

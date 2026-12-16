@@ -26,6 +26,7 @@ import { enqueueMessage, getQueue, resetCache } from '../../src/core/session-mes
 import { resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { bus } from '../../src/core/event-bus.js'
 import { runnerQuiet, trackSession, endStallTimers } from '../helpers/runner-quiet.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 let seq = 0
 
@@ -86,6 +87,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   endStallTimers()
   bus.clear()
   resetCache()

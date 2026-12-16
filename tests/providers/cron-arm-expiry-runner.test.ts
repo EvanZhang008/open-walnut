@@ -21,6 +21,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { ClaudeCodeSession, SessionRunner } from '../../src/providers/claude-code-session.js'
 import { bus } from '../../src/core/event-bus.js'
 import { WALNUT_HOME } from '../../src/constants.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 import { createSessionRecord, getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { daemonStreamPath } from '../../src/core/session-reconcile.js'
 import { assembleSnapshot, foldLines } from '../../src/providers/daemon-fold.js'
@@ -254,8 +255,8 @@ describe('the attach after a restart', () => {
   let daemon: MockDaemon
   beforeAll(async () => { daemon = await createMockDaemon() })
   afterAll(async () => { await daemon.stop().catch(() => {}) })
-  beforeEach(async () => { await fsp.rm(WALNUT_HOME, { recursive: true, force: true }) })
-  afterEach(async () => { await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {}) })
+  beforeEach(async () => { await endKeptWork(); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }) })
+  afterEach(async () => { await endKeptWork(); await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {}) })
 
   async function attachWithStream(sid: string, lines: string[]): Promise<ClaudeCodeSession> {
     const file = daemonStreamPath(sid, null)

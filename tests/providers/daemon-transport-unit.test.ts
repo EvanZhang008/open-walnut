@@ -24,13 +24,16 @@ import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { SendHeldError } from '../../src/providers/delivery-failure.js'
 import type { SessionManager } from '../../src/providers/session-manager.js'
 import type { SshTarget } from '../../src/providers/session-io.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 beforeEach(async () => {
+  await endKeptWork()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(SESSION_STREAMS_DIR, { recursive: true })
 })
 
 afterEach(async () => {
+  await endKeptWork()
   await new Promise((r) => setTimeout(r, 100))
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})
 })

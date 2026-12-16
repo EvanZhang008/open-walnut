@@ -62,6 +62,7 @@ afterAll(async () => { await daemon.stop() })
 let results = 0
 let restoreGap = 0
 beforeEach(async () => {
+  await endKeptWork()
   bus.clear()
   daemon.clearCommandHistory()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -82,6 +83,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   ClaudeCodeSession.TURN_END_MOUNT_GAP_MS = restoreGap
   delete process.env.MOCK_CLAUDE_MCP_INIT_TOOLS
   delete process.env.MOCK_CLAUDE_INIT_EVERY_TURN
@@ -97,6 +99,7 @@ afterEach(async () => {
 
 import { readToolErrors } from '../../src/core/usage-watch/store.js'
 import { flushUsage } from '../../src/core/usage-watch/record.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 function gone(): { sid: string; code: string }[] {
   flushUsage()

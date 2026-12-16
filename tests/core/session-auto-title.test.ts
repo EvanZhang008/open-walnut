@@ -38,6 +38,7 @@ import { sessionAutoTitleHook, sessionAutoTitleTurnCompleteHook, autoTitleFromOb
 import { defaultSessionTaskTitle } from '../../src/core/sessions/quick-start.js';
 import type { OnMessageSendPayload } from '../../src/core/session-hooks/types.js';
 import type { Task } from '../../src/core/types.js';
+import { endKeptWork } from '../helpers/end-kept-work.js';
 
 const CWD = '/tmp/demo-project';
 const PLACEHOLDER = defaultSessionTaskTitle(CWD); // "Session: demo-project"
@@ -85,6 +86,7 @@ function payloadFor(sid: string, task: Task, message: string, source = 'ui'): On
 }
 
 beforeEach(async () => {
+  await endKeptWork();
   await fs.rm(WALNUT_HOME, { recursive: true, force: true });
   resetTaskManager();
   __resetAutoTitleState(10); // shrink the in-dispatch retry pause for tests
@@ -93,6 +95,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await endKeptWork();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const map = (sessionRunner as any).sessions as Map<string, unknown>;
   for (const key of [...map.keys()]) if (String(key).startsWith('auto-title-sid-')) map.delete(key);

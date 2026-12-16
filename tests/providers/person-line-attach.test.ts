@@ -33,6 +33,7 @@ import { updateConfig } from '../../src/core/config-manager.js'
 import { PERSON_LINE_GRACE_MS } from '../../src/providers/person-line-wait.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import type { SessionRecord } from '../../src/core/types.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, 'mock-claude.mjs')
 const streams = fs.mkdtempSync(path.join(os.tmpdir(), 'person-line-attach-'))
@@ -50,6 +51,7 @@ afterAll(async () => {
   await fsp.rm(streams, { recursive: true, force: true })
 })
 beforeEach(async () => {
+  await endKeptWork()
   bus.clear()
   resetCache()
   resetLineConsumption()
@@ -58,6 +60,7 @@ beforeEach(async () => {
   await updateConfig({ experimental: { person_line_backgrounds_tool: true } } as never)
 })
 afterEach(async () => {
+  await endKeptWork()
   vi.restoreAllMocks()
   bus.clear()
   resetCache()

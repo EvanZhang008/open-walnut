@@ -23,11 +23,13 @@ import { resetCache as resetQueueCache } from '../../src/core/session-message-qu
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js';
 import { liveActivityForTask, resetLiveActivity } from '../../src/core/sessions/live-activity-registry.js';
 import type { LiveActivity } from '../../src/core/live-activity.js';
+import { endKeptWork } from '../helpers/end-kept-work.js';
 
 const MOCK_CLI = path.resolve(import.meta.dirname, 'mock-claude.mjs');
 let daemon: MockDaemon;
 
 beforeEach(async () => {
+  await endKeptWork();
   bus.clear();
   resetQueueCache();
   resetLiveActivity();
@@ -38,6 +40,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await endKeptWork();
   bus.clear();
   resetLiveActivity();
   await new Promise((r) => setTimeout(r, 200));

@@ -23,6 +23,7 @@ import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, getProjectMetadata, setProjectMetadata, updateTask } from '../../src/core/task-manager.js'
 import { updateConfig } from '../../src/core/config-manager.js'
 import { ProjectSettingsError } from '../../src/core/sessions/project-launch-defaults.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, 'mock-claude.mjs')
 let daemon: MockDaemon
@@ -59,6 +60,7 @@ beforeAll(async () => {
   await fsp.mkdir(SESSION_STREAMS_DIR, { recursive: true })
 })
 afterAll(async () => {
+  await endKeptWork()
   await daemon.stop()
   bus.clear()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})

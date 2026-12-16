@@ -40,8 +40,10 @@ import {
 } from '../../src/providers/claude-code-session.js';
 import { AcpSession } from '../../src/providers/acp-session.js';
 import { bus } from '../../src/core/event-bus.js';
+import { endKeptWork } from '../helpers/end-kept-work.js';
 
 beforeEach(async () => {
+  await endKeptWork();
   _resetForTesting();
   _resetSessionTrackerForTesting();
   resetCache();
@@ -51,6 +53,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await endKeptWork();
   vi.restoreAllMocks();
   const singleton = sessionRunner as unknown as {
     acpSessions: Map<string, unknown>;

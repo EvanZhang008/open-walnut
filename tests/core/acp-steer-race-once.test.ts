@@ -20,8 +20,10 @@ import { _resetForTesting } from '../../src/core/task-manager.js'
 import { _resetSessionTrackerForTesting } from '../../src/core/session-tracker.js'
 import { SessionRunner } from '../../src/providers/claude-code-session.js'
 import { AcpSession } from '../../src/providers/acp-session.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 beforeEach(async () => {
+  await endKeptWork()
   _resetForTesting()
   _resetSessionTrackerForTesting()
   resetCache()
@@ -30,6 +32,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   vi.restoreAllMocks()
   resetCache()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})

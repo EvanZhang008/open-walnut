@@ -112,6 +112,7 @@ import { assembleSnapshot, foldLines } from '../../src/providers/daemon-fold.js'
 import { _resetUserAwayForTest } from '../../src/core/org/user-away.js';
 import { log } from '../../src/logging/index.js';
 import { WALNUT_HOME } from '../../src/constants.js';
+import { endKeptWork } from '../helpers/end-kept-work.js';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -179,6 +180,7 @@ const reasons = (sid: string) => info.mock.calls
   .map((c) => (c[1] as { reason: string }).reason);
 
 beforeEach(async () => {
+  await endKeptWork();
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
   await fsp.mkdir(WALNUT_HOME, { recursive: true });
   managers.clear();
@@ -196,6 +198,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await endKeptWork();
   vi.restoreAllMocks();
   for (const sid of seeded) {
     try { await updateSessionRecord(sid, { archived: true, process_status: 'error', pid: undefined }); } catch { /* torn down */ }

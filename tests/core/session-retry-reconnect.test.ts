@@ -79,6 +79,7 @@ import { fateOf } from '../../src/core/relay-fates.js'
 import { mutateStore, readQueueFileFresh } from '../../src/core/session-queue-store.js'
 import { repairCancelledTaken } from '../../src/core/session-queue-lines.js'
 import { sessionStops } from '../../src/core/sessions/session-stop.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 /** Every SESSION_SEND / SESSION_START the retry emits (a turn can only start
  *  through one of these two). */
@@ -93,6 +94,7 @@ function captureLaunchEvents(): { events: BusEvent[]; stop: () => void } {
 }
 
 beforeEach(async () => {
+  await endKeptWork()
   closeDb()
   _resetSessionTrackerForTesting()
   bus.clear()
@@ -106,6 +108,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   vi.restoreAllMocks()
   resetCache()
   resetLineConsumption()

@@ -15,14 +15,17 @@ import { SessionRunner } from '../../src/providers/claude-code-session.js';
 import { WALNUT_HOME } from '../../src/constants.js';
 import { enqueueMessage, getQueue, resetCache } from '../../src/core/session-message-queue.js';
 import { setBootMode } from '../../src/core/boot-policy.js';
+import { endKeptWork } from '../helpers/end-kept-work.js';
 
 beforeEach(async () => {
+  await endKeptWork();
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
   await fsp.mkdir(WALNUT_HOME, { recursive: true });
   resetCache();
 });
 
 afterEach(async () => {
+  await endKeptWork();
   setBootMode('normal');
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {});
 });

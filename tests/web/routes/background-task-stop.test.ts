@@ -27,6 +27,7 @@ import { addTask } from '../../../src/core/task-manager.js'
 import { createSessionRecord } from '../../../src/core/session-tracker.js'
 import { ClaudeCodeSession, sessionRunner } from '../../../src/providers/claude-code-session.js'
 import { handleSessionControlRelay } from '../../../src/core/sessions/session-controls.js'
+import { endKeptWork } from '../../helpers/end-kept-work.js'
 
 let server: HttpServer
 let port: number
@@ -80,6 +81,7 @@ function stop(sid: string, taskId: string): Promise<Response> {
 }
 
 beforeAll(async () => {
+  await endKeptWork()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   server = await startServer({ port: 0, dev: true })
@@ -89,6 +91,7 @@ beforeAll(async () => {
 }, 30_000)
 
 afterAll(async () => {
+  await endKeptWork()
   ;(sessionRunner as unknown as { sessions: Map<string, ClaudeCodeSession> }).sessions.clear()
   await stopServer()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})

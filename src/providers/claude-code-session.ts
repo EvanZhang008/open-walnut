@@ -65,7 +65,7 @@ import { SILENT_SYSTEM_SUBTYPES, systemEventView } from '../core/stream/system-e
 import { isProcessAliveAsync } from '../utils/process.js'
 import { SESSION_STREAMS_DIR, CLAUDE_HOME, CLOUD_MODE, WALNUT_HOME } from '../constants.js'
 import { log } from '../logging/index.js'
-import { callThrough, sessionPort, type SessionQueuePort } from '../core/sessions/session-port.js'
+import { callThrough, sessionPort, type SessionQueuePort, type SessionTrackerPort } from '../core/sessions/session-port.js'
 
 // The message queue's functions, through the session port (core/sessions/session-port.ts).
 /** The stream line a session is handling, kept across what its handling awaits or schedules (ClaudeCodeSession.readOffset). */
@@ -365,6 +365,19 @@ export function acpStartOf(
 async function acpTaskOf(taskId: string | undefined): Promise<{ walnut_agent?: boolean } | null> {
   if (!taskId) return null
   return sessionPort().tasks.loadTaskManager().then(({ getTask }) => getTask(taskId)).catch(() => null)
+}
+
+/**
+ * Session record work a session starts and nobody awaits (a field saved off its stream: the
+ * lifecycle pid, a turn's speed, a cleared pid), kept running until it settles (src/lib/kept-work.ts)
+ * so a test's end waits it out before its store goes. `work` returns its write, so the kept promise
+ * ends with it. 2026-12-16: saveLifecyclePid's write, set off by a `started` frame, loaded the
+ * tracker after its test ended and opened sessions.sqlite as user-line-marker-rows.test.ts's
+ * teardown removed it ("disk I/O error"). Guard: host-run-work-teardown-guard.test.ts.
+ */
+const trackerWork = keptWork('sessionTracker')
+function trackerLater<T>(work: (tracker: SessionTrackerPort) => T | PromiseLike<T>): Promise<T> {
+  return keepRunning(trackerWork, sessionPort().records.loadTracker().then(work))
 }
 
 // ── JSONL types from `claude -p --output-format stream-json --verbose` ──
@@ -1388,7 +1401,7 @@ export class ClaudeCodeSession {
       sessionId, taskId: this.taskId, requestId,
       toolName: pending?.request.tool_name, allowed: false, cancelled: true,
     }, ['*'], { source: 'session-runner' })
-    sessionPort().records.loadTracker().then(async ({ getSessionByClaudeId, updateSessionRecord }) => {
+    trackerLater(async ({ getSessionByClaudeId, updateSessionRecord }) => {
       const record = await getSessionByClaudeId(sessionId)
       if (record?.pendingPermission?.requestId === requestId) {
         await updateSessionRecord(sessionId, { pendingPermission: undefined })
@@ -1537,7 +1550,7 @@ export class ClaudeCodeSession {
     if (!sid) return
     const speed = this._speed.snapshot(Date.now())
     if (!speed.final) return
-    void sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+    void trackerLater(({ updateSessionRecord }) =>
       updateSessionRecord(sid, { lastTurnSpeed: speed }),
     ).catch((err) => log.session.warn('turn speed lane final not persisted', {
       sessionId: sid, taskId: this.taskId, error: err instanceof Error ? err.message : String(err),
@@ -1642,7 +1655,7 @@ export class ClaudeCodeSession {
     this.emitTurnSpeed(true)
     const sid = this.claudeSessionId
     if (sid) {
-      sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+      trackerLater(({ updateSessionRecord }) =>
         updateSessionRecord(sid, { lastTurnSpeed: speed }),
       ).catch(() => {})
     }
@@ -1680,7 +1693,7 @@ export class ClaudeCodeSession {
     this._consumedOffset = v
     if (this.claudeSessionId) {
       const sid = this.claudeSessionId
-      sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+      trackerLater(({ updateSessionRecord }) =>
         updateSessionRecord(sid, { consumedOffset: v }),
       ).catch(() => {})
     }
@@ -2317,8 +2330,8 @@ export class ClaudeCodeSession {
       // un-verifiable and the health monitor rewrites it every tick — the orphan
       // dead-pool write-amp stall).
       if (persist && sid) {
-        sessionPort().records.loadTracker().then(({ updateSessionRecord }) => {
-          updateSessionRecord(sid, {
+        trackerLater(({ updateSessionRecord }) => {
+          return updateSessionRecord(sid, {
             process_status: 'running',
             activity: undefined,
             last_status_change: new Date().toISOString(),
@@ -2426,7 +2439,7 @@ export class ClaudeCodeSession {
     if (v !== undefined && v < Number.MAX_SAFE_INTEGER) {
       this._followupSaidV = v
       // Kept on the record beside the consumed watermark, so a runner after a restart says it no more (review round 2, S1).
-      sessionPort().records.loadTracker().then(({ updateSessionRecord }) => updateSessionRecord(sid, { followupSaidV: v })).catch(() => {})
+      trackerLater(({ updateSessionRecord }) => updateSessionRecord(sid, { followupSaidV: v })).catch(() => {})
     }
     log.session.info(`${kind} result: its turn end said with its words`, { sessionId: sid, taskId: this.taskId, chars: text.length, ...(withheld ? { withheld: true } : {}) })
     bus.emit(EventNames.SESSION_TURN_SETTLED, {
@@ -2857,7 +2870,7 @@ export class ClaudeCodeSession {
     if (delta > 0 && this.claudeSessionId && this.pid !== null) {
       const sid = this.claudeSessionId
       const patch = { costWatermark: this._costWatermark.value, costWatermarkPid: this.pid }
-      sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+      trackerLater(({ updateSessionRecord }) =>
         updateSessionRecord(sid, patch),
       ).catch(() => {})
     }
@@ -3397,7 +3410,7 @@ export class ClaudeCodeSession {
       this._autoDenialSeen = null
       this._autoNoCheckInSession = false
     }
-    sessionPort().records.loadTracker().then(({ updateSessionRecord }) => {
+    trackerLater(({ updateSessionRecord }) => {
       if (turn !== this._turnSeq || this._mode !== 'auto') return
       return updateSessionRecord(sid, { autoPermissionDenial })
     })
@@ -4259,7 +4272,7 @@ export class ClaudeCodeSession {
 
       // Persist outputFile + PID for resume recovery
       if (isResume && resumeSessionId) {
-        sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+        trackerLater(({ updateSessionRecord }) =>
           updateSessionRecord(resumeSessionId, {
             outputFile: this._outputFile ?? undefined,
             pid: this.pid ?? undefined,
@@ -5234,7 +5247,7 @@ export class ClaudeCodeSession {
           }, ['*'], { source: 'session-runner' })
         }
         if (record.pendingPermission && record.pendingPermission.requestId !== authoritativeReqId) {
-          sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+          trackerLater(({ updateSessionRecord }) =>
             updateSessionRecord(record.claudeSessionId, { pendingPermission: undefined }),
           ).catch(() => {})
         }
@@ -5255,7 +5268,7 @@ export class ClaudeCodeSession {
           // and the doctor's category-B exemption missed the session. The
           // daemon vouches for this request, so the record copy is authoritative.
           if (record.pendingPermission?.requestId !== pc.reqId) {
-            sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+            trackerLater(({ updateSessionRecord }) =>
               updateSessionRecord(record.claudeSessionId, {
                 pendingPermission: {
                   ...pendingPermissionRecordFields(pc.reqId, { ...pcReq, subtype: pcReq.subtype ?? 'can_use_tool' }),
@@ -5846,8 +5859,8 @@ export class ClaudeCodeSession {
     // to the daemon liveness check. This is the upstream fix that stops the pool
     // from refilling after the batch drain cleans it.
     if (this.claudeSessionId) {
-      sessionPort().records.loadTracker().then(({ updateSessionRecord }) => {
-        updateSessionRecord(this.claudeSessionId!, {
+      trackerLater(({ updateSessionRecord }) => {
+        return updateSessionRecord(this.claudeSessionId!, {
           ...(this.pid != null ? { pid: this.pid } : {}),
           ...(this._host ? { host: this._host } : {}),
           // Persist outputFile on every FIFO write, not just the resume path.
@@ -6063,8 +6076,7 @@ export class ClaudeCodeSession {
       const clearKnown = this._clearStartRefusedAtInit
       this._clearStartRefusedAtInit = false
       const sid = this.claudeSessionId
-      if (sid) void sessionPort().records.loadTracker()
-        .then(async ({ getSessionByClaudeId, updateSessionRecord }) => {
+      if (sid) void trackerLater(async ({ getSessionByClaudeId, updateSessionRecord }) => {
           if (!clearKnown && !(await getSessionByClaudeId(sid))?.startRefused) return
           await updateSessionRecord(sid, { startRefused: undefined })
         })
@@ -6098,8 +6110,7 @@ export class ClaudeCodeSession {
     const pid = this.pid
     if (!sid || !pid || this._lifecyclePidSaved === pid) return
     this._lifecyclePidSaved = pid
-    sessionPort().records.loadTracker()
-      .then(({ updateSessionRecord }) => updateSessionRecord(sid, { lineLifecyclePid: pid }))
+    trackerLater(({ updateSessionRecord }) => updateSessionRecord(sid, { lineLifecyclePid: pid }))
       .catch(() => { if (this._lifecyclePidSaved === pid) this._lifecyclePidSaved = null })
   }
 
@@ -6913,8 +6924,7 @@ export class ClaudeCodeSession {
     this._queuedFramesFrom = pid
     const sid = this.claudeSessionId
     if (sid) {
-      sessionPort().records.loadTracker()
-        .then(({ updateSessionRecord }) => updateSessionRecord(sid, { lineQueuedPid: pid }))
+      trackerLater(({ updateSessionRecord }) => updateSessionRecord(sid, { lineQueuedPid: pid }))
         .catch(() => {})
     }
     this.armUnwatchedLines()
@@ -7487,7 +7497,7 @@ export class ClaudeCodeSession {
     this.emitStatusChanged('NEED_ACTION', undefined, { status_reason: 'user_stopped', status_changed_by: 'user' })
     const sid = this.claudeSessionId
     if (sid) {
-      sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+      trackerLater(({ updateSessionRecord }) =>
         updateSessionRecord(sid, { pid: undefined, pendingPermission: undefined }),
       ).catch(() => {})
     }
@@ -7748,7 +7758,7 @@ export class ClaudeCodeSession {
         if (conversationLost && this.claudeSessionId) {
           const sid = this.claudeSessionId
           const hint = `Remote JSONL missing (cwd=${this._cwd ?? 'unknown'}, host=${this._host ?? 'local'})`
-          sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+          trackerLater(({ updateSessionRecord }) =>
             updateSessionRecord(sid, {
               archived: true,
               archive_reason: 'remote_conversation_lost',
@@ -7827,7 +7837,7 @@ export class ClaudeCodeSession {
       this._activity = undefined
       this.emitStatusChanged('NEED_ACTION')
       const sid = this.claudeSessionId
-      sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+      trackerLater(({ updateSessionRecord }) =>
         updateSessionRecord(sid, { pid: undefined, pendingPermission: undefined }),
       ).catch((err) => {
         log.session.warn('failed to clear PID/pendingPermission after death between turns', { sessionId: sid, error: String(err) })
@@ -7866,7 +7876,7 @@ export class ClaudeCodeSession {
     }
     this._activity = undefined
     const sid = this.claudeSessionId
-    if (sid) void sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+    if (sid) void trackerLater(({ updateSessionRecord }) =>
       updateSessionRecord(sid, { pid: undefined }),
     ).catch(() => {})
     this.stopLivenessMonitor()
@@ -7917,7 +7927,7 @@ export class ClaudeCodeSession {
       })
       if (this.claudeSessionId) {
         const sid = this.claudeSessionId
-        sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+        trackerLater(({ updateSessionRecord }) =>
           updateSessionRecord(sid, {
             process_status: 'stopped',
             status_reason: 'expected_teardown',
@@ -8038,7 +8048,7 @@ export class ClaudeCodeSession {
     // mode — an archive folded into it silently never lands.
     if (this.claudeSessionId) {
       const sid = this.claudeSessionId
-      sessionPort().records.loadTracker().then(async ({ updateSessionRecord }) => {
+      trackerLater(async ({ updateSessionRecord }) => {
         if (conversationLost) {
           await updateSessionRecord(sid, {
             archived: true,
@@ -8742,7 +8752,7 @@ export class ClaudeCodeSession {
           // This turn's own Walnut tools: a turn that starts without them is counted and mended now.
           if (status.walnut && status.walnut !== 'blocked' && !this._isHistoryLine()) this.checkTurnWalnutTools(sys)
           if (this.claudeSessionId) {
-            sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+            trackerLater(({ updateSessionRecord }) =>
               updateSessionRecord(this.claudeSessionId!, { mcpMountStatus: status }).catch(() => {}),
             ).catch(() => {})
           }
@@ -8764,7 +8774,7 @@ export class ClaudeCodeSession {
             const oldMode = this._mode
             this._mode = mapped
             if (this.claudeSessionId) {
-              sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+              trackerLater(({ updateSessionRecord }) =>
                 updateSessionRecord(this.claudeSessionId!, { mode: mapped, ...(mapped !== 'auto' ? { autoPermissionDenial: null } : {}) }).catch(() => {}),
               )
             }
@@ -9692,7 +9702,7 @@ export class ClaudeCodeSession {
 
               // Persist planCompleted + planFile immediately so the flag survives crashes/restarts.
               if (this.claudeSessionId) {
-                sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+                trackerLater(({ updateSessionRecord }) =>
                   updateSessionRecord(this.claudeSessionId!, { planCompleted: true, planFile: this.planFile ?? undefined })
                     .catch(() => {}),
                 )
@@ -10318,7 +10328,7 @@ export class ClaudeCodeSession {
           log.session.warn('conversation lost — auto-archiving session', {
             sessionId: sid, taskId: this.taskId, host: this._host, cwd: this._cwd,
           })
-          sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+          trackerLater(({ updateSessionRecord }) =>
             updateSessionRecord(sid, {
               archived: true,
               archive_reason: 'remote_conversation_lost',
@@ -10434,7 +10444,7 @@ export class ClaudeCodeSession {
           this.pid = null
           if (this.claudeSessionId) {
             const sid = this.claudeSessionId
-            sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+            trackerLater(({ updateSessionRecord }) =>
               updateSessionRecord(sid, { pid: undefined }),
             ).catch(() => {})
           }
@@ -10461,7 +10471,7 @@ export class ClaudeCodeSession {
           // Clear PID + pendingPermission from record to prevent stale state on future reuse
           if (this.claudeSessionId) {
             const sid = this.claudeSessionId
-            sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+            trackerLater(({ updateSessionRecord }) =>
               updateSessionRecord(sid, { pid: undefined, pendingPermission: undefined }),
             ).catch((err) => {
               log.session.warn('failed to clear PID/pendingPermission on process exit', { sessionId: sid, error: String(err) })
@@ -10775,7 +10785,7 @@ export class ClaudeCodeSession {
                 // Sentinel already in _pendingPermissionRequests; start re-emit timer.
                 this._startPermissionReEmitTimer(request_id, request)
                 if (this.claudeSessionId) {
-                  sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+                  trackerLater(({ updateSessionRecord }) =>
                     updateSessionRecord(this.claudeSessionId!, {
                       pendingPermission: { ...pendingPermissionRecordFields(request_id, request), receivedAt: new Date().toISOString() },
                     }),
@@ -12110,7 +12120,7 @@ export class ClaudeCodeSession {
         // init records the real one.
         const sid = this.claudeSessionId
         if (sid) {
-          void sessionPort().records.loadTracker().then(async ({ getSessionByClaudeId, updateSessionRecord }) => {
+          void trackerLater(async ({ getSessionByClaudeId, updateSessionRecord }) => {
             const record = await getSessionByClaudeId(sid)
             const was = record?.mcpMountStatus?.walnut
             if (was && was !== 'blocked') return
@@ -12658,8 +12668,7 @@ export class ClaudeCodeSession {
         this._cliRawContextWindow = win
         const sid = this.claudeSessionId
         if (sid) {
-          void sessionPort().records.loadTracker()
-            .then(({ updateSessionRecord }) => updateSessionRecord(sid, {
+          void trackerLater(({ updateSessionRecord }) => updateSessionRecord(sid, {
               modelMaxWindow: win, modelMaxWindowSource: 'cli-model-usage', modelMaxWindowModel: this._initModel ?? this._model ?? key,
             }))
             .catch(() => {})
@@ -12746,8 +12755,7 @@ export class ClaudeCodeSession {
       const windowSource = this.resolvedContextWindow()?.source
       // Persist the numbers: a page loaded LATER missed this event, and then
       // only the record can turn history tokens into a percentage.
-      void sessionPort().records.loadTracker()
-        .then(({ updateSessionRecord }) => updateSessionRecord(sid, {
+      void trackerLater(({ updateSessionRecord }) => updateSessionRecord(sid, {
           modelMaxWindow: windowSize,
           modelMaxWindowSource: windowSource,
           ...(this._initModel ?? this._model ? { modelMaxWindowModel: this._initModel ?? this._model } : {}),
@@ -13109,7 +13117,7 @@ export class ClaudeCodeSession {
       }
     }
     if (this.claudeSessionId) {
-      sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+      trackerLater(({ updateSessionRecord }) =>
         updateSessionRecord(this.claudeSessionId!, { pendingPermission: undefined }),
       ).catch(() => {})
     }
@@ -13193,7 +13201,7 @@ export class ClaudeCodeSession {
     // Layer 2: Persist to session record on disk — survives server crashes.
     // Best-effort: don't block the event handler on disk I/O.
     if (this.claudeSessionId) {
-      sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+      trackerLater(({ updateSessionRecord }) =>
         updateSessionRecord(this.claudeSessionId!, {
           pendingPermission: { ...pendingPermissionRecordFields(request_id, request), receivedAt: new Date().toISOString() },
         }),
@@ -13234,8 +13242,7 @@ export class ClaudeCodeSession {
       // permissions, so settle them as denied instead of re-asking forever.
       // Covers any archive path that forgets to call forceSettlePermissionRequests.
       if (this.claudeSessionId) {
-        sessionPort().records.loadTracker()
-          .then(({ getSessionByClaudeId }) => getSessionByClaudeId(this.claudeSessionId!))
+        trackerLater(({ getSessionByClaudeId }) => getSessionByClaudeId(this.claudeSessionId!))
           .then(record => {
             if (record?.archived && this._pendingPermissionRequests.has(requestId)) {
               log.session.info('permission re-emit: session archived — force-settling instead of re-asking', {
@@ -14284,8 +14291,8 @@ export class SessionRunner {
             const liveStatus = acpSession ? 'idle' : (cliSession?.processStatus ?? 'stopped')
             const status = isError && !(workContinues && liveStatus === 'running') ? 'error' : liveStatus
 
-            sessionPort().records.loadTracker().then(({ updateSessionRecord }) => {
-              updateSessionRecord(sessionId, {
+            trackerLater(({ updateSessionRecord }) => {
+              return updateSessionRecord(sessionId, {
                 process_status: status,
                 ...(status === 'error' && cliSession?.hasPipe && cliSession.processPid ? { pid: cliSession.processPid } : {}),
                 errorMessage: status === 'error' ? errorMessage : undefined,
@@ -14300,13 +14307,13 @@ export class SessionRunner {
                 if ((rec.process_status === 'stopped' || rec.process_status === 'error') && rec.taskId) {
                   // A turn Walnut continues by itself keeps its task's session when its reason keeps the
                   // phase (sessions/turn-run.ts: a wait, a death restart recovery starts again, a switch).
-                  import('../core/sessions/turn-run.js').then(async ({ turnEndKeepsPhase }) => {
+                  return import('../core/sessions/turn-run.js').then(async ({ turnEndKeepsPhase }) => {
                     const kept = await turnEndKeepsPhase(result
                       ? { ...result, event: 'result', sessionId, isError: rec.process_status === 'error' || result.isError === true, record: rec }
                       : { ...eventData<'session:error'>(event), event: 'error', sessionId, isError: true, result: errorMessage, record: rec })
                     if (kept) return
                     const { clearSessionSlot } = await sessionPort().tasks.loadTaskManager()
-                    clearSessionSlot(rec.taskId!, sessionId).catch(() => {})
+                    await clearSessionSlot(rec.taskId!, sessionId).catch(() => {})
                   }).catch(() => {})
                 }
               }).catch(() => {})
@@ -18243,7 +18250,7 @@ export class SessionRunner {
             // turn and keep "working" on screen with none (same rule as Retry).
             // Written before the restart returns, so it can never land after the
             // queued message the caller sends next has made the session Running.
-            sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
+            trackerLater(({ updateSessionRecord }) =>
               updateSessionRecord(sessionId, { process_status: 'idle', activity: undefined, errorMessage: undefined, status_reason: 'restart_reinitialize', status_changed_by: by } as Record<string, unknown>))
               .catch(() => {})
               .finally(() => resolve())

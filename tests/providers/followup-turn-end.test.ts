@@ -21,6 +21,7 @@ import type { BusEvent } from '../../src/core/event-bus.js'
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { SESSION_COLUMNS } from '../../src/core/session-db.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000f011'
 const LINE = '<walnut-card thread="th-0000000000f1" state="answered"/>'
@@ -48,6 +49,7 @@ const feedAt = (s: ClaudeCodeSession, lines: Array<[number, string]>) => { for (
 
 let ends: Array<{ name: string; data: Record<string, unknown> }> = []
 beforeEach(async () => {
+  await endKeptWork()
   bus.clear()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(SESSION_STREAMS_DIR, { recursive: true })
@@ -57,6 +59,7 @@ beforeEach(async () => {
   }, { global: true })
 })
 afterEach(async () => {
+  await endKeptWork()
   bus.clear()
   await new Promise((r) => setImmediate(r))
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})

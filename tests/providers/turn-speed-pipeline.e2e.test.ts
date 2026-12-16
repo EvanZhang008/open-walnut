@@ -28,6 +28,7 @@ import { resetCache as resetQueueCache } from '../../src/core/session-message-qu
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js';
 import type { SessionTurnSpeed } from '../../src/core/types.js';
 import { tokensPerSecond } from '../../src/core/sessions/turn-speed.js';
+import { endKeptWork } from '../helpers/end-kept-work.js';
 
 const MOCK_CLI = path.resolve(import.meta.dirname, 'mock-claude.mjs');
 
@@ -75,6 +76,7 @@ function waitForResult(c: Collected, timeoutMs = 20_000): Promise<void> {
 }
 
 beforeEach(async () => {
+  await endKeptWork();
   bus.clear();
   resetQueueCache();
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
@@ -84,6 +86,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await endKeptWork();
   bus.clear();
   await new Promise((r) => setTimeout(r, 200));
   await daemon.stop().catch(() => {});

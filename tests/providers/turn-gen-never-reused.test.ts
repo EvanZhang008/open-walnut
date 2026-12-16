@@ -36,6 +36,7 @@ import type { BusEvent } from '../../src/core/event-bus.js'
 import { closeDb } from '../../src/core/session-db.js'
 import { _resetSessionTrackerForTesting, createSessionRecord } from '../../src/core/session-tracker.js'
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const SID = '50000000-0000-4000-8000-0000000000c1'
 
@@ -112,6 +113,7 @@ async function resume(session: Internals, message: string): Promise<void> {
 }
 
 beforeEach(async () => {
+  await endKeptWork()
   bus.clear()
   closeDb()
   _resetSessionTrackerForTesting()
@@ -121,6 +123,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   vi.restoreAllMocks()
   bus.clear()
   closeDb()

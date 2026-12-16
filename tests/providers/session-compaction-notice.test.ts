@@ -41,6 +41,7 @@ import * as turnRecorder from '../../src/core/observability/recorder.js'
 import * as sessionManager from '../../src/providers/session-manager.js'
 import * as sessionTracker from '../../src/core/session-tracker.js'
 import { setImmediate as nextImmediate } from 'node:timers/promises'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const transports: Array<{ writeRaw: ReturnType<typeof vi.fn> }> = []
 
@@ -164,6 +165,7 @@ function captureNotices(): Notice[] {
 }
 
 beforeEach(async () => {
+  await endKeptWork()
   vi.useFakeTimers()
   bus.clear()
   transports.length = 0
@@ -186,6 +188,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   try {
     await nextImmediate()
     await nextImmediate()
