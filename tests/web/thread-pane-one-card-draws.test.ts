@@ -66,6 +66,7 @@ const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { OrgThreads } = await import('../../web/src/components/org/OrgThreads')
 const { useOrgThreads, resetOrgThreadsForTest } = await import('../../web/src/components/org/useOrgThreads')
 const { ChatBeside } = await import('../../web/src/components/org/thread-chat-beside')
+const { ThreadsFoundContext } = await import('../../web/src/components/org/threads-found')
 
 const NODE = 'task-garden-node'
 const NOW = Date.now()
@@ -99,9 +100,12 @@ let root: ReturnType<typeof createRoot> | undefined
 let host: HTMLElement
 let state: ReturnType<typeof useOrgThreads> | null = null
 const followUp = async () => true
+/** The search's layer over the list (threads-found.tsx), when a case shows it: its slot and its hits. */
+let found: { slot: HTMLElement; rows: Array<{ node: string; threadId: string; title: string; closed: boolean }>; query: string } | null = null
 function Pane() {
   state = useOrgThreads(NODE, true)
-  return createElement(MemoryRouter, null, createElement(ChatBeside.Provider, { value: true }, createElement(OrgThreads, { name: 'Garden', owner: owner as never, state, onFollowUp: followUp, place: 'chat-pane' })))
+  const pane = createElement(ChatBeside.Provider, { value: true }, createElement(OrgThreads, { name: 'Garden', owner: owner as never, state, onFollowUp: followUp, place: 'chat-pane' }))
+  return createElement(MemoryRouter, null, found ? createElement(ThreadsFoundContext.Provider, { value: found }, pane) : pane)
 }
 const settle = async (ms = 40, rounds = 8) => { for (let i = 0; i < rounds; i++) await act(async () => { await new Promise((r) => setTimeout(r, ms)) }) }
 const emit = async (name: string, data: unknown) => { await act(async () => { for (const h of bus.get(name) ?? []) h(data) }) }
@@ -149,6 +153,7 @@ afterEach(async () => {
   vi.useRealTimers()
   root = undefined
   state = null
+  found = null
   document.body.innerHTML = ''
   for (const k of Object.keys(flags)) delete flags[k]
 })
@@ -320,6 +325,22 @@ for (const [label, set] of SWITCHES) {
       await settle()
       expect(cardOf(asker).textContent).toContain('Asks again about \u201cNet the strawberry rows\u201d')
       if (flags.threads_layers) expect(byTestId(cardOf(child), 'org-thread-parent-line')?.textContent).toContain('Net the strawberry rows')
+    })
+
+    it('the search\'s layer over the list draws only the changed thread\'s cards too (threads-found.tsx)', async () => {
+      const slot = document.createElement('div')
+      document.body.appendChild(slot)
+      const hits = (api.list as OrgThread[]).filter((t) => Number(t.id.slice(-4)) % 5 === 2).slice(0, 6)
+      found = { slot, rows: hits.map((t) => ({ node: NODE, threadId: t.id, title: t.title, closed: false })), query: 'water' }
+      await mountPane()
+      expect(slot.querySelectorAll('[data-testid="threads-found-hit"]').length, 'the layer draws its hits').toBe(hits.length)
+      const target = hits[2]!.id
+      replyOn(target, 'The bed is mulched and watered.')
+      await emit('org-threads:changed', { taskId: NODE })
+      await settle()
+      expect(cardsDrawn(), 'only the changed thread\'s cards drew, in the list and in the layer').toEqual([target])
+      const foundCard = slot.querySelector(`[data-found-thread="${target}"] [data-testid="org-thread"]`)
+      expect(foundCard?.textContent).toContain('The bed is mulched and watered.')
     })
 
     it('a pushed change shows on its card at once', async () => {
