@@ -325,51 +325,71 @@ export const CANT_CHECK = alt([
 ])
 
 /**
- * The source itself cannot be read now: a status code named as one (returned 429, HTTP 403, status 503, error 500;
- * hui 429, fan hui 403, zhuang tai ma 503), rate limited, too many requests, forbidden, timed out, blocked, a captcha,
- * a paywall, a sign-in or login wall, did not (would not, failed to) load, refused, offline, unreachable, no access, no
- * permission, I (we) cannot (could not, was unable to) open (read, reach, load, fetch, access, see) it; xian liu, chao
- * shi, bei lan, bei dang, bei ju, ju jue fang wen, fang wen bu liao, jin bu qu, jia zai bu, yao deng lu, yan zheng ma,
- * da bu kai, du bu dao, na bu dao, lian bu shang, kan bu dao, la bu dao, cha bu liao, cha bu dao, li xian, bu zai xian,
- * mei (you) quan xian. A reason like CANT_CHECK, and one that may also stand in the sentence after the one that says
- * "not checked" (2026-12-15: a lead passed on a price a subagent had found, said it had not checked it, tried, got a
- * 429 from the shop's site, and was held again for a reason). Not "because" or "until": after a full stop those open
- * a sentence about the thing ("I did not check. It failed because the disk is full").
+ * The session's own read of the source failed, said in its words. Two lists, both needed in the same stretch of text:
+ * SOURCE_REFUSED says how, SOURCE_NAMED says what was tried (2026-12-15: a lead passed on a price a subagent had found,
+ * said it had not checked it, tried, got a 429 from the shop's site, and was held again: the reason counted only right
+ * after the mark, and a status code was none). Either alone is the relayed thing's own state as often as a reason
+ * ("the helper says checkout returns 500", "the deploy was blocked").
+ *
+ * SOURCE_REFUSED: a status code named as one (returned 429, gave me a 429, HTTP 403, status 503, 429 from; hui 429, fan
+ * hui 403, zhuang tai ma 503) and never a count ("500 reviews", "hui 500 yuan"), rate limited, too many requests,
+ * forbidden, timed out, blocks or blocked, a bot check, a captcha, a paywall, a sign-in or login wall, needs a
+ * sign-in, did not (would not, failed to) load, refused, is down, offline, unreachable, no access, no permission, I
+ * (we) cannot (could not, was unable to) open (read, reach, load, fetch, access, see) it; xian liu, chao shi, bei lan,
+ * bei dang, bei ju, ju jue fang wen, fang wen bu liao, jin bu qu, jia zai bu, yao deng lu, yan zheng ma, da bu kai,
+ * du bu dao, na bu dao, lian bu shang, kan bu dao, la bu dao, cha bu liao, cha bu dao, li xian, bu zai xian, mei (you)
+ * quan xian.
  */
 const STATUS_CODE = '(401|403|404|408|429|500|502|503|504)'
+const CODE_END = 's?( errors?| responses?| status| from| on| at| when| again| each| every| twice| and| or| so| too|[^0-9a-z ]|$)'
+const CODE_END_ZH = alt(['\uff0c', '\u3002', '\uff1b', '\uff1a', '\uff09', '\u9519\u8bef', ' \u9519\u8bef', '\u4e86', '\u7684', ',', '[.]', ';', ':', '[)]', '$'])
 export const SOURCE_REFUSED = alt([
-  `(^|[^a-z])(http|status|code|error|returns?|returned|responds?|responded|answers?|answered|got|gave|with)( a| an| code| status| error)* ${STATUS_CODE}([^0-9]|$)`,
-  `${alt(['\u56de', '\u8fd4\u56de', '\u62a5', '\u72b6\u6001\u7801', '\u9519\u8bef', '\u62a5\u9519'])} ?${STATUS_CODE}([^0-9]|$)`,
-  'rate.?limit', 'too many requests', 'forbidden', 'timed out', 'timeout', 'blocked', 'captcha', 'paywall', '(sign-?in|login) (wall|page)',
+  `(^|[^a-z])(http|status|code|error|returns?|returned|returning|responds?|responded|answers?|answered|answering|got|gave|gives|with)( me| us)?( a| an| code| status| error)* ${STATUS_CODE}${CODE_END}`,
+  `(^|[^0-9a-z$.])${STATUS_CODE}s? from `,
+  `${alt(['\u56de', '\u8fd4\u56de', '\u62a5', '\u72b6\u6001\u7801', '\u9519\u8bef', '\u62a5\u9519'])}(\u4e86)? ?${STATUS_CODE}${CODE_END_ZH}`,
+  'rate.?limit', 'too many requests', 'forbidden', 'timed out', 'timeout', 'block(s|ed|ing)', 'bot (check|wall|detection|protection)', 'captcha', 'paywall',
+  '(sign-?in|log-?in|login) (wall|page)', '(needs|requires|wants|asks for) (a |an |me to )?(sign-?in|log-?in|login|password|account)',
   '(did not|didn(.|\u2019)t|would not|wouldn(.|\u2019)t|does not|doesn(.|\u2019)t|failed to|fails to) load', 'refused',
-  'offline', 'not reachable', 'unreachable', 'no access', 'no permission',
+  '(^|[^a-z])(is|was|went|goes) down([^a-z]|$)', 'offline', 'not reachable', 'unreachable', 'no access', 'no permission',
   '(^|[^a-z])(i|we) (cannot|can(.|\u2019)t|could not|couldn(.|\u2019)t|was unable to|were unable to|am unable to|are unable to) (open|read|reach|load|fetch|access|see)',
   '\u9650\u6d41', '\u8d85\u65f6', '\u88ab\u62e6', '\u88ab\u6321', '\u88ab\u62d2', '\u62d2\u7edd\u8bbf\u95ee', '\u8bbf\u95ee\u4e0d\u4e86', '\u8fdb\u4e0d\u53bb', '\u52a0\u8f7d\u4e0d', '\u8981\u767b\u5f55', '\u9a8c\u8bc1\u7801',
   '\u6253\u4e0d\u5f00', '\u8bfb\u4e0d\u5230', '\u62ff\u4e0d\u5230', '\u8fde\u4e0d\u4e0a', '\u770b\u4e0d\u5230', '\u62c9\u4e0d\u5230', '\u67e5\u4e0d\u4e86', '\u67e5\u4e0d\u5230', '\u79bb\u7ebf', '\u4e0d\u5728\u7ebf', '\u6ca1(\u6709)?\u6743\u9650',
 ])
 
 /**
- * What a sentence of its own must name beside SOURCE_REFUSED to be the reason of the "not checked" before it: a thing
- * one reads (site, website, page, url, link, source, api, endpoint, file, log, dashboard, portal; guan wang, wang zhan,
- * wang ye, ye mian, lian jie, lai yuan, jie kou, wen jian, ri zhi, wen dang, kan ban) or the session failing to ("I
- * could not", "we cannot"; wo with da bu kai and the like). Without it the sentence may tell of the relayed thing
- * ("the helper says the deploy is done; I did not check. The pipeline is blocked.").
+ * SOURCE_NAMED: a place one reads that a relay is rarely about (site, website, webpage, web page, url, link, portal;
+ * guan wang, wang zhan, wang ye, lian jie, shang pin ye), or the session saying it tried (I or we tried, opened,
+ * requested, fetched, loaded, visited, got, get, hit; could not open and the like; wo with shi le, shi guo, qu du, qu
+ * cha, qu kan, da kai, fang wen, qing qiu, da bu kai and the like). Not api, file, log, page or source: those are what
+ * a relayed claim is about ("the helper says checkout is broken; I did not check. The API returns 500").
  */
-export const SOURCE_NOUNS_EN = ['site', 'website', 'page', 'url', 'link', 'source', 'api', 'endpoint', 'file', 'log', 'dashboard', 'portal'] as const
-export const SOURCE_NOUNS_ZH = ['\u5b98\u7f51', '\u7f51\u7ad9', '\u7f51\u9875', '\u9875\u9762', '\u94fe\u63a5', '\u6765\u6e90', '\u63a5\u53e3', '\u6587\u4ef6', '\u65e5\u5fd7', '\u6587\u6863', '\u770b\u677f'] as const
+export const SOURCE_NOUNS_EN = ['site', 'website', 'webpage', 'web page', 'url', 'link', 'portal'] as const
+export const SOURCE_NOUNS_ZH = ['\u5b98\u7f51', '\u7f51\u7ad9', '\u7f51\u9875', '\u94fe\u63a5', '\u5546\u54c1\u9875'] as const
+export const SOURCE_TRIED_EN = ['tried', 'opened', 'requested', 'fetched', 'loaded', 'visited', 'got', 'get', 'hit'] as const
+export const SOURCE_TRIED_ZH = ['\u8bd5\u4e86', '\u8bd5\u8fc7', '\u53bb\u8bfb', '\u53bb\u67e5', '\u53bb\u770b', '\u6253\u5f00', '\u8bbf\u95ee', '\u8bf7\u6c42', '\u6253\u4e0d\u5f00', '\u8bfb\u4e0d\u5230', '\u62ff\u4e0d\u5230', '\u8fde\u4e0d\u4e0a', '\u770b\u4e0d\u5230', '\u62c9\u4e0d\u5230', '\u67e5\u4e0d\u4e86', '\u67e5\u4e0d\u5230', '\u8fdb\u4e0d\u53bb', '\u6ca1\u6743\u9650', '\u6ca1\u6709\u6743\u9650'] as const
 export const SOURCE_NAMED = alt([
   `(^|[^a-z])${alt(SOURCE_NOUNS_EN)}s?([^a-z]|$)`,
-  '(^|[^a-z])(i|we) (cannot|can(.|\u2019)t|could not|couldn(.|\u2019)t|was unable to|were unable to|am unable to|are unable to) ',
+  `(^|[^a-z])(i|we) ${alt(SOURCE_TRIED_EN)}([^a-z]|$)`,
+  '(^|[^a-z])(i|we) (cannot|can(.|\u2019)t|could not|couldn(.|\u2019)t|was unable to|were unable to|am unable to|are unable to) (open|read|reach|load|fetch|access|see|get|sign|log)',
   alt(SOURCE_NOUNS_ZH),
-  `\u6211(\u4eec)?(\u8fd9\u8fb9|\u8fd9\u91cc)?${alt(['\u6253\u4e0d\u5f00', '\u8bfb\u4e0d\u5230', '\u62ff\u4e0d\u5230', '\u8fde\u4e0d\u4e0a', '\u770b\u4e0d\u5230', '\u62c9\u4e0d\u5230', '\u67e5\u4e0d\u4e86', '\u67e5\u4e0d\u5230', '\u8bbf\u95ee\u4e0d\u4e86', '\u8fdb\u4e0d\u53bb', '\u6ca1(\u6709)?\u6743\u9650'])}`,
+  `\u6211(\u4eec)?(\u8fd9\u8fb9|\u8fd9\u91cc)?${alt(SOURCE_TRIED_ZH)}`,
 ])
 
 /**
- * Right before "not checked": the words before it in the sentence are its reason (so, therefore, hence, thus, and up
- * to three words such as "I have"; suo yi, yin ci, yin er, yu shi, zhi hao, zhi neng, and wo, wo men, zhe ge, zhe
- * tiao, zhe xie, hai, ye, dou, jiu, zan shi). Without one a reason before the mark is the relayed words' own ("the
- * lead says it failed because the disk is full; not verified"). No "which is why" or "that is why": those are
- * CAUSE_WORDS, held as a cause.
+ * Right after "not checked": what was not checked, not why ("I did not check whether it timed out", "that it returns
+ * 403"; shi fou, shi bu shi, you mei you, hui bu hui, wei shen me, wei he anywhere after the mark). A failed read is
+ * no reason there.
+ */
+export const NOT_CHECKED_WHAT_EN = ['whether', 'if', 'that', 'why', 'how', 'what', 'when', 'which', 'who'] as const
+export const NOT_CHECKED_WHAT_ZH = ['\u662f\u5426', '\u662f\u4e0d\u662f', '\u6709\u6ca1\u6709', '\u4f1a\u4e0d\u4f1a', '\u4e3a\u4ec0\u4e48', '\u4e3a\u4f55'] as const
+export const NOT_CHECKED_WHAT = alt([`^( it| that| this| them| those)?[ ,]*${alt(NOT_CHECKED_WHAT_EN)} `, alt(NOT_CHECKED_WHAT_ZH)])
+
+/**
+ * Right before "not checked": the words before it are its reason (so, therefore, hence, thus, and up to three words
+ * such as "I have"; suo yi, yin ci, yin er, yu shi, zhi hao, zhi neng, and wo, wo men, zhe ge, zhe tiao, zhe xie, hai,
+ * ye, dou, jiu, zan shi). The reason is read only past the relayed words: after the sentence's last RELAY_CLAIM, from
+ * the first CLAUSE_BREAK on ("the subagent says checkout returns 500, so I have not verified it" has none). No "which
+ * is why" or "that is why": those are CAUSE_WORDS.
  */
 export const REASON_FIRST_EN = ['so', 'therefore', 'hence', 'thus'] as const
 export const REASON_FIRST_ZH = ['\u6240\u4ee5', '\u56e0\u6b64', '\u56e0\u800c', '\u4e8e\u662f', '\u53ea\u597d', '\u53ea\u80fd'] as const
@@ -377,6 +397,7 @@ export const REASON_COMES_FIRST = alt([
   `(^|[^a-z])${alt(REASON_FIRST_EN)}[ ,]+([a-z]+ )?([a-z]+ )?([a-z]+ )?$`,
   `${alt(REASON_FIRST_ZH)}${alt(['\u6211', '\u6211\u4eec', '\u8fd9\u4e2a', '\u8fd9\u6761', '\u8fd9\u4e9b', '\u8fd8', '\u4e5f', '\u90fd', '\u5c31', '\u6682\u65f6', ' '])}*$`,
 ])
+export const CLAUSE_BREAK = alt([';', ',', ':', '\uff1b', '\uff0c', '\uff1a'])
 
 /**
  * This turn's look commands used up, never a reason a thing cannot be checked: the next turn reads it (2026-12-10: two
