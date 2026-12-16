@@ -71,7 +71,8 @@ test.beforeAll(async ({ request }) => {
     reply: `${TLDR} Bone meal is still to decide.`, replyAt: at(110), entriesRead: { description: at(110) },
     messages: [
       { id: M.done, at: at(120), text: 'Which tulips flower first?', via: 'chat', readAt: at(60), answer: { at: at(100), text: 'Early singles, in March.' }, req: 1, round: 'A', replies: [reply('A1', 100, 'Early singles, in March.', { acted: { at: at(60), how: 'ack' } })] },
-      { id: M.fyi, at: at(21), text: ASK, via: 'chat', sid: MOCK_SESSION_ID, answer: { at: FILED_AT, text: PART, part: true, sid: MOCK_SESSION_ID }, req: 2, round: 'B', replies: [reply('B1', FILED_AT, PART, { sid: MOCK_SESSION_ID })] },
+      // A real answer he has not read (never an interim part: that keeps its conversation In progress, requestStatus).
+      { id: M.fyi, at: at(21), text: ASK, via: 'chat', sid: MOCK_SESSION_ID, answer: { at: FILED_AT, text: PART, sid: MOCK_SESSION_ID }, req: 2, round: 'B', replies: [reply('B1', FILED_AT, PART, { sid: MOCK_SESSION_ID })] },
       { id: M.working, at: at(5), text: 'And should the bed get bone meal this year?', via: 'chat', req: 3, round: 'C', replies: [] },
     ],
     turnWrites: [{ sid: MOCK_SESSION_ID, at: FILED_AT, row: 'cs-1' }],
@@ -122,6 +123,11 @@ test('the old Threads list: each conversation its own status, the head the threa
   await card.getByTestId('org-thread-history').click()
   await expect(word(box(M.done))).toHaveAttribute('data-status', 'done')
   await expect(word(box(M.done))).toHaveText('Done')
+  // Every box of the card, open or behind Earlier, draws its conversation's word (the node's own update too).
+  const entries = card.getByTestId('org-thread-entry')
+  const n = await entries.count()
+  expect(n).toBeGreaterThan(2)
+  for (let i = 0; i < n; i++) await expect(word(entries.nth(i)), `box ${i} (${await entries.nth(i).getAttribute('data-entry')})`).toHaveCount(1)
   // Everything the card had is still there: its Acknowledge on the unread answer, its words, the title.
   await expect(box(M.fyi).getByTestId('org-thread-entry-ack')).toBeVisible()
   await expect(card.getByTestId('org-thread-title')).toHaveText(`Tulip bed ${STAMP}`)

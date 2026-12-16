@@ -5,12 +5,14 @@
  * Fails when a RequestStatus has no place in the one table (word, tone, dot), when the thread's status
  * is not the most urgent of its conversations for any combination, when a linked task still working
  * changes a thread whose conversations are all Done, when a thread with no request data gets a status
- * of its own (it must keep today's word), or when a box names the wrong conversation.
+ * of its own (it must keep today's word), when a box names the wrong conversation, or when a kind of
+ * box draws no word.
  */
 import { describe, expect, it } from 'vitest';
 import { REQUEST_STATUSES, type RequestStatus, type ThreadReply } from '../../src/core/org/thread-requests';
 import { boxStatusOf, conversationsOf, headBadgeOf, STATUS_LOOK, threadStatusOf, URGENCY } from '../../web/src/components/org/conversation-status';
 import type { OrgThread } from '../../web/src/api/org-threads';
+import { BOX_KINDS } from '../../web/src/components/org/thread-card-boxes-model';
 
 const NOW = Date.parse('2026-12-15T12:00:00Z');
 const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString();
@@ -102,7 +104,17 @@ describe('which conversation a box draws', () => {
     expect(boxStatusOf(c, { key: 'tm-2' })).toBe('needs');
     expect(boxStatusOf(c, { key: 'opener', kind: 'opener', messages: [] })).toBe('fyi');
     expect(boxStatusOf(c, { key: 'decision', kind: 'decision', messages: [] })).toBe('needs');
-    expect(boxStatusOf(c, { key: 'description', kind: 'update', messages: [] })).toBeNull();
+    // The node's own update: the newest conversation, the one its summary speaks for.
+    expect(boxStatusOf(c, { key: 'description', kind: 'update', messages: [] })).toBe('needs');
+    // Its words stored as a reply of one conversation (the opener's first post here): that one.
+    expect(boxStatusOf(c, { key: 'description', kind: 'update', messages: [], text: 'The plot plan  is ready.' })).toBe('fyi');
+  });
+
+  it('every kind of box draws a word: none is left without its conversation\'s status', () => {
+    for (const kind of BOX_KINDS) {
+      const b = { key: kind === 'opener' ? 'opener' : kind === 'decision' ? 'decision' : kind === 'update' ? 'description' : 'tm-unknown', kind, messages: [] }
+      expect(boxStatusOf(c, b), `a ${kind} box`).not.toBeNull();
+    }
   });
 
   it('a box of his messages from two conversations reads the more urgent', () => {
