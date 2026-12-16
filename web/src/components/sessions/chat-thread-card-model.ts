@@ -23,7 +23,7 @@
  * A part spread over several messages gets it only on the row the store filed it at: a lost button,
  * never an acknowledgement of words he did not see (2026-12-11 review).
  */
-import { SEEN_UNDO_MS, boxReadByHim } from '../../../../src/core/org/card-seen';
+import { HUMAN_BY, SEEN_UNDO_MS, boxReadByHim } from '../../../../src/core/org/card-seen';
 import { cardView } from '@open-walnut/thread-view';
 import type { ReplyThread } from '@open-walnut/reply-thread';
 import type { OrgThread } from '@/api/org-threads';
@@ -302,12 +302,8 @@ export function rowThreadsOf(row: { thread?: ReplyThread | undefined; wrote?: re
   return [...(row.thread ? [row.thread] : []), ...(row.wrote ?? [])];
 }
 
-/**
- * His press of a chat card's Acknowledge, until his Undo: what it read (its own box, and `boxes`, every box
- * the press named when the cards folded under it joined: chat-card-fold.ts foldedAcksOf), and the server's
- * record of it (its Undo names it).
- */
-export interface ChatPress { ack: { id: string; at: string }; boxes?: string[]; undoAt?: string }
+/** His press of a chat card's Acknowledge, until his Undo: what it read, and the server's record of it (its Undo names it). */
+export interface ChatPress { ack: { id: string; at: string }; undoAt?: string }
 
 /**
  * A chat card's marks: his press while the server holds it, and the write of his that did not go
@@ -320,19 +316,25 @@ export interface ChatCardMarks { press?: ChatPress; failed?: WriteFailure; undoG
 /** What an Undo of his press takes back: the server's record's time and the boxes it named. */
 export interface PressUndo { at: string; boxes: readonly string[] }
 
+/** How far apart his press's seen mark and the server's record of its box read may be (both the server's clock, written by one press). */
+export const PRESS_MARK_SLACK_MS = 60_000;
+
 /**
- * The Undo a chat card offers for his Acknowledge: the press made here once the server filed it, else
- * (after a reload: the press store is this page's own) the server's record of a press that read this
- * card's box (OrgThread.ackUndo, served while in reach), unless the server said that Undo came too late.
- * Either only while in reach at `now`: SEEN_UNDO_MS from the record's time, on a reload or not (QA
- * 2026-12-15: a press made here kept its Undo 15.5 min on; a reload lost one made a minute before). Pure.
+ * The Undo a chat card offers for his Acknowledge, only for a press made on THIS card: the press made here
+ * once the server filed it, else (after a reload: the press store is this page's own) the server's record
+ * of a press that read this card's box (OrgThread.ackUndo, served while in reach) that this card's own seen
+ * mark of his goes with (the card's press writes both at once; review r1 item 5: a press in the Threads
+ * list, or on another card, reads the same box but is not this card's), unless the server said that Undo
+ * came too late. Either only while in reach at `now`: SEEN_UNDO_MS from the record's time, on a reload or
+ * not (QA 2026-12-15: a press made here kept its Undo 15.5 min on; a reload lost one made a minute before). Pure.
  */
-export function pressUndoOf(press: ChatPress | undefined, standing: PartStanding | null | undefined, t: Pick<OrgThread, 'ackUndo'> | undefined, m: ChatCardMarks | undefined, now: number): PressUndo | null {
+export function pressUndoOf(press: ChatPress | undefined, standing: PartStanding | null | undefined, t: Pick<OrgThread, 'ackUndo'> | undefined, m: ChatCardMarks | undefined, mark: { by: string; at: string } | null | undefined, now: number): PressUndo | null {
   const inReach = (u: PressUndo | null) => (u && now - Date.parse(u.at) < SEEN_UNDO_MS ? u : null);
-  if (press) return inReach(press.undoAt ? { at: press.undoAt, boxes: press.boxes ?? [press.ack.id] } : null);
+  if (press) return inReach(press.undoAt ? { at: press.undoAt, boxes: [press.ack.id] } : null);
   const id = standing?.foot === 'read' && standing.how === 'acknowledged' && standing.answer ? standing.answer.ackId ?? standing.answer.box : undefined;
-  if (!id || m?.undoGone) return null;
-  const r = [...(t?.ackUndo ?? [])].reverse().find((x) => x.boxes.includes(id));
+  if (!id || m?.undoGone || !mark || mark.by !== HUMAN_BY) return null;
+  const markAt = Date.parse(mark.at);
+  const r = [...(t?.ackUndo ?? [])].reverse().find((x) => x.boxes.includes(id) && Math.abs(Date.parse(x.at) - markAt) <= PRESS_MARK_SLACK_MS);
   return inReach(r ? { at: r.at, boxes: r.boxes } : null);
 }
 

@@ -11,8 +11,9 @@
  *    and the Undo brings it back white with its Acknowledge.
  *  - The same, filed as the answer to his message at the refused row's time: the rewrite read it as filed
  *    before its own row ("Updated"), the order QA saw inverted. The rewrite now takes the box over and asks.
- *  - Two replies in two turns, the newer one's words in no box: the older card's box stayed open, so it
- *    stayed white. It folds; the newer card's Acknowledge reads the older box too.
+ *  - Two replies in two turns, the newer one's words in no box: the older card's box stays open with words
+ *    he has not seen, so by the owner's rule (2026-12-16) it stays a live card with its own keys; the
+ *    newer card's Acknowledge reads only what it shows, never the older box.
  *
  * The chat's rows are mocked (mock-session-harness.ts) over a real lead task whose threads file is written
  * before its first read. Invented garden data only. Stills go to test-results/chat-card-one-live-shots/.
@@ -194,21 +195,29 @@ test('a refused reply and its rewrite, filed as the answer at the refused row\'s
   expect(errors).toEqual([])
 })
 
-test('two replies in two turns, the older box still open: the older folds, and the newer card\'s Acknowledge reads the older box too', async ({ page }) => {
+test('two replies in two turns, the older box still open with other words: both cards stay live with their own keys; the newer card\'s Acknowledge leaves the older box unread', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const { hist, errors } = await openChat(page, TWO.rows, TWO.written, 'OL_ASK_TWO')
-  const { older, newer } = await oneLive(hist, T_TWO, NEW)
-  await expect(older).toHaveAttribute('data-foot', 'ack')
+  const cards = cardsOf(hist, T_TWO)
+  await expect(cards).toHaveCount(2, { timeout: 30_000 })
+  const older = cards.first(), newer = cards.nth(1)
+  await expect(older).toHaveAttribute('data-foot', 'ack', { timeout: 30_000 })
   await expect(newer).toHaveAttribute('data-foot', 'missing')
+  for (const c of [older, newer]) {
+    await expect(c).not.toHaveAttribute('data-folded', /.+/)
+    await expect(c.getByTestId('chat-thread-card-ack')).toBeVisible()
+    await expect(c.getByTestId('chat-thread-card-reply')).toBeVisible()
+  }
+  await expect(older).toContainText('OL_OLD')
   await shot(page, hist.locator('.session-msg', { hasText: 'OL_NEW' }).last(), 'two-replies')
   await newer.getByTestId('chat-thread-card-ack').click()
   await expect(newer).toHaveAttribute('data-ack-stay-box', '')
-  // The older card's box is read with the press: its own standing becomes `read`; it stays the folded row.
-  await expect(older).toHaveAttribute('data-foot', 'read', { timeout: 15_000 })
-  await expect(older).toHaveAttribute('data-folded', 'shut')
   await page.reload()
   await expect(hist).toContainText('OL_NEW', { timeout: 60_000 })
-  await expect(cardsOf(hist, T_TWO).first()).toHaveAttribute('data-foot', 'read', { timeout: 30_000 })
-  await expect(cardsOf(hist, T_TWO).nth(1)).toHaveAttribute('data-ack-stay-box', '')
+  await expect(cardsOf(hist, T_TWO).nth(1)).toHaveAttribute('data-ack-stay-box', '', { timeout: 30_000 })
+  // The older card's box was not read by the newer card's press: still white, still asking.
+  await expect(cardsOf(hist, T_TWO).first()).toHaveAttribute('data-foot', 'ack')
+  await expect(cardsOf(hist, T_TWO).first()).not.toHaveAttribute('data-ack-stay-box', '')
+  await expect(cardsOf(hist, T_TWO).first().getByTestId('chat-thread-card-ack')).toBeVisible()
   expect(errors).toEqual([])
 })

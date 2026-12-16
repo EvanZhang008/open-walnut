@@ -26,16 +26,16 @@ const HEDGE = 'th-00000000fd02'
 const T0 = Date.parse('2026-12-15T19:10:36.000Z')
 const T1 = Date.parse('2026-12-15T19:12:24.000Z')
 
-describe('a card folds under a newer card of its thread by place, whatever its standing', () => {
+describe('a card folds under a newer card of its thread (the owner\'s rule, 2026-12-16)', () => {
   it('folds only with a newer card drawn and no Reply row of his open on it', () => {
     expect(cardFolds(false, false), 'nothing newer').toBe(false)
     expect(cardFolds(true, true), 'his Reply row open').toBe(false)
     expect(cardFolds(true, false), 'newer below').toBe(true)
   })
 
-  it('the card reads no standing to fold (2026-12-16: two white cards of one decision, both `ack`, were left whole by a fold by standing)', () => {
+  it('the card folds through foldsUnder alone, with the standing it draws (2026-12-16: two white cards of one decision, both `ack`)', () => {
     const src = read('chat-thread-card.tsx')
-    expect(src).toMatch(/const folded = cardFolds\(cardsDrawn\.newer, !!reply\.row\);/)
+    expect(src).toMatch(/const folded = cardFolds\(foldsUnder\(\{ standing, light, words \}, cardsDrawn\.newer\), !!reply\.row\);/)
     expect(read('chat-card-fold.ts')).not.toMatch(/FOLDS/)
   })
 })
@@ -97,10 +97,12 @@ describe('whether a newer card of the thread is drawn below', () => {
     expect(newerCardDrawn([card(BED, Number.NaN)], { thread: BED, at: T0 })).toBe(false)
   })
 
-  it('the store tells its listeners only on a change', () => {
+  it('the store tells its listeners only on a change, and only those of the card\'s own thread (review r1 item 6)', () => {
     const s = drawnCardsStore()
     let heard = 0
-    const off = s.subscribe(() => { heard++ })
+    let other = 0
+    const off = s.subscribe(BED, () => { heard++ })
+    s.subscribe(HEDGE, () => { other++ })
     s.set('a', card(BED, T0))
     s.set('a', card(BED, T0))
     expect(heard).toBe(1)
@@ -108,9 +110,19 @@ describe('whether a newer card of the thread is drawn below', () => {
     expect(heard).toBe(2)
     s.set('b', null)
     expect(heard).toBe(2)
-    s.set('a', null)
+    // A card of another thread, and its words as they stream: no card of this thread hears it.
+    s.set('h', { ...card(HEDGE, Number.POSITIVE_INFINITY, false), words: 'Trim the' })
+    s.set('h', { ...card(HEDGE, Number.POSITIVE_INFINITY, false), words: 'Trim the hedge' })
+    expect(heard).toBe(2)
+    expect(other).toBe(2)
+    expect(s.cards(BED)).toHaveLength(1)
+    // A card that moves to another thread (a merge followed): both threads hear it.
+    s.set('a', card(HEDGE, T0))
     expect(heard).toBe(3)
-    expect([...s.cards()]).toEqual([])
+    expect(other).toBe(3)
+    expect(s.cards(BED)).toEqual([])
+    s.set('a', null)
+    expect(other).toBe(4)
     off()
     s.set('a', card(BED, T0))
     expect(heard).toBe(3)
@@ -175,6 +187,6 @@ describe('useNewerCardDrawn, mounted', () => {
     expect(last('old')).toBe(false)
     await draw(store, [['old', { thread: BED, at: T0, closed: true }], ['away', null]])
     expect(last('old')).toBe(false)
-    expect([...store.cards()].length).toBe(1)
+    expect(store.cards(BED).length).toBe(1)
   })
 })

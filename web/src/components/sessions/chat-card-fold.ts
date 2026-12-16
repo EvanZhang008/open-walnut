@@ -1,42 +1,39 @@
 /**
- * In one chat, one thread shows ONE live card: the newest drawn. Every older card of the same thread folds
- * to one row once that newer card is drawn below it (experiment threads_chat_cards; chat-thread-card.tsx).
- * 2026-12-14/15, the user, paraphrased: why is the same card there twice. A session wrote one decision's
- * summary twice (in two turns, or again in the same turn after a Stop hook refused its first reply); the
- * chat drew a whole card at each, both headed "Needs you", both with Reply and Acknowledge, and he answered
- * on the older one. The owner's decision (the approved design: a correction folds under Earlier): such a
- * card draws as ONE compact grey row, the light row's look (chat-thread-card-light.tsx): the thread's
- * title, "Updated" and the "Latest reply" link to the newest card. No state head, no Reply, no
+ * In one chat, an older card of a thread folds under a newer card of the same thread drawn below it, when
+ * it holds nothing open for him or a newer card shows its very words (experiment threads_chat_cards;
+ * chat-thread-card.tsx). 2026-12-14/15, the user, paraphrased: why is the same card there twice. A session
+ * wrote one decision's summary twice (in two turns, or again in the same turn after a Stop hook refused its
+ * first reply); the chat drew a whole card at each, both headed "Needs you", both with Reply and
+ * Acknowledge, and he answered on the older one. The approved design (a correction folds under Earlier):
+ * such a card draws as ONE compact grey row, the light row's look (chat-thread-card-light.tsx): the
+ * thread's title, "Updated" and the "Latest reply" link to the newest card. No state head, no Reply, no
  * Acknowledge. A click on the row opens its old words below it, read only and greyed; a second click
- * closes them. Only the newest card of a thread in the chat asks him anything: a decision is asked once.
+ * closes them.
  *
- * Folding goes by place, never by the card's standing: a card folds whatever made it (a hook-refused
- * reply and its rewrite, two replies, a write a newer one replaced, a light row). 2026-12-16: QA found two
- * white cards of one decision with an Acknowledge each, both still holding the open box (standing `ack`),
- * which a fold by standing (replaced, updated only) left whole.
- *
- * What the folded cards asked moves to the live card (liveStandingOf, foldedAcksOf): the live card that
- * found no box of its own takes the box of an older card with the very same words (a reply written again:
- * the store filed it once, at the first row's time, so the rewrite's row reads it as filed before it), and
- * its Acknowledge reads the open boxes of the cards folded under it too, so nothing he could acknowledge
- * goes out of his reach.
+ * The owner's rule (2026-12-16): an older card folds only when (a) it holds nothing open for him (no box
+ * he has not read: its standing is not `ack`, or it is a light row, which asks nothing), or (b) its open
+ * box has the very same words as a newer card's: a true duplicate, and the newer card takes that box over
+ * (liveStandingOf; the store filed the reply once, at the first row's time, so the rewrite's row reads it
+ * as filed before it). An older card with an open box of other words stays a live card with its own keys:
+ * he has not seen those words, and a decision is still asked once, on the card that shows it. A card's
+ * Acknowledge reads only what that card shows (its own box, or the identical one it took over), never a
+ * folded card's box.
  *
  * "A newer card drawn below" is read from the cards the chat draws (DrawnCards, one store per chat history),
  * never from the rows that wrote the thread (cardTimesOf counts a turn that wrote it with no card), and
  * counts only once that card has its own end line: while it still streams, the older card keeps its whole
  * look, so it changes once, never back and forth. A card whose Reply row is open never folds: his words
- * typed there would leave with the row.
+ * typed there would leave with the row. A newer card that leaves the chat (its row windowed out) gives the
+ * older card its whole look back, white if it is unseen: kept so on purpose (review r1 item 7), the chat
+ * then draws no newer card of the thread for it to fold under.
  */
 import { createContext, useLayoutEffect, useState } from 'react';
 import type { PartStanding } from './chat-thread-card-model';
 
-/** A box's Acknowledge: what it reads (the box's ack id and the time of the words he saw). */
-export interface AckRef { id: string; at: string }
-
 /**
  * A card the chat draws: the thread it is of now (followed through a merge), its row's time (ms; a row
- * still streaming is the chat's newest), whether its end line came, its words as drawn, and its own
- * standing on the thread (partStandingOf, before any take-over; null: none yet).
+ * still streaming is the chat's newest), whether its end line came, its words as drawn, and its standing
+ * on the thread as it draws it (after any take-over, liveStandingOf; null: none yet).
  */
 export interface DrawnCard { thread: string; at: number; closed: boolean; words?: string; standing?: PartStanding | null }
 
@@ -45,14 +42,20 @@ export function drawnAtOf(rowAt: string, streaming: boolean): number {
   return streaming ? Number.POSITIVE_INFINITY : Date.parse(rowAt);
 }
 
-/** Whether a card of `own.thread` with its end line is drawn below `own` (a later row). Pure. */
-export function newerCardDrawn(cards: Iterable<DrawnCard>, own: { thread: string; at: number }): boolean {
-  if (Number.isNaN(own.at)) return false;
-  for (const c of cards) if (c.thread === own.thread && c.closed && c.at > own.at) return true;
-  return false;
+/** The finished cards of `own.thread` drawn below `own` (later rows), oldest first. Pure. */
+export function newerCardsOf(cards: Iterable<DrawnCard>, own: { thread: string; at: number }): DrawnCard[] {
+  if (Number.isNaN(own.at)) return [];
+  const out: DrawnCard[] = [];
+  for (const c of cards) if (c.thread === own.thread && c.closed && c.at > own.at) out.push(c);
+  return out.sort((x, y) => x.at - y.at);
 }
 
-/** The finished cards of `own.thread` drawn above `own` (earlier rows), oldest first: the ones folded under it. Pure. */
+/** Whether a card of `own.thread` with its end line is drawn below `own` (a later row). Pure. */
+export function newerCardDrawn(cards: Iterable<DrawnCard>, own: { thread: string; at: number }): boolean {
+  return newerCardsOf(cards, own).length > 0;
+}
+
+/** The finished cards of `own.thread` drawn above `own` (earlier rows), oldest first. Pure. */
 export function olderCardsOf(cards: Iterable<DrawnCard>, own: { thread: string; at: number }): DrawnCard[] {
   if (Number.isNaN(own.at)) return [];
   const out: DrawnCard[] = [];
@@ -60,46 +63,50 @@ export function olderCardsOf(cards: Iterable<DrawnCard>, own: { thread: string; 
   return out.sort((x, y) => x.at - y.at);
 }
 
-/** Whether a card folds: a newer card of its thread is drawn below, and no Reply row of his is open on it. Its standing does not matter. Pure. */
-export function cardFolds(newer: boolean, replying: boolean): boolean {
-  return newer && !replying;
+const flat = (text: string | undefined) => (text ?? '').replace(/\s+/gu, ' ').trim();
+/** Two cards show the very same words. Pure. */
+export const sameWords = (a: string | undefined, b: string | undefined): boolean => !!flat(a) && flat(a) === flat(b);
+
+/** A card holds something open for him: a box he has not read (`ack`). A light row asks nothing, whatever its standing. Pure. */
+export function holdsOpen(standing: PartStanding | null | undefined, light: boolean): boolean {
+  return !light && standing?.foot === 'ack';
 }
 
-const flat = (text: string | undefined) => (text ?? '').replace(/\s+/gu, ' ').trim();
+/**
+ * Whether a card folds under a newer card of its thread drawn below (`newer`): it holds nothing open for
+ * him, or one of them shows its very words (that card took its box over). The owner's rule (2026-12-16). Pure.
+ */
+export function foldsUnder(own: { standing: PartStanding | null | undefined; light: boolean; words: string }, newer: readonly DrawnCard[]): boolean {
+  if (!newer.length) return false;
+  if (!holdsOpen(own.standing, own.light)) return true;
+  return newer.some((n) => sameWords(n.words, own.words));
+}
+
+/** Whether a card folds: it folds under a newer card (foldsUnder), and no Reply row of his is open on it. Pure. */
+export function cardFolds(under: boolean, replying: boolean): boolean {
+  return under && !replying;
+}
 
 /**
- * The live card's standing: its own while it found a box of the thread (`answer`); else, when an older
- * card of the thread drawn above holds the very same words and found one, that card's (the same reply
- * written again: a Stop hook refused the first and the session wrote it once more; the store filed the
- * answer once, at the first row's time). Words that differ never take another card's box: an Acknowledge
- * reads only the words this card draws or a card folded under it drew. Pure.
+ * A card's standing as it draws it: its own while it found a box of the thread (`answer`); else, when an
+ * older card of the thread drawn above holds the very same words and found one, that card's (the same
+ * reply written again: a Stop hook refused the first and the session wrote it once more; the store filed
+ * the answer once, at the first row's time). Words that differ never take another card's box: an
+ * Acknowledge reads only the words this card draws. Pure.
  */
 export function liveStandingOf(own: PartStanding | null, words: string, older: readonly DrawnCard[]): PartStanding | null {
   if (!own?.foot || own.answer) return own;
-  const said = flat(words);
-  if (!said) return own;
   for (let i = older.length - 1; i >= 0; i--) {
     const c = older[i]!;
-    if (c.standing?.answer && c.standing.foot && flat(c.words) === said) return c.standing;
+    if (c.standing?.answer && c.standing.foot && sameWords(c.words, words)) return c.standing;
   }
   return own;
-}
-
-/** The open boxes the cards folded under the live card asked him to acknowledge, besides its own (`own`), once each, oldest first. Pure. */
-export function foldedAcksOf(own: AckRef | null, older: readonly DrawnCard[]): AckRef[] {
-  const out: AckRef[] = [];
-  const ids = new Set(own ? [own.id] : []);
-  for (const c of older) {
-    const a = c.standing?.foot === 'ack' ? c.standing.answer?.ack : null;
-    if (a && !ids.has(a.id)) { ids.add(a.id); out.push(a); }
-  }
-  return out;
 }
 
 /**
  * What a card draws of the parts that ask him something. A folded card draws none of them: no state head
  * (its state word and dot), no Reply, no Acknowledge; its words only once he opens the row. The card reads
- * these, so no part that asks can show on a card that is not its thread's newest. Pure.
+ * these, so no part that asks can show on a folded card. Pure.
  */
 export interface CardAsks { head: boolean; reply: boolean; ack: boolean; words: 'shown' | 'on-open' }
 export function cardAsksOf(folded: boolean): CardAsks {
@@ -113,64 +120,93 @@ function sigOf(c: DrawnCard): string {
   return [c.thread, c.at, c.closed, flat(c.words), s?.foot ?? '', s?.how ?? '', s?.filedAt ?? '', a?.box ?? '', a?.ackId ?? '', a?.ack?.id ?? '', a?.ack?.at ?? ''].join('\n');
 }
 
-/** The chat's drawn cards, by card (its thread and row): each card puts itself here and hears when another changes. */
+/**
+ * The chat's drawn cards, by card (its thread and row), kept per thread: a card hears only of its own
+ * thread's cards (review r1 item 6: a streaming card's words wake no card of another thread).
+ */
 export interface DrawnCards {
   set(key: string, card: DrawnCard | null): void;
-  subscribe(fn: () => void): () => void;
-  cards(): Iterable<DrawnCard>;
+  subscribe(thread: string, fn: () => void): () => void;
+  cards(thread: string): DrawnCard[];
 }
 
 export function drawnCardsStore(): DrawnCards {
-  const map = new Map<string, { card: DrawnCard; sig: string }>();
-  const fns = new Set<() => void>();
+  const byThread = new Map<string, Map<string, { card: DrawnCard; sig: string }>>();
+  const threadOf = new Map<string, string>();
+  const fns = new Map<string, Set<() => void>>();
+  const tell = (thread: string) => { for (const fn of [...(fns.get(thread) ?? [])]) fn(); };
   return {
     set(key, card) {
-      const was = map.get(key);
+      const was = threadOf.get(key);
       const sig = card ? sigOf(card) : '';
-      if (card ? was?.sig === sig : !was) return;
-      if (card) map.set(key, { card, sig }); else map.delete(key);
-      for (const fn of [...fns]) fn();
+      if (card && was === card.thread && byThread.get(was)?.get(key)?.sig === sig) return;
+      if (!card && was === undefined) return;
+      if (was !== undefined) {
+        const m = byThread.get(was)!;
+        m.delete(key);
+        if (!m.size) byThread.delete(was);
+        threadOf.delete(key);
+      }
+      if (card) {
+        const m = byThread.get(card.thread) ?? new Map<string, { card: DrawnCard; sig: string }>();
+        m.set(key, { card, sig });
+        byThread.set(card.thread, m);
+        threadOf.set(key, card.thread);
+      }
+      if (was !== undefined && was !== card?.thread) tell(was);
+      if (card) tell(card.thread);
     },
-    subscribe(fn) { fns.add(fn); return () => { fns.delete(fn); }; },
-    cards: () => [...map.values()].map((x) => x.card),
+    subscribe(thread, fn) {
+      const set = fns.get(thread) ?? new Set<() => void>();
+      set.add(fn);
+      fns.set(thread, set);
+      return () => { set.delete(fn); if (!set.size) fns.delete(thread); };
+    },
+    cards: (thread) => [...(byThread.get(thread)?.values() ?? [])].map((x) => x.card),
   };
 }
 
 /** The chat history's drawn cards (SessionChatHistory); none: no card folds (a chat drawn elsewhere looks as before). */
 export const DrawnCardsContext = createContext<DrawnCards | null>(null);
 
-/** What a card hears of its thread's other cards in the chat: a newer one is drawn below (it folds), and the older ones above (folded under it). */
-export interface ThreadCardsDrawn { newer: boolean; older: readonly DrawnCard[] }
-const NONE: ThreadCardsDrawn = { newer: false, older: [] };
+/** What a card hears of its thread's other finished cards in the chat: the newer ones below, and the older ones above. */
+export interface ThreadCardsDrawn { newer: readonly DrawnCard[]; older: readonly DrawnCard[] }
+const NONE: ThreadCardsDrawn = { newer: [], older: [] };
 
-function drawnOf(store: DrawnCards, own: { thread: string; at: number }): ThreadCardsDrawn {
-  const cards = [...store.cards()];
-  const newer = newerCardDrawn(cards, own);
-  // A folded card takes nothing over, so it reads no older cards.
-  return { newer, older: newer ? [] : olderCardsOf(cards, own) };
-}
+const drawnOf = (store: DrawnCards, own: { thread: string; at: number }): ThreadCardsDrawn => {
+  const cards = store.cards(own.thread);
+  return { newer: newerCardsOf(cards, own), older: olderCardsOf(cards, own) };
+};
 
-const sameDrawn = (a: ThreadCardsDrawn, b: ThreadCardsDrawn): boolean =>
-  a.newer === b.newer && a.older.length === b.older.length && a.older.every((c, i) => sigOf(c) === sigOf(b.older[i]!));
+const sameList = (a: readonly DrawnCard[], b: readonly DrawnCard[]) => a.length === b.length && a.every((c, i) => sigOf(c) === sigOf(b[i]!));
+const sameDrawn = (a: ThreadCardsDrawn, b: ThreadCardsDrawn): boolean => sameList(a.newer, b.newer) && sameList(a.older, b.older);
 
 /**
- * Puts this card in the chat's drawn cards and says what it hears of its thread's other cards there. Both
- * run in layout effects, so a card that a newer one folds is folded before the browser paints the commit
- * that drew them (no frame of the whole card, no jump). `card` null: drawn nowhere (a thread the chat
- * cannot read here).
+ * What a card at `at` of `thread` hears of its thread's other finished cards in the chat, read again when
+ * one of them changes. A layout effect, so a card that a newer one folds is folded before the browser
+ * paints the commit that drew them (no frame of the whole card, no jump). `thread` undefined: none.
  */
-export function useThreadCardsDrawn(store: DrawnCards | null, key: string, card: DrawnCard | null): ThreadCardsDrawn {
-  const thread = card?.thread;
-  const at = card?.at ?? Number.NaN;
-  const closed = !!card?.closed;
+export function useThreadCardsHeard(store: DrawnCards | null, thread: string | undefined, at: number): ThreadCardsDrawn {
   const [heard, setHeard] = useState<ThreadCardsDrawn>(() => (store && thread ? drawnOf(store, { thread, at }) : NONE));
   useLayoutEffect(() => {
     if (!store || !thread) { setHeard(NONE); return undefined; }
     const check = () => setHeard((was) => { const next = drawnOf(store, { thread, at }); return sameDrawn(was, next) ? was : next; });
-    const off = store.subscribe(check);
+    const off = store.subscribe(thread, check);
     check();
     return off;
   }, [store, thread, at]);
+  return heard;
+}
+
+/**
+ * Puts this card in the chat's drawn cards (a layout effect, as useThreadCardsHeard) and takes it out when
+ * it leaves. `card` null: drawn nowhere (a thread the chat cannot read here). A card's standing depends
+ * only on the cards above it, so what it puts here never comes back to change it.
+ */
+export function usePutDrawnCard(store: DrawnCards | null, key: string, card: DrawnCard | null): void {
+  const thread = card?.thread;
+  const at = card?.at ?? Number.NaN;
+  const closed = !!card?.closed;
   const words = card?.words;
   const standing = card?.standing;
   useLayoutEffect(() => {
@@ -179,10 +215,16 @@ export function useThreadCardsDrawn(store: DrawnCards | null, key: string, card:
     return undefined;
   }, [store, key, thread, at, closed, words, standing]);
   useLayoutEffect(() => () => { store?.set(key, null); }, [store, key]);
+}
+
+/** Both at once, the card put as given: what a card hears of its thread's others, and itself put among them. */
+export function useThreadCardsDrawn(store: DrawnCards | null, key: string, card: DrawnCard | null): ThreadCardsDrawn {
+  const heard = useThreadCardsHeard(store, card?.thread, card?.at ?? Number.NaN);
+  usePutDrawnCard(store, key, card);
   return heard;
 }
 
-/** Whether a newer card of the thread with its end line is drawn below (useThreadCardsDrawn's `newer`). */
+/** Whether a newer card of the thread with its end line is drawn below (useThreadCardsDrawn's `newer`, any). */
 export function useNewerCardDrawn(store: DrawnCards | null, key: string, card: DrawnCard | null): boolean {
-  return useThreadCardsDrawn(store, key, card).newer;
+  return useThreadCardsDrawn(store, key, card).newer.length > 0;
 }
