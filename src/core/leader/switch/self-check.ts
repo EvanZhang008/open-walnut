@@ -24,6 +24,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { inspectSqliteOffThread } from '../../../lib/sqlite.js'
 import { CONFIG_HISTORY_DIR_NAME } from '../../config-history-name.js'
+import { TASK_CHANGE_LOG_TABLE } from '../../task-db-version.js'
 import type { BatchFile } from '../../standby/types.js'
 import type { SwitchSide } from './side.js'
 import { pickReadBackNote, readBackThroughServer, type ReadBackNote } from '../../trial-start/read-back.js'
@@ -84,6 +85,14 @@ export async function readCopyFacts(home: string, files: readonly BatchFile[]): 
   return { rows, tableRows, task, note, at: new Date().toISOString() }
 }
 
+/**
+ * Tables whose rows are no data of the copy, so their count is not compared: the task rows' change
+ * log gets an entry for every row a write changes (the promotion's own rewrite of the task places
+ * among them, an UPDATE that keeps the count of tasks) and keeps at most a cap. The tasks are still
+ * compared, row count by row count.
+ */
+const NOT_COMPARED_TABLES: Readonly<Record<string, readonly string[]>> = { 'tasks/tasks.sqlite': [TASK_CHANGE_LOG_TABLE] }
+
 export async function offlineCheck(o: {
   /** What the copy held (readCopyFacts). */
   facts: CopyFacts
@@ -139,6 +148,7 @@ export async function offlineCheck(o: {
       const want: Record<string, number> = { ...hadTables }
       if (c?.table) want[c.table] = (want[c.table] ?? 0) + (c.addedRows ?? 0)
       const diff = [...new Set([...Object.keys(want), ...Object.keys(r.tableRows)])].sort()
+        .filter((t) => !NOT_COMPARED_TABLES[rel]?.includes(t))
         .filter((t) => (want[t] ?? 0) !== (r.tableRows![t] ?? 0))
         .map((t) => `${t} ${r.tableRows![t] ?? 0} (the copy ${hadTables[t] ?? 0}${c?.table === t ? `, and ${c.addedRows} the promotion added` : ''})`)
       if (diff.length) problems.push(`${rel}: rows in the new home differ from the copy it was made from: ${diff.slice(0, 5).join(', ')}`)

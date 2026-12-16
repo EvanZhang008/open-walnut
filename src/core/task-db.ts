@@ -28,7 +28,7 @@ import { normalizeTags, tagsAreNormal } from './tag-model.js';
 import { migrateFocusTier } from './types.js';
 import { INBOX_PROJECT, isInboxProject, projectOrInbox } from './inbox-project.js';
 import type { ExtIndexSpec } from './integration-types.js';
-import { TASK_DB_MAX_SUPPORTED_VERSION, TASK_DB_SCHEMA_VERSION } from './task-db-version.js';
+import { TASK_CHANGE_LOG_TABLE, TASK_DB_MAX_SUPPORTED_VERSION, TASK_DB_SCHEMA_VERSION } from './task-db-version.js';
 
 /** SQLite file path. Sits next to the legacy tasks.json in the same dir. */
 export const TASK_DB_PATH = path.join(TASKS_DIR, 'tasks.sqlite');
@@ -691,7 +691,7 @@ const TASK_PROJECTS_DDL = `
  * was read before it reads every row at its next reload, and no write made while the triggers were
  * gone is missed.
  */
-export const TASK_CHANGE_LOG_TABLE = 'task_row_changes';
+export { TASK_CHANGE_LOG_TABLE };
 /** The version this build's triggers carry in their names. */
 export const TASK_CHANGE_LOG_VERSION = 1;
 /** Entries the log keeps at most (about 1 MB): as many as a catch-up reads (task-manager.ts CATCH_UP_MAX_ENTRIES). */
