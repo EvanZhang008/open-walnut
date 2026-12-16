@@ -59,13 +59,16 @@ export function memoryFolderOf(taskId?: string | null): string {
 const isShared = (dir: string): boolean => dir === notesDirOf(null)
 export { isAppendedFile } from './agent-memory-limits.js'
 /**
- * The lines an older Walnut's MEMORY.md rewrites lost, recovered by Walnut into the node's folder (2026-12-11, the
- * 6,000 cap): kept as written, and none of the node's own notes. Counted, they took 3 of a lead's 20 and it could
- * not write the user's new requirement (2026-12-16).
+ * The files Walnut's one recovery wrote into a node's folder (2026-12-11, lines the new 6,000 cap's rewrites lost):
+ * the node's to read, fold into MEMORY.md and remove, but counted in none of its notes. Counted, they took 3 of a
+ * lead's 20 and it wrote the user's new requirement nowhere it reads again (2026-12-16). Only those three names:
+ * a note the node names itself always counts.
  */
-const RECOVERED_RE = /^recovered-\d{4}-\d{2}-\d{2}[a-z]?\.md$/
-/** A file Walnut writes: a moved block, the kept lines moved out of MEMORY.md, the lines its rewrites left out, an earlier part of those two, or a recovery. */
-const isWalnutFile = (name: string): boolean => !!walnutFolderBlock(name) || isAppendedFile(name) || RECOVERED_RE.test(name)
+const RECOVERED_RE = /^recovered-2026-12-11[bc]?\.md$/
+/** A note of the node's that counts toward OWN_NOTE_FILES_MAX. */
+const countsAsNote = (f: { name: string; walnut: boolean }): boolean => !f.walnut && !RECOVERED_RE.test(f.name)
+/** A file Walnut writes: a moved block, the kept lines moved out of MEMORY.md, the lines its rewrites left out, or an earlier part of those two. */
+const isWalnutFile = (name: string): boolean => !!walnutFolderBlock(name) || isAppendedFile(name)
 
 /** What an older release left in the folder this one moved from, taken in first (artifacts/migrate.ts). */
 async function takeLegacy(taskId: string | null | undefined): Promise<void> {
@@ -295,9 +298,6 @@ export function checkOwnNote(taskId: string | null, name: string, content: strin
           : `an earlier part of ${FROM_THE_USER_FILE}, ${LEFT_OUT_FILE} or ${NOTE_LEFT_OUT_FILE}, kept as it was`
     throw new MemoryFolderError('walnut_file', 409, `"${n}" is Walnut's own file (${what}); pick another name for your note.`)
   }
-  if (RECOVERED_RE.test(n)) {
-    throw new MemoryFolderError('walnut_file', 409, `"${n}" is Walnut's own file (lines an older MEMORY.md rewrite lost, recovered and kept as they were); pick another name for your note.`)
-  }
   if (content.length > OWN_NOTE_MAX_CHARS) {
     throw new MemoryFolderError('note_too_long', 413, `This note would be ${content.length} characters, over the ${OWN_NOTE_MAX_CHARS} limit. Nothing was written: split it or write it shorter.`)
   }
@@ -318,20 +318,21 @@ export async function writeOwnNote(taskId: string | null, name: string, content:
     await takeLegacyNotesLocked(id)
     if (!content.trim()) {
       await fsp.rm(file, { force: true })
-      return { name: n, bytes: 0, removed: true, count: (await listDir(dir, false)).filter((f) => !f.walnut).length }
+      return { name: n, bytes: 0, removed: true, count: (await listDir(dir, false)).filter(countsAsNote).length }
     }
-    const mine = (await listDir(dir, false)).filter((f) => !f.walnut)
-    if (!mine.some((f) => f.name === n) && mine.length >= OWN_NOTE_FILES_MAX) {
+    const all = (await listDir(dir, false)).filter((f) => !f.walnut)
+    const mine = all.filter(countsAsNote)
+    if (!all.some((f) => f.name === n) && mine.length >= OWN_NOTE_FILES_MAX) {
       // Full never means stuck: the refusal names every note (oldest first) and the ways that always land (2026-12-16:
       // a lead read "full" as no room anywhere and wrote the user's new requirement nowhere it reads again).
       const list = [...mine].sort((a, b) => a.at.localeCompare(b.at)).map((f) => `${f.name} (${f.bytes.toLocaleString('en-US')} B, ${f.at.slice(0, 10)})`).join(', ')
       throw new MemoryFolderError('too_many_notes', 409, `This folder already holds ${mine.length} notes of yours, the most is ${OWN_NOTE_FILES_MAX}: ${list}. `
-        + 'A write to one of those names replaces it and always lands: fold this into the closest one, or merge two and remove the other (content ""), then write it. '
-        + 'The user\'s words or a rule he gave go in your MEMORY.md (agent_memory_write mode append) or ORG rules (org_rule_write), never only in a note.')
+        + `A write to one of those names replaces it (within ${OWN_NOTE_MAX_CHARS.toLocaleString('en-US')} characters): fold this into the closest one, or merge two and remove the other (content ""), then write it. `
+        + 'The user\'s words or a rule the user gave go in your MEMORY.md (agent_memory_write mode append) or ORG rules (org_rule_write), never only in a note.')
     }
     const text = content.endsWith('\n') ? content : `${content}\n`
     await writeIfChanged(file, text)
-    return { name: n, bytes: byteLength(content), removed: false, count: mine.length + (mine.some((f) => f.name === n) ? 0 : 1) }
+    return { name: n, bytes: byteLength(content), removed: false, count: mine.length + (mine.some((f) => f.name === n) || !countsAsNote({ name: n, walnut: false }) ? 0 : 1) }
   })
 }
 
