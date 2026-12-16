@@ -23,9 +23,13 @@ const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
 const STATE_GATES = /\b(decision|boxed|held|needs|light|known|asked|letter|choice|closed|group)\b/
 
 describe('the TLDR', () => {
-  it('is the ask\'s first line when set', () => {
-    expect(tldrOf({ ask: 'Order 180 litres of compost or 240?\nThe bed is 4 m long.', reply: 'Two options.' })).toBe('Order 180 litres of compost or 240?')
-    expect(tldrOf({ ask: '**Prune** the roses now?' })).toBe('Prune the roses now?')
+  it('is the ask\'s first line while the thread waits on him', () => {
+    expect(tldrOf({ state: 'needs', ask: 'Order 180 litres of compost or 240?\nThe bed is 4 m long.', reply: 'Two options.' })).toBe('Order 180 litres of compost or 240?')
+    expect(tldrOf({ state: 'needs', ask: '**Prune** the roses now?' })).toBe('Prune the roses now?')
+  })
+  it('an ask left behind by an answered decision is not the TLDR: the summary is', () => {
+    expect(tldrOf({ state: 'working', ask: 'Order 180 litres of compost or 240?', reply: 'Ordered 240 litres. It comes Friday.' })).toBe('Ordered 240 litres.')
+    expect(tldrOf({ state: 'answered', ask: 'Prune the roses now?' })).toBeNull()
   })
   it('a held ask given by the card stands for it', () => {
     expect(tldrOf({ ask: 'Old question', reply: 'x' }, 'Net the berries fine or coarse?')).toBe('Net the berries fine or coarse?')
