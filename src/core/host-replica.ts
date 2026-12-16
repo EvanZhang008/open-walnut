@@ -788,6 +788,8 @@ async function attachmentsRound(target: ReplicaTarget, keep: HostKeep): Promise<
   if (r.action === 'failed') noteRoundFailure(log.session, 'host replica attachments', roundTarget(target), r.error ?? 'failed', { kind: 'attachments' }, { message: 'host replica: attachments round failed' })
   // `skipped` sent nothing (a refusal held back, an older host); anything else leaves the host holding the pictures' list.
   else if (r.action !== 'skipped') noteRefusalEnded(log.session, 'host replica attachments', roundTarget(target), 'attachments')
+  // The host answered this round (an unchanged copy still answered its status step): a wait noted before ends.
+  if (r.action === 'unchanged' && r.asked) noteRoundReached(log.session, 'host replica attachments', roundTarget(target))
   if (r.action !== 'failed' && r.action !== 'unchanged' && r.action !== 'skipped') {
     noteRoundReached(log.session, 'host replica attachments', roundTarget(target))
     noteWriteTaken(log.session, 'host replica attachments', roundTarget(target))

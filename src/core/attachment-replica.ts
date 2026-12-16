@@ -235,7 +235,8 @@ function stateOf(hostKey: string): TargetState {
   return s
 }
 
-export interface AttachmentRoundResult { action: 'synced' | 'unchanged' | 'dropped' | 'skipped' | 'failed'; entries?: number; sent?: number; bytes?: number; more?: boolean; error?: string }
+/** `asked`: an `unchanged` round whose status step the host answered (a dropped copy's `unchanged` asks nothing). */
+export interface AttachmentRoundResult { action: 'synced' | 'unchanged' | 'dropped' | 'skipped' | 'failed'; entries?: number; sent?: number; bytes?: number; more?: boolean; error?: string; asked?: boolean }
 
 /**
  * One round of `target`'s attachments copy. `keep` is the target's keep settings
@@ -268,7 +269,7 @@ export async function syncAttachments(target: AttachmentTarget, keep: Attachment
     const entries = await attachmentEntries(keep.exclude, root)
     const manifest = entries.map(({ k, h, n }) => ({ k, h, n }))
     const hash = crypto.createHash('sha256').update(JSON.stringify(manifest)).digest('hex')
-    if (s.memo?.hash === hash) return { action: 'unchanged', entries: entries.length }
+    if (s.memo?.hash === hash) return { action: 'unchanged', entries: entries.length, asked: true }
     // The one tree's moves (notes_unified): a file the move put elsewhere moves in the copy too,
     // so the half rule counts only files really gone. The leader keeps no manifest per target
     // here, so the record names them; once taken they go no more on this connection.

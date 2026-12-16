@@ -197,13 +197,14 @@ async function refreshMap(index: SearchIndex, home: string, pause: () => Promise
 }
 
 class StepFailed extends Error {
-  constructor(readonly outcome: 'failed' | 'unsupported', message: string) { super(message) }
+  /** `answered`: the follower's own reply carried the error (round-outage.ts reads it as a fault, never a wait). */
+  constructor(readonly outcome: 'failed' | 'unsupported', message: string, readonly answered = false) { super(message) }
 }
 
 async function step(target: ReplicaTarget, payload: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>> {
   const r = await target.post({ kind: 'search', ...payload }, timeoutMs ? { timeoutMs } : undefined)
   if (r.ok) {
-    if (r.reply.ok !== true) throw new StepFailed('failed', typeof r.reply.error === 'string' ? r.reply.error : 'refused')
+    if (r.reply.ok !== true) throw new StepFailed('failed', typeof r.reply.error === 'string' ? r.reply.error : 'refused', true)
     return r.reply
   }
   // An older follower: the route answers 400 for an op or kind it does not know.
@@ -413,7 +414,7 @@ async function round(deps: SearchReplicaDeps, target: ReplicaTarget, urgent = fa
     }
     fs.status = { ...base, state: 'error', error }
     fs.syncedAt = 0
-    noteRoundFailure(log.memory, 'search replica', target.id, error)
+    noteRoundFailure(log.memory, 'search replica', target.id, error, {}, { answered: err instanceof StepFailed && err.answered })
     return { action: 'failed', error }
   }
 }

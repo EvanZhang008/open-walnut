@@ -251,16 +251,26 @@ describe('postToCloudIngest', () => {
     }
   })
 
-  it('a failure on the way (the companion was reached) is still a warn on every push', async () => {
+  it('a companion that does not answer in time is one warn, not one per push; its next answer ends it', async () => {
+    // 2026-12-16: the Mac's network was bad for 40 minutes and every push timed out,
+    // one "cloud ingest: push failed" warn each (40 an hour, a health alarm).
     _resetCloudIngestForTesting({ timeoutMs: 200, stepRetryMs: [5, 5] })
     point()
     answerMode = 'hang'
     const warn = vi.spyOn(log.session, 'warn')
+    const info = vi.spyOn(log.session, 'info')
     try {
-      for (let i = 0; i < 2; i++) expect(await postToCloudIngest('projection-upsert', '{"which":"sessions","data":{}}')).toBe('failed')
+      for (let i = 0; i < 3; i++) expect(await postToCloudIngest('projection-upsert', '{"which":"sessions","data":{}}')).toBe('failed')
+      expect(warn.mock.calls.filter(([m]) => m === 'cloud ingest: push failed')).toHaveLength(1)
+      answerMode = 'now'
+      expect(await postToCloudIngest('projection-upsert', '{"which":"sessions","data":{}}')).toBe('sent')
+      expect(info.mock.calls.filter(([m]) => m === 'cloud ingest: a target answers in time again')).toHaveLength(1)
+      // A failure after it answered is a warn again.
+      answerMode = 'hang'
+      expect(await postToCloudIngest('projection-upsert', '{"which":"sessions","data":{}}')).toBe('failed')
       expect(warn.mock.calls.filter(([m]) => m === 'cloud ingest: push failed')).toHaveLength(2)
     } finally {
-      warn.mockRestore()
+      warn.mockRestore(); info.mockRestore()
     }
   })
 

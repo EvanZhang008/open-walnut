@@ -31,6 +31,15 @@
  * (noteWriteTaken: only a write proves room; a read such as a status step answers on a full
  * disk too). The round skips that target's other kinds, which write to the same disk
  * (2026-12-07: clouddev ran out of inodes, and "copies: round failed" logged 32 warns in an hour).
+ *
+ * A target that did not answer in time (a deadline, or the connection closed before its
+ * answer) is a fault, but also one standing state of that target, not one per round: the
+ * round's own warn when it starts, a warn once an hour while it lasts, nothing between, and
+ * an info line when the target answers again (noteRoundReached). A Mac whose own network
+ * goes bad meets it on every target at once (2026-12-16 02:00 to 02:40 UTC: clouddev,
+ * olddev, the pod and the companion all timed out, and "cloud ingest: push failed" wrote a
+ * warn per push, 40 an hour, a health alarm). Unlike an unreachable target, the round does
+ * not skip the target's other kinds: one slow kind must not hold back the rest.
  */
 
 import { reportGauge } from '../health-monitor/gauges.js'
@@ -39,8 +48,9 @@ import { DISK_FULL_ERROR, DISK_FULL_METRIC, isDiskFullError } from './disk-full.
 /**
  * The failures that mean "the target is not reachable now", each pinned to the
  * wording of its producer (tests/core/replication/round-outage.test.ts checks
- * the producers still say it). A timeout or a reset is not here: the target was
- * reached and something went wrong on the way. Each one is anchored to the
+ * the producers still say it). A timeout or a reset is not here: the target may
+ * have been reached and something went wrong on the way (a timeout is a standing
+ * fault instead, NO_ANSWER_SIGNATURES). Each one is anchored to the
  * whole sentence its producer writes, so a follower's own reply that merely
  * mentions such an error (its downstream call refused) stays a fault.
  */
@@ -67,6 +77,34 @@ export const UNREACHABLE_SIGNATURES: ReadonlyArray<{ re: RegExp; producer: strin
   // The same under bun's fetch, which words a refused or unroutable connection its own way.
   { re: /^E(?:CONNREFUSED|HOSTUNREACH|NETUNREACH): Unable to connect\. Is the computer able to access the url\?$/, producer: 'bun:fetch', literal: '' },
 ]
+
+/**
+ * The failures that mean "the target did not answer in time", each pinned to its producer
+ * (tests/core/replication/round-outage.test.ts). Anchored to the whole sentence, as above.
+ */
+export const NO_ANSWER_SIGNATURES: ReadonlyArray<{ re: RegExp; producer: string; literal: string }> = [
+  // AbortSignal.timeout under fetch: bun's words, then Node's.
+  { re: /^The operation timed out\.$/, producer: 'bun:fetch', literal: '' },
+  { re: /^The operation was aborted due to timeout$/, producer: 'node:fetch', literal: '' },
+  // awake-deadline.ts: a deadline counted awake.
+  { re: /^The operation timed out after \d+ms$/, producer: 'src/lib/awake-deadline.ts', literal: 'The operation timed out after ${ms}ms' },
+  // DaemonConnection: a command's deadline, and a link that closed before the answer.
+  { re: /^daemon command timeout: \S+ \(\d+ms\)(?: \[traceId=\S+\])?$/, producer: 'src/providers/daemon-connection.ts', literal: 'command timeout: ${cmd} (' },
+  { re: /^daemon command lost: \S+: connection closed before \S+ answered(?: \[traceId=\S+\])?$/, producer: 'src/providers/daemon-connection.ts', literal: 'connection closed before ${this.hostKey} answered${trace}' },
+  // DaemonConnection's connect and hello: the socket opened, nothing answered behind it in time.
+  { re: /^Cloud companion tunnel failed: the Walnut server on the box did not answer$/, producer: 'src/providers/daemon-connection.ts', literal: "'Cloud companion tunnel failed: the Walnut server on the box did not answer'" },
+  { re: /^WebSocket connection timeout$/, producer: 'src/providers/daemon-connection.ts', literal: "'WebSocket connection timeout'" },
+  { re: /^bulk hello timeout$/, producer: 'src/providers/daemon-connection.ts', literal: "'bulk hello timeout'" },
+  // DaemonConnection's connect: the host answered on the network, its server not in time.
+  { re: /^Host network: the Walnut server on \S+ did not answer in time$/, producer: 'src/providers/daemon-connection.ts', literal: 'Host network: the Walnut server on ${this.hostKey} did not answer in time' },
+  // host-server/request-over.ts: a host server's request that went quiet.
+  { re: /^the host server did not answer within \d+(?: ms|s)$/, producer: 'src/core/host-server/request-over.ts', literal: 'the host server did not answer within ${say(timeoutMs)}' },
+]
+
+/** True when a round's error says the target did not answer in time (NO_ANSWER_SIGNATURES). */
+export function targetNoAnswer(error: string): boolean {
+  return NO_ANSWER_SIGNATURES.some((s) => s.re.test(error))
+}
 
 /** The half rule's refusal (replication/kind.ts REFUSAL_ERROR), as an error message words it. */
 const REFUSAL_RE = /^(?:[\w.]+: )?manifest_removes_most_rows\b/
@@ -103,6 +141,8 @@ interface Outage { since: number; error: string; rounds: number; noted: number }
 export const OUTAGE_RENOTE_MS = 60 * 60_000
 /** `<scope>\0<target>` → the outage that scope's rounds have seen on that target since its last answer. */
 const outages = new Map<string, Outage>()
+/** `<scope>\0<target>` → the no-answer state that scope's rounds have met there since its last answer. */
+const noAnswers = new Map<string, Outage>()
 const keyOf = (scope: string, target: string): string => `${scope}\0${target}`
 /** `<scope>\0<target>\0<kind>` → the refusal that kind's rounds have met there since it was last taken. */
 const refusals = new Map<string, Outage>()
@@ -123,6 +163,8 @@ function reportDiskFull(target: string): void {
 /**
  * A round of `scope` (the line's prefix: 'copies', 'task replica') failed on
  * `target`. Unreachable: an info line at the start of the outage, nothing after.
+ * No answer in time: the round's warn when it starts, then once an hour, until it answers.
+ * `opts.answered`: the target's own reply carried the error, so it is a fault every round.
  * A half-rule refusal: an info line when it starts (per `fields.kind`), nothing after
  * until noteRefusalEnded names that kind. Anything else: `<scope>: round failed`, a
  * warn every time. Returns whether the target was unreachable, so a round can skip its
@@ -130,7 +172,7 @@ function reportDiskFull(target: string): void {
  */
 export function noteRoundFailure(
   log: RoundLog, scope: string, target: string, error: string,
-  fields: Record<string, unknown> = {}, opts: { now?: number; message?: string } = {},
+  fields: Record<string, unknown> = {}, opts: { now?: number; message?: string; answered?: boolean } = {},
 ): boolean {
   if (targetRefused(error)) {
     noteStanding(refusals, refusalKeyOf(scope, target, fields.kind), opts.now ?? Date.now(), error, (known, at) => {
@@ -148,6 +190,19 @@ export function noteRoundFailure(
     // Every kind writes to the same disk: the round skips the target's other writes (a purge,
     // which frees files, still runs: copy-kind.ts).
     return true
+  }
+  // The target's own answer carried this error (its downstream call failed): a fault every round,
+  // whatever its words say about reaching anything.
+  if (opts.answered) {
+    log.warn(opts.message ?? `${scope}: round failed`, { target, ...fields, error })
+    return false
+  }
+  if (targetNoAnswer(error)) {
+    noteStanding(noAnswers, keyOf(scope, target), opts.now ?? Date.now(), error, (known, at) => {
+      if (!known) log.warn(opts.message ?? `${scope}: round failed`, { target, ...fields, error })
+      else log.warn(opts.message ?? `${scope}: round failed`, { target, ...fields, error, still: true, waitedS: Math.round((at - known.since) / 1000), rounds: known.rounds })
+    })
+    return false
   }
   if (!targetUnreachable(error)) {
     log.warn(opts.message ?? `${scope}: round failed`, { target, ...fields, error })
@@ -195,9 +250,16 @@ export function noteWriteTaken(log: RoundLog, scope: string, target: string, opt
   }
 }
 
-/** A round of `scope` reached `target` (it answered): an outage noted before ends, with one info line. */
+/** A round of `scope` reached `target` (it answered): an outage or a no-answer state noted before ends, with one info line each. */
 export function noteRoundReached(log: RoundLog, scope: string, target: string, opts: { now?: number } = {}): void {
   const key = keyOf(scope, target)
+  const slow = noAnswers.get(key)
+  if (slow) {
+    noAnswers.delete(key)
+    log.info(`${scope}: a target answers in time again`, {
+      target, waitedS: Math.round(((opts.now ?? Date.now()) - slow.since) / 1000), rounds: slow.rounds, error: slow.error,
+    })
+  }
   const known = outages.get(key)
   if (!known) return
   outages.delete(key)
@@ -247,6 +309,7 @@ export function answeredBy<T extends { id: string; post(payload: Record<string, 
 /** Tests only. */
 export function _resetRoundOutagesForTesting(): void {
   outages.clear()
+  noAnswers.clear()
   refusals.clear()
   diskFull.clear()
   diskGauged.clear()

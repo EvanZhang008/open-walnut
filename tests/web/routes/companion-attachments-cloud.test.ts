@@ -162,7 +162,8 @@ describe('the pictures and files of the notes on the box', () => {
   })
 
   it('an unchanged round sends nothing; a changed file goes alone; the same bytes twice go once; a removed file leaves the copy', async () => {
-    expect(await round()).toMatchObject({ action: 'unchanged' })
+    // The host answered its status step: the round may end a no-answer state (host-replica.ts attachmentsRound).
+    expect(await round()).toMatchObject({ action: 'unchanged', asked: true })
     await new Promise((r) => setTimeout(r, 5))
     await put('Acme/_attachment/logo.png', png('acme logo, second edition'))
     await put('Gamma/_attachment/logo-copy.png', png('beta untitled'))
@@ -269,6 +270,8 @@ describe('the copy\'s bounds', () => {
     expect(await postToCloudHostReplica('attachments.sync', { entries: many.slice(0, 10), asOf: Date.now() }))
       .toMatchObject({ ok: false, errorKind: 'manifest_removes_most_rows' })
     expect(await syncAttachments(companion, { on: false, exclude: [] })).toMatchObject({ action: 'dropped' })
+    // Already dropped: nothing is asked, so it says nothing about the host answering.
+    expect(await syncAttachments(companion, { on: false, exclude: [] })).toEqual({ action: 'unchanged' })
     expect(companionAttachmentsHeld()).toBe(false)
     // No picture is left; only the off mark (attachment-copy-core.ts drop), so a read is the Mac's.
     expect(await fs.readdir(companionAttachmentCopyDir())).toEqual(['index.json'])

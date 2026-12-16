@@ -13,7 +13,8 @@ import { log as walnutLog } from '../../../src/logging/index.js'
 import { copyKindHeldBy, syncCopyKinds, type CopyKind } from '../../../src/core/replication/kinds/copy-kind.js'
 import { _resetReplicaStatusForTesting } from '../../../src/core/replication/replica-status.js'
 import {
-  _resetRoundOutagesForTesting, answered, answeredBy, noteRefusalEnded, noteRoundFailure, OUTAGE_RENOTE_MS, noteRoundReached, targetRefused, targetUnreachable, UNREACHABLE_SIGNATURES,
+  _resetRoundOutagesForTesting, answered, answeredBy, NO_ANSWER_SIGNATURES, noteRefusalEnded, noteRoundFailure, OUTAGE_RENOTE_MS, noteRoundReached,
+  targetNoAnswer, targetRefused, targetUnreachable, UNREACHABLE_SIGNATURES,
 } from '../../../src/core/replication/round-outage.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -78,6 +79,67 @@ describe('targetUnreachable', () => {
   })
 })
 
+describe('targetNoAnswer', () => {
+  // Every string here is an error a round logged on 2026-12-16 02:00 to 02:40 UTC, while the Mac's own network was bad.
+  it.each([
+    'The operation timed out.', // bun's fetch under AbortSignal.timeout
+    'The operation was aborted due to timeout', // Node's
+    'The operation timed out after 30000ms', // awake-deadline.ts
+    'daemon command timeout: replica.sync (30000ms) [traceId=e71f63ae]',
+    'daemon command timeout: attachments.status (30000ms)',
+    'daemon command lost: replica.sync: connection closed before olddev answered [traceId=736ece04]',
+    'daemon command lost: attachments.sync: connection closed before __cloudbox__ answered',
+    'the host server did not answer within 60s',
+    'the host server did not answer within 500 ms',
+    'Host network: the Walnut server on clouddev did not answer in time',
+  ])('a target that did not answer in time: %s', (error) => {
+    expect(targetNoAnswer(error)).toBe(true)
+    expect(targetUnreachable(error)).toBe(false)
+  })
+
+  it.each([
+    'HTTP 500',
+    'socket hang up',
+    'refused',
+    'the host server did not finish its answer within 120s', // it answered; the answer stalled
+    // A follower's own reply naming its downstream deadline: the follower answered.
+    'search sync failed: The operation timed out.',
+    'upstream said: daemon command timeout: fs.ls (30000ms)',
+  ])('not a no-answer: %s', (error) => {
+    expect(targetNoAnswer(error)).toBe(false)
+  })
+
+  it('each signature is pinned to wording its producer still writes', () => {
+    for (const s of NO_ANSWER_SIGNATURES) {
+      if (!s.literal) continue
+      const src = fs.readFileSync(path.join(ROOT, s.producer), 'utf8')
+      expect(src, `${s.producer} no longer says ${s.literal}: update NO_ANSWER_SIGNATURES`).toContain(s.literal)
+    }
+  })
+
+  // The class guard: a new deadline wording in a transport the rounds use must join the list, or
+  // its rounds write a warn per round again during the next network outage.
+  it('every deadline error the round transports write reads as a no-answer', () => {
+    const transports = ['src/providers/daemon-connection.ts', 'src/core/host-server/request-over.ts', 'src/lib/awake-deadline.ts', 'src/providers/stream-lane.ts']
+    // Any quote: a plain string is a member of the class as much as a template.
+    const deadline = /new (?:Error|DOMException)\((['"`])((?:(?!\1).)*?(?:timeout|timed out|did not answer|closed before)(?:(?!\1).)*)\1/g
+    const found: string[] = []
+    for (const rel of transports) {
+      for (const m of fs.readFileSync(path.join(ROOT, rel), 'utf8').matchAll(deadline)) {
+        const sample = m[2]!.replace(/\$\{trace\}/g, '').replace(/\$\{[^}]+\}/g, '7')
+        found.push(sample)
+        expect(targetNoAnswer(sample), `${rel}: "${m[2]}" is a deadline: add it to NO_ANSWER_SIGNATURES`).toBe(true)
+      }
+    }
+    expect(found.length).toBeGreaterThanOrEqual(8)
+    // request-over.ts builds its sentence for cut(): the same rule.
+    const over = fs.readFileSync(path.join(ROOT, 'src/core/host-server/request-over.ts'), 'utf8')
+    for (const m of over.matchAll(/cut\(`([^`]*did not answer[^`]*)`\)/g)) {
+      expect(targetNoAnswer(m[1]!.replace(/\$\{[^}]+\}/g, '60s'))).toBe(true)
+    }
+  })
+})
+
 describe('noteRoundFailure / noteRoundReached', () => {
   beforeEach(() => _resetRoundOutagesForTesting())
 
@@ -127,6 +189,59 @@ describe('noteRoundFailure / noteRoundReached', () => {
     for (let i = 0; i < 3; i++) expect(noteRoundFailure(log, 'copies', 'host:clouddev', 'HTTP 500', { kind: 'boards' })).toBe(false)
     expect(lines.filter((l) => l.level === 'warn')).toHaveLength(3)
     expect(lines[1]).toEqual({ level: 'warn', message: 'copies: round failed', data: { target: 'host:clouddev', kind: 'boards', error: 'HTTP 500' } })
+  })
+
+  // 2026-12-16: the Mac's network was bad for 40 minutes and every push to the companion
+  // timed out, one "cloud ingest: push failed" warn each (40 an hour, a health alarm).
+  it('a target that does not answer in time is the round\'s warn once, then quiet until it answers', () => {
+    const { lines, log } = recorder()
+    const slow = 'The operation timed out.'
+    for (let i = 0; i < 300; i++) {
+      expect(noteRoundFailure(log, 'cloud ingest', 'https://c/bridge/ingest', slow, { kind: 'transcript-upsert' }, { now: 1_000 + i, message: 'cloud ingest: push failed' })).toBe(false)
+    }
+    expect(lines).toEqual([{ level: 'warn', message: 'cloud ingest: push failed', data: { target: 'https://c/bridge/ingest', kind: 'transcript-upsert', error: slow } }])
+    noteRoundReached(log, 'cloud ingest', 'https://c/bridge/ingest', { now: 61_000 })
+    expect(lines[1]).toEqual({ level: 'info', message: 'cloud ingest: a target answers in time again', data: { target: 'https://c/bridge/ingest', waitedS: 60, rounds: 300, error: slow } })
+    noteRoundReached(log, 'cloud ingest', 'https://c/bridge/ingest')
+    expect(lines).toHaveLength(2)
+    // A new no-answer is a new warn.
+    noteRoundFailure(log, 'cloud ingest', 'https://c/bridge/ingest', slow, {}, { message: 'cloud ingest: push failed' })
+    expect(lines.map((l) => [l.level, l.message])).toEqual([
+      ['warn', 'cloud ingest: push failed'], ['info', 'cloud ingest: a target answers in time again'], ['warn', 'cloud ingest: push failed'],
+    ])
+  })
+
+  it('a no-answer that lasts warns again once an hour, and never hides a fault or an outage on the same target', () => {
+    const { lines, log } = recorder()
+    const slow = 'daemon command timeout: replica.sync (30000ms) [traceId=1]'
+    noteRoundFailure(log, 'host replica', 'host:a', slow, {}, { now: 0 })
+    noteRoundFailure(log, 'host replica', 'host:a', slow, {}, { now: OUTAGE_RENOTE_MS - 1 })
+    noteRoundFailure(log, 'host replica', 'host:a', slow, {}, { now: OUTAGE_RENOTE_MS })
+    noteRoundFailure(log, 'host replica', 'host:a', 'HTTP 500', {}, { now: OUTAGE_RENOTE_MS + 1 })
+    noteRoundFailure(log, 'host replica', 'host:a', 'HTTP 500', {}, { now: OUTAGE_RENOTE_MS + 2 })
+    expect(noteRoundFailure(log, 'host replica', 'host:a', 'the host is not connected', {}, { now: OUTAGE_RENOTE_MS + 3 })).toBe(true)
+    // Another scope or target is its own state.
+    noteRoundFailure(log, 'copies', 'host:a', slow)
+    noteRoundFailure(log, 'host replica', 'host:b', slow)
+    expect(lines.map((l) => [l.level, l.message])).toEqual([
+      ['warn', 'host replica: round failed'],
+      ['warn', 'host replica: round failed'],
+      ['warn', 'host replica: round failed'],
+      ['warn', 'host replica: round failed'],
+      ['info', 'host replica: a target is not reachable, its rounds wait for it'],
+      ['warn', 'copies: round failed'],
+      ['warn', 'host replica: round failed'],
+    ])
+    expect(lines[1]!.data).toMatchObject({ still: true, waitedS: OUTAGE_RENOTE_MS / 1000, rounds: 3 })
+    // One answer ends both states on that scope and target.
+    noteRoundReached(log, 'host replica', 'host:a')
+    expect(lines.slice(-2).map((l) => l.message)).toEqual(['host replica: a target answers in time again', 'host replica: a target is reachable again'])
+  })
+
+  it('a deadline the target itself answered with is a fault every round', () => {
+    const { lines, log } = recorder()
+    for (let i = 0; i < 3; i++) expect(noteRoundFailure(log, 'search replica', 'companion', 'The operation timed out.', {}, { answered: true })).toBe(false)
+    expect(lines.map((l) => [l.level, l.message])).toEqual(Array(3).fill(['warn', 'search replica: round failed']))
   })
 
   it('scopes and targets keep their own outages', () => {
