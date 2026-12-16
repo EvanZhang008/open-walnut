@@ -494,7 +494,7 @@ async function programOwnerOf(caller: CallerIdentity, input: SessionSendInput, t
   const { getTask } = await import('../task-manager.js');
   const task = await getTask(taskId).catch(() => null);
   // Named as the task's stamp names it, never by this call's own label (core/program-owner.ts ownerOf).
-  return ownerOf(task, input.callerProgram);
+  return await ownerOf(task, input.callerProgram);
 }
 
 /** Caller classes the envelope decision keys on. */

@@ -629,7 +629,7 @@ taskV1Router.post('/tasks/:id/start', async (req: Request, res: Response, next: 
         callerSid,
         // A plugin job its host's daemon vouched for (core/plugin-jobs/job-caller.ts): the mode ceiling's caller.
         ...(trust.callerJob ? { callerJob: trust.callerJob } : {}),
-        // An outside program's sender key (core/program-owner.ts): its start of a task it created is its own.
+        // The sender key of an outside program (core/program-owner.ts): its start of a task it created is its own.
         ...(trust.callerProgram ? { callerProgram: trust.callerProgram } : {}),
         // Its host could not prove that sid (lib/caller-unproven.ts): the ceiling reads an outside caller.
         callerUnproven: trust.callerUnproven,

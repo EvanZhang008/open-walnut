@@ -107,7 +107,7 @@ messagesV1Router.post('/messages', async (req: Request, res: Response, next: Nex
           ? { callerSid: 'external', callerLabel: senderLabel(header(req, SENDER_LABEL_HEADER)) }
           : relayedAutomation ? { callerSid: 'external', callerLabel: senderLabel(header(req, SENDER_LABEL_HEADER)) }
             : { callerSid: trust.callerSid }),
-        // An outside program's sender key (core/program-owner.ts): its messages into a task it created are its own.
+        // The sender key of an outside program (core/program-owner.ts): its messages into a task it created are its own.
         ...(trust.callerProgram ? { callerProgram: trust.callerProgram } : {}),
         // The plugin job its host's daemon vouched for (the relay's token, never the plugin headers):
         // the envelope names its App's job instead of an unidentified process. It opens no gate.

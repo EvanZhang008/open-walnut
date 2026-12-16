@@ -38,7 +38,8 @@ describe('which notes ask nothing', () => {
 
   it('the send route turns a script\'s "No reply needed" into wake=false, but never for a reply, a request or an answer', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../../../src/web/routes/messages-v1.ts'), 'utf8');
-    expect(src).toMatch(/asksNothing\(\{ wake: [^}]*automation: automationCaller \}\)/);
+    // A local script, or a program on another host whose link relays its label (messages-v1.ts relayedAutomation).
+    expect(src).toMatch(/asksNothing\(\{ wake: [^}]*automation: automationCaller \|\| relayedAutomation \}\)/);
     for (const guard of ['!b.in_reply_to', 'b.expect_reply !== true', '!b.hands_on', 'b.force !== true', 'b.answers_ask !== true']) {
       expect(src).toContain(guard);
     }

@@ -28,6 +28,8 @@ const ALLOWED: Record<string, string> = {
   'web/routes/approvals-led.ts:held.host': 'led ask hold: the relay link, not the session host',
   // A relayed plugin job names the link it came over, which is its self-call's origin by construction.
   'core/plugin-jobs/job-caller.ts:held.host': 'relayed plugin job: the relay link, not a session host',
+  // A relayed program names the link it came over, which is its self-call's origin by construction.
+  'core/program-owner.ts:held.host': 'relayed program: the relay link, not a session host',
 }
 
 function files(dir: string): string[] {

@@ -25,6 +25,7 @@ export const UNCOMPARED_TASK_FIELDS: Readonly<Record<string, string>> = {
   conversation_log: 'written with updated_at', end_date: 'written with updated_at', created_at: 'never changes',
   phase_changed_at: 'moves with phase', field_at: 'bookkeeping of field writes', ext: 'plugin payload, written with updated_at',
   plugin_only: 'the task:updated handler drops the row itself (dropPluginOnly)',
+  program_owner: 'set at create, never written again; no row draws it',
   // Kept for the server and the sessions; no row draws them.
   transfer_state: 'not drawn', last_start: 'not drawn', routine_start: 'not drawn', session_history_count: 'not drawn',
   session_status_unavailable: 'not drawn', family_group_id: 'not drawn', auto_links: 'not drawn',

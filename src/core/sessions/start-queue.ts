@@ -99,7 +99,7 @@ export async function queueStart(params: SessionStartParams, taskId: string, wha
   const entry: StartQueueEntry = {
     at: new Date().toISOString(), parent_id: caller?.taskId ?? taskId, caller_sid: caller?.claudeSessionId ?? '',
     ...(params.callerUnproven ? { caller_unproven: true as const } : {}),
-    // The outside program that asked it (core/program-owner.ts): its key's hash, never the key.
+    // The outside program that asked it (core/program-owner.ts): the hash of its key, never the key.
     ...(params.callerProgram ? { caller_program: { label: params.callerProgram.label, host: params.callerProgram.host, key_hash: params.callerProgram.keyHash } } : {}),
     ...(!caller ? { source: params.source } : {}),
     host: what.host, reason: what.reason, ...(what.wait === 'slot' ? { wait_for_slot: true as const } : { wait_for_host: true as const }),

@@ -112,6 +112,8 @@ describe('ratchet: every envelope names its sender by the task', () => {
         if (rel === 'src/core/sessions/send-frame.ts' && /anonymous: true/.test(args) && /automation: opts\.source/.test(args)) continue
         // A plugin job its host vouched for has no task either: it is named by its App (plugins/plugin-caller.ts jobAppSender).
         if (rel === 'src/core/sessions/send-frame.ts' && /anonymous: true/.test(args) && /\.\.\.jobAppSender\(/.test(args)) continue
+        // The outside program that created the task has no task title either: it is named by the label its task was stamped with (core/program-owner.ts ownerOf).
+        if (rel === 'src/core/sessions/send-frame.ts' && /anonymous: true/.test(args) && /program: opts\.program\.label/.test(args)) continue
         sites.push(`${rel}:${line}`)
         if (/record\.title/.test(args) || !NAMED_BY_TASK.test(args)) bad.push(`${rel}:${line}`)
       }

@@ -117,20 +117,30 @@ export function ownerStamp(caller: ProgramCaller, now = new Date()): ProgramOwne
 
 /**
  * The owner this caller is of the task, named as the task's stamp names it (never the label on this
- * call), or undefined: the same key's hash from the same host. Constant-time on the hash.
+ * call), or undefined: the same key's hash, constant-time, from the same host. One box can be two
+ * host aliases of one daemon (clouddev and newdev), so a host other than the stamp's is asked through
+ * oneHost (core/hosts/session-host-origin.ts). `sameHost` is injectable for tests.
  */
-export function ownerOf(task: { program_owner?: ProgramOwner } | null | undefined, caller: ProgramCaller | undefined): ProgramCaller | undefined {
+export async function ownerOf(
+  task: { program_owner?: ProgramOwner } | null | undefined, caller: ProgramCaller | undefined,
+  sameHost: (via: string, host: string) => Promise<boolean> = defaultSameHost,
+): Promise<ProgramCaller | undefined> {
   const owner = task?.program_owner
-  if (!owner || !caller || typeof owner.key_hash !== 'string' || !HASH_RE.test(owner.key_hash) || owner.host !== caller.host) return undefined
+  if (!owner || !caller || typeof owner.key_hash !== 'string' || !HASH_RE.test(owner.key_hash) || typeof owner.host !== 'string') return undefined
   const a = Buffer.from(owner.key_hash, 'utf8')
   const b = Buffer.from(caller.keyHash, 'utf8')
   if (a.length !== b.length || !timingSafeEqual(a, b)) return undefined
+  if (!(await sameHost(caller.host, owner.host))) return undefined
   return { label: programLabel(owner.label), host: owner.host, keyHash: owner.key_hash }
 }
 
+async function defaultSameHost(via: string, host: string): Promise<boolean> {
+  return (await import('./hosts/session-host-origin.js')).oneHost(via, host)
+}
+
 /** Whether the caller owns this task. */
-export function ownsTask(task: { program_owner?: ProgramOwner } | null | undefined, caller: ProgramCaller | undefined): boolean {
-  return ownerOf(task, caller) !== undefined
+export async function ownsTask(task: { program_owner?: ProgramOwner } | null | undefined, caller: ProgramCaller | undefined, sameHost?: (via: string, host: string) => Promise<boolean>): Promise<boolean> {
+  return (await ownerOf(task, caller, sameHost)) !== undefined
 }
 
 /** A program as a deferred start stored it (workspaces/launch.ts), or undefined when malformed. */

@@ -70,29 +70,33 @@ describe('the program a request names', () => {
 describe('owning a task', () => {
   const me = programCallerFor(KEY, 'team-runner', 'clouddev')!
   const task = { program_owner: ownerStamp(me, new Date('2026-12-16T00:00:00Z')) }
+  /** Two host aliases of one daemon count as one host (session-host-origin.ts oneHost); here only identical names. */
+  const same = async (a: string, b: string) => a === b
 
   it('the stamp keeps the label, host and the key\'s hash, never the key', () => {
     expect(task.program_owner).toEqual({ label: 'team-runner', host: 'clouddev', key_hash: hash(KEY), at: '2026-12-16T00:00:00.000Z' })
     expect(JSON.stringify(task)).not.toContain(KEY)
   })
 
-  it('is the same key from the same host, and nothing else', () => {
-    expect(ownsTask(task, me)).toBe(true)
+  it('is the same key from the same host, and nothing else', async () => {
+    expect(await ownsTask(task, me, same)).toBe(true)
     // Another key, the same key from another host, a task with no owner, no caller.
-    expect(ownsTask(task, programCallerFor(`${KEY}x`, 'team-runner', 'clouddev'))).toBe(false)
-    expect(ownsTask(task, programCallerFor(KEY, 'team-runner', 'olddev'))).toBe(false)
-    expect(ownsTask(task, programCallerFor(KEY, 'team-runner', '__local__'))).toBe(false)
-    expect(ownsTask({}, me)).toBe(false)
-    expect(ownsTask(null, me)).toBe(false)
-    expect(ownsTask(task, undefined)).toBe(false)
+    expect(await ownsTask(task, programCallerFor(`${KEY}x`, 'team-runner', 'clouddev'), same)).toBe(false)
+    expect(await ownsTask(task, programCallerFor(KEY, 'team-runner', 'olddev'), same)).toBe(false)
+    expect(await ownsTask(task, programCallerFor(KEY, 'team-runner', '__local__'), same)).toBe(false)
+    expect(await ownsTask({}, me, same)).toBe(false)
+    // Another alias of the same daemon is the same host.
+    expect(await ownsTask(task, programCallerFor(KEY, 'team-runner', 'newdev'), async (a, b) => new Set([a, b]).size === 1 || (a === 'newdev' && b === 'clouddev'))).toBe(true)
+    expect(await ownsTask(null, me, same)).toBe(false)
+    expect(await ownsTask(task, undefined, same)).toBe(false)
     // The label is the caller's own word: another label with the right key still owns it, named by the stamp.
-    expect(ownerOf(task, programCallerFor(KEY, 'Walnut', 'clouddev'))?.label).toBe('team-runner')
+    expect((await ownerOf(task, programCallerFor(KEY, 'Walnut', 'clouddev'), same))?.label).toBe('team-runner')
   })
 
-  it('the stored hash, presented as a key, opens nothing', () => {
+  it('the stored hash, presented as a key, opens nothing', async () => {
     const fromHash = programCallerFor(task.program_owner.key_hash, 'team-runner', 'clouddev')
     expect(fromHash).toBeDefined()
-    expect(ownsTask(task, fromHash)).toBe(false)
+    expect(await ownsTask(task, fromHash, same)).toBe(false)
   })
 
   it('a deferred start keeps the key\'s hash only, and a malformed one names nobody', () => {
