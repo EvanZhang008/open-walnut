@@ -3740,7 +3740,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                   new tab can be added into drop down"). */}
               {/* Watch and Locate lead the row (2026-11-19, the user: "why locate task is not at
                   top right?", and of Watching: put it up there); like Lock, Expand and Close they stay at
-                  every width. Minimize sits between them and folds first in a narrow column. */}
+                  every width, and so does Minimize between them (2026-12-16). */}
               {watchButton(hid)}
               {locateButton(hid)}
               {minimize && !shownFullscreen && (

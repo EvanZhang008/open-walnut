@@ -226,10 +226,13 @@ function expectInsidePanel(state: HeaderState, label: string) {
   expect(state.toolRow.visible, `${label}: expand must stay`).toContain('expand')
   expect(state.toolRow.visible, `${label}: lock must stay`).toContain('lock')
   expect(state.toolRow.visible.slice(-3), `${label}: Lock, Expand and Close end the row, in that order`).toEqual(['lock', 'expand', 'close'])
-  // The window buttons, in order: Watch, Locate, (Minimize, the one that folds), Lock, Expand, Close.
-  // Watch and Locate leave only for "..." where the row cannot hold them both (2026-11-24, 180 px).
-  const fixedWindow = state.toolRow.visible.filter((id) => ['watch', 'locate', 'lock', 'expand', 'close'].includes(id))
-  expect(fixedWindow, `${label}: Watch and Locate lead the window buttons`).toEqual(['watch', 'locate', 'lock', 'expand', 'close'].filter((id) => fixedWindow.includes(id)))
+  // The window buttons, in order: Watch, Locate, Minimize, Lock, Expand, Close. Locate, then Watch, then
+  // Minimize leave only for "..." where the row cannot hold them (2026-11-24, 180 px; Minimize 2026-12-16).
+  const order = ['watch', 'locate', 'minimize', 'lock', 'expand', 'close']
+  const fixedWindow = state.toolRow.visible.filter((id) => order.includes(id))
+  expect(fixedWindow, `${label}: Watch and Locate lead the window buttons`).toEqual(order.filter((id) => fixedWindow.includes(id)))
+  const yielded = ['locate', 'watch', 'minimize'].filter((id) => !fixedWindow.includes(id))
+  expect(yielded, `${label}: Locate yields first, then Watch, then Minimize`).toEqual(['locate', 'watch', 'minimize'].slice(0, yielded.length))
   // Whatever is in the menu, its "..." key stays on the row where it can be pressed.
   expect(state.moreReachable, `${label}: the "..." key is off the row or covered`).toBe(true)
 }
@@ -245,9 +248,11 @@ async function shootHeader(panel: Locator, name: string, below = 0): Promise<voi
   })
 }
 
-/** The order the chips leave the tool row, first to go first. Watch, Locate, Lock, Expand and Close never leave. */
+/** The order the chips leave the tool row, first to go first. Lock, Expand and Close never leave; Locate, Watch
+ *  and Minimize only where the fixed keys and "..." cannot share the row. */
 const CHIP_LEAVE_ORDER = ['board', 'terminal', 'files', 'changed', 'fork']
-// Open in new tab is no header button since 2026-11-19 (the ⋮ menu's Window row): Minimize is the one that folds.
+// Open in new tab is no header button since 2026-11-19 (the ⋮ menu's Window row). Minimize is a fixed key
+// since 2026-12-16 that yields into "..." only after Locate and Watch: a "..." row like them.
 const WINDOW_BUTTONS = ['minimize']
 /** The chips a "..." row stands in for. */
 const VIEW_CHIPS = ['changed', 'files', 'board', 'terminal']
@@ -330,8 +335,8 @@ export function headerNarrowTests(): void {
       previous = state
       await shootHeader(panel, String(width))
     }
-    // Minimize, the one movable window button, is the first to go; Watch, Locate, Lock, Expand and Close stay at
-    // every width. The keys are the button family's width since b9516f627d (header-tool-helpers.ts), so
+    // Watch, Locate, Minimize, Lock, Expand and Close stay at every width the chips can leave room for
+    // (2026-12-16: Minimize used to go first, and on his three-panel window it was gone from two panels). The keys are the button family's width since b9516f627d (header-tool-helpers.ts), so
     // 400px holds Fork and Changed, and Files, Terminal and Board wait in the row's "..." menu. No Scripts
     // chip and no Open in new tab button any more (2026-11-19).
     expect(states[400].toolRow.visible.filter((id) => id === 'fork' || VIEW_CHIPS.includes(id)), `400px: ${states[400].toolRow.visible}`).toEqual(['fork', 'changed'])
@@ -344,11 +349,13 @@ export function headerNarrowTests(): void {
     // 240px cannot hold five chips (Board, the first to leave, is gone); 180px holds Fork and little else.
     expect(states[240].toolRow.hidden).toEqual(expect.arrayContaining(['board']))
     expect(states[180].toolRow.hidden).toEqual(expect.arrayContaining(['files', 'board', 'terminal']))
-    // Watch and Locate stay down to 240px. At 180px the five fixed keys fill the row: "..." stays,
-    // and Fork, then Locate and Watch, go into it (2026-11-24); Lock, Expand and Close stay.
-    for (const state of [wide, states[400], states[320], states[240]]) expect(state.toolRow.visible).toEqual(expect.arrayContaining(['watch', 'locate']))
+    // Watch, Locate and Minimize stay down to 320px; at 240px the six fixed keys and "..." do not fit, so
+    // Locate yields and Watch and Minimize stay. At 180px Fork, then Locate, Watch and Minimize go into
+    // "..." (2026-11-24; Minimize 2026-12-16); Lock, Expand and Close stay.
+    for (const state of [wide, states[400], states[320]]) expect(state.toolRow.visible).toEqual(expect.arrayContaining(['watch', 'locate', 'minimize']))
+    expect(states[240].toolRow.visible).toEqual(expect.arrayContaining(['watch', 'minimize']))
     expect(states[180].toolRow.visible).toEqual(['lock', 'expand', 'close'])
-    expect(states[180].toolRow.hidden).toEqual(expect.arrayContaining(['fork', 'watch', 'locate']))
+    expect(states[180].toolRow.hidden).toEqual(expect.arrayContaining(['fork', 'watch', 'locate', 'minimize']))
     // A narrow row puts the pills, in full, on a line under the title; a wide one keeps them beside it.
     expect(wide.titleRow.tight).toBe(false)
     expect(wide.titleRow.lines).toBe(1)
@@ -373,7 +380,7 @@ export function headerNarrowTests(): void {
     await expect(more.getByTestId('session-header-more-item-lock')).toHaveCount(0)
     // Open in new tab is the ⋮ menu's Window row, never a "..." row (2026-11-19).
     await expect(more.getByTestId('session-header-more-item-popout')).toHaveCount(0)
-    // Home's columns carry Minimize (the taskbar), the one movable window button.
+    // At 180px Minimize yielded too (after Locate and Watch): a "..." row.
     await expect(more.getByTestId('session-header-more-item-minimize')).toHaveText(/Minimize/)
     await expect(more.getByTestId('session-header-more-item-expand')).toHaveCount(0)
     const moreRows = await more.locator('[role="menuitem"]').evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')!.replace('session-header-more-item-', '')))

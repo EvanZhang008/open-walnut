@@ -68,8 +68,11 @@ export const TOOL_ITEMS: Record<string, { kind: ToolItemKind; priority: number; 
   time: { kind: 'info', priority: 7, name: 'Last activity' },
   // Open in new tab is the kebab's Window row only (2026-11-19, the user: "open in new tab can
   // be added into drop down").
-  // Minimize puts the panel on the taskbar: the one window button that folds.
-  minimize: { kind: 'window', priority: 8, name: 'Minimize to taskbar' },
+  // Minimize puts the panel on the taskbar. It stays at every width like Lock (2026-12-16, the
+  // user: "is minimuze working i tried it i stil nowring": at his 1312 px window with three
+  // panels it had folded into "..." on two of them, the chips kept and the key gone). Only in a
+  // column too narrow for the fixed buttons and "..." does it yield, after Locate and Watch.
+  minimize: { kind: 'fixed', priority: 0, name: 'Minimize to taskbar', lastResort: 3 },
   // Lock, Expand and Close stay at every width: a cramped column is the moment to
   // go full screen (the user: "at the very least keep close and expand",
   // 2026-10-03), and Lock is the one that keeps the panel there (2026-10-04).

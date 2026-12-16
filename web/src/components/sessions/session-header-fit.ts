@@ -14,9 +14,9 @@
  * Files before Changed; Fork leaves last). Plan leaves early because it is known
  * only once the session record has loaded: a chip that arrives late must not push
  * the others into the menu. They follow a STRICT priority prefix, so a narrower row never shows a
- * chip that a wider one hid. The two movable window buttons (Locate, Open in new
- * tab) are small and come after: they take whatever room the chips leave, each
- * if it fits, so a wide chip that just missed the cut never leaves a
+ * chip that a wider one hid. A movable window button (kind 'window'; none of the header's
+ * own since Minimize became fixed, 2026-12-16) is small and comes after: it takes whatever
+ * room the chips leave, if it fits, so a wide chip that just missed the cut never leaves a
  * button-sized hole beside the "..." menu (2026-10-04: a hidden Heavy pill,
  * 90px wide, kept 60px of empty row and three buttons in the menu). The
  * activity time just hides (the kebab shows it) and takes what is left last. Before any of that, an
@@ -27,7 +27,7 @@
  * Expand and Close (2026-10-03) and for Lock (2026-10-04) to stay whatever the
  * width. Once anything is in the menu its "..." button always stays on the row: Fork
  * goes into the menu before "...", and in a column too narrow for the fixed buttons and
- * "..." (180 px) Locate, then Watch, go in too (2026-11-24). Nothing from this row goes
+ * "..." (180 px) Locate, then Watch, then Minimize go in too (2026-11-24; Minimize 2026-12-16). Nothing from this row goes
  * into the title row's kebab, which is the task's menu.
  *
  * The title row has no fit of its own: its labels are one folded control

@@ -9,15 +9,15 @@
  * kept every 24px button behind it out of the row. Now the chips keep their
  * order and the window buttons fill what is left; Lock, Expand and Close always
  * stay, and Watch and Locate (on the row since 2026-11-19) stay unless the row cannot
- * hold them and the "..." key: then Locate, then Watch, go into the menu so "..." stays
+ * hold them and the "..." key: then Locate, then Watch, then Minimize (2026-12-16), go into the menu so "..." stays
  * on the row (2026-11-24, 485fdc21e4). The panel is drawn at its width from the first frame (the clamp is
  * installed before the app loads), as a window opened narrow or a Mac app
  * launched zoomed draws it.
  *
  * Rules, at every width from 200px to 520px:
  *  - Lock, Expand and Close are on the row and end it, as one line, inside the panel;
- *  - Watch or Locate leaves the row only into the "..." menu, which is then on the row
- *    and lists it, and Watch only after Locate;
+ *  - Watch, Locate or Minimize leaves the row only into the "..." menu, which is then on the row
+ *    and lists it, Watch only after Locate, Minimize only after Watch;
  *  - the room left before the window buttons is smaller than every window
  *    button that was sent to the "..." menu (Watch and Locate included), and than
  *    the first hidden chip;
@@ -34,12 +34,12 @@ test.use({ viewport: { width: 1280, height: 800 } })
 
 /** The order chips come back as the row widens; the movable window buttons fill whatever room the chips leave. */
 const CHIP_ORDER = ['plan', 'fork', 'changed', 'files', 'terminal', 'board']
-// Minimize is the one movable window button since Open in new tab left the header (2026-11-19).
-const WINDOW_BUTTONS = ['minimize']
+// No movable window button: Minimize became a fixed key that yields last (2026-12-16).
+const WINDOW_BUTTONS: string[] = []
 const ALWAYS_ON_THE_ROW = ['lock', 'expand', 'close']
 /** The fixed buttons that lead the row (2026-11-19) and yield to "..." only where the row cannot hold
  *  them and it, first to leave first (lastResort in useSessionHeaderFit.ts, 2026-11-24). */
-const YIELDING = ['locate', 'watch']
+const YIELDING = ['locate', 'watch', 'minimize']
 /** Every fixed window button: Watch and Locate lead the row, Lock, Expand and Close end it. */
 const FIXED_ON_THE_ROW = [...YIELDING, ...ALWAYS_ON_THE_ROW]
 
@@ -191,7 +191,7 @@ test('Lock stays on a 200px row, works from there, and the "..." menu never list
   expect(row.visible).toEqual(expect.arrayContaining(ALWAYS_ON_THE_ROW))
   // Watch and Locate are each on the row or in its menu (Locate yields first, 2026-11-24).
   const yielded = YIELDING.filter((id) => !row.visible.includes(id))
-  expect(yielded, 'Locate leaves the row before Watch').toEqual(YIELDING.slice(0, yielded.length))
+  expect(yielded, 'Locate leaves the row before Watch, Watch before Minimize').toEqual(YIELDING.slice(0, yielded.length))
   expect(row.hidden).toEqual(expect.arrayContaining(yielded))
   expect(row.visible.slice(-3), 'Lock, Expand and Close end the row, in that order').toEqual(ALWAYS_ON_THE_ROW)
   expect(row.overflowBy).toBeLessThanOrEqual(0)

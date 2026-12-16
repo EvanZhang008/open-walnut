@@ -289,7 +289,8 @@ describe('fitToolRow', () => {
     expect(TOOL_ITEMS.lock!.kind).toBe('fixed');
     expect(TOOL_ITEMS.expand!.kind).toBe('fixed');
     expect(TOOL_ITEMS.close!.kind).toBe('fixed');
-    expect(Object.entries(TOOL_ITEMS).filter(([, v]) => v.kind === 'window').map(([k]) => k).sort()).toEqual(['minimize']);
+    // No header button folds before the chips any more: Minimize stays like Lock (2026-12-16).
+    expect(Object.entries(TOOL_ITEMS).filter(([, v]) => v.kind === 'window').map(([k]) => k).sort()).toEqual([]);
     // Open in new tab is the kebab's Window row only (2026-11-19): no header button to fold.
     expect(TOOL_ITEMS.popout).toBeUndefined();
   });
@@ -497,5 +498,44 @@ describe('every tool row item is priced by the fit', () => {
     expect(ids.size).toBeGreaterThan(5);
     const unknown = [...ids].filter(([id]) => !TOOL_ITEMS[id]).map(([id, f]) => `${id} (${f})`);
     expect(unknown, 'add each to TOOL_ITEMS in useSessionHeaderFit.ts with its kind and priority').toEqual([]);
+  });
+});
+
+describe('Minimize stays on every panel header at every width a person uses (2026-12-16, the user: "is minimuze working i tried it i stil nowring")', () => {
+  // His window (1312 px, three panels on Home) folded Minimize into "..." on two of the three
+  // panels while their Fork and Changed chips stayed: the key he asked for on every panel was gone.
+  const spec = (id: string, width: number): ToolRowItem => ({ id, ...TOOL_ITEMS[id]!, width });
+  const row: ToolRowItem[] = [
+    spec('fork', 46), spec('changed', 71), spec('files', 44), spec('threads', 64), spec('terminal', 70),
+    spec('watch', 28), spec('locate', 28), spec('minimize', 28), spec('lock', 28), spec('expand', 28), spec('close', 28),
+  ];
+  const opts = { ...OPTS, moreWidth: 28 };
+
+  it('a chip goes into "..." before Minimize does, at every width', () => {
+    for (let w = 120; w <= 700; w++) {
+      const r = fitToolRow(row, w, opts);
+      const chipShown = r.visible.some((id) => TOOL_ITEMS[id]?.kind === 'chip');
+      if (chipShown) expect(r.visible, `${w}px`).toContain('minimize');
+      // It yields only after Locate and Watch, in a column too narrow for the fixed keys and "...".
+      if (!r.visible.includes('minimize')) {
+        expect(r.visible, `${w}px`).not.toContain('locate');
+        expect(r.visible, `${w}px`).not.toContain('watch');
+      }
+    }
+    // A 330 px row (one of three panels at his window): Minimize shown.
+    expect(fitToolRow(row, 330, opts).visible).toContain('minimize');
+  });
+
+  it('every button of the header window controls is a fixed item (a new one cannot fold before the chips)', () => {
+    const src = fs.readFileSync('web/src/components/sessions/SessionPanel.tsx', 'utf8');
+    const at = src.indexOf('<div className="session-panel-window-controls">');
+    expect(at).toBeGreaterThan(0);
+    const block = src.slice(at, src.indexOf('</div>', src.indexOf('session-panel-close', at)));
+    const ids = [...block.matchAll(/data-header-id="([a-z-]+)"/g)].map((m) => m[1]!);
+    expect(ids).toContain('minimize');
+    for (const id of ids) expect(TOOL_ITEMS[id]?.kind, id).toBe('fixed');
+    // Watch and Locate are drawn by helpers (watchButton, locateButton): fixed too.
+    expect(TOOL_ITEMS.watch!.kind).toBe('fixed');
+    expect(TOOL_ITEMS.locate!.kind).toBe('fixed');
   });
 });
