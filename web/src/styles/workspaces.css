@@ -69,7 +69,7 @@
   line-height: 16px;
   white-space: nowrap;
 }
-.draft-workspace-off:hover { background: var(--accent-subtle); color: var(--fg); }
+.draft-workspace-off:hover { background: var(--bg-hover); color: var(--fg); }
 .draft-workspace-off:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 1px; }
 .draft-workspace-body {
   display: flex;
@@ -347,7 +347,7 @@
   width: 100%;
   text-align: left;
 }
-.project-scripts-add:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-subtle); }
+.project-scripts-add:hover:not(:disabled) { border-color: var(--accent); background: var(--bg-hover); }
 .project-scripts-form {
   margin-top: 12px;
   padding: 12px;

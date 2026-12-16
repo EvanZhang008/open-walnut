@@ -42,7 +42,8 @@
   vertical-align: top;
   color: var(--fg-secondary);
 }
-.health-row:hover td, .health-row.is-open td { background: var(--accent-subtle); }
+.health-row:hover td { background: var(--bg-hover); }
+.health-row.is-open td { background: var(--accent-subtle); }
 .health-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* An alarm's state is a dot and a word (NoticeStatus); the width keeps the titles beside it in line. */
 .health-pill { flex: none; min-width: 52px; }
@@ -106,7 +107,7 @@
   text-align: left;
   cursor: pointer;
 }
-.health-errors-group-head:hover, .health-errors-row-head:hover { background: var(--accent-subtle); }
+.health-errors-group-head:hover, .health-errors-row-head:hover { background: var(--bg-hover); }
 .health-errors-cat { font-weight: 600; }
 .health-errors-meta { margin-left: auto; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
 .health-errors-rows { list-style: none; margin: 0; padding: 0; }

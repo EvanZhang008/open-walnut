@@ -23,7 +23,7 @@
   cursor: pointer;
   min-width: 0;
 }
-.mail-correct-choice:hover { background: var(--accent-subtle); }
+.mail-correct-choice:hover { background: var(--bg-hover); }
 /* The radio (the shared Radio) lines up with the first line of its words. */
 .mail-correct-choice > .wn-check { margin-top: 2px; }
 .mail-correct-choice-label,

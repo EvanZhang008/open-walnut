@@ -152,7 +152,7 @@
   flex: none; border: 0; padding: 1px 5px; border-radius: var(--radius-full); background: transparent;
   color: var(--accent-text); font: inherit; font-size: var(--font-size-sm); cursor: pointer;
 }
-.thread-tree-text-btn:hover { background: var(--accent-subtle); }
+.thread-tree-text-btn:hover { background: var(--bg-hover); }
 .thread-tree-text-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .thread-tree-secondary--suggested { color: var(--fg-secondary); overflow: visible; }
 /* The verdict label stays whole (N11); its Mark done / Not yet are the row's

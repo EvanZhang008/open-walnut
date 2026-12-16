@@ -496,7 +496,7 @@
   text-align: left;
   cursor: pointer;
 }
-.apps-quick-open:hover { background: var(--accent-subtle); }
+.apps-quick-open:hover { background: var(--bg-hover); }
 .apps-quick-icon { flex: none; display: inline-flex; }
 .apps-quick-icon svg, .apps-quick-icon img { width: 18px; height: 18px; }
 /* .wn-title: the app's name wraps rather than cut; it stays at its words' width so the badge follows it. */

@@ -1231,7 +1231,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 }
 
 .task-card:hover {
-  background: var(--accent-subtle);
+  background: var(--bg-hover);
 }
 
 .task-card-done {
@@ -1579,7 +1579,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 }
 
 .search-result-item:hover {
-  background: var(--accent-subtle);
+  background: var(--bg-hover);
 }
 
 /* Child task indentation in search results */
@@ -5231,7 +5231,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 }
 
 .bash-tool-expand-btn:hover {
-  background: var(--accent-subtle);
+  background: var(--bg-hover);
   color: var(--fg-secondary);
 }
 
@@ -6265,7 +6265,11 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   cursor: pointer;
   transition: color 0.15s, background 0.15s;
 }
-.chat-plus-btn:hover:not(:disabled),
+/* Under the pointer the fill is the grey; the accent tint is the open menu's (tests/web/accent-tint-guard.test.ts). */
+.chat-plus-btn:hover:not(:disabled) {
+  color: var(--fg);
+  background: var(--bg-hover);
+}
 .chat-plus-btn.active:not(:disabled) {
   color: var(--accent-text);
   background: var(--accent-subtle);
@@ -6527,7 +6531,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   cursor: pointer;
   transition: color 0.15s, background 0.15s;
 }
-.chat-send-caret:hover { color: var(--accent); background: var(--accent-subtle); }
+.chat-send-caret:hover { color: var(--accent); background: var(--bg-hover); }
 .chat-send-menu {
   min-width: 180px;
   /* useMenuPlacement caps its height for the room beside its key: it scrolls inside (the hook's contract). */
@@ -6561,7 +6565,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 
 .mic-btn:hover:not(:disabled) {
   color: var(--accent);
-  background-color: var(--accent-subtle);
+  background-color: var(--bg-hover);
 }
 
 .mic-btn:disabled {
@@ -8345,7 +8349,7 @@ body.walnut-dragging {
 
 .session-panel-id-link:hover {
   color: var(--accent);
-  background: var(--accent-subtle);
+  background: var(--bg-hover);
 }
 
 .session-panel-project {
@@ -8389,7 +8393,7 @@ body.walnut-dragging {
 }
 
 .task-quick-phase-btn:hover {
-  background: var(--accent-subtle);
+  background: var(--bg-hover);
 }
 
 .task-quick-phase-icon {
@@ -8595,7 +8599,7 @@ body.walnut-dragging {
   border-radius: 50%;
   transition: color 0.15s, background 0.15s;
 }
-.vd-trigger-icon:hover { color: var(--accent); background: var(--accent-subtle); }
+.vd-trigger-icon:hover { color: var(--fg); background: var(--bg-hover); }
 .vd-trigger-icon svg { display: block; }
 .vd-trigger-icon.vd-has-filter { color: var(--accent); border: none; }
 .vd-trigger-icon .vd-dot {
@@ -9559,7 +9563,7 @@ body.walnut-dragging {
   transition: background 0.12s, color 0.12s, border-color 0.12s;
 }
 .focus-inline-add-trigger:hover {
-  background: var(--accent-subtle);
+  background: var(--bg-hover);
   color: var(--accent);
   border-color: var(--accent);
 }
@@ -9719,8 +9723,10 @@ body.walnut-dragging {
   border-bottom: none;
 }
 
+/* Under the pointer the row's pill is the grey; the accent tint is the selected task's (.task-focused,
+   below in this file, wins while the pointer is on it). */
 .todo-panel-item:hover {
-  --row-pill-bg: var(--accent-subtle);
+  --row-pill-bg: var(--bg-hover);
 }
 
 /* The A1 highlight layer: every row-state background paints HERE (via
@@ -10263,7 +10269,7 @@ body.walnut-dragging {
   cursor: text;
 }
 .todo-item-title:not(.editing):hover {
-  background: var(--accent-subtle);
+  background: var(--bg-hover);
 }
 
 .todo-item-meta-row {
@@ -11513,7 +11519,7 @@ body.walnut-dragging {
 
 .todo-group-name-btn:hover {
   color: var(--fg);
-  background: var(--accent-subtle);
+  background: var(--bg-hover);
 }
 
 
@@ -12201,7 +12207,8 @@ body.walnut-dragging {
 
 .task-external-link:hover {
   color: var(--accent);
-  background: var(--accent-subtle);
+  /* The pointer's grey over the chip's own fill (alone it would read lighter than the chip at rest). */
+  background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg-tertiary);
 }
 
 /* ===== Task Source Badge ===== */
@@ -12796,7 +12803,7 @@ html .task-kebab-section-label.wn-menu-heading {
   font-size: var(--font-size-xs); color: var(--fg-secondary); cursor: pointer; font-variant-numeric: tabular-nums;
 }
 .dp-month-day.is-blank { display: block; height: 26px; }
-.dp-month-day:hover { background: var(--accent-subtle); color: var(--fg); }
+.dp-month-day:hover { background: var(--bg-hover); color: var(--fg); }
 .dp-month-day.is-past { color: var(--fg-muted); }
 .dp-month-day.is-today { border-color: var(--border); font-weight: 600; color: var(--fg); }
 .dp-month-day.is-selected, .dp-month-day.is-selected:hover { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
@@ -12885,7 +12892,7 @@ html .task-kebab-section-label.wn-menu-heading {
 
 .context-section-header:hover {
   color: var(--fg);
-  background: var(--accent-subtle);
+  background: var(--bg-hover);
 }
 
 .context-section-title {
@@ -14191,7 +14198,7 @@ html .task-kebab-section-label.wn-menu-heading {
 }
 .file-mention-item[data-active='true'] .fmp-pick,
 .file-mention-item:hover .fmp-pick { opacity: 1; }
-.fmp-pick:hover { background: var(--accent-subtle); color: var(--accent); border-color: var(--accent); }
+.fmp-pick:hover { background: var(--bg-hover); color: var(--accent); border-color: var(--accent); }
 
 .file-mention-preview {
   flex: 1;
@@ -14639,7 +14646,7 @@ html .sps-section-label.wn-menu-heading {
   border-radius: 999px;
   cursor: pointer;
 }
-.sps-host-retry:hover { background: var(--accent-subtle); }
+.sps-host-retry:hover { background: var(--bg-hover); }
 /* A listing that came back partial: the "not responding" line's look, as its own row. */
 .sps-list-incomplete {
   padding: 6px 12px;
@@ -14773,7 +14780,7 @@ html .sps-section-label.wn-menu-heading {
   transition: background 0.1s, border-color 0.1s;
 }
 .sps-create-row:hover {
-  background: var(--accent-subtle);
+  background: var(--bg-hover);
   border-color: var(--accent);
 }
 .sps-create-row .sps-create-icon {
@@ -15817,7 +15824,7 @@ html .model-picker-col-title.wn-menu-heading {
 }
 
 .usage-table tbody tr:hover {
-  background: var(--accent-subtle);
+  background: var(--bg-hover);
 }
 
 
@@ -26628,7 +26635,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   white-space: nowrap;
 }
 .agent-search-open-session:hover {
-  background: var(--accent-subtle);
+  background: var(--bg-hover);
   border-color: var(--accent);
 }
 .agent-search-open-session:disabled { color: var(--btn-off-text); cursor: default; }
