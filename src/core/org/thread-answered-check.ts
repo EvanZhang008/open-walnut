@@ -65,6 +65,7 @@ import { inReplyTurn, ownQuestionOf, type ReplyTurn } from './thread-question.js
 import { titledForAll } from './thread-one-reply.js';
 // Walnut's merge never crosses the node's apart (thread-one-reply.ts walnutMayMerge).
 import { walnutMayMerge } from './thread-one-reply.js';
+import { holdsHisWords } from './thread-agent-files.js';
 import { answerShareable, mergeThreads, movedAway, setAnswers, ThreadError, updateThread, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { seenFrom, snoozedNow } from './thread-view.js';
 import { readsNothing } from './reads-nothing.js';
@@ -389,7 +390,8 @@ export interface AnsweredWrite { marked: string | null; merged: string[]; left: 
  * combine them"): the oldest question's thread keeps, the others merge into it (threads-model.ts
  * mergeThreads, which carries his messages with their answers, tasks, watch and pointers;
  * `questionMoves: false` lets a thread his question opened move, as the question rule would refuse).
- * One that cannot merge (a letter or a choice it holds, or one the node kept apart: walnutMayMerge) is left as it was. A thread this check
+ * One that cannot merge (a letter or a choice it holds, or one the node kept apart: walnutMayMerge) is left as it was,
+ * and so, with threads_agent_files on, is every other thread of his (holdsHisWords: only the agent files his words). A thread this check
  * answered earlier (`rejudge`) never takes part in a merge (review 2026-11-26: a card he may have read
  * took his fresh question in, under its old title): beside a question still waiting it is left as it
  * was, and alone only its answer is replaced (the oldest of them, when several). Then that thread reads
@@ -414,6 +416,10 @@ export function markAnsweredGroup(file: ThreadsFile, threadIds: readonly string[
   for (const c of group.slice(1)) {
     if (c.thread.id === into.thread.id) continue;
     if (merged.some((x) => x.thread.id === c.thread.id)) { merged.push(c); continue; }
+    // threads_agent_files: a thread of his words moves only by the agent's word, so it is left as it was
+    // (never the same reply under it too: the view reads one reply under two threads as misfiled and
+    // hides it on both, thread-view.ts sharedAnswers); the oldest question's thread still takes the answer.
+    if (holdsHisWords(c.thread)) { left.push(c.thread.id); continue; }
     // The node kept them apart, or one is a subject of its own in its word: never merged by Walnut, left as it was.
     if (!walnutMayMerge(c.thread, into.thread)) { left.push(c.thread.id); continue; }
     try {

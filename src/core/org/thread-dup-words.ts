@@ -26,6 +26,7 @@ export type DupVerdict = typeof DUP_VERDICTS[number];
 export const DUP_REASONS = [
   'judged_different', 'judged_unsure', 'not_told', 'not_open', 'needs', 'snoozed', 'his_question', 'not_its_words',
   'second_keep', 'second_unread', 'across_tasks', 'refused', 'split_out', 'seen_into_unseen', 'kept_apart', 'folded', 'one_layer',
+  'his_words',
 ] as const;
 export type DupReason = typeof DUP_REASONS[number];
 
@@ -92,6 +93,7 @@ export const DUP_WORDS: {
     kept_apart: 'the agent opened it apart on purpose, saying why',
     folded: 'one card waits out of your sight to join the decision its answer is shown on',
     one_layer: 'one card is a row of the other, or both are rows of one card: two questions of one matter',
+    his_words: 'the card that would move holds your words, and only the agent files those',
   },
   nodeReasons: {
     judged_different: 'the judge read two separate matters',
@@ -111,6 +113,7 @@ export const DUP_WORDS: {
     kept_apart: 'you opened it apart on purpose, with your reason; merge it only if that reason no longer holds',
     folded: 'one card is folded under a new decision and joins only that card, by itself once he decides; leave it',
     one_layer: 'one hangs under the other, or both under one parent: two questions of one matter; merge them only if they are one question',
+    his_words: 'the card that would move holds the user\'s words, and with threads_agent_files only you file those; merge it yourself if it is one matter',
   },
 };
 

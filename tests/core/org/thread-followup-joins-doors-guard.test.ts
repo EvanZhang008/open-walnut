@@ -122,11 +122,11 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     'src/core/org/reply-card-merged.ts': { calls: 2, word: 'the session\'s own card line merge="..."' },
     'src/core/org/reply-card-stop.ts': { calls: 1, word: 'a trial, on a copy, of the session\'s merge line at its Stop check' },
     'src/core/org/thread-followup-joins.ts': { calls: 3, word: 'the session\'s two doors (its under= line, thread_update branch_of), checked above' },
-    'src/core/org/thread-join-due.ts': { calls: 1, word: 'a join the node itself asked that waited on his decision (markJoinLater keeps a task writer\'s only; with threads_agent_files only one asked in a reply turn, checked below)' },
+    'src/core/org/thread-join-due.ts': { calls: 1, word: 'a join the node itself asked that waited on his decision (markJoinLater keeps a task writer\'s only; with threads_agent_files only one with its reply turn or `asked` mark, checked below)' },
     'src/core/org/thread-join-check.ts': { calls: 1, word: 'a node\'s own split with merge_into, of a message already alone where the check put it' },
-    'src/core/org/thread-one-reply.ts': { calls: 1, word: 'Walnut, on the node\'s one reply for several cards (listed above with its apart check)' },
-    'src/core/org/thread-answered-check.ts': { calls: 1, word: 'Walnut, on the node\'s answer covering several messages (listed above with its apart check)' },
-    'src/core/org/thread-audit-merge.ts': { calls: 4, word: 'Walnut, threads_auto_merge (listed above with its apart check)' },
+    'src/core/org/thread-one-reply.ts': { calls: 1, word: 'Walnut, on the node\'s one reply for several cards (listed above with its apart check; with threads_agent_files none of his, below)' },
+    'src/core/org/thread-answered-check.ts': { calls: 1, word: 'Walnut, on the node\'s answer covering several messages (listed above with its apart check; with threads_agent_files none of his, below)' },
+    'src/core/org/thread-audit-merge.ts': { calls: 4, word: 'Walnut, threads_auto_merge (listed above with its apart check; with threads_agent_files none of his, below)' },
     'src/core/org/thread-audit-rules.ts': { calls: 1, word: 'a pure trial (mergeTakes) on a copy: nothing written' },
     'src/core/org/threads-model.ts': { calls: 5, word: 'the merge\'s own machinery: two trials, its record, a split\'s carry, and carryHisWords on the node\'s merge or close quoting his words' },
     'src/core/org/threads-store.ts': { calls: 1, word: 'the store\'s locked mergeThread, every caller\'s writer passed through' },
@@ -263,9 +263,51 @@ describe('only the agent files his messages (threads_agent_files)', () => {
     expect(rules).toMatch(/function placeable\([\s\S]{0,400}!mayAutoPlace\(file, byId\.get\(id\)\)/)
   })
 
-  it('a remembered join is made only after a mark with no reply turn is given up', () => {
+  // Every merge or split Walnut writes as its own writer ('agent', WALNUT_WRITER: the merges listed in
+  // WALNUT_MERGES above, and the timing join check's splits), by the function that makes it: the switch's
+  // gate in that function before the call, or the reason it never moves his words (review 2026-12-16, F1:
+  // three of Walnut's merges still moved his words with the switch on). A new one fails here until listed.
+  const GATE = /\b(holdsHisWords|timingJoinsNow|agentFilesNow)\(/
+  const WALNUT_MOVES: Record<string, { gate: true } | { exempt: string }> = {
+    'src/core/org/thread-audit-merge.ts#losesNothing': { exempt: 'a pure trial on a copy (would the merge lose anything of his): nothing is written' },
+    'src/core/org/thread-audit-merge.ts#mergePair': { gate: true },
+    'src/core/org/thread-one-reply.ts#mergeOneReply': { gate: true },
+    'src/core/org/thread-answered-check.ts#markAnsweredGroup': { gate: true },
+    'src/core/org/thread-join-check.ts#moveRemark': { gate: true },
+    'src/core/org/thread-join-check.ts#splitJoined': { exempt: 'splits his message out of the thread a timing join put it in, to a card of its own: it moves his words into no other thread' },
+  }
+  it('every merge or split Walnut writes as its own writer has the switch\'s gate or a reason', () => {
+    const CALL = /\b(mergeThreads?|joinFollowUp|mergeAcrossTree|moveThread|splitMessageInto|splitOutRun)\s*\(/g
+    const FN = /(?:^|\n)(?:export )?(?:async )?function\s+(\w+)\s*\(/g
+    const found = new Set<string>()
+    const ungated: string[] = []
+    for (const f of files(SRC)) {
+      const text = fs.readFileSync(f, 'utf8')
+      const fns = [...text.matchAll(FN)].map((m) => ({ name: m[1]!, at: m.index! }))
+      for (const m of text.matchAll(CALL)) {
+        if (/function\s*$/.test(text.slice(Math.max(0, m.index! - 20), m.index!))) continue
+        let depth = 0
+        let end = m.index! + m[0].length - 1
+        for (; end < text.length; end++) {
+          if (text[end] === '(') depth++
+          else if (text[end] === ')' && --depth === 0) break
+        }
+        if (!/'agent'|WALNUT_WRITER/.test(text.slice(m.index! + m[0].length, end))) continue
+        const fn = fns.filter((x) => x.at < m.index!).pop()
+        const key = `${rel(f)}#${fn?.name ?? '(top level)'}`
+        found.add(key)
+        const entry = WALNUT_MOVES[key]
+        if (entry && 'gate' in entry && !GATE.test(text.slice(fn!.at, m.index!))) ungated.push(`${key}@${m.index}`)
+      }
+    }
+    expect([...found].sort(), 'a new merge or split by Walnut\'s own writer: list it with its gate or the reason it never moves his words').toEqual(Object.keys(WALNUT_MOVES).sort())
+    expect(ungated, 'a Walnut merge with no threads_agent_files gate before it in its function').toEqual([])
+    for (const [k, v] of Object.entries(WALNUT_MOVES)) if ('exempt' in v) expect(v.exempt.length, k).toBeGreaterThan(20)
+  })
+
+  it('a remembered join is made only after a mark the node did not ask is given up', () => {
     const body = fnBody(read('src/core/org/thread-join-due.ts'), 'joinsDue')
-    const gate = body.search(/if \(!mark\.turn && agentFilesNow\(\)\) \{ drop\('no_turn'\); continue; \}/)
+    const gate = body.search(/if \(!mark\.turn && !mark\.asked && agentFilesNow\(\)\) \{ drop\('no_turn'\); continue; \}/)
     const merge = body.search(/\bmergeThreads\(/)
     expect(gate, 'the no_turn drop').toBeGreaterThan(0)
     expect(merge).toBeGreaterThan(gate)

@@ -10,7 +10,8 @@
  *      split off as its own matter, and the card that moves is not one he sees while the card that
  *      stays is out of his sight (sightRefusal); with threads_layers on, never two threads of one
  *      layer (a parent and its branch, two branches of one parent: thread-under.ts oneLayer), which
- *      the thread check does not pair either;
+ *      the thread check does not pair either; with threads_agent_files on, never when the card that
+ *      moves holds his words (holdsHisWords: only the chat agent files those): `his_words`, told to the node;
  *   2. a second, independent read with another prompt: would he lose anything by reading the two as
  *      one card (MERGE or KEEP with a reason), kept on record by the cards' signature, so an
  *      unchanged pair costs no second call; with threads_merge_lossless on, a pair on one node that
@@ -41,6 +42,7 @@ import type { DupReason } from './thread-dup-words.js';
 import { heldResult } from './thread-words-over.js';
 import { oneLayer } from './thread-under.js';
 import { waitsForAnswer } from './thread-answer-facts.js';
+import { holdsHisWords } from './thread-agent-files.js';
 
 export async function autoMergeOn(): Promise<boolean> {
   try {
@@ -201,7 +203,8 @@ export async function mergeSamePairs(input: { task: Task; all: readonly Task[]; 
   const sides = ({ c, f }: SamePair) => (c.a.thread.id === f.thread.id ? [c.a.thread, c.b.thread] : [c.b.thread, c.a.thread]) as [OrgThread, OrgThread];
   const mergeable = input.same.filter((p) => {
     const [from, into] = sides(p);
-    const r = pairRefusal(p.c.a.thread, p.c.b.thread, input.now) ?? sightRefusal(from, into, input.now);
+    // threads_agent_files: a card of his words never moves on Walnut's read; the node is told the pair instead.
+    const r = pairRefusal(p.c.a.thread, p.c.b.thread, input.now) ?? sightRefusal(from, into, input.now) ?? (holdsHisWords(from) ? 'his_words' : null);
     if (r) step.held.set(p.c.key, { code: r });
     return !r;
   });
@@ -256,6 +259,8 @@ async function mergePair(f: AuditFinding, all: readonly Task[], now: number, how
   // Read again: a card that changed since the pass read it is held to the rules as it is now.
   const r = pairRefusal(a, b, now) ?? sightRefusal(a, b, now);
   if (r) return { refused: r };
+  // threads_agent_files: the moving card holds his words, which only the agent files (thread-agent-files.ts).
+  if (holdsHisWords(a)) return { refused: 'his_words' };
   // threads_layers: a parent and its branch, or two branches of one parent, are two questions of one matter (thread-under.ts).
   if (from.taskId === into.taskId && oneLayer(fromFile.threads, a.id, b.id)) return { refused: 'one_layer' };
   // Merged by rule with no second read: it must still lose nothing as the cards are now.

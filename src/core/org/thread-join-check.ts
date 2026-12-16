@@ -32,6 +32,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { log } from '../../logging/index.js';
+import { timingJoinsNow } from './thread-agent-files.js';
 import { mergeThreads, splitMessageInto, splitThreadMessage, ThreadError, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { asksQuestion } from './thread-question.js';
 import { judgedJoin } from './thread-matter-home.js';
@@ -173,6 +174,9 @@ export async function judgeRemark(file: ThreadsFile, threadId: string, messageId
  * leaves his view and no reaction is read into it before the node has checked it. Pure.
  */
 export function moveRemark(file: ThreadsFile, threadId: string, messageId: string, intoId: string, at: string, lang?: LetterLang): ThreadsFile | null {
+  // threads_agent_files: Walnut moves no remark of his into another thread (the caller splits it out to its own
+  // card); a timing join that would bring one here is off then too (thread-agent-files.ts timingJoinsNow).
+  if (!timingJoinsNow()) return null;
   const t = file.threads.find((x) => x.id === threadId);
   const m = stillJoined(t, messageId);
   const into = file.threads.find((x) => x.id === intoId);

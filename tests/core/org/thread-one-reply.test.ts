@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, normalizeThreads, openThread, setAnswers, splitThreadMessage, threadIdNow, updateThread, type OrgThread, type ThreadAnswer, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { mergeOneReply, titledForAll } from '../../../src/core/org/thread-one-reply.js'
 import { setEachQuestion } from '../../../src/core/org/thread-question.js'
+import { setAgentFilesForTest } from '../../../src/core/org/thread-agent-files.js'
 import { listedForHim } from '../../../src/core/org/thread-view.js'
 
 const NODE = 'orchard-one-reply-node'
@@ -74,6 +75,19 @@ describe('two questions one reply answered become one thread', () => {
     expect(kept.titled).toBe(true)
     expect(one.file.threads.find((t) => t.id === s.order)?.mergedInto?.id).toBe(s.hinge)
     expect(listed(one.file).sort()).toEqual([s.paint, s.hinge].sort())
+  })
+
+  it('threads_agent_files on: Walnut merges none of his cards; the node\'s own line does (review 2026-12-16, F1)', () => {
+    const s = three()
+    const lined = lines(s)
+    const both = answers(s, lined)
+    setAgentFilesForTest(true)
+    try {
+      expect(mergeOneReply(both, at(105), lined).merged).toEqual([])
+    } finally {
+      setAgentFilesForTest(false)
+    }
+    expect(mergeOneReply(both, at(105), lined).merged).toEqual([{ into: s.hinge, from: [s.order] }])
   })
 
   it('never merges what the node kept apart: a pair either side names, or a thread carrying the node\'s own apart', () => {
