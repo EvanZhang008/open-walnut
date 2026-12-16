@@ -64,11 +64,17 @@ const NODES_PER_CHAT_ROW_BUDGET = 60
  *  (render-window.ts `follow`). A column that keeps every row it drew holds all 30 turns of the
  *  replay on top. */
 const DRAWN_TURNS_BUDGET = 16
+/** Turns a reader following the live end sees by default: the window the column has drawn whole. */
+const DEFAULT_WINDOW_TURNS = 10
 /** JS heap the open column keeps per chat row the session gained (Chromium, after a forced GC,
  *  production build). A column that keeps every row it drew kept about 40 KB a row; one that cuts
  *  back draws a bounded window, so its growth over three hours is at most five turns' rows spread
  *  over thirty. Not judged on the dev build: React's owner stacks there keep every render of the
- *  chat alive (hundreds of KB a row) whatever the column draws. */
+ *  chat alive (hundreds of KB a row) whatever the column draws.
+ *  Both readings hold the column's whole window: the baseline used to be read while the window was
+ *  still growing in steps (65 to 173 of its 211 rows drawn), so the rows it still owed (about 23 KB
+ *  each) were counted as rows the session gained, 15 to 17 KB a row on every first attempt since at
+ *  least 2026-12-13; measured whole, about 11 KB. */
 const HEAP_PER_GAINED_ROW_BUDGET = 15 * 1024
 
 interface SoakFixture { port: number; home: string; liveTaskId: string; liveSessionId: string; liveTitle: string; listBytes: number; built: boolean }
@@ -279,18 +285,26 @@ test('a compressed three hours of pushes keep the page\'s fetches, heap and DOM 
   }
   const settle = () => expect.poll(() => Date.now() - traffic.lastResponseAt, { timeout: 60_000 }).toBeGreaterThan(3_000)
   const chatRows = () => column.locator('.session-msg').count()
-  /** A column under another page reads its turns once Home shows it again (useSessionHistory
-   *  `enabled`): Home, its reads in, its rows counted; then the Routines page on top again. */
-  const rowsOnHome = async (drewBefore: number) => {
-    await page.getByTestId('sidebar-core-app-home').click()
-    // Its reads start now: the rows come first, then the traffic goes quiet.
-    await expect.poll(chatRows, { message: 'the column draws the turns it missed', timeout: 60_000 }).toBeGreaterThan(drewBefore)
-    await settle()
-    // It draws them in steps (render-window.ts `growth`, a follow cut after the draw): counted once still.
+  /** The column on Home draws its window in steps (render-window.ts `growth`, a follow cut after the
+   *  draw), and only while Home shows it: its rows, counted once they hold still. */
+  const drawnRows = async () => {
     let last = -1
     await expect.poll(async () => { const n = await chatRows(); const still = n === last; last = n; return still },
       { message: 'the column stops drawing', intervals: [1_000], timeout: 30_000 }).toBe(true)
-    const rows = last
+    return last
+  }
+  const lastRowText = () => column.locator('.session-msg').last().innerText().catch(() => '')
+  /** A column under another page reads its turns once Home shows it again (useSessionHistory
+   *  `enabled`): Home, its reads in, its rows counted; then the Routines page on top again.
+   *  `lastBefore`: the newest row it drew before, for a window already whole, whose count the new
+   *  turns leave as it was (it follows the live end and cuts back to the same rows). */
+  const rowsOnHome = async (drewBefore: number, lastBefore?: string) => {
+    await page.getByTestId('sidebar-core-app-home').click()
+    // Its reads start now: the rows come first, then the traffic goes quiet.
+    await expect.poll(async () => (await chatRows()) > drewBefore || (lastBefore !== undefined && (await lastRowText()) !== lastBefore),
+      { message: 'the column draws the turns it missed', timeout: 60_000 }).toBe(true)
+    await settle()
+    const rows = await drawnRows()
     await openRoutines()
     return rows
   }
@@ -315,13 +329,16 @@ test('a compressed three hours of pushes keep the page\'s fetches, heap and DOM 
   const before = await reading(page, cdp)
   const heapDiff = cdp && process.env.PW_SOAK_HEAP_DIFF === '1'
   const snapBefore = heapDiff ? await heapByConstructor(cdp) : null
-  // And with the column open again, for what the open column adds per chat row.
+  // And with the column open again, for what the open column adds per chat row: its whole window
+  // drawn on Home first, as the after reading has it, so the heap between them is the replay's.
   await openColumn()
+  await settle()
+  const rowsBefore = await drawnRows()
+  const lastBefore = await lastRowText()
   await openRoutines()
   await settle()
   const openBefore = await reading(page, cdp)
   const snapOpenBefore = heapDiff ? await heapByConstructor(cdp) : null
-  const rowsBefore = await chatRows()
   const loadsAtBaseline = loads.length
 
   traffic.counting = true
@@ -332,7 +349,7 @@ test('a compressed three hours of pushes keep the page\'s fetches, heap and DOM 
   traffic.counting = false
   const loadsDuringReplay = loads.slice(loadsAtBaseline)
   // The column draws the replay's turns once Home shows it; then what it holds is read.
-  const rowsAfter = await rowsOnHome(rowsBefore)
+  const rowsAfter = await rowsOnHome(rowsBefore, lastBefore)
   await settle()
   const openAfter = await reading(page, cdp)
   if (snapOpenBefore) {
@@ -393,6 +410,10 @@ test('a compressed three hours of pushes keep the page\'s fetches, heap and DOM 
   expect(openNodesPerRow, 'DOM nodes the open column holds per chat row: a readout event that adds a node').toBeLessThan(NODES_PER_CHAT_ROW_BUDGET)
   expect(rowsAfter, 'chat rows the open column draws, following the live end: it keeps every row it drew')
     .toBeLessThanOrEqual(Math.ceil(DRAWN_TURNS_BUDGET * rowsPerTurn))
+  // The per-row heap below compares two whole windows: a baseline read mid-growth counts the rows it
+  // still owed as rows the session gained.
+  expect(rowsBefore, 'chat rows the open column drew at the heap baseline: its whole default window')
+    .toBeGreaterThanOrEqual(Math.floor(DEFAULT_WINDOW_TURNS * rowsPerTurn))
   if (heapPerGainedRow !== null && fixture!.built) {
     expect(heapPerGainedRow, 'JS heap the open column kept per chat row the session gained: it keeps every row it drew')
       .toBeLessThan(HEAP_PER_GAINED_ROW_BUDGET)
