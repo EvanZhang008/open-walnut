@@ -62,7 +62,9 @@ import { withoutWalnutControl } from '../../lib/walnut-control-text.js';
 import { readTurnMarker } from '../../lib/turn-end-marker.js';
 import { quotedEvidence, verdictWord } from './judge-line.js';
 import { inReplyTurn, ownQuestionOf, type ReplyTurn } from './thread-question.js';
-import { titledForAll, walnutMayMerge } from './thread-one-reply.js';
+import { titledForAll } from './thread-one-reply.js';
+// Walnut's merge never crosses the node's apart (thread-one-reply.ts walnutMayMerge).
+import { walnutMayMerge } from './thread-one-reply.js';
 import { answerShareable, mergeThreads, movedAway, setAnswers, ThreadError, updateThread, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { seenFrom, snoozedNow } from './thread-view.js';
 import { readsNothing } from './reads-nothing.js';

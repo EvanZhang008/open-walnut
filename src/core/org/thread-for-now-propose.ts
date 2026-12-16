@@ -53,7 +53,7 @@ export function proposalWords(t: Pick<OrgThread, 'id' | 'title' | 'state'>, into
   const reason = why.trim().replace(/\s+/g, ' ').slice(0, PROPOSAL_WHY_MAX);
   const head = `- Walnut filed his message in ${t.id} ${JSON.stringify(t.title)}; its check reads it as the subject of the open thread ${into.id} ${JSON.stringify(into.title)}${reason ? ` (${reason})` : ''}. It stays its own card until you say. `;
   if (!waits) return `${head}In your next reply, the same subject: ${join}; another subject: ${apart}.`;
-  return `${head}His question there still waits for its answer, and a merge waits for it: the same subject, answer it in your next reply with ${cardTagLine(t.id, 'answered')}, then ${join} in a later one; another subject: ${apart}.`;
+  return `${head}His question there has no answer on record yet, so a merge is refused until it has one: the same subject, answer it in your next reply with ${cardTagLine(t.id, 'answered')}, then ${join} in a later one; another subject: ${apart}.`;
 }
 
 /** Tell the session what Walnut read, riding its next message as a line that asks its word; remember it for the session's answer. Answers whether it rides. */

@@ -137,7 +137,7 @@ describe('a clear SAME proposes, never merges', () => {
     await settleForNow({ taskId, sessionId: SID, reply: 'Cut it back to a hand\'s width above last year.', stopRan: false, after: at(30), turn, judge: true })
     await judged(taskId)
     const line = ridingLine(SID, proposalKey(fresh))!
-    expect(line).toContain('His question there still waits for its answer, and a merge waits for it')
+    expect(line).toContain('His question there has no answer on record yet, so a merge is refused until it has one')
     expect(line).toContain(`answer it in your next reply with <walnut-card thread="${fresh}" state="answered"/>, then <walnut-card thread="${fresh}" merge="${hedge}"/> in a later one`)
   })
 
