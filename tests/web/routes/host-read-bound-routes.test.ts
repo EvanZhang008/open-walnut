@@ -104,6 +104,9 @@ import { mediaV1Router } from '../../../src/web/routes/media-v1.js'
 import { filesRouter } from '../../../src/web/routes/files.js'
 import { listSessionDirs } from '../../../src/core/sessions/session-extras.js'
 import { ensureCwd } from '../../../src/core/sessions/ensure-cwd.js'
+// Loaded before a fake clock runs: ensureCwd arms its dial's deadline after this module's import,
+// and a first load that outlasts settleOnFakeClock's steps would arm it after the clock stopped.
+import '../../../src/core/hosts/link-within.js'
 import { HOST_READ_DIAL_CAP_MS, resetSharedHostReadsForTest } from '../../../src/core/hosts/remote-read-bound.js'
 import { readFileContentPayload } from '../../../src/web/routes/file-content.js'
 
