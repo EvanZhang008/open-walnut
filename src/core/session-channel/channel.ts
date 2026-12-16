@@ -16,7 +16,7 @@
  *                         (comparePermit): permitNumber the write permission's record number (0
  *                         while the permit system is off), epoch the leader's claim on this host;
  *                         a resume without `epoch` (an older leader) reads as (0, permitNumber).
- *                         reads: the marks on records this leader's build reads (READS_HELD_TURN_ENDS
+ *                         reads: the marks on records this leader's build reads (LEADER_READS
  *                         and lean-records.ts leaderLean; absent: an older leader that reads none),
  *                         so a host says a record again only to one that waits (stand-down-held.ts)
  *                         The host refuses a pair lower than the highest it has seen (a leader
@@ -579,9 +579,9 @@ export class HostChannel {
     }
   }
 
-  /** One facts frame from the head of `recs` (factsFrameOf); the records left. */
+  /** One facts frame from the head of `recs` (factsFrameOf), leaned for a reader that reads lean records; the records left. */
   private sendFactsFrame(r: Reader, recs: FactRecord[], replay = false): FactRecord[] {
-    const { text, n } = factsFrameOf(recs, { replay, sentAt: this.now() })
+    const { text, n } = factsFrameOf(recs, { replay, sentAt: this.now(), lean: r.lean })
     sendTextOn(r.link, text)
     return recs.slice(n)
   }
@@ -632,9 +632,13 @@ export function _checkKeptRecordTextForTesting(on: boolean): void { checkKeptTex
 
 /**
  * A facts frame's JSON from the head of `recs`: at most `maxRecs` records and about `maxBytes` of
- * UTF-8, one record at least, each record's JSON made once; `n`: the records it holds.
+ * UTF-8, one record at least, each record's JSON made once; `n`: the records it holds. With `lean`
+ * (a reader that reads lean records, lean-records.ts), the records it holds go through the reader's
+ * shaper, in order, once each, and the frame is numbered: a record the shaper leaves as it is keeps
+ * its JSON, a leaned one is made again (smaller: the fields it leaves out are null). The frame is cut
+ * by the whole records' bytes, so a leaned frame is never larger.
  */
-export function factsFrameOf(recs: readonly FactRecord[], o: { replay?: boolean; sentAt: number; maxRecs?: number; maxBytes?: number }): { text: string; n: number } {
+export function factsFrameOf(recs: readonly FactRecord[], o: { replay?: boolean; sentAt: number; maxRecs?: number; maxBytes?: number; lean?: LeanRecordShaper | null }): { text: string; n: number } {
   const maxRecs = o.maxRecs ?? REPLAY_BATCH
   const maxBytes = o.maxBytes ?? REPLAY_FRAME_BYTES
   const texts: string[] = []
@@ -652,7 +656,13 @@ export function factsFrameOf(recs: readonly FactRecord[], o: { replay?: boolean;
     texts.push(text)
     bytes += size
   }
-  return { text: `{"ch":"sf","op":"facts","recs":[${texts.join(',')}]${o.replay ? ',"replay":true' : ''},"sentAt":${o.sentAt}}`, n }
+  let leanNo = ''
+  if (o.lean) {
+    const { recs: shaped, lean } = o.lean.frame(recs.slice(0, n))
+    for (let i = 0; i < n; i++) if (shaped[i] !== recs[i]) texts[i] = JSON.stringify(shaped[i])
+    leanNo = `,"lean":${lean}`
+  }
+  return { text: `{"ch":"sf","op":"facts","recs":[${texts.join(',')}]${o.replay ? ',"replay":true' : ''},"sentAt":${o.sentAt}${leanNo}}`, n }
 }
 
 export interface ChannelCursor { logId: string; seq: number }
@@ -836,6 +846,8 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
         serial(async () => {
           // A turn of its own: parts that waited behind a held write lock never apply back to back in one turn.
           await nextTurn()
+          // Closed while it waited for its turn: the next link resumes from the stored position.
+          if (!open) return
           await o.applyRowsPart!(hostId, rows, { logId: p.logId, at: p.rowsAt }, stillOpen)
         })
       } else if (frame.op === 'rows-end') {
@@ -852,6 +864,7 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
         const gone = Array.isArray(frame.gone) ? frame.gone.filter((x): x is string => typeof x === 'string' && x !== '') : []
         serial(async () => {
           await nextTurn()
+          if (!open) return
           const next = { logId: frame.logId, seq: frame.upTo }
           await o.applyRowsEnd!(hostId, named, next, { at: frame.rowsAt, gone }, stillOpen)
           // Stopped part way (the link went): the position stays where the store has it.
@@ -891,6 +904,9 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
           // A turn of its own: never in the turn of the end's last slice or of the facts before it.
           await nextTurn()
           if (waiting === batch) waiting = null
+          // Closed while it waited for its turn: applied after the next link loaded the position, its
+          // records would apply twice (that link replays them).
+          if (!open) return
           const all = batch.flatMap((f) => f.recs)
           if (!cursor) return dropped('facts_before_position', all.map((r) => r.sid), 'warn')
           const c = cursor

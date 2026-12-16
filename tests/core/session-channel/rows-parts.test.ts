@@ -395,6 +395,27 @@ describe('a send that is not whole closes the leader\'s link', () => {
     }
   })
 
+  it('a part, an end or a facts frame whose link closes while it waits for its turn applies nothing', async () => {
+    // The next link loads the stored position and its host replays from it: applied here too, a
+    // record would apply twice (tests/core/session-channel/lean-records.test.ts, the cut links).
+    for (const frames of [
+      (t: ReturnType<typeof leaderOn>) => [t.facts],
+      (t: ReturnType<typeof leaderOn>) => [t.part(0)],
+      (t: ReturnType<typeof leaderOn>) => [t.end(0, 0)],
+    ]) {
+      const t = leaderOn()
+      await t.side.idle()
+      for (const f of frames(t)) t.side.onFrame(f)
+      // Its apply started and waits for its turn (nextTurn: two immediates); the link closes then.
+      await new Promise((r) => setImmediate(r))
+      t.side.onClose()
+      await t.side.idle()
+      expect(t.store.applied).toEqual([])
+      expect(t.store.partCalls + t.store.ends.length).toBe(0)
+      expect(t.store.cursor).toEqual({ logId: 'L', seq: 50 })
+    }
+  })
+
   it('a whole send moves the position only at its end, and an end with no part stands for a host with no rows', async () => {
     const t = leaderOn()
     await t.side.idle()
