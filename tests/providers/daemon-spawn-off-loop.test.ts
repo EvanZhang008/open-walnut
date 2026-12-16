@@ -32,7 +32,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createDaemonChildSpawn, offLoopStart, type OffLoopChild } from '../../src/providers/daemon-child-spawn.js'
-import { createSpawnPool, POOL_DEATHS_TO_TRIP, POOL_KILL_ACK_MS, POOL_KILL_GRACE_MS, POOL_OVERDUE_TO_TRIP, POOL_TRIPPED_MS, type SpawnPool, type SpawnPoolOptions } from '../../src/providers/spawn-pool.js'
+import { createSpawnPool, POOL_DEATHS_TO_TRIP, POOL_KILL_ACK_MS, POOL_KILL_GRACE_MS, POOL_OVERDUE_TO_TRIP, POOL_START_STALL_MS, POOL_TRIPPED_MS, type SpawnPool, type SpawnPoolOptions } from '../../src/providers/spawn-pool.js'
 import * as triggerCheck from '../../src/providers/trigger-check-core.js'
 import * as triggerEnvelope from '../../src/providers/trigger-envelope-core.js'
 import * as triggerClock from '../../src/providers/trigger-clock-core.js'
@@ -819,6 +819,124 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
         expect(ack.fired(), 'both answered in time').toBe(0)
         expect(reports.map((r) => r.code)).not.toContain('POOL_WORKER_DIED')
       } finally { ack.stop() }
+    })
+
+    const quietDetached = { detached: true, stdio: ['ignore', 'ignore', 'ignore'], env: ENV, offLoop: true } as cp.SpawnOptions
+    const spawned = (c: OffLoopChild) => new Promise<void>((resolve) => c.once('spawn', () => resolve()))
+    const signalOf = (c: OffLoopChild) => new Promise<NodeJS.Signals | null>((resolve) => c.once('exit', (_code, signal) => resolve(signal)))
+    // Inside a start begun after `before` (read while the thread may still be finishing the start ahead).
+    const insideNewStart = (pool: SpawnPool, before: number) => { const p = pool.progress()!; return p > before && p % 2 === 1 }
+    const recordKills = () => {
+      const calls: unknown[][] = []
+      const kill = process.kill.bind(process)
+      vi.spyOn(process, 'kill').mockImplementation(((p: number, sig?: string | number) => { calls.push([p, sig]); return kill(p, sig) }) as typeof process.kill)
+      return calls
+    }
+
+    it('a signal that waits while its thread is inside one slow start ends no thread: once that start is over the thread answers it', async () => {
+      // The pool's clock stands still: the start is never held POOL_START_STALL_MS by it.
+      const pool = makePool({ now: () => 1_000_000 })
+      const rt = runtime(pool)
+      const target = rt.spawn('/bin/sh', ['-c', 'while :; do sleep 0.05; done'], quietDetached) as OffLoopChild
+      await spawned(target)
+      const d = target.pid!
+      own(d, true)
+      const ended = signalOf(target)
+      const step = pool.__stallWorkerForTest('gate')
+      const ack = watchTimers(POOL_KILL_ACK_MS)
+      const calls = recordKills()
+      let opened = false
+      try {
+        const before = pool.progress()!
+        const held = rt.spawn('/bin/sh', ['-c', 'while :; do sleep 0.05; done'], quietDetached) as OffLoopChild
+        const heldSpawned = spawned(held)
+        await eventually('the thread is inside the held start', () => insideNewStart(pool, before), () => pool.progress())
+        expect(target.killGroup!('SIGTERM')).toBe(true)
+        const died = () => reports.some((r) => r.code === 'POOL_WORKER_DIED')
+        await eventually('the signal waited past two answer windows', () => ack.fired() >= 2 || died(), () => ack.fired())
+        expect(reports.map((r) => r.code), 'a thread inside a start is not stalled at 1.5 s').not.toContain('POOL_WORKER_DIED')
+        step()
+        opened = true
+        expect(await ended).toBe('SIGTERM')
+        await heldSpawned
+        own(held.pid!, true)
+        const heldEnded = signalOf(held)
+        expect(held.killGroup!('SIGTERM')).toBe(true)
+        expect(await heldEnded).toBe('SIGTERM')
+        expect(calls.filter(([p]) => p === d || p === -d || p === held.pid || p === -held.pid!), 'the thread sent both').toEqual([])
+        expect(reports.map((r) => r.code)).not.toContain('POOL_WORKER_DIED')
+      } finally { ack.stop(); if (!opened) step() }
+    })
+
+    it('a thread inside one start past POOL_START_STALL_MS with a signal waiting is ended as a death; that start, its pid in its cell, is followed as lost', async () => {
+      let t = 1_000_000
+      const pool = makePool({ now: () => t })
+      const rt = runtime(pool)
+      const target = rt.spawn('/bin/sh', ['-c', 'while :; do sleep 0.05; done'], quietDetached) as OffLoopChild
+      await spawned(target)
+      const d = target.pid!
+      own(d, true)
+      const ended = signalOf(target)
+      // The thread holds inside the next start, right after it wrote that start's pid.
+      const release = pool.__stallWorkerForTest('after-pid')
+      const ack = watchTimers(POOL_KILL_ACK_MS)
+      const calls = recordKills()
+      try {
+        const before = pool.progress()!
+        const held = rt.spawn('/bin/sh', ['-c', 'while :; do sleep 0.05; done'], quietDetached) as OffLoopChild
+        const heldSpawned = spawned(held)
+        await eventually('the thread is inside the held start', () => insideNewStart(pool, before), () => pool.progress())
+        expect(target.killGroup!('SIGTERM')).toBe(true)
+        await eventually('the signal waited one answer window', () => ack.fired() >= 1, () => ack.fired())
+        expect(reports.map((r) => r.code)).not.toContain('POOL_WORKER_DIED')
+        t += POOL_START_STALL_MS
+        await eventually('the thread was ended', () => reports.some((r) => r.code === 'POOL_WORKER_DIED'), () => reports)
+        expect(reports.filter((r) => r.code === 'POOL_WORKER_DIED').map((r) => r.message)).toEqual([expect.stringMatching(/inside one start over 10 s/)])
+        // Lost (its thread died, so nothing reaps it here): its end is seen by its pid, its signal unknown.
+        await ended
+        expect(calls).toContainEqual([-d, 'SIGTERM'])
+        // The held start: its pid read from its cell, it is started and followed; signalled by its pid from here.
+        await heldSpawned
+        const h = held.pid!
+        expect(h).toBeGreaterThan(1)
+        own(h, true)
+        const heldEnded = signalOf(held)
+        expect(held.killGroup!('SIGTERM')).toBe(true)
+        expect(calls).toContainEqual([-h, 'SIGTERM'])
+        await heldEnded
+      } finally { ack.stop(); release() }
+    })
+
+    it('a thread ended inside a start it had not made a child for yet answers that start POOL_WORKER_DIED, with no pid', async () => {
+      let t = 1_000_000
+      const pool = makePool({ now: () => t })
+      const rt = runtime(pool)
+      const marks = fs.mkdtempSync(path.join(root, 'in-start-death-'))
+      const target = rt.spawn('/bin/sh', ['-c', 'while :; do sleep 0.05; done'], quietDetached) as OffLoopChild
+      await spawned(target)
+      own(target.pid!, true)
+      const ended = signalOf(target)
+      // Every detached start waits at a gate right after its claim (its cell -1), before its child is made.
+      const step = pool.__stallWorkerForTest('gate')
+      const ack = watchTimers(POOL_KILL_ACK_MS)
+      try {
+        const before = pool.progress()!
+        const held = rt.spawn('/bin/sh', ['-c', `echo $$ > ${marks}/ran`], quietDetached) as OffLoopChild
+        const outcome = offLoopStart(held)!
+        const errors: unknown[] = []
+        held.on('error', (err: Error & { code?: unknown }) => errors.push(err.code))
+        const closed = new Promise<unknown[]>((resolve) => held.once('close', (...a) => resolve(a)))
+        await eventually('the thread is inside the held start', () => insideNewStart(pool, before), () => pool.progress())
+        expect(target.killGroup!('SIGTERM')).toBe(true)
+        await eventually('the signal waited one answer window', () => ack.fired() >= 1, () => ack.fired())
+        t += POOL_START_STALL_MS
+        expect(await outcome).toEqual({ error: expect.objectContaining({ code: 'POOL_WORKER_DIED' }) })
+        expect(await closed).toEqual([null, null])
+        expect(errors).toEqual(['POOL_WORKER_DIED'])
+        expect(held.pid).toBeUndefined()
+        await ended
+        expect(fs.existsSync(path.join(marks, 'ran'))).toBe(false)
+      } finally { ack.stop(); step() }
     })
 
     it('outlives the pool that started it', async () => {

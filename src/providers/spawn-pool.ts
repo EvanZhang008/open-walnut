@@ -165,9 +165,21 @@ export const POOL_KILL_GRACE_MS = 2_000
  * thread is stalled: it is ended as at a death (died), so its children are lost (unreaped: their pids
  * stay their own) and the signal goes to the pid from this side, the one path where this side signals
  * a child the thread started. A single start took up to 1,359 ms on a loaded host (2026-12-15); a thread
- * that tells anything or makes start progress in the wait gets another one.
+ * that tells anything or makes start progress in the wait gets another one. This holds for a thread
+ * between starts (its progress even); one inside a start gets POOL_START_STALL_MS.
  */
 export const POOL_KILL_ACK_MS = 1_500
+
+/**
+ * How long a thread may stay inside one start (its progress odd: begun, not over) while a signal
+ * waits for its answer before it is taken as stalled in that start and ended as at a death. A single
+ * start took up to 1,359 ms on a loaded host (2026-12-15); one not over in 10 s is stuck in it. Counted
+ * from when this side first saw that start running (the signal's send at the latest), so a start is
+ * never ended before it held the thread this long; its progress moving (the start over) starts the
+ * wait anew, by what the thread is doing then. A thread ended inside a start leaves that start's
+ * caller POOL_WORKER_DIED; its child, when its pid is already in its cell, is lost and followed (died).
+ */
+export const POOL_START_STALL_MS = 10_000
 
 /**
  * Starts a caller gave up waiting for (startOverdue) while the thread made no progress at all since
@@ -365,14 +377,31 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
   /** Threads ended by died(): their children are unreaped for good (a closed pool's retiring thread still reaps). */
   const deadThreads = new WeakSet<Worker>()
   const progressNow = () => (pidSlots ? Atomics.load(pidSlots, PROGRESS) : 0)
+  /**
+   * The progress cell when the current thread began: a thread that died inside a start left it odd,
+   * so whether the thread is inside one is counted from here (odd since its beginning: inside).
+   */
+  let progressBase = 0
+  const insideStart = (progress: number) => ((progress - progressBase) & 1) === 1
+  /** The start the thread is inside (its progress value) and when this side first saw it running. */
+  let inStart = { progress: 0, at: 0 }
+  const startSeenAt = (progress: number) => {
+    if (inStart.progress !== progress) inStart = { progress, at: clock() }
+    return inStart.at
+  }
   const watchSignal = (ack: number, seen: { heard: number; progress: number }) => {
+    if (insideStart(seen.progress)) startSeenAt(seen.progress)
     const t: ReturnType<typeof setTimeout> = setTimeout(() => {
       const out = signalsOut.get(ack)
       if (!out) return
       if (worker === out.w) {
         // Behind but working (it told something, or a start began or ended): it gets there.
         if (heard !== seen.heard || progressNow() !== seen.progress) { watchSignal(ack, { heard, progress: progressNow() }); return }
-        died(out.w, `it did not answer a signal within ${POOL_KILL_ACK_MS / 1000} s, and told nothing meanwhile: it is stalled`)
+        if (insideStart(seen.progress)) {
+          // Inside one start: a slow one is no stall until it held the thread POOL_START_STALL_MS.
+          if (clock() - startSeenAt(seen.progress) < POOL_START_STALL_MS) { watchSignal(ack, seen); return }
+          died(out.w, `it stayed inside one start over ${POOL_START_STALL_MS / 1000} s with a signal unanswered: it is stalled in that start`)
+        } else died(out.w, `it did not answer a signal within ${POOL_KILL_ACK_MS / 1000} s, and told nothing meanwhile: it is stalled`)
       }
       signalsOut.delete(ack)
       // Its thread died: a child that runs on is lost, signalled by its pid now (died told the rest).
@@ -669,6 +698,7 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
     w.addEventListener('messageerror', () => report(poolError("a message of the spawn pool's thread could not be read; the call it answered may wait on", 'POOL_MESSAGE_UNREADABLE')))
     w.addEventListener('close', () => died(w, 'it closed'))
     worker = w
+    progressBase = progressNow()
     if (pidSlots) w.postMessage({ op: 'init', pids: pidSlots.buffer })
   }
 
