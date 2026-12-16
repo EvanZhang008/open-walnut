@@ -34,6 +34,7 @@ import { checkTurnVerdict, setAnsweredJudgeOverride } from '../../src/core/org/t
 import { replyTurnOf } from '../../src/core/org/reply-card.js'
 import { unpairedOf } from '../../src/core/org/turn-unpaired.js'
 import { getTask } from '../../src/core/task-manager.js'
+import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
 
 const SID = '77777777-6666-4777-8888-eeeeeeeeeeee'
 chat.sid = SID
@@ -77,6 +78,16 @@ async function nextTurn(k: string): Promise<void> {
   streams(next, id)
   resultSaid(next)
   await settleStatusQuestion(SID, 10_000)
+}
+
+/**
+ * The turn's end has filed its parts: its own write queue runs after the end returns (status-thread-carded.ts
+ * queueCardWrite), so "no answer" read before it proves nothing. `thread`'s line of this turn wrote its
+ * `latest` (`latest`) in that write, before the parts; then the rest of the write is waited for.
+ */
+async function turnFiled(thread: string, latest: string): Promise<void> {
+  await vi.waitFor(async () => { expect((await threads()).find((t) => t.id === thread)?.latest).toBe(latest) }, { timeout: 15_000 })
+  expect(await cardsWritten(SID, 30_000), 'the turn\'s card write ended').toBe(true)
 }
 
 const answerOn = async (thread: string, words: string) => (await threads()).find((t) => t.id === thread)?.messages.find((m) => m.text.includes(words))?.answer
@@ -145,8 +156,12 @@ describe('his message on Y gets no answer from a reply whose parts name only X1 
     const line = lines === 'open' ? part : plain
     const both = [line(x1, x1Words, 'Order in'), line(x2, x2Words, 'Posts set')]
     await replies(rows === 'one' ? [both.join('\n')] : both)
+    // The two parts' turn filed everything it files before M is read (its X2 line is its last write's mark).
+    await turnFiled(x2, 'Posts set')
+    expect(await answerOn(yM, mWords), 'M right after the parts\' turn filed').toBeUndefined()
     await nextTurn(`${k} d`)
-    // Every read of the chat has had its turn: the turn-end pass and a page read.
+    // Every read of the chat has had its turn: the turn-end pass, the next turn's write and a page read.
+    expect(await cardsWritten(SID, 30_000)).toBe(true)
     await resolveThreadAnswers(chat.leadId)
     // The answered check runs only after a status answer is stored, which this chat's session gives none
     // of: its door is held by answerOfRow, its only source of a whole reply (tests/core/org/answer-names-its-thread-guard.test.ts).
