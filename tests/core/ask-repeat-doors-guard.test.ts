@@ -5,10 +5,9 @@
  *  1. every file that calls refuseSameAsk is a listed op door (a report, a card, a letter, a Board
  *     choice), and refuseSameAsk calls refuseRepeat after its own checks;
  *  2. every member of AskOutlet (same-ask.ts) is one of those doors;
- *  3. every writer of a task's status_report is an op door, the turn-end store (which tells), or
- *     listed with why it puts no new ask on him;
- *  4. the lookup runs the privacy rule on its inputs before any text is built, and only the op doors
- *     and the turn-end store call it.
+ *  3. every writer of a task's status_report is an op door, the turn-end store (named here, NOT wired
+ *     yet: a status answer's ask is the next slice), or listed with why it puts no new ask on him;
+ *  4. the lookup runs the privacy rule on its inputs before any text is built, and only the op doors call it.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -60,6 +59,8 @@ describe('every door that asks him a decision reads what he answered', () => {
     expect(body).toMatch(/matterReportMessage\([\s\S]*refuseRepeat\(/)
     // Only the explicit reason, a tree hit or an unreadable tree return before it.
     expect(body.slice(body.indexOf('refuseRepeat(')).match(/\breturn\b/g) ?? []).toEqual([])
+    // A return added before it would skip the lookup for some ask: the three of today (no text, the tree unreadable, the reason given) and no more.
+    expect(body.slice(0, body.indexOf('refuseRepeat(')).match(/\breturn;/g)?.length, 'a new early return in refuseSameAsk: say here why that ask needs no lookup').toBe(3)
   })
 
   it('every outlet of an ask is one of the op doors', () => {
@@ -79,7 +80,7 @@ describe('every door that asks him a decision reads what he answered', () => {
     const src = code('src/core/ask-repeat.ts')
     // The one read of the answers filters them (answersFor: privacyAllows) for a writer the private mark does not cover.
     const lookup = src.slice(src.indexOf('async function lookup('), src.indexOf('export function meaningCandidates('))
-    expect(lookup).toMatch(/keptFromProviders\(writer[\s\S]*answersFor\(writer, files\.flat\(\)/)
+    expect(lookup).toMatch(/keptFromProviders\(writer[\s\S]*answersFor\(writer, found, byId, projects\)/)
     expect(src.slice(src.indexOf('export function answersFor('), src.indexOf('export function repeatLine('))).toMatch(/privacyAllows\(writer, a, byId, projects\)/)
     // Every reader of answers (the word levels, the model's list, the line) reads the filtered ones only.
     expect(src.match(/\banswersOn\(/g)?.length, 'answersOn is called by the lookup only').toBe(2)

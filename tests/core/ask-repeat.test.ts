@@ -50,8 +50,18 @@ describe('his answer, read from the thread record', () => {
     ['a Board choice\'s card', { choice: { id: 'ch-1' } }, {}],
     ['a pointer to another task\'s ask', { askOwner: { task: 'node-c' } }, {}],
     ['a card moved away', { movedTo: { task: 'node-c', title: 'x', at: ago(1), by: 'human' } }, {}],
+    ['a card that waits on him again', { state: 'needs' }, {}],
+    ['a card that asked again after his words (a reworded ask keeps its id)', { needsAt: ago(10) }, {}],
+    ['he asked back', {}, { text: 'Which beds do you mean?' }],
+    // "Which beds?" ending in the full-width mark (test data only).
+    ['he asked back, the full-width mark', {}, { text: '\u54ea\u51e0\u5757\u5730\uff1f' }],
+    ['words typed in one box of the card', {}, { re: 'ta-0000aa' }],
   ])('%s: no answer of his', (_name, over, msg) => {
     expect(answersOn('node-a', [answeredCard(over as Partial<OrgThread>, msg)])).toEqual([])
+  })
+
+  it('asked before his words and not since: his answer', () => {
+    expect(answersOn('node-a', [answeredCard({ needsAt: ago(25) })])).toHaveLength(1)
   })
 
   it('an id given by likeness of words is held, but not for certain', () => {
@@ -73,8 +83,10 @@ describe('how sure the new ask repeats it', () => {
   it('words: the same question word for word (case and spaces aside), his choice among the new choices', () => {
     expect(repeatLevel({ text: `  ${ASK.toUpperCase()} ` }, answer())).toBe('words')
     expect(repeatLevel({ text: ASK, options: ['Water tonight', 'wait for the RAIN'] }, answer())).toBe('words')
-    // Other choices than his: only alike.
-    expect(repeatLevel({ text: ASK, options: ['Water tonight', 'Water at dawn'] }, answer())).toBe('alike')
+    // New choices that leave his out: nothing by the words, word for word or alike; the model's to judge.
+    expect(repeatLevel({ text: ASK, options: ['Water tonight', 'Water at dawn'] }, answer())).toBeNull()
+    expect(repeatLevel({ text: 'Should we water the tomato beds tonight, or wait for the forecast rain to do it for us?', options: ['Water tonight', 'Water at dawn'] }, answer())).toBeNull()
+    expect(repeatLevel({ text: 'Should we water the tomato beds tonight, or wait for the forecast rain to do it for us?', options: ['Water tonight', 'Wait for the rain'] }, answer())).toBe('alike')
   })
 
   it('a wording read exactly (a card\'s summary): never alike', () => {
@@ -113,10 +125,14 @@ describe('the answers the model reads for the meaning level', () => {
   const beds = answer({ threadId: 'th-00000d', at: ago(2) })
   const hedge = answer({ threadId: 'th-00000e', title: 'Hedge', ask: 'Trim the hedge on Monday?', chose: 'Yes', at: ago(1) })
 
-  it('the ones sharing the most words with the new ask first, then the newest, at most max', () => {
+  it('the ones sharing the most words with the new ask first, then the newest, at most max; none shared, not listed', () => {
     const asks = [{ text: 'Shall the pump in the greenhouse get a firmware update and a restart?' }]
-    expect(meaningCandidates(asks, [beds, hedge, pump], 8, NOW).map((a) => a.threadId)).toEqual(['th-00000c', 'th-00000e', 'th-00000d'])
-    expect(meaningCandidates(asks, [beds, hedge, pump], 1, NOW).map((a) => a.threadId)).toEqual(['th-00000c'])
+    const vents = answer({ threadId: 'th-00000a', title: 'Vents', ask: 'Open the greenhouse vents at noon?', chose: 'Yes', at: ago(1) })
+    const door = answer({ threadId: 'th-00000b', title: 'Door', ask: 'Paint the greenhouse door?', chose: 'Yes', at: ago(3) })
+    expect(meaningCandidates(asks, [beds, hedge, door, vents, pump], 8, NOW).map((a) => a.threadId)).toEqual(['th-00000c', 'th-00000a', 'th-00000b'])
+    expect(meaningCandidates(asks, [beds, hedge, door, vents, pump], 1, NOW).map((a) => a.threadId)).toEqual(['th-00000c'])
+    // Nothing he answered shares a word with the new ask: an empty list, so the model is not called.
+    expect(meaningCandidates(asks, [beds, hedge], 8, NOW)).toEqual([])
   })
 
   it('CJK words count by pairs; an answer older than 7 days is never listed', () => {
@@ -169,12 +185,19 @@ describe('the line', () => {
   it('names the card, its node, when, and his choice; one line, bytes bounded (English)', () => {
     const line = repeatLine({ level: 'words', answer: answer({ node: '5f0c2a8e-1111-4222-8333-444455556666' }) }, 'Vegetable garden lead')
     expect(line).toContain('"Tomato beds watering" of Vegetable garden lead (5f0c2a8e-1111-4222-8333-444455556666)')
-    expect(line).toContain(`at ${ago(20).slice(5, 16).replace('T', ' ')} UTC: he chose "Wait for the rain"`)
+    expect(line).toContain(`at ${ago(20).slice(5, 16).replace('T', ' ')} UTC: asked "${ASK}", he chose "Wait for the rain"`)
+    expect(line).not.toContain('thread_get')
     expect(line).not.toContain('\n')
     expect(line.startsWith('The user already answered this on the card')).toBe(true)
-    expect(Buffer.byteLength(line)).toBeLessThanOrEqual(520)
+    expect(Buffer.byteLength(line)).toBeLessThanOrEqual(640)
     // Alike words or the model's word: said as a likeness, never as a fact.
-    for (const level of ['alike', 'meaning'] as const) expect(repeatLine({ level, answer: answer() }, 'Vegetable garden lead').startsWith('The user answered what looks like this decision on the card')).toBe(true)
+    for (const level of ['alike', 'meaning'] as const) {
+      const likeness = repeatLine({ level, answer: answer() }, 'Vegetable garden lead')
+      expect(likeness.startsWith('The user answered what looks like this decision on the card')).toBe(true)
+      expect(likeness).toContain('Read that card first (thread_get).')
+    }
+    // A long question is cut: the line stays bounded.
+    expect(Buffer.byteLength(repeatLine({ level: 'meaning', answer: answer({ ask: `${'Which bed gets the compost this week '.repeat(20)}?` }) }, 'Vegetable garden lead'))).toBeLessThanOrEqual(820)
   })
 
   it('CJK words: bytes bounded', () => {
@@ -182,6 +205,6 @@ describe('the line', () => {
     const zh = answer({ node: '5f0c2a8e-1111-4222-8333-444455556666', title: '\u756a\u8304\u82d7\u5e8a\u6d47\u6c34', chose: '\u7b49\u96e8\u81ea\u5df1\u6d47' })
     const line = repeatLine({ level: 'alike', answer: zh }, '\u83dc\u56ed\u8d1f\u8d23\u4eba')
     expect(line).toContain('\u7b49\u96e8\u81ea\u5df1\u6d47')
-    expect(Buffer.byteLength(line)).toBeLessThanOrEqual(560)
+    expect(Buffer.byteLength(line)).toBeLessThanOrEqual(720)
   })
 })

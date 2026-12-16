@@ -66,6 +66,7 @@ export const MEANING_PROMPT_ANSWERED = [
   MEANING_LEAD,
   'Decide whether one of the requests he already answered asked him the SAME decision or action, so that the answer he gave there settles the new request too.',
   ...MEANING_RULES,
+  'Also NOT the same: a later occurrence of an action that comes again (another update, another restart, another run) once the earlier one is done or its time has passed; and a new request whose choices leave out what he answered.',
   'Reply with exactly one line: SAME: <number of the answered request> or NONE.',
 ].join(' ');
 /** How much of his answer an answered request shows. */

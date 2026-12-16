@@ -11,6 +11,13 @@
  * dropped from the card at his press (threads-model.ts fileMessage), so "the same question and choices
  * word for word" is read as the same question word for word, and, when the new ask has choices, his
  * choice among them word for word.
+ * What counts as his answer: his own message naming the decision, on a card that no longer waits on
+ * him and has not asked again since (a reworded ask keeps its id, so a card in needs after his words
+ * holds a question he never saw); never words typed in one box of the card, and never words that end
+ * as a question (he asked back). Not read, because the record does not hold it: an answer he typed
+ * in the task's own chat or on its own Threads (no `answers` mark is written there), and the time a
+ * card's question was last reworded while it did not wait on him (a node that edits the question of
+ * an answered card without asking again shows its new words beside his old answer).
  *
  * How sure (RepeatLevel), the surest first:
  *  - `id`: the new ask carries the decision id his card held for certain (ask-id-words.ts
@@ -25,9 +32,13 @@
  *    the answered decisions that share the most words with the new ask, at most MEANING_LIST_MAX, in
  *    one call with that check's own budget and cache; it is not asked for an ask the task already
  *    shows, written again.
+ * New choices that leave his out are never the same by the words (`words`, `alike`): the model's to judge.
  * At every level the op doors (refuseSameAsk: a report, a card, a letter, a Board choice) refuse the
- * first write (409 `same_ask`) naming where he answered and what he chose, and the same write again
- * goes through: a wrong match costs the writer one more call, a miss asks him a thing he answered.
+ * first write (409 `same_ask`) naming where he answered, the question that card asked and what he
+ * chose (a likeness also says to read the card first), and the same write again goes through, for
+ * good for that writer and that answer: a wrong match costs the writer one more call, a miss asks him
+ * a thing he answered. The decision id reaches this check only from a report (the other doors pass
+ * none), so a card, a letter and a Board choice are read by their words and their meaning.
  * Never an answer on the writer's own Threads: its own record and the task's own rules cover those
  * (a task that asks the same question each day is not held back each day).
  * The turn-end doors (a status answer, an org node's question in its chat) are not wired yet.
@@ -38,11 +49,15 @@
  * cross from a task in a project that syncs nowhere into a task in a project that syncs to an outside
  * service; and never across areas (router/same-area.ts). The marks cannot tell a task created
  * `local: true` in a local project from any other task there (private-tasks/birth.ts leaves no mark),
- * so such a task's words may still be told to another local project's task.
+ * so such a task's words may still be told to another local project's task. Two more things the
+ * marks cannot say: a lead's or Main's card that retells a private subtask without listing it, and
+ * his own typed words (`chose`) on a card that is not private: both are read by the task that is told.
  *
- * Cost: one read of every node's threads (shared, version-checked) and a pass over their cards whose
- * result is kept per parsed list; the whole lookup has a deadline (REPEAT_DEADLINE_MS) and, missed or
- * failed, answers null: the ask goes as today. Once-only counts live in memory (a restart may refuse
+ * Cost: one read of every node's threads (shared, version-checked, READ_BATCH at a time) and a pass
+ * over their cards whose result is kept per parsed list; that lookup has a deadline
+ * (REPEAT_DEADLINE_MS) and, missed or failed, answers null: the ask goes as today. The model call is
+ * outside that deadline, under its own budget (same-ask-meaning.ts), and is made only when an answer
+ * of the last 7 days shares a content word with the new ask. Once-only counts live in memory (a restart may refuse
  * one more time: bounded, and the same write again still goes through).
  */
 import { log } from '../logging/index.js';
@@ -95,6 +110,13 @@ export interface AskWords {
 const norm = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 const clip = (s: string, n: number) => s.replace(/\s+/g, ' ').trim().slice(0, n);
 
+/** His words end as a question (either width of the mark): he asked back, he did not choose. */
+const QUESTION_BACK = /[?？]\s*$/;
+/** How much of the answered card's question the line carries. */
+const LINE_ASK_MAX = 160;
+/** How many nodes' Threads are read at once. */
+const READ_BATCH = 16;
+
 /** Per parsed thread list (readThreads shares one per node version): the answers it holds. */
 const onList = new WeakMap<readonly OrgThread[], HisAnswer[]>();
 
@@ -111,10 +133,16 @@ export function answersOn(node: string, threads: readonly OrgThread[]): HisAnswe
   const out: HisAnswer[] = [];
   for (const t of threads) {
     if (t.letter || t.choice || t.askOwner || t.movedTo || t.mergedInto) continue;
+    // A card waiting on him now holds a decision he has not answered yet, or one asked anew.
+    if (t.state === 'needs') continue;
     for (let i = t.messages.length - 1; i >= 0; i--) {
       const m = t.messages[i]!;
       const id = m.answers?.ask_id;
-      if (!id || m.answers!.stale || !hisOwnMessage(m) || !m.text?.trim()) continue;
+      // Words typed in one box of the card (`re`) are about that box, never the decision's answer.
+      if (!id || m.answers!.stale || !hisOwnMessage(m) || !m.text?.trim() || m.re) continue;
+      // A question back settles nothing; and a card that asked again after his words holds a question
+      // he never saw (the id stays with a reworded ask), so its words are not what he answered.
+      if (QUESTION_BACK.test(m.text) || (t.needsAt && Date.parse(t.needsAt) > Date.parse(m.at))) break;
       const onCard = holdsDecisionId(t, id) || wordsOnlyAskId(t) === id;
       const ask = onCard ? t.ask : t.reportAsk?.id === id ? t.reportAsk.ask : undefined;
       // An older answer is to words the card no longer holds: nothing certain to read.
@@ -133,7 +161,9 @@ export function answersOn(node: string, threads: readonly OrgThread[]): HisAnswe
 /** How sure, by its id or its words, `ask` repeats the answer `a`, or null. Pure. */
 export function repeatLevel(ask: AskWords, a: HisAnswer): Exclude<RepeatLevel, 'meaning'> | null {
   if (ask.decisionId && a.certain && (ask.decisionId === a.askId || (/^ask-/i.test(a.askId) && ask.decisionId.toLowerCase() === a.askId.toLowerCase()))) return 'id';
-  if (norm(ask.text) && norm(ask.text) === norm(a.ask) && (!ask.options?.length || ask.options.some((o) => norm(o) === norm(a.chose)))) return 'words';
+  // New choices that leave his out are another decision by the words, however alike the question: the model's to judge.
+  if (ask.options?.length && !ask.options.some((o) => norm(o) === norm(a.chose))) return null;
+  if (norm(ask.text) && norm(ask.text) === norm(a.ask)) return 'words';
   return !ask.exact && sameAskText(ask.text, a.ask) ? 'alike' : null;
 }
 
@@ -190,9 +220,9 @@ export function answersFor(writer: Task, answers: readonly HisAnswer[], byId: Re
 export function repeatLine(r: Repeat, nodeTitle: string): string {
   const a = r.answer;
   const sure = r.level === 'id' || r.level === 'words';
-  return `The user ${sure ? 'already answered this' : 'answered what looks like this decision'} on the card "${clip(a.title, 60)}" of ${clip(nodeTitle, 40)} (${a.node}) at ${a.at.slice(5, 16).replace('T', ' ')} UTC: he chose "${clip(a.chose, 80)}". `
-    + 'If yours is that decision, do not ask it again: act on his choice, only for what that card was about. '
-    + 'If yours is another step, or one needing his own yes (outward, in his name, spending, credentials, permissions, deleting data, no undo), ask it and say how it differs.';
+  return `The user ${sure ? 'already answered this' : 'answered what looks like this decision'} on the card "${clip(a.title, 60)}" of ${clip(nodeTitle, 40)} (${a.node}) at ${a.at.slice(5, 16).replace('T', ' ')} UTC: asked "${clip(a.ask, LINE_ASK_MAX)}", he chose "${clip(a.chose, 80)}". `
+    + `${sure ? '' : 'Read that card first (thread_get). '}If yours is that decision, do not ask it again: act on his choice, only for what that card asked. `
+    + 'If yours is another step, a later occurrence of it, or one needing his own yes (outward, in his name, spending, credentials, permissions, deleting data, no undo), ask it and say how it differs.';
 }
 
 /** The once-only key of a writer and an answer. */
@@ -206,6 +236,7 @@ function spend(key: string): void {
 }
 
 async function withDeadline<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  if (ms <= 0) { p.catch(() => {}); return null; }
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ms); timer.unref?.(); });
   try { return await Promise.race([p, late]); } finally { if (timer) clearTimeout(timer); }
@@ -261,8 +292,13 @@ async function lookup(writerId: string, opts: { everything?: readonly Task[] }):
   const projects = await getStoreProjects();
   if (keptFromProviders(writer, projects)) return null;
   const nodes = await threadTaskIds();
-  const files = await Promise.all(nodes.map((n) => readThreads(n).then((f) => answersOn(n, f.threads)).catch(() => [] as HisAnswer[])));
-  return { writer, answers: answersFor(writer, files.flat(), byId, projects), byId };
+  const found: HisAnswer[] = [];
+  // A few nodes at a time: a cold read of every node's file never opens them all at once.
+  for (let i = 0; i < nodes.length; i += READ_BATCH) {
+    const part = await Promise.all(nodes.slice(i, i + READ_BATCH).map((n) => readThreads(n).then((f) => answersOn(n, f.threads)).catch(() => [] as HisAnswer[])));
+    found.push(...part.flat());
+  }
+  return { writer, answers: answersFor(writer, found, byId, projects), byId };
 }
 
 /**
@@ -274,6 +310,8 @@ export function meaningCandidates(asks: readonly AskWords[], answers: readonly H
   return answers
     .filter((a) => { const at = Date.parse(a.at); return Number.isFinite(at) && nowMs - at <= ASK_ANSWER_HOLD_MS && at <= nowMs + 60_000; })
     .map((a) => ({ a, shared: new Set(askWords(`${a.title}\n${a.ask}\n${a.chose}`).filter((w) => words.has(w))).size }))
+    // No word in common: not listed, so an ask about something he answered nothing on costs no model call.
+    .filter((x) => x.shared > 0)
     .sort((x, y) => y.shared - x.shared || (x.a.at < y.a.at ? 1 : x.a.at > y.a.at ? -1 : 0))
     .slice(0, max).map((x) => x.a);
 }
@@ -283,10 +321,13 @@ async function repeatByMeaning(read: Lookup, asks: readonly AskWords[], nowMs?: 
   const { meaningCheckOn, sameAskByMeaning, MEANING_LIST_MAX } = await import('./same-ask-meaning.js');
   if (!read.answers.length || !(await meaningCheckOn())) return null;
   const listed = meaningCandidates(asks, read.answers, MEANING_LIST_MAX, nowMs);
+  if (!listed.length) return null;
+  const choices = asks.find((a) => a.options?.length)?.options;
   const list: TreeAsk[] = listed.map((a) => ({
     taskId: a.node, title: read.byId.get(a.node)?.title ?? a.node, ask: a.ask, where: 'thread', threadId: a.threadId, threadTitle: a.title, at: a.at, relation: 'elsewhere', answered: a.chose,
   }));
-  const hit = await sameAskByMeaning(read.writer.id, asks.map((a) => a.text).join('\n'), list);
+  // The new ask as he would see it: its wordings, then its choices (new choices can make it another decision).
+  const hit = await sameAskByMeaning(read.writer.id, [...asks.map((a) => a.text), ...(choices?.length ? [`Choices: ${choices.join('; ')}`] : [])].join('\n'), list);
   const answer = hit && listed.find((a) => a.node === hit.taskId && a.threadId === hit.threadId);
   return answer ? { level: 'meaning', answer } : null;
 }
@@ -308,7 +349,7 @@ export async function refuseRepeat(
   // The write's own ask, and each other wording that is a question, by any level; any other wording
   // (a summary, a reply) by the same words only: a summary shares most words of the question it explains.
   const found = await repeatOf(taskId, texts.map((t, i) => ({
-    text: t, ...(options.length ? { options } : {}), decisionId: i === 0 ? decision?.id ?? null : null, ...(i > 0 && !t.endsWith('?') ? { exact: true } : {}),
+    text: t, ...(options.length ? { options } : {}), decisionId: i === 0 ? decision?.id ?? null : null, ...(i > 0 && !QUESTION_BACK.test(t) ? { exact: true } : {}),
   })), { everything, meaning: !standing });
   if (!found) return;
   const key = spentKey(taskId, found.answer);

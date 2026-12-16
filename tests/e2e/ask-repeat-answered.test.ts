@@ -34,7 +34,7 @@ import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { asksOnceOn } from '../../src/core/ask-repeat.js'
+import { asksOnceOn, repeatOf } from '../../src/core/ask-repeat.js'
 import { clearMeaningCache, meaningCheckOn, setMeaningJudgeOverride } from '../../src/core/same-ask-meaning.js'
 
 const ASK = 'Restart the greenhouse pump now, or wait for the timer to restart it tonight?'
@@ -206,11 +206,14 @@ describe('another team asks the decision he answered', () => {
   })
 
   it('the node that holds his answered card asks the same again: its own Threads are never read, nothing is refused here', async () => {
-    const own = await taskWithSession('Orchard well', 'Wells', await teamOf('Wells'))
+    const wellsLead = await teamOf('Wells')
+    const own = await taskWithSession('Orchard well', 'Wells', wellsLead)
     const ask = 'Drill the orchard well deeper this spring, or wait a season?'
     const card = needsCard(own.id, 'th-feed0004', 'ak-pump0004', ask)
     await writeThreadsFor(own.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, { ...card, title: 'Orchard well depth' }] }, out: null }))
-    expect((await call('POST', `/api/v1/tasks/${own.id}/threads`, { text: 'Wait a season', thread: card.id, ask_id: 'ak-pump0004' })).status).toBeLessThan(300)
+    // He presses his choice from the lead's Threads, as in the first case: the press is filed on the task's card.
+    expect((await call('POST', `/api/v1/tasks/${wellsLead}/threads`, { text: 'Wait a season', thread: card.id, ask_id: 'ak-pump0004' })).status).toBeLessThan(300)
+    expect((await readThreads(own.id)).threads.find((t) => t.id === card.id)?.messages.at(-1)).toMatchObject({ text: 'Wait a season', answers: { ask_id: 'ak-pump0004' } })
     // Another task asking it is refused: the card is read for everyone else.
     const other = await taskWithSession('Well pump', 'Springs', await teamOf('Springs'))
     const refused = await report(other, ask)
@@ -239,19 +242,84 @@ describe('another team asks the decision he answered', () => {
     const card = needsCard(secret.id, 'th-feed0002', 'ak-pump0002', ask)
     await writeThreadsFor(secret.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, { ...card, title: 'Private seal' }] }, out: null }))
     expect((await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text: 'Cover it', thread: card.id, ask_id: 'ak-pump0002' })).status).toBeLessThan(300)
+    // His press is on the record (so the case below proves the rule, not an empty record).
+    expect((await readThreads(secret.id)).threads.find((t) => t.id === card.id)?.messages.at(-1)).toMatchObject({ text: 'Cover it', answers: { ask_id: 'ak-pump0002' } })
     const w = await taskWithSession('Fig tree in the yard', 'Figs', await teamOf('Figs'))
     const tid = await openCard(w, 'Seal')
     const r = await toNeeds(w, tid, ask)
     expect(r.status, r.text).toBe(200)
     expect(r.text).not.toContain('Private seal')
     expect(r.text).not.toContain('Cover it')
+    // The model reads none of it either: an ask that shares words with the private card and with the
+    // pump card is judged against the pump card alone.
+    await setSwitches({ asks_same_by_meaning: true })
+    await vi.waitFor(async () => expect(await meaningCheckOn()).toBe(true), { timeout: 5000 })
+    try {
+      clearMeaningCache()
+      judged.length = 0
+      sameAs(null)
+      const asker = await taskWithSession('Fig frost watch', 'Quinces', await teamOf('Quinces'))
+      expect((await report(asker, 'Is tonight the night to wrap the private fig tree in fleece against the frost?')).status).toBe(200)
+      const read = judged.join('\n')
+      expect(read).toContain('Greenhouse pump restart')
+      expect(read).not.toContain('Private seal')
+      expect(read).not.toContain('Cover it')
+      expect(read).not.toContain('Cover the private fig tree')
+    } finally {
+      setMeaningJudgeOverride(null)
+      await setSwitches({ asks_same_by_meaning: false })
+      await vi.waitFor(async () => expect(await meaningCheckOn()).toBe(false), { timeout: 5000 })
+    }
+  })
+
+  it('he asked back instead of choosing: no answer of his, another team\'s ask goes through', async () => {
+    const hivesLead = await teamOf('Hives')
+    const own = await taskWithSession('Hive frames', 'Hives', hivesLead)
+    const ask = 'Replace the old hive frames this month, or keep them one more season?'
+    const card = needsCard(own.id, 'th-feed0005', 'ak-pump0005', ask)
+    await writeThreadsFor(own.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, { ...card, title: 'Hive frames' }] }, out: null }))
+    expect((await call('POST', `/api/v1/tasks/${hivesLead}/threads`, { text: 'Which hive do you mean?', thread: card.id, ask_id: 'ak-pump0005' })).status).toBeLessThan(300)
+    expect((await readThreads(own.id)).threads.find((t) => t.id === card.id)?.messages.at(-1)).toMatchObject({ text: 'Which hive do you mean?', answers: { ask_id: 'ak-pump0005' } })
+    const r = await report(await taskWithSession('Honey shed', 'Clover', await teamOf('Clover')), ask)
+    expect(r.status, r.text).toBe(200)
+    expect(r.text).not.toContain('he chose')
+  })
+
+  it('the card asks a reworded question after his answer: his choice is not put beside words he never saw', async () => {
+    const pondsLead = await teamOf('Ponds')
+    const own = await taskWithSession('Pond liner', 'Ponds', pondsLead)
+    const first = 'Patch the pond liner this week, or drain the pond first?'
+    const reworded = 'Buy a whole new pond liner now, or keep patching the old one?'
+    const card = needsCard(own.id, 'th-feed0006', 'ak-pump0006', first)
+    await writeThreadsFor(own.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, { ...card, title: 'Pond liner' }] }, out: null }))
+    expect((await call('POST', `/api/v1/tasks/${pondsLead}/threads`, { text: 'Restart now', thread: card.id, ask_id: 'ak-pump0006' })).status).toBeLessThan(300)
+    // While the card holds what he answered, another team asking it is refused.
+    const held = await report(await taskWithSession('Reed bed', 'Reeds', await teamOf('Reeds')), first)
+    expect(held.status, held.text).toBe(409)
+    expect(held.text).toContain('Pond liner')
+    // The task asks again on the same card in other words: needs, a new time (the store gives these words an id of their own;
+    // words alike keep the old one, which the unit test of answersOn holds).
+    await writeThreadsFor(own.id, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === card.id ? { ...t, state: 'needs', ask: reworded, needsAt: new Date().toISOString(), askId: 'ak-pump0006', options: card.options } as OrgThread : t)) }, out: null }))
+    const stored = (await readThreads(own.id)).threads.find((t) => t.id === card.id)!
+    expect(stored).toMatchObject({ state: 'needs', ask: reworded })
+    for (const text of [reworded, first]) {
+      const r = await report(await taskWithSession(`Lily pads ${text.length}`, `Lilies${text.length}`, await teamOf(`Lilies${text.length}`)), text)
+      expect(r.status, r.text).toBe(200)
+      expect(r.text).not.toContain('he chose')
+    }
+  })
+
+  it('the lookup misses its deadline: nothing is found and the ask goes as today', async () => {
+    const w = await taskWithSession('Late watering', 'Sorrel', await teamOf('Sorrel'))
+    expect((await repeatOf(w.id, { text: ASK }))?.level).toBe('words')
+    expect(await repeatOf(w.id, { text: ASK }, { deadlineMs: 0 })).toBeNull()
   })
 
   it('an answer older than 7 days: nothing', async () => {
     const old = await taskWithSession('Old pump', 'Orchard', orchardLead)
     const ask = 'Drain the rain barrels before the frost, or leave them full this year?'
     const card: OrgThread = {
-      ...needsCard(old.id, 'th-feed0003', 'ak-pump0003', ask), state: 'working', options: undefined,
+      ...needsCard(old.id, 'th-feed0003', 'ak-pump0003', ask), state: 'working', options: undefined, needsAt: ago(9 * 24 * 60), createdAt: ago(9 * 24 * 60),
       messages: [{ id: 'tm-feed0003', at: ago(8 * 24 * 60), text: 'Drain them', via: 'follow-up', delivery: { state: 'delivered', at: ago(8 * 24 * 60) }, answers: { ask_id: 'ak-pump0003' } }],
     } as OrgThread
     await writeThreadsFor(old.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, card] }, out: null }))
