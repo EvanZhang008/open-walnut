@@ -55,7 +55,7 @@ import {
   OUTWARD_KINDS, W, E, GIT, AWS, PROG, MCP_WRITE_WORDS, MCP_NOUN_WORDS, MCP_NAME_STOP_WORDS, WALNUT_PASS_THROUGH, WALNUT_SOURCE_READS, NOT_A_SOURCE_TOOLS,
   NUMBER_SOURCE_ID, NUMBER_SOURCE_READER, NUMBER_SOURCE_READER_SAYS, NUMBER_SOURCE_PLACE, NUMBER_SOURCE_ALL, NUMBER_SOURCE_OPENS, NUMBER_SOURCE_ASK,
   NOTICE_NUMBER_KEYS_MAX, NOTICE_CLAIM_NUMBERS_MAX, NOTICE_CLAIM_READS_MAX, NOTICE_BARE_NUMBERS_MAX,
-  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OWN_REASON, CAUSE_OWN_CANNOT, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_BY_END, CAUSE_BY_ASKS, CAUSE_BY_UNKNOWN_AFTER, CAUSE_BY_OR_UNKNOWN, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, HELD_REPLY_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
+  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OWN_REASON, CAUSE_OWN_CANNOT, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_BY_END, CAUSE_BY_ASKS, CAUSE_BY_UNKNOWN_AFTER, CAUSE_BY_OR_UNKNOWN, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, HELD_REPLY_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SOURCE_REFUSED, REASON_COMES_FIRST, SOURCE_NAMED, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
 import { STILL_LOOKING, WAITS_ON, LOOK_AFTER, TO_READER, CORRECTS, SAID_EARLIER, CALLED_WRONG, INTERIM_HOLD_MAX } from '../lib/readback-interim.js'
 import { NO_ACTION_TAG, OWN_WAIT_TURN_END } from '../lib/turn-end-marker.js'
@@ -537,7 +537,7 @@ function interim(text,   p, w) {
   IK = "c"; w = both(p, CORRRE, "", 0); if (w == "") w = both(p, EARLIERRE, WRONGRE, 0)
   return w
 }
-function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn, m, x, y, z, q, o, c) {
+function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn, m, x, y, z, q, o, c, nx) {
   # Words in quotes are someone's, quoted or an example, never this session's claim (2026-12-08).
   low = cut(cut(tolower(text), ${str('\u300c')}, ${str('\u300d')}, 1), ${str('\u201c')}, ${str('\u201d')}, 1); gsub(${re(NEGATED_CLAIM)}, " ", low)
   w = ""; un = low ~ ${re(UNREAD_MARK)}
@@ -576,20 +576,26 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   # read from their source (2026-12-09: two of seven were wrong). The mark counts only in a sentence that
   # passes a report on, before it, never on its own: the session's own "not verified" list is honest. A
   # sentence that says only that it points back ("this I did not check either") reads the one before it. Its reason comes
-  # after it, in that sentence: one before it is the relayed words' own ("failed because ..."), and a
-  # look commands this turn used up are none (the next turn reads it). The session's own check is no relay.
+  # after it, in that sentence: one before it is the relayed words' own ("failed because ...") unless the mark follows
+  # as what came of it, and a source that refused the read may be said in the next sentence (2026-12-15: a lead that
+  # tried and got a 429 was held again). Look commands this turn used up are none (the next turn reads it). The
+  # session's own check is no relay.
   # Asked once a turn, with the hold above; a text whose every checkable thing was read is past it.
   r = low; m = 0; i = 0
   # (Not while a cause of this turn is held: "I did not check that, I take it back" is its answer.)
   while (!(("k" site) in CT) && !(HC[site] > 0 && !HS[site]) && !i && match(r, UNCHECKRE)) {
     a = m + RSTART; b = RLENGTH; m = a + b - 1; r = substr(low, m + 1); z = a > 300 ? a - 300 : 1
     x = substr(low, z, a - z); q = ""; while (match(x, ENDRE)) { q = substr(x, 1, RSTART - 1); x = substr(x, RSTART + RLENGTH) }
-    y = substr(low, a + b, 200); if (match(y, ENDRE)) y = substr(y, 1, RSTART - 1)
+    y = substr(low, a + b, 200); nx = ""
+    if (match(y, ENDRE)) { nx = substr(y, RSTART + RLENGTH); y = substr(y, 1, RSTART - 1); if (match(nx, ENDRE)) nx = substr(nx, 1, RSTART - 1) }
     gsub(OWNRE, " ", q); w = x; gsub(OWNRE, " ", x)
-    i = (x ~ RELAYRE || (w ~ BACKRE && q ~ RELAYRE)) && (y !~ CANTRE || y ~ SPENTRE) }
+    # Its reason: after it in the sentence; before it when the mark follows as what came of it ("the site answered
+    # 429, so I did not check"); or, in the next sentence, that a named source refused the read (no relayed sentence).
+    c = ((y ~ CANTRE || y ~ REFUSEDRE) && y !~ SPENTRE) || (w ~ FIRSTRE && (w ~ CANTRE || w ~ REFUSEDRE) && w !~ SPENTRE) || (nx ~ REFUSEDRE && nx ~ NAMEDRE && nx !~ RELAYRE)
+    i = (x ~ RELAYRE || (w ~ BACKRE && q ~ RELAYRE)) && !c }
   if (i && !(n && h == "")) {
     print "c\tk" site >> F; CT["k" site] = 1
-    return "Walnut readback: " who " says it did not check what it passes on. Most of that is one read from its source (a log, git, the service, a letter or card): read it now and " again ", or say why it cannot be checked now (look commands this turn used up are none: read it next turn). Asked once."
+    return "Walnut readback: " who " says it did not check what it passes on. Most of that is one read from its source (a log, git, the service, a letter or card): read it now and " again ", or say why it cannot be checked now, in that sentence or the next (the site answered 429, the page needs a sign-in; look commands this turn used up are none: read it next turn). Asked once."
   }
   # Asked by the person in this turn: a read since his message, else (no prompt noted) one in the last
   # READSECS; an older read is no source for this answer. A turn only a Walnut notice or another task's
@@ -825,6 +831,9 @@ ${PATTERNS}
   RELAYRE = ${str(RELAY_CLAIM)}
   UNCHECKRE = ${str(NOT_CHECKED)}
   CANTRE = ${str(CANT_CHECK)}
+  REFUSEDRE = ${str(SOURCE_REFUSED)}
+  FIRSTRE = ${str(REASON_COMES_FIRST)}
+  NAMEDRE = ${str(SOURCE_NAMED)}
   ENDRE = ${str(SENTENCE_END)}
   SPENTRE = ${str(SPENT_TURN)}
   BACKRE = ${str(POINTS_BACK)}

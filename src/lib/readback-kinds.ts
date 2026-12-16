@@ -325,6 +325,60 @@ export const CANT_CHECK = alt([
 ])
 
 /**
+ * The source itself cannot be read now: a status code named as one (returned 429, HTTP 403, status 503, error 500;
+ * hui 429, fan hui 403, zhuang tai ma 503), rate limited, too many requests, forbidden, timed out, blocked, a captcha,
+ * a paywall, a sign-in or login wall, did not (would not, failed to) load, refused, offline, unreachable, no access, no
+ * permission, I (we) cannot (could not, was unable to) open (read, reach, load, fetch, access, see) it; xian liu, chao
+ * shi, bei lan, bei dang, bei ju, ju jue fang wen, fang wen bu liao, jin bu qu, jia zai bu, yao deng lu, yan zheng ma,
+ * da bu kai, du bu dao, na bu dao, lian bu shang, kan bu dao, la bu dao, cha bu liao, cha bu dao, li xian, bu zai xian,
+ * mei (you) quan xian. A reason like CANT_CHECK, and one that may also stand in the sentence after the one that says
+ * "not checked" (2026-12-15: a lead passed on a price a subagent had found, said it had not checked it, tried, got a
+ * 429 from the shop's site, and was held again for a reason). Not "because" or "until": after a full stop those open
+ * a sentence about the thing ("I did not check. It failed because the disk is full").
+ */
+const STATUS_CODE = '(401|403|404|408|429|500|502|503|504)'
+export const SOURCE_REFUSED = alt([
+  `(^|[^a-z])(http|status|code|error|returns?|returned|responds?|responded|answers?|answered|got|gave|with)( a| an| code| status| error)* ${STATUS_CODE}([^0-9]|$)`,
+  `${alt(['\u56de', '\u8fd4\u56de', '\u62a5', '\u72b6\u6001\u7801', '\u9519\u8bef', '\u62a5\u9519'])} ?${STATUS_CODE}([^0-9]|$)`,
+  'rate.?limit', 'too many requests', 'forbidden', 'timed out', 'timeout', 'blocked', 'captcha', 'paywall', '(sign-?in|login) (wall|page)',
+  '(did not|didn(.|\u2019)t|would not|wouldn(.|\u2019)t|does not|doesn(.|\u2019)t|failed to|fails to) load', 'refused',
+  'offline', 'not reachable', 'unreachable', 'no access', 'no permission',
+  '(^|[^a-z])(i|we) (cannot|can(.|\u2019)t|could not|couldn(.|\u2019)t|was unable to|were unable to|am unable to|are unable to) (open|read|reach|load|fetch|access|see)',
+  '\u9650\u6d41', '\u8d85\u65f6', '\u88ab\u62e6', '\u88ab\u6321', '\u88ab\u62d2', '\u62d2\u7edd\u8bbf\u95ee', '\u8bbf\u95ee\u4e0d\u4e86', '\u8fdb\u4e0d\u53bb', '\u52a0\u8f7d\u4e0d', '\u8981\u767b\u5f55', '\u9a8c\u8bc1\u7801',
+  '\u6253\u4e0d\u5f00', '\u8bfb\u4e0d\u5230', '\u62ff\u4e0d\u5230', '\u8fde\u4e0d\u4e0a', '\u770b\u4e0d\u5230', '\u62c9\u4e0d\u5230', '\u67e5\u4e0d\u4e86', '\u67e5\u4e0d\u5230', '\u79bb\u7ebf', '\u4e0d\u5728\u7ebf', '\u6ca1(\u6709)?\u6743\u9650',
+])
+
+/**
+ * What a sentence of its own must name beside SOURCE_REFUSED to be the reason of the "not checked" before it: a thing
+ * one reads (site, website, page, url, link, source, api, endpoint, file, log, dashboard, portal; guan wang, wang zhan,
+ * wang ye, ye mian, lian jie, lai yuan, jie kou, wen jian, ri zhi, wen dang, kan ban) or the session failing to ("I
+ * could not", "we cannot"; wo with da bu kai and the like). Without it the sentence may tell of the relayed thing
+ * ("the helper says the deploy is done; I did not check. The pipeline is blocked.").
+ */
+export const SOURCE_NOUNS_EN = ['site', 'website', 'page', 'url', 'link', 'source', 'api', 'endpoint', 'file', 'log', 'dashboard', 'portal'] as const
+export const SOURCE_NOUNS_ZH = ['\u5b98\u7f51', '\u7f51\u7ad9', '\u7f51\u9875', '\u9875\u9762', '\u94fe\u63a5', '\u6765\u6e90', '\u63a5\u53e3', '\u6587\u4ef6', '\u65e5\u5fd7', '\u6587\u6863', '\u770b\u677f'] as const
+export const SOURCE_NAMED = alt([
+  `(^|[^a-z])${alt(SOURCE_NOUNS_EN)}s?([^a-z]|$)`,
+  '(^|[^a-z])(i|we) (cannot|can(.|\u2019)t|could not|couldn(.|\u2019)t|was unable to|were unable to|am unable to|are unable to) ',
+  alt(SOURCE_NOUNS_ZH),
+  `\u6211(\u4eec)?(\u8fd9\u8fb9|\u8fd9\u91cc)?${alt(['\u6253\u4e0d\u5f00', '\u8bfb\u4e0d\u5230', '\u62ff\u4e0d\u5230', '\u8fde\u4e0d\u4e0a', '\u770b\u4e0d\u5230', '\u62c9\u4e0d\u5230', '\u67e5\u4e0d\u4e86', '\u67e5\u4e0d\u5230', '\u8bbf\u95ee\u4e0d\u4e86', '\u8fdb\u4e0d\u53bb', '\u6ca1(\u6709)?\u6743\u9650'])}`,
+])
+
+/**
+ * Right before "not checked": the words before it in the sentence are its reason (so, therefore, hence, thus, and up
+ * to three words such as "I have"; suo yi, yin ci, yin er, yu shi, zhi hao, zhi neng, and wo, wo men, zhe ge, zhe
+ * tiao, zhe xie, hai, ye, dou, jiu, zan shi). Without one a reason before the mark is the relayed words' own ("the
+ * lead says it failed because the disk is full; not verified"). No "which is why" or "that is why": those are
+ * CAUSE_WORDS, held as a cause.
+ */
+export const REASON_FIRST_EN = ['so', 'therefore', 'hence', 'thus'] as const
+export const REASON_FIRST_ZH = ['\u6240\u4ee5', '\u56e0\u6b64', '\u56e0\u800c', '\u4e8e\u662f', '\u53ea\u597d', '\u53ea\u80fd'] as const
+export const REASON_COMES_FIRST = alt([
+  `(^|[^a-z])${alt(REASON_FIRST_EN)}[ ,]+([a-z]+ )?([a-z]+ )?([a-z]+ )?$`,
+  `${alt(REASON_FIRST_ZH)}${alt(['\u6211', '\u6211\u4eec', '\u8fd9\u4e2a', '\u8fd9\u6761', '\u8fd9\u4e9b', '\u8fd8', '\u4e5f', '\u90fd', '\u5c31', '\u6682\u65f6', ' '])}*$`,
+])
+
+/**
  * This turn's look commands used up, never a reason a thing cannot be checked: the next turn reads it (2026-12-10: two
  * leads relayed unchecked words "because this turn's look commands are used up"). Only this turn's commands: another
  * quota or a limit stays a reason. ben/zhe (yi) lun ... yong wan/yong jin/hao jin; ming ling/cha kan ... yong wan.
@@ -684,6 +738,8 @@ export const NUMBER_SOURCE_READER_SAYS = alt([
     .map((w) => `(^|[^a-z])${w}([^a-z]|$)`),
   `(^|[^a-z])(per|from|by) (the |a |an |its |this |that |our |my )?([a-z0-9-]+ )?([a-z0-9-]+ )?${READERS_EN}`,
   `${READERS_EN}(.|\u2019)s (own )?(numbers?|figures?|readings?|values?|count|report|output|lines?|thresholds?)`,
+  // (A reader and, right after it, cha de, ce de or suan de: "zi dai li cha de"; the bare words end other words.)
+  `${alt(['\u811a\u672c', '\u89e6\u53d1\u5668', '\u5b9a\u65f6\u4efb\u52a1', '\u5b50\u4ee3\u7406', '\u770b\u677f', '\u76d1\u63a7'])}(\u67e5|\u6d4b|\u7b97)\u7684`,
   '\u8bfb\u7684', '\u8bfb\u5230', '\u8bfb\u51fa', '\u62a5\u7684', '\u62a5\u6765', '\u62a5\u544a', '\u7ed9\u7684', '\u7ed9\u51fa',
   '\u6d4b\u5230', '\u6d4b\u51fa', '\u67e5\u5230', '\u7edf\u8ba1', '\u7b97\u51fa', '\u6765\u81ea', '\u51fa\u81ea', '\u6765\u6e90', '\u6839\u636e', '\u4f9d\u636e', '\u8f6c\u8ff0', '\u7684\u8bfb\u6570',
 ])
