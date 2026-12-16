@@ -615,10 +615,12 @@ test('delete waits out its Undo: nothing reaches the server until the 5 seconds 
  * then, as long as it always is. A delete sent at once (no delay_ms) is not held.
  *
  * What the page asked for is read as it sends it (the page's request event), not at the route. The
- * going page sends its hand-over in pagehide, and the reload aborts a request held at a route, at
- * times before the route's handler has run: the handler then never sees it (2026-12-15, clouddev:
- * 5 of 8 runs read only the 35000 the delete sent, never the 34999 the going page sent, which the
- * request event saw in every run).
+ * going page sends its hand-over in pagehide (keepalive), and the reload aborts a request held at
+ * this spec's route, at times before the route's handler has run: the handler then never sees it
+ * (2026-12-15, clouddev: 5 of 8 runs read only the 35000 the delete sent, never the 34999 the going
+ * page sent, which the request event saw in every run). The abort is the route's doing, and a held
+ * request it aborts never reaches the server: what this spec checks of the hand-over is the hold
+ * the page asks for, not that the server got it.
  */
 async function holdScheduledDeletes(page: Page): Promise<{ letGo: () => Promise<void>; delays: number[] }> {
   const held: Route[] = []

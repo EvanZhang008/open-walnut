@@ -692,6 +692,8 @@ export function __resetPhoneOverlaysForTest(): void {
   if (floatTimer) { clearTimeout(floatTimer); floatTimer = null; }
   afterBacks.length = 0;
   pushedThisLoad = false;
+  // A fresh page: its store listens again from its own install, after or before the page's listeners.
+  if (installed && typeof window !== 'undefined') window.removeEventListener?.('popstate', onPopState);
   installed = false;
   snapshot = { top: null, depth: 0 };
 }

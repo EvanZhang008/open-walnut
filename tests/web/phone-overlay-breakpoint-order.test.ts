@@ -415,10 +415,13 @@ type UrlSyncMod = typeof import('../../web/src/hooks/useUrlSync')
 /** What Home's address sync was asked to apply, in order (null: nothing pending). */
 const applied: Array<{ taskId: string | null; fromLoad: boolean } | null> = []
 
+/** One array for every render: a new one would schedule the address sync's debounced write on each render. */
+const HOME_COLUMNS = ['s-1']
+
 /** Home: a session column (a phone layer on a phone) and the address sync, which applies a Back or Forward. */
 function Home({ sync }: { sync: UrlSyncMod }) {
   const phone = phoneMod.usePhoneLayout()
-  const { pending, clearPending } = sync.useUrlSync({ focusedTaskId: 't-1', sessionColumns: ['s-1'], activeProject: undefined, visible: true })
+  const { pending, clearPending } = sync.useUrlSync({ focusedTaskId: 't-1', sessionColumns: HOME_COLUMNS, activeProject: undefined, visible: true })
   store.usePhoneOverlay({ id: SID, kind: 'session', open: phone, keepOnBreakpoint: true, bar: { title: 'Session' }, onClose: () => {} })
   useEffect(() => {
     applied.push(pending ? { taskId: pending.taskId, fromLoad: pending.fromLoad } : null)
@@ -440,6 +443,13 @@ describe('the layers\' own unwind as the window widens is not a Back for the add
       const sync = await import('../../web/src/hooks/useUrlSync')
       const savedLocation = win.location
       win.location = { href: 'http://localhost/?task=t-1', pathname: '/', search: '?task=t-1' }
+      // The order the popstate listeners run in: the order they were added.
+      const added: string[] = []
+      const add = win.addEventListener
+      win.addEventListener = ((type: string, fn: { name?: string }, o?: unknown) => {
+        if (type === 'popstate') added.push(fn.name ?? '')
+        return (add as (...a: unknown[]) => void).call(win, type, fn, o)
+      }) as typeof win.addEventListener
       try {
         applied.length = 0
         if (order === 'after a remount') install()
@@ -448,25 +458,30 @@ describe('the layers\' own unwind as the window widens is not a Back for the add
         root = createRoot(container, { onUncaughtError: (e: unknown) => { errors.push(e) }, onCaughtError: (e: unknown) => { errors.push(e) } })
         await step(() => root!.render(createElement(HomeShell, { sync })))
         expect(applied.filter(Boolean)).toEqual([{ taskId: 't-1', fromLoad: true }])
+        // A first load adds the store's listener in AppShell's effect, after Home's address sync; a
+        // remount finds the store listening already. The landing reads the same either way.
+        const listeners = added.filter((n) => n === 'handlePopState' || n === 'onPopState')
+        expect(listeners, 'the order the popstate listeners run in').toEqual(order === 'first load' ? ['handlePopState', 'onPopState'] : ['onPopState', 'handlePopState'])
         await setPhone(true)
         expect(store.phoneOverlayIds()).toEqual([SID])
         expect(hist().i).toBe(1)
         // The address the sync writes from here on (its debounced first write is over by now).
         await step(() => new Promise((r) => setTimeout(r, 400)))
-        const written: unknown[] = []
+        const written: Array<{ url: unknown; keptState: boolean }> = []
         const replace = hist().replaceState.bind(hist())
-        hist().replaceState = (s: unknown, _t?: string, url?: unknown) => { written.push(url); replace(s) }
+        hist().replaceState = (s: unknown, _t?: string, url?: unknown) => { written.push({ url, keptState: s === hist().state }); replace(s) }
         await setPhone(false)
         expect(errors).toEqual([])
         expect(hist().i, 'the unwind took the layer\'s entry off history').toBe(0)
         expect(applied.filter(Boolean), 'the unwind applied the address it landed on').toEqual([{ taskId: 't-1', fromLoad: true }])
-        expect(written, 'the address the unwind landed on is written again from the page').toContain('/?s1=s-1&task=t-1')
+        expect(written, 'the address the unwind landed on is written again from the page, on that entry').toEqual([{ url: '/?s1=s-1&task=t-1', keptState: true }])
         // A Back the user takes on the desktop is still applied.
         hist().pushState(null)
         await step(() => hist().back())
         expect(applied.filter(Boolean)).toEqual([{ taskId: 't-1', fromLoad: true }, { taskId: 't-1', fromLoad: false }])
       } finally {
         win.location = savedLocation
+        win.addEventListener = add
       }
     })
   }
