@@ -35,6 +35,7 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { testBun } from '../helpers/bun-runtime.js'
 import { disconnectAllDaemons, getDirectDaemonConnection, type DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { createSessionRecord } from '../../src/core/session-tracker.js'
+import { sessionCronMetadata } from '../../src/core/sessions/session-cron-metadata.js'
 import { cliOneShotTime, nextCliCronMinute } from '../../src/providers/daemon-cron-schedule.js'
 import { DEFAULT_CRON_RESTORE_CONFIG } from '../../src/providers/daemon-cron-transcript.js'
 import { SESSION_CRON_PROMPT_LIMIT, type SessionCronJob, type SessionCronMetadata } from '../../src/core/types.js'
@@ -209,6 +210,14 @@ async function boot(managed = true) {
     child.once('exit', (code) => { clearTimeout(timer); reject(new Error(`Daemon exited ${code}: ${stderr}`)) })
   })
   connection = await getDirectDaemonConnection(HOST, `ws://127.0.0.1:${daemonPort}`)
+  // A connection asks its daemon for the cron values as it comes up and does not wait for the
+  // answer (daemon-connection.ts). Until a value of that daemon is in, the server shows what it
+  // held from the connection before, marked stale when that one dropped and again when this one
+  // came up (session-cron-metadata.ts), and that value names the same jobs: a wait on the job ids
+  // ended on it at once, and the line after it read `stale: true` (2026-12-16). A boot is over
+  // once the server holds nothing stale for the session: no value at all (the first boot), or
+  // one the started daemon said (that of a replay still reading, or its last).
+  await eventually('the server to hold no stale cron value for the session', () => sessionCronMetadata.get(SID)?.stale !== true, () => sessionCronMetadata.get(SID))
 }
 
 /** Where the first test's second restart had to begin and end its replay: the cursor its stop kept, and the stream's end. */
