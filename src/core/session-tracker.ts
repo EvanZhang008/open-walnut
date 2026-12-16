@@ -2705,8 +2705,14 @@ function newRecordPrompts(record: SessionRecord): PromptChanges {
   return promptChangesSetting(promptsOf(record));
 }
 
-/** The stored row's area history fields only (router/history-write.ts), without decoding the whole payload. */
-function storedHistoryFields(db: import('../lib/sqlite.js').Database, claudeSessionId: string): SessionHistoryFields | undefined {
+/**
+ * storedHistoryFields's SELECT: one text, compiled once per connection (sqlite-prepared.ts). It ran
+ * on every status write, and compiling it was a tenth of a status write's loop CPU (the profile of
+ * 3,000 writes, 2026-12-16).
+ */
+let historyFieldsSql: string | null = null;
+function historyFieldsSelect(): string {
+  if (historyFieldsSql) return historyFieldsSql;
   // The profile without its persona text (the stub says whether it changed): a status write never
   // reads the text out of SQLite for this.
   const field = (key: string) => key === 'profile'
@@ -2717,10 +2723,15 @@ function storedHistoryFields(db: import('../lib/sqlite.js').Database, claudeSess
   // when release A or later wrote it, measured once when a build before the split did.
   const persona = `CASE WHEN json_valid(payload) AND json_type(payload, '$.profile.systemPrompt') = 'text' THEN
       coalesce(json_extract(${PROMPT_TEXT_REFS_COLUMN}, '$.systemPrompt.blank'), trim(json_extract(payload, '$.profile.systemPrompt'), ${BLANK_CHARS_SQL}) = '') END AS persona_blank`;
-  const row = db.prepare(`SELECT task_id, host, from_plan_session_id, forked_from_session_id,
+  historyFieldsSql = `SELECT task_id, host, from_plan_session_id, forked_from_session_id,
     CASE WHEN payload IS NULL OR payload = '' THEN 1 WHEN json_valid(payload) THEN json_type(payload) = 'object' ELSE 0 END AS readable,
-    ${persona}, ${keys.map(field).join(', ')} FROM sessions WHERE claude_session_id = ?`)
-    .get(claudeSessionId) as Record<string, any> | undefined;
+    ${persona}, ${keys.map(field).join(', ')} FROM sessions WHERE claude_session_id = ?`;
+  return historyFieldsSql;
+}
+
+/** The stored row's area history fields only (router/history-write.ts), without decoding the whole payload. */
+function storedHistoryFields(db: import('../lib/sqlite.js').Database, claudeSessionId: string): SessionHistoryFields | undefined {
+  const row = prepared(db, historyFieldsSelect()).get(claudeSessionId) as Record<string, any> | undefined;
   if (!row) return undefined;
   if (!row.readable) throw new OrgError('router_history_unreadable', 503, `Session ${claudeSessionId}'s policy payload cannot be read. Nothing was written; retry after repairing the store.`);
   const json = (v: unknown) => {
@@ -3273,7 +3284,7 @@ export async function updateSessionRecord(
     }
 
     return transactionWhenFree((handle) => {
-      const row = handle.prepare('SELECT * FROM sessions WHERE claude_session_id = ?').get(claudeSessionId) as
+      const row = prepared(handle, 'SELECT * FROM sessions WHERE claude_session_id = ?').get(claudeSessionId) as
         | Record<string, any>
         | undefined;
       if (!row) {
@@ -3348,7 +3359,7 @@ export async function batchUpdateSessionRecords(
     const written: string[] = [];
     // Single transaction for the whole batch — one BEGIN/COMMIT instead of N.
     const lockWait = transactionWhenFree((handle) => {
-      const selectStmt = handle.prepare('SELECT * FROM sessions WHERE claude_session_id = ?');
+      const selectStmt = prepared(handle, 'SELECT * FROM sessions WHERE claude_session_id = ?');
       for (const id of claudeSessionIds) {
         try {
           const row = selectStmt.get(id) as Record<string, any> | undefined;
@@ -3409,7 +3420,7 @@ export async function updateSessionRecordConditionally(
     }
 
     return transactionWhenFree((handle) => {
-      const row = handle.prepare('SELECT * FROM sessions WHERE claude_session_id = ?').get(claudeSessionId) as
+      const row = prepared(handle, 'SELECT * FROM sessions WHERE claude_session_id = ?').get(claudeSessionId) as
         | Record<string, any>
         | undefined;
       if (!row) return null;

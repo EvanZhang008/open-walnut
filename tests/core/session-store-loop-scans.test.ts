@@ -138,7 +138,7 @@ function siteOf(src: string, fn: Fn, lit: Literal): 'loop' | 'worker' {
 /** Interpolations the files' constants do not answer, by `<function>: <expression>`: the SQL they stand for. */
 const RESOLVE: Record<string, string> = {
   // The select list only: the payload fields the history check reads.
-  "storedHistoryFields: keys.map(field).join(', ')": 'NULL AS engine',
+  "historyFieldsSelect: keys.map(field).join(', ')": 'NULL AS engine',
 }
 
 // ── The file's literals ─────────────────────────────────────────────────────
