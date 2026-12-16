@@ -67,7 +67,7 @@ import { hiddenLinesOf, replyPartsOf, stripTurnMarker } from '@/utils/turn-end-m
 import { useExperimental } from '@/hooks/useExperimental';
 import { FiledThreadLine, HiddenCardLines, HiddenMarks, ReplyOwnLines } from './hidden-card-lines';
 import { finishedLines, ownLinesOf, replyDrawn, tagLinesSoFar } from './hidden-card-lines-model';
-import { withoutHeldCardLine } from '../../../../src/lib/card-lines-out';
+import { liveHiddenLines } from '../../../../src/lib/card-lines-out';
 import { aboutTagLine } from '@open-walnut/message-about';
 import type { AsideItem } from './hidden-asides-model';
 import { useWrittenReply } from './written-replies';
@@ -384,10 +384,8 @@ function FoldLine({ label, open, onToggle, testId, live, after, afterIds, hidden
  * like "Thinking", closed at first, the lines as the session wrote them once opened (the thread
  * ids of its card lines are links: hidden-card-lines.tsx).
  */
-export function HiddenLinesFold({ text: hidden, disclosureId, streaming = false }: { text: string; disclosureId?: string; streaming?: boolean }) {
+export function HiddenLinesFold({ text, disclosureId }: { text: string; disclosureId?: string }) {
   const [open, setOpen] = useRowDisclosure(disclosureId, false);
-  // A reply still arriving: a card line still being written is held back until it closes.
-  const text = streaming ? withoutHeldCardLine(hidden) : hidden;
   if (!text.trim()) return null;
   return (
     <FoldLine label="Hidden by Walnut" open={open} onToggle={() => setOpen((p) => !p)} testId="hidden-lines-fold">
@@ -1456,11 +1454,16 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   // The reply as written: a reply still arriving carries it on its row, a saved one has it from
   // the chat's raw read (written-replies.tsx). Held with the words while he selects in the row.
   const written = useSelectionFrozenWith(contentRef, message.rawText ?? inPlace.written);
+  // A reply still being written: its row's words are already stripped, so its hidden lines are read off the
+  // reply as written, a line still being written held back until it is whole (liveHiddenLines); a saved row has
+  // the server's, message.hidden. Only a row that streams carries rawText in a chat: the raw reads (raw=1) feed
+  // written-replies.tsx's map and the raw view, never a chat's rows (tests/web/live-reply-raw-guard.test.ts).
+  const liveRaw = message.rawText !== undefined ? written : undefined;
   const hiddenText = useMemo(() => {
     if (!showHidden || noHiddenLines || hiddenInPlace || role !== 'assistant') return '';
-    const here = hiddenLinesOf(rawText ?? '', text ?? '');
+    const here = liveRaw !== undefined ? liveHiddenLines(liveRaw, text ?? '') : hiddenLinesOf(rawText ?? '', text ?? '');
     return [message.hidden ?? '', here].filter((t) => t.trim()).join('\n');
-  }, [showHidden, noHiddenLines, hiddenInPlace, role, rawText, text, message.hidden]);
+  }, [showHidden, noHiddenLines, hiddenInPlace, role, liveRaw, rawText, text, message.hidden]);
   // In Main's or a lead's chat, the tasks a reply is about show under it (message-about.tsx).
   const showAbout = useContext(MessageAboutContext);
   const aboutIds = useMemo(() => (showAbout && role === 'assistant' ? rowAbout(message.about, rawText) : []), [showAbout, role, message.about, rawText]);
@@ -1803,7 +1806,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
           <RichMarkdown text={bodyText} cwd={sessionCwd} host={imageHost} inlineImages={imagesKnown} scope={message.msgId} />
         ))}
         {hiddenAfter && !cardPieces && !replyDrawnParts && <HiddenMarks text={hiddenAfter} at={message.msgId} />}
-        {hiddenText && <HiddenLinesFold text={hiddenText} disclosureId={disclosureIds.hidden(message.msgId)} streaming={message.rawText !== undefined} />}
+        {hiddenText && <HiddenLinesFold text={hiddenText} disclosureId={disclosureIds.hidden(message.msgId)} />}
         {bodyText && (lined && !isUser
           ? (
             <>

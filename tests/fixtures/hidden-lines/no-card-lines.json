@@ -1,5 +1,5 @@
 {
-  "about": "A reply's hidden lines with every card line taken out (web: src/lib/card-lines-out.ts hiddenWithoutCardLines(hidden, streaming); the phone's port takes that name too, never its private CardTagLines.withoutCardLines). Both clients use it as the one card-line test of the hidden view: with hidden parts shown, a hidden item of which nothing is left (isCardLinesOnly) is a thread line, inside the one closed fold line of its run; a reply sent back is drawn with them out; while a reply streams, a card line still being written is drawn nowhere until it closes (withoutHeldCardLine). `streaming`: the text ends where a reply still arrives (absent: false). `held`: a reply whose end line still streams, read as that line written so far (src/lib/card-held-line.ts heldEndLine(raw).text, null for none): the chat's cards draw the words in that thread's card from then on. Invented garden data.",
+  "about": "A reply's hidden lines with every card line taken out (web: src/lib/card-lines-out.ts hiddenWithoutCardLines(hidden, streaming); the phone's port takes that name too, never its private CardTagLines.withoutCardLines). Both clients use it as the one card-line test of the hidden view: with hidden parts shown, a hidden item of which nothing is left (isCardLinesOnly) is a thread line, inside the one closed fold line of its run; a reply sent back is drawn with them out; while a reply streams, a line still being written is drawn nowhere until it is whole (liveFold). `streaming`: the text ends where a reply still arrives (absent: false). `held`: a reply whose end line still streams, read as that line written so far (src/lib/card-held-line.ts heldEndLine(raw).text, null for none): the chat's cards draw the words in that thread's card from then on. Invented garden data. `liveFold`: the fold under a reply still being written (src/lib/card-lines-out.ts liveHiddenLines(raw, shown) = withoutHeldLines(hidden, raw)): `hidden`, the lines the strips take out of `raw` as the live row reads it; `drawn`, what the fold shows. The held end is read off the raw reply: its last line while no line break follows it, with the whole tag it closes, a card tag or tasks line over several lines not closed yet; a tasks line is never in the fold (a saved row has it out of its hidden lines).",
   "cases": [
     {
       "name": "a state line among other hidden lines",
@@ -139,6 +139,62 @@
       "name": "a closed line is no held line",
       "raw": "The tomato beds are dug.\n\n<walnut-card thread=\"th-00000000be01\" state=\"done\"/>",
       "line": null
+    }
+  ],
+  "liveFold": [
+    {
+      "name": "a card line with words after it shows while the reply is still being written",
+      "raw": "Working.\n<walnut-card thread=\"th-00000000be01\" state=\"done\" summary=\"x\"/>\nThe beds are dug.",
+      "hidden": "<walnut-card thread=\"th-00000000be01\" state=\"done\" summary=\"x\"/>",
+      "drawn": "<walnut-card thread=\"th-00000000be01\" state=\"done\" summary=\"x\"/>"
+    },
+    {
+      "name": "a card line half written as the reply's last line is held",
+      "raw": "Working.\n<walnut-card thread=\"th-0000",
+      "hidden": "<walnut-card thread=\"th-0000",
+      "drawn": ""
+    },
+    {
+      "name": "a whole card line as the reply's open last line is held: words may still follow on it",
+      "raw": "Working.\n<walnut-card thread=\"th-00000000be01\" state=\"done\" summary=\"x\"/>",
+      "hidden": "<walnut-card thread=\"th-00000000be01\" state=\"done\" summary=\"x\"/>",
+      "drawn": ""
+    },
+    {
+      "name": "a card line with a line break after it shows",
+      "raw": "Working.\n<walnut-card thread=\"th-00000000be01\" state=\"done\" summary=\"x\"/>\n",
+      "hidden": "<walnut-card thread=\"th-00000000be01\" state=\"done\" summary=\"x\"/>",
+      "drawn": "<walnut-card thread=\"th-00000000be01\" state=\"done\" summary=\"x\"/>"
+    },
+    {
+      "name": "a card tag over several lines not closed yet is held from its start",
+      "raw": "The beds are dug.\n<walnut-card\n  thread=\"th-00000000be01\"\n  state=\"do",
+      "hidden": "<walnut-card\n  thread=\"th-00000000be01\"\n  state=\"do",
+      "drawn": ""
+    },
+    {
+      "name": "a card tag over several lines closed on the reply's open last line is held whole",
+      "raw": "The beds are dug.\n<walnut-card\n  thread=\"th-00000000be01\"\n  state=\"done\"\n/>",
+      "hidden": "<walnut-card\n  thread=\"th-00000000be01\"\n  state=\"done\"\n/>",
+      "drawn": ""
+    },
+    {
+      "name": "a report field still being written is held, the whole ones above it show",
+      "raw": "The beds are dug.\n\nFOR_USER_STATE: working\nFOR_USER_NOW: /home/gar",
+      "hidden": "FOR_USER_STATE: working\nFOR_USER_NOW: /home/gar",
+      "drawn": "FOR_USER_STATE: working"
+    },
+    {
+      "name": "a tasks line over several lines is never in the fold",
+      "raw": "The beds are dug.\n\nFOR_USER_STATE: working\n<walnut-about\ntasks=\"mvm0n3bu-69",
+      "hidden": "FOR_USER_STATE: working",
+      "drawn": "FOR_USER_STATE: working"
+    },
+    {
+      "name": "a card line inside a code block is code: no hold, nothing hidden",
+      "raw": "Write it so:\n```\n<walnut-card thread=\"th-0000",
+      "hidden": "",
+      "drawn": ""
     }
   ]
 }

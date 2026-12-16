@@ -173,6 +173,9 @@ const NOT_A_READER: Record<string, string> = {
   'walnut-control-text.ts hasWordsBeyondControl': 'answers yes or no, through withoutWalnutControl',
   'message-about.ts aboutIds': 'reads a list of ids',
   'message-about.ts outsideFence': 'marks code fences',
+  'message-about.ts aboutHeldAt': 'says where a tasks line still being written starts, shows none (stripAboutTag is the reader)',
+  'message-about.ts aboutStart': 'says which line a tasks line ending on a line starts at, shows none',
+  'internal-lines.ts untilSettled': 'runs a strip\'s one pass until it settles: the pass it is given is the reader',
   'message-about.ts envelopeFromTask': 'reads an envelope of a user row',
   'message-about.ts sentToTasks': 'reads a tool call',
   'message-about.ts messageAbout': 'reads rows the history parse already stripped (part 2 covers its caller)',
@@ -231,6 +234,7 @@ describe('2. every call of a raw tasks-line reader is given text with the card l
     ['src/core/sessions/reply-as-read.ts', 'const tag = readAboutTag(reply.text)', 'reply is splitInternalLines\' answer (the line above): the tail of a stream file'],
     ['src/lib/card-merge-line.ts', 'const hasWords = (part: string | undefined): boolean => !!part && !!stripAboutTag(part).trim();', 'a part readCardTags cut, no tag in it: only whether words are left'],
     ['src/providers/acp-journal-projector.ts', 'const tag = readAboutTag(reply.text)', 'reply is splitInternalLines\' answer (the line above): an ACP engine\'s rows'],
+    ['src/lib/card-lines-out.ts', 'return withoutHeldLines(hiddenLinesOf(stripAboutTag(raw, true), shown), raw);', 'the developer\'s fold of hidden lines, where the card lines belong (hidden-card-lines.tsx draws them): only the tasks line leaves it'],
   ]
   const calls = [...walk('src', /\.ts$/), ...walk('web/src', /\.tsx?$/)]
     .filter((f) => f !== 'src/core/org/message-about.ts')
@@ -333,7 +337,7 @@ describe('4. the phone\'s twins drop the card line the same way', () => {
   it('the phone\'s strip of Walnut\'s lines runs the card strip before and after the report, as the server\'s does', () => {
     const src = read('ios-native/Walnut/Timeline/InternalLines.swift')
     expect(src).toContain('CardTagLines.strip(stripReport(CardTagLines.strip(text, streaming: streaming), streaming: streaming), streaming: streaming)')
-    expect(read('src/lib/internal-lines.ts')).toContain('return stripCardTags(stripReportLines(stripCardTags(text, streaming), streaming, opts), streaming);')
+    expect(read('src/lib/internal-lines.ts')).toContain('(t) => stripCardTags(stripReportLines(stripCardTags(t, streaming), streaming, opts), streaming));')
     // The marker's reader takes the card lines off before it looks for the marker, on both sides.
     expect(read('ios-native/Walnut/Timeline/TimelineTurnShape.swift')).toContain('MessageAboutTag.read(CardTagLines.strip(text)).text')
     expect(read('src/lib/turn-end-marker.ts')).toContain('readAboutTag(stripCardTags(text ?? \'\')).text')
@@ -520,7 +524,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
 
   /** Every call of the card line's reader outside card-tag.ts: file, function, what it is given first, and what that is. */
   const CALLS: Array<[string, string, string, string]> = [
-    ['src/lib/internal-lines.ts', 'stripCardTags', 'text', 'the whole reply'],
+    ['src/lib/internal-lines.ts', 'stripCardTags', 't', 'the whole reply, or the text a pass before gave (untilSettled)'],
     ['src/lib/internal-lines.ts', 'stripCardTags', 'stripReportLines', 'the whole reply, its report off'],
     ['src/lib/internal-lines.ts', 'stripCardTags', 'text', 'the whole reply (threadListView, experiment threads_list_hidden)'],
     ['src/lib/turn-end-marker.ts', 'stripCardTags', 'text', 'the whole reply'],
@@ -556,6 +560,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/lib/card-chat-pieces.ts', 'readCardTags', 'lines.join', 'the whole reply as written, cut before a tag still being written: only for the merges it keeps (replyMerges), which fold its cards'],
     ['src/lib/card-chat-pieces.ts', 'readCardTags', 'lines.join', 'the whole reply as written, cut before a tag still being written: only for the plain lines it refuses (plainRefused), whose words stay words'],
     ['src/lib/card-lines-out.ts', 'cardSpans', 'lines', 'every line of a reply\'s hidden text, whole or still streaming (cardLineMarks: which are card lines, which one is still written)'],
+    ['src/lib/card-lines-out.ts', 'cardSpans', 'lines', 'every line of the reply as written so far (withoutHeldLines: where its held end starts)'],
     ['src/lib/card-held-line.ts', 'cardSpans', 'lines', 'every line of the reply as written so far, its inline openings moved first (heldEndLine)'],
   ]
   const READER_CALL = /\b(readCardTags|readCardTurn|cardLinesOf|cardSpans|hasCardLine|stripCardTags)\(\s*([A-Za-z_$][\w$]*(?:\.[\w$]+)*)/g

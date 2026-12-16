@@ -67,7 +67,7 @@ const ABOUT_SPAN_MAX = 6;
  * Where a tag that ends on line `end` starts: `end` itself, or, for a tag written over several lines
  * (`<walnut-about` alone, then `tasks="..."`, then `/>`), the line of its head, no closed tag between.
  */
-function aboutStart(lines: readonly string[], end: number): number {
+export function aboutStart(lines: readonly string[], end: number): number {
   if (!/\/>\s*$/.test(lines[end]!) || (ABOUT_HEAD.test(lines[end]!) && lines[end]!.includes('/>'))) return end;
   for (let k = end - 1; k >= Math.max(0, end - ABOUT_SPAN_MAX); k--) {
     if (lines[k]!.includes('>')) return end;
@@ -108,22 +108,40 @@ export function stripAboutTag(text: string, streaming = false): string {
   const read = readAboutTag(text);
   if (read.tagged) return read.text;
   if (!streaming) return text;
+  const held = aboutHeldAt(text);
+  if (!held) return text;
+  return held.lines === 1 ? text.slice(0, Math.max(0, held.from - 1)) : text.slice(0, held.from).replace(/\s+$/, '');
+}
+
+/**
+ * Where a tag not yet closed starts in a message still being written, which the screen holds back until it shows
+ * what it is (stripAboutTag): its last line when that is so far a start of the tag (`<wa`, `<walnut-about ta`),
+ * or the line of a head written over several lines (`<walnut-about` alone, then `tasks="...`) with no `>` since.
+ * `from`: the index of the first character of that line; `lines`: how many lines, to the end, are held. Null for
+ * none, and for a tag inside a fenced code block: that is code, drawn as it comes (2026-12-16 review: code lines
+ * after one vanished and came back). The fold of hidden lines holds the same lines (lib/card-lines-out.ts
+ * withoutHeldLines). Only the end is read, and the fences only when a tag is held (this runs on every delta).
+ */
+export function aboutHeldAt(text: string): { from: number; lines: number } | null {
   const cut = text.lastIndexOf('\n');
   const tail = text.slice(cut + 1).trim();
   const head = `<${ABOUT_TAG_NAME}`;
-  if (tail.length >= 2 && (head.startsWith(tail) || tail.startsWith(head))) return text.slice(0, Math.max(0, cut));
-  // A tag written over several lines, not closed yet: held from its head on. Only the end is read
-  // (this runs on every delta of a reply).
-  if (tail.includes('>')) return text;
-  let at = cut;
-  for (let k = 0; k < ABOUT_SPAN_MAX && at > 0; k++) {
-    const from = text.lastIndexOf('\n', at - 1) + 1;
-    const line = text.slice(from, at);
-    if (line.includes('>')) break;
-    if (ABOUT_HEAD.test(line)) return text.slice(0, from).replace(/\s+$/, '');
-    at = from - 1;
+  let held: { from: number; lines: number } | null = null;
+  if (tail.length >= 2 && (head.startsWith(tail) || tail.startsWith(head))) held = { from: cut + 1, lines: 1 };
+  else if (!tail.includes('>')) {
+    let at = cut;
+    for (let k = 0; k < ABOUT_SPAN_MAX && at > 0; k++) {
+      const from = text.lastIndexOf('\n', at - 1) + 1;
+      const line = text.slice(from, at);
+      if (line.includes('>')) break;
+      if (ABOUT_HEAD.test(line)) { held = { from, lines: k + 2 }; break; }
+      at = from - 1;
+    }
   }
-  return text;
+  if (!held) return null;
+  const before = text.slice(0, held.from).split('\n');
+  const outside = outsideFence(text.split('\n'));
+  return outside[before.length - 1] ? held : null;
 }
 
 /** The shape the fallback reads (a history row). */

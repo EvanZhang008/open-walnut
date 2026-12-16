@@ -913,5 +913,20 @@
     "label": "version tags: a tag alone, then words on the next line",
     "text": "[v16908844]\nThe beds are dug.",
     "shown": "\nThe beds are dug."
+  },
+  {
+    "label": "a thread block is not kept for a question in the report's field, which goes anyway (idempotent strip, 2026-12-16)",
+    "text": "Watered the beds. The hedge is cut.\n\nth-1b2c3d4e5f60: working | the beds\nFOR_USER_ASK: wire or wood?",
+    "shown": "Watered the beds. The hedge is cut."
+  },
+  {
+    "label": "a thread block is not kept for a path only in the report's field (idempotent strip, 2026-12-16)",
+    "text": "Watered the beds. The hedge is cut.\n\nth-1b2c3d4e5f60: working | the beds\nFOR_USER_NOW: /home/garden/plan.md",
+    "shown": "Watered the beds. The hedge is cut."
+  },
+  {
+    "label": "the Brief is the report's end before a block is looked for: the block above it goes (idempotent strip, 2026-12-16)",
+    "text": "Watered the beds. The hedge is cut.\n\nth-1b2c3d4e5f60: done | the beds\n\nFOR_USER_BRIEF: the beds\nAll good.",
+    "shown": "Watered the beds. The hedge is cut."
   }
 ]

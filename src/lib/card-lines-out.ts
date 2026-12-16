@@ -7,7 +7,8 @@
  */
 import { CARD_TAG_NAME, cardSpans, startsAsCardLine } from './card-tag.js';
 import { openingStartsAt, openingsAlone } from './card-open-inline.js';
-import { outsideFence } from '../core/org/message-about.js';
+import { aboutHeldAt, aboutStart, outsideFence, stripAboutTag } from '../core/org/message-about.js';
+import { hiddenLinesOf } from './reply-parts.js';
 
 const HEAD = `<${CARD_TAG_NAME}`;
 const bare = (l: string) => l.replace(/\r$/u, '');
@@ -54,15 +55,48 @@ export function hiddenWithoutCardLines(text: string, streaming = false): string 
 }
 
 /**
- * Hidden text still being written with its card line still being written held back (2026-12-14, QA: for about 2 s a
- * half card line was drawn raw while it streamed): it is drawn once it closes, with the card lines, never before.
- * Every whole line stays. Pure.
+ * The fold of a reply's hidden lines while the reply is still being written (`raw`, the reply as written so far):
+ * the hidden lines with the reply's held end taken off, so a line Walnut hides is drawn there once it is whole,
+ * never half and never before it shows what it is (2026-12-14, QA: a half card line drawn raw for about 2 s).
+ * The held end is read off the RAW reply, never off the hidden text (2026-12-16, the phone's review: a card line
+ * followed by words was the hidden text's last line, so it was held for the rest of the turn):
+ *  - the reply's last line while it has no line break after it (any line: it may still grow), with the whole
+ *    tag it ends when it closes a tag written over several lines (card-tag.ts cardSpans, message-about.ts
+ *    aboutStart), so a tag is never drawn without its end;
+ *  - a card tag over several lines not closed yet, from its start line (cardSpans: never in code);
+ *  - a tasks line over several lines not closed yet, from its head (message-about.ts aboutHeldAt).
+ * Those lines come off the hidden text's end only where they stand there, in their order, so a whole line is
+ * never taken. Pure; the phone copies it (stage3/hidefix-port.md).
  */
-export function withoutHeldCardLine(text: string): string {
-  if (!text || !text.includes('<')) return text;
-  const lines = text.split('\n');
-  const marks = cardLineMarks(lines, true);
-  return lines.filter((_l, i) => marks[i] !== 'held').join('\n');
+export function withoutHeldLines(hidden: string, raw: string): string {
+  if (!hidden) return hidden;
+  const lines = raw.split('\n');
+  let from = lines.length - 1;
+  const last = lines.length - 1;
+  for (const s of cardSpans(lines)) if (s.open || s.end === last) from = Math.min(from, s.start);
+  const about = aboutHeldAt(raw);
+  if (about) from = Math.min(from, lines.length - about.lines);
+  from = Math.min(from, aboutStart(lines, last));
+  const held = lines.slice(from).map((l) => l.trim()).filter(Boolean);
+  const out = hidden.split('\n');
+  let end = out.length;
+  while (end > 0 && !out[end - 1]!.trim()) end--;
+  for (let k = held.length - 1; k >= 0 && end > 0 && out[end - 1]!.trim() === held[k]; k--) {
+    end--;
+    while (end > 0 && !out[end - 1]!.trim()) end--;
+  }
+  return out.slice(0, end).join('\n');
+}
+
+/**
+ * The lines of a reply still being written (`raw`, as written so far) that the "Hidden by Walnut" fold under it
+ * shows, given what its row shows (`shown`): the lines the strips took out (reply-parts.ts hiddenLinesOf), less its
+ * held end (withoutHeldLines). The tasks line is none of them: a saved row has it off its text and out of its hidden
+ * lines (history-parse.ts markMessageAbout; drawn as the tasks under the reply), so the fold never draws it, whole or
+ * still written. Pure.
+ */
+export function liveHiddenLines(raw: string, shown: string): string {
+  return withoutHeldLines(hiddenLinesOf(stripAboutTag(raw, true), shown), raw);
 }
 
 /** Whether a hidden item (a line, or a tag over lines whole) holds card lines only, of any shape, valid or not. Pure. */

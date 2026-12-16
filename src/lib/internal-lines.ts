@@ -316,7 +316,26 @@ const evidenceIn = (lines: readonly string[]) => lines.flatMap((l) => [...l.matc
 export function stripInternalLines(text: string, streaming = false, opts: StripOptions = {}): string {
   // A thread's card line (card-tag.ts) never shows: taken off first, so it is no line of a thread
   // block below, and again after, when a report stood between it and the reply's end.
-  return stripCardTags(stripReportLines(stripCardTags(text, streaming), streaming, opts), streaming);
+  return untilSettled(text, streaming, (t) => stripCardTags(stripReportLines(stripCardTags(t, streaming), streaming, opts), streaming));
+}
+
+/**
+ * One pass of a strip, run again on its own result until nothing changes, for a text that is whole (not
+ * `streaming`): the strip is then idempotent, strip(strip(x)) === strip(x) for every input. The server strips a
+ * reply once when it parses history and a client strips the saved text again, so a rule of one pass that read a
+ * line the same pass takes out (a thread block kept for a question in the FOR_USER_ASK field that goes anyway, a
+ * block found only once the Brief is gone, a tag that hid the line above it) showed a line live and dropped it
+ * at turn end (2026-12-16, the phone's fuzz: 166 of 40,000). What the user reads is decided by the lines he
+ * reads: a pass after the first sees only those. A pass only ever takes text out, so it settles; a pass that
+ * did not shorten the text ends the run. Streaming text is read once: its holds are about where it ends now.
+ * The phone copies this rule (InternalLines.swift). Pure.
+ */
+export function untilSettled(text: string, streaming: boolean, pass: (t: string) => string): string {
+  let prev = text;
+  let out = pass(text);
+  if (streaming) return out;
+  while (out !== prev && out.length < prev.length) { prev = out; out = pass(prev); }
+  return out;
 }
 
 /** How the strip runs (stripInternalLines); nothing passed is today's rule byte for byte. */
@@ -433,6 +452,9 @@ function reportView(text: string, streaming: boolean, opts: StripOptions): Repor
    * `threadLines`: which lines count as thread lines (none: the report's fields alone). With thread
    * lines, their heading, a rule above them and a wrapper tag go too.
    */
+  // From the Brief's field on, everything is the Brief, whatever came after it: read as the report's end before
+  // anything looks for a block above it, so a block a later pass finds at the end is found by this one too.
+  const briefAt = out.findIndex((l, i) => i > first && isField(i) && BRIEF_FIELD.test(bare(l)));
   const reportStart = (isBlock: (i: number) => boolean) => {
     const withThreads = isBlock !== NONE;
     let start = -1;
@@ -440,6 +462,7 @@ function reportView(text: string, streaming: boolean, opts: StripOptions): Repor
     let heading = false;
     for (let i = last; i >= first; i--) {
       const line = bare(out[i]);
+      if (briefAt > first && i >= briefAt) { start = i; continue; }
       if (!line.trim()) continue;
       if (isBlock(i)) { start = i; threads = true; continue; }
       // A heading over thread lines below it is part of the block (the one at its top is added below).
@@ -503,7 +526,10 @@ function reportView(text: string, streaming: boolean, opts: StripOptions): Repor
     const up = above(start);
     const tailOfList = up >= 0 && !code[up] && LIST_ITEM.test(bare(out[start])) && CONTINUATION.test(bare(out[up]));
     // Proof in it the reply keeps nowhere else, or a line that waits on him.
-    const blockLines = out.slice(start).map(bare);
+    // Only the lines that stay if the block stays: the report's fields after it (and the Brief) go either way, so
+    // what they hold decides nothing (a second pass, which no longer has them, decides the same).
+    const goesAnyway = reportStart(NONE).start;
+    const blockLines = out.slice(start, goesAnyway > start ? goesAnyway : undefined).map(bare);
     const keeps = evidenceIn(blockLines).some((e) => !shown.includes(e)) || blockLines.some(asksHim);
     // They stay then, and only the report's field lines after them go; with dropKeptWrappers, the
     // wrapper tag lines around them go too (StripOptions).
@@ -524,8 +550,6 @@ function reportView(text: string, streaming: boolean, opts: StripOptions): Repor
       if (at >= 0 && (isWrapper(bare(out[i])) || out.slice(at + 1, i).some((_l, k) => inBlock(at + 1 + k)))) { wrapperGone.add(at); wrapperGone.add(i); }
     });
   }
-  // From the Brief's field on, everything is the Brief, whatever came after it.
-  const briefAt = out.findIndex((l, i) => i > first && isField(i) && BRIEF_FIELD.test(bare(l)));
   if (briefAt > first && (start < 0 || briefAt < start)) start = briefAt;
   // Walnut's own self-closing tags after the report stay (the turn marker); a wrapper or a thread's tag
   // goes with the thread lines it holds. While it streams in, a tag still coming in after them waits
