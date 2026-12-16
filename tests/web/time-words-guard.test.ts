@@ -14,11 +14,17 @@
  *
  * Plugins (examples/plugins/*, plugin-store/*) and the board frame's scripts (*.frame.js) cannot import time.ts; their date calls must spell the
  * host's shape with an English locale (pluginDateProblem below).
+ *
+ * Browser tests read those words back: a pattern there that takes only the dated form ("Nov 20,
+ * 9:40 PM") misses a time the run itself made ("Today 9:40 PM"), so it fails on the first day such a
+ * time reaches it (time-words-spec-scan.ts; 2026-12-16, settings-help-short.spec.ts).
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { pointInTime } from '../../src/core/time-words';
+import { browserTestFiles, datedOnly, scanSpecFile, type SpecTimeHit } from './time-words-spec-scan';
 
 const ROOT = path.resolve(__dirname, '../..');
 const WEB_SRC = path.join(ROOT, 'web/src');
@@ -354,5 +360,57 @@ describe('UI standard: one way to write a time', () => {
       return scanLowerStarts(rel, fs.readFileSync(f, 'utf8')).map((h) => `web/src/${rel}:${h.line}  ${h.text}`);
     });
     expect(found, `Wrap time words that start what a person reads in lineStart (web/src/utils/time.ts):\n${found.join('\n')}`).toEqual([]);
+  });
+});
+
+/**
+ * Browser test patterns that take a point in time's dated form only, on purpose: the time is days
+ * from the run, so pointInTime never says it in words. Each names the whole literal and why.
+ */
+const DATED_ON_PURPOSE: Array<{ file: string; literal: string; why: string }> = [
+  { file: 'host-update-wait.spec.ts', literal: String.raw`/^Walnut updates on Held box are held by its setting \(since [A-Z][a-z]{2} \d{1,2}(?:, \d{4})?, \d{1,2}:\d{2} [AP]M\): the host's setting says autofix: false$/`, why: 'the hold began 3 days before the test (sinceMinutesAgo: 3 * 24 * 60)' },
+  { file: 'subscription-limit-window.spec.ts', literal: String.raw`/^resets [A-Z][a-z]{2} \d{1,2}(, \d{4})?, \d{1,2}:\d{2}\s[AP]M$/`, why: 'the weekly window resets 4 days out (seven_day resetsIn: 4 * DAY)' },
+  { file: 'subscription-limit-window.spec.ts', literal: String.raw`/^Using extra usage · resets [A-Z][a-z]{2} \d{1,2}(, \d{4})?, \d{1,2}:\d{2}\s[AP]M$/`, why: 'extra usage resets 10 days out (overageResetsIn: 10 * DAY)' },
+];
+
+describe('browser tests take a near day in words (time-words-spec-scan.ts)', () => {
+  it('pointInTime says a near day in words, which a dated-only pattern misses', () => {
+    const now = new Date(2026, 11, 16, 12, 0).getTime();
+    expect(pointInTime(now - 60_000, { now })).toMatch(/^today \d{1,2}:\d{2} [AP]M$/);
+    expect(pointInTime(now - 24 * 3600_000, { now })).toMatch(/^yesterday /);
+    expect(pointInTime(now - 30 * 24 * 3600_000, { now })).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M$/);
+  });
+
+  it('tells a dated-only pattern from one that takes the words, skips the date, or is fullTime', () => {
+    // The pattern that went red, and the other ways to write it (a string for new RegExp, [0-9], \d\d?).
+    for (const p of [
+      String.raw`/^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2}\s?[AP]M$/`,
+      String.raw`'^resets [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M$'`,
+      String.raw`/^Reminder \w+ \d+, \d{1,2}:\d\d [AP]M$/`,
+      '/[A-Z][a-z]{2} [0-9]{1,2}, [0-9]{1,2}:[0-9]{2}/',
+      String.raw`/[JFMASOND][a-z]{2} \d\d?, \d\d?:\d\d/`,
+      String.raw`/^(?:Jan|Feb|Mar) \d+, \d+:\d+ [AP]M$/`,
+      // A day word in a spliced-in name is not the pattern taking the words.
+      '`^${todayLabel}: [A-Z][a-z]{2} \\d{1,2}, \\d{1,2}:\\d{2} [AP]M$`',
+    ]) expect(datedOnly(p), p).not.toBeNull();
+    for (const p of [
+      String.raw`/^(Today|Yesterday|[A-Z][a-z]{2} \d{1,2},) \d{1,2}:\d{2} [AP]M$/`,
+      String.raw`/^since (?:[A-Z][a-z]{2} \d{1,2}, )?\d{1,2}:\d{2} [AP]M$/`,
+      String.raw`/^Reminder (\w+ \d+, ){0,1}\d{1,2}:\d\d [AP]M$/`,
+      String.raw`/^Last activity [A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M$/`,
+      // A date with no clock is not a point in time.
+      String.raw`/[A-Z][a-z]{2} \d{1,2}, \d{4}/`,
+    ]) expect(datedOnly(p), p).toBeNull();
+  });
+
+  it('no browser test takes only the dated form of a time, unless DATED_ON_PURPOSE says why', () => {
+    const dir = path.join(ROOT, 'tests/e2e/browser');
+    const hits = browserTestFiles(dir).flatMap((f) => scanSpecFile(path.relative(dir, f).split(path.sep).join('/'), fs.readFileSync(f, 'utf8')));
+    const named = (h: SpecTimeHit) => DATED_ON_PURPOSE.some((p) => p.file === h.file && p.literal === h.text);
+    const bad = hits.filter((h) => !named(h)).map((h) => `tests/e2e/browser/${h.file}:${h.line} ${h.text.slice(0, 120)}`);
+    expect(bad, `A time near the run reads "Today 7:49 AM": take the day words too, derive the label from pointInTime (settings-help-short.spec.ts), or name the literal in DATED_ON_PURPOSE with why its time is days away:\n${bad.join('\n')}`).toEqual([]);
+    // Each entry names exactly one literal that is still there: an edited or removed one goes.
+    const stale = DATED_ON_PURPOSE.filter((p) => hits.filter((h) => h.file === p.file && h.text === p.literal).length !== 1);
+    expect(stale).toEqual([]);
   });
 });
