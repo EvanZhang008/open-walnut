@@ -90,9 +90,11 @@ an older question the node had answered past, a question sent while a turn ran) 
 task once asked (`askOwner`) on a thread no longer in needs. Now both ask
 `src/core/org/thread-owed.ts`:
 
-- **His decision waits**: open in needs, or holding a live decision letter or Board choice
-  (`thread-one-matter.ts` `waitsOnHisDecision`, the rule a join into it uses too). A task's old ask
-  counts only in needs, as the read's group reads it.
+- **His decision waits**: open, in needs or with its options, as the read's Needs you group reads
+  it. A decision letter or Board choice counts only so (`held-marks.ts` `holdsHeld`: live and in
+  needs); one that ended or left needs refuses nothing. A task's old ask (`askOwner`) counts only in
+  needs too; the task keeps asking him on its own report. The join's stricter rule
+  (`thread-one-matter.ts` `waitsOnHisDecision`) decides only whether his words may go into the card.
 - **His question is owed**: a message of his that asks something (never a plain "ok, thanks" or a
   letter's message) on holding words the node did not answer past (`answered-since.ts` `heldOwed`),
   or with no answer of its own, sent after his newest answered message and reaching the thread after
@@ -102,8 +104,9 @@ task once asked (`askOwner`) on a thread no longer in needs. Now both ask
   Threads that owes him nothing by this rule, with no reaction of his. A refusal names the message
   (`tm-...`), why it counts, and the call that answers it: `thread_update {"id":"th-...","reply":"<its
   answer>","state":"answered"}` (a summary after his question is its reply), or the close on his own
-  words (`user_words`). A decision refusal names what holds it (state needs, its decision letter,
-  its Board choice).
+  words (`user_words` without `close_why`, which never reads them), in at most 300 bytes (his words
+  quoted shorter when they take more). A decision refusal names what holds it (state needs, its
+  decision letter, its Board choice).
 - The Known and plain closes refuse a question of his by the same rule (`threads-model.ts`
   `checkClose`, `refuseOwedKnownClose`). What the card draws (a box that still says it waits) is
   still `cardView`'s. Guards: `tests/core/org/thread-owed-guard.test.ts` (every such refusal goes
