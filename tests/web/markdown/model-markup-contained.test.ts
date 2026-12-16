@@ -67,7 +67,7 @@ const UNBOXED: Record<string, string> = {
   'web/src/components/chat/ChatMessage.tsx <span.chat-collapsed-summary wn-title>':
     'renderInlineMarkdown: an inline render, unboxedModelMarkup',
   'web/src/components/sessions/SessionDiffView.tsx <span.session-diff-ai-text>':
-    'SUMMARY_SANITIZE allows no attributes at all',
+    'SUMMARY_SANITIZE keeps no attribute (data-* and aria-* off too)',
   'web/src/components/common/FileContentView.tsx <pre.file-viewer-code>':
     "a file's text, escaped and syntax coloured by the app",
   'web/src/components/sessions/SessionMessage.tsx <pre.chat-tool-block-pre>':

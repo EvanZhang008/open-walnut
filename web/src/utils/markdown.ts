@@ -32,7 +32,7 @@ import { rangeIndex } from './range-index';
 import { anchorRanges, escapedTagAttrRanges, linkBareTaskIds, splitHtml, type BareTaskIdMode, type BareTaskIdRenderer } from './bare-task-ids';
 import { idAnchor, idHref, linkAgentIds, type IdLinkKinds } from './id-links';
 import { ensureReadableText, withReadableInk } from './html-contrast';
-import { holdMarkupInBox } from './model-markup-box';
+import { asModelMarkup, holdMarkupInBox } from './model-markup-box';
 import { taskPath } from './task-path';
 import { beginCodeBlockRender, highlightCodeBlocks, renderCodeBlockFrame } from './code-block';
 import { projectDisplayName } from './project-display';
@@ -955,14 +955,17 @@ export function renderToolResultWithRefs(text: string): string {
     // away) and no `<style>` — a tool result is not a place anyone authors CSS
     // for, and one page-author rule in there restyles the console. FORCE_BODY
     // keeps a leading element from being parsed into `<head>` and dropped.
-    return DOMPurify.sanitize(withCodePaths, {
+    // A tool's output is markup the app did not write either: its names are renamed (asModelMarkup).
+    return asModelMarkup(() => DOMPurify.sanitize(withCodePaths, {
       ADD_ATTR: SANITIZE_ATTRS,
       FORCE_BODY: true,
-      FORBID_TAGS: ['form', 'style'],
+      // `<dialog>`: the app reads an open one as an overlay that owns the keys (model-names.ts OVERLAY_ROLES).
+      FORBID_TAGS: ['form', 'style', 'dialog'],
       FORBID_ATTR: ['action', 'formaction'],
-    });
+    }));
   } catch {
-    return DOMPurify.sanitize(text);
+    // The text as words, as renderMarkdownWithRefs falls back: no posture held half way.
+    return DOMPurify.sanitize(escapeHtmlText(text));
   }
 }
 
@@ -2131,7 +2134,9 @@ export function renderMarkdownWithRefs(
     // `formaction` are still stripped either way. "Here is the CSS, here is the
     // markup" is the order a model writes most naturally, so this was the common
     // shape, not the exotic one.
-    html = withReadableInk(() => DOMPurify.sanitize(parsed, {
+    // asModelMarkup: every class, id, name and data attribute the model wrote is renamed
+    // into its own namespace, so no app selector matches it (utils/model-names.ts).
+    html = withReadableInk(() => asModelMarkup(() => DOMPurify.sanitize(parsed, {
       ADD_ATTR: SANITIZE_ATTRS,
       ...(opts?.boardText ? {
         ALLOWED_TAGS: ['p', 'br', 'ul', 'ol', 'li', 'pre', 'code', 'blockquote', 'strong', 'em', 'del', 'a', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
@@ -2139,9 +2144,10 @@ export function renderMarkdownWithRefs(
         ALLOW_DATA_ATTR: false,
       } : {}),
       FORCE_BODY: true,
-      FORBID_TAGS: [...(allowStyle && inlineImages ? ['form'] : ['form', 'style']), ...(inlineImages ? [] : ['img', 'image', 'feimage'])],
+      // `<dialog>`: the app reads an open one as an overlay that owns the keys (model-names.ts OVERLAY_ROLES).
+      FORBID_TAGS: ['dialog', ...(allowStyle && inlineImages ? ['form'] : ['form', 'style']), ...(inlineImages ? [] : ['img', 'image', 'feimage'])],
       FORBID_ATTR: ['action', 'formaction', ...(inlineImages ? [] : ['src', 'srcset', 'poster', 'background', 'style'])],
-    }));
+    })));
     // Syntax colors go on AFTER the sanitizer, which then only ever reads the
     // plain code: colored markup is ~5x the bytes, and sanitizing it again on
     // every delta of a streaming reply was most of that reply's render time.

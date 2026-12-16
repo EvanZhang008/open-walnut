@@ -56,7 +56,7 @@ describe('model-written HTML through renderMarkdownWithRefs', () => {
     // End to end: what the renderer hands to the DOM cannot restyle the console,
     // because every rule now needs this block's own attribute to match.
     const scoped = scopeStyleHtml(renderMarkdownWithRefs(STEPPER, undefined, undefined, { allowStyle: true }), 'blk1');
-    expect(scoped).toContain('[data-rblk="blk1"] .step');
+    expect(scoped).toContain('[data-rblk="blk1"] .wnm-step');
     expect(scoped).not.toMatch(/<style>\s*\.step/);
     expect(scoped).toContain('type="radio"');
   });
@@ -111,10 +111,10 @@ describe('an animated widget the way a model writes it', () => {
 
   it('keeps all four CSS rules, scoped, past the blank line', () => {
     const css = /<style>([\s\S]*?)<\/style>/.exec(renderChunk(ANIM_DEMO))![1];
-    expect(css).toContain('[data-rblk="blk1"] .anim-demo { border: 1px solid #ccc }');
-    expect(css).toContain('[data-rblk="blk1"] .anim-demo .row { display: flex }');
+    expect(css).toContain('[data-rblk="blk1"] .wnm-anim-demo { border: 1px solid #ccc }');
+    expect(css).toContain('[data-rblk="blk1"] .wnm-anim-demo .wnm-row { display: flex }');
     expect(css).toContain('@keyframes ad-flow-blk1 {');
-    expect(css).toContain('[data-rblk="blk1"] .anim-demo .pipe { animation: ad-flow-blk1 1s linear infinite }');
+    expect(css).toContain('[data-rblk="blk1"] .wnm-anim-demo .wnm-pipe { animation: ad-flow-blk1 1s linear infinite }');
     // Nothing from the second half leaked out as markdown-parsed markup.
     expect(css).not.toContain('<p>');
     expect(css).not.toContain('<br>');

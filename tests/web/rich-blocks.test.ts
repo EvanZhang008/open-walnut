@@ -1010,12 +1010,12 @@ describe('scopeStyleHtml', () => {
   });
 
   it('prefixes a simple rule', () => {
-    expect(scopedCss('.a { color: red }')).toBe(`${SCOPE} .a { color: red }`);
+    expect(scopedCss('.a { color: red }')).toBe(`${SCOPE} .wnm-a { color: red }`);
   });
 
   it('prefixes every selector in a comma list', () => {
     expect(scopedCss('.a, .b > i { color: red }'))
-      .toBe(`${SCOPE} .a, ${SCOPE} .b > i { color: red }`);
+      .toBe(`${SCOPE} .wnm-a, ${SCOPE} .wnm-b > i { color: red }`);
   });
 
   it('remaps :root, html and body to the block itself', () => {
@@ -1028,29 +1028,29 @@ describe('scopeStyleHtml', () => {
     // A leading sibling combinator, also behind a comment.
     expect(scopedCss('~ * { position: fixed }')).toBe('');
     expect(scopedCss('/* x */ ~ * { position: fixed }')).toBe('/* x */');
-    expect(scopedCss('+ div, .a { color: red }')).toBe(`${SCOPE} .a { color: red }`);
+    expect(scopedCss('+ div, .a { color: red }')).toBe(`${SCOPE} .wnm-a { color: red }`);
     // A nested rule: its selector was never prefixed. The rule's own declarations stay.
-    expect(scopedCss('.a { color: red; @scope (body) { :scope > * { display: none } } }')).toBe(`${SCOPE} .a { color: red; }`);
-    expect(scopedCss('.a { color: red; & ~ b { color: blue } padding: 2px }')).toBe(`${SCOPE} .a { color: red; padding: 2px }`);
+    expect(scopedCss('.a { color: red; @scope (body) { :scope > * { display: none } } }')).toBe(`${SCOPE} .wnm-a { color: red; }`);
+    expect(scopedCss('.a { color: red; & ~ b { color: blue } padding: 2px }')).toBe(`${SCOPE} .wnm-a { color: red; padding: 2px }`);
     // A `(` in a comment must not hide the comma after it from the split.
-    expect(scopedCss('.a /* ( */, body ~ x { color: red }')).toBe(`${SCOPE} .a, ${SCOPE} body ~ x { color: red }`);
+    expect(scopedCss('.a /* ( */, body ~ x { color: red }')).toBe(`${SCOPE} .wnm-a, ${SCOPE} body ~ x { color: red }`);
     // An at-rule name spelled with an escape is still that name to the browser; unknown names go.
-    expect(scopedCss('@i\\mport url(x.css); .a { color: red }')).toBe(`${SCOPE} .a { color: red }`);
+    expect(scopedCss('@i\\mport url(x.css); .a { color: red }')).toBe(`${SCOPE} .wnm-a { color: red }`);
     expect(scopedCss('@med\\ia print { .a { color: red } }')).toBe('');
     expect(scopedCss('@position-try --x { top: 0 } @layer a, b;')).toBe('');
-    expect(scopedCss('@layer base { .a { color: red } }')).toBe(`@layer base { ${SCOPE} .a { color: red } }`);
-    expect(scopedCss('.a { content: "{"; color: red }')).toBe(`${SCOPE} .a { content: "{"; color: red }`);
+    expect(scopedCss('@layer base { .a { color: red } }')).toBe(`@layer base { ${SCOPE} .wnm-a { color: red } }`);
+    expect(scopedCss('.a { content: "{"; color: red }')).toBe(`${SCOPE} .wnm-a { content: "{"; color: red }`);
     // Rules for the whole document, not this reply.
     expect(scopedCss('@page { margin: 0 } @counter-style x { system: cyclic; symbols: a }')).toBe('');
   });
 
   it('recurses into @media, @supports and @container', () => {
     expect(scopedCss('@media (max-width: 500px) { .a { color: red } }'))
-      .toBe(`@media (max-width: 500px) { ${SCOPE} .a { color: red } }`);
+      .toBe(`@media (max-width: 500px) { ${SCOPE} .wnm-a { color: red } }`);
     expect(scopedCss('@supports (display: grid) { body { display: grid } }'))
       .toBe(`@supports (display: grid) { ${SCOPE} { display: grid } }`);
     expect(scopedCss('@container (min-width: 10px) { .a { color: red } }'))
-      .toContain(`${SCOPE} .a`);
+      .toContain(`${SCOPE} .wnm-a`);
   });
 
   it('leaves a @keyframes BODY alone but renames the animation', () => {
@@ -1065,13 +1065,13 @@ describe('scopeStyleHtml', () => {
 
   it('rewrites every reference to a renamed animation', () => {
     expect(scopedCss('.a { animation-name: spin } @keyframes spin { to { opacity: 1 } }'))
-      .toBe(`${SCOPE} .a { animation-name: spin-s1 } @keyframes spin-s1 { to { opacity: 1 } }`);
+      .toBe(`${SCOPE} .wnm-a { animation-name: spin-s1 } @keyframes spin-s1 { to { opacity: 1 } }`);
     // The shorthand: only the NAME token moves, the rest of the value is untouched.
     expect(scopedCss('@keyframes spin { to { opacity: 1 } } .a { animation: spin 2s linear infinite }'))
       .toContain('animation: spin-s1 2s linear infinite');
     // A class or a string that happens to share the name is not a reference.
     const out = scopedCss('@keyframes spin { to { opacity: 1 } } .spin::after { content: "spin" }');
-    expect(out).toContain(`${SCOPE} .spin::after`);
+    expect(out).toContain(`${SCOPE} .wnm-spin::after`);
     expect(out).toContain('content: "spin"');
   });
 
@@ -1082,17 +1082,17 @@ describe('scopeStyleHtml', () => {
     expect(scopedCss('@font-face { font-family: X; src: url(x.woff2) }')).toBe('');
     expect(scopedCss('@property --x { syntax: "<color>"; inherits: false }')).toBe('');
     expect(scopedCss('@font-face { font-family: X } .a { color: red }'))
-      .toBe(`${SCOPE} .a { color: red }`);
+      .toBe(`${SCOPE} .wnm-a { color: red }`);
   });
 
   it('drops @import entirely', () => {
     expect(scopedCss('@import url("evil.css"); .a { color: red }'))
-      .toBe(`${SCOPE} .a { color: red }`);
+      .toBe(`${SCOPE} .wnm-a { color: red }`);
   });
 
   it('survives braces and semicolons inside strings and url()', () => {
-    expect(scopedCss('.a::after { content: "}" }')).toBe(`${SCOPE} .a::after { content: "}" }`);
-    expect(scopedCss('.a { background: url(a{b.png) }')).toBe(`${SCOPE} .a { background: url(a{b.png) }`);
+    expect(scopedCss('.a::after { content: "}" }')).toBe(`${SCOPE} .wnm-a::after { content: "}" }`);
+    expect(scopedCss('.a { background: url(a{b.png) }')).toBe(`${SCOPE} .wnm-a { background: url(a{b.png) }`);
   });
 
   it('drops the whole block on unbalanced-brace garbage rather than leaking it', () => {
@@ -1120,8 +1120,8 @@ describe('scopeStyleHtml', () => {
 
   it('scopes several style blocks in one html string', () => {
     const out = scopeStyleHtml('<style>.a{color:red}</style><p>x</p><style>.b{color:blue}</style>', 's1');
-    expect(out).toContain(`${SCOPE} .a {color:red}`);
-    expect(out).toContain(`${SCOPE} .b {color:blue}`);
+    expect(out).toContain(`${SCOPE} .wnm-a {color:red}`);
+    expect(out).toContain(`${SCOPE} .wnm-b {color:blue}`);
   });
 
   it('refuses to let a scope id break out of the attribute selector', () => {
@@ -1139,9 +1139,9 @@ describe('scopeStyleHtml', () => {
   // place and never decide anything.
 
   it('keeps a comment out of the selector it precedes', () => {
-    expect(scopedCss('/* hi */\n.a { color: red }')).toBe(`/* hi */ ${SCOPE} .a { color: red }`);
+    expect(scopedCss('/* hi */\n.a { color: red }')).toBe(`/* hi */ ${SCOPE} .wnm-a { color: red }`);
     expect(scopedCss('.a { color: red }\n/* mid */\n.b { color: blue }'))
-      .toBe(`${SCOPE} .a { color: red } /* mid */ ${SCOPE} .b { color: blue }`);
+      .toBe(`${SCOPE} .wnm-a { color: red } /* mid */ ${SCOPE} .wnm-b { color: blue }`);
   });
 
   it('still sees the @ behind a comment, so the at-rule survives and is renamed', () => {
@@ -1151,7 +1151,7 @@ describe('scopeStyleHtml', () => {
     expect(out).toContain('/* 1. loop */ @keyframes k-s1 {');
     expect(out).not.toContain(`${SCOPE} /*`);
     expect(out).not.toMatch(/\S\s+@keyframes k \{/); // never a prefixed @keyframes
-    expect(out).toContain(`${SCOPE} .a { animation: k-s1 1s linear infinite }`);
+    expect(out).toContain(`${SCOPE} .wnm-a { animation: k-s1 1s linear infinite }`);
   });
 
   it('reads the keyframes name past a TRAILING comment instead of dropping it', () => {
@@ -1159,37 +1159,37 @@ describe('scopeStyleHtml', () => {
     // failure mode there is a SILENT drop: the animation simply never exists.
     const out = scopedCss('@keyframes k /* the loop */ { to { opacity: 1 } }\n.a { animation-name: k }');
     expect(out).toContain('@keyframes k-s1 {');
-    expect(out).toContain(`${SCOPE} .a { animation-name: k-s1 }`);
+    expect(out).toContain(`${SCOPE} .wnm-a { animation-name: k-s1 }`);
   });
 
   it('sees @media, @import and @font-face behind a comment too', () => {
     expect(scopedCss('/* c */\n@media (max-width: 500px) { .a { color: red } }'))
-      .toBe(`/* c */ @media (max-width: 500px) { ${SCOPE} .a { color: red } }`);
+      .toBe(`/* c */ @media (max-width: 500px) { ${SCOPE} .wnm-a { color: red } }`);
     // A dropped at-rule takes its own comment with it — the comment described it.
     expect(scopedCss('/* fonts */\n@import url("evil.css");\n.a { color: red }'))
-      .toBe(`${SCOPE} .a { color: red }`);
+      .toBe(`${SCOPE} .wnm-a { color: red }`);
     expect(scopedCss('/* fonts */\n@font-face { font-family: X }')).toBe('');
   });
 
   it('leaves comments inside a declaration block exactly where they were', () => {
     expect(scopedCss('.a { color: red; /* c */ background: blue }'))
-      .toBe(`${SCOPE} .a { color: red; /* c */ background: blue }`);
+      .toBe(`${SCOPE} .wnm-a { color: red; /* c */ background: blue }`);
     expect(scopedCss('@keyframes k { /* c */ to { opacity: 1 } }'))
       .toBe('@keyframes k-s1 { /* c */ to { opacity: 1 } }');
   });
 
   it('is not confused by braces, at-rules or quotes INSIDE a comment', () => {
     expect(scopedCss('/* } @media { " */\n.a { color: red }'))
-      .toBe(`/* } @media { " */ ${SCOPE} .a { color: red }`);
+      .toBe(`/* } @media { " */ ${SCOPE} .wnm-a { color: red }`);
     // Several comments in a row, and one after the last rule.
     expect(scopedCss('/* a */ /* b */\n.a { color: red }\n/* end */'))
-      .toBe(`/* a */ /* b */ ${SCOPE} .a { color: red } /* end */`);
+      .toBe(`/* a */ /* b */ ${SCOPE} .wnm-a { color: red } /* end */`);
   });
 
   it('treats a comment opener inside a STRING as ordinary selector text', () => {
     expect(scopedCss('[x="/*"] { color: red }')).toBe(`${SCOPE} [x="/*"] { color: red }`);
     expect(scopedCss('.a::after { content: "/* not a comment */" }'))
-      .toBe(`${SCOPE} .a::after { content: "/* not a comment */" }`);
+      .toBe(`${SCOPE} .wnm-a::after { content: "/* not a comment */" }`);
   });
 
   it('drops the block on an unterminated comment rather than guessing', () => {

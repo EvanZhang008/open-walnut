@@ -8,8 +8,12 @@
  *    `command="show-modal"`) covers the whole window and takes its clicks. DOMPurify keeps
  *    these attributes by default.
  *  - a negative top or bottom margin, which moves the host itself (below).
+ * And one way past the box without leaving it: an app selector matching a name the model
+ * wrote (`.panel:has([data-session-gone])` hid the composer), closed by asModelMarkup.
  * Guard: tests/web/markdown/model-markup-contained.test.ts.
  */
+import { renameModelNames } from './model-names';
+
 export const TOP_LAYER_ATTRS: ReadonlySet<string> = new Set([
   'popover', 'popovertarget', 'popovertargetaction', 'command', 'commandfor', 'interestfor',
 ]);
@@ -37,11 +41,36 @@ function dropNegativeVerticalMargins(node: Element): void {
   }
 }
 
-/** Make `purify` keep model markup in its box: no TOP_LAYER_ATTRS, no negative vertical margin. */
+let modelRenders = 0;
+
+/**
+ * Run `sanitize` as a render of model markup: every class, id, name and data
+ * attribute it keeps is renamed into the model's own namespace (model-names.ts),
+ * so no app selector matches it. Only a model's own markup: the same purifier
+ * also cleans mail and documents, whose names their own styles use.
+ */
+export function asModelMarkup<T>(sanitize: () => T): T {
+  modelRenders++;
+  try {
+    return sanitize();
+  } finally {
+    modelRenders--;
+  }
+}
+
+/**
+ * Make `purify` keep model markup in its box: no TOP_LAYER_ATTRS, no negative vertical
+ * margin, and inside asModelMarkup no name an app selector reads.
+ */
 export function holdMarkupInBox(purify: Purifier): void {
   // No DOM (a node-env import): no hooks to add.
   if (purify.isSupported) purify.addHook('uponSanitizeAttribute', (_node, data) => {
     if (TOP_LAYER_ATTRS.has(data.attrName.toLowerCase())) data.keepAttr = false;
   });
   if (purify.isSupported) purify.addHook('afterSanitizeAttributes', dropNegativeVerticalMargins);
+  // Registered after the pipeline's own hooks (markdown.ts adds data-ink first), and
+  // pipeline names stay as written anyway (model-names.ts PIPELINE_DATA).
+  if (purify.isSupported) purify.addHook('afterSanitizeAttributes', (node) => {
+    if (modelRenders > 0 && node.attributes) renameModelNames(node);
+  });
 }

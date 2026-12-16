@@ -98,7 +98,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-async function openWithReplies(page: Page, replies: string[]) {
+async function openWithReplies(page: Page, replies: string[], msg = MSG) {
   const messages = replies.flatMap((text, i) => [
     { role: 'user', text: `Case ${i + 1}`, timestamp: new Date(Date.UTC(2026, 0, 1, 0, i, 0)).toISOString() },
     { role: 'assistant', text, timestamp: new Date(Date.UTC(2026, 0, 1, 0, i, 1)).toISOString() },
@@ -120,7 +120,7 @@ async function openWithReplies(page: Page, replies: string[]) {
   await page.getByRole('link', { name: 'Open session', exact: true }).click();
   // A link entry waits only for the navigation to start (tests/scripts/browser-link-entry-load-guard.test.ts).
   await page.waitForLoadState('load');
-  await expect(page.locator(MSG)).toHaveCount(replies.length, { timeout: 90_000 });
+  await expect(page.locator(msg)).toHaveCount(replies.length, { timeout: 90_000 });
 }
 
 /**
@@ -274,4 +274,70 @@ test('no reply paints or takes clicks outside its own box', async ({ page }) => 
   await page.mouse.move(pbox.x + pbox.width / 2, pbox.y + Math.min(pbox.height / 2, 60));
   await page.mouse.wheel(240, 0);
   await expect.poll(() => pre.evaluate((el) => el.scrollLeft), { timeout: 5_000 }).toBeGreaterThan(0);
+});
+
+/**
+ * A reply's names are its own (2026-12-15, second half of the same review): the app's
+ * stylesheets and code select on its own names, and a model writing one of them moved
+ * the app. On a phone `.session-panel:has([data-session-gone='true']) .session-panel-input`
+ * hid the composer for a `<span data-session-gone="true">`; `[data-prompt-pending]` set
+ * the phone bar's subtitle from a fake card. Every class, id, name and data attribute a
+ * model writes is renamed into its own namespace, and a reply's `<style>` follows it.
+ */
+const PANEL_MSG = '.session-panel .session-msg-assistant .session-msg-content';
+
+test("a model's names do not reach the app's own rules (phone)", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openWithReplies(page, [
+    'Status: <span data-session-gone="true">gone</span>\n\n<div data-prompt-pending="true" data-prompt-tool="Forged tool">a card</div>\n\n<div id="root" class="open-walnut-fullscreen">x</div>\n\n<div role="menu" aria-modal="true">a menu</div>',
+  ], PANEL_MSG);
+  const panel = page.locator('.session-panel').first();
+  await expect(panel.locator('.session-msg-assistant').first()).toContainText('gone');
+  // The composer stays: only the app's own timeline may say the session is gone.
+  await expect(panel.locator('.session-panel-input').first()).toBeVisible();
+  // No app selector finds the reply's elements.
+  const found = await page.evaluate(() => ({
+    gone: !!document.querySelector('.session-msg-content [data-session-gone]'),
+    pending: !!document.querySelector('.session-msg-content [data-prompt-pending]'),
+    root: document.getElementById('root')?.closest('.session-msg-content') != null,
+    fullscreen: !!document.querySelector('.session-msg-content .open-walnut-fullscreen'),
+    // The app reads an open menu anywhere as "keys belong to it" (undo, page shortcuts).
+    menu: !!document.querySelector('.session-msg-content [role="menu"], .session-msg-content [aria-modal]'),
+  }));
+  expect(found).toEqual({ gone: false, pending: false, root: false, fullscreen: false, menu: false });
+});
+
+test("a reply's own names still work for its own style and controls", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const wizard = [
+    '<div class="wz">',
+    '<style>',
+    '.wz { border:1px solid var(--border); border-radius:10px; padding:12px 16px }',
+    '.wz input[type=radio] { display:none }',
+    '.wz .step { display:none }',
+    '#s1:checked ~ .body .p1, #s2:checked ~ .body .p2, #s3:checked ~ .body .p3 { display:block }',
+    '[data-tone="warm"] { color: rgb(200, 0, 0) }',
+    '</style>',
+    '<input type="radio" name="wz" id="s1" checked><input type="radio" name="wz" id="s2"><input type="radio" name="wz" id="s3">',
+    '<div class="body">',
+    '<div class="step p1"><b data-tone="warm">Step one</b> <label for="s2">Next</label></div>',
+    '<div class="step p2"><b>Step two</b> <label for="s3">Next</label></div>',
+    '<div class="step p3"><b>Step three</b> <label for="s1">Restart</label></div>',
+    '</div>',
+    '</div>',
+  ].join('\n');
+  await openWithReplies(page, [wizard]);
+  const msg = page.locator(MSG).first();
+  await expect(msg.getByText('Step one')).toBeVisible();
+  await expect(msg.getByText('Step two')).toBeHidden();
+  await expect(msg.getByText('Step one')).toHaveCSS('color', 'rgb(200, 0, 0)');
+  await msg.locator('label', { hasText: 'Next' }).first().click();
+  await expect(msg.getByText('Step two')).toBeVisible();
+  await expect(msg.getByText('Step one')).toBeHidden();
+  await msg.locator('label', { hasText: 'Next' }).nth(1).click();
+  await expect(msg.getByText('Step three')).toBeVisible();
+  await msg.locator('label', { hasText: 'Restart' }).click();
+  await expect(msg.getByText('Step one')).toBeVisible();
 });

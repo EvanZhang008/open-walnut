@@ -716,7 +716,9 @@ function summaryMemoKey(sessionId: string, change: SessionFileChange): string {
  *  arbitrary repo content (prompt-injectable). Tightest posture: plain gfm
  *  parse + a hard DOMPurify allowlist (no links, no images, no attributes). */
 const summaryMarked = new Marked({ gfm: true, breaks: true });
-const SUMMARY_SANITIZE = { ALLOWED_TAGS: ['p', 'br', 'code', 'em', 'strong'], ALLOWED_ATTR: [] as string[] };
+// ALLOWED_ATTR alone still lets data-* and aria-* through (DOMPurify's defaults), and the
+// app reads names like `data-session-gone` (utils/model-names.ts): no attribute at all.
+const SUMMARY_SANITIZE = { ALLOWED_TAGS: ['p', 'br', 'code', 'em', 'strong'], ALLOWED_ATTR: [] as string[], ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false };
 
 function renderSummaryHtml(md: string): string {
   try {

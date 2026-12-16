@@ -221,8 +221,8 @@ test.describe('Rich HTML streaming', () => {
 
     // Rendered as many blocks, not one: the stepper is its own chunk.
     await expect(page.locator('.session-history .rich-blocks').first()).toBeVisible();
-    await expect(page.locator('.session-history .wz-step-1')).toBeVisible();
-    await expect(page.locator('.session-history .wz-step-2')).toBeHidden();
+    await expect(page.locator('.session-history .wnm-wz-step-1')).toBeVisible();
+    await expect(page.locator('.session-history .wnm-wz-step-2')).toBeHidden();
     // Polled, not a bare count(): text deltas are coalesced on a 150ms timer, so
     // under machine load the second chunk lands after the first assertions pass.
     // (Measured 2026-09-01 at load 30: this line alone failed ~1 run in 3 while
@@ -231,20 +231,20 @@ test.describe('Rich HTML streaming', () => {
       () => page.locator('.session-history .rich-blocks .rich-chunk').count(),
       { timeout: 15_000 },
     ).toBeGreaterThanOrEqual(2);
-    const scopeId = await scopeIdOf(page, '.wz');
+    const scopeId = await scopeIdOf(page, '.wnm-wz');
     expect(scopeId).toBeTruthy();
 
     // Mark the LIVE node. An innerHTML rewrite rebuilds it and drops the marker,
     // so this distinguishes "React skipped the write" from "it happened to
     // re-render the same checked state".
     await page.evaluate(() => {
-      (document.querySelector('.wz') as HTMLElement).dataset.pwMarker = 'kept';
+      (document.querySelector('.wnm-wz') as HTMLElement).dataset.pwMarker = 'kept';
     });
 
     // The user drives the widget mid-stream: label click checks the hidden radio.
-    await page.locator('.session-history label[for="wz-s2"]').click();
-    await expect(page.locator('.session-history .wz-step-2')).toBeVisible();
-    await expect(page.locator('.session-history .wz-step-1')).toBeHidden();
+    await page.locator('.session-history label[for="wnm-wz-s2"]').click();
+    await expect(page.locator('.session-history .wnm-wz-step-2')).toBeVisible();
+    await expect(page.locator('.session-history .wnm-wz-step-1')).toBeHidden();
 
     mkdirSync(SHOT_DIR, { recursive: true });
     await page.screenshot({ path: `${SHOT_DIR}/step2-during-stream.png` });
@@ -265,16 +265,16 @@ test.describe('Rich HTML streaming', () => {
     await expect(history).toContainText('TAIL-SENTINEL-OK');
 
     // THE REGRESSION: state and node identity both survived.
-    await expect(page.locator('.session-history .wz-step-2')).toBeVisible();
-    await expect(page.locator('.session-history .wz-step-1')).toBeHidden();
-    expect(await scopeIdOf(page, '.wz')).toBe(scopeId);
-    expect(await page.evaluate(() => (document.querySelector('.wz') as HTMLElement | null)?.dataset.pwMarker))
+    await expect(page.locator('.session-history .wnm-wz-step-2')).toBeVisible();
+    await expect(page.locator('.session-history .wnm-wz-step-1')).toBeHidden();
+    expect(await scopeIdOf(page, '.wnm-wz')).toBe(scopeId);
+    expect(await page.evaluate(() => (document.querySelector('.wnm-wz') as HTMLElement | null)?.dataset.pwMarker))
       .toBe('kept');
 
     // Turn end must not disturb it either.
     await injectEvent(page, 'session:result', { sessionId: SESSION_ID, result: 'done', isError: false });
-    await expect(page.locator('.session-history .wz-step-2')).toBeVisible();
-    await expect(page.locator('.session-history .wz-step-1')).toBeHidden();
+    await expect(page.locator('.session-history .wnm-wz-step-2')).toBeVisible();
+    await expect(page.locator('.session-history .wnm-wz-step-1')).toBeHidden();
     await expect(page.locator('body')).not.toContainText('Something went wrong rendering the page.');
   });
 
@@ -440,12 +440,12 @@ test.describe('Rich HTML streaming', () => {
 
     // The style and the markup really are separate chunks (otherwise this would
     // pass for the wrong reason).
-    await expect(page.locator('.session-history .led')).toBeVisible();
+    await expect(page.locator('.session-history .wnm-led')).toBeVisible();
     expect(await page.locator('.session-history .rich-blocks .rich-chunk').count())
       .toBeGreaterThanOrEqual(2);
     const sameChunk = await page.evaluate(() => {
       const style = document.querySelector('.session-history .rich-blocks style');
-      const led = document.querySelector('.session-history .led');
+      const led = document.querySelector('.session-history .wnm-led');
       return style?.closest('.rich-chunk') === led?.closest('.rich-chunk');
     });
     expect(sameChunk, 'style and markup landed in the SAME chunk — the cross-chunk case is not covered')
@@ -454,7 +454,7 @@ test.describe('Rich HTML streaming', () => {
     // It reached the DOM, it is scoped, and the rule APPLIES across the boundary.
     const css = await page.locator('.session-history style').first().textContent();
     expect(css ?? '').toContain('[data-rblk=');
-    await expect(page.locator('.session-history .led')).toHaveCSS('color', 'rgb(1, 2, 3)');
+    await expect(page.locator('.session-history .wnm-led')).toHaveCSS('color', 'rgb(1, 2, 3)');
   });
 
   test('6. an autolink in prose does not stop a later widget from freezing', async ({ page }) => {
@@ -468,24 +468,24 @@ test.describe('Rich HTML streaming', () => {
     await streamDeltas(page, `See <https://example.com/x> for the plan.\n\n${STEPPER}\n\nAnalysis continues`);
 
     // Wait for the coalesced flush before counting anything.
-    await expect(page.locator('.session-history .wz-step-1')).toBeVisible();
+    await expect(page.locator('.session-history .wnm-wz-step-1')).toBeVisible();
     const chunks = page.locator('.session-history .rich-blocks .rich-chunk');
     await expect.poll(() => chunks.count(), { timeout: 5000 }).toBeGreaterThanOrEqual(3); // prose · stepper · tail
 
     await page.evaluate(() => {
-      (document.querySelector('.wz') as HTMLElement).dataset.pwMarker = 'kept';
+      (document.querySelector('.wnm-wz') as HTMLElement).dataset.pwMarker = 'kept';
     });
-    await page.locator('.session-history label[for="wz-s2"]').click();
-    await expect(page.locator('.session-history .wz-step-2')).toBeVisible();
+    await page.locator('.session-history label[for="wnm-wz-s2"]').click();
+    await expect(page.locator('.session-history .wnm-wz-step-2')).toBeVisible();
 
     for (const delta of [' one', ' two', ' three', ' four', ' AUTOLINK-TAIL-OK']) {
       await injectEvent(page, 'session:text-delta', { sessionId: SESSION_ID, taskId: TASK_ID, msgId: MSG_ID, delta });
     }
     await expect(page.locator('.session-history')).toContainText('AUTOLINK-TAIL-OK');
 
-    await expect(page.locator('.session-history .wz-step-2')).toBeVisible();
-    await expect(page.locator('.session-history .wz-step-1')).toBeHidden();
-    expect(await page.evaluate(() => (document.querySelector('.wz') as HTMLElement | null)?.dataset.pwMarker))
+    await expect(page.locator('.session-history .wnm-wz-step-2')).toBeVisible();
+    await expect(page.locator('.session-history .wnm-wz-step-1')).toBeHidden();
+    expect(await page.evaluate(() => (document.querySelector('.wnm-wz') as HTMLElement | null)?.dataset.pwMarker))
       .toBe('kept');
   });
 
@@ -532,15 +532,15 @@ test.describe('Rich HTML streaming', () => {
 
     await streamDeltas(page, `${ANIM}\n\nThat is the pipeline animation.`);
 
-    await expect(page.locator('.session-history .anim-demo .row')).toBeVisible();
-    const scopeId = await scopeIdOf(page, '.anim-demo');
+    await expect(page.locator('.session-history .wnm-anim-demo .wnm-row')).toBeVisible();
+    const scopeId = await scopeIdOf(page, '.wnm-anim-demo');
     expect(scopeId).toBeTruthy();
 
     // (a) a rule that lives AFTER the blank line actually computes.
-    await expect(page.locator('.session-history .anim-demo .row')).toHaveCSS('display', 'flex');
+    await expect(page.locator('.session-history .wnm-anim-demo .wnm-row')).toHaveCSS('display', 'flex');
 
     // (b) the animation reference survived, renamed under this message's scope.
-    const pipe = page.locator('.session-history .anim-demo .pipe');
+    const pipe = page.locator('.session-history .wnm-anim-demo .wnm-pipe');
     await expect.poll(
       () => pipe.evaluate((el) => getComputedStyle(el).animationName),
       { timeout: 5000 },
@@ -713,7 +713,7 @@ test.describe('Rich HTML streaming', () => {
     await expect(history).toContainText('CARRY-TAIL-OK');
 
     // The element arrived WHOLE: one node, styled, with its text inside it.
-    const card = history.locator('.carry-card');
+    const card = history.locator('.wnm-carry-card');
     await expect(card).toHaveCount(1);
     await expect(card).toContainText('every step is now explicit');
     expect(await card.evaluate((el) => getComputedStyle(el).borderLeftWidth)).toBe('3px');
@@ -721,7 +721,7 @@ test.describe('Rich HTML streaming', () => {
     // And the two halves of the old artifact are both gone: no leaked attribute
     // text anywhere in the message, and no empty pill above the card.
     await expect(history).not.toContainText('px">');
-    expect(await history.locator('.carry-card:empty').count()).toBe(0);
+    expect(await history.locator('.wnm-carry-card:empty').count()).toBe(0);
     await expect(history).toContainText('Rewriting the plan now:');
 
     mkdirSync(SHOT_DIR, { recursive: true });
@@ -767,13 +767,13 @@ test.describe('Rich HTML streaming', () => {
     await expect(history).toContainText('DIAGRAM-TAIL-OK');
 
     // BOTH columns are real SVG geometry in the SVG namespace.
-    await expect(history.locator('svg rect.lhs')).toHaveCount(2);
-    await expect(history.locator('svg rect.rhs')).toHaveCount(2);
-    expect(await history.locator('svg rect.rhs').first().evaluate(
+    await expect(history.locator('svg rect.wnm-lhs')).toHaveCount(2);
+    await expect(history.locator('svg rect.wnm-rhs')).toHaveCount(2);
+    expect(await history.locator('svg rect.wnm-rhs').first().evaluate(
       (el) => el.namespaceURI,
     )).toBe('http://www.w3.org/2000/svg');
     // A drawn rect has a box; a rect the parser rejected does not.
-    const box = await history.locator('svg rect.rhs').first().boundingBox();
+    const box = await history.locator('svg rect.wnm-rhs').first().boundingBox();
     expect(box?.width ?? 0).toBeGreaterThan(0);
 
     // The old symptom: the second half arriving as an indented code block.
@@ -823,29 +823,29 @@ test.describe('Rich HTML streaming', () => {
     const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${SESSION_ID}"]`);
     const history = panel.locator('.session-history');
     await streamDeltas(page, widget + '\n\nLAYOUT-TAIL-ONE');
-    await expect(history.locator('.layout-card')).toHaveCount(12);
-    await expect(history.locator('.layout-card').last()).toBeVisible();
-    await expect(history.locator('.layout-demo pre')).toHaveCount(0);
-    await expect(history.locator('.layout-demo .layout-card')).toHaveCount(12);
+    await expect(history.locator('.wnm-layout-card')).toHaveCount(12);
+    await expect(history.locator('.wnm-layout-card').last()).toBeVisible();
+    await expect(history.locator('.wnm-layout-demo pre')).toHaveCount(0);
+    await expect(history.locator('.wnm-layout-demo .wnm-layout-card')).toHaveCount(12);
     // The paragraph after the widget is on screen: the widget's chunk is closed and frozen, so
     // the details element clicked below is the one that stays (a render still catching up with
     // the deltas can draw the open tail once more and replace it).
     await expect(history).toContainText('LAYOUT-TAIL-ONE');
-    await history.locator('.layout-details summary').click();
-    await expect(history.locator('.layout-details')).toHaveAttribute('open', '');
+    await history.locator('.wnm-layout-details summary').click();
+    await expect(history.locator('.wnm-layout-details')).toHaveAttribute('open', '');
     await streamDeltas(page, reply.slice((widget + '\n\nLAYOUT-TAIL-ONE').length));
     await expect(history).toContainText('LAYOUT-DONE');
-    await expect(history.locator('.layout-details')).toHaveAttribute('open', '');
+    await expect(history.locator('.wnm-layout-details')).toHaveAttribute('open', '');
     await expect(history.locator('pre code')).toHaveCount(1);
-    await expect(history.locator('.layout-pre')).toHaveText('line one\n\n    line three');
+    await expect(history.locator('.wnm-layout-pre')).toHaveText('line one\n\n    line three');
     archived = true;
     await page.reload();
     // A reload boots the app and reads the history again: a load's time, not a render's.
-    await expect(panel.locator('.layout-card')).toHaveCount(12, { timeout: 30_000 });
-    await expect(panel.locator('.layout-demo pre')).toHaveCount(0);
+    await expect(panel.locator('.wnm-layout-card')).toHaveCount(12, { timeout: 30_000 });
+    await expect(panel.locator('.wnm-layout-demo pre')).toHaveCount(0);
     await expect(panel.locator('pre code')).toHaveCount(1);
-    await expect(panel.locator('.layout-pre')).toHaveText('line one\n\n    line three');
-    await panel.locator('.layout-demo').scrollIntoViewIfNeeded();
+    await expect(panel.locator('.wnm-layout-pre')).toHaveText('line one\n\n    line three');
+    await panel.locator('.wnm-layout-demo').scrollIntoViewIfNeeded();
     mkdirSync(SHOT_DIR, { recursive: true });
     await page.screenshot({ path: `${SHOT_DIR}/indented-layout-${testInfo.project.name}.png`, scale: 'css' });
     expect(errors).toEqual([]);
@@ -976,10 +976,10 @@ test.describe('Rich HTML streaming', () => {
     }
 
     // The HTML half is real DOM, with the colour the model asked for.
-    const panel = history.locator('.mix-panel');
+    const panel = history.locator('.wnm-mix-panel');
     await expect(panel).toHaveCount(1);
     expect(await panel.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(127, 29, 29)');
-    const bar = history.locator('svg rect.mix-bar');
+    const bar = history.locator('svg rect.wnm-mix-bar');
     await expect(bar).toHaveCount(1);
     expect(await bar.evaluate((el) => el.namespaceURI)).toBe('http://www.w3.org/2000/svg');
     expect((await bar.boundingBox())?.width ?? 0).toBeGreaterThan(0);

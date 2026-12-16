@@ -65,7 +65,7 @@ async function openSession(page: Page) {
   await page.setContent(`<a href="${origin}/sessions?id=${SESSION_ID}">Open session</a>`);
   await page.getByRole('link', { name: 'Open session', exact: true }).click();
   await page.waitForLoadState('networkidle');
-  await expect(page.locator('[data-probe="grey"]')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('[data-wnm-probe="grey"]')).toBeVisible({ timeout: 15000 });
 }
 
 /** WCAG contrast ratio between an element's computed text colour and the background it paints. */
@@ -88,28 +88,28 @@ test('a light box with no text colour gets dark text; author colours and fences 
   await openSession(page);
 
   for (const probe of ['grey', 'yellow', 'dark']) {
-    const c = await contrastOf(page, `[data-probe="${probe}"]`);
+    const c = await contrastOf(page, `[data-wnm-probe="${probe}"]`);
     expect(c.ratio, `${probe}: ${c.color} on ${c.bg}`).toBeGreaterThan(7);
   }
-  expect((await contrastOf(page, '[data-probe="grey"]')).color).toBe('rgb(31, 35, 40)');
-  expect((await contrastOf(page, '[data-probe="dark"]')).color).toBe('rgb(240, 243, 246)');
-  expect((await contrastOf(page, '[data-probe="author"]')).color).toBe('rgb(130, 80, 223)');
+  expect((await contrastOf(page, '[data-wnm-probe="grey"]')).color).toBe('rgb(31, 35, 40)');
+  expect((await contrastOf(page, '[data-wnm-probe="dark"]')).color).toBe('rgb(240, 243, 246)');
+  expect((await contrastOf(page, '[data-wnm-probe="author"]')).color).toBe('rgb(130, 80, 223)');
   // An inline code chip paints the theme's own fill, so it keeps the theme's text, not the box's ink.
-  const chip = await contrastOf(page, '[data-probe="chip"]');
+  const chip = await contrastOf(page, '[data-wnm-probe="chip"]');
   expect(chip.ratio, `chip: ${chip.color} on ${chip.bg}`).toBeGreaterThan(7);
   // Code inside a painted <pre> paints no fill of its own: it follows the block's ink.
-  expect((await contrastOf(page, '[data-probe="precode-c"]')).color).toBe('rgb(31, 35, 40)');
+  expect((await contrastOf(page, '[data-wnm-probe="precode-c"]')).color).toBe('rgb(31, 35, 40)');
   // The markdown fence is Walnut's own dark block: untouched.
   const fence = page.locator('.session-msg-assistant .markdown-body pre:not([style])').first();
   const fenceStyle = await fence.evaluate((el) => ({ color: getComputedStyle(el).color, bg: getComputedStyle(el).backgroundColor }));
   expect(fenceStyle.color).not.toBe('rgb(31, 35, 40)');
-  await page.locator('[data-probe="grey"]').scrollIntoViewIfNeeded();
+  await page.locator('[data-wnm-probe="grey"]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOT_DIR}/${test.info().project.name}-light.png` });
 
   // The dark theme: the inherited text would be light everywhere; the boxes stay dark-on-light.
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
   for (const probe of ['grey', 'yellow', 'dark', 'chip']) {
-    const c = await contrastOf(page, `[data-probe="${probe}"]`);
+    const c = await contrastOf(page, `[data-wnm-probe="${probe}"]`);
     expect(c.ratio, `dark theme ${probe}: ${c.color} on ${c.bg}`).toBeGreaterThan(7);
   }
   await page.screenshot({ path: `${SHOT_DIR}/${test.info().project.name}-dark.png` });

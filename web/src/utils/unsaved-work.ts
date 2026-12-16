@@ -24,6 +24,7 @@
 import { log } from '@/utils/log';
 import { liveTakeCount } from '@/utils/dictation-live';
 import { insideAwayHome } from './home-away';
+import { MODEL_MARKUP_HOSTS } from './model-names';
 
 export const DRAFT_FLUSH_EVENT = 'walnut:flush-drafts';
 
@@ -155,6 +156,8 @@ export function listUnsavedWork(doc: Document = document, active: Element | null
     if (held && (held.lostOn === 'both' || held.lostOn === scope)) items.push({ kind: 'message', what: held.what, where: held.where, element: null });
   }
   for (const el of Array.from(doc.querySelectorAll('textarea'))) {
+    // A text box in a rendered reply holds the model's words, not the user's draft.
+    if (el.closest(MODEL_MARKUP_HOSTS)) continue;
     const value = (el as HTMLTextAreaElement).value ?? '';
     if (value.trim() && !saved.has(el)) items.push(item('message', 'Unsent text', el));
   }

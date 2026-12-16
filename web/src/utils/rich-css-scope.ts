@@ -24,6 +24,7 @@
  * Dependency-free for the same reason as rich-blocks.ts: the tests that pin these
  * rules run in a tier that cannot resolve marked/dompurify.
  */
+import { renameSelectorNames, renameUrlFragments } from './model-names';
 
 
 
@@ -225,7 +226,8 @@ function scopeSelectors(raw: string, scopeSel: string): string {
     const sel = part.trim();
     if (sel === '' || /^(?:[~+]|\|\|)/.test(sel)) continue;
     const low = sel.toLowerCase();
-    out.push(low === ':root' || low === 'html' || low === 'body' ? scopeSel : `${scopeSel} ${sel}`);
+    // The reply's names were renamed in its markup (model-names.ts): its selectors follow.
+    out.push(low === ':root' || low === 'html' || low === 'body' ? scopeSel : `${scopeSel} ${renameSelectorNames(sel)}`);
   }
   return out.join(', ');
 }
@@ -335,7 +337,7 @@ function scopeRules(css: string, scopeSel: string, nesting: number, ctx: ScopeCt
       const named = KEYFRAMES_RE.exec(stripComments(prelude));
       if (!named) continue; // unparseable name (or a quoted one) — drop, don't guess
       ctx.keyframes.add(named[2]);
-      out += `@${named[1]} ${named[2]}-${ctx.scopeId} {${body}}\n`;
+      out += `@${named[1]} ${named[2]}-${ctx.scopeId} {${renameUrlFragments(body)}}\n`;
       continue;
     }
     if (at) {
@@ -343,13 +345,16 @@ function scopeRules(css: string, scopeSel: string, nesting: number, ctx: ScopeCt
       // rules INSIDE are what could leak, so recurse.
       const inner = scopeRules(body, scopeSel, nesting + 1, ctx);
       if (inner === null) return null;
-      out += `${prelude.trim()} {\n${inner}}\n`;
+      // `@scope (.card) to (.foot)` names the reply's own elements, renamed like its selectors.
+      const head = at === 'scope' ? renameSelectorNames(stripComments(prelude).trim()) : prelude.trim();
+      out += `${head} {\n${inner}}\n`;
       continue;
     }
     const own = withoutNestedRules(body);
     if (own === null) return null;
     const sel = scopeSelectors(prelude, scopeSel);
-    if (sel !== '') out += `${sel} {${own}}\n`;
+    // `fill: url(#grad)` points at the reply's own (renamed) id.
+    if (sel !== '') out += `${sel} {${renameUrlFragments(own)}}\n`;
   }
   return out;
 }
