@@ -261,7 +261,9 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
   // other one history after the folded exchanges, oldest first (one with no time last).
   const updates = [...(x.history ?? [])].filter((h) => h.text.trim() && h.text.trim() !== skip)
     .sort((a, b) => (a.at && b.at ? a.at.localeCompare(b.at) : a.at ? -1 : b.at ? 1 : 0));
-  const box = (h: EarlierUpdate, ack: CardBox<M>['ack']): CardBox<M> => ({ key: h.key, ackId: ack?.id ?? h.key, kind: 'update', history: true, messages: [], text: h.text.trim(), at: h.at ?? '', ack, ...(h.under ? { before: h.under } : {}), ...(h.unread ? { unread: true as const } : {}) });
+  // Its ackId is the id its own Acknowledge sends even where the card draws none (a closed card): with
+  // threads_ack_every_card in force, everyBoxAck gives that box its Acknowledge (thread-card-ack.ts boxUnread).
+  const box = (h: EarlierUpdate, ack: CardBox<M>['ack']): CardBox<M> => ({ key: h.key, ackId: h.ack?.id ?? h.key, kind: 'update', history: true, messages: [], text: h.text.trim(), at: h.at ?? '', ack, ...(h.under ? { before: h.under } : {}), ...(h.unread ? { unread: true as const } : {}) });
   let opened = byTimeWaitingAfter(open, x.exchanges);
   const folded: EarlierUpdate[] = [];
   for (const h of updates) {

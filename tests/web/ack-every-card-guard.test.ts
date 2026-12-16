@@ -17,11 +17,11 @@
  * Invented garden data.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { cardView, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, unreadReplyOf, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
+import { cardView, unreadReplyAbove, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, unreadReplyOf, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
 import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
 import { setReplyTag } from '../../src/core/org/reply-card-switch'
 import { setOneMatter } from '../../src/core/org/one-matter-switch'
-import { boxesOfCard, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
+import { boxesOfCard, BOX_KINDS, type BoxKind, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 import { cardAckDrawn, cardAckPatch, cardDrawn, entryAckDrawn, everyBoxAck, everyCardAckSeen, holdAckDrawn, unreadDrawn } from '../../web/src/components/org/thread-card-ack'
 import { entryAcks, showsAcknowledge } from '../../web/src/components/org/thread-card-actions'
 import { cardStartsFolded } from '../../web/src/components/org/thread-fold-default'
@@ -50,13 +50,15 @@ afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false);
 
 function shapes(): Array<{ name: string; t: T }> {
   const out: Array<{ name: string; t: T }> = []
-  for (const state of STATES) for (const [ak, a] of Object.entries(ANSWERS)) for (const read of [false, true]) for (const via of ['chat', 'follow-up']) for (const second of ['none', 'unanswered', 'answered']) for (const desc of ['none', 'own', 'isAnswer']) for (const closed of [false, true]) for (const acked of [false, true]) {
+  for (const state of STATES) for (const [ak, a] of Object.entries(ANSWERS)) for (const read of [false, true]) for (const via of ['chat', 'follow-up']) for (const second of ['none', 'unanswered', 'answered']) for (const desc of ['none', 'own', 'older', 'isAnswer']) for (const closed of [false, true]) for (const acked of [false, true]) {
     const msgs: ViewMessage[] = [{ id: 'tm-q1', at: T0, text: 'where do the tomatoes go?', via, ...(via === 'chat' ? { readsNothing: true } : {}), answer: a, ...(read ? { readAt: a!.at } : {}) }]
     if (second === 'unanswered') msgs.push({ id: 'tm-q2', at: T2, text: 'and the hedge?', via: 'chat', readsNothing: true })
     if (second === 'answered') msgs.push({ id: 'tm-q2', at: T2, text: 'and the roses?', via: 'follow-up', answer: { text: 'Prune the roses after the frost.', at: '2026-12-09T11:01:00.000Z', part: true } })
     const t = {
       id: 'th-000000a11001', title: 'The north bed', state, createdAt: T0, updatedAt: T2, messages: msgs,
       ...(desc === 'own' ? { reply: 'The beds are planned for spring.', replyAt: '2026-12-09T09:30:00.000Z', replyIs: 'reply' } : {}),
+      // A summary older than the answer under it: the answer's earlier update (a history box with its own Acknowledge).
+      ...(desc === 'older' ? { reply: 'The beds are planned for spring.', replyAt: '2026-12-09T09:00:30.000Z', replyIs: 'reply' } : {}),
       ...(desc === 'isAnswer' ? { reply: a!.text, replyAt: a!.at, replyIs: 'reply' } : {}),
       // Closed by its node (finished): his unread words stay unread (a close of his reads them all).
       ...(closed ? { closed: { how: 'done', at: T2, by: 'node', why: 'The beds are planted.' } } : {}),
@@ -70,8 +72,20 @@ function shapes(): Array<{ name: string; t: T }> {
 
 const gatesOf = (t: T) => ({ replyCard: true, asked: false, held: false, known: false, needs: t.state === 'needs' && !t.closed, choice: false, letter: false })
 const boxesOf = (t: T): CardBoxes => boxesOfCard(t as never, cardView(t, new Set(), { reply: true }), new Set(), t.state === 'needs' && !t.closed, NOW)
-/** A box's words he has not read, as the card draws them: an unread entry's, or an exchange's reply for him (unreadReplyOf). Never a decision's. */
-const unreadWords = (b: CardBoxes['open'][number]): boolean => b.kind !== 'decision' && !!b.text?.trim() && (b.entry ? true : !!b.exchange && unreadReplyOf(b.exchange))
+type Box = CardBoxes['open'][number]
+/** An open box's words he has not read, as the card draws them: an unread entry's, or an exchange's reply for him (unreadReplyOf). */
+const drawnUnread = (b: Box): boolean => !!b.text?.trim() && (b.entry ? true : !!b.exchange && unreadReplyOf(b.exchange))
+/**
+ * Every box kind, by name, and when an open one holds words he has not read: a new kind fails the type
+ * check until placed here. An open earlier update (`history`) is an older summary he has not read (the
+ * newest answer's `previous`, kept only while the description is unread). Never a decision's words.
+ */
+const UNREAD_OF: Record<BoxKind, (b: Box) => boolean> = {
+  answer: drawnUnread, holding: drawnUnread, waiting: drawnUnread, opener: drawnUnread,
+  update: (b) => (b.history ? !!b.text?.trim() : drawnUnread(b)),
+  decision: () => false,
+}
+const unreadWords = (b: Box): boolean => UNREAD_OF[b.kind](b)
 
 /** The card drawn without boxes, as ThreadCard draws it: its rows, their keys, and the card's own keys. */
 function unboxed(t: T) {
@@ -92,12 +106,16 @@ describe('threads_ack_every_card: every card with unread words for him has an Ac
       setHoldingAckRead(() => (hold ? MOMENT : undefined)); setAckEveryCard(() => true)
       const loose: string[] = []
       let n = 0
+      const kinds = new Set<string>()
       for (const { name, t } of all) for (const b of everyBoxAck(boxesOf(t)).open) {
         if (!unreadWords(b)) continue
         n++
-        if (!b.ack) loose.push(`${name}: ${b.kind} box with unread words and no Acknowledge`)
+        kinds.add(`${b.kind}${b.history ? '+history' : ''}${t.closed ? '+closed' : ''}`)
+        if (!b.ack) loose.push(`${name}: ${b.kind}${b.history ? ' (earlier update)' : ''} box with unread words and no Acknowledge`)
       }
       expect(n).toBeGreaterThan(200)
+      // The walk reaches a closed card's unread earlier update (an older summary under a newer answer).
+      expect([...kinds]).toContain('update+history+closed')
       expect(loose).toEqual([])
     })
 
@@ -155,6 +173,12 @@ describe('threads_ack_every_card: every card with unread words for him has an Ac
   })
 })
 
+describe('threads_ack_every_card: every box kind is placed', () => {
+  it('the guard names every box kind', () => {
+    expect(Object.keys(UNREAD_OF).sort()).toEqual([...BOX_KINDS].sort())
+  })
+})
+
 describe('threads_ack_every_card: the unit rules', () => {
   const working = { closed: undefined }
   const closed = { closed: { how: 'done' } }
@@ -174,6 +198,32 @@ describe('threads_ack_every_card: the unit rules', () => {
     expect(everyCardAckSeen(working, { entries: [desc], holding: [] }, { ackEach: true, decision: false, cardAck: true })).toBeNull()
     setAckEveryCard(() => false)
     expect(everyCardAckSeen(working, { entries: [desc], holding: [] }, { ackEach: true, decision: false, cardAck: false })).toBeNull()
+  })
+  // A sub-thread's card (PoppedThreadCard.tsx) draws its rows through ThreadReplyBody with ackEach =
+  // unreadReplyAbove: the switch reaches its row keys through entryAckDrawn, as on the Threads card.
+  it('a sub-thread card\'s row key: its unread follow-up reply has one, switch on or off; a closed one only where its rows say so', () => {
+    setHoldingAckRead(() => undefined)
+    const sub = (closed: boolean) => ({
+      id: 'th-000000a11002', title: 'The herb spiral', state: 'working', createdAt: T0, updatedAt: T2,
+      messages: [{ id: 'tm-h1', at: T0, text: 'is the thyme in?', via: 'follow-up', answer: { text: 'The thyme is in the top ring.', at: T1, part: true } }],
+      ...(closed ? { closed: { how: 'done', at: T2, by: 'node' } } : {}),
+    }) as unknown as T
+    const rowKeys = (t: T) => {
+      const ackEach = unreadReplyAbove(t, NOW)
+      return (cardView(t, new Set(), { reply: true }).entries ?? []).map((e) => entryAckDrawn(t, e, { ackEach, decision: false }))
+    }
+    for (const on of [false, true]) {
+      setAckEveryCard(() => on)
+      expect(rowKeys(sub(false)), `open, switch ${on}`).toEqual([true])
+      // Closed: unreadReplyAbove counts no reply on a closed thread, so its rows draw no key of their own either way.
+      expect(rowKeys(sub(true)).every((k) => !k), `closed, switch ${on}`).toBe(true)
+    }
+    // The switch is what lets a closed card's row draw its key once its rows say each reads alone.
+    const closedEntry = { ackId: 'tm-h1' }
+    setAckEveryCard(() => false)
+    expect(entryAckDrawn(sub(true), closedEntry, { ackEach: true, decision: false })).toBe(false)
+    setAckEveryCard(() => true)
+    expect(entryAckDrawn(sub(true), closedEntry, { ackEach: true, decision: false })).toBe(true)
   })
   it('a card in For your information starts open with the switch on; a Working card out of it still starts folded', () => {
     setHoldingAckRead(() => undefined)

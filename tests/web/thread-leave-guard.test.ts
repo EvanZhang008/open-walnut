@@ -23,7 +23,7 @@ import path from 'node:path'
 
 /** Where a card's controls use the shared path: how many `leave.<kind>(` calls, and which controls. */
 const LEAVE_SITES: Record<string, { n: number; why: string }> = {
-  'web/src/components/org/OrgThreads.tsx': { n: 6, why: 'the card\'s Acknowledge (today\'s, or a boxed card\'s CardBoxFootAck after the box, or its "Acknowledge n replies", CardAckAll; with threads_ack_every_card the key that reads the unread words it draws, everyCardAckPatch), its Follow up box, and the held ask\'s answer' },
+  'web/src/components/org/OrgThreads.tsx': { n: 6, why: 'the card\'s Acknowledge (today\'s, or a boxed card\'s CardBoxFootAck after the box, or its "Acknowledge n replies", CardAckAll; with threads_ack_every_card the key that reads the unread words it draws, everyCardAckSeen), its Follow up box, and the held ask\'s answer' },
   'web/src/components/org/thread-card-answer.tsx': { n: 4, why: 'Snooze (ThreadTools), and on a card waiting on him its choice buttons and its reply box (the card\'s, or the decision box\'s own)' },
   'web/src/components/org/PoppedThreadCard.tsx': { n: 5, why: 'a task-below card\'s reply and choices (one words path), its Acknowledge (today\'s, a boxed card\'s CardBoxFootAck after the box, or its "Acknowledge n replies", CardAckAll) and its Snooze' },
   'web/src/components/org/ThreadLetterAnswer.tsx': { n: 1, why: 'the answer to the decision letter a card holds' },

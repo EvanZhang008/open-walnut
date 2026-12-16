@@ -97,21 +97,31 @@ const openOrEvery = (t: { closed?: unknown }): boolean => !t.closed || ackEveryC
 
 /**
  * threads_ack_every_card (ack-every-card.ts; 2026-12-15, the user's read rule: every card he has not
- * seen has Acknowledge, whatever its state). The words for him a box draws that he has not read, as its
- * Acknowledge reads them: its own Acknowledge, else an unread entry's or an unread reply's (unreadReplyOf,
- * the one predicate) at the time drawn. None on a decision (only its choices answer it) or a box with no words. Pure.
+ * seen has Acknowledge, whatever its state). The words for him an open box draws that he has not read, as
+ * its Acknowledge reads them: its own Acknowledge, else an unread earlier update's (an open history box is
+ * an older summary he has not read: its own Acknowledge, which a closed card does not draw, reads the
+ * description at its time; thread-card-boxes-model.ts historyOf), an unread entry's, or an unread reply's
+ * (unreadReplyOf, the one predicate) at the time drawn. None on a decision (only its choices answer it) or
+ * a box with no words. An interim reply (`part: true`) counts as unread here: its request status stays In
+ * progress (thread-requests.ts requestStatus, the one rule), yet its words are still words he has not seen,
+ * so it has Acknowledge; the status word and seen are two separate things (his 2026-12-14 rule). Pure.
  */
 function boxUnread<M extends ViewMessage>(b: CardBox<M>): { id: string; at: string } | null {
   if (b.kind === 'decision' || !b.text?.trim()) return null;
   if (b.ack) return b.ack;
+  if (b.history) return { id: b.ackId, at: b.at };
   if (b.entry) return { id: b.ackId, at: b.at };
   return b.exchange?.answer && unreadReplyOf(b.exchange) ? { id: b.ackId, at: b.exchange.answer.at } : null;
 }
 
 /**
  * With threads_ack_every_card in force, every open box with words for him he has not read carries its
- * own Acknowledge (a closed card's, a question's still asking beside its reply), reading those words
- * alone; else the boxes as they are. Only the Threads card asks it (OrgThreads.tsx). Pure but for the switch.
+ * own Acknowledge (a closed card's, a question's still asking beside its reply, a closed card's unread
+ * earlier update), reading those words alone; else the boxes as they are. The Threads card asks it
+ * (OrgThreads.tsx); the switch reaches the other cards through the shared pure functions here and in
+ * thread-card-actions.ts and thread-fold-default.ts (a sub-thread's card, PoppedThreadCard.tsx, through its
+ * rows' keys, entryAckDrawn and holdAckDrawn; a merged row through its fold): that is intended, every card
+ * he has not seen has Acknowledge. Pure but for the switch.
  */
 export function everyBoxAck<M extends ViewMessage>(boxes: CardBoxes<M>): CardBoxes<M> {
   if (!ackEveryCard() || boxes.open.every((b) => b.ack || !boxUnread(b))) return boxes;

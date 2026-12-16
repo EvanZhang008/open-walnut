@@ -1,7 +1,7 @@
 /**
  * Every card with words for him he has not read has an Acknowledge, whatever its state (experiment
  * threads_ack_every_card: web/src/components/org/ack-every-card.ts, thread-card-ack.ts everyBoxAck and
- * everyCardAckPatch, thread-fold-default.ts), through the built page, on a node's Threads in their
+ * everyCardAckSeen, thread-fold-default.ts), through the built page, on a node's Threads in their
  * groups as production draws them (boxes, every group folding, the stay):
  *  - a Working thread with a reply he has not read is in For your information, open, with an
  *    Acknowledge; his press greys it in place with Undo, its word still Working; when the stay ends it
