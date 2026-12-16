@@ -50,6 +50,7 @@ import { formatBuildVersion, getBuildInfo, type BuildInfo } from '../../lib/buil
 import { log } from '../../logging/index.js'
 import { memoryPressureShedding } from '../memory-pressure.js'
 import { registerMemoryHolder } from '../observability/memory-ledger.js'
+import { withHeavyBuffers } from '../observability/heavy-buffers.js'
 import { singleFile } from '../../lib/single-file.js'
 import { buildIdOf } from '../companion-build/wire.js'
 import {
@@ -404,27 +405,31 @@ export function createHostFileSource(opts: HostFileSourceOptions): HostFileSourc
   /**
    * A plain file gzipped in memory, both sums taken as it passes: nothing is written. The same
    * level as storeFile, so the bytes (and the sum a host compares) are the ones the cache held.
+   * One heavy buffer job at a time (heavy-buffers.ts): never beside a delta plan or another target's gz.
    */
-  async function gzInMemory(id: string, info: BuildInfo, target: HostFileTarget, file: string): Promise<HostFile> {
-    const fileHash = crypto.createHash('sha256')
-    const gzHash = crypto.createHash('sha256')
-    const parts: Buffer[] = []
-    await pipeline(
-      fs.createReadStream(file), hasher(fileHash, MAX_FILE_BYTES, `the walnut file for ${target}`),
-      zlib.createGzip({ level: 6 }), hasher(gzHash, MAX_FILE_BYTES, `the gzipped walnut file for ${target}`),
-      new Writable({ write(chunk: Buffer, _enc, cb) { parts.push(chunk); cb() } }),
-    )
-    // Put together a step at a time: one copy of 90 MB would hold the event loop for tens of ms.
-    const gz = Buffer.allocUnsafe(parts.reduce((n, part) => n + part.length, 0))
-    let at = 0
-    let sinceTurn = 0
-    for (const part of parts) {
-      part.copy(gz, at)
-      at += part.length
-      sinceTurn += part.length
-      if (sinceTurn >= GZ_COPY_STEP_BYTES) { sinceTurn = 0; await new Promise<void>((resolve) => setImmediate(resolve)) }
-    }
-    return { id, version: info.version, commit: info.commit, target, gz, sha256: fileHash.digest('hex'), gzSha256: gzHash.digest('hex'), plainFile: file }
+  function gzInMemory(id: string, info: BuildInfo, target: HostFileTarget, file: string): Promise<HostFile> {
+    return withHeavyBuffers(`gz of the walnut file for ${target}`, 0, async (job) => {
+      const fileHash = crypto.createHash('sha256')
+      const gzHash = crypto.createHash('sha256')
+      const parts: Buffer[] = []
+      await pipeline(
+        fs.createReadStream(file), hasher(fileHash, MAX_FILE_BYTES, `the walnut file for ${target}`),
+        zlib.createGzip({ level: 6 }), hasher(gzHash, MAX_FILE_BYTES, `the gzipped walnut file for ${target}`),
+        new Writable({ write(chunk: Buffer, _enc, cb) { parts.push(chunk); job.bytes += chunk.length; cb() } }),
+      )
+      // Put together a step at a time: one copy of 90 MB would hold the event loop for tens of ms.
+      const gz = Buffer.allocUnsafe(parts.reduce((n, part) => n + part.length, 0))
+      job.bytes += gz.length
+      let at = 0
+      let sinceTurn = 0
+      for (const part of parts) {
+        part.copy(gz, at)
+        at += part.length
+        sinceTurn += part.length
+        if (sinceTurn >= GZ_COPY_STEP_BYTES) { sinceTurn = 0; await new Promise<void>((resolve) => setImmediate(resolve)) }
+      }
+      return { id, version: info.version, commit: info.commit, target, gz, sha256: fileHash.digest('hex'), gzSha256: gzHash.digest('hex'), plainFile: file }
+    })
   }
 
   /** `others`: how many builds besides `keepId` stay (newest first). */

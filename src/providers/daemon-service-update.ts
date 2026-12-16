@@ -187,7 +187,8 @@ async function stageRemoteDaemonBinary(
       whole = { kind: 'gz', checksum: await sha256Of({ gz: bytes }), chunks: slices(bytes), build: unpackWhole, timeoutMs: 30_000 }
     }
     const tried = `${base}\0${expectedVersion}`
-    const delta = base && !deltaBuiltWrong.has(tried) ? await planHostDelta(io, base, gz) : null
+    // The gz's sum keys the plan every host with the same base shares (delta-plan-share.ts).
+    const delta = base && !deltaBuiltWrong.has(tried) ? await planHostDelta(io, base, gz, whole.checksum) : null
     if (delta) {
       try {
         return await sendAndBuild(delta, expectedVersion, io)
@@ -211,13 +212,13 @@ async function stageRemoteDaemonBinary(
  * runtime). Two builds of one Walnut share most blocks at the same offsets (2026-11-19,
  * home-pc: 415 of 625, so 33 MB of gz to send instead of 85 MB over a link of 30 KB/s).
  */
-async function planHostDelta(io: RemoteDaemonUpdateIo, base: string, gz: () => Buffer | Promise<Buffer>): Promise<StagePayload | null> {
+async function planHostDelta(io: RemoteDaemonUpdateIo, base: string, gz: () => Buffer | Promise<Buffer>, gzSha256: string): Promise<StagePayload | null> {
   // A JS daemon's service runs node or bun: nothing of a walnut file to share.
   // Quoted wherever it goes: a Mac's install root has spaces (Application Support/Open Walnut).
   if (!base.startsWith('/') || base.length > 1024 || /[\u0000-\u001f]/.test(base) || /(^|\/)(node|bun)$/.test(base)) return null
   // Pieces where the io writes cheap paced files (the host network's); WALNUT_DAEMON_PIECES=0: one gzip stream.
   const pieces = !!io.piece && process.env.WALNUT_DAEMON_PIECES !== '0'
-  const planned = await planDeltaAgainst((command, timeoutMs) => io.run(command, timeoutMs), base, gz, { pieces })
+  const planned = await planDeltaAgainst((command, timeoutMs) => io.run(command, timeoutMs), base, gz, { pieces, gzSha256 })
   if (!planned) return null
   const { plan, baseSize } = planned
   const payloadBytes = plan.pieces ? plan.pieces.reduce((n, p) => n + p.gz.length, 0) : plan.payload?.length ?? 0

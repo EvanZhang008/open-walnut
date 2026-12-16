@@ -58,29 +58,58 @@ export function pieceEnd(buf: Uint8Array, start: number, rules: PieceRules = PIE
   return final && start < buf.length ? buf.length : -1
 }
 
-/** Cuts a stream of bytes into pieces as they come: push() answers the pieces that ended, end() the rest. */
-export function createPieceCutter(rules: PieceRules = PIECE_RULES): { push(data: Buffer): Buffer[]; end(): Buffer[] } {
-  let held: Buffer = Buffer.alloc(0)
-  const cut = (final: boolean): Buffer[] => {
-    const out: Buffer[] = []
-    let start = 0
-    for (;;) {
-      const end = pieceEnd(held, start, rules, final)
-      if (end < 0) break
-      out.push(held.subarray(start, end))
-      start = end
-      if (start >= held.length) break
-    }
-    // The unfinished piece is copied out, so the pieces handed back never share its memory.
-    held = start >= held.length ? Buffer.alloc(0) : Buffer.from(held.subarray(start))
-    return out
+/**
+ * Cuts a stream of bytes into pieces as they come: push() answers the pieces that ended, end() the
+ * rest; the same cuts as pieceEnd over the whole stream, however the bytes arrive. The hash runs
+ * across pushes, so nothing is held but views of what was pushed: a piece within one push is a view
+ * of it, and only a piece that spans pushes is copied, once (`copied` hears its bytes). So the bytes
+ * pushed must never change afterwards (a stream's chunks and fresh buffers; never a reused buffer).
+ * 2026-12-16: the cutter joined what it held with each push and copied the unfinished piece out
+ * every time, a few copies of every changed byte of a daemon update.
+ */
+export function createPieceCutter(rules: PieceRules = PIECE_RULES, copied?: (bytes: number) => void): { push(data: Buffer): Buffer[]; end(): Buffer[] } {
+  const mask = rules.avgBytes - 1
+  const { minBytes, maxBytes } = rules
+  /** The unfinished piece: views of the pushed buffers, its length, and its hash so far. */
+  let parts: Buffer[] = []
+  let length = 0
+  let h = 0
+  const close = (): Buffer => {
+    let piece: Buffer
+    if (parts.length === 1) piece = parts[0]!
+    else { piece = Buffer.concat(parts, length); copied?.(length) }
+    parts = []
+    length = 0
+    h = 0
+    return piece
   }
   return {
     push(data) {
-      held = held.length ? Buffer.concat([held, data]) : data
-      return cut(false)
+      const out: Buffer[] = []
+      let from = 0
+      let i = 0
+      while (i < data.length) {
+        // The index of byte i in the unfinished piece.
+        const k = length + (i - from)
+        // Before minBytes no byte can end a piece (unless maxBytes comes first): skip to it.
+        if (k < minBytes && k + 1 < maxBytes) { i += Math.min(minBytes - k, maxBytes - 1 - k, data.length - i); continue }
+        let cut = k + 1 >= maxBytes
+        if (k >= minBytes) {
+          h = ((h << 1) + GEAR[data[i]!]!) >>> 0
+          if ((h & mask) === 0) cut = true
+        }
+        i++
+        if (cut) {
+          parts.push(data.subarray(from, i))
+          length += i - from
+          from = i
+          out.push(close())
+        }
+      }
+      if (from < data.length) { parts.push(data.subarray(from)); length += data.length - from }
+      return out
     },
-    end() { return cut(true) },
+    end() { return length > 0 ? [close()] : [] },
   }
 }
 

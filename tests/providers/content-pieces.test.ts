@@ -36,6 +36,27 @@ describe('content pieces', () => {
     expect(a.length).toBeLessThan(3_000_000 / PIECE_RULES.minBytes)
   })
 
+  it('the cutter cuts where pieceEnd cuts the whole stream, and copies only a piece that spans pushes, once', () => {
+    const whole: Buffer[] = []
+    for (let start = 0; start < data.length;) {
+      const end = pieceEnd(data, start, PIECE_RULES, true)
+      whole.push(data.subarray(start, end))
+      start = end
+    }
+    for (const step of [1_000, 7_777, 70_001, data.length]) {
+      let copied = 0
+      const c = createPieceCutter(PIECE_RULES, (n) => { copied += n })
+      const out: Buffer[] = []
+      for (let at = 0; at < data.length; at += step) out.push(...c.push(data.subarray(at, at + step)))
+      out.push(...c.end())
+      expect(out.map((p) => p.length)).toEqual(whole.map((p) => p.length))
+      expect(out.map(sha)).toEqual(whole.map(sha))
+      // 2026-12-16: every push joined what was held and copied the unfinished piece out again.
+      expect(copied).toBeLessThanOrEqual(data.length)
+      if (step === data.length) expect(copied).toBe(0)
+    }
+  })
+
   it('an insert changes only the pieces near it', () => {
     const at = 1_500_000
     const edited = Buffer.concat([data.subarray(0, at), Buffer.from('a few bytes the next commit added'), data.subarray(at)])
