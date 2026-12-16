@@ -125,6 +125,7 @@ const STOPS: Record<string, [Kind, string]> = {
   'subagentRunner.destroy': ['none', 'clears its maps; the subagents were detached (awaited) before'],
   'notesWatcherHandle.stop': ['none', 'the reindex writes notes-index.sqlite and search.sqlite (rebuildable)'],
   cancelNotesWarmup: ['none', 'the same index (rebuildable)'],
+  'searchV2StartWaiting.cancel': ['none', 'a timer of a search start waiting for the index lock; its start opens search.sqlite (rebuildable)'],
   uninstallLogErrorNotifications: ['none', 'a log subscriber'],
   'backupSchedulerHandle.stop': ['none', 'a backup in flight writes tmp/backup-staging, cache/backup-sqlite, local/backup and its destination, never leader data'],
   'keepAwakeHandle.stop': ['none', 'pmset; its release is awaited'],

@@ -105,7 +105,9 @@ export interface Writer {
   ): Promise<{ inserted: number }>;
   /** Re-tokenize doc_fts from the stored doc rows (tokenizer/FTS version bump
    *  path — no source re-read needed). Assumes doc_fts is freshly empty. */
-  reindexFtsFromDocs(): { reindexed: number };
+  /** `finish`: written in the last batch's transaction (the version stamps), so a stamp refused
+   *  for the lock never throws away a finished re-tokenize. */
+  reindexFtsFromDocs(finish?: () => void): { reindexed: number };
   /** Replace a doc's vectors (seq = array index). No-op, and false, when the
    *  doc vanished or its content hash is no longer `expectedHash` (the vectors
    *  were computed from text an upsert has since replaced; with `keys`, the key
@@ -416,17 +418,21 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
   ): Promise<{ inserted: number }> {
     // Set before the wipe and cleared after the last batch: an index that holds this marker is
     // half built, and hasDocs() reads it as empty (index.ts), so the next start builds it again.
-    db.exec(`
-      INSERT INTO meta(key, value) VALUES ('${REBUILD_PENDING_META}', '1')
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value;
-      DELETE FROM ident;
-      DELETE FROM doc_vec;
-      DELETE FROM vec_spare;
-      DELETE FROM replica_tag;
-      DELETE FROM doc;
-      DROP TABLE IF EXISTS doc_fts;
-    `);
-    db.exec(FTS_DDL);
+    // One transaction, through whenFree: refused at once while another connection holds the lock.
+    const wipe = db.transaction(() => {
+      db.exec(`
+        INSERT INTO meta(key, value) VALUES ('${REBUILD_PENDING_META}', '1')
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+        DELETE FROM ident;
+        DELETE FROM doc_vec;
+        DELETE FROM vec_spare;
+        DELETE FROM replica_tag;
+        DELETE FROM doc;
+        DROP TABLE IF EXISTS doc_fts;
+      `);
+      db.exec(FTS_DDL);
+    });
+    await whenFree(() => { wipe(); });
     changed(null);
     let inserted = 0;
     let batch: Doc[] = [];
@@ -532,23 +538,26 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
     return { complete: true };
   });
 
-  function reindexFtsFromDocs(): { reindexed: number } {
+  function reindexFtsFromDocs(finish?: () => void): { reindexed: number } {
     const rows = db.prepare(
       `SELECT id, title, summary, note, meta FROM doc ORDER BY id`,
     ).all() as Array<{ id: number; title: string; summary: string; note: string; meta: string }>;
     let reindexed = 0;
-    const insertBatch = db.transaction((items: typeof rows) => {
+    const insertBatch = db.transaction((items: typeof rows, last: boolean) => {
       for (const row of items) {
         insertFts.run(row.id, ...buildFtsColumns(row));
         reindexed++;
       }
+      if (last) finish?.();
     });
-    for (let i = 0; i < rows.length; i += REBUILD_BATCH) {
+    // At least one batch, so `finish` runs on an index with no docs too.
+    for (let i = 0; i === 0 || i < rows.length; i += REBUILD_BATCH) {
       const items = rows.slice(i, i + REBUILD_BATCH);
+      const last = i + REBUILD_BATCH >= rows.length;
       // At the open, synchronously (the index must be queryable when it returns): a batch refused
       // at BEGIN for another connection's lock waits a moment and goes again, as busy_timeout would.
       for (let tries = 1; ; tries++) {
-        try { insertBatch(items); break; } catch (err) { if (!isSqliteBusy(err) || tries >= LOCKED_TRIES) throw err; }
+        try { insertBatch(items, last); break; } catch (err) { if (!isSqliteBusy(err) || tries >= LOCKED_TRIES) throw err; }
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LOCKED_RETRY_MS);
       }
     }

@@ -20,6 +20,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readOffThread, type ReadQuery } from '../sqlite-read-worker.js';
+import { isSqliteBusy } from '../sqlite.js';
 import { writeWithoutWaiting, type SearchDb } from './db.js';
 import type { LogFn } from './index.js';
 import { editsOne, ftsQuote, TYPO_MIN_FIX_DF, TYPO_MIN_GAIN, TYPO_MIN_WORD, VOCAB_CHUNK, VOCAB_DDL, VOCAB_TABLE } from './query.js';
@@ -89,13 +90,20 @@ function noteFailure(db: SearchDb, key: string): void {
 let onSaveChunk: (() => void) | null = null;
 export function _onSaveChunkForTesting(fn: (() => void) | null): void { onSaveChunk = fn; }
 
-/** A rebuild changes the whole vocabulary: what spellingCorrections learned before means nothing. */
+/**
+ * A rebuild changes the whole vocabulary: what spellingCorrections learned before means nothing.
+ * Refused for another connection's lock it throws (the stored verdicts are still there), for the
+ * caller to call it again (SearchIndex.whenUnlocked); each call forgets what was learned meanwhile.
+ */
 export function forgetSpellingCorrections(db: SearchDb): void {
   generations.set(db, generationOf(db) + 1);
   failedAt.delete(db);
   storedFixCache.delete(db);
   ownCountCache.delete(db);
-  try { db.prepare('DELETE FROM spelling_fix').run(); } catch { /* an index without the table */ }
+  try { db.prepare('DELETE FROM spelling_fix').run(); } catch (err) {
+    if (isSqliteBusy(err)) throw err;
+    /* an index without the table */
+  }
 }
 
 /** The verdicts the index kept, still within their hour (older ones are dropped from it). */

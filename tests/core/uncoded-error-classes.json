@@ -204,6 +204,7 @@
   "Refusal",
   "Refused",
   "RefusedCallError",
+  "RefusedForLateIndexBuild",
   "RefusedWrite",
   "RelayMiss",
   "RemoteCommandError",

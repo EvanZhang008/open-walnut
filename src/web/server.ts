@@ -789,6 +789,8 @@ let terminalReaperHandle: { stop: () => void } | null = null
 let notesWatcherHandle: { stop: (opts?: { leaveToExit?: boolean }) => void } | null = null
 let cancelNotesWarmup: (() => void) | null = null
 let searchV2WiringHandle: { stop(): Promise<void> } | null = null
+/** A search wiring start that waits for the index's lock (startSearchV2WiringWhenUnlocked); cancelled at stop. */
+let searchV2StartWaiting: { cancel(): void } | null = null
 /** The git auto-commit loop; `ready`: the data repo was checked (ensureRepo, after the recovery) and is there. */
 interface GitAutoCommitHandle {
   /** `finalCommit: false` (a leader switch's stop): no last commit on the way out; the next leader commits what is left. */
@@ -4841,10 +4843,16 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     try {
       const wiring = await import('../core/search/wiring.js')
       if (wiring.isSearchV2Enabled()) {
-        searchV2WiringHandle = wiring.startSearchV2Wiring(bus, options.searchFirstPassDelayMs === undefined ? {} : { firstPassDelayMs: options.searchFirstPassDelayMs })
-        log.memory.info('search-v2 wiring started')
-        // A locked note's index wipe that did not finish before this start runs again (locked-note-residue.ts).
-        void import('../core/notes/locked-note-residue.js').then((m) => m.resumePendingWipe()).catch(() => undefined)
+        // Refused for another connection's lock (a version stamp of the open), it starts once the lock frees.
+        const waiting = wiring.startSearchV2WiringWhenUnlocked(bus, options.searchFirstPassDelayMs === undefined ? {} : { firstPassDelayMs: options.searchFirstPassDelayMs }, (started) => {
+          searchV2StartWaiting = null
+          searchV2WiringHandle = started
+          log.memory.info('search-v2 wiring started')
+          // A locked note's index wipe that did not finish before this start runs again (locked-note-residue.ts).
+          void import('../core/notes/locked-note-residue.js').then((m) => m.resumePendingWipe()).catch(() => undefined)
+        })
+        // Started at once (the usual case): nothing waits.
+        if (!searchV2WiringHandle) searchV2StartWaiting = waiting
       }
     } catch (err) {
       log.memory.warn('search-v2 startup failed', {
@@ -9227,6 +9235,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     (await import('./serve-launcher-beat.js')).serveLauncherLeaving(opts.reason ?? 'server stop')
   }, { budgetMs: 1_000 })
   await shutdownStep('process manager', () => inProcessStop, { budgetMs: IN_PROCESS_DAEMON_STOP_BUDGET_MS })
+  searchV2StartWaiting?.cancel()
+  searchV2StartWaiting = null
   if (searchV2WiringHandle) {
     const wiring = searchV2WiringHandle
     await shutdownStep('search index', () => wiring.stop(), { budgetMs: 2_500 })

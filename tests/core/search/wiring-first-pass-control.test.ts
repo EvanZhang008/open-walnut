@@ -75,9 +75,11 @@ function badCalls(src: string, fn: string, ok: (args: string) => boolean, clockC
   return out
 }
 
-/** The test calls of startSearchV2Wiring that leave its first pass to its wall clock. */
+/** The test calls of startSearchV2Wiring (or startSearchV2WiringWhenUnlocked, which calls it) that leave its first pass to its wall clock. */
 function uncontrolledStarts(src: string): number[] {
-  return badCalls(src, 'startSearchV2Wiring', DELAY_OK('firstPassDelayMs'), true)
+  return ['startSearchV2Wiring', 'startSearchV2WiringWhenUnlocked']
+    .flatMap((fn) => badCalls(src, fn, DELAY_OK('firstPassDelayMs'), true))
+    .sort((a, b) => a - b)
 }
 
 /** In a file that writes into the server's search or thread index directly, the startServer calls that leave its first pass to the clock. */
@@ -135,6 +137,8 @@ describe('the search wiring\'s first pass in tests', () => {
     expect(start('  wiring = startSearchV2Wiring(bus)')).toEqual([2])
     expect(start('  wiring = startSearchV2Wiring(bus, { firstPassDelayMs: 15_000 })')).toEqual([2])
     expect(start('  wiring = startSearchV2Wiring(bus, { firstPassDelayMs: null })')).toEqual([])
+    expect(start('  startSearchV2WiringWhenUnlocked(bus, {}, started)')).toEqual([2])
+    expect(start('  startSearchV2WiringWhenUnlocked(bus, { firstPassDelayMs: null }, started)')).toEqual([])
     expect(start('  wiring = startSearchV2Wiring(bus, { firstPassDelayMs: 0 })')).toEqual([])
     expect(start('  wiring = startSearchV2Wiring(bus, {\n    firstPassDelayMs: null,\n  })')).toEqual([])
     expect(start('  vi.useFakeTimers()\n  wiring = startSearchV2Wiring(bus)')).toEqual([])
@@ -164,7 +168,7 @@ describe('the search wiring\'s first pass in tests', () => {
       if (!/\.(test|spec)\.ts$/.test(f) || f.includes('node_modules') || rel === 'tests/core/search/wiring-first-pass-control.test.ts') continue
       const src = fs.readFileSync(path.join(root, f), 'utf8')
       const lines = src.split('\n')
-      if (src.includes('startSearchV2Wiring(')) for (const line of uncontrolledStarts(src)) bad.push(`${rel}:${line}: ${lines[line - 1]!.trim()}`)
+      if (/\bstartSearchV2Wiring(?:WhenUnlocked)?\(/.test(src)) for (const line of uncontrolledStarts(src)) bad.push(`${rel}:${line}: ${lines[line - 1]!.trim()}`)
       if (src.includes('startServer(')) for (const line of uncontrolledServers(src)) bad.push(`${rel}:${line}: ${lines[line - 1]!.trim()}`)
     }
     expect(bad, 'pass firstPassDelayMs (or searchFirstPassDelayMs to startServer) as null and run the pass where the test needs it, or 0, or start it on a test clock').toEqual([])

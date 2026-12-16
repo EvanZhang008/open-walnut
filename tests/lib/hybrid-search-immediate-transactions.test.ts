@@ -162,7 +162,8 @@ describe('a search index write while another connection holds the write lock', (
     }]), base);
     expect(index.beginBusyRefusals()).toBe(5);
     expect(state(index)).toEqual(before);
-    // A single statement still waits as the busy timeout says: only the BEGIN was capped.
+    // The connection's own busy timeout is back after each refusal (reads and the statements inside
+    // a transaction wait by it; a single write outside one is capped too: search-index-lock-window).
     expect(Number(index.db.pragma('busy_timeout', { simple: true }))).toBe(5000);
     await release(holder);
     holder = null;

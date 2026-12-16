@@ -375,9 +375,55 @@ export async function upsertSearchV2File(
     const [raw, stat] = await Promise.all([fsp.readFile(absPath, 'utf8'), fsp.stat(absPath)]);
     upsertDoc(index, markdownToDoc(kind, absPath, raw, stat.mtimeMs));
   } catch (err) {
-    // Refused at BEGIN for another connection's lock: the file is there, and the sweep writes it.
+    // Refused for another connection's lock: the file is there. During a late index build it is
+    // written again the moment the build ends, and this call settles with that write's outcome (a
+    // caller orders work on it: the locked note's residue wipe runs only once its stub is in, see
+    // locked-note-residue.ts); else it throws and the sweep writes it.
+    const built = isSqliteBusy(err) ? index.lateIndexBuild() : null;
+    if (built) {
+      await built;
+      // The index this call wrote to is gone (closed, a wiped home): the refusal stands.
+      if (handle !== index) throw err;
+      return upsertSearchV2File(kind, absPath);
+    }
     if (isSqliteBusy(err)) throw err;
     index.remove(kind, absPath);
+  }
+}
+
+/**
+ * A write refused for the lock while this index builds a late index (sqlite-late-index.ts: the
+ * build holds the write lock, about 10 s once per file on a large index) is taken again through
+ * `again` the moment the build ends. On a queue's backoff (1, 2, 4, 8 s) a task or session sync
+ * landed about 15 s late, read the sessions again each try and logged a warn each (a note saved
+ * meanwhile, upsertSearchV2File, waits for the build itself). True when it was taken so; false
+ * (another failure, or no build runs): the caller's own retry takes it.
+ */
+export function takeAgainAfterBuild(index: SearchIndex, err: unknown, again: () => void): boolean {
+  if (!isSqliteBusy(err)) return false;
+  const built = index.lateIndexBuild();
+  if (!built) return false;
+  void built.then(again);
+  return true;
+}
+
+/** A queue's sync refused for a late index build (syncOrAfterBuild): its queue tries again when the build ends. */
+export class RefusedForLateIndexBuild extends Error {
+  /** The queue's own retry, only should the build's end never come (retryAfterHint in incremental-queue.ts). */
+  readonly retryAfterMs = 30_000;
+  constructor(readonly refusal: unknown) {
+    super(`refused for the lock while the index builds a late index: ${refusal instanceof Error ? refusal.message : String(refusal)}`);
+    this.name = 'RefusedForLateIndexBuild';
+  }
+}
+
+/** `sync` for `queue`; refused during a late index build, the queue flushes once the build ends, not on its backoff. */
+export async function syncOrAfterBuild(index: SearchIndex, queue: () => IncrementalQueue, sync: () => Promise<void>): Promise<void> {
+  try {
+    await sync();
+  } catch (err) {
+    if (takeAgainAfterBuild(index, err, () => { void queue().flushNow(); })) throw new RefusedForLateIndexBuild(err);
+    throw err;
   }
 }
 
@@ -1031,6 +1077,52 @@ export function createPersonWordsCatchUp(index: SearchIndex): {
   };
 }
 
+/** A start refused for the index's lock goes again after this, doubling up to the second. */
+const START_RETRY_FIRST_MS = 1_000;
+const START_RETRY_MAX_MS = 30_000;
+
+/**
+ * startSearchV2Wiring, and while its open is refused for another connection's lock, again a moment
+ * later until it starts (`started` is given it). The index's connection does not wait for the
+ * lock (db.ts openSearchDb), and an open writes when a version changed (the stamps, a re-tokenize):
+ * refused once at boot, the server ran with no search until its next restart (review of
+ * 2026-12-16). Any other failure throws (the first try) or is logged (a later one), as before.
+ * `cancel` stops a start still waiting (the server stops first).
+ */
+export function startSearchV2WiringWhenUnlocked(
+  bus: EventBus,
+  opts: SearchV2WiringOptions,
+  started: (wiring: SearchV2Wiring) => void,
+  delays: { firstMs?: number; maxMs?: number } = {},
+): { cancel(): void } {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let cancelled = false;
+  let waitMs = delays.firstMs ?? START_RETRY_FIRST_MS;
+  const attempt = (first: boolean): void => {
+    timer = null;
+    if (cancelled) return;
+    let wiring: SearchV2Wiring;
+    try {
+      wiring = startSearchV2Wiring(bus, opts);
+    } catch (err) {
+      if (!isSqliteBusy(err)) {
+        if (first) throw err;
+        log.memory.warn('search-v2 startup failed', { error: err instanceof Error ? err.message : String(err) });
+        return;
+      }
+      if (first) log.memory.warn('search-v2 startup: the index is locked by another connection, it starts once the lock frees', { error: err instanceof Error ? err.message : String(err) });
+      timer = setTimeout(() => attempt(false), waitMs);
+      timer.unref?.();
+      waitMs = Math.min(waitMs * 2, delays.maxMs ?? START_RETRY_MAX_MS);
+      return;
+    }
+    if (!first) log.memory.info('search-v2 startup: started once the lock freed');
+    started(wiring);
+  };
+  attempt(true);
+  return { cancel: () => { cancelled = true; if (timer) clearTimeout(timer); timer = null; } };
+}
+
 /**
  * Subscribe incremental sync to the event bus and schedule backfill + sweeps.
  * Caller (server startup) checks isSearchV2Enabled() first.
@@ -1055,12 +1147,15 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
   if (resumed) vectorPass.restore(resumed);
 
   const personWords = createPersonWordsCatchUp(index);
+  // A sync refused during a late index build goes again when it ends, and logs nothing: the index
+  // logs its refusals (onBeginBusy, one line a minute).
   const taskQueue: IncrementalQueue = createIncrementalQueue({
     debounceMs: DEBOUNCE_MS,
-    dispatch: async (ids) => { await syncTasks(ids); personWords.synced(ids); },
-    onError: (err, retryInMs) => log.memory.warn('search-v2 task sync failed; retry scheduled', {
-      error: err instanceof Error ? err.message : String(err), retryInMs,
-    }),
+    dispatch: async (ids) => { await syncOrAfterBuild(index, () => taskQueue, () => syncTasks(ids)); personWords.synced(ids); },
+    onError: (err, retryInMs) => {
+      if (err instanceof RefusedForLateIndexBuild) return;
+      log.memory.warn('search-v2 task sync failed; retry scheduled', { error: err instanceof Error ? err.message : String(err), retryInMs });
+    },
   });
   // His words filed in a task's chat are in its document (serializers.ts taskToDoc).
   const requeue = (taskId: string) => taskQueue.enqueue(taskId, 'sync');
@@ -1078,10 +1173,11 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
     // The document's own time (its session's last change when it was synced): never later than
     // that sync, so a restart holds a session back no longer than one more sync would have.
     lastSyncedAt: (id) => index.getDoc('session', id)?.updatedAt,
-    dispatch: (ids) => syncSessions(ids),
-    onError: (err, retryInMs) => log.memory.warn('search-v2 session sync failed; retry scheduled', {
-      error: err instanceof Error ? err.message : String(err), retryInMs,
-    }),
+    dispatch: (ids) => syncOrAfterBuild(index, () => sessionQueue, () => syncSessions(ids)),
+    onError: (err, retryInMs) => {
+      if (err instanceof RefusedForLateIndexBuild) return;
+      log.memory.warn('search-v2 session sync failed; retry scheduled', { error: err instanceof Error ? err.message : String(err), retryInMs });
+    },
   });
 
   bus.subscribe('search-v2-task-sync', (event) => {

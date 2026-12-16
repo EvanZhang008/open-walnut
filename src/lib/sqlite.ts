@@ -103,7 +103,13 @@ export interface Options {
    * the event loop whose writes may fail and come again later (a rebuildable index): with
    * immediateTransactions, a transaction that meets another connection's lock fails at BEGIN,
    * having read and written nothing, instead of holding the loop for the busy timeout.
-   * Unset: BEGIN waits as any statement does.
+   * Every statement SQLite says may write (sqlite3_stmt_readonly false: a write in any form, DDL,
+   * a pragma that writes, BEGIN IMMEDIATE; an exec of several statements too) is capped the same
+   * wherever it could wait for the lock: outside a transaction, and inside one that does not hold
+   * it yet (deferred, a raw BEGIN or SAVEPOINT). A single meta write during another connection's
+   * 10 s index build held the loop the whole 5 s busy timeout, then failed (review of 2026-12-16).
+   * Reads, and the statements of an IMMEDIATE transaction, wait as before. Unset: BEGIN waits as
+   * any statement does.
    */
   beginBusyTimeoutMs?: number
   /** Told each time a BEGIN under beginBusyTimeoutMs was refused for the lock (it then throws as before). */
@@ -179,6 +185,8 @@ interface BunStatement {
   finalize(): void
   columnNames: string[]
   paramsCount: number
+  /** sqlite3_stmt_readonly: the statement does not write the file (bun 1.4.4 has it). */
+  readonly readonly: boolean
   toString(): string
 }
 
@@ -443,12 +451,25 @@ class SqliteStatement implements Statement {
   private mode: 'object' | 'pluck' | 'raw' = 'object'
   /** A write statement: it takes the write lock (the ledger samples its CPU and context switches). */
   private readonly writes: boolean
+  /**
+   * On a connection with beginBusyTimeoutMs only: SQLite says the statement may write the file
+   * (sqlite3_stmt_readonly is false: a write in any form, DDL, a pragma that writes, BEGIN
+   * IMMEDIATE), so it is capped as a BEGIN wherever it could wait for the lock (capWrite). False
+   * on every other connection, which never reads the flag.
+   */
+  private readonly locks: boolean
   constructor(private readonly stmt: BunStatement, readonly source: string, private readonly owner: SqliteDatabase) {
     this.writes = WRITE_STATEMENT.test(source)
+    this.locks = owner.capsOwnTransactions && !stmt.readonly
   }
 
   get reader(): boolean {
     return this.stmt.columnNames.length > 0
+  }
+
+  /** `call`, capped as a BEGIN when this statement may write where it could wait for the lock. */
+  private step<T>(call: () => T): T {
+    return this.locks ? this.owner.capWrite(call) : call()
   }
 
   /** sqlite3_bind_parameter_count: the highest parameter index SQLite compiled. */
@@ -462,11 +483,11 @@ class SqliteStatement implements Statement {
   }
 
   run(...params: unknown[]): RunResult {
-    return timed(this.source, this.writes, this.owner.name, () => this.live().run(...bindArgs(params)))
+    return timed(this.source, this.writes, this.owner.name, () => this.step(() => this.live().run(...bindArgs(params))))
   }
 
   get(...params: unknown[]): unknown {
-    const row = timed(this.source, this.writes, this.owner.name, () => this.getNow(params))
+    const row = timed(this.source, this.writes, this.owner.name, () => this.step(() => this.getNow(params)))
     if (row !== undefined && callObserver?.rows) noteRows(this.source, this.owner.name, [row])
     return row
   }
@@ -480,7 +501,7 @@ class SqliteStatement implements Statement {
   }
 
   all(...params: unknown[]): unknown[] {
-    const rows = timed(this.source, this.writes, this.owner.name, () => this.allNow(params))
+    const rows = timed(this.source, this.writes, this.owner.name, () => this.step(() => this.allNow(params)))
     noteRows(this.source, this.owner.name, rows)
     return rows
   }
@@ -498,6 +519,12 @@ class SqliteStatement implements Statement {
 
   *iterate(...params: unknown[]): IterableIterator<unknown> {
     const stmt = this.live()
+    // A write's rows (RETURNING), on a connection that caps it: read at once, under the cap (step),
+    // as all() does.
+    if (this.locks) {
+      for (const v of this.all(...params)) yield v
+      return
+    }
     if (this.mode === 'object') {
       // Each step is a call of its own for the ledger (timed), as a get() is: the rows it reads to
       // reach the next one are the loop's time, and an untimed iterate would escape every budget.
@@ -872,8 +899,61 @@ class SqliteDatabase {
   }
 
   exec(source: string): this {
-    timed(source, true, this.name, () => this.handle().exec(source))
+    const run = () => this.handle().exec(source)
+    timed(source, true, this.name, () => (this.execMayWrite(source) ? this.capWrite(run) : run()))
     return this
+  }
+
+  /**
+   * Whether an exec of `source` is capped (capWrite): on a connection that caps, a single statement
+   * that SQLite says may write, and any source of several statements (each is not looked at; set
+   * the busy timeout with pragma(), which an exec under the cap would undo).
+   */
+  private execMayWrite(source: string): boolean {
+    if (!this.capsOwnTransactions) return false
+    try { checkOneStatement(source) } catch { return true }
+    const stmt = this.handle().prepare(source)
+    try { return !stmt.readonly } finally { stmt.finalize() }
+  }
+
+  /** Options.beginBusyTimeoutMs is set: a statement that may write is capped wherever it could wait (capWrite). */
+  get capsOwnTransactions(): boolean {
+    return this.beginBusyTimeoutMs !== undefined
+  }
+
+  /** An outermost transaction of this wrapper begun IMMEDIATE or EXCLUSIVE runs: the connection holds the write lock. */
+  private lockHeld = false
+
+  /** The connection's busy timeout now (writeWithoutWaiting-style callers lower it for a moment). */
+  private busyTimeoutNow(handle: BunDatabase): number {
+    const read = handle.prepare('PRAGMA busy_timeout')
+    try { return Number((read.values()[0] ?? [this.busyTimeout])[0]) } finally { read.finalize() }
+  }
+
+  /**
+   * `call`, a statement that may write. Where it could wait for the lock, it is capped as an
+   * outermost BEGIN under beginBusyTimeoutMs (it waits no longer, and a refusal is told to
+   * onBeginBusy): outside a transaction, where it is a transaction of its own, and inside one that
+   * does not hold the lock yet (deferred, or begun by a raw BEGIN or SAVEPOINT). Inside this
+   * wrapper's IMMEDIATE or EXCLUSIVE transaction the lock is held: as it is.
+   */
+  capWrite<T>(call: () => T): T {
+    const cap = this.beginBusyTimeoutMs
+    if (cap === undefined) return call()
+    const handle = this.handle()
+    if (handle.inTransaction && this.lockHeld) return call()
+    const now = this.busyTimeoutNow(handle)
+    // Already shorter (writeWithoutWaiting): left as it is, and not counted, as a transaction's BEGIN.
+    if (now <= cap) return call()
+    handle.exec(`PRAGMA busy_timeout = ${cap}`)
+    try {
+      return call()
+    } catch (err) {
+      if (isSqliteBusy(err)) { try { this.onBeginBusy?.() } catch { /* a counter never changes the result */ } }
+      throw err
+    } finally {
+      handle.exec(`PRAGMA busy_timeout = ${now}`)
+    }
   }
 
   pragma(source: string, options: PragmaOptions = {}): unknown {
@@ -893,12 +973,15 @@ class SqliteDatabase {
     const stmt = handle.prepare(`PRAGMA ${source}`)
     let result: unknown
     try {
-      if (options.simple) {
-        const first = stmt.values()[0]
-        result = first ? asBuffer(first[0]) : undefined
-      } else {
-        result = stmt.all().map(fixRow)
+      const read = (): unknown => {
+        if (options.simple) {
+          const first = stmt.values()[0]
+          return first ? asBuffer(first[0]) : undefined
+        }
+        return stmt.all().map(fixRow)
       }
+      // A pragma that writes (user_version = n, optimize, a checkpoint) is capped as any write.
+      result = this.capsOwnTransactions && !stmt.readonly ? this.capWrite(read) : read()
     } finally {
       stmt.finalize()
     }
@@ -947,15 +1030,25 @@ class SqliteDatabase {
       restore = null
       setBusy(was)
     }
-    const body = ((...args: Parameters<F>) => { putBack(); return fn(...args) }) as unknown as F
+    // Set by an outermost IMMEDIATE or EXCLUSIVE run once its BEGIN went through (lockHeld).
+    let holds = false
+    const body = ((...args: Parameters<F>) => { putBack(); if (holds) this.lockHeld = true; return fn(...args) }) as unknown as F
     const tx = this.handle().transaction(refusePromise(body)) as unknown as Transaction<F>
+    const outermost = (run: (...args: Parameters<F>) => ReturnType<F>, takesLock: boolean) => (...args: Parameters<F>): ReturnType<F> => {
+      if (this.handle().inTransaction) return run(...args)
+      holds = takesLock
+      try {
+        return run(...args)
+      } finally {
+        holds = false
+        this.lockHeld = false
+      }
+    }
     const capped = (run: (...args: Parameters<F>) => ReturnType<F>) => (...args: Parameters<F>): ReturnType<F> => {
       const cap = this.beginBusyTimeoutMs
       const handle = this.handle()
       if (cap === undefined || handle.inTransaction) return run(...args)
-      const read = handle.prepare('PRAGMA busy_timeout')
-      let now: number
-      try { now = Number((read.values()[0] ?? [this.busyTimeout])[0]) } finally { read.finalize() }
+      const now = this.busyTimeoutNow(handle)
       // Already shorter (writeWithoutWaiting): left as it is.
       if (now <= cap) return run(...args)
       restore = now
@@ -971,14 +1064,14 @@ class SqliteDatabase {
       }
     }
     // The whole transaction, BEGIN to COMMIT (a commit can run a WAL checkpoint), as one call.
-    const each = (run: (...args: Parameters<F>) => ReturnType<F>) => {
-      const inner = capped(run)
+    const each = (run: (...args: Parameters<F>) => ReturnType<F>, takesLock: boolean) => {
+      const inner = outermost(capped(run), takesLock)
       return (...args: Parameters<F>): ReturnType<F> => timed('transaction', true, this.name, () => inner(...args))
     }
-    return Object.assign(each(this.immediateTransactions ? tx.immediate : tx), {
-      deferred: each(tx.deferred),
-      immediate: each(tx.immediate),
-      exclusive: each(tx.exclusive),
+    return Object.assign(each(this.immediateTransactions ? tx.immediate : tx, this.immediateTransactions), {
+      deferred: each(tx.deferred, false),
+      immediate: each(tx.immediate, true),
+      exclusive: each(tx.exclusive, true),
     }) as Transaction<F>
   }
 

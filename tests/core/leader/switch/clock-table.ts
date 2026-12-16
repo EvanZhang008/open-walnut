@@ -471,7 +471,10 @@ export const REARMING: Record<string, Clock[]> = {
   'src/core/event-loop-monitor.ts': [['none', 'Event-loop lateness probe; writes only logs and stall profiles under LOG_DIR (machine-local).']],
   'src/core/notes-indexer.ts': [['stopped', 'Debounced note reconcile (index rows, and an id back-write to a note file); notesWatcherHandle.stop() calls stopNotesIndexer(), which clears it.', 'notesWatcherHandle.stop(']],
   'src/core/audio-capture.ts': [['stopped', 'Chunk timer that saves recording chunks to tmp/recordings; it returns when not recording, and stopServer awaits audioCaptureService.stop().', 'audioCaptureService.stop()']],
-  'src/core/search/wiring.ts': [['none', 'Vector backfill batches into search.sqlite, a rebuildable index (also stopped through wiring.stop()).']],
+  'src/core/search/wiring.ts': [
+    ['none', 'startSearchV2WiringWhenUnlocked: a start refused for search.sqlite\'s lock tries again (1 s doubling to 30 s) until it opens the index (rebuildable) and starts the wiring; stopServer cancels a start still waiting.'],
+    ['none', 'Vector backfill batches into search.sqlite, a rebuildable index (also stopped through wiring.stop()).'],
+  ],
   'src/core/session-projection.ts': [['stopped', 'Debounced export of the session projection and transcripts (rebuildable copies); sessionProjectionHandle.stop() clears it; one more run can follow an in-flight export.', 'sessionProjectionHandle.stop()']],
   'src/binary/service-lead-ready.ts': [['not-server', 'Launcher-side watch of the service\'s ready mark; it runs in the service launcher, not in the leader\'s web server.']],
   'src/integrations/git-maintenance.ts': [['stopped', 'Daily git gc and maintenance tick on the data repo; stopWritersForSwitch calls gitMaintenanceHandle?.stop() and waits for the git children.', 'gitMaintenanceHandle?.stop()']],

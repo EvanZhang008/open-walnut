@@ -101,10 +101,10 @@ export const ZERO_VEC_SQL = 'vec = zeroblob(length(vec))';
  * which the planner still takes through ident_doc, so it names this one (identDocFieldHint).
  *
  * Its build (sqlite-late-index.ts) holds the write lock about 10 s once per file on that index (2 M
- * ident rows; 9 to 14 s with the open and a checkpoint, clouddev 2026-12-15): the loop's write
- * transactions are refused at BEGIN meanwhile and go again later, so the search lags that long once;
- * a single statement outside a transaction waits the connection's busy timeout. It adds 110 MB there
- * (3.4%).
+ * ident rows; 9 to 14 s with the open and a checkpoint, clouddev 2026-12-15). No write on this
+ * connection waits for it: a transaction is refused at BEGIN and a single statement as it starts
+ * (openSearchDb), and each caller takes its write again (SearchIndex.whenUnlocked, writeHostMeta,
+ * lateIndexBuild), so the search lags that long once. It adds 110 MB there (3.4%).
  *
  * It makes ident_doc redundant, but ident_doc stays: an older build's open runs CREATE INDEX IF NOT
  * EXISTS ident_doc (the schema below), and on a file without it that would build it over the whole
@@ -247,12 +247,20 @@ export function getMeta(db: SearchDb, key: string): string | undefined {
   return row?.value;
 }
 
+/**
+ * Store `value` under `key`, writing only when it differs from what is stored: a write takes the
+ * lock even when it changes nothing, and each open stamps its versions here (openSearchDb), so a
+ * second open while another connection holds the lock would be refused for writing what is there.
+ */
 export function setMeta(db: SearchDb, key: string, value: string): void {
+  if (getMeta(db, key) === value) return;
   db.prepare(`INSERT INTO meta(key, value) VALUES (?, ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(key, value);
 }
 
+/** Remove `key`, writing only when it is there (setMeta). */
 export function deleteMeta(db: SearchDb, key: string): void {
+  if (getMeta(db, key) === undefined) return;
   db.prepare(`DELETE FROM meta WHERE key = ?`).run(key);
 }
 
@@ -317,11 +325,25 @@ export function openSearchDb(options: OpenOptions): OpenResult {
   // written nothing, and its caller's retry takes it again later. It does not wait: these writes
   // run on the server's event loop, and the index is rebuildable, so a write put off costs a few
   // seconds of staleness where a wait would cost the loop up to the 5 s busy timeout.
+  // A single statement that writes, outside a transaction, is refused the same way as it starts (a
+  // meta write waited the whole busy timeout during a late index build, then failed: review of
+  // 2026-12-16). The busy timeout below is then for reads, and statements inside a transaction.
   const db = new Database(options.dbPath, {
     immediateTransactions: true,
     beginBusyTimeoutMs: SEARCH_BEGIN_WAIT_MS,
     ...(options.onBeginBusy ? { onBeginBusy: options.onBeginBusy } : {}),
   });
+  // An open that fails (a write of its own refused for another connection's lock: the caller opens
+  // again later, wiring.ts startSearchV2WiringWhenUnlocked) leaves no connection behind.
+  try {
+    return openedSearchDb(db, options);
+  } catch (err) {
+    try { db.close(); } catch { /* already unusable */ }
+    throw err;
+  }
+}
+
+function openedSearchDb(db: SearchDb, options: OpenOptions): OpenResult {
   db.pragma('journal_mode = WAL');
   db.pragma('synchronous = NORMAL');
   db.pragma('foreign_keys = ON');

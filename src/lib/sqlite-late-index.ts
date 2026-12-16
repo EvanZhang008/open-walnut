@@ -11,9 +11,11 @@
  * That build is still the sort and the write of the whole index: 0.2 s for the search index's
  * first late index above (2026-11-25), about 10 s for ident_doc_field on a 3.2 GB index with 2 M ident rows
  * (clouddev, 2026-12-15). A write on another connection meanwhile waits for the lock as long as
- * that connection's busy timeout says, on its own thread, and then fails; the search index's
- * connection refuses a transaction at BEGIN instead (beginBusyTimeoutMs in sqlite.ts), and its
- * callers take the write again later, once per file.
+ * that connection's busy timeout says, on its own thread, and then fails. The search index's
+ * connection waits not at all, for a transaction's BEGIN and for a single statement
+ * (beginBusyTimeoutMs in sqlite.ts): its callers take the write again, at the latest once the
+ * build ends (lateIndexBuild), so it lands that much later, once per file. A store without that
+ * cap holds its thread up to its busy timeout.
  * An empty table (a new database, a test) gets it at once, which costs nothing.
  *
  * A reader never depends on one being there: the planner takes an index when it exists, and a
@@ -168,6 +170,16 @@ function runPending(entry: Pending, busyTimeout: number): Promise<string[]> {
   if (entry.timer) { clearTimeout(entry.timer); entry.timer = null }
   entry.run ??= buildOffThread(entry.file, entry.indexes, busyTimeout, entry.report).finally(() => { pending.delete(entry.file) })
   return entry.run
+}
+
+/**
+ * The build of `file`'s late indexes while it runs (it holds the write lock for its CREATE INDEX),
+ * settled when it ends, built or not; null when none runs (one only waiting for its timer holds
+ * nothing). A write refused meanwhile can go again the moment it ends.
+ */
+export function lateIndexBuild(file: string): Promise<void> | null {
+  const run = pending.get(file)?.run
+  return run ? run.then(() => undefined) : null
 }
 
 /** Tests: build every index still waiting now, and wait for it. */

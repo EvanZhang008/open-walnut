@@ -68,6 +68,7 @@ import { forgetSpellingCorrections, spellingCorrections } from './stored-typos.j
 import { keptReader, readFallback, ReaderClosedError } from '../sqlite-read-worker.js';
 import { searchReader as createSearchReader, SearchWorkerError } from './search-reader.js';
 import { isSqliteBusy } from '../sqlite.js';
+import { lateIndexBuild } from '../sqlite-late-index.js';
 import { createEmbedder, embedFailureKind, RESCORE_BUDGET_MS, type Embedder, type RescoreStats } from './embedder.js';
 import { readMaxCosines } from './doc-vec-cosine.js';
 import { borrowedEmbedder, embedderLoanOf, registerEmbedderLoan } from './borrowed-embedder.js';
@@ -396,7 +397,10 @@ export interface SearchIndex {
    *  the index file, so it goes wherever the file goes; a version gate that
    *  empties the index keeps it, so a reader checks it against hasDocs(). */
   readHostMeta(key: string): string | null;
-  /** Store (or with null, delete) a host-owned meta entry. */
+  /** Store (or with null, delete) a host-owned meta entry. It never waits for the lock: refused
+   *  for another connection's lock, it is held in memory (readHostMeta reads it) and written once
+   *  the lock frees. A process that stops first loses it (createSearchIndex heldMeta says what that
+   *  costs). */
   writeHostMeta(key: string, value: string | null): void;
   optimize(): void;
   close(): void;
@@ -428,6 +432,10 @@ export interface SearchIndex {
    *  again a moment later off the loop, until it goes through; it throws what `write` threw for
    *  any other failure, or once the index is closed. */
   whenUnlocked<T>(write: () => T): Promise<T>;
+  /** While this file's late indexes are built (sqlite-late-index.ts: the build holds the write
+   *  lock, about 10 s once per file on a large index), settled when the build ends; else null. A
+   *  write refused meanwhile can go again then, not on its caller's backoff. */
+  lateIndexBuild(): Promise<void> | null;
   /** The semantic lane's model for a caller's own short texts, not docs of the index, on its
    *  workers ONLY while they already run: neither call ever starts one (a model copy is about
    *  2 GB). `running()` says which lane runs now; `query` answers a vector within `deadlineMs`
@@ -576,8 +584,15 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
     // Tokenizer/FTS layout bump: doc rows survived, re-tokenize them locally.
     // Synchronous by design — an open index must be queryable-consistent.
     // (~0.5ms/doc; on a huge corpus open the index off the hot path.)
-    const { reindexed } = writer.reindexFtsFromDocs();
-    stampFtsVersions(db, TOKENIZER_VERSION);
+    // The stamps go in its last batch. Failed (the lock, past the batches' own wait), the open
+    // leaves no connection behind and throws; the next open re-tokenizes.
+    let reindexed: number;
+    try {
+      ({ reindexed } = writer.reindexFtsFromDocs(() => stampFtsVersions(db, TOKENIZER_VERSION)));
+    } catch (err) {
+      try { db.close(); } catch { /* already unusable */ }
+      throw err;
+    }
     log('info', 'hybrid-search: re-tokenized FTS from stored docs', { reindexed });
   }
 
@@ -616,6 +631,48 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       const waitMs = Date.now() - since < WRITE_RETRY_SLOW_AFTER_MS ? WRITE_RETRY_MS : WRITE_RETRY_SLOW_MS;
       await new Promise((resolve) => setTimeout(resolve, waitMs));
     }
+  };
+  /**
+   * Host meta writes refused for another connection's lock (writeHostMeta): the latest value of
+   * each meta key (null: delete it), written in one transaction once the lock frees. In memory
+   * only: a process that stops while one is held loses it. That happens only when a stop meets
+   * the lock, in practice a late index build (about 10 s once per index file), and the two keys
+   * written outside a transaction then cost work, never a doc: without the vector pass's floor
+   * (wiring.ts saveVectorPassSnapshot) the next start walks every doc for missing vectors once;
+   * without his words' catch-up record (wiring.ts PERSON_WORDS_SEEN_META_KEY) it requeues the tasks
+   * whose words changed since the record before. A file kept beside the index for them was
+   * dropped: it sat in the data home, where git sync commits it, and a stale one wrote an older
+   * value over a newer one (review of 2026-12-16).
+   */
+  const heldMeta = new Map<string, string | null>();
+  let heldFlushing = false;
+  const writeMetaRow = (key: string, value: string | null): void => {
+    if (value === null) deleteMeta(db, key);
+    else setMeta(db, key, value);
+  };
+  const flushHeldMeta = (): void => {
+    if (heldMeta.size === 0) return;
+    const writes = [...heldMeta];
+    db.transaction(() => { for (const [key, value] of writes) writeMetaRow(key, value); })();
+    for (const [key, value] of writes) if (heldMeta.get(key) === value) heldMeta.delete(key);
+  };
+  /** One flush at a time, until nothing is held: a write held while it ran (between its last write
+   *  and its end) is taken by the same flush, never left waiting for the next hold. */
+  const flushHeldMetaWhenUnlocked = async (): Promise<void> => {
+    if (heldFlushing) return;
+    heldFlushing = true;
+    try {
+      while (heldMeta.size > 0 && !closed) await whenUnlocked(flushHeldMeta);
+    } catch (err) {
+      // Closed, or a failure of the write itself: what is held stays held until the next hold.
+      if (!closed) log('warn', 'hybrid-search: host meta writes held for the lock failed', { dbPath: options.dbPath, error: err instanceof Error ? err.message : String(err) });
+    } finally {
+      heldFlushing = false;
+    }
+  };
+  const holdMeta = (key: string, value: string | null): void => {
+    heldMeta.set(key, value);
+    void flushHeldMetaWhenUnlocked();
   };
   /** stopEmbedder() was called (the host is shutting down): the workers are
    *  gone for good, which is no doc's fault. */
@@ -1275,24 +1332,38 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
     },
     rebuildAll: async (docs) => {
       const result = await writer.rebuildAll(docs, whenUnlocked);
-      forgetSpellingCorrections(db);
-      optimizeIndex(db);
+      // Each a write outside a transaction, refused at once while another connection holds the lock.
+      await whenUnlocked(() => forgetSpellingCorrections(db));
+      await whenUnlocked(() => optimizeIndex(db));
       return result;
     },
     stats: () => collectStats(db),
     docCounts: () => countDocs(db),
     // A rebuild that stopped halfway (writer.ts rebuildAll) is no index yet: the next start builds it.
     hasDocs: () => hasAnyDoc(db) && getMeta(db, REBUILD_PENDING_META) === undefined,
-    readHostMeta: (key) => getMeta(db, hostMetaKey(key)) ?? null,
+    readHostMeta: (key) => {
+      const k = hostMetaKey(key);
+      return heldMeta.has(k) ? heldMeta.get(k) ?? null : getMeta(db, k) ?? null;
+    },
     writeHostMeta: (key, value) => {
-      if (value === null) deleteMeta(db, hostMetaKey(key));
-      else setMeta(db, hostMetaKey(key), value);
+      const k = hostMetaKey(key);
+      try {
+        writeMetaRow(k, value);
+      } catch (err) {
+        // Inside the caller's transaction the lock is held: a failure there is the caller's.
+        if (!isSqliteBusy(err) || db.inTransaction) throw err;
+        holdMeta(k, value);
+        return;
+      }
+      // Written: a value held for the key before is older.
+      heldMeta.delete(k);
     },
     optimize: () => optimizeIndex(db),
     stopEmbedder: async () => { embedderStopped = true; await embedder?.dispose(); },
     rescoreStats: () => embedder?.rescoreStats?.() ?? null,
     beginBusyRefusals: () => beginBusy,
     whenUnlocked,
+    lateIndexBuild: () => (closed || options.dbPath === ':memory:' ? null : lateIndexBuild(options.dbPath)),
     suspendEmbedder: async () => { await embedder?.suspend(); },
     releasePassageWorker: async () => (embedder ? embedder.releasePassageWorker() : false),
     resumeEmbedder: () => { embedder?.resume(); },

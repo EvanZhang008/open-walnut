@@ -263,7 +263,7 @@ export const WAKE_REARMING: Record<string, Wake[]> = {
   'src/core/event-loop-monitor.ts': [['light', 'the probe re-arming itself: in-memory metrics and a log line']],
   'src/core/notes-indexer.ts': [UNREAD],
   'src/core/audio-capture.ts': [UNREAD],
-  'src/core/search/wiring.ts': [UNREAD],
+  'src/core/search/wiring.ts': [['light', 'the search start waiting for the index lock (at boot only, until it opens): each try is one open, refused at once while the lock is held, and the try that gets through is the boot\'s own start'], UNREAD],
   'src/core/session-projection.ts': [UNREAD],
   'src/integrations/git-maintenance.ts': [UNREAD],
 }
