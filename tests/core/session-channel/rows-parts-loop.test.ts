@@ -40,13 +40,33 @@ vi.mock('../../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader()
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { _resetServerRoleForTesting } from '../../../src/core/server-role.js'
 import { LOOP_SQLITE_BUDGET_MS } from '../../../src/core/sqlite-loop-budget.js'
-import { fillHostReplicaSessions, REPLICA_HOST, rng, size, text } from '../../helpers/real-size-home.js'
+import { CJK_WORDS, fillHostReplicaSessions, REPLICA_HOST, rng, size, text } from '../../helpers/real-size-home.js'
 import { threadCpuIsPrecise, threadCpuMs } from '../../helpers/thread-cpu.js'
 import type { SessionRecord } from '../../../src/core/types.js'
 
 const ENV = ['WALNUT_ROLE', 'WALNUT_HOST_KEY'] as const
 const savedEnv = Object.fromEntries(ENV.map((k) => [k, process.env[k]]))
 const PROMPT_CHARS = 20_000
+/**
+ * Three rows in ten have a prompt a third of whose words are Chinese (made up, real-size-home.ts
+ * CJK_WORDS), as a user who writes Chinese has: an estimate, not counted on a real home. Such a
+ * row's JSON is 16-bit text to encode, where all English made each part's send 0.3 to 0.5 ms
+ * lighter than one with Chinese (2026-12-16, restart/c100-encode.log).
+ */
+const CJK_ROWS = 0.3
+const CJK_WORD_SHARE = 1 / 3
+/**
+ * A row's spawn prompt, as before (the busy dev host's sizes, from `r`), and in CJK_ROWS of the rows
+ * a third of its words Chinese, cut to the same UTF-8 bytes: the rows' sizes and every draw of `r`
+ * stay what they were, so only the text's kind changes. `rc` draws the Chinese.
+ */
+function promptOf(r: () => number, rc: () => number): string {
+  const t = text(r, size(r, PROMPT_CHARS))
+  if (rc() >= CJK_ROWS) return t
+  let mixed = t.split(' ').map((w) => (rc() < CJK_WORD_SHARE ? CJK_WORDS[Math.floor(rc() * CJK_WORDS.length)]! : w)).join(' ')
+  while (Buffer.byteLength(mixed) > t.length) mixed = mixed.slice(0, Math.floor((mixed.length * t.length) / Buffer.byteLength(mixed)))
+  return mixed
+}
 const WALNUT = 'w1'
 const FAR_SIDE = path.resolve(__dirname, '../../helpers/rows-parts-far-side.ts')
 
@@ -182,10 +202,11 @@ beforeAll(async () => {
   const sdb = await import('../../../src/core/session-db.js')
   const { getSessionByClaudeIdSync, _dropSessionStoreCacheForTesting } = await import('../../../src/core/session-tracker.js')
   const r = rng(73)
+  const rc = rng(97)
   for (let b = 0; b < judged.length; b += 100) {
     const rows = judged.slice(b, b + 100).map((sid) => getSessionByClaudeIdSync(sid)!)
     sdb._asCopyWriterForTesting((handle) => {
-      for (const row of rows) sdb.putSessionRow(handle, row, { appliedAppendSystemPrompt: text(r, size(r, PROMPT_CHARS)) })
+      for (const row of rows) sdb.putSessionRow(handle, row, { appliedAppendSystemPrompt: promptOf(r, rc) })
     })
   }
   _dropSessionStoreCacheForTesting()

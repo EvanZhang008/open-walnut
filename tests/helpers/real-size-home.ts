@@ -63,6 +63,16 @@ const WORDS = ('the session reads the task and writes a plan then runs tests on 
   + 'of the change it made to the code review build server worker loop index query write read commit lock queue '
   + 'leader replica design memory note search budget page cache disk file thread reply status project folder').split(' ')
 
+/**
+ * Made-up CJK words (as escapes): the words a user who writes Chinese puts in a prompt or a title.
+ * A text with them holds characters past Latin-1, as a real host's rows do: such a string is 16-bit
+ * in the engine and 3 bytes a character in UTF-8, where an English one is 8-bit and 1 byte.
+ */
+export const CJK_WORDS = [
+  '\u4efb\u52a1', '\u8ba1\u5212', '\u6d4b\u8bd5', '\u4ee3\u7801', '\u5ba1\u67e5', '\u670d\u52a1\u5668',
+  '\u4f1a\u8bdd', '\u5185\u5b58', '\u7b14\u8bb0', '\u641c\u7d22', '\u9875\u9762', '\u8fdb\u5ea6',
+]
+
 export function text(r: () => number, chars: number): string {
   let out = ''
   while (out.length < chars) out += WORDS[Math.floor(r() * WORDS.length)] + (r() < 0.1 ? '.\n' : ' ')
