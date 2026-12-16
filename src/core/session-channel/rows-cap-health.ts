@@ -24,7 +24,7 @@ function itemOf(over: RowsOverCap): NewNotification {
     severity: 'warning',
     title: `This host's sessions cannot reach ${who}`,
     body: over.sessionId !== undefined
-      ? `One session's row on this host, ${over.sessionId}, is ${mb(over.bytes)}, past the ${mb(over.capBytes)} ${who} takes in one frame. No build sends a row in pieces, so ${who}'s copy of this host's sessions does not move until that row is smaller. The next try is in ${Math.round(over.holdMs / 1000)} s.`
+      ? `One session's row on this host, ${over.sessionId}, is ${mb(over.bytes)}, past the ${mb(over.capBytes)} ${who} takes in one frame. No build sends a row in pieces, so ${who}'s copy of this host's sessions does not move while that row is there. Delete that session in Walnut: the host removes its row at the next link, and the rest of its sessions go at the try after it. The next try is in ${Math.round(over.holdMs / 1000)} s.`
       : `This host's ${over.rows} sessions make ${mb(over.bytes)}, past the ${mb(over.capBytes)} ${who} takes in one frame, and it runs an older build that does not take them in parts. Its copy of this host's sessions does not move until it is updated; once it is, it links at once. Otherwise the next try is in ${Math.round(over.holdMs / 1000)} s.`,
     detail: `session channel rows over the cap: role ${over.role}, ${over.rows} rows, ${over.bytes} bytes, cap ${over.capBytes} bytes${over.sessionId !== undefined ? `, one row (${over.sessionId})` : ''}`,
     dedupKey: rowsCapHealthKey(over.role),

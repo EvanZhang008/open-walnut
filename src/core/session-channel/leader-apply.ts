@@ -198,6 +198,7 @@ export function createLeaderApply(deps: LeaderSideDeps, ctx: ApplyContext) {
     for (const r of recs) { const d = r.data as { from?: unknown; to?: unknown } | null; if (r.name === 'rename' && typeof d?.from === 'string' && typeof d.to === 'string') renamedTo.add(d.to) }
     let rest = recs
     for (;;) {
+      if (!open()) return
       let est = 0
       let cut = rest.length
       for (let i = 0; i < rest.length; i++) {
@@ -209,7 +210,6 @@ export function createLeaderApply(deps: LeaderSideDeps, ctx: ApplyContext) {
       await applyRecsNow(hostId, rest.slice(0, cut), { logId: next.logId, seq: rest[cut - 1]!.seq }, renamedTo)
       rest = rest.slice(cut)
       await nextTurn()
-      if (!open()) return
     }
   }
 

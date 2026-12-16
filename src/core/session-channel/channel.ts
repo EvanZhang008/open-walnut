@@ -162,7 +162,7 @@ interface Reader {
   link: ChannelLink; leader: boolean; caughtUp: boolean; sentUpTo: number; alive: boolean; reads: ReadonlySet<string>; lean: LeanRecordShaper | null; started: boolean
   /**
    * Live frames not sent yet, in order: the rest of a durable batch past its first frame (records),
-   * and the flows that came after it. Sent a frame a turn (drainOutbox).
+   * and the flows that came after it. Sent a slice of frames a turn (drainOutbox).
    */
   outbox: Array<FactRecord[] | ChannelFrame>
   draining: boolean
@@ -225,9 +225,11 @@ export class HostChannel {
   private readonly flows: FlowMerger
   /**
    * Per role, after rows over the cap: links refused until `until` (ROWS_CAP_HOLD_MS); `row`: one
-   * row passed it, which holds off a reader of parts too.
+   * row passed it, which holds off a reader of parts too; `bytes`: what did not pass, so a link
+   * whose far side takes that much (a leader's own dial takes 100 MiB, the host's dial 64 MB) is
+   * never held for a link that takes less.
    */
-  private readonly capHolds = new Map<ReaderRole, { until: number; ms: number; row: boolean }>()
+  private readonly capHolds = new Map<ReaderRole, { until: number; ms: number; row: boolean; bytes: number }>()
 
   constructor(private readonly o: HostChannelOptions) {
     this.flows = new FlowMerger((sid, name, data, to) => this.sendFlow(sid, name, data, to), o.flowMergeMs)
@@ -243,7 +245,7 @@ export class HostChannel {
     // again at once; after the hold the next link tries the rows again. Not a link this host dialed
     // (its dialer backs off itself: judged at the resume or listen, held), nor a far side that said
     // it reads parts, unless one row passed the cap.
-    const hold = this.heldFor(link.role, !link.dialedHere && !link.readsAhead?.has(READS_ROWS_PARTS))
+    const hold = this.heldFor(link.role, !link.dialedHere && !link.readsAhead?.has(READS_ROWS_PARTS), this.capOf(link))
     if (hold) {
       try { link.send({ ch: 'sf', op: 'refuse', why: hold }) } catch { /* closing anyway */ }
       link.close(hold)
@@ -357,10 +359,13 @@ export class HostChannel {
     }
   }
 
-  /** The refusal a link of `role` gets now (a hold, ROWS_CAP_HOLD_MS), or null; `frame`: a frame hold counts too. */
-  private heldFor(role: ReaderRole | undefined, frame: boolean): string | null {
+  /**
+   * The refusal a link of `role` that takes `capBytes` gets now (a hold, ROWS_CAP_HOLD_MS), or null;
+   * `frame`: a frame hold counts too.
+   */
+  private heldFor(role: ReaderRole | undefined, frame: boolean, capBytes: number): string | null {
     const hold = role ? this.capHolds.get(role) : undefined
-    if (!hold || hold.until <= this.now()) return null
+    if (!hold || hold.until <= this.now() || capBytes >= hold.bytes) return null
     if (hold.row) return 'row_over_cap'
     return frame ? 'rows_over_cap' : null
   }
@@ -372,7 +377,7 @@ export class HostChannel {
     const role: ReaderRole = leader ? 'leader' : 'listener'
     // Held off (a link this host dialed, or one that came while the hold ran): refused before any
     // row is made; a reader of parts passes a hold of the one frame.
-    const held = this.heldFor(role, !reader.reads.has(READS_ROWS_PARTS))
+    const held = this.heldFor(role, !reader.reads.has(READS_ROWS_PARTS), this.capOf(reader.link))
     if (held) return this.refuseHeld(reader, held)
     const log = this.o.log
     await log.flush()
@@ -385,9 +390,15 @@ export class HostChannel {
     const end = { upTo, rowsAt, logId: log.logId, gone }
     const sent = reader.reads.has(READS_ROWS_PARTS) ? await this.sendRowsInParts(reader, rows, end, role) : await this.sendRowsWhole(reader, rows, end, role)
     if (!sent || !reader.alive) return
-    // Every send that went: an item raised before a restart of this host is cleared too (it is kept, the hold is not).
-    this.capHolds.delete(role)
-    this.tellRowsCap(role, null)
+    // A send that went over a link taking less than what did not pass (the rows are smaller now),
+    // or with no hold: the hold ends and the item clears, one raised before a restart of this host
+    // too (it is kept, the hold is not). One over a link that takes more says nothing of the links
+    // that take less: their hold stays.
+    const hold = this.capHolds.get(role)
+    if (!hold || this.capOf(reader.link) < hold.bytes) {
+      this.capHolds.delete(role)
+      this.tellRowsCap(role, null)
+    }
     reader.sentUpTo = upTo
     await this.replay(reader)
   }
@@ -410,9 +421,20 @@ export class HostChannel {
     let waitMs = 2
     while (reader.alive && (reader.link.buffered?.() ?? 0) > ROWS_SEND_HIGH_BYTES) {
       await new Promise<void>((resolve) => setTimeout(resolve, waitMs))
-      waitMs = Math.min(waitMs * 2, 100)
+      // Not past 10 ms: a socket written out waits no longer than that for the next frame.
+      waitMs = Math.min(waitMs * 2, 10)
     }
     return reader.alive
+  }
+
+  /**
+   * Room for another facts frame in this turn: the session side's slice not spent (start-budget.ts,
+   * its clock started at the turn's first frame) and the link holding no more than
+   * ROWS_SEND_HIGH_BYTES unwritten. A frame a turn made a read-back of the emitter's start 20 to 80
+   * percent longer than one send of it (2026-12-16, restart/c64-alt.log).
+   */
+  private roomNow(reader: Reader): boolean {
+    return reader.alive && !startLoopBudget.over() && (reader.link.buffered?.() ?? 0) <= ROWS_SEND_HIGH_BYTES
   }
 
   /** The rows as rows-part frames and a rows-end, a part at a time as the link writes them (channel header). */
@@ -484,7 +506,9 @@ export class HostChannel {
   private refuseOverCap(reader: Reader, role: ReaderRole, rows: number, bytes: number, capBytes: number, sessionId?: string): void {
     const before = this.capHolds.get(role)
     const ms = before ? Math.min(before.ms * 2, ROWS_CAP_HOLD_MAX_MS) : ROWS_CAP_HOLD_MS
-    this.capHolds.set(role, { until: this.now() + ms, ms, row: sessionId !== undefined })
+    // The most that did not pass while the hold before still ran: a link that takes less fails again.
+    const most = before && before.until > this.now() ? Math.max(before.bytes, bytes) : bytes
+    this.capHolds.set(role, { until: this.now() + ms, ms, row: sessionId !== undefined || (!!before?.row && before.until > this.now()), bytes: most })
     if (sessionId !== undefined) this.o.onLog?.('warn', 'session channel: one of this host\'s rows passes what the reader\'s link takes in one frame; no part can carry it, so the rows do not go until it is smaller', { role, sessionId, bytes, capBytes, holdMs: ms })
     else this.o.onLog?.('warn', 'session channel: this host\'s rows pass what the reader\'s link takes in one frame, and the reader reads no rows parts; refused until it is updated', { role, rows, bytes, capBytes, holdMs: ms })
     this.tellRowsCap(role, { role, rows, bytes, capBytes, holdMs: ms, ...(sessionId !== undefined ? { sessionId } : {}) })
@@ -520,12 +544,15 @@ export class HostChannel {
       if (recs.length === 0) { reader.sentUpTo = Math.max(reader.sentUpTo, head); continue }
       let rest = recs
       while (rest.length > 0) {
-        // The event loop between frames, and the link's written what it holds: a large read-back
-        // never holds this service for its whole length, nor sits whole in the socket's queue.
+        // The event loop between slices of frames, and the link's written what it holds: a large
+        // read-back never holds this service for its whole length, nor sits whole in the socket's queue.
         if (!(await this.drained(reader))) return
-        const left = this.sendFactsFrame(reader, rest, true)
-        reader.sentUpTo = rest[rest.length - left.length - 1]!.seq
-        rest = left
+        startLoopBudget.over()
+        do {
+          const left = this.sendFactsFrame(reader, rest, true)
+          reader.sentUpTo = rest[rest.length - left.length - 1]!.seq
+          rest = left
+        } while (rest.length > 0 && this.roomNow(reader))
         await nextTurn()
       }
     }
@@ -541,9 +568,9 @@ export class HostChannel {
       const fresh = recs.filter((x) => x.seq > r.sentUpTo)
       if (fresh.length === 0) continue
       r.sentUpTo = fresh[fresh.length - 1].seq
-      // One frame of a read-back's size now; the rest of the batch a frame a turn. One durable batch
-      // of the emitter's start (each own row whole) was 25 to 55 frames sent in one turn of 98 to
-      // 378 ms (2026-12-15, rows-parts-loop.test.ts).
+      // One frame of a read-back's size now; the rest of the batch from the outbox, a turn's slice of
+      // frames at a time. One durable batch of the emitter's start (each own row whole) was 25 to 55
+      // frames sent in one turn of 98 to 378 ms (2026-12-15, rows-parts-loop.test.ts).
       if (r.outbox.length > 0 || r.draining) r.outbox.push(fresh)
       else {
         const rest = this.sendFactsFrame(r, fresh)
@@ -561,7 +588,7 @@ export class HostChannel {
     return recs.slice(n)
   }
 
-  /** The reader's outbox, a frame a turn, each after the link wrote what it holds. */
+  /** The reader's outbox, a slice of frames a turn (roomNow), each turn's after the link wrote what it holds. */
   private async drainOutbox(r: Reader): Promise<void> {
     if (r.draining) return
     r.draining = true
@@ -569,11 +596,14 @@ export class HostChannel {
       while (r.alive && r.outbox.length > 0) {
         await nextTurn()
         if (!(await this.drained(r))) return
-        const head = r.outbox[0]!
-        if (!Array.isArray(head)) { r.outbox.shift(); r.link.send(head); continue }
-        const rest = this.sendFactsFrame(r, head)
-        if (rest.length > 0) r.outbox[0] = rest
-        else r.outbox.shift()
+        startLoopBudget.over()
+        do {
+          const head = r.outbox[0]!
+          if (!Array.isArray(head)) { r.outbox.shift(); r.link.send(head); continue }
+          const rest = this.sendFactsFrame(r, head)
+          if (rest.length > 0) r.outbox[0] = rest
+          else r.outbox.shift()
+        } while (r.outbox.length > 0 && this.roomNow(r))
       }
     } catch (err) {
       this.fail(r, err)

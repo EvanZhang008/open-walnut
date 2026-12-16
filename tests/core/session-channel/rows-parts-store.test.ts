@@ -29,7 +29,10 @@ import { _resetSessionTrackerForTesting, applyHostChannelBatch, getSessionByClau
 import { applyHanded } from '../../helpers/handed-rows.js'
 import { handStart } from '../../../src/core/session-channel/handed-sessions.js'
 import { closeDb, loadChannelCursor } from '../../../src/core/session-db.js'
-import { attachLeaderChannel, type ChannelFrame } from '../../../src/core/session-channel/channel.js'
+import { attachLeaderChannel, nextTurn, type ChannelFrame } from '../../../src/core/session-channel/channel.js'
+import { updateSessionRecord } from '../../../src/core/session-tracker.js'
+import { writingAsHost } from '../../../src/core/sessions/session-row-owner.js'
+import { eventually } from '../../helpers/wall-clock-cures.js'
 import { createLeaderApply } from '../../../src/core/session-channel/leader-apply.js'
 import { _resetRowsSnapshotForTesting } from '../../../src/core/session-channel/rows-snapshot.js'
 import type { LeaderSideDeps } from '../../../src/core/session-channel/leader-side.js'
@@ -92,11 +95,8 @@ function leaderLink(o: { after?: { side: { idle(): Promise<void> } }; applyBatch
   return { side, closed, sent, batches: () => batches }
 }
 
-const settle = (ms = 0) => new Promise((r) => setTimeout(r, ms))
-async function until(cond: () => boolean | Promise<boolean>, ms = 8000): Promise<void> {
-  const end = Date.now() + ms
-  while (!(await cond())) { if (Date.now() > end) throw new Error('timed out'); await settle(1) }
-}
+/** Until `cond` holds (the test's own timeout bounds it). */
+const until = (cond: () => boolean | Promise<boolean>): Promise<void> => eventually('the store to reach the state', cond, undefined, 1)
 
 const part = (logId: string, rowsAt: number, k: number, rows: SessionRecord[], rid = 'r1'): ChannelFrame => ({ ch: 'sf', op: 'rows-part', rid, k, logId, rowsAt, rows })
 const end = (logId: string, rowsAt: number, upTo: number, parts: number, count: number, gone: string[] = [], rid = 'r1'): ChannelFrame => ({ ch: 'sf', op: 'rows-end', rid, parts, count, upTo, rowsAt, logId, gone })
@@ -217,8 +217,8 @@ describe('the slices of a part and an end', () => {
 
 describe('a link closed or replaced while its rows apply (review M1, M2)', () => {
   const xs = Array.from({ length: 60 }, (_, i) => `x-${i}`)
-  /** The older link's store batches, each a few ms slower: it is still between batches when the newer link comes. */
-  const slow = async (b: Parameters<typeof applyHostChannelBatch>[0]) => { await settle(5); return applyHostChannelBatch(b) }
+  /** The older link's store batches, each 20 turns of the loop later: it is still between batches when the newer link comes. */
+  const slow = async (b: Parameters<typeof applyHostChannelBatch>[0]) => { for (let i = 0; i < 20; i++) await nextTurn(); return applyHostChannelBatch(b) }
   beforeEach(async () => { for (const sid of [...xs, 'started-1']) await handStart(HOST, sid, { taskId: '' }) })
 
   it('a part between batches: the old link writes no row after it went, and every row is the newer link\'s', async () => {
@@ -274,9 +274,8 @@ describe('a link closed or replaced while its rows apply (review M1, M2)', () =>
     a.side.onClose()
     const at = a.batches()
     closeDb()
+    // Its chain ends: the batch under way when it closed ends as it began, and none starts after it.
     await a.side.idle()
-    await settle(20)
-    // No batch started after it (the one under way when it closed ends as it began).
     expect(a.batches() - at).toBe(0)
     expect((await getSessionByClaudeId('x-59'))).toBeNull()
   })
@@ -305,5 +304,45 @@ describe('a link closed or replaced while its rows apply (review M1, M2)', () =>
     expect(loadChannelCursor(HOST)).toEqual({ logId: 'L1', seq: 399 })
     expect((await getSessionByClaudeId('started-1'))).toMatchObject({ process_status: 'running', pid: 777 })
     expect((await getSessionByClaudeId('live-5'))?.process_status).toBe('stopped')
+  })
+  /** Live rows of HOST, a part of whose end runs a batch at a time; `between` runs after the end's first batch, given its `rest`. */
+  async function endWith(between: (rest: readonly string[]) => Promise<void>, inFlight = new Set<string>()) {
+    await applyHanded({ hostId: HOST, rows: Array.from({ length: 8 }, (_, i) => ({ sid: `live-${i}`, born: true, patch: born(`live-${i}`, { process_status: 'running', pid: 100 + i }), seq: 5 + i })), renames: [], cursor: { logId: 'L1', seq: 12 } })
+    let calls = 0
+    const l = leaderLink({
+      inFlight,
+      applyBatch: async (b) => {
+        const r = await applyHostChannelBatch(b)
+        if (b.snapshot && ++calls === 1) await between(r.rest ?? [])
+        return r
+      },
+    })
+    l.side.onFrame({ ch: 'sf', op: 'hello', walnutId: 'w1', hostId: HOST, logId: 'L1', floor: 400, head: 800 })
+    await l.side.idle()
+    l.side.onFrame(end('L1', 800, 399, 0, 0))
+    await l.side.idle()
+    expect(calls).toBeGreaterThan(1)
+    expect(loadChannelCursor(HOST)).toEqual({ logId: 'L1', seq: 399 })
+  }
+  /** A live row the end's first batch left for a later one. */
+  const laterLive = (rest: readonly string[]): string => rest.filter((id) => id.startsWith('live-')).at(-1)!
+
+  it('a resume handed out between batches, of a row the end already listed, is kept (M2: the starts in flight read by each batch)', async () => {
+    const inFlight = new Set<string>()
+    let resumed = ''
+    await endWith(async (rest) => { resumed = laterLive(rest); inFlight.add(resumed) }, inFlight)
+    expect(resumed).not.toBe('')
+    expect(await getSessionByClaudeId(resumed)).toMatchObject({ process_status: 'running' })
+  })
+
+  it('a row the end listed that moved to another host between batches is not touched (review round 2, N1)', async () => {
+    let moved = ''
+    await endWith(async (rest) => {
+      moved = laterLive(rest)
+      // Resumed on another host: its row is that host's now (host-handover.ts handStartToHost).
+      await writingAsHost(() => updateSessionRecord(moved, { host: 'otherbox' }))
+    })
+    expect(moved).not.toBe('')
+    expect(await getSessionByClaudeId(moved)).toMatchObject({ host: 'otherbox', process_status: 'running' })
   })
 })

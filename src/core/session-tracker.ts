@@ -4579,7 +4579,9 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
           if (settled > 0 && (sliceOver(batch.snapshot.sliceMs) || settled >= (batch.snapshot.maxRows ?? Infinity))) { more = true; rest = ids.slice(i); break; }
           settled++;
           const row = read(id);
-          if (!row || !judgedByHost(row)) continue;
+          // Still this host's: the ids were read by the first slice, and a row resumed on another
+          // host since (its row moved there) is that host's to settle (review round 2, N1).
+          if (!row || !hostOwns(row.host, hostId) || !judgedByHost(row)) continue;
           const plan = planSnapshot({ unnamed: [row], gone: goneOnes, logKnown });
           if (plan.remove.length) { deleteSessionRowSqlite(handle, id); removed.push(id); continue; }
           if (!plan.orphan.length) continue;

@@ -220,7 +220,7 @@ describe('the host\'s send', () => {
     expect(store.rows.size).toBe(40)
   })
 
-  it('sends a live durable batch past one frame a frame a turn, in order, and a flow said after it behind it', async () => {
+  it('sends a live durable batch past one frame over later turns, in order, and a flow said after it behind it', async () => {
     const { log, host } = await hostOf([])
     const store = new LeaderStore()
     const c = connect(host, store)
@@ -498,6 +498,25 @@ describe('rows past the cap: who is held, and what is said', () => {
     expect(ownRowsCalls()).toBe(1)
   })
 
+  it('a hold set by a link that takes less never holds a link that takes the rows (review round 2, S1)', async () => {
+    const now = 1_000_000
+    const told: Array<RowsOverCap | null> = []
+    const { host } = await hostOf(big(), { now: () => now, onRowsCap: (_r, over) => told.push(over) })
+    // An older leader: the host's own dial to its door takes 3 MB here, its rows do not pass.
+    const dialed = connect(host, new LeaderStore(), { parts: false, link: { peerMaxBytes: CAP, role: 'leader', dialedHere: true } })
+    await until(() => !dialed.up)
+    expect(dialed.closes).toEqual(['rows_over_cap'])
+    // Its own dial to the host takes 100 MiB: the one frame goes, inside the hold.
+    const own = new LeaderStore()
+    connect(host, own, { parts: false, link: { peerMaxBytes: 100 * 1024 * 1024, role: 'leader' } })
+    await until(() => own.frames === 1)
+    expect(own.rows.size).toBe(40)
+    // That says nothing of a link that takes 3 MB: still held, before its hello, and the item stays.
+    const again = connect(host, new LeaderStore(), { parts: false, link: { peerMaxBytes: CAP, role: 'leader' } })
+    expect(opsOf(again.wire)).toEqual(['refuse'])
+    expect(told.filter((t) => t === null)).toEqual([])
+  })
+
   it('every send that goes clears the condition, with no hold in this process (an item kept from before a restart)', async () => {
     const told: Array<RowsOverCap | null> = []
     const { host } = await hostOf(rowsOf(3, 10), { onRowsCap: (_r, over) => told.push(over) })
@@ -512,19 +531,19 @@ describe('a host\'s next link applies after the link before it stopped (review M
   it('the newer link\'s hello waits for the older link\'s batch under way, and the older starts none after it', async () => {
     let release: () => void = () => {}
     const gate = new Promise<void>((r) => { release = r })
-    const batches: string[] = []
-    const loads: number[] = []
-    let socks = 0
-    const sockets: Array<{ deliver(f: ChannelFrame): void; sock: ChannelSocket }> = []
+    // What happened, in order: each link's position read, and the older link's batch ending.
+    const events: string[] = []
+    let batches = 0
+    const sockets: Array<{ deliver(f: ChannelFrame): void; sock: ChannelSocket; bound: boolean; sent: string[] }> = []
     const makeSock = (kind: 'leader-dialed' | 'host-dialed') => {
       let onText: ((t: string) => void) | null = null
-      const n = ++socks
-      const sock: ChannelSocket = {
-        kind, send: () => {}, close: () => {},
-        onMessage: (fn) => { onText = fn },
-        onClose: () => {},
+      const entry = {
+        deliver: (f: ChannelFrame) => onText?.(JSON.stringify(f)),
+        bound: false,
+        sent: [] as string[],
+        sock: null as unknown as ChannelSocket,
       }
-      const entry = { deliver: (f: ChannelFrame) => onText?.(JSON.stringify(f)), sock, n }
+      entry.sock = { kind, send: (t) => { entry.sent.push(t) }, close: () => {}, onMessage: (fn) => { onText = fn; entry.bound = true }, onClose: () => {} }
       sockets.push(entry)
       return entry
     }
@@ -532,32 +551,79 @@ describe('a host\'s next link applies after the link before it stopped (review M
       walnutId: async () => 'w1', permit: () => ({ permitNumber: 0, epoch: 1 }), switchNow: async () => () => true,
       openStream: async () => { throw new Error('not here') },
       dial: async () => makeSock('leader-dialed').sock,
-      applyBatch: async (b) => { batches.push(b.part ? 'part' : 'other'); if (batches.length === 1) await gate; return { written: [], skipped: [], taken: 1 } },
+      applyBatch: async () => { if (++batches === 1) { await gate; events.push('older batch ended') } return { written: [], skipped: [], taken: 1 } },
       ownerOf: () => null,
-      loadCursor: async () => { loads.push(sockets.length); return { logId: 'L', seq: 3 } },
+      loadCursor: async () => { events.push(`position read (${sockets.length} links)`); return { logId: 'L', seq: 3 } },
       emit: () => {}, noteLive: () => {}, noteRename: () => {}, noteHostJudged: () => {}, backoffMs: () => 10_000, log: () => {},
     })
+    const resumed = (e: { sent: string[] }) => e.sent.some((t) => (JSON.parse(t) as ChannelFrame).op === 'resume')
     try {
       await leader.noteHost('devbox', { connected: true, judges: true })
-      await until(() => sockets.length === 1)
+      await until(() => sockets[0]?.bound === true)
       const a = sockets[0]!
-      await tick(5)
       a.deliver({ ch: 'sf', op: 'hello', walnutId: 'w1', hostId: 'devbox', logId: 'L', floor: 1, head: 900 })
-      await until(() => loads.length === 1)
-      await tick(5)
+      await until(() => resumed(a))
       a.deliver({ ch: 'sf', op: 'rows-part', rid: 'r', k: 0, logId: 'L', rowsAt: 800, rows: [rowOf('s0'), rowOf('s1'), rowOf('s2')] })
-      await until(() => batches.length === 1)
+      await until(() => batches === 1)
       // The host dials in: the older link is replaced while its first batch waits.
       const b = makeSock('host-dialed')
       expect(leader.adopt('devbox', b.sock)).toBe(true)
       b.deliver({ ch: 'sf', op: 'hello', walnutId: 'w1', hostId: 'devbox', logId: 'L', floor: 1, head: 900 })
-      await tick(30)
-      expect(loads).toHaveLength(1)
       release()
-      await until(() => loads.length === 2)
+      await until(() => resumed(b))
       await leader.idle('devbox')
-      // The older link's part stopped after its batch under way: none of its other rows went.
-      expect(batches).toEqual(['part'])
+      // The newer link read its position only once the older link's batch ended, and the older
+      // link's part stopped there: none of its other rows went.
+      expect(events).toEqual(['position read (1 links)', 'older batch ended', 'position read (2 links)'])
+      expect(batches).toBe(1)
+    } finally {
+      leader.stop()
+    }
+  })
+
+  it('a wait for the link before past its bound is said, and said ended when it ends; the new link waits on all the same', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    const waits: Array<number | null> = []
+    let batches = 0
+    let loads = 0
+    const sockets: Array<{ deliver(f: ChannelFrame): void; sock: ChannelSocket; bound: boolean; sent: string[] }> = []
+    const makeSock = (kind: 'leader-dialed' | 'host-dialed') => {
+      let onText: ((t: string) => void) | null = null
+      const entry = { deliver: (f: ChannelFrame) => onText?.(JSON.stringify(f)), bound: false, sent: [] as string[], sock: null as unknown as ChannelSocket }
+      entry.sock = { kind, send: (t) => { entry.sent.push(t) }, close: () => {}, onMessage: (fn) => { onText = fn; entry.bound = true }, onClose: () => {} }
+      sockets.push(entry)
+      return entry
+    }
+    const leader = createLeaderSide({
+      walnutId: async () => 'w1', permit: () => ({ permitNumber: 0, epoch: 1 }), switchNow: async () => () => true,
+      openStream: async () => { throw new Error('not here') },
+      dial: async () => makeSock('leader-dialed').sock,
+      // The older link's first batch hangs until the test lets it go.
+      applyBatch: async () => { if (++batches === 1) await gate; return { written: [], skipped: [], taken: 1 } },
+      ownerOf: () => null, loadCursor: async () => { loads++; return { logId: 'L', seq: 3 } },
+      onLinkWait: (_h, ms) => { waits.push(ms) }, linkWaitSayMs: 1,
+      emit: () => {}, noteLive: () => {}, noteRename: () => {}, noteHostJudged: () => {}, backoffMs: () => 10_000, log: () => {},
+    })
+    const resumed = (e: { sent: string[] }) => e.sent.some((t) => (JSON.parse(t) as ChannelFrame).op === 'resume')
+    try {
+      await leader.noteHost('devbox', { connected: true, judges: true })
+      await until(() => sockets[0]?.bound === true)
+      const a = sockets[0]!
+      a.deliver({ ch: 'sf', op: 'hello', walnutId: 'w1', hostId: 'devbox', logId: 'L', floor: 1, head: 900 })
+      await until(() => resumed(a))
+      a.deliver({ ch: 'sf', op: 'rows-part', rid: 'r', k: 0, logId: 'L', rowsAt: 800, rows: [rowOf('s0'), rowOf('s1')] })
+      await until(() => batches === 1)
+      const b = makeSock('host-dialed')
+      expect(leader.adopt('devbox', b.sock)).toBe(true)
+      b.deliver({ ch: 'sf', op: 'hello', walnutId: 'w1', hostId: 'devbox', logId: 'L', floor: 1, head: 900 })
+      await until(() => waits.length === 1)
+      expect(waits[0]).toBeGreaterThanOrEqual(1)
+      // Said, and still waiting: the newer link has read no position.
+      expect(loads).toBe(1)
+      release()
+      await until(() => resumed(b))
+      expect(waits).toEqual([waits[0], null])
     } finally {
       leader.stop()
     }

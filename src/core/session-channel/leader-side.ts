@@ -63,6 +63,13 @@ export interface LeaderSideDeps {
   ownerOf(sid: string): string | null
   /** Sessions a start this leader handed on is waiting for (no born row yet): a rows snapshot keeps them. */
   startsInFlight?(): ReadonlySet<string>
+  /**
+   * A host's new link has waited LINK_WAIT_SAY_MS for the apply of its link before to end (`waitedMs`),
+   * or, with null, that wait ended: a Health item says so (link-wait-health.ts).
+   */
+  onLinkWait?(hostKey: string, waitedMs: number | null): void
+  /** How long a new link waits for the link before it until that is said (LINK_WAIT_SAY_MS). */
+  linkWaitSayMs?: number
   /** The deletes of `hostId`'s sessions it has not answered yet (leader-drops.ts leaderDropsOf). */
   leaderDrops?(hostId: string): Promise<string[]>
   loadCursor(hostId: string): Promise<ChannelCursor | null>
@@ -122,6 +129,15 @@ interface HostState {
 
 /** A session's whole row is asked for again at most this often. */
 const RESYNC_EVERY_MS = 10 * 60_000
+
+/**
+ * A host's new link waits for the apply of the link before it to end (review M1). That is one batch
+ * of the store, bounded by its own lock budget (5 s); a wait past this means that apply hangs, and
+ * nothing of the host applies meanwhile: said in the log and Health. The link waits on all the same:
+ * the old batch may still write, and the new link's applies between its writes are the fault the
+ * wait is for.
+ */
+export const LINK_WAIT_SAY_MS = 15_000
 
 const defaultBackoff = (attempt: number): number => Math.min(30_000, 500 * 2 ** Math.min(attempt, 6))
 
@@ -246,6 +262,26 @@ export function createLeaderSide(deps: LeaderSideDeps) {
     })
   }
 
+  /** The apply of a host's link before this one, said in the log and Health once it took LINK_WAIT_SAY_MS. */
+  function waitFor(hostKey: string, idle: Promise<void>): Promise<void> {
+    const since = Date.now()
+    let said = false
+    const timer = setTimeout(() => {
+      said = true
+      const waitedMs = Date.now() - since
+      deps.log('warn', 'session channel: a host\'s new link is waiting for the apply of its link before to end; nothing of the host applies until it does', { host: hostKey, waitedMs })
+      try { deps.onLinkWait?.(hostKey, waitedMs) } catch { /* said in the log */ }
+    }, deps.linkWaitSayMs ?? LINK_WAIT_SAY_MS)
+    timer.unref?.()
+    const done = (): void => {
+      clearTimeout(timer)
+      if (!said) return
+      deps.log('info', 'session channel: the apply of a host\'s link before ended; its new link applies now', { host: hostKey, waitedMs: Date.now() - since })
+      try { deps.onLinkWait?.(hostKey, null) } catch { /* said in the log */ }
+    }
+    return idle.then(done, done)
+  }
+
   /** Speak the channel on `sock`, now this host's one link. */
   function bind(hostKey: string, s: HostState, sock: ChannelSocket): void {
     s.socket = sock
@@ -263,7 +299,7 @@ export function createLeaderSide(deps: LeaderSideDeps) {
       hostId: hostKey,
       // The link before it is closed already (dropSocket, or its own close): a batch of its apply
       // that runs still ends first, and it starts no other.
-      ...(s.last ? { after: s.last.idle() } : {}),
+      ...(s.last ? { after: waitFor(hostKey, s.last.idle()) } : {}),
       permit: () => deps.permit(hostKey),
       loadCursor: deps.loadCursor,
       apply: applyRecs,

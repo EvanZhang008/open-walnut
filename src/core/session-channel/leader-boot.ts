@@ -15,6 +15,7 @@ import { createLeaderSide, reportCarriesQuietNotes, reportHostChecks, reportJudg
 import { noteHostTakesTaskRows } from './start-task-rows.js'
 import { noteHostReadsHistory, setHostHistoryCaller } from '../sessions/host-history-reads.js'
 import { noteHostSessionSide } from './host-side-health.js'
+import { noteLinkWait } from './link-wait-health.js'
 import { hostRunsSessionsAnyNow, hostSwitchNow } from './switch.js'
 import { reemitDestinations } from './event-classes.js'
 import { forgetHostJudged, judgingHostOf, noteHostJudged, seedHostJudgedRuntimes, setHostJudgeProbe } from '../sessions/judge-of.js'
@@ -186,6 +187,7 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
     noteHostJudged,
     ownerOf: judgingHostOf,
     startsInFlight: hostStartsInFlight,
+    onLinkWait: noteLinkWait,
     // Lines that did not reach a host (its link was down, an answer lost) go again when it links.
     onLinked: (host) => {
       // The clocks of hand-overs re-armed at boot count from this first link (host-handover.ts).
