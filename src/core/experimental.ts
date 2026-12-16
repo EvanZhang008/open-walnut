@@ -895,6 +895,13 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_ack_every_card',
+    name: 'Every card with words you have not read has an Acknowledge',
+    summary: 'On the Threads list, a card with a reply you have not read always has an Acknowledge, whatever its state.',
+    description: 'On the Threads list, every card that shows words for you that you have not read offers an Acknowledge, whatever the thread\'s state: Working, Waiting, acknowledged, answered, waiting on your decision, or closed by its agent. Each reply keeps its own Acknowledge where it has one; a card whose unread words have none gets one Acknowledge of its own that reads exactly those words. It only marks them read: it never closes the thread and never changes its state, and a decision is still answered only by its choices. The card greys in place with Undo, as any Acknowledge does, and leaves For your information once nothing on it is unread. A card in For your information starts open, so its Acknowledge is never behind a folded line. Off: as before, a card still at work or closed can have words for you with no Acknowledge.',
+    default: false,
+  },
+  {
     id: 'threads_choice_reads_box',
     name: 'Your choice on a decision reads only the decision',
     summary: 'A choice or a typed answer on a decision reads the decision box alone; every other box keeps its Acknowledge.',

@@ -137,7 +137,9 @@ import { ThreadLatest, ThreadYouAsked } from './thread-reply-card';
 import { ThreadReplyBody } from './thread-reply-body';
 import { firstAsk, latestLine, openCardLatest } from './thread-reply-card-model';
 import { useOpenerFrom } from './thread-opener-from';
-import { cardAckDrawn, cardAckPatch, cardDrawn } from './thread-card-ack';
+import { ackAnswersPatch, cardAckDrawn, cardAckPatch, cardDrawn, everyBoxAck, everyCardAckSeen } from './thread-card-ack';
+// threads_ack_every_card: the page's flag into the card models (ack-every-card.ts).
+import './ack-every-card-switch';
 import { CardAckAll } from './CardAckAll';
 import { useCardStreamSession, useLiftedLive, useLiveFor, useLiveIdsKey } from './card-stream';
 import { liveHeadOf, liveInRows, liveRow, liveRows, useLiveRowsThread } from './card-live-thread';
@@ -320,12 +322,19 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const boxView = useMemo(() => (held ? cardView(boxThread, shared, replyCard ? { reply: true } : undefined) : rowCard), [held, boxThread, shared, replyCard, rowCard]);
   const boxCard = useMemo(() => (known ? { ...card, entries: [], waiting: [] } : boxView), [card, boxView, known]);
   const decisionKind: DecisionKind | null = !boxed ? null : heldItem && owner ? 'held' : oneCard && letter ? 'letter' : choice ? 'choice' : held && needs ? 'behind' : needs ? 'needs' : null;
-  const boxes = useCardBoxes(boxThread, boxCard, shared, decisionKind ? (decisionKind === 'needs' ? true : 'after') : false, now);
+  const drawnBoxes = useCardBoxes(boxThread, boxCard, shared, decisionKind ? (decisionKind === 'needs' ? true : 'after') : false, now);
+  // threads_ack_every_card: every box with words for him he has not read carries its own Acknowledge (a closed card's too).
+  const everyOn = useExperimental('threads_ack_every_card');
+  const boxes = useMemo(() => (everyOn ? everyBoxAck(drawnBoxes) : drawnBoxes), [everyOn, drawnBoxes]);
   // A boxed card never loses its only Acknowledge (review round 1, M2): with no box carrying one, the
   // footer keeps one plain Acknowledge where the card without boxes has its own (all answers read, a
   // done card's quiet one), sending the same patch. With two or more boxes carrying their own, the card
   // adds "Acknowledge n replies" (CardAckAll); with one, that box's is the card's only one.
   const footAck = cardAckKept(boxed, boxes);
+  // threads_ack_every_card, a card drawn without boxes: an unread word it shows with no key of its own gets the card's
+  // Acknowledge, reading exactly the unread words drawn (never a close, a state or a decision). None on the compact card (it draws one entry).
+  const everySeen = everyOn && replyCard && !boxed && !compact && !live ? everyCardAckSeen(t, { entries, holding }, { ackEach: entryAcks(t, { entries: entries.length, holding: holding.length, needs }), decision: needs, cardAck: cardAck && showsAcknowledge(t) && !!ackPatch }) : null;
+  const everyAckKey = everySeen && <button type="button" className="btn btn-sm btn-primary" data-primary="" data-testid="org-thread-ack-every" onClick={() => void leave.patch(ackAnswersPatch(everySeen))}>{everySeen.length > 1 ? `Acknowledge all \u00b7 ${everySeen.length}` : 'Acknowledge'}</button>;
   // The answer being written in none of the rows drawn (asked, held, acknowledged): one live row of its own, where its words go (F1).
   const liveOwn = !!live && !liveInRows(boxed ? [boxes.decision, ...boxes.open, ...boxes.earlier] : drawn ? [...entries, ...holding] : bodyDesc && !asked && !held && !known ? [bodyDesc] : []);
   // Each live box its own Follow up field (threads_box_input): then the card draws none of its own.
@@ -513,6 +522,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           <CardWriteFailure failure={leave.failure} />
           {closed ? (<>
             <span className="org-thread-closed" data-testid="org-thread-closed">{closedWords(t, { name, node: owner?.id, tasks }, now)}</span>
+            {everyAckKey}
             <button type="button" className="btn btn-sm" data-testid="org-thread-reopen" onClick={() => void state.update(t.id, { reopen: true })}>Reopen</button>
           </>) : (<>
             {/* Acknowledged already: the AI places it (core/org/thread-known.ts), no second button. */}
@@ -521,6 +531,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             {/* A question of his still on holding words keeps the card open (review round 3, M3): Acknowledge reads the answers drawn, never closes. */}
             {/* Boxed, two or more boxes with their own Acknowledge: the card's own button reads them all, in one write (CardAckAll). */}
             {boxed && <CardAckAll t={t} boxes={boxes} compact={!!compact} decides={!!decisionKind} onAck={(p) => void leave.patch(p)} />}
+            {everyAckKey}
             {/* While a reply is written its press would read an answer not stored yet: its room (card-live-words.tsx). */}
             {!boxed && cardAck && showsAcknowledge(t) && ackPatch && (live ? <LiveRoom primary={!quietAck}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</LiveRoom> : <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void leave.patch(ackPatch)}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</button>)}
             {onFollowUp && !letter && !boxFields ? (

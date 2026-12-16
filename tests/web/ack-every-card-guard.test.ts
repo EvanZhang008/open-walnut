@@ -1,0 +1,188 @@
+/**
+ * Guard, the class "a card with words for him he has not read draws no Acknowledge" (2026-12-15, the
+ * user, on a Working card in For your information: "why this has no action I can take"; his read rule:
+ * every card he has not seen has Acknowledge, whatever the thread's state; it marks seen only what the
+ * card shows, never closes the thread or changes its state). With threads_ack_every_card in force, on
+ * the real model functions the Threads card asks (OrgThreads.tsx ThreadCard):
+ *
+ *  - over generated threads of every state (new, pending, working, answered, needs; closed by its node;
+ *    acknowledged before a reply), answers of every kind, read or not, with and without threads_holding_ack,
+ *    a card drawn as boxes: every open box with unread words carries its own Acknowledge (everyBoxAck);
+ *    one drawn without boxes: every unread word drawn has its row's key, or the card's own
+ *    (everyCardAckSeen), drawn in the card's key row (none on a decision card: its rows carry theirs);
+ *  - the card's own key reads exactly the unread words drawn, never a close, a state, or a decision;
+ *    reading them leaves a thread that is not answered in its state and open (thread-left.ts answersReadOn),
+ *    but for the server's own rule on a hand-off read (Working to Waiting for the task's result);
+ *  - off, every model reads as before.
+ * Invented garden data.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { cardView, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, unreadReplyOf, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
+import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
+import { setReplyTag } from '../../src/core/org/reply-card-switch'
+import { setOneMatter } from '../../src/core/org/one-matter-switch'
+import { boxesOfCard, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
+import { cardAckDrawn, cardAckPatch, cardDrawn, entryAckDrawn, everyBoxAck, everyCardAckSeen, holdAckDrawn, unreadDrawn } from '../../web/src/components/org/thread-card-ack'
+import { entryAcks, showsAcknowledge } from '../../web/src/components/org/thread-card-actions'
+import { cardStartsFolded } from '../../web/src/components/org/thread-fold-default'
+import { setAckEveryCard } from '../../web/src/components/org/ack-every-card'
+import { answersReadOn } from '../../web/src/components/org/thread-left'
+import type { OrgThread } from '../../web/src/api/org-threads'
+
+const MOMENT = '2026-12-01T00:00:00.000Z'
+const NOW = Date.parse('2026-12-09T12:00:00.000Z')
+const T0 = '2026-12-09T09:00:00.000Z'
+const T1 = '2026-12-09T09:01:00.000Z'
+const T2 = '2026-12-09T11:00:00.000Z'
+const LONG = 'The north bed gets the tomatoes and the beans; the soil there tested at pH 6.5 and drains well after rain, and the stakes are ordered for Friday.'
+const ANSWERS: Record<string, ViewMessage['answer']> = {
+  result: { text: 'Cut the hedge in March.', at: T1, part: true },
+  resultNoPart: { text: 'Cut the hedge in March.', at: T1 },
+  short: { text: 'On it.', at: T1, part: true, interim: true },
+  long: { text: LONG, at: T1, part: true, interim: true },
+  handed: { text: LONG, at: T1, interim: true, handedTo: ['task-pump'] },
+}
+const STATES = ['new', 'pending', 'working', 'answered', 'needs'] as const
+type T = ViewThread & { id: string; title: string; state: string; createdAt: string; updatedAt: string; closed?: { how: string; at: string; by: string; why?: string } }
+
+beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true) })
+afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined); setAckEveryCard(() => false) })
+
+function shapes(): Array<{ name: string; t: T }> {
+  const out: Array<{ name: string; t: T }> = []
+  for (const state of STATES) for (const [ak, a] of Object.entries(ANSWERS)) for (const read of [false, true]) for (const via of ['chat', 'follow-up']) for (const second of ['none', 'unanswered', 'answered']) for (const desc of ['none', 'own', 'isAnswer']) for (const closed of [false, true]) for (const acked of [false, true]) {
+    const msgs: ViewMessage[] = [{ id: 'tm-q1', at: T0, text: 'where do the tomatoes go?', via, ...(via === 'chat' ? { readsNothing: true } : {}), answer: a, ...(read ? { readAt: a!.at } : {}) }]
+    if (second === 'unanswered') msgs.push({ id: 'tm-q2', at: T2, text: 'and the hedge?', via: 'chat', readsNothing: true })
+    if (second === 'answered') msgs.push({ id: 'tm-q2', at: T2, text: 'and the roses?', via: 'follow-up', answer: { text: 'Prune the roses after the frost.', at: '2026-12-09T11:01:00.000Z', part: true } })
+    const t = {
+      id: 'th-000000a11001', title: 'The north bed', state, createdAt: T0, updatedAt: T2, messages: msgs,
+      ...(desc === 'own' ? { reply: 'The beds are planned for spring.', replyAt: '2026-12-09T09:30:00.000Z', replyIs: 'reply' } : {}),
+      ...(desc === 'isAnswer' ? { reply: a!.text, replyAt: a!.at, replyIs: 'reply' } : {}),
+      // Closed by its node (finished): his unread words stay unread (a close of his reads them all).
+      ...(closed ? { closed: { how: 'done', at: T2, by: 'node', why: 'The beds are planted.' } } : {}),
+      // He acknowledged it before the reply came.
+      ...(acked ? { ackedAt: '2026-12-09T08:00:00.000Z' } : {}),
+    } as T
+    out.push({ name: `${state}${closed ? '+closed' : ''}${acked ? '+acked' : ''}/${ak}/${read ? 'read' : 'unread'}/${via}/${second}/${desc}`, t })
+  }
+  return out
+}
+
+const gatesOf = (t: T) => ({ replyCard: true, asked: false, held: false, known: false, needs: t.state === 'needs' && !t.closed, choice: false, letter: false })
+const boxesOf = (t: T): CardBoxes => boxesOfCard(t as never, cardView(t, new Set(), { reply: true }), new Set(), t.state === 'needs' && !t.closed, NOW)
+/** A box's words he has not read, as the card draws them: an unread entry's, or an exchange's reply for him (unreadReplyOf). Never a decision's. */
+const unreadWords = (b: CardBoxes['open'][number]): boolean => b.kind !== 'decision' && !!b.text?.trim() && (b.entry ? true : !!b.exchange && unreadReplyOf(b.exchange))
+
+/** The card drawn without boxes, as ThreadCard draws it: its rows, their keys, and the card's own keys. */
+function unboxed(t: T) {
+  const card = cardView(t, new Set(), { reply: true })
+  const g = gatesOf(t)
+  const drawn = cardDrawn(card, g)
+  const ackEach = entryAcks(t, { entries: drawn.entries.length, holding: drawn.holding.length, needs: g.needs })
+  const own = cardAckPatch(card, g)
+  const cardAck = cardAckDrawn(t, g, own) && showsAcknowledge(t) && !!own
+  const every = everyCardAckSeen(t, drawn, { ackEach, decision: g.needs, cardAck })
+  return { card, g, drawn, ackEach, cardAck, every }
+}
+
+describe('threads_ack_every_card: every card with unread words for him has an Acknowledge (generated threads)', () => {
+  const all = shapes()
+  for (const hold of [false, true]) {
+    it(`a box with unread words carries its own Acknowledge, every state${hold ? ', threads_holding_ack in force' : ''}`, () => {
+      setHoldingAckRead(() => (hold ? MOMENT : undefined)); setAckEveryCard(() => true)
+      const loose: string[] = []
+      let n = 0
+      for (const { name, t } of all) for (const b of everyBoxAck(boxesOf(t)).open) {
+        if (!unreadWords(b)) continue
+        n++
+        if (!b.ack) loose.push(`${name}: ${b.kind} box with unread words and no Acknowledge`)
+      }
+      expect(n).toBeGreaterThan(200)
+      expect(loose).toEqual([])
+    })
+
+    it(`a card drawn without boxes: every unread word drawn has a key, its row's or the card's${hold ? ', threads_holding_ack in force' : ''}`, () => {
+      setHoldingAckRead(() => (hold ? MOMENT : undefined)); setAckEveryCard(() => true)
+      const loose: string[] = []
+      let n = 0
+      for (const { name, t } of all) {
+        const { g, drawn, ackEach, cardAck, every } = unboxed(t)
+        const unread = unreadDrawn(drawn, g.needs)
+        if (!unread.length) continue
+        n++
+        const rowsKeyed = drawn.entries.every((e) => (g.needs && e.described) || entryAckDrawn(t, e, { ackEach, decision: g.needs })) && drawn.holding.every((h) => !unreadReplyOf(h) || holdAckDrawn(t, h, ackEach))
+        // The card's key row is not drawn on a card waiting on his decision (its ask row answers it).
+        if (!rowsKeyed && !cardAck && !(every && !g.needs)) loose.push(`${name}: unread words with no Acknowledge`)
+        if (every) expect(every).toEqual(unread)
+      }
+      expect(n).toBeGreaterThan(200)
+      expect(loose).toEqual([])
+    })
+  }
+
+  // Only the keys this switch adds: a box's own Acknowledge that was there before keeps the server's rules
+  // (a hand-off's read leaves its thread Waiting for the result: thread-answer-ack.ts ackOwedState).
+  it('the keys it adds read words only: a thread not answered keeps its state and stays open; a closed one stays closed', () => {
+    setHoldingAckRead(() => MOMENT); setAckEveryCard(() => true)
+    let n = 0
+    for (const { name, t } of all) {
+      if (t.state === 'answered') continue
+      const before = boxesOf(t).open
+      const added = everyBoxAck(boxesOf(t)).open.filter((b, i) => b.ack && !before[i]!.ack)
+      const seen = [...added.map((b) => b.ack!), ...(unboxed(t).every ?? [])]
+      for (const s of seen) {
+        const after = answersReadOn(t as unknown as OrgThread, [s], T2)
+        if (!after) continue
+        n++
+        // One move is the server's own rule, not this key's: a read that leaves only a hand-off owed files the
+        // thread Waiting for the task's result (as a box's own Acknowledge of its summary does) (thread-answer-ack.ts ackOwedState). Nothing else changes a state, and nothing closes.
+        const handOff = t.messages.some((m) => !!m.answer?.handedTo?.length)
+        if (!(handOff && t.state === 'working' && after.state === 'pending')) expect(after.state, name).toBe(t.state)
+        expect(!!after.closed, name).toBe(!!t.closed)
+      }
+    }
+    expect(n).toBeGreaterThan(20)
+  })
+
+  it('off: the boxes, the rows and the card read as before', () => {
+    setHoldingAckRead(() => undefined); setAckEveryCard(() => false)
+    for (const { t } of all) {
+      const boxes = boxesOf(t)
+      expect(everyBoxAck(boxes)).toBe(boxes)
+      expect(unboxed(t).every).toBeNull()
+      if (t.closed) expect(entryAcks(t, { entries: 1, holding: 0, needs: false })).toBe(false)
+    }
+  })
+})
+
+describe('threads_ack_every_card: the unit rules', () => {
+  const working = { closed: undefined }
+  const closed = { closed: { how: 'done' } }
+  it('a closed card\'s rows take their own Acknowledge only with the switch on', () => {
+    setAckEveryCard(() => false)
+    expect(entryAckDrawn(closed, { ackId: 'tm-q1' }, { ackEach: true, decision: false })).toBe(false)
+    setAckEveryCard(() => true)
+    expect(entryAckDrawn(closed, { ackId: 'tm-q1' }, { ackEach: true, decision: false })).toBe(true)
+    expect(entryAcks({ ...closed, state: 'answered' }, { entries: 1, holding: 0, needs: false })).toBe(true)
+  })
+  it('the card\'s key reads a node entry with no message to name, never a decision\'s question', () => {
+    setAckEveryCard(() => true)
+    const desc = { key: 'description', kind: 'description', text: 'The beds are planned for spring.', at: T1 } as never
+    const decision = { key: 'description', kind: 'description', text: 'Which bed?', at: T1, described: true } as never
+    expect(everyCardAckSeen(working, { entries: [desc], holding: [] }, { ackEach: true, decision: false, cardAck: false })).toEqual([{ id: 'description', at: T1 }])
+    expect(everyCardAckSeen(working, { entries: [decision], holding: [] }, { ackEach: true, decision: true, cardAck: false })).toBeNull()
+    expect(everyCardAckSeen(working, { entries: [desc], holding: [] }, { ackEach: true, decision: false, cardAck: true })).toBeNull()
+    setAckEveryCard(() => false)
+    expect(everyCardAckSeen(working, { entries: [desc], holding: [] }, { ackEach: true, decision: false, cardAck: false })).toBeNull()
+  })
+  it('a card in For your information starts open with the switch on; a Working card out of it still starts folded', () => {
+    setHoldingAckRead(() => undefined)
+    const fyi = { group: 'read', stands: 'working', label: 'Working' } as never
+    const work = { group: 'working', label: 'Working' } as never
+    setAckEveryCard(() => false)
+    expect(cardStartsFolded(fyi)).toBe(true)
+    setAckEveryCard(() => true)
+    expect(cardStartsFolded(fyi)).toBe(false)
+    expect(cardStartsFolded(work)).toBe(true)
+  })
+})

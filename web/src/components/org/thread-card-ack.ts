@@ -9,7 +9,8 @@ import type { ThreadGroup } from '@open-walnut/thread-groups';
 import type { OrgThreadPatch } from '@/api/org-threads';
 import { owesHim } from '../../../../src/core/org/thread-answer-ack';
 import { showsAcknowledge } from './thread-card-actions';
-import { cardAckKept, hasBoxAck, type CardBoxes } from './thread-card-boxes-model';
+import { cardAckKept, hasBoxAck, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { ackEveryCard } from './ack-every-card';
 
 /**
  * The one patch that reads several answers as he saw them (`{ id, at }` each, as drawn): the card's
@@ -83,12 +84,67 @@ export function cardAckDrawn(t: { closed?: unknown; state: string }, g: CardAckG
 
 /** An entry row of the card drawn without boxes has its own Acknowledge (thread-reply-entries.tsx): the card lets each row say it (`ackEach`), and it is no decision's question. */
 export function entryAckDrawn(t: { closed?: unknown }, e: Pick<CardEntry, 'ackId' | 'described'>, g: { ackEach: boolean; decision: boolean }): boolean {
-  return g.ackEach && !!e.ackId && !(g.decision && e.described) && !t.closed;
+  return g.ackEach && !!e.ackId && !(g.decision && e.described) && openOrEvery(t);
 }
 
 /** A holding row of the card drawn without boxes has its own Acknowledge: words for him he has not read (unreadReplyOf, the one predicate). */
 export function holdAckDrawn<M extends ViewMessage>(t: { closed?: unknown }, h: ThreadExchange<M>, ackEach: boolean): boolean {
-  return ackEach && unreadReplyOf(h) && !t.closed;
+  return ackEach && unreadReplyOf(h) && openOrEvery(t);
+}
+
+/** A row's own Acknowledge may be drawn: the card is open, or threads_ack_every_card is in force (a closed card's unread words too). */
+const openOrEvery = (t: { closed?: unknown }): boolean => !t.closed || ackEveryCard();
+
+/**
+ * threads_ack_every_card (ack-every-card.ts; 2026-12-15, the user's read rule: every card he has not
+ * seen has Acknowledge, whatever its state). The words for him a box draws that he has not read, as its
+ * Acknowledge reads them: its own Acknowledge, else an unread entry's or an unread reply's (unreadReplyOf,
+ * the one predicate) at the time drawn. None on a decision (only its choices answer it) or a box with no words. Pure.
+ */
+function boxUnread<M extends ViewMessage>(b: CardBox<M>): { id: string; at: string } | null {
+  if (b.kind === 'decision' || !b.text?.trim()) return null;
+  if (b.ack) return b.ack;
+  if (b.entry) return { id: b.ackId, at: b.at };
+  return b.exchange?.answer && unreadReplyOf(b.exchange) ? { id: b.ackId, at: b.exchange.answer.at } : null;
+}
+
+/**
+ * With threads_ack_every_card in force, every open box with words for him he has not read carries its
+ * own Acknowledge (a closed card's, a question's still asking beside its reply), reading those words
+ * alone; else the boxes as they are. Only the Threads card asks it (OrgThreads.tsx). Pure but for the switch.
+ */
+export function everyBoxAck<M extends ViewMessage>(boxes: CardBoxes<M>): CardBoxes<M> {
+  if (!ackEveryCard() || boxes.open.every((b) => b.ack || !boxUnread(b))) return boxes;
+  return { ...boxes, open: boxes.open.map((b) => (b.ack ? b : { ...b, ack: boxUnread(b) })) };
+}
+
+/**
+ * The words for him a card drawn without boxes shows that he has not read, as an Acknowledge reads them:
+ * each entry drawn (never a decision's question) and each holding row with an unread reply. Pure.
+ */
+export function unreadDrawn<M extends ViewMessage>(drawn: { entries: readonly CardEntry<M>[]; holding: readonly ThreadExchange<M>[] }, decision: boolean): Array<{ id: string; at: string }> {
+  const entries = drawn.entries.filter((e) => !(decision && e.described)).map(ackSeenOfEntry);
+  const holding = drawn.holding.flatMap((h) => {
+    const id = h.messages[h.messages.length - 1]?.id;
+    // An unread reply has its answer (unreadReplyOf): its time is what the press names.
+    const at = h.answer?.at;
+    return unreadReplyOf(h) && at && id ? [{ id, at }] : [];
+  });
+  return [...entries, ...holding];
+}
+
+/**
+ * The card's own Acknowledge with threads_ack_every_card in force, on a card drawn without boxes: some
+ * word for him it shows unread has no Acknowledge of its own (a node entry with no message to name on a
+ * card still at work, the card's own key not drawn). What its press reads: exactly the unread words the
+ * card draws (sent through ackAnswersPatch): never a close, never a state, never a decision. Null: the switch is off,
+ * the card's own Acknowledge is drawn, or each unread word has its key. Pure but for the switch.
+ */
+export function everyCardAckSeen<M extends ViewMessage>(t: { closed?: unknown }, drawn: { entries: readonly CardEntry<M>[]; holding: readonly ThreadExchange<M>[] }, g: { ackEach: boolean; decision: boolean; cardAck: boolean }): Array<{ id: string; at: string }> | null {
+  if (!ackEveryCard() || g.cardAck) return null;
+  const seen = unreadDrawn(drawn, g.decision);
+  const keyed = drawn.entries.every((e) => (g.decision && e.described) || entryAckDrawn(t, e, g)) && drawn.holding.every((h) => !unreadReplyOf(h) || holdAckDrawn(t, h, g.ackEach));
+  return seen.length && !keyed ? seen : null;
 }
 
 /**

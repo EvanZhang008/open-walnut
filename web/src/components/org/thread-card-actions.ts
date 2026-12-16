@@ -21,6 +21,8 @@
  * Acknowledge (and "Acknowledge all · N") stays only on a card whose result is in, as the user set
  * it: a card still at work keeps Follow up alone among the card's keys.
  */
+import { ackEveryCard } from './ack-every-card';
+
 export interface CardKeysInput { closed?: unknown; state: string }
 
 /**
@@ -35,10 +37,12 @@ export function showsAcknowledge(t: CardKeysInput): boolean {
 /**
  * Each entry of an open card has its own Acknowledge (threads_reply_is_card, U1) unless the card's
  * own key reads it alone: several entries, a decision waiting on him, a question on holding words
- * beside it, or a card still at work (no Acknowledge of its own). Pure.
+ * beside it, or a card still at work (no Acknowledge of its own). With threads_ack_every_card in
+ * force a closed card's too (ack-every-card.ts): its words he has not read are his to mark seen.
+ * Pure but for the switch.
  */
 export function entryAcks(t: CardKeysInput, x: { entries: number; holding: number; needs: boolean }): boolean {
-  return !t.closed && (x.entries > 1 || x.needs || x.holding > 0 || !showsAcknowledge(t));
+  return (!t.closed || ackEveryCard()) && (x.entries > 1 || x.needs || x.holding > 0 || !showsAcknowledge(t));
 }
 
 /**
