@@ -259,9 +259,10 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
     for (const id of overtaken(node.left, next)) { dropLeft(node, id); dropped = true; }
     // A list heard while this read was on its way is newer than its `queued`.
     // A thread that did not change keeps its object (keepEqual), so its card and what is cached by it stay;
-    // a snooze's end still gets a new list (below), its threads kept.
-    const kept = keepEqual(node.read, node.queuedSeq !== queuedAt && node.queuedHeard ? withQueued(next, node.queuedHeard) : next);
-    const read = kept && kept === node.read && whys.has('snooze-ended') ? kept.slice() : kept;
+    // a snooze's end still gets a new list (below), its threads kept. No list read yet (null): the answer as it came.
+    const fresh = node.queuedSeq !== queuedAt && node.queuedHeard ? withQueued(next, node.queuedHeard) : next;
+    const kept = node.read ? keepEqual(node.read, fresh) : fresh;
+    const read = kept === node.read && whys.has('snooze-ended') ? kept.slice() : kept;
     // A re-read that brought nothing new (every reconnect reads each node again) keeps the drawn
     // list: no surface of the node draws again (2026-12-11, his data: 23 nodes read on one reconnect).
     // Not a snooze's end: the lists regroup by the clock and the next snooze's timer is set only

@@ -21,10 +21,11 @@ import type { OrgThread } from '../../web/src/api/org-threads'
 import { EXPERIMENTAL_FEATURES, experimentalEnabled } from '../../src/core/experimental'
 
 const flags: Record<string, boolean> = {}
-const api = vi.hoisted(() => ({ calls: 0, list: [] as unknown[], patches: [] as unknown[] }))
+const api = vi.hoisted(() => ({ calls: 0, list: [] as unknown[], patches: [] as unknown[], hold: null as Promise<void> | null }))
 vi.mock('@/api/org-threads', () => ({
-  // Every read answers fresh objects, as a JSON body does.
-  fetchOrgThreads: async () => { api.calls++; return JSON.parse(JSON.stringify(api.list)) },
+  // Every read answers fresh objects, as a JSON body does (after `hold`, when a case keeps the first read out).
+  fetchOrgThreads: async () => { api.calls++; if (api.hold) await api.hold; return JSON.parse(JSON.stringify(api.list)) },
+  forgetHeldThreads: () => undefined,
   fetchOrgThread: async () => null,
   patchOrgThread: async (_n: string, id: string, patch: unknown) => {
     api.patches.push(patch)
@@ -137,6 +138,7 @@ beforeEach(() => {
   bus.clear()
   api.calls = 0
   api.patches = []
+  api.hold = null
   api.list = Array.from({ length: 60 }, (_, i) => threadOf(i + 1))
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -249,6 +251,32 @@ describe('a card keeps what it drew only by rules that cover it', () => {
     expect(body).toMatch(/all\.find\(\(x\) => x\.id === t\.follows\)/)
     expect(body).toMatch(/<ThreadParentLine t=\{t\} all=\{all\}/)
     expect(body).toMatch(/<ThreadApprovals t=\{t\} all=\{all\}/)
+  })
+})
+
+describe('a node whose first read has not come', () => {
+  it('lists null (not read yet, never an empty list) until the read comes, then draws each card once', async () => {
+    let open!: () => void
+    api.hold = new Promise<void>((r) => { open = r })
+    await act(async () => { root!.render(createElement(Pane)) })
+    await settle(10, 3)
+    expect(state!.threads, 'no list before the first read').toBeNull()
+    expect(host.querySelector('[data-testid="org-thread"]')).toBeNull()
+    expect(cardsDrawn()).toEqual([])
+    await act(async () => { open() })
+    await settle()
+    expect(state!.threads!.length).toBe(60)
+    const c = counts()
+    const draws = Object.entries(c).filter(([k]) => k.startsWith('ThreadCard@'))
+    expect(draws.length, 'the pane draws most of its 60 cards').toBeGreaterThan(20)
+    expect(draws.filter(([, n]) => n !== 1), 'cards drawn more than once by the first read').toEqual([])
+    cardsDrawn()
+    // A read after it with nothing changed keeps the list, so no card draws again.
+    const before = state!.threads
+    await emit('_ws:reconnected', {})
+    await settle()
+    expect(state!.threads).toBe(before)
+    expect(cardsDrawn()).toEqual([])
   })
 })
 
