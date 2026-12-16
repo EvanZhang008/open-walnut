@@ -177,6 +177,17 @@ describe('memory folder', () => {
     await expect(writeOwnNote('t3', 'big.md', 'x'.repeat(20_001))).rejects.toMatchObject({ code: 'note_too_long' })
     for (let i = 1; i < 20; i++) await writeOwnNote('t3', `n${i}.md`, 'x')
     await expect(writeOwnNote('t3', 'one-more.md', 'x')).rejects.toMatchObject({ code: 'too_many_notes' })
+    // 2026-12-16: full never means stuck. The refusal names each note and the ways that land; a write to one of them lands.
+    const full = await writeOwnNote('t3', 'one-more.md', 'x').catch((e: Error) => e.message)
+    expect(full).toContain('release-steps.md (')
+    expect(full).toContain('n19.md (')
+    expect(full).toContain('A write to one of those names replaces it and always lands')
+    expect(full).toContain('agent_memory_write mode append')
+    expect(await writeOwnNote('t3', 'n2.md', 'merged: x and the new line')).toMatchObject({ removed: false, count: 20 })
+    // Walnut's recovery of lost lines is none of the node's notes: not counted, and not the node's to write.
+    await fs.writeFile(path.join(memoryFolderOf('t3'), 'recovered-2026-12-11b.md'), '- a line Walnut recovered\n')
+    expect((await listMemoryFiles('t3')).find((f) => f.name === 'recovered-2026-12-11b.md')).toMatchObject({ walnut: true })
+    await expect(writeOwnNote('t3', 'recovered-2026-12-11b.md', 'mine')).rejects.toMatchObject({ code: 'walnut_file' })
     expect(await writeOwnNote('t3', 'n1.md', '')).toMatchObject({ removed: true })
     expect(ownNotesIndexLine(await listMemoryFiles('t3'))).toMatch(/^Your memory folder holds your own notes: n10\.md/)
     expect(() => memoryFolderOf('../escape')).toThrow(MemoryFolderError)
