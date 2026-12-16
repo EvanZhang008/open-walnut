@@ -160,6 +160,16 @@ export const LOST_POLL_MS = 1000
 export const POOL_KILL_GRACE_MS = 2_000
 
 /**
+ * A signal handed to the pool's thread (kill(), killGroup()) is answered by it once handled. One not
+ * answered this long, while the thread told nothing and made no start progress meanwhile, means the
+ * thread is stalled: it is ended as at a death (died), so its children are lost (unreaped: their pids
+ * stay their own) and the signal goes to the pid from this side, the one path where this side signals
+ * a child the thread started. A single start took up to 1,359 ms on a loaded host (2026-12-15); a thread
+ * that tells anything or makes start progress in the wait gets another one.
+ */
+export const POOL_KILL_ACK_MS = 1_500
+
+/**
  * Starts a caller gave up waiting for (startOverdue) while the thread made no progress at all since
  * each was called (the progress cell did not move), in a row: the thread is alive but does not work
  * (stalled). A thread that is only slow (busy with the starts before) moves the cell and never
@@ -347,7 +357,45 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
     ;(t as { unref?: () => void }).unref?.()
   }
   const pending = new Map<number, Pending>()
-  const send: Send = (msg) => { worker?.postMessage(msg) }
+  /** Messages heard from the current thread (any answer, its lag too). */
+  let heard = 0
+  /** Signals handed to the thread and not answered yet (POOL_KILL_ACK_MS), by their ack number. */
+  let lastAck = 0
+  const signalsOut = new Map<number, { w: Worker; child: PooledChild; signal: Signal; group: boolean; t?: ReturnType<typeof setTimeout> }>()
+  /** Threads ended by died(): their children are unreaped for good (a closed pool's retiring thread still reaps). */
+  const deadThreads = new WeakSet<Worker>()
+  const progressNow = () => (pidSlots ? Atomics.load(pidSlots, PROGRESS) : 0)
+  const watchSignal = (ack: number, seen: { heard: number; progress: number }) => {
+    const t: ReturnType<typeof setTimeout> = setTimeout(() => {
+      const out = signalsOut.get(ack)
+      if (!out) return
+      if (worker === out.w) {
+        // Behind but working (it told something, or a start began or ended): it gets there.
+        if (heard !== seen.heard || progressNow() !== seen.progress) { watchSignal(ack, { heard, progress: progressNow() }); return }
+        died(out.w, `it did not answer a signal within ${POOL_KILL_ACK_MS / 1000} s, and told nothing meanwhile: it is stalled`)
+      }
+      signalsOut.delete(ack)
+      // Its thread died: a child that runs on is lost, signalled by its pid now (died told the rest).
+      if (deadThreads.has(out.w) && out.child.lost && !out.child.ended) { try { if (out.group) out.child.killGroup(out.signal as NodeJS.Signals); else out.child.kill(out.signal) } catch { /* gone */ } }
+    }, POOL_KILL_ACK_MS)
+    ;(t as { unref?: () => void }).unref?.()
+    const out = signalsOut.get(ack)
+    if (out) out.t = t
+  }
+  const send: Send = (msg) => {
+    const w = worker
+    if (!w) return
+    if (msg.op === 'signal' || msg.op === 'signal-group') {
+      const child = pending.get(msg.id as number)?.child
+      if (child) {
+        const ack = ++lastAck
+        signalsOut.set(ack, { w, child, signal: msg.signal as Signal, group: msg.op === 'signal-group' })
+        watchSignal(ack, { heard, progress: progressNow() })
+        msg = { ...msg, ack }
+      }
+    }
+    w.postMessage(msg)
+  }
   const report = (err: unknown) => { try { opts.onError?.(err) } catch { /* the reporter's own */ } }
   const endCheck = opts.endCheck ?? (process.platform === 'linux' ? 'proc' : 'ps')
 
@@ -494,6 +542,14 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
 
   const onMessage = (event: MessageEvent) => {
     const m = event.data as Record<string, unknown> & { id: number }
+    heard++
+    // The thread answers: a trial after a stall trip (probing) is over, whichever call it answered.
+    probing = false
+    if (m.op === 'ack') {
+      const out = signalsOut.get(m.ack as number)
+      if (out) { clearTimeout(out.t); signalsOut.delete(m.ack as number) }
+      return
+    }
     if (m.op === 'lag') {
       try { opts.onLag?.(m as never) } catch { /* the reporter's own */ }
       return
@@ -557,6 +613,7 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
   const died = (w: Worker, why: string) => {
     if (worker !== w) return
     worker = null
+    deadThreads.add(w)
     try { w.terminate() } catch { /* already gone */ }
     // A dead thread starts nothing more: the cells of the starts withdrawn from it are free.
     for (const id of [...withdrawn.keys()]) freeWithdrawn(id)

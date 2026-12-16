@@ -317,5 +317,7 @@ const start = (m) => {
 self.onmessage = (event) => {
   const m = event.data
   try { handle(m) } catch (err) { postMessage({ op: 'fault', id: m && m.id, error: errorOf(err) }) }
+  // A signal is answered once handled: a thread that does not answer one is taken as stalled (spawn-pool.ts POOL_KILL_ACK_MS).
+  if (m && m.ack) postMessage({ op: 'ack', ack: m.ack })
 }
 `

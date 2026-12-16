@@ -271,15 +271,17 @@ function detachedStart(pool: OffLoopPool, command: string, args: string[], opts:
     if (calledOff) send(child, calledOff.signal, calledOff.group)
   }, (err: Error & { errno?: unknown; name?: string; code?: unknown }) => {
     over = true
-    // Its caller withdrew it (withdrawStart) and starts it elsewhere: nothing more to tell.
-    if (err.code === 'POOL_WITHDRAWN') return
-    if (calledOff && err.name === 'AbortError') {
+    // Called off before the thread began it (withdrawn, or cancelled in its queue): told as a child
+    // that signal ended, before it did anything.
+    if (calledOff && (err.code === 'POOL_WITHDRAWN' || err.name === 'AbortError')) {
       ee.exitCode = null
       ee.signalCode = calledOff.signal
       tell('exit', null, calledOff.signal)
       tell('close', null, calledOff.signal)
       return
     }
+    // Its caller withdrew it (withdrawStart) and starts it elsewhere: nothing more to tell.
+    if (err.code === 'POOL_WITHDRAWN') return
     // As node's: 'error', then 'close' with the negative errno; never 'exit'.
     tell('error', err)
     tell('close', typeof err.errno === 'number' ? err.errno : null, null)
@@ -293,7 +295,13 @@ function detachedStart(pool: OffLoopPool, command: string, args: string[], opts:
     ee.killed = true
     if (started) return send(started, name, group)
     calledOff = { signal: name, group }
-    abort.abort()
+    // Not begun by the thread: withdrawn, it never starts. Begun (or its pid already in its cell):
+    // the signal follows it at its 'spawn', as one message to the child the thread holds (a call-off
+    // of the leader alone first would let it end, and its group be out of reach, before that).
+    // A pool with no withdraw: the thread calls it off when it reaches it.
+    const w = withdraw as (() => StartState) | null
+    if (!w) abort.abort()
+    else w()
     return true
   }
   ee.withdrawStart = () => {

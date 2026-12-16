@@ -338,6 +338,7 @@ export const STARTERS: Record<string, [StarterKind, string, string?]> = {
  * name), one entry a timer in source order, kinds as CLOCKS. Read from the source on 2026-11-25 (review round 2).
  */
 export const REARMING: Record<string, Clock[]> = {
+  'src/providers/spawn-pool.ts': [['none', 'The wait for the pool thread\'s answer to a signal (watchSignal, POOL_KILL_ACK_MS), armed again while the thread told something or made start progress: memory only; a thread that stays silent is ended as a death and its lost children signalled by pid. It writes nothing.']],
   'src/core/background-turns.ts': [
     ['none', 'The wake window\'s own pump (three arms): after a wake it grants the next background job its turn when the quiet, the gap and the app allow, or closes the window when its quiet ends with nothing waiting; memory only, it writes nothing.'],
     'same',
