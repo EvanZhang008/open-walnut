@@ -3863,6 +3863,15 @@ export async function relinkSessionsToTask(
 export const COMPLETION_SNAPSHOT_MIN = 32;
 
 /**
+ * Whether a completion pass over `count` sessions asks the snapshot. Never on a host replica: the
+ * copy writes on the connection its snapshot is judged by, outside any section, and such a write
+ * moves no version the pass's transaction could compare, so a row it made live would be skipped.
+ */
+function completionAsksSnapshot(count: number): boolean {
+  return count >= COMPLETION_SNAPSHOT_MIN && !isHostReplica();
+}
+
+/**
  * A row completeTaskSessions leaves exactly as it is, whoever judges it: stopped, or ended in an
  * error, with no process, and no turn-end marker left to clear. Its pass reads such a row and
  * moves on (the `continue`s of its transaction), so a row the snapshot shows this way needs no read.
@@ -3878,7 +3887,8 @@ function settledForCompletion(session: Readonly<SessionRecord>): boolean {
  * settled (settledForCompletion; an id with no row is one the pass skips too). Called at the start
  * of the pass's write section, where the snapshot describes the store as of that moment (every
  * section before it was patched in); with no snapshot to ask (another connection committed since
- * it was read, the cache off) the pass reads every row, as it did.
+ * it was read, the cache off, a host replica: completionAsksSnapshot) the pass reads every row, as
+ * it did.
  *
  * `trusted` is the store version the snapshot answered at, null when it was not asked. The pass's
  * transaction begins some awaits later (its hosts' links, the write lock another connection may
@@ -3892,7 +3902,7 @@ function settledForCompletion(session: Readonly<SessionRecord>): boolean {
  * on the Mac (2026-12-15, the stall lines' one synchronous call), to stop none.
  */
 function completionCandidates(sessionIds: string[]): { ids: string[]; trusted: string | null } {
-  if (sessionIds.length < COMPLETION_SNAPSHOT_MIN) return { ids: sessionIds, trusted: null };
+  if (!completionAsksSnapshot(sessionIds.length)) return { ids: sessionIds, trusted: null };
   const snapshot = currentStoreSnapshot();
   if (snapshot === null) return { ids: sessionIds, trusted: null };
   const asked = new Set(sessionIds);
@@ -3926,7 +3936,7 @@ export async function completeTaskSessions(
   // loaded before the lock, off its loop thread. Any other process (a CLI command) loads the
   // whole store in place, on its one thread, which costs more than the keyed reads it would save:
   // there the filter asks the snapshot only when it happens to be current.
-  if (serverMode && sessionIds.length >= COMPLETION_SNAPSHOT_MIN) await readStoreView();
+  if (serverMode && completionAsksSnapshot(sessionIds.length)) await readStoreView();
   return withWriteLock(async () => {
     const db = getDb();
     if (!db) {

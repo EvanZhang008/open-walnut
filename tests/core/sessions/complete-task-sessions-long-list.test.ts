@@ -6,6 +6,7 @@
  * A row the snapshot cannot vouch for is read as before: another connection wrote before the
  * pass (no snapshot to ask, and a process that is not a server does not load the store again for
  * it), or between the pass's choice of rows and its transaction (the version is compared again there).
+ * A host replica asks no snapshot at all: a copy write there moves no version to compare.
  *
  * The cost it removes is held by tests/core/completed-task-sessions-boot-budget.test.ts.
  * Nothing is signalled: the stops go through a stand-in for owner-stop that only records.
@@ -14,11 +15,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
-const { ownerStops } = vi.hoisted(() => ({ ownerStops: [] as string[] }))
+const { ownerStops, pass } = vi.hoisted(() => ({
+  ownerStops: [] as string[],
+  /** Runs when the pass asks for a host's link: after it chose its rows, before its transaction. */
+  pass: { atHostLookup: null as null | (() => void) },
+}))
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-complete-task-sessions-long-list'))
 vi.mock('../../../src/core/sessions/owner-stop.js', () => ({
-  ownerConnection: async () => ({ connected: true }),
+  ownerConnection: async () => { pass.atHostLookup?.(); return { connected: true } },
   stopThroughOwner: async (row: { claudeSessionId: string }) => { ownerStops.push(row.claudeSessionId); return 'stopped' },
   stopAcpThroughOwner: async () => 'stopped',
 }))
@@ -31,7 +36,8 @@ import {
   COMPLETION_SNAPSHOT_MIN, completeTaskSessions, createSessionRecord, getSessionByClaudeId, listSessions, updateSessionRecord,
   _resetSessionTrackerForTesting, _sessionStoreStatsForTesting,
 } from '../../../src/core/session-tracker.js'
-import { closeDb, getDb, SESSION_DB_PATH } from '../../../src/core/session-db.js'
+import { allowOwnRowWrites, applySessionCopy, closeDb, getDb, SESSION_DB_PATH, _asCopyWriterForTesting } from '../../../src/core/session-db.js'
+import { _resetServerRoleForTesting } from '../../../src/core/server-role.js'
 import Database from '../../../src/lib/sqlite.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
@@ -47,6 +53,7 @@ async function freshStore(): Promise<void> {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   ownerStops.length = 0
+  pass.atHostLookup = null
 }
 
 beforeEach(async () => {
@@ -216,6 +223,69 @@ describe('completeTaskSessions over a long list', () => {
     } finally {
       other.close()
     }
+    expect([...ownerStops].sort()).toEqual(['live-1', 'settled-7'])
+    expect(await getSessionByClaudeId('settled-7')).toMatchObject({ process_status: 'stopped', status_reason: 'expected_teardown' })
+    expect((await getSessionByClaudeId('settled-7'))?.pid).toBeUndefined()
+  })
+})
+
+/**
+ * A host replica's snapshot is judged by its apply connection, and the copy writes on that same
+ * connection outside the tracker's sections (a start's claim of an own row, a row given back).
+ * Such a write moves no version: a pass that chose its rows by the snapshot would not learn of it
+ * in its transaction. So a long pass there asks no snapshot and reads every row, as a short one does.
+ */
+describe('completeTaskSessions over a long list, on a host replica', () => {
+  const KEY = 'devbox'
+  const ROLE_ENV = ['WALNUT_ROLE', 'WALNUT_PLACEMENT', 'WALNUT_HOST_SERVER', 'WALNUT_HOST_KEY']
+  let envBefore: Record<string, string | undefined>
+  const own = { host: KEY, judge: 'host' } as never
+
+  beforeEach(() => {
+    envBefore = Object.fromEntries(ROLE_ENV.map((k) => [k, process.env[k]]))
+    for (const k of ROLE_ENV) delete process.env[k]
+    _resetServerRoleForTesting()
+    // The store's file is made first: a host replica's shared handle only reads it.
+    applySessionCopy({ rows: [] })
+    closeDb()
+    _resetSessionTrackerForTesting()
+    process.env.WALNUT_ROLE = 'replica'
+    process.env.WALNUT_HOST_KEY = KEY
+    _resetServerRoleForTesting()
+    allowOwnRowWrites(KEY)
+  })
+
+  afterEach(() => {
+    allowOwnRowWrites(null)
+    closeDb()
+    _resetSessionTrackerForTesting()
+    for (const k of ROLE_ENV) {
+      if (envBefore[k] === undefined) delete process.env[k]
+      else process.env[k] = envBefore[k]
+    }
+    _resetServerRoleForTesting()
+  })
+
+  it('stops an own session a copy write made live after the snapshot showed it settled', async () => {
+    const ids = Array.from({ length: COMPLETION_SNAPSHOT_MIN + 10 }, (_, n) => `settled-${n}`)
+    for (const sid of ids) {
+      await createSessionRecord(sid, `task-${sid}`, 'proj', '/tmp', own)
+      await updateSessionRecord(sid, { process_status: 'stopped' })
+    }
+    // One live session of this host: the pass asks for its host's link before its transaction.
+    await createSessionRecord('live-1', 'task-live-1', 'proj', '/tmp', own)
+    await updateSessionRecord('live-1', { process_status: 'idle', pid: PID + 8 })
+    // The snapshot is loaded and current, and shows settled-7 settled.
+    await listSessions()
+    expect((await getSessionByClaudeId('settled-7'))?.process_status).toBe('stopped')
+    let copyWrites = 0
+    pass.atHostLookup = () => {
+      if (copyWrites++ > 0) return
+      // The copy's writer on the apply connection, in no section of the tracker.
+      _asCopyWriterForTesting((handle) => { handle.prepare('UPDATE sessions SET process_status = ?, pid = ? WHERE claude_session_id = ?').run('idle', PID + 9, 'settled-7') })
+    }
+    expect(await completeTaskSessions([...ids, 'live-1'], { gentle: true })).toBe(2)
+    expect(copyWrites, 'copy writes made while the pass looked up its hosts').toBeGreaterThan(0)
     expect([...ownerStops].sort()).toEqual(['live-1', 'settled-7'])
     expect(await getSessionByClaudeId('settled-7')).toMatchObject({ process_status: 'stopped', status_reason: 'expected_teardown' })
     expect((await getSessionByClaudeId('settled-7'))?.pid).toBeUndefined()
