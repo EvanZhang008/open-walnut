@@ -77,6 +77,19 @@ export function boxesAckAll(t: { closed?: unknown }, boxes: Pick<CardBoxes, 'dec
   return acks.length >= (opts.min ?? ACK_ALL_MIN) && acks.length > 0 ? { n: acks.length, patch: ackAnswersPatch(acks) } : null;
 }
 
+/**
+ * What that button reads at a press now, on a card that has it (boxesAckAll): the boxes with their own
+ * Acknowledge that his presses have not greyed (`greyed`) and whose answer is not still being written
+ * (never read by the button). Null: the card has no such button, or nothing is left for it to read.
+ * The one rule for the button (CardAckAll.tsx) and for a combined box, which draws no key of its own
+ * while this one reads exactly its replies (thread-compact-model.ts compactOwnKey). Pure.
+ */
+export function ackAllNow(t: { closed?: unknown }, boxes: Pick<CardBoxes, 'decision' | 'open'>, opts: { compact?: boolean; decides?: boolean }, greyed: (ack: { id: string; at: string }) => boolean): { n: number; patch: OrgThreadPatch } | null {
+  if (!boxesAckAll(t, boxes, opts)) return null;
+  const live = (a: { id: string }) => [...(boxes.decision ? [boxes.decision] : []), ...boxes.open].some((b) => b.ack?.id === a.id && !!b.live);
+  return boxesAckAll(t, boxes, { ...opts, min: 1, greyed: (a) => live(a) || greyed(a) });
+}
+
 /** The card draws its own Acknowledge (the actions row): its result is in, nothing else answers it, and its press sends something. */
 export function cardAckDrawn(t: { closed?: unknown; state: string }, g: CardAckGates, patch: OrgThreadPatch | null): boolean {
   return !g.needs && !g.choice && !t.closed && !g.letter && !g.known && showsAcknowledge(t) && !!patch;

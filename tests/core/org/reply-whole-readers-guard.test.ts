@@ -93,7 +93,7 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/reply-is-card-switch.ts descriptionOf': [1, 'descriptionNow itself'],
   'src/core/org/thread-matter-home.ts descriptionOf': [1, 'threads_matter_home: the node\'s words he may quote, compared word for word to say which thread his message is about; never handed on'],
   'src/core/org/reply-earlier-of.ts descriptionOf': [1, 'the earlier part itself, one level only, as the note it keeps (bounded to EARLIER_MAX)'],
-  'web/src/components/org/thread-card-boxes-model.ts descriptionOf': [2, 'a boxed card\'s read update and its decision\'s question, and whether the summary already says the earlier note (historyOf): the description\'s head (splitEarlier), as the card view reads it'],
+  'src/core/org/thread-card-boxes.ts descriptionOf': [2, 'a boxed card\'s read update and its decision\'s question, and whether the summary already says the earlier note (historyOf): the description\'s head (splitEarlier), as the card view reads it'],
   'src/core/org/threads-model.ts descriptionOf': [1, 'a part compares with the whole it would replace, and any write with the summary\'s own words less its note (updateThread)'],
   'src/core/sessions/status-thread-line.ts descriptionNow': [3, 'newWords, the settled onCard compare and same: the line pipeline\'s compares'],
   'src/core/org/reply-card-op.ts descriptionNow': [1, 'saysWhatStands: a line that says what the op left standing'],

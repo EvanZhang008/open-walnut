@@ -1336,6 +1336,38 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   Counts (`shown_count`, `counted`) are unchanged: they count threads, never parents. An older
   client ignores both fields; an older server keeps `branchOf` on the threads it rewrites. Ops
   `thread_update` and `thread_create` (`branch_of`), `thread_parent`.
+- Compact (additive, 2026-12-14, experiment `threads_compact`): a thread of `GET .../threads` and
+  `GET .../threads/:thread` may carry `compact: { text, parts: [{ id, at, h? }], at, by, auto?,
+  model?, undone?, apart? }`, several replies he has not read combined into one. `parts` are those replies,
+  oldest first, each as `ack_answers` names it (his message's `tm-` id, or `"opener"` /
+  `"description"`, with the time the words were written) and with `h`, a short mark of its words
+  (a record written before 2026-12-15 has none); `text` is the combined words; `auto` is set when
+  Walnut combined them by itself; `model: false` means the words are the newest reply's own. It
+  marks nothing read: a client draws the combined reply only while its newest part (the last of
+  `parts`) is still an unread reply with the same time and words and two or more of its `parts`
+  are unread (`src/core/org/thread-compact.ts` `compactDrawn`, which gives the parts to
+  acknowledge as `{ id, at }`), and acknowledges it with the usual `PATCH .../threads/:thread
+  { ack_answers: <those parts> }`. `undone: true` (with `text: ""`): he undid that compact; it is
+  never drawn, and tells every run but his own ask for that thread to leave those replies
+  separate. `apart` (on a record that stands, 2026-12-15): replies he undid before it, each still
+  a reply of its own beside the combined one; a client draws from `parts` and need not read it.
+  An older client ignores the fields and draws every reply as before; an older server keeps the
+  fields on the threads it rewrites.
+  `POST /api/v1/org/threads-compact/run { node, thread? }` combines them when he asks (from two
+  replies; `thread` left out: every thread of the node with something to combine) and answers
+  `{ compacted: [{ thread, title, parts, model, at }], skipped: [{ thread, why }] }`, `at` the
+  `at` of the record written (what an undo of exactly that compact names), `why` one of `closed`,
+  `few`, `compacted`, `changed`, `later`, `undone`, `failed`. A compact he undid stays undone:
+  only his own call for that one thread (`thread` given, no session) combines those replies
+  again; a session's call, and any call with `thread` left out, counts only the replies outside
+  the ones he undid and answers `undone` for a thread that has no others to combine.
+  `POST /api/v1/org/threads-compact/undo { node, thread, at? }` takes the combined reply off
+  (`{ undone }`; false when the thread has none). `at`: the `at` of the record the caller drew; when
+  the stored record is another one by now it answers `409 stale` and changes nothing.
+  Both: `409 compact_off` with the experiment off (the message names the switches that are off),
+  `404 no_thread`, `400 bad_request`, the threads
+  routes' own refusals for a task that keeps no Threads, `501` on a replica. The user and a session
+  call them alike.
 - Threads modes (additive, 2026-12-01, experiment `threads_modes`): `PATCH /api/v1/tasks/:id`
   also accepts `threads_only`: `true` sets Threads only (the session page is the task's threads),
   `false` or `null` clears it; anything else is `400 bad_request`. `threads_on: false` clears it

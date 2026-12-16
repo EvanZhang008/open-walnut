@@ -14,7 +14,7 @@
 import { useContext } from 'react';
 import type { OrgThreadPatch } from '@/api/org-threads';
 import { boxGreyed } from './ack-stay';
-import { boxesAckAll, ackRepliesLabel } from './thread-card-ack';
+import { ackAllNow, boxesAckAll, ackRepliesLabel } from './thread-card-ack';
 import type { CardBoxes } from './thread-card-boxes-model';
 import { AckStayContext } from './useAckStay';
 import { LiveRoom } from './card-live-words';
@@ -30,15 +30,14 @@ export function CardAckAll({ t, boxes, compact, decides, onAck }: {
 }) {
   const m = useContext(AckStayContext);
   const opts = { compact, decides };
-  // A box whose answer is still written (card-live-thread.ts) has no answer to read yet: never read by the button.
-  const liveAck = (a: { id: string }) => [...(boxes.decision ? [boxes.decision] : []), ...boxes.open].some((b) => b.ack?.id === a.id && !!b.live);
   // The card has the button: two or more boxes with their own Acknowledge, before his presses.
   if (!boxesAckAll(t, boxes, opts)) return null;
   // Those he has not greyed: the count follows his presses one by one, down to one.
   const left = boxesAckAll(t, boxes, { ...opts, min: 1, greyed: (a) => boxGreyed(m, t.id, a.id, a.at) });
   // Every box greyed by his presses: the button is off in its place, saying the last one he read.
   if (!left) return <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-testid="org-thread-ack-all-off" disabled tabIndex={-1}>{ackRepliesLabel(1)}</button>;
-  const all = boxesAckAll(t, boxes, { ...opts, min: 1, greyed: (a) => liveAck(a) || boxGreyed(m, t.id, a.id, a.at) });
+  // A box whose answer is still written (card-live-thread.ts) has no answer to read yet: never read by the button (ackAllNow).
+  const all = ackAllNow(t, boxes, opts, (a) => boxGreyed(m, t.id, a.id, a.at));
   // Only answers still written are left: the button's room, counted, not the sticky row's key
   // (org-threads.css reads .org-thread-ack-all), so it never covers the words being written.
   if (!all) return <LiveRoom primary all>{ackRepliesLabel(left.n)}</LiveRoom>;

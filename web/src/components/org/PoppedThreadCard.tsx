@@ -204,7 +204,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         // Its decision says its question in its own box (boxed); else the card's question line.
         {...(decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={t.heldAsk?.ask || t.ask?.trim() || t.title} shortLinks testId="org-thread-popped-ask" /> })}
         detail={boxed
-          ? <ThreadCardBoxes t={t} boxes={boxes} name={below.title} now={now} state={state} leave={leave} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
+          ? <ThreadCardBoxes t={t} boxes={boxes} decides={decides} name={below.title} now={now} state={state} leave={leave} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
           : replyCard && card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole)
           ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={below.title} now={now} state={state} leave={leave} ackEach={unreadReplyAbove(t, now)} cardAck={carriedAck} decision={decidesHere(t)} tasks={tasks} />
           : detail?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detail} shortLinks testId="org-thread-popped-summary" /> : undefined}

@@ -33,6 +33,10 @@
  * of its Acknowledge are the live ones (card-live-words.tsx), and only its words read the stream, so a
  * delta redraws them alone. Once the stored card takes their place (storedTookOver) the same box draws
  * the stored answer in the same commit.
+ *
+ * With threads_compact on, the open boxes a stored compact still names are drawn as ONE box, in the
+ * place of the newest of them (ThreadCompactBox.tsx; which boxes: thread-compact-model.ts). The boxes
+ * themselves are unchanged: the card's own "Acknowledge n replies" and the stay read them as before.
  */
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Task } from '@open-walnut/core';
@@ -69,6 +73,9 @@ import { carryCardDraft } from './thread-box-draft';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { CardWriteFailure } from './thread-write-failure';
 import { ackAnswersPatch } from './thread-card-ack';
+import { ThreadCompactBox } from './ThreadCompactBox';
+import { openWithFold } from './thread-compact-model';
+import { useThreadCompact } from './useThreadCompact';
 import '@/styles/thread-card-boxes.css';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -253,6 +260,14 @@ interface CardBoxesProps {
   follow?: BoxFollow;
   /** Drawn in a Threads list (OrgThreads.tsx `inList`): his press on its decision holds the boxes above the box he pressed in (thread-box-held-above.ts). */
   holds?: boolean;
+  /** For a stored compact (threads_compact, useThreadCompact.ts): the task that keeps this thread, which the card's menu calls the server with. */
+  node?: string;
+  /**
+   * The card waits on his decision, as the card itself says it: the one value its own "Acknowledge n
+   * replies" reads too (CardAckAll.tsx), so a combined box knows whether that key is drawn. Never
+   * worked out here from the boxes: a card may wait on his decision with no decision box.
+   */
+  decides: boolean;
 }
 
 /** A card's boxes on their grey ground. */
@@ -260,20 +275,23 @@ export function ThreadCardBoxes(props: CardBoxesProps) {
   return <BoxesGround {...props} />;
 }
 
-function BoxesGround({ t, boxes, name, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, follow, holds = false }: CardBoxesProps) {
+function BoxesGround({ t, boxes, name, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, follow, holds = false, node, decides }: CardBoxesProps) {
   const earlierId = useId();
   const groundRef = useRef<HTMLDivElement>(null);
   // The bubble's "Show this message in the chat" is the app's own hover tip (data-hover-tip).
   useEffect(installHoverTip, []);
   // Opened for one look: a card drawn again starts with them folded (as the conversation's fold).
   const [earlierOpen, setEarlierOpen] = useState(false);
-  // Compact: the newest box alone, the others counted.
-  const newestOnly = !!compact && boxes.open.length > 1;
   // A box he acknowledged, filed anew since, stays greyed as he saw it beside its new words (thread-box-pictures.ts).
   const stay = useContext(AckStayContext).stays.get(t.id);
   const decided = !!boxes.decision;
   const pictured = useMemo(() => withStayPictures(boxes.open, stay, () => boxesOfCard(stay!.row, cardView(stay!.row, NO_SHARED, { reply: true }), NO_SHARED, decided, now).open), [boxes.open, stay, decided, now]);
-  const open = newestOnly ? pictured.slice(-1) : pictured;
+  // The replies a stored compact names are one box in the place of the newest of them (threads_compact): the others are drawn inside it.
+  const fold = useThreadCompact(t, pictured, { ground: groundRef, ...(node ? { node } : {}) });
+  const boxed = useMemo(() => openWithFold(pictured, fold), [pictured, fold]);
+  // Compact: the newest box alone, the others counted (the replies inside a combined box are no boxes of their own).
+  const newestOnly = !!compact && boxes.open.length - (pictured.length - boxed.length) > 1;
+  const open = newestOnly ? boxed.slice(-1) : boxed;
   // Its boxes with their own Acknowledge, compact or not, told to its list: his choice on its decision greys the card whole only with none (useAckStay.tsx hold).
   const noteDrawn = useContext(AckStayDrawnContext);
   // An answer still written is no answer to read yet (card-live-thread.ts): never counted.
@@ -284,7 +302,7 @@ function BoxesGround({ t, boxes, name, now, state, leave, tasks = [], decision: 
     return () => noteDrawn(t.id, null, acks);
   }, [noteDrawn, t.id, acks]);
   // Counted as before the read holding boxes went behind Earlier (compactCountsOf): the same line for the same card.
-  const counts = compactCountsOf({ open: pictured, earlier: boxes.earlier }, open.length);
+  const counts = compactCountsOf({ open: boxed, earlier: boxes.earlier }, open.length);
   // What Earlier holds that he has not read (the carried earlier note while its summary is unread).
   const fresh = earlierNew(boxes);
   const earlierRow = boxes.earlier.length > 0 && !compact;
@@ -298,7 +316,10 @@ function BoxesGround({ t, boxes, name, now, state, leave, tasks = [], decision: 
   const showHis = (m: OrgThreadMessage) => { if (!showInChat(chatSid, m, groundRef.current)) toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 }); };
   const row = (b: Box, earlier = false) => (b.kind === 'decision'
     ? <DecisionRow key={b.key} b={b} t={t} name={name} parts={parts ?? {}} onShow={beside ? showHis : null} />
-    : (
+    : fold && !earlier && !b.part && b.key === fold.key ? (
+    <ThreadCompactBox key={b.key} fold={fold} t={t} name={name} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null}
+      {...(follow && fields.length && BOX_INPUT[b.kind] === true ? { field: (greyed: boolean) => <BoxField b={b} t={t} leave={leave} follow={{ ...follow, carry: b.key === newestField }} greyed={greyed} /> } : {})} />
+  ) : (
     <CardBoxRow key={b.key} b={b} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid}
       {...(follow && fields.length && !earlier ? { follow: { ...follow, carry: b.key === newestField } } : {})} />
   ));

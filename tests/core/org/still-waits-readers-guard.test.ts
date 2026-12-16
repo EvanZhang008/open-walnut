@@ -55,9 +55,23 @@ const STORE_NAMES = ['waitsForAnswer', 'heldOpen', 'holdReplaced', 'mayFillHeld'
 const TELLS: Record<string, string> = {
   'src/core/org/thread-view.ts': 'the card\'s top line (overdueLine through toldOverdue, by the mark) and the summary of a card never answered (NO_ANSWER_YET)',
   'src/web/routes/org-threads-v1.ts': 'sends `result_since`, judged on the whole thread (withResultSince), in the list, cut and single reads',
-  'web/src/components/org/thread-card-boxes-model.ts': 'a box\'s time line (boxFootOf through CardBox.waits)',
+  'src/core/org/thread-card-boxes.ts': 'a box\'s time line (the page\'s boxFootOf through CardBox.waits, which boxesOfCard sets)',
   'web/src/components/org/thread-reply-entries.tsx': 'the holding row of a card without boxes says "Still waiting for its answer" only while it does',
   'web/src/components/sessions/chat-card-reply-model.ts': 'the grey line under his Reply on a chat thread card ("Waiting for an answer") shows only while it does',
+}
+
+/**
+ * A file that draws the wait words by a field alone, which another file sets from the fact: the field
+ * it reads, the file that sets it (listed in TELLS), and the line there that sets it from the fact.
+ * The page's time line is one: which boxes a card has is built in core (thread-card-boxes.ts, read by
+ * the server too), and that builder asks the fact once for each box (`CardBox.waits`).
+ */
+const THROUGH: Record<string, { field: RegExp; setBy: string; set: RegExp }> = {
+  'web/src/components/org/thread-card-boxes-model.ts': {
+    field: /\(b\.kind === 'waiting' \|\| b\.kind === 'holding'\) && b\.waits !== false/,
+    setBy: 'src/core/org/thread-card-boxes.ts',
+    set: /const waits = \(ex: ThreadExchange<M>\) => ex\.messages\.some\(\(m\) => toldWaits\(t, m\)\)/,
+  },
 }
 
 /** The record's reading, each with why its question is another one. */
@@ -162,7 +176,16 @@ describe('the words are written once', () => {
     const IMPORT_OF = /(?:import|export)\s*(?:type\s*)?\{([^}]*)\}\s*from\s*'[^']*thread-card-words(?:\.js)?'/g
     const importers = SOURCES.filter((f) => [...read(f).matchAll(IMPORT_OF)].some((x) => NAMES.test(x[1]!))).sort()
     expect(importers.length).toBeGreaterThan(0)
-    for (const f of importers) expect(Object.keys(TELLS), `${f} imports the wait words and must ask the fact`).toContain(f)
+    for (const f of importers) {
+      const via = THROUGH[f]
+      if (!via) { expect(Object.keys(TELLS), `${f} imports the wait words and must ask the fact`).toContain(f); continue }
+      // It chooses between the words by a field alone, and the file that sets that field asks the fact for it.
+      expect(code.get(f), `${f} reads ${via.setBy}'s field`).toMatch(via.field)
+      expect(asks(f, FACT_NAMES), `${f} asks the fact itself: list it in TELLS, not THROUGH`).toBe(false)
+      expect(Object.keys(TELLS), `${via.setBy} sets the field ${f} reads and must ask the fact`).toContain(via.setBy)
+      expect(code.get(via.setBy), `${via.setBy} sets the field from the fact`).toMatch(via.set)
+    }
+    expect(Object.keys(THROUGH).filter((f) => !importers.includes(f)), 'a THROUGH entry that imports no wait word is stale').toEqual([])
   })
 
   it('the words file holds each word once', () => {

@@ -358,7 +358,7 @@ describe('a part found by its words when no answer was filed at its row (2026-12
 describe('every kind of box is placed for the words rule (class guard)', () => {
   it('each kind boxesOfCard can give is findable by its words or names why it is never a reply\'s part', () => {
     // The kinds as the model writes them, read from its source: a kind written there but not in BOX_KINDS fails too.
-    const src = readFileSync(join(__dirname, '../../web/src/components/org/thread-card-boxes-model.ts'), 'utf8')
+    const src = readFileSync(join(__dirname, '../../src/core/org/thread-card-boxes.ts'), 'utf8')
     const written = new Set([...src.matchAll(/kind: '([a-z]+)'/g)].map((m) => m[1]))
     for (const k of written) expect(BOX_KINDS as readonly string[], k).toContain(k)
     expect(Object.keys(PART_BOX_KINDS).sort()).toEqual([...BOX_KINDS].sort())

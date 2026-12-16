@@ -1,0 +1,78 @@
+/**
+ * Compact (experiment threads_compact, core/org/thread-compact.ts): several replies of a node he has
+ * not read, on one thread, combined into one. When he asks, from two replies.
+ *
+ *   POST /api/v1/org/threads-compact/run   { node, thread? } -> { compacted: [{ thread, title, parts, model, at }], skipped: [{ thread, why }] }
+ *   POST /api/v1/org/threads-compact/undo  { node, thread, at? }  -> { undone: boolean }
+ *
+ * `node`: the task that keeps the threads (Main, a lead, a task with Threads on). `thread`: only that
+ * one; left out, every thread of the node that has something to combine. The user and a session call
+ * them alike; the record says who asked (`by`). One difference, and it is not a refusal: a compact he
+ * undid stays undone for every caller but him asking for that one thread (`{ node, thread }` from a
+ * person); a session, and any run of the whole node, combines only the replies outside the ones he
+ * undid and skips a thread that has no others with `undone`. Each `compacted` row carries the `at`
+ * of the record it wrote, which an undo of exactly that compact names. Nothing is marked read by either. `at` (optional): the
+ * `at` of the record the caller saw drawn; when the thread's record is another one by now (Walnut
+ * combined more replies since), the undo answers 409 `stale` and changes nothing. With the experiment
+ * off both answer 409 `compact_off` naming the switches to turn on. Both answer 501 on a replica (it holds no
+ * threads). Every handler runs under its caller's deadline (`route`): the model reads carry a cap, and
+ * a run that is out of time answers with the threads it did not reach as `later`.
+ */
+import { Router, type Request } from 'express'
+import { log } from '../../logging/index.js'
+import { isFollower } from '../../core/server-role.js'
+import { THREAD_ID_RE, threadIdNow } from '../../core/org/threads-model.js'
+import { readThreads } from '../../core/org/threads-store.js'
+import { COMPACT_ASKED_MIN } from '../../core/org/thread-compact.js'
+import { compactNode, compactOffWhy, undoCompact } from '../../core/org/thread-compact-run.js'
+import { body, RouteError } from './board-v1.js'
+import { callerOf, nodeTask, route } from './org-threads-v1.js'
+
+export const orgThreadsCompactV1Router = Router()
+
+/** The node the body names, as the threads routes resolve one (a task that keeps Threads, else their refusal). */
+async function nodeOf(req: Request, b: Record<string, unknown>) {
+  if (typeof b.node !== 'string' || !b.node.trim()) throw new RouteError(400, 'bad_request', 'node (the id of the task that keeps the threads) is required')
+  // The threads routes read the node from the path: the same resolver, the same refusals.
+  req.params.id = b.node.trim()
+  return nodeTask(req)
+}
+
+/** The thread the body names, as it is named on this node now (a merged id names the thread it went into); 404 when the node has none. */
+async function threadOf(taskId: string, raw: unknown): Promise<string> {
+  if (typeof raw !== 'string' || !THREAD_ID_RE.test(raw)) throw new RouteError(400, 'bad_request', 'thread must be a thread id (th-...)')
+  const file = await readThreads(taskId)
+  const id = threadIdNow(file, raw)
+  if (!file.threads.some((t) => t.id === id)) throw new RouteError(404, 'no_thread', `No thread ${raw} on this node.`)
+  return id
+}
+
+async function ready(): Promise<void> {
+  if (isFollower()) throw new RouteError(501, 'needs_leader', 'Threads are kept on the primary; this server holds no copy.')
+  const off = await compactOffWhy()
+  if (off) throw new RouteError(409, 'compact_off', off)
+}
+
+orgThreadsCompactV1Router.post('/org/threads-compact/run', route(async (req, res) => {
+  const b = body(req)
+  const task = await nodeOf(req, b)
+  await ready()
+  const only = b.thread === undefined ? undefined : await threadOf(task.id, b.thread)
+  const { by } = await callerOf(req)
+  // Only his own ask for one thread goes over a compact he undid: a session's ask and a run of the whole node leave those replies apart.
+  const out = await compactNode(task.id, { min: COMPACT_ASKED_MIN, by, ...(only ? { only, own: by === 'human' } : {}) })
+  log.task.info('org threads compact: asked', { taskId: task.id, by, threadId: only, compacted: out.compacted.length, skipped: out.skipped.length })
+  res.json(out)
+}))
+
+orgThreadsCompactV1Router.post('/org/threads-compact/undo', route(async (req, res) => {
+  const b = body(req)
+  const task = await nodeOf(req, b)
+  await ready()
+  const id = await threadOf(task.id, b.thread)
+  if (b.at !== undefined && (typeof b.at !== 'string' || !Number.isFinite(Date.parse(b.at)))) throw new RouteError(400, 'bad_request', 'at must be the time of the combined reply to undo (its `at`), or left out')
+  const { by } = await callerOf(req)
+  const did = await undoCompact(task.id, id, by, typeof b.at === 'string' ? b.at : undefined)
+  if (did === 'stale') throw new RouteError(409, 'stale', 'This combined reply was replaced by a newer one. Nothing was undone.')
+  res.json({ undone: did === 'undone' })
+}))

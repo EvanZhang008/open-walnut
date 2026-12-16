@@ -2594,6 +2594,69 @@ of the list with that screen's own Clear all: the screen's root clips its own ov
 sticks in it. Tests: `tests/web/thread-list-bar.test.ts`, `tests/web/thread-sweep-bar-top-guard.test.ts`
 (the row's place and layer), `tests/e2e/browser/thread-clear-all-top.spec.ts`.
 
+### threads_compact: several unread replies become one
+
+2026-12-14, the approved design (section 5a). The agent said one thing at 03:05, corrected it at
+03:20 and fixed it at 07:40: three boxes to read to learn one thing. With the switch on, such a
+thread gets ONE combined reply: where it stands now first, then what changed on the way, newest
+first; under it a fold shows each original reply whole with its time, and one key acknowledges them
+all. This slice is the stored record and the server; the page draws it in the next one.
+
+The record is one optional field on the stored thread, `compact: { text, parts: [{ id, at, h }],
+at, by, auto?, model?, undone?, apart? }` (`src/core/org/thread-compact.ts`). `parts` are the replies it
+combines, each named as the page's Acknowledge names it (`ack_answers`), with `h`, a short mark of
+its words. `apart`, on a record that stands: the replies he undid before it (below).
+
+| Rule | What it means | Where |
+|---|---|---|
+| Combining is not seeing | A compact marks nothing read and changes no other field of the thread: no read mark, no state, no time a list sorts by. The combined reply is unread; only his own Acknowledge reads its parts (`ack_answers` of exactly those parts) | `thread-compact-run.ts` `compactOne` |
+| Only what he has not read | A part is an open box of the card that carries an Acknowledge, by the page's own rule (`thread-card-boxes.ts`, the file the page draws from). A reply he read stays where it is | `compactParts` |
+| Nothing is rewritten | The originals stay as they are. Undo takes the combined reply off: the replies are separate again, and the thread differs from what it was in one field only, `compact`, kept as the memory of the Undo (below) | `undoCompact`, `undoneRecord` |
+| Only the parts named | A reply that comes later is a new unread reply of its own, outside the combined one | `liveParts` |
+| Only while the words say what stands | The combined words lead with the newest reply. The record is drawn only while its newest part is still an unread reply, with the same time and the same words, and two or more of its parts are unread; else the card is drawn exactly as without a record, and the unread replies may be combined anew. Reading an older part only shrinks the fold. The words are told by the mark `h`, because an answer can be written anew at the same time (the same turn end heard again with fuller words, `thread-answer-write.ts` `replacesAnswer`) | `compactDrawnOf`, `compactDrawn`, `compactHolds`, `partMark` |
+| A compact he undid stays undone | Undo leaves `compact: { text: "", parts, at, by, undone: true }` on the thread. It is never drawn and never counts as a record, and the replies it names stay a box each, also after a restart. Only his own ask for that one thread combines them again (the new record takes the memory's place). Every other run (Walnut's own, Organize's Compact and its preview count, a session's, any run of the whole node) counts only the unread replies OUTSIDE the ones he undid: it combines those when they alone reach its threshold, and the record it writes names only them and keeps the undone ones beside it (`apart`), so the next run leaves them out too; with too few others the thread is skipped (`undone`). One new reply never voids his Undo (2026-12-15 review: the old rule combined all again as soon as one reply came). Undo of a later record keeps both sets. The memory goes once none of its replies is unread any more | `undoneRecord`, `undoneRefs`, `compactPlanOf`, `compactWithoutSpentUndo` |
+| A decision is never folded | The reply that asks his decision (the card's decision box) is never a part. A card that holds its task's own ask is not combined at all | `pageBoxes` |
+| Thresholds | By itself from 3 unread replies on one thread, when he asks from 2. A record that holds counts as one reply he sees: one new reply beside it can be combined when he asks, two when Walnut does it itself | `compactRefusal`, `COMPACT_AUTO_MIN`, `COMPACT_ASKED_MIN` |
+| The words are checked | A small model writes them from a prompt (`COMPACT_PROMPT_DEFAULT`, which a caller can replace; it asks for the language of the replies and for no times). They are used only when they are not empty, at most 4,000 characters, hold every file path, link and number of the NEWEST reply, and hold none that no reply gave; else the newest reply's own words stand in. A number is matched whole (never inside a longer one), with its unit when it has one (a sign, letters written onto it in any script, a known unit after a space: "40 minutes" is "40 min", or a word of a script other than Latin after one space); a number after `#`, a number of two or more digits and a dotted version are facts of the newest reply that must be kept, an ordinary Latin word after a number is not its unit. The other way is stricter: EVERY number the combined words write must be in some reply, a single digit too ("3 tests failed" never becomes "2 tests failed"); only a list marker at the start of a line ("1.", "2)") is let through. A path is compared with its line ("src/pump.ts:42" and "src/pump.ts:87" are two facts; the words may write the path without its line). With no model (a test run, background AI off) the newest reply stands in too. The fold shows every part either way. The check reads each token once and skips one over 512 characters | `thread-compact-facts.ts` `compactWords`, `factsOf` |
+
+When it runs: when he asks (`POST /api/v1/org/threads-compact/run`), and by itself after a node's
+turn ended and filed its replies (`thread-compact-auto.ts`): two minutes after the first such
+change, at most once per node per five minutes, on the leader only, never on an ephemeral server,
+and not while he is in that node's chat (asked again every five minutes, for thirty at most). The
+write re-checks under the node's lock that the parts are still the same unread replies with the
+same words; a thread that changed meanwhile is skipped (`changed`). A run whose caller stops
+waiting before the model could answer writes nothing for that thread (`later`): it is left for the
+next run, never given the stand-in words for good. A thread whose newest unread reply has no words
+is not combined (`few`). A compact he undid is made again on those replies only by his own ask for
+that thread (above); every other run answers `undone` for a thread with nothing else to combine. A
+run also takes off an undone memory none of whose replies is unread any more (one write per node,
+no event).
+
+The page computes a card's boxes once per draw and hands them in: `partsOfBoxes(t, open)`, then
+`compactDrawnOf(parts, record, on)` and `compactRefusalOf(parts, t, min)`. `compactDrawn` and
+`compactRefusal` take a thread and work the boxes out themselves.
+
+What goes with a thread: a move to another node carries the record; a merge keeps the kept card's
+record (it stands while its parts do, and goes when it named the summary the merge rewrote) and
+drops the moving card's; a split leaves it on the thread the message left; a reopen keeps it. An
+older build keeps the field unread on every thread it rewrites (`normalizeThread` spreads unknown
+fields). Needs `threads_card_boxes` and the reply as the card (`threads_reply_is_card`, which needs
+`threads_reply_tag` and `threads_one_matter`); `409 compact_off` names the ones that are off. Off:
+every reply is its own box, as before, a stored record is ignored and the routes answer
+`409 compact_off`. An Undo may name the record it means (`at`): when the stored one is another by
+now, `409 stale` and nothing changes.
+
+On the page a reply inside the combined box has no menu of its own (no Show in chat, no Split out):
+to split one out, Undo compact first (the thread's own menu), then use that reply's box menu.
+
+Tests: `tests/core/org/thread-compact.test.ts` (the rules), `tests/core/org/thread-compact-words.test.ts`
+(each write path of an answer that changes its words; the undone memory),
+`tests/core/org/thread-compact-facts.test.ts` (the check of the model's words),
+`tests/core/org/thread-compact-run.test.ts` (the write: undo kept on the thread, a caller's
+deadline, the switches named), `tests/web/thread-compact-parts-guard.test.ts` (over generated
+threads the parts are exactly the open boxes with an Acknowledge), `tests/e2e/thread-compact.test.ts`.
+
+
 ### threads_seen_check
 
 A node's claim that he reacted to an answer is read against his words (2026-11-26, a trial with a

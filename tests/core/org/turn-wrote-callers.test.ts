@@ -59,6 +59,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-handed-settle.ts writeThreadsFor': [1, SETTLE],
   'src/core/org/thread-one-object-join.ts patchThread': [1, INSIDE_OPEN],
   'src/core/org/thread-ended.ts writeThreadsFor': [1, SETTLE],
+  'src/core/org/thread-compact-run.ts writeThreadsFor': [3, 'quiet: Compact stores one thread\'s compact record, leaves it as the memory of his Undo, or takes that memory off once it is spent (compactOne, undoCompact, dropSpentUndos), by Walnut\'s automatic run or his key, never a thread op of a turn: no summary, state or new thread'],
   'src/core/org/card-full-told.ts markFullTold': [1, BOOK],
   'src/core/org/thread-one-id-view.ts moveThread': [1, MOVE],
   'src/core/org/reply-part-answers.ts setThreadAnswers': [1, ANSWER],

@@ -53,7 +53,7 @@ const HOST_READERS: Record<string, RegExp | RegExp[]> = {
   // summaryUnread (read once), cardView's entries (drawn once), and cardHost (the list route's reply_of, over the card's messages).
   'src/core/org/thread-view.ts': [/summaryHost\(t, his, NONE, true\)/, /host: summaryHost\(t, exchanges, shared, true\)/, /summaryHost\(card, exchanges, NONE, true\)/],
   'src/web/routes/org-threads-v1.ts': [/const host = cardHost\(t\)/, /return cardHost\(t\)\?\.messages\[0\]\?\.id/],
-  'web/src/components/org/thread-card-boxes-model.ts': /const host = stored \? summaryHost\(t, exchanges, new Set\(\), true\) : undefined/,
+  'src/core/org/thread-card-boxes.ts': /const host = stored \? summaryHost\(t, exchanges, new Set\(\), true\) : undefined/,
 }
 
 /** Every way shownToHim lists a thread, and what the card then holds for him. */

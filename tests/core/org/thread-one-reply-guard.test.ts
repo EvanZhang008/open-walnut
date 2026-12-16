@@ -72,6 +72,7 @@ const OWN_WRITERS: Record<string, { calls: number; why: string }> = {
   'src/core/org/act-reply-read.ts': { calls: 1, why: 'readActReplies: marks the whole reply already under his act nothing new for him (forAct); it lands no answer, moves no state and joins no cards' },
   'src/web/routes/org-threads-sweep-v1.ts': { calls: 2, why: 'the sweep\'s "Acknowledge all before" and its Undo (thread-sweep-batch.ts): only the read marks of answers and node entries move; it lands no answer, changes no state and joins no cards' },
   'src/core/org/done-turn-end.ts': { calls: 1, why: 'undoLate: puts back the description and state a card held before a line a late Done check verdict read handed, only while the card still holds exactly what that line wrote; it lands no answer and joins no cards' },
+  'src/core/org/thread-compact-run.ts': { calls: 3, why: 'compactOne, undoCompact and dropSpentUndos: store one thread\'s compact record (the combined words and the parts they stand for), leave it as the memory of his Undo, or take that memory off once none of its replies is unread; the replies stay as stored, so it lands no answer, moves no state and joins no cards' },
 }
 
 describe('every write that lands an answer or turns a thread answered keeps one reply on one card', () => {

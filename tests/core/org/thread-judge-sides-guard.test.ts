@@ -16,6 +16,8 @@ const SRC = path.join(ROOT, 'src')
 const READS: Record<string, string> = {
   judge: 'judgeInput', matter: 'judgeInput', join: 'judgeInput', merge: 'mergeReadInput',
   propose: 'meaningInput', whole: 'wholeInput', confirm: 'confirmInput', ask: 'askInput', reasons: 'reasonsInput',
+  // Compact's words for one thread's unread replies (thread-compact-run.ts): one card, no pair.
+  compact: 'compactInput',
 }
 const PAIR_BUILDERS = new Set(['judgeInput', 'mergeReadInput'])
 

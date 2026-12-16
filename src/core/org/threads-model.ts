@@ -136,6 +136,7 @@ export type ThreadCloseHow = typeof THREAD_CLOSE_HOWS[number];
 export type { ThreadVia };
 import { validAckUndo, type AckUndo, type AckUndoTarget } from './thread-ack-undo.js';
 import { carriedDecision, shareDecisionId, waitingOn, wayRefusal, type MergeRefusal } from './thread-merge-way.js';
+import { normalizeCompact, type ThreadCompact } from './thread-compact.js';
 import { boxAnswersDecision, replyBoxSeen } from './thread-requests-ack.js';
 /** Who made a change: the user, or a task's session. */
 export type ThreadWriter = 'human' | 'agent' | `task:${string}`;
@@ -670,6 +671,14 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
   options?: AskOption[];
   /** His presses on it still in reach of their Undo: what each changed (thread-ack-undo.ts). An older build keeps it unread. */
   ackUndo?: AckUndo[];
+  /**
+   * Several replies he has not read, combined into one (experiment threads_compact, thread-compact.ts):
+   * an added record that marks nothing read and changes no other field; drawn only while its newest
+   * part and two or more of its parts are still unread (compactDrawnOf). After his Undo it stays as a
+   * memory with `undone` and no words, never drawn. An older build keeps it unread (normalizeThread
+   * spreads unknown fields).
+   */
+  compact?: ThreadCompact;
 }
 
 /**
@@ -987,7 +996,8 @@ function normalizeThread(t: unknown): OrgThread | null {
   // A moved thread's pointer (relocateThreadOut): only where it lives now.
   if (!messages.length && !x.opener && validMove(x.movedTo) && x.closed && isStr(x.title) && isStr(x.updatedAt)) {
     // No record of his presses: a pointer is no card he can take a press back on (thread-ack-undo.ts).
-    const { ackUndo: _undo, ...kept } = x;
+    // Nor a record of combined replies: a pointer holds no reply (thread-compact.ts).
+    const { ackUndo: _undo, compact: _compact, ...kept } = x;
     return { ...kept, id: x.id, title: x.title, state: THREAD_STATES.includes(x.state as ThreadState) ? x.state as ThreadState : 'new', messages: [], createdAt: isStr(x.createdAt) ? x.createdAt : x.updatedAt, updatedAt: x.updatedAt, closed: { ...x.closed, by: isStr(x.closed.by) ? x.closed.by : 'human', at: isStr(x.closed.at) ? x.closed.at : x.updatedAt } } as OrgThread;
   }
   const o = x.opener;
@@ -1073,6 +1083,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   for (const k of ['ackedAt', 'ackDone'] as const) if (next[k] !== undefined && !(isStr(next[k]) && Number.isFinite(Date.parse(next[k]!)))) delete next[k];
   if (next.ackPlaced !== undefined && !validAckPlaced(next.ackPlaced)) delete next.ackPlaced;
   if (next.ackUndo !== undefined) { const kept = validAckUndo(next.ackUndo); if (kept.length) next.ackUndo = kept; else delete next.ackUndo; }
+  if (next.compact !== undefined) { const c = normalizeCompact(next.compact); if (c) next.compact = c; else delete next.compact; }
   const letter = next.letter !== undefined ? normalizeThreadLetter(next.letter) : undefined;
   if (letter) next.letter = letter; else delete next.letter;
   const choice = next.choice !== undefined ? normalizeThreadChoice(next.choice) : undefined;
@@ -2607,6 +2618,10 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     ...turn,
   };
   if (carry && carried) applyCarry(next, from, into, carry, carried);
+  // The kept card's combined replies (thread-compact.ts) stand only while their parts do: one that
+  // names the summary this merge just rewrote goes, so its words are never read for the new summary.
+  // The moving card's own record never comes along (mergedRecord keeps none).
+  if (carry && carried && next.compact?.parts.some((p) => p.id === 'description')) delete next.compact;
   // A result he has not read on top is in his sight, unless the card waits on his decision or his words wait for the node.
   if (carry?.raises && carried && next.state !== 'needs' && turn.state !== 'working') next.state = 'answered';
   // It stays as a closed record pointing at the thread it went into (thread-merged-record.ts).
@@ -2688,7 +2703,8 @@ export function moveThreadOut(file: ThreadsFile, id: string, to: MoveEnd, by: Th
   const cur = preserveReaction(find(file, id));
   checkMovable(cur);
   // His press records stay behind with nothing: a thread moved away is no card his Undo reaches (thread-ack-undo.ts).
-  const { watched: _w, snoozed: _s, recheck: _r, ackUndo: _u, ...rest } = cur;
+  // Its record of combined replies goes with the thread (`cur`, the copy the other node gets), never stays on what is left.
+  const { watched: _w, snoozed: _s, recheck: _r, ackUndo: _u, compact: _k, ...rest } = cur;
   const movedTo: ThreadMove = { task: to.task, title: to.title, at, by, kind, ...(why ? { why: clip(why, THREAD_ASK_MAX) } : {}) };
   const closed: ThreadClosed = { how: 'dropped', at, by, told: true };
   // threads_pop_up: what stays is a pointer, never a copy: no message, no summary (relocateThreadOut).

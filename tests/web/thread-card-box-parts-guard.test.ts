@@ -18,7 +18,8 @@ import path from 'node:path'
 const ROOT = path.resolve(__dirname, '../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
 const VIEW = read('web/src/components/org/thread-card-boxes.tsx')
-const MODEL = read('web/src/components/org/thread-card-boxes-model.ts')
+// Which boxes a card has is built in the core file the web model re-exports; what the drawing adds is in the web one.
+const MODEL = `${read('src/core/org/thread-card-boxes.ts')}\n${read('web/src/components/org/thread-card-boxes-model.ts')}`
 const row = VIEW.slice(VIEW.indexOf('function CardBoxRow'), VIEW.indexOf('\nconst NO_BOXES'))
 const all = (re: RegExp, s: string) => [...new Set([...s.matchAll(re)].map((m) => m[1]!))].sort()
 
@@ -106,7 +107,10 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
     expect(MODEL).not.toMatch(/leavesWith|openShown|besideItsLead/)
     // The compact card draws the newest open box alone, the others counted (the boxes as drawn: a greyed box he acknowledged stays among them, thread-box-pictures.ts).
     expect(VIEW).toMatch(/const pictured = useMemo\(\(\) => withStayPictures\(boxes\.open, /)
-    expect(VIEW).toMatch(/const open = newestOnly \? pictured\.slice\(-1\) : pictured;/)
+    // With a stored compact drawn (threads_compact) the replies inside its one box are no boxes of their own: the same list with them folded in, and the list itself with none (thread-compact-model.ts openWithFold).
+    expect(VIEW).toMatch(/const boxed = useMemo\(\(\) => openWithFold\(pictured, fold\), \[pictured, fold\]\);/)
+    expect(VIEW).toMatch(/const open = newestOnly \? boxed\.slice\(-1\) : boxed;/)
+    expect(read('web/src/components/org/thread-compact-model.ts')).toMatch(/if \(!fold\) return open as CardBox<M>\[\];/)
     // No box carries another's Acknowledge id: only its own (the close motion takes one box per press).
     expect(row).toMatch(/data-ack-id=\{ack \? b\.ackId : undefined\}/)
     // The card without boxes draws the server's entries; none of them is the note (it rides its summary's entry).
@@ -125,7 +129,7 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
     // The compact card has no Earlier row: its one line that opens the card whole carries the same dot (review of 2026-12-06, M1).
     expect(VIEW).toMatch(/const line = compact \? compactLineOf\(counts\.others, counts\.earlier, fresh\) : null;/)
     // Counted as before the read holding boxes went behind Earlier (review of 2026-12-08, P3b).
-    expect(VIEW).toMatch(/const counts = compactCountsOf\(\{ open: pictured, earlier: boxes\.earlier \}, open\.length\);/)
+    expect(VIEW).toMatch(/const counts = compactCountsOf\(\{ open: boxed, earlier: boxes\.earlier \}, open\.length\);/)
     expect(VIEW).toMatch(/\{line\.text\}\{line\.dot && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" \/>\}/)
     expect(VIEW).toMatch(/aria-label=\{line\.label\} onClick=\{compact!\.onShowAll\}/)
     // No word for it: the dot is the signal (walnut-ui-requirements rule 17).

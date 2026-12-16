@@ -373,6 +373,7 @@ describe('what his own acknowledge draws below its copy waits until the copy lea
       'web/src/components/org/OrgThreads.tsx',
       'web/src/components/org/OrgThreadsByState.tsx',
       'web/src/components/org/OrgThreadsFlat.tsx',
+      'web/src/components/org/ThreadCompactBox.tsx',
       'web/src/components/org/ThreadGroupHead.tsx',
       'web/src/components/org/ThreadTriageGroup.tsx',
       'web/src/components/org/thread-card-boxes.tsx',

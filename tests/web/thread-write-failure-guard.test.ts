@@ -30,17 +30,23 @@ const files = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: tr
 })
 const code = (f: string) => blankComments(fs.readFileSync(f, 'utf8'))
 
-/** The calls of the thread API that write, read from its source (an async function whose body posts, patches or deletes). */
-const API = 'web/src/api/org-threads.ts'
+/**
+ * The calls of the thread APIs that write, read from their source (an async function whose body posts,
+ * patches or deletes): the thread API itself, the Compact calls on a node's threads
+ * (threads_compact), which change what a card draws as any write does.
+ */
+const APIS = ['web/src/api/org-threads.ts', 'web/src/api/org-threads-compact.ts']
 function writeCalls(): string[] {
-  const src = code(API)
   const out: string[] = []
-  const re = /export async function (\w+)\(/g
-  let m: RegExpExecArray | null
-  while ((m = re.exec(src))) {
-    const next = src.indexOf('export ', m.index + 1)
-    const body = src.slice(m.index, next < 0 ? undefined : next)
-    if (/\bapi(?:Patch|Post|Put|Delete)\b/.test(body)) out.push(m[1]!)
+  for (const api of APIS) {
+    const src = code(api)
+    const re = /export async function (\w+)\(/g
+    let m: RegExpExecArray | null
+    while ((m = re.exec(src))) {
+      const next = src.indexOf('export ', m.index + 1)
+      const body = src.slice(m.index, next < 0 ? undefined : next)
+      if (/\bapi(?:Patch|Post|Put|Delete)\b/.test(body)) out.push(m[1]!)
+    }
   }
   return out
 }
@@ -49,6 +55,7 @@ function writeCalls(): string[] {
 const API_CALLERS: Record<string, string> = {
   'web/src/components/org/useOrgThreads.ts': 'the node\'s thread store: each failure kept per thread, said on its card',
   'web/src/components/org/PoppedThreadCard.tsx': 'his reply on a card of a task below: its own line in the card (org-thread-popped-failed), his words kept in its box',
+  'web/src/components/org/useThreadCompact.ts': 'the Compact rows of a card\'s menu (threads_compact): a call that did not go is kept per drawn card and said on that card\'s own line (OrgThreads.tsx reads useCompactFailure into CardWriteFailure)',
 }
 
 /** Every file that sends a card write through the store, and the file whose line says its failure. */
@@ -58,6 +65,8 @@ const WRITERS: Record<string, string> = {
   'web/src/components/org/PoppedThreadCard.tsx': 'web/src/components/org/PoppedThreadCard.tsx',
   'web/src/components/org/thread-card-answer.tsx': 'web/src/components/org/OrgThreads.tsx',
   'web/src/components/org/thread-card-boxes.tsx': 'web/src/components/org/thread-card-boxes.tsx',
+  // The combined box's own "Acknowledge n replies" (threads_compact): the card's write of several replies, no one box's, so its failure is the card's line.
+  'web/src/components/org/ThreadCompactBox.tsx': 'web/src/components/org/OrgThreads.tsx',
   'web/src/components/org/thread-reply-entries.tsx': 'web/src/components/org/thread-reply-entries.tsx',
   'web/src/components/org/useThreadLayerMove.ts': 'web/src/components/org/OrgThreads.tsx',
   // The greyed list's own write (threads_ack_stays): passes his control on to the store unchanged.
@@ -102,12 +111,13 @@ function patchArgs(src: string, testid: string): string[][] {
 
 describe('every thread card write says its failure on the card', () => {
   it('found the thread API\'s writes', () => {
-    expect(writeCalls()).toEqual(expect.arrayContaining(['patchOrgThread', 'splitOrgThread', 'replyOnOrgThread']))
+    expect(writeCalls()).toEqual(expect.arrayContaining(['patchOrgThread', 'splitOrgThread', 'replyOnOrgThread', 'runThreadsCompact', 'undoThreadsCompact']))
   })
 
   it('only the store (and the callers named) call a write of the thread API', () => {
-    const calls = writeCalls()
-    const callers = files('web/src').filter((f) => f !== API && calls.some((c) => new RegExp(`\\b${c}\\(`).test(code(f))))
+    // One read and one test a file: a test per call read every file of web/src again for each of the calls (25 s of CPU).
+    const anyCall = new RegExp(`\\b(?:${writeCalls().join('|')})\\(`)
+    const callers = files('web/src').filter((f) => !APIS.includes(f) && anyCall.test(code(f)))
     expect(callers.sort()).toEqual(Object.keys(API_CALLERS).sort())
   })
 
@@ -118,6 +128,8 @@ describe('every thread card write says its failure on the card', () => {
       const src = code(home)
       expect(/<CardWriteFailure\b/.test(src) || /leave\.failure/.test(src), `${home} draws no failure line`).toBe(true)
     }
+    // A Compact call that did not go is said on the card's own line, beside the store's failure.
+    expect(code('web/src/components/org/OrgThreads.tsx')).toMatch(/<CardWriteFailure failure=\{leave\.failure \?\? compactFailed\} \/>/)
     // A box's own Acknowledge is said in that box: every file with one draws the box's line.
     for (const f of files(ORG).filter((x) => /<button\b[^>]*data-testid="org-thread-entry-ack"/.test(fs.readFileSync(x, 'utf8')))) {
       expect(/<CardWriteFailure\b[^>]*\bbox=/.test(code(f)), `${f}: a box's Acknowledge with no line of its own`).toBe(true)

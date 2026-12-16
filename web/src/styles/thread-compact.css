@@ -1,0 +1,13 @@
+/* Several replies drawn as one box of a thread card (experiment threads_compact;
+   components/org/ThreadCompactBox.tsx). The box is the card family's own box (thread-card-boxes.css):
+   only its fold is new. Closed, one quiet line under the combined words; open, each reply whole,
+   set in from a thin line so the replies read as what the words above were made from. Nothing here
+   cuts or scrolls: every word shows and the list scrolls as one. */
+.org-thread-compact-words { min-width: 0; }
+.org-thread-compact-toggle { margin: -2px 0; }
+.org-thread-compact-parts {
+  list-style: none; margin: 0; padding: 2px 0 2px 12px; min-width: 0;
+  display: flex; flex-direction: column; gap: 10px;
+  border-left: 2px solid var(--border);
+}
+.org-thread-compact-part { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

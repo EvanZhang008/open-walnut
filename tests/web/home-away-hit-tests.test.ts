@@ -53,6 +53,7 @@ const WINDOW_WATCHERS: Record<string, string> = {
   'components/common/PdfPreview.tsx': 'a page in view of its own scroll box (the observer\'s root), which moves with Home: as on show, and nothing scrolls it while Home is away',
   'components/org/cards-soon.tsx': 'a stand-in on screen draws ahead of its turn: none is on screen while Home is away, the rest still draw in their order a few a frame, and once Home shows the observer reports the ones in view',
   'components/org/thread-seen-write.ts': 'an answer counts as read only while on screen: none while Home is away (hidden-home-away.spec.ts)',
+  'components/org/useThreadCompact.ts': 'a record Walnut combined by itself is held back while its card is in the window and taken once the card is out of it, so nothing changes under his eyes (threads_compact): a card of hidden Home is out of the window, so the record is taken while Home is away, where he sees no change, and the card is drawn combined once Home shows',
   'components/org/useThreadSweep.ts': 'the end of the card that has the sweep\'s focus counts as seen only while on screen (Enter acknowledges a long card only after it): never seen while Home is away, where he reads nothing, and once Home shows the observer reports an end in view',
   'components/sessions/SessionBrowserCard.tsx': 'a live browser view runs while in view: it stops while Home is away, as under the old clip',
   'components/sessions/SessionBrowserReplay.tsx': 'a filmstrip frame in view asks for its thumbnail: none asks while Home is away, as under the old clip',

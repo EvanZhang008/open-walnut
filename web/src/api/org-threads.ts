@@ -1,6 +1,7 @@
 import { apiGet, apiPatch, apiPost } from './client';
 import type { ImageRef } from './image-upload';
 import type { AckPlaced, AckWaits, BranchVia, LayerParent, ThreadBranchOf, ThreadGroup } from '@open-walnut/thread-groups';
+import type { ThreadCompact } from '../../../src/core/org/thread-compact';
 
 /** An Org node's Threads: the user's own requests to it (src/core/org/threads-model.ts, the shape the route returns). */
 export type OrgThreadState = 'new' | 'working' | 'needs' | 'answered' | 'pending';
@@ -175,6 +176,8 @@ export interface OrgThread {
   branchOf?: ThreadBranchOf;
   /** Projected with threads_layers on: the parent it hangs under now (its root). */
   parent?: LayerParent;
+  /** Several replies he has not read, combined into one (experiment threads_compact, core/org/thread-compact.ts): drawn only through compactDrawn. */
+  compact?: ThreadCompact;
   /** Drawn by this page only, never read from the server: he just took it out of his sight himself
    *  (web/src/components/org/thread-left.ts), so it leaves no "Moved to" line. */
   left?: { how: string; at: string };

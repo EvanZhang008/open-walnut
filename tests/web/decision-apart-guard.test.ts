@@ -83,7 +83,7 @@ describe('the page\'s decision kinds and the one rule', () => {
     ]) expect(decisionApart(t)).toBe(false)
   })
   it('both readers ask the rule (source)', () => {
-    const model = fs.readFileSync(path.join(ROOT, 'web/src/components/org/thread-card-boxes-model.ts'), 'utf8')
+    const model = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-card-boxes.ts'), 'utf8')
     const core = fs.readFileSync(path.join(ROOT, 'src/core/org/choice-reads.ts'), 'utf8')
     expect(/export function boxesOfCard[\s\S]*?decisionApart\(t\)/.test(model)).toBe(true)
     expect(/export function decisionBoxSeen[\s\S]*?decisionApart\(t\)/.test(core)).toBe(true)

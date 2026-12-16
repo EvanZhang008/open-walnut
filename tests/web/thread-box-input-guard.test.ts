@@ -64,7 +64,8 @@ function argsOf(args: string): string[] {
 }
 
 describe('every kind of box says whether a live box of it draws its own field', () => {
-  const model = read('web/src/components/org/thread-card-boxes-model.ts')
+  // The kinds are declared where the boxes are built (the web model re-exports that file).
+  const model = read('src/core/org/thread-card-boxes.ts')
   const kinds = (() => {
     const at = codeAlone(model).indexOf('export const BOX_KINDS = [')
     return sourceLiterals(model).filter((l) => l.start > at && l.start < model.indexOf(']', at)).map((l) => l.value)

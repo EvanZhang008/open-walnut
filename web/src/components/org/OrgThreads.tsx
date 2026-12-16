@@ -141,6 +141,7 @@ import { ackAnswersPatch, cardAckDrawn, cardAckPatch, cardDrawn, everyBoxAck, ev
 // threads_ack_every_card: the page's flag into the card models (ack-every-card.ts).
 import './ack-every-card-switch';
 import { CardAckAll } from './CardAckAll';
+import { useCompactFailure } from './useThreadCompact';
 import { useCardStreamSession, useLiftedLive, useLiveFor, useLiveIdsKey } from './card-stream';
 import { liveHeadOf, liveInRows, liveRow, liveRows, useLiveRowsThread } from './card-live-thread';
 import { useLiveShown } from './card-live-hold';
@@ -258,6 +259,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const domId = `${t.id}${copy ? '-watching' : ''}`;
   // Every control below that takes the card out of his sight goes through this one path (useLeaveCard.ts).
   const leave = useLeaveCard(state, t.id);
+  // A Compact call from its menu that did not go (threads_compact, useThreadCompact.ts): said on the same line.
+  const compactFailed = useCompactFailure();
   // The one card (experiment threads_one_card, core/org/one-card.ts); off, the card as before it.
   const oneCard = useExperimental('threads_one_card');
   // A task's question is a thread (experiment ask_threads): its held ask is drawn as under the one card.
@@ -333,6 +336,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // threads_ack_every_card: every box with words for him he has not read carries its own Acknowledge (a closed card's too).
   const everyOn = useExperimental('threads_ack_every_card');
   const boxes = useMemo(() => (everyOn ? everyBoxAck(drawnBoxes) : drawnBoxes), [everyOn, drawnBoxes]);
+  // It waits on his decision: said once, to its own "Acknowledge n replies" and to its boxes (a combined box asks whether that key is drawn).
+  const decides = !!decisionKind;
   // A boxed card never loses its only Acknowledge (review round 1, M2): with no box carrying one, the
   // footer keeps one plain Acknowledge where the card without boxes has its own (all answers read, a
   // done card's quiet one), sending the same patch. With two or more boxes carrying their own, the card
@@ -351,7 +356,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const onEntries = useMemo(() => new Set([...messagesOnEntries(entries), ...holding.flatMap((x) => x.messages.map((m) => m.id))]), [entries, holding]);
   // The boxes' own props, the decision's aside (thread-card-decision.tsx gives those).
   // `holds`: in a Threads list his press on its decision holds the boxes above the box he pressed in (thread-box-held-above.ts).
-  const boxProps = { t, name, now, state, leave, tasks, chatSid: owner ? resolveTaskSessionId(owner) : null, holds: inList, ...(compact ? { compact } : {}), ...(boxFields ? { follow: { owner, onFollowUp: onFollowUp! } } : {}) };
+  const boxProps = { t, name, now, state, leave, tasks, decides, ...(owner ? { node: owner.id } : {}), chatSid: owner ? resolveTaskSessionId(owner) : null, holds: inList, ...(compact ? { compact } : {}), ...(boxFields ? { follow: { owner, onFollowUp: onFollowUp! } } : {}) };
   const hisFirstAsk = replyCard ? firstAsk(t) : null;
   // His first message drawn in an entry needs no line pointing at it.
   const hisFirst = hisFirstAsk && !onEntries.has(hisFirstAsk.id) ? hisFirstAsk : null;
@@ -513,7 +518,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {!boxed && choice && !letter && <AskCardFrame testId="org-thread-choice-card" className="org-thread-ask" answer={<ThreadChoiceAnswer t={t} leave={leave} />} tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />} />}
       {/* Boxed, every decision is its own box with its choices and its own field: this row is the card's foot, its tools alone (S1). */}
       {(boxed ? !!decisionKind && decisionKind !== 'held' : needs && !heldItem && !letter && !choice) && <NeedsAnswer t={t} owner={owner} onFollowUp={onFollowUp} snoozed={snoozed} state={state} watched={watched} options={!boxed} field={!boxed} />}
-      {(needs || choice) && <CardWriteFailure failure={leave.failure} />}
+      {(needs || choice) && <CardWriteFailure failure={leave.failure ?? compactFailed} />}
       {/* A card waiting on him answers in the ask card's row just above (its own box and Snooze, or the
           held ask's): none of them twice, and no Acknowledge. */}
       {/* The ask card's own answer row (actions/ask-card.css), so every card's buttons, box, Snooze
@@ -526,7 +531,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         <div className="ask-card-answer org-thread-actions">
           <CardStayLabel threadId={t.id} writers={{ name, node: owner?.id, tasks }} />
           {/* A write of his on this card that did not go, and why, beside the control he pressed (thread-write-failure.tsx). */}
-          <CardWriteFailure failure={leave.failure} />
+          <CardWriteFailure failure={leave.failure ?? compactFailed} />
           {closed ? (<>
             <span className="org-thread-closed" data-testid="org-thread-closed">{closedWords(t, { name, node: owner?.id, tasks }, now)}</span>
             {everyAckKey}
@@ -537,7 +542,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             {/* Only a card whose result is in (thread-card-actions.ts): one still on its way has Follow up alone. */}
             {/* A question of his still on holding words keeps the card open (review round 3, M3): Acknowledge reads the answers drawn, never closes. */}
             {/* Boxed, two or more boxes with their own Acknowledge: the card's own button reads them all, in one write (CardAckAll). */}
-            {boxed && <CardAckAll t={t} boxes={boxes} compact={!!compact} decides={!!decisionKind} onAck={(p) => void leave.patch(p)} />}
+            {boxed && <CardAckAll t={t} boxes={boxes} compact={!!compact} decides={decides} onAck={(p) => void leave.patch(p)} />}
             {everyAckKey}
             {/* While a reply is written its press would read an answer not stored yet: its room (card-live-words.tsx). */}
             {!boxed && cardAck && showsAcknowledge(t) && ackPatch && (live ? <LiveRoom primary={!quietAck}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</LiveRoom> : <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void leave.patch(ackPatch)}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</button>)}
