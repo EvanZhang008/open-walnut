@@ -21,9 +21,12 @@ import {
  */
 export interface HeaviestCap { cpuMs: number; readKb: number }
 
-/** A HeaviestCap from the heaviest call measured: 2x its bytes read, max(3x its CPU, 50 ms). */
+/** The least CPU cap of one call (capOf): a loaded or slower core runs one call several times its usual CPU. */
+export const CALL_CPU_FLOOR_MS = 50
+
+/** A HeaviestCap from the heaviest call measured: 2x its bytes read, max(3x its CPU, CALL_CPU_FLOOR_MS). */
 export function capOf(heaviest: { cpuMs: number; readKb: number }): HeaviestCap {
-  return { cpuMs: Math.max(Math.ceil(heaviest.cpuMs * 3), 50), readKb: Math.ceil(heaviest.readKb * 2) }
+  return { cpuMs: Math.max(Math.ceil(heaviest.cpuMs * 3), CALL_CPU_FLOOR_MS), readKb: Math.ceil(heaviest.readKb * 2) }
 }
 
 /** Callers still over the budget: how many of their calls may reach half of it, why, and how heavy one may be. */

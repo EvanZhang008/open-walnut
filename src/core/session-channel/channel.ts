@@ -129,8 +129,8 @@ export const LEADER_READS: readonly string[] = [READS_HELD_TURN_ENDS, READS_ROWS
  * was about 45 ms of the host's loop to make and mask, and the leader merged 64 of them, 17 MB of
  * whole rows, into one transaction of 1,135 ms (2026-12-15, rows-parts-loop.test.ts).
  */
-const REPLAY_BATCH = 256
-const REPLAY_FRAME_BYTES = 512 * 1024
+export const REPLAY_BATCH = 256
+export const REPLAY_FRAME_BYTES = 512 * 1024
 
 /**
  * One rows part: about this many UTF-8 bytes or this many rows, whichever comes first (a row larger

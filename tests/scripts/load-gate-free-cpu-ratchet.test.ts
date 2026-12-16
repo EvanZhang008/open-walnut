@@ -99,6 +99,7 @@ const REPORTS: Record<string, string> = {
   'src/web/server.ts': 'logs a warning at boot',
   'tests/core/hosts/placement.test.ts': 'compares localLoadPerCpu with the load it scales',
   'tests/core/memory-signals.test.ts': 'fixture text of sysctl output',
+  'tests/core/session-channel/rows-parts-loop.test.ts': 'writes the load into each run\'s line of its report and failure message, never waits on it',
   'tests/e2e/browser/board-kanban-layout.spec.ts': 'writes the load into a timing annotation',
   'tests/e2e/browser/cpu-reference.ts': 'decides whether a timing is judged, never holds a run',
   'tests/e2e/browser/mail-grouping-live.spec.ts': 'writes the load into a timing annotation',

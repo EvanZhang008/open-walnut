@@ -19,9 +19,22 @@
  *     the leader reads them back and applies them as facts after the end; then once on a store that
  *     holds none of them (measured only, below).
  *
- * The longest turn of the measured loop, in its thread's CPU (tests/helpers/thread-cpu.ts), is held to
- * the loop budget (src/core/sqlite-loop-budget.ts, 25 ms). The leader runs its WAL checkpoints off the
- * loop, as the server does (sqlite-wal-checkpoint.ts). Linux only, as the other real-size guards.
+ * Each case is judged three ways, every one a hard assertion (judge()):
+ *   1. the work each step does at once, whatever the load (workBounds): a rows part, a facts frame, a
+ *      write of the log, a batch the leader applies, each at most its size by construction, and a
+ *      turn of the loop between the steps the code yields between. The same on every run.
+ *   2. time, by the median: each judged scenario runs a fixed three times, all counted, and the
+ *      median of the three runs' longest turns, in the thread's CPU (tests/helpers/thread-cpu.ts),
+ *      is at most the loop budget (src/core/sqlite-loop-budget.ts, 25 ms).
+ *   3. time, a hard top: no turn of any judged run past CALL_CPU_FLOOR_MS (50 ms), the least CPU cap
+ *      of one call the loop tests hold (tests/helpers/loop-sqlite-verdict.ts capOf).
+ * Not one run's single turn against 25 ms: at a load of 100 to 190 on this host, one turn's CPU came
+ * to 35.3 ms with none of the send's steps in it and the heap unchanged (2026-12-16,
+ * restart/c129-alt-1.log), and the same work read the same bytes in 44 ms once and 14 to 19 the
+ * other five times on another guard. Each report says how many turns were past 25 ms of how many.
+ *
+ * The leader runs its WAL checkpoints off the loop, as the server does (sqlite-wal-checkpoint.ts).
+ * Linux only, as the other real-size guards.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -42,6 +55,7 @@ import { _resetServerRoleForTesting } from '../../../src/core/server-role.js'
 import { LOOP_SQLITE_BUDGET_MS } from '../../../src/core/sqlite-loop-budget.js'
 import { CJK_WORDS, fillHostReplicaSessions, REPLICA_HOST, rng, size, text } from '../../helpers/real-size-home.js'
 import { threadCpuIsPrecise, threadCpuMs } from '../../helpers/thread-cpu.js'
+import { CALL_CPU_FLOOR_MS } from '../../helpers/loop-sqlite-verdict.js'
 import type { SessionRecord } from '../../../src/core/types.js'
 
 const ENV = ['WALNUT_ROLE', 'WALNUT_HOST_KEY'] as const
@@ -72,6 +86,8 @@ const FAR_SIDE = path.resolve(__dirname, '../../helpers/rows-parts-far-side.ts')
 
 let own: SessionRecord[] = []
 let rowsFile = ''
+/** The largest own row's JSON, in UTF-8 bytes: a part holds at least one row, never cut. */
+let largestRow = 0
 
 const mb = (n: number): string => (n / (1024 * 1024)).toFixed(1)
 /**
@@ -101,7 +117,7 @@ const heapNow: () => number = (() => {
  * windows it was 0.2 to 1.9 ms of each turn, and up to 22 percent of the samples of the host's
  * longest turns (c107-probe.log, c104-stacks-host-send.txt).
  */
-function probeTurns(state: () => string = () => '', beforeTick: () => void = () => {}): { note(event: string, ms?: number): void; stop(): { turnMs: number; turns: number; over: string[]; longest: string } } {
+function probeTurns(state: () => string = () => '', beforeTick: () => void = () => {}): { note(event: string, ms?: number): void; stop(): Probed } {
   let lastHeap = heapNow()
   let last = threadCpuMs()!
   let turnMs = 0
@@ -141,9 +157,48 @@ function probeTurns(state: () => string = () => '', beforeTick: () => void = () 
       events.push(event)
       if (ms !== undefined) notedMs = (notedMs ?? 0) + ms
     },
-    stop: () => { tick(); clearInterval(probe); gcObserver?.disconnect(); return { turnMs, turns, over, longest } },
+    stop: () => { tick(); clearInterval(probe); gcObserver?.disconnect(); return { turnMs, turns, over, longest, load: os.loadavg()[0]! } },
   }
 }
+
+interface Probed { turnMs: number; turns: number; over: string[]; longest: string; load: number }
+
+/** One run's line: its longest turn and what was in it, the turns past the budget of all, the load. */
+function runLine(name: string, m: Probed, wallMs: number, extra = ''): string {
+  return `${name}: ${m.turnMs.toFixed(1)} ms longest of ${m.turns} turns${extra}, ${(wallMs / 1000).toFixed(2)} s whole, ${m.over.length} of ${m.turns} turns past ${LOOP_SQLITE_BUDGET_MS} ms, load ${m.load.toFixed(0)}${m.over.length ? ` (over: ${m.over.join(' | ')})` : ` (longest: ${m.longest})`}`
+}
+
+/**
+ * The three verdicts of a case (the header), each judged and named apart: 1, its work within bounds;
+ * 2, the median of its judged runs' longest turns at most the budget; 3, no turn of them past
+ * CALL_CPU_FLOOR_MS.
+ */
+function judge(report: string, longest: number[], problems: string[]): void {
+  expect.soft(problems, `1. work past its bounds: ${report}`).toEqual([])
+  judgeTime(report, longest)
+}
+
+/** Verdicts 2 and 3 of judge() for one scenario's runs. */
+function judgeTime(report: string, longest: number[]): void {
+  const sorted = [...longest].sort((a, b) => a - b)
+  const mid = sorted.length >> 1
+  const median = sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
+  expect.soft(median, `2. the median of ${longest.length} runs' longest turns (${longest.map((t) => t.toFixed(1)).join(', ')} ms) past ${LOOP_SQLITE_BUDGET_MS} ms: ${report}`).toBeLessThanOrEqual(LOOP_SQLITE_BUDGET_MS)
+  expect.soft(sorted.at(-1)!, `3. a turn past ${CALL_CPU_FLOOR_MS} ms: ${report}`).toBeLessThanOrEqual(CALL_CPU_FLOOR_MS)
+}
+
+/**
+ * Whether the loop turned since `arm()`: an immediate queued then has run. A step the code yields
+ * before (nextTurn, yieldTurn: immediates) finds it run; one that follows the step before in the
+ * same synchronous run, or only in its microtasks, does not. By the order of the loop's phases,
+ * not by time.
+ */
+function turnMarker(): { arm(): void; turned(): boolean } {
+  let pending = false
+  return { arm: () => { pending = true; setImmediate(() => { pending = false }) }, turned: () => !pending }
+}
+
+const utf8 = (s: string): number => Buffer.byteLength(s)
 
 /**
  * A full collection, now, before a run's count and clock start: what the fixture left (a store of
@@ -226,6 +281,7 @@ beforeAll(async () => {
   _dropSessionStoreCacheForTesting()
   const { ownSessionRows } = await import('../../../src/core/session-channel/host-boot.js')
   own = await ownSessionRows(REPLICA_HOST)
+  largestRow = Math.max(...own.map((r) => Buffer.byteLength(JSON.stringify(r))))
   rowsFile = path.join(os.tmpdir(), `rows-parts-loop-${process.pid}.json`)
   await fsp.writeFile(rowsFile, JSON.stringify(own))
   // From here this process is the leader: the store holds the host's rows as a leader's copy does,
@@ -250,10 +306,12 @@ afterAll(async () => {
 describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy dev host\'s rows with their prompts', () => {
   it.runIf(threadCpuIsPrecise)('the host\'s end holds its loop no longer than the budget', { timeout: 300_000, retry: 0 }, async () => {
     const { FactLog } = await import('../../../src/core/session-channel/fact-log.js')
-    const { HostChannel, isChannelFrame } = await import('../../../src/core/session-channel/channel.js')
+    const { HostChannel, isChannelFrame, ROWS_PART_BYTES, ROWS_PART_ROWS } = await import('../../../src/core/session-channel/channel.js')
     const { WebSocket } = await import('#ws')
     const reports: string[] = []
     const turns: number[] = []
+    const problems: string[] = []
+    expect([ROWS_PART_BYTES, ROWS_PART_ROWS].every((n) => n > 0)).toBe(true)
     for (let run = 0; run < 3; run++) {
       const far = farSide(['leader', '1'])
       const port = Number((await far.line('port ')).split(' ')[1])
@@ -270,11 +328,19 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       let noted = 0
       const noteJson = () => { if (json.n) { probe.note(`json(${json.n}) ${json.ms.toFixed(1)}`, json.ms); noted += json.ms; json = { n: 0, ms: 0 } } }
       const probe = probeTurns(() => '', noteJson)
+      // For the work bounds, read after the run: each frame of rows sent, the JSON made before it
+      // since the one before, and whether the loop turned between the two.
+      const marker = turnMarker()
+      let made: string[] = []
+      const rowFrames: Array<{ text: string; madeBefore: string[]; turned: boolean }> = []
       const sent = (what: string, text: string): void => {
         noteJson()
+        const rows = /^\{"ch":"sf","op":"rows(-part)?"/.test(text)
+        if (rows) { rowFrames.push({ text, madeBefore: made, turned: rowFrames.length === 0 || marker.turned() }); made = [] }
         const at = threadCpuMs()!
         ws.send(text)
         const ms = threadCpuMs()! - at
+        if (rows) marker.arm()
         probe.note(`${what} ${(text.length / 1024) | 0}K ${ms.toFixed(1)}`, ms)
         noted += ms
       }
@@ -284,6 +350,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
         const out = stringify.apply(this, args)
         json.n++
         json.ms += threadCpuMs()! - at
+        if (typeof out === 'string') made.push(out)
         return out
       } as typeof JSON.stringify)
       const h = channel.attach({
@@ -310,12 +377,31 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       await log.close()
       await fsp.rm(dir, { recursive: true, force: true })
       expect(Number(done.split(' ')[1])).toBe(own.length)
+      // The work bounds (channel.ts sendRowsInParts): a part of more than one row holds at most
+      // ROWS_PART_BYTES of rows' JSON and ROWS_PART_ROWS rows (a row is never cut: alone it may be
+      // more); the loop turns before each part (nextTurn); and between two parts the rows' JSON made
+      // is at most one part and the row that did not fit (the next part's first), plus the small
+      // frames' JSON (the hello and the rows-end: at most 64 KB of slack).
+      const most = { rows: 0, partBytes: 0, made: 0, unturned: 0 }
+      for (const [k, f] of rowFrames.entries()) {
+        const rs = (JSON.parse(f.text) as { rows: unknown[] }).rows
+        const rowsBytes = rs.reduce<number>((n, r) => n + utf8(JSON.stringify(r)), 0)
+        most.rows = Math.max(most.rows, rs.length)
+        if (rs.length > 1) most.partBytes = Math.max(most.partBytes, rowsBytes)
+        most.made = Math.max(most.made, f.madeBefore.reduce((n, t) => n + utf8(t), 0))
+        if (!f.turned) most.unturned++
+        if (rs.length > ROWS_PART_ROWS) problems.push(`run ${run} frame ${k}: ${rs.length} rows, past ${ROWS_PART_ROWS}`)
+        if (rs.length > 1 && rowsBytes > ROWS_PART_BYTES) problems.push(`run ${run} frame ${k}: ${rs.length} rows of ${rowsBytes} bytes, past ${ROWS_PART_BYTES}`)
+        if (!f.turned) problems.push(`run ${run} frame ${k}: sent with no turn of the loop since the frame before`)
+        const madeBytes = f.madeBefore.reduce((n, t) => n + utf8(t), 0)
+        if (madeBytes > ROWS_PART_BYTES + largestRow + 64 * 1024) problems.push(`run ${run} frame ${k}: ${madeBytes} bytes of JSON made since the frame before, past ${ROWS_PART_BYTES + largestRow + 64 * 1024}`)
+      }
       turns.push(m.turnMs)
-      reports.push(`run ${run}: ${m.turnMs.toFixed(1)} ms longest of ${m.turns} turns, ${(wallMs / 1000).toFixed(2)} s whole${m.over.length ? ` (over: ${m.over.join(' | ')})` : ` (longest: ${m.longest})`}`)
+      reports.push(runLine(`run ${run}`, m, wallMs, `, work: ${rowFrames.length} frames of rows, at most ${most.rows} rows and ${most.partBytes} bytes of rows a part of more than one, at most ${most.made} bytes of JSON made between two, ${most.unturned} sent with no turn before`))
     }
-    const report = `[rows send, host] ${own.length} rows: ${reports.join('; ')}`
+    const report = `[rows send, host] ${own.length} rows: ${reports.join('; ')}${problems.length ? `; work past its bounds: ${problems.slice(0, 5).join(' | ')}` : ''}`
     console.info(report)
-    for (const t of turns) expect(t, report).toBeLessThanOrEqual(LOOP_SQLITE_BUDGET_MS)
+    judge(report, turns, problems)
   })
 
   it.runIf(threadCpuIsPrecise)('the host\'s end sends every own row whole once, live, to a caught-up leader, its loop no longer than the budget', { timeout: 300_000, retry: 0 }, async () => {
@@ -323,11 +409,14 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
     // slice of the start budget at a time (host-emitter.ts wholeRows), made durable every
     // FACT_FLUSH_MS, each durable batch sent live (channel.ts live()).
     const { FactLog, FACT_FLUSH_MS } = await import('../../../src/core/session-channel/fact-log.js')
-    const { HostChannel, isChannelFrame } = await import('../../../src/core/session-channel/channel.js')
+    const { HostChannel, isChannelFrame, REPLAY_BATCH, REPLAY_FRAME_BYTES } = await import('../../../src/core/session-channel/channel.js')
+    const { FACT_WRITE_BYTES } = await import('../../../src/core/session-channel/fact-log.js')
     const { startLoopBudget } = await import('../../../src/core/session-channel/start-budget.js')
     const { WebSocket } = await import('#ws')
     const reports: string[] = []
     const turns: number[] = []
+    const problems: string[] = []
+    expect([REPLAY_BATCH, REPLAY_FRAME_BYTES, FACT_WRITE_BYTES].every((n) => n > 0)).toBe(true)
     for (let run = 0; run < 3; run++) {
       const far = farSide(['leader', '1', String(own.length)])
       const port = Number((await far.line('port ')).split(' ')[1])
@@ -337,7 +426,28 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       const ws = new WebSocket(`ws://127.0.0.1:${port}`, { maxPayload: 64 * 1024 * 1024 })
       await new Promise<void>((resolve, reject) => { ws.once('open', () => resolve()); ws.once('error', reject) })
       let probe: ReturnType<typeof probeTurns> | null = null
+      // For the work bounds, read after the run: each facts frame, and whether it went inside the
+      // live send of a durable batch (channel.ts live()); each write of the log's files, and how many
+      // were under way at once.
+      let inLive = false
+      const factsFrames: Array<{ text: string; inLive: boolean }> = []
+      const writes: Array<{ chars?: number; bytes?: number }> = []
+      let inFlight = 0
+      let atOnce = 0
+      const open = fsp.open
+      const openSpy = vi.spyOn(fsp, 'open').mockImplementation((async (...a: Parameters<typeof fsp.open>) => {
+        const fh = await open(...a)
+        if (!String(a[0]).startsWith(dir)) return fh
+        const write = fh.write.bind(fh) as (...w: unknown[]) => Promise<unknown>
+        ;(fh as { write: unknown }).write = async (...w: unknown[]) => {
+          writes.push(typeof w[0] === 'string' ? { chars: w[0].length } : { bytes: (w[0] as Buffer).length })
+          atOnce = Math.max(atOnce, ++inFlight)
+          try { return await write(...w) } finally { inFlight-- }
+        }
+        return fh
+      }) as typeof fsp.open)
       const sent = (what: string, text: string): void => {
+        if (text.startsWith('{"ch":"sf","op":"facts"')) factsFrames.push({ text, inLive })
         const at = threadCpuMs()!
         ws.send(text)
         probe?.note(`${what} ${(text.length / 1024) | 0}K ${(threadCpuMs()! - at).toFixed(1)}`)
@@ -371,7 +481,8 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       const live = sending.live.bind(channel)
       sending.live = (recs) => {
         const at = threadCpuMs()!
-        live(recs)
+        inLive = true
+        try { live(recs) } finally { inLive = false }
         probe?.note(`live(${recs.length} records) ${(threadCpuMs()! - at).toFixed(1)}`)
       }
       await far.line('done ')
@@ -401,13 +512,39 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       ws.close()
       await far.stop()
       await log.close()
+      openSpy.mockRestore()
       await fsp.rm(dir, { recursive: true, force: true })
+      // The work bounds: no facts frame goes inside the live send of a durable batch (channel.ts
+      // live(): from the outbox, in a turn of its own); a facts frame of more than one record holds at
+      // most REPLAY_FRAME_BYTES of records' JSON and REPLAY_BATCH records (factsFrameOf); the log
+      // writes one piece at a time, the next made once the one before is written, a piece at most
+      // FACT_WRITE_BYTES (characters of the flush's text, bytes of the compaction's) and the line that
+      // passed it (fact-log.ts writeBuffered, compactNow): a record is a row and its envelope, at most
+      // the largest row and 4 KB.
+      const line = largestRow + 4096
+      const most = { inLive: 0, recs: 0, frameBytes: 0, write: 0 }
+      for (const [k, f] of factsFrames.entries()) {
+        const recs = (JSON.parse(f.text) as { recs: unknown[] }).recs
+        const recsBytes = recs.reduce<number>((n, r) => n + utf8(JSON.stringify(r)), 0)
+        if (f.inLive) most.inLive++
+        most.recs = Math.max(most.recs, recs.length)
+        if (recs.length > 1) most.frameBytes = Math.max(most.frameBytes, recsBytes)
+        if (f.inLive) problems.push(`run ${run} facts frame ${k}: sent inside the live send of its batch`)
+        if (recs.length > REPLAY_BATCH) problems.push(`run ${run} facts frame ${k}: ${recs.length} records, past ${REPLAY_BATCH}`)
+        if (recs.length > 1 && recsBytes > REPLAY_FRAME_BYTES) problems.push(`run ${run} facts frame ${k}: ${recs.length} records of ${recsBytes} bytes, past ${REPLAY_FRAME_BYTES}`)
+      }
+      if (atOnce > 1) problems.push(`run ${run}: ${atOnce} writes of the log under way at once`)
+      for (const [k, w] of writes.entries()) {
+        const n = w.chars ?? w.bytes!
+        most.write = Math.max(most.write, n)
+        if (n > FACT_WRITE_BYTES + line) problems.push(`run ${run} write ${k}: ${n} ${w.chars !== undefined ? 'characters' : 'bytes'}, past ${FACT_WRITE_BYTES + line}`)
+      }
       turns.push(m.turnMs)
-      reports.push(`run ${run}: ${m.turnMs.toFixed(1)} ms longest of ${m.turns} turns, ${(wallMs / 1000).toFixed(2)} s whole${m.over.length ? ` (over: ${m.over.join(' | ')})` : ` (longest: ${m.longest})`}`)
+      reports.push(runLine(`run ${run}`, m, wallMs, `, work: ${factsFrames.length} facts frames, ${most.inLive} inside a live send, at most ${most.recs} records and ${most.frameBytes} bytes of records a frame of more than one; ${writes.length} writes of the log, at most ${most.write} a piece, at most ${atOnce} under way at once`))
     }
-    const report = `[rows live, host] ${own.length} rows whole: ${reports.join('; ')}`
+    const report = `[rows live, host] ${own.length} rows whole: ${reports.join('; ')}${problems.length ? `; work past its bounds: ${problems.slice(0, 5).join(' | ')}` : ''}`
     console.info(report)
-    for (const t of turns) expect(t, report).toBeLessThanOrEqual(LOOP_SQLITE_BUDGET_MS)
+    judge(report, turns, problems)
   })
 
   it.runIf(threadCpuIsPrecise)('the leader\'s end, through its leader side and door, holds its loop no longer than the budget', { timeout: 900_000, retry: 0 }, async () => {
@@ -431,13 +568,18 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
     startWalCheckpointer()
     const locker = farSide(['lock', SESSION_DB_PATH])
     await locker.line('ready')
-    const results: Array<{ name: string; turnMs: number; report: string; judged: boolean }> = []
+    const { ROWS_PART_ROWS } = await import('../../../src/core/session-channel/channel.js')
+    const { FACTS_APPLY_MAX_RECS } = await import('../../../src/core/session-channel/leader-apply.js')
+    const results: Array<{ name: string; turnMs: number; report: string; judged: boolean; scenario: string }> = []
+    const problems: string[] = []
+    expect([ROWS_PART_ROWS, FACTS_APPLY_MAX_RECS].every((n) => n > 0)).toBe(true)
 
     /** One send of the host's rows to this leader, the write lock held 200 ms after the third part. */
-    async function once(name: string, records: 'none' | 'during', judged = true): Promise<void> {
+    async function once(name: string, records: 'none' | 'during', judged = true, scenario = name): Promise<void> {
       // A host this leader knew under another log: it sends its rows first (resume after -1).
       await applyHostChannelBatch({ hostId: REPLICA_HOST, rows: [], renames: [], cursor: { logId: 'old-log', seq: 3 } })
       let partBatches = 0
+      const most = { part: 0, end: 0, facts: 0 }
       let caught = false
       let held: Promise<void> | null = null
       collectBeforeRun()
@@ -460,6 +602,13 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
             })()
           }
           const kind = (b as { part?: unknown }).part ? 'part' : b.snapshot ? 'end' : 'facts'
+          // The work bounds (leader-apply.ts): a part's batch at most a part's rows (ROWS_PART_ROWS);
+          // a batch that settles the host's rows (a rows-end) carries none (they came in parts); a
+          // batch of facts at most FACTS_APPLY_MAX_RECS records.
+          most[kind] = Math.max(most[kind], b.rows.length)
+          if (kind === 'part' && b.rows.length > ROWS_PART_ROWS) problems.push(`${name}: a part's batch of ${b.rows.length} rows, past ${ROWS_PART_ROWS}`)
+          if (kind === 'end' && b.rows.length > 0) problems.push(`${name}: a batch settling the rows carries ${b.rows.length} rows`)
+          if (kind === 'facts' && b.rows.length > FACTS_APPLY_MAX_RECS) problems.push(`${name}: a facts batch of ${b.rows.length} records, past ${FACTS_APPLY_MAX_RECS}`)
           const kb = (b.rows.reduce((n, r) => n + (bytesOf.get(r.sid) ?? 0), 0) / 1024) | 0
           sql.take()
           const at = threadCpuMs()!
@@ -496,19 +645,19 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       await new Promise<void>((resolve) => wss.close(() => resolve()))
       expect(caught, name).toBe(true)
       expect(loadChannelCursor(REPLICA_HOST)?.logId, name).not.toBe('old-log')
-      const report = `${name}: ${m.turnMs.toFixed(1)} ms longest of ${m.turns} turns, ${partBatches} part batches, ${(wallMs / 1000).toFixed(2)} s whole${m.over.length ? ` (over: ${m.over.join(' | ')})` : ` (longest: ${m.longest})`}`
-      results.push({ name, turnMs: m.turnMs, report, judged })
+      const report = runLine(name, m, wallMs, `, ${partBatches} part batches, work: at most ${most.part} rows a part's batch, ${most.end} rows in the batch settling the rows, ${most.facts} records a facts batch`)
+      results.push({ name, turnMs: m.turnMs, report, judged, scenario })
     }
 
     try {
       // The store holds every row already (every wake of a leader), three times (more to look for a
       // rare long turn: ROWS_PARTS_LOOP_WARM_RUNS).
       const warmRuns = Number(process.env.ROWS_PARTS_LOOP_WARM_RUNS) || 3
-      for (let run = 0; run < warmRuns; run++) await once(`warm ${run}`, 'none')
+      for (let run = 0; run < warmRuns; run++) await once(`warm ${run}`, 'none', true, 'warm')
       // ROWS_PARTS_LOOP_WARM_ONLY: only those (a comparison of builds run by run).
       if (!process.env.ROWS_PARTS_LOOP_WARM_ONLY) {
         // Each row also whole in the host's log, written during the send: applied as facts after the end.
-        await once('warm, rows whole in the log after the send\'s position', 'during')
+        for (let run = 0; run < 3; run++) await once(`warm, rows whole in the log after the send's position, run ${run}`, 'during', true, 'rows in the log')
         // A store that holds none of them, each handed first, as a start hands it. Measured, not held:
         // its batches are one row each, and one new row's write with its prompt is the store's own
         // cost (writeSessionRowSqlite: 10 to 15 ms of CPU a row at load 135, one of 90 ms, 2026-12-15),
@@ -527,8 +676,12 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       stopWalCheckpointer()
       setSqliteCallObserver(null)
     }
-    const report = `[rows send, leader] ${own.length} rows: ${results.map((r) => r.report).join('; ')}`
+    const report = `[rows send, leader] ${own.length} rows: ${results.map((r) => r.report).join('; ')}${problems.length ? `; work past its bounds: ${problems.slice(0, 5).join(' | ')}` : ''}`
     console.info(report)
-    for (const r of results) if (r.judged) expect(r.turnMs, report).toBeLessThanOrEqual(LOOP_SQLITE_BUDGET_MS)
+    expect.soft(problems, `1. work past its bounds: ${report}`).toEqual([])
+    // Each judged scenario by itself: the store already holding the rows, and the rows whole in the log too.
+    for (const scenario of new Set(results.filter((r) => r.judged).map((r) => r.scenario))) {
+      judgeTime(`${scenario}: ${report}`, results.filter((r) => r.judged && r.scenario === scenario).map((r) => r.turnMs))
+    }
   })
 })

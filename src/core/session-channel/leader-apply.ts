@@ -35,7 +35,7 @@ export const ROWS_APPLY_FIRST_ROWS = 2
 /** The records other than whole rows a facts batch takes before it knows what one costs (a facts frame's worth). */
 const FACTS_APPLY_FIRST_RECS = 256
 /** Never more than this many records a batch, however cheap they measured (a bound on one transaction). */
-const FACTS_APPLY_MAX_RECS = 1024
+export const FACTS_APPLY_MAX_RECS = 1024
 
 /** Still the link the apply runs for (attachLeaderChannel): false once it closed or a newer one replaced it. */
 export type StillOpen = () => boolean
