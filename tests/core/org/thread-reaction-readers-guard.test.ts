@@ -92,7 +92,7 @@ const RECEIPT_READERS: Record<string, string> = {
   'src/core/org/thread-settle.ts > answerUnseen': 'the one check of every close Walnut makes: a summary he has not read, with proof not shown, keeps it',
   'src/core/org/thread-settle.ts > settleVerdict': 'the settled rule: a summary he has not read is seen only in a turn he saw and wrote after',
   'src/core/org/thread-subject-pairs.ts > seenThereAt': 'the related pairs: when he last showed he read the thread',
-  'src/core/org/thread-agent-files.ts > reactionHomeClear': 'threads_agent_files: an answer he has not reacted to on its card since (nor node-wide, lastReactionAt), so his bare "ok" may be about it',
+  'src/core/org/thread-agent-files.ts > reactionHomeClear': 'threads_agent_files: an answer he has not reacted to on its card since (nor node-wide, reactedSince), so his bare "ok" may be about it',
 }
 
 /** Node-wide: his newest message to the node, any thread. A receipt reader goes through reactedSince or lastReactionAt. */
@@ -109,11 +109,11 @@ const NODE_WIDE: Record<string, Record<string, string>> = {
     'src/core/org/threads-model.ts > knownThrough': 'a node marks known what he reacted to since: a receipt',
     'src/core/org/threads-model.ts > updateThread': 'a node acknowledges an answer he reacted to since: a receipt',
     'src/core/org/thread-capture.ts > threadsTidyOf': 'a thread to tidy because he reacted to its answer: a receipt',
+    'src/core/org/thread-agent-files.ts > reactionHomeClear': 'threads_agent_files: an answer he read by a later message anywhere on the node is no unreacted answer: a receipt',
   },
   lastReactionAt: {
     'src/core/org/thread-reacted.ts > reactedSince': 'the receipt time reactedSince reads',
     'src/core/org/threads-model.ts > updateThread': 'the read time a node\'s known mark writes: a receipt',
-    'src/core/org/thread-agent-files.ts > reactionHomeClear': 'threads_agent_files: an answer he read by a later message anywhere on the node is no unreacted answer: a receipt (reactedSince\'s rule, read once per filing)',
   },
 }
 

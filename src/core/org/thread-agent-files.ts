@@ -27,8 +27,8 @@
  */
 import { experimentCache } from '../experimental-cache.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
-import { readAfter, threadReactionAt } from './thread-view.js';
-import { lastReactionAt } from './thread-reacted.js';
+import { summaryReadText, threadReactionAt } from './thread-view.js';
+import { reactedSince } from './thread-reacted.js';
 
 const flag = experimentCache('threads_agent_files');
 
@@ -68,12 +68,20 @@ export function inHisSight(t: OrgThread, now: number): boolean {
   return !t.closed && !snoozed && (t.state === 'needs' || t.state === 'answered');
 }
 
-/** The node's newest word on `t` (its opener, its summary or an answer) at most `within` before `at`, in ms; NaN when none. */
-function newestNodeWord(t: OrgThread, at: number, within: number): number {
-  let best = NaN;
-  for (const when of [t.opener?.at, t.replyAt, ...t.messages.map((m) => m.answer?.at)]) {
+/**
+ * The node's newest word on `t` (its opener, its summary or an answer) at most `within` before `at`, with
+ * its words for his reading time (a summary's through thread-view.ts summaryReadText); null when none.
+ */
+function newestNodeWord(t: OrgThread, at: number, within: number): { ms: number; at: string; text: string } | null {
+  let best: { ms: number; at: string; text: string } | null = null;
+  const words: Array<[string | undefined, () => string]> = [
+    [t.opener?.at, () => t.opener?.text ?? ''],
+    [t.replyAt, () => summaryReadText(t)],
+    ...t.messages.map((m): [string | undefined, () => string] => [m.answer?.at, () => m.answer?.text ?? '']),
+  ];
+  for (const [when, text] of words) {
     const ms = when ? Date.parse(when) : NaN;
-    if (Number.isFinite(ms) && ms <= at + 60_000 && at - ms <= within && !(ms <= best)) best = ms;
+    if (Number.isFinite(ms) && ms <= at + 60_000 && at - ms <= within && !(best && ms <= best.ms)) best = { ms, at: when!, text: text() };
   }
   return best;
 }
@@ -84,21 +92,20 @@ function newestNodeWord(t: OrgThread, at: number, within: number): number {
  * (inHisSight: open, not snoozed, answered or waiting on him; a working card's status line rewrites
  * its summary every turn and is no answer for him) holds a word of the node's, within `within`, that he
  * has not reacted to since: not on that card (thread-view.ts threadReactionAt) and not anywhere on the
- * node (thread-reacted.ts lastReactionAt, the node-wide receipt reactedSince reads: a request he typed
- * after it read what came before). With two such, his "ok" may be about either, and the agent places
+ * node (thread-reacted.ts reactedSince, the node-wide receipt: a request he typed after it, late enough
+ * to have read it, read what came before). With two such, his "ok" may be about either, and the agent places
  * it. Pure but for the switch.
  */
 export function reactionHomeClear(file: ThreadsFile, at: string, newest: OrgThread, within: number): boolean {
   if (!agentFilesNow()) return true;
   const now = Date.parse(at);
-  const hisLast = lastReactionAt(file);
   const unreacted = (t: OrgThread): boolean => {
     if (!inHisSight(t, now)) return false;
     const word = newestNodeWord(t, now, within);
-    if (!Number.isFinite(word)) return false;
+    if (!word) return false;
     const reacted = Date.parse(threadReactionAt(t));
-    if (Number.isFinite(reacted) && reacted >= word) return false;
-    return !readAfter({ at: new Date(word).toISOString() }, hisLast);
+    if (Number.isFinite(reacted) && reacted >= word.ms) return false;
+    return !reactedSince(file, word);
   };
   return !file.threads.some((t) => t.id !== newest.id && unreacted(t));
 }

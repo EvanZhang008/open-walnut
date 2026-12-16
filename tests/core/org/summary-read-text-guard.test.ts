@@ -76,6 +76,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-settle.ts > settleVerdict': [3, 'an answer of a seen turn; the summary, twice: summaryReadText (unread, then his message after it)'],
   'src/core/org/thread-reacted.ts > reactedSince': [1, 'the pass-through: a word of the node its caller gives, against his last reaction'],
   'src/core/org/thread-capture.ts > threadsTidyOf': [1, 'an answer or a first post waiting on him'],
+  'src/core/org/thread-agent-files.ts > reactionHomeClear': [1, 'the node\'s newest word on a card (a first post, an answer, or the summary through summaryReadText), against his last reaction'],
   'src/core/org/thread-seen-check.ts > seenClaims': [1, 'the answer a claim of his reading rests on'],
   'src/core/org/thread-seen-check.ts > timingOnlyWords': [1, 'the answer or first post the timing alone reads'],
   'src/core/org/threads-model.ts > recordReaction': [1, 'answers his reaction read'],
