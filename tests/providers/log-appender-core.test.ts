@@ -7,9 +7,10 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createLogAppender, type LogAppenderDeps } from '../../src/providers/log-appender-core.js'
 import { armFilePoolDeadline } from '../../src/providers/file-pool-deadline.js'
+import { eventually } from '../helpers/wall-clock-cures.js'
 
 const appender = (deps: Omit<LogAppenderDeps, 'armDeadline'>) => createLogAppender({ ...deps, armDeadline: armFilePoolDeadline })
 
@@ -23,12 +24,17 @@ afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
 
 const lines = (): string[] => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '').split('\n').filter(Boolean)
 
-/** fs whose promises.appendFile waits for `gate` (a write in flight for as long as the test wants); `wedged`: every pool call does, the deadline's probe too. */
-function slowFs(gate: Promise<void>, wedged = false) {
+/**
+ * fs whose promises.appendFile waits for `gate` (a write in flight for as long as the test wants);
+ * `wedged`: every pool call does, the deadline's probe too. `probes.answered` counts the probes
+ * (a stat) the pool answered.
+ */
+function slowFs(gate: Promise<void>, wedged = false, probes = { answered: 0 }) {
   const promises = new Proxy(fs.promises, {
     get(target, prop, receiver) {
       if (prop === 'appendFile') return async (...args: Parameters<typeof fs.promises.appendFile>) => { await gate; return target.appendFile(...args) }
       if (prop === 'stat' && wedged) return async (p: string) => { await gate; return target.stat(p) }
+      if (prop === 'stat') return async (p: string) => { try { return await target.stat(p) } finally { probes.answered++ } }
       return Reflect.get(target, prop, receiver)
     },
   })
@@ -98,8 +104,7 @@ describe('log appender', () => {
     await new Promise((r) => setImmediate(r))
     log.append('error\n', true)
     expect(lines()).toEqual([])
-    const started = Date.now()
-    while (lines().length === 0 && Date.now() - started < 2000) await new Promise((r) => setTimeout(r, 5))
+    await eventually('the lines written once the probe found the pool silent', () => lines().length > 0)
     expect(lines().slice(0, 2)).toEqual(['first', 'error'])
     expect(JSON.parse(lines()[2])).toMatchObject({ level: 'warn', msg: 'log: the file pool did not answer; writing synchronously' })
     // Still stuck: a plain line goes out within the turn, an error line at once.
@@ -109,7 +114,7 @@ describe('log appender', () => {
     expect(lines().slice(3)).toEqual(['later', 'later error'])
     // The pool answers again: the stuck batch lands a second time (accepted), and writes go async again.
     release()
-    await vi.waitFor(() => expect(lines().filter((l) => l === 'first')).toHaveLength(2))
+    await eventually('the stuck batch landing at last', () => lines().filter((l) => l === 'first').length === 2)
     log.append('after\n')
     await log.drained()
     expect(lines().at(-1)).toBe('after')
@@ -119,11 +124,16 @@ describe('log appender', () => {
   it('a slow disk, the pool alive: nothing is written synchronously; the lines land once, in order', async () => {
     let release!: () => void
     const gate = new Promise<void>((r) => { release = r })
-    const log = appender({ fs: slowFs(gate), file, deadlineMs: 20 })
+    const probes = { answered: 0 }
+    // The pool answers every probe: the probe's own limit is long, so a loaded host that starves
+    // one stat for a while never reads as a wedged pool (it did with the default, min(500, 20) ms).
+    const log = createLogAppender({ fs: slowFs(gate, false, probes), file, deadlineMs: 20, armDeadline: (o) => armFilePoolDeadline({ ...o, probeMs: 600_000 }) })
     log.append('first\n')
     await new Promise((r) => setImmediate(r))
     log.append('second\n')
-    await new Promise((r) => setTimeout(r, 150))
+    // Three deadlines passed with the write still in flight, each probe answered: still nothing on
+    // disk. A line on disk ends the wait too, so a wrong synchronous write fails here, at once.
+    await eventually('three deadlines passed, the pool answering each probe', () => probes.answered >= 3 || lines().length > 0)
     expect(lines()).toEqual([])
     release()
     await log.drained()
