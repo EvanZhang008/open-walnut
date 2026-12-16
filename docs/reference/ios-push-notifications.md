@@ -274,14 +274,15 @@ so a refused key or a refused tree leaves the box exactly as it was:
 5. Rewrites only the `WALNUT_APNS_KEY_ID`, `_TEAM_ID`, `_KEY_PATH` and `_ENV` lines
    of `/etc/walnut/walnut.env` (root's, `0600`, read by systemd), keeping every
    other line.
-6. Restarts the companion's service (`systemctl restart walnut`). That interrupts
-   whatever runs there, sessions included, like a deploy does, so pick a quiet
-   moment. A restart that succeeded means systemd started the new process with
-   the new `walnut.env`; it does not mean the server is up, which the test push
-   below shows.
-7. Only after the restart succeeded, removes an older key of another key id: no
-   process runs with the old key's path any more. A failed restart keeps it and
-   says so.
+6. Restarts the companion's service (`systemctl restart walnut`). That replaces
+   the server process; the unit's `KillMode=process` leaves the session processes
+   it started running, with the old environment (none of them sends a push). A
+   restart that succeeded means systemd started the new server with the new
+   `walnut.env`; it does not mean the server is up, which the test push below
+   shows.
+7. Only after the restart succeeded, removes an older key of another key id: the
+   server, the one process that reads the key's path, now names the new one. A
+   failed restart keeps it and says so.
 
 A failure from step 3 on says what was already changed.
 

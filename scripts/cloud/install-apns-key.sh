@@ -155,10 +155,12 @@ tmp=""
 }
 
 # 4. A key it replaced (another key id) goes only now. A restart that succeeded says systemd
-# stopped the old process and started a new one with walnut.env as it reads now (the unit is
-# Type=simple: started, not yet serving, and its first send is what proves the key). That is all
-# this needs: no process still runs with the old WALNUT_APNS_KEY_PATH, and every later start,
-# Restart=always's included, reads the new one.
+# stopped the server process and started a new one with walnut.env as it reads now (the unit is
+# Type=simple: started, not yet serving, and its first send is what proves the key). Under the
+# unit's KillMode=process (ensure-harness.sh) the session processes it started keep running with
+# the old environment, but none of them sends a push, so the server, the one process that reads
+# WALNUT_APNS_KEY_PATH, now names the new key, and every later start, Restart=always's included,
+# reads it too.
 for old in "$DIR"/AuthKey_*.p8; do
   if [ "$old" != "$KEY_FILE" ] && { [ -e "$old" ] || [ -L "$old" ]; }; then rm -rf -- "$old"; fi
 done

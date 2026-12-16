@@ -310,6 +310,24 @@ describe('a test kept for when the Mac is away', () => {
     expect(apple.seen.length - from).toBe(1)
   })
 
+  it('a hold seen while the Mac was away is dropped from the request once the Mac is back', async () => {
+    keep()
+    const from = apple.seen.length
+    await setQuiet({ source: 'user' })
+    try {
+      expect(await checkPendingPushTest(Date.now(), away)).toBe('waiting')
+      expect(state().pending).toMatchObject({ heldBy: 'quiet mode is on' })
+      // The Mac is heard again: the request now waits for it to leave, not for the hold.
+      expect(await checkPendingPushTest(Date.now(), { ...away, primaryLastSeenAt: Date.now() })).toBe('waiting')
+      expect(state().pending).not.toHaveProperty('heldBy')
+    } finally {
+      await clearQuiet('user')
+    }
+    expect(apple.seen.length).toBe(from)
+    // Leave nothing pending for the cases after this one.
+    expect(await checkPendingPushTest(Date.now(), away)).toBe('sent')
+  })
+
   it('a request that runs out while quiet held it leaves a result that says so; one the Mac was never away for says that', async () => {
     const from = apple.seen.length
     keep()

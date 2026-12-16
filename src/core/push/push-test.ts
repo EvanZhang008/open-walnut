@@ -123,8 +123,8 @@ const SWITCH_NAME = EXPERIMENTAL_FEATURES.find((f) => f.id === LED_ASKS_EXPERIME
 
 /** On a box that rings from its copy of the Mac's rows (push-targets.ts pushTargetsUse), why it has none to ring. */
 export const NO_ROWS_WORDS: Record<PushTargetsUse, string> = {
-  in_use: `The Mac's phone rows here list no iPhone with the Walnut app. The Mac sends them only while its experiment "${SWITCH_NAME}" is on.`,
-  none: `This server has no copy of the Mac's phone rows yet. The Mac sends it only while its experiment "${SWITCH_NAME}" is on, with its next round of copies.`,
+  in_use: 'The Mac\'s phone rows here list no iPhone with the Walnut app: open the Walnut iPhone app once so it registers for notifications, and the Mac sends its row here with its next round of copies.',
+  none: `This server has no copy of the Mac's phone rows yet. The Mac sends it only while its experiment "${SWITCH_NAME}" is on, with its next round of copies, and only a Mac on a Walnut that has this copy (update the Mac if it is older).`,
   no_settings: 'This server keeps no copy of the Mac\'s settings, so it cannot tell that the Mac still lets it ring the phone, and it rings none. On the Mac, turn on "Settings and speech vocabulary" under "What the cloud companion keeps" in Settings.',
   switch_off: `The Mac's experiment "${SWITCH_NAME}" reads off in this server's copy of its settings, so it rings no phone.`,
   stale: 'The Mac still sends its settings here but no longer its phone rows (a Mac on an older Walnut, or a copy this server refuses), so the copy here is out of date and not used.',
@@ -232,7 +232,8 @@ export function checkPendingPushTest(now = Date.now(), status?: BackupLeaderStat
     if (!state.pending) { disarm(); return 'none' }
     if (Date.parse(state.pending.expiresAt) <= now) {
       // Its result says why it never went, so GET shows it in place of an earlier one.
-      const last: PushTestResult = { at: iso(now), whenMacAway: true, devices: 0, sent: 0, failed: 0, reason: expiredWords(state.pending) }
+      const { devices } = await testRows().catch(() => ({ devices: 0 }))
+      const last: PushTestResult = { at: iso(now), whenMacAway: true, devices, sent: 0, failed: 0, reason: expiredWords(state.pending) }
       await writeState({ v: 1, pending: null, last })
       log.notif.info('push test: the request to send it while the Mac is away expired', { ...state.pending })
       disarm()
@@ -240,7 +241,11 @@ export function checkPendingPushTest(now = Date.now(), status?: BackupLeaderStat
     }
     const s = status === undefined ? await leaderStatus() : status
     if (!s) return 'no_backup_leader'
-    if (!macAwayNow(s, now)) return 'waiting'
+    if (!macAwayNow(s, now)) {
+      // The Mac is back: a hold seen while it was away is no longer what the request waits for.
+      if (state.pending.heldBy) await writeState({ ...state, pending: { requestedAt: state.pending.requestedAt, expiresAt: state.pending.expiresAt } })
+      return 'waiting'
+    }
     // A push now would be held and lost (nothing is kept on this box for after quiet): wait it out.
     const held = await pushHeldNow()
     if (held) {
