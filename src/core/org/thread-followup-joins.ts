@@ -45,7 +45,7 @@ import { followUpJoinsFlag, threadsLayersOn } from './thread-layers-switch.js';
 import { waitsOnHisDecision } from './thread-one-matter.js';
 import { apartOf, joinCandidates } from './thread-for-now.js';
 import { splitBackWords } from './thread-audit-merge.js';
-import { hasOpenSubCard } from './thread-layers-view.js';
+import { hasOpenSubCard, WALNUT_WRITER } from './thread-layers-view.js';
 import { threadIdNow, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import type { ReplyTurn } from './thread-question.js';
 import type { CardTag } from '../../lib/card-tag.js';
@@ -70,8 +70,9 @@ export type JoinDoor = 'session';
  */
 export function followUpThread(file: Pick<ThreadsFile, 'threads'>, t: OrgThread | undefined): t is OrgThread {
   // A card split out (splitOut) is its own matter by someone's word: the told undo (thread_split) rests on it never joining again.
-  // One the node kept apart (`apart`, its line's apart="..." or the check's DIFFERENT) is another matter by that word: never joined.
-  if (!t || t.closed || t.movedTo || t.mergedInto || t.foldedUnder || t.opener || t.splitOut || t.apart || !t.messages.length) return false;
+  // One the node kept apart (`apart`, its line's apart="...") is another matter by that word: never joined. The judge's
+  // DIFFERENT (`apart` by Walnut) is no word of the node's: the node's own later join of it still stands (Walnut only proposes).
+  if (!t || t.closed || t.movedTo || t.mergedInto || t.foldedUnder || t.opener || t.splitOut || (t.apart && t.apart.by !== WALNUT_WRITER) || !t.messages.length) return false;
   if (t.messages.some((m) => m.chose) || waitsOnHisDecision(t)) return false;
   return !hasOpenSubCard(file.threads, t.id);
 }
