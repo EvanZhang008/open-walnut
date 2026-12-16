@@ -168,6 +168,18 @@ describe('asked back one at a time, the oldest first, none lost', () => {
     expect(takenAsksOf(withTakenCarried(fresh, two)).map((e) => e.thread)).toEqual(['th-c0mp0001', 'th-1eek5002'])
   })
 
+  it('a decision asked back and taken again never ends the window of the decision asked before its retake (review 2026-12-16)', () => {
+    // A asked back at :45 (the report keeps its time, :20); a new card of the task takes A again at :50.
+    const back = withTakenAskBack(two, undefined, T(45))
+    const retaken = takenOff(withoutOwnAsk(back), back, 'th-1eek5002', T(50))
+    const [b, a] = takenAsksOf(retaken) as [AskTaken, AskTaken]
+    expect([b.thread, a.thread]).toEqual(['th-c0mp0001', 'th-1eek5002'])
+    // B was the one asked from :20 until A came back at :45: what he typed then answers B, as before the retake.
+    expect(b).toMatchObject({ asked_at: T(20), next_at: T(45) })
+    expect(inputAnswers(b, T(30), retaken.at)).toBe(true)
+    expect(inputAnswers(b, T(46), retaken.at)).toBe(false)
+  })
+
   it(`at most ${TAKEN_MAX} taken: the next take is refused, the same decision again is not`, () => {
     let r: StatusReport = { state: 'working', at: T(0) } as StatusReport
     for (let i = 0; i < TAKEN_MAX; i++) {

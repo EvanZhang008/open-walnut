@@ -91,13 +91,20 @@ export function takenAsksOf(r: StatusReport | null | undefined): AskTaken[] {
   return out.reverse();
 }
 
-/** `r` holding `list` (oldest first) as its chain, each one's next_at no later than the next take's ask. None: no `ask_taken`. Pure. */
+/**
+ * `r` holding `list` (oldest first) as its chain, each one's next_at no later than the next take's
+ * ask when that came after its own. A decision asked back keeps its report's older time, so its
+ * retake can carry an `asked_at` before the one ahead of it: that one's window of his input is not
+ * cut by it (review 2026-12-16: it shrank to nothing, and his answer in the session chat was lost).
+ * None: no `ask_taken`. Pure.
+ */
 function withChain(r: StatusReport, list: readonly AskTaken[]): StatusReport {
   const { ask_taken: _was, ...rest } = r as TakenReport;
   let head: AskTaken | undefined;
   list.forEach((e, i) => {
     const { next_at: _n, ask_taken: _c, ...entry } = e as AskTaken & { ask_taken?: unknown };
-    const nextAt = earliest(e.next_at, list[i + 1]?.asked_at);
+    const after = (at: string | undefined): at is string => okTime(at) && !(okTime(e.asked_at) && Date.parse(at) <= Date.parse(e.asked_at));
+    const nextAt = list.slice(i + 1).map((x) => x.asked_at).filter(after).reduce<string | undefined>((m, at) => earliest(m, at), e.next_at);
     head = { ...entry, ...(nextAt ? { next_at: nextAt } : {}), ask: { ...e.ask, ...(head ? { ask_taken: head } : {}) } as Partial<StatusReport> };
   });
   return head ? ({ ...rest, ask_taken: head } as TakenReport) : (rest as StatusReport);
