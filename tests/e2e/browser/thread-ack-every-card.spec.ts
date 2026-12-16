@@ -51,6 +51,8 @@ test.beforeAll(async ({ request }) => {
   const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
   for (const [i, c] of CASES.entries()) {
     const project = `Bean rows ${c.name} ${STAMP}`
+    // A project has a lead only once it holds work (org-store.ts resolve): one task in it first.
+    made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Hoe the bean rows ${STAMP}`, project, source: 'local' })).task.id)
     const lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
     made.push(lead)
     const id = `th-${`a${i}c0`.padStart(12, '0')}`
