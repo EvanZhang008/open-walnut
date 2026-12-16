@@ -27,7 +27,7 @@
  * Pure and shared with the web client. Outside code blocks only: a fenced or indented block shows
  * as written, and a mention of a field name inside a sentence is not a line of the report.
  */
-import { ABOUT_TAG_NAME } from '../core/org/message-about.js';
+import { ABOUT_TAG_NAME, aboutStart } from '../core/org/message-about.js';
 import { stripCardTags } from './card-tag.js';
 import { ENDS_WITH_COLON, EVIDENCE, EVIDENCE_TAIL, ID_FIRST, ID_SO_FAR_END, LEAD_IN, RULE_LINE, TABLE_OR_QUOTE, THREAD_AFTER_ID,
   THREAD_HEADING, THREAD_ID, THREAD_ID_SO_FAR, THREAD_STATE, THREAD_TAG_LINE, TITLE_FIRST, TITLE_ID_CLOSE, TITLE_ITEM_SO_FAR, WALNUT_TAG_LINE,
@@ -80,6 +80,23 @@ export const HELD_ELSEWHERE = ['<walnut-turn status="agent-ack"/>', '<walnut-tur
 const ABOUT_START = `<${ABOUT_TAG_NAME}`;
 /** A tasks line on a line of its own (message-about.ts ABOUT_LINE): every screen takes it off. */
 const ABOUT_ONLY_LINE = new RegExp(`^\\s{0,3}<${ABOUT_TAG_NAME}\\s+tasks="[^"]*"\\s*/>\\s*$`, 'u');
+/**
+ * The lines of every tasks tag outside code, the one-line tag and one written over several lines alike
+ * (`<walnut-about`, `tasks="..."`, `/>`: message-about.ts aboutStart), which every screen takes off: the rules
+ * that look past a tasks line look past all of its lines (2026-12-16 review: a report field with a value carried
+ * on under a tag of three lines stayed on the first read and went on the second). Pure.
+ */
+function aboutTagLines(lines: readonly string[], code: readonly boolean[]): boolean[] {
+  const out = lines.map(() => false);
+  const plain = lines.map((l) => l.replace(/\r$/u, ''));
+  for (let i = 0; i < plain.length; i++) {
+    if (code[i] || !/\/>\s*$/u.test(plain[i]!)) continue;
+    if (ABOUT_ONLY_LINE.test(plain[i]!)) { out[i] = true; continue; }
+    const s = aboutStart(plain, i);
+    if (s < i && !code.slice(s, i).some(Boolean)) for (let k = s; k <= i; k++) out[k] = true;
+  }
+  return out;
+}
 /** While a reply streams in, a last line that is a tag of Walnut's still coming in that no other layer holds. */
 const tagComing = (line: string) => {
   const t = line.trim();
@@ -410,11 +427,12 @@ function reportView(text: string, streaming: boolean, opts: StripOptions): Repor
   while (end > first && !bare(out[end]).trim()) end--;
   const soFar = streaming && end >= first && !code[end] && threadLineSoFar(bare(out[end]));
   const indent = (i: number) => LEADING_SPACE.exec(bare(out[i]))![0].length;
+  const aboutAt = aboutTagLines(out, code);
   // The line above, past blank lines and a tasks line, which every screen takes off (message-about.ts readAboutTag):
   // the rules below read the lines as they will stand, so a second read, without it, reads them the same (2026-12-16
   // review: a heading, a wrapper or a field over a block was the block's once, then not, with a tasks line between).
   // With dropKeptWrappers, a wrapper pair (pairGone) goes whatever this read decides: passed too.
-  const gone = (j: number) => !bare(out[j]).trim() || (!code[j] && ABOUT_ONLY_LINE.test(bare(out[j]))) || pairGone.has(j);
+  const gone = (j: number) => !bare(out[j]).trim() || aboutAt[j] || pairGone.has(j);
   const above = (i: number) => { let j = i - 1; while (j >= 0 && gone(j)) j--; return j; };
   // For a field's value, also past a wrapper line of Walnut's in drop mode: it goes whenever the block it stands by
   // stays.
@@ -466,7 +484,7 @@ function reportView(text: string, streaming: boolean, opts: StripOptions): Repor
     for (let i = last; i >= first; i--) {
       const line = bare(out[i]);
       if (briefAt > first && i >= briefAt) { start = i; continue; }
-      if (!line.trim() || pairGone.has(i)) continue;
+      if (!line.trim() || pairGone.has(i) || aboutAt[i]) continue;
       if (isBlock(i)) { start = i; threads = true; continue; }
       // A heading over thread lines below it is part of the block (the one at its top is added below).
       if (threads && !code[i] && THREAD_HEADING.test(line)) { heading = true; continue; }
@@ -521,10 +539,10 @@ function reportView(text: string, streaming: boolean, opts: StripOptions): Repor
   if (threads) {
     // With the list hidden, a made-up wrapper over the block is no words either (listkept4: while it streamed, a
     // list he asked for under `<garden-status>` went from its first id-first item on, then came back at the end).
-    const words = out.slice(0, start).map(bare).filter((l) => l.trim() && !WALNUT_TAG_LINE.test(l) && !(hideList && MADE_UP_WRAPPER_LINE.test(l)));
+    const words = out.slice(0, start).map(bare).filter((l, j) => l.trim() && !aboutAt[j] && !WALNUT_TAG_LINE.test(l) && !(hideList && MADE_UP_WRAPPER_LINE.test(l)));
     const wrapped = wrappedFrom(start);
     const lead = words[words.length - 1] ?? '';
-    const keptTags = out.slice(start).map(bare).filter((l, j) => WALNUT_TAG_LINE.test(l) && !inThreadTag[start + j] && !isWrapper(l));
+    const keptTags = out.slice(start).map(bare).filter((l, j) => aboutAt[start + j] || (WALNUT_TAG_LINE.test(l) && !inThreadTag[start + j] && !isWrapper(l)));
     const shown = [...out.slice(0, start), ...keptTags].join('\n');
     // The list is the answer itself: the whole reply, after one sentence outside a made-up tag, or after a lead-in.
     const isTheAnswer = !words.length || (!wrapped && (ENDS_WITH_COLON.test(lead) || LEAD_IN.test(lead) || sentenceCount(words) <= 1));
@@ -557,7 +575,7 @@ function reportView(text: string, streaming: boolean, opts: StripOptions): Repor
   // until it shows whether it is one. A bare `<walnut-` (no name yet, TAG_NAME) is no tag anyone reads: it
   // goes with the report, so the closed line that held `<walnut` holds it until its name comes in.
   // A tag line in code stays only as code: with the report gone, its fence may be gone too.
-  const keepTag = (l: string, i: number) => !code[i] && WALNUT_TAG_LINE.test(l) && TAG_NAME.test(l) && (!threads || (!inThreadTag[i] && !isWrapper(l) && !(streaming && i === end && tagComing(l))));
+  const keepTag = (l: string, i: number) => aboutAt[i] || (!code[i] && WALNUT_TAG_LINE.test(l) && TAG_NAME.test(l) && (!threads || (!inThreadTag[i] && !isWrapper(l) && !(streaming && i === end && tagComing(l)))));
   // What shows before the report: a kept block's wrapper tag lines out first (dropKeptWrappers), so the
   // list rule below reads the lines he would read (their indexes in `out`: shownAt; null when none went).
   const before = start < 0 ? out.length : start;
@@ -586,10 +604,11 @@ function withoutTrailingFields(lines: readonly string[]): string[] {
   const bare = (l: string) => l.replace(/\r$/u, '');
   const code = codeLinesOf(lines);
   const isField = (i: number) => !code[i] && STATUS_FIELD_LINE.test(bare(lines[i]));
-  const skipped = (i: number) => !bare(lines[i]).trim() || (!code[i] && WALNUT_TAG_LINE.test(bare(lines[i])));
+  const aboutAt = aboutTagLines(lines, code);
+  const skipped = (i: number) => !bare(lines[i]).trim() || aboutAt[i] || (!code[i] && WALNUT_TAG_LINE.test(bare(lines[i])));
   const carried = (i: number) => {
     for (let j = i - 1; j >= 0; j--) {
-      if (!bare(lines[j]).trim() || (!code[j] && ABOUT_ONLY_LINE.test(bare(lines[j])))) continue;
+      if (!bare(lines[j]).trim() || aboutAt[j]) continue;
       if (isField(j)) return true;
       if ((code[j] && !INDENTED_CODE.test(bare(lines[j]))) || !CONTINUATION.test(bare(lines[j]))) return false;
     }
@@ -603,7 +622,7 @@ function withoutTrailingFields(lines: readonly string[]): string[] {
     break;
   }
   if (start < 0) return [...lines];
-  const tags = lines.slice(start).filter((l, j) => !code[start + j] && WALNUT_TAG_LINE.test(bare(l)) && TAG_NAME.test(bare(l)) && !isWrapper(bare(l)));
+  const tags = lines.slice(start).filter((l, j) => aboutAt[start + j] || (!code[start + j] && WALNUT_TAG_LINE.test(bare(l)) && TAG_NAME.test(bare(l)) && !isWrapper(bare(l))));
   return [...lines.slice(0, start), ...tags];
 }
 

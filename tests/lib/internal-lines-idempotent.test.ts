@@ -38,7 +38,7 @@ const SHAPES = [
 ]
 
 /** A seeded generator (mulberry32): the same replies every run. */
-function replies(seed: number, count: number): string[] {
+function replies(seed: number, count: number, shapes: readonly string[] = SHAPES): string[] {
   let s = seed
   const rnd = () => {
     s = (s + 0x6d2b79f5) | 0
@@ -46,7 +46,7 @@ function replies(seed: number, count: number): string[] {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
-  return Array.from({ length: count }, () => Array.from({ length: 2 + Math.floor(rnd() * 8) }, () => SHAPES[Math.floor(rnd() * SHAPES.length)]).join('\n'))
+  return Array.from({ length: count }, () => Array.from({ length: 2 + Math.floor(rnd() * 8) }, () => shapes[Math.floor(rnd() * shapes.length)]).join('\n'))
 }
 
 const STRIPS: Array<[string, boolean, (x: string) => string]> = [
@@ -61,6 +61,15 @@ const STRIPS: Array<[string, boolean, (x: string) => string]> = [
 /** The list rule's own residue with the thread list hidden, over REPLIES: only ever lower (a ratchet). */
 const LIST_RESIDUE_MAX = 34
 const REPLIES = [ASK, NOW, BRIEF, ...replies(1216, 10000), ...replies(7, 10000)]
+/**
+ * The same shapes with the tasks tag written over three lines (2026-12-16, the phone's review: a field's value carried
+ * on under such a tag stayed on the first pass and went on the second; REPLIES holds only the one-line tag). Its own
+ * set, so REPLIES (the phone runs the same seeds) stays as it is.
+ */
+const SPAN_TAG = '<walnut-about\ntasks="mvm0n3bu-6910"\n/>'
+const SPAN_REPLIES = [...replies(1216, 5000, SHAPES.map((x) => (x.startsWith('<walnut-about') ? SPAN_TAG : x))), ...replies(7, 5000, [...SHAPES, SPAN_TAG])]
+/** The list rule's own residue with the thread list hidden, over SPAN_REPLIES: only ever lower (a ratchet). */
+const SPAN_LIST_RESIDUE_MAX = 19
 /** A line of the session's own words among the shapes: what no strip may take on a second pass. */
 const WORDS_LINE = /^(?:Watered|The hedge|Mulch|See \/home|Here is|Two things|All good|- compost|1\. dig)/
 
@@ -87,6 +96,19 @@ describe('the strip is idempotent in one pass (finding 4 of the phone review, 20
   it.each(STRIPS)('%s: one pass, and a second changes nothing, over generated replies', (_name, listHidden, strip) => {
     const changed = REPLIES.filter((x) => { const once = strip(x); return strip(once) !== once })
     if (listHidden) expect(changed.length).toBeLessThanOrEqual(LIST_RESIDUE_MAX)
+    else expect(changed.slice(0, 3)).toEqual([])
+  })
+
+  it('a field\'s value carried on under a tasks tag of three lines: one pass, as under the one-line tag', () => {
+    const x = 'Words.\nFOR_USER_NEXT: mulch\n<walnut-about\ntasks="mvm0n3bu-6910"\n/>\n  carried on value'
+    const once = stripTurnMarker(x)
+    expect(once).toBe('Words.')
+    expect(stripTurnMarker(once)).toBe(once)
+  })
+
+  it.each(STRIPS)('%s: one pass over generated replies with the tasks tag over three lines', (_name, listHidden, strip) => {
+    const changed = SPAN_REPLIES.filter((x) => { const once = strip(x); return strip(once) !== once })
+    if (listHidden) expect(changed.length).toBeLessThanOrEqual(SPAN_LIST_RESIDUE_MAX)
     else expect(changed.slice(0, 3)).toEqual([])
   })
 
