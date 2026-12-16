@@ -1,7 +1,7 @@
 /**
  * Guard: only the node's own word joins his message's thread into another (src/core/org/thread-followup-joins.ts).
  * 2026-12-15: two of Walnut's own reads (the turn end's judge reading BRANCH, the file read of a new
- * thread) also made the join; one merged his question into an unrelated open thread before the node's
+ * thread) also made the join (2026-12-16: and the judge's SAME merged on its own; it proposes now); one merged his question into an unrelated open thread before the node's
  * line placed it apart, and nothing took it back. Fails when a new path calls the join outside the
  * session's two doors (joinLines: a card line's under=; branchOfJoin: thread_update branch_of), names a
  * door other than the session's, or passes a writer that is not the node's own task.
@@ -45,7 +45,6 @@ describe('only the session\'s own word joins his message\'s thread', () => {
   // each is listed with the word it rests on. A new one fails here until it is listed with its reason
   // (2026-12-16 review: the class is "Walnut merges his thread with no word of the node's", not one function).
   const WALNUT_MERGES: Record<string, { calls: number; why: string }> = {
-    'src/core/org/thread-for-now.ts': { calls: 1, why: 'the turn-end judge\'s clear SAME (threads_one_matter): the one merge of a new thread of his on Walnut\'s read alone; BRANCH never merges' },
     'src/core/org/thread-audit-merge.ts': { calls: 4, why: 'threads_auto_merge: a pair the thread check read as one matter twice, his questions answered, never a decision (one call is a pure trial)' },
     'src/core/org/thread-one-reply.ts': { calls: 1, why: 'the node\'s own reply says one answer for several cards: they become the one card it answered' },
     'src/core/org/thread-answered-check.ts': { calls: 1, why: 'the node\'s own answer covers several of his messages: one thread under that answer' },
@@ -69,6 +68,16 @@ describe('only the session\'s own word joins his message\'s thread', () => {
       }
     }
     expect(found).toEqual(Object.fromEntries(Object.entries(WALNUT_MERGES).map(([f, v]) => [f, v.calls])))
+  })
+
+  // 2026-12-16: the turn-end judge's clear SAME merged his new question into another open thread on
+  // Walnut's read alone; it is a proposal to the node now (thread-for-now-propose.ts). No merge of any
+  // writer comes back to the judge's file, nor a split that undoes one.
+  it('the turn-end judge merges nothing: its SAME is a proposal the node answers', () => {
+    const forNow = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-for-now.ts'), 'utf8')
+    expect(forNow).not.toMatch(/\b(mergeThreads?|mergeAcrossTree|moveThread|splitMessageInto|joinFollowUp)\s*\(/)
+    expect(forNow).not.toMatch(/splitBackWords/)
+    expect(forNow).toMatch(/v\.kind === 'same'[\s\S]{0,1500}proposeJoin\(/)
   })
 
   it('the judge and Walnut\'s file read make no join (they import nothing of the rule that joins)', () => {

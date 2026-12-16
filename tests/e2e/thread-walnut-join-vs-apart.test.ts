@@ -16,7 +16,11 @@
  *      keeps it its own card (the rule as written);
  *   4. a short line of his with no subject right after he wrote on one thread goes with that thread,
  *      never an older open one; the same words typed in an older card's Follow up go to that card,
- *      marked `follow-up` (the only way a message is filed with that mark).
+ *      marked `follow-up` (the only way a message is filed with that mark);
+ *   5. the turn answers his question with no line placing it and the judge reads it as the tulip thread
+ *      (SAME): no merge (2026-12-16: a wrong SAME merged his new question into another open thread);
+ *      it stays its own card, his next message carries the two lines to the session, and the
+ *      session's merge line joins it.
  *
  * What's real: server, routes, stores, the send path, the turn end, the card lines, Walnut's reads.
  * Mocked: constants, the daemon file reader, the CLI, the model's answers (their seams). Garden data.
@@ -34,6 +38,7 @@ import { followUpJoinsNow, threadsLayersNow } from '../../src/core/org/thread-la
 import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { FOLLOW_UP_JOINED_LOG } from '../../src/core/org/thread-followup-joins.js'
 import { log } from '../../src/logging/index.js'
+import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { cliTakes, filedUnder, flow, noticeTurnEnds, setTag, say, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000f1a5'
@@ -46,7 +51,7 @@ const joinedRows = () => vi.mocked(log.task.info).mock.calls.filter(([m]) => m =
 const line = (id: string, more = '') => `<walnut-card thread="${id}" state="answered"${more}/>`
 
 /** The model's stand-ins. `armed`: the file read puts every new thread under the tulip thread, the judge reads the tulip thread as BRANCH. */
-const model = { file: false, judge: 'unsure' as 'unsure' | 'branch', fileReads: 0 }
+const model = { file: false, judge: 'unsure' as 'unsure' | 'branch' | 'same', fileReads: 0 }
 const noOf = (input: string, title: string) => new RegExp(`T(\\d+) \\(opened[^\\n]*\\n  Title: ${title}`).exec(input)?.[1]
 let tulip = ''
 let fern = ''
@@ -65,7 +70,7 @@ beforeAll(async () => {
   })
   setAuditReadOverride('group', async () => '{"groups":[]}')
   setAuditReadOverride('join', async (input) => input.split(/^(?=\d+\. A: )/m).filter((p) => /^\d+\. A: /.test(p))
-    .map((p) => `${/^(\d+)/.exec(p)![1]} ${model.judge === 'branch' && p.includes(TULIP) ? 'BRANCH: another question of the tulip work' : model.judge === 'branch' ? 'DIFFERENT: another plant' : 'UNSURE: not sure'}`).join('\n'))
+    .map((p) => `${/^(\d+)/.exec(p)![1]} ${model.judge === 'branch' && p.includes(TULIP) ? 'BRANCH: another question of the tulip work' : model.judge === 'same' && p.includes(TULIP) ? 'SAME: the tulip planting again' : model.judge !== 'unsure' ? 'DIFFERENT: another plant' : 'UNSURE: not sure'}`).join('\n'))
   // Three open threads of his, each answered and titled by its turn.
   for (const [text, title, set] of [
     ['How deep do I plant tulip bulbs?', TULIP, (id: string) => { tulip = id }],
@@ -165,5 +170,35 @@ describe('Walnut does not merge his question into another subject, and the node\
     expect(boxed.id).toBe(fern)
     expect((await thread(fern)).messages.at(-1)).toMatchObject({ text: 'Let us stop here.', via: 'follow-up' })
     await turnEnds(boxed.rows, `Fine.\n\n${line(fern)}`)
+  }, 90_000)
+
+  it('5. the judge reads it as the tulip thread (SAME): no merge, its own card; the session is told on his next message, and its merge line joins it', async () => {
+    model.judge = 'same'
+    const before = joinedRows().length
+    const { rows, id } = await asks('How far apart should the tulip bulbs sit in the bed?')
+    // The turn answers it and titles it, but places nothing (no merge, no apart): the judge reads it.
+    await turnEnds(rows, `About three bulb widths apart.\n\n${line(id, ' title="Tulip spacing"')}`)
+    await settled(id)
+    await vi.waitFor(() => expect(ridingLine(SID, `thread-for-now:${id}`)).toContain(`merge="${tulip}"`), { timeout: 20_000, interval: 100 })
+    const own = await thread(id)
+    expect(own.mergedInto?.id, 'Walnut merged his question into the tulip thread').toBeUndefined()
+    expect(own.branchOf).toBeUndefined()
+    expect(own.messages.map((m) => m.text)).toEqual(['How far apart should the tulip bulbs sit in the bed?'])
+    expect((await thread(tulip)).messages.map((m) => m.text)).not.toContain('How far apart should the tulip bulbs sit in the bed?')
+    // His next message, on the tulip card by name, carries what Walnut read and the two lines to the session.
+    const next = await asks('And do they want full sun?', tulip)
+    expect(next.id).toBe(tulip)
+    const told = next.rows.map((r) => r.message).join('\n')
+    expect(told).toContain(`its check reads it as the subject of the open thread ${tulip} ${JSON.stringify(TULIP)}`)
+    expect(told).toContain(`<walnut-card thread="${id}" merge="${tulip}"/>`)
+    expect(told).toContain(`<walnut-card thread="${id}" state="answered" apart="<why>"/>`)
+    expect(ridingLine(SID, `thread-for-now:${id}`)).toBeUndefined()
+    // The session takes it: its merge line joins it, the node's own word.
+    await turnEnds(next.rows, `Full sun, and the spacing goes with the planting.\n\n${line(tulip)}\n<walnut-card thread="${id}" merge="${tulip}"/>`)
+    await vi.waitFor(async () => expect((await thread(id)).mergedInto?.id).toBe(tulip), { timeout: 20_000, interval: 100 })
+    expect((await thread(tulip)).messages.map((m) => m.text)).toContain('How far apart should the tulip bulbs sit in the bed?')
+    expect((await thread(tulip)).title).toBe(TULIP)
+    expect(joinedRows().slice(before)).toEqual([])
+    model.judge = 'unsure'
   }, 90_000)
 })
