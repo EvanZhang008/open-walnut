@@ -289,17 +289,17 @@ describe('a card the task replaced, and presses that are not his', () => {
     await expectAskedAgain(id, request, askId, ask, 'automated press')
   })
 
-  it('a press with the test-run header on the card is filed as his (the reply route\'s rule), so it holds the decision as answered', async () => {
+  it('a press with the test-run header on the card is a test run\'s, never his (thread-caller.ts): no answer of his, so the decision is asked again on the task', async () => {
     const sid = 'askback-testrun-15'
     const id = await taskWithSession('Leek beds 15', sid)
-    const { askId, ask } = await questionOnHisRequest('15', id, sid, 'parsnips')
+    const { request, askId, ask } = await questionOnHisRequest('15', id, sid, 'parsnips')
     const card = await cardTakesIt(id, sid, '15', 'parsnips', ask, askId)
     const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-test-run': 'askback-probe' }, body: JSON.stringify({ text: 'South bed', thread: card, ask_id: askId }) })
     const body = await res.json() as { delivery?: { by?: string } }
     expect(res.status, JSON.stringify(body)).toBeLessThan(300)
-    // routes/person-caller.ts isPersonCaller reads no test run: the press is his, as his own press is.
-    expect(body.delivery?.by).toBeUndefined()
-    await expectNotAskedAgain(id, 'test-run press')
+    // A test run's words are an agent's at the writer doors (org/thread-caller.ts resolveThreadCaller, 2026-12-15).
+    expect(body.delivery?.by).toBe('agent')
+    await expectAskedAgain(id, request, askId, ask, 'test-run press')
   })
 })
 

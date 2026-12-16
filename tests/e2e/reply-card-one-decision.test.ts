@@ -38,6 +38,8 @@ import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { cliTakes, filedUnder, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, stopHookContinues, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
 import { CARD_STOP_LINES, cardStopReason } from '../../src/core/org/reply-card-stop.js'
+import { keepAskOnThread } from '../../src/core/org/thread-report-ask.js'
+import { pendingRiding } from '../../src/core/sessions/status-riding.js'
 import { holdsDecisionId } from '../../src/core/org/ask-id-words.js'
 import { HELD_BY_THREAD } from '../../src/core/org/thread-holds.js'
 
@@ -276,6 +278,7 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     const hedge = filedUnder(rows[0])
     expect(hedge).not.toBe(apples)
     const reply = `The hedge can go the same week.\n\n<walnut-card thread="${hedge}" state="needs" title="Hedge trim" ask="Which day should the hedge be trimmed?" summary="Both days are dry; Monday leaves Tuesday for clearing." options="Monday (recommended); Tuesday" kind="spending" why="a hired trimmer costs twice the budget on Tuesday"/>`
+    const askedBefore = flow.asked.length
     const held = await stopHook(reply)
     expect(held.decision).toBe('block')
     expect(held.reason).toBe(cardStopReason([CARD_STOP_LINES.alike(hedge, { id: appleId, ask: APPLES, on: apples })], 1))
@@ -301,5 +304,15 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     const t = await task()
     expect(ownAsk(t).map((i) => i.id)).toEqual([appleId])
     expect((await waitingOnHim()).filter((c) => !ownAsk(t).some((i) => HELD_BY_THREAD.ask!(i, c))).map((c) => c.id)).toContain(hedge)
+
+    // Asked once which decision the hedge card is (review 2026-12-16): the Stop check's send-back is
+    // the only one that reaches the session. The derive that runs when the Stop check puts the card up
+    // rides its own told line for it (thread-report-ask.ts tellOwnCardAlike), and the turn's end takes
+    // that line back when it writes the card's line (status-thread-asked.ts forgetRefusedRows): it is
+    // on no status question's row and rides no message.
+    await keepAskOnThread(await task())
+    const heard = [...flow.asked.slice(askedBefore).map((q) => q.prompt), pendingRiding(SID)?.text ?? ''].join('\n')
+    expect(heard).not.toContain(`decision="${appleId}" makes them one`)
+    expect(heard).not.toContain('looks like your open ask')
   }, 90_000)
 })
