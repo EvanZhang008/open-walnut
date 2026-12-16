@@ -12,7 +12,7 @@
  * keys are the app's: Cmd for everything. One test runs as a browser elsewhere (Alt).
  * Real UI throughout: the fixture's long-transcript columns, the real toasts, the real server.
  */
-import { test, expect, request, type Page, type Route } from '@playwright/test'
+import { test, expect, request, type Page, type Request as SentRequest, type Route } from '@playwright/test'
 import { homeColumns, loadHome, presetPanelMode, seedColumns, setPanelMode } from './draft-helpers'
 import { isolateUiPrefs, showEverything } from './todo-panel-helpers'
 import { presetPanelDesign } from './status-section-helpers'
@@ -613,21 +613,36 @@ test('delete waits out its Undo: nothing reaches the server until the 5 seconds 
  * to its first task list read, the hold deleted the task at 34 s). So the page's scheduled deletes
  * wait at the route until the spec lets them go, once the page is back: the server's hold starts
  * then, as long as it always is. A delete sent at once (no delay_ms) is not held.
+ *
+ * What the page asked for is read as it sends it (the page's request event), not at the route. The
+ * going page sends its hand-over in pagehide, and the reload aborts a request held at a route, at
+ * times before the route's handler has run: the handler then never sees it (2026-12-15, clouddev:
+ * 5 of 8 runs read only the 35000 the delete sent, never the 34999 the going page sent, which the
+ * request event saw in every run).
  */
 async function holdScheduledDeletes(page: Page): Promise<{ letGo: () => Promise<void>; delays: number[] }> {
   const held: Route[] = []
-  /** The delay_ms of each held request, in the order the page sent them. */
+  /** The delay_ms of each scheduled delete the page sent, in the order it sent them. */
   const delays: number[] = []
+  const delayOf = (r: SentRequest): number | null => {
+    const body = r.postDataJSON() as { delay_ms?: unknown } | null
+    return typeof body?.delay_ms === 'number' ? body.delay_ms : null
+  }
+  const sent = (r: SentRequest) => {
+    if (r.method() !== 'POST' || new URL(r.url()).pathname !== '/api/tasks/batch/delete') return
+    const delay = delayOf(r)
+    if (delay !== null) delays.push(delay)
+  }
   const hold = (route: Route) => {
-    const body = route.request().postDataJSON() as { delay_ms?: unknown } | null
-    if (typeof body?.delay_ms !== 'number') return route.fallback()
-    delays.push(body.delay_ms)
+    if (delayOf(route.request()) === null) return route.fallback()
     held.push(route)
   }
+  page.on('request', sent)
   await page.route('**/api/tasks/batch/delete', hold)
   return {
     delays,
     letGo: async () => {
+      page.off('request', sent)
       await page.unroute('**/api/tasks/batch/delete', hold)
       for (const route of held.splice(0)) await route.fallback()
     },
