@@ -102,6 +102,10 @@ test('the old Threads list: each conversation its own status, the head the threa
   const detail = page.getByTestId('org-detail')
   if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
   const card = page.locator(`[data-testid="org-thread"][data-thread-id="${T}"]:not([data-copy])`).first()
+  // A thread whose only words for him are interim sits in the folded "in progress" line (OrgThreadsFlat): open it.
+  const hidden = detail.getByTestId('org-threads-hidden')
+  await expect(card.or(hidden)).toBeVisible({ timeout: 30_000 })
+  if (!(await card.isVisible()) && (await hidden.getAttribute('aria-expanded')) !== 'true') await hidden.click()
   await expect(card).toBeVisible({ timeout: 30_000 })
   // The head: the thread's status, the most urgent of its conversations.
   await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-state')).toHaveText('For your information')
