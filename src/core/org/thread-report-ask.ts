@@ -447,6 +447,22 @@ export async function askTakenBack(taskId: string, was: StatusReport, back: AskT
 }
 const asksOwnAsk = (r: StatusReport): boolean => asksOwn(r) || saysWhatItAsks(r);
 
+const fullToldFor = new Map<string, string>();
+/**
+ * A take refused as full (ask-taken-report.ts takenFull: the report keeps asking it beside its card)
+ * is logged once per task, card and ask, not at every derive that tries the take again (review
+ * 2026-12-16); `card` null: no refusal now, so the next one is told again. True when it logged.
+ */
+export function fullTold(taskId: string, card: string | null, ask?: string): boolean {
+  if (!card) { fullToldFor.delete(taskId); return false; }
+  const key = `${card}\n${ask ?? ''}`;
+  if (fullToldFor.get(taskId) === key) return false;
+  fullToldFor.set(taskId, key);
+  if (fullToldFor.size > 2000) fullToldFor.delete(fullToldFor.keys().next().value!);
+  log.task.info('task ask: too many questions taken by cards already, this one stays asked on the task beside its card', { taskId, threadId: card });
+  return true;
+}
+
 /**
  * A status answer on its way to the store (sessions/status-question.ts saveStatusAnswer, before its
  * decision is stamped): when its ask is the decision one of the task's threads already carries in
@@ -470,7 +486,8 @@ export async function askOnNeedsThread(taskId: string, report: StatusReport): Pr
     const { getTask } = await import('../task-manager.js');
     const prev = (await getTask(taskId).catch(() => null))?.status_report;
     // Full (ask-taken-report.ts TAKEN_MAX): it keeps asking beside the card, two places at worst, never none.
-    if (takenFull(prev, reportWords(report, readDeclared(report.ask_id, undefined).id))) { log.session.info('status answer: too many questions taken by cards already, this one stays asked on the task too', { taskId, threadId: held.id }); return report; }
+    if (takenFull(prev, reportWords(report, readDeclared(report.ask_id, undefined).id))) { fullTold(taskId, held.id, report.ask); return report; }
+    fullTold(taskId, null);
     return takenOff(withoutOwnAsk(report), stampSaidDecision(report, prev), held.id, new Date().toISOString());
   } catch {
     return report;
@@ -509,7 +526,7 @@ export async function askNowOnThread(taskId: string, only?: (t: OrgThread) => bo
       // last_ask, and the ask as it was, asked again if that card stops asking without his answer (ask-taken.ts).
       return { status_report: takenOff(stampSaidDecision(withoutOwnAsk(cur.status_report), cur.status_report), cur.status_report, held.id, new Date().toISOString()) };
     }, { emitEvent: true, source: 'status-report' });
-    if (full) log.task.info('reply card lines: too many questions taken by cards already, the task keeps asking this one too', { taskId, threadId: held.id });
+    fullTold(taskId, full ? held.id : null, was.ask);
     if (!changed) return false;
     log.task.info('reply card lines: the task\'s own ask is the decision the line put up, kept on its thread only', { taskId, threadId: held.id });
     // Found by the same words exactly (needsThreadOf): the card carries the report's decision from now

@@ -14,6 +14,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-ask-taken
 
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { inputAnswers, takenAskHeld } from '../../../src/core/org/ask-taken.js'
+import { fullTold } from '../../../src/core/org/thread-report-ask.js'
 import {
   TAKEN_MAX, askTakenOf, takenAskedBack, takenAsksOf, takenFull, takenOff, withTakenAskBack, withTakenCarried, withoutOwnAsk, type AskTaken,
 } from '../../../src/core/org/ask-taken-report.js'
@@ -192,5 +193,15 @@ describe('asked back one at a time, the oldest first, none lost', () => {
     expect(takenFull(r, { id: 'ask-r0w10', ask: 'Shall row 1 get the netting this week, yes or no?' })).toBe(false)
     // A carry never drops one, whatever the count.
     expect(takenAsksOf(withTakenCarried({ state: 'working', at: T(59) } as StatusReport, r))).toHaveLength(TAKEN_MAX)
+  })
+})
+
+describe('the cap refusal is told once per state', () => {
+  it('the same refusal at every derive logs once; a take that went through, or another ask, logs again', () => {
+    expect(fullTold('task-garden-full', 'th-r0w60000', 'Shall row 6 get the netting?')).toBe(true)
+    expect(fullTold('task-garden-full', 'th-r0w60000', 'Shall row 6 get the netting?')).toBe(false)
+    expect(fullTold('task-garden-full', 'th-r0w70000', 'Shall row 7 get the netting?')).toBe(true)
+    expect(fullTold('task-garden-full', null)).toBe(false)
+    expect(fullTold('task-garden-full', 'th-r0w70000', 'Shall row 7 get the netting?')).toBe(true)
   })
 })
