@@ -22,6 +22,7 @@
  * The setup is chat-thread-cards-many.spec.ts's: the chat's rows and stream are mocked
  * (mock-session-harness.ts) over a real lead task whose threads file is written before its first read.
  */
+import { fetchWholeThreads } from './threads-whole-answer'
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
@@ -275,7 +276,7 @@ async function decisionsElsewhere(page: Page, request: APIRequestContext, two: b
   const held: Record<string, string> = { [HERBS]: 'ask-00000000ee03', ...(two ? { [SEEDS]: 'ask-00000000ee04' } : {}) }
   await page.route(`**/api/v1/tasks/${lead.task}/threads*`, async (route) => {
     if (route.request().method() !== 'GET' || !new URL(route.request().url()).pathname.endsWith('/threads')) return route.fallback()
-    const response = await route.fetch()
+    const response = await fetchWholeThreads(route)
     const body = await response.json() as { threads?: TaskRow[] }
     body.threads = (body.threads ?? []).map((t) => held[t.id] ? { ...t, heldAsk: { id: held[t.id], ask: 'Which bed gets the new compost first?', was: String(t.state) } } : t)
     await route.fulfill({ response, json: body })

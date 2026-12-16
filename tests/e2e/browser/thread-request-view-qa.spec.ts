@@ -15,6 +15,7 @@
  * card keeps its live Reply and Change answer whole (no Clear all over them); stills at 1280.
  * Never production.
  */
+import { fetchWholeThreads } from './threads-whole-answer'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -236,7 +237,7 @@ for (const width of [800, 390]) {
     // task with a long name, one of a task the server could not read (its id comes as its title: thread-popup.ts poppedOne).
     await page.route(`**/api/v1/tasks/${ids.lead}/threads*`, async (route) => {
       if (route.request().method() !== 'GET') return route.continue()
-      const res = await route.fetch()
+      const res = await fetchWholeThreads(route)
       const body = await res.json() as { threads?: unknown[] }
       const popped = (id: string, owner: { task_id: string; title: string }, title: string, ask: string) => ({
         id, title: `${title} ${STAMP}`, titled: true, state: 'needs', createdAt: at(15), updatedAt: at(2), needsAt: at(2), owner,

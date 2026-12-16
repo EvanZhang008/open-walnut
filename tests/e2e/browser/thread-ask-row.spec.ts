@@ -17,6 +17,7 @@
  * Screenshots and the click's video go to the task's proof folder.
  * The fixture is shared: this file makes its own project and tasks and removes them.
  */
+import { fetchWholeThreads } from './threads-whole-answer'
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -65,7 +66,7 @@ async function askOnThread(request: APIRequestContext, title: string, summary: s
 async function closeInList(page: Page, closed: () => readonly string[]): Promise<void> {
   await page.route(new RegExp(`/api/v1/tasks/${ids.owner}/threads(\\?|$)`), async (route) => {
     if (route.request().method() !== 'GET') return route.fallback()
-    const res = await route.fetch()
+    const res = await fetchWholeThreads(route)
     const body = await res.json() as { threads?: Array<Record<string, unknown>> }
     for (const t of body.threads ?? []) if (closed().includes(String(t.id))) t.closed = { by: 'human', at: new Date().toISOString() }
     await route.fulfill({ response: res, json: body })

@@ -16,6 +16,7 @@
  * (threads-view-search-helpers.ts), and the lead's list adds one thread popped up from the task below
  * (its owner set, as the server sends one), answered in the page.
  */
+import { fetchWholeThreads } from './threads-whole-answer'
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -118,7 +119,7 @@ async function popUpOnLead(page: Page): Promise<void> {
   await page.route(`**/api/v1/tasks/${ids.lead}/threads**`, async (route: Route) => {
     const req = route.request()
     if (req.method() !== 'GET' || !new URL(req.url()).pathname.endsWith('/threads')) return route.continue()
-    const res = await route.fetch()
+    const res = await fetchWholeThreads(route)
     const body = await res.json() as { threads?: unknown[] }
     return route.fulfill({ response: res, json: { ...body, threads: [...(body.threads ?? []), popped] } })
   })

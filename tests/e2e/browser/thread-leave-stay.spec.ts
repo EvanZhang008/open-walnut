@@ -23,6 +23,7 @@
  * Over every walk the retired striped box (.thread-leaving-fill) is never in the page. Stills into
  * LEAVESTAY_OUT/stills, the incident's video into LEAVESTAY_OUT. Never production.
  */
+import { fetchWholeThreads } from './threads-whole-answer'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
@@ -303,7 +304,7 @@ async function servedStale(page: Page, id: string): Promise<{ fresh: () => Promi
   const older = (iso?: string) => (iso ? new Date(Date.parse(iso) - 60_000).toISOString() : iso)
   const handler = async (route: import('@playwright/test').Route) => {
     if (!stale || route.request().method() !== 'GET') return route.fallback()
-    const res = await route.fetch().catch(() => null)
+    const res = await fetchWholeThreads(route).catch(() => null)
     if (!res) return route.fallback()
     const body = (await res.json().catch(() => ({}))) as { threads?: Array<Record<string, unknown>>; thread?: Record<string, unknown> }
     const n = Number(id.slice(-4)) - 5100

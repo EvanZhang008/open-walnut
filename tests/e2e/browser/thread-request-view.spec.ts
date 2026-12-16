@@ -26,6 +26,7 @@
  * folds an answer; one red dot; the decision's choices before its full-width field; the stay's note
  * under a zero count. Never production.
  */
+import { fetchWholeThreads } from './threads-whole-answer'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -673,7 +674,7 @@ test('on: a thread popped up from a task below is drawn with its old card inside
   // The lead's Threads as the server sends them, with a thread of the task below popped up here (threads_pop_up).
   await page.route(`**/api/v1/tasks/${ids.lead}/threads*`, async (route) => {
     if (route.request().method() !== 'GET') return route.continue()
-    const res = await route.fetch()
+    const res = await fetchWholeThreads(route)
     const body = await res.json() as { threads?: unknown[] }
     const popped = {
       id: BELOW, title: `Hedge height ${STAMP}`, titled: true, state: 'needs', createdAt: at(15), updatedAt: at(2), needsAt: at(2),

@@ -12,6 +12,7 @@
  * each write answered as the server files it). The guard over every press kind is
  * tests/web/request-view-old-cards-stay.test.ts. Never production.
  */
+import { fetchWholeThreads } from './threads-whole-answer'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import fs from 'node:fs'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -200,7 +201,7 @@ export function oldCardsSuite(widths: readonly number[]): void {
       const req = route.request()
       const url = new URL(req.url())
       if (req.method() === 'GET' && url.pathname.endsWith('/threads')) {
-        const res = await route.fetch()
+        const res = await fetchWholeThreads(route)
         const body = await res.json() as { threads?: unknown[] }
         return route.fulfill({ response: res, json: { ...body, threads: [...(body.threads ?? []), ...list()] } })
       }
@@ -1065,7 +1066,7 @@ export function oldCardsSuite(widths: readonly number[]): void {
       const req = route.request()
       const url = new URL(req.url())
       if (req.method() === 'GET' && url.pathname.endsWith('/threads')) {
-        const res = await route.fetch()
+        const res = await fetchWholeThreads(route)
         const body = await res.json() as { threads?: unknown[] }
         return route.fulfill({ response: res, json: { ...body, threads: [...(body.threads ?? []), ...list()] } })
       }
