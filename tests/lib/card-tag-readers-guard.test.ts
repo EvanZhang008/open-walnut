@@ -326,12 +326,19 @@ describe('3. a place with its own pattern for the tasks line or the agent-ack li
 describe('4. the phone\'s twins drop the card line the same way', () => {
   const swift = walk('ios-native/Walnut', /\.swift$/)
   const TAKES_IT_FIRST_SWIFT = /\b(?:InternalLines\.strip|CardTagLines\.strip|TimelineTurnMarker\.strip|TimelineTurnMarker\.stripLive)\(/
+  /** The twins of the server's listed calls (ALREADY_OFF above), each with why it keeps the card lines. */
+  const ALREADY_OFF_SWIFT: Array<[string, string, string]> = [
+    ['ios-native/Walnut/Timeline/CardLinesOut.swift', 'withoutHeldLines(HiddenLines.of(raw: MessageAboutTag.strip(raw, streaming: true), shown: shown), raw: raw)', 'the twin of card-lines-out.ts liveHiddenLines: the developer\'s fold of hidden lines, where the card lines belong; only the tasks line leaves it'],
+  ]
 
   it('every call of the raw tasks-line reader passes text the card strip took first', () => {
     const calls = swift.filter((f) => !f.endsWith('/MessageAboutTag.swift'))
       .flatMap((f) => read(f).split('\n').map((l, i) => ({ file: f, n: i + 1, line: l.trim() })).filter((c) => !c.line.startsWith('//') && /\bMessageAboutTag\.(?:read|strip)\(/.test(c.line)))
     expect(calls.length).toBeGreaterThanOrEqual(4)
-    expect(calls.filter((c) => !TAKES_IT_FIRST_SWIFT.test(c.line)).map((c) => `${c.file}:${c.n}: ${c.line}`)).toEqual([])
+    const listed = (c: { file: string; line: string }) => ALREADY_OFF_SWIFT.some(([file, line]) => file === c.file && line === c.line)
+    expect(calls.filter((c) => !TAKES_IT_FIRST_SWIFT.test(c.line) && !listed(c)).map((c) => `${c.file}:${c.n}: ${c.line}`)).toEqual([])
+    // Each listed call is still there, word for word (a moved one is checked again).
+    for (const [file, line] of ALREADY_OFF_SWIFT) expect(calls.some((c) => c.file === file && c.line === line), `${file}: ${line}`).toBe(true)
   })
 
   it('the phone\'s strip of Walnut\'s lines runs the card strip before and after the report, as the server\'s does', () => {
