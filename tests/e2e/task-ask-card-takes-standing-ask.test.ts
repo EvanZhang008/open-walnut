@@ -337,7 +337,9 @@ describe("a card that asks the task's own decision while the status reads it as 
       const next = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask_id: 'new', ask: question('10', 'squash'), ask_more: 'The south bed gets the most sun.', ask_kind: 'single', ask_options: BEDS, user_kind: 'user_own', user_kind_why: 'It is his own garden' }, sid)
       expect(next.status, message(next)).toBe(200)
       card = await cardBy(id, `task:${id}` as ThreadWriter, '10', 'squash', question('10', 'squash'))
-      await settleUserStatusSync()
+      // Every derive these writes started has run its take to the end with the switch still off (the
+      // derive starts it without waiting: one still on its way when the switch comes back would take it).
+      for (let i = 0; i < 3; i++) { await settleUserStatusSync(); await takeRan(id) }
     } finally { setReplyTag(true) }
     const now = await getTask(id)
     expect(now.status_report?.ask, 'nothing took it at the write').toBe(question('10', 'squash'))
