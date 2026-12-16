@@ -16,6 +16,8 @@ import { DaemonSessionGate } from './daemon-cron-runtime.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
 import { DIR_PASS_CONCURRENCY, eachInBatches } from './daemon-core.js'
 import { createStateFileWriter } from './state-file-writer-core.js'
+import { setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
+import { trackInFlight } from '../utils/in-flight.js'
 import type { createWalnutScope } from './walnut-scope-core.js'
 import type { DaemonEnv, DaemonLog, DaemonSendEvent, HostTriggerJudge } from './daemon-module-deps.js'
 
@@ -301,11 +303,15 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
       const state = coerceHostState(raw, nowMs)
       if (home) state.sharedCopy = true
       const written = persistTriggerState(home, id, state)
-      // The older copy goes once this one is on disk.
+      // The older copy goes once this one is on disk. A reply that waits for this trigger's writes
+      // (a configure) waits for that removal too, so what it answers has one copy (movesInFlight).
       if (!home) {
-        void written.then((ok) => ok && stateFiles.remove(legacy)).then((removed) => {
+        const move = written.then((ok) => ok && stateFiles.remove(legacy)).then((removed) => {
           if (removed) logMsg('info', 'trigger state moved to its durable dir', { id, from: dir, to: triggerStateDirOf(home) })
         })
+        let moves = movesInFlight.get(id)
+        if (!moves) movesInFlight.set(id, moves = new Set())
+        trackInFlight(moves, move)
       }
       return state
     }
@@ -337,6 +343,9 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
     return saved
   }
 
+  /** Each older copy's move still under way (its new copy writing, then its removal), by trigger id. */
+  const movesInFlight = new Map<string, Set<Promise<void>>>()
+
   /** How long a reply waits for the writes it promises (a configure, a snapshot): never for good. */
   const TRIGGER_WRITES_WAIT_MS = 10_000
 
@@ -347,7 +356,21 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
    */
   async function triggerWritesLanded(opts: { id?: string } = {}): Promise<boolean> {
     const name = opts.id !== undefined ? triggerStateFileName(opts.id) : ''
-    const ok = await stateFiles.landed({ ...(name ? { match: (file: string) => path.basename(file) === name } : {}), timeoutMs: TRIGGER_WRITES_WAIT_MS })
+    const started = Date.now()
+    // An older copy's removal is asked for only once its new copy landed: taken now, before that write
+    // lands, so a reply never comes while the old dir still holds the file (2026-12-16: a configure
+    // answered first, and the reboot test read the old file still there, 1 run in 3).
+    const moves = opts.id !== undefined ? [...(movesInFlight.get(opts.id) ?? [])] : [...movesInFlight.values()].flatMap((set) => [...set])
+    let ok = await stateFiles.landed({ ...(name ? { match: (file: string) => path.basename(file) === name } : {}), timeoutMs: TRIGGER_WRITES_WAIT_MS })
+    if (moves.length > 0) {
+      const left = Math.max(0, TRIGGER_WRITES_WAIT_MS - (Date.now() - started))
+      let timer: AwakeTimer | undefined
+      const moved = await Promise.race([
+        Promise.all(moves).then(() => true),
+        new Promise<boolean>((resolve) => { timer = setAwakeTimeout(() => resolve(false), left) }),
+      ]).finally(() => timer?.clear())
+      ok = ok && moved
+    }
     if (!ok) logMsg('warn', 'trigger file writes did not all land (still in flight, or failed): answering anyway', { waitedMs: TRIGGER_WRITES_WAIT_MS, ...(opts.id ? { id: opts.id } : {}) })
     return ok
   }

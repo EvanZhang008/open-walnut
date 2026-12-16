@@ -127,6 +127,7 @@ export const DAEMON_SOURCE_FILES = [
   // Waits counted awake (the relays of the daemon, the socket wait of the CLI) on the sleep ledger,
   // and the follow and resend of a call lost across a sleep: imported by the daemon, CLI and MCP server.
   'src/lib/awake-deadline.ts',
+  'src/utils/in-flight.ts',
   'src/lib/sleep-ledger.ts',
   // A socket refused before a byte left (nothing listens): the CLI's daemon socket, walnut-net's control socket.
   'src/lib/nothing-listens.ts',
