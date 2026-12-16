@@ -33,8 +33,9 @@ const SHOTS = process.env.CONVSTATUS_SHOTS ?? 'test-results/convstatus'
 const made: string[] = []
 const lead = { task: '' }
 let releaseServer: RestoreServerFlags | null = null
-const T = 'th-00000000cs01'
-const M = { done: 'tm-00000000cs11', fyi: 'tm-00000000cs12', working: 'tm-00000000cs13' }
+// Ids as the store makes them, hex only (card-tag.ts THREAD_ID): a reply's card lines naming any other id are no card lines.
+const T = 'th-00000000c501'
+const M = { done: 'tm-00000000c511', fyi: 'tm-00000000c512', working: 'tm-00000000c513' }
 const FLAGS = ['threads_chat_cards', 'threads_modes', 'reply_thread_line', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_conversation_status', 'threads_layers', 'threads_ack_stays']
 
 const now = Date.now()
