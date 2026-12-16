@@ -26,6 +26,7 @@ import { eachQuestionOn, isQuestionThread } from './thread-question.js';
 import { matterHomeOn } from './thread-matter-home-switch.js';
 import { HOME_WHY, type MatterHome } from './thread-matter-home.js';
 import { oneMatterNow } from './thread-one-matter.js';
+import { chatFirstOn } from './thread-agent-files.js';
 import { cardTagLine } from '../../lib/card-tag.js';
 import { letterThreadId } from './letter-thread-model.js';
 import { cardAnswerThread } from './card-answer-thread.js';
@@ -80,6 +81,8 @@ export interface ThreadHintState {
   untitled?: boolean;
   /** With `card`, threads_reply_said in force: the line may say update, and his message's number (thread-capture-said.ts). */
   said?: SaidNote;
+  /** A new thread marked chat only (threads_chat_first, thread-chat-first.ts): the note offers its id, never a placement. */
+  chatNote?: boolean;
   /** A new thread his question opened (threads_each_question, thread-question.ts): no merge is offered. */
   question?: boolean;
   /** Typed in one box of its card (threads_box_input): the question it follows, in a few words (thread-box-follow-up.ts). */
@@ -293,6 +296,8 @@ export async function prepareThreadCapture(input: {
   await eachQuestionOn();
   // threads_matter_home as it is set now, the same way (thread-matter-home-switch.ts).
   await matterHomeOn();
+  // threads_agent_files and threads_chat_first the same way: the note says chat only exactly when the store marks it so (thread-chat-first.ts).
+  await chatFirstOn();
   // The same pure step the store runs, on the copy read now: the node is told what will be.
   const filedPlan = fileMessage(cur, draft);
   // His words from a card's Branch out: the store files them there, then makes them a sub-thread (thread-branch-out.ts).
@@ -304,7 +309,8 @@ export async function prepareThreadCapture(input: {
   const branched = planned.branchedOut;
   const open = branched ? [] : sortedThreads(planned.file.threads).filter((t) => isOpen(t) && t.id !== planned.thread.id).slice(0, HINT_OPEN_MAX);
   const follows = planned.thread.follows ? cur.threads.find((t) => t.id === planned.thread.follows) : undefined;
-  const related = planned.created && !planned.duplicate && !branched && input.related !== false ? await relatedOf(task.id, words.text, planned.thread.id, nowMs, cur.threads) : [];
+  // threads_chat_first: a chat-only thread's note offers its id alone, so no related threads are looked up for it.
+  const related = planned.created && !planned.duplicate && !branched && !planned.thread.chatOnly && input.related !== false ? await relatedOf(task.id, words.text, planned.thread.id, nowMs, cur.threads) : [];
   // The box the store takes it for (fileMessage kept `re`): the node hears which question it follows.
   // A Branch out's box is a card of the thread it branched out of, where that message stays: that
   // thread as the plan resolved it (an id merged away names its target, whose record holds the box).
@@ -322,6 +328,7 @@ export async function prepareThreadCapture(input: {
     closed: closed.map((t) => ({ id: t.id, title: t.title, how: t.closed!.how, by: t.closed!.by })),
     ...(related.length ? { related } : {}),
     ...(card ? { card: true, ...(planned.thread.titled ? {} : { untitled: true }), ...(said ? { said } : {}) } : {}),
+    ...(planned.created && planned.thread.chatOnly ? { chatNote: true } : {}),
     ...(planned.created && isQuestionThread(planned.thread) ? { question: true } : {}),
     ...(about ? { box: about } : {}),
     ...(branched ? { branchedOut: { id: branched.id, title: branched.title } } : {}),
@@ -440,6 +447,9 @@ export function threadHintText(s: ThreadHintState): string {
   else if (s.created && s.branchedOut) {
     // His Branch out made it a sub-thread: no merge offered, which would undo it.
     text = `filed as new thread ${s.threadId}${nNew}, a sub-thread he branched out of ${s.branchedOut.id} ${q(s.branchedOut.title)}: keep it apart.${s.box ? boxWords(s.box) : ''}`;
+  } else if (s.created && s.card && s.chatNote) {
+    // threads_chat_first: his message is chat until a line takes it; the id is an offer, never a placement ask (thread-chat-first.ts).
+    return `his message${nNew} is chat until a thread takes it; ${s.threadId} if you open one for it.`;
   } else if (s.created) {
     // threads_one_matter: the new thread is his message's for now; the reply that answers it judges its subject (thread-one-matter.ts).
     const one = !!s.card && oneMatterNow();

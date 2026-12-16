@@ -2273,6 +2273,26 @@ the source: `tests/core/org/thread-under-doors-guard.test.ts`; the three ways na
 door: `tests/core/org/thread-layers-prompt.test.ts`; the flow on a server:
 `tests/e2e/thread-under-doors.test.ts`.
 
+### threads_chat_first: his chat message is chat until the agent tracks it
+
+Part 2 of `threads_agent_files` (2026-12-16; off by default, in force only with `threads_agent_files`
+and, like the provisional mark it builds on, `threads_one_matter` with `threads_reply_tag`). A lead
+counted six placement asks for seven of his messages. With the switch on:
+
+| Part | What happens | Where | Tests |
+|---|---|---|---|
+| Filing | As before, a provisional thread (`forNow`), also marked `chatOnly` | `thread-one-matter.ts` `forNowMark` | `tests/core/org/thread-agent-files-place.test.ts` |
+| Note on his message | `his message (#n) is chat until a thread takes it; th-x if you open one for it.` No open list, no line asked | `thread-capture.ts` `threadHintText` | same |
+| Prompt | `AGENT_FILES_TAG_RULE` stands in for the one-matter card rule, smaller; off, byte for byte as before | `thread-rules.ts`, `session-context.ts` `withAgentFiles` | same, `thread-one-tag-size.test.ts` |
+| Stop check, judge | No hold and no judge for a chat-only thread | `thread-for-now.ts` `forNowAtStop`, `settleForNow` | `tests/core/org/thread-for-now-agent-files.test.ts` |
+| Turn end | A line naming it opens it; else the one thread the turn's lines write takes it (a merge with the reply's turn); else it is removed and the next message says once which messages it left (at most 4) | `thread-chat-first.ts`, `thread-agent-files.ts` `placeTurn` | same, `tests/e2e/thread-agent-files-chat.test.ts` |
+| Unanswered record | Main and every lead keep his unanswered messages too (`user-asks`), so status and open items list what they owe | `sessions/user-asks.ts` `filesUserAsks` | `thread-agent-files-place.test.ts`, the e2e |
+
+Only a thread with the `chatOnly` mark is ever removed, and only one still holding only his chat
+words: one he followed up on, one the node wrote on, or one another thread joined is kept as a card,
+its marks cleared. Turning the switch off clears the marks left at the next turn end and those threads
+stay cards. The guard is `tests/core/org/thread-followup-joins-doors-guard.test.ts`.
+
 ### threads_line_words_current: a line's newer words on a card he has not read
 
 2026-12-01, two days of real use: of 621 card lines, 145 named a thread and were neither written nor

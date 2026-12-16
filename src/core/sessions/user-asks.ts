@@ -3,8 +3,9 @@
  * close): one JSON file per task at `WALNUT_HOME/user-asks/<taskId>.json`, written under the file
  * lock. Only the leader keeps them; a companion files and reads none.
  *
- * Main and the VPs are left out: their Threads (org/threads-model.ts) already file every message
- * of his. So is a plugin's own task.
+ * Main and the VPs are left out while their Threads (org/threads-model.ts) file every message of
+ * his; with threads_chat_first on they are not (org/thread-chat-first.ts: a message no line takes
+ * stays chat, on no thread), so they keep them too. A plugin's own task never does.
  */
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -14,6 +15,7 @@ import { log } from '../../logging/index.js';
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
 import type { Task } from '../types.js';
 import { keepsThreads } from '../org/keeps-threads.js';
+import { chatFirstNow } from '../org/thread-agent-files.js';
 import { orgEnabledCached } from '../org/org-enabled.js';
 import { requeueTaskSearch } from '../search/task-requeue.js';
 import {
@@ -91,9 +93,10 @@ async function mutate(taskId: string, fn: (cur: UserAsksFile) => UserAsksFile): 
   return out;
 }
 
-/** A task whose chat Walnut files the user's messages for. */
+/** A task whose chat Walnut files the user's messages for: Main and a lead only with threads_chat_first on (see the header). */
 export function filesUserAsks(task: Pick<Task, 'org_role' | 'plugin_only'> | null | undefined): boolean {
-  return !!task && task.org_role !== 'main' && task.org_role !== 'lead' && !task.plugin_only;
+  if (!task || task.plugin_only) return false;
+  return (task.org_role !== 'main' && task.org_role !== 'lead') || chatFirstNow();
 }
 
 export interface UserAskCapture {

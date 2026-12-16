@@ -101,8 +101,9 @@ import { ownReadbackEnabled } from './own-readback-mark.js'
 import { AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS } from './agent-memory-limits.js'
 import { askThreadsNow, keepsThreads, threadsOnNow, threadsOnlyFor } from '../org/keeps-threads.js'
 import { withNodeCloses } from '../org/thread-node-close.js'
-import { PROOF_IN_PLACE_RULE, proofInPlaceRule, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_OP_RULE_JOINS, SAID_AT, SAID_RULE, SAID_STATES, withCardRead, type ReplyRule } from '../org/thread-rules.js'
+import { PROOF_IN_PLACE_RULE, proofInPlaceRule, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_OP_RULE_JOINS, AGENT_FILES_TAG_RULE, ONE_TAG_HEAD_NOTE, SAID_AT, SAID_RULE, SAID_STATES, withCardRead, type ReplyRule } from '../org/thread-rules.js'
 import { cardFullNow } from '../org/card-full-switch.js'
+import { chatFirstNow } from '../org/thread-agent-files.js'
 import { followUpJoinsNow, threadsLayersNow } from '../org/thread-layers-switch.js'
 import { STATUS_QUESTION } from '../../lib/internal-lines.js'
 import { threadsKeptNow } from '../org/threads-kept.js'
@@ -602,7 +603,7 @@ export function orgRoleParts(task: OrgRoleTask): Array<[PromptBlockId, string]> 
   const lines = (settleNow() ? (only ? R?.onlyKinds ?? TASK_ONLY_LINES_KINDS : R?.kinds ?? TASK_LINES_KINDS) : (only ? R?.only ?? TASK_ONLY_LINES : R?.lines ?? TASK_LINES))[modeNow()]
   if (keepsThreads(task)) {
     const block = replyTagNow() ? lines.tag : threadsKeptNow() ? lines.kept : lines.plain
-    return [['org-role', reversioned(block, withSaid(withNodeCloses(withCardRead(withLayers(block, replyTagNow()), cardFullNow()))))]]
+    return [['org-role', reversioned(block, withSaid(withNodeCloses(withCardRead(withAgentFiles(withLayers(block, replyTagNow())), cardFullNow()))))]]
   }
   // Only a task he turned off on purpose hears it; one that never had Threads pays nothing, and
   // with Threads off as a whole (the experiment threads) nobody has them to turn off.
@@ -660,7 +661,7 @@ const ORG_MANUALS = (task: OrgRoleTask): string => {
   const lines = (settleNow() ? (stream ? ORG_LINES_KINDS_STREAM : reply ? ORG_LINES_KINDS_REPLY : ORG_LINES_KINDS) : (stream ? ORG_LINES_STREAM : reply ? ORG_LINES_REPLY : ORG_LINES))[modeNow()]
   const off = tag ? lines.tagOff : kept ? lines.keptOff : lines.off
   const on = tag ? lines.tagOn : kept ? lines.keptOn : lines.on
-  return withSaid(withNodeCloses(withCardRead(withLayers((kept ? AWAY_INBOX_KEPT_LINE : AWAY_INBOX_LINE) + (briefOffNow() ? BRIEF_OFF_LINE + off : BRIEF_LINE + on) + onlyLine, tag), cardFullNow()))) + MESSAGE_ABOUT_LINE
+  return withSaid(withNodeCloses(withCardRead(withAgentFiles(withLayers((kept ? AWAY_INBOX_KEPT_LINE : AWAY_INBOX_LINE) + (briefOffNow() ? BRIEF_OFF_LINE + off : BRIEF_LINE + on) + onlyLine, tag)), cardFullNow()))) + MESSAGE_ABOUT_LINE
 }
 
 /**
@@ -678,6 +679,19 @@ export const withLayers = (text: string, tag: boolean): string => {
   const joins = followUpJoinsNow()
   const folded = text.replace(ONE_MATTER_TAG_RULE, () => (joins ? ONE_MATTER_TAG_RULE_JOINS : ONE_MATTER_TAG_RULE_UNDER)).replace(ONE_MATTER_OP_RULE, () => (joins ? ONE_MATTER_OP_RULE_JOINS : ONE_MATTER_OP_RULE_UNDER))
   return folded !== text ? folded : text + (tag ? THREADS_BRANCH_TAG_LINE : THREADS_BRANCH_LINE)
+}
+
+/**
+ * His chat messages stay chat until the node tracks one (experiment threads_chat_first, org/thread-chat-first.ts):
+ * whichever form of the one-matter card rule the text holds (after withLayers) gives way to
+ * AGENT_FILES_TAG_RULE, and the head's clause about a note naming each message's thread goes. Only
+ * where card lines are written (the rule is there only then); byte for byte the text when off.
+ */
+export const withAgentFiles = (text: string): string => {
+  if (!chatFirstNow()) return text
+  // split/join, never a replacement string: a `$` in a rule's words would be read as a pattern.
+  const rule = [ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_TAG_RULE].find((r) => text.includes(r))
+  return rule ? text.split(rule).join(AGENT_FILES_TAG_RULE).split(ONE_TAG_HEAD_NOTE).join('') : text
 }
 
 /**

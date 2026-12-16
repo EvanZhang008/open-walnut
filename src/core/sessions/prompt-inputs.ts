@@ -38,6 +38,7 @@ import { setApartOwnCard } from '../org/reply-card-apart-switch.js'
 import { nodeClosesNow, setNodeCloses } from '../org/thread-node-close.js'
 import { pureLeaderNow, setPureLeaderSwitch } from '../org/pure-leader-switch.js'
 import { cardFullNow, setCardFull } from '../org/card-full-switch.js'
+import { chatFirstNow, setAgentFilesSwitches } from '../org/thread-agent-files.js'
 import { openParentsGeneration, refreshOpenParents } from '../org/leads-others.js'
 import { ownReadbackEnabled } from './own-readback-mark.js'
 import { promptRollback } from './prompt-blocks.js'
@@ -91,6 +92,8 @@ async function readSwitches(): Promise<void> {
     setPureLeaderSwitch(experimentalEnabled(flags, 'pure_leader'))
     // The card read (org/card-full.ts): while on, the card rules leave out what it catches (thread-rules.ts withCardRead).
     setCardFull(experimentalEnabled(flags, 'threads_card_full'))
+    // His chat messages stay chat until the node tracks one (org/thread-chat-first.ts): its card rule (session-context.ts withAgentFiles).
+    setAgentFilesSwitches(experimentalEnabled(flags, 'threads_agent_files'), experimentalEnabled(flags, 'threads_chat_first'))
   } catch { /* unread: its block is not told gone (block-sources.ts) */ }
 }
 
@@ -125,7 +128,7 @@ export function promptInputsKey(): string {
   const flags = [
     threadsOnNow(), threadsForEveryTask(), threadsModesOn(), askThreadsNow(), threadsKeptNow(), replyTagNow(), replyIsCardNow(), briefOffNow(),
     eachQuestionNow(), oneMatterNow(), settleNow(), threadsLayersNow(), currentApprovalsAsk(), currentRealUseWatch(),
-    promptRollback(), ownReadbackEnabled(), cardStreamNow(), replySaidNow(), threadsRequestsNow(), nodeClosesNow(), pureLeaderNow(), followUpJoinsNow(), cardFullNow(),
+    promptRollback(), ownReadbackEnabled(), cardStreamNow(), replySaidNow(), threadsRequestsNow(), nodeClosesNow(), pureLeaderNow(), followUpJoinsNow(), cardFullNow(), chatFirstNow(),
   ].map((on) => (on ? 1 : 0)).join('')
   return `${flags}|${id}|${openParentsGeneration()}|${currentReplyLanguage() ?? ''}|${JSON.stringify(currentOutwardLanguage())}`
 }

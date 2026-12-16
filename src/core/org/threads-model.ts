@@ -577,6 +577,11 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
    * version reads and keeps it.
    */
   forNow?: string;
+  /**
+   * With `forNow`, when threads_chat_first marked it (thread-chat-first.ts): his message is chat until a
+   * line of the node's takes it, and a turn end that places it nowhere removes it. An older version keeps it unread.
+   */
+  chatOnly?: string;
   /** The node kept it apart from these threads, saying why (a card line's apart, thread-for-now.ts): no check flags those pairs. */
   apart?: ThreadApart;
   /** His tangents that left it for a card of their own, newest last (reply-card-apart.ts): a line of theirs names that card. An older version keeps it unread. */
@@ -1069,6 +1074,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.tno !== undefined && !validTno(next.tno)) delete next.tno;
   if (next.splitOut !== undefined && !isStr(next.splitOut)) delete next.splitOut;
   if (next.forNow !== undefined && !isStr(next.forNow)) delete next.forNow;
+  if (next.chatOnly !== undefined && !isStr(next.chatOnly)) delete next.chatOnly;
   if (next.apart !== undefined && !(next.apart && typeof next.apart === 'object' && isStr(next.apart.reason) && Array.isArray(next.apart.from))) delete next.apart;
   // A record's `why` that is no short string, or a `msg` that is no string, is dropped (review r27 m5: reply-thread.ts apartOutTo reads them).
   if (next.apartOut !== undefined) { const o = Array.isArray(next.apartOut) ? next.apartOut.filter((e) => e && typeof e === 'object' && isStr(e.to) && isStr(e.title) && isStr(e.sid) && isStr(e.at)).map((e) => (e.why === undefined || (isStr(e.why) && e.why.length <= 300) ? e : (({ why: _w, ...rest }) => rest)(e))).map((e) => (e.msg === undefined || isStr(e.msg) ? e : (({ msg: _m, ...rest }) => rest)(e))) : []; if (o.length) next.apartOut = o; else delete next.apartOut; }
@@ -1617,7 +1623,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
       const acts = (target === named || target === reaction) && actOnAnswered(target, message, inBox || reopened);
       const filed: ThreadMessage = (recent || quoted) && !named ? { ...message, ...joinMark } : acts ? { ...message, act: true } : message;
       const next = withLateMessage(readsNothingOnItsThread(filed) ? target : reacted(target), filed);
-      if (named) delete next.forNow;
+      if (named) { delete next.forNow; delete next.chatOnly; }
       const joined = target === reaction ? 'reaction' as const : (recent || quoted) && !named ? 'recent' as const : undefined;
       return { file: replace(file, next, next.updatedAt), thread: next, message: filed, created: false, duplicate: false, ...(joined ? { joined } : {}), ...(joined === 'recent' && home ? { home } : {}) };
     }
@@ -1642,6 +1648,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
       const next: OrgThread = boxReads ? boxActOn(named, acted, boxSeen, input.at, sharedAnswers(file.threads))
         : { ...recordReaction(named, input.at), messages: [...named.messages, acted], updatedAt: input.at, by: 'human' };
       delete next.forNow;
+      delete next.chatOnly;
       return { file: replace(file, next, input.at), thread: next, message: acted, created: false, duplicate: false };
     }
     // A message joined only for coming right after his last one moves nothing (2026-11-23, the user,
@@ -1698,7 +1705,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
       // He spoke again in it: a thread answered, waiting on him or pending is the node's turn again.
       : { ...added, ...(reopened || target.state === 'answered' || target.state === 'needs' || target.state === 'pending' ? { state: 'working' as ThreadState } : {}) };
     // He named this thread himself: that places it (threads_one_matter), no turn end judges it again.
-    if (named) delete next.forNow;
+    if (named) { delete next.forNow; delete next.chatOnly; }
     const filed = next.messages[next.messages.length - 1];
     const joined = reopened ? 'reopened' as const : recent ? 'recent' as const : undefined;
     return { file: replace(file, next, input.at), thread: next, message: filed, created: false, duplicate: false, ...(joined ? { joined } : {}) };

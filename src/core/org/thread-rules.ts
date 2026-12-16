@@ -122,6 +122,19 @@ export const ONE_MATTER_OP_RULE_UNDER = oneMatterRule('thread_update merge_into'
  */
 export const ONE_MATTER_TAG_RULE_JOINS = oneMatterRule('its merge line', ' (its line says why, apart="<why>")', 'under="th-..." apart="<why>"', true);
 export const ONE_MATTER_OP_RULE_JOINS = oneMatterRule('thread_update merge_into', '', 'branch_of, separate_reason', true);
+/**
+ * threads_chat_first (org/thread-chat-first.ts): his messages are chat, and the node decides once per
+ * reply whether a matter is worth tracking. Stands in for any of the three ONE_MATTER_TAG_RULE forms
+ * (session-context.ts withAgentFiles), with fewer bytes than the smallest
+ * (tests/core/org/thread-one-tag-size.test.ts).
+ */
+export const AGENT_FILES_TAG_RULE = 'His messages are chat; a note gives each its number and the id a thread for it would take. '
+  + 'Decide once per reply if it is worth tracking: the one thread your reply writes takes his messages of this turn; '
+  + 'a new matter: a line on the offered id with title=; with lines for several threads, put a message on one by '
+  + 'merge= on its offered id; no line: it stays chat. Never a thread per message; time decides nothing; never his words on a '
+  + 'thread waiting on his decision';
+/** The head's clause that AGENT_FILES_TAG_RULE says otherwise: it leaves with it. */
+export const ONE_TAG_HEAD_NOTE = 'a note on each of his messages names its thread. ';
 
 /**
  * The whole Threads rules of a node that writes card lines with threads_one_matter on (2026-11-30,
@@ -150,7 +163,7 @@ export const ONE_MATTER_OP_RULE_JOINS = oneMatterRule('thread_update merge_into'
  * answer once) leave only while the card read catches them (threads_card_full: withCardRead).
  */
 const ONE_TAG_HEAD = (where: string): string => `Your Threads (${where}) are the user's requests to you, one per subject; `
-  + 'a note on each of his messages names its thread. ';
+  + ONE_TAG_HEAD_NOTE;
 /** The states, then the sentence SAID_RULE goes before, and the rest every form of the card rules says alike. */
 const CARD_STATES = 'state: working (you are on it), waiting (others have it), answered (the result he asked for is in) or done (finished). ';
 /** Right after the states, in every card form and nowhere else in any Threads rules (SAID_AT). */

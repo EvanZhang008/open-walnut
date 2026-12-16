@@ -349,6 +349,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'threads_chat_first',
+    name: 'Your chat messages stay chat until the agent tracks them',
+    description: 'Acts only with "Only the agent files your messages" on too. A message you type in an agent\'s chat is chat: it gets a thread only when the agent\'s reply opens one for it or puts it on a thread it writes in that reply. A reply that writes one thread takes your messages of that turn onto it; a reply with no thread line leaves them in the chat, and the agent is reminded once which ones it left. Walnut no longer asks the agent to place each message, holds its turn, or judges where a message belongs. Main and every lead keep a record of your messages they have not answered yet, so their status and open items list what they owe you. Off: every chat message gets its own card, as before.',
+    summary: 'A chat message gets a thread only when the agent opens one for it; else it stays chat.',
+    default: false,
+  },
+  {
     id: 'threads_reply_tag',
     name: 'A reply is its thread\'s reply',
     description: 'An agent that keeps Threads ends its chat reply to you with one hidden line naming the thread it answers, where it stands (working, waiting, answered, done, or a decision for you) and, when needed, its title or the thread it joins. That reply is then the thread\'s reply: Walnut writes the card from the line, checks it when the turn ends, sends a wrong or missing one back to the agent in the same turn, and no longer asks about that thread after the turn. Off: Walnut asks the agent about each thread after the turn, as before. "Every experiment on" does not turn this on: it changes what every agent writes in its replies, so it keeps its own switch.',

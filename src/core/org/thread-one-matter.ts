@@ -22,6 +22,7 @@ import { experimentCache } from '../experimental-cache.js';
 import { EARLIER_HEADS, earlierHeadFor, flat } from './thread-reply-view.js';
 import { liveHeld } from './held-thread-model.js';
 import { replyTagNow } from './reply-card-switch.js';
+import { chatFirstNow } from './thread-agent-files.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
 import { heldResult } from './thread-words-over.js';
 import { wroteSinceNeeds } from './thread-return.js';
@@ -95,10 +96,16 @@ export function fileRefusal(into: Pick<OrgThread, 'id' | 'state' | 'options' | '
   return `Thread ${into.id} waits on his decision, so his chat words are not filed onto it: file them without thread (their own thread), and if they answer that decision, say so on ${into.id}.`;
 }
 
-/** The mark a new thread of his chat words gets at filing, with the switch on (thread-for-now.ts A): Walnut opened it for his message and it is still unplaced. Pure but for the switch. */
-export function forNowMark(input: { via: string; threadId?: string }, at: string): { forNow?: string } {
+/**
+ * The mark a new thread of his chat words gets at filing, with the switch on (thread-for-now.ts A): Walnut
+ * opened it for his message and it is still unplaced. With threads_chat_first too it is chat only
+ * (`chatOnly`, thread-chat-first.ts): the one place that mark is set (thread-followup-joins-doors-guard).
+ * Pure but for the switches.
+ */
+export function forNowMark(input: { via: string; threadId?: string }, at: string): { forNow?: string; chatOnly?: string } {
   // Only where a reply's card lines place it (threads_reply_tag): with none, nothing would.
-  return oneMatterNow() && replyTagNow() && input.via === 'chat' && !input.threadId ? { forNow: at } : {};
+  if (!(oneMatterNow() && replyTagNow() && input.via === 'chat' && !input.threadId)) return {};
+  return chatFirstNow() ? { forNow: at, chatOnly: at } : { forNow: at };
 }
 
 /** A pair the node placed apart (either side's `apart.from` names the other, thread-for-now.ts): no duplicate check flags it. Pure. */

@@ -21,16 +21,25 @@
  *    others are left) and one reply's cards (thread-one-reply.ts mergeOneReply).
  * Guard: tests/core/org/thread-followup-joins-doors-guard.test.ts (its threads_agent_files block).
  *
+ * Part 2, its own switch (threads_chat_first, in force only with this one on: `chatFirstNow`): his chat
+ * message is chat until a line of the node's takes it (thread-chat-first.ts). Here: the pure rule that
+ * says where a turn's lines put his messages (`placeTurn`), the reminder's words (`chatLeftLine`), and
+ * the Stop check's exemption (`owesNoLine`).
+ *
  * The switch as last read (`agentFilesNow`, sync for the pure rules), set at boot and on every config
  * change (server.ts followAgentFiles) and read again by the filing of each of his messages
  * (threads-store.ts fileThreadMessage). No store import here: the model imports this.
  */
 import { experimentCache } from '../experimental-cache.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
+import type { CardTag } from '../../lib/card-tag-types.js';
 import { summaryReadText, threadReactionAt } from './thread-view.js';
 import { reactedSince } from './thread-reacted.js';
+import { waitsOnHisDecision } from './thread-one-matter.js';
 
 const flag = experimentCache('threads_agent_files');
+/** Part 2 (experiment threads_chat_first, thread-chat-first.ts): his chat message is chat until a line of the node's takes it. */
+const chatFlag = experimentCache('threads_chat_first');
 
 /** The switch as last read. Sync. */
 export const agentFilesNow = (): boolean => flag.now();
@@ -39,13 +48,22 @@ export const agentFilesOn = (): Promise<boolean> => flag.on();
 /** Test seam: set the switch as if read. */
 export const setAgentFilesForTest = (on: boolean): void => flag.set(on);
 
+/** threads_chat_first as last read: in force only with threads_agent_files on too. Sync. */
+export const chatFirstNow = (): boolean => chatFlag.now() && flag.now();
+/** Both switches read from the config now; answers chatFirstNow. */
+export const chatFirstOn = async (): Promise<boolean> => { await Promise.all([flag.on(), chatFlag.on()]); return chatFirstNow(); };
+/** Test seam: set threads_chat_first as if read (threads_agent_files is set apart, setAgentFilesForTest). */
+export const setChatFirstForTest = (on: boolean): void => chatFlag.set(on);
+/** Both switches from one read of the config (session prompt-inputs.ts readSwitches). */
+export function setAgentFilesSwitches(agentFiles: boolean, chatFirst: boolean): void { flag.set(agentFiles); chatFlag.set(chatFirst); }
+
 /**
- * Read the switch now and again on each config change (`follow` subscribes the reader), as server.ts
+ * Read both switches now and again on each config change (`follow` subscribes the reader), as server.ts
  * starts it. Never throws.
  */
 export async function followAgentFiles(follow: (fn: () => void) => void): Promise<void> {
-  await flag.on().catch(() => false);
-  follow(() => { void flag.on().catch(() => {}); });
+  await chatFirstOn().catch(() => false);
+  follow(() => { void chatFirstOn().catch(() => {}); });
 }
 
 /**
@@ -109,3 +127,62 @@ export function reactionHomeClear(file: ThreadsFile, at: string, newest: OrgThre
   };
   return !file.threads.some((t) => t.id !== newest.id && unreacted(t));
 }
+
+/** Where a turn end puts one chat-only thread of his (threads_chat_first, thread-chat-first.ts). */
+export type TurnPlace = { how: 'opened' } | { how: 'join'; into: string } | { how: 'chat' };
+
+/** The thread a line writes: the one it merges into, else its own. */
+const writtenBy = (c: Pick<CardTag, 'thread' | 'merge'>): string => c.merge ?? c.thread;
+/** A line that names `id` in any form: its own line, a merge into it, a sub-card under it. */
+const namesIt = (c: Pick<CardTag, 'thread' | 'merge' | 'under' | 'named'>, id: string): boolean => c.thread === id || c.named === id || c.merge === id || c.under === id;
+
+/**
+ * Part 2 (design 2.3): where the turn end puts each chat-only thread `marked` of this turn, by the
+ * turn's lines (`lines`, named as the threads are now: reply-card-decision.ts turnLinesNow).
+ *  1. A line names it in any form: the node's word already, `opened` (its marks go, it is a card).
+ *  2. Else the turn's lines write exactly one thread (a merge line writes its target; a thread merged
+ *     away by a line writes none), open here and not waiting on his decision: it `join`s that one.
+ *  3. Else (no line, or lines for two or more threads, or the one waits on his decision): `chat`.
+ * Time decides nothing, and no reading of his words: only the node's lines. Pure.
+ */
+export function placeTurn(threads: readonly OrgThread[], lines: readonly CardTag[], marked: readonly Pick<OrgThread, 'id'>[]): Map<string, TurnPlace> {
+  const byId = new Map(threads.map((t) => [t.id, t] as const));
+  const away = new Set(lines.filter((c) => c.merge).map((c) => c.thread));
+  const takers = [...new Set(lines.map(writtenBy))].filter((id) => !away.has(id));
+  const one = takers.length === 1 ? byId.get(takers[0]!) : undefined;
+  const into = one && !one.closed && !one.mergedInto && !one.movedTo && !waitsOnHisDecision(one) ? one : undefined;
+  const out = new Map<string, TurnPlace>();
+  for (const p of marked) {
+    if (lines.some((c) => namesIt(c, p.id))) out.set(p.id, { how: 'opened' });
+    else if (into && into.id !== p.id) out.set(p.id, { how: 'join', into: into.id });
+    else out.set(p.id, { how: 'chat' });
+  }
+  return out;
+}
+
+/** The most messages the reminder names, and the characters of each it quotes. */
+export const CHAT_LEFT_MAX = 4;
+export const CHAT_LEFT_WORDS = 40;
+
+/**
+ * The reminder a turn end that left his messages on no thread rides on the session's next message,
+ * once (design 2.5): which ones, by number and words, and the one door to track one later. Walnut opens
+ * nothing. '' for none. Pure.
+ */
+export function chatLeftLine(left: ReadonlyArray<{ req?: number; text: string }>): string {
+  if (!left.length) return '';
+  const said = left.slice(0, CHAT_LEFT_MAX).map((m) => {
+    const flat = m.text.replace(/\s+/g, ' ').trim();
+    const words = flat.length > CHAT_LEFT_WORDS ? `${flat.slice(0, CHAT_LEFT_WORDS - 1).trimEnd()}…` : flat;
+    return `${m.req !== undefined ? `#${m.req} ` : ''}${JSON.stringify(words)}`;
+  });
+  const more = left.length > CHAT_LEFT_MAX ? ` and ${left.length - CHAT_LEFT_MAX} more` : '';
+  return `- On no thread, kept as chat: ${said.join('; ')}${more}. To track one: thread_file with his words.`;
+}
+
+/**
+ * A chat-only thread owes no card line (threads_chat_first): the Stop check's "your reply holds no card
+ * line for thread ..." hold skips it, as a reply that leaves his message as chat is a whole answer.
+ * Pure but for the switches.
+ */
+export const owesNoLine = (t: Pick<OrgThread, 'forNow' | 'chatOnly'>): boolean => chatFirstNow() && !!t.forNow && !!t.chatOnly;

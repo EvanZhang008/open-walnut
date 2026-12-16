@@ -30,6 +30,9 @@
  *      thread is left for Walnut's own grouping (thread-layers-auto.ts reads it once its mark goes).
  *   D. The candidate threads are one function (joinCandidates), so a thread Walnut closed as settled
  *      can join them later.
+ *   E. With threads_chat_first on (thread-chat-first.ts), a thread marked `chatOnly` is held at no Stop
+ *      check and read by no judge: the turn's lines alone open it, join it to the one thread they write,
+ *      or leave his message as chat and remove the thread.
  *
  * A thread placed apart keeps its reason (`apart`), and no duplicate check flags it with the threads
  * it was placed apart from (keptApartPair, thread-audit-rules.ts repeatCandidates). No model call
@@ -37,6 +40,7 @@
  */
 import { log } from '../../logging/index.js';
 import { keptApartPair, oneMatterNow, waitsOnHisDecision } from './thread-one-matter.js';
+import { chatFirstNow } from './thread-agent-files.js';
 export { forNowMark, keptApartPair } from './thread-one-matter.js';
 import { AUDIT_JUDGE_SYSTEM, judgeInput, pairKey, readJudgement, type RepeatCandidate } from './thread-audit-rules.js';
 import { branchCandidates, underNow } from './thread-under.js';
@@ -150,7 +154,10 @@ export function forNowAtStop(file: Pick<ThreadsFile, 'threads'>, cards: readonly
   if (!oneMatterNow()) return [];
   const layers = underNow();
   const out: ForNowHold[] = [];
+  // threads_chat_first: a chat-only thread is the node's to open or leave as chat, never held for (thread-chat-first.ts).
+  const chatFirst = chatFirstNow();
   for (const t of forNowOfTurn(file.threads, sid, after)) {
+    if (chatFirst && t.chatOnly) continue;
     const join = joinCandidates(file.threads, t);
     const candidates = layers ? [...new Map([...join, ...branchCandidates(file.threads, t)].map((x) => [x.id, x] as const)).values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) : join;
     if (!candidates.length) continue;
@@ -284,6 +291,9 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
     const clear: string[] = [];
     const apart = new Map<string, ThreadApart>();
     const judged: Judged[] = [];
+    // threads_chat_first: the chat-only threads, settled by the turn's lines alone after the marks below are written (thread-chat-first.ts).
+    const chatFirst = chatFirstNow();
+    const chatTurn: OrgThread[] = [];
     // One branch per line, each taking the mark off with its row, handing the thread to the judge, or keeping the mark (keepMark).
     for (const t of marked) {
       const candidates = joinCandidates(file.threads, t).slice(0, JUDGE_CANDIDATES);
@@ -295,6 +305,7 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
       else if (!placedHere) { clear.push(t.id); row(t.id, { by: 'none', how: 'stale', kept: t.id }); }
       // The session's own word places it, whatever else this end reads of the mark (an earlier turn's, a message still counted as queued).
       else if (why) { clear.push(t.id); apart.set(t.id, apartFor(why)); row(t.id, { by: 'session', how: 'apart', kept: t.id }); }
+      else if (chatFirst && t.chatOnly) chatTurn.push(t);
       else if (!markedInTurn(t, input.after)) { clear.push(t.id); row(t.id, { by: 'none', how: 'stale', kept: t.id }); }
       else if (unreadByTurn(t, input.turn)) keepMark(input, t.id, 'unread');
       else if (!candidates.length) { clear.push(t.id); row(t.id, { by: 'none', how: 'no_candidates', kept: t.id }); }
@@ -303,6 +314,7 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
     }
     try {
       if (clear.length) await writeMarks(input.taskId, clear, apart);
+      if (chatTurn.length) await (await import('./thread-chat-first.js')).settleChatFirst(input, file.threads, now, chatTurn, (ids) => writeMarks(input.taskId, ids, new Map()));
     } finally {
       // The judge's reads go on beside the next writes: the card queue never waits for a model.
       if (judged.length) void joinJudged(input, judged);
@@ -333,7 +345,8 @@ async function writeMarks(taskId: string, ids: readonly string[], apart: Readonl
     const wrote: string[] = [];
     const threads = cur.threads.map((t) => {
       if (!ids.includes(t.id) || (!t.forNow && !apart.has(t.id))) return t;
-      const { forNow: _f, ...rest } = t;
+      // threads_chat_first's mark goes with it: a placed thread is a card (thread-chat-first.ts).
+      const { forNow: _f, chatOnly: _c, ...rest } = t;
       if (!apart.has(t.id) || (when && !when(t))) {
         if (t.forNow) wrote.push(t.id);
         return rest;

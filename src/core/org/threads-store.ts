@@ -62,7 +62,7 @@ import { askThreadsView, askThreadsWriteView, type AskScope } from './ask-thread
 import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popup-rules.js';
 import { replyTagNow } from './reply-card-switch.js';
 import { eachQuestionOn, type ReplyTurn } from './thread-question.js';
-import { agentFilesOn } from './thread-agent-files.js';
+import { chatFirstOn } from './thread-agent-files.js';
 import { readReplyIsCardOwn, replyIsCardNow } from './reply-is-card-switch.js';
 import { choiceReadsOn } from './choice-reads-switch.js';
 import { liveLetter } from './letter-thread-model.js';
@@ -613,8 +613,9 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
   // them (thread-question.ts; threads-model.ts readsNothingNow, which needs threads_reply_tag and
   // threads_one_matter too, as the status sync last set them).
   // threads_choice_reads_box too: his choice on a decision reads its box alone (threads-model.ts fileMessage `chose`).
-  // threads_agent_files too: no timing join, and a reaction joins only the one answer he has not reacted to (thread-agent-files.ts).
-  await Promise.all([eachQuestionOn(), readReplyIsCardOwn(), choiceReadsOn(), agentFilesOn()]);
+  // threads_agent_files too: no timing join, and a reaction joins only the one answer he has not reacted to (thread-agent-files.ts);
+  // with threads_chat_first, a new thread of his chat words is chat only (thread-one-matter.ts forNowMark).
+  await Promise.all([eachQuestionOn(), readReplyIsCardOwn(), choiceReadsOn(), chatFirstOn()]);
   // A Follow up on a thread that moved on (a card opened before the move): his words go to the
   // thread where it lives now, never a new thread here (thread-follow.ts). Judged under the lock,
   // on the file as it is then, so a move that lands while this write waits is seen.
@@ -1358,7 +1359,7 @@ function withApartWhy(file: ThreadsFile, id: string, why: string, by: ThreadWrit
 }
 /** Who placed it, as the row names it: a session, him, or Walnut. */
 const placerOf = (by: ThreadWriter): 'session' | 'human' | 'walnut' => (by === 'human' ? 'human' : by === 'agent' ? 'walnut' : 'session');
-const withoutForNow = (t: OrgThread): OrgThread => { const { forNow: _placed, ...rest } = t; return rest; };
+const withoutForNow = (t: OrgThread): OrgThread => { const { forNow: _placed, chatOnly: _chat, ...rest } = t; return rest; };
 
 /**
  * The thread that left `taskId` was merged into `into` where it went: its pointer here says so
