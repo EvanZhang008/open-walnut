@@ -301,6 +301,36 @@ describe('precondition probes: nothing blocking on the hot paths', () => {
   });
 });
 
+// 2026-12-16 18:08 to 18:26Z: four of a host's status calls waited 12.9 to 18 s on this read (the
+// route's only wait) while the Mac's child processes were slow to start. A status call never waits
+// on git past its deadline: it answers the last value known, and the read still lands in the cache.
+describe('GET /api/v1/status never waits on a slow git (getLastSyncAtAsync deadline)', () => {
+  it('a read past the deadline answers what is known, shares one child, and fills the cache when it lands', async () => {
+    h.holdNeedle = 'log -1 --format=%aI';
+    // The held read never finishes here, so an answer at all is the deadline's. Nothing known yet:
+    // null (the route leaves the field out).
+    expect(await getLastSyncAtAsync(30)).toBeNull();
+    // A second caller rides the read in flight: still one git child.
+    expect(await getLastSyncAtAsync(30)).toBeNull();
+    expect(count('log -1 --format=%aI')).toBe(1);
+    h.pending[0]!.finish('2026-12-16T18:00:00Z\n');
+    await vi.waitFor(async () => expect(await getLastSyncAtAsync(30)).toBe('2026-12-16T18:00:00Z'));
+    // Once the cache is old, a slow read answers the value known before it.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 31_000);
+    const known = await getLastSyncAtAsync(30);
+    expect(known).toBe('2026-12-16T18:00:00Z');
+    expect(count('log -1 --format=%aI')).toBe(2);
+  });
+
+  it('the route reads it with its default deadline, which stays short', async () => {
+    const { LAST_SYNC_DEADLINE_MS } = await import('../../src/integrations/git-sync.js');
+    expect(LAST_SYNC_DEADLINE_MS).toBeLessThanOrEqual(1_500);
+    const route = fs.readFileSync(path.resolve(import.meta.dirname, '../../src/web/routes/api-v1.ts'), 'utf8');
+    expect(route).toContain('lastSyncAt = await getLastSyncAtAsync() }');
+  });
+});
+
 describe('precondition probes: missing preconditions no-op cleanly', () => {
   it('git missing → no sync work, and the later probes are never even run', async () => {
     h.gitAvailable = false;

@@ -4229,29 +4229,44 @@ export function getLastSyncAt(): string | null {
 }
 
 /**
- * Async twin of getLastSyncAt, sharing the same 30s cache.
- *
- * `GET /api/v1/status` (polled by the phone) calls the SYNC version, which pays
- * two execSync spawns whenever the cache is cold — on the one event loop every
- * route shares. The handler is already async, so its call site becomes
- * `await getLastSyncAtAsync()`; that edit lives in src/web/routes/api-v1.ts and
- * is deliberately left to the caller. The sync version stays for the CLI
+ * The longest `GET /api/v1/status` waits for the last-sync read. 2026-12-16 18:08 to 18:26Z the Mac
+ * answered four of a host's status calls in 12.9 to 18 s (the host gave up on three) with the event
+ * loop never held over about 1 s: the git children behind this read were the route's only wait, at
+ * times when the Mac's other child processes took 5 to 7.5 s to start.
+ */
+export const LAST_SYNC_DEADLINE_MS = 1_000;
+/** The one read in flight: callers within it share it, and one past its deadline still fills the cache. */
+let lastSyncRead: Promise<string | null> | null = null;
+
+/**
+ * Async twin of getLastSyncAt, sharing the same 30s cache, never waiting past `deadlineMs`: a read
+ * still running then is answered with the last value known (null: none yet, the field is left out)
+ * and keeps running, so the next call has it. The sync version stays for the CLI
  * (src/commands/sync.ts), which has no event loop to protect.
  */
-export async function getLastSyncAtAsync(): Promise<string | null> {
+export async function getLastSyncAtAsync(deadlineMs: number = LAST_SYNC_DEADLINE_MS): Promise<string | null> {
   if (!dataHomeGitSyncs()) return null;
   const now = Date.now();
   if (lastSyncCache && now - lastSyncCache.at < LAST_SYNC_CACHE_MS) {
     return lastSyncCache.value;
   }
-  const value = (await isRepoAsync()) ? await gitSafeAsync('log -1 --format=%aI') : null;
-  lastSyncCache = { value, at: Date.now() };
-  return value;
+  const known = lastSyncCache?.value ?? null;
+  const read = lastSyncRead ??= (async () => ((await isRepoAsync()) ? await gitSafeAsync('log -1 --format=%aI') : null))()
+    .then((value) => { if (lastSyncRead === read) lastSyncCache = { value, at: Date.now() }; return value; })
+    .finally(() => { if (lastSyncRead === read) lastSyncRead = null; });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<string | null>((resolve) => { timer = setTimeout(() => resolve(known), deadlineMs); timer.unref?.(); });
+  try {
+    return await Promise.race([read, late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Test hook: drop the shared last-sync answer. */
 export function resetLastSyncCacheForTest(): void {
   lastSyncCache = null;
+  lastSyncRead = null;
 }
 
 export function getSyncStatus(): SyncStatus {

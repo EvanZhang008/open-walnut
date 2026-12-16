@@ -550,7 +550,7 @@ export class NetDaemonUpdater {
     // (daemon-update-settle.ts): an automatic one waits, unless the gap would let it go at once.
     const settleMs = await networkSettleHoldMs({
       host: c.host, expected, running: c.daemonVersion, asked: trigger === 'request' || this.gap.asked(expected),
-      overdue: goesOver, needs: !!facts.capNeeded, modeDue: mode.due, now: (this.d.now ?? Date.now)(),
+      overdue: goesOver, needs: !!facts.capNeeded, modeDue: mode.due, fileDue: file.due.due, now: (this.d.now ?? Date.now)(),
     })
     if (settleMs > 0) return this.postpone(NETWORK_SETTLE_WHY, settleMs + 5_000)
     // A young link to a machine that sleeps may be a dark wake's (daemon-update-wait.ts DARK_WAKE_LINK_MS):

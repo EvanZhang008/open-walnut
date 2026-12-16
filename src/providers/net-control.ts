@@ -95,7 +95,8 @@ export function netControlCall(socketPath: string, req: Record<string, unknown>,
   return new Promise((resolve, reject) => {
     const sock = net.createConnection(socketPath)
     let buf = ''
-    const timer = setTimeout(() => { sock.destroy(); reject(new Error(`walnut-net did not answer ${String(req.op)} in ${timeoutMs} ms`)) }, timeoutMs)
+    // `code` ETIMEDOUT: no answer at all in time (a look after a signal reads it as hung, net-core-commands.ts).
+    const timer = setTimeout(() => { sock.destroy(); reject(Object.assign(new Error(`walnut-net did not answer ${String(req.op)} in ${timeoutMs} ms`), { code: 'ETIMEDOUT' })) }, timeoutMs)
     sock.setEncoding('utf8')
     sock.on('connect', () => sock.write(JSON.stringify(req) + '\n'))
     sock.on('data', (d: string) => {

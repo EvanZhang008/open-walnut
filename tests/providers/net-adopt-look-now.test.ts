@@ -1,9 +1,10 @@
 /**
  * lookNow on a walnut-net taken over (src/providers/net-adopt.ts) asks only whether its pid is still
- * there. A request that finds the control socket gone calls it every 250 ms (net-core-commands.ts),
- * and so does a network change that got no answer: a walnut-net that is only slow after a wake must
- * never be judged hung by those calls (its end drops every host link). The hold's own looks, holdMs
- * apart, alone count missed hellos.
+ * there. A request that finds the control socket gone calls it every 250 ms (net-core-commands.ts):
+ * a walnut-net that is only slow must never be judged hung by those calls (its end drops every host
+ * link). The hold's own looks, holdMs apart, count missed hellos; the one other judge is the look
+ * right after a wake or a network change (net-core-commands.ts networkChange, SIGNAL_LOOK_MS), whose
+ * miss ends it at once through endHung.
  *
  * Real pieces: adoptNet against a unix socket that takes requests and never answers (a slow
  * walnut-net). The process table is a stand-in.
@@ -63,6 +64,24 @@ describe('lookNow on a walnut-net taken over', () => {
     expect(ops).toEqual([])
     expect(w.signals).toEqual([])
     expect(exited).toBe(false)
+  })
+
+  // 2026-12-16 18:22Z: one hung through a sleep's dark wakes was ended only after two missed looks
+  // 5 s apart and a `stop` its socket never answered (3 s more).
+  it('endHung ends it at once by its own pid after the start check, never asking its socket, and tells its exit once the pid is gone', async () => {
+    const { sock, ops } = await slowNet()
+    let alive = true
+    const w = io(() => alive)
+    w.stand.signal = (_pid, sig) => { w.signals.push(sig); alive = false }
+    const proc = adoptNet({ control: sock, pid: 4244, start: START, holdMs: 60_000, io: w.stand })
+    cleanups.push(() => proc.release())
+    const exit = new Promise<string | null>((r) => proc.once('exit', () => r(proc.endedWhy)))
+    // Its hold looks an hour apart (holdMs): only endHung can end it within this test.
+    proc.endHung('did not answer right after a wake')
+    proc.endHung('a second ask is no second end')
+    expect(await exit).toBe('did not answer right after a wake')
+    expect(w.signals).toEqual(['SIGTERM'])
+    expect(ops).toEqual([])
   })
 
   it('one whose process is gone is told ended at once, by its pid', async () => {

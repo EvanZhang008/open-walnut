@@ -52,7 +52,19 @@ export interface NetCore {
   chooseSurvives(on: boolean): void
   /** Look at the running walnut-net now rather than at the next hold (its end is then told at once). */
   lookNow?(): void
+  /** The running walnut-net did not answer the look after a signal: end it and start the next one now (net-core.ts). */
+  endHung?(): void
 }
+
+/**
+ * How long the look after a wake or a network change waits for walnut-net's answer before it reads
+ * as hung. 2026-12-16 18:22Z: walnut-net hung during a sleep's dark wakes; after the full wake the hold
+ * needed two misses 5 s apart (and a `stop` that got no answer) to end it, so links came back 19 s
+ * after the wake. One miss after a signal now ends it.
+ */
+export const SIGNAL_LOOK_MS = 3_000
+/** How long `net.recheck` waits for the walnut-net started in place of a hung one. */
+export const HUNG_RESTART_WAIT_MS = 10_000
 
 /**
  * How long a request waits for walnut-net when its control socket is gone or not listening: walnut-net
@@ -187,18 +199,28 @@ export function createNetCommands(c: NetCore) {
     },
 
     /**
-     * `net.recheck`: this machine's network changed (the server saw its addresses change,
-     * host-wake-signal.ts), so walnut-net looks at the network again and dials every member
-     * fresh at once, instead of riding a connection whose path is gone until QUIC's 30 s
-     * idle timeout. Never waits for a walnut-net that is not up, and an older one (no
-     * `network-change`) is left alone: either way `sent: false`.
+     * `net.recheck`: this machine woke or its network changed (the server's signal, host-wake-signal.ts).
+     * walnut-net is asked at once, with a short deadline (SIGNAL_LOOK_MS): on a network change the ask
+     * is `network-change` (protocol 4 on: it looks at the network again and dials every member fresh,
+     * instead of riding a path that is gone until QUIC's 30 s idle timeout); on a wake (`wake: true`,
+     * capability net-wake-check-v1) or with an older walnut-net, `status`, a look only. Gone or cut:
+     * the supervisor looks now, so its end is told at once. No answer in time: it is hung, so it is
+     * ended and the next one started now (endHung), and the answer waits for that one (`restarted`).
+     * Never waits for a walnut-net that is not up.
      */
-    async networkChange(): Promise<{ sent: boolean; refreshed?: number; why?: string }> {
+    async networkChange(req: { wake?: unknown } = {}): Promise<{ sent: boolean; refreshed?: number; why?: string; restarted?: boolean; ready?: boolean }> {
       if (!c.child || !c.ready) return { sent: false, why: 'walnut-net is not running' }
-      if (c.protocol < NETWORK_CHANGE_PROTOCOL) return { sent: false, why: 'walnut-net is older than the network-change op' }
-      // Gone or not answering right after a wake or a network change: the supervisor looks now, so
-      // an ended or hung walnut-net is started again without waiting for its next hold.
-      const res = await netControlCall(c.control, { op: 'network-change' }, 5_000).catch((err: unknown) => { c.lookNow?.(); throw err })
+      const cue = req.wake !== true && c.protocol >= NETWORK_CHANGE_PROTOCOL
+      let res: Record<string, unknown>
+      try {
+        res = await netControlCall(c.control, { op: cue ? 'network-change' : 'status' }, SIGNAL_LOOK_MS)
+      } catch (err) {
+        if ((err as { code?: unknown }).code !== 'ETIMEDOUT' || !c.endHung) { c.lookNow?.(); throw err }
+        c.endHung()
+        return { sent: false, why: 'walnut-net did not answer, so it was started again', restarted: true, ready: await c.waitReady(HUNG_RESTART_WAIT_MS) }
+      }
+      if (req.wake === true) return { sent: false, why: 'a wake: walnut-net answered' }
+      if (!cue) return { sent: false, why: 'walnut-net is older than the network-change op' }
       if (res.ok !== true) throw new Error(typeof res.error === 'string' ? res.error : 'walnut-net refused')
       return { sent: true, refreshed: typeof res.refreshed === 'number' ? res.refreshed : 0 }
     },

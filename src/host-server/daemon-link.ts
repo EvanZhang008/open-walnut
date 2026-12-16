@@ -314,6 +314,8 @@ export function createDaemonLink(opts: DaemonLinkOptions): DaemonLink {
       if (endpoint.handle(m)) return
       const resolve = typeof m.id === 'number' ? pending.get(m.id) : undefined
       if (resolve) { pending.delete(m.id as number); resolve(m); return }
+      // The leader's view changed (its primary claimed the lead, daemon-standalone.ts tellFollowerView): read now.
+      if (m.ev === 'follower-view') { if (state === 'following') void call(socket, 'follower.status').then(take, () => { /* the next poll */ }); return }
       if (typeof m.ev === 'string' && opts.onEvent) {
         try { opts.onEvent(m) } catch { /* a listener never breaks the link */ }
       }

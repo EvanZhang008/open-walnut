@@ -96,6 +96,7 @@ export const REVOKED_REACH: Readonly<Record<string, Reach>> = {
   'daemon-event:stream-': stays('the frames of streams this leader opened to the host', 'answers to the leader\'s own calls; a stream the host opens is judged by its kind (stream: rows)'),
   'daemon-event:cron-metadata': stays('its sessions\' cron state', 'shown only, kept in memory, never written to a task, session or note'),
   'daemon-event:launcher-facts': stays('its launcher\'s facts', 'kept on the link only, to read its service\'s version'),
+  'daemon-event:follower-view': stays('its note to its own Walnut server that the leader\'s view changed', 'sent only on a host\'s follower link, which reads the leader\'s view again; nothing here acts on it'),
   'daemon-event:leader-lost': stays('its note that the companion led it', 'the leader takes the lead back: its own act (the journal it then drains is held)'),
   'daemon-event:oneshot.': stays('the output of one-shot runs this leader started there', 'answers to the leader\'s own calls (a new one is refused: cmd:oneshot.run)'),
   'daemon-event:gateway-request': refused('its sessions\' `walnut` calls (every op, origin host:<key>)', 'src/core/peers/capability-router.ts', 'export async function handleGatewayCapability'),

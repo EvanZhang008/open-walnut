@@ -31,9 +31,10 @@ afterEach(async () => {
   open = []
 })
 
-/** A stand-in walnut-net of control protocol `protocol`: records every op it is sent. */
+/** A stand-in walnut-net of control protocol `protocol`: records every op it is sent; a `silent` one takes requests and answers none (hung). */
 function fakeNet(protocol: number) {
   const ops: string[] = []
+  const runs: Array<{ pid: number; silent: boolean; killed: string[] }> = []
   const spawn: NetDeps['spawn'] = (_cmd, args) => {
     const p = new EventEmitter() as ChildProcess
     const stdout = new PassThrough()
@@ -44,11 +45,16 @@ function fakeNet(protocol: number) {
       return p
     }
     const cfg = JSON.parse(fs.readFileSync(args[2]!, 'utf8')) as { control: string }
+    const run = { pid: 41000 + runs.length, silent: false, killed: [] as string[] }
+    runs.push(run)
+    Object.assign(p, { pid: run.pid })
     const server = net.createServer((sock) => {
       sock.setEncoding('utf8')
+      sock.on('error', () => {})
       sock.on('data', (d: string) => {
         const req = JSON.parse(d.slice(0, d.indexOf('\n'))) as { op: string }
         ops.push(req.op)
+        if (run.silent) return
         const answer = req.op === 'network-change' && protocol >= 4 ? { ok: true, refreshed: 2 } : req.op === 'status' ? { ok: true, peers: [] } : { ok: false, error: `unknown op "${req.op}"` }
         sock.end(JSON.stringify(answer) + '\n')
       })
@@ -56,6 +62,7 @@ function fakeNet(protocol: number) {
     let alive = true
     Object.assign(p, {
       kill: (sig?: string) => {
+        run.killed.push(sig ?? 'SIGTERM')
         if (alive) { alive = false; server.close(); fs.rmSync(cfg.control, { force: true }); setTimeout(() => p.emit('exit', null, sig ?? 'SIGTERM'), 5) }
         return true
       },
@@ -63,7 +70,7 @@ function fakeNet(protocol: number) {
     server.listen(cfg.control, () => stdout.write(JSON.stringify({ event: 'ready', id: SELF, protocol }) + '\n'))
     return p
   }
-  return { spawn, ops }
+  return { spawn, ops, runs }
 }
 
 async function running(name: string, protocol: number) {
@@ -76,7 +83,7 @@ async function running(name: string, protocol: number) {
   open.push(s)
   const r = await s.configure({ relayMode: 'none', members: [] })
   expect(r.running).toBe(true)
-  return { s, ops: fake.ops }
+  return { s, ops: fake.ops, runs: fake.runs }
 }
 
 describe('a network change reaches walnut-net', () => {
@@ -100,6 +107,37 @@ describe('a network change reaches walnut-net', () => {
     // Without the WebSocket door there is no walnut-net to tell (net-v1 is left out there too).
     expect(DOOR_CAPABILITIES.has('net-recheck-v1')).toBe(true)
     const src = fs.readFileSync(path.resolve(__dirname, '../../src/providers/daemon-standalone.ts'), 'utf8')
-    expect(src).toContain("'net.recheck': hostLocal('net.recheck', () => netSupervisor.networkChange()),")
+    expect(src).toContain("'net.recheck': hostLocal('net.recheck', (cmd) => netSupervisor.networkChange(cmd)),")
+    // The look after a wake (`wake: true`) under its own capability: an older daemon would send the cue.
+    expect(ADVERTISED_DAEMON_CAPABILITIES).toContain('net-wake-check-v1')
+    expect(DOOR_CAPABILITIES.has('net-wake-check-v1')).toBe(true)
   })
+})
+
+// 2026-12-16 18:22Z: walnut-net hung through a sleep's dark wakes. After the full wake the hold needed
+// two missed looks 5 s apart to end it (16 s on), and links came back 19.4 s after the wake.
+describe('the look after a signal ends a hung walnut-net at once and starts the next', () => {
+  it('a network change that gets no answer in SIGNAL_LOOK_MS ends it by its own pid, and the answer waits for the next one', async () => {
+    const { s, runs } = await running('hung-net', 4)
+    runs[0]!.silent = true
+    // The silent one never answers: only the look's own deadline (SIGNAL_LOOK_MS) ends this call, never the hold.
+    const r = await s.networkChange()
+    expect(r).toMatchObject({ sent: false, restarted: true, ready: true })
+    expect(runs[0]!.killed).toEqual(['SIGTERM'])
+    expect(runs).toHaveLength(2)
+    expect(await s.status()).toMatchObject({ running: true, pid: runs[1]!.pid })
+    // The next one answers the next signal as before.
+    expect(await s.networkChange()).toEqual({ sent: true, refreshed: 2 })
+  }, 15_000)
+
+  it('a wake only looks (`status`, no network-change cue), and a hung one is ended and started again the same way', async () => {
+    const { s, ops, runs } = await running('hung-wake', 4)
+    expect(await s.networkChange({ wake: true })).toEqual({ sent: false, why: 'a wake: walnut-net answered' })
+    expect(ops).toContain('status')
+    expect(ops).not.toContain('network-change')
+    runs[0]!.silent = true
+    expect(await s.networkChange({ wake: true })).toMatchObject({ restarted: true, ready: true })
+    expect(runs).toHaveLength(2)
+    expect(ops).not.toContain('network-change')
+  }, 15_000)
 })

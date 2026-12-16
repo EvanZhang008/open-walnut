@@ -303,11 +303,15 @@ export async function startHostWakeRedial(hosts: () => Record<string, HostDef>):
   const { startHostWakeSignal } = await import('./host-wake-signal.js')
   const { newestLoginFileMtime, startHostCredentialSignal } = await import('./host-credential-signal.js')
   const enabled = (h: string) => { const defs = hosts(); return Object.hasOwn(defs, h) && defs[h].enabled !== false }
+  const hostsToRedial = () => {
+    const failed = Object.keys(hosts()).filter((h) => h !== '__local__' && enabled(h) && getDaemonConnectState(h).phase === 'failed')
+    return [...reconnectingHosts().filter(enabled), ...failed]
+  }
+  // This machine's walnut-net was hung and is started again (net-link.ts): every link down redials on
+  // the new one now, never after its backoff (each dial on the hung one failed as it was ended).
+  const redialOnNewNet = () => { for (const h of hostsToRedial()) redialAfterWake(h) }
   const sig = startHostWakeSignal({
-    hostsToRedial: () => {
-      const failed = Object.keys(hosts()).filter((h) => h !== '__local__' && enabled(h) && getDaemonConnectState(h).phase === 'failed')
-      return [...reconnectingHosts().filter(enabled), ...failed]
-    },
+    hostsToRedial,
     redial: redialAfterWake,
     // A link still up may have died out of sight while the machine slept or its network changed:
     // asked now, so a command is not sent into it (2026-11-04: one sent 11 s after a wake was lost).
@@ -315,8 +319,11 @@ export async function startHostWakeRedial(hosts: () => Record<string, HostDef>):
     // host-wake-signal.ts counted the signal (noteHostSignal) right before this call: counted once.
     recheck: (signal) => {
       // A network change reaches this machine's walnut-net too: it dials every member fresh at
-      // once (a wake it sees itself, native/walnut-net node.rs watch_sleep).
-      if (signal === 'network') void import('./net-link.js').then((m) => m.netNetworkChanged()).catch(() => { /* never breaks the signal */ })
+      // once (a wake it sees itself, native/walnut-net node.rs watch_sleep). Either signal looks at
+      // it at once: one hung through the sleep is started again now, not after the hold's misses.
+      void import('./net-link.js')
+        .then(async (m) => { if (signal === 'network') await m.netNetworkChanged({ onRestarted: redialOnNewNet }); else await m.netWakeLook({ onRestarted: redialOnNewNet }) })
+        .catch(() => { /* never breaks the signal */ })
       const at = Date.now()
       void import('../../providers/daemon-connection.js')
         // A reconnect dial begun before the signal waits on a path that may be gone: cut, and dialled

@@ -212,7 +212,7 @@ apiV1Router.get('/status', async (_req: Request, res: Response) => {
   let lastSyncAt: string | null = null
   // The ASYNC twin: the phone polls this route, and the sync variant spawns two
   // blocking `git` children whenever its 30s cache is cold — one of those freezes
-  // every other route with it.
+  // every other route with it. Bounded (LAST_SYNC_DEADLINE_MS): a slow git answers the last value known.
   try { lastSyncAt = await getLastSyncAtAsync() } catch { /* git unavailable — omit */ }
   const bridgeDoor = hasCapability('bridge-door')
   const execCap = hasCapability('cloud-exec')

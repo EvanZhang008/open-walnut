@@ -139,6 +139,8 @@ export function createDirectFollowerLink(opts: DirectFollowerLinkOptions): Follo
     }, (frame) => {
       heardAt = now()
       if (streams?.handle(frame)) return
+      // The leader's view changed (its primary claimed the lead, daemon-standalone.ts tellFollowerView): read now.
+      if (frame.ev === 'follower-view') { again(0); return }
       if (typeof frame.ev === 'string') { try { opts.onEvent?.(frame) } catch { /* a listener never breaks the link */ } }
     }, () => {
       if (client !== c) return

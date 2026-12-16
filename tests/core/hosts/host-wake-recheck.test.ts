@@ -19,15 +19,18 @@ vi.mock('../../../src/core/hosts/host-credential-signal.js', () => ({
   startHostCredentialSignal: () => ({ stop: () => {} }),
   newestLoginFileMtime: async () => null,
 }))
-const told = vi.hoisted(() => ({ n: 0 }))
+const told = vi.hoisted(() => ({ n: 0, looks: 0, restarted: false, expedited: [] as string[], reconnecting: [] as string[] }))
 vi.mock('../../../src/core/hosts/net-link.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/core/hosts/net-link.js')>()),
-  netNetworkChanged: async () => { told.n++; return true },
+  netNetworkChanged: async (o?: { onRestarted?: () => void }) => { told.n++; if (told.restarted) o?.onRestarted?.(); return true },
+  netWakeLook: async (o?: { onRestarted?: () => void }) => { told.looks++; if (told.restarted) o?.onRestarted?.(); return { sent: false, restarted: told.restarted } },
 }))
 vi.mock('../../../src/providers/daemon-connection.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/providers/daemon-connection.js')>()),
   recheckQuietLinks: async (o: unknown) => { seen.asked.push(o); return {} },
   cutDialsAfterSignal: (at: number) => { seen.cuts.push(at); return [] },
+  reconnectingHosts: () => told.reconnecting,
+  expediteReconnect: (host: string) => { told.expedited.push(host); return true },
 }))
 
 import { startHostWakeRedial } from '../../../src/core/hosts/host-connect-action.js'
@@ -70,6 +73,31 @@ describe('the wake redial', () => {
     seen.deps!.recheck!('network')
     await vi.waitFor(() => expect(told.n).toBe(1))
     await vi.waitFor(() => expect(seen.asked).toHaveLength(2))
+    stop()
+  })
+
+  // 2026-12-16 18:22Z: walnut-net hung through a sleep's dark wakes; after the full wake only the
+  // hold's two missed looks, 5 s apart, ended it (16 s on), and links came back 19.4 s after the wake.
+  it('a wake looks at this machine\'s walnut-net at once, and a hung one started again redials every link down on it now', async () => {
+    told.looks = 0
+    told.n = 0
+    told.restarted = false
+    told.expedited = []
+    told.reconnecting = ['devbox']
+    const stop = await startHostWakeRedial(() => ({ devbox: { enabled: true } as never }))
+    seen.deps!.recheck!('wake')
+    await vi.waitFor(() => expect(told.looks).toBe(1))
+    // Answered: nothing is redialled for it (the signal's own redial runs elsewhere).
+    expect(told.expedited).toEqual([])
+    expect(told.n).toBe(0)
+    told.restarted = true
+    seen.deps!.recheck!('wake')
+    await vi.waitFor(() => expect(told.expedited).toEqual(['devbox']))
+    // A network change's cue finding it hung redials the same way.
+    seen.deps!.recheck!('network')
+    await vi.waitFor(() => expect(told.expedited).toEqual(['devbox', 'devbox']))
+    told.restarted = false
+    told.reconnecting = []
     stop()
   })
 })

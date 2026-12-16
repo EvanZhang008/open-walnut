@@ -2057,7 +2057,7 @@ function handlerThrew(cmd: Record<string, unknown>, err: unknown): Answer {
  * forward are reached through it. A runtime inside a server's process has none, so it does not
  * claim them (the server then says the host lacks them, never a silent failure).
  */
-const DOOR_CAPABILITIES = new Set(['net-v1', 'net-join-v1', 'net-web-v1', 'net-recheck-v1', 'net-adopt-v1', 'host-server-v1', 'hub-forward-v1'])
+const DOOR_CAPABILITIES = new Set(['net-v1', 'net-join-v1', 'net-web-v1', 'net-recheck-v1', 'net-wake-check-v1', 'net-adopt-v1', 'host-server-v1', 'hub-forward-v1'])
 function helloCapabilities(): string[] {
   const advertised = DOOR ? ADVERTISED_DAEMON_CAPABILITIES : ADVERTISED_DAEMON_CAPABILITIES.filter((c) => !DOOR_CAPABILITIES.has(c))
   return [...advertised, 'service-handover-v1', ...(cronRuntime ? ['cron-supervision-v1', 'service-update-v1', 'service-update-force-v1'] : []), ...(acp.hostEngines ? ['acp-host-v1'] : []), ...(socketPeerPidReady() ? [CALLER_PROOF_CAPABILITY] : [])]
@@ -4036,6 +4036,19 @@ function cmdLeaderClaim(ws: ServerWebSocket<WsData>, id: number, cmd: Record<str
   if (!rec) return sendError(ws, id, 'leader.claim: send leader.configure first')
   bindGatewayClientHome(ws, rec.home)
   sendOk(ws, id, { epoch: rec.epoch, holder: rec.holder })
+  tellFollowerView(rec.home)
+}
+
+/**
+ * The leader's view of `home` changed (its primary claimed the lead): this host's own Walnut server
+ * reads it again now (`follower-view`, daemon-link.ts and follower-link-direct.ts), not at its next
+ * 3 s look. 2026-12-16 18:23Z: the Mac took the lead back 22.3 s after its wake and the host's first
+ * call it handled came 27.2 s after. An older follower ignores the event and keeps its poll.
+ */
+function tellFollowerView(home: string): void {
+  const ws = followerSockets.get(home) ?? followerSockets.get(walnutOfHome(home))
+  if (!ws) return
+  try { sendEvent(ws, 'follower-view', { home }) } catch { /* its next look reads it */ }
 }
 
 function cmdLeaderWitness(ws: ServerWebSocket<WsData>, id: number) {
@@ -6869,7 +6882,7 @@ const hostCommandAnswers: Answers<WsOf> = {
   'net.configure': hostLocal('net.configure', (cmd) => netSupervisor.configure(cmd)),
   'net.forward': hostLocal('net.forward', (cmd) => netSupervisor.forward(cmd)),
   'net.probe': hostLocal('net.probe', (cmd) => netSupervisor.probe(cmd)),
-  'net.recheck': hostLocal('net.recheck', () => netSupervisor.networkChange()),
+  'net.recheck': hostLocal('net.recheck', (cmd) => netSupervisor.networkChange(cmd)),
   'net.invites': hostLocal('net.invites', (cmd) => netSupervisor.invites(cmd)),
   'net.join': hostLocal('net.join', (cmd) => netSupervisor.join(cmd)),
   // The secrets the user shared with this host (secrets-v1, secrets-core.ts). NOT in

@@ -277,6 +277,13 @@ export interface AdoptedNet extends ChildProcess {
    * holdMs apart, alone judge it hung).
    */
   lookNow(): void
+  /**
+   * End it now as hung: a look right after this machine woke or its network changed got no answer
+   * on its socket (net-core-commands.ts networkChange). SIGTERM to its pid after the start check,
+   * SIGKILL 3 s on, its exit told once its pid is gone. No `stop` over its socket first: that socket
+   * just did not answer, and asking it would only add its 3 s.
+   */
+  endHung(reason: string): void
   /** Why it ended, once it did (its exit code is not this process's to read). */
   endedWhy: string | null
 }
@@ -367,6 +374,14 @@ export function adoptNet(opts: { control: string; pid: number; start: ProcStart;
     unref() { /* holds nothing open but its timer, which is unref'd */ },
     expectRestart() { restartAsked = true; why = 'it restarted for a new config'; closer() },
     release() { done = true; if (timer) { clearTimeout(timer); timer = null } },
+    endHung(reason: string) {
+      if (done || endingSince) return
+      why = reason
+      // Fast at once: a tick that finds its pid gone meanwhile keeps this reason.
+      fast = true
+      endingSince = Date.now()
+      void signalIfSame(io, pid, start, 'SIGTERM').catch(() => false).finally(closer)
+    },
     lookNow() {
       if (done) return
       void stillThere(io, pid, start).then((there) => {

@@ -13,7 +13,7 @@ import { noteHostSignal } from '../../src/providers/daemon-reconnect-cause.js'
 
 const W = UPDATE_SETTLE_AFTER_SIGNAL_MS
 const ask = (over: Partial<SettleAsk> = {}): SettleAsk => ({
-  host: 'devbox', expected: 'walnut-daemon-new', running: 'walnut-daemon-old', asked: false, overdue: false, needs: false, modeDue: false, ...over,
+  host: 'devbox', expected: 'walnut-daemon-new', running: 'walnut-daemon-old', asked: false, overdue: false, needs: false, modeDue: false, fileDue: false, ...over,
 })
 
 afterEach(() => { _setSettleWakeReaderForTesting(null) })
@@ -63,6 +63,24 @@ describe('network settle window', () => {
   it('a host already on this build has nothing to upload and is never held', async () => {
     noteHostSignal(Date.now())
     expect(await networkSettleHoldMs(ask({ running: 'walnut-daemon-new' }))).toBe(0)
+  })
+
+  // 2026-12-16 18:23Z: 28 s after the Mac woke, a walnut file build of the dev host's current daemon
+  // version went up (35 MB) and took its server down 18:25:01 to 18:25:12, a second outage within three
+  // minutes of the wake: the same daemon version read as "already on this build".
+  it('a walnut file due on the daemon version the host runs is an upload: held like another build', async () => {
+    const now = Date.now()
+    noteHostSignal(now - 30_000)
+    expect(await networkSettleHoldMs(ask({ running: 'walnut-daemon-new', fileDue: true, now }))).toBe(W - 30_000)
+    // Read only on that daemon version (another one is held anyway), and a failed read holds.
+    let reads = 0
+    expect(await networkSettleHoldMs(ask({ running: 'walnut-daemon-new', fileDue: async () => { reads++; return false }, now }))).toBe(0)
+    expect(await networkSettleHoldMs(ask({ running: 'walnut-daemon-new', fileDue: async () => { reads++; return true }, now }))).toBe(W - 30_000)
+    expect(await networkSettleHoldMs(ask({ running: 'walnut-daemon-new', fileDue: async () => { throw new Error('unreadable') }, now }))).toBe(W - 30_000)
+    expect(await networkSettleHoldMs(ask({ fileDue: async () => { reads++; return true }, now }))).toBe(W - 30_000)
+    expect(reads).toBe(2)
+    // What the gap lets go at once still goes.
+    expect(await networkSettleHoldMs(ask({ running: 'walnut-daemon-new', fileDue: true, asked: true, now }))).toBe(0)
   })
 
   it('network changes that keep coming hold one build at most SETTLE_HOLD_MAX_MS, then it goes', async () => {

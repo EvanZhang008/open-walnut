@@ -7332,6 +7332,8 @@ export class DaemonConnection {
       overdue: behind && daemonUpdateOverdueRead(this.updateServer, behindClockRunning(running, this._helloFileBuild)),
       needs: !!this._gap.needs(running),
       modeDue: async () => (await this.serviceModeNow()).due,
+      // The rule the decision after it reads too (fileBuildNow), on the daemon version the hello said.
+      fileDue: async () => (await this.fileBuildNow(false, running)).due,
     })
     if (waitMs <= 0) return false
     this.postponeUpgrade(NETWORK_SETTLE_WHY, expected, running, { delayMs: waitMs + 5_000 })

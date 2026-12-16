@@ -16,10 +16,11 @@
  * once, before anything is read or sent: an update already uploading is not stopped by it. What the
  * update gap lets go at once goes here too (daemon-update-gap.ts daemonUpdateGapHold): one asked
  * for, an overdue one, one for a capability this server needs, a due switch of the host's mode. A
- * host already on this build has nothing to upload and is never held. Network changes that keep
+ * host already on this build (its walnut file too) has nothing to upload and is never held. Network changes that keep
  * coming (a VPN re-addressing its interface) hold one build at most SETTLE_HOLD_MAX_MS in all.
  */
 import { lastHostSignalAt } from './daemon-reconnect-cause.js'
+import { onDaemonVersion, updateDue } from './one-service-file-build.js'
 import { log } from '../logging/index.js'
 
 /** How long after the last wake or network change an automatic update waits. */
@@ -89,16 +90,33 @@ export interface SettleAsk {
    * when the window would hold the update: the read goes to disk, and a settled network needs none.
    */
   modeDue: boolean | (() => Promise<boolean>)
+  /**
+   * A walnut file is due on the daemon version the host runs (one-service-file-build.ts fileBuildDue):
+   * the upload of a whole server, so held like another build. 2026-12-16 18:23Z: the Mac woke, and 28 s
+   * on a file build of the dev host's current daemon version went up (35 MB) and took the host's
+   * server down 18:25:01 to 18:25:12, as "a host already on this build" let it past the window. A
+   * function is read only on that daemon version, when the window would hold; a failed read holds.
+   */
+  fileDue: boolean | (() => Promise<boolean>)
   now?: number
+}
+
+/** Whether a walnut file is due on the daemon version the host runs (SettleAsk.fileDue). */
+async function fileDueNow(a: SettleAsk): Promise<boolean> {
+  if (typeof a.fileDue === 'boolean') return a.fileDue
+  if (!onDaemonVersion(a.running, a.expected)) return false
+  return a.fileDue().catch(() => true)
 }
 
 /** How long an automatic update of `a.host` still waits for the network to settle; 0: it goes now. */
 export async function networkSettleHoldMs(a: SettleAsk): Promise<number> {
   const s = store()
   const key = `${a.host}\n${a.expected}`
-  const goes = a.asked || a.overdue || a.needs || a.modeDue === true || (!!a.running && a.running === a.expected)
+  const goes = a.asked || a.overdue || a.needs || a.modeDue === true
   const now = a.now ?? Date.now()
   let left = goes ? 0 : networkSettleLeftMs(now, Math.max(lastHostSignalAt(), await machineWokeAt()))
+  // A host on this build, its walnut file too, has nothing to upload (one rule: updateDue).
+  if (left > 0 && a.running && !updateDue(a.running, a.expected, await fileDueNow(a))) left = 0
   if (left > 0 && typeof a.modeDue === 'function' && await a.modeDue().catch(() => false)) left = 0
   if (left <= 0) { s.firstHeld.delete(key); return 0 }
   for (const k of s.firstHeld.keys()) if (k.startsWith(`${a.host}\n`) && k !== key) s.firstHeld.delete(k)

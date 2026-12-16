@@ -22,8 +22,13 @@ const FILES = [
 /** One side of a comparison: a name, a property chain, or a call with no arguments. */
 const OPERAND = String.raw`[\w$.?]+(?:\(\))?`
 const COMPARE = new RegExp(`(${OPERAND})\\s*[!=]==\\s*(${OPERAND})`, 'g')
-/** What the host runs, as a hello or a probe says it. */
-const RUNNING = /^(?:this\.|c\.|f\.|conn\.|this\.d\.|this\.d\.conn\.)?(?:remoteVersion|running|daemonVersion|_daemonVersion|version|running\(\))$/
+/**
+ * What the host runs, as a hello or a probe says it. `running` and `daemonVersion` under any owner:
+ * 2026-12-16 the settle window's `a.running === a.expected` (daemon-update-settle.ts) let a file build
+ * past the wake's window, unseen here while only a few owners were listed. A bare `version` keeps the
+ * short list (`run.version` is a record's own build, not the host's).
+ */
+const RUNNING = /^(?:(?:this\.|c\.|f\.|conn\.|this\.d\.|this\.d\.conn\.)?(?:remoteVersion|version)|(?:[\w$]+\??\.)*(?:running|daemonVersion|_daemonVersion|running\(\)))$/
 /** What an update brings, or a record of one: the expected build or an update key, under any owner. */
 const EXPECTED = /^(?:[\w$]+\??\.)*(?:expected|expectedNow|expectedVersion|key|getExpectedDaemonVersion\(\)|expectedVersion\(\)|expected\(\)|installed)$/
 
@@ -94,6 +99,7 @@ describe('no update path decides "current" from the daemon version alone', () =>
       'if (w.expected !== c.daemonVersion) x()',
       'if (this.d.running() === key) x()',
       'return f.running === f.expected',
+      '(!!a.running && a.running === a.expected)',
     ]) expect(hit(line), line).toBe(true)
     for (const line of ['if (a.expected === key) x()', 'if (run.version === expected) x()', 'if (cmd.key === name) x()']) expect(hit(line), line).toBe(false)
   })
