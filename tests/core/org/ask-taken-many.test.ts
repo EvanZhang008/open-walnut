@@ -21,6 +21,8 @@ import {
   TAKEN_MAX, askTakenOf, takenAskedBack, takenAsksOf, takenFull, takenOff, withTakenAskBack, withTakenCarried, withoutOwnAsk, type AskTaken,
 } from '../../../src/core/org/ask-taken-report.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import { sameTaskDecision } from '../../../src/core/ask-decision.js'
+import { takenWords } from '../../../src/core/org/ask-taken.js'
 import type { StatusReport } from '../../../src/core/user-status.js'
 
 const TASK = 'task-garden-many'
@@ -130,6 +132,18 @@ describe('his word is judged per decision', () => {
     expect(inputAnswers(A, undefined, two.at)).toBe(false)
     // Alone (no next_at), any input since it was asked, as before.
     expect(inputAnswers(takenAsksOf(oneTaken)[0]!, T(50), oneTaken.at)).toBe(true)
+  })
+
+  it('a card whose words only look like A\'s is another decision: his word there leaves A; one holding A\'s id or its words exactly settles it', () => {
+    // The one-decision rule (card-decision.ts needsThreadOf, 2026-12-15): ids by likeness and alike words join nothing.
+    const REWORDED = 'In which bed should the leeks go, the south bed or the east bed?'
+    const BEDS = [{ id: 'o1', label: 'South bed' }, { id: 'o2', label: 'East bed' }]
+    expect(sameTaskDecision({ ask: REWORDED, options: ['South bed', 'East bed'] }, takenWords(A))).toBe(true)
+    const alike = (over: Partial<OrgThread>) => [...leftNeeds(), request({ id: 'th-1eek5b01', title: 'Leeks again', ask: REWORDED, options: BEDS, messages: [his('tm-l1', T(30), 'South bed')], ...over } as Partial<OrgThread>)]
+    expect(takenAskHeld(taskOf(two), alike({}), A)).toBeNull()
+    expect(takenAskHeld(taskOf(two), alike({ askId: 'ask-1eek5', askIdByWords: 'apart:ask-1eek5' }), A)).toBeNull()
+    expect(takenAskHeld(taskOf(two), alike({ askId: 'ask-1eek5' }), A)).toBe('his_word')
+    expect(takenAskHeld(taskOf(two), alike({ ask: LEEKS }), A)).toBe('his_word')
   })
 
   it('a card still asking carries its own decision only', () => {

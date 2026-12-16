@@ -55,8 +55,9 @@ import { replacedLine } from './thread-ended.js';
 import { askTakenBack, closedOnHisWord } from './thread-report-ask.js';
 import { saysWhatItAsks, takenAsksOf, takenWords, type AskTaken } from './ask-taken-report.js';
 import { asideNotByHim, asksHim, asksOwn, needsThreadOf } from './card-decision.js';
-import { isDecisionId, sameTaskDecision } from '../ask-decision.js';
-import { threadAskText } from './thread-task-ask.js';
+import { isDecisionId } from '../ask-decision.js';
+import { holdsDecisionId } from './ask-id-words.js';
+import { sameDecisionExactly, threadWords } from './ask-alike.js';
 
 export { takenWords };
 
@@ -126,18 +127,19 @@ function hisWordOn(taken: AskTaken, all: readonly AskTaken[], threads: readonly 
   }));
 }
 
-/** The cards of a taken decision: the one that took it, the one it was merged into, the one that replaced it, and any that carries its id or its words. Pure. */
+/**
+ * The cards of a taken decision: the one that took it, the one it was merged into, the one that
+ * replaced it, and any that is that decision by the one rule (card-decision.ts needsThreadOf): it
+ * holds its id (holdsDecisionId), or asks its question with its choices word for word. A card whose
+ * words only look alike is another decision, so his word there settles nothing here. Pure.
+ */
 function cardsOf(taken: AskTaken, threads: readonly OrgThread[], card: OrgThread | undefined): Set<string> {
   const out = new Set<string>([taken.thread]);
   if (card?.mergedInto && !card.mergedInto.task) out.add(card.mergedInto.id);
   const by = replacedBy(card, threads);
   if (by) out.add(by.id);
   const words = takenWords(taken);
-  for (const t of threads) {
-    const ask = threadAskText(t);
-    if (ask?.trim() && sameTaskDecision({ id: t.askId, ask, ...(t.options?.length ? { options: t.options.map((o) => o.label) } : {}) }, words)) out.add(t.id);
-    else if (isDecisionId(t.askId) && isDecisionId(words.id) && t.askId.toLowerCase() === words.id.toLowerCase()) out.add(t.id);
-  }
+  for (const t of threads) if (holdsDecisionId(t, words.id) || sameDecisionExactly(threadWords(t), words)) out.add(t.id);
   return out;
 }
 
