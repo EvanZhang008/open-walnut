@@ -126,7 +126,7 @@ describe('his press never closes a card that still owes him an answer: one rule,
     // Two reads that can differ let Walnut place a card the node may still close, or the other way round.
     const SWITCH = /\b(?:replyIsCardNow|replyCardRead)\(/
     const readers = [...ALL].filter(([k, body]) => k.startsWith('src/') && (RULE.test(body) || DECIDERS.test(body)) && SWITCH.test(body))
-    expect(readers.map(([k]) => k)).toEqual(expect.arrayContaining(['src/core/org/thread-ack.ts > owedNow', 'src/core/org/threads-model.ts > refuseOwedKnownClose', 'src/core/org/threads-store.ts > patchThread']))
+    expect(readers.map(([k]) => k)).toEqual(expect.arrayContaining(['src/core/org/thread-ack.ts > owedNow', 'src/core/org/threads-store.ts > patchThread']))
     for (const [k, body] of readers) {
       expect(body, `${k} reads replyCardRead beside the owes rule: read replyIsCardNow, as the rest of the rule does`).not.toMatch(/\breplyCardRead\(/)
       expect(body, k).toMatch(/\breplyIsCardNow\(/)

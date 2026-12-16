@@ -42,7 +42,7 @@ export { replyIsCardIn, replyIsCardWith } from './thread-reply-view.js';
 export { LIVE_SEND_MS, boxAskWaits, readsNothing, readsNothingOnItsThread, sentLive, setChoiceReadsRead, setReadsNothingRead, typedInBox, typedOnItsCard } from './reads-nothing.js';
 
 // Whether his last message has its reply is one rule of its own (thread-reply-standing.ts).
-export { hisLastUnanswered, messagesAwaitingReply, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
+export { hisLastUnanswered, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
 
 /**
  * Could his message sent at `hisAt` come after reading the node's words (an answer, its first

@@ -15,15 +15,14 @@
  * through applies this one rule (tests/core/org/node-close-doors.test.ts): there is one, thread_update
  * close with close_why (threads-model.ts updateThread). A reply's card line state="done" is not such a
  * close: it is read as before the switch (sessions/status-thread-line.ts). Refused: a thread that waits on his
- * decision (needs, its options, a decision a task asks), one that holds a question of his without its
- * answer (holding words only, or none), and a thread of another node. Such a close marks nothing as
+ * decision (needs, a live decision letter or Board choice), one that holds a question of his without
+ * its answer (holding words only, or none), both by the read's own rule (thread-owed.ts), and a thread
+ * of another node. Such a close marks nothing as
  * read or known by him and asks no model whether he reacted (thread-seen-check.ts): it claims no
  * reaction of his.
  */
 import { experimentCache } from '../experimental-cache.js';
-import { heldOpen } from './thread-answer-facts.js';
-import { owesHim } from './thread-answer-ack.js';
-import { cardView, sharedAnswers } from './thread-view.js';
+import { owedRefusal } from './thread-owed.js';
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 
 const flag = experimentCache('threads_node_closes_finished');
@@ -46,7 +45,7 @@ export const CLOSE_WHY_FIELD = 'close_why';
 
 /** Words of the refusals below that the op's corrected call reads (ops/org-threads.ts withCorrectedCall). */
 export const OTHER_NODE_WORDS = 'only that node closes it as finished';
-export const HIS_DECISION_WORDS = 'waits on his decision';
+export { HIS_DECISION_WORDS } from './thread-owed.js';
 
 /** The words the not_reacted refusal adds while the switch is on (threads-model.ts notReacted). */
 export const FINISHED_DOOR = `Finished or no longer valid, with nothing for him to decide? close it with its reason: ${CLOSE_WHY_FIELD} "<one line: what finished it, or what changed>".`;
@@ -61,24 +60,15 @@ export function closeWhyOf(raw: unknown): string | NodeCloseRefusal {
 /**
  * Why the node `by` may not close thread `t` of `file` as finished, or null when it may. Only the
  * node whose Threads hold it (a lead never closes a task's thread below this way); never while it
- * waits on his decision; never while a question of his on it has no answer. `shared`: the file's
- * sharedAnswers, when a caller judging many threads of one file computed it once. Pure.
+ * waits on his decision nor while a question of his has no answer: both by the rule its read uses
+ * (thread-owed.ts owedRefusal), so a thread thread_get reads as answered with none unanswered closes.
+ * Pure.
  */
-export function finishedCloseRefusal(file: Pick<ThreadsFile, 'taskId' | 'threads'>, t: OrgThread, by: ThreadWriter, shared?: ReadonlySet<string>): NodeCloseRefusal | null {
+export function finishedCloseRefusal(file: Pick<ThreadsFile, 'taskId'>, t: OrgThread, by: ThreadWriter): NodeCloseRefusal | null {
   if (by !== `task:${file.taskId}`) {
     return { code: 'not_reacted', status: 409, message: `Not closed: thread ${t.id} is on the Threads of ${file.taskId}; ${OTHER_NODE_WORDS} (${CLOSE_WHY_FIELD}). Tell it instead.` };
   }
-  if (t.state === 'needs' || (t.options?.length ?? 0) > 0 || t.askOwner) {
-    return { code: 'not_reacted', status: 409, message: `Not closed: thread ${t.id} ${HIS_DECISION_WORDS}. His answer, or his own words asking to close it (user_words), closes it; a decision no longer wanted is taken off its card first (state answered or pending, with what changed).` };
-  }
-  const held = t.messages.find((m) => heldOpen(t, m));
-  const card = held ? null : cardView(t, shared ?? sharedAnswers(file.threads), { reply: true });
-  if (held || (card && owesHim(card))) {
-    // His question as the card draws it owed (thread-answer-ack.ts owesHim), or the one on holding words.
-    const words = held?.text ?? (card!.asks ?? card!.waiting)[0]?.messages.at(-1)?.text ?? '';
-    return { code: 'no_answer', status: 409, message: `Not closed: his question ${JSON.stringify(words.length > 120 ? `${words.slice(0, 119)}\u2026` : words)} on thread ${t.id} has no answer yet: give him its answer first (a closed card must not hide a question of his).` };
-  }
-  return null;
+  return owedRefusal(t, 'closed');
 }
 
 /**

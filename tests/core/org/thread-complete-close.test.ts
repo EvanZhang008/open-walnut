@@ -106,9 +106,11 @@ describe('a completed task\'s answered threads close into Done (threads_complete
 
   it('nothing waits on him or on the node: a decision, an ask owner, his question unanswered or on holding words, his reply on its way', () => {
     expect(verdict(thread('th-b', { options: [{ id: 'o1', label: 'Straw' }, { id: 'o2', label: 'Bark' }] }))).toEqual({ closes: false, why: 'decision' });
-    expect(verdict(thread('th-b', { askOwner: { task: 'bed', at: iso(2 * DAY), by: 'task:bed' } }))).toEqual({ closes: false, why: 'decision' });
+    // An ask owner on an answered thread is no decision to the read nor to a node's close (thread-owed.ts):
+    // the settle rule (waitsOnHim) keeps it open here.
+    expect(verdict(thread('th-b', { askOwner: { task: 'bed', at: iso(2 * DAY), by: 'task:bed' } }))).toEqual({ closes: false, why: 'waits', waits: 'decision' });
     // A decision asked in another task: owned there (askOwner), or read so by his view (nodeView's askedIn, through extras).
-    expect(verdict(thread('th-b', { askOwner: { task: 'fence', decision: 'd-fence', at: iso(2 * DAY), by: 'task:fence' } }))).toEqual({ closes: false, why: 'decision' });
+    expect(verdict(thread('th-b', { askOwner: { task: 'fence', decision: 'd-fence', at: iso(2 * DAY), by: 'task:fence' } }))).toEqual({ closes: false, why: 'waits', waits: 'decision' });
     const asks = thread('th-b');
     const extras = new Map([[asks.id, { askedIn: { task: 'fence', title: 'Mend the fence', ask: 'Wood or wire?', via: 'owner' as const } }]]);
     expect(completeCloseVerdict(asks, fileOf(asks), task(), { now: NOW, extras })).toEqual({ closes: false, why: 'waits', waits: 'decision' });

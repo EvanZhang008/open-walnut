@@ -18,7 +18,8 @@ import { READ_REFUSAL, THREAD_STATES, THREAD_TITLE_MAX } from '../core/org/threa
 import { FINISHED_DOOR, HIS_DECISION_WORDS, OTHER_NODE_WORDS } from '../core/org/thread-node-close.js'
 import { ACK_PLACES, PLACE_WHY_MAX } from '../core/org/thread-view.js'
 import { ACK_REPLIES_MAX } from '../core/org/thread-requests.js'
-import { messagesAwaitingReply, type StandingThread } from '../core/org/thread-reply-standing.js'
+import { type StandingThread } from '../core/org/thread-reply-standing.js'
+import { owedQuestions, type OwedThread } from '../core/org/thread-owed.js'
 import { USER_KINDS, USER_KIND_WHY_MIN } from '../core/org/user-kind.js'
 import { OwnRefusalError, badInput, reworded } from './own-refusal.js'
 
@@ -307,8 +308,8 @@ defineOp({
     if (typeof args.message === 'string' && !messages.some((m) => m.id === args.message)) {
       throw new OwnRefusalError('no_message', `No message ${args.message} in thread ${t.id}: thread_get {"id":"${t.id}"} lists its message ids.`, { status: 404 })
     }
-    // His messages after the node's newest reply, a filed answer or its summary (thread-reply-standing.ts).
-    const open = messagesAwaitingReply({ ...t, messages })
+    // His questions with no answer on record, by the rule a close's refusal names (core/org/thread-owed.ts).
+    const open = owedQuestions({ ...t, messages } as OwedThread).length
     return withOutcome(
       body,
       // A merged thread's id: what happened to it, then the thread it went into (core/org/thread-merged-record.ts).

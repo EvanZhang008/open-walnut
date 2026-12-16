@@ -57,7 +57,7 @@ const OWN_ANSWER_READERS: Record<string, string> = {
 const HELD_READERS: Record<string, string> = {
   'src/core/org/thread-answer-facts.ts': 'the one fact (waitsForAnswer over heldOpen)',
   'src/core/org/thread-view.ts': 'cardView (waiting and unread) and threadOverdue (the holding reminder, on an answered card too)',
-  'src/core/org/thread-node-close.ts': 'finishedCloseRefusal: a question on holding words refuses the node\'s finished close, so the card stays open',
+  'src/core/org/thread-owed.ts': 'owedQuestions: a question on holding words the node did not answer past (heldOwed) is owed, for the read\'s unanswered count and every refusal of a close that names his question',
   'src/core/org/thread-settle.ts': 'waitsOnHim: a question on holding words keeps the card from the settled rule (unanswered)',
   'src/core/org/thread-ended.ts': 'hisWordOpen: his word is open, so the settle rule (waitsOnHim) and the close keep the card',
   'src/core/org/ask-threads.ts': 'endedAskThread: an ask thread with a word of his still owed is not over',
@@ -91,8 +91,9 @@ const READERS: Record<string, { fn: string; via: RegExp }> = {
   'src/core/org/thread-summary-stop.ts': { fn: 'staleSummaries (the Stop hold that makes the node rewrite an outdated summary)', via: /\bsummaryBehindHim\(t\)/ },
   'src/core/sessions/status-thread-pick.ts': { fn: 'needName (behind, overdue)', via: /\bsummaryBehindHim\(t\)/ },
   'src/core/org/thread-capture.ts': { fn: 'the tidy check (summary)', via: /\bsummaryBehindHim\(t\)/ },
-  'src/ops/org-threads.ts': { fn: 'thread_get ("with no answer yet")', via: /\bmessagesAwaitingReply\(/ },
-  'src/ops/org-answer-shapes.ts': { fn: 'threadRow (thread_list\'s unanswered)', via: /\bmessagesAwaitingReply\(/ },
+  'src/core/org/thread-owed.ts': { fn: 'owedQuestions (a summary after his message is its reply: summaryRepliedAt)', via: /\breplyStanding\(t\)/ },
+  'src/ops/org-threads.ts': { fn: 'thread_get ("with no answer yet", by thread-owed.ts)', via: /\bowedQuestions\(/ },
+  'src/ops/org-answer-shapes.ts': { fn: 'threadRow (thread_list\'s unanswered, by thread-owed.ts)', via: /\bowedQuestions\(/ },
   'web/src/components/org/OrgThreads.tsx': { fn: 'the card\'s "No reply" line', via: /\boverdueLine\(/ },
 }
 
@@ -139,7 +140,7 @@ describe('one rule for "his last message has no reply"', () => {
   })
 
   it('every file that asks the rule directly is listed as a reader', () => {
-    const direct = FILES.filter((f) => f !== RULE && /\b(?:replyStanding|hisLastUnanswered|summaryBehindHim|messagesAwaitingReply)\(/.test(code(read(f))))
+    const direct = FILES.filter((f) => f !== RULE && /\b(?:replyStanding|hisLastUnanswered|summaryBehindHim|owedQuestions)\(/.test(code(read(f))))
     expect(direct.filter((f) => !READERS[f]), 'a new reader of the rule: list it in READERS with what it decides').toEqual([])
   })
 })

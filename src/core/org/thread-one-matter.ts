@@ -59,7 +59,8 @@ export const decisionOneCardKnown = decisionOneCard.known;
 export const forgetDecisionOneCard = decisionOneCard.forget;
 
 /**
- * A thread that waits on his decision: needs, its choices, a decision letter or a Board choice.
+ * A thread that waits on his decision: needs, its choices, a decision letter or a Board choice. The
+ * one rule for a join into it and for every refusal of a close that names his decision (thread-owed.ts).
  * With threads_join_later on, a letter or Board choice that ended (done) or was set aside (off) no
  * longer counts (held-thread-model.ts liveHeld): its decision is over, so a join that waited on it
  * can be made. Off: any held item counts, as before. Pure but for the switch.

@@ -68,6 +68,7 @@ const OWN_CUTS: Record<string, string> = {
   'thread-ack.ts': 'why an Acknowledge was placed and what it read, short fields of the ack record: never a box\'s words',
   'ask-thread-open.ts': 'the ask\'s detail line (ask_more) of a thread opened for an ask: never a box\'s words',
   'thread-node-close.ts': 'why the node closed a thread, one line: never a box\'s words',
+  'thread-owed.ts': 'his question\'s first words quoted in a close\'s refusal to the node: never a box\'s words',
   'thread-one-matter.ts': 'the earlier note cut to the room left under a summary (at most EARLIER_MAX): a length no cap fixes, so never a part\'s whole box',
 }
 const OWN_CUT = /\.slice\(0, *[\w.]+ *- *1\)(?:\.join\(''\))?\.trimEnd\(\)\}(?:\u2026|\\u2026)/

@@ -10,7 +10,7 @@
  * it to a file and read it with jq. Pure, no I/O: the ops' shapes and the tests call these.
  */
 import type { OrgThread, ThreadMessage } from '../core/org/threads-model.js'
-import { messagesAwaitingReply } from '../core/org/thread-reply-standing.js'
+import { owedQuestions, type OwedThread } from '../core/org/thread-owed.js'
 import { heldOpen } from '../core/org/thread-answer-facts.js'
 import { briefSectionsBlock } from '../core/sessions/brief-structure.js'
 import { ANSWER_CEILING_CHARS, CONTENT_MAX_CHARS, cutMark, type OpAnswer } from './answer.js'
@@ -168,8 +168,8 @@ export function threadRow(t: ThreadLike, opts: { bodies?: boolean; bodyMax?: num
     ...head,
     ...(head?.title ? { title: line(t.title, 80) } : {}),
     ...(t.ask ? { ask: line(t.ask, 100) } : {}),
-    // After the node's newest reply (an answer filed under one, or its summary): thread-reply-standing.ts.
-    unanswered: messagesAwaitingReply({ ...t, messages }),
+    // His questions with no answer on record: the rule every refusal of a close names (core/org/thread-owed.ts).
+    unanswered: owedQuestions({ ...t, messages } as OwedThread).length,
     ...(t.updatedAt ? { updated_at: t.updatedAt } : {}),
     ...(last ? { last: line(last.text, 100) } : {}),
     ...(t.reply ? { reply: line(t.reply, 140) } : {}),

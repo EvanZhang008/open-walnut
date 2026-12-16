@@ -6,7 +6,8 @@
  * write, and thread_get counting all five as having no answer.
  */
 import { describe, it, expect } from 'vitest'
-import { hisLastUnanswered, messagesAwaitingReply, replyStanding, summaryBehindHim } from '../../../src/core/org/thread-reply-standing.js'
+import { hisLastUnanswered, replyStanding, summaryBehindHim } from '../../../src/core/org/thread-reply-standing.js'
+import { owedQuestions } from '../../../src/core/org/thread-owed.js'
 import { overdueLine, REPLY_DUE_MS, shownToHim, threadOverdue } from '../../../src/core/org/thread-view.js'
 import { nextRepeats, quietWorking, repeatGapMs, threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
 import { mergeThreads, normalizeThreads, stampLegacyReplyAt, type OrgThread } from '../../../src/core/org/threads-model.js'
@@ -41,7 +42,7 @@ describe('his last message answered by a summary written after it (the reported 
     expect(replyStanding(t)).toEqual({ hisAt: iso(0), repliedAt: iso(4 * HOUR), summaryRepliedAt: iso(4 * HOUR), summaryBehind: false, unanswered: false })
     expect(hisLastUnanswered(t)).toBe(false)
     expect(summaryBehindHim(t)).toBe(false)
-    expect(messagesAwaitingReply(t)).toBe(0)
+    expect(owedQuestions(t).length).toBe(0)
   })
 
   it('is quiet: overdue without "no reply", not shown to him, and its card line says nothing new', () => {
@@ -84,7 +85,7 @@ describe('his last message with no reply', () => {
     // His last message at T0; the summary 10 minutes before it; a title write of the node's at T0+3h20m.
     const t = reported({ replyAt: iso(-10 * MIN), updatedAt: iso(3 * HOUR + 20 * MIN), title: 'Repot the seedlings (trays)' })
     expect(replyStanding(t)).toMatchObject({ hisAt: iso(0), unanswered: true, summaryBehind: true })
-    expect(messagesAwaitingReply(t)).toBe(1)
+    expect(owedQuestions(t).length).toBe(1)
     const now = T0 + 4 * HOUR
     const o = threadOverdue(t, now)!
     expect(o).toMatchObject({ unanswered: true, hisAt: iso(0), since: iso(3 * HOUR + 20 * MIN) })
@@ -100,7 +101,7 @@ describe('his last message with no reply', () => {
   it('a thread with no summary at all: unanswered on the plain 30 minute clock', () => {
     const t = reported({ reply: undefined, replyAt: undefined, reply_by: undefined, updatedAt: iso(0), by: 'human' })
     expect(hisLastUnanswered(t)).toBe(true)
-    expect(messagesAwaitingReply(t)).toBe(5)
+    expect(owedQuestions(t).length).toBe(5)
     expect(threadOverdue(t, T0 + REPLY_DUE_MS - MIN)).toBeNull()
     expect(threadOverdue(t, T0 + REPLY_DUE_MS)).toMatchObject({ unanswered: true, hisAt: iso(0) })
   })
@@ -109,7 +110,7 @@ describe('his last message with no reply', () => {
     const messages = [msg(1, -HOUR), msg(2, 0, { answer: { at: iso(2 * MIN), text: 'The trays are in.' } })]
     const t = reported({ messages, reply: undefined, replyAt: undefined, reply_by: undefined } as Partial<OrgThread>)
     expect(replyStanding(t)).toMatchObject({ unanswered: false, repliedAt: iso(2 * MIN), summaryBehind: true })
-    expect(messagesAwaitingReply(t)).toBe(0)
+    expect(owedQuestions(t).length).toBe(0)
   })
 
   it('a node write that did not touch the summary after his message leaves it unanswered', () => {
@@ -129,7 +130,7 @@ describe('his last message with no reply', () => {
   it('a thread he never wrote in has no message of his to answer', () => {
     const t = reported({ messages: [] })
     expect(replyStanding(t)).toMatchObject({ hisAt: '', unanswered: false, summaryBehind: false })
-    expect(messagesAwaitingReply(t)).toBe(0)
+    expect(owedQuestions(t).length).toBe(0)
   })
 })
 
@@ -150,7 +151,7 @@ describe('a message a merge brought under a summary written before it came (revi
     const t = merged(file({}))
     expect(t.messages.find((m) => m.id === 'tm-0b0b0b0b0b02')?.arrivedAt).toBe(iso(2 * HOUR))
     expect(replyStanding(t)).toMatchObject({ unanswered: true, summaryBehind: true, hisAt: iso(0) })
-    expect(messagesAwaitingReply(t)).toBe(1)
+    expect(owedQuestions(t).length).toBe(1)
   })
 
   it('a message that carried its own filed answer in is unchanged', () => {

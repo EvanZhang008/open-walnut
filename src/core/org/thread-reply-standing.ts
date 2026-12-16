@@ -3,7 +3,8 @@
  * (tests/core/org/thread-reply-standing-guard.test.ts lists them): the overdue clock and its card
  * line (thread-view.ts threadOverdue, overdueLine, shownToHim), the reminder's quiet gap and its
  * words (thread-recheck.ts), the summary a Stop hold makes the node rewrite (summaryBehindHim), and
- * thread_get's and thread_list's "with no answer yet" count.
+ * the owed-question rule behind thread_get's and thread_list's "with no answer yet" count
+ * (thread-owed.ts, which every refusal of a close names too).
  *
  * His last message is answered when an answer filed under a message came after it, OR the node's
  * summary was written after it: by the Threads rules that summary IS the reply on the card (his
@@ -106,10 +107,4 @@ export function hisLastUnanswered(t: StandingThread): boolean {
  */
 export function summaryBehindHim(t: StandingThread): boolean {
   return replyStanding(t).summaryBehind;
-}
-
-/** His messages with no answer yet: the ones after the node's newest reply (thread_get, thread_list). Pure. */
-export function messagesAwaitingReply(t: StandingThread): number {
-  const { repliedAt } = replyStanding(t);
-  return t.messages.filter((m) => reachedAt(m) > repliedAt).length;
 }

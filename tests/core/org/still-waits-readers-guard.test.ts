@@ -72,7 +72,7 @@ const RECORD: Record<string, string> = {
   'src/core/org/thread-ended.ts': 'the sweep that settles an ended thread: a state move',
   'src/core/org/thread-handed-on.ts': 'a writer: which messages a hand-off row is filed under',
   'src/core/org/thread-handed-result.ts': 'a writer: which hand-off rows a result settles',
-  'src/core/org/thread-node-close.ts': 'the finished close\'s refusal: whether a node may close a card moves it to Done, so a question the record still holds refuses it',
+  'src/core/org/thread-owed.ts': 'what a thread owes him (the read\'s count and every close\'s refusal): whether a node may close a card moves it to Done, so a question the record still holds refuses it',
   'src/core/org/thread-one-reply.ts': 'a merge: it joins cards that say one reply',
   'src/core/org/thread-question.ts': 'a writer: whether a question may be merged or kept as its own',
   'src/core/org/thread-recheck.ts': 'the node\'s reminder: it makes the node do what the record still owes, a question held while another was answered too (review round 3, M3), never a thread it answered after his last message (heldOwed, owesNothingSince)',
@@ -107,7 +107,7 @@ describe('what he is told asks the one fact', () => {
   /** Files whose words say a message still waits by the record, each with why. */
   const SAYS_BY_RECORD: Record<string, string> = {
     'src/core/org/thread-recheck.ts': 'the node\'s reminder names the questions the record still owes it (heldOpen): work for the node, never a line he reads',
-    'src/core/org/threads-model.ts': 'the close refusal (checkClose): whether the node may close moves a card to Done, so it names the record\'s hold',
+    'src/core/org/thread-owed.ts': 'the close refusal (questionRefusal, for checkClose and the finished close): whether the node may close moves a card to Done, so it names the record\'s hold',
     'src/core/org/thread-question.ts': 'a merge refusal: whether two cards become one moves data, so it reads the record',
     'src/core/org/thread-dup-words.ts': 'why a pair was kept apart (his_question, from thread-audit-merge.ts): the merge\'s own reading, the record',
   }

@@ -78,7 +78,7 @@ import { isLateFor, withLateMessage } from './thread-late.js';
 import { readsAsPlainReaction, readsAsThanks } from './plain-reaction.js';
 import { settleSeenOwnNow } from './settle-seen-switch.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
-import { ackAnswersOn, ackOwedState, ackSeenOf, ownBoxPress, owesHim, type AckSeen } from './thread-answer-ack.js';
+import { ackAnswersOn, ackOwedState, ackSeenOf, ownBoxPress, type AckSeen } from './thread-answer-ack.js';
 import { hisLastAt, reachedAt } from './thread-reply-standing.js';
 import { sameDecisionWords } from '../ask-decision.js';
 import crypto from 'node:crypto';
@@ -104,7 +104,6 @@ import { fileAnswer, letterAnswerMissing, THREAD_ANSWER_MAX, verifiedSource, wit
 import { normalizeRequestFields, validTno, type RequestFields, type RequestThreadFields } from './thread-requests.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
 import { actMarked, heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, waitsForAnswer } from './thread-answer-facts.js';
-import { heldOwed } from './answered-since.js';
 import { fullAnswer } from './thread-answer-earlier.js';
 import { owedBefore } from './reply-part.js';
 import { lastReactionAt, reactedSince } from './thread-reacted.js';
@@ -125,6 +124,7 @@ import { answeredReadable, nothingToReadText } from './thread-answered-readable.
 import { replyEarlierOf, replyWithEarlier } from './reply-earlier.js';
 import { THREAD_REPLY_MAX, clipTo as clip } from './thread-answer-max.js';
 import { closeWhyOf, finishedCloseRefusal, FINISHED_DOOR, nodeClosesNow } from './thread-node-close.js';
+import { questionRefusal } from './thread-owed.js';
 
 export { isPlainReaction };
 
@@ -1929,8 +1929,9 @@ function checkClose(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words?: s
   // threads_reply_is_card: a question of his on holding words is owed whatever the state (review round 3, M3),
   // until the node answered the thread past it and past his last message (answered-since.ts heldOwed).
   // The record's reading, never stillWaits: whether the node may close moves a card to Done.
-  const held = t.messages.find((m) => heldOwed(t, m));
-  if (held) throw new ThreadError('no_answer', 409, `Thread ${t.id}: his question ${JSON.stringify(clip(held.text, 120))} has only your holding words so far: give him its answer (the reply with its line) before this closes, or close on his own words asking for it (user_words).`);
+  // The read's own rule (thread-owed.ts): the refusal names the message and the call that answers it.
+  const held = questionRefusal(t, 'closed', 'holding');
+  if (held) throw new ThreadError(held.code, held.status, held.message);
   const lastIdx = t.messages.length - 1;
   const last = t.messages[lastIdx];
   // His Acknowledge kept it pending while its work ran (thread-ack.ts): his reaction to all said before it, until either wrote again.
@@ -1954,18 +1955,17 @@ function checkClose(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words?: s
 /**
  * The rule that refuses a node's close of a card he acknowledged (Known: thread-known.ts isKnown, or
  * one his Acknowledge still covers: ackHoldsResult, as one Walnut placed at work) that still owes him
- * an answer (thread-answer-ack.ts owesHim), threads_reply_is_card in force. His Acknowledge read what
+ * an answer (thread-owed.ts, the read's rule), threads_reply_is_card in force. His Acknowledge read what
  * was on it, never a question of his still without its answer, so neither it (ackHoldsResult) nor
  * the Known checks of checkClose let the close through (review of 2026-12-06: a settle pass told the
  * node to close one). His own words asking for the close still close it.
  */
-function refuseOwedKnownClose(file: ThreadsFile, t: OrgThread, words?: string, unseen?: ReadonlySet<string>, closeAsked?: boolean): void {
+function refuseOwedKnownClose(t: OrgThread, words?: string, unseen?: ReadonlySet<string>, closeAsked?: boolean): void {
   if (!replyIsCardNow() || (!isKnown(t) && !ackHoldsResult(t))) return;
   if (closeAskOf(t, words) && (!unseen?.has(t.id) || closeAsked === true)) return;
-  const card = cardView(t, sharedAnswers(file.threads), { reply: true });
-  if (!owesHim(card)) return;
-  const open = (card.asks ?? card.waiting)[0]?.messages.at(-1)?.text ?? '';
-  throw new ThreadError('no_answer', 409, `Thread ${t.id}: his question ${JSON.stringify(clip(open, 120))} has no answer yet, though he acknowledged what came before it: give him its answer (the reply with its line) before this closes, or close on his own words asking for it (user_words).`);
+  // The read's own rule (thread-owed.ts): his Acknowledge read what came before the question it names.
+  const owed = questionRefusal(t, 'closed');
+  if (owed) throw new ThreadError(owed.code, owed.status, owed.message);
 }
 
 /** The shortest quote that names a message of his, unless it is the whole message: a word or two is no quote. */
@@ -2376,7 +2376,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // A close of what he acknowledged with its result, by a line or the node's own thread_update: his
     // Acknowledge was his reaction (thread-known.ts ackHoldsResult; 2026-11-23, a node refused
     // not_reacted three times on cards he had acknowledged).
-    if (by !== 'human' && !ownUnseen) refuseOwedKnownClose(file, cur, patch.user_words, opts.unseen, opts.closeAsked);
+    if (by !== 'human' && !ownUnseen) refuseOwedKnownClose(cur, patch.user_words, opts.unseen, opts.closeAsked);
     const ackCovers = ackHoldsResult(cur);
     // Nothing left on it for him, by the settled rule (thread-settle.ts): no reaction of his is needed.
     // threads_branch_keeps_parent: a refusal says which open sub-card kept it (thread-settle.ts namingOpenSubCards).
