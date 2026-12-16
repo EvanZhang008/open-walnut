@@ -182,6 +182,36 @@ describe('a click on a thread id link', () => {
     expect(facts.threadIdGone(ID)).toBe(true)
   })
 
+  it('the kept memory holds ids and dates only, at most 64, the oldest going first; a corrupt value is passed over', () => {
+    stored.set(THREAD_LINK_FACTS_KEY, '{not json')
+    facts.keepThreadLinkFacts(threadLinkMemory)
+    expect(facts.threadIdMissing(ID)).toBe(false)
+    const idOf = (i: number) => `th-${i.toString(16).padStart(12, '0')}`
+    for (let i = 0; i < 65; i++) facts.noteThreadLookup(idOf(i), 'gone')
+    const kept = JSON.parse(stored.get(THREAD_LINK_FACTS_KEY)!) as Array<[string, Record<string, unknown>]>
+    expect(kept).toHaveLength(64)
+    expect(kept[0]![0], 'the first written went first').toBe(idOf(1))
+    for (const [, fact] of kept) expect(Object.keys(fact).sort()).toEqual(['at', 'gone'])
+  })
+
+  it('with no storage (a private window) a click still says what it learned, for this load', async () => {
+    const real = globalThis.localStorage
+    const refuse = () => { throw new Error('SecurityError') }
+    Object.assign(globalThis, { localStorage: { getItem: refuse, setItem: refuse, removeItem: refuse } })
+    try {
+      facts.keepThreadLinkFacts(threadLinkMemory)
+      api.get = async () => { throw new ApiError(404, 'gone', { error: { code: 'task_gone' } }) }
+      open.openThreadLink(ID)
+      await settle()
+      expect(note()).toBe("This thread's task no longer exists.")
+      expect(facts.threadIdGone(ID)).toBe(true)
+    } finally {
+      Object.assign(globalThis, { localStorage: real })
+      // What the refused write left for this load goes with it.
+      threadLinkMemory.write(ID, undefined)
+    }
+  })
+
   it('a lookup that waits for a connection says so within its deadline, in the lane he waits on', async () => {
     vi.useFakeTimers()
     // The page's connections all busy: the request is answered only when its caller gives up on it.
