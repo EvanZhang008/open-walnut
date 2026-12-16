@@ -283,14 +283,14 @@ export const threadCardText = (th: ReflectionThread): string | null =>
  * click (2026-11-21, the user: "what the fucking is the plan"; the card showed one line and no buttons).
  */
 /** A thread card as it is judged now, or null when it is not (closed, not waiting, too old, too new). */
-function cardJudgedNow(th: ReflectionThread, p: Pass): { key: string; at: string; evidence: Array<{ id: string; at: string; text: string }> } | null {
+function cardJudgedNow(th: ReflectionThread, p: Pass): { key: string; at: string; evidence: Array<{ id: string; at: string; text: string; said: string }> } | null {
   if (th.state !== 'needs' || th.closed) return null;
   const at = th.replyAt ?? th.updatedAt ?? th.messages[th.messages.length - 1]?.at;
   if (!at || at <= p.floor || p.now - Date.parse(at) < ANSWER_GRACE_MS) return null;
   // From before the card: a card judged days later still shows what he had said by then.
   const since = new Date(Math.min(p.now, Date.parse(at)) - EVIDENCE_MS).toISOString();
   const evidence = th.messages.filter((m) => m.at > since).slice(-EVIDENCE_MAX)
-    .map((m) => ({ id: m.id, at: m.at, text: m.text.length > EVIDENCE_TEXT_MAX ? `${m.text.slice(0, EVIDENCE_TEXT_MAX)} [...]` : m.text }));
+    .map((m) => ({ id: m.id, at: m.at, text: m.text.length > EVIDENCE_TEXT_MAX ? `${m.text.slice(0, EVIDENCE_TEXT_MAX)} [...]` : m.text, said: m.text.slice(0, EVIDENCE_TEXT_MAX) }));
   // Once per decision: a summary rewritten for the same ask is not judged again (each rewrite would spend a call).
   // With no ask id, once per message of his it follows: a card rewritten five times after one complaint of his
   // was judged five times on the same words (2026-11-24 audit); with none of his, once per wording.
@@ -347,10 +347,10 @@ async function needsAskCandidate(task: Task, node: Task, all: readonly Task[], p
   if (card && !card.cardOfOther) return null;
   const inThreads = (await Promise.all(holders.map(async (id) => (await p.threadsOf(id))
     .filter((th) => th.tasks?.includes(task.id))
-    .flatMap((th) => th.messages.filter((m) => m.at > since).map((m) => ({ id: m.id, at: m.at, text: `[in the thread "${th.title}"] ${m.text}` })))))).flat();
-  const evidence = [...own.map((m) => ({ id: m.id, at: m.at, text: m.text })), ...inThreads]
+    .flatMap((th) => th.messages.filter((m) => m.at > since).map((m) => ({ id: m.id, at: m.at, text: `[in the thread "${th.title}"] ${m.text}`, said: m.text })))))).flat();
+  const evidence = [...own.map((m) => ({ id: m.id, at: m.at, text: m.text, said: m.text })), ...inThreads]
     .sort((a, b) => a.at.localeCompare(b.at)).slice(-EVIDENCE_MAX)
-    .map((m) => ({ ...m, text: m.text.length > EVIDENCE_TEXT_MAX ? `${m.text.slice(0, EVIDENCE_TEXT_MAX)} [...]` : m.text }));
+    .map((m) => ({ ...m, text: m.text.length > EVIDENCE_TEXT_MAX ? `${m.text.slice(0, EVIDENCE_TEXT_MAX)} [...]` : m.text, said: m.said.slice(0, EVIDENCE_TEXT_MAX) }));
   const text = form ? statusAskText(r)!
     : card ? cardText(`Thread card: ${card.title}`, card.reply || words, card.options) : cardText('', words, undefined);
   const sessionId = r.askSessionId ?? '';

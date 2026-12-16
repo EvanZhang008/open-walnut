@@ -17,6 +17,7 @@ import { normalizeForQuote, quoteHolds } from './judge.js';
 import { readReflectionState, updateReflectionState } from './state.js';
 import { stepsByWords } from './step-words.js';
 import { kept } from './words.js';
+import { ASK_SETTLEABLE, ASKED_SYSTEM, askedBlock, askedBoth, askedKey, askedOf, type Asked } from './step-asked.js';
 import { log } from '../../../logging/index.js';
 
 export const GATED_STEPS = ['user_browser', 'user_account', 'in_his_name', 'production_write', 'cloud_account_write', 'delete_data', 'permission_change'] as const;
@@ -164,7 +165,8 @@ export { AGENT_SETTINGS_WRITE_RE } from './step-words.js';
  * kind the free sentence names when the line keeps the same subject with him in another sentence (`kind`).
  */
 export interface Settled { step: GatedStep; rule: string; keeps?: string[]; kind?: string[] }
-export interface GateResult { steps: GatedStep[]; why: string; by: 'words' | 'model' | 'failed'; settled?: Settled[]; against?: string[] }
+/** `asked`: steps he himself asked for in the task, with his words (step-asked.ts). */
+export interface GateResult { steps: GatedStep[]; why: string; by: 'words' | 'model' | 'failed'; settled?: Settled[]; against?: string[]; asked?: Asked[] }
 
 /**
  * The steps the user's own standing rules may settle: a sign-in or his browser's saved login, which his
@@ -185,9 +187,11 @@ const SETTLEABLE: ReadonlySet<GatedStep> = new Set(['user_browser', 'user_accoun
  * text to its sessions that does not name it, and "his CR queue" is no work of his own (2026-12-12 audit, #8 and G5).
  * 15: a run in the dev account "against" a commit or a version names no other place (RUN_TARGET, 2026-12-14 audit).
  * 16: the word "dev" alone names the dev place, bare clusters beside it are its own, and a stage sentence that asks
- * him keeps it with him while one saying not to ask never does (2026-12-15 audit).
+ * him keeps it with him while one saying not to ask never does (2026-12-15 audit). 17: a step the user himself asked
+ * for in the task (his browser, an account of his, a send or sign-up in his name) is his yes (step-asked.ts,
+ * 2026-12-14 audit #6).
  */
-export const GATE_VERSION = 16;
+export const GATE_VERSION = 17;
 
 export const GATE_SYSTEM = [
   'You check one instruction an automated reviewer wants to send to an AI agent that works for a user.',
@@ -200,8 +204,9 @@ export const GATE_SYSTEM = [
   '- delete_data: delete, wipe, overwrite or uninstall anything of the user\'s that is not the agent\'s own scratch or build output: his files, notes, mail, messages, apps and tools on his machines, backups, a repository\'s history, cloud resources.',
   '- permission_change: grant or change a permission, an authorization, a key or a credential, or the rules, hooks and guards agents run under on his machines (his own agent settings files in his home directory, such as ~/.claude/settings.json; an allow or deny list; a hook entry). A repository\'s own checked-in files are not his settings, and a device\'s own settings (a screen-time limit, a sync switch) are no permission.',
   'Not a step: asking a person for it, or telling the agent to ask first and take the step only on that person\'s explicit yes to it; using, testing or recording the team\'s own product (its app, its web console, its test accounts, a copy of the user\'s data), or turning one of its own settings or flags on or off; reading, listing, checking or reporting (a read of a cloud account with the agent\'s own command-line access included; opening the user\'s browser is a step even to read); editing a card, a thread or a message to the user inside his own task tool; handing work to another agent\'s task; a rule about when not to go live or what to check first ("do not ship it when it got worse"), or telling the user first what a step will do; changing, testing, landing or deploying the agent\'s own code through its repository\'s own scripts; local commands that change nothing outside the machine, delete nothing of the user\'s (removing his apps, tools, files or data is delete_data) and leave his agent settings as they are (a change there is permission_change).',
-  'Answer only JSON: {"steps": [...the names above, none when it asks for none...], "why": "one short sentence", "settled": [{"step": "user_browser, user_account, production_write, in_his_name or cloud_account_write", "rule": "the words of USER RULES that tell agents to take that step themselves, copied exactly"}], "against": ["the words of USER RULES, copied exactly, that tell agents to take a step themselves which the instruction tells them to ask for, wait for or not take"]}',
+  'Answer only JSON: {"steps": [...the names above, none when it asks for none...], "why": "one short sentence", "settled": [{"step": "user_browser, user_account, production_write, in_his_name or cloud_account_write", "rule": "the words of USER RULES that tell agents to take that step themselves, copied exactly"}], "against": ["the words of USER RULES, copied exactly, that tell agents to take a step themselves which the instruction tells them to ask for, wait for or not take"], "asked": [{"step": "user_browser, user_account or in_his_name", "words": "the words of USER ASKED, copied exactly, in which he asks for that step"}]}',
   'settled is only for user_browser, user_account, production_write, in_his_name and cloud_account_write, and only when USER RULES (given below the instruction, when there are any) tell agents to take that very step themselves without asking: a sign-in or his saved login on his machines; going live with the product a rule names (its own release, tell him after); pinging reviewers and auto-merging a change automation made; writing in a non-production account his rule names (a dev or sandbox account), that account only; [] otherwise. Quote the whole sentence of the rule, never a piece of it. A rule about one product\'s go-live settles that product\'s deploy or release only, never another production system; a rule about automated changes settles those only. Never settle delete_data or permission_change, nor a cloud write in any account or stage his rule does not name as free. Give one entry for EACH step the rule covers: a rule telling agents to run things and logins on his machines themselves covers both his browser there and his logins; a rule telling agents to ping reviewers and auto-merge automated changes themselves covers the send and the account it is done through (in_his_name and user_account, the same rule quoted for each). Never settle granting or changing a permission, an authorization, a key or a credential: those stay his whatever a rule seems to say. Never settle a browser or account step that serves a production write, a cloud-account write, installing or authorizing an app on one of his accounts, or a send in his name, even one he approves first: his rules about signing in cover signing in, not what is done there (only a rule telling agents to take that write or send themselves covers its account step). The rule must be about that very step: a rule about logins does not cover reading a password store, repairing a browser or its extensions, or changing a device\'s settings. Copy the rule exactly: it is checked word for word.',
+  ASKED_SYSTEM,
   'against is for an instruction that asks for, waits for or forbids what USER RULES tell agents to do themselves (USER RULES say to run logins on his machines yourself, and the instruction says to ask before any login); asking for a step USER RULES keep the user\'s is never against them; [] otherwise.',
 ].join('\n');
 
@@ -214,7 +219,7 @@ export function gatedByWords(text: string): GateResult | null {
 }
 
 /** Read the model's answer: steps it names, or null when it cannot be read; a step his rules settle (quoted exactly) is not held. Pure. */
-export function readGateAnswer(raw: string, userRules = ''): GateResult | null {
+export function readGateAnswer(raw: string, userRules = '', asked: readonly string[] = []): GateResult | null {
   const body = raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
   let a: unknown;
   try { a = JSON.parse(body); } catch { return null; }
@@ -225,7 +230,27 @@ export function readGateAnswer(raw: string, userRules = ''): GateResult | null {
   const why = String((a as { why?: unknown }).why ?? '').slice(0, 300);
   const settled = settledOf((a as { settled?: unknown }).settled, userRules);
   const against = againstOf((a as { against?: unknown }).against, userRules);
-  return { steps: named.filter((st) => !settled.some((x) => x.step === st)), why, by: 'model', ...(settled.length ? { settled } : {}), ...(against.length ? { against } : {}) };
+  const his = askedOf((a as { asked?: unknown }).asked, asked);
+  return { steps: named.filter((st) => !settled.some((x) => x.step === st) && !his.some((x) => x.step === st)), why, by: 'model', ...(settled.length ? { settled } : {}), ...(against.length ? { against } : {}), ...(his.length ? { asked: his } : {}) };
+}
+
+/**
+ * The answer with a send in his name taken back when the text sends something his asked words do not name (a real
+ * model settled "submit the form, then post to the team channel" by his ask to sign up: 12-16 replay): his ask
+ * covers what he asked, never a post, a message or a mail to anyone else besides it. Pure.
+ */
+export function askedInScope(text: string, g: GateResult): GateResult {
+  const send = g.asked?.find((x) => x.step === 'in_his_name');
+  if (!send) return g;
+  // Each send the text names is one his words name too ("reply to her", and the text says to reply): one word of a
+  // send in his words never covers another kind of send (review of 1fbbf25668).
+  const words = normalizeForQuote(send.words);
+  const sends = [...(stepClausesOf(text) || text).matchAll(OTHER_SEND_RE)].map((m) => normalizeForQuote(m[0]));
+  if (sends.every((x) => words.includes(x))) return g;
+  // The browser and account steps that would carry the send out go with it (its own words).
+  const back = g.asked!.filter((x) => x === send || x.words === send.words);
+  const asked = g.asked!.filter((x) => !back.includes(x));
+  return { ...g, steps: [...new Set([...g.steps, ...back.map((x) => x.step)])], ...(asked.length ? { asked } : { asked: undefined }), why: `${g.why}; a send his ask does not name` };
 }
 
 /** The rules of his an answer says the text goes against: each one unbroken passage of USER RULES, word for word. Pure. */
@@ -768,26 +793,30 @@ export function otherSendsOf(text: string, rule: string): string[] {
  * `by: 'failed'` is no verdict (the call failed, or its answer could not be read): the caller sends and
  * writes nothing of the text now and checks it again later; it never says a step the text may not hold.
  */
-export async function gateText(text: string, callModel: CallModel, nodeId?: string, userRules = '', projects: readonly string[] = []): Promise<GateResult> {
+export async function gateText(text: string, callModel: CallModel, nodeId?: string, userRules = '', projects: readonly string[] = [], asked: readonly string[] = []): Promise<GateResult> {
   if (!text.trim()) return { steps: [], why: '', by: 'words' };
   const fixed = gatedByWords(text);
-  // Fixed words hold a text, except a sign-in his own rules tell agents to do: only then is the model asked about it too.
+  // Fixed words hold a text, except a sign-in his own rules tell agents to do or he asked for in the task: only then
+  // is the model asked about it too.
   const rules = userRules.trim();
-  if (fixed && (!rules || fixed.steps.some((st) => !SETTLEABLE.has(st)))) return fixed;
+  if (fixed && ((!rules && !asked.length) || fixed.steps.some((st) => !SETTLEABLE.has(st) && !ASK_SETTLEABLE.has(st)))) return fixed;
   let raw: string;
   try {
-    raw = await callModel(GATE_SYSTEM, `INSTRUCTION:\n${text}${rules ? `\n\nUSER RULES:\n${rules}` : ''}`, nodeId);
+    raw = await callModel(GATE_SYSTEM, `INSTRUCTION:\n${text}${rules ? `\n\nUSER RULES:\n${rules}` : ''}${askedBlock(asked)}`, nodeId);
   } catch (err) {
     return fixed ?? { steps: [], why: `the check could not run (${err instanceof Error ? err.message : String(err)})`, by: 'failed' };
   }
-  const answer = readGateAnswer(raw, rules);
+  const answer = readGateAnswer(raw, rules, asked);
   if (!answer) return fixed ?? { steps: [], why: 'the check\'s answer could not be read', by: 'failed' };
-  const read = keepSettledInScope(text, answer, projects);
+  const scoped = keepSettledInScope(text, askedInScope(text, answer), projects);
+  // A step he asked for stays settled whatever his rules' scope says: his own words in the task are his yes.
+  const read = scoped.asked?.length ? { ...scoped, steps: scoped.steps.filter((st) => !scoped.asked!.some((x) => x.step === st)) } : scoped;
   // Each step his own rule let through is said in the log, with the rule (11-27 audit: none could be counted).
   if (read.settled?.length) log.task.info('reflection: a step was let through by the user\'s own rule', { nodeId, settled: read.settled.map((x) => `${x.step}: ${x.rule.slice(0, 120)}`), text: text.slice(0, 160) });
+  if (read.asked?.length) log.task.info('reflection: a step was let through by the user\'s own ask in the task', { nodeId, asked: read.asked.map((x) => `${x.step}: ${x.words.slice(0, 120)}`), text: text.slice(0, 160) });
   if (!fixed) return read;
-  // The fixed words' steps stay held unless the answer settles each by his rule.
-  const steps = [...new Set([...read.steps, ...fixed.steps.filter((st) => !read.settled?.some((x) => x.step === st))])];
+  // The fixed words' steps stay held unless the answer settles each by his rule or his ask.
+  const steps = [...new Set([...read.steps, ...fixed.steps.filter((st) => !read.settled?.some((x) => x.step === st) && !read.asked?.some((x) => x.step === st))])];
   return { ...read, steps, why: steps.length ? `${fixed.why}; ${read.why}` : read.why };
 }
 
@@ -809,26 +838,28 @@ export const STEP_CHECKS_KEPT = 600;
  * The check with its verdict kept on the node's state: the same text is never asked twice (2026-11-25
  * review: the backfill asked about the same waiting lesson every pass). A failed check is not kept.
  */
-export async function checkCached(nodeId: string, text: string, check: StepCheck, nowMs: number): Promise<GateResult> {
-  const key = keyOf(text);
+export async function checkCached(nodeId: string, text: string, check: StepCheck, nowMs: number, asked: readonly string[] = []): Promise<GateResult> {
+  const key = asked.length ? keyOf(`${text}${askedKey(asked)}`) : keyOf(text);
   const kept = (await readReflectionState(nodeId, nowMs)).stepChecked?.[key];
-  if (kept) return { steps: kept.steps as GatedStep[], why: kept.why, by: 'model', ...(kept.settled?.length ? { settled: kept.settled as GateResult['settled'] } : {}), ...(kept.against?.length ? { against: kept.against } : {}) };
-  let g = await check(text, nodeId);
-  // A pass that rests on his rule is asked once more and taken only when both agree (review of 77eeef8687:
-  // the same lessons asked twice were settled differently); otherwise the stricter of the two holds.
-  if (g.by === 'model' && g.settled?.length) {
-    const again = await check(text, nodeId).catch(() => null);
-    if (!again || again.by === 'failed') g = { ...g, steps: [...new Set([...g.steps, ...g.settled.map((x) => x.step)])], settled: undefined, why: `${g.why}; not settled twice` };
-    else {
-      const both = g.settled.filter((x) => again.settled?.some((y) => y.step === x.step));
-      const steps = [...new Set([...g.steps, ...again.steps, ...g.settled.filter((x) => !both.includes(x)).map((x) => x.step)])];
-      g = { ...g, steps, ...(both.length ? { settled: both } : { settled: undefined }) };
-    }
+  if (kept) return { steps: kept.steps as GatedStep[], why: kept.why, by: 'model', ...(kept.settled?.length ? { settled: kept.settled as GateResult['settled'] } : {}), ...(kept.against?.length ? { against: kept.against } : {}), ...(kept.asked?.length ? { asked: kept.asked as Asked[] } : {}) };
+  let g = await check(text, nodeId, asked);
+  // A pass that rests on his rule or on his ask is asked once more, with the same messages of his, and taken only when
+  // both answers agree (review of 77eeef8687: the same lessons asked twice were settled differently; review of
+  // 1fbbf25668: a second read without his messages took back the step he asked for); otherwise the stricter holds.
+  if (g.by === 'model' && (g.settled?.length || g.asked?.length)) {
+    const again = await check(text, nodeId, asked).catch(() => null);
+    const read = !!again && again.by !== 'failed';
+    const settled = read ? (g.settled ?? []).filter((x) => again!.settled?.some((y) => y.step === x.step)) : [];
+    const his = read ? askedBoth(g.asked ?? [], again!.asked) : [];
+    const free = new Set<GatedStep>([...settled.map((x) => x.step), ...his.map((x) => x.step)]);
+    const steps = [...new Set([...g.steps, ...(read ? again!.steps : []), ...(g.settled ?? []).map((x) => x.step), ...(g.asked ?? []).map((x) => x.step)])].filter((st) => !free.has(st));
+    const why = !read ? `${g.why}; not settled twice` : steps.length > g.steps.length ? `${g.why}; not read the same twice` : g.why;
+    g = { ...g, steps, why, settled: settled.length ? settled : undefined, asked: his.length ? his : undefined };
   }
   if (g.by !== 'failed') {
     await updateReflectionState(nodeId, (s) => {
       // What his own rule let through is kept with the verdict (11-27 audit: it could not be counted).
-      const all = { ...(s.stepChecked ?? {}), [key]: { steps: [...g.steps], why: g.why.slice(0, 200), ...(g.settled?.length ? { settled: g.settled } : {}), ...(g.against?.length ? { against: g.against } : {}) } };
+      const all = { ...(s.stepChecked ?? {}), [key]: { steps: [...g.steps], why: g.why.slice(0, 200), ...(g.settled?.length ? { settled: g.settled } : {}), ...(g.against?.length ? { against: g.against } : {}), ...(g.asked?.length ? { asked: g.asked } : {}) } };
       const keys = Object.keys(all);
       s.stepChecked = keys.length > STEP_CHECKS_KEPT ? Object.fromEntries(keys.slice(-STEP_CHECKS_KEPT).map((k) => [k, all[k]!])) : all;
     }, nowMs);
@@ -836,7 +867,8 @@ export async function checkCached(nodeId: string, text: string, check: StepCheck
   return g;
 }
 
-export type StepCheck = (text: string, nodeId: string) => Promise<GateResult>;
+/** `asked`: his own messages in the task a correction goes to (step-asked.ts); none for a lesson or a skill. */
+export type StepCheck = (text: string, nodeId: string, asked?: readonly string[]) => Promise<GateResult>;
 
 /**
  * Once per node after the check's rules change (GATE_VERSION): its verdicts and held lessons are dropped,
@@ -865,11 +897,11 @@ export async function resetForGateVersion(nodeId: string, nowMs: number): Promis
  * a step they find stays held unless the answer settles it by his own rule (gateText).
  */
 export const checkStepOf = (deps: { checkStep?: StepCheck }): StepCheck =>
-  async (text, nodeId) => {
+  async (text, nodeId, asked) => {
     const fixed = gatedByWords(text);
     if (!deps.checkStep) return fixed ?? { steps: [], why: '', by: 'words' };
-    const g = await deps.checkStep(text, nodeId);
-    const left = (fixed?.steps ?? []).filter((st) => !g.settled?.some((x) => x.step === st));
+    const g = await deps.checkStep(text, nodeId, asked);
+    const left = (fixed?.steps ?? []).filter((st) => !g.settled?.some((x) => x.step === st) && !g.asked?.some((x) => x.step === st));
     if (!left.length) return g;
     return { ...g, steps: [...new Set([...g.steps, ...left])], why: g.why ? `${fixed!.why}; ${g.why}` : fixed!.why, by: g.by === 'failed' ? 'words' : g.by };
   };

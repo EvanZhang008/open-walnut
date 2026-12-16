@@ -679,6 +679,8 @@ export async function writeNoteContent(
   let exists = false
   let deleted = false
   let hidNow = false
+  // What the file held before this save: the team guidance lines the person deletes stay out (guidance-user-edit.ts).
+  let before: string | null = null
   const conflict = await withUserFileLock(filePath, async () => {
     if (options.createOnly) {
       try {
@@ -728,12 +730,17 @@ export async function writeNoteContent(
     // Made only for a write: a refused save into a deleted folder must not bring the folder back.
     await fsp.mkdir(path.dirname(filePath), { recursive: true })
     await fsp.writeFile(filePath, finalContent, 'utf-8')
+    before = currentContent
     return null
   })
   if (deleted) return { ok: false, conflict: '', deleted: true }
   if (conflict) return exists ? { ok: false, conflict, exists: true } : { ok: false, conflict }
 
   if (created) invalidateNotesTree()
+  if (options.person && path.basename(filePath) === 'guidance.md') {
+    await import('../../core/org/reflection/guidance-user-edit.js').then((m) => m.notePersonGuidanceEdit(filePath, before, finalContent))
+      .catch((err) => log.memory.warn('guidance lines the person deleted were not recorded', { path: notePath, error: err instanceof Error ? err.message : String(err) }))
+  }
   const stat = await fsp.stat(filePath)
   const contentHash = computeContentHash(finalContent)
   const normalizedPath = notePath.replace(/\.md$/, '')

@@ -14,8 +14,11 @@ export interface ReflectionState {
   version: 1;
   /** His messages (and asks) older than this are not looked at: set when the switch is first seen on. */
   since: string;
-  /** Candidate keys judged, with when and the verdict, kept SEEN_KEEP_MS. */
-  seen: Record<string, { at: string; verdict: string }>;
+  /**
+   * Candidate keys judged, with when and the verdict, kept SEEN_KEEP_MS; a claim keeps when its moment ended
+   * (`momentAt`): a restart's cut claim is aged by it (cutClaims).
+   */
+  seen: Record<string, { at: string; verdict: string; momentAt?: string }>;
   /**
    * Today (the server's local date; the whole object resets when the date changes):
    * - `calls`: judge calls spent.
@@ -65,7 +68,7 @@ export interface ReflectionState {
   /** On a Main or lead task's own state: when a reflection's correction last went to its chat. */
   lastChatSendAt?: string;
   /** The step check's verdicts by text hash (step-gate.ts checkCached): a text is asked about once. */
-  stepChecked?: Record<string, { steps: string[]; why: string; settled?: Array<{ step: string; rule: string }>; against?: string[] }>;
+  stepChecked?: Record<string, { steps: string[]; why: string; settled?: Array<{ step: string; rule: string }>; against?: string[]; asked?: Array<{ step: string; words: string }> }>;
   /** Waiting lessons the step check held (normalized): never written, listed or taken up again. */
   stepHeld?: string[];
   /** The step check's version its verdicts and held lessons were judged by (step-gate.ts GATE_VERSION). */
@@ -117,6 +120,8 @@ export interface ReflectionState {
   limitsRestored?: string[];
   /** Lines put back whose note to the node did not go (guidance-lost.ts): said on the next pass. */
   limitsToTell?: string[];
+  /** Guidance lines (normalized) the user himself deleted in Walnut's editor (guidance-user-edit.ts): never put back. */
+  userRemoved?: string[];
 }
 
 /** What a cut pass needs to keep a judged moment's lesson: its day entry's own fields. */
@@ -131,6 +136,8 @@ export interface HeldCorrection {
   checked?: true;
   /** When he wrote the words it is about (moment-age.ts): its send says it, and what was done since counts from it. */
   saidAt?: string;
+  /** His own messages in the task, for its check at the send (step-asked.ts): one held unchecked is checked with them. */
+  asked?: string[];
 }
 
 /** Longer than the user's messages are kept (user-asks: open 7 days, then closed 30), so one is never judged twice. */
@@ -234,8 +241,10 @@ export async function cutClaims(nodeId: string, nowMs = Date.now(), tooOldMs = I
   const s = await readReflectionState(nodeId, nowMs);
   const stale = (verdict: string) => Object.entries(s.seen).filter(([, v]) => v.verdict === verdict && nowMs - Date.parse(v.at) > PENDING_STALE_MS);
   const pending = stale('pending');
-  const old = (at: string) => !(nowMs - Date.parse(at) <= tooOldMs);
-  return { pending: pending.filter(([, v]) => !old(v.at)).map(([k]) => k), judged: stale(JUDGED).map(([k]) => k), old: pending.filter(([, v]) => old(v.at)).map(([k]) => k) };
+  // Aged by its moment when the claim kept it: a moment past the window is never collected again, so one released
+  // would be judged by no pass and recorded by none (2026-12-15 audit: released claims never judged again).
+  const old = (v: { at: string; momentAt?: string }) => !(nowMs - Date.parse(v.momentAt ?? v.at) <= tooOldMs);
+  return { pending: pending.filter(([, v]) => !old(v)).map(([k]) => k), judged: stale(JUDGED).map(([k]) => k), old: pending.filter(([, v]) => old(v)).map(([k]) => k) };
 }
 
 export const stateFileOf = (nodeId: string): string => {
@@ -257,6 +266,7 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     seen: r.seen && typeof r.seen === 'object' ? r.seen : {},
     ...(Array.isArray(r.limitsToTell) ? { limitsToTell: r.limitsToTell.filter((x): x is string => typeof x === 'string').slice(-50) } : {}),
     ...(Array.isArray(r.limitsRestored) ? { limitsRestored: r.limitsRestored.filter((x): x is string => typeof x === 'string').slice(-500) } : {}),
+    ...(Array.isArray(r.userRemoved) ? { userRemoved: r.userRemoved.filter((x): x is string => typeof x === 'string').slice(-500) } : {}),
     ...(r.judgedFindings && typeof r.judgedFindings === 'object' ? { judgedFindings: Object.fromEntries(Object.entries(r.judgedFindings).filter(([, v]) => !!v && typeof v === 'object' && typeof (v as JudgedFinding).finding?.guidance === 'string' && typeof (v as JudgedFinding).task?.id === 'string')) as Record<string, JudgedFinding> } : {}),
     day: r.day?.date === today && Number.isFinite(r.day.calls) ? r.day : { date: today, calls: 0 },
     written: Array.isArray(r.written) ? r.written.filter((s): s is string => typeof s === 'string') : [],
@@ -275,8 +285,9 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     ...(typeof r.tidyAsked === 'string' ? { tidyAsked: r.tidyAsked } : {}),
     // Each verdict's shape checked: a broken one is dropped (asked again), never read as a pass.
     ...(r.stepChecked && typeof r.stepChecked === 'object' ? { stepChecked: Object.fromEntries(Object.entries(r.stepChecked as Record<string, unknown>).filter(([, v]) => {
-      const x = v as { steps?: unknown; why?: unknown; settled?: unknown; against?: unknown };
+      const x = v as { steps?: unknown; why?: unknown; settled?: unknown; against?: unknown; asked?: unknown };
       return !!x && Array.isArray(x.steps) && x.steps.every((st) => typeof st === 'string') && typeof x.why === 'string'
+        && (x.asked === undefined || (Array.isArray(x.asked) && x.asked.every((y) => !!y && typeof (y as { step?: unknown }).step === 'string' && typeof (y as { words?: unknown }).words === 'string')))
         && (x.against === undefined || (Array.isArray(x.against) && x.against.every((y) => typeof y === 'string')))
         && (x.settled === undefined || (Array.isArray(x.settled) && x.settled.every((y) => !!y && typeof (y as { step?: unknown }).step === 'string' && typeof (y as { rule?: unknown }).rule === 'string')));
     })) as ReflectionState['stepChecked'] } : {}),
@@ -330,7 +341,7 @@ export async function updateReflectionState<T>(nodeId: string, fn: (s: Reflectio
  * again. 'seen' when another pass claimed it, 'budget' when today's calls are spent.
  */
 export async function claimCandidate(
-  nodeId: string, key: string, nowMs = Date.now(), max = DAILY_CALLS_MAX, opts: { free?: boolean } = {},
+  nodeId: string, key: string, nowMs = Date.now(), max = DAILY_CALLS_MAX, opts: { free?: boolean; momentAt?: string } = {},
 ): Promise<'ok' | 'seen' | 'budget'> {
   return updateReflectionState(nodeId, (s) => {
     if (s.seen[key]) return 'seen';
@@ -339,7 +350,7 @@ export async function claimCandidate(
       if (s.day.calls >= max) return 'budget';
       s.day.calls++;
     }
-    s.seen[key] = { at: new Date(nowMs).toISOString(), verdict: 'pending' };
+    s.seen[key] = { at: new Date(nowMs).toISOString(), verdict: 'pending', ...(opts.momentAt ? { momentAt: opts.momentAt } : {}) };
     if (s.leftAt?.[key]) delete s.leftAt[key];
     return 'ok';
   }, nowMs);

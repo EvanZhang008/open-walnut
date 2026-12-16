@@ -41,6 +41,7 @@ import {
   rememberFileValidator,
 } from './file-content-validator.js'
 import { log } from '../../logging/index.js'
+import { isPersonInOwnWindow } from './person-caller.js'
 import { HOST_RECONNECTING, HostReconnectingError, HostStillLoadingError, boundHostRead, boundSharedHostRead, forgetSharedHostRead, isRemoteHost } from '../../core/hosts/remote-read-bound.js'
 import { hostAwayKind } from '../middleware/link-failure-answer.js'
 import { hostDisplayNameFor, inHostTerms } from '../../core/hosts/host-display-name.js'
@@ -1359,7 +1360,15 @@ fileContentRouter.put('/', async (req: Request, res: Response, next: NextFunctio
   const meta: FileWriteMeta = {}
   const writerArg: SnapshotWriter = writer === 'live' || writer === 'merge' ? writer : 'user'
   try {
+    // A team guidance file the person edits here: the lines the save deletes are his and stay out (guidance-user-edit.ts).
+    const guidancePath = !hostArg && typeof rawPath === 'string' && path.basename(rawPath) === 'guidance.md' && isPersonInOwnWindow(req)
+      ? assertPathAllowed(rawPath, hostArg, 'write').filePath : null
+    const guidanceBefore = guidancePath ? await fsp.readFile(guidancePath, 'utf-8').catch(() => null) : null
     const result = await writeFileContentPayload(rawPath, hostArg, content, expectedHash, meta, writerArg, baseFrom)
+    if (guidancePath && typeof content === 'string') {
+      await import('../../core/org/reflection/guidance-user-edit.js').then((m) => m.notePersonGuidanceEdit(guidancePath, guidanceBefore, content))
+        .catch((err) => log.web.info('guidance lines the person deleted were not recorded', { error: err instanceof Error ? err.message : String(err) }))
+    }
     // `writer` is the trigger (user save / live auto-write / merge) and `origin` the
     // view that fired it, so a write nobody remembers making can be traced to a
     // surface in one grep.

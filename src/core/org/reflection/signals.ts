@@ -25,7 +25,8 @@ export const REFLECTION_SIGNALS = [
 export type ReflectionSignal = typeof REFLECTION_SIGNALS[number];
 
 /** One of his messages; `images` are the paths of the pictures it carried. */
-export interface SpokenMessage { id: string; at: string; text: string; images?: string[] }
+/** `said`: his words alone, when `text` carries a label of Walnut's or an agent's (a thread's title). */
+export interface SpokenMessage { id: string; at: string; text: string; images?: string[]; said?: string }
 
 /** Words aimed at a session's work when he is angry or fed up (English and Chinese, escaped). */
 const FRUSTRATION_RE = new RegExp([

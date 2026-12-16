@@ -156,13 +156,15 @@ export async function sendHeld(
     const checked: HeldCorrection[] = [];
     for (const h of snapshot) {
       if (h.checked) { checked.push(h); continue; }
-      const g = await checkCached(node.id, h.text, checkStepOf(deps), nowMs).catch(() => ({ steps: [], why: '', by: 'failed' as const }));
+      // With his messages it was held with: a step he asked for is his yes at the send too (review of 1fbbf25668).
+      const asked = Array.isArray(h.asked) ? h.asked.filter((m): m is string => typeof m === 'string') : [];
+      const g = await checkCached(node.id, h.text, checkStepOf(deps), nowMs, asked).catch(() => ({ steps: [], why: '', by: 'failed' as const }));
       // One the check cannot judge now stays held for a later pass; the others go.
       if (verdictOf(g) === 'failed') continue;
       // What it says besides the step goes too, checked again with the step left out (step-gate.ts stepFreeRest).
       // A text that is already the held note (one checked before the check's last version) is not rewritten again.
       const rest = g.steps.length && !h.text.startsWith('A fix that would have you') && !h.text.startsWith('One step was left out')
-        ? await stepFreeRest(h.text, g.steps, deps.callModel, (t) => checkCached(node.id, t, checkStepOf(deps), nowMs), node.id) : null;
+        ? await stepFreeRest(h.text, g.steps, deps.callModel, (t) => checkCached(node.id, t, checkStepOf(deps), nowMs, asked), node.id) : null;
       checked.push({ ...h, checked: true, ...(g.steps.length ? { text: rest ? `${rest.slice(0, POINT_MAX)}\n${gatedPoint(g.steps, true)}` : gatedPoint(g.steps) } : {}) });
     }
     if (!checked.length) continue;
