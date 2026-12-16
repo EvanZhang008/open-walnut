@@ -8,6 +8,9 @@
  *  - N6: a session naming the id on a card holding it by the older bare mark upgrades it to certain.
  *  - R1 (review round 3): a status answer stored while a card holds its id by the bare mark upgrades
  *    that card only when it asks the answer's question word for word, never because the answer said its id.
+ *  - With two decisions cards took already (ask-taken-report.ts, the taken chain, 2026-12-16): a card
+ *    joined by the id it holds takes the third and keeps the first two; an alike ask joins nothing, is
+ *    told once, and keeps both, each waiting while the report asks.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -51,6 +54,8 @@ import { alikeNeedsThread, reportWords } from '../../../src/core/org/card-decisi
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import type { StatusReport } from '../../../src/core/user-status.js'
+import { takenAsksOf, takenOff, withTakenCarried, withoutOwnAsk } from '../../../src/core/org/ask-taken-report.js'
+import { takenAskHeld } from '../../../src/core/org/ask-taken.js'
 
 const T0 = '2026-12-15T09:00:00.000Z'
 const DAYS = [{ id: 'o1', label: 'Monday' }, { id: 'o2', label: 'Tuesday' }]
@@ -213,5 +218,65 @@ describe('R1: a stored answer upgrades a card\'s bare mark only by the same word
       expect(after.askId).toBe(D)
       expect(after.askIdByWords).toBeUndefined()
     }
+  })
+})
+
+describe('the one-decision rule on a report holding two decisions cards took', () => {
+  const APPLE = 'Which day should the apple trees be pruned?'
+  const LEEKS = 'Which bed do the leeks go in: the south bed or the east bed?'
+  const COMPOST = 'Shall I order two bags of compost now, or none until spring?'
+  const at = (m: number) => new Date(Date.UTC(2026, 11, 15, 8, m)).toISOString()
+  const read = async (t: string) => (await store.readThreads(t)).threads.find((x) => x.id === 'th-hedge001')!
+  /** Leeks taken by its card at 08:05, then compost asked and taken at 08:25, then `asks` reported (both carried). */
+  const twoTaken = (asks: StatusReport): StatusReport => {
+    const a = { state: 'needs', at: at(0), ask: LEEKS, ask_id: 'ask-1eek5' } as StatusReport
+    const one = takenOff(withoutOwnAsk(a), a, 'th-1eek5001', at(5))
+    const b = withTakenCarried({ state: 'needs', at: at(20), ask: COMPOST, ask_id: 'ask-c0mp0st' } as StatusReport, one)
+    return withTakenCarried(asks, takenOff(withoutOwnAsk(b), b, 'th-c0mp0001', at(25)))
+  }
+  // The two cards that took them, out of needs now (their wait on him is judged by ask-taken.ts, not here).
+  const takers = (): OrgThread[] => [
+    card({ id: 'th-1eek5001', title: 'Leeks', ask: LEEKS, options: undefined, askId: 'ask-1eek5', state: 'pending' }),
+    card({ id: 'th-c0mp0001', title: 'Compost', ask: COMPOST, options: undefined, askId: 'ask-c0mp0st', state: 'pending' }),
+  ]
+  beforeEach(() => {
+    vi.mocked(updateTaskRaw).mockImplementation((async (id: string, fn: (cur: unknown) => Record<string, unknown> | null) => {
+      const cur = tasks.get(id) as Record<string, unknown>
+      const patch = fn(cur)
+      if (!patch) return { changed: false }
+      tasks.set(id, { ...cur, ...patch })
+      return { changed: true }
+    }) as never)
+  })
+  afterEach(() => { vi.mocked(updateTaskRaw).mockImplementation((async () => ({ changed: false })) as never) })
+
+  it('a card joined by the id it holds takes it as the third and keeps the first two; its bare mark stays (R1)', async () => {
+    const t = node()
+    await put(t, [card({ askId: D, askIdByWords: D }), ...takers()])
+    const r = twoTaken(report({ ask_said: true } as Partial<StatusReport>))
+    expect(takenAsksOf(r).map((e) => e.thread)).toEqual(['th-1eek5001', 'th-c0mp0001'])
+    asking(t, r)
+    expect(await askNowOnThread(t)).toBe(true)
+    const after = (tasks.get(t) as { status_report: StatusReport }).status_report
+    expect(after.ask).toBeUndefined()
+    expect(takenAsksOf(after).map((e) => [e.thread, e.ask.ask])).toEqual([['th-1eek5001', LEEKS], ['th-c0mp0001', COMPOST], ['th-hedge001', APPLE]])
+    expect((await read(t)).askIdByWords).toBe(D)
+  })
+
+  it('an alike ask joins nothing: told once, both taken kept, each waiting while the report asks it', async () => {
+    const t = node()
+    await put(t, [card(), ...takers()])
+    const r = twoTaken(report({ ask_id: undefined }))
+    asking(t, r)
+    expect(await askNowOnThread(t)).toBe(false)
+    const stored = (tasks.get(t) as { status_report: StatusReport }).status_report
+    expect(stored).toBe(r)
+    expect(await tellAlikeAfterAnswer(t, SID)).toBe(true)
+    expect(await tellAlikeAfterAnswer(t, SID)).toBe(false)
+    expect(rides).toEqual([{ sid: SID, key: 'alike-answer:th-hedge001' }])
+    const threads = (await store.readThreads(t)).threads
+    const task = tasks.get(t) as never
+    for (const e of takenAsksOf(stored)) expect(takenAskHeld(task, threads, e), e.thread).toBe('asks')
+    expect(takenAsksOf(stored)).toHaveLength(2)
   })
 })
