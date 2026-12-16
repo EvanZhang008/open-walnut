@@ -346,7 +346,19 @@ export function isPhoneOverlayLanding(event: object): boolean {
   return own;
 }
 
+/** The last popstate this store read: its listener sees every one, from the shell's mount. */
+let lastPop: object | null = null;
+
+/**
+ * Whether the last popstate was such a landing: for a reader that sees the step only through the
+ * router (a POP navigation renders after every popstate listener has run), not as an event.
+ */
+export function lastPopIsPhoneOverlayLanding(): boolean {
+  return lastPop !== null && isPhoneOverlayLanding(lastPop);
+}
+
 function onPopState(event: PopStateEvent): void {
+  lastPop = event;
   if (isPhoneOverlayLanding(event)) pendingBacks = Math.max(0, pendingBacks - 1);
   if (pendingBacks === 0 && pendingBackTimer) { clearTimeout(pendingBackTimer); pendingBackTimer = null; }
   const { kept, closed } = popToDepth(stack, markerDepth(event.state));
@@ -692,6 +704,7 @@ export function __resetPhoneOverlaysForTest(): void {
   if (floatTimer) { clearTimeout(floatTimer); floatTimer = null; }
   afterBacks.length = 0;
   pushedThisLoad = false;
+  lastPop = null;
   // A fresh page: its store listens again from its own install, after or before the page's listeners.
   if (installed && typeof window !== 'undefined') window.removeEventListener?.('popstate', onPopState);
   installed = false;

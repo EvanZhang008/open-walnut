@@ -474,11 +474,13 @@ describe('the layers\' own unwind as the window widens is not a Back for the add
         expect(errors).toEqual([])
         expect(hist().i, 'the unwind took the layer\'s entry off history').toBe(0)
         expect(applied.filter(Boolean), 'the unwind applied the address it landed on').toEqual([{ taskId: 't-1', fromLoad: true }])
+        expect(store.lastPopIsPhoneOverlayLanding(), 'a router POP after the unwind reads it as the layers\' own').toBe(true)
         expect(written, 'the address the unwind landed on is written again from the page, on that entry').toEqual([{ url: '/?s1=s-1&task=t-1', keptState: true }])
         // A Back the user takes on the desktop is still applied.
         hist().pushState(null)
         await step(() => hist().back())
         expect(applied.filter(Boolean)).toEqual([{ taskId: 't-1', fromLoad: true }, { taskId: 't-1', fromLoad: false }])
+        expect(store.lastPopIsPhoneOverlayLanding(), 'a router POP after the user\'s Back reads it as theirs').toBe(false)
       } finally {
         win.location = savedLocation
         win.addEventListener = add

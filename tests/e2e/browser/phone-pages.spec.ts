@@ -486,6 +486,29 @@ test('C23: back from a note goes to the tree, and the tree is where it was', asy
   expect(errors).toEqual([])
 })
 
+test('C23: a wider window closes a note opened by a reload, as it closes one opened from the tree', async ({ page }) => {
+  const errors = await boot(page)
+  const name = await seedNote(page)
+  await openNoteFromTree(page, name)
+  // A reload puts ?path= on the entry under the note's layer: the layers' own unwind lands there,
+  // and the page opened the note again on that landing (2026-12-15, before the skip).
+  await page.reload()
+  await expect(page.locator('.notes-editor-pane .ProseMirror')).toBeVisible({ timeout: 30_000 })
+  expect(await markerId(page)).toBe(`note:${name}.md`)
+  type Counted = Window & { __walnutPops?: number }
+  await page.evaluate(() => {
+    const w = window as Counted
+    w.__walnutPops = 0
+    window.addEventListener('popstate', () => { w.__walnutPops = (w.__walnutPops ?? 0) + 1 })
+  })
+  await page.setViewportSize({ width: 1400, height: 900 })
+  await expect.poll(() => page.evaluate(() => (window as Counted).__walnutPops ?? 0), { message: 'the unwind landed' }).toBeGreaterThan(0)
+  // The page stays as the widen left it, and the address follows it.
+  await expect(page).toHaveURL(/\/notes$/)
+  await expect(page.locator('.notes-editor-pane .ProseMirror')).toBeHidden()
+  expect(errors).toEqual([])
+})
+
 for (const size of SIZES) {
   test(`C18, C19: Notes tree and note at ${size.width}x${size.height}`, async ({ page }) => {
     await page.setViewportSize(size)

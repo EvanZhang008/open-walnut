@@ -27,6 +27,7 @@ import { fetchNotesDir } from '@/api/config';
 import { log } from '@/utils/log';
 import { claimPrefKey } from '@/utils/ui-prefs-sync';
 import { usePhoneNoteLayer, replaceUrlKeepingState } from '@/components/notes/usePhoneNoteLayer';
+import { lastPopIsPhoneOverlayLanding } from '@/hooks/usePhoneOverlayHistory';
 import { NoteMissingState } from '@/components/notes/NoteMissingState';
 import { hasHeldText } from '@/hooks/useNoteGone';
 import { primaryDoc, requestPageFind } from '@/utils/find-doc';
@@ -630,6 +631,16 @@ export function NotesPage() {
     const urlAttachment = searchParams.get('attachment');
     const urlPath = searchParams.get('path');
     const target = urlAttachment ?? urlPath;
+    // A POP the phone layers made themselves (a note's own close, the unwind as the window widens
+    // past phone width) is no Back of the reader's: the entry it lands on holds the address from
+    // when the layer opened (after a reload, the note itself), and opening that brought back the
+    // note the step had just closed. The page stays as it is, and the address follows it.
+    if (navigationType === 'POP' && lastPopIsPhoneOverlayLanding()) {
+      // Written over, never pushed: the step followed no link.
+      followedLinkRef.current = false;
+      if (target !== (activeTab?.path ?? null)) mirrorUrl();
+      return;
+    }
     if (navigationType !== 'POP' && isNotesUrlMirror(location.state)) {
       // An older write: the tab it named is gone or no longer active, so the URL is written again
       // (left as it was, a reload opened that note as a deep link).
