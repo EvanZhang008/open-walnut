@@ -323,7 +323,10 @@ const SHELL_SITES: ShellSite[] = [
   { file: 'src/providers/daemon-service-cron.ts', has: "('/bin/sh', ['-c', CRON_BOOT_PROBE_SCRIPT])", side: 'fixed' },
   { file: 'src/providers/daemon-service-scope.ts', has: "('/bin/sh', ['-c', CRON_BOOT_PROBE_SCRIPT])", side: 'fixed' },
   { file: 'src/providers/daemon-service-system.ts', has: "'-I', '-c', SYSTEM_CONFIG_SCRIPT", side: 'fixed' },
-  { file: 'src/providers/host-runtime-core.ts', has: "['-c', 'source ' + JSON.stringify(rc)", side: 'fixed' },
+  // The rc fallback of the daemon's own PATH (rcSourceCommands: `source <rc file>; echo "$PATH"`), asked
+  // synchronously by a program and with the thread free inside a server: the same shells and script.
+  { file: 'src/providers/host-runtime-core.ts', has: "deps.execFileSync(cmds[i].shell, ['-c', cmds[i].script]", side: 'fixed' },
+  { file: 'src/providers/host-runtime-core.ts', has: "shellOutput(cmds[i].shell, ['-c', cmds[i].script]", side: 'fixed' },
   { file: 'src/providers/host-runtime-core.ts', has: "run(shell, ['-c', script], timeoutMs || 8000)", side: 'fixed' },
   { file: 'src/providers/host-runtime-core.ts', has: "run(userShell(), ['-c', script], timeoutMs)", side: 'fixed' },
   { file: 'src/providers/host-runtime-core.ts', has: "run(userShell(), ['-c', viaShell + '; exec ' + qp + ' --version']", side: 'fixed' },

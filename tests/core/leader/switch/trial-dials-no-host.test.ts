@@ -421,7 +421,7 @@ const PROGRAM_FROM_ELSEWHERE: Record<string, { n: number; why: string; ssh?: tru
   'src/core/host-server/host-file-build.ts': { n: 1, why: '`git` or `bun`' },
   'src/core/host-server/host-file.ts': { n: 1, why: 'a built walnut file, with --version' },
   'src/core/session-git-status.ts': { n: 1, why: '`git`' },
-  'src/core/diagnostics/local-probes.ts': { n: 1, why: 'the login shell, claude, node: this machine\'s readiness' },
+  'src/core/diagnostics/local-probes.ts': { n: 2, why: 'the login shell (spawn), claude, node (execFile): this machine\'s readiness' },
   'src/core/companion-build/box-smoke.ts': { n: 1, why: 'this runtime (bun)' },
   'src/core/aws-credential-process.ts': { n: 1, why: 'the credential command the user set for a model provider, on this machine (a trial makes no model call)' },
   'src/core/stall-recorder-system.ts': { n: 1, why: '`vm_stat`, `top` or `ps`: the stall recorder\'s one runner (execText), this machine\'s memory and processes' },

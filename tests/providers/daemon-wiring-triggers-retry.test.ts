@@ -205,15 +205,27 @@ describe('walnut-trigger', () => {
     expect(armBody, 'a disarmed trigger keeps its state file').not.toMatch(/unlink/)
     const bootStart = standaloneSrc.indexOf('function loadTriggersAtBoot(')
     expect(standaloneSrc.slice(bootStart, standaloneSrc.indexOf('\n}', bootStart))).toMatch(/pruneTriggerStateFiles\(now\)/)
-    const pruneStart = standaloneSrc.indexOf('function pruneTriggerStateFiles(')
-    expect(pruneStart).toBeGreaterThan(-1)
-    const pruneBody = standaloneSrc.slice(pruneStart, standaloneSrc.indexOf('\n}', pruneStart))
-    expect(pruneBody).toMatch(/TRIGGER_STATE_TTL_MS/)
-    expect(pruneBody, 'an armed id is never pruned, whatever its mtime').toMatch(/triggerStateFileName/)
-    expect(pruneBody, 'age, not identity, is what reclaims a file').toMatch(/mtimeMs/)
+    // The prune's rule, written once for both ways a file's age is read (at once in a program, off
+    // the thread inside a server): which files a trigger holds, which names are looked at, what goes.
+    const bodyOf = (name: string): string => {
+      const at = standaloneSrc.indexOf(`function ${name}(`)
+      expect(at, name).toBeGreaterThan(-1)
+      return standaloneSrc.slice(at, standaloneSrc.indexOf('\n}', at))
+    }
+    const pruneBody = bodyOf('pruneTriggerStateFiles')
+    expect(pruneBody).toMatch(/const held = heldStateFiles\(\)/)
+    expect(pruneBody.match(/pruneCandidates\(dir, names, held\)/g), 'the program\'s loop reads the same names').toHaveLength(1)
+    expect(pruneBody.match(/reclaimIfStale\(dir, name, mtimeMs, nowMs\)/g), 'and removes by the same rule').toHaveLength(1)
+    const offThread = bodyOf('pruneOffThread')
+    expect(offThread.match(/pruneCandidates\(dir, names, held\)/g), 'the off-thread loop reads the same names').toHaveLength(1)
+    expect(offThread.match(/reclaimIfStale\(dir, name, mtimeMs, nowMs\)/g), 'and removes by the same rule').toHaveLength(1)
+    expect(bodyOf('heldStateFiles'), 'an armed id is never pruned, whatever its mtime').toMatch(/triggerStateFileName/)
+    expect(bodyOf('pruneCandidates'), 'a file with a write still queued is not looked at').toMatch(/stateFiles\.unsaved\(path\.join\(dir, name\)\) === undefined/)
+    const reclaim = bodyOf('reclaimIfStale')
+    expect(reclaim, 'age, not identity, is what reclaims a file').toMatch(/nowMs - mtimeMs <= TRIGGER_STATE_TTL_MS\) return/)
+    expect(reclaim, 'a file held or written since its age was read is never pruned').toMatch(/heldStateFiles\(\)\.get\(dir\)\?\.has\(name\) \|\| stateFiles\.unsaved\(file\) !== undefined\) return/)
     // Removed in the file's own write queue (off the event loop, after any write asked before it).
-    expect(pruneBody).toMatch(/stateFiles\.remove\(file\)/)
-    expect(pruneBody, 'a file with a write still queued is never pruned').toMatch(/stateFiles\.unsaved\(file\) !== undefined\) continue/)
+    expect(reclaim).toMatch(/stateFiles\.remove\(file\)/)
   })
 
   // The configure replay only covers a reconnect. A server that stayed connected

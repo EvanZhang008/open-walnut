@@ -43,7 +43,11 @@ const GUARD_FILES = new Set([
 const FLEET_DIR = 'tests/fleet/'
 
 /** Unit tests of the daemon's PATH rule: the variable appears in a fake env only. */
-const GUARD_VAR_UNIT_TESTS = new Set(['tests/providers/host-runtime-core.test.ts', 'tests/scripts/test-path-without-gh.test.ts'])
+const GUARD_VAR_UNIT_TESTS = new Set([
+  'tests/providers/host-runtime-core.test.ts', 'tests/scripts/test-path-without-gh.test.ts',
+  // The same rule asked with the thread free (computeDaemonPathAsync against computeDaemonPath).
+  'tests/providers/daemon-start-loop-free.test.ts',
+])
 
 /**
  * Playwright fixture servers that start a real daemon with a PATH of their own. No vitest
@@ -66,6 +70,9 @@ const LITERAL_PATH_BUDGET: Record<string, number> = {
   'tests/core/plugins/update-status.test.ts': 2,
   'tests/core/stt-spawn-env.test.ts': 1,
   'tests/core/test-claude-guard.test.ts': 2,
+  // The clean env of the product's own login shell ask (loginShellEnv), for the Mac's real shell under
+  // Playwright: no vitest harness, and so no guard, runs there.
+  'tests/e2e/browser/login-shell-path-compare.ts': 1,
   'tests/e2e/browser/session-commit.spec.ts': 1,
   'tests/e2e/remote-session-autorespawn-e2e.test.ts': 1,
   'tests/e2e/session-cron-metadata-wire.test.ts': 1,
@@ -89,6 +96,9 @@ const LITERAL_PATH_BUDGET: Record<string, number> = {
   'tests/providers/daemon-service-cron.test.ts': 1,
   'tests/providers/daemon-spawn-gate-e2e.test.ts': 1,
   'tests/providers/daemon-spawn-journal-twins-e2e.test.ts': 1,
+  // deps.env of a host runtime whose spawn and execFileSync are fakes (the daemon's PATH rule, both asks).
+  // The one case with real children starts a stand-in shell in the runtime's own clean env.
+  'tests/providers/daemon-start-loop-free.test.ts': 10,
   'tests/providers/daemon-start-cmd.test.ts': 1,
   'tests/providers/daemon-workspace-twins-e2e.test.ts': 1,
   'tests/providers/git-commit-core.test.ts': 1,
