@@ -92,6 +92,7 @@ const RECEIPT_READERS: Record<string, string> = {
   'src/core/org/thread-settle.ts > answerUnseen': 'the one check of every close Walnut makes: a summary he has not read, with proof not shown, keeps it',
   'src/core/org/thread-settle.ts > settleVerdict': 'the settled rule: a summary he has not read is seen only in a turn he saw and wrote after',
   'src/core/org/thread-subject-pairs.ts > seenThereAt': 'the related pairs: when he last showed he read the thread',
+  'src/core/org/thread-agent-files.ts > reactionHomeClear': 'threads_agent_files: an answer he has not reacted to on its card since, so his bare "ok" may be about it',
 }
 
 /** Node-wide: his newest message to the node, any thread. A receipt reader goes through reactedSince or lastReactionAt. */
