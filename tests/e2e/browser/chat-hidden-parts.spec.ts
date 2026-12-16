@@ -69,7 +69,9 @@ async function pinExperiment(page: Page, on: boolean, showHiddenLines = true, en
   await pinHiddenLines(page, showHiddenLines);
   await page.route('**/api/config', async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
-    const res = await route.fetch();
+    // A config read still in flight when the test ends meets a closed page: nothing is left to answer.
+    const res = await route.fetch().catch(() => null);
+    if (!res) return;
     const body = await res.json() as { config: { experimental?: Record<string, boolean>; ui?: Record<string, unknown> } };
     body.config.experimental = { ...(body.config.experimental ?? {}), chat_hidden_parts: on, ...more };
     const ui = { ...(body.config.ui ?? {}), ...uiMore };
