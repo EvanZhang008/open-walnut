@@ -799,6 +799,8 @@ describe('daemon command drain', () => {
    */
   const cleanupRunDefaults = () => ({
     flushTriggerWrites: vi.fn(() => 0), abandonTriggerWrites: vi.fn(), triggerWritesOurs: true, offlineHost: { flushSlices: vi.fn(() => 0) },
+    // A standalone process manager's: only one inside a server queues files off the loop.
+    offLoopFiles: null,
     cronRuntime: null, usageBudget: { close: vi.fn() }, budgetControl: { close: vi.fn() }, stopBridges: vi.fn(), triggerRuns: { stopTriggers: vi.fn() },
     runtimeKeepTimer: null, daemonStopping: false, oneShot: { disposeAll: vi.fn() }, hostMcp: { closeAll: vi.fn() },
     codeServer: { stopCodeServer: vi.fn() }, checkpointSessionFold: vi.fn(), pushSnapshot: vi.fn(),
@@ -845,7 +847,7 @@ describe('daemon command drain', () => {
     // Inside a server, what else is queued off the loop (the ACP busy file) is written, then the rest given up.
     const offLoop: string[] = []
     const offLoopFiles = { flushSync: vi.fn(() => { offLoop.push('flush'); return 0 }), abandon: vi.fn(() => { offLoop.push('abandon') }) }
-    const cleanup = compile<(opts?: { registrySaved?: boolean }) => void>(`${extract(source, 'stopSessionWatcher')}\n${extract(source, 'cleanup')}\nreturn cleanup;`, { offlineHost: { flushSlices }, offLoopFiles, persistRegistryNow: persistRegistry, ...cleanupRunDefaults(), flushTriggerWrites, abandonTriggerWrites, sessions, usageBudget, budgetControl, reapAllSessionGroupsSync, saveCronCursors, clearInterval: (timer: unknown) => { cleared.add(timer); order.push(String(timer)) },
+    const cleanup = compile<(opts?: { registrySaved?: boolean }) => void>(`${extract(source, 'stopSessionWatcher')}\n${extract(source, 'cleanup')}\nreturn cleanup;`, { persistRegistryNow: persistRegistry, ...cleanupRunDefaults(), offlineHost: { flushSlices }, offLoopFiles, flushTriggerWrites, abandonTriggerWrites, sessions, usageBudget, budgetControl, reapAllSessionGroupsSync, saveCronCursors, clearInterval: (timer: unknown) => { cleared.add(timer); order.push(String(timer)) },
       process: { pid: 4242, kill },
     })
     if (registrySaved) cleanup({ registrySaved: true })
