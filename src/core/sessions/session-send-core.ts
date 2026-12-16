@@ -58,6 +58,7 @@ import { frameForSource } from './send-frame.js';
 import { isPersonSource } from './send-sent-by.js';
 import { noteRequestDelivering } from './undelivered-requests.js';
 import { isSupersededSession } from './engine-switch-marker.js';
+import { OWNER_SEND_MAX_PER_WINDOW, ownerOf, ownerThrottleKey, type ProgramCaller } from '../program-owner.js';
 import { admitRetiredLeadRule, asksReply, directionDecides, holdsQuietly, parentCompleteRefusal, replyKindOf, wakeFalseConflict, type SendRuleRefusal } from './send-rules.js';
 
 const kit = createEnvelopeKit();
@@ -156,7 +157,7 @@ export interface SessionSendInput {
   callerJob?: import('../plugin-jobs/job-caller.js').VouchedJob;
   /** An outside program that presented its sender key (core/program-owner.ts, read by sessions/request-caller.ts):
    *  into a task it created, its message is its own (named, not anonymous) under its own send budget. Never a gate. */
-  callerProgram?: import('../program-owner.js').ProgramCaller;
+  callerProgram?: ProgramCaller;
   /** false: the note asks nothing, so it starts no turn at once; it rides the target's next message,
    *  or goes on its own once the oldest held for that target waited 15 minutes or 10 wait
    *  (sessions/quiet-notes.ts). A script's note that ends "No reply needed" is read so too.
@@ -488,12 +489,12 @@ function appSenderOf(caller: CallerIdentity, job: SessionSendInput['callerJob'])
  * outside caller (no session, not an App, no vouched job) whose sender key's hash and host match the
  * task's `program_owner`. Undefined for every other caller and every task it did not create.
  */
-async function programOwnerOf(caller: CallerIdentity, input: SessionSendInput, taskId: string | undefined): Promise<import('../program-owner.js').ProgramCaller | undefined> {
+async function programOwnerOf(caller: CallerIdentity, input: SessionSendInput, taskId: string | undefined): Promise<ProgramCaller | undefined> {
   if (caller.kind !== 'external' || caller.app || input.callerJob || !input.callerProgram || !taskId) return undefined;
   const { getTask } = await import('../task-manager.js');
   const task = await getTask(taskId).catch(() => null);
   // Named as the task's stamp names it, never by this call's own label (core/program-owner.ts ownerOf).
-  return (await import('../program-owner.js')).ownerOf(task, input.callerProgram);
+  return ownerOf(task, input.callerProgram);
 }
 
 /** Caller classes the envelope decision keys on. */
@@ -1125,7 +1126,6 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
     // user's own terminal on the Mac. A tracked session is its own bucket, and so
     // is a verified owner (its key, never its label): a key that owns nothing
     // stays in its host's bucket, so a new key per call buys no budget.
-    const { OWNER_SEND_MAX_PER_WINDOW, ownerThrottleKey } = await import('../program-owner.js');
     const senderKey = caller.kind === 'session'
       ? caller.record.claudeSessionId
       : programOwner ? ownerThrottleKey(programOwner)

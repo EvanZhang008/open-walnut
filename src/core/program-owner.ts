@@ -44,6 +44,7 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { createRelayHold } from '../lib/relay-hold.js'
 import { hostOrigin, LOCAL_ORIGIN } from '../lib/caller-origin.js'
 import { senderKeyOf, senderLabel } from '../lib/cli-sender.js'
+import { log } from '../logging/index.js'
 
 /** The owner as a task stores it. `key_hash` is hex SHA-256 of the key; it proves nothing alone. */
 export interface ProgramOwner {
@@ -65,7 +66,7 @@ export const OWNER_SEND_MAX_PER_WINDOW = 30
 
 const HASH_RE = /^[0-9a-f]{64}$/
 /** Names a program may not take: they would read as Walnut itself or the person. */
-const RESERVED_LABEL = /^(walnut|person|user|me|human|system|your user|the user)\b/i
+const RESERVED_LABEL = /^[\s._:/-]*(walnut|person|user|me|human|system|main|ceo|your user|the user)\b/i
 
 function hashKey(key: string): string {
   return createHash('sha256').update(key, 'utf8').digest('hex')
@@ -92,7 +93,11 @@ const holds = createRelayHold<ProgramCaller>({ ttlMs: 60_000, max: 500 })
 
 /** Keep a relayed program for the op's self-calls (capability-router.ts); its token, or undefined. */
 export function holdRelayProgram(caller: ProgramCaller | undefined, now = Date.now()): string | undefined {
-  return caller ? holds.hold(caller, now) : undefined
+  if (!caller) return undefined
+  const token = holds.hold(caller, now)
+  // Full of live ones: the call goes on as an anonymous caller (a create then stamps no owner), said here.
+  if (!token) log.session.warn('program owner: the relay hold is full; this call goes on as an anonymous caller', { host: caller.host, label: caller.label })
+  return token
 }
 
 export function releaseRelayProgram(token: string | undefined): void {

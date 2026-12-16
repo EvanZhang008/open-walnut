@@ -20,6 +20,7 @@ import { classifyDeliveryFailure, engineSignInOf, isDaemonCommandOutcomeUnknown,
 import { log } from '../../logging/index.js';
 import { PROGRAM_RUN_SEND_SOURCE } from '../phase.js';
 import { withInboxStartAuthorization } from '../human-inbox/item-ledger.js';
+import { ownerOf } from '../program-owner.js';
 import { deferTaskStart, requestTaskStartWorkspace, willDeferStart, workspaceCwdOf } from '../workspaces/launch.js';
 import { isLaunchReady } from '../workspaces/decisions.js';
 import { cliHostOf } from './session-row-owner.js';
@@ -815,7 +816,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
         // The outside program that created this task, proved by its sender key, named as its stamp names
         // it (core/program-owner.ts ownerOf). Never for a session, an App or a vouched job, whatever the route read.
         const programStarter = caller?.kind === 'session' || (caller?.kind === 'external' && caller.app) || params.callerJob
-          ? undefined : (await import('../program-owner.js')).ownerOf(task, params.callerProgram);
+          ? undefined : ownerOf(task, params.callerProgram);
         const framedStart = params.source === 'engine-switch' ? startBody : frameStartText(startBody, {
           source: params.message?.trim() ? params.source : 'task-description', ...(params.callerSid ? { callerSid: params.callerSid } : {}),
           // A plugin job its host vouched for: its App's job starts the task (send-frame.ts), never "Walnut (caller:external)".

@@ -61,7 +61,7 @@ describe('the program a request names', () => {
   })
 
   it('a reserved name is no program\'s: it would read as Walnut or the person', () => {
-    for (const name of ['Walnut', 'walnut-core', 'person', 'User', 'system', 'your user']) expect(programLabel(name), name).toBe('program')
+    for (const name of ['Walnut', 'walnut-core', 'person', 'User', 'system', 'your user', '_Walnut', '.walnut', 'Main', 'CEO']) expect(programLabel(name), name).toBe('program')
     expect(programLabel('team-runner')).toBe('team-runner')
     expect(programLabel(undefined)).toBe('script')
   })
