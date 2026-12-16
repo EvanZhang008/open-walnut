@@ -619,6 +619,17 @@ export class HostChannel {
   }
 }
 
+const UNDER_VITEST = !!(process.env.VITEST || process.env.VITEST_WORKER_ID)
+/**
+ * Under tests, each record's JSON kept at its append is checked against the record's JSON now, and a
+ * frame of a record changed since (a listener that wrote to it after the append) throws: the frame
+ * sends the kept JSON, the durable line's, never the changed object. Never on a server: the check
+ * makes the JSON again, the cost the kept JSON saves (record-text.ts).
+ */
+let checkKeptText = UNDER_VITEST
+/** Off for a test that measures the server's own work (rows-parts-loop.test.ts), or counts it. */
+export function _checkKeptRecordTextForTesting(on: boolean): void { checkKeptText = on }
+
 /**
  * A facts frame's JSON from the head of `recs`: at most `maxRecs` records and about `maxBytes` of
  * UTF-8, one record at least, each record's JSON made once; `n`: the records it holds.
@@ -631,7 +642,11 @@ export function factsFrameOf(recs: readonly FactRecord[], o: { replay?: boolean;
   let n = 0
   for (; n < recs.length && n < maxRecs; n++) {
     // The JSON the log made at the append when it has it (record-text.ts), else made now.
-    const text = recordText(recs[n]) ?? JSON.stringify(recs[n])
+    const kept = recordText(recs[n])
+    if (kept !== undefined && checkKeptText && JSON.stringify(recs[n]) !== kept) {
+      throw new Error(`facts frame: a ${recs[n].name} record (seq ${recs[n].seq}) was changed after its append, so its JSON kept then is not the record now`)
+    }
+    const text = kept ?? JSON.stringify(recs[n])
     const size = Buffer.byteLength(text)
     if (n > 0 && bytes + size > maxBytes) break
     texts.push(text)

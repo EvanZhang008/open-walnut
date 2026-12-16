@@ -193,6 +193,9 @@ function farSide(args: string[]): { child: ChildProcess; line(prefix: string, ms
 
 beforeAll(async () => {
   if (process.platform !== 'linux') return
+  // The server's own work only: the tests' check of each frame's kept JSON makes it again.
+  const { _checkKeptRecordTextForTesting } = await import('../../../src/core/session-channel/channel.js')
+  _checkKeptRecordTextForTesting(false)
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   process.env.WALNUT_ROLE = 'replica'

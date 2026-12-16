@@ -9,7 +9,7 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { FACT_FLUSH_MS, FACT_INLINE_CAP, FactLog, compactRecords, cutRowFields, type FactRecord } from '../../../src/core/session-channel/fact-log.js'
-import { factsFrameOf } from '../../../src/core/session-channel/channel.js'
+import { _checkKeptRecordTextForTesting, factsFrameOf } from '../../../src/core/session-channel/channel.js'
 import { recordText } from '../../../src/core/session-channel/record-text.js'
 
 let dir = ''
@@ -388,10 +388,19 @@ describe('the live facts frame takes the JSON the log made at the append (record
 
   it('makes the JSON again only of a record the log cut on disk', async () => {
     const recs = await durableBatch()
+    // As on a server: the tests' check of the kept JSON makes it again (channel.ts checkKeptText).
+    _checkKeptRecordTextForTesting(false)
     const stringify = vi.spyOn(JSON, 'stringify')
     try {
       factsFrameOf(recs, { sentAt: 7 })
       expect(stringify.mock.calls.filter(([v]) => recs.includes(v as FactRecord)).map(([v]) => (v as FactRecord).seq)).toEqual([3])
-    } finally { stringify.mockRestore() }
+    } finally { stringify.mockRestore(); _checkKeptRecordTextForTesting(true) }
+  })
+
+  it('under tests, a frame of a record changed after its append throws, naming its kind', async () => {
+    const recs = await durableBatch()
+    // A listener that writes to a record after the append: the kept JSON is no longer the record.
+    ;(recs[1]!.data as { result: string }).result = 'changed later'
+    expect(() => factsFrameOf(recs, { sentAt: 7 })).toThrow(/a session:result record \(seq 2\) was changed after its append/)
   })
 })
