@@ -243,10 +243,35 @@ test('cards mode on, Home at 1180 px with the Ask Walnut slot and three chats: t
   expect(Math.max(...chats), 'Home draws its three chat columns under the 280 px floor at 1180 px').toBeLessThan(280)
   const own = async () => Math.round((await panel.boundingBox())!.width)
   expect(Math.abs((await own()) - chats[0]!)).toBeLessThanOrEqual(2)
-  // What the window gives besides the three chats (the task panel, the slot, the dividers): fixed here.
-  const besides = 1180 - chats.reduce((a, b) => a + b, 0)
+  // The column's width once Home has laid out the window it was given (two frames, then the same reading twice).
+  const settled = async (): Promise<number> => {
+    let last = -1
+    for (let i = 0; i < 10; i++) {
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+      const now = await own()
+      if (now === last) return now
+      last = now
+    }
+    return last
+  }
+  // The window at which this chat's column is `px` wide. Home splits the window by shares, so the
+  // task panel grows with it and the column is not a fixed sum (2026-12-16 run: a window sized for
+  // 280 px gave 257). Found by measuring: a secant step on what each window gave.
+  const windowFor = async (px: number): Promise<number> => {
+    let w = Math.round(1180 + 4 * (px - chats[0]!))
+    let before: { w: number; o: number } | null = null
+    for (let i = 0; ; i++) {
+      await page.setViewportSize({ width: w, height: 800 })
+      const o = await settled()
+      if (Math.abs(o - px) <= 1 || i === 7) return w
+      const measured = before && before.o !== o ? (w - before.w) / (o - before.o) : 0
+      const slope = measured > 0 ? measured : 4
+      before = { w, o }
+      w = Math.min(2400, Math.max(800, Math.round(w + (px - o) * slope)))
+    }
+  }
   const column = async (px: number): Promise<number> => {
-    await page.setViewportSize({ width: Math.round(besides + 3 * px), height: 800 })
+    await windowFor(px)
     await expect.poll(async () => Math.abs((await own()) - px), { timeout: 10_000 }).toBeLessThanOrEqual(3)
     return own()
   }
@@ -259,19 +284,24 @@ test('cards mode on, Home at 1180 px with the Ask Walnut slot and three chats: t
     // No sideways scroll anywhere in the column.
     expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'the column does not scroll sideways').toBe(true)
   }
-  await check(`1180 px window, column ${columns[0]}`)
-  await shot(page, panel, `row-${columns[0]}-at-1180`, 160)
+  // The pictures take the whole column: its header, the row, the chat under it and the reply box.
+  await check(`1180 px window, column ${chats[0]}`)
+  await shot(page, panel, `row-${chats[0]}-at-1180`, 800)
   for (const px of [280, 252, 220, 187, 160]) {
     const w = await column(px)
     await page.waitForTimeout(200)
     await check(`column ${w}`)
-    await shot(page, panel, `row-${px}`, 160)
+    await shot(page, panel, `row-${px}`, 800)
   }
   // Every width a pixel at a time, across each level's edge: one level, held over frames (a level that
-  // changed what it measures would flip back and forth), never more shown at a narrower width.
+  // changed what it measures would flip back and forth), never more shown at a narrower width. The
+  // windows run between the ones measured for 290 and 150 px, in 140 steps: about a column pixel each.
   const seen: Array<{ px: number; fit: string }> = []
-  for (let px = 290; px >= 150; px--) {
-    await page.setViewportSize({ width: Math.round(besides + 3 * px), height: 800 })
+  const wide = await windowFor(290)
+  const narrow = await windowFor(150)
+  const steps = 140
+  for (let k = 0; k <= steps; k++) {
+    await page.setViewportSize({ width: Math.round(wide - (k * (wide - narrow)) / steps), height: 800 })
     const w = await own()
     const fits = await row.evaluate((el) => new Promise<string[]>((done) => {
       const out: string[] = []
