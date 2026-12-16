@@ -77,7 +77,7 @@ export class CronSupervisionController {
         sid, generation: 0, enabled: false, state: 'disabled', launch: null,
         process: null, attempts: [], retryAt: null, reason: null, updatedAt: this.now(),
       }, this.now()),
-      ...(stopRequestId ? { stopRequestId } : {}),
+      ...(stopRequestId ? { stopRequestId, stopRecordedAt: this.now() } : {}),
     }))
     if (record) this.deps.changed(record)
   }

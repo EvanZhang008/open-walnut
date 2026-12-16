@@ -518,7 +518,17 @@ export class RemoteSessionManager implements SessionManager {
       this._startRefused = startRunsNothing(result)
       if (result.reason === 'budget_paused' || result.errorKind === 'budget_paused') throw new BudgetPausedError()
       if (result.reason === 'budget_checking' || result.errorKind === 'budget_checking') throw new BudgetCheckingError()
-      if (result.reason === 'session_stopped') throw new SessionStopSupersededError('Session start was superseded by a stop request')
+      if (result.reason === 'session_stopped') {
+        // The host holds an older settled stop than this record's fence (one of ours it never took):
+        // adopted, the same start goes once more under it (session-stop.ts adoptHostFence). A refused
+        // start ran nothing on the host (the daemon answers before it spawns).
+        if (!opts.fenceAdopted) {
+          const { sessionStops } = await import('../core/sessions/session-stop.js')
+          const hostFence = await sessionStops.adoptFromRefusal(this.tmpId, opts.stopFence, result)
+          if (hostFence) return this.start({ ...opts, stopFence: hostFence, fenceAdopted: true })
+        }
+        throw new SessionStopSupersededError('Session start was superseded by a stop request')
+      }
       // Another process runs this session on the host (cli-owner-core.ts): typed,
       // so the queue parks the message with that cause instead of retrying it.
       // Not when the holder is this host's own daemon (Walnut's own CLI, which
@@ -1044,7 +1054,16 @@ export class RemoteSessionManager implements SessionManager {
       const reason = String(result.reason || result.error || '')
       if (reason === 'budget_paused') throw new BudgetPausedError()
       if (reason === 'budget_checking') throw new BudgetCheckingError()
-      if (reason === 'session_stopped') throw new SessionStopSupersededError('Session delivery was superseded by a stop request')
+      if (reason === 'session_stopped') {
+        // The host holds an older settled stop than this record's fence (one of ours it never took):
+        // adopted, the same line goes once more under it (session-stop.ts adoptHostFence).
+        if (opts && !opts.fenceAdopted) {
+          const { sessionStops } = await import('../core/sessions/session-stop.js')
+          const hostFence = await sessionStops.adoptFromRefusal(sid, opts.stopFence, result)
+          if (hostFence) return this.writeMessageNow(message, { ...opts, stopFence: hostFence, fenceAdopted: true }, seq)
+        }
+        throw new SessionStopSupersededError('Session delivery was superseded by a stop request')
+      }
       // Only the daemon's death verdict permits stop/resume. EAGAIN is an
       // intact, full pipe; not_found and identity refusals do not prove death.
       // Legacy partial-write verdicts are terminal because the CLI's stdin is

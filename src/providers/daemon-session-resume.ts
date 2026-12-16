@@ -106,7 +106,13 @@ export function createDaemonSessionResume<W extends { data: WsData }>(deps: Daem
         // line's first byte and after its newline, and its turn-start marker (the CLI never
         // echoes stdin, so without one the fire never shows in the chat) sits before that
         // newline. So no crash point leaves a line the CLI can run with no record of it.
-        await startSessionProcess({ cmd: 'start', sid, args, cwd: spawn.cwd, message: '', deferMessage: true, resume: true, mode: spawn.mode, origin: { home, task: taskId } }, undefined, current)
+        // The session's last starter stays its owner (daemon-session-owner.ts lastSpawnHomeOf) when it
+        // is a home of the asking Walnut: this daemon resumes it on that Walnut's behalf, never as a
+        // takeover by the asking home, or the server that judges it could not stop it any more
+        // (2026-12-16: a trigger resume named the Mac's home, and the host's own stops were refused).
+        // A last starter of another Walnut is never named for this Walnut's fire: the asker is.
+        const owner = spawn.home && walnutOfHome(spawn.home) === walnutOfHome(home) ? spawn.home : home
+        await startSessionProcess({ cmd: 'start', sid, args, cwd: spawn.cwd, message: '', deferMessage: true, resume: true, mode: spawn.mode, origin: { home: owner, task: taskId } }, undefined, current)
         const sent = await core.handleSendCommand(sid, text, uuid, [{ message: text, messageId }], { fromHost: true, bootWait: true })
         if (!('ok' in sent) || !sent.ok) {
           throw new Error('the fire did not go into the resumed session (' + String('reason' in sent ? sent.reason : (sent as { error?: string }).error) + ')')

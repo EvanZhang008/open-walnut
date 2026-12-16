@@ -81,6 +81,8 @@ export interface SessionHistory {
 
 export interface TransportStartOptions {
   stopFence?: string | null
+  /** The start goes again under the host's settled stop, adopted after its refusal (remote-session-manager.ts): once. */
+  fenceAdopted?: true
   /** Claude CLI arguments (e.g. ['-p', '--output-format', 'stream-json', ...]) */
   args: string[]
   /** Working directory for the Claude process */
@@ -176,6 +178,8 @@ export interface LineWriteOptions {
   uuid?: string
   markers?: Array<{ message: string; messageId: string }>
   stopFence?: string | null
+  /** The write goes again under the host's settled stop, adopted after its refusal (remote-session-manager.ts): once. */
+  fenceAdopted?: true
   onDispatch?: () => void
   /** The line may already be in the CLI: the daemon writes it only if it cannot tell what became of it. */
   dedupe?: boolean

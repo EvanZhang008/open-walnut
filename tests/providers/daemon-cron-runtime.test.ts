@@ -134,12 +134,19 @@ describe('daemon cron runtime with real transcript and durable state', () => {
     const stopId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
     const stopping = first.runtime.disable(sid, stopId)
     expect(first.runtime.deliveryAllowed(sid, null)).toBe(false)
+    expect(first.runtime.settledStopOf(sid)).toBeUndefined()
     await stopping
+    const recordedAt = now
+    expect(first.runtime.settledStopOf(sid)).toEqual({ id: stopId, at: recordedAt })
     await first.runtime.close()
     const second = await lab([session])
     expect(second.runtime.deliveryAllowed(sid, null)).toBe(false)
     expect(second.runtime.deliveryAllowed(sid, 'older-request')).toBe(false)
     expect(second.runtime.deliveryAllowed(sid, stopId)).toBe(true)
+    // When it was recorded, kept across the restart and later writes.
+    now += 5000
+    await second.runtime.tick()
+    expect(second.runtime.settledStopOf(sid)).toEqual({ id: stopId, at: recordedAt })
     await expect(second.runtime.enable(sid)).rejects.toThrow('superseded by a stop')
     await second.runtime.enable(sid, stopId)
     expect(second.runtime.deliveryAllowed(sid, null)).toBe(false)

@@ -179,6 +179,21 @@ export async function parkStalePending(maxAgeMs = MAX_PENDING_AGE_MS): Promise<Q
   return parked;
 }
 
+/** A parked row goes back in line under `stopFence` (a Retry, or a refusal that turned out wrong). */
+function backInLine(msg: QueuedMessage, stopFence: string | null | undefined): void {
+  if (stopFence) msg.stopFence = stopFence;
+  else delete msg.stopFence;
+  msg.status = 'pending';
+  // A Retry of a line Claude Code took and never answered gets its one resend again.
+  delete msg.unansweredResent;
+  if (!msg.lineUuid && !msg.userUuid) {
+    msg.lineUuid = randomUUID();
+    msg.lineTries = 0;
+    delete msg.lineAt;
+  }
+  leaveParked(msg);
+}
+
 /**
  * Put a parked row back in line. EXPLICIT HUMAN ACTION ONLY (the Retry
  * affordance). Returns true when a parked row was un-parked; false when the row
@@ -193,21 +208,40 @@ export async function unparkMessage(sessionId: string, messageId: string): Promi
   const ok = await mutateStore((s) => {
     const msg = s.queues[sessionId]?.find((m) => m.id === messageId);
     if (!msg || msg.status !== 'parked') return false;
-    if (stopFence) msg.stopFence = stopFence;
-    else delete msg.stopFence;
-    msg.status = 'pending';
-    // A Retry of a line Claude Code took and never answered gets its one resend again.
-    delete msg.unansweredResent;
-    if (!msg.lineUuid && !msg.userUuid) {
-      msg.lineUuid = randomUUID();
-      msg.lineTries = 0;
-      delete msg.lineAt;
-    }
-    leaveParked(msg);
+    backInLine(msg, stopFence);
     return true;
   });
   if (ok) log.session.info('parked message un-parked by user action', { sessionId, messageId });
   return ok;
+}
+
+/** How recently a row refused by a stop must have been parked to go back in line by itself (refenceRows). */
+export const REFUSED_REQUEUE_MS = 15 * 60_000;
+
+/**
+ * Every row of `sessionId` fenced by `from` is fenced by `to` now: the session's fence moved without
+ * a stop setting anything aside (session-stop.ts adoptHostFence: a failed stop of ours replaced by
+ * the host's own settled one), so its rows stay current. A row of them parked as refused by a stop
+ * (code session_stopped, which the clock never tries again: delivery-retry.ts NEEDS_A_PERSON_CODES)
+ * was refused by that disagreement alone, as it was sent after the stop it carries: one parked in
+ * the last REFUSED_REQUEUE_MS goes back in line. An older one stays parked for a person's Retry:
+ * its sender was told to send a new message and may have. Returns how many rows it moved and how
+ * many of them went back in line.
+ */
+export async function refenceRows(sessionId: string, from: string | null, to: string, nowMs = Date.now()): Promise<{ moved: number; requeued: number }> {
+  let moved = 0;
+  let requeued = 0;
+  await mutateStore((s) => {
+    for (const msg of s.queues[sessionId] ?? []) {
+      if ((msg.stopFence ?? null) !== from) continue;
+      const parkedMs = msg.parkedAt ? Date.parse(msg.parkedAt) : NaN;
+      if (msg.status === 'parked' && msg.parkedCode === 'session_stopped' && nowMs - parkedMs < REFUSED_REQUEUE_MS) { backInLine(msg, to); requeued++; }
+      else msg.stopFence = to;
+      moved++;
+    }
+    return moved > 0;
+  });
+  return { moved, requeued };
 }
 
 /** A row parked only for the agent to run on its host (`waitsFor`): the default of the waiting-row helpers. */

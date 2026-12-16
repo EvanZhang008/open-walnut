@@ -755,6 +755,7 @@ function buildGateHarness(): GateHarness {
     cronRuntime: () => ({
       get: (sid: string) => supervision.get(sid) ?? null,
       deliveryAllowed: (sid: string, fence: unknown) => !stopIds.has(sid) || stopIds.get(sid) === fence,
+      settledStopOf: (sid: string) => (stopIds.has(sid) ? { id: stopIds.get(sid)!, at: 0 } : undefined),
       disable: async (sid: string, stopId?: string) => { disables.push(sid); if (stopId) stopIds.set(sid, stopId) },
       // enable() takes the same per-sid gate, so a stop that called it from
       // inside the gate would deadlock. Nothing here may reach it.

@@ -24,10 +24,11 @@ function cronOf(o: { recorded?: string; pending?: string }) {
       const stoppedAt = sid === SID ? (o.pending ?? o.recorded) : undefined
       return !stoppedAt || stoppedAt === fence
     },
+    settledStopOf: (sid: string) => (sid === SID && !o.pending && o.recorded ? { id: o.recorded, at: 0 } : undefined),
   }
 }
 
-function rig(cron: ReturnType<typeof cronOf> | null, opts: { stopDuringStart?: boolean } = {}) {
+function rig(cron: ReturnType<typeof cronOf> | null, opts: { stopDuringStart?: boolean; askHome?: string; spawnHome?: string; otherWalnut?: string } = {}) {
   const started: Array<Record<string, unknown>> = []
   const sent: string[] = []
   const stopVersions = new Map<string, number>()
@@ -40,8 +41,8 @@ function rig(cron: ReturnType<typeof cronOf> | null, opts: { stopDuringStart?: b
     sessionStartGate: { run: (_sid: string, fn: () => Promise<unknown>) => fn() } as never,
     sessionStopVersions: stopVersions,
     isJournalSid: (sid: unknown): sid is string => typeof sid === 'string',
-    livedHere: () => true, journaledHome: () => HOME, walnutOfHome: (h: string) => h,
-    spawnRecordOf: () => ({ args: ['claude', '--resume', SID], cwd: os.tmpdir(), mode: 'default', home: HOME }),
+    livedHere: () => true, journaledHome: () => (opts.askHome ? 'walnut-1' : HOME), walnutOfHome: (h: string) => (h === opts.otherWalnut ? 'walnut-2' : opts.askHome ? 'walnut-1' : h),
+    spawnRecordOf: () => ({ args: ['claude', '--resume', SID], cwd: os.tmpdir(), mode: 'default', home: opts.spawnHome ?? HOME }),
     fireLineUuid: () => 'fire-uuid',
     startSessionProcess: async (cmd: Record<string, unknown>, _isCurrent?: () => boolean, canStart?: () => boolean) => {
       // A person's stop landing while the CLI starts (cmdStop bumps the session's stop version).
@@ -53,7 +54,7 @@ function rig(cron: ReturnType<typeof cronOf> | null, opts: { stopDuringStart?: b
     cmdStart: (() => undefined) as never, cmdSend: (() => undefined) as never, bridgeHearsSession: () => true,
     logMsg: (_level: string, msg: string) => { logs.push(msg) }, sendError: (() => undefined) as never,
   })
-  return { fire: () => resume.resumeForTrigger(HOME, SID, 'The watch fired.', 'qm-fire-1', 'task-1'), started, sent, logs }
+  return { fire: () => resume.resumeForTrigger(opts.askHome ?? HOME, SID, 'The watch fired.', 'qm-fire-1', 'task-1'), started, sent, logs }
 }
 
 describe('a trigger fire wakes a session its person stopped, on the host', () => {
@@ -85,6 +86,22 @@ describe('a trigger fire wakes a session its person stopped, on the host', () =>
     const out = await r.fire()
     expect(out.ok).toBe(false)
     expect(r.sent).toHaveLength(0)
+  })
+
+  // 2026-12-16 (task 4202e9c9): the leader on another machine asked this host to resume a session the
+  // host's own Walnut server started and judges; the resume named the leader's home as the starter, so
+  // every later stop from the host's server was refused (not_this_server) and its stops failed for hours.
+  it('INCIDENT SHAPE: a fire another home of the same Walnut asks for keeps the last starter as the owner', async () => {
+    const r = rig(cronOf({}), { askHome: '/leader/home', spawnHome: '/host/home' })
+    expect(await r.fire()).toEqual({ ok: true })
+    expect(r.started).toHaveLength(1)
+    expect(r.started[0].origin).toEqual({ home: '/host/home', task: 'task-1' })
+  })
+
+  it('a last starter of another Walnut is never named for this Walnut\'s fire', async () => {
+    const r = rig(cronOf({}), { askHome: '/leader/home', spawnHome: '/other/home', otherWalnut: '/other/home' })
+    expect(await r.fire()).toEqual({ ok: true })
+    expect(r.started[0].origin).toEqual({ home: '/leader/home', task: 'task-1' })
   })
 
   it('no host-originated start in the daemon asks the stop gate with no fence', () => {

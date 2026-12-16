@@ -173,7 +173,13 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
         if (error?.errorKind === 'home_handed_over') return error as Error & { errorKind?: string }
         throw error
       })
-    if (!result) return sendOk(ws, id, { ok: false, reason: 'session_stopped', error: 'start: a stop request superseded this start' })
+    if (!result) {
+      // Refused by the fence alone (no stop landed meanwhile): the settled stop it holds, for the
+      // server to adopt (daemon-session-commands.ts cmdSend, session-stop.ts adoptHostFence).
+      const byFence = (sessionStopVersions.get(sid) ?? 0) === stopVersion && !!cronRuntime() && !cronRuntime()!.deliveryAllowed(sid, cmd.stopFence)
+      const settled = byFence ? cronRuntime()!.settledStopOf(sid) : undefined
+      return sendOk(ws, id, { ok: false, reason: 'session_stopped', error: 'start: a stop request superseded this start', ...(settled ? { stoppedAt: settled.id, stoppedAtMs: settled.at, hostNowMs: Date.now() } : {}) })
+    }
     if (result instanceof Error && result.errorKind === 'home_handed_over') {
       const { code, reason, home, state, to } = result as Error & ReturnType<typeof homeHandedOverRefusal>
       return sendError(ws, id, result.message, { errorKind: result.errorKind, code, reason, home, state, ...(to ? { to } : {}) }, 'warn')

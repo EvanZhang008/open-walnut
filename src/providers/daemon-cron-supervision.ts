@@ -24,6 +24,8 @@ export interface CronSupervisionRecord {
   sid: string
   generation: number
   stopRequestId?: string
+  /** When `stopRequestId` was recorded here (this host's clock); absent on records from before 2026-12-16. */
+  stopRecordedAt?: number
   enabled: boolean
   state: CronSupervisionState
   launch: CronLaunchSpec | null

@@ -11,6 +11,7 @@ function isRecord(value: unknown, sid: string): value is CronSupervisionRecord {
   const r = value as CronSupervisionRecord
   if (r.sid !== sid || !Number.isSafeInteger(r.generation) || r.generation < 1
     || (r.stopRequestId !== undefined && (typeof r.stopRequestId !== 'string' || !SID.test(r.stopRequestId)))
+    || (r.stopRecordedAt !== undefined && !Number.isFinite(r.stopRecordedAt))
     || typeof r.enabled !== 'boolean' || !STATES.has(r.state)
     || !Array.isArray(r.attempts) || r.attempts.some((v) => !Number.isFinite(v))
     || !(r.retryAt === null || Number.isFinite(r.retryAt))

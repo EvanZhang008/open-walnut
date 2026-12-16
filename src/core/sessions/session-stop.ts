@@ -246,6 +246,56 @@ export class SessionStopCoordinator {
     })
   }
 
+  /**
+   * The session's host refused a delivery fenced by `sent` because it holds a settled stop of its
+   * own, `host` (its daemon's recorded stop id and when it was recorded, on this server's clock:
+   * daemon-cron-runtime.ts settledStopOf, adoptFromRefusal). When this record's own stop never took effect there (it
+   * failed or was withdrawn: the host never confirmed it) and was asked for after the host's stop,
+   * the host's stop is the last one that took effect: it becomes this record's confirmed stop, so
+   * the fence both sides read is one again, and whatever was sent under ours was sent after it.
+   * Never with no stop of ours (the host's could be a person's Stop this server never heard of,
+   * after rows it still holds), while one is pending, over one the host confirmed, when the host's
+   * stop is the newer, or when the fence moved since `sent`. 2026-12-16 (task 4202e9c9): three
+   * completion stops were refused by the host, each left a failed stop of a new id on the record,
+   * and every send after was refused for hours.
+   */
+  adoptHostFence(sid: string, sent: string | null, host: { id: string; atMs: number }): Promise<boolean> {
+    return this.serial(sid, async () => {
+      if (!host.id || !Number.isFinite(host.atMs)) return false
+      const current = await this.deps.get(sid)
+      const own = current?.stopRequest
+      if (!current || !own || own.id !== sent || own.id === host.id || own.state !== 'failed') return false
+      if (!(Date.parse(own.requestedAt) > host.atMs)) return false
+      // requestedAt stays ours: every reader orders stops by this server's own times
+      // (cloud-stop-fence.ts newerStop), and the host's stop took effect before it. It ties with
+      // the failed stop's: that stop's answer came back before this adoption could run.
+      const adopted: StopRequest = { id: host.id, requestedAt: own.requestedAt, state: 'confirmed' }
+      const updated = await this.deps.save(sid, { stopRequest: adopted })
+      this.deps.changed(updated)
+      // The rows sent under our failed stop follow the fence (nothing set them aside); the ones that
+      // disagreement refused go back in line, and the queue's next drain sends them.
+      const moved = await (await import('../session-queue-park.js')).refenceRows(sid, own.id, host.id).catch(() => null)
+      const { log } = await import('../../logging/index.js')
+      log.session.warn('session stop: the host holds an older settled stop than this record; adopted, the session takes messages again', {
+        sessionId: sid, stopRequestId: host.id, replaced: own.id, replacedError: own.error, rowsRefenced: moved?.moved ?? 0, rowsRequeued: moved?.requeued ?? 0,
+      })
+      return true
+    })
+  }
+
+  /**
+   * A host's session_stopped answer to a delivery fenced by `sent`: adopts the settled stop it names
+   * (adoptHostFence) and returns its id, so the caller sends once more under it; null when there is
+   * nothing to adopt (an older daemon names none, or a stop of ours stands). Never throws.
+   */
+  async adoptFromRefusal(sid: string, sent: string | null | undefined, reply: Record<string, unknown>): Promise<string | null> {
+    if (sent === undefined || typeof reply.stoppedAt !== 'string' || typeof reply.stoppedAtMs !== 'number' || typeof reply.hostNowMs !== 'number') return null
+    // The host's time on this server's clock: the gap between the clocks, read now, is added (the
+    // reply's trip only makes it later, so the rule only gets stricter).
+    const host = { id: reply.stoppedAt, atMs: reply.stoppedAtMs + (Date.now() - reply.hostNowMs) }
+    return (await this.adoptHostFence(sid, sent, host).catch(() => false)) ? host.id : null
+  }
+
   /** The wait ran out: a stop still pending (the same one) fails with its reason. */
   private fail(sid: string, id: string, tries: number): Promise<void> {
     return this.serial(sid, async () => {

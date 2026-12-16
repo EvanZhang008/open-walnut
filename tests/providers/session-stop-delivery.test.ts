@@ -154,3 +154,141 @@ describe('stop supersedes delayed delivery', () => {
     expect(transport.hasPipe).toBe(true)
   })
 })
+
+// 2026-12-16 (task 4202e9c9): the host refused three stops of ours (the session's last starter
+// was another home), each left a failed stop of a new id on the record, and the host still held
+// the stop it had confirmed the day before: every send was refused as superseded, for hours.
+describe('a host holding an older settled stop than the record', () => {
+  const HOST_STOP = '20000000-0000-4000-8000-0000000000aa'
+  const FAILED_STOP = '20000000-0000-4000-8000-0000000000bb'
+  const DAY_BEFORE = Date.now() - 24 * 3600_000
+  const OLDER = { id: HOST_STOP, atMs: DAY_BEFORE }
+  const OURS_AT = new Date(Date.now() - 3600_000).toISOString()
+
+  async function failedStop(at = new Date().toISOString()) {
+    const { updateSessionRecord } = await import('../../src/core/session-tracker.js')
+    await updateSessionRecord(SID, { stopRequest: { id: FAILED_STOP, requestedAt: at, state: 'failed', error: 'The host did not confirm the stop after 5 tries' } } as never)
+  }
+
+  function refusingOnce(hostAtMs = DAY_BEFORE) {
+    const sent: Array<Record<string, unknown>> = []
+    let refused = false
+    const send = vi.fn(async (command: string, payload: Record<string, unknown>) => {
+      if (command !== 'send') return { ok: true }
+      sent.push(payload)
+      if (!refused) { refused = true; return { ok: false, reason: 'session_stopped', stoppedAt: HOST_STOP, stoppedAtMs: hostAtMs, hostNowMs: Date.now() } }
+      return { ok: true }
+    })
+    const connection = { connected: true, send, hasCapability: (c: string) => c === 'cron-supervision-v1' }
+    vi.spyOn(daemonConnections, 'getConnectedDaemonConnection').mockReturnValue(connection as never)
+    const transport = new RemoteSessionManager(SID, HOST, { hostname: '127.0.0.1' })
+    Object.assign(transport, { conn: connection, _sid: SID, _hasPipe: true })
+    return { transport, send, sent }
+  }
+
+  it('INCIDENT SHAPE: a failed stop of ours gives way to the host\'s older one; the line goes, and the queued rows follow the fence', async () => {
+    await failedStop(OURS_AT)
+    const row = await enqueueMessage(SID, 'queued under the failed stop')
+    expect(row.stopFence).toBe(FAILED_STOP)
+    const { transport, sent } = refusingOnce()
+    await expect(transport.writeMessage('hello', { stopFence: FAILED_STOP })).resolves.toBe(true)
+    expect(sent.map((p) => p.stopFence)).toEqual([FAILED_STOP, HOST_STOP])
+    // Its time stays this server's own (stops are ordered by it: cloud-stop-fence.ts newerStop).
+    expect((await getSessionByClaudeId(SID))?.stopRequest).toMatchObject({ id: HOST_STOP, state: 'confirmed', requestedAt: OURS_AT })
+    expect(await sessionStops.fence(SID)).toBe(HOST_STOP)
+    resetCache()
+    expect((await getQueue(SID)).find((r) => r.id === row.id)?.stopFence).toBe(HOST_STOP)
+  })
+
+  it('a stop the host recorded after ours was asked for (a person\'s Stop it took while we never heard) stands', async () => {
+    await failedStop(new Date(Date.now() - 3600_000).toISOString())
+    const { transport, sent } = refusingOnce(Date.now() - 60_000)
+    await expect(transport.writeMessage('hello', { stopFence: FAILED_STOP })).rejects.toBeInstanceOf(SessionStopSupersededError)
+    expect(sent).toHaveLength(1)
+    expect((await getSessionByClaudeId(SID))?.stopRequest?.id).toBe(FAILED_STOP)
+  })
+
+  it('no stop of ours: the host\'s stop is never adopted (rows from before it must not run)', async () => {
+    const { transport, sent } = refusingOnce()
+    await expect(transport.writeMessage('hello', { stopFence: null })).rejects.toBeInstanceOf(SessionStopSupersededError)
+    expect(sent).toHaveLength(1)
+    expect((await getSessionByClaudeId(SID))?.stopRequest).toBeUndefined()
+  })
+
+  it('a stop the host confirmed stands: its refusal is not adopted', async () => {
+    const { updateSessionRecord } = await import('../../src/core/session-tracker.js')
+    await updateSessionRecord(SID, { stopRequest: { id: FAILED_STOP, requestedAt: new Date().toISOString(), state: 'confirmed' } } as never)
+    const { transport, sent } = refusingOnce()
+    await expect(transport.writeMessage('hello', { stopFence: FAILED_STOP })).rejects.toBeInstanceOf(SessionStopSupersededError)
+    expect(sent).toHaveLength(1)
+    expect((await getSessionByClaudeId(SID))?.stopRequest).toMatchObject({ id: FAILED_STOP, state: 'confirmed' })
+  })
+
+  it('an older daemon that names no stop, or no clock to compare by: refused as before', async () => {
+    await failedStop()
+    expect(await sessionStops.adoptFromRefusal(SID, FAILED_STOP, { ok: false, reason: 'session_stopped' })).toBeNull()
+    expect(await sessionStops.adoptFromRefusal(SID, FAILED_STOP, { ok: false, reason: 'session_stopped', stoppedAt: HOST_STOP })).toBeNull()
+    expect(await sessionStops.adoptFromRefusal(SID, FAILED_STOP, { ok: false, reason: 'session_stopped', stoppedAt: HOST_STOP, stoppedAtMs: DAY_BEFORE })).toBeNull()
+    expect((await getSessionByClaudeId(SID))?.stopRequest?.id).toBe(FAILED_STOP)
+  })
+
+  it('a row that disagreement refused before goes back in line under the adopted stop; one a Stop set aside stays', async () => {
+    const { parkMessages } = await import('../../src/core/session-queue-park.js')
+    const older = await enqueueMessage(SID, 'set aside by an older stop')
+    await failedStop()
+    const refused = await enqueueMessage(SID, 'refused under the failed stop')
+    await parkMessages([older], { reason: 'Stopped', code: 'session_stopped' })
+    await parkMessages([refused], { reason: 'Session delivery was superseded by a stop request', code: 'session_stopped' })
+    expect(await sessionStops.adoptHostFence(SID, FAILED_STOP, OLDER)).toBe(true)
+    resetCache()
+    const rows = await getQueue(SID)
+    expect(rows.find((r) => r.id === refused.id)).toMatchObject({ status: 'pending', stopFence: HOST_STOP })
+    expect(rows.find((r) => r.id === older.id)?.status).toBe('parked')
+    expect(rows.find((r) => r.id === older.id)?.stopFence).not.toBe(HOST_STOP)
+  })
+
+  it('a start refused for the same reason goes once more under the adopted stop, never a loop', async () => {
+    await failedStop()
+    const fences: unknown[] = []
+    const send = vi.fn(async (command: string, payload: Record<string, unknown>) => {
+      if (command !== 'start') return { ok: true }
+      fences.push(payload.stopFence)
+      return { ok: false, reason: 'session_stopped', stoppedAt: HOST_STOP, stoppedAtMs: DAY_BEFORE, hostNowMs: Date.now() }
+    })
+    const connection = { connected: true, send, hasCapability: (c: string) => c === 'cron-supervision-v1', onEvent: () => () => {} }
+    vi.spyOn(daemonConnections, 'getConnectedDaemonConnection').mockReturnValue(connection as never)
+    const transport = new RemoteSessionManager(SID, HOST, { hostname: '127.0.0.1' })
+    Object.assign(transport, { conn: connection })
+    vi.spyOn(transport as never, 'ensureConnected').mockResolvedValue(undefined as never)
+    await expect(transport.start({ args: [], cwd: '/tmp', message: 'hi', stopFence: FAILED_STOP } as never)).rejects.toBeInstanceOf(SessionStopSupersededError)
+    expect(fences).toEqual([FAILED_STOP, HOST_STOP])
+    expect((await getSessionByClaudeId(SID))?.stopRequest).toMatchObject({ id: HOST_STOP, state: 'confirmed' })
+  })
+
+  it('a host clock running behind is corrected for: a stop made after ours is not read as older', async () => {
+    await failedStop(new Date(Date.now() - 60_000).toISOString())
+    // The host made its stop 30 s ago by its clock, which runs 2 min behind this server's.
+    const hostNow = Date.now() - 120_000
+    const reply = { ok: false, reason: 'session_stopped', stoppedAt: HOST_STOP, stoppedAtMs: hostNow - 30_000, hostNowMs: hostNow }
+    expect(await sessionStops.adoptFromRefusal(SID, FAILED_STOP, reply)).toBeNull()
+    expect((await getSessionByClaudeId(SID))?.stopRequest?.id).toBe(FAILED_STOP)
+  })
+
+  it('a row refused long ago stays parked for a person\'s Retry (its sender was told to send again), under the adopted stop', async () => {
+    const { refenceRows } = await import('../../src/core/session-queue-park.js')
+    const { parkMessages } = await import('../../src/core/session-queue-park.js')
+    await failedStop()
+    const old = await enqueueMessage(SID, 'refused an hour ago')
+    await parkMessages([old], { reason: 'Session delivery was superseded by a stop request', code: 'session_stopped' })
+    expect(await refenceRows(SID, FAILED_STOP, HOST_STOP, Date.now() + 3600_000)).toEqual({ moved: 1, requeued: 0 })
+    resetCache()
+    expect((await getQueue(SID)).find((r) => r.id === old.id)).toMatchObject({ status: 'parked', stopFence: HOST_STOP })
+  })
+
+  it('a fence that moved since the send is not adopted over', async () => {
+    await failedStop()
+    expect(await sessionStops.adoptHostFence(SID, 'some-older-fence', OLDER)).toBe(false)
+    expect((await getSessionByClaudeId(SID))?.stopRequest?.id).toBe(FAILED_STOP)
+    expect(await sessionStops.adoptHostFence(SID, FAILED_STOP, OLDER)).toBe(true)
+  })
+})

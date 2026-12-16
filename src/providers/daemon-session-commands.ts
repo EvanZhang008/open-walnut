@@ -192,8 +192,12 @@ export function createDaemonSessionCommands<W extends object>(deps: DaemonSessio
     if (!sid) return sendError(ws, id, 'send: missing sid')
     const stopVersion = sessionStopVersions.get(sid) ?? 0
     return sessionStartGate.run(sid, () => {
-      if ((sessionStopVersions.get(sid) ?? 0) !== stopVersion || (cronRuntime() && !cronRuntime()!.deliveryAllowed(sid, cmd.stopFence))) {
-        return sendOk(ws, id, { ok: false, reason: 'session_stopped' })
+      if ((sessionStopVersions.get(sid) ?? 0) !== stopVersion) return sendOk(ws, id, { ok: false, reason: 'session_stopped' })
+      if (cronRuntime() && !cronRuntime()!.deliveryAllowed(sid, cmd.stopFence)) {
+        // The settled stop this daemon holds, so a server that never got its own later stop through
+        // can adopt it (stoppedAt; 2026-12-16: a refused stop left every send refused for hours).
+        const settled = cronRuntime()!.settledStopOf(sid)
+        return sendOk(ws, id, { ok: false, reason: 'session_stopped', ...(settled ? { stoppedAt: settled.id, stoppedAtMs: settled.at, hostNowMs: Date.now() } : {}) })
       }
       return sendSessionMessage(ws, id, cmd)
     })

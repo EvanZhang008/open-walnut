@@ -152,6 +152,18 @@ export async function createDaemonCronRuntime(options: CronRuntimeOptions) {
       const stoppedAt = pendingStops.get(sid) ?? store.get(sid)?.stopRequestId
       return !stoppedAt || stoppedAt === stopFence
     },
+    /**
+     * The stop this daemon holds for `sid` when it is settled here (recorded, none being applied),
+     * and when it was recorded (this host's clock; on a record from before that was kept, its last
+     * write, never earlier than the stop), for a refusal to name: a server whose own later stop never
+     * reached this daemon (refused, or failed) adopts it (session-stop.ts adoptHostFence). Undefined
+     * while a stop is being applied.
+     */
+    settledStopOf: (sid: string): { id: string; at: number } | undefined => {
+      if (pendingStops.has(sid)) return undefined
+      const rec = store.get(sid)
+      return rec?.stopRequestId ? { id: rec.stopRequestId, at: rec.stopRecordedAt ?? rec.updatedAt } : undefined
+    },
     disable: async (sid: string, stopRequestId?: string) => {
       if (stopRequestId) pendingStops.set(sid, stopRequestId)
       await controller.disable(sid, stopRequestId)
