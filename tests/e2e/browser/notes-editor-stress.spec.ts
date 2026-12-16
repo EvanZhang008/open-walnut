@@ -399,16 +399,21 @@ test.describe('Notes Editor Stress Tests', () => {
     const errors = trackConsoleErrors(page)
     const editor = await openNotesEditor(page)
 
-    // Click on the chat input to blur — NOT the notes header (that toggles collapse)
-    const blurTarget = page.locator('.chat-input-textarea')
+    // Focus moves to another text field on the page, Home's task search, so the editor blurs on
+    // each pass. Not Home's composer: isolateUiPrefs keeps Home's chat slot closed, as the shared
+    // fixture's prefs do, so with no session open Home has none (this waited out its 60 s on it).
+    const blurTarget = page.locator('.todo-search-bar').getByRole('textbox', { name: 'Search tasks' })
+    await expect(blurTarget).toBeVisible({ timeout: 5000 })
 
     for (let i = 0; i < 20; i++) {
       // Focus editor and type
       await editor.click()
+      await expect(editor).toBeFocused()
       await page.keyboard.type(`${i} `)
 
-      // Click outside editor to blur (page title area — doesn't collapse notes)
+      // Click outside the editor to blur it
       await blurTarget.click()
+      await expect(editor).not.toBeFocused()
     }
 
     // Wait for saves to settle
