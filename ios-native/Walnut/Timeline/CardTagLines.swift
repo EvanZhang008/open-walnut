@@ -58,6 +58,13 @@ enum CardTagLines {
         let open: Bool
     }
 
+    /// A line that starts as a card tag (the server's card-tag.ts `startsAsCardLine`): at most three
+    /// spaces in, then the tag's name.
+    static func startsAsCardLine(_ line: String) -> Bool {
+        let l = InternalLines.bare(line)
+        return InternalLines.test(cardLead, l) && InternalLines.test(cardStart, InternalLines.trimmedStart(l))
+    }
+
     /// The text as the screen shows it: never a card line. `streaming`: a last line that is
     /// so far the start of one stays out too.
     static func strip(_ text: String, streaming: Bool = false) -> String {

@@ -965,9 +965,10 @@ final class TimelineRowBuilder {
         } else {
             headCache = nil
         }
-        // What Walnut hides from the reply so far, under it as the saved reply will have it.
+        // What Walnut hides from the reply so far, under it as the saved reply will have it; a card
+        // line still being written is held back until it closes (liveHiddenLines).
         if showHiddenLines, !liveText.isEmpty {
-            rows += hiddenLinesRows(Self.hiddenLines(server: nil, raw: rawLive, shown: liveText),
+            rows += hiddenLinesRows(Self.liveHiddenLines(raw: rawLive, shown: liveText),
                                     namespace: TimelineScope.namespace(scope, "live"),
                                     expandedRowIDs: expandedRowIDs, width: width)
         }
@@ -1375,6 +1376,20 @@ final class TimelineRowBuilder {
     /// fold reads them (`hiddenLinesOf`, ported in HiddenLines).
     static func hiddenLines(of message: ChatMessage, listHidden: Bool) -> String {
         hiddenLines(server: message.hidden, raw: message.text, shown: TimelineTurnMarker.strip(message.text, listHidden: listHidden))
+    }
+
+    /// What Walnut hides from a reply still streaming in: its card line still being written held back
+    /// (CardLinesOut.withoutHeldCardLine), and only that: the hidden text's last line is held only
+    /// while it is the reply's own last line, still open. A whole card line with words after it shows.
+    static func liveHiddenLines(raw: String, shown: String) -> String {
+        let hidden = hiddenLines(server: nil, raw: raw, shown: shown)
+        let ns = raw as NSString
+        let cut = ns.range(of: "\n", options: [.literal, .backwards]).location
+        let open = (cut == NSNotFound ? raw : ns.substring(from: cut + 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let last = (hidden as NSString).range(of: "\n", options: [.literal, .backwards]).location
+        let hiddenLast = last == NSNotFound ? hidden : (hidden as NSString).substring(from: last + 1)
+        guard !open.isEmpty, hiddenLast.hasSuffix(open) || open.hasSuffix(hiddenLast) else { return hidden }
+        return CardLinesOut.withoutHeldCardLine(hidden)
     }
 
     static func hiddenLines(server: String?, raw: String, shown: String) -> String {

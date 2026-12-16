@@ -47,6 +47,29 @@ final class MessageAboutTagTests: XCTestCase {
         XCTAssertFalse(MessageAboutTag.read("Done.\n    <walnut-about tasks=\"mt-a-1\"/>").tagged)
     }
 
+    /// A tag written over several lines is read off the end as the one-line tag is (the server's
+    /// "is read off the end when written over several lines" case, 2026-12-15).
+    func testIsReadOffTheEndWhenWrittenOverSeveralLines() {
+        for tag in ["<walnut-about\n  tasks=\"mt-a-1,mt-b-2\"\n/>", "<walnut-about tasks=\"mt-a-1,mt-b-2\"\n/>",
+                    "<walnut-about\ntasks=\"mt-a-1,mt-b-2\"/>"] {
+            XCTAssertEqual(MessageAboutTag.read("Done.\n\n\(tag)"), .init(text: "Done.", ids: ["mt-a-1", "mt-b-2"], tagged: true), tag)
+            let acked = MessageAboutTag.read("Done.\n\(tag)\n<walnut-turn status=\"agent-ack\"/>")
+            XCTAssertTrue(acked.tagged, tag)
+            XCTAssertEqual(acked.text, "Done.\n<walnut-turn status=\"agent-ack\"/>", tag)
+            // In a code block: text.
+            let fenced = "Use this:\n```\n\(tag)\n```"
+            XCTAssertEqual(MessageAboutTag.read(fenced), .init(text: fenced, ids: [], tagged: false), tag)
+            // While it streams, held from its head on until it closes.
+            let whole = Array("Done.\n\(tag)".utf16)
+            for n in "Done.\n<w".utf16.count..<whole.count {
+                let soFar = String(decoding: whole[..<n], as: UTF16.self)
+                XCTAssertEqual(MessageAboutTag.strip(soFar, streaming: true), "Done.", "\(tag) at \(n)")
+            }
+        }
+        // A closed tag between the head and the close: no tag over lines.
+        XCTAssertFalse(MessageAboutTag.read("Done.\n<walnut-about\n<walnut-turn status=\"agent-ack\"/>\n/>").tagged)
+    }
+
     func testATagNamingNoTaskStillLeavesTheText() {
         XCTAssertEqual(MessageAboutTag.read("Done.\n<walnut-about tasks=\"\"/>"),
                        .init(text: "Done.", ids: [], tagged: true))

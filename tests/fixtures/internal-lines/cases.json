@@ -913,5 +913,22 @@
     "label": "version tags: a tag alone, then words on the next line",
     "text": "[v16908844]\nThe beds are dug.",
     "shown": "\nThe beds are dug."
+  },
+  {
+    "label": "streaming: a bare <walnut after the report goes with it",
+    "text": "Done.\nFOR_USER_STATE: working\n<walnut",
+    "streaming": true,
+    "shown": "Done."
+  },
+  {
+    "label": "streaming: a bare <walnut- after the report goes with it",
+    "text": "Done.\nFOR_USER_STATE: working\n<walnut-",
+    "streaming": true,
+    "shown": "Done."
+  },
+  {
+    "label": "finished: a bare <walnut- after the report goes with it",
+    "text": "Done.\nFOR_USER_STATE: working\n<walnut-",
+    "shown": "Done."
   }
 ]

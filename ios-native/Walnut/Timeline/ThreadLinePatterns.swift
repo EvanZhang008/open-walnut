@@ -30,7 +30,19 @@ enum ThreadLinePatterns {
     /// A line that is only an opening or closing tag of Walnut's (a wrapper), never a self-closing one.
     static let walnutWrapper = InternalLines.js(#"^\s{0,3}</?walnut-[a-z0-9-]+(?![A-Za-z0-9_])[^>]*[^/>]?>\s*\z"#, [.caseInsensitive])
     static let selfClosing = InternalLines.js(#"/>\s*\z"#)
+    /// A line that is only an opening or closing tag a session made up, its name with a hyphen as a
+    /// custom element's (`<thread-status>`, `</open-threads>`), never one of Walnut's own: around a
+    /// thread block it is a wrapper too (`InternalLines`), and around a kept list it goes with the list
+    /// (`ThreadListLines`).
+    static let madeUpWrapper = InternalLines.js(#"^\s{0,3}</?(?!walnut-)[a-z][a-z0-9]*(?:-[a-z0-9]+)+(?:\s[^<>]*)?>\s*\z"#, [.caseInsensitive])
     static let closingTag = InternalLines.js(#"^\s*</"#)
+    /// While a reply streams in, a line that is any tag's start as far as it has come (no `>` yet:
+    /// `<`, `</thread-sta`, `<garden-status class="x"`): it may still become a made-up wrapper.
+    static let tagStartSoFar = InternalLines.js(#"^\s{0,3}</?(?:[A-Za-z][A-Za-z0-9-]*(?:\s[^<>\n]*)?)?\r?\z"#)
+    /// While a reply streams in, a list item that may still become a title-first list line (a list
+    /// mark, then up to 61 characters with no sentence mark).
+    static let titleItemSoFar = InternalLines.js(#"^\s{0,3}(?:[-*+]|[0-9]+[.)])\s+(?:\*\*)?(?:[^\n\x{3002}\x{FF01}\x{FF1F}\x{FF1B}\x{FF0C}!?;,.]|\.(?!\s)){0,61}\z"#)
+    private static let tagNameAt = InternalLines.js(#"^\s*</?([A-Za-z][A-Za-z0-9-]*)"#)
     /// The heading sessions put over those lines ("Thread status:", "Open threads:", "Threads:", and the
     /// Chinese ones: "each thread's status", "threads that changed this turn").
     static let threadHeading = InternalLines.js(
@@ -57,6 +69,27 @@ enum ThreadLinePatterns {
         [.caseInsensitive])
     /// While a reply streams in, an id as far as it has come at the line's end ("title (th-3").
     static let idSoFarEnd = InternalLines.js(#"t(?:h(?:-[0-9a-f]{0,31})?)?\z"#)
+
+    /// A tag line's name, lower case, to pair it with its other end (the server's `wrapperName`).
+    static func wrapperName(_ line: String) -> String? {
+        guard let m = tagNameAt.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length)),
+              m.range(at: 1).location != NSNotFound else { return nil }
+        return (line as NSString).substring(with: m.range(at: 1)).lowercased()
+    }
+
+    /// For each closing tag line `isTag` takes, the index of the opening one of its name it closes
+    /// (the nearest still open), else -1; -1 for every other line (the server's `wrapperPairs`).
+    static func wrapperPairs(_ lines: [String], _ isTag: (Int) -> Bool) -> [Int] {
+        // Each open tag with its name, read once.
+        var open: [(at: Int, name: String?)] = []
+        return lines.indices.map { i in
+            guard isTag(i) else { return -1 }
+            let name = wrapperName(lines[i])
+            if !InternalLines.test(closingTag, lines[i]) { open.append((i, name)); return -1 }
+            guard let k = open.lastIndex(where: { $0.name == name }) else { return -1 }
+            return open.remove(at: k).at
+        }
+    }
 
     /// An opening wrapper tag of Walnut's, never its closing one or a self-closing tag.
     static func isWrapperOpen(_ line: String) -> Bool {

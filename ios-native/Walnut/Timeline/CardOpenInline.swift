@@ -67,6 +67,12 @@ enum CardOpenInline {
         return moved ? out.joined(separator: "\n") : text
     }
 
+    /// Whether `alone` moves an opening of this one line (the server's `openingsAlone(line).inline` not empty).
+    static func movesOpening(_ line: String) -> Bool {
+        let found = openingsIn(line)
+        return !found.isEmpty && pieces(line, found) != nil
+    }
+
     /// One line cut around its opening tags, or nil when it stays as it is (a tag alone, or code).
     private static func pieces(_ line: String, _ found: [Opening]) -> [String]? {
         let ns = line as NSString

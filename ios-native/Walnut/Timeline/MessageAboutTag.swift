@@ -37,6 +37,10 @@ enum MessageAboutTag {
     private static let fence = try! NSRegularExpression(pattern: #"^\s{0,3}(`{3,}|~{3,})(.*)\z"#)
     private static let idShape = try! NSRegularExpression(pattern: #"^[A-Za-z0-9][A-Za-z0-9_.:-]{2,80}\z"#)
     private static let idSeparator = try! NSRegularExpression(pattern: #"[\s,]+"#)
+    /// The start of the tag on a line of its own whose close comes on a later line.
+    private static let head = try! NSRegularExpression(pattern: #"^\s{0,3}<walnut-about(?:\s|\z)"#)
+    /// A line that ends a tag (`/>` at its end; JS `$` with no `m` flag is the end of the text).
+    private static let closeEnd = try! NSRegularExpression(pattern: #"/>\s*\z"#)
     // swiftlint:enable force_try
 
     /// The ids a tag lists: comma or space separated, each a task id's characters, in order, once.
@@ -57,7 +61,9 @@ enum MessageAboutTag {
         return Array(out.prefix(max))
     }
 
-    /// Read the tag off a message's text. Only within its last three non-blank lines.
+    /// Read the tag off a message's text. Only within its last three non-blank lines; a tag
+    /// written over several lines (`<walnut-about` alone, then `tasks="..."`, then `/>`) is
+    /// one of them, read and taken off as the one-line tag is.
     static func read(_ text: String?) -> Reading {
         let src = text ?? ""
         guard src.contains("<\(name)") else { return Reading(text: src, ids: [], tagged: false) }
@@ -70,18 +76,32 @@ enum MessageAboutTag {
             defer { i -= 1 }
             if trimmed(lines[i]).isEmpty { continue }
             seen += 1
-            guard outside[i], let list = capture(line, lines[i]) else { continue }
-            var rest = lines
-            rest.remove(at: i)
-            let joined = rest.joined(separator: "\n")
-            return Reading(text: String(joined.reversed().drop(while: \.isWhitespace).reversed()),
-                           ids: ids(list), tagged: true)
+            let from = start(lines, i)
+            let tag = from == i ? lines[i] : lines[from...i].map(trimmed).joined(separator: " ")
+            guard outside[from...i].allSatisfy({ $0 }), let list = capture(line, tag) else { continue }
+            let joined = (Array(lines[..<from]) + Array(lines[(i + 1)...])).joined(separator: "\n")
+            return Reading(text: InternalLines.trimmedEnd(joined), ids: ids(list), tagged: true)
         }
         return Reading(text: src, ids: [], tagged: false)
     }
 
+    /// Where a tag that ends on line `end` starts: `end` itself, or, for a tag written over
+    /// several lines, the line of its head, with no closed tag between.
+    private static func start(_ lines: [String], _ end: Int) -> Int {
+        let last = lines[end]
+        if !matches(closeEnd, last) || (matches(head, last) && last.contains("/>")) { return end }
+        var k = end - 1
+        while k >= Swift.max(0, end - spanMax) {
+            if lines[k].contains(">") { return end }
+            if matches(head, lines[k]) { return k }
+            k -= 1
+        }
+        return end
+    }
+
     /// The text as the screen shows it: never the tag line. While a message still
-    /// streams, a last line that is so far only the start of the tag is held back too.
+    /// streams, a last line that is so far only the start of the tag is held back too,
+    /// and so is a tag written over several lines that is not closed yet, from its head on.
     static func strip(_ text: String, streaming: Bool = false) -> String {
         let reading = read(text)
         if reading.tagged { return reading.text }
@@ -89,11 +109,27 @@ enum MessageAboutTag {
         // In UTF-16, as the server cuts: a Swift "\r\n" is one Character, which
         // `lastIndex(of: "\n")` would never find.
         let ns = text as NSString
-        let cut = ns.range(of: "\n", options: [.literal, .backwards]).location
-        let tail = trimmed(cut == NSNotFound ? text : ns.substring(from: cut + 1))
-        let head = "<\(name)"
-        guard tail.utf16.count >= 2, head.hasPrefix(tail) || tail.hasPrefix(head) else { return text }
-        return cut == NSNotFound ? "" : ns.substring(to: cut)
+        let found = ns.range(of: "\n", options: [.literal, .backwards]).location
+        let cut = found == NSNotFound ? -1 : found
+        let tail = trimmed(ns.substring(from: cut + 1))
+        let headText = "<\(name)"
+        if tail.utf16.count >= 2, headText.hasPrefix(tail) || tail.hasPrefix(headText) {
+            return cut < 0 ? "" : ns.substring(to: cut)
+        }
+        // Only the end is read: this runs on every delta of a reply.
+        if tail.contains(">") { return text }
+        var at = cut
+        var k = 0
+        while k < spanMax, at > 0 {
+            let before = ns.range(of: "\n", options: [.literal, .backwards], range: NSRange(location: 0, length: at)).location
+            let from = before == NSNotFound ? 0 : before + 1
+            let one = ns.substring(with: NSRange(location: from, length: at - from))
+            if one.contains(">") { break }
+            if matches(head, one) { return InternalLines.trimmedEnd(ns.substring(to: from)) }
+            at = from - 1
+            k += 1
+        }
+        return text
     }
 
     /// The ids a row is about: the server's, else its own line's (a row still fresh).
@@ -125,6 +161,9 @@ enum MessageAboutTag {
         }
         return out
     }
+
+    /// How many lines one tag written over several lines may take.
+    private static let spanMax = 6
 
     private static func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
 

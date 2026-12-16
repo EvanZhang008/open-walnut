@@ -72,35 +72,6 @@ enum InternalLines {
     private static let heldElsewhere = [TimelineTurnMarker.tag, TimelineTurnMarker.legacyTag]
     private static let aboutStart = "<\(MessageAboutTag.name)"
 
-    /// JavaScript's `\s` (and `trim()`'s whitespace): ICU's `\s` adds U+0085 and lacks U+FEFF.
-    private static let jsSpace = #"\t\n\x{000B}\f\r \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}"#
-    private static let jsSpaceSet: CharacterSet = {
-        var set = CharacterSet(charactersIn: "\t\n\u{0B}\u{0C}\r \u{A0}\u{1680}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}")
-        set.insert(charactersIn: "\u{2000}"..."\u{200A}")
-        return set
-    }()
-
-    /// A pattern as the server writes it, compiled with JavaScript's `\s` and `\S`.
-    static func js(_ pattern: String, _ options: NSRegularExpression.Options = []) -> NSRegularExpression {
-        var out = ""
-        var inClass = false
-        var escaped = false
-        for ch in pattern {
-            if escaped {
-                escaped = false
-                if ch == "s" { out += inClass ? jsSpace : "[\(jsSpace)]"; continue }
-                if ch == "S" { precondition(!inClass, "\\S inside a class"); out += "[^\(jsSpace)]"; continue }
-                out += "\\\(ch)"
-                continue
-            }
-            if ch == "\\" { escaped = true; continue }
-            if ch == "[" && !inClass { inClass = true } else if ch == "]" && inClass { inClass = false }
-            out.append(ch)
-        }
-        // swiftlint:disable:next force_try
-        return try! NSRegularExpression(pattern: out, options: options)
-    }
-
     /// True when the line is a thread's line of the status question (outside code: the caller
     /// tracks fences): a thread's id, then its state word, with at most a title and separators
     /// between them, or a short title, the id in brackets, a colon and the state; or a line of a
@@ -168,27 +139,29 @@ enum InternalLines {
     enum KeptBlockWrappers { case keep, drop }
 
     private static func stripReport(_ text: String, streaming: Bool, listHidden: Bool, wrappers: KeptBlockWrappers) -> String {
-        // With the list hidden, a last line that may still become a list line ("1", "- Thread") waits too.
-        guard has(text, "FOR_USER_") || has(text, "[v") || has(text, "th-")
-            || (streaming && (tailMayHold(text) || (listHidden && ThreadListLines.listLineSoFar(bare(lastLine(text)))))) else { return text }
-        var code: [Bool] = []
-        var open: String?
-        var out: [String] = []
-        for raw in lines(text) {
-            let line = bare(raw)
-            if case let (mark, rest)? = fenceParts(line) {
-                if open == nil { open = mark } else if let current = open, mark.first == current.first,
-                    mark.utf16.count >= current.utf16.count, trimmed(rest).isEmpty { open = nil }
-                code.append(true)
-                out.append(raw)
-                continue
+        // With the list hidden, while it streams in, a last line that is a tag as far as it has come
+        // (`<`, `</thread-sta`) is read as not there yet: it never shows, and the lines above it read as
+        // they will once it is whole. A tag typed inside code is code: it shows as it comes.
+        if listHidden && streaming {
+            let ns = text as NSString
+            let cut = ns.range(of: "\n", options: [.literal, .backwards]).location
+            let tail = cut == NSNotFound ? text : ns.substring(from: cut + 1)
+            if test(P.tagStartSoFar, tail), !(codeLines(lines(text)).last ?? false) {
+                return cut == NSNotFound ? "" : stripReport(ns.substring(to: cut + 1), streaming: streaming, listHidden: listHidden, wrappers: wrappers)
             }
-            let isCode = open != nil || test(indentedCode, line)
-            code.append(isCode)
-            out.append(isCode ? raw : replaceFirst(versionTag, in: raw, with: "$1"))
         }
-        let isField = { (i: Int) -> Bool in !code[i] && test(field, bare(out[i])) }
-        let blank = { (i: Int) -> Bool in trimmed(bare(out[i])).isEmpty }
+        // With the list hidden, a last line that may still become a list line ("1", "- Thread", "- Rain barrel") waits too.
+        let tail = bare(lastLine(text))
+        guard has(text, "FOR_USER_") || has(text, "[v") || has(text, "th-") || (wrappers == .drop && has(text, "</"))
+            || (streaming && (tailMayHold(text) || (listHidden && (ThreadListLines.listLineSoFar(tail) || test(P.titleItemSoFar, tail)))))
+        else { return text }
+        let all = lines(text)
+        let code = codeLines(all)
+        let out = all.indices.map { code[$0] ? all[$0] : replaceFirst(versionTag, in: all[$0], with: "$1") }
+        // Each line without its "\r", read once (every rule below reads them many times).
+        let bares = out.map(bare)
+        let isField = { (i: Int) -> Bool in !code[i] && test(field, bares[i]) }
+        let blank = { (i: Int) -> Bool in trimmed(bares[i]).isEmpty }
         // Nothing but blank lines once the version tags are cut (a reply that was only tags): nothing shows.
         guard let first = out.indices.first(where: { !blank($0) }) else { return "" }
         // A text that opens with the report: the answer to Walnut's own question, left whole.
@@ -198,7 +171,7 @@ enum InternalLines {
         var inThreadTag = [Bool](repeating: false, count: out.count)
         var closing: String?
         for i in out.indices {
-            let line = bare(out[i])
+            let line = bares[i]
             if closing == nil, !code[i], test(P.threadTagLine, line) {
                 let name = firstGroup(tagName, line) ?? ""
                 if !has(line, "</\(name)>") && !test(P.selfClosing, line) { closing = "</\(name)>" }
@@ -208,13 +181,13 @@ enum InternalLines {
                 if has(line, close) { closing = nil }
             }
         }
-        let strict = out.indices.map { !code[$0] && (inThreadTag[$0] || isThreadStatusLine(bare(out[$0]))) }
-        let item = out.indices.map { !code[$0] && test(threadItem, bare(out[$0])) }
+        let strict = out.indices.map { !code[$0] && (inThreadTag[$0] || isThreadStatusLine(bares[$0])) }
+        let item = out.indices.map { !code[$0] && test(threadItem, bares[$0]) }
         // While it streams in, the last line as far as it has come (its id, not yet its state).
         var end = last
         while end > first && blank(end) { end -= 1 }
-        let soFar = streaming && end >= 0 && end >= first && !code[end] && threadLineSoFar(bare(out[end]))
-        let indent = { (i: Int) -> Int in matchLength(leadingSpace, bare(out[i])) }
+        let soFar = streaming && end >= 0 && end >= first && !code[end] && threadLineSoFar(bares[end])
+        let indent = { (i: Int) -> Int in matchLength(leadingSpace, bares[i]) }
         let above = { (i: Int) -> Int in
             var j = i - 1
             while j >= 0 && blank(j) { j -= 1 }
@@ -225,7 +198,7 @@ enum InternalLines {
         let carriesField = { (i: Int) -> Bool in
             var j = above(i)
             while j >= 0 {
-                let l = bare(out[j])
+                let l = bares[j]
                 if isField(j) { return true }
                 if strict[j] || item[j] || (code[j] && !test(indentedCode, l)) || !test(continuation, l) { return false }
                 j = above(j)
@@ -238,14 +211,14 @@ enum InternalLines {
             if own == 0 { return false }
             var j = above(i)
             while j >= 0 {
-                if indent(j) < own { return isBlock(j) && test(listItem, bare(out[j])) }
+                if indent(j) < own { return isBlock(j) && test(listItem, bares[j]) }
                 j = above(j)
             }
             return false
         }
         let wrappedFrom = { (start: Int) -> Bool in
             (max(start, 0)..<out.count).contains { i in
-                let l = bare(out[i])
+                let l = bares[i]
                 // While it streams in, a tag still coming in may be such a tag.
                 return !code[i] && (inThreadTag[i] || isWrapper(l) || (streaming && i == end && tagComing(l)))
             }
@@ -262,7 +235,7 @@ enum InternalLines {
             var i = last
             while i >= first && i >= 0 {
                 defer { i -= 1 }
-                let line = bare(out[i])
+                let line = bares[i]
                 if trimmed(line).isEmpty { continue }
                 if inBlock(i) { start = i; threads = true; continue }
                 // A heading over thread lines below it is part of the block (the one at its top is added below).
@@ -285,9 +258,9 @@ enum InternalLines {
             // thread lines that have not come yet, or a tag of Walnut's that may wrap them, stays out
             // until they show what they are. So does the first item under a thread heading while its
             // title comes in before its id ("- title (").
-            let tail = end >= 0 && end >= first ? bare(out[end]) : ""
+            let tail = end >= 0 && end >= first ? bares[end] : ""
             let up = end >= 0 ? above(end) : -1
-            let underHeading = up >= 0 && up >= first && !code[up] && test(P.threadHeading, bare(out[up]))
+            let underHeading = up >= 0 && up >= first && !code[up] && test(P.threadHeading, bares[up])
                 && test(listItem, tail) && !test(P.threadID, tail) && tail.utf16.count <= 90
             if streaming, start < 0, end >= 0, end >= first, !code[end],
                soFar || test(P.threadHeading, tail) || headingSoFar(tail) || tagComing(tail) || P.isWrapperOpen(tail) || underHeading {
@@ -298,7 +271,7 @@ enum InternalLines {
             var top = false
             var k = above(start)
             while k >= 0 && k >= first {
-                let line = bare(out[k])
+                let line = bares[k]
                 if code[k] { break }
                 if isWrapper(line) { start = k; k = above(k); continue }
                 if !top && test(P.threadHeading, line) { start = k; top = true; heading = true; k = above(k); continue }
@@ -318,9 +291,12 @@ enum InternalLines {
         // The wrapper tag lines of a block that stays, when they go too (`wrappers` .drop).
         var wrapperGone = Set<Int>()
         if threads {
-            let words = out[..<start].map(bare).filter { !trimmed($0).isEmpty && !test(P.walnutTag, $0) }
+            // With the list hidden, a made-up wrapper over the block is no words either.
+            let words = out[..<start].map(bare).filter {
+                !trimmed($0).isEmpty && !test(P.walnutTag, $0) && !(listHidden && test(P.madeUpWrapper, $0))
+            }
             let lead = words.last ?? ""
-            let keptTags = (start..<out.count).map { bare(out[$0]) }.enumerated()
+            let keptTags = (start..<out.count).map { bares[$0] }.enumerated()
                 .filter { test(P.walnutTag, $0.element) && !inThreadTag[start + $0.offset] && !isWrapper($0.element) }.map { $0.element }
             let shown = (Array(out[..<start]) + keptTags).joined(separator: "\n")
             // The list is the answer itself: the whole reply, after one sentence outside a made-up tag, or after a lead-in.
@@ -328,32 +304,46 @@ enum InternalLines {
                 && (test(P.endsWithColon, lead) || test(P.leadIn, lead) || sentenceCount(words) <= 1))
             // The tail of a longer list: the list stays whole.
             let up = above(start)
-            let tailOfList = up >= 0 && !code[up] && test(listItem, bare(out[start])) && test(continuation, bare(out[up]))
+            let tailOfList = up >= 0 && !code[up] && test(listItem, bares[start]) && test(continuation, bares[up])
             // Proof in it the reply keeps nowhere else, or a line that waits on him.
-            let blockLines = (start..<out.count).map { bare(out[$0]) }
+            let blockLines = (start..<out.count).map { bares[$0] }
             let keeps = evidenceIn(blockLines).contains { !has(shown, $0) } || blockLines.contains(where: asksHim)
             // They stay then, and only the report's field lines after them go.
             // With `wrappers` .drop, the wrapper tag lines around them go too.
             if isTheAnswer || tailOfList || keeps {
                 if wrappers == .drop {
-                    for i in start..<out.count where !code[i] && !inThreadTag[i] && isWrapper(bare(out[i])) { wrapperGone.insert(i) }
+                    for i in start..<out.count where !code[i] && !inThreadTag[i] && isWrapper(bares[i]) { wrapperGone.insert(i) }
                 }
                 let fieldsOnly = reportStart(nil)
                 start = fieldsOnly.start
                 threads = fieldsOnly.threads
             }
         }
+        // With `wrappers` .drop, a pair of wrapper tag lines anywhere goes too: around a block with more
+        // words after it, which is no block of the end at all. So does a pair of tags a session made up
+        // around thread lines (`<thread-status>`). An opening line with no closing one stays.
+        if wrappers == .drop {
+            let inBlock = { (i: Int) -> Bool in !code[i] && (strict[i] || item[i] || ThreadListLines.isThreadListLine(bares[i])) }
+            let tagAt = { (i: Int) -> Bool in
+                let l = bares[i]
+                return i >= first && i <= last && !code[i] && !inThreadTag[i] && (isWrapper(l) || isMadeUpWrapper(l))
+            }
+            for (i, at) in P.wrapperPairs(out.map(bare), tagAt).enumerated() where at >= 0 {
+                if isWrapper(bares[i]) || (at + 1..<i).contains(where: inBlock) { wrapperGone.insert(at); wrapperGone.insert(i) }
+            }
+        }
         // From the Brief's field on, everything is the Brief, whatever came after it.
-        if let briefAt = out.indices.first(where: { $0 > first && isField($0) && test(briefField, bare(out[$0])) }),
+        if let briefAt = out.indices.first(where: { $0 > first && isField($0) && test(briefField, bares[$0]) }),
            briefAt > first, start < 0 || briefAt < start {
             start = briefAt
         }
         // Walnut's own self-closing tags after the report stay (the turn marker); a wrapper or a
         // thread's tag goes with the thread lines it holds. While it streams in, a tag still coming in
-        // after them waits until it shows whether it is one.
+        // after them waits until it shows whether it is one. A bare `<walnut-` (no name yet) is no tag
+        // anyone reads: it goes with the report.
         let keepTag = { (i: Int) -> Bool in
-            let l = bare(out[i])
-            return test(P.walnutTag, l) && (!threads || (!inThreadTag[i] && !isWrapper(l) && !(streaming && i == end && tagComing(l))))
+            let l = bares[i]
+            return test(P.walnutTag, l) && test(tagName, l) && (!threads || (!inThreadTag[i] && !isWrapper(l) && !(streaming && i == end && tagComing(l))))
         }
         // What shows before the report: a kept block's wrapper tag lines out first (`wrappers` .drop), so
         // the list rule below reads the lines he would read (their indexes in `out`: shownAt; nil when none went).
@@ -373,9 +363,19 @@ enum InternalLines {
         return joined == text ? text : replaceFirst(trailingSpace, in: joined, with: "")
     }
 
-    /// While a reply streams in, whether its last line that is not blank may still be held back
-    /// (cheap: the whole check runs only then).
-    private static func tailMayHold(_ text: String) -> Bool {
+    /// How much of a streaming reply's end the tail check reads (the server's `STREAMING_TAIL_WINDOW`).
+    static let streamingTailWindow = 4096
+    private static let wordCharacter = js(#"[A-Za-z0-9_]"#)
+
+    /// While a reply streams in, whether its last line that is not blank may still be held back (the
+    /// server's `streamingTailMayHold`). It runs on every delta, so it reads only the reply's end; the
+    /// whole text only when the window may not hold what a test needs: a last line longer than the
+    /// window, or a window with no ASCII word character.
+    private static func tailMayHold(_ whole: String) -> Bool {
+        let ns = whole as NSString
+        let end = ns.length > streamingTailWindow ? ns.substring(from: ns.length - streamingTailWindow) : whole
+        let short = (end as NSString).length < ns.length
+        let text = short && (!has(replaceFirst(trailingSpace, in: end, with: ""), "\n") || !test(wordCharacter, end)) ? whole : end
         let said = replaceFirst(trailingSpace, in: text, with: "")
         let tail = lines(said).last ?? ""
         return test(streamingTail, text) || test(streamingHeadingEnd, text) || threadLineSoFar(tail)
@@ -413,6 +413,23 @@ enum InternalLines {
 
     /// A wrapper tag line of Walnut's (opening or closing, never self-closing).
     private static func isWrapper(_ line: String) -> Bool { test(P.walnutWrapper, line) && !test(P.selfClosing, line) }
+    /// A wrapper tag line a session made up (`<thread-status>`), never self-closing.
+    private static func isMadeUpWrapper(_ line: String) -> Bool { test(P.madeUpWrapper, line) && !test(P.selfClosing, line) }
+
+    /// Which lines are code, by index (the server's `codeLinesOf`): a fence line, a line inside a fence
+    /// (it closes on a fence of its mark, at least as long, with no info string), or an indented line.
+    static func codeLines(_ all: [String]) -> [Bool] {
+        var open: String?
+        return all.map { raw in
+            let line = bare(raw)
+            if case let (mark, rest)? = fenceParts(line) {
+                if open == nil { open = mark } else if let current = open, mark.first == current.first,
+                    mark.utf16.count >= current.utf16.count, trimmed(rest).isEmpty { open = nil }
+                return true
+            }
+            return open != nil || test(indentedCode, line)
+        }
+    }
 
     /// The URLs and paths in some lines, without the sentence mark a line may end them with.
     private static func evidenceIn(_ lines: [String]) -> [String] {
@@ -430,48 +447,11 @@ enum InternalLines {
         return (ns.substring(with: m.range(at: 1)), ns.substring(with: m.range(at: 2)))
     }
 
-    /// `split('\n')`: on U+000A alone, never on the "\r\n" grapheme Swift sees as one character.
-    static func lines(_ s: String) -> [String] {
-        let ns = s as NSString
-        var parts: [String] = []
-        var from = 0
-        for i in 0..<ns.length where ns.character(at: i) == 10 {
-            parts.append(ns.substring(with: NSRange(location: from, length: i - from)))
-            from = i + 1
-        }
-        parts.append(ns.substring(from: from))
-        return parts
-    }
-
     /// The text after its last "\n" (`slice(lastIndexOf('\n') + 1)`), without splitting the rest.
     private static func lastLine(_ s: String) -> String {
         let ns = s as NSString
         let at = ns.range(of: "\n", options: [.literal, .backwards]).location
         return at == NSNotFound ? s : ns.substring(from: at + 1)
-    }
-
-    /// The line without one "\r" at its end.
-    static func bare(_ l: String) -> String {
-        let ns = l as NSString
-        return ns.length > 0 && ns.character(at: ns.length - 1) == 13 ? ns.substring(to: ns.length - 1) : l
-    }
-
-    /// `includes`: UTF-16 units, as the server compares; an empty part is in every text, as there
-    /// (NSString finds no range for it).
-    static func has(_ s: String, _ part: String) -> Bool {
-        part.isEmpty || (s as NSString).range(of: part, options: .literal).location != NSNotFound
-    }
-
-    /// JS `trim()`: JavaScript's whitespace and line ends at both sides.
-    static func trimmed(_ s: String) -> String { s.trimmingCharacters(in: jsSpaceSet) }
-
-    static func test(_ re: NSRegularExpression, _ s: String) -> Bool {
-        re.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil
-    }
-
-    /// The length (UTF-16, as the server's string indexes) of the match at the start, 0 for none.
-    static func matchLength(_ re: NSRegularExpression, _ s: String) -> Int {
-        re.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length))?.range.length ?? 0
     }
 
     /// The first capture group of the first match.
