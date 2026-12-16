@@ -140,3 +140,34 @@ describe('the rule holds only while the stream is in force (review round 2, L5)'
     expect(answersFromRows([q], rows, UNTIL).size).toBe(0)
   })
 })
+
+describe('a reply whose lines name other threads is no one\'s whole answer while the reply is the card (2026-12-16)', () => {
+  const q = his('tm-1', 'Does the compost need water in a dry spell?', 0)
+  const x1 = (open: boolean) => j(...(open ? [cardOpenLine(A)] : []), 'The seed order is in.', cardTagLine(A))
+  const x2 = (open: boolean) => j(...(open ? [cardOpenLine(X)] : []), 'The fence posts are set a third deep.', cardTagLine(X))
+
+  it.each([
+    { name: 'plain lines, one row, stream on', open: false, rows: 1, stream: true },
+    { name: 'plain lines, two rows, stream on', open: false, rows: 2, stream: true },
+    { name: 'opening lines, two rows, stream off', open: true, rows: 2, stream: false },
+    { name: 'plain lines, one row, stream off', open: false, rows: 1, stream: false },
+  ])('$name: his message on another thread gets nothing', ({ open, rows: n, stream }) => {
+    setCardStream(stream)
+    const rows = n === 1
+      ? [row('user', q.text, 0), row('assistant', j(x1(open), x2(open)), 1)]
+      : [row('user', q.text, 0), row('assistant', x1(open), 1), row('assistant', x2(open), 2)]
+    expect(answerOfRow(rows, rows.length - 1)).toBeNull()
+    expect(answersFromRows([q], rows, UNTIL).size).toBe(0)
+  })
+
+  it('a reply with no line at all is read whole, as before', () => {
+    const rows = [row('user', q.text, 0), row('assistant', 'Yes, once a week.', 1)]
+    expect(answersFromRows([q], rows, UNTIL).get('tm-1')).toMatchObject({ text: 'Yes, once a week.' })
+  })
+
+  it('the reply as the card off: lines are status lines, the reply is read whole, as before', () => {
+    switches(true, false)
+    const rows = [row('user', q.text, 0), row('assistant', j(x1(false), x2(false)), 1)]
+    expect(answersFromRows([q], rows, UNTIL).get('tm-1')?.text).toContain('The fence posts are set a third deep.')
+  })
+})

@@ -8,6 +8,7 @@ import { hasWordsBeyondControl } from '../../lib/walnut-control-text.js';
 import { lastWordRow, spanEndsInAnswer } from '../../lib/turn-end-marker.js';
 import { readCardTags } from '../../lib/card-tag.js';
 import { cardStreamNow } from './card-stream-switch.js';
+import { replyIsCardNow } from './reply-is-card-switch.js';
 import { isEngineRow } from '../sessions/engine-error-row.js';
 import { readAboutTag, stripAboutTag } from './message-about.js';
 import { answerMayAttach } from './thread-answer-off.js';
@@ -81,13 +82,34 @@ const infoLine = (r: AnswerRow): boolean => lastWordRow([r], -1, 1, asTurnRow) <
  * for the switch.
  */
 export function turnOpensCards(rows: readonly AnswerRow[], at: number): boolean {
-  if (!cardStreamNow()) return false;
+  return cardStreamNow() && turnLinesHold(rows, at, (r) => !!r.opens?.length);
+}
+
+/**
+ * Whether the turn of reply row `at` holds a card line that names a thread (an opening line, a state
+ * or merge line, read or not), threads_reply_is_card in force (reply-is-card-switch.ts replyIsCardNow):
+ * then every word of the turn above or inside a line is that line's part, filed on the thread it names
+ * (reply-part-answers.ts), and the reply is no one's whole answer. 2026-12-16, a lead's own threads:
+ * his message on Y waited, the next reply held parts for X1 and X2 only, and the words of a reply row
+ * were filed under his message on Y (plain lines, or opening lines while the stream read off). A line
+ * that names no thread (`unnamed`: "none", a placeholder) is no thread's part. Pure but for the switch.
+ */
+export function turnNamesThreads(rows: readonly AnswerRow[], at: number): boolean {
+  return replyIsCardNow() && turnLinesHold(rows, at, (r) => r.cards.length > 0 || !!r.opens?.length || r.unread.length > 0);
+}
+
+/**
+ * The walk both rules share: any row of the node's words in the turn of reply row `at`, up to `at`,
+ * back to where the turn started (startsTurn), over his messages that came in while it worked and over
+ * a tool call, whose lines Walnut took out (`hidden`), read by the one reader, `hit`. An engine's error
+ * line ends a turn too; an info line is passed over. Pure.
+ */
+function turnLinesHold(rows: readonly AnswerRow[], at: number, hit: (read: ReturnType<typeof readCardTags>) => boolean): boolean {
   for (let k = at; k >= 0; k--) {
     const row = rows[k];
     if (infoLine(row)) continue;
     if (isEngineRow(row) && k < at) return false;
-    // The lines Walnut took out of each row, read by the one reader: an opening line among them (lib/card-pairs.ts).
-    if (row.role === 'assistant' && readCardTags(row.hidden).opens?.length) return true;
+    if (row.role === 'assistant' && row.hidden && hit(readCardTags(row.hidden))) return true;
     if (startsTurn(rows, k)) return false;
   }
   return false;
@@ -95,12 +117,15 @@ export function turnOpensCards(rows: readonly AnswerRow[], at: number): boolean 
 
 /**
  * The node's words in reply row `at` as an answer kept on his message (its tasks line read off as
- * `about`); none when its turn opened its threads' words (turnOpensCards): the lines' own parts are
- * their answers. The one way a reply row becomes an answer (tests/core/org/whole-reply-readers-guard.test.ts). Pure.
+ * `about`); none when its turn opened its threads' words (turnOpensCards) or, with the reply as the
+ * card, named a thread in any line (turnNamesThreads): the lines' own parts are their answers, each on
+ * its own thread, never under his message on a thread no line named. The one way a reply row becomes
+ * an answer (tests/core/org/whole-reply-readers-guard.test.ts), for the chat's read (thread-answers.ts)
+ * and the answered check (thread-answered-check.ts) alike. Pure but for the switches.
  */
 export function answerOfRow(rows: readonly AnswerRow[], at: number): ThreadAnswer | null {
   const row = rows[at];
-  if (turnOpensCards(rows, at)) return null;
+  if (turnOpensCards(rows, at) || turnNamesThreads(rows, at)) return null;
   const about = row.about?.length ? row.about : readAboutTag(row.text).ids;
   return { text: row.text, at: row.timestamp, ...(about.length ? { about: [...about] } : {}), ...(row.msgId ? { msgId: row.msgId } : {}) };
 }
