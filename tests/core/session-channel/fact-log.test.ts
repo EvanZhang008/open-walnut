@@ -9,6 +9,8 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { FACT_FLUSH_MS, FACT_INLINE_CAP, FactLog, compactRecords, cutRowFields, type FactRecord } from '../../../src/core/session-channel/fact-log.js'
+import { factsFrameOf } from '../../../src/core/session-channel/channel.js'
+import { recordText } from '../../../src/core/session-channel/record-text.js'
 
 let dir = ''
 beforeEach(async () => { dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'fact-log-')) })
@@ -357,4 +359,39 @@ describe('size while the leader is away', () => {
     console.log(`fact log after 24h x 10 busy sessions: ${(size / 1024 / 1024).toFixed(1)} MB, ${kept.length} records`)
     await log.close()
   }, 300_000)
+})
+
+describe('the live facts frame takes the JSON the log made at the append (record-text.ts)', () => {
+  /** Three records durable together: Chinese text, characters JSON escapes, and one over the inline cap (cut on disk). Made up. */
+  async function durableBatch(): Promise<FactRecord[]> {
+    const log = await open({ inlineCap: 64 })
+    const heard: FactRecord[] = []
+    log.onDurable((r) => heard.push(...r))
+    // Test data: U+4EFB U+52A1 U+8BA1 U+5212 (Chinese words), as escapes.
+    log.append('s1', 'session:user-line', { text: '\u4efb\u52a1 \u8ba1\u5212 done' })
+    // A quote, a backslash, a newline, a tab, U+2028, a control character and a surrogate pair (U+1F600).
+    log.append('s1', 'session:result', { result: 'say "hi"\\ then\n\tgo \u2028 \u0001 \ud83d\ude00' })
+    log.append('s1', 'session:tool-result', { content: 'x'.repeat(200) })
+    await log.flush()
+    await log.close()
+    return heard
+  }
+
+  it('makes the same frame, byte for byte, as making each record\'s JSON again', async () => {
+    const recs = await durableBatch()
+    expect(recs).toHaveLength(3)
+    const made = `{"ch":"sf","op":"facts","recs":[${recs.map((r) => JSON.stringify(r)).join(',')}],"sentAt":7}`
+    expect(Buffer.from(factsFrameOf(recs, { sentAt: 7 }).text).equals(Buffer.from(made))).toBe(true)
+    // The cut one keeps no text: its live record is whole, its line cut.
+    expect(recs.map((r) => recordText(r) !== undefined)).toEqual([true, true, false])
+  })
+
+  it('makes the JSON again only of a record the log cut on disk', async () => {
+    const recs = await durableBatch()
+    const stringify = vi.spyOn(JSON, 'stringify')
+    try {
+      factsFrameOf(recs, { sentAt: 7 })
+      expect(stringify.mock.calls.filter(([v]) => recs.includes(v as FactRecord)).map(([v]) => (v as FactRecord).seq)).toEqual([3])
+    } finally { stringify.mockRestore() }
+  })
 })

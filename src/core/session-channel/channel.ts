@@ -72,6 +72,7 @@ import type { FactLog, FactRecord } from './fact-log.js'
 import { FlowMerger } from './flow-merge.js'
 import { noteDroppedRecords } from './dropped-records.js'
 import { hostLean, leaderLean, noteLeanRebuildFailed, sampleRecordSizes, type LeanRecordRebuild, type LeanRecordRules, type LeanRecordShaper } from './lean-records.js'
+import { recordText } from './record-text.js'
 import { startLoopBudget } from './start-budget.js'
 import type { SessionRecord } from '../types.js'
 import { comparePermit, permitOfResume, type PermitPair } from './permit-pair.js'
@@ -629,7 +630,8 @@ export function factsFrameOf(recs: readonly FactRecord[], o: { replay?: boolean;
   let bytes = 0
   let n = 0
   for (; n < recs.length && n < maxRecs; n++) {
-    const text = JSON.stringify(recs[n])
+    // The JSON the log made at the append when it has it (record-text.ts), else made now.
+    const text = recordText(recs[n]) ?? JSON.stringify(recs[n])
     const size = Buffer.byteLength(text)
     if (n > 0 && bytes + size > maxBytes) break
     texts.push(text)

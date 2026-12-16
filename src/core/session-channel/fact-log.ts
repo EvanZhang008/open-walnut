@@ -59,6 +59,7 @@ import crypto from 'node:crypto'
 import { SNAPSHOT_FACTS, TURN_END_FACT, TURN_SUMMARY_FACTS } from './event-classes.js'
 import { comparePermit, isPermitPair, type PermitPair } from './permit-pair.js'
 import { startLoopBudget } from './start-budget.js'
+import { keepRecordText } from './record-text.js'
 
 export interface FactRef { epoch?: string; v?: number; bytes: number }
 
@@ -307,7 +308,10 @@ export class FactLog {
     }
     const disk: FactRecord = opts.line && typeof opts.src === 'number' && Number.isSafeInteger(opts.src) && opts.src > opts.line.v
       ? { ...capRecord(full, this.o.inlineCap), src: opts.src } : capRecord(full, this.o.inlineCap)
-    const line = JSON.stringify(disk) + '\n'
+    const json = JSON.stringify(disk)
+    const line = json + '\n'
+    // The record the live send gets is the one written: its frame takes this JSON (record-text.ts).
+    if (disk === full) keepRecordText(full, json)
     // Taken once the line is made: a fact that does not serialize takes no seq, so keptHead (and
     // a hello) never names a record that never comes.
     this.nextSeq = seq + 1
