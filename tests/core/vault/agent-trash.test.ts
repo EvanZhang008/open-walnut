@@ -31,7 +31,12 @@ const input = (item: string, extra: Record<string, unknown> = {}) => ({ item, pu
 
 let n = 0
 async function make(extra: Record<string, unknown> = {}): Promise<string> {
-  return (await createItems([{ type: 'login', title: `Example ${++n}`, username: 'pat@example.test', password: 'fake-pass', urls: ['https://example.test'], ...extra }]))[0].id
+  return (await makeMany(1, extra))[0]
+}
+/** Many items in one vault write: a brake test needs TRASH_MAX of them, and one write each doubled its disk writes (each one synced to disk). */
+async function makeMany(count: number, extra: Record<string, unknown> = {}): Promise<string[]> {
+  const inputs = Array.from({ length: count }, () => ({ type: 'login' as const, title: `Example ${++n}`, username: 'pat@example.test', password: 'fake-pass', urls: ['https://example.test'], ...extra }))
+  return (await createItems(inputs)).map((it) => it.id)
 }
 
 beforeAll(async () => {
@@ -141,8 +146,7 @@ describe('password_trash', () => {
   })
 
   it('calls at once cannot pass the brake together', async () => {
-    const ids: string[] = []
-    for (let i = 0; i < TRASH_MAX + 5; i++) ids.push(await make())
+    const ids = await makeMany(TRASH_MAX + 5)
     const out = await Promise.allSettled(ids.map((id) => agentTrash(input(id), deps)))
     expect(out.filter((o) => o.status === 'fulfilled')).toHaveLength(TRASH_MAX)
   })
@@ -160,9 +164,13 @@ describe('password_trash', () => {
   })
 
   it('a task moves at most TRASH_MAX items in ten minutes', async () => {
-    const ids: string[] = []
-    for (let i = 0; i <= TRASH_MAX; i++) ids.push(await make())
-    for (const id of ids.slice(0, TRASH_MAX)) await agentTrash(input(id), deps)
+    const ids = await makeMany(TRASH_MAX + 1)
+    // Each move under the brake must go through; a refusal shows its code and words in the failure,
+    // so a run that fails names its cause (the gate keeps only the test's name).
+    for (const [i, id] of ids.slice(0, TRASH_MAX).entries()) {
+      const out = await agentTrash(input(id), deps).catch((e: { code?: string; message?: string }) => ({ status: 'refused', code: e.code, message: e.message }))
+      expect(out, `move ${i + 1} of ${TRASH_MAX}`).toMatchObject({ status: 'trashed' })
+    }
     await expect(agentTrash(input(ids[TRASH_MAX]), deps)).rejects.toMatchObject({ code: 'agent_rate' })
     expect((await getItem(ids[TRASH_MAX])).trashedAt).toBeFalsy()
   })
