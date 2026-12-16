@@ -80,16 +80,19 @@ function world(seed: number, sessions = 40, rows = 20) {
   }
 }
 
-interface Run { chars: number; frames: number; applied: AppliedFact[]; closed: string[]; resumes: string[][]; facts: string[] }
-const newRun = (): Run => ({ chars: 0, frames: 0, applied: [], closed: [], resumes: [], facts: [] })
+interface Run { chars: number; frames: number; applied: AppliedFact[]; closed: string[]; resumes: string[][]; facts: string[]; flushes: number }
+const newRun = (): Run => ({ chars: 0, frames: 0, applied: [], closed: [], resumes: [], facts: [], flushes: 0 })
 
 interface Host { log: FactLog; host: HostChannel; hostId: string }
 
-/** A host of its own id (what a leader remembers of a host's failed lean records is by host): `leanRules` plays a host of another build. */
-async function hostOf(hostId: string, leanRules?: LeanRecordRules): Promise<Host> {
+/**
+ * A host of its own id (what a leader remembers of a host's failed lean records is by host): `leanRules` plays a host of another build.
+ * `compactBytes`: the log's compaction size (FactLog's own default when not given).
+ */
+async function hostOf(hostId: string, leanRules?: LeanRecordRules, compactBytes?: number): Promise<Host> {
   const d = path.join(dir, hostId)
   await fsp.mkdir(d, { recursive: true })
-  const log = await FactLog.open({ dir: d, walnutId: 'w1', flushMs: 1, durable: false })
+  const log = await FactLog.open({ dir: d, walnutId: 'w1', flushMs: 1, durable: false, ...(compactBytes ? { compactBytes } : {}) })
   const own: SessionRecord[] = []
   return { log, hostId, host: new HostChannel({ log, walnutId: 'w1', hostId, ownRows: async () => own, leanRules }) }
 }
@@ -141,27 +144,41 @@ const LEAN_BLOCK = /"lean(Fields)?":(\{|\d)/
 /**
  * 1,000 updates (2,000 records) of world(7). `drops`: the link is cut at that many random points
  * (some right after a flush, frames in flight) and a new one resumes from the leader's cursor.
+ * `flushEvery`: updates between two flushes of the log (default 3, as a host's 50 ms flush gathers them).
+ * `compactBytes`: the log's compaction size; a compaction stands a session's newest `live` and snapshot
+ * record for the earlier ones it has not confirmed (fact-log.ts), so a read-back after a drop sends
+ * fewer records than went live. `settle`: after each flush but a drop's, the leader applies up to the
+ * log's head before the next update (each batch goes live, not read back after the next drop).
  */
-async function drive(hostId: string, opts: { olderLeader?: boolean; drops?: number; leanRules?: LeanRecordRules; keepFacts?: boolean } = {}, updates = 1000): Promise<Run> {
-  const h = await hostOf(hostId, opts.leanRules)
+async function drive(hostId: string, opts: { olderLeader?: boolean; drops?: number; leanRules?: LeanRecordRules; keepFacts?: boolean; flushEvery?: number; compactBytes?: number; settle?: boolean } = {}, updates = 1000): Promise<Run> {
+  const h = await hostOf(hostId, opts.leanRules, opts.compactBytes)
   const run = newRun()
   const cursor = { at: null as ChannelCursor | null }
   const r = rng(29)
   const cuts = new Set(Array.from({ length: opts.drops ?? 0 }, () => 20 + Math.floor(r() * (updates - 40))))
+  /** What a wait that timed out says: what applied, what is missing, and the links. */
+  const stateOf = (): string => {
+    const got = new Set(run.applied.map((x) => x.seq))
+    const missing = Array.from({ length: h.log.head }, (_, i) => i + 1).filter((q) => !got.has(q))
+    return `${run.applied.length} of ${h.log.head} applied (missing ${missing.length}: ${missing.slice(0, 8).join(', ')}${missing.length > 8 ? ` ... ${missing[missing.length - 1]}` : ''}; the cursor ${cursor.at?.seq}), ${run.frames} facts frames, closed ${JSON.stringify(run.closed)}, ${run.resumes.length} resumes, leader live ${h.host.leaderLive()}`
+  }
   let link = connect(h, run, cursor, opts)
   await until(() => !!h.host.leaderLive())
   const w = world(7)
   for (let k = 0; k < updates; k++) {
     w.step(h.log, k)
     // A frame every few updates, as a host's 50 ms flush gathers them.
-    if (k % 3 === 2 || cuts.has(k)) { await h.log.flush(); if (!cuts.has(k) || k % 2 === 0) await tick() }
+    const every = opts.flushEvery ?? 3
+    if (k % every === every - 1 || cuts.has(k)) { await h.log.flush(); run.flushes++; if (!cuts.has(k) || k % 2 === 0) await tick() }
+    if (opts.settle && k % every === every - 1 && !cuts.has(k)) await until(() => cursor.at?.seq === h.log.head).catch((err: Error) => { throw new Error(`${err.message}: ${stateOf()}`) })
     if (cuts.has(k)) {
       link.cut()
       link = connect(h, run, cursor, opts)
     }
   }
   await h.log.flush()
-  await until(() => run.applied.length >= updates * 2)
+  run.flushes++
+  await until(() => run.applied.length >= updates * 2).catch((err: Error) => { throw new Error(`${err.message}: ${stateOf()}`) })
   await link.idle()
   link.cut()
   await h.log.close()
@@ -189,6 +206,29 @@ describe('the cost: a ledger change crosses as what changed', () => {
     // Each new link starts both ends empty, and still the run leans.
     expect(lean.chars).toBeLessThan(whole.chars / 2)
   }, 120_000)
+
+  // Review round 3, must-fix 1: a flush every 3 updates makes batches of about 6 records (135 KB),
+  // under both of a frame's limits (REPLAY_BATCH, REPLAY_FRAME_BYTES), so no frame was ever cut among
+  // leaned records. Here a batch is 300 records of about 23 KB (6.9 MB): cut into about 20 frames,
+  // live and, after each of 4 drops, read back. The frame is cut by the whole records' bytes and only
+  // the records it holds are shaped (channel.ts factsFrameOf); shaping past the cut moves the host's
+  // state past what the leader got, and the next frame cannot be rebuilt. The log is not compacted
+  // here: with batches this large the 8 MB compaction ran between drops and stood each session's
+  // newest records for the earlier ones not confirmed yet, so what a read-back sent depended on when it
+  // ran (whole records too: 859 of 2,000 never sent, the position at the head).
+  it('with a flush every 150 updates (batches cut into many frames) and 4 drops, the leader applies exactly what a whole-records run applies', async () => {
+    const noCompaction = 1024 ** 3
+    const whole = await drive('cut-whole', { olderLeader: true, flushEvery: 150, compactBytes: noCompaction })
+    const lean = await drive('cut-lean', { drops: 4, flushEvery: 150, keepFacts: true, compactBytes: noCompaction, settle: true })
+    expect(lean.closed).toEqual([])
+    expect(said(lean.applied)).toEqual(said(whole.applied))
+    // More live lean frames than flushes: some durable batch went as more than one frame.
+    const leanFrames = lean.facts.filter((t) => /"lean":\d/.test(t))
+    const live = leanFrames.filter((t) => !t.includes('"replay":true'))
+    const replay = leanFrames.length - live.length
+    expect(live.length, `${live.length} live and ${replay} read-back lean frames, ${lean.flushes} flushes; whole: ${whole.frames} frames, ${Math.round(whole.chars / whole.applied.length)} characters a record`).toBeGreaterThan(lean.flushes)
+    expect(replay, 'a drop read records back, in lean frames').toBeGreaterThan(0)
+  }, 180_000)
 })
 
 describe('older ends, other rules and broken links', () => {

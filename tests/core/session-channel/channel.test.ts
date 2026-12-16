@@ -10,6 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { FACT_FLUSH_MS, FactLog, type FactRecord } from '../../../src/core/session-channel/fact-log.js'
 import { HostChannel, attachLeaderChannel, factsFrameOf, type AppliedFact, type ChannelCursor, type ChannelFrame, type ChannelLink } from '../../../src/core/session-channel/channel.js'
+import { LeanRecordRebuild, LeanRecordShaper } from '../../../src/core/session-channel/lean-records.js'
 import { comparePermit, permitOfResume } from '../../../src/core/session-channel/permit-pair.js'
 import type { SessionRecord } from '../../../src/core/types.js'
 
@@ -316,6 +317,39 @@ describe('reading a large unread log back (2026-11-25: a 102 MB log the leader n
     expect(frames([r(1, 10), r(2, 10), r(3, 10)], 2, 1e9)).toEqual([[1, 2], [3]])
     expect(frames([r(1, 600), r(2, 600), r(3, 2000), r(4, 10)], 100, 1000)).toEqual([[1], [2], [3], [4]])
     expect(JSON.parse(factsFrameOf([r(1, 10)], { replay: true, sentAt: 7 }).text)).toMatchObject({ replay: true, sentAt: 7 })
+  })
+
+  // Review round 3, must-fix 1: the frame is cut by the whole records' bytes, then exactly the records
+  // it holds go through the reader's shaper, in order. Shaping one more (the record the cut left for
+  // the next frame) moves the host's state past what was sent, and the leader cannot rebuild it.
+  it('leaned records cut one to a frame: the leader rebuilds each frame, in order, to the records as the log has them', async () => {
+    const { log } = await hostOf()
+    const row = (i: number, uses: number) => ({ taskId: `bg-${i}`, description: `task ${i} of the tide chart`, subagentType: 'general-purpose', taskType: 'local_agent', status: 'running', tokens: 1000 * i, lastTool: 'Read', summary: 'reads the harbour charts and writes the tide table '.repeat(4), toolUseId: `toolu_${i}`, toolUses: uses, durationMs: 1500 * uses, startedAt: 1_790_000_000_000 + i, prompt: 'find every buoy and anchor on the chart '.repeat(6) })
+    const ledgerOf = (uses: number) => ({ sessionId: 's1', taskId: 'task-marina', inFlight: 3, foregroundActive: false, tasks: Array.from({ length: 6 }, (_, i) => row(i, i === 2 ? uses : 0)), phases: [], agents: [] })
+    const commands = { names: Array.from({ length: 150 }, (_, i) => `skill-${i}`), at: 1_790_000_000_000 }
+    for (const uses of [1, 2]) {
+      const ledger = ledgerOf(uses)
+      log.append('s1', 'session:background-tasks', ledger, { to: ['main-ai', 'web-ui'] })
+      log.append('s1', 'live', { state: { turnGen: 3, processStatus: 'running', cliSlashCommands: commands, backgroundTasks: ledger, consumedOffset: 1000 + uses } })
+    }
+    await log.flush()
+    const recs = await log.read(0)
+    expect(recs.map((x) => x.name)).toEqual(['session:background-tasks', 'live', 'session:background-tasks', 'live'])
+    const shaper = new LeanRecordShaper()
+    const rebuild = new LeanRecordRebuild()
+    const texts: string[] = []
+    for (let rest = recs; rest.length > 0;) {
+      const { text, n } = factsFrameOf(rest, { sentAt: 1, maxRecs: 1, lean: shaper })
+      expect(n).toBe(1)
+      texts.push(text)
+      const f = JSON.parse(text) as { lean: number; recs: FactRecord[] }
+      expect(rebuild.frame(f.lean, f.recs), `frame ${texts.length}`).toEqual(rest.slice(0, 1))
+      rest = rest.slice(n)
+    }
+    expect(texts).toHaveLength(4)
+    // Something was left out after the first frame (else nothing here is leaned).
+    expect(texts.slice(1).some((t) => /"lean(Fields)?":\{/.test(t))).toBe(true)
+    await log.close()
   })
 })
 
