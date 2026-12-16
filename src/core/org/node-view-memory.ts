@@ -15,7 +15,8 @@ export interface KeptViewLike {
   view: unknown;
   usedAt: number;
   inputs: {
-    all: readonly Task[] | null;
+    /** A view no longer keeps its whole list (node-view.ts keeps its id); absent then. */
+    all?: readonly Task[] | null;
     around?: readonly Task[];
     personAt?: { tasks: readonly Task[] };
   };
