@@ -15,10 +15,13 @@
  * loop judged on the loop thread's CPU time (load elsewhere on the runner does not move it).
  *
  * A server's reloads after the boot load read only the rows changed since the cache's position, from
- * the change log (task-manager.ts planCatchUp), else every row through the boot load's worker:
- * 2026-12-12 to 12-15 on the Mac, 67 reloads read the table on the loop, 100 to 530 ms each, after
- * another connection's commit or a write that dropped the cache. A leader's reload, warm, is judged
- * here too: after a commit of one row, and after one that changed every row (nothing to keep).
+ * the change log (task-manager.ts planCatchUp); past CATCH_UP_IN_PLACE_ABOVE_ROWS rows changed, every
+ * row in place, as before the log. The Mac's server log of 2026-12-15 has 13 reloads that read the
+ * table on the loop (3,928 ms in all, the longest 879 ms), after another connection's commit or a
+ * write that dropped the cache. A leader's reload, warm, is judged here too, on its work: the rows
+ * each statement on the loop returns, the statements a reload runs, and the bytes each call reads
+ * (the loop budget's clock): after a commit of one row, of the threshold's rows, of one row more,
+ * and of every row (the load in place, no more work than before the log).
  *
  * Linux only: the clocks read /proc/thread-self/io, and the file is dropped from the OS cache with
  * posix_fadvise (tests/helpers/real-size-home.ts).
@@ -116,7 +119,7 @@ describe.skipIf(process.platform !== 'linux')('the task store\'s boot load, on a
     expect(cpuHoldMs, 'the loop thread\'s CPU between two of its turns during the load').toBeLessThan(BOOT_LOAD_CPU_HOLD_MS)
   }, 300_000)
 
-  it('a leader\'s reload after another connection\'s commit: one row and CATCH_UP_IN_PLACE_ABOVE_ROWS rows from the change log, no SQLite call on the loop over the budget, no turn past the bound; more rows, the load in place as before', async () => {
+  it('a leader\'s reload after another connection\'s commit: one row and CATCH_UP_IN_PLACE_ABOVE_ROWS rows from the change log, at most 16 rows a statement and no SQLite call on the loop over the budget; one row more and every row in place, with no more work than before the log', async () => {
     const tm = await import('../../src/core/task-manager.js')
     const taskDb = await import('../../src/core/task-db.js')
     // A leader's start and its boot load (judged cold above, on a replica).
@@ -128,11 +131,29 @@ describe.skipIf(process.platform !== 'linux')('the task store\'s boot load, on a
       const db = new Database(taskDb.TASK_DB_PATH)
       try { db.prepare(sql).run(...args) } finally { db.close() }
     }
+    // The rows each statement the shared handle prepares from now on returns, by its SQL.
+    const shared = taskDb.getDb()!
+    const prepare = shared.prepare.bind(shared)
+    let calls: { sql: string; rows: number }[] = []
+    vi.spyOn(shared, 'prepare').mockImplementation(((sql: string) => {
+      const stmt = prepare(sql)
+      const all = stmt.all.bind(stmt)
+      const get = stmt.get.bind(stmt)
+      stmt.all = ((...args: unknown[]) => { const rows = all(...(args as [])); calls.push({ sql, rows: rows.length }); return rows }) as typeof stmt.all
+      stmt.get = ((...args: unknown[]) => { const row = get(...(args as [])); calls.push({ sql, rows: row === undefined ? 0 : 1 }); return row }) as typeof stmt.get
+      return stmt
+    }) as typeof shared.prepare)
     const reload = async (label: string) => {
-      const reusedBefore = tm._storeStatsForTesting().reusedRows
+      const before = tm._storeStatsForTesting()
+      calls = []
       const { result, holdMs, cpuHoldMs } = await longestLoopHold(() => drive(label, async () => (await tm.getTask(id)).title))
-      console.log(`[reload, ${label}] longest loop hold ${holdMs} ms wall, ${cpuHoldMs} ms of loop CPU, stats ${JSON.stringify(tm._storeStatsForTesting())}`)
-      return { result, cpuHoldMs, reused: tm._storeStatsForTesting().reusedRows - reusedBefore }
+      const after = tm._storeStatsForTesting()
+      console.log(`[reload, ${label}] longest loop hold ${holdMs} ms wall, ${cpuHoldMs} ms of loop CPU, ${calls.length} statements returning ${calls.reduce((n, c) => n + c.rows, 0)} rows, stats ${JSON.stringify(after)}`)
+      const taskRows = calls.filter((c) => /^SELECT \* FROM tasks\b/.test(c.sql))
+      return {
+        result, calls: [...calls], taskRows, reused: after.reusedRows - before.reusedRows, compared: after.comparedRows - before.comparedRows,
+        ways: { caughtUp: after.catchUps - before.catchUps, inPlace: after.inPlaceLoads - before.inPlaceLoads, offThread: after.offThreadLoads - before.offThreadLoads },
+      }
     }
     const many = tm.CATCH_UP_IN_PLACE_ABOVE_ROWS
     // Rows spread over the table (the first by id: ids are random, so are their rowids), as real changes are.
@@ -142,23 +163,36 @@ describe.skipIf(process.platform !== 'linux')('the task store\'s boot load, on a
     const one = await reload('leader reload, one row')
     changeRows(many, 'the threshold')
     const atThreshold = await reload('leader reload, the threshold of rows')
-    const before = tm._storeStatsForTesting()
+    changeRows(many + 1, 'one row past the threshold')
+    const past = await reload('in place, one row past the threshold')
     changeRows(MEASURED_TASK_ROWS, 'every row')
     const every = await reload('in place, every row')
 
     expect(one.result).toBe('from another process')
     expect(every.result).toBe('from another process')
+    // From the change log: the rows it names read again, at most CATCH_UP_STATEMENT_ROWS (16) a statement.
+    expect(one.ways).toEqual({ caughtUp: 1, inPlace: 0, offThread: 0 })
+    expect(atThreshold.ways).toEqual({ caughtUp: 1, inPlace: 0, offThread: 0 })
+    for (const r of [one, atThreshold]) expect(Math.max(...r.taskRows.map((c) => c.rows))).toBeLessThanOrEqual(16)
+    expect(one.taskRows.reduce((n, c) => n + c.rows, 0)).toBe(1)
+    expect(atThreshold.taskRows.reduce((n, c) => n + c.rows, 0)).toBe(many)
+    expect(atThreshold.taskRows.length).toBe(Math.ceil(many / 16))
     expect(one.reused).toBe(MEASURED_TASK_ROWS - 1)
     expect(atThreshold.reused).toBe(MEASURED_TASK_ROWS - many)
-    expect(every.reused).toBe(0)
-    // One row and the threshold's from the change log (task-manager.ts planCatchUp); every row in place, as before it.
-    expect(before).toMatchObject({ inPlaceLoads: 0, offThreadLoads: 1, catchUps: 2 })
-    expect(tm._storeStatsForTesting()).toMatchObject({ inPlaceLoads: 1, offThreadLoads: 1, catchUps: 2 })
+    // One row past it: in place, the rows the log names decoded, the others kept with no compare.
+    expect(past.ways).toEqual({ caughtUp: 0, inPlace: 1, offThread: 0 })
+    expect({ reused: past.reused, compared: past.compared }).toEqual({ reused: MEASURED_TASK_ROWS - many - 1, compared: 0 })
+    // Every row: the load in place as before the log (one read of every row, the registry's three
+    // tables), and three one-row reads more (the plan's mark and trigger check, the load's mark).
+    expect(every.ways).toEqual({ caughtUp: 0, inPlace: 1, offThread: 0 })
+    expect({ reused: every.reused, compared: every.compared }).toEqual({ reused: 0, compared: 0 })
+    expect(every.taskRows).toEqual([{ sql: 'SELECT * FROM tasks', rows: MEASURED_TASK_ROWS }])
+    const beforeTheLog = 1 + 3
+    expect(every.calls.length).toBeLessThanOrEqual(beforeTheLog + 3)
+    expect(every.calls.filter((c) => !/^SELECT \* FROM tasks$|^SELECT .* FROM (task_projects|task_groups|custom_tiers)\b/.test(c.sql)).every((c) => c.rows <= 1)).toBe(true)
     const reloads = new Map([...seen].filter(([, o]) => o.family.startsWith('leader reload')))
     const { problems, report } = loopVerdict(reloads, {})
     console.log(report)
     expect(problems).toEqual([])
-    expect(one.cpuHoldMs, 'the loop thread\'s CPU between two of its turns during the reload of one row').toBeLessThan(BOOT_LOAD_CPU_HOLD_MS)
-    expect(atThreshold.cpuHoldMs, `the loop thread's CPU between two of its turns during the reload of ${many} rows`).toBeLessThan(BOOT_LOAD_CPU_HOLD_MS)
   }, 300_000)
 })

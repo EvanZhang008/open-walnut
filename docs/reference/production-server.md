@@ -352,45 +352,71 @@ With `WALNUT_TASK_BOOT_LOAD_OFF_LOOP=0` every start loads in place on the loop b
 another connection commits (any process that opens the file through `task-db.ts` checkpoints its WAL
 with TRUNCATE at the open, which moves `data_version` with no row changed; the on-stop hook writes a
 task row), when a write section throws, or when one writes rows with SQL of its own and does not
-patch the cache. Before 2026-12-15 each such reload read every task on the loop: 67 times on the Mac
-over 12-12 to 12-15, 100 to 530 ms each. Now triggers on `tasks` (`task-db.ts`
-`taskChangeLogStatements`, made or mended at every open that is not a host replica's, so an older
-build's process still writing the file fires them too) append each changed row's id to
+patch the cache. Before the change log each such reload read every task on the loop: the Mac's
+server log of 2026-12-15 has 13 stall lines naming `loadStore` (3,928 ms in all, the longest
+879 ms), and 2 more inside probe timeouts (424 ms).
+
+Triggers on `tasks` (`task-db.ts` `taskChangeLogStatements`) append each changed row's id to
 `task_row_changes`, numbered without gaps by its rowid (no delete removes the newest entry, so no
-number is given twice). A task write never fails for the log: `sqlite.ts` runs a write that failed
-with these triggers once more without them, and the next open makes them again. The cache remembers the number it is complete through; a reload (`planCatchUp`,
-`catchUp`) reads the ids logged since, the table's ids from its id index (a REPLACE that deletes a
-row on another unique key logs no delete), and only those rows by rowid (a run of them as a range),
-16 a statement and about 8 ms a turn of the loop, then applies them with the registry while no
-commit landed meanwhile (else one more plan, then every row through the worker). More rows to read
-again than `CATCH_UP_IN_PLACE_ABOVE_ROWS`, and the reload reads every row in place on the loop as
-before the log, so its reader never waits longer than it did then (the threshold is the measured
-crossover, `evidence/task-reload/crossover-summary.txt`). Every server reload says in one line
-(`task store reloaded`) its `path` (`change log`, `in place`, `worker`), `why`, `rowsRead`,
-`rowsChanged`, `waitMs` (the reader that started it), `longestTurnMs` and `loopMs` (the loop's
-time in its own steps), and never a task's content. The position moves only with a load or a catch-up, so a catch-up reads the server's
+number is given twice), and every insert drops the entry 20,000 before it (`TASK_CHANGE_LOG_CAP`),
+so the log stays at about 1 MB whoever writes; nothing else prunes it. The triggers live in the file,
+so every writer fires them (a CLI, a hook's raw UPDATE, an older build, the sqlite3 shell). Their
+names carry their version (`task_row_changes_v1_insert`, `_update`, `_delete`, `_keep_newest`): an
+open (`ensureTaskChangeLog`, at every open that is not a host replica's) makes this build's where they
+are missing or the table is broken, drops a lower version's, and changes nothing when a higher
+version's are in the file, so two builds on one file never rewrite each other's. A trigger is taken by
+its name, never by its text. The log's `id` takes NULL and the table has no other constraint, so on a
+sound file a trigger cannot fail, and no write is ever retried without them.
+
+If something outside Walnut breaks the table (drops it, puts a view or other columns in its place),
+every task write of every process, this build's and older ones', fails with an error naming
+`task_row_changes` and changes nothing, until a process of this build opens the file (the open mends
+it) or the triggers are dropped by hand, with the server stopped:
+
+```sh
+sqlite3 ~/.open-walnut/tasks/tasks.sqlite \
+  'DROP TRIGGER IF EXISTS task_row_changes_v1_insert; DROP TRIGGER IF EXISTS task_row_changes_v1_update;
+   DROP TRIGGER IF EXISTS task_row_changes_v1_delete; DROP TRIGGER IF EXISTS task_row_changes_v1_keep_newest;'
+```
+
+(The same with no `v1_` for a file a build before versions made.) `WALNUT_TASK_CHANGE_LOG=0` is the
+switch for both sides: an open drops this build's triggers and makes none, and a reload reads every
+row through the worker. An older build has no such switch: there, the commands above.
+
+The cache remembers the number it is complete through; a reload (`planCatchUp`, `catchUp`) reads the
+ids logged since, the table's ids from its id index (a REPLACE that deletes a row on another unique
+key logs no delete), and only those rows by rowid (a run of them as a range), 16 a statement and
+about 8 ms a turn of the loop, then applies them with the registry while no commit landed meanwhile
+(else one more plan). More rows to read again than `CATCH_UP_IN_PLACE_ABOVE_ROWS` (2,000, a safe value
+below the measured crossover of the two ways), and the reload reads every row in place on the loop as
+before the log, so its reader waits about as long as it did then. The plan reads the log 512 entries
+at a time and stops once they name more rows than the threshold; that load in place reads the rest in
+the same read transaction as the rows, decodes the rows the log names and keeps the others with no
+compare. As many entries as cached tasks (and over the threshold): no entry is read, and every row is
+decoded, as before the log. More than 20,000 entries since the position, a gap in the numbers, an
+entry with no id, a changed schema (an older build that rebuilt the table drops the triggers) or a
+version's triggers not all there: every row in place too, each compared with the task kept for it.
+
+A reload is bounded (`runReload`): the ways off the loop (a catch-up, or with the log off one read of
+every row through the worker) get `RELOAD_BUDGET_MS` (2 s) from when the cache was found stale; when
+a commit beats them (the catch-up twice, the worker's read once), their read fails or their time is
+out, the same reload reads every row in place, the one load no commit can overtake. A write section
+that finds the cache stale under its file lock waits for a reload at most 1.5 s
+(`RELOAD_JOIN_IN_LOCK_MS`), then loads in place. Every server reload says in one line (`task store
+reloaded`) its `path` (`change log`, `in place`, `worker`), `why`, `entries`, `rowsRead`,
+`rowsChanged`, `tasks`, `waitMs` (the reader that started it), `longestTurnMs` and `loopMs` (the
+loop's time in its own steps), and never a task's content; with `WALNUT_TASK_RELOAD_OFF_LOOP=0` there
+is no such line. The position moves only with a load or a catch-up, so a catch-up reads the server's
 own rows written since too (kept when still stored as cached): a cached row gone wrong is read again.
-The server prunes the log to its newest 10,000 entries once 20,000 more have come (never past its own
-position; a reader further behind finds the gap), and every insert drops the entry 100,000 before it,
-so the log stays small with no server running (an older build put back, a CLI alone). A bulk
-delete logs one entry a row; more than 20,000 entries since the position, a pruned gap, a changed
-schema (an older build that rebuilt the table drops the triggers) or missing triggers reload every
-row in place too, as before the log. A catch-up that a commit beat twice, and every reload with
-`WALNUT_TASK_CHANGE_LOG=0`, reads every row through the boot load's worker and rules (one load for
-every reader and writer, read again when a commit lands under its read, one load in place after two
-that applied nothing), `path: 'worker'` in that line. A write section that finds the cache stale
-under its file lock waits for a catch-up or a load through the worker at most 1.5 s, then loads in
-place. A load keeps each cached task whose row is still stored as the task remembers
-(`rowsChanged` counts the others). The plan reads the log 512 entries at a time and stops once they
-name more rows than the threshold; a load in place reads the rest in the same read transaction as
-the rows, decodes the rows the log names and keeps the others with no compare (a compare of 8,853
-equal rows costs about 44 ms). Where the log cannot answer, it compares each row with the task kept
-for it. As many entries as cached tasks (and over the threshold): no entry is read, and every row is
-decoded, as before the log. A project's settings, a new project and a folder's or launch's project no
-longer empty the cache: the registry is read again into it (`registryWritten`).
-`WALNUT_TASK_CHANGE_LOG=0` reloads every row through the worker; `WALNUT_TASK_RELOAD_OFF_LOOP=0`
-puts the reloads back on the loop (`tests/core/task-store-reload-off-loop.test.ts`); every place that
-still empties the cache is listed in `tests/core/task-store-cache-drops-ratchet.test.ts`.
+
+The log is a hint, checked: once after the first reload of a server's start, then at the first reload
+an hour after the last, every row is read on the worker and compared with the task kept for it
+(`compareEveryRow`); the line `task store compared with every row` gives the rows that differed (a
+warning when any did, and the rows read become the cache). A project's settings, a new project and a
+folder's or launch's project no longer empty the cache: the registry is read again into it
+(`registryWritten`). `WALNUT_TASK_RELOAD_OFF_LOOP=0` puts the reloads back on the loop
+(`tests/core/task-store-reload-off-loop.test.ts`); every place that still empties the cache is listed
+in `tests/core/task-store-cache-drops-ratchet.test.ts`.
 
 **A leader's start does the open's whole-file work off the loop too** (`task-db.ts` `openOffLoop`,
 set with the boot load by `task-manager.ts` `enterTaskStoreServerMode` at the top of `startServer`).

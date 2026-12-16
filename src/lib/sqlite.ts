@@ -434,23 +434,6 @@ function timed<T>(source: string, writes: boolean, file: string, call: () => T):
 
 const WRITE_STATEMENT = /^\s*(?:INSERT|UPDATE|DELETE|REPLACE)\b/i
 
-/**
- * Triggers a file keeps only for its readers' benefit: the task store's change log (task-db.ts
- * taskChangeLogStatements). A write never fails for them: when a write fails in a file that has them,
- * it runs once more with them dropped, inside a savepoint; when that succeeds they stay dropped (a
- * reader of the log then finds them gone and reads every row, and the next open makes them again),
- * else the savepoint puts them back and the first error is thrown. Every connection of this module
- * has this, whoever opens it (the server, a CLI, a hook's own connection).
- */
-export const TASK_CHANGE_LOG_TRIGGERS = ['task_row_changes_insert', 'task_row_changes_update', 'task_row_changes_delete', 'task_row_changes_keep_newest'] as const
-/** Errors never retried without the triggers: the write did not fail because of them. */
-const NOT_A_TRIGGER_FAILURE = /^SQLITE_(?:BUSY|LOCKED|INTERRUPT|READONLY|NOMEM|MISUSE|CANTOPEN)/
-let optionalTriggersDropped: ((file: string, error: string) => void) | null = null
-/** Told each time a write ran without the optional triggers (task-db.ts logs it). */
-export function onOptionalTriggersDropped(fn: ((file: string, error: string) => void) | null): void {
-  optionalTriggersDropped = fn
-}
-
 /** better-sqlite3's error for any use of a closed database or of a statement prepared on one. */
 function notOpen(): TypeError {
   return new TypeError('The database connection is not open')
@@ -479,11 +462,11 @@ class SqliteStatement implements Statement {
   }
 
   run(...params: unknown[]): RunResult {
-    return this.owner.write(this.writes, () => timed(this.source, this.writes, this.owner.name, () => this.live().run(...bindArgs(params))))
+    return timed(this.source, this.writes, this.owner.name, () => this.live().run(...bindArgs(params)))
   }
 
   get(...params: unknown[]): unknown {
-    const row = this.owner.write(this.writes, () => timed(this.source, this.writes, this.owner.name, () => this.getNow(params)))
+    const row = timed(this.source, this.writes, this.owner.name, () => this.getNow(params))
     if (row !== undefined && callObserver?.rows) noteRows(this.source, this.owner.name, [row])
     return row
   }
@@ -497,7 +480,7 @@ class SqliteStatement implements Statement {
   }
 
   all(...params: unknown[]): unknown[] {
-    const rows = this.owner.write(this.writes, () => timed(this.source, this.writes, this.owner.name, () => this.allNow(params)))
+    const rows = timed(this.source, this.writes, this.owner.name, () => this.allNow(params))
     noteRows(this.source, this.owner.name, rows)
     return rows
   }
@@ -875,8 +858,7 @@ class SqliteDatabase {
   prepare(source: string): SqliteStatement {
     const handle = this.handle()
     checkOneStatement(source)
-    // A trigger's body is compiled with the statement: a broken optional one fails the prepare.
-    const stmt = this.write(WRITE_STATEMENT.test(source), () => handle.prepare(source))
+    const stmt = handle.prepare(source)
     const ref = new WeakRef(stmt)
     this.statements.add(ref)
     this.collected.register(stmt, ref)
@@ -884,48 +866,8 @@ class SqliteDatabase {
   }
 
   exec(source: string): this {
-    // One write statement only: a script that failed part way has run its first statements already.
-    const one = WRITE_STATEMENT.test(source) && !/;\s*\S/.test(source)
-    this.write(one, () => timed(source, true, this.name, () => this.handle().exec(source)))
+    timed(source, true, this.name, () => this.handle().exec(source))
     return this
-  }
-
-  /**
-   * `call`, a write when `writes`: if it fails in a file with optional triggers (TASK_CHANGE_LOG_TRIGGERS),
-   * once more with them dropped, in a savepoint. Not when the failure ended the transaction it ran in
-   * (a whole transaction rolled back: running it again alone would write part of it), nor for an error
-   * that is never a trigger's (busy, locked, read-only).
-   */
-  write<T>(writes: boolean, call: () => T): T {
-    if (!writes || this.readonly) return call()
-    const handle = this.handle()
-    const inTransaction = handle.inTransaction
-    try {
-      return call()
-    } catch (error) {
-      if (!this.isOpen || handle.inTransaction !== inTransaction) throw error
-      if (NOT_A_TRIGGER_FAILURE.test(String((error as { code?: unknown } | null)?.code ?? ''))) throw error
-      let present: string[]
-      try {
-        const list = handle.prepare(`SELECT name FROM sqlite_master WHERE type = 'trigger' AND name IN (${TASK_CHANGE_LOG_TRIGGERS.map(() => '?').join(', ')})`)
-        try { present = (list.values(...TASK_CHANGE_LOG_TRIGGERS) as unknown[][]).map((r) => String(r[0])) } finally { list.finalize() }
-      } catch { throw error }
-      if (present.length === 0) throw error
-      let result: T
-      try {
-        handle.exec('SAVEPOINT walnut_optional_triggers')
-      } catch { throw error }
-      try {
-        for (const name of present) handle.exec(`DROP TRIGGER IF EXISTS "${name}"`)
-        result = call()
-      } catch {
-        try { handle.exec('ROLLBACK TO walnut_optional_triggers'); handle.exec('RELEASE walnut_optional_triggers') } catch { /* the first error is the one to see */ }
-        throw error
-      }
-      handle.exec('RELEASE walnut_optional_triggers')
-      try { optionalTriggersDropped?.(this.name, error instanceof Error ? error.message : String(error)) } catch { /* a note never changes the write */ }
-      return result
-    }
   }
 
   pragma(source: string, options: PragmaOptions = {}): unknown {

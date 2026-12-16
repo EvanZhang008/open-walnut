@@ -1,20 +1,22 @@
 /**
- * A server's task store never reads the whole task table on the loop thread after its boot load,
- * and a reload's reader waits for the rows that changed, not for every row.
+ * A server's reload of its task store reads the rows that changed, not every row, and off the loop's
+ * full scan where it can; where it cannot (too many rows changed, the log cannot answer, its time is
+ * out) it reads every row in place, as before the log.
  *
- * 2026-12-12 to 12-15 on the Mac (about 9,000 tasks): 67 loop stalls named the store's
- * `SELECT * FROM tasks` at loadStore, 100 to 530 ms each, 7,150 ms in all. Each was a reload of a
- * cache that was empty or stale: another connection's commit (any process that opens the file
- * through task-db.ts checkpoints its WAL with TRUNCATE, which moves the server's data_version with
- * no row changed), or one of the server's own write sections that wrote with SQL of its own and did
- * not re-seed the cache (a project's settings, a new project), whose drop the lock's finally made.
+ * The Mac's server log of 2026-12-15 (about 9,000 tasks): 13 loop stalls named the store's
+ * `SELECT * FROM tasks` at loadStore, 3,928 ms in all, the longest 879 ms (and 2 more inside probe
+ * timeouts, 424 ms). Each was a reload of a cache that was empty or stale: another connection's
+ * commit (any process that opens the file through task-db.ts checkpoints its WAL with TRUNCATE,
+ * which moves the server's data_version with no row changed), or one of the server's own write
+ * sections that wrote with SQL of its own and did not re-seed the cache (a project's settings, a new
+ * project), whose drop the lock's finally made.
  *
  * Two ways a server reloads, both driven here:
  *  - from the change log (task-db.ts taskChangeLogStatements, task-manager.ts planCatchUp, catchUp):
- *    the rows changed since the cache's position, by id, on the loop when they are few, else on a worker;
- *  - every row through the worker (reloadsOffLoop), where the log cannot answer, and with
- *    WALNUT_TASK_CHANGE_LOG=0.
- * The rules that must hold under both are run under both (describe.each).
+ *    the rows changed since the cache's position, by id, on the loop a few at a time;
+ *  - every row through the worker (reloadsOffLoop), with WALNUT_TASK_CHANGE_LOG=0.
+ * Either way within RELOAD_BUDGET_MS, else in place (runReload). The rules that must hold under both
+ * are run under both (describe.each).
  *
  * Statements are counted on the store's shared handle (the loop thread's connection): the full scan
  * is `SELECT * FROM tasks` with nothing after it. The worker's read goes through a wrapper of
@@ -24,14 +26,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockConstants } from '../helpers/mock-constants.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-task-reload-off-loop'));
-const between = vi.hoisted(() => ({ reads: 0, after: null as null | ((read: number) => void | Promise<void>), failures: 0, turn: null as null | (() => void), decode: null as null | (() => void) }));
+const between = vi.hoisted(() => ({ reads: 0, after: null as null | ((read: number) => void | Promise<void>), failures: 0, turn: null as null | (() => void), decode: null as null | (() => void), hang: false, deadlines: [] as number[] }));
 vi.mock('../../src/core/task-store-load.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/core/task-store-load.js')>();
   return {
     ...actual,
     readTaskRowsOffThread: async (...args: Parameters<typeof actual.readTaskRowsOffThread>) => {
       between.reads += 1;
+      between.deadlines.push(args[1] ?? actual.BOOT_LOAD_DEADLINE_MS);
       if (between.failures > 0) { between.failures -= 1; throw new Error('the database read worker exited with code 1'); }
+      // A worker that never answers: its read fails at the deadline it was given, as the real one's does.
+      if (between.hang) {
+        const ms = args[1] ?? actual.BOOT_LOAD_DEADLINE_MS;
+        return new Promise<never>((_, reject) => { setTimeout(() => reject(new Error(`the database read did not finish in ${ms} ms`)), ms); });
+      }
       const rows = await actual.readTaskRowsOffThread(...args);
       await between.after?.(between.reads);
       return rows;
@@ -102,10 +110,11 @@ beforeEach(async () => {
   taskDb.getDb()!.prepare('DELETE FROM tasks').run();
   taskDb.closeDb();
   tm._resetForTesting();
-  Object.assign(between, { reads: 0, after: null, failures: 0, turn: null, decode: null });
+  Object.assign(between, { reads: 0, after: null, failures: 0, turn: null, decode: null, hang: false, deadlines: [] });
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   delete process.env.WALNUT_TASK_RELOAD_OFF_LOOP;
   delete process.env.WALNUT_TASK_CHANGE_LOG;
   vi.restoreAllMocks();
@@ -139,7 +148,7 @@ describe.each([
     await serverStart();
     const seen = statementsOnTheLoop();
     const before = tm._storeStatsForTesting();
-    // As task-db.ts openShared runs it in a CLI process: proven to move data_version (evidence/task-reload).
+    // As task-db.ts openShared runs it in a CLI process (it moves data_version: measured 2026-12-15).
     otherConnection((db) => { db.pragma('wal_checkpoint(TRUNCATE)'); });
 
     expect((await tm.getTask(ids[2]!)).title).toBe('Task 2');
@@ -295,9 +304,11 @@ describe('a server\'s reload from the change log', () => {
     expect(reloadsSince(before)).toEqual({ caughtUp: 1, offThread: 0, inPlace: 0 });
   });
 
-  it('many rows changed: read on the loop a few at a time over several turns, readers wait for them; a commit during the turns makes one more plan, a commit under that one every row through the worker', async () => {
+  it('many rows changed: read on the loop a few at a time over several turns, readers wait for them; a commit during the turns makes one more plan, a commit under that one every row in place', async () => {
     const ids = await seed(620);
     await serverStart();
+    // One statement (16 rows) a turn: the turns are counted, not timed.
+    tm._setCatchUpTurnMsForTesting(0);
     const seen = statementsOnTheLoop();
     const info = vi.spyOn(log.task, 'info');
     let turns = 0;
@@ -311,9 +322,10 @@ describe('a server\'s reload from the change log', () => {
     expect(all.every((t) => t.summary === 'every row')).toBe(true);
     expect(reloadsSince(before)).toEqual({ caughtUp: 1, offThread: 0, inPlace: 0 });
     expect(info.mock.calls.filter((c) => c[0] === 'task store reloaded').map((c) => c[1])).toEqual([expect.objectContaining({ path: 'change log', rowsRead: 620, rowsChanged: 620 })]);
-    // The rows are read by rowid, consecutive ones as a range, the statement prepared once; the reads span more than one turn.
+    // The rows are read by rowid, consecutive ones as a range, the statement prepared once; one
+    // statement of 16 rows a turn (39 turns for 620 rows), and one turn more before the apply.
     expect(seen.filter((sql) => sql.startsWith('SELECT * FROM tasks WHERE'))).toEqual(['SELECT * FROM tasks WHERE rowid >= ? AND rowid <= ?']);
-    expect(turns).toBeGreaterThanOrEqual(2);
+    expect(turns).toBe(Math.ceil(620 / 16) + 1);
 
     // A commit at the second turn: the plan applies nothing, one more plan catches up.
     otherConnection((db) => { db.prepare("UPDATE tasks SET summary = 'again'").run(); });
@@ -325,16 +337,18 @@ describe('a server\'s reload from the change log', () => {
     expect(tasks.every((t) => t.summary === 'again')).toBe(true);
     expect(reloadsSince(before)).toEqual({ caughtUp: 1, offThread: 0, inPlace: 0 });
 
-    // A commit at the first turn of each plan: every row through the worker.
+    // A commit at the first turn of each plan: every row in place, the one load no commit can overtake.
     otherConnection((db) => { db.prepare("UPDATE tasks SET summary = 'once more'").run(); });
     turns = 0;
     commitAt = [1, 2];
     before = tm._storeStatsForTesting();
+    const reads = between.reads;
     tasks = await tm.listTasks();
     expect(tasks.find((t) => t.id === ids[600])?.title).toBe('at turn 2');
     expect(tasks.every((t) => t.summary === 'once more')).toBe(true);
-    expect(reloadsSince(before)).toEqual({ caughtUp: 0, offThread: 1, inPlace: 0 });
-    expect(fullScans(seen)).toBe(0);
+    expect(reloadsSince(before)).toEqual({ caughtUp: 0, offThread: 0, inPlace: 1 });
+    expect(between.reads).toBe(reads);
+    expect(fullScans(seen)).toBe(1);
   });
 
   it('more rows changed than CATCH_UP_IN_PLACE_ABOVE_ROWS: the reload reads in place, as before the log; up to it, from the log; each says its way in one line, with no task content', async () => {
@@ -405,7 +419,7 @@ describe('a server\'s reload from the change log', () => {
     expect(lists.map((sql) => sql.split('?').length - 1)).toEqual([16, 4]);
   });
 
-  it('every insert into the log drops the entry the cap before it: the log stays small with no server pruning it', async () => {
+  it('every insert into the log drops the entry the cap before it: the log stays small, with nothing else pruning it', async () => {
     const ids = await seed(3);
     otherConnection((db) => {
       for (const t of taskDb.TASK_CHANGE_LOG_TRIGGERS) db.exec(`DROP TRIGGER ${t}`);
@@ -437,7 +451,7 @@ describe('a server\'s reload from the change log', () => {
     expect(tm._storeStatsForTesting().comparedRows - before.comparedRows).toBe(20);
 
     // An older build rebuilt the table (its triggers gone): its writes are not in the log.
-    otherConnection((db) => { db.exec('DROP TRIGGER task_row_changes_update'); db.prepare('UPDATE tasks SET title = ? WHERE id = ?').run('unlogged', ids[2]!); });
+    otherConnection((db) => { db.exec('DROP TRIGGER task_row_changes_v1_update'); db.prepare('UPDATE tasks SET title = ? WHERE id = ?').run('unlogged', ids[2]!); });
     before = tm._storeStatsForTesting();
     expect((await tm.getTask(ids[2]!)).title).toBe('unlogged');
     expect(reloadsSince(before)).toEqual({ caughtUp: 0, offThread: 0, inPlace: 1 });
@@ -446,58 +460,53 @@ describe('a server\'s reload from the change log', () => {
     expect(fullScans(seen)).toBe(2);
     expect(info.mock.calls.filter((c) => c[0] === 'task store reloaded').map((c) => (c[1] as { path: string; why: string })))
       .toEqual([
-        expect.objectContaining({ path: 'in place', why: 'the change log cannot answer: entries pruned past the position' }),
+        expect.objectContaining({ path: 'in place', why: 'the change log cannot answer: entries lost past the position' }),
         // Dropping a trigger moves schema_version: that is what the plan sees first.
         expect.objectContaining({ path: 'in place', why: 'the change log cannot answer: the schema changed' }),
       ]);
   });
 
-  it('the log is pruned to its newest entries, never past this server\'s position, and catch-ups go on after it', async () => {
-    const ids = await seed(30);
-    await serverStart();
-    tm._setChangeLogPruneForTesting({ keep: 5, pruneAt: 40 });
-    for (let i = 0; i < 50; i++) await tm.updateTask(ids[i % 30]!, { title: `own ${i}` });
-    // The position moves with a catch-up (it reads the 30 rows this server wrote, and theirs), and the prune follows it.
-    let before = tm._storeStatsForTesting();
-    otherTitle(ids[1]!, 'before the prune');
-    expect((await tm.getTask(ids[1]!)).title).toBe('before the prune');
-    expect(tm._storeStatsForTesting().caughtUpRows - before.caughtUpRows).toBe(30);
-    await tm._changeLogPruneForTesting();
-    const left = taskDb.getDb()!.prepare('SELECT COUNT(*) AS n FROM task_row_changes').get() as { n: number };
-    expect(left.n).toBeLessThan(40);
-    before = tm._storeStatsForTesting();
-
-    otherTitle(ids[0]!, 'after the prune');
-    expect((await tm.getTask(ids[0]!)).title).toBe('after the prune');
-    expect(reloadsSince(before)).toEqual({ caughtUp: 1, offThread: 0, inPlace: 0 });
-  });
-
   it('every writer of the file logs: the table and its triggers are in it after an open', async () => {
     await seed(1);
     const names = (db: InstanceType<typeof Database>) => (db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'task_row_changes%' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
-    expect(names(taskDb.getDb()!)).toEqual(['task_row_changes', 'task_row_changes_delete', 'task_row_changes_insert', 'task_row_changes_keep_newest', 'task_row_changes_update']);
+    expect(names(taskDb.getDb()!)).toEqual(['task_row_changes', 'task_row_changes_v1_delete', 'task_row_changes_v1_insert', 'task_row_changes_v1_keep_newest', 'task_row_changes_v1_update']);
   });
 });
 
 describe('a server\'s reload through the worker', () => {
   beforeEach(() => { process.env.WALNUT_TASK_CHANGE_LOG = '0'; });
 
-  it('a write section that waits out its bound and loads in place: a later read in the same section does not wait for the load still in flight', async () => {
+  it('a write section that meets a reload waits RELOAD_JOIN_IN_LOCK_MS (1.5 s, not the boot load\'s 5 s), then loads in place; a later read in the same section does not wait for the load still in flight', async () => {
     const ids = await seed(5);
     await serverStart();
-    tm._setBootLoadJoinInLockMsForTesting(100);
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
     // The worker's read is held until the section is done: a slow read.
-    between.after = async (read) => { if (read === 2) await held; };
+    let reading = false;
+    between.after = async (read) => { if (read === 2) { reading = true; await held; } };
     const warn = vi.spyOn(log.task, 'warn');
+    // Fake time for the section's bound (setTimeout) only; the reload's own time (Date) is real and far from out.
+    const realTimeout = globalThis.setTimeout;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
-    const titles = await tm._writeSectionForTesting(async () => {
+    let done = false;
+    const section = tm._writeSectionForTesting(async () => {
       otherTitle(ids[2]!, 'committed under the lock');
       const first = (await tm._readStoreForTesting()).tasks.find((t) => t.id === ids[2])?.title;
       const second = (await tm._readStoreForTesting()).tasks.find((t) => t.id === ids[2])?.title;
       return [first, second];
-    });
+    }).finally(() => { done = true; });
+    // The worker's read, in real time (a real timer between two looks).
+    for (let i = 0; i < 6_000 && !reading; i++) await new Promise<void>((resolve) => { realTimeout(resolve, 10); });
+    expect(reading).toBe(true);
+    await vi.advanceTimersByTimeAsync(1_499);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    // Its load in place, in real time; with a longer bound it would still be waiting.
+    for (let i = 0; i < 600 && !done; i++) await new Promise<void>((resolve) => { realTimeout(resolve, 10); });
+    expect(done).toBe(true);
+    const titles = await section;
+    vi.useRealTimers();
     const inFlight = tm._storeLoadInFlightForTesting();
     release();
     await tm.listTasks();
@@ -506,13 +515,13 @@ describe('a server\'s reload through the worker', () => {
 
     expect(titles).toEqual(['committed under the lock', 'committed under the lock']);
     // Its bound once: the second read found the cache current and joined nothing.
-    expect(warn.mock.calls.filter((c) => String(c[0]).startsWith('task store boot load: a write section waited its bound')).map((c) => c[1])).toEqual([{ load: 'reload', waitedMs: 100 }]);
+    expect(warn.mock.calls.filter((c) => String(c[0]).startsWith('task store boot load: a write section waited its bound')).map((c) => c[1])).toEqual([{ load: 'reload', waitedMs: 1_500 }]);
     expect(inFlight).not.toBeNull();
     expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 1, inPlaceLoads: 1 });
     expect(between.reads).toBe(2);
   });
 
-  it('a row this process writes during the reload\'s read: the rows are read again, never applied over the write', async () => {
+  it('a row this process writes during the reload\'s read: the read is not applied over the write; the reload reads every row in place', async () => {
     const ids = await seed(6);
     await serverStart();
     otherTitle(ids[0]!, 'from another process');
@@ -526,15 +535,15 @@ describe('a server\'s reload through the worker', () => {
     const tasks = await tm.listTasks();
     await write;
 
-    expect(between.reads).toBe(3);
+    expect(between.reads).toBe(2);
     expect(tasks.find((t) => t.id === ids[5])?.title).toBe('written during the read');
     expect((await tm.getTask(ids[5]!)).title).toBe('written during the read');
     expect((await tm.getTask(ids[2]!)).title).toBe('queued behind the reload');
     expect((await tm.getTask(ids[0]!)).title).toBe('from another process');
-    expect(tm._storeStatsForTesting()).toMatchObject({ inPlaceLoads: 0 });
+    expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 1, inPlaceLoads: 1 });
   });
 
-  it('another connection\'s commit during the reload\'s read: read again; a row it adds survives the next whole-store write', async () => {
+  it('another connection\'s commit during the reload\'s read: every row in place; a row it adds survives the next whole-store write', async () => {
     const ids = await seed(5);
     await serverStart();
     otherTitle(ids[0]!, 'first');
@@ -543,26 +552,188 @@ describe('a server\'s reload through the worker', () => {
     expect((await tm.listTasks()).map((t) => t.id)).toContain('other-proc-2');
     await tm.togglePin(ids[1]!);
 
-    expect(between.reads).toBe(3);
+    expect(between.reads).toBe(2);
     expect(taskDb.getDb()!.prepare('SELECT COUNT(*) AS n FROM tasks').get()).toEqual({ n: 6 });
     expect((await tm.listTasks()).map((t) => t.id)).toContain('other-proc-2');
-    expect(tm._storeStatsForTesting()).toMatchObject({ inPlaceLoads: 0 });
+    expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 1, inPlaceLoads: 1 });
   });
 
-  it('reloads through the worker that fail twice: the next reader loads in place once, and the one after that goes through the worker again', async () => {
+  it('a reload whose worker read fails: the same reload reads every row in place (no second worker read), and the next goes through the worker again', async () => {
     const ids = await seed(4);
     await serverStart();
     const warn = vi.spyOn(log.task, 'warn');
+    const info = vi.spyOn(log.task, 'info');
     otherTitle(ids[0]!, 'one');
-    between.failures = 2;
+    between.failures = 1;
 
     expect((await tm.getTask(ids[0]!)).title).toBe('one');
     expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 1, inPlaceLoads: 1 });
-    expect(warn.mock.calls.filter((c) => c[0] === 'task store boot load failed off the loop thread').map((c) => (c[1] as { load: string }).load)).toEqual(['reload', 'reload']);
+    expect(between.reads).toBe(2);
+    expect(warn.mock.calls.filter((c) => c[0] === 'task store reload off the loop failed; it reads every row in place')).toHaveLength(1);
+    expect(info.mock.calls.filter((c) => c[0] === 'task store reloaded').map((c) => c[1])).toEqual([expect.objectContaining({ path: 'in place', why: 'the change log is off; its read failed' })]);
 
     otherTitle(ids[0]!, 'two');
     expect((await tm.getTask(ids[0]!)).title).toBe('two');
     expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 2, inPlaceLoads: 1 });
+  });
+
+  it('a worker that never answers: the reload\'s read is given RELOAD_BUDGET_MS, and when it is out the reload reads in place; its reader has the row then, not after the boot load\'s 2 x 30 s', async () => {
+    const ids = await seed(4);
+    await serverStart();
+    between.hang = true;
+    between.deadlines = [];
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    otherTitle(ids[1]!, 'after the hang');
+
+    let title: string | null = null;
+    const read = tm.getTask(ids[1]!).then((t) => { title = t.title; });
+    for (let i = 0; i < 100_000 && between.deadlines.length === 0; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(between.deadlines).toEqual([tm.RELOAD_BUDGET_MS]);
+    await vi.advanceTimersByTimeAsync(tm.RELOAD_BUDGET_MS - 1);
+    expect(title).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    await read;
+
+    expect(title).toBe('after the hang');
+    expect(between.reads).toBe(2);
+    expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 1, inPlaceLoads: 1 });
+  });
+
+  it('the rows a worker read are tagged with the data_version its read began at: a commit just before the apply is read by the next reader', async () => {
+    const ids = await seed(4);
+    await serverStart();
+    otherTitle(ids[0]!, 'first');
+    // After the worker's read and the decode, the apply's last check (markHolds) reads data_version:
+    // another process commits right after that read, before the cache is tagged.
+    const db = taskDb.getDb()!;
+    const pragma = db.pragma.bind(db);
+    let armed = false;
+    let versionReads = 0;
+    let committed = false;
+    between.after = (read) => { if (read === 2) armed = true; };
+    vi.spyOn(db, 'pragma').mockImplementation(((source: string, options?: object) => {
+      const out = pragma(source, options as never);
+      // The second data_version read after the worker's read: markHolds just before the apply.
+      if (armed && !committed && /^data_version$/.test(source) && ++versionReads === 2) { committed = true; otherTitle(ids[3]!, 'just before the apply'); }
+      return out;
+    }) as typeof db.pragma);
+
+    expect((await tm.getTask(ids[0]!)).title).toBe('first');
+    expect(committed).toBe(true);
+    expect((await tm.getTask(ids[3]!)).title).toBe('just before the apply');
+  });
+});
+
+describe('a reload under a stream of commits', () => {
+  it('a commit under every catch-up turn: two plans, then every row in place in the same reload; no worker read (before 2026-12-16: 4 catch-ups and 6 worker reads)', async () => {
+    const ids = await seed(40);
+    await serverStart();
+    tm._setCatchUpTurnMsForTesting(0);
+    const seen = statementsOnTheLoop();
+    let n = 0;
+    let stream = true;
+    // Each turn of a catch-up meets a commit of another process.
+    between.turn = () => { if (stream) otherTitle(ids[n++ % 40]!, `commit ${n}`); };
+    between.decode = () => { stream = false; };
+    otherConnection((db) => { db.prepare("UPDATE tasks SET summary = 'changed' WHERE rowid <= 20").run(); });
+    const reads = between.reads;
+    const before = tm._storeStatsForTesting();
+
+    const tasks = await tm.listTasks();
+
+    expect(tasks.filter((t) => t.summary === 'changed')).toHaveLength(20);
+    expect(between.reads).toBe(reads);
+    expect(reloadsSince(before)).toEqual({ caughtUp: 0, offThread: 0, inPlace: 1 });
+    // One scan of the ids per plan: the first, the one after a commit landed between its reads, at most.
+    expect(seen.filter((sql) => sql.startsWith('SELECT rowid AS r, id FROM tasks')).length).toBeLessThanOrEqual(3);
+    // What the stream committed is in the cache: it is the file's.
+    const file = new Map((taskDb.getDb()!.prepare('SELECT id, title FROM tasks').all() as { id: string; title: string }[]).map((r) => [r.id, r.title]));
+    for (const t of await tm.listTasks()) expect(t.title).toBe(file.get(t.id));
+  });
+});
+
+describe('a reload and this process\'s own write', () => {
+  it('a row this process writes on its own connection during a catch-up\'s turns: the catch-up applies nothing over it, and the reader gets the row as written', async () => {
+    const ids = await seed(40);
+    await serverStart();
+    tm._setCatchUpTurnMsForTesting(0);
+    let wrote = false;
+    between.turn = () => {
+      if (!wrote) { wrote = true; taskDb.getDb()!.prepare('UPDATE tasks SET title = ? WHERE id = ?').run('own write during the turns', ids[30]!); }
+    };
+    otherConnection((db) => { db.prepare("UPDATE tasks SET summary = 'changed' WHERE rowid <= 20").run(); });
+
+    const tasks = await tm.listTasks();
+
+    expect(wrote).toBe(true);
+    expect(tasks.find((t) => t.id === ids[30])?.title).toBe('own write during the turns');
+    expect(tasks.filter((t) => t.summary === 'changed')).toHaveLength(20);
+  });
+});
+
+describe('the full compare (the change log checked)', () => {
+  it('a row changed with no entry of its own in the log: the next catch-up keeps the old object, and the full compare after it finds the row, warns, and the cache has it', async () => {
+    const ids = await seed(6);
+    await serverStart();
+    tm._setFullCompareForTesting(0);
+    const warn = vi.spyOn(log.task, 'warn');
+    // Another process changes row 2, and the entry it logged is made to name row 4 (as a writer the log cannot see would leave it).
+    otherConnection((db) => {
+      db.prepare('UPDATE tasks SET title = ? WHERE id = ?').run('unlogged', ids[2]!);
+      db.prepare('UPDATE task_row_changes SET id = ? WHERE seq = (SELECT MAX(seq) FROM task_row_changes)').run(ids[4]!);
+    });
+
+    expect((await tm.getTask(ids[2]!)).title).toBe('Task 2');
+    const compare = tm._fullCompareForTesting();
+    expect(compare).not.toBeNull();
+    await compare;
+
+    expect((await tm.getTask(ids[2]!)).title).toBe('unlogged');
+    expect(tm._storeStatsForTesting()).toMatchObject({ fullCompares: 1, fullCompareMismatches: 1 });
+    expect(warn.mock.calls.filter((c) => String(c[0]).startsWith('task store compared with every row')).map((c) => c[1]))
+      .toEqual([expect.objectContaining({ rows: 6, differed: 1, added: 0, gone: 0, sameOrder: true })]);
+  });
+
+  it('once after the first reload of a start, then not again before FULL_COMPARE_EVERY_MS; a compare that finds every row as cached logs that, with no warning, and changes no cached object', async () => {
+    const ids = await seed(5);
+    await serverStart();
+    tm._setFullCompareForTesting(tm.FULL_COMPARE_EVERY_MS);
+    const info = vi.spyOn(log.task, 'info');
+    const warn = vi.spyOn(log.task, 'warn');
+    otherTitle(ids[0]!, 'one');
+    expect((await tm.getTask(ids[0]!)).title).toBe('one');
+    const scans = tm._storeStatsForTesting().fullScans;
+    await tm._fullCompareForTesting();
+    // Nothing applied: no load's snapshot replaced the cache.
+    expect(tm._storeStatsForTesting().fullScans).toBe(scans);
+    otherTitle(ids[1]!, 'two');
+    expect((await tm.getTask(ids[1]!)).title).toBe('two');
+
+    expect(tm._fullCompareForTesting()).toBeNull();
+    expect(tm._storeStatsForTesting()).toMatchObject({ fullCompares: 1, fullCompareMismatches: 0 });
+    expect(info.mock.calls.filter((c) => String(c[0]).startsWith('task store compared with every row')).map((c) => c[1]))
+      .toEqual([expect.objectContaining({ rows: 5, compared: 5, differed: 0 })]);
+    expect(warn.mock.calls.filter((c) => String(c[0]).startsWith('task store compared'))).toEqual([]);
+  });
+});
+
+describe('a write of many rows', () => {
+  it('prepares each of its statements once, however many rows (each prepare of a task write compiles the change log\'s triggers into it)', async () => {
+    const ids = await seed(40);
+    const seen = statementsOnTheLoop();
+    const writes = () => seen.filter((sql) => /^\s*UPDATE tasks\b/i.test(sql));
+
+    await tm.updateTasksBulk(ids.map((id) => ({ id, patch: { summary: 'bulk' } })));
+    expect(writes().length).toBeGreaterThan(0);
+    expect(writes().length).toBeLessThanOrEqual(2);
+    expect(writes().length).toBe(new Set(writes()).size);
+
+    seen.length = 0;
+    await tm.fileTasksIntoProject('Filed', ids.map((id) => ({ id })));
+    expect(writes().length).toBeGreaterThan(0);
+    expect(writes().length).toBeLessThanOrEqual(2);
+    expect(writes().length).toBe(new Set(writes()).size);
+    expect((await tm.listTasks()).filter((t) => t.project === 'Filed' && t.summary === 'bulk')).toHaveLength(40);
   });
 });
 
