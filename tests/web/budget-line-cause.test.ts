@@ -118,3 +118,17 @@ describe('a budget line over its budget names what ran', () => {
     }
   })
 })
+
+describe('a click whose first handler waited', () => {
+  it('says how long the click waited before the page ran its first handler; a mark taken later says nothing of it', () => {
+    let clock = 5_000
+    vi.spyOn(performance, 'now').mockImplementation(() => clock)
+    // The click happened at 4,600; the document's capture listener ran (and marked) at 5,000.
+    const mark = markFrameCause(4_600, true)
+    clock += 10
+    expect(frameCause(mark)).toMatchObject({ queuedMs: 400 })
+    expect(frameCause(markFrameCause(clock - 5, true))).not.toHaveProperty('queuedMs')
+    // A key's mark (on its input event, after its keydown handlers) carries none.
+    expect(frameCause(markFrameCause(4_600))).not.toHaveProperty('queuedMs')
+  })
+})

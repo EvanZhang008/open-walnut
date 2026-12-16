@@ -241,7 +241,8 @@ function browserClickLatency(): ClickLatency {
     hidden: () => document.visibilityState === 'hidden',
     record: (name, ms) => clientBudgets().record(name, ms),
     note: (message, data) => log.info('budget', message, data),
-    cause: (since) => { const mark = markFrameCause(since); return () => frameCause(mark); },
+    // Taken in the document's capture listener, before the app's click handlers (frame-cause.ts queuedMs).
+    cause: (since) => { const mark = markFrameCause(since, true); return () => frameCause(mark); },
   });
 }
 
