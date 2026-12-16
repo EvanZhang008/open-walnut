@@ -4,6 +4,12 @@
  * or window the browser still opens from it (watchOpened: an opener named, or found by openerOf).
  * The step that opened one names it in its answer (openedSince).
  *
+ * Only while one of the opener's steps runs or just ran (stepLive): a tab the person opens from an
+ * agent's tab (a link, Ctrl+T, which names the front tab as its opener) is theirs. 2026-12-15, the
+ * user's Chrome: "why the walnut show in every page, it shodl be in a group tag or specific page
+ * htatar e monotor right?" A task's tab left in a window that became his made every tab he opened
+ * from it the task's, and each of those the next one's: eleven of his pages wore the agent's pill.
+ *
  * A window a page asks for opens as a background tab of the agent window (chrome.tabs.create with
  * active false never shows a window; a page's own window.open would: agent-popups.ts), only for an
  * agent's own tab of the agent window while one of its steps runs or just ran (`opening`, agent.ts
@@ -25,7 +31,7 @@ import { noteAgentTabMaking } from './agent-window-own'
 import { pageCheck } from './page-reach'
 import { closeTab } from './tab-close'
 import {
-  ACTING_MS, AgentError, acting, agentTabs, agentWindowId, agentsOwnHere, checkPage, loaded, mark, nearPerson, opening, originOf, personsTab, sleep, stepAllow,
+  ACTING_MS, AgentError, acting, agentTabs, agentWindowId, agentsOwnHere, checkPage, loaded, mark, nearPerson, opening, originOf, personsTab, sleep, stepAllow, stepLive,
   type AgentTab, type WireCommand,
 } from './agent-shared'
 
@@ -40,7 +46,7 @@ function noteOpened(tab: number, opener: number): void {
 const linking = new Map<number, string>()
 
 async function adoptOpened(tabId: number, rec: AgentTab, url?: string, openerId?: number): Promise<void> {
-  await agentTabs.set(tabId, popupRecord(rec, url))
+  await agentTabs.set(tabId, { ...popupRecord(rec, url), ...(openerId !== undefined ? { from: openerId } : {}) })
   // Opened from an agent's own tab: tidied with the agent's tabs; one from the person's tab is theirs.
   if (!personsTab(rec)) await noteAgentMade(tabId)
   // A popup window an agent's own tab of the agent window opened goes to the Dock at once
@@ -70,7 +76,7 @@ const named: Array<{ tab: number; opener: number; at: number; check: Promise<num
 async function openerOf(t: NewTab): Promise<number | undefined> {
   const now = Date.now()
   const until = (id: number) => Math.max(acting.get(id) ?? 0, opening.get(id) ?? 0)
-  const live = [...new Set([...acting.keys(), ...opening.keys()])].filter((id) => until(id) >= now).sort((a, b) => until(b) - until(a))
+  const live = [...new Set([...acting.keys(), ...opening.keys()])].filter((id) => stepLive(id, now)).sort((a, b) => until(b) - until(a))
   const candidates: Array<{ id: number; rec: AgentTab; url: string }> = []
   for (const id of live) {
     const rec = await agentTabs.get(id)
@@ -115,6 +121,23 @@ async function openerOf(t: NewTab): Promise<number | undefined> {
   return hit.id
 }
 
+/**
+ * Whether a step runs for the tab: in it, or up its chain of popups (a sign-in's consent window
+ * that its popup opens). The person's own tab counts only while an agent acts in it (input), not
+ * during a read step there.
+ */
+async function chainLive(id: number, rec: AgentTab, now = Date.now()): Promise<boolean> {
+  for (let n = 0; n < 6; n++) {
+    if (personsTab(rec) ? (acting.get(id) ?? 0) >= now : stepLive(id, now)) return true
+    if (!rec.popup || rec.from === undefined) return false
+    const up = await agentTabs.get(rec.from)
+    // The opener is no longer this owner's: the chain ends.
+    if (!up || up.owner !== rec.owner) return false
+    id = rec.from; rec = up
+  }
+  return false
+}
+
 /** A tab or window an agent tab opened is the same agent's (the person's own tab only while an agent acts in it). */
 export function watchOpened(): void {
   watchPageOpened()
@@ -134,7 +157,7 @@ export function watchOpened(): void {
     // Known at once, so the answer of the step that opened it waits for this tab's adoption.
     const at = Date.now()
     const check = agentTabs.get(opener).then(async (rec) => {
-      if (!rec || (personsTab(rec) && (acting.get(opener) ?? 0) < Date.now())) return undefined
+      if (!rec || !(await chainLive(opener, rec))) return undefined
       // Not the person's while it is adopted (agent-window-own.ts gives a window up for theirs).
       if (!nearPerson(rec)) noteAgentTabMaking(id)
       opened.push({ tab: id, opener, at })
@@ -366,5 +389,8 @@ function watchPageOpened(): void {
     if (change.url) for (const x of [...kids.values()]) if (x.opener === tabId && x.frameId === 0 && x.origin !== originOf(change.url)) forget(x)
   })
 }
+
+/** For tests: each new tab's adoption check under way (watchOpened), to wait on its outcome. */
+export const _openedChecksForTesting = (): Array<Promise<number | undefined>> => [...named, ...unnamed].map((n) => n.check)
 
 export function _resetPageOpenForTesting(): void { kids.clear(); ofTab.clear(); opens.clear(); refused.clear() }

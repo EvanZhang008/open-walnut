@@ -38,6 +38,10 @@ export interface AgentTab {
   driving?: number
   /** The holding (its grant) whose hand-over put this tab into its task's group of the person's window: once per holding. */
   grouped?: string
+  /** When an agent last made or stepped in this holding (noteUsed): an idle one outside the agent window is let go (agent-idle.ts). */
+  usedAt?: number
+  /** A popup's opener tab (agent-opened.ts): a window the popup opens is the agent's while a step runs anywhere up its chain. */
+  from?: number
 }
 const rawAgentTabs = tabStore<AgentTab>('agentTabs', keptReady)
 /** One holding of a tab, named: every new hold of it gets its own, so work started for one holding can tell when it ended. */
@@ -49,7 +53,9 @@ export const newGrant = (): string => `g${Date.now().toString(36)}${Math.random(
  */
 export const agentTabs = {
   ...rawAgentTabs,
-  set: (tabId: number, v: AgentTab) => rawAgentTabs.set(tabId, { ...v, grant: v.grant ?? newGrant() }),
+  set: (tabId: number, v: AgentTab) => rawAgentTabs.set(tabId, { ...v, grant: v.grant ?? newGrant(), usedAt: Date.now() }),
+  /** A new holding made only if `ok` accepts what is there: in use from now, as `set`. */
+  setIf: (tabId: number, ok: (cur: AgentTab | undefined) => boolean, v: AgentTab) => rawAgentTabs.setIf(tabId, ok, { ...v, usedAt: Date.now() }),
   /** Every release ends a holding by deleting it: the tab is let go as it is (letGo). */
   delete: async (tabId: number) => { await rawAgentTabs.delete(tabId); await letGo(tabId) },
   deleteIf: async (tabId: number, ok: (cur: AgentTab) => boolean) => {
@@ -168,6 +174,20 @@ export const opening = new Map<number, number>()
 /** The grant of the last step in each tab: what a window its page opens may load (agent-opened.ts pageOpen). */
 export const stepAllow = new Map<number, WireCommand['allow']>()
 export const ACTING_MS = 15_000
+/** An agent's step runs in the tab, or just ran (`acting` or `opening`): only then is a tab it opens the agent's. */
+export const stepLive = (tabId: number, now = Date.now()): boolean => Math.max(acting.get(tabId) ?? 0, opening.get(tabId) ?? 0) >= now
+
+/** When each tab's use was last written to its holding: at most once a minute, a step being many calls. */
+const usedNoted = new Map<number, number>()
+/** When a step last used the tab, as this background knows it (its write to the holding may still be on its way). */
+export const usedNow = (tabId: number): number => usedNoted.get(tabId) ?? 0
+/** An agent's step in the tab: its holding is in use (agent-idle.ts lets an idle one go). */
+export function noteUsed(tabId: number, now = Date.now()): void {
+  if (now - (usedNoted.get(tabId) ?? 0) < 60_000) return
+  usedNoted.set(tabId, now)
+  if (usedNoted.size > 200) for (const [id, at] of usedNoted) if (now - at > 60_000) usedNoted.delete(id)
+  void agentTabs.update(tabId, (rec) => ({ ...rec, usedAt: now })).catch(() => undefined)
+}
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 

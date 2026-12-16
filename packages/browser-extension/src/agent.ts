@@ -20,7 +20,7 @@ import { buildOf } from './self-update'
 import { siteKey } from '../../../src/core/vault/url-match'
 import { pageCheck, reachPage } from './page-reach'
 import {
-  ACTING_MS, AgentError, WALNUT_PAGE, agentTabs, agentsOffCount, agentsOwnHere, opening, stepAllow, allowFor, checkPage, forgetTampered, loaded, mark, newGrant, noteAgentsOff, noteFilled, ownTab, personsTab, reached, sleep, tabLoading, tamperedNow, walnutCheck, where,
+  ACTING_MS, AgentError, WALNUT_PAGE, agentTabs, agentsOffCount, agentsOwnHere, opening, stepAllow, allowFor, checkPage, forgetTampered, loaded, mark, newGrant, noteAgentsOff, noteFilled, noteUsed, ownTab, personsTab, reached, sleep, tabLoading, tamperedNow, walnutCheck, where,
   type AgentTab, type WireCommand,
 } from './agent-shared'
 import { PAGE_OPS, pageOp } from './agent-page'
@@ -44,6 +44,7 @@ import { NET_OPS, netAct, startRecording, stopRecording } from './agent-net'
 import { watchMedia } from './agent-media'
 import { noteGroupUse, noteTaskStep, setGroupBusy, type GroupApi } from './agent-groups'
 import { forgetAgentMade, noteAgentMade, tidyLeftovers } from './agent-tidy'
+import { releaseIdle } from './agent-idle'
 import { regroupQuietTab, sweepTaskGroups } from './agent-group-sweep'
 import { restoreLeftPersonTabs } from './agent-groups-person'
 import { openHolder } from './pill-walnut'
@@ -405,7 +406,7 @@ async function run(c: WireCommand): Promise<void> {
     if (stopped) throw stopped
     const screenTab = typeof c.args.tab === 'number' && !OFF_SCREEN_ACTS.has(c.action) ? c.args.tab : undefined
     if (screenTab !== undefined) onScreen.set(screenTab, (onScreen.get(screenTab) ?? 0) + 1)
-    if (typeof c.args.tab === 'number') noteWorked(c.args.tab)
+    if (typeof c.args.tab === 'number') { noteWorked(c.args.tab); noteUsed(c.args.tab) }
     // Whose tab: its group stays open while the command runs, and folds after (agent-groups.ts);
     // an open names its owner (its new tab joins that group, folded once the agent is quiet).
     const groupOwner = typeof c.args.tab === 'number' ? (await agentTabs.get(c.args.tab).catch(() => undefined))?.owner
@@ -476,24 +477,42 @@ async function report(): Promise<Array<{ id: number; owner: string; grant?: stri
 }
 
 let running = false
+/** Which loop is the live one, and when it last began a poll. */
+let loopGen = 0
+let loopBeat = 0
+/**
+ * A loop that began no poll for this long is stuck on something that never answered (2026-12-15:
+ * the user's extension stopped calling Walnut for 14 hours while its background ran on); the
+ * agent alarm (once a minute) starts a new one, and the stuck one stops at its next turn.
+ */
+export const LOOP_STUCK_MS = 3 * 60_000
+/** `p`, or `fallback` once `ms` passed with no answer. */
+function within<T, F>(p: Promise<T>, ms: number, fallback: F): Promise<T | F> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  return Promise.race([p.catch(() => fallback), new Promise<F>((r) => { timer = setTimeout(() => r(fallback), ms) })]).finally(() => clearTimeout(timer))
+}
 
 /** Poll Walnut for work while agents are on and the extension is connected. */
 export async function agentLoop(): Promise<void> {
-  if (running) return
+  if (running && Date.now() - loopBeat < LOOP_STUCK_MS) return
+  const gen = ++loopGen
   running = true
+  loopBeat = Date.now()
   // The first report names the holdings a reload kept (agent-keep.ts), never an empty list.
-  await keptReady()
-  // An extension call every 20 s keeps the background alive between polls.
-  const keep = setInterval(() => { void ext.runtime.getPlatformInfo().catch(() => undefined) }, 20_000)
+  await within(keptReady(), 10_000, undefined)
+  // An extension call every 20 s keeps the background alive between polls (a replaced loop's stops).
+  const keep = setInterval(() => { if (gen !== loopGen) clearInterval(keep); else void ext.runtime.getPlatformInfo().catch(() => undefined) }, 20_000)
   let backoff = 1000
   try {
-    while (await agentReach() && await connection()) {
+    // A read that does not answer ends this loop (the alarm starts the next one), never holds it.
+    while (gen === loopGen && await within(agentReach(), 10_000, false) && await within(connection(), 10_000, null)) {
+      loopBeat = Date.now()
       try {
         const caps = [
           // Only the tabs the person handed over (the switch is off): Walnut's status says so.
-          ...(await agentOn() ? [] : ['handed-tabs-only']),
-          ...((await ext.permissions.contains({ origins: ['<all_urls>'] }).catch(() => false)) ? ['screenshot'] : []),
-          ...(await trustedReady() ? ['trusted-input'] : []),
+          ...(await within(agentOn(), 5000, false) ? [] : ['handed-tabs-only']),
+          ...((await within(ext.permissions.contains({ origins: ['<all_urls>'] }), 5000, false)) ? ['screenshot'] : []),
+          ...(await within(trustedReady(), 5000, false) ? ['trusted-input'] : []),
           ...(more.downloads ? ['downloads'] : []),
           // The Browser view's picture stream and Take over (agent-view.ts, agent-takeover.ts); drag,
           // zoom, labels, typing at a point or slowly, dialog read, scroll in a box (input-v2.ts on the server).
@@ -503,13 +522,17 @@ export async function agentLoop(): Promise<void> {
           // A trusted upload takes a file the person said yes to (agent-upload.ts), and can hand the
           // page a file from disk only with "Allow access to file URLs" on.
           'upload-granted',
-          ...(await fileAccessOn() ? ['file-access'] : []),
+          ...(await within(fileAccessOn(), 5000, false) ? ['file-access'] : []),
           // A covered window's frame says whether live pictures could show it, and view_grant opens
           // the page that turns them on (agent-live.ts, grant-open.ts); Chrome only (the debugger).
           ...(isFirefox ? [] : ['live-pictures']),
         ]
+        // Replaced while it gathered the report (it was stuck): the new loop polls, never both.
+        const tabs = await within(report(), 10_000, undefined)
+        if (gen !== loopGen) break
         const r = await call<{ commands: WireCommand[]; screenShared?: boolean }>('POST', '/browser/poll', {
-          browser: isFirefox ? 'firefox' : 'chrome', id: ext.runtime.id, version: ext.runtime.getManifest().version, build: buildOf(ext.runtime.getManifest().version_name) ?? undefined, caps, tabs: await report(), waitMs: 25_000,
+          // No report in time (a tab that does not answer): this poll names no tabs, and Walnut keeps what it knew.
+          browser: isFirefox ? 'firefox' : 'chrome', id: ext.runtime.id, version: ext.runtime.getManifest().version, build: buildOf(ext.runtime.getManifest().version_name) ?? undefined, caps, tabs, waitMs: 25_000,
         }, { noSession: true, timeoutMs: 40_000 })
         backoff = 1000
         // This machine's screen shared: the agent window goes to the Dock (agent-window.ts).
@@ -524,7 +547,7 @@ export async function agentLoop(): Promise<void> {
     }
   } finally {
     clearInterval(keep)
-    running = false
+    if (gen === loopGen) running = false
   }
 }
 
@@ -698,6 +721,8 @@ export function initAgent(deps: { isWalnutPage: (url: string) => Promise<boolean
     // task's group no agent holds a tab of ends while still open (agent-group-sweep.ts).
     void tidyLeftovers().catch(() => undefined)
     void sweepTaskGroups().catch(() => undefined)
+    // A holding outside the agent window no agent used lately is let go there (agent-idle.ts).
+    void keptReady().then(() => releaseIdle()).catch(() => undefined)
   })
   ext.runtime.onStartup?.addListener(() => { void agentLoop(); restoreLeft() })
   // A browser start clears every holding, and so does a reload whose holding no longer names the

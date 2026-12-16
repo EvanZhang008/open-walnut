@@ -141,7 +141,8 @@ export async function handBack(tabId: number, want?: string): Promise<boolean> {
     if ((want && rec.owner !== want) || drivingSince(rec) === undefined) return rec
     had = true
     const { driving: _d, ...rest } = rec
-    return rest
+    // Back with the agent: in use from now, so the idle pass (agent-idle.ts) never takes it at once.
+    return { ...rest, usedAt: Date.now() }
   })
   const rec = await agentTabs.get(tabId)
   if (rec) await mark(tabId, true, rec.who)
