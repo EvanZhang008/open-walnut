@@ -14,6 +14,7 @@ import {
   type DaemonDirDeps,
 } from '../../src/lib/daemon-dir.js'
 import { GATEWAY_SOCKET_FILENAME } from '../../src/providers/gateway-core.js'
+import { programRegistryFile } from '../../src/providers/session-registry-path.js'
 
 const ME = 501
 const OTHER = 502
@@ -223,7 +224,9 @@ describe('chooseLocalDaemonDir: the session daemon\'s own dir', () => {
   it('the marker names are the daemon\'s own', () => {
     expect(DAEMON_STATE_MARKERS).toContain(GATEWAY_SOCKET_FILENAME)
     const daemon = fs.readFileSync(path.join(__dirname, '../../src/providers/daemon-standalone.ts'), 'utf8')
-    for (const name of DAEMON_STATE_MARKERS.filter((n) => n !== GATEWAY_SOCKET_FILENAME)) expect(daemon).toContain(`'${name}')`)
+    // The registry's name lives in its one resolver (session-registry-path.ts), the others in the daemon.
+    expect(DAEMON_STATE_MARKERS).toContain(path.basename(programRegistryFile('/d')))
+    for (const name of DAEMON_STATE_MARKERS.filter((n) => n !== GATEWAY_SOCKET_FILENAME && n !== 'sessions.json')) expect(daemon).toContain(`'${name}')`)
   })
 })
 

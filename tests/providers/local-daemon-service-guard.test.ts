@@ -64,7 +64,8 @@ vi.mock('../../src/providers/local-daemon-replace.js', async (importOriginal) =>
 // No stream needs a fold prewarm here (pinned in local-daemon-fold-prewarm.test.ts),
 // and its real registry read is file I/O that fake timers cannot flush.
 vi.mock('../../src/providers/fold-prewarm.js', () => ({
-  registryNeedsFoldPrewarm: async () => false,
+  foldPrewarmNeed: async () => ({ need: false, why: 'no-large-stream' }),
+  foldPrewarmLogLine: () => ({ level: 'info', msg: '', data: {} }),
   runFoldPrewarm: async () => ({ outcome: 'ran', ms: 0 }),
 }))
 

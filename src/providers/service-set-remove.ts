@@ -25,6 +25,7 @@ import { isServiceSetId, isServiceSetRuntimeDir, serviceSetBase, type ServiceSet
 import { defaultReadStartTime } from './daemon-core.js'
 import { DETACHED_RUNS_STATE_DIR, HOST_SERVER_STATE_DIR } from './daemon-service-state-move.js'
 import { DETACHED_KINDS, processStart, readRegistry } from './detached-registry.js'
+import { serviceRegistryFile } from './session-registry-path.js'
 
 export interface SetRemoveDeps {
   /** kill(pid, 0): true unless the pid is gone (EPERM counts as alive). */
@@ -71,7 +72,7 @@ async function stillRuns(set: ServiceSet, runtimeDirs: string[], d: Checks): Pro
     if (Number.isSafeInteger(pid) && pid > 1 && d.isAlive(pid)) return `its Walnut server still runs (pid ${pid})`
   }
   let registry
-  try { registry = await readJson(path.join(set.installRoot, 'sessions.json')) } catch (e) {
+  try { registry = await readJson(serviceRegistryFile(set.installRoot)) } catch (e) {
     return `its session registry does not read (${(e as Error).message.split('\n')[0]})`
   }
   if (!registry.missing) {

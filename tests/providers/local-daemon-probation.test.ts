@@ -34,7 +34,7 @@ vi.mock('../../src/providers/local-daemon-replace.js', async (importOriginal) =>
     keepPendingBinary: call(pendSpy), promotePending: call(promoteSpy), discardPending: call(discardSpy),
   }
 })
-vi.mock('../../src/providers/fold-prewarm.js', () => ({ registryNeedsFoldPrewarm: async () => false, runFoldPrewarm: async () => ({ outcome: 'ran', ms: 0 }) }))
+vi.mock('../../src/providers/fold-prewarm.js', () => ({ foldPrewarmNeed: async () => ({ need: false, why: 'no-large-stream' }), foldPrewarmLogLine: () => ({ level: 'info', msg: '', data: {} }), runFoldPrewarm: async () => ({ outcome: 'ran', ms: 0 }) }))
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>()
   return { ...actual, spawn: (() => { throw new Error('no spawn here') }) as unknown as typeof actual.spawn }

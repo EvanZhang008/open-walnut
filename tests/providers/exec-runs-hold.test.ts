@@ -14,7 +14,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 const { needsPrewarm } = vi.hoisted(() => ({ needsPrewarm: vi.fn() }))
-vi.mock('../../src/providers/fold-prewarm.js', () => ({ registryNeedsFoldPrewarm: needsPrewarm, runFoldPrewarm: vi.fn() }))
+vi.mock('../../src/providers/fold-prewarm.js', () => ({ foldPrewarmNeed: needsPrewarm, foldPrewarmLogLine: () => ({ level: 'info', msg: '', data: {} }), runFoldPrewarm: vi.fn() }))
 
 import { WebSocketServer } from 'ws'
 import { EXEC_UPGRADE_HOLD_MAX_MS, daemonBusyRefusal, execRunsHold, execRunsProven, execRunsReason, execRunsWait, holdingJobs } from '../../src/providers/exec-runs-hold.js'
@@ -116,7 +116,7 @@ describe('LocalDaemon upgrade', () => {
   let tmpDir = ''
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-ld-execruns-'))
-    needsPrewarm.mockReset().mockResolvedValue(false)
+    needsPrewarm.mockReset().mockResolvedValue({ need: false, why: 'no-large-stream' })
     vi.spyOn(log.session, 'warn').mockImplementation(() => {})
     vi.spyOn(log.session, 'info').mockImplementation(() => {})
   })

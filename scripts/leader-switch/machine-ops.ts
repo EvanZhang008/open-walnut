@@ -19,6 +19,7 @@ import { FAULT_OPS, tcpListeners } from './machine-ops-faults.js'
 import { launcherOps } from './launcher-ops.js'
 import { darwinProvider, listenersUnderRoot, LSOF_RECORDER, lsofProgram, platformProvider, startKeyOf, underRoot, usesDarwinProvider } from './mac-proc.js'
 import { psProgram } from '../../src/utils/ps-program.js'
+import { programRegistryFile } from '../../src/providers/session-registry-path.js'
 import { dialogShaped, kindOf, snapshotFromRows } from './mac-judge.js'
 import { tunnelCommand, type DialPlan, type TunnelOp } from './mac-dial.js'
 
@@ -298,10 +299,10 @@ function serverLogFiles(dir: string): string[] {
   return fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => /^open-walnut-.*\.log$/.test(n)).sort().map((n) => path.join(dir, n)) : []
 }
 
-/** The pid of session `sid`'s CLI in a daemon dir's registry (sessions.json), or null. */
+/** The pid of session `sid`'s CLI in a rehearsal daemon's registry (a daemon program: its runtime dir), or null. */
 function cliPidOf(daemonDir: string, sid: string): number | null {
   let doc: unknown
-  try { doc = JSON.parse(fs.readFileSync(path.join(daemonDir, 'sessions.json'), 'utf8')) } catch { return null }
+  try { doc = JSON.parse(fs.readFileSync(programRegistryFile(daemonDir), 'utf8')) } catch { return null }
   let found: number | null = null
   const walk = (x: unknown, key?: string): void => {
     if (found !== null || !x || typeof x !== 'object') return

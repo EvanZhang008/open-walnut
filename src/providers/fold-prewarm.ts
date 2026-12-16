@@ -26,6 +26,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { singleFile } from '../lib/single-file.js'
+import { FOLD_PREWARM_REGISTRY_ENV } from './session-registry-path.js'
 
 /** A stream smaller than this folds fast enough at boot (fold-checkpoint-core MIN_BYTES). */
 export const FOLD_PREWARM_MIN_BYTES = 8 * 1024 * 1024
@@ -44,28 +45,69 @@ export interface FoldPrewarmResult {
   written?: number
   /** Streams the child's deadline stopped part way (their progress is saved). */
   cut?: number
+  /** The registry the child read (its own report), to compare with the one the server named. */
+  registryFileRead?: string
+  /** The child found that registry missing or torn, and prepared nothing. */
+  childRegistry?: 'missing' | 'unreadable'
   ms: number
 }
 
-/** True when a session in the daemon's registry has a stream worth preparing. */
-export async function registryNeedsFoldPrewarm(daemonDir: string): Promise<boolean> {
+/** Why a prewarm had nothing to do. */
+export type FoldPrewarmSkip = 'no-registry' | 'unreadable-registry' | 'no-large-stream'
+
+/** Whether the registry at `registryFile` (session-registry-path.ts) has a stream worth preparing, and how many sessions it holds. */
+export type FoldPrewarmNeed = { need: true; sessions: number } | { need: false; why: FoldPrewarmSkip }
+
+/** What one prewarm did, for the log (foldPrewarmLogLine): the registry the server resolved, then skipped or run. */
+export type FoldPrewarmReport = { registryFile: string } & ({ skipped: FoldPrewarmSkip } | ({ registered: number } & FoldPrewarmResult))
+
+export async function foldPrewarmNeed(registryFile: string): Promise<FoldPrewarmNeed> {
   let sessions: Record<string, { jsonlPath?: unknown }>
   try {
-    const raw = await fs.promises.readFile(path.join(daemonDir, 'sessions.json'), 'utf-8')
+    const raw = await fs.promises.readFile(registryFile, 'utf-8')
     const data = JSON.parse(raw) as { sessions?: unknown }
-    if (!data || typeof data.sessions !== 'object' || !data.sessions || Array.isArray(data.sessions)) return false
+    if (!data || typeof data.sessions !== 'object' || !data.sessions || Array.isArray(data.sessions)) return { need: false, why: 'unreadable-registry' }
     sessions = data.sessions as Record<string, { jsonlPath?: unknown }>
-  } catch {
-    return false
+  } catch (err) {
+    return { need: false, why: (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'no-registry' : 'unreadable-registry' }
   }
-  for (const entry of Object.values(sessions)) {
-    const jsonlPath = entry && entry.jsonlPath
-    if (typeof jsonlPath !== 'string' || !jsonlPath) continue
+  // Counted as the child counts them (daemon-session-fold.ts prewarmFoldCheckpoints): sessions with a stream.
+  const streams = Object.values(sessions).map((entry) => entry && entry.jsonlPath).filter((p): p is string => typeof p === 'string' && !!p)
+  for (const jsonlPath of streams) {
     try {
-      if ((await fs.promises.stat(jsonlPath)).size >= FOLD_PREWARM_MIN_BYTES) return true
+      if ((await fs.promises.stat(jsonlPath)).size >= FOLD_PREWARM_MIN_BYTES) return { need: true, sessions: streams.length }
     } catch { /* gone: nothing to prepare */ }
   }
-  return false
+  return { need: false, why: 'no-large-stream' }
+}
+
+const SKIP_LINES: Record<FoldPrewarmSkip, { level: 'info' | 'warn'; msg: string }> = {
+  // A host that never ran a session has none: said plainly, never "done".
+  'no-registry': { level: 'info', msg: 'fold prewarm skipped: no session registry' },
+  'unreadable-registry': { level: 'warn', msg: 'fold prewarm skipped: the session registry does not read' },
+  'no-large-stream': { level: 'info', msg: 'fold prewarm skipped: no stream needs it' },
+}
+
+/**
+ * The log line of a prewarm: what it did, with the registry it was for. "done" only for a run
+ * that read the registry the server named; a child that read another file, found none, or (an
+ * older build that does not say which file) found no session where the server counted some is a
+ * warning: the 2026-12-15 class of bug showing again. The same file read with no session left
+ * (they ended in between) is no warning.
+ */
+export function foldPrewarmLogLine(report: FoldPrewarmReport): { level: 'info' | 'warn'; msg: string; data: Record<string, unknown> } {
+  if ('skipped' in report) return { ...SKIP_LINES[report.skipped], data: { registryFile: report.registryFile } }
+  const { registryFile, registered, outcome, sessions, written, cut, registryFileRead, childRegistry, ms } = report
+  const data = { registryFile, registered, sessions, written, cut, prewarmMs: ms }
+  if (outcome === 'waited') return { level: 'info', msg: 'fold prewarm done by another server', data }
+  if (childRegistry) return { level: 'warn', msg: 'fold prewarm: the child found no session registry', data: { ...data, registryFileRead, childRegistry } }
+  if (registryFileRead !== undefined && registryFileRead !== registryFile) {
+    return { level: 'warn', msg: 'fold prewarm read another registry', data: { ...data, registryFileRead } }
+  }
+  if (registryFileRead === undefined && registered > 0 && sessions === 0) {
+    return { level: 'warn', msg: 'fold prewarm: the child did not say which registry it read, and found no session', data }
+  }
+  return { level: 'info', msg: 'fold prewarm done', data }
 }
 
 function pidAlive(pid: number): boolean {
@@ -103,13 +145,16 @@ export function prewarmCommand(
 }
 
 /**
- * Run (or wait for) the prewarm of `binaryPath` against the daemon dir. Resolves
- * when it is over; rejects when it failed. Never stops or touches a daemon.
+ * Run (or wait for) the prewarm of `binaryPath` against the daemon dir (its lock) and the
+ * registry the server resolved for the runtime it is for (`registryFile`, handed to the child:
+ * it runs in no mode that could say). Resolves when it is over; rejects when it failed. Never
+ * stops or touches a daemon.
  */
 export async function runFoldPrewarm(opts: {
   binaryPath: string
   version: string
   daemonDir: string
+  registryFile: string
   env: NodeJS.ProcessEnv
   stderrFd?: number | null
   maxMs?: number
@@ -132,7 +177,11 @@ export async function runFoldPrewarm(opts: {
     stdio: ['ignore', 'pipe', opts.stderrFd ?? 'ignore'],
     // The child's own clock: it outlives this server (detached), so a restart
     // mid-run must not leave it folding past the deadline.
-    env: { ...opts.env, WALNUT_FOLD_PREWARM_DEADLINE: String(startedAt + Math.max(maxMs / 2, maxMs - CHILD_DEADLINE_MARGIN_MS)) },
+    env: {
+      ...opts.env,
+      WALNUT_FOLD_PREWARM_DEADLINE: String(startedAt + Math.max(maxMs / 2, maxMs - CHILD_DEADLINE_MARGIN_MS)),
+      [FOLD_PREWARM_REGISTRY_ENV]: opts.registryFile,
+    },
   })
   const pid = child.pid ?? 0
   if (pid > 1) {
@@ -154,9 +203,14 @@ export async function runFoldPrewarm(opts: {
       child.once('exit', (exitCode) => { clearTimeout(timer); resolve(exitCode) })
     })
     if (code !== 0) throw new Error(`fold prewarm exited with code ${code}`)
-    let summary: { sessions?: number; written?: number; cut?: number } = {}
+    let summary: { sessions?: number; written?: number; cut?: number; registryFile?: string; registry?: string } = {}
     try { summary = JSON.parse(out.trim().split('\n').pop() || '{}') } catch { /* counts are informational */ }
-    return { outcome: 'ran', sessions: summary.sessions, written: summary.written, cut: summary.cut, ms: Date.now() - startedAt }
+    return {
+      outcome: 'ran', sessions: summary.sessions, written: summary.written, cut: summary.cut,
+      ...(typeof summary.registryFile === 'string' ? { registryFileRead: summary.registryFile } : {}),
+      ...(summary.registry === 'missing' || summary.registry === 'unreadable' ? { childRegistry: summary.registry } : {}),
+      ms: Date.now() - startedAt,
+    }
   } finally {
     const lock = readLock(lockFile)
     if (lock && lock.pid === pid) { try { fs.unlinkSync(lockFile) } catch { /* already gone */ } }

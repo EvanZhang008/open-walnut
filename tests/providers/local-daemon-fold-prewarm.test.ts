@@ -17,7 +17,8 @@ import path from 'node:path'
 
 const { needsPrewarm, runPrewarm } = vi.hoisted(() => ({ needsPrewarm: vi.fn(), runPrewarm: vi.fn() }))
 vi.mock('../../src/providers/fold-prewarm.js', () => ({
-  registryNeedsFoldPrewarm: needsPrewarm,
+  foldPrewarmNeed: needsPrewarm,
+  foldPrewarmLogLine: () => ({ level: 'info', msg: 'fold prewarm done', data: {} }),
   runFoldPrewarm: runPrewarm,
 }))
 
@@ -67,7 +68,7 @@ async function until(check: () => boolean): Promise<void> {
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-ld-prewarm-'))
-  needsPrewarm.mockReset().mockResolvedValue(true)
+  needsPrewarm.mockReset().mockResolvedValue({ need: true, sessions: 1 })
   runPrewarm.mockReset()
 })
 
@@ -85,7 +86,7 @@ describe('LocalDaemon upgrade with a fold prewarm', () => {
     expect(daemon.port).toBe(32100)
     expect(stop).not.toHaveBeenCalled()
     expect(runPrewarm).toHaveBeenCalledTimes(1)
-    expect(runPrewarm.mock.calls[0][0]).toMatchObject({ binaryPath: binary, version: 'new-version', daemonDir: tmpDir })
+    expect(runPrewarm.mock.calls[0][0]).toMatchObject({ binaryPath: binary, version: 'new-version', daemonDir: tmpDir, registryFile: path.join(tmpDir, 'sessions.json') })
     expect(runPrewarm.mock.calls[0][0].env.WALNUT_DAEMON_DIR).toBe(tmpDir)
 
     // A reconnect while it runs: still the old daemon, and no second prewarm.
@@ -110,7 +111,7 @@ describe('LocalDaemon upgrade with a fold prewarm', () => {
   })
 
   it('no stream worth preparing: the upgrade goes ahead at once', async () => {
-    needsPrewarm.mockResolvedValue(false)
+    needsPrewarm.mockResolvedValue({ need: false, why: 'no-large-stream' })
     const { daemon, stop, start } = upgradeFixture()
     await expect(daemon.ensureRunning()).resolves.toBe(32200)
     expect(runPrewarm).not.toHaveBeenCalled()

@@ -55,7 +55,9 @@ import { resolveSessionHostLaunch } from './session-host.js'
 import { classifySessionHostStart } from './session-host-core.js'
 import { QOS_CLAMP_ENV, withUtilityQosClamp } from '../lib/background-qos.js'
 import { isHostReplica, serviceRuntime, type ServiceRuntime } from '../core/server-role.js'
-import { registryNeedsFoldPrewarm, runFoldPrewarm } from './fold-prewarm.js'
+import { foldPrewarmLogLine, foldPrewarmNeed, runFoldPrewarm, type FoldPrewarmReport } from './fold-prewarm.js'
+import { FOLD_PREWARM_REGISTRY_ENV, programRegistryFile, sessionRegistryFile } from './session-registry-path.js'
+import { pendingHandoverRegistryFile } from './daemon-service-handover.js'
 import { execFileReplaced, singleFile } from '../lib/single-file.js'
 import { isProductionDaemonDir, localDaemonDirChoice, localProductionDaemonDir } from '../lib/daemon-dir.js'
 import { clearDaemonSwap, expectDaemonSwap } from './daemon-drain-resend.js'
@@ -467,6 +469,9 @@ export class LocalDaemon {
   /** The in-process start (ensureInProcessDaemon) with this instance's dir, env and stop rules. */
   private async startInProcess(): Promise<InProcessVerdict> {
     const service = this.service
+    // One env for the prewarm and the runtime (each takes its own copy): the registry the prewarm reads is the runtime's.
+    let envOnce: Promise<NodeJS.ProcessEnv> | null = null
+    const spawnEnv = async (): Promise<NodeJS.ProcessEnv> => ({ ...await (envOnce ??= this.buildSpawnEnv()) })
     const verdict = await ensureInProcessDaemon({
       dir: this.daemonDir,
       ...(service ? { service: { home: service.home, ...(service.leads ? { leads: service.leads } : {}) } } : {}),
@@ -476,16 +481,27 @@ export class LocalDaemon {
       // and a persistent one keep their sessions for the registry); never two manage one dir.
       // A daemon a service manager runs is that manager's to stop: this refuses, and the server uses it.
       stopProgram: () => this.stopDaemon(),
-      prewarm: async () => {
-        if (!(await registryNeedsFoldPrewarm(this.daemonDir))) return
+      prewarm: async (): Promise<FoldPrewarmReport> => {
+        // The registry the runtime about to start keeps: by the same env and mode (a service's is in its state dir).
+        const env = await spawnEnv()
+        let registryFile = this.registryFileOf(env)
+        let need = await foldPrewarmNeed(registryFile)
+        // A service's first start after a daemon program handed over: it has no registry of its own
+        // yet (the start writes it from the handover), and adopts from the registry the handover names.
+        if (!need.need && need.why === 'no-registry' && this.service && env.WALNUT_DAEMON_STATE_DIR) {
+          const handed = await pendingHandoverRegistryFile(env.WALNUT_DAEMON_STATE_DIR)
+          if (handed) { registryFile = handed; need = await foldPrewarmNeed(handed) }
+        }
+        if (!need.need) return { registryFile, skipped: need.why }
         const target = inProcessRuntimeTarget()
         // Bounded (fold-prewarm.ts): the child stops at its own deadline, 20 s before the bound,
         // saving how far it got; one still running at the bound is killed (SIGTERM). Either way
         // the start then adopts and folds what is left in process, as with no prewarm.
-        await runFoldPrewarm({ ...target, daemonDir: this.daemonDir, env: await this.buildSpawnEnv(), maxMs: IN_PROCESS_PREWARM_MAX_MS })
+        const result = await runFoldPrewarm({ ...target, daemonDir: this.daemonDir, registryFile, env, maxMs: IN_PROCESS_PREWARM_MAX_MS })
+        return { registryFile, registered: need.sessions, ...result }
       },
       env: async () => {
-        const env = await this.buildSpawnEnv()
+        const env = await spawnEnv()
         // The server is the parent: nothing of a separate program's watchdog applies.
         delete env.WALNUT_DAEMON_PARENT_PID
         return env
@@ -534,15 +550,27 @@ export class LocalDaemon {
    */
   private async deferUpgradeForFoldPrewarm(binaryPath: string, version: string): Promise<boolean> {
     if (this._foldPrewarm?.version === version) return !this._foldPrewarm.done
-    if (!(await registryNeedsFoldPrewarm(this.daemonDir))) return false
+    // The registry of the daemon program being replaced (mode start: its runtime dir). A host's
+    // one service never upgrades here: it starts in process (ensureRunningOrInProcess).
+    const registryFile = programRegistryFile(this.daemonDir)
+    const need = await foldPrewarmNeed(registryFile)
+    if (!need.need) {
+      // A registry that does not read is worth a line; no registry or no large stream is the usual case.
+      const line = foldPrewarmLogLine({ registryFile, skipped: need.why })
+      if (line.level === 'warn') log.session.warn(`local daemon: ${line.msg} for the upgrade`, { version, ...line.data })
+      return false
+    }
     const state = { version, done: false }
     this._foldPrewarm = state
     const env = await this.buildSpawnEnv()
     const stderrFd = this.openStderrLog()
-    const run = runFoldPrewarm({ binaryPath, version, daemonDir: this.daemonDir, env, stderrFd })
+    const run = runFoldPrewarm({ binaryPath, version, daemonDir: this.daemonDir, registryFile, env, stderrFd })
     if (stderrFd !== null) { try { fs.closeSync(stderrFd) } catch { /* already closed */ } }
     void run.then((result) => {
-      log.session.info('local daemon: fold checkpoints prepared for the upgrade', { version, ...result })
+      try {
+        const line = foldPrewarmLogLine({ registryFile, registered: need.sessions, ...result })
+        log.session[line.level](`local daemon: ${line.msg} for the upgrade`, { version, outcome: result.outcome, ...line.data })
+      } catch { /* a log line never stops the upgrade */ }
     }, (err: unknown) => {
       log.session.warn('local daemon: fold prewarm failed; upgrading without it', {
         version, error: err instanceof Error ? err.message : String(err),
@@ -1839,6 +1867,8 @@ export class LocalDaemon {
     delete env.WALNUT_DAEMON_KEEP_SESSIONS
     // Read once, for the default daemon only (localDaemon below): never passed on.
     delete env.WALNUT_DAEMON_PERSISTENT
+    // A prewarm child's registry (fold-prewarm.ts) is handed to that child alone.
+    delete env[FOLD_PREWARM_REGISTRY_ENV]
     // The service daemon's state dir is its own (its triggers, hooks, host copies): a daemon
     // started here is never the service, and with this var inherited from a session of the
     // service daemon it could reach that daemon's state. The host's one service's runtime is that service.
@@ -1848,6 +1878,15 @@ export class LocalDaemon {
       else env[key] = value
     }
     return env
+  }
+
+  /**
+   * The session registry of the daemon this instance runs, by the env it hands it
+   * (session-registry-path.ts): a host's one service keeps it in its state dir, a daemon
+   * program in its runtime dir.
+   */
+  private registryFileOf(env: NodeJS.ProcessEnv): string {
+    return sessionRegistryFile({ service: !!this.service, daemonDir: env.WALNUT_DAEMON_DIR || this.daemonDir, stateDir: env.WALNUT_DAEMON_STATE_DIR })
   }
 
   private async spawnDaemonWithEnv(binaryPath: string, env: NodeJS.ProcessEnv): Promise<number> {

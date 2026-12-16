@@ -13,6 +13,7 @@ import nodeFs from 'node:fs'
 import nodePath from 'node:path'
 import ts from 'typescript'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
+import { sessionRegistryFile } from '../../src/providers/session-registry-path.js'
 
 const REPO_ROOT = nodePath.resolve(__dirname, '../..')
 const HOME = '/home/walnut'
@@ -72,6 +73,9 @@ function runtime(o: { dir: string; stateDir?: string; service: boolean; env?: Re
     HOME_DIR: HOME,
     handoverPrepared: false,
     KEEP_SESSIONS_ON_EXIT: false,
+    // The runtime's options (a prewarm child's registryFile only) and the one registry resolver.
+    options: {},
+    sessionRegistryFile,
   }
   const names = Object.keys(injected)
   return new Function(...names, js)(...names.map((n) => injected[n])) as Runtime

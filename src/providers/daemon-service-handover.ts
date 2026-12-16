@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import type { RegistryEntry, DaemonHooksConfig } from './daemon-core.js'
 import type { DaemonServicePlatform } from './daemon-service-config.js'
 import { isServiceInstallRoot } from './service-set.js'
+import { serviceRegistryFile } from './session-registry-path.js'
 import { probeCronProcess, readCronBootId, type CronHostUse } from './daemon-cron-host.js'
 import type { CronProcessIdentity } from './daemon-cron-supervision.js'
 
@@ -104,6 +105,20 @@ export async function prepareDaemonServiceHandover(input: HandoverLocation & {
   await writePrivate(target, JSON.stringify(snapshot) + '\n', true)
 }
 
+/**
+ * The registry a handover pending in `stateDir` will be taken from (the previous daemon program's
+ * final registry, which the service's first start adopts from), or null when none is pending.
+ * Read only: the fold prewarm of that start (local-daemon.ts) prepares those sessions.
+ */
+export async function pendingHandoverRegistryFile(stateDir: string): Promise<string | null> {
+  try {
+    const snapshot = JSON.parse(await fs.readFile(path.join(stateDir, 'handover.json'), 'utf8')) as Partial<HandoverSnapshot> | null
+    return snapshot && typeof snapshot.registryFile === 'string' && path.isAbsolute(snapshot.registryFile) ? snapshot.registryFile : null
+  } catch {
+    return null
+  }
+}
+
 export async function consumeDaemonServiceHandover(input: HandoverLocation & { platform: DaemonServicePlatform; childProcess?: CronHostUse }): Promise<void> {
   await checkDirectory(input)
   const target = path.join(input.stateDir, 'handover.json')
@@ -149,7 +164,7 @@ export async function consumeDaemonServiceHandover(input: HandoverLocation & { p
     }
   }
   const hooksFile = path.join(input.stateDir, 'hooks.json')
-  const registryFile = path.join(input.stateDir, 'sessions.json')
+  const registryFile = serviceRegistryFile(input.stateDir)
   await readPrivate(hooksFile, input.uid)
   await readPrivate(registryFile, input.uid)
   if (snapshot.hooks) await writePrivate(hooksFile, JSON.stringify(snapshot.hooks) + '\n', false)

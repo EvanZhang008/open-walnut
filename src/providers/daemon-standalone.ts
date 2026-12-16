@@ -219,6 +219,7 @@ import { askOwnPort, daemonServesCheck, startLauncherBeat, type LauncherBeat } f
 import { createServiceRolesReader, programServiceRoles, SERVICE_ROLES_FLAG, withGoodRoles } from './service-roles.js'
 import { acquireDaemonInstanceLock, readDaemonInstanceOwner, type DaemonInstanceLockOwner } from './daemon-instance-lock.js'
 import { linkRegistryForOlderReleases, ownSharedDir, servesOlderReleases } from './daemon-older-release-door.js'
+import { FOLD_PREWARM_REGISTRY_ENV, programRegistryFile, sessionRegistryFile } from './session-registry-path.js'
 import { DAEMON_SERVICE_UNIT_NAME, readDaemonServiceDir, serviceConfigRunsAs } from './daemon-service-config.js'
 import { writeBackDoorFiles } from './daemon-lost-files.js'
 import { createDaemonCommandDrain } from './daemon-command-drain.js'
@@ -1398,7 +1399,7 @@ function updateCronMetadata(sid: string, session: SessionData, line?: string) {
 // for each entry probes kill(pid,0) to decide adopt vs reap. Implementation
 // lives in daemon-core.ts (dependency-injected, unit-testable); this file
 // only provides Bun-specific I/O bindings.
-const REGISTRY_FILE = path.join(SERVICE_MODE && DAEMON_STATE_DIR ? DAEMON_STATE_DIR : DAEMON_DIR, 'sessions.json')
+const REGISTRY_FILE = options.registryFile || sessionRegistryFile({ service: SERVICE_MODE, daemonDir: DAEMON_DIR, stateDir: DAEMON_STATE_DIR })
 type RegistryEntry = CoreRegistryEntry
 // What this daemon leaves in /tmp/open-walnut for a release from before its files moved to the
 // home dir (daemon-older-release-door.ts): that dir's instance lock, and a link to this registry.
@@ -1460,7 +1461,7 @@ async function keepOlderReleaseLink(): Promise<void> {
   if (!(await ownsSharedDir())) return
   const up = os.uptime()
   const did = linkRegistryForOlderReleases({ fs, sharedDir: PROD_DAEMON_DIR, registryFile: REGISTRY_FILE, pid: process.pid, bootMs: up > 0 ? Date.now() - up * 1000 : null })
-  if (did === 'linked') logMsg('info', 'registry linked for older releases', { link: path.join(PROD_DAEMON_DIR, 'sessions.json'), registryFile: REGISTRY_FILE })
+  if (did === 'linked') logMsg('info', 'registry linked for older releases', { link: programRegistryFile(PROD_DAEMON_DIR), registryFile: REGISTRY_FILE })
 }
 
 // ── Agent subscriptions ──
@@ -7319,8 +7320,23 @@ async function cliStatus(): Promise<number> {
 }
 
 /** `--prewarm-folds`: background work for a running daemon's replacement; one JSON line, and 0. */
-function cliPrewarmFolds(): number {
-  console.log(JSON.stringify(prewarmFoldCheckpoints()))
+async function cliPrewarmFolds(): Promise<number> {
+  // readRegistry reads a missing or torn registry as empty, and the fold would then log "done":
+  // say which instead. The summary names the file read, for the server to compare with the one
+  // it named (fold-prewarm.ts foldPrewarmLogLine).
+  let registry: 'missing' | 'unreadable' | null = null
+  try {
+    const data = JSON.parse(await fs.promises.readFile(REGISTRY_FILE, 'utf-8'))
+    if (!data || typeof data.sessions !== 'object' || !data.sessions || Array.isArray(data.sessions)) registry = 'unreadable'
+  } catch (err) {
+    registry = (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unreadable'
+  }
+  if (registry) {
+    logMsg('warn', 'fold prewarm skipped: no session registry to read', { registryFile: REGISTRY_FILE, registry })
+    console.log(JSON.stringify({ sessions: 0, written: 0, cut: 0, ms: 0, registryFile: REGISTRY_FILE, registry }))
+    return 0
+  }
+  console.log(JSON.stringify({ ...prewarmFoldCheckpoints(), registryFile: REGISTRY_FILE }))
   return 0
 }
 
@@ -8191,6 +8207,9 @@ export async function runDaemonProcess(argv: string[] = process.argv): Promise<v
   runtime = await createDaemonRuntime({
     env: process.env,
     mode: action === '--service' ? 'service' : 'start',
+    // A prewarm child reads the registry the server resolved for the runtime it prepares (fold-prewarm.ts).
+    ...(action === '--prewarm-folds' && process.env[FOLD_PREWARM_REGISTRY_ENV] && path.isAbsolute(process.env[FOLD_PREWARM_REGISTRY_ENV]!)
+      ? { registryFile: process.env[FOLD_PREWARM_REGISTRY_ENV] } : {}),
     program: { script: argv[1] || '' },
     // This process's own umask is 077 already (above): every child inherits it.
     childUmask: null,
@@ -8205,7 +8224,7 @@ export async function runDaemonProcess(argv: string[] = process.argv): Promise<v
   if (action === '--prewarm-folds') {
     // Background work for a running daemon's replacement: below the daemon it serves.
     try { os.setPriority(10) } catch {}
-    process.exit(runtime.cli.prewarmFolds())
+    process.exit(await runtime.cli.prewarmFolds())
   }
   if (action === '--stop') process.exit(await runtime.cli.stop())
   if (action === '--status') process.exit(await runtime.cli.status())

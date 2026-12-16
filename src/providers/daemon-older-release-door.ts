@@ -26,6 +26,7 @@
  *
  * Remove once no supported release starts its daemon in /tmp/open-walnut by default.
  */
+import { programRegistryFile } from './session-registry-path.js'
 
 /** Is this the daemon older releases must still find: the account's own, in its home dir, not a login service's. */
 export function servesOlderReleases(io: {
@@ -85,7 +86,7 @@ export function linkRegistryForOlderReleases(io: {
   /** When this machine booted (ms), or null when it cannot be read: then a real file is never replaced. */
   bootMs: number | null
 }): 'linked' | 'kept' | 'skipped' {
-  const link = io.sharedDir + '/sessions.json'
+  const link = programRegistryFile(io.sharedDir)
   try {
     const st = io.fs.lstatSync(link)
     if (st.isSymbolicLink()) {

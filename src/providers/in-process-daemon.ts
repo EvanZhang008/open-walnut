@@ -22,6 +22,7 @@ import os from 'node:os'
 import { readDaemonInstanceOwner, type DaemonLockOwnerInfo } from './daemon-instance-lock.js'
 import { serviceRuntime } from '../core/server-role.js'
 import { assertNoTrialDial, trialDialRefusal } from './daemon-dial-gate.js'
+import { foldPrewarmLogLine, type FoldPrewarmReport } from './fold-prewarm.js'
 
 export { IN_PROCESS_DAEMON_URL }
 
@@ -362,9 +363,10 @@ export async function ensureInProcessDaemon(deps: {
   /**
    * Folds the registry's streams in a child process first (fold-prewarm.ts), so the start adopts
    * from fresh checkpoints: in process its re-fold holds the server's thread (A3b measure: about
-   * 10 ms per MB not yet folded, 16 s for 30 sessions of 50 MB). A failure is logged, never fatal.
+   * 10 ms per MB not yet folded, 16 s for 30 sessions of 50 MB). A failure is logged, never fatal;
+   * so is what it did (foldPrewarmLogLine), with the registry it was for.
    */
-  prewarm?: () => Promise<void>
+  prewarm?: () => Promise<FoldPrewarmReport>
 }): Promise<InProcessVerdict> {
   // Before the answer for a runtime already running: a trial is handed no in-process daemon (daemon-dial-gate.ts).
   assertNoTrialDial('__local__')
@@ -384,7 +386,12 @@ export async function ensureInProcessDaemon(deps: {
   if (deps.prewarm) {
     const t0 = Date.now()
     await deps.prewarm().then(
-      () => log.session.info('in-process daemon: fold prewarm done', { dir: deps.dir, ms: Date.now() - t0 }),
+      (report) => {
+        try {
+          const line = foldPrewarmLogLine(report)
+          log.session[line.level](`in-process daemon: ${line.msg}`, { dir: deps.dir, ...line.data, ms: Date.now() - t0 })
+        } catch { /* a log line never stops the start */ }
+      },
       (err: unknown) => log.session.warn('in-process daemon: fold prewarm failed; adopting without it', { dir: deps.dir, error: err instanceof Error ? err.message : String(err) }),
     )
   }

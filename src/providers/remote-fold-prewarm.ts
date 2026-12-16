@@ -23,6 +23,7 @@
  * so the probe reports a live prewarm and the caller waits for it.
  */
 import { shq } from './remote-sh.js'
+import { programRegistryFile } from './session-registry-path.js'
 
 /** Streams below this fold fast enough at boot (fold-checkpoint-core MIN_BYTES). */
 export const REMOTE_FOLD_PREWARM_MIN_BYTES = 8 * 1024 * 1024
@@ -64,7 +65,8 @@ function runningCheck(daemonDir: string): string[] {
  */
 export function buildRemoteFoldPrewarmProbe(daemonDir: string, format: number): string {
   if (!Number.isSafeInteger(format) || format < 0) throw new Error(`invalid fold checkpoint format: ${format}`)
-  const registry = shq(`${daemonDir}/sessions.json`)
+  // An unmanaged remote daemon program (mode start): a managed one returns before the probe.
+  const registry = shq(programRegistryFile(daemonDir))
   const head = `{"v":${format},`
   return [
     ...runningCheck(daemonDir),

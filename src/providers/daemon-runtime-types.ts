@@ -24,6 +24,12 @@ export interface DaemonRuntimeOptions {
   /** 'service': run as this user's login service (`--service`); 'start': every other start. */
   mode: 'start' | 'service'
   /**
+   * The session registry to read instead of the one this mode keeps (session-registry-path.ts).
+   * Only a `--prewarm-folds` child is handed one: the server resolved it for the runtime the
+   * prewarm is for, a host's one service whose registry is in its state dir included.
+   */
+  registryFile?: string
+  /**
    * Open the WebSocket door other processes reach it through (its port, daemon.port). Default
    * true. A server running it in its own process (in-process-daemon.ts) passes false: it calls
    * the runtime directly (connect()), and the agent-gateway unix socket stays open either way.
@@ -176,7 +182,7 @@ export interface DaemonRuntime {
    */
   connect(onFrame: (frame: DaemonFrame) => void, onClose?: () => void): DaemonClient
   /** `--stop`, `--status`, `--prewarm-folds`: what the program prints, and its exit code. */
-  cli: { stop(): Promise<number>; status(): Promise<number>; prewarmFolds(): number }
+  cli: { stop(): Promise<number>; status(): Promise<number>; prewarmFolds(): Promise<number> }
   /** The seat of the follower server that holds this runtime in its own process (a host's one Walnut service). */
   readonly follower: FollowerSeat
   /** A line in the daemon's own log. */
