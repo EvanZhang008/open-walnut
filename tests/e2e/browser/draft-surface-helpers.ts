@@ -145,7 +145,7 @@ export async function restVisibility(loc: Locator): Promise<{ opacity: number; h
  * session-status-store.spec.ts; lifted here so a third copy can't drift.
  */
 export async function navigateToTasksPage(page: Page): Promise<void> {
-  const link = page.locator('.sidebar a[href="/tasks"]')
+  const link = page.locator('.sidebar a[href^="/tasks"]')
   await expect(link).toBeVisible({ timeout: 30_000 })
   await link.click()
   await expect(page).toHaveURL(/\/tasks$/)

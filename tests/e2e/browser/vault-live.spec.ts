@@ -44,7 +44,7 @@ let other: BrowserContext | null = null
 
 async function openPasswords(p: Page): Promise<void> {
   if ((await p.locator('.sidebar.collapsed').count()) > 0) await p.locator('.sidebar-collapse-btn').click()
-  await p.locator('.sidebar-nav a[href="/passwords"]').first().click()
+  await p.locator('.sidebar-nav a[href^="/passwords"]').first().click()
   await expect(p.getByTestId('pw-unlock').or(p.getByTestId('pw-app'))).toBeVisible({ timeout: 30_000 })
 }
 

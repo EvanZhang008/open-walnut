@@ -284,7 +284,7 @@ test('/tasks reached through the UI matches the homepage hit set', async ({ page
   expect(home).toEqual([PINNED_DONE_RECENT])
 
   // Real SPA navigation (a sidebar click, never page.goto).
-  await page.locator('.sidebar a[href="/tasks"]').click()
+  await page.locator('.sidebar a[href^="/tasks"]').click()
   await expect(page).toHaveURL(/\/tasks$/)
   await expect(page.getByTestId('tasks-table')).toBeVisible({ timeout: 20_000 })
 
@@ -418,7 +418,7 @@ test('a tag filters on both surfaces and its chip removes it', async ({ page }) 
     await expect(homeRow(page, OPEN_RECENT)).toBeVisible()
 
     // /tasks builds its own tag list through the same helper: pick the other tag there.
-    await page.locator('.sidebar a[href="/tasks"]').click()
+    await page.locator('.sidebar a[href^="/tasks"]').click()
     await expect(page.getByTestId('tasks-table')).toBeVisible({ timeout: 20_000 })
     // The table windows its rows (tasks-table-helpers.ts): scroll to the one under test.
     await revealInTasksTable(page, tableRow(page, sev2))

@@ -290,7 +290,7 @@ test.describe('Every input box keeps its unsent draft', () => {
   test('the quick task composer keeps its sentence after Esc and a reload', async ({ page, request }) => {
     await forgetDrafts(request, (k) => k.startsWith('draft:quick-task:composer'))
     const openComposer = async () => {
-      await page.click('a[href="/calendar"]')
+      await page.click('a[href^="/calendar"]')
       await expect(page.locator('.cal-toolbar')).toBeVisible()
       const today = new Date()
       const pad = (n: number) => String(n).padStart(2, '0')

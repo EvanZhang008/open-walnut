@@ -76,7 +76,7 @@ test('an old link opened on a tab that does not draw the task: the note says so,
 
 test('a task clicked on the Tasks page opens on Home, and its menu\'s Details opens the popup there', async ({ page }) => {
   await page.goto('/')
-  await page.locator('a[href="/tasks"]').first().click()
+  await page.locator('a[href^="/tasks"]').first().click()
   await expect.poll(() => new URL(page.url()).pathname).toBe('/tasks')
   // The table draws only the rows in view once the shared fixture holds many tasks.
   const title = page.locator('.tp-row-title', { hasText: TITLE }).first()
@@ -86,7 +86,7 @@ test('a task clicked on the Tasks page opens on Home, and its menu\'s Details op
   await expectOnHome(page, TASK_ID)
   await expect(page.locator('.task-detail-modal')).toHaveCount(0)
 
-  await page.locator('a[href="/tasks"]').first().click()
+  await page.locator('a[href^="/tasks"]').first().click()
   const row = page.locator(`.tp-row-title`, { hasText: TITLE }).first().locator('xpath=ancestor::*[@data-task-id][1]')
   await revealInTasksTable(page, row)
   await row.hover()

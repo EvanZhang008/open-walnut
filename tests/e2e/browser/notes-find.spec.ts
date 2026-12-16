@@ -121,7 +121,7 @@ async function openNotes(page: Page, opts: { scratchpad?: boolean } = {}): Promi
     await pad.click()
     await page.keyboard.type(' scratch words', { delay: 10 })
   }
-  await page.locator('.sidebar-nav a[href="/notes"], a[href="/notes"]').first().click()
+  await page.locator('.sidebar-nav a[href^="/notes"], a[href^="/notes"]').first().click()
   await expect(page.locator('.notes-search-input').first()).toBeVisible({ timeout: 30_000 })
 }
 

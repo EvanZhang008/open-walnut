@@ -41,7 +41,7 @@ async function seedNotes(page: Page): Promise<void> {
 async function openNotes(page: Page): Promise<void> {
   await page.goto('/')
   await page.waitForLoadState('domcontentloaded')
-  await page.locator('.sidebar-nav a[href="/notes"], a[href="/notes"]').first().click()
+  await page.locator('.sidebar-nav a[href^="/notes"], a[href^="/notes"]').first().click()
   await expect(page.locator('.notes-search-input').first()).toBeVisible({ timeout: 30_000 })
 }
 

@@ -30,7 +30,7 @@ async function routeSearch(page: Page) {
 async function openNotes(page: Page) {
   await page.goto('/')
   await page.waitForLoadState('domcontentloaded')
-  await page.locator('.sidebar-nav a[href="/notes"], a[href="/notes"]').first().click()
+  await page.locator('.sidebar-nav a[href^="/notes"], a[href^="/notes"]').first().click()
   await expect(page.locator('.notes-search-input').first()).toBeVisible({ timeout: 30_000 })
 }
 

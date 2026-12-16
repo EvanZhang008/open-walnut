@@ -33,7 +33,7 @@ export async function openSessionsSection(page: Page) {
   if ((await page.locator('.sidebar.collapsed').count()) > 0) {
     await page.locator('.sidebar-collapse-btn').click()
   }
-  await page.locator('.sidebar-nav a[href="/settings"]').click()
+  await page.locator('.sidebar-nav a[href^="/settings"]').click()
   await page.getByTestId('settings-nav-sessions').click()
   const section = page.locator('#sessions')
   await expect(section).toBeVisible()

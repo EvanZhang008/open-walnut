@@ -27,7 +27,7 @@ async function seedNotes() {
 }
 
 async function gotoNotes(page: Page) {
-  await page.locator('a[href="/notes"]').first().click()
+  await page.locator('a[href^="/notes"]').first().click()
   await page.waitForLoadState('networkidle')
 }
 

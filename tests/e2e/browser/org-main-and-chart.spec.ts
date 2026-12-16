@@ -226,7 +226,7 @@ test('the Tasks page hides the leads, like the board', async ({ page, request })
   await loadHome(page)
   const lead = (await orgTree(request)).projects.find((p) => p.project === PROJECT)?.lead
   expect(lead, 'the lead the previous test made').toBeTruthy()
-  await page.locator('.sidebar a[href="/tasks"]').first().click()
+  await page.locator('.sidebar a[href^="/tasks"]').first().click()
   // The table windows its rows (tasks-table-helpers.ts): scroll to the one, and look in
   // every window for the other.
   await revealInTasksTable(page, page.locator(`.tp-row[data-task-id="${made[0]}"]`), 30_000)
@@ -261,7 +261,7 @@ test('a send from Main\'s composer makes Main, shows its session, and keeps Main
   await expect(session).toHaveAttribute('data-session-id', sessionId, { timeout: 30_000 })
 
   // The Tasks page leaves Main out too.
-  await page.locator('.sidebar a[href="/tasks"]').first().click()
+  await page.locator('.sidebar a[href^="/tasks"]').first().click()
   await revealInTasksTable(page, page.locator(`.tp-row[data-task-id="${made[0]}"]`), 30_000)
   await expect(page.locator(`.tp-row[data-task-id="${made[0]}"]`).first()).toBeVisible({ timeout: 30_000 })
   await expectNotInTasksTable(page, page.locator(`.tp-row[data-task-id="${taskId}"]`))

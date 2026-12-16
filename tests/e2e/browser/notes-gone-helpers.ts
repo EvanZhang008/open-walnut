@@ -57,7 +57,7 @@ export async function openApp(page: Page): Promise<void> {
   await page.setContent(`<a href="${url}">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut', exact: true }).click()
   await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
-  await page.locator('a[href="/notes"]').first().waitFor({ timeout: 60_000 })
+  await page.locator('a[href^="/notes"]').first().waitFor({ timeout: 60_000 })
 }
 
 export async function newNoteInFolder(page: Page, folder: string): Promise<string> {

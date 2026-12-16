@@ -414,7 +414,7 @@ export async function railWalk(page: Page, height: number, bars: Bars) {
   await fakeUnlockedVault(page)
   await home.click()
   await expect.poll(() => new URL(page.url()).pathname).toBe('/')
-  await rail.locator('a.sidebar-link[href="/passwords"]').first().click()
+  await rail.locator('a.sidebar-link[href^="/passwords"]').first().click()
   await expect(page.getByTestId('pw-app')).toBeVisible({ timeout: 15_000 })
   await expect(page.getByTestId('pw-row')).toHaveCount(60)
   await expect(page.getByTestId('pw-no-recovery')).toBeVisible()

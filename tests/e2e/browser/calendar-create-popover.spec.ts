@@ -41,7 +41,7 @@ function localDay(offset = 0): string {
 async function openCalendar(page: Page, view: 'Week' | 'Day' = 'Week'): Promise<void> {
   await page.goto('/')
   await page.waitForLoadState('networkidle')
-  await page.click('a[href="/calendar"]')
+  await page.click('a[href^="/calendar"]')
   await expect(page.locator('.cal-toolbar')).toBeVisible()
   await page.getByRole('radio', { name: view, exact: true }).click()
   await expect(page.locator('.cal-grid')).toBeVisible()

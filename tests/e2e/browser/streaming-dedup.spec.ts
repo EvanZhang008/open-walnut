@@ -62,7 +62,7 @@ async function openNoteAgentChat(page: Page): Promise<Record<string, string>> {
     return ws && ws.readyState === WebSocket.OPEN
   }, null, { timeout: 30_000 })
 
-  await page.locator('a[href="/notes"]').first().click()
+  await page.locator('a[href^="/notes"]').first().click()
   // Whether the column is open is a synced UI pref, so the test before this one
   // may have left it open: close it first, so the click below opens a fresh one.
   const toggle = page.locator('.notes-ai-toggle')

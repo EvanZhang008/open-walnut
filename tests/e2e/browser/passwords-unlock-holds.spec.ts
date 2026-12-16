@@ -25,7 +25,7 @@ async function openPasswords(page: Page) {
   await page.goto('/')
   await page.waitForLoadState('domcontentloaded')
   if ((await page.locator('.sidebar.collapsed').count()) > 0) await page.locator('.sidebar-collapse-btn').click()
-  await page.locator('.sidebar-nav a[href="/passwords"]').first().click()
+  await page.locator('.sidebar-nav a[href^="/passwords"]').first().click()
 }
 
 async function ensureVault(page: Page) {

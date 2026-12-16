@@ -48,7 +48,7 @@ async function openCodexQuickStart(page: Page): Promise<Locator> {
 
 /** Top-level app-sidebar link — the Tasks table is a daily surface, not a setting. */
 async function navigateToTasks(page: Page): Promise<void> {
-  await page.locator('.sidebar a[href="/tasks"]').click()
+  await page.locator('.sidebar a[href^="/tasks"]').click()
   await expect(page).toHaveURL(/\/tasks$/)
   await expect(page.getByTestId('tasks-table')).toBeVisible()
 }

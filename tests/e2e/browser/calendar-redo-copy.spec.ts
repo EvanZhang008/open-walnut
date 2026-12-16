@@ -248,7 +248,7 @@ test('the calendar page: a drag to another day moves, Alt-drag there copies, bot
   const ev = await createEvent(title, `${today}T19:00:00`, `${today}T19:30:00`)
   try {
     await page.goto('/')
-    await page.click('a[href="/calendar"]')
+    await page.click('a[href^="/calendar"]')
     await expect(page.locator('.cal-toolbar')).toBeVisible()
     await page.getByRole('radio', { name: 'Week', exact: true }).click()
     const grid = page.locator('.cal-view')

@@ -52,7 +52,7 @@ test('a folder with a same-named note is one row that opens the note', async ({ 
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/')
   await page.waitForLoadState('domcontentloaded')
-  await page.locator('a[href="/notes"]').first().click()
+  await page.locator('a[href^="/notes"]').first().click()
 
   const home = row(page, ROOT)
   await expect(home).toBeVisible({ timeout: 30_000 })

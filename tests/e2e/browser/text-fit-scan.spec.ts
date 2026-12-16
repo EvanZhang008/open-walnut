@@ -232,7 +232,7 @@ for (const [width, height] of [[1512, 920], [1024, 768]] as const) {
     await page.setViewportSize({ width, height })
     await isolateUiPrefs(page)
     await openHome(page, baseURL!)
-    await page.locator('.sidebar a[href="/tasks"]').click()
+    await page.locator('.sidebar a[href^="/tasks"]').click()
     // This spec's own project in the rail: the table then holds only its rows.
     await page.locator('[data-testid="tasks-rail"] .tp-rail-item', { hasText: PROJECT }).click()
     await expect(page.getByTestId('tasks-table').getByText(LATIN[0])).toBeVisible({ timeout: 20_000 })

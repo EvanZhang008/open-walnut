@@ -86,7 +86,7 @@ for (const width of [320, 390]) {
     await clearBesideMic(page.getByTestId('settings-filter'), page.locator('.settings-filter-clear'),
       'voice', `${test.info().project.name}-layout-settings-${width}`);
     await page.getByRole('button', { name: 'Menu', exact: true }).click();
-    await page.locator('#primary-sidebar a[href="/notes"]').click();
+    await page.locator('#primary-sidebar a[href^="/notes"]').click();
     await clearBesideMic(page.getByRole('textbox', { name: 'Search notes', exact: true }),
       page.locator('.notes-search-clear'), 'invoice', `${test.info().project.name}-layout-notes-${width}`);
   });

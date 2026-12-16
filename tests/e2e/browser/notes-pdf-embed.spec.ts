@@ -33,7 +33,7 @@ async function openSeededNote(page: Page) {
   await page.goto('/')
   await page.waitForLoadState('networkidle')
 
-  await page.locator('.sidebar-nav a[href="/notes"], a[href="/notes"]').first().click()
+  await page.locator('.sidebar-nav a[href^="/notes"], a[href^="/notes"]').first().click()
   await page.waitForLoadState('networkidle')
 
   await page.locator('.notes-tree-folder', { hasText: FOLDER }).click()

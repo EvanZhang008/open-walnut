@@ -44,7 +44,7 @@ async function backToDeleted(page: Page, request: APIRequestContext, stamp: stri
   await makeNote(request, linking, `Links to [[Back B ${stamp}]]\n`)
   await slowableScheduler(page)
   await openApp(page)
-  await page.locator('a[href="/notes"]').first().click()
+  await page.locator('a[href^="/notes"]').first().click()
   await treeRow(page, target).click()
   await expect(editor(page)).toContainText(`Target ${stamp}`)
   // Follow the backlink: a history entry of its own (Back returns to the target's).
@@ -71,7 +71,7 @@ async function backToDeleted(page: Page, request: APIRequestContext, stamp: stri
 async function deleteUnderTyping(page: Page, request: APIRequestContext, target: string, words: string, other?: string): Promise<number[]> {
   await slowableScheduler(page)
   await openApp(page)
-  await page.locator('a[href="/notes"]').first().click()
+  await page.locator('a[href^="/notes"]').first().click()
   await treeRow(page, target).click()
   await expect(editor(page)).toContainText('Start')
   if (other) {
@@ -255,7 +255,7 @@ test('a save still out when the person moves to another tab keeps its text once 
   await makeNote(request, other, `Other ${stamp}\n`)
   await slowableScheduler(page)
   await openApp(page)
-  await page.locator('a[href="/notes"]').first().click()
+  await page.locator('a[href^="/notes"]').first().click()
   await treeRow(page, target).click()
   await expect(editor(page)).toContainText('Start')
   await treeRow(page, other).click({ modifiers: ['ControlOrMeta'] })

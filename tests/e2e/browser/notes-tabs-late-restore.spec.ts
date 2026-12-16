@@ -49,7 +49,7 @@ test('a deleted note in the restored workspace is never asked for, and the URL w
   await openApp(page)
   expect(await page.evaluate((k) => localStorage.getItem(k), TABS_KEY), 'the saved workspace was read at boot').toContain(gone)
   await setSlow(page, 200)
-  await page.locator('a[href="/notes"]').first().click()
+  await page.locator('a[href^="/notes"]').first().click()
   await expect(page.locator('.notes-tree-panel').first()).toBeVisible({ timeout: 60_000 })
   await expect(page.locator(`.notes-tree-folder[data-node-path="${folder}"]`).first()).toBeVisible({ timeout: 30_000 })
   // The mirror wrote the restored tab into the URL while it waited for the tree: the write whose
@@ -93,7 +93,7 @@ test('a late prefs answer keeps the tabs the person opened, in this browser and 
   const lateApplied = page.waitForEvent('console', { predicate: (m) => m.text().includes('late prefs applied'), timeout: 60_000 })
 
   await openApp(page)
-  await page.locator('a[href="/notes"]').first().click()
+  await page.locator('a[href^="/notes"]').first().click()
   await expect(page.locator('.notes-tree-panel').first()).toBeVisible({ timeout: 60_000 })
   const untitled = await newNoteInFolder(page, folder)
   made.add(untitled)

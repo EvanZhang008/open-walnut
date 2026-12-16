@@ -76,7 +76,7 @@ test('app sidebar shows only the daily surfaces — no management pages, no Othe
   }
 
   // Tasks, by contrast, IS top level — the one that came back out of Settings.
-  await expect(page.locator('.sidebar a[href="/tasks"]')).toHaveCount(1)
+  await expect(page.locator('.sidebar a[href^="/tasks"]')).toHaveCount(1)
 })
 
 test('the Settings SIDEBAR carries every management entry, no Tasks table', async ({ page }) => {

@@ -61,7 +61,7 @@ test('the row reads Loading until the engine settings arrive, then the saved mod
   await page.goto('/')
   await page.waitForLoadState('networkidle')
   if ((await page.locator('.sidebar.collapsed').count()) > 0) await page.locator('.sidebar-collapse-btn').click()
-  await page.locator('.sidebar-nav a[href="/settings"]').click()
+  await page.locator('.sidebar-nav a[href^="/settings"]').click()
   await page.getByTestId('settings-nav-sessions').click()
   await expect(picker).toBeDisabled()
   await expect(picker.locator('option').first()).toHaveText('Loading…')

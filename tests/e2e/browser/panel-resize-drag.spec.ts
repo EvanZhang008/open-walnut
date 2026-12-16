@@ -198,7 +198,7 @@ test('Files divider: Escape mid-drag releases the gesture', async ({ page }) => 
 
 test('Notes chat divider stays reachable beside the chat and persists its released width', async ({ page }) => {
   await page.evaluate(() => localStorage.setItem('open-walnut-notes-chat-width', '420'))
-  await page.locator('a[href="/notes"]').first().click()
+  await page.locator('a[href^="/notes"]').first().click()
   const toggle = page.locator('.notes-ai-toggle')
   await expect(toggle).toBeVisible()
   if ((await toggle.getAttribute('aria-pressed')) === 'false') await toggle.click()

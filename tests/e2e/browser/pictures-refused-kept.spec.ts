@@ -85,7 +85,7 @@ async function routeChatWire(page: Page): Promise<ChatWire> {
 /** Open the Note Agent chat the way a person does: Notes in the side bar, then the AI toggle. */
 async function openNoteAgentChat(page: Page): Promise<void> {
   await page.goto('/')
-  await page.locator('a[href="/notes"]').first().click()
+  await page.locator('a[href^="/notes"]').first().click()
   const toggle = page.locator('.notes-ai-toggle')
   await expect(toggle).toBeVisible({ timeout: 30_000 })
   if ((await toggle.getAttribute('aria-pressed')) === 'true') {

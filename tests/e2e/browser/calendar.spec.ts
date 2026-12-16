@@ -72,7 +72,7 @@ function localDay(offset = 0): string {
 async function openCalendar(page: Page): Promise<void> {
   await page.goto('/')
   await page.waitForLoadState('networkidle')
-  await page.click('a[href="/calendar"]')
+  await page.click('a[href^="/calendar"]')
   await expect(page.locator('.cal-toolbar')).toBeVisible()
 }
 

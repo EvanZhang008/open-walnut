@@ -41,7 +41,7 @@ async function openPasswords(page: Page): Promise<void> {
   await page.goto(`${lab.base}/`)
   await page.waitForLoadState('domcontentloaded')
   if ((await page.locator('.sidebar.collapsed').count()) > 0) await page.locator('.sidebar-collapse-btn').click()
-  await page.locator('.sidebar-nav a[href="/passwords"]').first().click()
+  await page.locator('.sidebar-nav a[href^="/passwords"]').first().click()
   await expect(page.getByTestId('pw-unlock').or(page.getByTestId('pw-app'))).toBeVisible({ timeout: 30_000 })
 }
 

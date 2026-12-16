@@ -225,7 +225,7 @@ test('/tasks has one Status section in the status words, matching the home hit s
     expect(visibleHome).toEqual([ids[2]]);
     await page.locator('#home-task-navigation .todo-search-bar input').fill('');
 
-    await page.locator('.sidebar a[href="/tasks"]').click();
+    await page.locator('.sidebar a[href^="/tasks"]').click();
     await expect(page).toHaveURL(/\/tasks$/);
     await expect(page.getByTestId('tasks-table')).toBeVisible({ timeout: 20_000 });
     // MainPage stays mounted (hidden) behind /tasks, so the trigger is scoped to the page.

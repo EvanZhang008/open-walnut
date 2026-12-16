@@ -62,7 +62,7 @@ test('toggling a routine on /routines flips both surfaces before the POST is ans
     await expect(homeCard).toBeVisible()
     await expect(homeSwitch).toHaveAttribute('aria-checked', 'true')
 
-    await page.click('.sidebar a[href="/routines"]')
+    await page.click('.sidebar a[href^="/routines"]')
     await expect(page.locator('.page-title')).toContainText('Routines')
     await expect(pageCard).toBeVisible()
     await expect(pageSwitch).toHaveAttribute('aria-checked', 'true')
@@ -119,7 +119,7 @@ test('a refused toggle puts the switch back on both surfaces', async ({ page }) 
     const pageSwitch = pageCard.getByRole('switch')
     await expect(homeCard).toBeVisible()
 
-    await page.click('.sidebar a[href="/routines"]')
+    await page.click('.sidebar a[href^="/routines"]')
     await expect(pageCard).toBeVisible()
 
     await page.route(`**/api/routines/${routine.id}`, async (route) => {

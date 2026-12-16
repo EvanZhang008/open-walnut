@@ -579,7 +579,7 @@ test('leaving the session from inside a deep-linked letter leaves no fullscreen 
   // then arrives while the route is still catching up, which is what arms the
   // re-assert in the first place.
   await loadHome(page)
-  await page.locator('.sidebar-nav a[href="/tasks"]').first().click()
+  await page.locator('.sidebar-nav a[href^="/tasks"]').first().click()
   await expect(page).toHaveURL(/\/tasks$/)
   const panel = await openSessionTabViaLetter(page, subject, sid)
   const pill = panel.locator(`.hib-taskrefs .task-link[data-task-id="${task.id}"]`)
@@ -621,7 +621,7 @@ test('a task link in a letter opens the task and its session on Home, from anoth
   await sendLetter(request, { subject, type: 'info', user_asked: true, markdown: `## Home\n\nHOME-BODY-${NONCE}`, text: `Home (${NONCE}).`, task_refs: [taskId] })
 
   await loadHome(page)
-  await page.locator('.sidebar-nav a[href="/tasks"]').first().click()
+  await page.locator('.sidebar-nav a[href^="/tasks"]').first().click()
   await expect(page).toHaveURL(/\/tasks$/)
   const center = await openCenterInbox(page)
   await center.locator('.hib-row').filter({ hasText: subject }).click()
