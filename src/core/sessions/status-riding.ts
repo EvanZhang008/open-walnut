@@ -35,6 +35,9 @@ interface Part {
   decision?: string;
   /** A status line: the state its move went to (status-push.ts), so a task now waiting on its machine keeps it. */
   state?: string;
+  /** A line that asks the session for a word in its next reply (thread-for-now-propose.ts): told under its own
+   *  head, after the status close, so the close's "nothing above asks you to act" stays true (review 2026-12-16). */
+  asks?: boolean;
 }
 interface Item {
   at: number;
@@ -202,10 +205,10 @@ function noteTold(sid: string, taskId: string, at: number): void {
  * A status line about `key` (a task, or a subject such as a handed-on request). `movedAt`: when the
  * move it tells happened; a notice about the task told since (about then) said it already.
  */
-export function rideLine(sid: string, key: string, line: string, now = Date.now(), movedAt?: number, decision?: string, state?: string): boolean {
+export function rideLine(sid: string, key: string, line: string, now = Date.now(), movedAt?: number, decision?: string, state?: string, asks?: boolean): boolean {
   if (movedAt !== undefined && !riding.get(sid)?.get(key)?.turn && !riding.get(sid)?.get(key)?.end
     && noticeToldSince(sid, key, movedAt - NOTICE_COVERS_MS)) return false;
-  slot(sid, key, now).line = { text: line, at: now, ...(decision ? { decision } : {}), ...(state ? { state } : {}) };
+  slot(sid, key, now).line = { text: line, at: now, ...(decision ? { decision } : {}), ...(state ? { state } : {}), ...(asks ? { asks } : {}) };
   scheduleSave();
   return true;
 }
@@ -241,21 +244,28 @@ export function rideNotice(sid: string, taskId: string, kind: RideNoticeKind, te
 /** The closing line of every status note. */
 export const LIVE_STATE_CLOSE = 'Live state, which can lag the task (an ask the user has since done is no longer theirs): task_get before you tell the user a task moved on; nothing here asks you to act.';
 
-export function pushBody(lines: readonly string[]): string {
+/** The head of the lines that ask the session for a word: after the status lines' close, never under it. */
+export const ASKS_HEAD = 'Asks your word, in the thread lines of your next reply (no turn of its own):';
+/** The status note's note attribute when a line in it asks for a word. */
+const ASKS_NOTE = 'a line that asks your word in your next reply';
+
+export function pushBody(lines: readonly string[], asks: readonly string[] = []): string {
+  if (!lines.length) return [ASKS_HEAD, ...asks].join('\n');
   return [
     lines.length === 1 ? 'A task you follow changed its status (Walnut\'s record, not a report):' : `${lines.length} tasks you follow changed their status (Walnut's record, not a report):`,
     ...lines,
     // One sentence (2026-11-29, the org reflection: it closed every notice, 21 of them in one night).
-    LIVE_STATE_CLOSE,
+    asks.length ? LIVE_STATE_CLOSE.replace(/nothing here asks you to act\.$/, 'nothing above asks you to act.') : LIVE_STATE_CLOSE,
+    ...(asks.length ? [ASKS_HEAD, ...asks] : []),
   ].join('\n');
 }
 
-/** The note that carries status lines. */
-export function statusText(lines: readonly string[]): string {
+/** The note that carries status lines, and `asks`, the lines that ask the session for a word (Part.asks). */
+export function statusText(lines: readonly string[], asks: readonly string[] = []): string {
   return buildMessage({
     kind: 'notification',
-    attrs: { from: 'Walnut', outcome: 'status', note: 'status changes of tasks you follow, not a work request' },
-    body: pushBody(lines),
+    attrs: { from: 'Walnut', outcome: 'status', note: asks.length ? (lines.length ? `status changes of tasks you follow, and ${ASKS_NOTE}` : ASKS_NOTE) : 'status changes of tasks you follow, not a work request' },
+    body: pushBody(lines, asks),
   });
 }
 
@@ -269,13 +279,14 @@ function withLine(text: string, line: string): string {
 /** One item as it is told: the status lines alone, and the notices with their line inside. */
 export function renderItems(items: Iterable<Item>): string {
   const lines: string[] = [];
+  const asks: string[] = [];
   const notices: string[] = [];
   for (const item of [...items].sort((a, b) => a.at - b.at)) {
     const parts = [item.end, item.turn].filter((p): p is NonNullable<Item['end']> => !!p).sort((a, b) => a.at - b.at);
-    if (parts.length === 0) { if (item.line) lines.push(item.line.text); continue; }
+    if (parts.length === 0) { if (item.line) (item.line.asks ? asks : lines).push(item.line.text); continue; }
     parts.forEach((p, i) => notices.push(i === parts.length - 1 && item.line ? withLine(p.text, item.line.text) : p.text));
   }
-  return [...(lines.length ? [statusText(lines)] : []), ...notices].join('\n\n');
+  return [...(lines.length || asks.length ? [statusText(lines, asks)] : []), ...notices].join('\n\n');
 }
 
 /** What waits for a session's next message, or null. `markTold` once the message holding it is queued. */

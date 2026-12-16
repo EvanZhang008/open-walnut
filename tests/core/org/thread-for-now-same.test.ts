@@ -19,13 +19,14 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { emptyThreads, fileMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
+import { mergeThread, readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
+import { setEachQuestion } from '../../../src/core/org/thread-question.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { proposable, settleForNow } from '../../../src/core/org/thread-for-now.js'
 import { proposalKey, proposalOf, proposalWords, resetProposalsForTests } from '../../../src/core/org/thread-for-now-propose.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
-import { ridingLine } from '../../../src/core/sessions/status-riding.js'
+import { ASKS_HEAD, clearRiding, pendingRiding, rideLine, ridingLine } from '../../../src/core/sessions/status-riding.js'
 import { log } from '../../../src/logging/index.js'
 
 const SID = 'sess-garden-same'
@@ -56,7 +57,7 @@ const endPlain = (taskId: string, fresh: string) => settleForNow({ taskId, sessi
 const judged = (taskId: string) => vi.waitFor(() => expect(rows(taskId)).toHaveLength(1), { timeout: 5000 })
 
 beforeAll(async () => { closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); setOneMatter(true); setReplyTag(true); vi.spyOn(log.task, 'info') })
-afterEach(() => { vi.mocked(log.task.info).mockClear(); setAuditReadOverride('join', null); resetProposalsForTests() })
+afterEach(() => { vi.mocked(log.task.info).mockClear(); setAuditReadOverride('join', null); resetProposalsForTests(); clearRiding(); setEachQuestion(false) })
 afterAll(async () => { setOneMatter(false); setReplyTag(false); vi.restoreAllMocks(); _resetThreadsBackendForTesting(undefined); closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
 describe('a clear SAME proposes, never merges', () => {
@@ -94,6 +95,50 @@ describe('a clear SAME proposes, never merges', () => {
     expect(rows(taskId)).toEqual([expect.objectContaining({ verdict: 'same', how: 'refused', kept: fresh })])
     expect(ridingLine(SID, proposalKey(fresh))).toBeUndefined()
     expect(proposalOf(taskId, fresh)).toBeUndefined()
+  })
+
+  it('the session\'s merge lands while the judge reads: its join stands, nothing proposed', async () => {
+    const { taskId, hedge, fresh } = await node()
+    let open!: () => void
+    judgeSame(new Promise<void>((r) => { open = r }))
+    await endPlain(taskId, fresh)
+    // The reply's merge line goes through the store's merge door as the node's own writer (reply-card.ts).
+    await mergeThread(taskId, fresh, hedge, `task:${taskId}`)
+    open()
+    await vi.waitFor(() => expect(rows(taskId).filter((r) => r.by === 'walnut')).toHaveLength(1), { timeout: 5000 })
+    expect((await threadOf(taskId, fresh)).mergedInto?.id).toBe(hedge)
+    expect(rows(taskId).filter((r) => r.by === 'walnut')).toEqual([expect.objectContaining({ verdict: 'same', how: 'changed', kept: fresh })])
+    expect(ridingLine(SID, proposalKey(fresh))).toBeUndefined()
+    expect(proposalOf(taskId, fresh)).toBeUndefined()
+  })
+
+  it('the proposal rides as a line that asks the session\'s word, after the status close, never under it', async () => {
+    const { taskId, fresh } = await node()
+    judgeSame()
+    await endPlain(taskId, fresh)
+    await judged(taskId)
+    const alone = pendingRiding(SID)!.text
+    expect(alone).toContain(`${ASKS_HEAD}\n- Walnut filed his message in ${fresh}`)
+    expect(alone).toContain('note="a line that asks your word in your next reply"')
+    expect(alone).not.toContain('nothing here asks you to act')
+    // Beside a task's status line: the status close says "nothing above", and the ask comes after it.
+    rideLine(SID, 'task-greenhouse', '- "Greenhouse vents" (task-greenhouse): Done.')
+    const mixed = pendingRiding(SID)!.text
+    expect(mixed.indexOf('nothing above asks you to act.')).toBeGreaterThan(mixed.indexOf('Greenhouse vents'))
+    expect(mixed.indexOf(ASKS_HEAD)).toBeGreaterThan(mixed.indexOf('nothing above asks you to act.'))
+    expect(mixed).not.toContain('nothing here asks you to act')
+  })
+
+  it('his question still waiting for its answer (threads_each_question): the words say to answer it first, then merge', async () => {
+    setEachQuestion(true)
+    const { taskId, hedge, fresh } = await node()
+    judgeSame()
+    // The turn ended with no line for it: his question there still reads waiting.
+    await settleForNow({ taskId, sessionId: SID, reply: 'Cut it back to a hand\'s width above last year.', stopRan: false, after: at(30), turn, judge: true })
+    await judged(taskId)
+    const line = ridingLine(SID, proposalKey(fresh))!
+    expect(line).toContain('His question there still waits for its answer, and a merge waits for it')
+    expect(line).toContain(`answer it in your next reply with <walnut-card thread="${fresh}" state="answered"/>, then <walnut-card thread="${fresh}" merge="${hedge}"/> in a later one`)
   })
 
   it('the session\'s apart line in the turn end while the judge read wins: kept apart, nothing proposed', async () => {
