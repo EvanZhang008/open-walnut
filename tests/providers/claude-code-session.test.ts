@@ -1365,6 +1365,9 @@ describe('Streaming events (stream-json)', () => {
     expect(toolResult.toolUseId).toBe('toolu_mock_001');
     expect(toolResult.result).toBe('File contents here');
     expect(toolResult.taskId).toBe('task-tool');
+    // Each carries when the CLI wrote its line, not when it was read (usage-watch/session-hook.ts).
+    expect((toolUse as { lineAt?: number }).lineAt).toBe(Date.parse('2026-01-01T00:00:00.000Z'));
+    expect((toolResult as { lineAt?: number }).lineAt).toBe(Date.parse('2026-01-01T00:01:00.000Z'));
   });
 
   it('session ID is available from init event before text deltas', async () => {

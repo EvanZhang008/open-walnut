@@ -3281,6 +3281,9 @@ if (outputFormat === 'stream-json') {
           usage: { input_tokens: 50, output_tokens: 20 },
         },
         session_id: outputSessionId,
+        // Each line its own time, as the CLI stamps them: long before it is read (a host's session
+        // that ran on while the machine reading it slept).
+        timestamp: '2026-01-01T00:00:00.000Z',
       };
       process.stdout.write(JSON.stringify(toolUseEvent) + '\n');
 
@@ -3297,6 +3300,7 @@ if (outputFormat === 'stream-json') {
           ],
         },
         session_id: outputSessionId,
+        timestamp: '2026-01-01T00:01:00.000Z',
       };
       process.stdout.write(JSON.stringify(toolResultEvent) + '\n');
     }

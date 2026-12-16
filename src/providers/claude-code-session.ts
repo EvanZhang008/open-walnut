@@ -9750,6 +9750,8 @@ export class ClaudeCodeSession {
               ...(taskDescription ? { taskDescription } : {}),
               ...(msgId ? { msgId } : {}),
               ...(this._isReplayedByOffset() !== undefined ? { replayed: this._isReplayedByOffset() } : {}),
+              // When the CLI wrote the line, not when this server read it (a host's lines read at a wake).
+              ...(lineTimeMs(event) ? { lineAt: lineTimeMs(event) } : {}),
             }, ['main-ai'], { source: 'session-runner' })
           }
         }
@@ -9905,6 +9907,8 @@ export class ClaudeCodeSession {
               // Readers that act on a result (missing-walnut-tool.ts) need both: a failed call, and not a replay.
               ...((block as { is_error?: boolean }).is_error === true ? { isError: true } : {}),
               ...(this._isReplayedByOffset() === true ? { replayed: true } : {}),
+              // When the CLI wrote the line, not when this server read it (a host's lines read at a wake).
+              ...(lineTimeMs(event) ? { lineAt: lineTimeMs(event) } : {}),
             }, ['main-ai'], { source: 'session-runner' })
           }
         }

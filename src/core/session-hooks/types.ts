@@ -135,6 +135,8 @@ export interface OnToolUsePayload extends SessionHookContext {
   toolName: string;
   toolUseId: string;
   input?: Record<string, unknown>;
+  /** When the CLI wrote the line (epoch ms, its `timestamp`), when it says: a row about the call takes this time, not the time this server read it. */
+  lineAt?: number;
 }
 
 /** onToolResult payload */
@@ -145,6 +147,8 @@ export interface OnToolResultPayload extends SessionHookContext {
   isError?: boolean;
   /** A line the runner had read before (a restart's re-read), not a new result. */
   replayed?: boolean;
+  /** When the CLI wrote the line (epoch ms, its `timestamp`), when it says (OnToolUsePayload.lineAt). */
+  lineAt?: number;
 }
 
 /** onPlanComplete payload */

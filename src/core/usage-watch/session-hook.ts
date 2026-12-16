@@ -7,23 +7,41 @@
  *  - a command that lands, deploys or publishes (ships.ts): the task shipped, unless the result
  *    shows the command failed.
  * Matched by the tool call's id, so a result is judged with the call that made it.
+ *
+ * Each row takes the time its line says (lineAt, the CLI's own `timestamp`), never the time this
+ * server read it: a host's session runs on while the reading machine sleeps, and its lines are read
+ * at the wake (2026-12-15: 9 of the 29 failures an audit counted in the two minutes after the Mac's
+ * wakes were made during the sleep and stamped when read, up to about 2 minutes later).
  */
 import { log } from '../../logging/index.js'
 import type { OnToolResultPayload, OnToolUsePayload, SessionHookDefinition } from '../session-hooks/types.js'
 import { agentCutChars, cliFailureCode, toolErrorCode, walnutToolCall } from './normalize.js'
 import { recordConfirmedCut, recordToolError } from './record.js'
 import { recordShip, setShipState, shipFailed, shipOfCommand } from './ships.js'
+import { shiftHostTime } from '../offline-merge/host-clock.js'
 
 const PENDING_MS = 3 * 60 * 60_000
 const MAX_PENDING = 500
 
-interface Pending { at: number; op?: string; client?: 'mcp' | 'cli'; answered?: boolean; ship?: string }
+/** `seenAt`: when this server read the call (what the pending list is kept by). */
+interface Pending { seenAt: number; op?: string; client?: 'mcp' | 'cli'; answered?: boolean; ship?: string }
 const pending = new Map<string, Pending>()
 
 function remember(id: string, p: Pending): void {
-  for (const [key, entry] of pending) if (p.at - entry.at > PENDING_MS) pending.delete(key)
+  for (const [key, entry] of pending) if (p.seenAt - entry.seenAt > PENDING_MS) pending.delete(key)
   if (pending.size >= MAX_PENDING) pending.delete(pending.keys().next().value!)
   pending.set(id, p)
+}
+
+/**
+ * When the line was written, as the CLI stamped it, on this server's clock (the host's measured
+ * offset added: host-clock.ts; the gateway's and the client's rows of the same call are on this
+ * clock, and their match is 2 minutes wide); never later than now, and now when it says none.
+ */
+export function lineTime(p: { lineAt?: number; session?: { host?: string | null } | null }, now: number = Date.now()): number {
+  if (typeof p.lineAt !== 'number' || !Number.isFinite(p.lineAt) || p.lineAt <= 0) return now
+  const host = p.session?.host
+  return Math.min(host && host !== 'local' ? shiftHostTime(host, p.lineAt) : p.lineAt, now)
 }
 
 export const realUseHook: SessionHookDefinition = {
@@ -45,9 +63,9 @@ export const realUseHook: SessionHookDefinition = {
       const ship = command ? shipOfCommand(command) : null
       if (!op && !ship) return
       const now = Date.now()
-      remember(use.toolUseId, { at: now, ...(op ? { op, client: use.toolName === 'Bash' ? 'cli' : 'mcp', answered: call!.answered } : {}), ...(ship ? { ship } : {}) })
+      remember(use.toolUseId, { seenAt: now, ...(op ? { op, client: use.toolName === 'Bash' ? 'cli' : 'mcp', answered: call!.answered } : {}), ...(ship ? { ship } : {}) })
       if (ship && use.taskId) {
-        recordShip({ taskId: use.taskId, key: use.toolUseId, at: now, how: ship, state: 'started' })
+        recordShip({ taskId: use.taskId, key: use.toolUseId, at: lineTime(use, now), how: ship, state: 'started' })
         log.task.info('real use: the task ships', { taskId: use.taskId, how: ship })
       }
       return
@@ -57,12 +75,14 @@ export const realUseHook: SessionHookDefinition = {
     if (!run) return
     pending.delete(res.toolUseId!)
     const text = typeof res.result === 'string' ? res.result : ''
+    const at = lineTime(res)
     if (run.op) {
       // A cut counts for the op only when what was cut was its answer as the op sized it: not a
       // whole answer the caller asked for (`_full`), nor output of the program it was piped or
       // written into (normalize.ts walnutToolCall).
       const cut = agentCutChars(text)
-      if (cut !== null) { if (run.answered !== false) recordConfirmedCut(run.op, cut, run.client ?? 'unknown') }
+      // A line read again after a restart counted its cut already.
+      if (cut !== null) { if (run.answered !== false && !res.replayed) recordConfirmedCut(run.op, cut, run.client ?? 'unknown', at) }
       // Every failed Walnut call the agent read, by session, host, op and code (never its words).
       else if (!res.replayed && (res.isError || (run.client === 'cli' && cliFailureCode(text) !== null))) {
         const code = res.isError ? toolErrorCode(text) : cliFailureCode(text)!
@@ -70,7 +90,7 @@ export const realUseHook: SessionHookDefinition = {
         // nothing of Walnut's: only a failure Walnut or the CLI wrote counts for a command.
         if (run.client !== 'cli' || code !== 'other') {
           recordToolError({
-            sid: res.sessionId, ...(res.taskId ? { taskId: res.taskId } : {}), host: res.session?.host || 'local',
+            at, sid: res.sessionId, ...(res.taskId ? { taskId: res.taskId } : {}), host: res.session?.host || 'local',
             op: run.op, client: run.client ?? 'unknown', code,
           })
         }

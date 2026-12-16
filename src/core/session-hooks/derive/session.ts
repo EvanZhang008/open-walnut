@@ -331,6 +331,7 @@ export function deriveSessionHookPoints(
             toolName,
             toolUseId: data.toolUseId as string,
             input: data.input as Record<string, unknown> | undefined,
+            ...(typeof data.lineAt === 'number' ? { lineAt: data.lineAt } : {}),
           } satisfies Partial<OnToolUsePayload>,
         });
 
@@ -355,6 +356,7 @@ export function deriveSessionHookPoints(
           result: data.result as string,
           ...(data.isError === true ? { isError: true } : {}),
           ...(data.replayed === true ? { replayed: true } : {}),
+          ...(typeof data.lineAt === 'number' ? { lineAt: data.lineAt } : {}),
         } satisfies Partial<OnToolResultPayload>,
       });
       break;
