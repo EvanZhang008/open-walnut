@@ -86,8 +86,8 @@ export interface HisAnswer {
   title: string;
   /** The question the card asked when he answered. */
   ask: string;
-  /** The decision his press answered, and whether the card holds it for certain. */
-  askId: string;
+  /** The id of the decision his press answered (never read off a card here: ask-id-words.ts), and whether the card holds it for certain. */
+  decision: string;
   certain: boolean;
   /** His words as filed (the pressed label, or what he typed). */
   chose: string;
@@ -148,7 +148,7 @@ export function answersOn(node: string, threads: readonly OrgThread[]): HisAnswe
       // An older answer is to words the card no longer holds: nothing certain to read.
       if (!ask?.trim()) break;
       out.push({
-        node, threadId: t.id, title: t.title, ask, askId: id, certain: onCard ? holdsDecisionIdCertainly(t, id) : true,
+        node, threadId: t.id, title: t.title, ask, decision: id, certain: onCard ? holdsDecisionIdCertainly(t, id) : true,
         chose: m.text, at: m.at, tasks: [...new Set([node, ...(t.tasks ?? [])])],
       });
       break;
@@ -160,7 +160,7 @@ export function answersOn(node: string, threads: readonly OrgThread[]): HisAnswe
 
 /** How sure, by its id or its words, `ask` repeats the answer `a`, or null. Pure. */
 export function repeatLevel(ask: AskWords, a: HisAnswer): Exclude<RepeatLevel, 'meaning'> | null {
-  if (ask.decisionId && a.certain && (ask.decisionId === a.askId || (/^ask-/i.test(a.askId) && ask.decisionId.toLowerCase() === a.askId.toLowerCase()))) return 'id';
+  if (ask.decisionId && a.certain && (ask.decisionId === a.decision || (/^ask-/i.test(a.decision) && ask.decisionId.toLowerCase() === a.decision.toLowerCase()))) return 'id';
   // New choices that leave his out are another decision by the words, however alike the question: the model's to judge.
   if (ask.options?.length && !ask.options.some((o) => norm(o) === norm(a.chose))) return null;
   if (norm(ask.text) && norm(ask.text) === norm(a.ask)) return 'words';
@@ -226,7 +226,7 @@ export function repeatLine(r: Repeat, nodeTitle: string): string {
 }
 
 /** The once-only key of a writer and an answer. */
-const spentKey = (writer: string, a: HisAnswer) => `${writer}:${a.threadId}:${a.askId}`;
+const spentKey = (writer: string, a: HisAnswer) => `${writer}:${a.threadId}:${a.decision}`;
 /** Writer and answer pairs already refused (in memory: see the file's comment). */
 const spent = new Map<string, number>();
 const SPENT_MAX = 2000;

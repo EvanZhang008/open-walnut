@@ -24,19 +24,19 @@ function answeredCard(over: Partial<OrgThread> = {}, msg: Record<string, unknown
 }
 
 const answer = (over: Partial<HisAnswer> = {}): HisAnswer => ({
-  node: 'node-a', threadId: 'th-a1b2c3', title: 'Tomato beds watering', ask: ASK, askId: 'ak-11aa22', certain: true,
+  node: 'node-a', threadId: 'th-a1b2c3', title: 'Tomato beds watering', ask: ASK, decision: 'ak-11aa22', certain: true,
   chose: 'Wait for the rain', at: ago(20), tasks: ['node-a'], ...over,
 })
 
 describe('his answer, read from the thread record', () => {
   it('his press on a card that still holds the decision: the card\'s question and his words', () => {
     const [a] = answersOn('node-a', [answeredCard()])
-    expect(a).toMatchObject({ node: 'node-a', threadId: 'th-a1b2c3', ask: ASK, askId: 'ak-11aa22', certain: true, chose: 'Wait for the rain', tasks: ['node-a'] })
+    expect(a).toMatchObject({ node: 'node-a', threadId: 'th-a1b2c3', ask: ASK, decision: 'ak-11aa22', certain: true, chose: 'Wait for the rain', tasks: ['node-a'] })
   })
 
   it('the task\'s own question held on the card: its words as placed', () => {
     const t = answeredCard({ askId: undefined, reportAsk: { id: 'ask-77cc88', at: ago(25), ask: 'Mulch the strawberries now?' } }, { answers: { ask_id: 'ask-77cc88' } })
-    expect(answersOn('node-a', [t])[0]).toMatchObject({ ask: 'Mulch the strawberries now?', askId: 'ask-77cc88', certain: true })
+    expect(answersOn('node-a', [t])[0]).toMatchObject({ ask: 'Mulch the strawberries now?', decision: 'ask-77cc88', certain: true })
   })
 
   it.each([
@@ -113,7 +113,7 @@ describe('how sure the new ask repeats it', () => {
     const older = answer({ threadId: 'th-000001', at: ago(40) })
     const newer = answer({ threadId: 'th-000002', at: ago(2) })
     expect(repeatIn({ text: ASK }, [older, newer], NOW)?.answer.threadId).toBe('th-000002')
-    const byId = answer({ threadId: 'th-000003', askId: 'ak-33cc44', ask: 'Different words', at: ago(50) })
+    const byId = answer({ threadId: 'th-000003', decision: 'ak-33cc44', ask: 'Different words', at: ago(50) })
     expect(repeatIn({ text: ASK, decisionId: 'ak-33cc44' }, [newer, byId], NOW)?.answer.threadId).toBe('th-000003')
     expect(repeatIn({ text: ASK }, [answer({ at: ago(7 * 24 + 1) })], NOW)).toBeNull()
     expect(repeatIn({ text: ASK }, [answer({ at: ago(7 * 24 - 1) })], NOW)?.level).toBe('words')
