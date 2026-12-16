@@ -23,7 +23,7 @@ import {
   chronicDays, chronicVerdict, hourStart, logDef, signatureId, spikeBaseline, spikeThreshold, spikeVerdict, HOUR_MS,
 } from './log-alarms.js'
 import { HealthStore, MEMORY_MINUTES, pruneLogHours, type LogHoursFile, type StateFile } from './store.js'
-import type { AlarmDef, AlarmInstanceState, AlarmOverride, AlarmState, EngineDeps, MinuteRow, RouteAlarmResult } from './types.js'
+import type { AlarmActionRecord, AlarmDef, AlarmInstanceState, AlarmOverride, AlarmState, EngineDeps, MinuteRow, RouteAlarmResult } from './types.js'
 import { fixBrief, recoveredNote, type BriefInput } from './brief.js'
 import { FixTasks } from './fix-tasks.js'
 import { bootOnSameBuild, plannedStopBefore, shutdownBailsSince, unplannedRestart } from './exit-trace.js'
@@ -359,7 +359,9 @@ export class HealthMonitor {
   private recovered(def: AlarmDef, inst: AlarmInstanceState, now: number): void {
     inst.clearedAt = now
     if (inst.actions.some((a) => a.kind === 'notify')) this.deps.recover?.(inst.id)
-    const told = inst.actions.find((a) => a.kind === 'fix-task' && a.ok && a.taskId && a.started)
+    // The task that has it now (a deleted owner's old step is not it).
+    const works = (a: AlarmActionRecord) => a.kind === 'fix-task' && a.ok && !!a.taskId && !!a.started
+    const told = inst.actions.find((a) => works(a) && a.taskId === inst.fixTaskId) ?? inst.actions.find(works)
     if (told?.taskId) {
       void this.deps.tellTask({ taskId: told.taskId, text: recoveredNote(def, inst, now), start: false })
         .catch((err) => log.obs.warn('health monitor: recovery note not sent', { alarm: inst.id, error: String(err) }))
@@ -384,25 +386,31 @@ export class HealthMonitor {
     const fixAt = inst.actions.find((a) => a.kind === 'auto-fix')?.at
     if (fixAt !== undefined && now - fixAt < graceMin * MINUTE_MS) return
     if (then === 'none') return
-    if (then === 'route') { await this.routed(def, inst, reason, now); return }
-    if (def.action.card) this.card(def, inst, reason, now)
     // A task that owns the problem hears it instead of a new fix task (the user's card still goes out).
     const owner = ownerOf(effectiveOverride(this.state.overrides, inst.id, inst.defId), def.ownerTask)
-    if (owner && await this.fixes.toOwner(def, inst, owner, reason, now) && then === 'fix-task') return
-    if (then === 'notify') { this.card(def, inst, reason, now); return }
-    await this.fixes.fixTask(def, inst, reason, now, owner)
+    if (then === 'route') { await this.routed(def, inst, reason, now, owner); return }
+    if (def.action.card) this.card(def, inst, reason, now)
+    if (then === 'notify') {
+      if (owner) await this.fixes.toOwner(def, inst, owner, reason, now)
+      this.card(def, inst, reason, now)
+      return
+    }
+    await this.fixes.take(def, inst, reason, now, owner)
   }
 
-  /** A real-use alarm to its target's owner, once per episode; with nobody to tell, the fix-task way. */
-  private async routed(def: AlarmDef, inst: AlarmInstanceState, reason: string, now: number): Promise<void> {
-    if (!this.deps.route || inst.actions.some((a) => a.kind === 'fix-task' && a.ok)) return
+  /** A real-use alarm to its own owner task when it has one, else its target's owner, once per episode; with nobody to tell, the fix-task way. */
+  private async routed(def: AlarmDef, inst: AlarmInstanceState, reason: string, now: number, owner: string | undefined): Promise<void> {
+    // An alarm given an owner task goes to it before any route (one problem, one task); a deleted
+    // owner, or fix tasks off, leaves the route as it was.
+    if (owner && await this.fixes.toOwner(def, inst, owner, reason, now)) return
+    if (!this.deps.route || inst.actions.some((a) => a.kind === 'fix-task' && a.ok && a.taskId !== owner)) return
     const r = await this.deps.route({ def, inst, reason, now })
       .catch((err): RouteAlarmResult => ({ handled: false, fallback: false, detail: `could not route it: ${err instanceof Error ? err.message : String(err)}` }))
     if (r.handled) {
       this.fixes.record(inst, undefined, { ok: true, detail: r.detail, taskId: r.taskId, started: r.delivered }, now)
       return
     }
-    if (r.fallback) { await this.fixes.fixTask(def, inst, reason, now); return }
+    if (r.fallback) { await this.fixes.take(def, inst, reason, now, owner); return }
     // Off, or the route failed: the Health row says so; nothing else is sent.
     this.fixes.record(inst, inst.actions.find((a) => a.kind === 'fix-task'), { ok: false, detail: r.detail }, now)
   }

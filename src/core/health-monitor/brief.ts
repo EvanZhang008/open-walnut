@@ -98,11 +98,16 @@ function reading(v: number | null | undefined, unit: string): string {
 }
 
 /** For the finished task that fixed this alarm last, reopened because the alarm recurred. */
-export function recurredNote(b: BriefInput, last: { at: number; value: number | null }): string {
+export function recurredNote(b: BriefInput, last: { at: number; value: number | null }, owns?: { told: boolean }): string {
+  const was = owns && !owns.told ? 'Reading at its last ring' : 'Reading when this task last had it'
   return [
-    `Recurred: the alarm "${b.def.title}" (${b.inst.id}) this task fixed is in ALARM again, so Walnut reopened this task instead of filing a second one.`,
-    `Reading when this task last had it${last.at ? ` (${new Date(last.at).toISOString()})` : ''}: ${reading(last.value, b.def.unit)}. Reading now (${new Date(b.now).toISOString()}): ${reading(b.inst.value, b.def.unit)}.`,
-    'Your earlier fix did not hold, or a new cause gives the same alarm: read your note for what you changed, then find why it came back.',
+    owns
+      ? `Reopened: the alarm "${b.def.title}" (${b.inst.id}) this task owns is in ALARM and this task was closed, so Walnut reopened this task instead of filing a separate fix task.`
+      : `Recurred: the alarm "${b.def.title}" (${b.inst.id}) this task fixed is in ALARM again, so Walnut reopened this task instead of filing a second one.`,
+    `${was}${last.at ? ` (${new Date(last.at).toISOString()})` : ''}: ${reading(last.value, b.def.unit)}. Reading now (${new Date(b.now).toISOString()}): ${reading(b.inst.value, b.def.unit)}.`,
+    owns
+      ? 'You own this problem: find why it rings and fix it, or hand it on (health_monitor owner_task) when another task should own it.'
+      : 'Your earlier fix did not hold, or a new cause gives the same alarm: read your note for what you changed, then find why it came back.',
     '',
     ...evidence(b),
     '',

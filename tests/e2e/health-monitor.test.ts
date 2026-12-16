@@ -38,7 +38,7 @@ import { runningHealthMonitor } from '../../src/core/health-monitor/index.js'
 import { MinuteCollector } from '../../src/core/health-monitor/collect.js'
 import { HealthMonitor } from '../../src/core/health-monitor/engine.js'
 import { HealthStore } from '../../src/core/health-monitor/store.js'
-import { openFixTask, isTaskOpen, reopenFixTask, FIX_PROJECT } from '../../src/core/health-monitor/fix-task.js'
+import { openFixTask, isTaskOpen, reopenFixTask, taskState, FIX_PROJECT } from '../../src/core/health-monitor/fix-task.js'
 import { executeOp } from '../../src/ops/index.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { addTask, completeTask, getTask } from '../../src/core/task-manager.js'
@@ -181,7 +181,7 @@ describe('what an alarm does, and who owns it', () => {
     try {
       const r = await reopenFixTask({ taskId: task.id, text: 'Recurred: the alarm "Host calls wait" came back. Reading then: 30. Reading now: 32.', start: true })
       expect(r).toMatchObject({ delivered: true })
-      expect(r.detail).toMatch(/^reopened its earlier fix task/)
+      expect(r.detail).toMatch(/^reopened its task /)
       const back = await getTask(task.id)
       expect(back.phase).not.toBe('COMPLETE')
       expect(JSON.stringify(back)).toContain('Reading now: 32')
@@ -193,6 +193,17 @@ describe('what an alarm does, and who owns it', () => {
     }
     // a task deleted meanwhile is "gone": the monitor files a new one
     expect(await reopenFixTask({ taskId: 'no-such-task-0000', text: 'x', start: true })).toMatchObject({ gone: true })
+  })
+
+  it("an owner task is read as open, closed since its completion, or gone, from the real store", async () => {
+    const { task } = await addTask({ title: 'Owns the disk (test)', project: 'Walnut' })
+    expect(await taskState(task.id)).toEqual({ state: 'open' })
+    const before = Date.now()
+    await completeTask(task.id)
+    const st = await taskState(task.id)
+    expect(st.state).toBe('closed')
+    expect(st.state === 'closed' && st.closedAt! >= before - 1000).toBe(true)
+    expect(await taskState('no-such-task-0001')).toEqual({ state: 'gone' })
   })
 
   it("Main's Brief read carries Walnut's health beside its lists", async () => {

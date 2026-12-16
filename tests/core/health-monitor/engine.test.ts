@@ -36,6 +36,8 @@ interface Harness {
   live: Set<string>
   told: TellTaskInput[]
   reopened: TellTaskInput[]
+  /** Tasks deleted: a reopen finds nothing. */
+  gone: Set<string>
   notified: string[]
   recovered: string[]
   disk: { free: number; usedPct: number }
@@ -76,7 +78,7 @@ async function harness(opts: { pid?: number; exitTrace?: string; now?: number; b
     rssBytes: () => 500 * 1024 * 1024,
   })
   const h: Harness = {
-    clock, collector, disk, fixes: [], open: new Set(), autoFixes: [], autoFixLabels: [], live: new Set(), told: [], reopened: [], notified: [], recovered: [], mode: { v: 'record' },
+    clock, collector, disk, fixes: [], open: new Set(), autoFixes: [], autoFixLabels: [], live: new Set(), told: [], reopened: [], gone: new Set(), notified: [], recovered: [], mode: { v: 'record' },
     m: undefined as unknown as HealthMonitor,
   }
   let n = 0
@@ -97,7 +99,9 @@ async function harness(opts: { pid?: number; exitTrace?: string; now?: number; b
       return { taskId: id, started: input.mode === 'start' }
     },
     isTaskOpen: async (id) => h.open.has(id),
+    taskState: async (id) => (h.open.has(id) ? { state: 'open' } : h.gone.has(id) ? { state: 'gone' } : { state: 'closed' }),
     reopenFixTask: async (input) => {
+      if (h.gone.has(input.taskId)) return { delivered: false, started: false, gone: true, detail: 'gone' }
       h.reopened.push(input); h.open.add(input.taskId)
       if (input.start) h.live.add(input.taskId)
       return { delivered: false, started: input.start, detail: `reopened ${input.taskId}` }
@@ -188,16 +192,27 @@ describe('health monitor engine', () => {
     expect(h.recovered).toEqual(['disk.free'])
   })
 
-  it('disk: an owner task that is closed does not swallow the alarm: a fix task is filed beside the card', async () => {
+  it('disk: an owner task that is closed is reopened for it, beside the card; a deleted one hands over to a fix task', async () => {
     const h = await harness()
     h.m.setOverride('disk.free', { ownerTask: 'owner-closed' }, 'task:lead')
     h.disk.free = 20
     h.disk.usedPct = 96
     await minutes(h, 50)
     expect(h.m.alarms['disk.free'].state).toBe('ALARM')
-    expect(h.told.filter((t) => t.taskId === 'owner-closed')).toHaveLength(0)
+    expect(h.reopened.map((r) => r.taskId)).toEqual(['owner-closed'])
+    expect(h.reopened[0]!.text).toMatch(/^Reopened: .* this task owns is in ALARM/)
+    expect(h.reopened[0]!.text).toContain('Reading now')
     expect(h.notified).toEqual(['disk.free'])
-    expect(h.fixes.map((f) => f.alarmId)).toEqual(['disk.free'])
+    expect(h.fixes).toHaveLength(0)
+    // The owner is deleted: only then a fix task.
+    const g = await harness()
+    g.gone.add('owner-deleted')
+    g.m.setOverride('disk.free', { ownerTask: 'owner-deleted' }, 'task:lead')
+    g.disk.free = 20
+    g.disk.usedPct = 96
+    await minutes(g, 50)
+    expect(g.reopened).toHaveLength(0)
+    expect(g.fixes.map((f) => f.alarmId)).toEqual(['disk.free'])
   })
 
   it('no built-in alarm only posts a card: every alarm that acts files a task an agent works on', () => {
@@ -469,13 +484,14 @@ describe('health monitor engine', () => {
     expect(toOwner[0].text).toContain('You own this problem')
     expect(h.notified).toEqual(['disk.free'])
     expect(h.m.alarms['session.hung'].fixTaskId).toBe('owner-1')
-    // its owner closed: the next episode files a fix task the usual way
+    // its owner closed: the next episode reopens the owner, never a fix task beside it
     h.open.delete('owner-1')
     collectorHung(h, 0)
     await minutes(h, 3)
     collectorHung(h, 4)
     await minutes(h, 20)
-    expect(h.fixes.map((f) => f.alarmId)).toEqual(['session.hung'])
+    expect(h.fixes).toHaveLength(0)
+    expect(h.reopened.map((r) => r.taskId)).toEqual(['owner-1'])
   })
 
   it('an alarm that comes back after its fix task finished reopens that task, never a second one', async () => {
@@ -607,7 +623,7 @@ describe('health monitor engine', () => {
     }
   })
 
-  it('an owner that closed while its alarm rings on hands over to a new fix task after the usual delay', async () => {
+  it('an owner that closed while its alarm rings on is reopened after the usual delay, with the reading it was told and the reading now', async () => {
     const h = await harness()
     h.open.add('owner-1'); h.live.add('owner-1')
     h.m.setOverride('session.hung', { ownerTask: 'owner-1' }, 'task:lead')
@@ -616,9 +632,11 @@ describe('health monitor engine', () => {
     expect(h.told.map((t) => t.taskId)).toEqual(['owner-1'])
     h.open.delete('owner-1')
     await minutes(h, 300)
-    expect(h.fixes).toHaveLength(0)
+    expect(h.reopened).toHaveLength(0)
     await minutes(h, 70)
-    expect(h.fixes.map((f) => f.alarmId)).toEqual(['session.hung'])
+    expect(h.fixes).toHaveLength(0)
+    expect(h.reopened.map((r) => r.taskId)).toEqual(['owner-1'])
+    expect(h.reopened[0]!.text).toMatch(/Reading when this task last had it \(.+\): 4 .*Reading now \(.+\): 4 /s)
     expect(h.told.map((t) => t.taskId)).toEqual(['owner-1'])
   })
 

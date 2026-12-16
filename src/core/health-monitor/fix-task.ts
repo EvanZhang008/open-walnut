@@ -15,6 +15,7 @@
 import { randomUUID } from 'node:crypto'
 import { LOG_DIR, WALNUT_HOME, WALNUT_PACKAGE_ROOT, WALNUT_REPO_URL } from '../../constants.js'
 import type { FixTaskInput, TellTaskInput, TellTaskResult } from './engine.js'
+import type { TaskState } from './types.js'
 
 export const FIX_PROJECT = 'Walnut'
 export const FIX_SEND_SOURCE = 'health-alarm'
@@ -128,7 +129,7 @@ export async function reopenFixTask(input: TellTaskInput): Promise<TellTaskResul
   }
   if (!input.start) {
     await addNote(task.id, input.text)
-    return { delivered: false, started: false, detail: `reopened its earlier fix task ${name}: the alarm recurred` }
+    return { delivered: false, started: false, detail: `reopened its task ${name}: the alarm is in ALARM again` }
   }
   let r: TellTaskResult
   try {
@@ -139,7 +140,17 @@ export async function reopenFixTask(input: TellTaskInput): Promise<TellTaskResul
     throw new Error(`reopening its earlier fix task ${name} failed: ${err instanceof Error ? err.message : String(err)}`)
   }
   await addNote(task.id, input.text).catch(() => undefined)
-  return { ...r, detail: `reopened its earlier fix task ${name} and ${r.started ? 'started it' : 'told it'}: the alarm recurred` }
+  return { ...r, detail: `reopened its task ${name} and ${r.started ? 'started it' : 'told it'}: the alarm is in ALARM again` }
+}
+
+/** An owner task as the monitor reads it (types.ts TaskState); a failed read throws. */
+export async function taskState(taskId: string): Promise<TaskState> {
+  const { listTasksByIds } = await import('../task-manager.js')
+  const [t] = await listTasksByIds([taskId])
+  if (!t) return { state: 'gone' }
+  if (t.phase !== 'COMPLETE') return { state: 'open' }
+  const at = t.completed_at ? Date.parse(t.completed_at) : NaN
+  return Number.isFinite(at) ? { state: 'closed', closedAt: at } : { state: 'closed' }
 }
 
 export async function isTaskOpen(taskId: string): Promise<boolean> {

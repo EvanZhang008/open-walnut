@@ -23,6 +23,20 @@ export function flapHeld(def: AlarmDef, inst: AlarmInstanceState, verdict: Alarm
 }
 
 /** Ringing again after no data that followed an ALARM, with no OK between: its actions still hold. */
+/**
+ * When the current ALARM episode began: its first ring after OK (or the instance's first ring).
+ * `since` moves at every state change, a gap of no data inside the episode too, so it is not this.
+ */
+export function episodeStart(inst: AlarmInstanceState): number {
+  let start = inst.since
+  for (let i = inst.history.length - 1; i >= 0; i--) {
+    const h = inst.history[i]!
+    if (h.to === 'ALARM') start = h.at
+    if (h.from === 'OK' || h.to === 'OK') break
+  }
+  return start
+}
+
 export function sameEpisode(inst: AlarmInstanceState): boolean {
   if (inst.state !== 'INSUFFICIENT_DATA') return false
   for (let i = inst.history.length - 1; i >= 0; i--) {

@@ -87,7 +87,7 @@ export async function startHealthMonitor(opts: StartOptions): Promise<HealthMoni
     const v = (await getConfig()).health_monitor?.fix_tasks
     return v === 'start' || v === 'off' ? v : 'record'
   }
-  const { openFixTask, isTaskOpen, reopenFixTask, tellTask } = await import('./fix-task.js')
+  const { openFixTask, isTaskOpen, taskState, reopenFixTask, tellTask } = await import('./fix-task.js')
   const { runAutoFix } = await import('./auto-fix.js')
   const monitor = new HealthMonitor({
     store: new HealthStore(path.join(dataDir, 'local', 'health-monitor')),
@@ -104,6 +104,7 @@ export async function startHealthMonitor(opts: StartOptions): Promise<HealthMoni
     autoFix: async (id, labels) => (actionsOn ? runAutoFix(id, dataDir, labels) : { ok: false, detail: 'actions are off on an isolated server' }),
     openFixTask,
     isTaskOpen,
+    taskState,
     tellTask: async (input) => (actionsOn ? tellTask(input) : { delivered: false, started: false, detail: 'actions are off on an isolated server' }),
     reopenFixTask: async (input) => (actionsOn ? reopenFixTask(input) : { delivered: false, started: false, detail: 'actions are off on an isolated server' }),
     notify: (id, title, body) => { if (actionsOn) opts.notify(id, title, body) },

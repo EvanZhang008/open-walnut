@@ -109,6 +109,10 @@ export interface AlarmActionRecord {
   taskId?: string
   /** A fix task a session works on (started, or told in its running session). */
   started?: boolean
+  /** The alarm's reading when this step went to its task (an owner's reopen quotes it). */
+  value?: number | null
+  /** A failed read of the task's state: the next good read acts at once, never waits the retry. */
+  unread?: boolean
 }
 
 export interface AlarmInstanceState {
@@ -126,7 +130,7 @@ export interface AlarmInstanceState {
   actions: AlarmActionRecord[]
   /** The fix task opened for it (or the owner task told), kept across episodes. */
   fixTaskId?: string
-  /** `fixTaskId` is the owner task that was told, never a fix task to reopen (fix-tasks.ts lastFixOf). */
+  /** `fixTaskId` is the owner task (told, or reopened as the owner), never taken for its fix task (fix-tasks.ts lastFixOf). */
   fixTaskIsOwner?: boolean
   /** The signature a log alarm watches, for display. */
   signature?: string
@@ -185,6 +189,8 @@ export interface EngineDeps {
   autoFix: (id: string, labels?: Record<string, string>) => Promise<{ ok: boolean; detail: string }>
   openFixTask: (input: FixTaskInput) => Promise<{ taskId: string; started: boolean }>
   isTaskOpen: (taskId: string) => Promise<boolean>
+  /** Open, closed (with when) or gone: how an owner task is read. Left out: read through isTaskOpen, never gone. */
+  taskState?: (taskId: string) => Promise<TaskState>
   /**
    * Reopen a finished fix task for its alarm coming back, with the note (fix-task.ts): `start` runs
    * it again, else it goes back to the board. `gone`: no such task any more, so a new one is filed.
@@ -207,3 +213,6 @@ export interface RouteAlarmInput { def: AlarmDef; inst: AlarmInstanceState; reas
 export type RouteAlarmResult =
   | { handled: true; delivered: boolean; taskId: string; detail: string }
   | { handled: false; fallback: boolean; detail: string }
+
+/** A task as the health monitor reads it: open, closed (and since when, when known) or deleted. */
+export type TaskState = { state: 'open' } | { state: 'closed'; closedAt?: number } | { state: 'gone' }

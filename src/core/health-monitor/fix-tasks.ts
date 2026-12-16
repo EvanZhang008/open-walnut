@@ -1,6 +1,9 @@
 /**
- * What an alarm in ALARM does about its fix: tell the task that owns the problem, reuse its open
- * fix task, reopen the one that fixed it before, or file a new one under the daily caps.
+ * What an alarm in ALARM does about its fix: tell the task that owns the problem (reopened when it
+ * closed), reuse its open fix task, reopen the one that fixed it before, or file a new one under the
+ * daily caps. Every alarm kind goes through `take`: its owner first, the fix-task way only when it
+ * has none or that task is gone (2026-12-16, Walnut VP: the disk alarm filed a fourth task about the
+ * Mac's disk a minute after its owner task closed).
  *
  * One problem, one task (2026-12-15, the user's rule through Walnut VP: a host alarm that came back
  * after its fix task closed got a second task with the same title, and two tasks fixed one thing).
@@ -13,8 +16,9 @@
 
 import { log } from '../../logging/index.js'
 import { fixBrief, recurredNote, ringAgainNote, type BriefInput } from './brief.js'
+import { episodeStart } from './transitions.js'
 import type { StateFile } from './store.js'
-import type { AlarmActionRecord, AlarmDef, AlarmInstanceState, EngineDeps, FixMode, TellTaskResult } from './types.js'
+import type { AlarmActionRecord, AlarmDef, AlarmInstanceState, EngineDeps, FixMode, TaskState, TellTaskResult } from './types.js'
 
 /** New fix tasks a day for the built-in alarms (disk, memory, host links, ...). */
 export const FIX_TASKS_PER_DAY = 5
@@ -59,26 +63,95 @@ export class FixTasks {
     this.deps.onChange?.()
   }
 
-  /** True once the owner task has it (told now or earlier this episode); false sends it the usual way. */
+  /** The one way an alarm reaches a task: its owner when it has one, else (or when that task is gone) the fix-task way. */
+  async take(def: AlarmDef, inst: AlarmInstanceState, reason: string, now: number, owner: string | undefined): Promise<void> {
+    if (owner && await this.toOwner(def, inst, owner, reason, now)) return
+    await this.fixTask(def, inst, reason, now, owner)
+  }
+
+  /**
+   * True once the owner task has it (told now or earlier this episode, reopened when it closed, or
+   * waiting to be); false only when fix tasks are off or the owner is gone: the fix-task way then.
+   */
   async toOwner(def: AlarmDef, inst: AlarmInstanceState, owner: string, reason: string, now: number): Promise<boolean> {
     const done = inst.actions.find((a) => a.kind === 'fix-task' && a.taskId === owner)
-    // A closed owner (it finished, the alarm rings on) hands over to the fix-task path, which
-    // reopens the alarm's own fix task or files one, and never reopens the owner.
-    if (!(await this.deps.isTaskOpen(owner).catch(() => !!done?.ok))) return false
-    if (done?.ok) return true
-    if (done && now - done.at < RETRY_MS) return true
+    const st = await this.taskState(owner).catch(() => null)
+    // A read that fails proves nothing: never a fix task beside the owner on a guess.
+    if (!st) {
+      if (!done) this.record(inst, done, { ok: false, unread: true, detail: 'could not read its owner task; tries again at the next check', taskId: owner }, now)
+      return true
+    }
+    if (st.state === 'gone') return false
+    // A step before that only failed to read stands for nothing now.
+    const prior = done?.unread ? undefined : done
+    // A closed owner takes the problem up again: one problem, one task.
+    if (st.state === 'closed') return this.reopenOwner(def, inst, owner, done, prior, st.closedAt, reason, now)
+    if (prior?.ok) return true
+    if (prior && now - prior.at < RETRY_MS) return true
     const mode = await this.deps.fixMode()
     if (mode === 'off') return false
     const r = await this.deps.tellTask({ taskId: owner, text: ringAgainNote(this.briefInput(def, inst, reason, now), true), start: mode === 'start' })
       .catch((err) => ({ delivered: false, started: false, detail: `could not reach its owner task: ${err instanceof Error ? err.message : String(err)}` }))
     inst.fixTaskId = owner
     inst.fixTaskIsOwner = true
-    this.record(inst, done, { ok: r.delivered || r.started, detail: r.detail, taskId: owner, started: r.delivered || r.started }, now)
+    this.record(inst, done, { ok: r.delivered || r.started, detail: r.detail, taskId: owner, started: r.delivered || r.started, value: inst.value }, now)
     log.obs.info('health monitor: sent to its owner task', { alarm: inst.id, taskId: owner, delivered: r.delivered, started: r.started })
     return true
   }
 
-  /** The task that fixed this alarm last, open or finished; never the task that owns it (that one is told, never reopened). */
+  /** Open, closed (since when) or gone; without the host's taskState, read through isTaskOpen (never gone). */
+  private async taskState(id: string): Promise<TaskState> {
+    if (this.deps.taskState) return this.deps.taskState(id)
+    return (await this.deps.isTaskOpen(id)) ? { state: 'open' } : { state: 'closed' }
+  }
+
+  /**
+   * Its owner is closed: it is reopened and told. Closed while this episode rang, it first gets the
+   * wait a closed fix task gets (its fix may take a while to show), from when it closed; closed
+   * before the alarm rang again, at once. An owner's reopen uses no daily fix-task room: no task
+   * is added. False when the owner turns out gone or fix tasks are off.
+   */
+  private async reopenOwner(
+    def: AlarmDef, inst: AlarmInstanceState, owner: string, done: AlarmActionRecord | undefined, prior: AlarmActionRecord | undefined,
+    closedAt: number | undefined, reason: string, now: number,
+  ): Promise<boolean> {
+    if (prior && !prior.ok) {
+      // A failed reopen put it back closed a moment ago: tried again after RETRY_MS, never the long wait.
+      if (now - prior.at < RETRY_MS) return true
+    } else {
+      const closedThisEpisode = closedAt !== undefined ? closedAt >= episodeStart(inst) : !!prior?.ok
+      const since = closedAt ?? prior?.at
+      if (closedThisEpisode && since !== undefined && now - since < REOPEN_AFTER_MS) return true
+    }
+    const mode = await this.deps.fixMode()
+    if (mode === 'off') return false
+    const told = !!prior?.ok
+    // A tell recorded by a release that kept no reading quotes the last ring's instead.
+    const last = told ? { at: prior!.at, value: prior!.value !== undefined ? prior!.value : earlierRing(inst).value } : earlierRing(inst)
+    const r = await this.reopenTask(inst, done, owner, recurredNote(this.briefInput(def, inst, reason, now), last, { told }), now, mode, 'its owner task')
+    if (r === 'gone') return false
+    if (r === 'failed') return true
+    inst.fixTaskId = owner
+    inst.fixTaskIsOwner = true
+    this.record(inst, done, { ok: true, detail: r.detail, taskId: owner, started: r.delivered || r.started, value: inst.value }, now)
+    log.obs.info('health monitor: owner task reopened', { alarm: inst.id, taskId: owner, started: r.started, delivered: r.delivered })
+    return true
+  }
+
+  /** A closed task takes the alarm up again (fix-task.ts reopenFixTask); a failure is recorded on the alarm. */
+  private async reopenTask(
+    inst: AlarmInstanceState, done: AlarmActionRecord | undefined, taskId: string, text: string, now: number, mode: FixMode, what: string,
+  ): Promise<TellTaskResult | 'gone' | 'failed'> {
+    try {
+      const r = await this.deps.reopenFixTask({ taskId, text, start: mode === 'start' })
+      return r.gone ? 'gone' : r
+    } catch (err) {
+      this.record(inst, done, { ok: false, detail: `${what} is closed; reopening it failed: ${err instanceof Error ? err.message : String(err)}`, taskId }, now)
+      return 'failed'
+    }
+  }
+
+  /** The task that fixed this alarm last, open or finished; never the task that owns it (toOwner tells or reopens that one). */
   lastFixOf(inst: AlarmInstanceState, owner: string | undefined): LastFix | undefined {
     const kept = this.state().lastFix?.[inst.id]
     // The task on the instance wins when the two differ (a fix filed before lastFix was kept, or by a
@@ -106,8 +179,9 @@ export class FixTasks {
     }
   }
 
-  async fixTask(def: AlarmDef, inst: AlarmInstanceState, reason: string, now: number, owner?: string): Promise<void> {
-    const done = inst.actions.find((a) => a.kind === 'fix-task')
+  private async fixTask(def: AlarmDef, inst: AlarmInstanceState, reason: string, now: number, owner?: string): Promise<void> {
+    // Its own step: an owner's record (told, or a deleted owner's) is no fix task of its own.
+    const done = inst.actions.find((a) => a.kind === 'fix-task' && (!owner || a.taskId !== owner))
     const open = async (id: string) => this.deps.isTaskOpen(id).catch(() => true)
     if (done?.ok && done.taskId) {
       // Filed while fix tasks only recorded, and they start now: start it (once).
@@ -179,14 +253,9 @@ export class FixTasks {
   private async reopen(
     def: AlarmDef, inst: AlarmInstanceState, done: AlarmActionRecord | undefined, last: LastFix, reason: string, now: number, mode: FixMode,
   ): Promise<boolean> {
-    let r: TellTaskResult & { gone?: boolean }
-    try {
-      r = await this.deps.reopenFixTask({ taskId: last.taskId, text: recurredNote(this.briefInput(def, inst, reason, now), last), start: mode === 'start' })
-    } catch (err) {
-      this.record(inst, done, { ok: false, detail: `its earlier fix task is closed; reopening it failed: ${err instanceof Error ? err.message : String(err)}`, taskId: last.taskId }, now)
-      return true
-    }
-    if (r.gone) return false
+    const r = await this.reopenTask(inst, done, last.taskId, recurredNote(this.briefInput(def, inst, reason, now), last), now, mode, 'its earlier fix task')
+    if (r === 'gone') return false
+    if (r === 'failed') return true
     this.state().fixes.push({ at: now, alarmId: inst.id, taskId: last.taskId })
     this.adopt(inst, last.taskId, now)
     this.record(inst, done, { ok: true, detail: r.detail, taskId: last.taskId, started: r.delivered || r.started }, now)
@@ -212,9 +281,10 @@ export class FixTasks {
 
 /** When this alarm last rang before the current episode, and its reading then (its history). */
 function earlierRing(inst: AlarmInstanceState): { at: number; value: number | null } {
+  const start = episodeStart(inst)
   for (let i = inst.history.length - 1; i >= 0; i--) {
     const h = inst.history[i]!
-    if (h.to === 'ALARM' && h.at < inst.since) return { at: h.at, value: h.value }
+    if (h.to === 'ALARM' && h.at < start) return { at: h.at, value: h.value }
   }
   return { at: 0, value: null }
 }
