@@ -109,6 +109,8 @@ const SIG_WIDTH = SIG_FIELDS.length + 1;
 
 /** The tree of one shape, by position in the list; holds no row but its leads (teamKeysOf's `leads`). */
 interface TreeShape {
+  /** The shape's number (treeShapeIdOf): a reader that must not hold a list names its shape by it. */
+  id: number;
   /** sig[f][i]: SIG_FIELDS[f] of row i when built (an array value copied), and last whether it is open; the next list is checked against it. */
   sig: unknown[][];
   /**
@@ -193,7 +195,7 @@ function shapeOf(rows: readonly Task[]): TreeShape {
     }
     pos.set(t.id, i);
   }
-  return { sig, pos, teammates: new Map(), around: new Map(), checked: rows };
+  return { id: shapeBuilds, sig, pos, teammates: new Map(), around: new Map(), checked: rows };
 }
 
 /** The rows have the shape's ids in its order, and every tree field as it was. Reads only, no garbage. */
@@ -225,6 +227,15 @@ function shapeHolds(shape: TreeShape, rows: readonly Task[]): boolean {
  */
 export function sameTreeShape(a: readonly Task[], b: readonly Task[]): boolean {
   return a.length === b.length && treeIndexOf(a).shape === treeIndexOf(b).shape;
+}
+
+/**
+ * The number of the list's tree shape: two lists with the same number have one shape (sameTreeShape),
+ * so each task id is at the same place in both. A number, not the shape: a kept view that held the
+ * shape would hold the last list it was checked on (TreeShape.checked).
+ */
+export function treeShapeIdOf(everything: readonly Task[]): number {
+  return treeIndexOf(everything).shape.id;
 }
 
 /** The list's own rows by id, through the shape's positions: no map of its own. */

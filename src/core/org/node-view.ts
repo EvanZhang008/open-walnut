@@ -15,6 +15,7 @@
  *                        list it was last checked on, no row is read again
  *   other nodes' threads the same list for each node read (node-view-compute.ts threadsForPointers)
  *   his word to a task   the session store's generation, else the same answers read again
+ * A kept view holds no task list, only the rows it read and the list's number (see `recent`).
  * With the store's rows not frozen (WALNUT_STORE_FREEZE=0) a row can change in place, so no view is
  * kept. Nothing else is cached here: a view whose computation read something that failed is not kept.
  * Readers never change what they get (in a test run it is frozen, frozen-read.ts).
@@ -27,7 +28,7 @@ import { withReadScope } from '../read-scope.js';
 import { computeNodeView, personWroteAt, prefetchPointerReads, threadsForPointers, type NodeViewOf, type NodeViewOpts, type ViewInputs } from './node-view-compute.js';
 import { clockFactsHold } from './view-clock.js';
 import { switchEpoch } from '../switch-epoch.js';
-import { sameTreeShape } from '../task-tree-index.js';
+import { sameTreeShape, taskByIdIn, treeShapeIdOf } from '../task-tree-index.js';
 import { markThreadsReadOnly } from './thread-kept.js';
 
 export type NodeThreadsView = NodeViewOf<OrgThread>;
@@ -36,7 +37,10 @@ interface Kept {
   source: readonly OrgThread[];
   epoch: number;
   view: NodeThreadsView;
-  inputs: ViewInputs;
+  /** What the computation read, but the task list: `list` names it. */
+  inputs: Omit<ViewInputs, 'all'>;
+  /** The list its rows were last found on, by number (listIdOf), and that list's tree shape; null: no task was read. */
+  list: { id: number; shape: number } | null;
   sessionGen: number | null;
   usedAt: number;
   /** The ids of inputs.around, made at its first check on a new list. */
@@ -51,11 +55,44 @@ let lastPrune = 0;
 /** A miss being computed, shared by the reads of the same inputs that come meanwhile. */
 const computing = new Map<string, { source: readonly OrgThread[]; all: readonly Task[]; epoch: number; p: Promise<NodeThreadsView> }>();
 
+/**
+ * Task lists by number. A kept view names the list it was last checked on by number, never the list
+ * itself: a kept view that held its list held that whole board and everything worked out of it
+ * while the list lived (its tree index, a status pass's board facts, the threads-above context:
+ * some 15 to 25 MB a list), and the row diff kept from that list held the next list, so one view
+ * nobody read for ten minutes held every list since (found 2026-12-16 behind a heap that grew from
+ * 2.0 to 4.1 GB in the two minutes after a Mac wake, while two status passes wrote 49 and 44 tasks,
+ * each write a new list).
+ */
+const listIds = new WeakMap<readonly Task[], number>();
+let listSeq = 0;
+function listIdOf(list: readonly Task[]): number {
+  let id = listIds.get(list);
+  if (id === undefined) listIds.set(list, id = ++listSeq);
+  return id;
+}
+
+/**
+ * The last lists read here, the only task lists this file holds: a kept view last checked on one of
+ * them reads the one row diff from it to the list now, shared by every view (changedRows). A view
+ * checked on an older list compares its own rows by place, when the tree kept its shape.
+ */
+const RECENT_LISTS = 4;
+let recent: Array<{ id: number; list: readonly Task[] }> = [];
+function noteList(list: readonly Task[]): void {
+  const id = listIdOf(list);
+  if (recent[0]?.id !== id) recent = [{ id, list }, ...recent.filter((r) => r.id !== id)].slice(0, RECENT_LISTS);
+}
+
 const stats = { reads: 0, hits: 0, joined: 0, computed: 0, rowsChecked: 0 };
+/** Tests: the task lists this file holds now (at most RECENT_LISTS, and the ones of computations running). */
+export function _nodeViewListsHeldForTesting(): number {
+  return new Set([...recent.map((r) => r.list), ...[...computing.values()].map((c) => c.all)]).size;
+}
 /** What the shared view did so far (the bench, the guard tests). */
 export function nodeViewStats(): Readonly<typeof stats> { return { ...stats }; }
 /** Tests: forget every kept view. */
-export function _forgetNodeViewsForTesting(): void { kept.clear(); computing.clear(); }
+export function _forgetNodeViewsForTesting(): void { kept.clear(); computing.clear(); recent = []; diffs.clear(); }
 
 /** The order every reader gets: open first, newest change first (threads-model.ts sortedThreads), once per stored list. */
 const sorted = new WeakMap<readonly OrgThread[], OrgThread[]>();
@@ -88,6 +125,7 @@ async function viewNow(taskId: string, opts: NodeViewOpts & { tasks?: readonly T
   const all = opts.tasks ?? await taskStoreSnapshot();
   opts = { carry: opts.carry };
   if (!STORE_FREEZE_ENABLED) { stats.computed++; return (await computeNodeView(taskId, threads, all, opts)).view; }
+  noteList(all);
   const key = `${taskId}\u0000${opts.carry === false ? 0 : 1}`;
   const now = Date.now();
   prune(now);
@@ -119,8 +157,9 @@ async function viewNow(taskId: string, opts: NodeViewOpts & { tasks?: readonly T
     if (inputs.keep) {
       // A kept view is read only: its threads' readings are kept with them (thread-kept.ts).
       markThreadsReadOnly(view.threads);
+      const { all: read, ...rest } = inputs;
       kept.delete(key);
-      kept.set(key, { source, epoch, view, inputs, sessionGen, usedAt: Date.now() });
+      kept.set(key, { source, epoch, view, inputs: rest, list: read ? { id: listIdOf(read), shape: treeShapeIdOf(read) } : null, sessionGen, usedAt: Date.now() });
       if (kept.size > KEPT_MAX) kept.delete(kept.keys().next().value as string);
     } else {
       kept.delete(key);
@@ -140,24 +179,14 @@ async function holds(hit: Kept, taskId: string, source: readonly OrgThread[], al
   if (hit.source !== source || hit.epoch !== switchEpoch()) return false;
   if (!clockFactsHold(hit.inputs.facts, Date.now())) return false;
   const inputs = hit.inputs;
-  if (inputs.all && inputs.all !== all) {
-    const { treeAround, taskByIdIn } = await import('../same-ask-tree.js');
+  const list = hit.list;
+  const id = listIdOf(all);
+  if (list && list.id !== id) {
     if (inputs.node !== undefined && (taskByIdIn(all, taskId) ?? null) !== inputs.node) return false;
-    if (inputs.around) {
-      const changed = changedRows(inputs.all, all);
-      if (changed) {
-        // One tree shape: the rows around are the same unless one of them is a new row.
-        const ids = hit.aroundIds ??= new Set(inputs.around.map((t) => t.id));
-        for (const id of changed) if (ids.has(id)) return false;
-      } else {
-        const now = treeAround(taskId, all, { allOpen: true });
-        stats.rowsChecked += now.length;
-        if (now.length !== inputs.around.length) return false;
-        for (let i = 0; i < now.length; i++) if (now[i]!.task !== inputs.around[i]) return false;
-      }
-    }
+    const shape = treeShapeIdOf(all);
+    if (inputs.around && !(await aroundHolds(hit, inputs.around, list, shape, taskId, all))) return false;
     // The same rows on this list: its next read does not compare them again.
-    inputs.all = all;
+    hit.list = { id, shape };
   }
   if (inputs.own.length > 1) await prefetchPointerReads(inputs.own.map((o) => o.id));
   for (const own of inputs.own) {
@@ -177,23 +206,55 @@ async function holds(hit: Kept, taskId: string, source: readonly OrgThread[], al
 }
 
 /**
+ * Whether the rows around the node on `all` are the kept view's, the same objects in the same order.
+ * Its last list still held here: the rows that changed from it (one diff shared by every view). Older,
+ * with the tree in the same shape: each row at its place (every id is where it was). Else the rows
+ * around read again.
+ */
+async function aroundHolds(hit: Kept, around: readonly Task[], list: { id: number; shape: number }, shape: number, taskId: string, all: readonly Task[]): Promise<boolean> {
+  const from = recent.find((r) => r.id === list.id)?.list;
+  const changed = from ? changedRows(list.id, from, all) : null;
+  if (changed) {
+    // One tree shape: the rows around are the same unless one of them is a new row.
+    const ids = hit.aroundIds ??= new Set(around.map((t) => t.id));
+    for (const id of changed) if (ids.has(id)) return false;
+    return true;
+  }
+  if (shape === list.shape) {
+    stats.rowsChecked += around.length;
+    for (const row of around) if (taskByIdIn(all, row.id) !== row) return false;
+    return true;
+  }
+  const { treeAround } = await import('../same-ask-tree.js');
+  const now = treeAround(taskId, all, { allOpen: true });
+  stats.rowsChecked += now.length;
+  if (now.length !== around.length) return false;
+  for (let i = 0; i < now.length; i++) if (now[i]!.task !== around[i]) return false;
+  return true;
+}
+
+/**
  * The ids whose row is a new object from one task list to the next, when both have one tree shape
  * (task-tree-index.ts sameTreeShape); null when the shape moved (read the rows around instead).
  * Once per pair of lists, shared by every kept view: after a write every view was last checked on
  * the list before it, so one pass over the board serves them all (a treeAround per kept view was
- * about 130,000 rows for one read of Main, 2026-12-14).
+ * about 130,000 rows for one read of Main, 2026-12-14). Kept by the lists' numbers: a diff that held
+ * the list it leads to held every list after it (see listIds).
  */
-const diffs = new WeakMap<readonly Task[], { to: readonly Task[]; changed: ReadonlySet<string> | null }>();
-function changedRows(from: readonly Task[], to: readonly Task[]): ReadonlySet<string> | null {
-  const hit = diffs.get(from);
-  if (hit?.to === to) return hit.changed;
+const diffs = new Map<string, ReadonlySet<string> | null>();
+const DIFFS_KEPT = 64;
+function changedRows(fromId: number, from: readonly Task[], to: readonly Task[]): ReadonlySet<string> | null {
+  const key = `${fromId}>${listIdOf(to)}`;
+  const hit = diffs.get(key);
+  if (hit !== undefined) return hit;
   let changed: Set<string> | null = null;
   if (sameTreeShape(from, to)) {
     changed = new Set();
     stats.rowsChecked += to.length;
     for (let i = 0; i < to.length; i++) if (from[i] !== to[i]) changed.add(to[i]!.id);
   }
-  diffs.set(from, { to, changed });
+  if (diffs.size >= DIFFS_KEPT) diffs.clear();
+  diffs.set(key, changed);
   return changed;
 }
 
