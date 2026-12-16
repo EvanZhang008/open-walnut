@@ -112,7 +112,7 @@ export async function lookupTranscript(o: LookupInput): Promise<string | null | 
     // A long cwd's own path is not known here: the find still sees its copy, never its absence.
     const dirPrefix = safe ? undefined : sessionFolderPrefix(o.cwd)
     for (const root of o.roots) {
-      const result = await conn.send('fs.find', { path: root, name, maxDepth: TRANSCRIPT_FIND_DEPTH, ...(dirPrefix ? { dirPrefix } : {}) })
+      const result = await conn.send('fs.find', { path: root, name: o.sessionId + '.jsonl', maxDepth: TRANSCRIPT_FIND_DEPTH, ...(dirPrefix ? { dirPrefix } : {}) })
       if (!result.ok) return unknown('find-failed', root)
       const files = result.files as string[] | undefined
       if (files?.length) return files[0]

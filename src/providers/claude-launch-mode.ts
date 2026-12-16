@@ -4,10 +4,12 @@ import { readEngineSettings, type EngineSettingsView } from '../core/agents/engi
 import { DaemonFileReader } from '../core/daemon-file-reader.js'
 import { sessionModeFromCli, type SessionMode } from '../core/types.js'
 import { claudeVersionAtLeast } from '../core/hosts/claude-version-floor.js'
-import { isHostReplica } from '../core/server-role.js'
+import { isHostReplica, serviceRuntime } from '../core/server-role.js'
 import { thisHostKey } from '../core/sessions/session-row-owner.js'
 import { localFileReads } from '../core/local-file-reads.js'
+import { isSelfHost } from '../replica/self-host.js'
 import { log } from '../logging/index.js'
+import { setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
 
 export interface ClaudeLaunchMode {
   mode: SessionMode
@@ -55,9 +57,9 @@ export async function managedModePresent(read: (path: string) => Promise<Buffer 
   return answers.some(Boolean)
 }
 
-/** `host` names this machine: none, '__local__', or on a host replica its own key. */
+/** `host` names this machine: none, '__local__', or on a host replica its own key or any alias of it. */
 function isThisMachine(host: string | null | undefined): boolean {
-  return !host || host === '__local__' || (isHostReplica() && host === thisHostKey())
+  return !host || host === '__local__' || (isHostReplica() && (host === thisHostKey() || isSelfHost(host)))
 }
 
 /**
@@ -68,20 +70,24 @@ function isThisMachine(host: string | null | undefined): boolean {
 export async function resolveClaudeLaunchMode(target?: string | null, cwd?: string): Promise<ClaudeLaunchMode> {
   const here = isThisMachine(target)
   const host = here ? '__local__' : target!
-  const reader = here && isHostReplica() ? localFileReads : new DaemonFileReader(host)
-  let timer: ReturnType<typeof setTimeout> | undefined
+  const replicaLocal = here && isHostReplica()
+  const reader = replicaLocal ? localFileReads : new DaemonFileReader(host)
+  // The env the CLI gets: on a host's one service, its in-process runtime's (service-entry.ts
+  // runtimeEnv, which a follower spec's env does not touch), else this process's.
+  const env: Readonly<Record<string, string | undefined>> = (replicaLocal ? serviceRuntime()?.env : undefined) ?? process.env
+  let timer: AwakeTimer | undefined
   let why: string | undefined
   const read = async (): Promise<ClaudeLaunchMode> => {
     const view = await readEngineSettings('claude', host, {
       read: (p, max) => reader.readFileBytes(p, max),
       writeAtomic: async () => { throw new Error('Launch mode is read-only') },
-      ...(host === '__local__' ? { env: process.env } : {}),
+      ...(host === '__local__' ? { env } : {}),
     }, { cwd })
     const saved = selectClaudeLaunchMode(view)
     if (saved.source === 'settings' || view.groups.flatMap(g => g.items).some(i => i.key === 'permissions.defaultMode' && i.invalid)) return saved
     const policyDirs = await Promise.all(['/etc/claude-code/managed-settings.d', '/Library/Application Support/ClaudeCode/managed-settings.d'].map(p => reader.stat(p).catch(() => ({ size: 0 }))))
     if (policyDirs.some(Boolean)) return { mode: 'default', source: 'engine' }
-    if (await managedModePresent(p => reader.readFileBytes(p, 1024 * 1024), host === '__local__' ? process.env.CLAUDE_CONFIG_DIR || '~/.claude' : '~/.claude')) return { mode: 'default', source: 'engine' }
+    if (await managedModePresent(p => reader.readFileBytes(p, 1024 * 1024), host === '__local__' ? env.CLAUDE_CONFIG_DIR || '~/.claude' : '~/.claude')) return { mode: 'default', source: 'engine' }
     const version = host === '__local__'
       ? (await (await import('../core/hosts/local-readiness.js')).refreshLocalClaude({ maxAgeMs: 60_000 }))?.claude.version
       : (await import('../core/hosts/host-readiness.js')).getHostReadiness(host)?.claude.version
@@ -96,12 +102,13 @@ export async function resolveClaudeLaunchMode(target?: string | null, cwd?: stri
         why = err instanceof Error ? err.message : String(err)
         return { mode: 'default', source: 'engine', degraded: true }
       }),
-      new Promise<ClaudeLaunchMode>(resolve => { timer = setTimeout(() => { why ??= 'no answer within 4 s'; resolve({ mode: 'default', source: 'engine', degraded: true }) }, 4000) }),
+      // Counted awake (lib/awake-deadline.ts): a wait armed before a sleep does not give up at the wake.
+      new Promise<ClaudeLaunchMode>(resolve => { timer = setAwakeTimeout(() => { why ??= 'no answer within 4 s awake'; resolve({ mode: 'default', source: 'engine', degraded: true }) }, 4000) }),
     ])
     // Said, so a session that runs with the engine's default where the host names a mode shows why.
-    if (choice.degraded) log.session.info('launch mode degraded: the settings could not be read; the engine default stands', { host, cwd, why, replicaLocal: here && isHostReplica() })
+    if (choice.degraded) log.session.info('launch mode degraded: the settings could not be read; the engine default stands', { host, cwd, why, replicaLocal })
     return choice
-  } finally { clearTimeout(timer) }
+  } finally { timer?.clear() }
 }
 
 /** This SDK does not advertise Auto, so only its implicit default falls back. */

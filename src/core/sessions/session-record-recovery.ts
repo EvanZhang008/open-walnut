@@ -146,7 +146,7 @@ export async function recoverSessionRecordFromJsonl(
   const run = (async (): Promise<SessionRecord | null> => {
     try {
       // Re-check under the dedup guard: a concurrent recovery may have won.
-      const { getSessionByClaudeId, importSessionRecord } = await import('../session-tracker.js')
+      const [{ getSessionByClaudeId, importSessionRecord }, { ownRowHostKey }] = await Promise.all([import('../session-tracker.js'), import('../session-db.js')])
       const already = await getSessionByClaudeId(sessionId)
       if (already) return already
 
@@ -202,6 +202,9 @@ export async function recoverSessionRecordFromJsonl(
         taskId: '', // the task link was part of the lost row
         project: '',
         cwd: evidence.cwd,
+        // On a host that runs its sessions the transcript is its own, so the row is too: host = its key,
+        // judge 'host' (importSessionRecord's bornJudge, as the host port's createSessionRecord). Null elsewhere.
+        ...(ownRowHostKey() ? { host: ownRowHostKey()! } : {}),
         title: deriveTitle(evidence.firstUserText),
         startedAt: evidence.firstTimestamp,
         lastActiveAt: evidence.lastTimestamp,

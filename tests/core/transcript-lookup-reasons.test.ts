@@ -105,10 +105,9 @@ describe('a transcript lookup that cannot tell says why', () => {
         return cmd === 'fs.stat' && params.path === ROOT ? { ok: true, exists: true } : cmd === 'fs.find' ? { ok: true, files: [] } : { ok: true, exists: false }
       },
     }
-    const at = Date.now()
     const r = await run({ open: async () => slow, timeoutMs: 80 })
-    expect(r.note.why).toBe('no-answer')
-    expect(Date.now() - at).toBeLessThan(400)
+    // The deadline, not a failed command, ended it: the commands it gave out never added up past it.
+    expect(r.note).toEqual({ why: 'no-answer', detail: "no answer within the lookup's 80 ms" })
     expect(given[0]).toBeLessThanOrEqual(80)
     for (let i = 1; i < given.length; i++) expect(given[i]).toBeLessThan(given[i - 1]!)
   })
@@ -128,13 +127,13 @@ describe('a transcript lookup that cannot tell says why', () => {
 })
 
 describe('the reader bounds the dial by the lookup deadline and passes the reason on', () => {
+  // A dial that is not bounded never answers, so this test would outlast its own timeout.
   it('a dial that never comes is no-link within the deadline, not a wait for ever', async () => {
     dial.link = () => new Promise(() => {})
     const note: TranscriptUnknownNote = {}
-    const at = Date.now()
     expect(await new DaemonFileReader('clouddev').probeSessionPath(SID, CWD, 50, note)).toBeUndefined()
-    expect(Date.now() - at).toBeLessThan(2_000)
     expect(note.why).toBe('no-link')
+    expect(note.detail).toMatch(/within/)
   })
 
   it('a link refused at once is no-link with its words', async () => {

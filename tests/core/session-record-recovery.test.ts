@@ -134,6 +134,9 @@ describe('recoverSessionRecordFromJsonl', () => {
     const fetched = await getSessionByClaudeId(sid);
     expect(fetched).not.toBeNull();
     expect(fetched!.title).toBe(record!.title);
+    // On the leader the row is the leader's own: no host, no judge (a host replica's is its own: session-record-recovery-replica.test.ts).
+    expect(fetched!.host).toBeUndefined();
+    expect(fetched!.judge).toBeUndefined();
   });
 
   it('recovers a large transcript from its head and tail without reading the middle', async () => {

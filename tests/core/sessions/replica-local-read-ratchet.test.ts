@@ -41,12 +41,18 @@ const MODULES = [
   ...fs.readdirSync(path.join(ROOT, 'src/providers/codex-app-server')).filter((f) => f.endsWith('.ts')).map((f) => `src/providers/codex-app-server/${f}`),
 ]
 
-/** `file|the call's text`: why it may name '__local__'. */
+/** `file|enclosing function|the call's text`: why that one site may name '__local__'. */
 const ALLOWED: Record<string, string> = {
-  "src/providers/claude-code-session.ts|link('__local__')":
+  "src/providers/claude-code-session.ts|attachToExisting|link('__local__')":
     'an area router asks this server\'s own process manager for walnut-mcp-v1; a host replica is refused, so it says it cannot serve isolated routing tools, which is true there (routers start on the leader)',
-  "src/providers/acp-session-history.ts|new DaemonFileReader(readHostOf(record) ?? '__local__')":
+  "src/providers/claude-code-session.ts|assertStartRouting|link('__local__')":
+    'the same area router check, at its start',
+  "src/providers/claude-code-session.ts|resolveResumeArgs|link('__local__')":
+    'the same area router check, at its resume',
+  "src/providers/acp-session-history.ts|readAcpSessionHistoryStateHere|new DaemonFileReader(readHostOf(record) ?? '__local__')":
     'readHostOf is the row\'s own read name (an own row on a host carries the host key); a row with none is the Mac\'s',
+  "src/providers/claude-launch-mode.ts|resolveClaudeLaunchMode|new DaemonFileReader(host)":
+    'this machine reaches it only on a leader (its own process manager); on a host replica this machine is read from its own disk (replicaLocal)',
 }
 
 const CALLEES = /^(link|linkWithin|createFileReader|resolve\w*LaunchMode)$/
@@ -55,13 +61,16 @@ function isLocalLiteral(n: ts.Expression): boolean {
   return ts.isStringLiteral(n) && n.text === '__local__'
 }
 
-function localArg(n: ts.Expression | undefined): boolean {
+/** '__local__' itself, `x ?? '__local__'`, `x || '__local__'`, a ternary with it on a side, or a name given one of these. */
+function localArg(n: ts.Expression | undefined, named: ReadonlySet<string>): boolean {
   if (!n) return false
   while (ts.isParenthesizedExpression(n)) n = n.expression
   if (isLocalLiteral(n)) return true
+  if (ts.isIdentifier(n)) return named.has(n.text)
+  if (ts.isConditionalExpression(n)) return localArg(n.whenTrue, named) || localArg(n.whenFalse, named)
   return ts.isBinaryExpression(n)
     && (n.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken || n.operatorToken.kind === ts.SyntaxKind.BarBarToken)
-    && isLocalLiteral(n.right)
+    && localArg(n.right, named)
 }
 
 function calleeName(e: ts.Expression): string {
@@ -70,17 +79,53 @@ function calleeName(e: ts.Expression): string {
   return ''
 }
 
-function offenders(file: string): string[] {
-  const text = fs.readFileSync(path.join(ROOT, file), 'utf8')
-  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
+/** The nearest named function, method or variable-held function around `node`. */
+function enclosingName(node: ts.Node): string {
+  for (let n: ts.Node | undefined = node.parent; n; n = n.parent) {
+    if ((ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n) || ts.isGetAccessorDeclaration(n)) && n.name) return n.name.getText()
+    if ((ts.isArrowFunction(n) || ts.isFunctionExpression(n)) && n.parent && (ts.isVariableDeclaration(n.parent) || ts.isPropertyAssignment(n.parent)) && n.parent.name) return n.parent.name.getText()
+  }
+  return '(module)'
+}
+
+/** The nearest function around `node` (a parameter's is its own function), else the file. */
+function scopeOf(node: ts.Node): ts.Node {
+  if (ts.isParameter(node)) return node.parent
+  for (let n: ts.Node | undefined = node.parent; n; n = n.parent) if (ts.isFunctionLike(n) || ts.isSourceFile(n)) return n
+  return node.getSourceFile()
+}
+
+/** Every banned call in `sf`, as `file|enclosing function|call text`. */
+function scan(file: string, sf: ts.SourceFile): string[] {
+  // Names given '__local__' (a variable, or a parameter by its default), per the function they live in.
+  const given = new Map<ts.Node, Set<string>>()
+  const visibleAt = (node: ts.Node): Set<string> => {
+    const names = new Set<string>()
+    for (let n: ts.Node | undefined = node; n; n = n.parent) if (ts.isFunctionLike(n) || ts.isSourceFile(n)) for (const v of given.get(n) ?? []) names.add(v)
+    return names
+  }
+  const collect = (node: ts.Node): void => {
+    if ((ts.isVariableDeclaration(node) || ts.isParameter(node)) && ts.isIdentifier(node.name) && node.initializer && localArg(node.initializer, visibleAt(node))) {
+      const scope = scopeOf(node)
+      given.set(scope, (given.get(scope) ?? new Set()).add(node.name.text))
+    }
+    ts.forEachChild(node, collect)
+  }
+  collect(sf)
   const out: string[] = []
   const walk = (node: ts.Node): void => {
-    if (ts.isNewExpression(node) && calleeName(node.expression) === 'DaemonFileReader' && localArg(node.arguments?.[0])) out.push(node.getText(sf))
-    if (ts.isCallExpression(node) && CALLEES.test(calleeName(node.expression)) && localArg(node.arguments[0])) out.push(node.getText(sf))
+    const hit = (ts.isNewExpression(node) && calleeName(node.expression) === 'DaemonFileReader' && localArg(node.arguments?.[0], visibleAt(node)))
+      || (ts.isCallExpression(node) && CALLEES.test(calleeName(node.expression)) && localArg(node.arguments[0], visibleAt(node)))
+    if (hit) out.push(`${file}|${enclosingName(node)}|${node.getText(sf).replace(/\s+/g, ' ')}`)
     ts.forEachChild(node, walk)
   }
   walk(sf)
-  return out.map((t) => `${file}|${t.replace(/\s+/g, ' ')}`)
+  return out
+}
+
+function offenders(file: string): string[] {
+  const text = fs.readFileSync(path.join(ROOT, file), 'utf8')
+  return scan(file, ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true))
 }
 
 describe('a host replica\'s start path never reads this machine as __local__', () => {
@@ -99,14 +144,17 @@ describe('a host replica\'s start path never reads this machine as __local__', (
   })
 
   it('the scan sees the shapes it bans', () => {
-    const sf = ts.createSourceFile('x.ts', "new DaemonFileReader(h ?? '__local__'); link(h || '__local__'); resolveClaudeLaunchMode('__local__')", ts.ScriptTarget.Latest, true)
-    const hits: string[] = []
-    const walk = (node: ts.Node): void => {
-      if (ts.isNewExpression(node) && localArg(node.arguments?.[0])) hits.push('new')
-      if (ts.isCallExpression(node) && CALLEES.test(calleeName(node.expression)) && localArg(node.arguments[0])) hits.push(calleeName(node.expression))
-      ts.forEachChild(node, walk)
-    }
-    walk(sf)
-    expect(hits).toEqual(['new', 'link', 'resolveClaudeLaunchMode'])
+    const src = [
+      "function a(h?: string) { return new DaemonFileReader(h ?? '__local__') }",
+      "function b(h?: string) { return link(h || '__local__') }",
+      "function c() { return resolveClaudeLaunchMode('__local__') }",
+      "const HERE = '__local__'",
+      "function d() { return linkWithin(HERE, 1) }",
+      "function e(h?: string) { return createFileReader(h ? h : '__local__') }",
+      "function f(host = '__local__') { return new DaemonFileReader(host) }",
+      "function g(h: string) { return link(h) }",
+    ].join('\n')
+    const hits = scan('x.ts', ts.createSourceFile('x.ts', src, ts.ScriptTarget.Latest, true)).map((h) => h.split('|')[1])
+    expect(hits).toEqual(['a', 'b', 'c', 'd', 'e', 'f'])
   })
 })

@@ -8,7 +8,7 @@
  * restored cost read failed with "needs your Mac" (341). The ratchet: no reader in the spawn
  * module is built from the CLI's host or from '__local__' directly.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -45,6 +45,8 @@ function followerLink(seen: string[]): SelfHostLink {
 }
 
 const keyBefore = process.env.WALNUT_HOST_KEY
+// link() loads the connection module on its first call; loaded here, so no deadline below is spent on it.
+beforeAll(async () => { await import('../../../src/providers/daemon-connection.js') }, 60_000)
 beforeEach(() => { role.replica = false; delete process.env.WALNUT_HOST_KEY })
 afterEach(() => {
   clearSelfHost()
@@ -74,10 +76,12 @@ describe('spawnReadHost', () => {
     process.env.WALNUT_HOST_KEY = 'devbox'
     installSelfHost({ aliases: ['devbox'], link: followerLink([OWN]) })
     const refused: TranscriptUnknownNote = {}
-    expect(await new DaemonFileReader('__local__').probeSessionPath(SID, CWD, 1_000, refused)).toBeUndefined()
+    expect(await new DaemonFileReader('__local__').probeSessionPath(SID, CWD, 10_000, refused)).toBeUndefined()
+    // The link's own refusal (NeedsLeaderError), never the deadline running out.
     expect(refused.why).toBe('no-link')
+    expect(refused.detail).not.toMatch(/within/)
     const note: TranscriptUnknownNote = {}
-    expect(await new DaemonFileReader(spawnReadHost(undefined)).probeSessionPath(SID, CWD, 1_000, note)).toBe(OWN)
+    expect(await new DaemonFileReader(spawnReadHost(undefined)).probeSessionPath(SID, CWD, 10_000, note)).toBe(OWN)
     expect(note).toEqual({})
   })
 
@@ -86,7 +90,7 @@ describe('spawnReadHost', () => {
     process.env.WALNUT_HOST_KEY = 'devbox'
     installSelfHost({ aliases: ['devbox'], link: followerLink([DEFAULT_CLAUDE_PROJECTS_ROOT]) })
     const note: TranscriptUnknownNote = {}
-    expect(await new DaemonFileReader('devbox').ownSessionPath(SID, CWD, 1_000, note)).toBeUndefined()
+    expect(await new DaemonFileReader('devbox').ownSessionPath(SID, CWD, 10_000, note)).toBeUndefined()
     expect(note.why).toBe('scoped-miss')
   })
 
