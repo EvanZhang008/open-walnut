@@ -350,9 +350,12 @@ describe('the status question and its answer (status-thread-title.ts)', () => {
     const bt = s.file.threads.find((t) => t.id === b)!
     expect(bt.titleHeld).toMatchObject({ title: 'Outdoor paint choice for the north garden fence', like: a })
     expect(bt.titled).toBeFalsy()
-    // Off: the same answer merges it.
+    // Off: the same answer still merges nothing of his (2026-12-16): it is proposed to the chat, and its held title is written.
     setEachQuestion(false)
-    expect(settleHeldTitles(held.file, [{ id: b, into: a }], [{ id: b, into: a }], NODE, at(110)).merged.map((m) => m.from)).toEqual([b])
+    const off = settleHeldTitles(held.file, [{ id: b, into: a }], [{ id: b, into: a }], NODE, at(110))
+    expect(off.merged).toEqual([])
+    expect(off.proposed).toEqual([{ from: b, into: a }])
+    expect(off.titled).toEqual([b])
   })
 
   it('the next question asks his question a title of its own and offers no merge', () => {

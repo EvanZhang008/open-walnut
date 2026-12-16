@@ -288,11 +288,13 @@ describe('only a node\'s own join is kept, and only while it still reads the car
     expect(joinsDue(filed, T3)!.made).toHaveLength(1)
   })
 
-  it('the status answer\'s merge line refused for his waiting decision is kept in its own write', () => {
+  // 2026-12-16: the side answer is no line of the chat's: it never merges a thread of his words, so it leaves no join to make later either.
+  it('the status answer\'s merge line of his thread into his waiting decision is neither made nor kept for later', () => {
     on()
     const out = settleHeldTitles(file([answered(), decision()]), [], [{ id: HIS, into: DEC }], NODE, T1)
     expect(out.merged).toEqual([])
-    expect(find(out.file, HIS).joinAfter).toMatchObject({ into: DEC, by: NODE })
+    expect(find(out.file, HIS).joinAfter).toBeUndefined()
+    expect(find(out.file, HIS).mergedInto).toBeUndefined()
     setJoinLater(false)
     expect(find(settleHeldTitles(file([answered(), decision()]), [], [{ id: HIS, into: DEC }], NODE, T1).file, HIS).joinAfter).toBeUndefined()
   })

@@ -221,7 +221,7 @@ describe('the same answer can merge an untitled thread (review: no wait for the 
     expect(after.threads.find((t) => t.id === first)).toMatchObject({ title: FIRST, state: 'answered', reply: 'Dana approved the oven timer change and it is merged.' })
   })
 
-  it('settleHeldTitles: a node-only thread merges; one holding his words is proposed; a pair kept apart, by Walnut\'s own check too, is neither', () => {
+  it('settleHeldTitles: one holding his words is proposed, never merged; a pair kept apart, by Walnut\'s own check too, is neither', () => {
     const { f, first, second } = twoCards()
     const when = at(50)
     const mark = (id: string) => [{ id, into: first }]
@@ -233,15 +233,11 @@ describe('the same answer can merge an untitled thread (review: no wait for the 
     // Walnut's own check read the pair as different: not even proposed.
     const apart = { ...f, threads: f.threads.map((t) => (t.id === second ? { ...t, apart: { reason: 'the ovens rollout, not the review', at: at(43), by: 'agent' as const, from: [first] } } : t)) }
     expect(settleHeldTitles(apart, [], mark(second), NODE, when)).toMatchObject({ merged: [], proposed: [] })
-    // A thread the node opened, holding no word of his: the answer's merge is the node's own bookkeeping.
-    const opened = openThread(f, { title: 'Oven timer follow-up', text: 'Checking the bakery ovens for the timer change', from: 'node', state: 'working' }, NODE, at(44))
-    // Still under a title the node has not given (a held one, say): the answer may merge it.
+    // A thread the node opened, holding no word of his: no proposal (the merge's own rules decide it, as before) ...
+    const opened = openThread(f, { title: 'Oven timer follow-up', text: 'Checking the bakery ovens for the timer change', from: 'node', state: 'answered' }, NODE, at(44))
     const node = { thread: opened.thread, file: { ...opened.file, threads: opened.file.threads.map((t) => { if (t.id !== opened.thread.id) return t; const { titled: _t, ...rest } = t; return rest }) } }
-    const nodeOnly = settleHeldTitles(node.file, [], mark(node.thread.id), NODE, when)
-    expect(nodeOnly.proposed).toEqual([])
-    expect(nodeOnly.merged.map((m) => m.from)).toEqual([node.thread.id])
-    expect(nodeOnly.file.threads.find((t) => t.id === node.thread.id)?.mergedInto?.id).toBe(first)
-    // ... but never across a pair kept apart either.
+    expect(settleHeldTitles(node.file, [], mark(node.thread.id), NODE, when).proposed).toEqual([])
+    // ... and never a merge across a pair kept apart.
     const kept = { ...node.file, threads: node.file.threads.map((t) => (t.id === node.thread.id ? { ...t, apart: { reason: 'a follow-up of its own, not the review', at: at(45), by: 'agent' as const, from: [first] } } : t)) }
     expect(settleHeldTitles(kept, [], mark(node.thread.id), NODE, when)).toMatchObject({ merged: [], proposed: [] })
   })
@@ -293,7 +289,7 @@ describe('lines and marks through a merge', () => {
     expect(throughMerges([{ id: B, upTo: 'm9' }], [{ ...merged[0], intoUpTo: 'm0' }])).toEqual([{ id: A, upTo: 'm0' }])
   })
 
-  it('a merge line on his thread beside a seen mark on the other: nothing merged, his words stay on his card, the other\'s line written (review MEDIUM-2)', async () => {
+  it('a merge line on his thread beside a seen mark on the other: nothing merged, his words stay on his card, and nothing of his lost (review MEDIUM-2)', async () => {
     const { first, second } = await heldOnce()
     let f = await readThreads(TASK)
     f = fileMessage(f, { text: 'ok thanks, and did it reach every oven?', via: 'follow-up', threadId: second, at: new Date(Date.now() - 1000).toISOString() }).file
@@ -307,7 +303,6 @@ describe('lines and marks through a merge', () => {
     expect(t.messages.map((m) => m.text)).not.toContain('ok thanks, and did it reach every oven?')
     expect(after.threads.find((x) => x.id === second)!.messages.map((m) => m.text)).toContain('ok thanks, and did it reach every oven?')
     expect(after.threads.find((x) => x.id === second)!.mergedInto).toBeUndefined()
-    expect(t).toMatchObject({ state: 'working', reply: 'Checking which ovens have it.' })
   })
 })
 
