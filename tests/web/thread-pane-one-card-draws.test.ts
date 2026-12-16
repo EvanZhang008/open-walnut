@@ -198,14 +198,11 @@ const WAYS: Record<string, (target: string) => Promise<void>> = {
     await fire(ack!, 'click')
   },
   'his Snooze': async (t) => { await act(async () => { await state!.update(t, { snooze: new Date(Date.now() + 86_400_000).toISOString() }) }) },
-  'his Follow up sent': async (t) => {
-    const field = byTestId(cardOf(t), 'org-thread-follow-input') ?? byTestId(cardOf(t), 'org-thread-box-follow-input')
-    expect(field, 'the card has a Follow up field').toBeTruthy()
-    const input = (field!.matches('textarea, input, [contenteditable]') ? field : field!.querySelector('textarea, input, [contenteditable]')) as HTMLElement
-    await typeIn(input, 'Use the rain barrel first.')
-    const send = byTestId(cardOf(t), 'org-thread-follow-send') ?? byTestId(cardOf(t), 'org-thread-box-follow-send')
-    expect(send, 'the card has a Send').toBeTruthy()
-    await fire(send!, 'click')
+  // His Follow up as the page hears it once it went (useLeaveCard.ts words: state.heard). The send itself
+  // cannot be pressed in this DOM (the chat input's editor takes no typed words here: its Send never
+  // went, so a press-only case drew nothing and proved nothing); the browser specs press it for real.
+  'his Follow up heard': async (t) => {
+    await act(async () => { state!.heard(t, undefined, 'Use the rain barrel first.') })
   },
   'the first character typed in a card\'s field': async (t) => {
     const field = byTestId(cardOf(t), 'org-thread-follow-input') ?? byTestId(cardOf(t), 'org-thread-box-follow-input')
@@ -214,6 +211,9 @@ const WAYS: Record<string, (target: string) => Promise<void>> = {
     await typeIn(input, 'W')
   },
 }
+
+/** The ways that change no thread: the card's own field draws, the card itself need not. */
+const KEYS_ONLY = new Set(['the first character typed in a card\'s field'])
 
 const SWITCHES: Array<[string, () => void]> = [
   ['the switches as they ship', () => {}],
@@ -270,8 +270,24 @@ for (const [label, set] of SWITCHES) {
         await settle()
         const drawn = cardsDrawn()
         expect(drawn.filter((id) => id !== target), `other cards drawn, of ${first.length}`).toEqual([])
+        // Not green by drawing nothing: a change of its thread draws its card (a key typed draws only the field).
+        if (!KEYS_ONLY.has(way)) expect(drawn.includes(target) || !cardOf(target), 'its own card drew (or left, threads_leave_at_once)').toBe(true)
       })
     }
+
+    it('a card that reads another thread shows that thread\'s change at once (its follow line, its parent line)', async () => {
+      const list = api.list as Array<Record<string, unknown>>
+      const parent = list[2]!.id as string
+      list[6] = { ...list[6], follows: parent }
+      list[7] = { ...list[7], branchOf: { id: parent, by: 'agent', at: at(50) } }
+      await mountPane()
+      const [asker, child] = [list[6]!.id as string, list[7]!.id as string]
+      api.list = (api.list as OrgThread[]).map((t) => (t.id === parent ? { ...t, title: 'Net the strawberry rows', updatedAt: new Date().toISOString() } as OrgThread : t))
+      await emit('org-threads:changed', { taskId: NODE })
+      await settle()
+      expect(cardOf(asker).textContent).toContain('Asks again about \u201cNet the strawberry rows\u201d')
+      if (flags.threads_layers) expect(byTestId(cardOf(child), 'org-thread-parent-line')?.textContent).toContain('Net the strawberry rows')
+    })
 
     it('a pushed change shows on its card at once', async () => {
       const first = await mountPane()
