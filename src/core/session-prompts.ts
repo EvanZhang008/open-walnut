@@ -108,8 +108,19 @@ export function textRefsOf(column: unknown): { appliedAppendSystemPrompt?: Sessi
   } catch { return {}; }
 }
 
+/**
+ * The sha256 of a prompt text, of the last two texts hashed kept: one row write hashes the same
+ * text up to three times (its payload stub, withPromptStubs; its prompt row, planSessionRow; and
+ * the no-op check, sameSpawnPrompt), 1.5 ms each for a 234 KB spawn prompt (a probe, 2026-12-16).
+ * A kept text is compared first (the same string object costs nothing; an equal copy, a memcmp).
+ */
+const lastHashed: Array<{ text: string; sha: string }> = [];
 export function promptSha256(text: string): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex');
+  for (const h of lastHashed) if (h.text === text) return h.sha;
+  const sha = createHash('sha256').update(text, 'utf8').digest('hex');
+  lastHashed.unshift({ text, sha });
+  if (lastHashed.length > 2) lastHashed.pop();
+  return sha;
 }
 
 /**
