@@ -696,6 +696,8 @@ function releaseSelfApiRoot(): void {
 /** Counts wake events for routines that run on a count, not only on the clock. */
 let routineWakeHandle: import('../core/routines/wake-events.js').RoutineWakeHandle | null = null
 let handedWorkHandle: { stop: () => void } | null = null
+/** Stops the machine load log (src/core/machine-load-log.ts), once the server started it. */
+let stopMachineLoadLog: (() => void) | null = null
 let healthMonitor: SessionHealthMonitor | null = null
 let changesPrewarmer: import('../core/session-changes-prewarm.js').SessionChangesPrewarmer | null = null
 let stopMemoryBurstProbe: (() => void) | null = null
@@ -2121,7 +2123,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   if (process.env.WALNUT_MACHINE_LOAD_LOG !== '0' && !process.env.VITEST) {
     try {
       const { startMachineLoadLog } = await import('../core/machine-load-log.js')
-      startMachineLoadLog()
+      stopMachineLoadLog = startMachineLoadLog()
     } catch (err) {
       log.web.warn('machine load log failed to start', { error: err instanceof Error ? err.message : String(err) })
     }
@@ -8991,6 +8993,7 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     try { (await import('./ws/bridge-registry.js')).setGatewayRequestHandler(null) } catch { /* best-effort */ }
   }
   await shutdownStep('stall recorder', async () => (await import('../core/stall-recorder.js')).stopStallRecorder())
+  await shutdownStep('machine load log', async () => { stopMachineLoadLog?.(); stopMachineLoadLog = null })
   // The tunnel this server runs, and its port (bounded: the child gets 6 s at most).
   await shutdownStep('tunnel', async () => (await import('./expose-runtime.js')).getExposeRuntime()?.stop(), { budgetMs: 2_500 })
   try {

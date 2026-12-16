@@ -5,9 +5,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { busiestBetween, parseCpuTime, parsePsCpu } from '../../src/core/machine-load-log.js'
+import { busiestBetween, parseCpuTime, parsePsCpu, seenCpuSec, startMachineLoadLog, type CpuTotals, type ProcCpu } from '../../src/core/machine-load-log.js'
 
-afterEach(() => { vi.restoreAllMocks() })
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 describe('parseCpuTime', () => {
   it('reads macOS and Linux ps TIME', () => {
@@ -26,12 +26,18 @@ describe('parsePsCpu', () => {
       '    1   0:10.00 /sbin/launchd',
       '  412  12:01.50 /Applications/Example Browser.app/Contents/Frameworks/Example Browser Helper (Renderer).app/Contents/MacOS/Example Browser Helper (Renderer)',
       ' 9001 00:00:03 node',
+      '   17 00:00:02 ksoftirqd/3',
+      '   18 00:00:01 kworker/u96:2-events_unbound',
+      ' 9002 00:00:04 ./node_modules/.bin/esbuild',
       'garbage line',
     ].join('\n')
     expect(parsePsCpu(text)).toEqual([
       { pid: 1, cpuSec: 10, name: 'launchd' },
       { pid: 412, cpuSec: 721.5, name: 'Example Browser Helper (Renderer)' },
       { pid: 9001, cpuSec: 3, name: 'node' },
+      { pid: 17, cpuSec: 2, name: 'ksoftirqd/3' },
+      { pid: 18, cpuSec: 1, name: 'kworker/u96:2-events_unbound' },
+      { pid: 9002, cpuSec: 4, name: 'esbuild' },
     ])
   })
 })
@@ -53,9 +59,65 @@ describe('busiestBetween', () => {
 })
 
 describe('the ps it runs', () => {
-  it('asks each column with its own -o (Linux ps reads pid=,time=,comm= as one header and prints pids only)', () => {
+  it('asks each column with its own -o (Linux ps reads pid=,time=,comm= as one header and prints pids only), started off the loop', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../../src/core/machine-load-log.ts'), 'utf8')
-    expect(src).toContain("execFile('ps', ['-A', '-o', 'pid=', '-o', 'time=', '-o', 'comm=']")
+    expect(src).toContain("['-A', '-o', 'pid=', '-o', 'time=', '-o', 'comm=']")
+    expect(src).toMatch(/import \{ execFile \} from '\.\.\/lib\/spawn-off-thread\.js'/)
+    expect(src).not.toMatch(/from 'node:child_process'/)
+  })
+})
+
+describe('the minute line', () => {
+  it('runs no ps at start; its first tick writes a line without busiest, then one line a tick; skips a tick while ps is out', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date', 'performance'] })
+    const lines: Array<Record<string, unknown>> = []
+    let cpu: CpuTotals = { idle: 0, total: 0 }
+    let procs: ProcCpu[] = [{ pid: 1, cpuSec: 10, name: 'a' }]
+    let calls = 0
+    let stall = false
+    const stop = startMachineLoadLog(60_000, {
+      ps: () => { calls++; return stall ? new Promise<ProcCpu[] | null>(() => {}) : Promise.resolve(procs) },
+      cpu: () => cpu,
+      write: (line) => lines.push(line),
+    })
+    expect(calls).toBe(0)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(calls).toBe(1)
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).not.toHaveProperty('busiest')
+    // A minute: 8 cores x 60 s = 480 s of core time, 120 s of it busy; the one process seen used 30 s.
+    cpu = { idle: 360_000, total: 480_000 }
+    procs = [{ pid: 1, cpuSec: 40, name: 'a' }]
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(lines).toHaveLength(2)
+    expect(lines[1]).toMatchObject({ cpuPct: 25, busiest: ['a:50'], unseenPct: 150 })
+    // A ps still out when the next tick comes: that tick runs none.
+    stall = true
+    await vi.advanceTimersByTimeAsync(60_000)
+    const before = calls
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(calls).toBe(before)
+    stop()
+  })
+
+  it('writes nothing once stopped, even for a ps that comes back after', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date', 'performance'] })
+    const lines: unknown[] = []
+    let answer: ((p: ProcCpu[]) => void) | null = null
+    const stop = startMachineLoadLog(60_000, {
+      ps: () => new Promise<ProcCpu[] | null>((r) => { answer = r }),
+      cpu: () => ({ idle: 0, total: 0 }),
+      write: (line) => lines.push(line),
+    })
+    await vi.advanceTimersByTimeAsync(60_000)
+    stop()
+    ;(answer as ((p: ProcCpu[]) => void) | null)?.([])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(lines).toEqual([])
+  })
+
+  it('counts the CPU of the processes it saw, a new one from 0', () => {
+    expect(seenCpuSec(new Map([[1, 10]]), [{ pid: 1, cpuSec: 12, name: 'a' }, { pid: 2, cpuSec: 3, name: 'b' }])).toBe(5)
   })
 })
 
@@ -63,5 +125,6 @@ describe('the server starts it', () => {
   it('beside the stall recorder, with a switch to turn it off', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../../src/web/server.ts'), 'utf8')
     expect(src).toMatch(/process\.env\.WALNUT_MACHINE_LOAD_LOG !== '0' && !process\.env\.VITEST[\s\S]{0,200}startMachineLoadLog\(\)/)
+    expect(src).toMatch(/shutdownStep\('machine load log', async \(\) => \{ stopMachineLoadLog\?\.\(\)/)
   })
 })
