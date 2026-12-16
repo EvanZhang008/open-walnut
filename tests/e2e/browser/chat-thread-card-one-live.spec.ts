@@ -6,7 +6,10 @@
  * why is this duplicated.
  *
  *  - A refused reply and its rewrite in one turn, the decision filed as the thread's summary: both cards
- *    found the one box (`ack`). The older folds to the grey row with no keys; the rewrite alone asks.
+ *    found the one box (`ack`). The refused reply comes before the turn's answer, so it sits in the turn's
+ *    "Worked for" fold (fold-rows.ts joinsQuiet; live too, turn-shape.ts watchedTurn): the chat shows ONE
+ *    card, the rewrite's, and it alone asks. Opened, the fold draws the refused card as the grey row with
+ *    no keys under the rewrite (a true duplicate, chat-card-fold.ts foldsUnder).
  *    His Acknowledge greys it; after a reload its Undo is still there (within SEEN_UNDO_MS of the press),
  *    and the Undo brings it back white with its Acknowledge.
  *  - The same, filed as the answer to his message at the refused row's time: the rewrite read it as filed
@@ -58,9 +61,14 @@ const written = (id: string, words: string) => [cardOpenLine(id), words, end(id)
 const replyRow = (id: string, words: string, timestamp: string, msgId: string) => ({ role: 'assistant', text: words, hidden: `${cardOpenLine(id)}\n${end(id)}`, timestamp, msgId })
 const ask = (text: string, timestamp: string, msgId: string) => ({ role: 'user', text: `${text} ${STAMP}`, timestamp, msgId })
 
-/** One turn: his ask, the reply a Stop hook refused, and its rewrite (no message of his between them). */
+/** The Stop hook's note the CLI puts in after the reply it refused (reply-language-fixture.ts has the real shape). */
+const hookNote = (timestamp: string, msgId: string) => ({ role: 'user', injected: true, text: 'Stop hook feedback:\nOL_HOOK Name the bed you mean before you send.', timestamp, msgId })
+/** One turn: his ask, the reply a Stop hook refused, the hook's note, and its rewrite (no message of his between them). */
 const turnRows = (id: string, words: string, tag: string) => ({
-  rows: [ask(`OL_ASK_${tag}`, after(REFUSED_AT, -2_000), `ol-${tag}-u`), replyRow(id, words, REFUSED_AT, `ol-${tag}-1`), replyRow(id, words, REWRITE_AT, `ol-${tag}-2`)],
+  rows: [
+    ask(`OL_ASK_${tag}`, after(REFUSED_AT, -2_000), `ol-${tag}-u`), replyRow(id, words, REFUSED_AT, `ol-${tag}-1`),
+    hookNote(after(REFUSED_AT, 1_000), `ol-${tag}-h`), replyRow(id, words, REWRITE_AT, `ol-${tag}-2`),
+  ],
   written: { [`ol-${tag}-1`]: written(id, words), [`ol-${tag}-2`]: written(id, words) } as Record<string, string>,
 })
 const TWO_OLD_AT = at(9)
@@ -133,9 +141,26 @@ async function shot(page: Page, target: Locator, name: string): Promise<void> {
   await target.screenshot({ path: `${SHOTS}/${name}.png` })
 }
 
-/** Of the thread's two cards the older is the folded row with no keys; the newer alone carries them. */
-async function oneLive(hist: Locator, id: string, words: string): Promise<{ older: Locator; newer: Locator }> {
+/** The turn's "Worked for" fold that holds row `msgId`, opened (a reload shuts it again). */
+async function openTurnFoldOf(hist: Locator, msgId: string): Promise<void> {
+  const row = hist.locator(`[data-testid="turn-fold"][data-find-members~="${msgId}"]`)
+  await expect(row).toHaveCount(1, { timeout: 30_000 })
+  if ((await row.getAttribute('data-open')) !== 'true') await row.locator('> .tool-run-toggle').click()
+  await expect(row).toHaveAttribute('data-open', 'true')
+}
+
+/**
+ * A refused reply and its rewrite: while the turn's fold is shut the chat draws one card, the rewrite's,
+ * with the keys. Opened, the fold draws the refused one as the folded row with no keys; the newer alone
+ * carries them.
+ */
+async function oneLive(hist: Locator, id: string, words: string, refusedId: string): Promise<{ older: Locator; newer: Locator }> {
   const cards = cardsOf(hist, id)
+  await expect(cards).toHaveCount(1, { timeout: 30_000 })
+  await expect(cards.first()).not.toHaveAttribute('data-folded', /.+/)
+  await expect(cards.first()).toContainText(words)
+  await expect(cards.getByTestId('chat-thread-card-ack')).toHaveCount(1)
+  await openTurnFoldOf(hist, refusedId)
   await expect(cards).toHaveCount(2, { timeout: 30_000 })
   const older = cards.first(), newer = cards.nth(1)
   await expect(older).toHaveAttribute('data-folded', 'shut', { timeout: 30_000 })
@@ -157,7 +182,7 @@ test('a reply a Stop hook refused and its rewrite, filed as the summary: one liv
   await page.setViewportSize({ width: 1440, height: 900 })
   const { rows, written: raw } = turnRows(T_SUM, SUM, 'SUM')
   const { hist, errors } = await openChat(page, rows, raw, 'OL_ASK_SUM')
-  const { older, newer } = await oneLive(hist, T_SUM, SUM)
+  const { older, newer } = await oneLive(hist, T_SUM, SUM, 'ol-SUM-1')
   // Both found the one box: each card's own standing is `ack`; only the newer asks.
   await expect(older).toHaveAttribute('data-foot', 'ack')
   await expect(newer).toHaveAttribute('data-foot', 'ack')
@@ -170,6 +195,8 @@ test('a reply a Stop hook refused and its rewrite, filed as the summary: one liv
   // A reload within SEEN_UNDO_MS of the press: the Undo is still there (the server's record of the press).
   await page.reload()
   await expect(hist).toContainText('OL_SUM', { timeout: 60_000 })
+  await openTurnFoldOf(hist, 'ol-SUM-1')
+  await expect(cardsOf(hist, T_SUM)).toHaveCount(2, { timeout: 30_000 })
   const again = cardsOf(hist, T_SUM).nth(1)
   await expect(again).toHaveAttribute('data-foot', 'read', { timeout: 30_000 })
   await expect(again).toHaveAttribute('data-ack-stay-box', '')
@@ -186,7 +213,7 @@ test('a refused reply and its rewrite, filed as the answer at the refused row\'s
   await page.setViewportSize({ width: 800, height: 900 })
   const { rows, written: raw } = turnRows(T_ANS, ANS, 'ANS')
   const { hist, errors } = await openChat(page, rows, raw, 'OL_ASK_ANS')
-  const { older, newer } = await oneLive(hist, T_ANS, ANS)
+  const { older, newer } = await oneLive(hist, T_ANS, ANS, 'ol-ANS-1')
   await expect(older).toHaveAttribute('data-foot', 'ack')
   // The rewrite's own standing was "updated"; it took over the older card's box with the very same words.
   await expect(newer).toHaveAttribute('data-foot', 'ack')

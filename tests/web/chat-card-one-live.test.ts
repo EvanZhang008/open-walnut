@@ -13,6 +13,11 @@
  * seen lose their keys, or when an Acknowledge would read a folded card's box. And his Acknowledge's Undo:
  * there after a reload while in reach, only for a press made on this card, gone after it with or without
  * one (pressUndoOf). Invented garden data.
+ *
+ * A refused reply and its rewrite in one turn come to the fold model only when the refused row is drawn at
+ * all: short words before the turn's answer sit in its "Worked for" fold (fold-rows.ts joinsQuiet), live and
+ * after a reload alike (turn-shape.ts watchedTurn), so the chat draws the rewrite's card alone until he opens
+ * the fold. Section 1b walks that turn rule and the fold model together (chat-thread-card-one-live.spec.ts).
  */
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -22,6 +27,9 @@ import * as fold from '../../web/src/components/sessions/chat-card-fold'
 import { cardAsksOf, cardFolds, foldsUnder, holdsOpen, liveStandingOf, newerCardsOf, olderCardsOf, sameWords, type DrawnCard } from '../../web/src/components/sessions/chat-card-fold'
 import { PRESS_MARK_SLACK_MS, partStandingOf, pressUndoOf, type PartFoot, type PartStanding } from '../../web/src/components/sessions/chat-thread-card-model'
 import { HUMAN_BY, SEEN_UNDO_MS } from '../../src/core/org/card-seen'
+import { isNarration, joinsQuiet, placeRead } from '../../web/src/components/sessions/fold-rows'
+import { shapeTurns, watchedTurn } from '../../web/src/utils/turn-shape'
+import { isHistorySentRow, isHistoryUserTurn } from '../../src/lib/history-turn-window'
 
 const NOW = Date.parse('2026-12-16T09:00:00.000Z')
 const SID = 'sess-garden-live'
@@ -109,6 +117,37 @@ describe('1: a reply a Stop hook refused and its rewrite in the same turn (QA r8
     expect(liveStandingOf(mine, 'Water the beans first.', older)).toBe(mine)
     expect(liveStandingOf(null, WORDS, older)).toBeNull()
   })
+})
+
+describe('1b: the refused reply\'s row in its turn, on a reload and live: one card asks', () => {
+  const LONG = `${WORDS}\n\n- Straw: keeps the berries clean.\n- Wait: no frost on the flowers.`
+  /** His ask, the reply a Stop hook refused, the hook's note the CLI put in, the rewrite. */
+  const rows = (words: string) => [
+    { role: 'user' as const, text: 'Mulch the strawberries?' },
+    { role: 'assistant' as const, text: words },
+    { role: 'user' as const, injected: true, text: 'Stop hook feedback:\nName the bed you mean before you send.' },
+    { role: 'assistant' as const, text: words },
+  ]
+  for (const [name, words] of [['short words (narration)', WORDS], ['words with a list (not narration)', LONG]] as const) {
+    it(name, () => {
+      const msgs = rows(words)
+      const [turn, ...more] = shapeTurns(msgs, { isSent: isHistorySentRow, isPerson: isHistoryUserTurn, isCleanNoAction: () => false, streaming: false })
+      expect(more).toEqual([])
+      expect(turn!.kind).toBe('answered')
+      expect(turn!.answer).toBe(3)
+      for (const [how, t] of [['reload', turn!], ['live', watchedTurn(turn!, msgs)]] as const) {
+        const quiet = (g: number) => joinsQuiet(placeRead(t, g, { role: 'reads', labelled: false, narration: isNarration(msgs[g]!.text), forcedOpen: false, personAt: 0, liveBeforeEnd: false }))
+        // The spec's shape: short words fold into the turn's fold; words with a list stay drawn.
+        expect(quiet(1), `${name}, ${how}`).toBe(isNarration(words))
+        // Whatever the turn rule draws, the fold model asks the decision once, on the rewrite.
+        const own: PartStanding = { answer: { box: 'description', ack: { id: 'description', at: END_AT } }, foot: 'ack' }
+        const drawn: Drawn[] = [1, 3].filter((g) => !quiet(g)).map((g) => ({ at: g === 1 ? Date.parse(REFUSED_AT) : Date.parse(REWRITE_AT), own, words }))
+        const cards = chat(drawn)
+        expect(cards.filter((c) => c.keys).length, `${name}, ${how}`).toBe(1)
+        expect(cards.at(-1)!.folded).toBe(false)
+      }
+    })
+  }
 })
 
 describe('2: two cards of one thread from two replies, the older not greyed (QA WebKit r6, Chromium r10)', () => {
