@@ -22,6 +22,7 @@ import { ICON_CHECK } from '@/components/common/Icons';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { log } from '@/utils/log';
 import { ackBeforeLabel, olderWords } from '../../../../src/core/org/thread-sweep';
 import { ACK_WORD } from './stay-words';
@@ -133,6 +134,8 @@ function rowKeys(e: KeyboardEvent<HTMLDivElement>): void {
 /** "18 older cards not marked · Acknowledge all before Dec 14", and the choice of which cards its press reads. */
 function OlderLine({ node, older, day, onPress, onDone }: { node: string; older: number; day: string; onPress: () => void; onDone: (b: Batch) => void }) {
   const [open, setOpen] = useState(false);
+  // On a phone the choice's keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const [busy, setBusy] = useState(false);
   // Why the last press of a choice did not happen: said inside the choice, gone when it closes.
   const [failure, setFailure] = useState<string | null>(null);
@@ -177,7 +180,7 @@ function OlderLine({ node, older, day, onPress, onDone }: { node: string; older:
       <span data-testid="thread-sweep-older-words">{olderWords(older)}</span>{' · '}
       <button ref={btnRef} type="button" className="btn btn-link btn-link-inline" data-testid="thread-sweep-older-ack" aria-haspopup="dialog" aria-expanded={open} onClick={() => { onPress(); setOpen(!open); }}>{label}</button>
       {open && createPortal(
-        <div ref={menuRef} className="org-answer-menu thread-sweep-scope wn-overlay" role="dialog" aria-label={label} data-testid="thread-sweep-scope" style={menuPlacementStyle(placement)} onPointerDown={(e) => e.stopPropagation()}>
+        <div ref={menuRef} className={`org-answer-menu thread-sweep-scope wn-overlay${phone ? ' is-phone-layer' : ''}`} role="dialog" aria-label={label} data-testid="thread-sweep-scope" style={menuPlacementStyle(placement)} onPointerDown={(e) => e.stopPropagation()}>
           <div className="thread-sweep-scope-label">{label}</div>
           {/* The rows are the family's menu rows (a quiet full-width key with role=menuitem: lit where the keyboard or the pointer is, buttons.css).
               A row whose press is on its way stays a row (never `disabled`: that would drop the keyboard's focus out of the choice); a second press does nothing. */}
