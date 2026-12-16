@@ -231,7 +231,7 @@
   color: var(--fg);
   cursor: pointer;
 }
-.pr-card :is(.pr-card-refresh, .pr-card-complete):hover:not(:disabled) { border-color: var(--accent); }
+.pr-card :is(.pr-card-refresh, .pr-card-complete):hover:not(:disabled) { border-color: var(--border-strong); background-image: linear-gradient(var(--bg-hover), var(--bg-hover)); }
 .pr-card :is(.pr-card-refresh, .pr-card-complete):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .pr-card :is(.pr-card-refresh, .pr-card-complete):disabled { color: var(--btn-off-text); cursor: default; }
 

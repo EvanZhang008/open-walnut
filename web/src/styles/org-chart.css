@@ -169,7 +169,7 @@
   border-radius: 10px;
   background: var(--bg);
 }
-.oc-vp:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.oc-vp:hover { border-color: var(--border-strong); background-image: linear-gradient(var(--bg-hover), var(--bg-hover)); }
 .oc-vp.can-drop { border-style: dashed; border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
 .oc-vp.is-over { outline: 2px solid var(--accent); outline-offset: 1px; background: color-mix(in srgb, var(--accent) 8%, var(--bg)); }
 .oc-vp.is-dragging { opacity: 0.45; }

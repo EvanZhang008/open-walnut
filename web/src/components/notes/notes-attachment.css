@@ -61,8 +61,10 @@
   font: inherit;
   cursor: pointer;
 }
+/* Under the pointer: a stronger grey border and the pointer's grey over the card's own fill. */
 .notes-attachment-card:hover {
-  border-color: var(--accent);
+  border-color: var(--border-strong);
+  background-image: linear-gradient(var(--bg-hover), var(--bg-hover));
 }
 
 /* The picture's card on the preview's own grey: lift it onto the page colour. */

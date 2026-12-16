@@ -803,7 +803,8 @@ html .notes-slash-group.wn-menu-heading {
 }
 .notes-editor .tiptap .notes-image-download:hover,
 .notes-attachment-preview .notes-image-download:hover {
-  border-color: var(--accent);
+  border-color: var(--border-strong);
+  background-image: linear-gradient(var(--bg-hover), var(--bg-hover));
 }
 
 /* Reading selects nothing worth showing: no ring around a tapped picture.

@@ -128,8 +128,8 @@
   border-radius: var(--radius-lg);
   transition: box-shadow 0.2s, transform 0.2s, border-color 0.2s;
 }
+/* Under the pointer the card lifts; its border stays its own (the accent border is the focused card's). */
 .apps-card:hover {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--settings-group-border));
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
   transform: translateY(-1px);
 }

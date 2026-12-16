@@ -7459,7 +7459,7 @@ html .mic-retry-header.wn-menu-heading {
 }
 
 .chat-message-image:hover {
-  border-color: var(--accent);
+  border-color: var(--fg-muted);
 }
 
 .markdown-body img.inline-image {
@@ -7474,7 +7474,7 @@ html .mic-retry-header.wn-menu-heading {
 }
 
 .markdown-body img.inline-image:hover {
-  border-color: var(--accent);
+  border-color: var(--fg-muted);
 }
 
 .inline-image-block {
@@ -8585,7 +8585,7 @@ body.walnut-dragging {
   cursor: pointer; white-space: nowrap;
   transition: border-color 0.15s, background 0.15s;
 }
-.vd-trigger:hover { border-color: var(--accent); }
+.vd-trigger:hover:where(:not(.vd-has-filter)) { border-color: var(--border-strong); background-image: linear-gradient(var(--bg-hover), var(--bg-hover)); }
 .vd-has-filter { color: var(--accent); border-color: var(--accent); }
 /* Icon-only variant — GHOST icon (no border/box; toolbar icons stay quiet).
    Active filter = accent glyph + corner dot, still no box. */
@@ -10107,7 +10107,7 @@ body.walnut-dragging {
   cursor: pointer;
   transition: background 0.12s, border-color 0.12s;
 }
-.todo-item-select-checkbox:hover { border-color: var(--accent); }
+.todo-item-select-checkbox:hover { border-color: var(--fg-muted); }
 .todo-item-select-checkbox svg { width: 11px; height: 11px; }
 .todo-item-select-checkbox.checked {
   background: var(--accent-fill);
@@ -13142,7 +13142,7 @@ html .task-kebab-section-label.wn-menu-heading {
 }
 
 .cron-job-card:hover {
-  border-color: var(--accent);
+  border-color: var(--border-strong);
   box-shadow: var(--card-shadow-hover);
 }
 
@@ -14783,7 +14783,7 @@ html .sps-section-label.wn-menu-heading {
 }
 .sps-create-row:hover {
   background: var(--bg-hover);
-  border-color: var(--accent);
+  border-color: var(--fg-muted);
 }
 .sps-create-row .sps-create-icon {
   display: inline-flex;
@@ -15537,7 +15537,7 @@ html .model-picker-col-title.wn-menu-heading {
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 .cmd-card:hover {
-  border-color: var(--accent);
+  border-color: var(--border-strong);
   box-shadow: var(--card-shadow-hover);
 }
 
@@ -17471,8 +17471,8 @@ a.tag-chip:hover .tag-chip-value,
   position: relative;
 }
 
-.provider-radio:hover {
-  border-color: var(--accent);
+.provider-radio:hover:where(:not(.provider-radio-selected)) {
+  border-color: var(--fg-muted);
 }
 
 .provider-radio-selected {
@@ -17647,9 +17647,10 @@ a.tag-chip:hover .tag-chip-value,
   transition: all 0.12s;
 }
 
-.qp-option:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 6%, var(--bg));
+/* Under the pointer an option is the grey; the accent is the picked one's, also under the pointer. */
+.qp-option:hover:not(:disabled):where(:not(.qp-option-selected)) {
+  border-color: var(--border-strong);
+  background-image: linear-gradient(var(--bg-hover), var(--bg-hover));
 }
 
 .qp-option-selected {
@@ -18289,8 +18290,8 @@ a.tag-chip:hover .tag-chip-value,
 }
 
 .repo-card:hover {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent-subtle);
+  border-color: var(--border-strong);
+  box-shadow: var(--card-shadow-hover);
 }
 
 .repo-card-header {
@@ -21547,7 +21548,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 .session-diff-compare-trigger .session-diff-base-label { color: var(--fg-muted); flex: 0 0 auto; }
 .session-diff-compare-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto; text-align: left; }
 .session-diff-compare-caret { color: var(--fg-muted); }
-.session-diff-compare-trigger:hover,
+.session-diff-compare-trigger:hover { border-color: var(--border-strong); background-image: linear-gradient(var(--bg-hover), var(--bg-hover)); }
 .session-diff-compare-trigger.is-open { border-color: var(--accent); }
 .session-diff-compare-trigger:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 1px; }
 
@@ -22895,7 +22896,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   cursor: pointer;
 }
 .session-diff-pending-copy:hover,
-.session-diff-pending-remove:hover { color: var(--fg); border-color: var(--accent); }
+.session-diff-pending-remove:hover { color: var(--fg); border-color: var(--border-strong); background-image: linear-gradient(var(--bg-hover), var(--bg-hover)); }
 .session-diff-pending-body {
   font-size: var(--font-size-md);
   color: var(--fg);
@@ -26036,7 +26037,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   cursor: pointer;
 }
 
-.nfc-answer-opt:hover:not(:disabled) { border-color: var(--accent); color: var(--fg); }
+.nfc-answer-opt:hover:not(:disabled):where(:not(.nfc-picked)) { border-color: var(--border-strong); color: var(--fg); background-image: linear-gradient(var(--bg-hover), var(--bg-hover)); }
 
 .nfc-answer-opt.nfc-picked {
   border-color: var(--accent);

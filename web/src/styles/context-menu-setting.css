@@ -28,7 +28,7 @@
 
 .wn-context-menu-item.setting:hover .wn-context-menu-value,
 .wn-context-menu-item.setting.focused .wn-context-menu-value {
-  border-color: var(--accent);
+  border-color: var(--border-strong);
 }
 
 .wn-context-menu-item.setting:disabled .wn-context-menu-value {

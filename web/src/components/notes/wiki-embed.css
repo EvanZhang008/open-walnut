@@ -97,7 +97,8 @@
   max-width: 100%;
 }
 .notes-wikiembed-card:hover {
-  border-color: var(--accent);
+  border-color: var(--border-strong);
+  background-image: linear-gradient(var(--bg-hover), var(--bg-hover));
 }
 .notes-wikiembed-card-icon {
   font-size: 16px;

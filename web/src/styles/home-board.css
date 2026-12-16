@@ -25,7 +25,8 @@
 .home-board-title { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: var(--font-size-md); font-weight: 500; text-align: left; line-height: 1.5; overflow-wrap: anywhere; }
 .home-board-title:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 .home-board-drag { display: grid; place-items: center; flex: 0 0 32px; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--bg-secondary); color: var(--fg); cursor: grab; touch-action: none; line-height: 20px; }
-.home-board-drag:hover, .home-board-drag:focus-visible { border-color: var(--accent); }
+.home-board-drag:hover:not(:disabled) { border-color: var(--border-strong); background-image: linear-gradient(var(--bg-hover), var(--bg-hover)); }
+.home-board-drag:focus-visible { border-color: var(--accent); }
 .home-board-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 7px; font-size: var(--font-size-xs); color: var(--fg-muted); }
 .home-board-state { display: inline-flex; align-items: center; gap: 5px; }
 .home-board-state i { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-muted); }

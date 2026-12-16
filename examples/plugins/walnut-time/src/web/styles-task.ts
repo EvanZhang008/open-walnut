@@ -54,7 +54,7 @@ export const TASK_CSS = `
   cursor: pointer;
   font-variant-numeric: tabular-nums;
 }
-.wt-chip:hover { background: var(--accent-subtle); }
+.wt-chip:hover { background: var(--bg-hover); }
 .wt-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .wt-chip .wt-fact-v { font-weight: 500; }
 

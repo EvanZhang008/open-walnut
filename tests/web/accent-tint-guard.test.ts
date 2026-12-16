@@ -18,7 +18,7 @@
  * (`--bg-hover`). 2026-12-16 UI audit: thirty controls (a task card, a search result, the usage
  * table's rows, the health rows, the mic and + keys, a dozen hand-made text keys) answered the
  * pointer in the accent tint, as the menus did before the user picked the grey for them
- * (2026-12-15). The class, in the stylesheets of web/src (a plugin's styles are not scanned here): a
+ * (2026-12-15). The class, in the stylesheets of web/src and the shipped plugins: a
  * fill (`background`, `background-color`, or a custom property a fill is painted from) holding
  * `--accent-subtle` or `--accent-subtle-hover`, in a rule with `:hover`, where neither the element
  * under the pointer nor the element painted carries a state (a state class, or an ARIA or data state
@@ -32,8 +32,15 @@
  * class: a `color` holding `--accent`, `--accent-text` or `--accent-hover` in a rule with `:hover`
  * and no state on the element under the pointer or the one painted, unless the rule underlines
  * (`text-decoration` or `text-decoration-line` with `underline`) or paints an `a` element. The
- * underline is read in the hover rule itself, so a link underlined at rest says it again there. A
- * border that turns accent under the pointer is not read here.
+ * underline is read in the hover rule itself, so a link underlined at rest says it again there.
+ *
+ * And for a border: under the pointer it takes a grey step (`--border-strong`, or `--fg-muted` where
+ * the border is all a control has: a check box, a radio, a picture), and the accent border is a
+ * state's (picked, open, focused, dropped on). 2026-12-16 UI audit: thirty hover rules turned a
+ * border, an outline or a ring accent: bordered keys, option cards (where the pointer and the picked
+ * option then looked the same), cards, pictures. The class: a `border`, `border-color`, a side's
+ * border, an `outline` or a `box-shadow` holding an accent token in a rule with `:hover` and no
+ * state. A bottom border alone is a link's underline and is not read.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -83,7 +90,7 @@ describe('the accent tint is the token', () => {
 })
 
 const TINT = /var\(--accent-subtle(?:-hover)?\)/
-const STATE_CLASS = /^(?:is-)?(?:selected|active|on|current|open|dragging|focused)$|(?:-|--)(?:selected|active|current|focused|target)$/
+const STATE_CLASS = /^(?:is-)?(?:selected|active|on|current|open|dragging|focused|checked|picked|over)$|(?:-|--)(?:selected|active|current|focused|target|checked|picked)$|--open$/
 const STATE_ATTR = /\[(?:aria-(?:selected|pressed|checked|current|expanded)|data-(?:on|current|active|open))(?:\]|[~|^$*]?=(?!['"]?false))/
 /** A selector's compounds, split at the combinators outside brackets and parentheses. */
 function compounds(selector: string): string[] {
@@ -100,6 +107,11 @@ function compounds(selector: string): string[] {
   return out.map((c) => c.trim()).filter(Boolean)
 }
 const hasState = (compound: string) => [...compound.matchAll(/\.([\w-]+)/g)].some((m) => STATE_CLASS.test(m[1])) || STATE_ATTR.test(compound)
+/** The stylesheets the pointer's guards read: web/src and the shipped plugins', by their path from web/src. */
+const pointerSheets = (): [string, string][] => [
+  ...walk(WEB_SRC, ['.css']).sort().map((f) => [path.relative(WEB_SRC, f).split(path.sep).join('/'), fs.readFileSync(f, 'utf8')] as [string, string]),
+  ...pluginStyles().map(([f, text]) => [path.relative(WEB_SRC, f).split(path.sep).join('/'), text] as [string, string]),
+]
 
 /** Tints under the pointer that stay, each with what it is. `file | selector`. */
 const POINTER_TINTS: Record<string, string> = {
@@ -114,6 +126,7 @@ const POINTER_TINTS: Record<string, string> = {
   'styles/globals.css | .global-notes-resize-handle:hover': 'a resize handle lights in the accent, as it does while dragged',
   'styles/globals.css | .chat-tool-block-header:hover': 'in the chat, where the accent tint is the chat’s own grey, over a header filled at rest',
   'styles/globals.css | .chat-tool-group-toggle:hover': 'in the chat, where the accent tint is the chat’s own grey, over a key filled at rest',
+  '../../examples/plugins/walnut-time/src/web/styles-task.ts | .wt-pill .wt-chip:hover': 'the time pill is tinted at rest: the stronger step',
 }
 
 /** `file | selector` of every rule that fills with the accent tint under the pointer alone. */
@@ -153,7 +166,7 @@ describe('the accent tint is a state’s fill, never the pointer’s', () => {
   })
 
   it('no stylesheet of web/src fills with the tint under the pointer alone', () => {
-    const sheets = walk(WEB_SRC, ['.css']).sort().map((f) => [path.relative(WEB_SRC, f).split(path.sep).join('/'), fs.readFileSync(f, 'utf8')] as [string, string])
+    const sheets = pointerSheets()
     const found = pointerAccentTints(sheets)
     expect(found.filter((g) => !(g in POINTER_TINTS)), 'Under the pointer a fill is `background: var(--bg-hover)`; the accent tint is for what is selected, current, on or dropped on. Split a rule that names the pointer and a state together. If the element is tinted at rest, list it in POINTER_TINTS with what it is').toEqual([])
     expect(Object.keys(POINTER_TINTS).filter((k) => !found.includes(k)), 'a listed tint no longer exists: remove its line').toEqual([])
@@ -214,9 +227,60 @@ describe('accent words under the pointer are a link’s', () => {
   })
 
   it('no stylesheet of web/src turns a key’s words accent under the pointer', () => {
-    const sheets = walk(WEB_SRC, ['.css']).sort().map((f) => [path.relative(WEB_SRC, f).split(path.sep).join('/'), fs.readFileSync(f, 'utf8')] as [string, string])
+    const sheets = pointerSheets()
     const found = pointerAccentWords(sheets)
     expect(found.filter((g) => !(g in POINTER_ACCENT_WORDS)), 'Under the pointer a key’s words are `color: var(--fg)`. Words in a line of text that open something (a title, a name, an id) are a link: keep the accent and write `text-decoration: underline` in the same rule. Split a rule that names the pointer and a state together').toEqual([])
     expect(Object.keys(POINTER_ACCENT_WORDS).filter((k) => !found.includes(k)), 'a listed rule no longer exists: remove its line').toEqual([])
+  })
+})
+
+const ACCENT_ANY = /var\(--accent(?:-text|-hover|-subtle|-subtle-hover|-fill|-fill-hover)?\)/
+const BORDER_PROP = /^(?:border(?:-(?:top|right|left|block|inline)(?:-(?:start|end))?)?(?:-color)?|outline(?:-color)?|box-shadow)$/
+/** Accent borders under the pointer that stay, each with what it is. `file | selector`. */
+const POINTER_ACCENT_BORDERS: Record<string, string> = {
+  'components/drawing/drawing-workspace.css | .drawing-primary-button:hover:not(:disabled)': 'a key tinted with the accent at rest: the pointer adds its outline',
+  'styles/globals.css | .agent-search-open-session:hover': 'a key outlined in the accent at rest: the pointer takes it to the full accent',
+}
+
+/** `file | selector` of every rule that turns a border, an outline or a ring accent under the pointer alone. */
+export function pointerAccentBorders(sheets: [string, string][]): string[] {
+  const out: string[] = []
+  for (const [rel, text] of sheets) {
+    for (const d of scanCss(rel, text)) {
+      if (!BORDER_PROP.test(d.prop) || !ACCENT_ANY.test(d.value)) continue
+      for (const sel of d.selectors) {
+        const parts = compounds(sel.replace(/:not\([^()]*\)/g, ''))
+        const hovered = parts.filter((c) => c.includes(':hover'))
+        if (!hovered.length) continue
+        if ([...hovered, parts[parts.length - 1]].some(hasState)) continue
+        const at = `${rel} | ${sel}`
+        if (!out.includes(at)) out.push(at)
+      }
+    }
+  }
+  return out
+}
+
+describe('the accent border is a state’s, never the pointer’s', () => {
+  it('finds a border, an outline and a ring that turn accent under the pointer, and passes a grey step, a state and an underline', () => {
+    expect(pointerAccentBorders([['a.css', '.key:hover { border-color: var(--accent); }']])).toEqual(['a.css | .key:hover'])
+    expect(pointerAccentBorders([['a.css', '.card:hover { border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); box-shadow: 0 0 0 1px var(--accent-subtle); }']])).toEqual(['a.css | .card:hover'])
+    expect(pointerAccentBorders([['a.css', '.opt:hover:not(:disabled) { outline: 2px solid var(--accent-fill); }\n.row:hover .pill { border-left-color: var(--accent-text); }']])).toEqual(['a.css | .opt:hover:not(:disabled)', 'a.css | .row:hover .pill'])
+    expect(pointerAccentBorders([['a.css', '.key:hover { border-color: var(--border-strong); }\n.box:hover { border-color: var(--fg-muted); box-shadow: var(--card-shadow-hover); }']])).toEqual([])
+    // The state's border also holds under the pointer; a rule that leaves the picked one out is the pointer's alone.
+    expect(pointerAccentBorders([['a.css', '.opt.is-selected:hover, .trigger.is-open, .tab[aria-selected="true"]:hover { border-color: var(--accent); }']])).toEqual([])
+    expect(pointerAccentBorders([['a.css', '.card--open:hover, .opt.opt-picked:hover, .box.checked:hover, .node.is-over:hover { border-color: var(--accent); }']])).toEqual([])
+    // A name that only ends in "open" or "over" is an element, not a state.
+    expect(pointerAccentBorders([['a.css', '.card:hover .card-open, .popover:hover { border-color: var(--accent); }']])).toEqual(['a.css | .card:hover .card-open', 'a.css | .popover:hover'])
+    expect(pointerAccentBorders([['a.css', '.opt:hover:where(:not(.is-selected)) { border-color: var(--accent); }']])).toEqual(['a.css | .opt:hover:where(:not(.is-selected))'])
+    // A bottom border alone is an underline; the keyboard's mark is not the pointer's.
+    expect(pointerAccentBorders([['a.css', 'a.link:hover { border-bottom-style: solid; border-bottom-color: var(--accent); }\n.key:focus-visible { border-color: var(--accent); outline: 2px solid var(--accent); }']])).toEqual([])
+  })
+
+  it('no stylesheet of web/src turns a border accent under the pointer alone', () => {
+    const sheets = pointerSheets()
+    const found = pointerAccentBorders(sheets)
+    expect(found.filter((g) => !(g in POINTER_ACCENT_BORDERS)), 'Under the pointer a border is `border-color: var(--border-strong)` (`var(--fg-muted)` where the border is all the control has), with the pointer’s grey over a filled key (`background-image: linear-gradient(var(--bg-hover), var(--bg-hover))`). The accent border is for what is picked, open, focused or dropped on: split a rule that names the pointer and a state together').toEqual([])
+    expect(Object.keys(POINTER_ACCENT_BORDERS).filter((k) => !found.includes(k)), 'a listed rule no longer exists: remove its line').toEqual([])
   })
 })
