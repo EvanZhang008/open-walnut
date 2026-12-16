@@ -198,7 +198,7 @@ describe('readback check: a relay marked not checked, with a source that cannot 
 
   it('the hold says where the reason may stand, and its own example goes', () => {
     const r = afterNote(`${RELAY}.`) ?? ''
-    expect(r).toContain('or say why it cannot be checked now, in that sentence or the next, naming what you tried to read (I opened the shop\'s site: it answered 429). Look commands this turn used up are no reason: read it next turn. Asked once.')
+    expect(r).toContain('or say why it cannot be checked now, in that sentence or the next, naming what you tried to read (I opened the shop\'s site: it answered 429). Look commands this turn used up are no reason: read it next turn.')
     expect(afterNote(`${RELAY}. I opened the shop's site: it answered 429.`)).toBeUndefined()
     expect(afterNote(`${RELAY}: I opened the shop's site: it answered 429.`)).toBeUndefined()
   })

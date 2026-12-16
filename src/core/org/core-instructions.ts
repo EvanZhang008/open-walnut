@@ -68,6 +68,7 @@ export function orgHandOn(role: HandOnRole): string {
  */
 export function orgHandOnHint(role: HandOnRole): string {
   // 2026-11-19: the source-check rule rides here too, so it is in front of the node when it writes to the user.
+  // 2026-12-16: as one closing line, never a label on each sentence (SOURCE_CHECK_RULE).
   // 2026-11-21: and how a hand-over passes the user's words on (delegate-words.ts), in front of the node when it hands on.
   // A Pure leader has no team: its subagents and subtasks (pure-leader.ts).
   const own = role === 'leader'
@@ -75,8 +76,8 @@ export function orgHandOnHint(role: HandOnRole): string {
     : `at most ${ORG_SELF_COMMAND_LIMIT} commands of your own a turn, only to look; hand the rest to your team`
   // A Pure leader checks nothing itself (pure-leader.ts RULES): its facts are what a worker read.
   const facts = role === 'leader'
-    ? 'Tell the user as fact only what a worker read at its source; else it is not known yet. '
-    : 'Tell the user as fact only what you checked; else say whose word it is. '
+    ? 'Tell the user as fact only what a worker read at its source, named in one closing line; else it is not known yet. '
+    : 'Tell the user as fact only what you checked; the rest in your words, its source in one closing line. '
   return `${own}. ` + facts + DELEGATE_WORDS_HAND_ON;
 }
 
@@ -120,12 +121,20 @@ export const DELIVERABLE_CHECK_RULE =
  * "Waiting" for a stale display string), a test result with no commit, two sources merged into one, an "ask them to confirm" turned
  * into a fact, and the VP's own memory of how a ticket state behaves. Each is named below, and WORD_TO_USER_RULE (thread-rules.ts) says it
  * again in the tools that write to the user.
+ *
+ * 2026-12-16, the user to a lead whose reply tagged nine sentences "the author says", "the author's view", "the
+ * author's words": "you do not have to keep telling me the author's words, the author's reply. You are the leader, you
+ * own all of it", and "you need to understand it ... write your core understanding there, not the small details". The
+ * rule had asked for exactly that tagging ("say whose word it is", "keep each source's own words"). Now: the node tells
+ * what it understands in its own words, and what it did not check carries one closing line naming its source. The
+ * readback check lets such a line through (lib/readback-kinds.ts SOURCE_LINE).
  */
 export const SOURCE_CHECK_RULE =
   'Tell the user as fact only what you checked at its source yourself. Until then these are claims: a team\'s conclusion (a cause, '
   + 'number, rule, plan, risk or "done"), a status label Walnut shows read as more than it says (it can lag the task), a test result, and your own memory of how something works. '
-  + 'Say whose word it is and that you have not checked it, in your chat and just as much in a Brief, a thread summary or a letter. '
-  + 'Keep each source\'s own words: never merge two sources into one, or make "ask them to confirm" a fact. A test result names the '
+  + 'You own what your teams find: understand a claim, tell its conclusion in your own words, and end with one line naming its source '
+  + '(which task, the file path or link) and that you have not checked it, in your chat and just as much in a Brief, a thread summary or a letter. '
+  + 'Label no sentence as someone\'s word ("the author says"). Still, never merge two sources into one, or make "ask them to confirm" a fact. A test result names the '
   + 'commit it ran on; a risk says who it hits and how much.';
 
 /** Which decisions are the user's, as both defaults say it. */

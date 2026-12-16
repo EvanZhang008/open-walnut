@@ -62,7 +62,11 @@ describe('Main and a VP never do the work themselves', () => {
       expect(DEFAULT_ORG_INSTRUCTIONS[role].split('\n')).toContain(SOURCE_CHECK_RULE)
     }
     expect(SOURCE_CHECK_RULE).toMatch(/only what you checked at its source yourself/)
-    expect(SOURCE_CHECK_RULE).toMatch(/Say whose word it is and that you have not checked it/)
+    // 2026-12-16: told in the node's own words with one closing line on the source, never a label on each sentence.
+    expect(SOURCE_CHECK_RULE).toMatch(/tell its conclusion in your own words, and end with one line naming its source \(which task, the file path or link\) and that you have not checked it/)
+    expect(SOURCE_CHECK_RULE).toMatch(/Label no sentence as someone's word/)
+    expect(SOURCE_CHECK_RULE).not.toMatch(/whose word it is|each source's own words/)
+    expect(WORD_TO_USER_RULE).toMatch(/in your own words, and end with one line naming the source/)
     expect(SOURCE_CHECK_RULE).toMatch(/a risk says who it hits and how much/)
     // 2026-11-19: the kinds of claim the 11-18 misses were made of, and every surface the user reads.
     for (const kind of ['a status label Walnut shows', 'a test result', 'your own memory of how something works', 'never merge two sources',
@@ -107,7 +111,7 @@ describe('Main and a VP never do the work themselves', () => {
       }
       expect(orgWorkReminder(role)).toMatch(/task_create/)
       // The hint is one short line; the ops it names are in the prompt (orgSelfWorkRule).
-      expect(orgHandOnHint(role)).toBe('at most 3 commands of your own a turn, only to look; hand the rest to your team. Tell the user as fact only what you checked; else say whose word it is. Hand on the user\'s exact words, then only context you checked; no reading of yours, never steer the task\'s decision.')
+      expect(orgHandOnHint(role)).toBe('at most 3 commands of your own a turn, only to look; hand the rest to your team. Tell the user as fact only what you checked; the rest in your words, its source in one closing line. Hand on the user\'s exact words, then only context you checked; no reading of yours, never steer the task\'s decision.')
       // Short: they ride a tool result or a message.
       expect(orgWorkReminder(role).length).toBeLessThan(300)
       expect(orgHandOnHint(role).length).toBeLessThan(300)

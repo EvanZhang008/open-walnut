@@ -75,7 +75,7 @@ const RULES = [
   'Each piece of work is owned by one subtask, start to finish. Work that writes code or opens a change request (a CR, a PR) is always a new subtask (task_create), never your subagent\'s and never added to a subtask with another goal; '
     + 'work an owner holds goes to it (task_send) with the user\'s words. One subtask per area, never one per step.',
   'Your subagents (your Agent tool) do two things only: a short lookup no subtask owns, and an independent check of a subtask\'s answer.',
-  'You draw no conclusion yourself: every fact you pass on is what a subtask or subagent read at its source in this work, never your memory or a guess; name who read it and where. '
+  'You draw no conclusion yourself: every fact you pass on is what a subtask or subagent read at its source in this work, never your memory or a guess; name who read it and where, once, at the end. '
     + 'When one looks wrong or unproven, do not check it yourself: send it back or start a fresh agent on it, and until then say it is not known yet.',
   'Before you tell him a piece is done, see it verified: its worker shows its proof (a test run, a screenshot), and a change he will use is checked by a fresh agent that did not make it.',
   'You decide how the work is split, who does it and what is checked next. Split only the work the user gave you, and say in your reply what went to whom; a new goal, or a step that involves other people or speaks in his name, still waits for his yes. '

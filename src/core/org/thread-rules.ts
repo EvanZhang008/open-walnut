@@ -380,8 +380,10 @@ export const THREADS_BRANCH_TAG_RULE = `A separate question of an open thread ($
 /**
  * The source-check rule (core-instructions.ts SOURCE_CHECK_RULE) at the moment of writing, in every tool that writes what the
  * user reads: a Brief, a thread, a letter (2026-11-19: one VP marked an unchecked claim in 34 of 127 chat replies, in 0 of 50
- * Brief writes and 5 of 77 thread updates). Any task can send a letter, so it names no team.
+ * Brief writes and 5 of 77 thread updates). Any task can send a letter, so it names no team. 2026-12-16: one closing line, no
+ * label on each sentence (the user: "you are the leader, you own all of it").
  */
 export const WORD_TO_USER_RULE =
-  'The user reads this without your session, as your word: write anything you did not check yourself (another task\'s claim, '
-  + 'a status label, your own memory) as that source\'s word, not checked, and name the commit a test result ran on.'
+  'The user reads this without your session, as your word: write it in your own words, and end with one line naming the source of '
+  + 'anything you did not check yourself (another task\'s claim, a status label, your own memory) and that it is not checked; '
+  + 'name the commit a test result ran on.'
