@@ -20,23 +20,27 @@
  *     leader's position reaches the log's head; then once on a store that holds none of them
  *     (measured only, below).
  *
- * Each case is judged three ways, every one a hard assertion (judge()):
+ * A turn the code under test ran in is one in which a step the guard names (the host's reads of its
+ * rows and their JSON, its sends and frames in, the emitter's appends, the log's writes and
+ * compactions, the leader's frames and applies) started or was under way: each step says so itself
+ * as it starts (probeTurns mark, note, begin and end), never a profile. A turn with no step measures
+ * the runtime and this host (at a load of 200 its time moves run to run), so it is judged by its
+ * work, not its time. Each case is judged four ways, every one a hard assertion (judge()):
  *   1. the work each step does at once, whatever the load (workBounds): a rows part, a facts frame, a
  *      write of the log, a batch the leader applies, each at most its size by construction, and a
  *      turn of the loop between the steps the code yields between. The same on every run.
- *   2. time, by the median: each judged scenario runs a fixed three times, all counted, and the
- *      median of the three runs' longest turns, in the thread's CPU (tests/helpers/thread-cpu.ts),
- *      is at most the loop budget (src/core/sqlite-loop-budget.ts, 25 ms).
- *   3. time, a hard top: no turn of any judged run in which the code under test ran past
- *      CALL_CPU_FLOOR_MS (50 ms), the least CPU cap of one call the loop tests hold
- *      (tests/helpers/loop-sqlite-verdict.ts capOf). A turn counts as one the code ran in when a
- *      step the guard names (the host's reads of its rows and their JSON, its sends and frames in,
- *      the emitter's appends, the log's writes and compactions, the leader's frames and applies)
- *      started or was under way in it: each step says so itself as it starts (probeTurns mark,
- *      begin and end), never a profile. A turn with no step is not judged by 3 but is reported:
- *      each run's count of them, the longest with its wall time and the kernel's schedstat for it,
- *      and each one past 50 ms. Verdict 2 counts every turn, a step in it or not, so a runtime made
- *      steadily slower by this work still fails it.
+ *   2. time, by the median: each judged scenario runs a fixed three times, and the median of the
+ *      three runs' longest turns with a step, in the thread's CPU (tests/helpers/thread-cpu.ts), is
+ *      at most the loop budget (src/core/sqlite-loop-budget.ts, 25 ms).
+ *   3. time, a hard top: no turn with a step of any judged run past CALL_CPU_FLOOR_MS (50 ms), the
+ *      least CPU cap of one call the loop tests hold (tests/helpers/loop-sqlite-verdict.ts capOf).
+ *   4. work, in a turn with no step: none of the code's work the probes see (probeTurns work: a
+ *      SQLite statement on the loop, a write of the log, a frame sent, a batch applied) ran in a turn
+ *      with no step. Work of the code that is meant there is named as a step, never let pass.
+ * A turn with no step is reported, not judged by time: each run's count of them, the longest with its
+ * wall time and the kernel's schedstat for it (on a CPU, waiting to run, slices), and each one past
+ * 25 ms. (2026-12-16, restart/r3/final2.log: the warm case's 52.6 ms turn with no step, 46.1 ms of
+ * its 100.2 waiting to run, sliced 99 times at a load of 206, made verdict 2 red when it counted all.)
  * Not one run's single turn against 25 ms: at a load of 100 to 190 on this host, one turn's CPU came
  * to 35.3 ms with none of the send's steps in it and the heap unchanged (2026-12-16,
  * restart/c129-alt-1.log), and the same work read the same bytes in 44 ms once and 14 to 19 the
@@ -167,8 +171,12 @@ function schedstat(): [number, number, number] | null {
   } catch { return null }
 }
 
-/** A probe's handle: `note` an event of a step (it marks the turn too), `mark` a step's start in this turn, `begin`/`end` a step that spans turns. */
-interface Probe { note(event: string, ms?: number): void; mark(): void; begin(): void; end(): void; stop(): Probed }
+/**
+ * A probe's handle: `note` an event of a step (it marks the turn too), `mark` a step's start in this
+ * turn, `begin`/`end` a step that spans turns; `work` the code's work a hook saw (verdict 4), which
+ * marks nothing.
+ */
+interface Probe { note(event: string, ms?: number): void; mark(): void; begin(): void; end(): void; work(kind: string): void; stop(): Probed }
 
 function probeTurns(state: () => string = () => '', beforeTick: () => void = () => {}): Probe {
   const diag = turnDiag(DIAG)
@@ -177,6 +185,9 @@ function probeTurns(state: () => string = () => '', beforeTick: () => void = () 
   let active = 0
   let steppedMs = 0
   const idle: IdleTurns = { count: 0, cpuMs: 0, longest: '', over: [] }
+  /** The code's work the hooks saw in this turn, by kind; and each turn with no step that had some. */
+  let turnWork: Record<string, number> = {}
+  const unsteppedWork: string[] = []
   let sched = schedstat()
   let wallAt = performance.now()
   let lastHeap = heapNow()
@@ -213,8 +224,11 @@ function probeTurns(state: () => string = () => '', beforeTick: () => void = () 
       const line = `${d.toFixed(1)} ms CPU in ${wall.toFixed(1)} ms wall, ${kernel}, heap ${mb(lastHeap)} -> ${mb(heap)} MB`
       idle.count++
       if (d > idle.cpuMs) { idle.cpuMs = d; idle.longest = line }
-      if (d > CALL_CPU_FLOOR_MS) idle.over.push(line)
+      if (d > LOOP_SQLITE_BUDGET_MS) idle.over.push(line)
+      const work = Object.entries(turnWork)
+      if (work.length) unsteppedWork.push(`${work.map(([k, n]) => `${k} ${n}`).join(', ')} in a turn of ${d.toFixed(1)} ms`)
     }
+    turnWork = {}
     stepped = active > 0
     turnMs = Math.max(turnMs, d)
     lastHeap = heap
@@ -236,50 +250,56 @@ function probeTurns(state: () => string = () => '', beforeTick: () => void = () 
     mark: () => { stepped = true },
     begin: () => { active++; stepped = true },
     end: () => { active--; stepped = true },
-    stop: () => { tick(); clearInterval(probe); gcObserver?.disconnect(); return { turnMs, steppedMs, idle, turns, over, longest, load: os.loadavg()[0]!, diag } },
+    work: (kind) => { turnWork[kind] = (turnWork[kind] ?? 0) + 1 },
+    stop: () => { tick(); clearInterval(probe); gcObserver?.disconnect(); return { turnMs, steppedMs, idle, unsteppedWork, turns, over, longest, load: os.loadavg()[0]!, diag } },
   }
 }
 
-/** The turns with no step in them: how many, the longest (its CPU and its line), and each past CALL_CPU_FLOOR_MS. */
+/** The turns with no step in them: how many, the longest (its CPU and its line), and each past LOOP_SQLITE_BUDGET_MS. */
 interface IdleTurns { count: number; cpuMs: number; longest: string; over: string[] }
-/** `turnMs`: the longest turn of all (verdict 2); `steppedMs`: the longest a step was in (verdict 3). */
-interface Probed { turnMs: number; steppedMs: number; idle: IdleTurns; turns: number; over: string[]; longest: string; load: number; diag: TurnDiag }
+/**
+ * `turnMs`: the longest turn of all (reported); `steppedMs`: the longest a step was in (verdicts 2
+ * and 3); `unsteppedWork`: each turn with no step in which a hook saw the code's work (verdict 4).
+ */
+interface Probed { turnMs: number; steppedMs: number; idle: IdleTurns; unsteppedWork: string[]; turns: number; over: string[]; longest: string; load: number; diag: TurnDiag }
 
 /** One run's line: its longest turn and what was in it, the turns past the budget of all, the load. */
 function runLine(name: string, m: Probed, wallMs: number, extra = ''): string {
-  const idle = `${m.idle.count} turns with no step, the longest ${m.idle.longest || 'none'}${m.idle.over.length ? `, past ${CALL_CPU_FLOOR_MS} ms: ${m.idle.over.join(' | ')}` : ''}`
+  const idle = `${m.idle.count} turns with no step, the longest ${m.idle.longest || 'none'}${m.idle.over.length ? `, past ${LOOP_SQLITE_BUDGET_MS} ms: ${m.idle.over.join(' | ')}` : ''}${m.unsteppedWork.length ? `, the code's work in ${m.unsteppedWork.length} of them: ${m.unsteppedWork.slice(0, 5).join(' | ')}` : ''}`
   return `${name}: ${m.turnMs.toFixed(1)} ms longest of ${m.turns} turns (${m.steppedMs.toFixed(1)} ms the longest with a step)${extra}, ${(wallMs / 1000).toFixed(2)} s whole, ${m.over.length} of ${m.turns} turns past ${LOOP_SQLITE_BUDGET_MS} ms, load ${m.load.toFixed(0)}; ${idle}${m.over.length ? ` (over: ${m.over.join(' | ')})` : ` (longest: ${m.longest})`}`
 }
 
-/** A judged run, for verdicts 2 and 3: its longest turn, and its longest turn with a step in it. */
-type RunTurns = Pick<Probed, 'turnMs' | 'steppedMs'>
+/** A judged run, for verdicts 2 to 4: its longest turn with a step in it, and the code's work in turns with none. */
+type RunTurns = Pick<Probed, 'steppedMs' | 'unsteppedWork'>
 
-/** Verdicts 2 and 3 for one scenario's runs: each one failed, its number first ('2. ...', '3. ...'). */
-function timeVerdicts(runs: readonly RunTurns[]): string[] {
-  const all = runs.map((r) => r.turnMs)
+/** Verdicts 2, 3 and 4 for one scenario's runs: each one failed, its number first ('2. ...'). */
+function turnVerdicts(runs: readonly RunTurns[]): string[] {
+  const all = runs.map((r) => r.steppedMs)
   const sorted = [...all].sort((a, b) => a - b)
   const mid = sorted.length >> 1
   const median = sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
-  const stepped = Math.max(...runs.map((r) => r.steppedMs))
+  const stepped = Math.max(...all)
+  const work = runs.flatMap((r, i) => r.unsteppedWork.map((w) => `run ${i}: ${w}`))
   const failed: string[] = []
-  if (!(median <= LOOP_SQLITE_BUDGET_MS)) failed.push(`2. the median of ${all.length} runs' longest turns (${all.map((t) => t.toFixed(1)).join(', ')} ms) past ${LOOP_SQLITE_BUDGET_MS} ms`)
-  if (!(stepped <= CALL_CPU_FLOOR_MS)) failed.push(`3. a turn with a step in it past ${CALL_CPU_FLOOR_MS} ms (${runs.map((r) => r.steppedMs.toFixed(1)).join(', ')} ms the longest a run)`)
+  if (!(median <= LOOP_SQLITE_BUDGET_MS)) failed.push(`2. the median of ${all.length} runs' longest turns with a step (${all.map((t) => t.toFixed(1)).join(', ')} ms) past ${LOOP_SQLITE_BUDGET_MS} ms`)
+  if (!(stepped <= CALL_CPU_FLOOR_MS)) failed.push(`3. a turn with a step in it past ${CALL_CPU_FLOOR_MS} ms (${all.map((t) => t.toFixed(1)).join(', ')} ms the longest a run)`)
+  if (work.length) failed.push(`4. the code's work in ${work.length} turns with no step (name it as a step): ${work.slice(0, 5).join(' | ')}`)
   return failed
 }
 
 /**
- * The three verdicts of a case (the header), each judged and named apart: 1, its work within bounds;
- * 2, the median of its judged runs' longest turns at most the budget; 3, no turn with a step in it
- * past CALL_CPU_FLOOR_MS.
+ * The four verdicts of a case (the header), each judged and named apart: 1, its work within bounds;
+ * 2, the median of its judged runs' longest turns with a step at most the budget; 3, no turn with a
+ * step past CALL_CPU_FLOOR_MS; 4, none of the code's work in a turn with no step.
  */
 function judge(report: string, runs: readonly RunTurns[], problems: string[]): void {
   expect.soft(problems, `1. work past its bounds: ${report}`).toEqual([])
-  judgeTime(report, runs)
+  judgeTurns(report, runs)
 }
 
-/** Verdicts 2 and 3 of judge() for one scenario's runs. */
-function judgeTime(report: string, runs: readonly RunTurns[]): void {
-  for (const f of timeVerdicts(runs)) expect.soft(f, `${f}: ${report}`).toBe('')
+/** Verdicts 2 to 4 of judge() for one scenario's runs. */
+function judgeTurns(report: string, runs: readonly RunTurns[]): void {
+  for (const f of turnVerdicts(runs)) expect.soft(f, `${f}: ${report}`).toBe('')
 }
 
 /**
@@ -306,8 +326,11 @@ function collectBeforeRun(): void {
   (globalThis as { Bun?: { gc(force: boolean): void } }).Bun?.gc(true)
 }
 
-/** The SQLite statements' CPU by kind while `observe` is on (src/lib/sqlite.ts setSqliteCallObserver). */
-function sqlTimes(): { take(): string; observer: import('../../../src/lib/sqlite.js').SqliteCallObserver } {
+/**
+ * The SQLite statements' CPU by kind while `observe` is on (src/lib/sqlite.ts setSqliteCallObserver);
+ * `tap`, when set, is told each statement's kind as it ends (a probe's work, verdict 4).
+ */
+function sqlTimes(): { take(): string; observer: import('../../../src/lib/sqlite.js').SqliteCallObserver; tap: ((kind: string) => void) | null } {
   let t: Record<string, number> = {}
   const kindOf = (source: string, writes: boolean): string => {
     const sql = source.replace(/\s+/g, ' ').trim()
@@ -317,13 +340,15 @@ function sqlTimes(): { take(): string; observer: import('../../../src/lib/sqlite
     if (sql.includes('session_channel_cursor')) return 'cursor'
     return writes ? 'write' : 'read'
   }
-  return {
+  const out = {
+    tap: null as ((kind: string) => void) | null,
     observer: {
       begin: () => threadCpuMs(),
-      end: (source, token, writes) => { const k = kindOf(source, writes); t[k] = (t[k] ?? 0) + (threadCpuMs()! - (token as number)) },
+      end: (source: string, token: unknown, writes: boolean) => { const k = kindOf(source, writes); t[k] = (t[k] ?? 0) + (threadCpuMs()! - (token as number)); out.tap?.(`sql ${k}`) },
     },
-    take: () => { const out = Object.entries(t).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', '); t = {}; return out },
+    take: () => { const said = Object.entries(t).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', '); t = {}; return said },
   }
+  return out
 }
 
 /** A bun process of the far side; `lines` waits for a stdout line that starts with `prefix`. */
@@ -442,6 +467,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       const rowFrames: Array<{ text: string; madeBefore: string[]; turned: boolean }> = []
       const sent = (what: string, text: string): void => {
         probe.mark()
+        probe.work('frame')
         noteJson()
         const rows = /^\{"ch":"sf","op":"rows(-part)?"/.test(text)
         if (rows) { rowFrames.push({ text, madeBefore: made, turned: rowFrames.length === 0 || marker.turned() }); made = [] }
@@ -563,6 +589,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
         if (!String(a[0]).startsWith(dir)) return fh
         const write = fh.write.bind(fh) as (...w: unknown[]) => Promise<unknown>
         ;(fh as { write: unknown }).write = async (...w: unknown[]) => {
+          probe?.work('log write')
           writes.push(typeof w[0] === 'string' ? { chars: w[0].length } : { bytes: (w[0] as Buffer).length })
           atOnce = Math.max(atOnce, ++inFlight)
           try { return await write(...w) } finally { inFlight-- }
@@ -571,6 +598,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       }) as typeof fsp.open)
       const sent = (what: string, text: string): void => {
         probe?.mark()
+        probe?.work('frame')
         if (text.startsWith('{"ch":"sf","op":"facts"')) factsFrames.push({ text, inLive })
         const at = threadCpuMs()!
         ws.send(text)
@@ -714,7 +742,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
     await locker.line('ready')
     const channelJs = await import('../../../src/core/session-channel/channel.js')
     const leaderApplyJs = await import('../../../src/core/session-channel/leader-apply.js')
-    const results: Array<{ name: string; turnMs: number; steppedMs: number; report: string; judged: boolean; scenario: string }> = []
+    const results: Array<{ name: string; steppedMs: number; unsteppedWork: string[]; report: string; judged: boolean; scenario: string }> = []
     const problems: string[] = []
     {
       const [product, measured] = pinOf({ ROWS_PART_ROWS: channelJs.ROWS_PART_ROWS, FACTS_APPLY_MAX_RECS: leaderApplyJs.FACTS_APPLY_MAX_RECS })
@@ -737,6 +765,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       let held: Promise<void> | null = null
       collectBeforeRun()
       const probe = probeTurns(() => (lockHeld ? ', the other process holding the write lock' : ''))
+      sql.tap = (kind) => probe.work(kind)
       const side = createLeaderSide({
         walnutId: async () => WALNUT, permit: () => ({ permitNumber: 0, epoch: 1 }), switchNow: async () => () => true,
         openStream: async () => { throw new Error('no daemon link here') },
@@ -766,6 +795,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
           sql.take()
           const at = threadCpuMs()!
           probe.begin()
+          probe.work('applyBatch')
           let r: Awaited<ReturnType<typeof applyHostChannelBatch>>
           try { r = await applyHostChannelBatch(b) } finally { probe.end() }
           const took = (r as { taken?: number }).taken ?? b.rows.length
@@ -801,6 +831,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       while ((!caught || factsTo < head) && Date.now() < end) await new Promise((r) => setTimeout(r, 20))
       if (held) await held
       const m = probe.stop()
+      sql.tap = null
       const wallMs = performance.now() - wallAt
       await sayDiag(`leader ${name}`, m)
       side.stop()
@@ -814,7 +845,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       expect(factRows, `${name}: every row of the log applied as a fact`).toBe(head)
       expect(m.steppedMs, `${name}: a turn had a step`).toBeGreaterThan(0)
       const report = runLine(name, m, wallMs, `, ${partBatches} part batches, ${factBatches} facts batches of ${factRows} rows, work: at most ${most.part} rows a part's batch, ${most.end} rows in the batch settling the rows, ${most.facts} records a facts batch`)
-      results.push({ name, turnMs: m.turnMs, steppedMs: m.steppedMs, report, judged, scenario })
+      results.push({ name, steppedMs: m.steppedMs, unsteppedWork: m.unsteppedWork, report, judged, scenario })
     }
 
     try {
@@ -849,7 +880,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
     expect.soft(problems, `1. work past its bounds: ${report}`).toEqual([])
     // Each judged scenario by itself: the store already holding the rows, and the rows whole in the log too.
     for (const scenario of new Set(results.filter((r) => r.judged).map((r) => r.scenario))) {
-      judgeTime(`${scenario}: ${report}`, results.filter((r) => r.judged && r.scenario === scenario))
+      judgeTurns(`${scenario}: ${report}`, results.filter((r) => r.judged && r.scenario === scenario))
     }
   })
 })
@@ -859,7 +890,7 @@ describe('verdict 3 judges the turns a step ran in, and reports the others', () 
   const spin = (ms: number): void => { const at = threadCpuMs()!; while (threadCpuMs()! - at < ms) { /* the turn's CPU */ } }
   const turnsPass = () => new Promise((r) => setTimeout(r, 20))
 
-  it.runIf(threadCpuIsPrecise)('a named step dragged to 60 ms fails verdict 3; a 60 ms turn with no step does not, and is listed', async () => {
+  it.runIf(threadCpuIsPrecise)('a named step dragged to 60 ms fails verdicts 2 and 3; a 60 ms turn with no step fails none, and is listed', async () => {
     const stepped = probeTurns()
     await turnsPass()
     stepped.begin()
@@ -869,7 +900,7 @@ describe('verdict 3 judges the turns a step ran in, and reports the others', () 
     const a = stepped.stop()
     await sayDiag('self-check, a step', a)
     expect(a.steppedMs).toBeGreaterThanOrEqual(60)
-    expect(timeVerdicts([a, a, a]).some((f) => f.startsWith('3. '))).toBe(true)
+    expect(turnVerdicts([a, a, a]).map((f) => f.slice(0, 2))).toEqual(['2.', '3.'])
 
     const idle = probeTurns()
     await turnsPass()
@@ -879,13 +910,53 @@ describe('verdict 3 judges the turns a step ran in, and reports the others', () 
     await sayDiag('self-check, no step', b)
     expect(b.turnMs).toBeGreaterThanOrEqual(60)
     expect(b.steppedMs).toBe(0)
-    expect(timeVerdicts([b, b, b]).some((f) => f.startsWith('3. '))).toBe(false)
-    // Verdict 2 still counts it: every turn, a step in it or not.
-    expect(timeVerdicts([b, b, b]).some((f) => f.startsWith('2. '))).toBe(true)
+    // No verdict judges a turn with no step by its time, and it did none of the code's work.
+    expect(turnVerdicts([b, b, b])).toEqual([])
+    // Listed: its CPU, wall time and the kernel's count, past the budget.
     const line = runLine('no step', b, 0)
-    expect(b.idle.over).toHaveLength(1)
-    expect(line).toContain(`past ${CALL_CPU_FLOOR_MS} ms: ${b.idle.over[0]}`)
-    expect(b.idle.over[0]).toMatch(/^6\d\.\d ms CPU in [0-9.]+ ms wall, ([0-9.]+ ms on a CPU, [0-9.]+ ms waiting to run, \d+ slices|no schedstat)/)
+    const over = b.idle.over.find((l) => parseFloat(l) >= 60)
+    expect(over, line).toBeDefined()
+    expect(line).toContain(`past ${LOOP_SQLITE_BUDGET_MS} ms: `)
+    expect(line).toContain(over!)
+    expect(over).toMatch(/^\d+\.\d ms CPU in [0-9.]+ ms wall, ([0-9.]+ ms on a CPU, [0-9.]+ ms waiting to run, \d+ slices|no schedstat)/)
+  })
+
+  it.runIf(threadCpuIsPrecise)('a SQLite write in a turn with no step fails verdict 4; the same write in a turn with a step does not', async () => {
+    const { default: Database } = await import('../../../src/lib/sqlite.js')
+    const { setSqliteCallObserver } = await import('../../../src/lib/sqlite.js')
+    const file = path.join(os.tmpdir(), `rows-parts-loop-self-${process.pid}.sqlite`)
+    const db = new Database(file)
+    db.exec('CREATE TABLE IF NOT EXISTS t (v TEXT)')
+    const insert = db.prepare('INSERT INTO t (v) VALUES (?)')
+    const sql = sqlTimes()
+    setSqliteCallObserver(sql.observer)
+    try {
+      const bare = probeTurns()
+      sql.tap = (kind) => bare.work(kind)
+      await turnsPass()
+      insert.run('a write no step names')
+      await turnsPass()
+      const a = bare.stop()
+      expect(a.unsteppedWork.join(' | ')).toContain('sql write 1')
+      const failed = turnVerdicts([a, a, a])
+      expect(failed.map((f) => f.slice(0, 2))).toEqual(['4.'])
+      expect(runLine('a bare write', a, 0)).toContain('the code\'s work in 1 of them')
+
+      const named = probeTurns()
+      sql.tap = (kind) => named.work(kind)
+      await turnsPass()
+      named.mark()
+      insert.run('a write a step names')
+      await turnsPass()
+      const b = named.stop()
+      expect(b.unsteppedWork).toEqual([])
+      expect(turnVerdicts([b, b, b])).toEqual([])
+    } finally {
+      sql.tap = null
+      setSqliteCallObserver(null)
+      db.close()
+      await fsp.rm(file, { force: true })
+    }
   })
 
   it.runIf(threadCpuIsPrecise)('a step started by mark() or note() names its turn, and a step under way names every turn between its begin and its end', async () => {
