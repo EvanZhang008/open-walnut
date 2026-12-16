@@ -12,7 +12,7 @@ import WebSocket from 'ws'
 import {
   DaemonConnection, clearDaemonFailureCache, getDaemonConnection, setPooledConnectionForTest,
 } from '../../src/providers/daemon-connection.js'
-import { linkFailureKind, markLinkFailure } from '../../src/providers/link-failure.js'
+import { linkFailureKind, linkWasSilent, markLinkFailure, markLinkSilent } from '../../src/providers/link-failure.js'
 
 const TARGET = { hostname: 'devbox.example.com', user: 'alice' }
 
@@ -39,6 +39,18 @@ describe('the tag', () => {
       expect(markLinkFailure(v, 'lost')).toBe(v)
       expect(linkFailureKind(v)).toBeNull()
     }
+  })
+})
+
+describe('the quiet-link mark', () => {
+  it('says silent only for a no-answer failure that carries it; invisible on the error', () => {
+    const err = markLinkSilent(markLinkFailure(new Error('daemon command timeout: x (50ms)'), 'no-answer'))
+    expect(linkWasSilent(err)).toBe(true)
+    expect(Object.keys(err)).toEqual([])
+    expect(linkWasSilent(markLinkFailure(new Error('t'), 'no-answer'))).toBe(false)
+    for (const kind of ['lost', 'no-link'] as const) expect(linkWasSilent(markLinkSilent(markLinkFailure(new Error('k'), kind)))).toBe(false)
+    expect(linkWasSilent(markLinkSilent(new Error('the work\'s own')))).toBe(false)
+    for (const v of [null, undefined, 'text', 42]) expect(linkWasSilent(markLinkSilent(v))).toBe(false)
   })
 })
 
@@ -87,6 +99,35 @@ describe('the pool tags every link failure where it raises it', () => {
     expect(err.message).toMatch(/^daemon command timeout: fs\.ls \(50ms\)/)
     expect(linkFailureKind(err)).toBe('no-answer')
   })
+
+  it('a deadline that passes with nothing at all from the host is a quiet link (2026-12-16 hotspot: server.configure)', async () => {
+    vi.useFakeTimers()
+    conn = upWithSilentSocket()
+    const pending = conn.send('server.configure', { home: '/h', spec: null }, 50).catch((e) => e)
+    await vi.advanceTimersByTimeAsync(60)
+    const err = await pending
+    expect(linkFailureKind(err)).toBe('no-answer')
+    expect(linkWasSilent(err)).toBe(true)
+  })
+
+  for (const [what, hear] of [
+    ['a pong', (c: Record<string, unknown>) => { c.lastPongAt = Date.now() }],
+    ['another frame', (c: Record<string, unknown>) => { c._lastFrameAt = Date.now() }],
+    ['bytes on a socket', (c: Record<string, unknown>) => { c._heardBytes = (c._heardBytes as number) + 512 }],
+    ['bytes on its own bulk connection', (c: Record<string, unknown>) => { c._ownBulkHeardBytes = (c._ownBulkHeardBytes as number) + 512 }],
+  ] as const) {
+    it(`a deadline that passes after ${what} came from the host is the host not answering this command, not a quiet link`, async () => {
+      vi.useFakeTimers()
+      conn = upWithSilentSocket()
+      const pending = conn.send('server.configure', { home: '/h', spec: null }, 50).catch((e) => e)
+      await vi.advanceTimersByTimeAsync(20)
+      hear(conn as unknown as Record<string, unknown>)
+      await vi.advanceTimersByTimeAsync(40)
+      const err = await pending
+      expect(linkFailureKind(err)).toBe('no-answer')
+      expect(linkWasSilent(err)).toBe(false)
+    })
+  }
 
   it('a command whose socket closes before its answer is lost (the daemon answers on that socket only)', async () => {
     conn = upWithSilentSocket()

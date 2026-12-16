@@ -26,7 +26,7 @@ import { hostServerHealthItem, hostServerHealthTitle } from '../../src/core/host
 import { buildFleetHost, withPlacement, SERVER_PHASE_WORDS, type FleetInputs } from '../../src/core/hosts/fleet-model.js'
 import { placesFor } from '../../src/core/leader/switch/setup-plan.js'
 import { fakeHost as makeFakeHost, type FakeHost } from '../helpers/host-server-fake-host.js'
-import { LINK_FAILURE_KINDS, markLinkFailure, type LinkFailureKind } from '../../src/providers/link-failure.js'
+import { LINK_FAILURE_KINDS, markLinkFailure, markLinkSilent, type LinkFailureKind } from '../../src/providers/link-failure.js'
 
 /** Words that say the server is not there: only the host's own word earns them. */
 const SAYS_DOWN = /not running|did not start|stopped on an error|has stopped|is down\b|isn't running/i
@@ -167,6 +167,35 @@ describe('every producer of the view\'s error, given a link failure, says no ans
       }
       m.stop()
     })
+  }
+
+  // Ratchet: a setup's link failure reaches Walnut Health only when the host was heard and still did
+  // not answer. A quiet link (not a byte from it all the while) is the link's own check and alarm to
+  // judge (2026-12-16: on a phone hotspot every host's link stalled, and each stalled configure raised
+  // a Health error on top). Walks every kind, so a new one must be placed here.
+  for (const kind of LINK_FAILURE_KINDS) {
+    for (const quiet of [false, true]) {
+      const tells = kind === 'no-answer' && !quiet
+      it(`a configure that failed with ${kind}${quiet ? ' on a link that heard nothing' : ''}: Walnut Health ${tells ? 'is told' : 'is not told'}; the view still says no answer`, async () => {
+        const failed: string[] = []
+        const h = makeFakeHost({ followerPort: () => followerPort })
+        const send = h.send.bind(h)
+        h.send = async (cmd, params, ms) => {
+          if (cmd === 'server.configure') { const e = linkError(kind, cmd); throw quiet ? markLinkSilent(e) : e }
+          return send(cmd, params, ms)
+        }
+        const m = createHostServerManager(deps({ health: { failed: (k) => { failed.push(k) }, settled: () => {} } }))
+        await m.connected(h)
+        const v = m.view('devbox')
+        expect(v.phase).toBe('error')
+        expect(v.unanswered).toBe(kind)
+        expect(v.message).not.toMatch(SAYS_DOWN)
+        expect(failed).toEqual(tells ? ['devbox'] : [])
+        // A quiet link that stays up is tried again by itself: only the Health item is left out.
+        if (kind === 'no-answer') expect(v.retryAt).toBeDefined()
+        m.stop()
+      })
+    }
   }
 
   it('a new process whose status reads all went unanswered for two windows: the link\'s failure, not "stopped"', async () => {

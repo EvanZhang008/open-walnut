@@ -187,7 +187,7 @@ import { FLAP_WINDOW_MS } from '../core/hosts/host-problem.js'
 // Leaf (no runtime imports): the cloud box alias and the companion's last answer.
 import { CLOUD_BOX_HOST_ALIAS, CLOUD_BOX_HOST_LABEL, CLOUD_BOX_OTHER_MAC_SENTENCE, TUNNEL_REFUSAL_HEADER, getCloudBoxState } from '../core/hosts/cloud-box-host.js'
 import { creditCurrentRead } from '../core/hosts/read-progress.js'
-import { linkFailureFields, linkFailureKind, markLinkFailure } from './link-failure.js'
+import { linkFailureFields, linkFailureKind, markLinkFailure, markLinkSilent } from './link-failure.js'
 import { DoorOnlyHostError } from '../core/hosts/host-transports.js'
 import { countLinkLost, judgeHeldLoss, type HeldLinkLoss } from './link-lost-metric.js'
 import { SocketBacklogs } from './link-backlog.js'
@@ -1950,6 +1950,8 @@ export class DaemonConnection {
   get connected(): boolean { return this._connected }
   /** When the daemon last sent a frame or a pong (ms epoch, 0 before any): core/link/daemon-connection-link.ts heard(). */
   lastHeardAt(): number { return Math.max(this._lastFrameAt, this.lastPongAt) }
+  /** Changes whenever anything comes from the host: a byte on any of this link's sockets, a frame or a pong. */
+  private heardFromHostMark(): string { return `${this._heardBytes + this._ownBulkHeardBytes}:${this.lastHeardAt()}` }
   private _lastFrameAt = 0
   /** When a byte last came on the main socket (a frame still arriving); the bulk socket's never count here. */
   private _lastMainByteAt = 0
@@ -4176,6 +4178,9 @@ export class DaemonConnection {
     // A chunked upload's clock starts when its first chunk is written (below): time in line for its
     // turn and at the gate is the gate's to bound, chunk by chunk (PacedGateWaitError), as a whole frame's was.
     let startedAt = Date.now()
+    // What the link had heard from the host when this went out: a deadline that passes with not a
+    // byte, frame or pong since is the link gone quiet, not this command unanswered (markLinkSilent).
+    const heardAtSend = this.heardFromHostMark()
     const sentOn = bulkSocket ?? this.ws
     // A bulk command's own progress: bytes on the socket it rides. The main
     // socket also carries events and pongs, which say nothing about this reply.
@@ -4274,7 +4279,8 @@ export class DaemonConnection {
           })
           try { bulkSocket.terminate() } catch {}
         }
-        reject(commandTimeout(cmd, timeoutMs, traceId))
+        const late = commandTimeout(cmd, timeoutMs, traceId)
+        reject(this.heardFromHostMark() === heardAtSend ? markLinkSilent(late) : late)
       }
       const timer = chunkBytes !== null ? undefined : setTimeout(onTimeout, timeoutMs)
 

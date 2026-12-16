@@ -54,7 +54,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { log } from '../../logging/index.js'
-import { linkFailureFields, markLinkFailure } from '../../providers/link-failure.js'
+import { linkFailureFields, linkWasSilent, markLinkFailure } from '../../providers/link-failure.js'
 import { execNeedsBunBeBun } from '../../lib/runtime.js'
 import type { HostServerStatus } from '../../providers/host-server-core.js'
 import { getExposeProvider } from '../expose/registry.js'
@@ -143,7 +143,7 @@ export function createHostServerManager(deps: ManagerDeps) {
   /** A host row that is another name of a daemon kept under another name: that keeper (followerFact reads its follower). */
   const keeperOf = new Map<string, string>()
   /** The host's setup failed in this pass: why, and whether it tries again by itself (Walnut Health is told once per pass). */
-  const failedNow = new Map<string, { message: string; triesAgain: boolean; unanswered?: Unanswered }>()
+  const failedNow = new Map<string, { message: string; triesAgain: boolean; unanswered?: Unanswered; linkSilent?: boolean }>()
   /** Hosts whose last first-report wait ran out with its status reads unanswered: the link's failure, not the new process's. */
   const missedSlowLink = new Set<string>()
   /** A first-report wait that ran out, as the error a reconcile throws (tagged no-answer when its reads got none). */
@@ -1138,7 +1138,11 @@ export function createHostServerManager(deps: ManagerDeps) {
           : { phase: 'waiting-for-host', message: 'The host is not connected right now.' })
         return
       }
-      failedNow.set(hostKey, { message, triesAgain: !(err instanceof UntilRetry), ...(linkDown ? { unanswered: linkDown } : {}) })
+      // No answer, and not a byte from the host all the while: the link went quiet (link-failure.ts
+      // markLinkSilent). The view and the retry ladder stay; Walnut Health is not told, as the
+      // link's own liveness check and alarm judge a quiet link.
+      const linkSilent = linkDown === 'no-answer' && linkWasSilent(err)
+      failedNow.set(hostKey, { message, triesAgain: !(err instanceof UntilRetry), ...(linkDown ? { unanswered: linkDown } : {}), ...(linkSilent ? { linkSilent } : {}) })
       // The host's one service is this Walnut's follower (2026-11-24: a first report a lossy link
       // delayed past a minute took it down, and the host came back as two programs for good): a
       // failure leaves it running, never reads as "no follower there", and is only checked again.
@@ -1174,7 +1178,7 @@ export function createHostServerManager(deps: ManagerDeps) {
       if (service) startPoll(hostKey)
       const said = linkDown ? unansweredMessage(linkDown, { during: 'setup', detail: message }) : message
       const later = retryingLater(hostKey, refused ? 'login' : 'failed', service ? `${said.replace(/\.$/, '')}; the Walnut server on the host is left running` : said, { stopAtEnd: byDefault })
-      failedNow.set(hostKey, { message: said, triesAgain: later.at !== undefined, ...(linkDown ? { unanswered: linkDown } : {}) })
+      failedNow.set(hostKey, { message: said, triesAgain: later.at !== undefined, ...(linkDown ? { unanswered: linkDown } : {}), ...(linkSilent ? { linkSilent } : {}) })
       set(hostKey, { phase: 'error', message: later.message, retryAt: later.at, ...(linkDown ? { unanswered: linkDown } : {}) })
     }
   }
@@ -1471,7 +1475,8 @@ export function createHostServerManager(deps: ManagerDeps) {
         // settled. A refused login is the person's sign-in, which the host's own problem line carries.
         const failed = failedNow.get(hostKey)
         failedNow.delete(hostKey)
-        if (phase === 'error' && failed && tryLater.pending(hostKey) !== 'login') deps.health?.failed(hostKey, failed.message, failed.triesAgain, failed.unanswered)
+        if (phase === 'error' && failed?.linkSilent) log.session.info('host server: setup met a quiet link; Walnut Health is not told (the link\'s own check judges it)', { host: hostKey })
+        else if (phase === 'error' && failed && tryLater.pending(hostKey) !== 'login') deps.health?.failed(hostKey, failed.message, failed.triesAgain, failed.unanswered)
         else if (phase === 'running' || phase === 'off' || phase === 'not-eligible') deps.health?.settled(hostKey)
         // This Walnut's follower there is known now: the host's mode may be due a switch (one-service-mode.ts).
         // Its other names read this host's follower (followerFact): they are told too.

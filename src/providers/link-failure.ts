@@ -63,3 +63,27 @@ export function linkFailureFields(err: unknown): { error: string; linkDown?: Lin
   const kind = linkFailureKind(err)
   return kind ? { error, linkDown: kind } : { error }
 }
+
+const SILENT = Symbol.for('open-walnut.link-silent')
+
+/**
+ * Tag a `no-answer` failure (in place, invisibly) whose whole wait heard nothing at all from the
+ * host: no reply, no other frame, no pong, not a byte on any of the link's sockets. That is the
+ * link going quiet, not the host being slow to this one command, and the link's own liveness
+ * check and its "Host link keeps dropping" alarm (link-lost-metric.ts) judge it. 2026-12-16: on a
+ * phone hotspot every host's link stalled for minutes; each stalled `server.configure` raised its
+ * own Walnut Health error on top of the link's, and the Health alarm rang for a network outage.
+ */
+export function markLinkSilent<E>(err: E): E {
+  if (!err || typeof err !== 'object') return err
+  try {
+    Object.defineProperty(err, SILENT, { value: true, enumerable: false })
+  } catch { /* a frozen error stays unmarked: read as a host that did not answer */ }
+  return err
+}
+
+/** Whether `err` is a `no-answer` failure whose link heard nothing from the host during the whole wait. */
+export function linkWasSilent(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  return linkFailureKind(err) === 'no-answer' && (err as Record<symbol, unknown>)[SILENT] === true
+}
