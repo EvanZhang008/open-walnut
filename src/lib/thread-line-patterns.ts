@@ -71,6 +71,17 @@ export const LIST_ID_SO_FAR = /^\s{0,3}(?:[0-9]+|(?:(?:[-*+]|[0-9]+[.)])(?:\s+|$
 export const TITLE_ITEM_SO_FAR = /^\s{0,3}(?:[-*+]|[0-9]+[.)])\s+(?:\*\*)?(?:[^\n\u3002\uff01\uff1f\uff1b\uff0c!?;,.]|\.(?!\s)){0,61}$/u;
 /** A line that is only an opening or closing tag of Walnut's (a wrapper), never a self-closing one. */
 export const WALNUT_WRAPPER_LINE = /^\s{0,3}<\/?walnut-[a-z0-9-]+(?![A-Za-z0-9_])[^>]*[^/>]?>\s*$/iu;
+/**
+ * Walnut's paired tags a client reads back from the reply's text as it is served: never a wrapper to
+ * take out (2026-12-16: with every wrapper pair dropped, `<walnut-ask-answer>` left the served text and
+ * an Ask here card waited for its answer forever). web/src/utils/ask-answer.ts reads walnut-ask-answer;
+ * the board reads walnut-choice (src/lib/board-summary-text.ts) and walnut-task (board-items.frame.js).
+ * A new tag a client reads joins here (tests/core/client-read-tags-guard.test.ts).
+ */
+export const CLIENT_READ_TAGS = ['walnut-ask-answer', 'walnut-choice', 'walnut-task'] as const;
+const CLIENT_READ_LINE = new RegExp(`^\\s{0,3}<\\/?(?:${CLIENT_READ_TAGS.join('|')})(?![A-Za-z0-9_-])`, 'iu');
+/** A tag line of one of the CLIENT_READ_TAGS (opening or closing). */
+export const isClientReadTagLine = (line: string): boolean => CLIENT_READ_LINE.test(line);
 export const SELF_CLOSING = /\/>\s*$/u;
 /**
  * A line that is only an opening or closing tag a session made up, its name with a hyphen as a custom

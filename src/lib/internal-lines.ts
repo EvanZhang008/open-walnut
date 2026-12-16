@@ -31,7 +31,7 @@ import { ABOUT_TAG_NAME } from '../core/org/message-about.js';
 import { stripCardTags } from './card-tag.js';
 import { ENDS_WITH_COLON, EVIDENCE, EVIDENCE_TAIL, ID_FIRST, ID_SO_FAR_END, LEAD_IN, RULE_LINE, TABLE_OR_QUOTE, THREAD_AFTER_ID,
   THREAD_HEADING, THREAD_ID, THREAD_ID_SO_FAR, THREAD_STATE, THREAD_TAG_LINE, TITLE_FIRST, TITLE_ID_CLOSE, TITLE_ITEM_SO_FAR, WALNUT_TAG_LINE,
-  WALNUT_WRAPPER_LINE, SELF_CLOSING, MADE_UP_WRAPPER_LINE, isWrapperOpen, TAG_START_SO_FAR, wrapperPairs } from './thread-line-patterns.js';
+  WALNUT_WRAPPER_LINE, SELF_CLOSING, MADE_UP_WRAPPER_LINE, isWrapperOpen, TAG_START_SO_FAR, wrapperPairs, isClientReadTagLine } from './thread-line-patterns.js';
 import { hideListLines, isThreadListLine, listLineSoFar, type ListView } from './thread-list-lines.js';
 import { hiddenLinesOf } from './reply-parts.js';
 
@@ -86,8 +86,8 @@ const tagComing = (line: string) => {
   return TAG_SO_FAR.test(line) && !HELD_ELSEWHERE.some((h) => h.startsWith(t))
     && !(t.length >= 2 && (ABOUT_START.startsWith(t) || t.startsWith(ABOUT_START)));
 };
-/** A wrapper tag line of Walnut's (opening or closing, never self-closing). */
-const isWrapper = (line: string) => WALNUT_WRAPPER_LINE.test(line) && !SELF_CLOSING.test(line);
+/** A wrapper tag line of Walnut's (opening or closing, never self-closing), never a tag a client reads back (CLIENT_READ_TAGS). */
+const isWrapper = (line: string) => WALNUT_WRAPPER_LINE.test(line) && !SELF_CLOSING.test(line) && !isClientReadTagLine(line);
 /** A wrapper tag line a session made up (`<thread-status>`, MADE_UP_WRAPPER_LINE), never self-closing. */
 const isMadeUpWrapper = (line: string) => MADE_UP_WRAPPER_LINE.test(line) && !SELF_CLOSING.test(line);
 /** While a reply streams in, a text that may end with a thread heading (THREAD_HEADING; its lines still to come). */
