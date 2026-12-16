@@ -44,15 +44,20 @@ describe('only the session\'s own word joins his message\'s thread', () => {
   // Every merge or move written as Walnut's own writer ('agent', WALNUT_WRITER), read from the source:
   // each is listed with the word it rests on. A new one fails here until it is listed with its reason
   // (2026-12-16 review: the class is "Walnut merges his thread with no word of the node's", not one function).
-  const WALNUT_MERGES: Record<string, { calls: number; why: string }> = {
-    'src/core/org/thread-audit-merge.ts': { calls: 4, why: 'threads_auto_merge: a pair the thread check read as one matter twice, his questions answered, never a decision (one call is a pure trial)' },
-    'src/core/org/thread-one-reply.ts': { calls: 1, why: 'the node\'s own reply says one answer for several cards: they become the one card it answered' },
-    'src/core/org/thread-answered-check.ts': { calls: 1, why: 'the node\'s own answer covers several of his messages: one thread under that answer' },
-    'src/core/org/thread-join-check.ts': { calls: 1, why: 'moveRemark: a remark of his that asks nothing, joined by timing, moves to the thread the remark judge reads it as about; never a question' },
+  // `apart`: how each keeps off what the node kept apart (review 2026-12-16: two of them merged with no look
+  // at the node's `apart`). `before`: the check stands right before every such call in the file; else
+  // `in` (default the file itself) holds it. Null only with the reason no thread of his is merged.
+  type ApartCheck = { check: RegExp; before?: true; in?: string } | { none: string }
+  const WALNUT_MERGES: Record<string, { calls: number; why: string; apart: ApartCheck }> = {
+    'src/core/org/thread-audit-merge.ts': { calls: 4, why: 'threads_auto_merge: a pair the thread check read as one matter twice, his questions answered, never a decision (one call is a pure trial)', apart: { check: /if \(keptApartPair\(a\.thread, b\.thread\)\) return;/, in: 'src/core/org/thread-audit-rules.ts' } },
+    'src/core/org/thread-one-reply.ts': { calls: 1, why: 'the node\'s own reply says one answer for several cards: they become the one card it answered', apart: { check: /walnutMayMerge\(/, before: true } },
+    'src/core/org/thread-answered-check.ts': { calls: 1, why: 'the node\'s own answer covers several of his messages: one thread under that answer', apart: { check: /walnutMayMerge\(/, before: true } },
+    'src/core/org/thread-join-check.ts': { calls: 1, why: 'moveRemark: a remark of his that asks nothing, joined by timing, moves to the thread the remark judge reads it as about; never a question', apart: { none: 'moves one remark a timing join put there, never a thread: no thread\'s apart is crossed' } },
   }
   it('every merge or move Walnut writes as its own writer is listed with the word it rests on', () => {
     const CALL = /\b(mergeThreads?|joinFollowUp|mergeAcrossTree|moveThread|splitMessageInto)\s*\(/g
     const found: Record<string, number> = {}
+    const unchecked: string[] = []
     for (const f of files(SRC)) {
       const text = fs.readFileSync(f, 'utf8')
       for (const m of text.matchAll(CALL)) {
@@ -64,10 +69,19 @@ describe('only the session\'s own word joins his message\'s thread', () => {
           else if (text[end] === ')' && --depth === 0) break
         }
         const args = text.slice(m.index! + m[0].length, end)
-        if (/'agent'|WALNUT_WRITER/.test(args)) found[rel(f)] = (found[rel(f)] ?? 0) + 1
+        if (!/'agent'|WALNUT_WRITER/.test(args)) continue
+        found[rel(f)] = (found[rel(f)] ?? 0) + 1
+        // The apart check right before the call (its own loop step), when the entry says so.
+        const a = WALNUT_MERGES[rel(f)]?.apart
+        if (a && 'check' in a && a.before && !a.check.test(text.slice(Math.max(0, m.index! - 200), m.index!))) unchecked.push(`${rel(f)}@${m.index}`)
       }
     }
     expect(found).toEqual(Object.fromEntries(Object.entries(WALNUT_MERGES).map(([f, v]) => [f, v.calls])))
+    expect(unchecked, 'a Walnut merge with no walnutMayMerge check right before it').toEqual([])
+    for (const [f, { apart }] of Object.entries(WALNUT_MERGES)) {
+      if ('none' in apart) { expect(apart.none.length, f).toBeGreaterThan(20); continue }
+      expect(fs.readFileSync(path.join(ROOT, apart.in ?? f), 'utf8'), `${f}: its apart check`).toMatch(apart.check)
+    }
   })
 
   // 2026-12-16: the turn-end judge's clear SAME merged his new question into another open thread on

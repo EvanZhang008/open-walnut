@@ -23,11 +23,14 @@
  * review 2026-11-26). A thread that holds a letter, a choice or the task's ask is left alone, and so
  * is one a split took out of another thread (review 2026-11-27: the merge would undo his split). The
  * oldest question's thread keeps; it still reads answered and is titled by every question it holds.
+ * Never what the node kept apart (walnutMayMerge; review 2026-12-16: this merge, and the answered
+ * check's, joined threads of his as Walnut with no look at the node's `apart`).
  */
 import { eachQuestionFilingNow, ownQuestionOf } from './thread-question.js';
 import { mergeThreads, ThreadError, THREAD_TITLE_MAX, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { heldOpen } from './thread-answer-facts.js';
 import { seenFrom } from './thread-view.js';
+import { keptApartPair } from './thread-one-matter.js';
 
 const TITLE_JOIN = ' \u00b7 ';
 
@@ -61,6 +64,18 @@ export function titledForAll(file: ThreadsFile, all: ReadonlyArray<Pick<OrgThrea
       return { ...rest, title, ...(nodeWroteAll ? { titled: true } : {}) };
     }),
   };
+}
+
+/**
+ * Whether Walnut, as its own writer, may merge `from` into `into`: never a pair the node kept apart
+ * (either side's `apart.from` names the other), and never a thread on either side carrying an `apart`
+ * the node or he wrote (a word that it is a subject of its own; the thread check's own `different`,
+ * by 'agent', holds only for its pair). Every Walnut merge of his threads asks it
+ * (tests/core/org/thread-followup-joins-doors-guard.test.ts). Pure.
+ */
+export function walnutMayMerge(from: Pick<OrgThread, 'id' | 'apart'>, into: Pick<OrgThread, 'id' | 'apart'>): boolean {
+  if (keptApartPair(from, into)) return false;
+  return ![from, into].some((t) => !!t.apart && t.apart.by !== 'agent');
 }
 
 interface SaysReply { thread: OrgThread; question: ThreadMessage; key: string }
@@ -113,6 +128,7 @@ export function mergeOneReply(file: ThreadsFile, at: string, since?: ThreadsFile
     const [into, ...rest] = [...g].sort((a, b) => a.question.at.localeCompare(b.question.at));
     const from: SaysReply[] = [];
     for (const s of rest) {
+      if (!walnutMayMerge(s.thread, into.thread)) continue;
       try {
         next = mergeThreads(next, s.thread.id, into.thread.id, 'agent', at).file;
         from.push(s);

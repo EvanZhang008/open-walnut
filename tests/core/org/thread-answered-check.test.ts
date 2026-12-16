@@ -389,6 +389,23 @@ describe('the write', () => {
     expect(cardView(t).summary.text).not.toBe('No answer yet')
   })
 
+  it('never merges what the node kept apart: a pair either side names, or a thread carrying the node\'s own apart', () => {
+    // Review 2026-12-16: this merge joined threads of his as Walnut with no look at the node's apart.
+    const both = `${REAL} The bike ride to the north fence takes about forty minutes.`
+    const w = working()
+    const b = ask(w.f, Q_BIKE, 5)
+    const withApart = (f: ThreadsFile, id: string, by: 'agent' | `task:${string}`, from: string[]): ThreadsFile =>
+      ({ ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, apart: { reason: 'the ride, not the train', at: at(6), by, from } } : t)) })
+    for (const f of [withApart(b.file, b.thread.id, 'agent', [w.thread]), withApart(b.file, b.thread.id, `task:${NODE}`, ['th-elsewhere']), withApart(b.file, w.thread, `task:${NODE}`, [])]) {
+      const r = markAnsweredGroup(f, [w.thread, b.thread.id], reply(both, 20), at(21), at(19))
+      expect(r.out).toEqual({ marked: w.thread, merged: [], left: [b.thread.id] })
+      expect(r.file.threads.filter((t) => !t.mergedInto).map((t) => t.id).sort()).toEqual([w.thread, b.thread.id].sort())
+    }
+    // The thread check's own apart about a third thread does not hold this pair apart: merged.
+    const r = markAnsweredGroup(withApart(b.file, b.thread.id, 'agent', ['th-elsewhere']), [w.thread, b.thread.id], reply(both, 20), at(21), at(19))
+    expect(r.out.merged).toEqual([b.thread.id])
+  })
+
   it('the one thread is titled by every question it holds, and stays for the node to title unless it wrote them all', () => {
     const both = `${REAL} The bike ride to the north fence takes about forty minutes.`
     const merge = (f: ThreadsFile, ids: string[]) => markAnsweredGroup(f, ids, reply(both, 20), at(21), at(19)).file.threads[0]

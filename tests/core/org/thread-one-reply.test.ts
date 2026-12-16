@@ -76,6 +76,20 @@ describe('two questions one reply answered become one thread', () => {
     expect(listed(one.file).sort()).toEqual([s.paint, s.hinge].sort())
   })
 
+  it('never merges what the node kept apart: a pair either side names, or a thread carrying the node\'s own apart', () => {
+    // Review 2026-12-16: this merge joined threads of his as Walnut with no look at the node's apart.
+    const s = three()
+    const both = answers(s, lines(s))
+    const apart = (by: 'agent' | typeof BY, from: string[]) => ({ apart: { reason: 'the hinge, not the paint', at: at(104), by, from } })
+    for (const f of [patched(both, s.order, apart('agent', [s.hinge])), patched(both, s.hinge, apart('agent', [s.order])), patched(both, s.order, apart(BY, ['th-elsewhere'])), patched(both, s.hinge, apart(BY, []))]) {
+      const one = mergeOneReply(f, at(105), s.f)
+      expect(one.merged).toEqual([])
+      expect(one.file).toBe(f)
+    }
+    // The thread check's own apart about a third thread does not hold this pair apart: merged.
+    expect(mergeOneReply(patched(both, s.order, apart('agent', ['th-elsewhere'])), at(105), s.f).merged).toEqual([{ into: s.hinge, from: [s.order] }])
+  })
+
   it('the answers first, then the lines (the status question\'s lines): merged in the lines\' write', () => {
     const s = three()
     const both = answers(s)

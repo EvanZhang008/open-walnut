@@ -62,7 +62,7 @@ import { withoutWalnutControl } from '../../lib/walnut-control-text.js';
 import { readTurnMarker } from '../../lib/turn-end-marker.js';
 import { quotedEvidence, verdictWord } from './judge-line.js';
 import { inReplyTurn, ownQuestionOf, type ReplyTurn } from './thread-question.js';
-import { titledForAll } from './thread-one-reply.js';
+import { titledForAll, walnutMayMerge } from './thread-one-reply.js';
 import { answerShareable, mergeThreads, movedAway, setAnswers, ThreadError, updateThread, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { seenFrom, snoozedNow } from './thread-view.js';
 import { readsNothing } from './reads-nothing.js';
@@ -387,7 +387,7 @@ export interface AnsweredWrite { marked: string | null; merged: string[]; left: 
  * combine them"): the oldest question's thread keeps, the others merge into it (threads-model.ts
  * mergeThreads, which carries his messages with their answers, tasks, watch and pointers;
  * `questionMoves: false` lets a thread his question opened move, as the question rule would refuse).
- * One that cannot merge (a letter or a choice it holds) is left as it was. A thread this check
+ * One that cannot merge (a letter or a choice it holds, or one the node kept apart: walnutMayMerge) is left as it was. A thread this check
  * answered earlier (`rejudge`) never takes part in a merge (review 2026-11-26: a card he may have read
  * took his fresh question in, under its old title): beside a question still waiting it is left as it
  * was, and alone only its answer is replaced (the oldest of them, when several). Then that thread reads
@@ -412,6 +412,8 @@ export function markAnsweredGroup(file: ThreadsFile, threadIds: readonly string[
   for (const c of group.slice(1)) {
     if (c.thread.id === into.thread.id) continue;
     if (merged.some((x) => x.thread.id === c.thread.id)) { merged.push(c); continue; }
+    // The node kept them apart, or one is a subject of its own in its word: never merged by Walnut, left as it was.
+    if (!walnutMayMerge(c.thread, into.thread)) { left.push(c.thread.id); continue; }
     try {
       next = mergeThreads(next, c.thread.id, into.thread.id, 'agent', at, { questionMoves: false }).file;
       merged.push(c);
