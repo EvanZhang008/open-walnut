@@ -46,6 +46,8 @@ interface Pending {
   streamed?: true
   /** It leads its own group (detached): a kill on the thread's death ends the group, never only its leader. */
   group?: boolean
+  /** Its cell in the shared pid table (pidSlots): the thread writes the pid there the moment it started it. */
+  slot?: number
   /**
    * The caller's async context (AsyncLocalStorage): what the thread answers arrives in a message
    * handler, which would otherwise run every callback and listener in whatever context the handler
@@ -149,6 +151,16 @@ const emitError = (target: EventEmitter, error: Error) => { if (target.listenerC
 /** How often a lost child (see followLost) is checked for its end. */
 export const LOST_POLL_MS = 1000
 
+/** A streamed child or helper the pool ends (its thread died, the pool closed) gets SIGKILL this long after its SIGTERM. */
+export const POOL_KILL_GRACE_MS = 2_000
+
+/**
+ * The shared pid table's size: one cell per call in flight. The thread writes a child's pid into the
+ * call's cell in the same turn it started it, so a death of the thread before its 'spawn' message is
+ * read still names the child (died). A call made while every cell is taken simply has none.
+ */
+const PID_SLOTS = 1024
+
 /** A thread that ends this often within the window is not trusted for a while (SpawnPool.available). */
 export const POOL_DEATHS_TO_TRIP = 3
 export const POOL_DEATH_WINDOW_MS = 60_000
@@ -178,8 +190,11 @@ export interface SpawnPool {
   execFile(file: string, args: string[], options: Record<string, unknown> | undefined, callback?: Callback): PooledChild
   /** A child whose stdio are descriptors (or 'ignore'), detached: resolves started, with its pid. */
   spawnDetached(command: string, args: string[], options: Record<string, unknown>): Promise<PooledChild>
-  /** node's spawn for a short child whose output is read, started on the pool's thread (see the head). */
-  spawn(command: string, args: string[], options: Record<string, unknown> | undefined): PooledChild
+  /**
+   * node's spawn for a short child whose output is read, started on the pool's thread (see the head).
+   * `start.line`: the line it waits its turn in (default: its program's name); lines take turns.
+   */
+  spawn(command: string, args: string[], options: Record<string, unknown> | undefined, start?: { line?: string }): PooledChild
   /** Children still followed. */
   readonly pending: number
   /**
@@ -206,6 +221,8 @@ export interface SpawnPoolOptions {
   onLag?: (info: { lateMs: number; children: number; queued: number; last: { what: string; ms: number; at: number } | null }) => void
   /** @internal How a lost child's end is checked (default: 'proc' on Linux, 'ps' elsewhere); tests pick one. */
   endCheck?: 'proc' | 'ps'
+  /** @internal The breaker's clock (default Date.now); tests drive it. */
+  now?: () => number
   /**
    * The thread keeps this process alive while a call waits (as node's own children do), and lets
    * it end once none does. Off (the daemon runtime's pool): the thread never holds the process.
@@ -219,6 +236,32 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
   /** The thread's recent deaths, and until when it is not trusted (available). */
   let deaths: number[] = []
   let trippedUntil = 0
+  const clock = opts.now ?? Date.now
+  /** The shared pid table (PID_SLOTS cells, 0: not started), and its free cells. Null without SharedArrayBuffer. */
+  const pidSlots = typeof SharedArrayBuffer === 'function' ? new Int32Array(new SharedArrayBuffer(4 * PID_SLOTS)) : null
+  const freeSlots = pidSlots ? Array.from({ length: PID_SLOTS }, (_, i) => PID_SLOTS - 1 - i) : []
+  const takeSlot = (): number | undefined => {
+    const slot = freeSlots.pop()
+    if (slot !== undefined) Atomics.store(pidSlots!, slot, 0)
+    return slot
+  }
+  /** Its cell is free again once this side knows the pid (or the call is over). */
+  const releaseSlot = (p: Pending) => {
+    if (p.slot === undefined) return
+    Atomics.store(pidSlots!, p.slot, 0)
+    freeSlots.push(p.slot)
+    p.slot = undefined
+  }
+  /** The pid the thread wrote for a call it started, else 0. */
+  const pidWritten = (p: Pending): number => (p.slot !== undefined && pidSlots ? Atomics.load(pidSlots, p.slot) : 0)
+  /** SIGTERM now, SIGKILL after POOL_KILL_GRACE_MS (a script that traps TERM ends too). Never a pid <= 1. */
+  const endTarget = (pid: number, group: boolean | undefined) => {
+    if (!(pid > 1)) return
+    const target = group ? -pid : pid
+    try { process.kill(target, 'SIGTERM') } catch { return }
+    const t = setTimeout(() => { try { process.kill(target, 'SIGKILL') } catch { /* gone */ } }, POOL_KILL_GRACE_MS)
+    ;(t as { unref?: () => void }).unref?.()
+  }
   const pending = new Map<number, Pending>()
   const send: Send = (msg) => { worker?.postMessage(msg) }
   const report = (err: unknown) => { try { opts.onError?.(err) } catch { /* the reporter's own */ } }
@@ -305,6 +348,7 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
     void Promise.all(ends).then(() => { try { child.emit('close', code, signal) } catch (err) { report(err) } })
   }
   const settle = (id: number, p: Pending, ended: boolean) => {
+    releaseSlot(p)
     pending.delete(id)
     unrefd.delete(id)
     hold()
@@ -331,7 +375,7 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
       if (!quiet) { followLost(child); emitError(child, error) }
       return
     }
-    if (running && !leftToRun && (child.pid ?? 0) > 1) { try { process.kill(p.group ? -child.pid! : child.pid!, 'SIGTERM') } catch { /* gone */ } }
+    if (running && !leftToRun) endTarget(child.pid!, p.group)
     if (p.failed) { p.failed(error); return }
     emitError(child, error)
     p.callback?.(error, '', '')
@@ -380,11 +424,8 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
         return
       }
       if (!p) return
-      if (m.op === 'spawn') {
-        p.child.pid = m.pid as number
-        p.child.emit('spawn')
-        p.started?.()
-      } else if (m.op === 'done') done(m.id, p, m)
+      if (m.op === 'spawn') heardStart(p, m.pid as number)
+      else if (m.op === 'done') done(m.id, p, m)
       else if (m.op === 'failed') {
         settle(m.id, p, true)
         p.failed?.(errorFrom(m.error as Record<string, unknown>))
@@ -425,14 +466,29 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
     const error = poolError(`the spawn pool's thread ended (${why}); the next call starts a new one`, 'POOL_WORKER_DIED')
     // Told first: a caller that starts again from its error callback meets a reporter that already knows.
     report(error)
-    const at = Date.now()
+    const at = clock()
     deaths = [...deaths.filter((t) => at - t < POOL_DEATH_WINDOW_MS), at]
     if (deaths.length >= POOL_DEATHS_TO_TRIP) {
       deaths = []
       trippedUntil = at + POOL_TRIPPED_MS
       report(poolError(`the spawn pool's thread ended ${POOL_DEATHS_TO_TRIP} times in ${POOL_DEATH_WINDOW_MS / 1000} s; callers start on their own thread for ${POOL_TRIPPED_MS / 60_000} min`, 'POOL_TRIPPED'))
     }
-    for (const [id, p] of [...pending]) inScope(p, () => { try { giveUp(id, p, error) } catch (err) { report(err) } })
+    for (const [id, p] of [...pending]) inScope(p, () => {
+      try {
+        // Started by the thread, its 'spawn' never read: the child runs, and this side knows it.
+        const pid = p.child.pid === undefined ? pidWritten(p) : 0
+        if (pid > 1) heardStart(p, pid)
+        giveUp(id, p, error)
+      } catch (err) { report(err) }
+    })
+  }
+
+  /** The thread started this call's child (pid): told as its 'spawn' would have been. */
+  const heardStart = (p: Pending, pid: number) => {
+    releaseSlot(p)
+    p.child.pid = pid
+    p.child.emit('spawn')
+    p.started?.()
   }
 
   const ensure = () => {
@@ -442,8 +498,11 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
       workerUrl ??= URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'application/javascript' }))
       w = new Worker(workerUrl)
     } catch (err) {
-      // Thrown on to the call; told here, so a caller that then starts on its own thread is not silent.
-      report(poolError(`the spawn pool could not start its thread: ${err instanceof Error ? err.message : String(err)}`, 'POOL_START_FAILED'))
+      // Thrown on to the call; told here (once a trip), so a caller that then starts on its own thread
+      // is not silent; and the pool is not trusted for POOL_TRIPPED_MS, as after deaths.
+      const at = clock()
+      if (at >= trippedUntil) report(poolError(`the spawn pool could not start its thread: ${err instanceof Error ? err.message : String(err)}; callers start on their own thread for ${POOL_TRIPPED_MS / 60_000} min`, 'POOL_START_FAILED'))
+      trippedUntil = at + POOL_TRIPPED_MS
       throw err
     }
     ;(w as unknown as { unref?: () => void }).unref?.()
@@ -454,6 +513,7 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
     w.addEventListener('messageerror', () => report(poolError("a message of the spawn pool's thread could not be read; the call it answered may wait on", 'POOL_MESSAGE_UNREADABLE')))
     w.addEventListener('close', () => died(w, 'it closed'))
     worker = w
+    if (pidSlots) w.postMessage({ op: 'init', pids: pidSlots.buffer })
   }
 
   /** An abort kills the child (with its killSignal) and answers AbortError, as node's does. */
@@ -495,12 +555,13 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
         return child
       }
       ensure()
-      pending.set(id, { child, callback, scope: new AsyncResource('SpawnPoolCall'), unwatch: watchAbort(id, child, options) })
+      const slot = takeSlot()
+      pending.set(id, { child, callback, slot, scope: new AsyncResource('SpawnPoolCall'), unwatch: watchAbort(id, child, options) })
       hold()
-      sendStart(id, { op: 'execFile', id, file, args, options: plainOptions(options), umask: opts.umask, at: Date.now() })
+      sendStart(id, { op: 'execFile', id, file, args, options: plainOptions(options), umask: opts.umask, at: Date.now(), slot })
       return child
     },
-    spawn(command, args, options) {
+    spawn(command, args, options, start) {
       const id = ++nextId
       const child = new PooledChild(send, id)
       // stdio as node reads it: one word for all three, or one entry each ('pipe' when left out).
@@ -540,9 +601,10 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
       }
       ensure()
       child.detached = options?.detached === true
-      pending.set(id, { child, streamed: true, group: child.detached, scope: new AsyncResource('SpawnPoolCall'), unwatch: watchAbort(id, child, options) })
+      const slot = takeSlot()
+      pending.set(id, { child, streamed: true, group: child.detached, slot, scope: new AsyncResource('SpawnPoolCall'), unwatch: watchAbort(id, child, options) })
       hold()
-      sendStart(id, { op: 'spawn', id, command, args, options: { ...plainOptions(options), stdio }, umask: opts.umask, at: Date.now() })
+      sendStart(id, { op: 'spawn', id, command, args, options: { ...plainOptions(options), stdio }, umask: opts.umask, at: Date.now(), slot, ...(start?.line ? { line: start.line } : {}) })
       return child
     },
     spawnDetached(command, args, options) {
@@ -552,13 +614,14 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
       const id = ++nextId
       const child = new PooledChild(send, id)
       return new Promise((resolve, reject) => {
-        pending.set(id, { child, started: () => resolve(child), failed: reject, scope: new AsyncResource('SpawnPoolCall'), unwatch: watchAbort(id, child, options) })
+        const slot = takeSlot()
+        pending.set(id, { child, started: () => resolve(child), failed: reject, slot, scope: new AsyncResource('SpawnPoolCall'), unwatch: watchAbort(id, child, options) })
         hold()
-        send({ op: 'spawnDetached', id, command, args, options: plainOptions(options), umask: opts.umask })
+        send({ op: 'spawnDetached', id, command, args, options: plainOptions(options), umask: opts.umask, slot })
       })
     },
     get pending() { return pending.size },
-    get available() { return Date.now() >= trippedUntil },
+    get available() { return clock() >= trippedUntil },
     close() {
       const w = worker
       worker = null
@@ -566,14 +629,48 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
       // thread started ends with the pool, the ones whose start this side has not heard of yet too.
       const keep = [...unrefd].filter((id) => pending.get(id)?.streamed)
       const error = poolError('the spawn pool closed', 'POOL_CLOSED')
-      for (const [id, p] of [...pending]) inScope(p, () => { try { giveUp(id, p, error, true) } catch { /* the caller's own */ } })
+      // A detached start not heard of yet may be under way on the thread: it is answered by the
+      // thread ('spawn': it runs on, for the next runtime; 'failed': it never ran), never guessed here.
+      const inFlight = new Map<number, Pending>()
+      for (const [id, p] of [...pending]) {
+        if (w && p.failed && p.child.pid === undefined) { inFlight.set(id, p); continue }
+        inScope(p, () => { try { giveUp(id, p, error, true) } catch { /* the caller's own */ } })
+      }
       for (const child of [...lost.keys()]) unfollow(child)
       if (!w) return
       ;(w as unknown as { unref?: () => void }).unref?.()
       held = false
-      // Nothing it says is heard any more (worker is null: died() ignores its close).
-      w.onmessage = null
-      try { w.postMessage({ op: 'retire', keep }) } catch { try { w.terminate() } catch { /* gone */ } }
+      // Nothing else it says is heard any more (worker is null: died() ignores its close).
+      w.onmessage = inFlight.size === 0 ? null : (event: MessageEvent) => {
+        const m = event.data as Record<string, unknown> & { id: number }
+        const p = inFlight.get(m.id)
+        if (!p || (m.op !== 'spawn' && m.op !== 'failed')) return
+        inFlight.delete(m.id)
+        if (inFlight.size === 0) w.onmessage = null
+        inScope(p, () => {
+          try {
+            if (m.op === 'spawn') { heardStart(p, m.pid as number); settle(m.id, p, false); p.child.lost = true }
+            else { settle(m.id, p, true); p.failed!(errorFrom(m.error as Record<string, unknown>)) }
+          } catch (err) { report(err) }
+        })
+      }
+      // A thread that ends before it answered them: its pid table still says which ones it started.
+      if (inFlight.size) w.addEventListener('close', () => {
+        for (const [id, p] of [...inFlight]) {
+          inFlight.delete(id)
+          inScope(p, () => {
+            try {
+              const pid = pidWritten(p)
+              if (pid > 1) { heardStart(p, pid); settle(id, p, false); p.child.lost = true }
+              else { settle(id, p, true); p.failed!(error) }
+            } catch (err) { report(err) }
+          })
+        }
+      })
+      try { w.postMessage({ op: 'retire', keep }) } catch {
+        try { w.terminate() } catch { /* gone */ }
+        for (const [id, p] of inFlight) inScope(p, () => { try { giveUp(id, p, error, true) } catch { /* the caller's own */ } })
+      }
     },
     __terminateWorkerForTest() { worker?.terminate() },
   }

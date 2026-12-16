@@ -26,6 +26,7 @@
  */
 import type * as cp from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import os from 'node:os'
 import { promisify } from 'node:util'
 
 export interface DaemonChildDefaults {
@@ -135,30 +136,58 @@ const isObject = (v: unknown): v is Opts => !!v && typeof v === 'object' && !Arr
  * of CPU 100 to 400 ms of the server's loop a start (2026-12-15, one host: 59,068 starts on the loop
  * in 19 h, 4,339 s; trigger checks and host_exec runs nearly all of it). A caller that passes
  * `offLoop: true` to spawn has it started on the spawn pool's thread instead, when the runtime has a
- * pool (inside a server's process) that is not tripped, and its stdio can go there. What it gets
- * differs from node's ChildProcess in what it must then not rely on:
+ * pool (inside a server's process) that is not tripped, and its stdio can go there (`offLoopLine`
+ * names the line it waits its turn in there). What it gets differs from node's ChildProcess in what
+ * it must then not rely on:
  *   - `pid` is set at 'spawn' (or the start fails: 'error', then 'close' with the negative errno),
- *     never on return; a descriptor in its stdio must stay open until one of the two;
+ *     never on return; a descriptor in its stdio must stay open until one of the two. offLoopStart
+ *     gives the outcome as a promise that always settles;
  *   - `killGroup(signal)` signals the group a detached child leads, also before 'spawn' (a start
  *     still waiting its turn then never runs: it is told as a child that signal ended);
  *   - a detached child with no piped stdio (a run that outlives the runtime) runs on when the pool
  *     closes (no longer followed: the next runtime adopts it) or its thread dies (its end is still
- *     told, 'exit' then 'close'); any other ends with the pool (SIGTERM; its group when detached).
+ *     told, 'exit' then 'close'); a streamed one ends with the pool (SIGTERM, then SIGKILL; its
+ *     group when detached), so a long-lived child the runtime must leave running stays on this thread.
  * Without a pool, or with stdio that cannot cross, it is node's spawn on this thread, as before.
  */
 export interface OffLoopPool {
   execFile(file: string, args: string[], options: Record<string, unknown>, callback?: (error: Error | null, stdout: unknown, stderr: unknown) => void): unknown
-  spawn?(command: string, args: string[], options: Record<string, unknown>): unknown
+  spawn?(command: string, args: string[], options: Record<string, unknown>, start?: { line?: string }): unknown
   spawnDetached?(command: string, args: string[], options: Record<string, unknown>): Promise<unknown>
   /** False while the pool is not trusted (spawn-pool.ts available). */
   readonly available?: boolean
 }
 
-/** spawn's options with the opt-in; node's own spawn never sees `offLoop` through the runtime. */
-export type OffLoopSpawnOptions = cp.SpawnOptions & { offLoop?: true }
+/** spawn's options with the opt-in; node's own spawn never sees these two through the runtime. */
+export type OffLoopSpawnOptions = cp.SpawnOptions & { offLoop?: true; offLoopLine?: string }
+
+/** How an off-loop start went: started (its pid), or not (why; the child never ran). */
+export type OffLoopOutcome = { pid: number } | { error: Error & { code?: unknown } }
 
 /** A child started with `offLoop`: node's ChildProcess, its pid known from 'spawn', and its group's signal. */
 export type OffLoopChild = cp.ChildProcess & { killGroup?: (signal?: NodeJS.Signals) => boolean }
+
+const STARTED = Symbol('offLoopStarted')
+
+/**
+ * The start of a child spawn started off the loop: settles once at its 'spawn' (the pid), its
+ * 'error', or its 'close' (a start called off before it ran), whichever comes first. Null for a
+ * child node's spawn started on this thread (its pid was known on return).
+ */
+export function offLoopStart(child: cp.ChildProcess): Promise<OffLoopOutcome> | null {
+  return (child as unknown as { [STARTED]?: Promise<OffLoopOutcome> })[STARTED] ?? null
+}
+
+/** Marks a child started off the loop with its start's outcome (listened to before any caller can). */
+function withStart<T extends cp.ChildProcess>(child: T): T {
+  const started = new Promise<OffLoopOutcome>((resolve) => {
+    child.once('spawn', () => resolve({ pid: child.pid! }))
+    child.once('error', (error: Error) => resolve({ error }))
+    child.once('close', () => resolve({ error: Object.assign(new Error('the start was called off before it ran'), { code: 'START_CALLED_OFF' }) }))
+  })
+  Object.defineProperty(child, STARTED, { value: started })
+  return child
+}
 
 const stdioOf = (stdio: unknown): unknown[] => [0, 1, 2].map((i) => (typeof stdio === 'string' ? stdio : Array.isArray(stdio) ? stdio[i] : undefined) ?? 'pipe')
 
@@ -170,22 +199,22 @@ function offLoopStdio(opts: Opts): boolean {
   return stdioOf(raw).every((s) => s === 'pipe' || s === 'ignore' || s === 'inherit' || s === null || (typeof s === 'number' && Number.isInteger(s) && s >= 0))
 }
 
-type Emitter = cp.ChildProcess & { killGroup?: (signal?: NodeJS.Signals) => boolean }
-
 /**
  * Starts on the pool. A detached child with no piped stdio goes as a detached start (it outlives the
  * pool, which follows its pid even if its thread dies); any other as a streamed one.
  */
-function spawnOffLoop(pool: OffLoopPool, command: string, args: string[], opts: Opts): cp.ChildProcess {
+function spawnOffLoop(pool: OffLoopPool, command: string, args: string[], opts: Opts, line: string | undefined): cp.ChildProcess {
   const piped = stdioOf(opts.stdio).some((s) => s === 'pipe')
   if (opts.detached === true && !piped && pool.spawnDetached) return detachedStart(pool, command, args, opts)
   if (!pool.spawn) throw new Error('this pool has no streamed spawn')
-  return pool.spawn(command, args, opts) as cp.ChildProcess
+  return pool.spawn(command, args, opts, line ? { line } : undefined) as cp.ChildProcess
 }
+
+type StandIn = OffLoopChild & { pid: number | undefined; exitCode: number | null; signalCode: NodeJS.Signals | null; killed: boolean }
 
 /** A detached start's stand-in, returned at once: what the pool's child tells, once it started, is told here. */
 function detachedStart(pool: OffLoopPool, command: string, args: string[], opts: Opts): cp.ChildProcess {
-  const ee = new EventEmitter() as unknown as Emitter & { pid: number | undefined; exitCode: number | null; signalCode: NodeJS.Signals | null; killed: boolean }
+  const ee = new EventEmitter() as unknown as StandIn
   ee.pid = undefined
   ee.exitCode = null
   ee.signalCode = null
@@ -195,40 +224,49 @@ function detachedStart(pool: OffLoopPool, command: string, args: string[], opts:
   ;(ee as unknown as Record<string, unknown>).stderr = null
   const abort = new AbortController()
   let started: (cp.ChildProcess & { pid: number }) | null = null
-  /** Signalled before it started: the start is called off (or, when it already began, the signal follows it). */
-  let calledOff: NodeJS.Signals | null = null
-  const ended = (code: number | null, signal: NodeJS.Signals | null) => {
-    ee.exitCode = code
-    ee.signalCode = signal
-    ee.emit('exit', code, signal)
-    ee.emit('close', code, signal)
+  /** Its end is known (or it never ran): nothing is signalled any more (its pid may be another's). */
+  let over = false
+  /** Signalled before it started: the start is called off, or, when it already began, the signal follows it. */
+  let calledOff: { signal: NodeJS.Signals; group: boolean } | null = null
+  const tell = (event: string, ...a: unknown[]) => { if (ee.listenerCount(event) > 0 || event !== 'error') ee.emit(event, ...a) }
+  const send = (pid: number, signal: NodeJS.Signals, group: boolean): boolean => {
+    if (!(pid > 1)) return false
+    try { process.kill(group ? -pid : pid, signal); return true } catch { return false }
   }
   void (pool.spawnDetached!(command, args, { ...opts, signal: abort.signal }) as Promise<cp.ChildProcess & { pid: number }>).then((child) => {
     started = child
     ee.pid = child.pid
-    child.on('exit', (code: number | null, signal: NodeJS.Signals | null) => { ee.exitCode = code; ee.signalCode = signal; ee.emit('exit', code, signal) })
-    child.on('close', (code: number | null, signal: NodeJS.Signals | null) => { ee.emit('close', code, signal) })
+    child.on('exit', (code: number | null, signal: NodeJS.Signals | null) => { over = true; ee.exitCode = code; ee.signalCode = signal; tell('exit', code, signal) })
+    child.on('close', (code: number | null, signal: NodeJS.Signals | null) => { over = true; tell('close', code, signal) })
     // Its pool's thread ended while it runs on: the pool follows its pid and tells 'exit' when it ends.
-    child.on('error', (err: Error & { code?: unknown }) => { if (err.code !== 'POOL_WORKER_DIED') ee.emit('error', err) })
-    ee.emit('spawn')
-    if (calledOff) { try { process.kill(-child.pid, calledOff) } catch { /* gone */ } }
+    child.on('error', (err: Error & { code?: unknown }) => { if (err.code !== 'POOL_WORKER_DIED') tell('error', err) })
+    tell('spawn')
+    if (calledOff) send(child.pid, calledOff.signal, calledOff.group)
   }, (err: Error & { errno?: unknown; name?: string }) => {
-    if (calledOff && err.name === 'AbortError') { ended(null, calledOff); return }
-    // As node's: 'error', then 'close' with the negative errno; never 'exit'.
-    ee.emit('error', err)
-    ee.emit('close', typeof err.errno === 'number' ? err.errno : null, null)
-  })
-  const signalIt = (signal: NodeJS.Signals, group: boolean): boolean => {
-    if (ee.exitCode !== null || ee.signalCode !== null) return false
-    ee.killed = true
-    if (started) {
-      try { process.kill(group ? -started.pid : started.pid, signal); return true } catch { return false }
+    over = true
+    if (calledOff && err.name === 'AbortError') {
+      ee.exitCode = null
+      ee.signalCode = calledOff.signal
+      tell('exit', null, calledOff.signal)
+      tell('close', null, calledOff.signal)
+      return
     }
-    calledOff = signal
+    // As node's: 'error', then 'close' with the negative errno; never 'exit'.
+    tell('error', err)
+    tell('close', typeof err.errno === 'number' ? err.errno : null, null)
+  })
+  const signalIt = (signal: NodeJS.Signals | number, group: boolean): boolean => {
+    if (over) return false
+    // Signal 0 only asks whether it is there: a start still to come is.
+    if (signal === 0) return started ? send(started.pid, 0 as never, group) : true
+    const name = (typeof signal === 'number' ? (Object.entries(os.constants.signals).find(([, n]) => n === signal)?.[0] ?? 'SIGTERM') : signal) as NodeJS.Signals
+    ee.killed = true
+    if (started) return send(started.pid, name, group)
+    calledOff = { signal: name, group }
     abort.abort()
     return true
   }
-  ee.kill = ((signal: NodeJS.Signals = 'SIGTERM') => signalIt(signal, false)) as cp.ChildProcess['kill']
+  ee.kill = ((signal: NodeJS.Signals | number = 'SIGTERM') => signalIt(signal, false)) as cp.ChildProcess['kill']
   ee.killGroup = (signal: NodeJS.Signals = 'SIGTERM') => signalIt(signal, true)
   ee.ref = () => ee
   ee.unref = () => ee
@@ -255,10 +293,12 @@ export function createDaemonChildSpawn(raw: RawChildProcess, defaults: DaemonChi
   const spawn = ((command: string, ...rest: unknown[]) => {
     const args = Array.isArray(rest[0]) ? rest[0] as string[] : []
     const given = isObject(rest[0]) ? rest[0] : isObject(rest[1]) ? rest[1] : undefined
-    const { offLoop, ...opts } = given ?? {}
+    const { offLoop, offLoopLine, ...opts } = given ?? {}
     if (offLoop === true && raw.pool && raw.pool.available !== false && offLoopStdio(opts)) {
+      let child: cp.ChildProcess | null = null
       // A pool that cannot take it told why (POOL_START_FAILED); the start is made here, as before.
-      try { return containChild(spawnOffLoop(raw.pool, command, args, fill(opts)), defaults.contain) } catch { /* below */ }
+      try { child = spawnOffLoop(raw.pool, command, args, fill(opts), typeof offLoopLine === 'string' ? offLoopLine : undefined) } catch { /* below */ }
+      if (child) return containChild(withStart(child), defaults.contain)
     }
     return containChild(underUmask(() => raw.spawn(command, args, fill(opts) as cp.SpawnOptions)), defaults.contain)
   }) as typeof cp.spawn

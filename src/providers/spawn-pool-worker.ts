@@ -12,6 +12,10 @@ const children = new Map()
 // The children that end with the pool (a helper, a streamed child: 'one', or 'group' when it leads
 // its own group); a detached start is not in it.
 const ends = new Map()
+// The pool's shared pid table (op 'init'): a started child's pid goes into its call's cell at once,
+// so the pool still knows it if this thread ends before its 'spawn' message is read.
+let pids = null
+const wrote = (m, child) => { if (pids && m.slot != null && child && child.pid > 0) Atomics.store(pids, m.slot, child.pid) }
 // A streamed child's output streams ('<id>:<fd>'), and how much of each crossed unacked.
 const flows = new Map()
 const OUT_WINDOW = 1024 * 1024
@@ -82,8 +86,11 @@ setInterval(() => {
   if (late >= 1000) postMessage({ op: 'lag', lateMs: Math.round(late), children: children.size, queued: queued.size, last: lastWork })
 }, LAG_TICK_MS)
 const keyOf = (file) => String(file || '').split('/').pop() || '?'
+// A call's line: the one it names (a trigger check's own, so a host run's start never waits behind a
+// burst of them), else its program's name.
+const lineOf = (m) => m.line || keyOf(m.op === 'execFile' ? m.file : m.command)
 const enqueue = (m) => {
-  const key = keyOf(m.op === 'execFile' ? m.file : m.command)
+  const key = lineOf(m)
   const entry = { m, stdin: [] }
   queued.set(m.id, entry)
   const line = lines.get(key)
@@ -114,7 +121,7 @@ const SIGNAL_NAMES = { 1: 'SIGHUP', 2: 'SIGINT', 3: 'SIGQUIT', 9: 'SIGKILL', 15:
 const cancelQueued = (m) => {
   const entry = queued.get(m.id)
   queued.delete(m.id)
-  const key = keyOf(entry.m.op === 'execFile' ? entry.m.file : entry.m.command)
+  const key = lineOf(entry.m)
   const line = lines.get(key)
   if (line) {
     const i = line.indexOf(entry)
@@ -167,9 +174,15 @@ const handle = (m) => {
     // thread, and the child's 'close' follows.
     const child = children.get(m.id)
     try { (m.fd === 0 ? child?.stdin : m.fd === 2 ? child?.stderr : child?.stdout)?.destroy() } catch {}
+  } else if (m.op === 'init') {
+    pids = new Int32Array(m.pids)
   } else if (m.op === 'retire') {
-    // What still waits was answered POOL_CLOSED by the pool: it never starts.
+    // What still waits never starts: the pool answered the rest POOL_CLOSED; a detached start it
+    // waits on is answered here (it never ran).
     retiring = true
+    for (const entry of queued.values()) {
+      if (entry.m.op === 'spawnDetached') postMessage({ op: 'failed', id: entry.m.id, error: { code: 'POOL_CLOSED', message: 'the spawn pool closed before this start ran' } })
+    }
     lines.clear()
     queued.clear()
     // A helper or a streamed child ends with the pool (the pool ends the ones it heard of; this
@@ -178,7 +191,10 @@ const handle = (m) => {
     const keep = new Set(m.keep || [])
     for (const [id, child] of children) {
       if (!ends.has(id) || keep.has(id) || child.exitCode !== null || child.signalCode !== null) continue
-      try { if (ends.get(id) === 'group' && child.pid > 1) process.kill(-child.pid, 'SIGTERM'); else child.kill('SIGTERM') } catch {}
+      const group = ends.get(id) === 'group' && child.pid > 1
+      try { if (group) process.kill(-child.pid, 'SIGTERM'); else child.kill('SIGTERM') } catch {}
+      // One that traps TERM is ended too (this thread stays until its children ended).
+      setTimeout(() => { if (children.get(id) !== child) return; try { if (group) process.kill(-child.pid, 'SIGKILL'); else child.kill('SIGKILL') } catch {} }, 2000) // POOL_KILL_GRACE_MS (spawn-pool.ts)
     }
     retireIfIdle()
   }
@@ -209,6 +225,7 @@ const start = (m) => {
     } catch (err) { postMessage({ op: 'done', id: m.id, error: errorOf(err), stdout: '', stderr: '', spawnFailed: true }); return }
     children.set(m.id, child)
     ends.set(m.id, 'one')
+    wrote(m, child)
     guard(m.id, child)
     if (child.pid) postMessage({ op: 'spawn', id: m.id, pid: child.pid })
   } else if (m.op === 'spawn') {
@@ -222,6 +239,7 @@ const start = (m) => {
     }
     children.set(m.id, child)
     ends.set(m.id, m.options && m.options.detached ? 'group' : 'one')
+    wrote(m, child)
     guard(m.id, child)
     // A compact copy, moved (never cloned): a chunk's view may sit in a larger slab.
     // Back-pressure by a window: at most OUT_WINDOW bytes of a stream cross that the caller has not
@@ -255,6 +273,7 @@ const start = (m) => {
       return
     }
     children.set(m.id, child)
+    wrote(m, child)
     postMessage({ op: 'spawn', id: m.id, pid: child.pid })
     child.on('error', (err) => postMessage({ op: 'error', id: m.id, error: errorOf(err) }))
     child.on('exit', (code, signal) => { children.delete(m.id); postMessage({ op: 'exit', id: m.id, code, signal }); retireIfIdle() })

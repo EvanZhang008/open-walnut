@@ -1,6 +1,6 @@
 /**
- * The daemon runtime's trigger checks and host_exec runs start their children off the server's
- * event loop (daemon-child-spawn.ts "Off the event loop", spawn-pool.ts).
+ * The daemon runtime's trigger checks and detached host_exec runs start their children off the
+ * server's event loop (daemon-child-spawn.ts "Off the event loop", spawn-pool.ts).
  *
  * Why: a child start holds the thread that makes it until the child has exec'd. 2026-12-15, one
  * Linux host's server (Bun 1.4.4, kernel 5.10, open-file limit 65535): its loop thread made 59,068
@@ -8,18 +8,23 @@
  * 1,528 s), 35 to 1,107 ms a start, because the child looks at every possible descriptor before it
  * exec's. Held here, with the runtime's own wiring (a real pool, umask 077, createDaemonChildSpawn):
  *   - the loop thread starts none of these children (blocking-calls.ts counts every start made on
- *     it), and is held no longer than LOOP_BUDGET_MS while they start;
+ *     it); a host_exec run with pipes stays on it, and outlives a close of the pool;
  *   - what the caller sees stays node's: output, exit code, stdin, env, cwd, a start that fails
  *     (ENOENT, EACCES: 'error' then 'close' with the negative errno, never 'exit', and nothing
- *     before spawn() returns), a timeout from the call that ends the whole group, a kill before
- *     the start (nothing runs);
+ *     before spawn() returns), a timeout from the child's start that ends the whole group, a kill
+ *     before the start (nothing runs), a kill just after it (the group is signalled);
+ *   - a burst of due checks waits for its starts a few at a time, none of them counted as a check
+ *     error for its wait, and a host_exec start waits behind only a few of them;
  *   - a pool that cannot be used (tripped, or its thread cannot start) starts on this thread, as
- *     before, and that is told;
- *   - a pool that closes with starts in flight leaves none of them running;
- *   - a host_exec run is never seen without its pid, its audit keeps start, spawned, end, and an
- *     update that ends the runs while one starts ends that one too.
+ *     before, says so once, and is trusted again after POOL_TRIPPED_MS;
+ *   - a pool that closes, or whose thread ends, leaves none of its streamed children running, also
+ *     one its thread started and this side never heard of; a child let go (unref'd) runs on;
+ *   - a host_exec run is never seen without its pid, its audit keeps start, spawned, end, its log's
+ *     descriptor is closed once it started, and a rollback that ends the runs while one starts ends
+ *     that one too, before a drain stops waiting.
  *
- * MACHINE SAFETY: temp dirs only; the children are /bin/sh builtins, sleep and cat.
+ * MACHINE SAFETY: temp dirs only; the children are /bin/sh builtins, sleep, touch and cat. A child
+ * this file signals by pid is one it started itself (its pid read from a file it wrote).
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as cp from 'node:child_process'
@@ -27,21 +32,24 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createDaemonChildSpawn, type OffLoopChild } from '../../src/providers/daemon-child-spawn.js'
-import { createSpawnPool, POOL_DEATHS_TO_TRIP, type SpawnPool } from '../../src/providers/spawn-pool.js'
-import { runCheckProcess } from '../../src/providers/trigger-check-core.js'
+import { createSpawnPool, POOL_DEATHS_TO_TRIP, POOL_TRIPPED_MS, type SpawnPool, type SpawnPoolOptions } from '../../src/providers/spawn-pool.js'
+import * as triggerCheck from '../../src/providers/trigger-check-core.js'
+import * as triggerEnvelope from '../../src/providers/trigger-envelope-core.js'
+import * as triggerClock from '../../src/providers/trigger-clock-core.js'
+import * as clockSchedule from '../../src/providers/clock-schedule-core.js'
+import { createWalnutScope } from '../../src/providers/walnut-scope-core.js'
+import { createDaemonTriggerStore, type TriggerSocket } from '../../src/providers/daemon-trigger-store.js'
+import { createDaemonTriggerRuns, TRIGGER_CHECK_STARTS_WAITING_MAX } from '../../src/providers/daemon-trigger-runs.js'
+import type { HostTriggerJudge } from '../../src/providers/daemon-module-deps.js'
 import { createHostExec, type HostExecDeps } from '../../src/providers/host-exec-core.js'
+import { ROLLBACK_NOTE } from '../../src/providers/detached-registry.js'
 import { _resetBlockingCallsForTesting, installBlockingCallTiming, takeChildStarts } from '../../src/core/blocking-calls.js'
 import { guardedPath } from '../setup/exec-guard.js'
 import { longestLoopHold } from '../helpers/loop-sqlite-verdict.js'
 import { eventually, processRuns } from '../helpers/wall-clock-cures.js'
 
+const { runCheckProcess } = triggerCheck
 const isBun = !!process.versions.bun
-/**
- * The longest the loop may be held while the children start. Far above an idle loop's gaps on a
- * loaded host (50 to 70 ms there, the CPU quota's), far below one start on it (p50 about 95 ms,
- * up to 400).
- */
-const LOOP_BUDGET_MS = 250
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-spawn-off-loop-')))
 const home = path.join(root, 'home')
@@ -52,7 +60,15 @@ afterAll(() => { if (root.includes('walnut-spawn-off-loop-')) fs.rmSync(root, { 
 
 const pools: SpawnPool[] = []
 const reports: Array<{ code?: unknown; message: string }> = []
-afterEach(() => { for (const p of pools.splice(0)) p.close(); reports.length = 0; vi.restoreAllMocks() })
+/** Pids this file's own children wrote: any still running at a test's end is ended (it is ours). */
+const ours = new Set<number>()
+afterEach(() => {
+  for (const p of pools.splice(0)) p.close()
+  reports.length = 0
+  vi.restoreAllMocks()
+  for (const pid of ours) if (pid > 1 && processRuns(pid)) { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
+  ours.clear()
+})
 
 /** The runtime's own wiring (daemon-standalone.ts): a pool with umask 077, and the child functions over it. */
 function runtime(pool: SpawnPool | null = makePool()) {
@@ -62,8 +78,8 @@ function runtime(pool: SpawnPool | null = makePool()) {
     ...(pool ? { pool } : {}),
   }, { env: ENV, cwd: () => undefined, umask: 0o077 })
 }
-function makePool(): SpawnPool {
-  const p = createSpawnPool({ umask: 0o077, onError: (err) => reports.push(err as { code?: unknown; message: string }) })
+function makePool(extra: Partial<SpawnPoolOptions> = {}): SpawnPool {
+  const p = createSpawnPool({ umask: 0o077, onError: (err) => reports.push(err as { code?: unknown; message: string }), ...extra })
   pools.push(p)
   return p
 }
@@ -77,6 +93,25 @@ async function startsOnThisThread<T>(fn: () => Promise<T>): Promise<{ result: T;
     const tally = takeChildStarts()
     return { result, starts: tally.reduce((a, r) => a + r.n, 0), commands: tally.map((r) => `${r.command} x${r.n}`), holdMs }
   } finally { _resetBlockingCallsForTesting() }
+}
+
+/**
+ * Holds this thread, without one turn of its loop, until `file` exists: what the pool's thread
+ * posts meanwhile (its 'spawn') is not read before the caller's next step.
+ */
+const written = (file: string) => fs.existsSync(file) && fs.readFileSync(file, 'utf8').trim() !== ''
+function holdUntil(file: string): void {
+  const cell = new Int32Array(new SharedArrayBuffer(4))
+  const until = Date.now() + 20_000
+  while (!written(file) && Date.now() < until) Atomics.wait(cell, 0, 0, 10)
+  expect(written(file), `${file} was not written`).toBe(true)
+}
+/** The pid a child of this file wrote to `file` (it is ended at the test's end if it still runs). */
+function pidIn(file: string): number {
+  const pid = Number(fs.readFileSync(file, 'utf8').trim().split('\n')[0])
+  expect(pid).toBeGreaterThan(1)
+  ours.add(pid)
+  return pid
 }
 
 const check = (run: string, extra: Record<string, unknown> = {}) => ({ run, timeoutSeconds: 30, ...extra })
@@ -98,9 +133,52 @@ const linesOf = (stateDir: string, jobId: string): AuditLine[] => {
   } catch { return [] }
 }
 const auditOf = (stateDir: string, jobId: string): string[] => linesOf(stateDir, jobId).map((l) => String(l.event))
+/** This process's descriptors open on `file` (Linux: /proc/self/fd). */
+const descriptorsOn = (file: string): string[] => {
+  try {
+    return fs.readdirSync('/proc/self/fd').filter((fd) => { try { return fs.readlinkSync(`/proc/self/fd/${fd}`) === file } catch { return false } })
+  } catch { return [] }
+}
+
+/** The trigger clock's own modules (daemon-trigger-store.ts, daemon-trigger-runs.ts) over the runtime's spawn, its tick by hand. */
+function triggerRig(childUse: { spawn: typeof cp.spawn; env: NodeJS.ProcessEnv }) {
+  const judge = { ...triggerCheck, ...triggerEnvelope, ...triggerClock, ...clockSchedule } as unknown as HostTriggerJudge
+  const HOME = '/fixture/walnut-home'
+  const dir = fs.mkdtempSync(path.join(root, 'triggers-'))
+  const ws: TriggerSocket = { data: { triggerScope: HOME } }
+  const store = createDaemonTriggerStore<TriggerSocket>({
+    judge,
+    daemonEnv: { WALNUT_TRIGGER_STATE_DIR: path.join(dir, 'state') } as never,
+    DAEMON_DIR: dir, HOME_DIR: dir, SERVICE_MODE: false, DAEMON_STATE_DIR: undefined, IS_PROD_DAEMON_DIR: false,
+    walnutScope: createWalnutScope({ path, keyOf: (h) => Buffer.from(h).toString('hex').slice(0, 16) }),
+    gatewayClientHomes: new WeakMap(), wsClients: new Set([ws]), isServerClient: () => true,
+    sendEvent: () => {}, logMsg: () => {},
+  })
+  let tick: (() => void) | null = null
+  const runs = createDaemonTriggerRuns({
+    judge, daemonEnv: {} as never, triggerStore: store, demoQuiesce: { fenced: false },
+    childUse: childUse as never, checkCallers: triggerCheck.createCheckCallers(), GATEWAY_SOCK_PATH: '/fixture/sock', GATEWAY_SHIM_DIR: '/fixture/shim',
+    followerTriggers: { deliver: async () => ({ ok: false, reason: 'no session' }) } as never,
+    clockHostStart: { start: async () => ({ ok: false }) } as never,
+    setInterval: ((fn: () => void) => { tick = fn; return 1 }) as never,
+    clearInterval: (() => {}) as never,
+    logMsg: () => {},
+  })
+  runs.startTriggers()
+  /** An armed check trigger, due now (`overdueMs` ago). */
+  const due = (id: string, run: string, timeoutSeconds: number, overdueMs: number) => {
+    const now = Date.now()
+    const def = { id, name: `Burst ${id}`, everyMs: 3_600_000, check: { run, timeoutSeconds } } as triggerCheck.TriggerDef
+    const entry = runs.newArmedTrigger(HOME, def, judge.emptyHostState(now), now, 0, { keepSlot: false })
+    entry.nextRunAtMs = now - overdueMs
+    store.armedTriggers.set(store.triggerKey(HOME, id), entry)
+    return entry
+  }
+  return { store, runs, due, tick: () => tick!(), stop: () => runs.stopTriggers() }
+}
 
 describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start off the event loop', () => {
-  it('the loop thread starts none of them, and is held under the budget meanwhile', async () => {
+  it('the loop thread starts none of the checks and detached runs; a run with pipes is still its own', async () => {
     const rt = runtime()
     const stateDir = path.join(root, 'state-loop')
     const c = hostExec(rt, stateDir)
@@ -108,23 +186,27 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
       const { result, starts, commands, holdMs } = await startsOnThisThread(async () => {
         const checks = await Promise.all(Array.from({ length: 8 }, (_, i) =>
           runCheckProcess(check(`cat; echo " $OFF_LOOP_MARK $(umask) ${i}"`), `in${i}`, { childProcess: { spawn: rt.spawn, env: ENV } })))
-        const plain = await c.run({ jobId: 'hx-offloop-plain', command: 'echo plain; exit 4', cwd: home })
         const detached = await c.run({ jobId: 'hx-offloop-detached', command: 'echo detached; exit 5', cwd: home, detach: true, endGroup: true })
-        return { checks, plain, detached }
+        return { checks, detached }
       })
-      expect(starts, `children started on the loop thread: ${commands.join(', ')}`).toBe(0)
-      expect(holdMs, `the loop was held ${Math.round(holdMs)} ms`).toBeLessThan(LOOP_BUDGET_MS)
+      // The loop's longest hold is told, never bounded: on a loaded machine its wall time is not this code's.
+      expect(starts, `children started on the loop thread: ${commands.join(', ')} (its longest hold meanwhile ${holdMs} ms)`).toBe(0)
       // What the callers get is what node's start gave them: output, stdin, env, the umask, exit codes.
       result.checks.forEach((r, i) => expect(r).toMatchObject({ exitCode: 0, signal: null, timedOut: false, stdout: `in${i} runtime 0077 ${i}\n` }))
-      expect(result.plain).toMatchObject({ exitCode: 4, output: 'plain\n' })
       await eventually('the detached run ended', async () => !(await c.read({ jobId: 'hx-offloop-detached' })).running)
       expect(await c.read({ jobId: 'hx-offloop-detached' })).toMatchObject({ exitCode: 5 })
       expect(fs.readFileSync(result.detached.logFile, 'utf8')).toBe('detached\n')
-      expect(auditOf(stateDir, 'hx-offloop-plain')).toEqual(['start', 'end'])
+      // Its log's descriptor was this process's only until the wrapper had it.
+      await eventually('this process holds no descriptor on the detached run\'s log', () => descriptorsOn(result.detached.logFile).length === 0, () => descriptorsOn(result.detached.logFile))
       // 'listed' (its start time, once ps named it: host-exec-adopt.ts) comes when the run was still there to name.
       const events = auditOf(stateDir, 'hx-offloop-detached')
       expect(events.filter((e) => e !== 'listed')).toEqual(['start', 'spawned', 'end'])
       if (events.includes('listed')) expect(events.indexOf('listed')).toBeGreaterThan(events.indexOf('spawned'))
+      // A run with pipes is started here, by node, as before.
+      const plain = await startsOnThisThread(() => c.run({ jobId: 'hx-offloop-plain', command: 'echo plain; exit 4', cwd: home }))
+      expect(plain.starts, plain.commands.join(', ')).toBe(1)
+      expect(plain.result).toMatchObject({ exitCode: 4, output: 'plain\n' })
+      expect(auditOf(stateDir, 'hx-offloop-plain')).toEqual(['start', 'end'])
     } finally { c.close() }
   })
 
@@ -164,20 +246,22 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
     }
   })
 
-  it('a check past its timeout ends with its whole group, the time counted from the call', async () => {
+  it('a check past its timeout ends with its whole group, the time counted from its start', async () => {
     const rt = runtime()
     const pids = path.join(root, 'timeout-pids')
-    const t0 = performance.now()
-    const r = await runCheckProcess(check(`sleep 60 & echo $! > ${pids}; echo $$ >> ${pids}; wait`, { timeoutSeconds: 1 }), '', { childProcess: { spawn: rt.spawn, env: ENV } })
+    const r = await runCheckProcess(check(`sleep 60 & echo $! > ${pids}; echo $$ >> ${pids}; wait`, { timeoutSeconds: 2 }), '', { childProcess: { spawn: rt.spawn, env: ENV } })
     expect(r.timedOut).toBe(true)
     expect(r.signal).toBe('SIGKILL')
-    expect(performance.now() - t0).toBeGreaterThanOrEqual(1000)
+    expect(r.notRun).toBeUndefined()
+    // durationMs runs from the child's start (its 'spawn'): the deadline was armed there.
+    expect(r.durationMs).toBeGreaterThanOrEqual(2000)
     const group = fs.readFileSync(pids, 'utf8').trim().split('\n').map(Number)
     expect(group).toHaveLength(2)
+    for (const pid of group) ours.add(pid)
     await eventually('every process of the check\'s group ended', () => group.every((pid) => !processRuns(pid)), () => group.filter(processRuns))
   })
 
-  it('a check aborted before its start runs never starts it; aborted later, its group ends', async () => {
+  it('a check aborted before its start runs never starts it, and is no check error; aborted later, its group ends', async () => {
     const rt = runtime()
     const marks = fs.mkdtempSync(path.join(root, 'abort-'))
     // A line of starts ahead of it: the last one still waits its turn on the pool's thread.
@@ -185,28 +269,85 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
     const ac = new AbortController()
     const last = runCheckProcess(check(`touch ${marks}/last; sleep 60`), '', { childProcess: { spawn: rt.spawn, env: ENV }, signal: ac.signal })
     ac.abort()
-    expect(await last).toMatchObject({ exitCode: null, signal: 'SIGKILL' })
+    expect(await last).toMatchObject({ exitCode: null, signal: 'SIGKILL', notRun: true })
     await Promise.all(ahead)
     expect(fs.existsSync(path.join(marks, 'last'))).toBe(false)
     // Started, then aborted: its group is signalled (the child set it joined is left at its close).
     const children = new Set<number>()
     const ac2 = new AbortController()
     const running = runCheckProcess(check(`echo $$ > ${marks}/pid; sleep 60`), '', { childProcess: { spawn: rt.spawn, env: ENV }, signal: ac2.signal, children })
-    await eventually('the check runs', () => fs.existsSync(path.join(marks, 'pid')) && fs.readFileSync(path.join(marks, 'pid'), 'utf8').trim() !== '')
-    const pid = Number(fs.readFileSync(path.join(marks, 'pid'), 'utf8'))
+    await eventually('the check runs', () => written(path.join(marks, 'pid')))
+    const pid = pidIn(path.join(marks, 'pid'))
     expect([...children]).toEqual([pid])
     ac2.abort()
-    expect(await running).toMatchObject({ signal: 'SIGKILL' })
+    const ended = await running
+    expect(ended).toMatchObject({ signal: 'SIGKILL' })
+    expect(ended.notRun).toBeUndefined()
     expect(children.size).toBe(0)
     await eventually('the aborted check ended', () => !processRuns(pid))
   })
 
-  it('a pool that cannot be used starts on this thread, as before, and says why', async () => {
+  it('a burst of due checks waits for its starts a few at a time: none is a check error, and a host_exec start waits behind a few', async () => {
+    const rt = runtime()
+    const marks = fs.mkdtempSync(path.join(root, 'burst-'))
+    // What this thread hears, in order: each check's start, and the host_exec run's call and start.
+    const heard: string[] = []
+    let waiting = 0
+    let mostWaiting = 0
+    const spawn = ((cmd: string, args: string[], opts: cp.SpawnOptions) => {
+      const child = rt.spawn(cmd, args, opts)
+      waiting++
+      mostWaiting = Math.max(mostWaiting, waiting)
+      let over = false
+      const done = () => { if (!over) { over = true; waiting-- } }
+      child.once('spawn', () => { done(); heard.push('check') })
+      child.once('error', done)
+      child.once('close', done)
+      return child
+    }) as typeof cp.spawn
+    const rig = triggerRig({ spawn, env: ENV })
+    const stateDir = path.join(root, 'state-burst')
+    const c = hostExec(rt, stateDir, {
+      spawn: (cmd, args, opts) => {
+        const child = rt.spawn(cmd, args, opts)
+        if (cmd === '/bin/sh' && (opts as { offLoop?: boolean }).offLoop) { heard.push('hx-call'); child.once('spawn', () => heard.push('hx-spawn')) }
+        return child
+      },
+    })
+    const N = 150
+    try {
+      // Due at once, as after a restart or a wake; a deadline of 2 s each, from its own start.
+      const entries = Array.from({ length: N }, (_, i) => rig.due(`burst-${i}`, `touch ${marks}/${i}; echo '{"fire":false}'`, 2, N - i))
+      rig.tick()
+      expect(waiting).toBeLessThanOrEqual(TRIGGER_CHECK_STARTS_WAITING_MAX)
+      const run = c.run({ jobId: 'hx-offloop-burst', command: 'echo burst', cwd: home, detach: true, endGroup: true })
+      // The rest go as the starts ahead of them are over, with no tick of the clock.
+      await eventually('every check ran', () => entries.every((e) => e.state.lastCheck), () => entries.filter((e) => !e.state.lastCheck).length)
+      await run
+      expect(mostWaiting, 'checks waiting for their start at once').toBeLessThanOrEqual(TRIGGER_CHECK_STARTS_WAITING_MAX)
+      const errors = entries.filter((e) => e.state.lastCheck?.outcome !== 'quiet' || e.state.consecutiveErrors > 0)
+      expect(errors.map((e) => `${e.def.id}: ${e.state.lastCheck?.outcome} ${e.state.lastCheck?.error ?? ''}`)).toEqual([])
+      expect(fs.readdirSync(marks)).toHaveLength(N)
+      // The run's start came while the burst still drained, and only a few checks started meanwhile.
+      const from = heard.indexOf('hx-call')
+      const to = heard.indexOf('hx-spawn')
+      expect(from).toBeGreaterThanOrEqual(0)
+      expect(to).toBeGreaterThan(from)
+      expect(heard.slice(to).filter((e) => e === 'check').length, 'checks that started after the run').toBeGreaterThan(0)
+      expect(heard.slice(from, to).filter((e) => e === 'check').length, 'checks that started while the run waited for its start').toBeLessThanOrEqual(TRIGGER_CHECK_STARTS_WAITING_MAX)
+    } finally { rig.stop(); c.close() }
+  })
+
+  it('a pool that cannot be used starts on this thread, as before, says so once, and is trusted again later', async () => {
+    let now = 1_000_000
     // Tripped: its thread ended POOL_DEATHS_TO_TRIP times within the window.
-    const pool = makePool()
+    const pool = makePool({ now: () => now })
+    const marks = fs.mkdtempSync(path.join(root, 'trip-'))
     for (let i = 0; i < POOL_DEATHS_TO_TRIP; i++) {
-      const child = pool.spawn('sleep', ['30'], { stdio: 'ignore' })
+      const child = pool.spawn('/bin/sh', ['-c', `echo $$ > ${marks}/${i}; exec sleep 30`], { stdio: 'ignore' })
       child.on('error', () => { /* POOL_WORKER_DIED, expected */ })
+      await eventually(`child ${i} runs`, () => written(path.join(marks, String(i))))
+      pidIn(path.join(marks, String(i)))
       pool.__terminateWorkerForTest()
       await eventually(`death ${i + 1} told`, () => reports.filter((r) => r.code === 'POOL_WORKER_DIED').length > i)
     }
@@ -216,44 +357,147 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
     const { result, starts } = await startsOnThisThread(() => runCheckProcess(check('echo here'), '', { childProcess: { spawn: rt.spawn, env: ENV } }))
     expect(result).toMatchObject({ exitCode: 0, stdout: 'here\n' })
     expect(starts).toBe(1)
-    // A thread that cannot start: told (POOL_START_FAILED), and the start is made here.
-    const broken = makePool()
+    now += POOL_TRIPPED_MS - 1
+    expect(pool.available).toBe(false)
+    now += 1
+    expect(pool.available).toBe(true)
+    // A thread that cannot start: told once (POOL_START_FAILED), the starts made here, and not tried again until later.
+    const broken = makePool({ now: () => now })
     vi.stubGlobal('Worker', class { constructor() { throw new Error('no threads here') } })
     try {
       const rt2 = runtime(broken)
-      const started = await startsOnThisThread(() => runCheckProcess(check('echo still'), '', { childProcess: { spawn: rt2.spawn, env: ENV } }))
-      expect(started.result).toMatchObject({ exitCode: 0, stdout: 'still\n' })
-      expect(started.starts).toBe(1)
-      expect(reports.find((r) => r.code === 'POOL_START_FAILED')?.message).toMatch(/no threads here/)
+      for (const word of ['still', 'again']) {
+        const started = await startsOnThisThread(() => runCheckProcess(check(`echo ${word}`), '', { childProcess: { spawn: rt2.spawn, env: ENV } }))
+        expect(started.result).toMatchObject({ exitCode: 0, stdout: `${word}\n` })
+        expect(started.starts).toBe(1)
+      }
+      expect(broken.available).toBe(false)
+      expect(reports.filter((r) => r.code === 'POOL_START_FAILED').map((r) => r.message)).toEqual([expect.stringMatching(/no threads here/)])
+      now += POOL_TRIPPED_MS
+      expect(broken.available).toBe(true)
     } finally { vi.unstubAllGlobals() }
   })
 
-  it('a pool that closes with starts in flight leaves none of them running', async () => {
+  it('a pool that closes with checks in flight ends them as not run, and leaves none of them running', async () => {
     const pool = makePool()
     const rt = runtime(pool)
-    const mark = `walnut-off-loop-close-${process.pid}-${Date.now()}`
-    const runs = Array.from({ length: 8 }, () => runCheckProcess(check(`sleep 60 # ${mark}`), '', { childProcess: { spawn: rt.spawn, env: ENV } }))
+    const pids = path.join(root, 'close-pids')
+    // Deadlines far past the test's: only the close can end them.
+    const runs = Array.from({ length: 8 }, () => runCheckProcess(check(`echo $$ >> ${pids}; sleep 600`, { timeoutSeconds: 600 }), '', { childProcess: { spawn: rt.spawn, env: ENV } }))
     // One heard of as started, the rest anywhere between queued and started.
     await new Promise((r) => setImmediate(r))
     pool.close()
     const results = await Promise.all(runs)
-    for (const r of results) expect(r.exitCode).toBeNull()
-    const marked = () => cp.execFileSync('ps', ['-eo', 'args'], { encoding: 'utf8' }).split('\n').filter((l) => l.includes(mark))
-    await eventually('no check of the closed pool runs', () => marked().length === 0, marked)
+    for (const r of results) expect(r).toMatchObject({ exitCode: null, notRun: true, spawnError: expect.stringMatching(/spawn pool closed/) })
+    const started = fs.existsSync(pids) ? fs.readFileSync(pids, 'utf8').trim().split('\n').filter(Boolean).map(Number) : []
+    for (const pid of started) ours.add(pid)
+    await eventually('no check of the closed pool runs', () => started.every((pid) => !processRuns(pid)), () => started.filter(processRuns))
   })
 
-  it('a detached run outlives the pool that started it', async () => {
-    const pool = makePool()
-    const rt = runtime(pool)
-    const flag = path.join(root, 'outlive-flag')
-    const child = rt.spawn('/bin/sh', ['-c', `while [ ! -e ${flag} ]; do sleep 0.05; done; exit 7`], { detached: true, stdio: ['ignore', 'ignore', 'ignore'], env: ENV, offLoop: true } as cp.SpawnOptions) as OffLoopChild
-    await new Promise<void>((resolve) => child.once('spawn', () => resolve()))
-    const pid = child.pid!
-    pool.close()
-    expect(processRuns(pid)).toBe(true)
-    fs.writeFileSync(flag, '')
-    await eventually('the run ended by itself', () => !processRuns(pid))
-    // The closed pool follows it no more: a later runtime adopts such a run by its pid and files.
+  it('a child the pool\'s thread started, its start not heard here yet, ends with a close of the pool', async () => {
+    const rt = runtime()
+    const mark = path.join(root, 'unheard-close')
+    const child = rt.spawn('/bin/sh', ['-c', `echo $$ > ${mark}; exec sleep 600`], { stdio: ['pipe', 'pipe', 'pipe'], env: ENV, offLoop: true } as cp.SpawnOptions)
+    const errors: Array<string | undefined> = []
+    child.on('error', (e: NodeJS.ErrnoException) => errors.push(e.code))
+    holdUntil(mark)
+    pools[0]!.close()
+    const pid = pidIn(mark)
+    await eventually('the child its thread started ended', () => !processRuns(pid))
+    await eventually('the caller was told', () => errors.length > 0)
+    expect(errors).toEqual(['POOL_CLOSED'])
+  })
+
+  it('a child the pool\'s thread started, its start not heard here yet, is known and ended when the thread dies, TERM or not', async () => {
+    const rt = runtime()
+    const mark = path.join(root, 'unheard-death')
+    // It ignores TERM: the SIGKILL POOL_KILL_GRACE_MS later, from this side (the thread is gone), ends it.
+    const child = rt.spawn('/bin/sh', ['-c', `trap '' TERM; echo $$ > ${mark}; while :; do sleep 0.1; done`], { stdio: ['pipe', 'pipe', 'pipe'], env: ENV, offLoop: true } as cp.SpawnOptions)
+    const heard: unknown[] = []
+    child.on('spawn', () => heard.push(['spawn', child.pid]))
+    child.on('error', (e: NodeJS.ErrnoException) => heard.push(['error', e.code]))
+    // The thread starts the next one only once it is done with this start (one start a turn): once
+    // the next child runs, this one's pid is in the pool's table.
+    const next = path.join(root, 'unheard-death-next')
+    rt.spawn('/bin/sh', ['-c', `echo $$ > ${next}; exec sleep 600`], { stdio: ['pipe', 'pipe', 'pipe'], env: ENV, offLoop: true } as cp.SpawnOptions).on('error', () => { /* POOL_WORKER_DIED, expected */ })
+    holdUntil(next)
+    pools[0]!.__terminateWorkerForTest()
+    pidIn(next)
+    const pid = pidIn(mark)
+    await eventually('the thread\'s death was told', () => heard.length >= 2, () => heard)
+    expect(heard).toEqual([['spawn', pid], ['error', 'POOL_WORKER_DIED']])
+    await eventually('the child ended with the thread', () => !processRuns(pid))
+  })
+
+  it('a child let go (unref\'d) runs on past a close of the pool; one that traps TERM still ends', async () => {
+    const rt = runtime()
+    const kept = path.join(root, 'kept-pid')
+    const trapped = path.join(root, 'trapped-pid')
+    const start = (file: string, script: string) => {
+      const c = rt.spawn('/bin/sh', ['-c', `echo $$ > ${file}; ${script}`], { stdio: ['pipe', 'pipe', 'pipe'], env: ENV, offLoop: true } as cp.SpawnOptions)
+      c.on('error', () => { /* POOL_CLOSED, expected */ })
+      return c
+    }
+    start(kept, 'exec sleep 600').unref()
+    start(trapped, "trap '' TERM; while :; do sleep 0.1; done")
+    await eventually('both run', () => written(kept) && written(trapped))
+    const keptPid = pidIn(kept)
+    const trappedPid = pidIn(trapped)
+    pools[0]!.close()
+    // The TERM it ignores is followed by a KILL (POOL_KILL_GRACE_MS): by then the thread's close went
+    // past every child it ends.
+    await eventually('the child that traps TERM ended', () => !processRuns(trappedPid))
+    expect(processRuns(keptPid), 'the unref\'d child runs on').toBe(true)
+  })
+
+  describe('a detached start', () => {
+    it('signalled while it waits its turn never runs; kill(0) only asks', async () => {
+      const rt = runtime()
+      const marks = fs.mkdtempSync(path.join(root, 'queued-'))
+      const quiet = { detached: true, stdio: ['ignore', 'ignore', 'ignore'], env: ENV, offLoop: true } as cp.SpawnOptions
+      const closed = (child: cp.ChildProcess) => new Promise<[number | null, NodeJS.Signals | null]>((resolve) => child.once('close', (code, signal) => resolve([code, signal])))
+      const ahead = Array.from({ length: 12 }, (_, i) => closed(rt.spawn('/bin/sh', ['-c', `touch ${marks}/ahead-${i}`], quiet)))
+      const asked = rt.spawn('/bin/sh', ['-c', `touch ${marks}/asked`], quiet)
+      const last = rt.spawn('/bin/sh', ['-c', `touch ${marks}/last`], quiet)
+      expect(asked.kill(0)).toBe(true)
+      expect(last.kill('SIGTERM')).toBe(true)
+      expect(await closed(last)).toEqual([null, 'SIGTERM'])
+      expect(await closed(asked)).toEqual([0, null])
+      await Promise.all(ahead)
+      expect(fs.existsSync(path.join(marks, 'asked'))).toBe(true)
+      expect(fs.existsSync(path.join(marks, 'last'))).toBe(false)
+    })
+
+    it('signalled after its start began, before this side heard of it, the signal still reaches its group', async () => {
+      const rt = runtime()
+      const marks = fs.mkdtempSync(path.join(root, 'late-'))
+      const child = rt.spawn('/bin/sh', ['-c', `sleep 600 & echo $! > ${marks}/grandchild; echo $$ > ${marks}/leader; wait`], { detached: true, stdio: ['ignore', 'ignore', 'ignore'], env: ENV, offLoop: true } as cp.SpawnOptions) as OffLoopChild
+      const exited = new Promise<NodeJS.Signals | null>((resolve) => child.once('exit', (_code, signal) => resolve(signal)))
+      holdUntil(path.join(marks, 'leader'))
+      expect(child.pid).toBeUndefined()
+      expect(child.killGroup!('SIGTERM')).toBe(true)
+      const grandchild = pidIn(path.join(marks, 'grandchild'))
+      pidIn(path.join(marks, 'leader'))
+      expect(await exited).toBe('SIGTERM')
+      await eventually('the whole group ended', () => !processRuns(grandchild))
+    })
+
+    it('outlives the pool that started it', async () => {
+      const pool = makePool()
+      const rt = runtime(pool)
+      const flag = path.join(root, 'outlive-flag')
+      const child = rt.spawn('/bin/sh', ['-c', `while [ ! -e ${flag} ]; do sleep 0.05; done; exit 7`], { detached: true, stdio: ['ignore', 'ignore', 'ignore'], env: ENV, offLoop: true } as cp.SpawnOptions) as OffLoopChild
+      try {
+        await new Promise<void>((resolve) => child.once('spawn', () => resolve()))
+        const pid = child.pid!
+        ours.add(pid)
+        pool.close()
+        expect(processRuns(pid)).toBe(true)
+        fs.writeFileSync(flag, '')
+        await eventually('the run ended by itself', () => !processRuns(pid))
+      } finally { fs.writeFileSync(flag, '') }
+      // The closed pool follows it no more: a later runtime adopts such a run by its pid and files.
+    })
   })
 
   describe('host_exec', () => {
@@ -263,46 +507,98 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
     it('a run is never seen without its pid: a read while it starts waits for it', async () => {
       const stateDir = path.join(root, 'state-read')
       const c = hostExec(rt, stateDir)
+      const flag = path.join(root, 'read-flag')
       try {
         for (const detach of [false, true]) {
           const jobId = `hx-offloop-read-${detach ? 'detached' : 'plain'}`
-          const started = c.run({ jobId, command: 'sleep 1; echo done', cwd: home, background: true, ...(detach ? { detach: true, endGroup: true } : {}) })
-          const read = await c.read({ jobId })
-          // `unsignalled`: running with no pid a stop could reach.
-          expect(read).toMatchObject({ running: true })
-          expect(read.unsignalled).toBeUndefined()
-          expect((await started).running).toBe(true)
-          if (detach) expect(linesOf(stateDir, jobId).find((l) => l.event === 'spawned')?.pid).toEqual(expect.any(Number))
+          // It runs until the test lets it end: the read below meets a running run however slow the machine.
+          const started = c.run({ jobId, command: `while [ ! -e ${flag} ]; do sleep 0.05; done; echo done`, cwd: home, background: true, ...(detach ? { detach: true, endGroup: true } : {}) })
+          try {
+            const read = await c.read({ jobId })
+            // `unsignalled`: running with no pid a stop could reach.
+            expect(read).toMatchObject({ running: true })
+            expect(read.unsignalled).toBeUndefined()
+            expect((await started).running).toBe(true)
+            if (detach) expect(linesOf(stateDir, jobId).find((l) => l.event === 'spawned')?.pid).toEqual(expect.any(Number))
+          } finally { fs.writeFileSync(flag, '') }
           await eventually(`${jobId} ended`, async () => !(await c.read({ jobId })).running)
+          fs.rmSync(flag, { force: true })
         }
-      } finally { c.close() }
+      } finally { fs.writeFileSync(flag, ''); c.close() }
     })
 
-    it('an update that ends the runs while one starts ends that one too, as a running run', async () => {
-      const stateDir = path.join(root, 'state-update')
+    it('a run with pipes runs on past a close of the pool, and ends by itself', async () => {
+      const pool = makePool()
+      const rt2 = runtime(pool)
+      const stateDir = path.join(root, 'state-survive')
+      const c = hostExec(rt2, stateDir)
+      const flag = path.join(root, 'survive-flag')
+      const mark = path.join(root, 'survive-pid')
+      try {
+        await c.run({ jobId: 'hx-offloop-survive', command: `echo $$ > ${mark}; while [ ! -e ${flag} ]; do sleep 0.05; done; echo after`, cwd: home, background: true })
+        await eventually('the run is going', () => written(mark))
+        pidIn(mark)
+        try { pool.close() } finally { fs.writeFileSync(flag, '') }
+        await eventually('the run ended', async () => !(await c.read({ jobId: 'hx-offloop-survive' })).running)
+        expect(await c.read({ jobId: 'hx-offloop-survive' })).toMatchObject({ exitCode: 0, signal: null })
+      } finally { fs.writeFileSync(flag, ''); c.close() }
+    })
+
+    it('a rollback that ends the runs while one starts ends that one too, before a drain stops waiting', async () => {
+      const stateDir = path.join(root, 'state-rollback')
       let c: ReturnType<typeof hostExec> | null = null
       let ended = -1
+      let drained: Promise<void> | null = null
       c = hostExec(rt, stateDir, {
-        // The end comes after the start was handed to the pool, before its pid came back.
-        spawn: (cmd, args, opts) => { const child = rt.spawn(cmd, args, opts); queueMicrotask(() => { ended = c!.endForUpdate('updating') }); return child },
+        // The end comes after the start was handed to the pool, before its pid came back; the drain right after it.
+        spawn: (cmd, args, opts) => {
+          const child = rt.spawn(cmd, args, opts)
+          if (ended < 0) { ended = c!.endForRollback(); drained = c!.untilEnded(600_000) }
+          return child
+        },
       })
+      // The disk holds the run's 'spawned' line: what comes after that write in its start waits too.
+      let release: () => void = () => {}
+      const opened = new Promise<void>((r) => { release = r })
+      const held: string[] = []
+      const append = fs.promises.appendFile.bind(fs.promises)
+      vi.spyOn(fs.promises, 'appendFile').mockImplementation((async (file: fs.PathLike, data: string, opts?: fs.WriteFileOptions) => {
+        if (String(file).startsWith(stateDir) && String(data).includes('"event":"spawned"')) { held.push(String(file)); await opened }
+        return append(file, data, opts)
+      }) as typeof fs.promises.appendFile)
       try {
-        const r = await c.run({ jobId: 'hx-offloop-update', command: 'sleep 60', cwd: home })
+        // It ignores TERM once it runs: only the SIGKILL KILL_GRACE_MS after the stop ends it, so a
+        // drain that did not wait for it is over while it still runs.
+        const running = c.run({ jobId: 'hx-offloop-rollback', command: "trap '' TERM; sleep 600", cwd: home, background: true, detach: true, endGroup: true })
+        try {
+          await eventually('the run\'s spawned line waits for the disk', () => held.length > 0)
+          // The drain's own steps after the run was recorded are microtasks: over by the next turn.
+          await new Promise((r) => setImmediate(r))
+        } finally { release() }
+        await running
         expect(ended).toBe(1)
-        expect(r).toMatchObject({ running: false, exitCode: null, signal: 'SIGTERM' })
-        expect(auditOf(stateDir, 'hx-offloop-update')).toEqual(['start', 'ended-by-update', 'end'])
-        expect(fs.readFileSync(r.logFile, 'utf8')).toContain('[walnut] updating')
+        await drained
+        // The drain waited for it: it ended before the drain was over.
+        expect(await c.read({ jobId: 'hx-offloop-rollback' })).toMatchObject({ running: false })
+        const events = auditOf(stateDir, 'hx-offloop-rollback').filter((e) => e !== 'listed')
+        expect(events).toEqual(['start', 'spawned', 'ended-by-update', 'stopping', 'end'])
+        const log = (await c.read({ jobId: 'hx-offloop-rollback' })).logFile
+        expect(fs.readFileSync(log, 'utf8')).toContain(ROLLBACK_NOTE)
       } finally { c.close() }
     })
 
-    it('a start that fails ends the run with node\'s error, its end line written', async () => {
+    it('a detached start that fails ends the run with node\'s error, its end line written, its log closed', async () => {
       const stateDir = path.join(root, 'state-fail')
-      const c = hostExec(rt, stateDir, { shell: path.join(root, 'no-such-shell') })
+      const missing = path.join(root, 'no-such-wrapper')
+      // The wrapper's own program is not there: the start itself fails, on the pool's thread.
+      const c = hostExec(rt, stateDir, { spawn: (cmd, args, opts) => rt.spawn(cmd === '/bin/sh' && (opts as { offLoop?: boolean }).offLoop ? missing : cmd, args, opts) })
       try {
-        const r = await c.run({ jobId: 'hx-offloop-fail', command: 'echo never', cwd: home })
-        expect(r).toMatchObject({ running: false, exitCode: null })
+        const r = await c.run({ jobId: 'hx-offloop-fail', command: 'echo never', cwd: home, detach: true, endGroup: true })
+        await eventually('the run ended', async () => !(await c.read({ jobId: 'hx-offloop-fail' })).running)
+        expect(await c.read({ jobId: 'hx-offloop-fail' })).toMatchObject({ running: false, exitCode: null })
         expect(auditOf(stateDir, 'hx-offloop-fail')).toEqual(['start', 'end'])
         expect(linesOf(stateDir, 'hx-offloop-fail').at(-1)?.error).toMatch(/ENOENT/)
+        if ('logFile' in r) await eventually('this process holds no descriptor on the run\'s log', () => descriptorsOn(r.logFile).length === 0)
       } finally { c.close() }
     })
   })

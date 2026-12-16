@@ -342,6 +342,8 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   'src/providers/host-exec-script.ts': { max: 0, why: CLEAN },
   'src/providers/detached-run.ts': { max: 0, why: CLEAN },
   'src/providers/detached-registry.ts': { max: 0, why: CLEAN },
+  // host-exec-core.ts reads its offLoopStart (the runtime's spawn, off the loop).
+  'src/providers/daemon-child-spawn.ts': { max: 0, why: CLEAN },
   'src/core/hosts/host-exec.ts': { max: 0, why: CLEAN },
   'src/core/hosts/host-exec-grant.ts': { max: 0, why: CLEAN },
   'src/core/hosts/host-exec-jobs.ts': { max: 0, why: CLEAN },

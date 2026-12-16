@@ -252,9 +252,9 @@ const PM_BASELINE: Record<string, number> = {
  * a server's process a call with `offLoop: true` starts on the spawn pool's thread, any other on the
  * server's loop. 2026-12-15, one Linux host: 59,068 starts on its loop in 19 h held it 4,339 s, the
  * trigger checks (trigger-check-core.ts) and the host_exec runs (host-exec-core.ts) nearly all of
- * it; both now pass `offLoop`. Counted here per module: each call of a spawn (`spawn(`, `x.spawn(`,
- * `(x.spawn ?? spawn)(`, `bunSpawn(`) whose arguments do not ask for `offLoop` (in the call, or in
- * an options object of the file it names). The numbers may only fall: a new start passes
+ * it; the checks and the detached run's wrapper now pass `offLoop`. Counted here per module: each
+ * start (runtimeSpawnCalls says which shapes, and what it cannot see) that does not ask for
+ * `offLoop: true`, and every synchronous one. The numbers may only fall: a new start passes
  * `offLoop: true` (its pid then comes at 'spawn'; see daemon-child-spawn.ts), or is listed here
  * with why it stays.
  */
@@ -262,11 +262,12 @@ const RUNTIME_SPAWN_MECHANISM = new Set(['src/providers/daemon-child-spawn.ts', 
 const PASSES = "passes its caller's spawn on: the caller's options decide"
 const LONG_RT = 'a long-lived child (an agent CLI, an engine, a server, a terminal, a watcher, the next process manager)'
 const SHORT = 'a short child left on the loop: under 1% of its start time on 2026-12-15 (may move with offLoop)'
+const SYNC = 'a synchronous start (holds the loop until the child ended), listed when the counter learned them (2026-12-15)'
 const RUNTIME_SPAWN_BASELINE: Record<string, [number, string]> = {
   'src/providers/daemon-standalone.ts': [6, `${PASSES}, and the terminal's Bun.spawn`],
   'src/providers/daemon-host-transfer.ts': [1, PASSES],
   'src/providers/daemon-host-services.ts': [1, PASSES],
-  'src/providers/host-exec-core.ts': [1, `${PASSES} (detached-registry.ts settleAdoption)`],
+  'src/providers/host-exec-core.ts': [2, `${PASSES} (detached-registry.ts settleAdoption); and a run with pipes: it may run 2 hours and outlives a stop of the runtime, which a pool's streamed child would not`],
   'src/providers/follower-entry-core.ts': [1, 'not a child start: a session start named spawn'],
   'src/providers/clock-host-start-core.ts': [1, 'not a child start: a session start named spawn'],
   'src/data/pi/transcript-guard-extension.ts': [1, "runs inside pi's own process"],
@@ -300,6 +301,12 @@ const RUNTIME_SPAWN_BASELINE: Record<string, [number, string]> = {
   'src/providers/transfer-core.ts': [1, SHORT],
   'src/providers/transfer-pack-core.ts': [1, SHORT],
   'src/core/vault/pass-cli.ts': [1, SHORT],
+  'src/providers/vscode-server-core.ts': [6, `${LONG_RT} (code-server); its download and unpack (curl, wget, tar, cp: ${SHORT}); and ${SYNC} (ps)`],
+  'src/providers/daemon-process-groups.ts': [1, `${SYNC} (ps)`],
+  'src/providers/daemon-core.ts': [1, `${SYNC} (ps)`],
+  'src/providers/host-runtime-core.ts': [2, `${SYNC} (the login shell's PATH, once)`],
+  'src/lib/account.ts': [1, SYNC],
+  'src/providers/pw-noactivate-core.ts': [1, 'not a call here: the text of a script another process runs'],
 }
 
 /** The text from `open` (the index of a `(` or `{`) to its match. */
@@ -313,25 +320,66 @@ function balanced(code: string, open: number): string {
   return code.slice(open)
 }
 
-/** Each call of a spawn in one file: its line, and whether it asks to start off the loop. */
-export function runtimeSpawnCalls(text: string): Array<{ line: number; offLoop: boolean }> {
+/** The starts that can go off the loop (`offLoop: true`), and the ones that hold it for the child's whole life. */
+const RUNTIME_STARTS = ['spawn', 'bunSpawn']
+const RUNTIME_SYNC = ['spawnSync', 'execFileSync', 'execSync']
+const OFF_LOOP_ASKED = /\boffLoop\s*:\s*true\b/
+
+/**
+ * Each call of a start in one file: its line, what it calls, and whether it asks to start off the
+ * loop. Seen: `spawn(`, `x.spawn(`, `x?.spawn?.(`, `x['spawn'](`, `x.spawn.call(` / `.apply(`,
+ * `(x.spawn ?? spawn)(`, a name it was given (`const { spawn: sp } = x`, `const sp = x.spawn`), the
+ * same for bunSpawn, and spawnSync, execFileSync and execSync (never off the loop: each holds it
+ * until the child ended). Off the loop only with a literal `offLoop: true` in the call, or in the
+ * options object it names, the nearest declaration of that name before the call.
+ * Not seen, by design or as a known gap: execFile (the runtime's goes to the pool, except with
+ * `shell`, which stays on the loop uncounted); a spawn this text cannot tell is node's own (an
+ * `offLoop: true` passed to it does nothing: the first block counts direct child_process imports);
+ * a start reached through a name built at run time; scopes (a nearer declaration in another
+ * function wins); and a `spawn(` inside a string literal counts as a call.
+ */
+export function runtimeSpawnCalls(text: string): Array<{ line: number; offLoop: boolean; what: string }> {
   const code = stripComments(text)
-  const out: Array<{ line: number; offLoop: boolean }> = []
-  const re = /(?<![\w$])(?:spawn|bunSpawn)\s*(?:\?\.)?\(|\.(?:spawn|bunSpawn)\s*(?:\?\.)?\(|\.spawn\s*\?\?\s*[\w$]+\s*\)\s*\(/g
-  for (const m of code.matchAll(re)) {
+  const names = [...RUNTIME_STARTS, ...RUNTIME_SYNC]
+  const alternation = names.join('|')
+  // Names a start was given: `const { spawn: sp, execSync } = x` (a plain one is matched as itself), `const sp = x.spawn`.
+  const aliases = new Map<string, string>()
+  for (const m of code.matchAll(/(?:const|let|var)\s*\{([^}]*)\}\s*=/g)) {
+    for (const part of m[1]!.split(',')) {
+      const a = new RegExp(`^\\s*(${alternation})\\s*:\\s*([A-Za-z_$][\\w$]*)\\s*$`).exec(part)
+      if (a) aliases.set(a[2]!, a[1]!)
+    }
+  }
+  for (const m of code.matchAll(new RegExp(`(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*[\\w$.?]+\\.(${alternation})\\b(?!\\s*(?:\\?\\.)?\\()`, 'g'))) aliases.set(m[1]!, m[2]!)
+  const aliasAlternation = [...aliases.keys()].map((a) => a.replace(/\$/g, '\\$')).join('|')
+  const shapes = [
+    `(?<![\\w$])(${alternation})\\s*(?:\\?\\.)?\\(`,
+    `\\[\\s*['"](${alternation})['"]\\s*\\]\\s*(?:\\?\\.)?\\(`,
+    `(?<![\\w$])(${alternation})\\s*\\.\\s*(?:call|apply)\\s*\\(`,
+    `\\.(spawn|bunSpawn)\\s*\\?\\?\\s*[\\w$]+\\s*\\)\\s*\\(`,
+    ...(aliasAlternation ? [`(?<![\\w$.])(${aliasAlternation})\\s*(?:\\?\\.)?\\(`] : []),
+  ]
+  const out: Array<{ line: number; offLoop: boolean; what: string }> = []
+  for (const m of code.matchAll(new RegExp(shapes.join('|'), 'g'))) {
+    const called = m.slice(1).find((g) => g !== undefined)!
+    const what = aliases.get(called) ?? called
     const lineStart = code.lastIndexOf('\n', m.index!) + 1
     const lineEnd = code.indexOf('\n', m.index!)
     const lineText = code.slice(lineStart, lineEnd < 0 ? undefined : lineEnd)
     if (/function\s*\*?\s*$/.test(code.slice(Math.max(0, m.index! - 12), m.index))) continue
     // A method of an interface or a type (`spawn(command: string): Child`), not a call.
-    if (/^\s*(?:readonly\s+)?(?:spawn|bunSpawn)\??\s*\([^)]*\)\s*:\s*[\w<{(]/.test(lineText)) continue
+    if (new RegExp(`^\\s*(?:readonly\\s+)?(?:${alternation})\\??\\s*\\([^)]*\\)\\s*:\\s*[\\w<{(]`).test(lineText)) continue
     const args = balanced(code, m.index! + m[0].length - 1)
-    let offLoop = /\boffLoop\b/.test(args)
-    for (const id of offLoop ? [] : new Set(args.match(/[A-Za-z_$][\w$]*/g) ?? [])) {
-      const decl = new RegExp(`(?:const|let|var)\\s+${id.replace(/\$/g, '\\$')}\\s*(?::[^=\\n]+)?=\\s*\\{`).exec(code)
-      if (decl && /\boffLoop\b/.test(balanced(code, decl.index + decl[0].length - 1))) { offLoop = true; break }
+    let offLoop = false
+    if (RUNTIME_STARTS.includes(what)) {
+      offLoop = OFF_LOOP_ASKED.test(args)
+      for (const id of offLoop ? [] : new Set(args.match(/[A-Za-z_$][\w$]*/g) ?? [])) {
+        const decls = [...code.slice(0, m.index).matchAll(new RegExp(`(?:const|let|var)\\s+${id.replace(/\$/g, '\\$')}\\s*(?::[^=\\n]+)?=\\s*\\{`, 'g'))]
+        const decl = decls.at(-1)
+        if (decl && OFF_LOOP_ASKED.test(balanced(code, decl.index! + decl[0].length - 1))) { offLoop = true; break }
+      }
     }
-    out.push({ line: code.slice(0, m.index).split('\n').length, offLoop })
+    out.push({ line: code.slice(0, m.index).split('\n').length, offLoop, what })
   }
   return out
 }
@@ -368,7 +416,7 @@ describe('process manager modules: the runtime\'s child starts', () => {
     expect(stale, stale.join('\n')).toEqual([])
   })
 
-  it('the trigger checks and the host_exec runs start off the loop', () => {
+  it('the trigger checks and the host_exec detached runs start off the loop', () => {
     for (const file of ['src/providers/trigger-check-core.ts', 'src/providers/host-exec-core.ts']) {
       expect(runtimeSpawnCalls(fs.readFileSync(path.join(repoRoot, file), 'utf8')).filter((c) => c.offLoop).length, file).toBeGreaterThan(0)
     }
@@ -377,8 +425,8 @@ describe('process manager modules: the runtime\'s child starts', () => {
   it('the counter sees each shape of a call, and an options object that asks', () => {
     const calls = runtimeSpawnCalls([
       "deps.spawn('sh', [], { stdio: 'pipe' })",
-      "(opts.childProcess?.spawn ?? spawn)('/bin/sh', ['-c', run], options)",
       'const options = {\n  detached: true,\n  ...(x ? { offLoop: true as const } : {}),\n}',
+      "(opts.childProcess?.spawn ?? spawn)('/bin/sh', ['-c', run], options)",
       "spawn('git', ['status'], { offLoop: true })",
       'interface D {\n  spawn(cmd: string, args: string[]): Child\n}',
       'function spawn(cmd) { return null }',
@@ -386,5 +434,19 @@ describe('process manager modules: the runtime\'s child starts', () => {
       "x.bunSpawn(['sh'])",
     ].join('\n'))
     expect(calls.map((c) => c.offLoop)).toEqual([false, true, true, false])
+  })
+
+  it('the counter is not fooled: offLoop false, a later options object, sync starts, other names for spawn', () => {
+    const shapes: Array<[string, Array<{ what: string; offLoop: boolean }>]> = [
+      ["deps.spawn('sh', [], { offLoop: false })", [{ what: 'spawn', offLoop: false }]],
+      // The nearest declaration before the call decides, not the first one in the file.
+      ["const options = { offLoop: true }\ndeps.spawn('a', [], options)\nconst options = { stdio: 'pipe' }\ndeps.spawn('b', [], options)", [{ what: 'spawn', offLoop: true }, { what: 'spawn', offLoop: false }]],
+      ["deps.execFileSync('ps', [])\nexecSync('ps')\nchildUse.spawnSync('ps', [], { offLoop: true })", [{ what: 'execFileSync', offLoop: false }, { what: 'execSync', offLoop: false }, { what: 'spawnSync', offLoop: false }]],
+      ["const { spawn: sp } = deps\nsp('sh', [])", [{ what: 'spawn', offLoop: false }]],
+      ["const run = use.spawn ?? spawn\nrun('sh', [], { offLoop: true })", [{ what: 'spawn', offLoop: true }]],
+      ["deps['spawn']('sh', [])\ndeps.spawn.call(deps, 'sh', [])\ndeps?.spawn?.('sh', [])", [{ what: 'spawn', offLoop: false }, { what: 'spawn', offLoop: false }, { what: 'spawn', offLoop: false }]],
+      ["child.on('spawn', () => {})\nconst spawned = child.spawnargs", []],
+    ]
+    for (const [text, expected] of shapes) expect(runtimeSpawnCalls(text).map(({ what, offLoop }) => ({ what, offLoop })), text).toEqual(expected)
   })
 })

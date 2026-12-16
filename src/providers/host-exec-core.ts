@@ -53,7 +53,7 @@ import { createScriptRunner } from './host-exec-script.js'
 import { createDetachedScripts } from './host-script-detached.js'
 import { detachedChild, exitFileOf, removeExitFile, wrapperArgv } from './detached-run.js'
 import { ROLLBACK_NOTE, processStart as psStart, settleAdoption, type DetachedKind } from './detached-registry.js'
-import type { ChildProcessUse, OffLoopChild, OffLoopSpawnOptions } from './daemon-child-spawn.js'
+import { offLoopStart, type ChildProcessUse, type OffLoopSpawnOptions } from './daemon-child-spawn.js'
 
 export type { JobView, RunReply, RunRequest } from './host-exec-job.js'
 
@@ -86,20 +86,6 @@ export const WAITS_PER_HOST = 32
 /** A job's id: the caller may choose it (`hx-<uuid>`), so a call whose answer was lost can still read the run. */
 export const JOB_ID_RE = /^hx-[A-Za-z0-9_-]{4,64}$/
 const TASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
-
-/**
- * A child started off the loop (daemon-child-spawn.ts offLoop) whose pid is not known yet: settles at
- * its 'spawn' (null) or with the error of a start that failed. Null for any other child.
- */
-function offLoopStart(child: ChildProcess): Promise<Error | null> | null {
-  if (child.pid !== undefined || typeof (child as OffLoopChild).killGroup !== 'function') return null
-  return new Promise((resolve) => {
-    const spawned = () => { child.off('error', failed); resolve(null) }
-    const failed = (err: Error) => { child.off('spawn', spawned); resolve(err) }
-    child.once('spawn', spawned)
-    child.once('error', failed)
-  })
-}
 
 export interface HostExecDeps {
   spawn: (cmd: string, args: string[], opts: SpawnOptions) => ChildProcess
@@ -438,15 +424,17 @@ export function createHostExec(deps: HostExecDeps) {
     try {
       // The env never carries the daemon's own WALNUT_* (the twins strip them); these two are the run's.
       const env = { ...deps.env, ...plan.env, WALNUT_HOST_EXEC_JOB: id, ...(taskDir ? { WALNUT_TASK_DIR: taskDir } : {}) }
-      // Started off the event loop where the runtime can (daemon-child-spawn.ts offLoop); the log's
-      // descriptor stays open until its 'spawn' or 'error' (closeLog below).
+      // A detached run starts off the event loop where the runtime can (daemon-child-spawn.ts offLoop:
+      // it outlives the runtime either way); the log's descriptor stays open until its start is over
+      // (closeLog below). A run with pipes stays on node's spawn: it may run 2 hours, and a stop of
+      // the runtime leaves it running (daemon-standalone.ts stopDaemon), which a pool's streamed child
+      // would not survive.
       if (job.detached) {
         const w = wrapperArgv(login, plan.args, job.detached.exitFile)
         const options: OffLoopSpawnOptions = { cwd, detached: true, stdio: ['ignore', fd, fd], env, offLoop: true }
         child = deps.spawn(w.cmd, w.args, options)
       } else {
-        const options: OffLoopSpawnOptions = { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env, offLoop: true }
-        child = deps.spawn(login, plan.args, options)
+        child = deps.spawn(login, plan.args, { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env })
       }
     } catch (err) {
       void closeFd(fd)
@@ -457,7 +445,8 @@ export function createHostExec(deps: HostExecDeps) {
     // Off the loop its pid comes with 'spawn', or its start fails: it is recorded with what it got
     // (still held as starting meanwhile), as when node's spawn returned with it.
     const offLoop = offLoopStart(child)
-    const startError = offLoop ? await offLoop : null
+    const outcome = offLoop ? await offLoop : null
+    const startError = outcome && 'error' in outcome ? outcome.error : null
     job.pid = typeof child.pid === 'number' ? child.pid : null
     jobs.set(id, job)
     o.recorded()
@@ -476,6 +465,9 @@ export function createHostExec(deps: HostExecDeps) {
         // run's pid in the audit or the registry), then awaited: a later daemon adopts the run by them.
         const spawned = audit({ event: 'spawned', jobId: id, pid: job.pid, daemonPid: process.pid })
         adopter.track(job, startLine)
+        // An end asked for while its start was awaited, in the same turn as it was recorded: a
+        // drain that waits for the runs it stops sees this one stopped too.
+        endsWhenRecorded(job, o.pending)
         await spawned
       }
       finished = follow(job, detachedChild({ exitFile: job.detached.exitFile, wrapper: child, signalled: () => job.signalled === true }), who, true, line, null, allowPrompts)
@@ -503,16 +495,21 @@ export function createHostExec(deps: HostExecDeps) {
       child.stdout?.on('data', onData)
       child.stderr?.on('data', onData)
       finished = follow(job, child, who, req.endGroup === true, line, { fd, written: () => written }, allowPrompts)
+      // Its start made no await: an end could only have come from inside the spawn call itself.
+      if (job.pid !== null) endsWhenRecorded(job, o.pending)
     }
 
-    // An end asked for while its start was awaited, now that it is a running run.
-    if (job.pid !== null) for (const end of o.pending.whenRecorded ?? []) end(job)
     // A start that failed off the loop told its 'error' while it was awaited: told again, now that
     // the run's end follows it, as node's comes after spawn returned.
     if (startError) child.emit('error', startError)
     if (!background) await finished
     const tail = await replyTail(job)
     return { ...(await view(job)), ...tail }
+  }
+
+  /** The ends an update or a rollback asked for while the run's start was awaited (PendingRun.whenRecorded), once. */
+  function endsWhenRecorded(job: Job, p: PendingRun): void {
+    for (const end of p.whenRecorded?.splice(0) ?? []) end(job)
   }
 
   /** The output a run's answer carries: the last bytes kept in memory, or (a detached run) read from its log. */

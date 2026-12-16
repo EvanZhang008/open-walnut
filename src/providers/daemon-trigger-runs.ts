@@ -54,6 +54,16 @@ export interface DaemonTriggerRunsDeps {
 export const TRIGGER_TICK_START_BUDGET_MS = 200
 
 /**
+ * How many checks may wait for their start on the spawn pool's thread at once (their spawn call
+ * returns at once there, so the time budget above no longer limits them; trigger-check-core.ts
+ * startsWaiting). The thread starts one child at a time (35 to 400 ms each on a loaded host,
+ * 2026-12-15), so 4 keep it busy across a message's round trip, and a host_exec run's start waits
+ * behind at most one of them (its own line on the thread, CHECK_START_LINE). Each start that is
+ * over lets the next due check go at once (refill), so a burst drains at the thread's own pace.
+ */
+export const TRIGGER_CHECK_STARTS_WAITING_MAX = 4
+
+/**
  * Start the due checks of one tick, the longest overdue first, until the tick has spent its budget.
  * A trigger left over stays due (nothing about it changes) and is more overdue on the next tick, so
  * it goes ahead of the ones that just ran: none waits for good.
@@ -63,6 +73,8 @@ export function startDueChecks<T extends { running?: boolean; nextRunAtMs: numbe
   budgetMs = TRIGGER_TICK_START_BUDGET_MS, clock: () => number = () => performance.now(),
   /** Entries whose start spawns nothing (a clock routine's slot): started every tick, outside the budget. */
   free: (entry: T) => boolean = () => false,
+  /** Checks whose start still waits on the spawn pool's thread: none more starts at TRIGGER_CHECK_STARTS_WAITING_MAX. */
+  waiting: () => number = () => 0,
 ): number {
   const began = clock()
   const due = [...entries].filter((e) => !e.running && e.nextRunAtMs <= now).sort((a, b) => a.nextRunAtMs - b.nextRunAtMs)
@@ -70,6 +82,7 @@ export function startDueChecks<T extends { running?: boolean; nextRunAtMs: numbe
   let spawned = 0
   for (const entry of due) {
     if (free(entry)) { start(entry); started++; continue }
+    if (waiting() >= TRIGGER_CHECK_STARTS_WAITING_MAX) continue
     if (spawned > 0 && clock() - began >= budgetMs) continue
     spawned++
     start(entry)
@@ -135,6 +148,20 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
    */
   function checkRunFence(): { maySpawn: () => boolean; signal: AbortSignal; children: Set<number>; childProcess: ChildProcessUse; templateShimDir: string; walnutFirst: boolean } {
     return { maySpawn: () => !demoQuiesce.fenced, signal: demoTriggerChecks.signal, children: demoTriggerCheckPids, childProcess: childUse, templateShimDir: GATEWAY_SHIM_DIR, walnutFirst }
+  }
+
+  // The armed checks whose start still waits on the spawn pool's thread (startDueChecks' limit), and
+  // the next due ones started as soon as one of those starts is over (one refill at a time).
+  const checkStarts = { n: 0 }
+  let refillQueued = false
+  function refillChecks(): void {
+    if (refillQueued) return
+    refillQueued = true
+    queueMicrotask(() => {
+      refillQueued = false
+      if (!triggerTickTimer || triggerChecksEnded || demoQuiesce.fenced) return
+      startDue(Date.now(), newTickTimes())
+    })
   }
 
   /** Replay cadence for unacked fires; the env override exists for tests. */
@@ -280,8 +307,9 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     entry.running = true
     triggerChecksRunning.add(entry)
     const startedAt = Date.now()
-    // The check's spawn runs synchronously in this call, before it yields: the tick's start budget
-    // (startDueChecks) measures it. Yielding before runCheckProcess would make that budget a no-op.
+    // The check's spawn call runs synchronously in this call, before it yields: the tick's start budget
+    // (startDueChecks) measures it on this thread, and a start handed to the spawn pool's thread counts
+    // in checkStarts until it is over. Yielding before runCheckProcess would make both a no-op.
     // A configure that lands mid-run may have disarmed this trigger. The run is
     // discarded then: the server no longer knows this id, so the fire would name a
     // stranger, and the persisted state would be a stale write racing whatever a
@@ -292,8 +320,14 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       const caller = checkCallers.mint({ kind: 'armed', id: entry.def.id, ...(entry.home ? { home: entry.home } : {}) })
       const proc = await runCheckProcess(entry.def.check, buildCheckStdin(entry.state, startedAt), {
         env: { WALNUT_TRIGGER_ID: entry.def.id, WALNUT_TRIGGER_NAME: entry.def.name, ...checkCallerEnv(caller.sid, GATEWAY_SOCK_PATH) },
-        ...checkRunFence(),
+        ...checkRunFence(), startsWaiting: checkStarts, onStarted: refillChecks,
       }).finally(() => caller.release())
+      // It never ran, or the process manager ended it (the pool's thread): no strike, nothing changes,
+      // and it stays due for the next tick.
+      if (proc.notRun) {
+        logMsg('info', 'trigger run not started: it runs again', { id: entry.def.id, error: proc.spawnError })
+        return { outcome: 'quiet', reason: 'not_started' }
+      }
       const parsed = parseCheckStdout(proc.stdout)
       const error = checkErrorOf(proc, parsed)
       // A failure the machine caused (one of the run's calls said so) is no strike against the script.
@@ -525,6 +559,17 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     })
   }
 
+  /** Starts the due checks the tick's budget and the starts still waiting allow (startDueChecks). */
+  function startDue(now: number, tick: TickTimes): void {
+    startDueChecks(armedTriggers.values(), now, (entry) => {
+      const s = performance.now()
+      void runTrigger(entry).catch((err) => {
+        logMsg('error', 'trigger run threw', { id: entry.def.id, error: (err as Error).message })
+      })
+      noteStart(tick, entry.def.id, performance.now() - s)
+    }, TRIGGER_TICK_START_BUDGET_MS, undefined, (entry) => !!entry.def.clock, () => checkStarts.n)
+  }
+
   /** Overlap is SKIPPED, never queued: a slow check must not build a backlog. */
   function tickTriggers(): void {
     // A stopping Demo starts no check, delivery or routine run, and replays nothing.
@@ -532,13 +577,7 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     const now = Date.now()
     const tick = newTickTimes()
     const t0 = performance.now()
-    startDueChecks(armedTriggers.values(), now, (entry) => {
-      const s = performance.now()
-      void runTrigger(entry).catch((err) => {
-        logMsg('error', 'trigger run threw', { id: entry.def.id, error: (err as Error).message })
-      })
-      noteStart(tick, entry.def.id, performance.now() - s)
-    }, TRIGGER_TICK_START_BUDGET_MS, undefined, (entry) => !!entry.def.clock)
+    startDue(now, tick)
     const t1 = performance.now()
     deliverUnclaimedFires(now)
     const t2 = performance.now()

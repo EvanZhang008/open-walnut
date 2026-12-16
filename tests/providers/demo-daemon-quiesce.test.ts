@@ -510,13 +510,17 @@ describe('demo.quiesce background wiring in the daemon', () => {
     expect(before.slice(before.indexOf('deps.fenced()'))).not.toMatch(/\bawait\b/)
   })
 
-  it('a check never starts but through runTrigger or runTriggerTest, and tick is the only clock that runs them', () => {
-    const callers = [...src.matchAll(/(?<!function )\brunTrigger\(entry\)/g)].map((m) => {
+  it('a check never starts but through runTrigger or runTriggerTest, and only the tick and a refill run them, each behind the fence', () => {
+    const callersOf = (re: RegExp) => [...src.matchAll(re)].map((m) => {
       const start = Math.max(src.lastIndexOf('\nfunction ', m.index!), src.lastIndexOf('\nasync function ', m.index!))
       return /function (\w+)/.exec(src.slice(start, start + 80))![1]
     })
-    expect(callers.sort()).toEqual(['cmdTriggersRun', 'tickTriggers'])
+    expect(callersOf(/(?<!function )\brunTrigger\(entry\)/g).sort()).toEqual(['cmdTriggersRun', 'startDue'])
     // cmdTriggersRun is a command: the fence refuses it before dispatch (triggers.run is not listed).
+    // startDue: the tick's, and a refill's once a check's start on the spawn pool's thread is over
+    // (daemon-trigger-runs.ts refillChecks), which reads the fence first.
+    expect(callersOf(/(?<!function )\bstartDue\(/g).sort()).toEqual(['refillChecks', 'tickTriggers'])
+    expect(fn(src, 'refillChecks')).toMatch(/if \([^)]*demoQuiesce\.fenced\) return/)
     expect([...src.matchAll(/setInterval\(tickTriggers/g)]).toHaveLength(1)
   })
 
@@ -583,6 +587,8 @@ describe('a fenced Demo: a tick mid-run, a late spawn and the counts', () => {
       triggerCadenceMs: () => 60_000, runClock: () => 'held', GATEWAY_SHIM_DIR: '/stub-shim',
       // The tick's start budget (module level in daemon-trigger-runs.ts), the real one.
       startDueChecks: runs.startDueChecks, TRIGGER_TICK_START_BUDGET_MS: runs.TRIGGER_TICK_START_BUDGET_MS,
+      // The checks still waiting for their start on the pool's thread, and the refill after one (none here: the stub starts at once).
+      checkStarts: { n: 0 }, refillChecks: () => {},
       // The tick's step times for its slow-tick warning (module level too).
       newTickTimes: runs.newTickTimes, noteStart: runs.noteStart, slowTickReport: runs.slowTickReport,
       // A service set's daemon puts its own walnut first (own-walnut-first.ts); this one is the default set's.
@@ -602,7 +608,7 @@ describe('a fenced Demo: a tick mid-run, a late spawn and the counts', () => {
       // What a check's outcome goes on to (a fire's message, a host batch, a follower, a machine fault) is not this run's.
       ...off.env,
     }
-    const names = ['checkRunFence', 'runTrigger', 'tickTriggers', 'deliverUnclaimedFires', 'startUnclaimedRun']
+    const names = ['checkRunFence', 'runTrigger', 'tickTriggers', 'startDue', 'deliverUnclaimedFires', 'startUnclaimedRun']
     const daemon = compileExtracted<{
       tickTriggers: () => void
       startUnclaimedRun: (e: unknown, f: unknown, now: number) => void

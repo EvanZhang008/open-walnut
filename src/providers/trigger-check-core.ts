@@ -17,7 +17,7 @@
 
 import { UNSENT_CHECKS_MAX } from './trigger-unsent-checks.js';
 import { spawn } from 'node:child_process';
-import type { ChildProcessUse, OffLoopChild, OffLoopSpawnOptions } from './daemon-child-spawn.js';
+import { offLoopStart, type ChildProcessUse, type OffLoopChild, type OffLoopSpawnOptions } from './daemon-child-spawn.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import {
@@ -418,7 +418,22 @@ export interface CheckProcessResult {
   stdoutOverflow: boolean;
   durationMs: number;
   spawnError?: string;
+  /**
+   * The script did not get to run, or was ended, because of this host's process manager: its start
+   * was called off while it waited its turn, or the spawn pool's thread closed or ended under it. No
+   * strike against the script: the trigger stays due and runs again (daemon-trigger-runs.ts).
+   */
+  notRun?: true;
 }
+
+/**
+ * The line a trigger check waits its turn in on the spawn pool's thread: its own, so a host_exec
+ * run's start takes turns with a burst of checks instead of waiting behind every one of them.
+ */
+export const CHECK_START_LINE = 'trigger-check';
+
+/** An error the spawn pool answered with (spawn-pool.ts poolError: POOL_CLOSED, POOL_WORKER_DIED, ...). */
+const isPoolError = (code: unknown): boolean => typeof code === 'string' && code.startsWith('POOL_');
 
 // ── State ──
 
@@ -1395,13 +1410,19 @@ export function runCheckProcess(
     children?: Set<number>;
     /** How the check starts and the env `env` is laid over: the daemon runtime's own; default node's spawn and process.env. */
     childProcess?: ChildProcessUse<'spawn'>;
+    /** Off the loop: counts this check while its start waits on the pool's thread (startDueChecks reads it). */
+    startsWaiting?: { n: number };
+    /** Off the loop: told once its start is over (it runs, or it never will). */
+    onStarted?: () => void;
   } = {},
 ): Promise<CheckProcessResult> {
   // A monotonic clock: a machine asleep mid-check does not count as check time (2026-12-14: a Mac
   // that slept read 558 to 1046 s on a check with a 180 s limit; the kill timer, also monotonic,
   // never fired). Date.now() jumps over the sleep; performance.now() does not, on macOS or Linux.
   const now = opts.nowMs ?? (() => performance.now());
-  const startedAt = now();
+  // Off the loop, from the child's real start (its 'spawn'): a wait for its turn on the pool's thread
+  // is never the script's time, as node's spawn returned before the deadline was armed.
+  let startedAt = now();
   const timeoutMs = clampTimeoutSeconds(spec.timeoutSeconds) * 1000;
   return new Promise((resolve) => {
     let stdout = '';
@@ -1449,7 +1470,7 @@ export function runCheckProcess(
         detached: true,
         stdio: ['pipe', 'pipe', 'pipe'],
         env: templateCheckEnv(spec.run, { ...(opts.childProcess?.env ?? process.env), ...(opts.env ?? {}) }, opts.templateShimDir, opts.walnutFirst === true),
-        ...(opts.childProcess?.spawn ? { offLoop: true as const } : {}),
+        ...(opts.childProcess?.spawn ? { offLoop: true as const, offLoopLine: CHECK_START_LINE } : {}),
       };
       child = (opts.childProcess?.spawn ?? spawn)('/bin/sh', ['-c', spec.run], options) as OffLoopChild;
     } catch (err) {
@@ -1462,41 +1483,72 @@ export function runCheckProcess(
 
     // Only ever the child's own group: a pid of 0/-1/1 would broadcast. One started off the loop is
     // signalled by the pool's thread, which knows its pid first (and calls off a start still queued).
-    const offLoop = typeof child.killGroup === 'function' && child.pid === undefined;
+    const started = offLoopStart(child);
     const killGroup = () => {
-      if (offLoop) { try { child.killGroup!('SIGKILL'); } catch { /* gone */ } return; }
+      if (started && child.killGroup) { try { child.killGroup('SIGKILL'); } catch { /* gone */ } return; }
       const pid = child.pid;
       if (typeof pid !== 'number' || pid <= 1) return;
       try { process.kill(-pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch { /* gone */ } }
     };
     let childPid: number | null = null;
     const onAbort = () => { killGroup(); };
-    // Joins the live pids at its spawn (on return from node's spawn; at 'spawn' off the loop).
-    const joined = () => {
-      if (childPid !== null || typeof child.pid !== 'number' || child.pid <= 1) return;
-      childPid = child.pid;
-      opts.children?.add(childPid);
-      if (opts.signal && !offLoop) opts.signal.addEventListener('abort', onAbort, { once: true });
-    };
     // Off the loop the abort reaches it from the call on, its start still queued too.
-    if (offLoop && opts.signal) opts.signal.addEventListener('abort', onAbort, { once: true });
-    joined();
-    if (childPid === null) child.once('spawn', joined);
+    if (opts.signal && started) opts.signal.addEventListener('abort', onAbort, { once: true });
     const gone = () => {
       if (childPid !== null) opts.children?.delete(childPid);
       opts.signal?.removeEventListener('abort', onAbort);
     };
-    // Awake time, not wall time: a sleep mid-check is not the script's slowness.
-    stopTimer = startAwakeDeadline(timeoutMs, () => {
-      timedOut = true;
-      killGroup();
-    });
-    // The kill normally produces 'close' within milliseconds; when it does not,
-    // this settles the run anyway so the trigger can tick again.
-    stopSettleTimer = startAwakeDeadline(timeoutMs + CHECK_SETTLE_GRACE_MS, () => {
-      timedOut = true;
-      finish({ exitCode: null, signal: 'SIGKILL' });
-    });
+    /** The child runs (pid): it joins the live pids, and its deadline runs from now. */
+    const running = (pid: number | undefined) => {
+      if (settled) return;
+      if (typeof pid === 'number' && pid > 1) {
+        childPid = pid;
+        opts.children?.add(pid);
+        if (opts.signal && !started) opts.signal.addEventListener('abort', onAbort, { once: true });
+      }
+      startedAt = now();
+      stopSettleTimer();
+      // Awake time, not wall time: a sleep mid-check is not the script's slowness.
+      stopTimer = startAwakeDeadline(timeoutMs, () => {
+        timedOut = true;
+        killGroup();
+      });
+      // The kill normally produces 'close' within milliseconds; when it does not,
+      // this settles the run anyway so the trigger can tick again.
+      stopSettleTimer = startAwakeDeadline(timeoutMs + CHECK_SETTLE_GRACE_MS, () => {
+        timedOut = true;
+        finish({ exitCode: null, signal: 'SIGKILL' });
+      });
+    };
+    if (!started) running(child.pid);
+    else {
+      // Counted as waiting for its start until it is over, once, whichever way it ends.
+      let waitOver = false;
+      const startOver = () => {
+        if (waitOver) return;
+        waitOver = true;
+        if (opts.startsWaiting) opts.startsWaiting.n--;
+        try { opts.onStarted?.(); } catch { /* the caller's own */ }
+      };
+      if (opts.startsWaiting) opts.startsWaiting.n++;
+      // A start that never comes (a stalled pool thread) is called off and ends as not run, as late as
+      // a run of the full timeout would have settled, so the trigger ticks again.
+      stopSettleTimer = startAwakeDeadline(timeoutMs + CHECK_SETTLE_GRACE_MS, () => {
+        killGroup();
+        if (opts.signal) opts.signal.removeEventListener('abort', onAbort);
+        finish({ spawnError: 'check not started: its start did not come in time', notRun: true });
+        startOver();
+      });
+      void started.then((outcome) => {
+        if ('pid' in outcome) running(outcome.pid);
+        else if (!settled) {
+          // It never ran: called off while it waited its turn, or the pool could not start it.
+          if (opts.signal) opts.signal.removeEventListener('abort', onAbort);
+          finish({ spawnError: `check not started: ${outcome.error.message}`, notRun: true });
+        }
+        startOver();
+      });
+    }
 
     child.on('error', (err) => {
       const code = (err as NodeJS.ErrnoException).code;
@@ -1505,7 +1557,8 @@ export function runCheckProcess(
         : `could not start check: ${err.message}`;
       // A spawn that failed has no process; one that started leaves at its 'close'.
       if (childPid === null) gone();
-      finish({ spawnError: msg });
+      // The pool's thread ended or closed under it: this host's process manager, not the script.
+      finish({ spawnError: msg, ...(isPoolError(code) ? { notRun: true as const } : {}) });
     });
     child.stdout?.on('data', (buf: Buffer) => {
       if (stdoutOverflow) return;
@@ -1523,7 +1576,8 @@ export function runCheckProcess(
       gone();
       if (!stdoutOverflow) stdout += outDecoder.end();
       stderr = (stderr + errDecoder.end()).slice(-CHECK_STDERR_TAIL * 2);
-      finish({ exitCode: code, signal });
+      // Closed with no start (off the loop, called off while it waited its turn): it never ran.
+      finish({ exitCode: code, signal, ...(started && childPid === null ? { notRun: true as const } : {}) });
     });
 
     if (child.stdin) {
