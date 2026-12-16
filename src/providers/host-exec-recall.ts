@@ -26,6 +26,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { PromptBlock } from './host-exec-watch.js'
 import type { Job } from './host-exec-job.js'
+import { exitOf, readExitFile } from './detached-run.js'
 
 /**
  * Only the audit's last part is read at a daemon's first look: far more runs than a daemon keeps
@@ -240,10 +241,29 @@ export function createRecall(d: RecallDeps) {
     // it runs, never "the daemon stopped first", or its caller would run it again.
     if (!r.end && !r.byUpdate && r.start.detach === true && (ownerHere || (r.pid !== undefined && d.alive(r.pid)))) return runningOf(id, r)
     if (!r.end && ownerHere) return null
+    // A detached run whose daemon went between its start and its 'spawned' line: it may have run,
+    // and its wrapper's exit file says how it ended. Never "ended by its daemon" then (its caller
+    // would run it again).
+    if (!r.end && !r.byUpdate && r.start.detach === true && r.pid === undefined) {
+      const ran = await endedByItself(id, r)
+      if (ran) return ran
+    }
     const j = await jobFromAudit(id, r.start, r.end, r.blocked, r.byUpdate, d, r.byRollback)
     // Kept only while the run's lines are the ones it was built from (a later look may have replaced them).
     if (r.end && r.job === undefined && runs.get(id) === r) r.job = j
     return j
+  }
+  /** A detached run with no pid on record whose exit file is there: ended with that status, at the file's write. */
+  async function endedByItself(id: string, r: Run): Promise<Job | null> {
+    const exitFile = str(r.start.exitFile)
+    const status = exitFile ? await readExitFile(exitFile) : null
+    if (status === null) return null
+    const j = await jobFromAudit(id, r.start, null, r.blocked, false, d)
+    if (!j) return null
+    const { daemonEnded: _gone, ...rest } = j
+    const endedAt = Math.max(j.startedAt, (await statOf(exitFile!))?.mtimeMs ?? j.endedAt ?? j.startedAt)
+    const { code, signal } = exitOf(status, false)
+    return { ...rest, endedAt, shellExitedAt: endedAt, exitCode: code, signal }
   }
   /** A detached run still going that this daemon does not follow (yet): read from its log, no pid to signal. */
   async function runningOf(id: string, r: Run): Promise<Job | null> {

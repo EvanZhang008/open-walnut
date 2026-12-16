@@ -18,6 +18,7 @@ import { spawn } from 'node:child_process'
 import { guardedPath } from '../setup/exec-guard.js'
 import { testMatcherStart } from '../helpers/wait-matcher.js'
 import { createHostExec, READ_BACK_FINISHED_MS, type HostExecDeps } from '../../src/providers/host-exec-core.js'
+import { exitFileOf } from '../../src/providers/detached-run.js'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-host-exec-recall-')))
 const stateDir = path.join(root, 'state')
@@ -136,6 +137,26 @@ describe('a job read back after a daemon swap', () => {
     expect(j).toMatchObject({ running: false, exitCode: null, daemonEnded: true, output: 'half way\n' })
     expect(after.running()).toBe(0)
     expect(after.active()).toEqual([])
+  })
+
+  it('reads a detached run whose daemon went before its pid was written by its exit file: ended with that status, not by its daemon', async () => {
+    const dir = path.join(taskDirRoot, TASK, 'host-exec')
+    fs.mkdirSync(dir, { recursive: true })
+    const at = new Date().toISOString()
+    const startOf = (jobId: string, logFile: string) => ({ at, event: 'start', jobId, task: TASK, host: 'x', taskId: TASK, cwd: root, command: 'make deploy', background: true, timeoutMs: 7_200_000, shell: 'bash', logFile, taskDir: path.join(taskDirRoot, TASK), detach: true, exitFile: exitFileOf(logFile) })
+    // It ran and ended (its wrapper wrote 3); no 'spawned' line reached the audit.
+    const ran = path.join(dir, 'hx-recall-nopid-01.log')
+    fs.writeFileSync(ran, 'deployed\n')
+    fs.writeFileSync(exitFileOf(ran), '3\n')
+    // No exit file: as before, ended with its daemon.
+    const gone = path.join(dir, 'hx-recall-nopid-02.log')
+    fs.writeFileSync(gone, '')
+    appendAudit([startOf('hx-recall-nopid-01', ran), startOf('hx-recall-nopid-02', gone)])
+    const after = daemon()
+    const j = await after.read({ jobId: 'hx-recall-nopid-01', taskId: TASK })
+    expect(j).toMatchObject({ running: false, exitCode: 3, output: 'deployed\n' })
+    expect(j.daemonEnded).toBeUndefined()
+    expect(await after.read({ jobId: 'hx-recall-nopid-02', taskId: TASK })).toMatchObject({ running: false, exitCode: null, daemonEnded: true })
   })
 
   it('reads an audit line written before the start line named its task and log', async () => {
