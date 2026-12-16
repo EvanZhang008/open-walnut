@@ -36,6 +36,8 @@ export async function startDaemonTwin(opts: {
   home: string
   mockCli: string
   env?: Record<string, string>
+  /** `--service`: the daemon as a host's service runs it (WALNUT_DAEMON_STATE_DIR in env; a launcher dir makes it beat). */
+  action?: '--start' | '--service'
 }): Promise<DaemonTwin> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'walnut-daemon-twin-'))
   const runDir = path.join(dir, 'run')
@@ -58,7 +60,7 @@ export async function startDaemonTwin(opts: {
   }
   for (const k of TOOLCHAIN_VARS) delete env[k]
 
-  const proc = spawn(bun, [STANDALONE, '--start'], { env, stdio: ['ignore', 'pipe', 'ignore'], cwd: ROOT })
+  const proc = spawn(bun, [STANDALONE, opts.action ?? '--start'], { env, stdio: ['ignore', 'pipe', 'ignore'], cwd: ROOT })
   const port = await new Promise<number>((resolve, reject) => {
     let out = ''
     const timer = setTimeout(() => reject(new Error('daemon twin did not print its port within 30s')), 30_000)

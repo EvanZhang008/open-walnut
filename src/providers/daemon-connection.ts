@@ -10021,10 +10021,15 @@ export class DaemonConnection {
         if (this._connected && this.cronMetadataToken) sessionCronMetadata.apply(this.hostKey, this.cronMetadataToken, event.value)
         return
       }
-      // The launcher's facts again after hello (the good version's roles became known): no reconnect needed.
+      // The launcher's facts again after hello (a commit, a probation's end, a put-back, the good version's
+      // roles: daemon-standalone.ts launcherFactsWatch): host_get follows the host's state file, no reconnect needed.
       if (event.ev === 'launcher-facts') {
         const facts = launcherFactsFrom((event as unknown as { launcher?: unknown }).launcher)
-        if (facts) { this._launcher = facts; void this.noteRoleFallback() }
+        if (facts) {
+          this._launcher = facts
+          if (facts.rollback) void noteLauncherRollback(this.hostKey, facts)
+          void this.noteRoleFallback()
+        }
         return
       }
       // STT relay (cloud voice input): the daemon forwards phone audio from

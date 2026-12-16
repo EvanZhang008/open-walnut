@@ -219,7 +219,7 @@ import { createDaemonChildSpawn, type ChildProcessUse } from './daemon-child-spa
 import { DaemonSessionGate, createDaemonCronRuntime, persistCronHooks, processStartedAtMs, readCronCliConfig, cliOneShotTime, nextCliCronMinute, CRON_PROMPT_LIMIT } from './daemon-cron-runtime.js'
 import { createCronMetadataTracker } from './daemon-cron-metadata.js'
 import { readCronBootId } from './daemon-cron-host.js'
-import { askOwnPort, daemonServesCheck, startLauncherBeat, type LauncherBeat } from './service-launcher-beat.js'
+import { askOwnPort, daemonServesCheck, startLauncherBeat, watchLauncherFacts, type LauncherBeat, type LauncherFacts } from './service-launcher-beat.js'
 import { createServiceRolesReader, programServiceRoles, SERVICE_ROLES_FLAG, withGoodRoles } from './service-roles.js'
 import { acquireDaemonInstanceLock, readDaemonInstanceOwner, type DaemonInstanceLockOwner } from './daemon-instance-lock.js'
 import { linkRegistryForOlderReleases, ownSharedDir, servesOlderReleases } from './daemon-older-release-door.js'
@@ -357,10 +357,14 @@ let launcherBeat: LauncherBeat | null = null
  * (service-roles.ts). The first hello goes out before the answer: once it is known, every server
  * linked here hears the facts again (`launcher-facts`), with no reconnect.
  */
-const goodRolesOf = createServiceRolesReader(childUse.execFile, { env: daemonEnv, known: () => tellLauncherFacts() })
-function tellLauncherFacts(): void {
-  const launcher = launcherFactsNow()
-  if (!launcher) return
+const goodRolesOf = createServiceRolesReader(childUse.execFile, { env: daemonEnv, known: () => launcherFactsWatch?.check() })
+/**
+ * Every change of the launcher's facts after a hello (a commit, the end of a probation, a put-back, the
+ * good version's roles) goes to every server linked here (`launcher-facts`): its host_get follows the
+ * launcher's state file, not the hello it had. Started with the daemon (startDaemon), stopped with it.
+ */
+let launcherFactsWatch: ReturnType<typeof watchLauncherFacts> | null = null
+function tellLauncherFacts(launcher: LauncherFacts): void {
   for (const client of wsClients) if (isServerClient(client)) sendEvent(client, 'launcher-facts', { launcher })
 }
 /** The launcher's facts for hello: this program's own beat, or the host service's (options.launcherFacts), with its good version's roles. */
@@ -7451,6 +7455,8 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
     // The handover and the adoption below can take long on a big registry: no stall until it serves.
     launcherBeat?.busy(600)
   }
+  // Before any hello: a launcher's facts (this program's beat, or the host service's that runs this runtime) change while it runs.
+  launcherFactsWatch ??= watchLauncherFacts({ read: launcherFactsNow, send: tellLauncherFacts, setInterval, clearInterval })
   // A test server's daemon never runs as, or in the place of, the production one.
   if (ISOLATED_FOR && (IS_PROD_DAEMON_DIR || SERVICE_MODE)) {
     throw new Error('isolated Walnut server: refusing to start it in the production runtime dir or as a service (WALNUT_DAEMON_ISOLATED_FOR names a test server)')
@@ -8172,6 +8178,8 @@ function releaseWhatAnExitWould(): void {
   void standbyWatch.stop().catch(() => {})
   try { launcherBeat?.stop() } catch {}
   launcherBeat = null
+  try { launcherFactsWatch?.stop() } catch {}
+  launcherFactsWatch = null
   try { historyReadyExecutor.close() } catch {}
   try { spawnPool?.close() } catch {}
   clearRuntimeTimers()

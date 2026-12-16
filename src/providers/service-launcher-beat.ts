@@ -18,7 +18,8 @@
  *    instance and build) and status of a session it adopted (`ready(info, check)`); one that is up but
  *    answers wrong never writes ready, and the launcher puts the version before it back.
  *  - facts(): the launcher's state and its last put-back, for hello (the host's Settings row and
- *    Walnut Health on the server).
+ *    Walnut Health on the server), read again every FACTS_MS; watchLauncherFacts tells the linked
+ *    servers each change, so what they show follows the state file, not the hello they had.
  *
  * Nothing here throws into the service, and nothing blocks it.
  */
@@ -31,7 +32,9 @@ import { parseServiceRoleFallback, SERVICE_ROLE_FALLBACK_FILE, type ServiceRole 
 
 export const BEAT_MS = 5_000
 export const READY_RETRY_MS = 2_000
-const FACTS_MS = 30_000
+/** How often the beat reads the launcher's state again; a change reaches the servers within this and WATCH_MS. */
+export const FACTS_MS = 10_000
+export const LAUNCHER_FACTS_WATCH_MS = 5_000
 
 export type LauncherPhase = 'committed' | 'trial' | 'probation'
 
@@ -302,4 +305,36 @@ export function launcherFactsFrom(value: unknown): LauncherFacts | null {
     facts.roleFallback = { role: f.role, home: clean(f.home)!, exe: clean(f.exe)!, at: typeof f.at === 'number' && f.at > 0 ? f.at : 0, why: clean(f.why, 500) ?? '' }
   }
   return facts
+}
+
+/**
+ * The launcher's facts change while the service runs: a trial commits, a probation ends, the version
+ * it goes back to becomes the new one, a put-back happens, the good version's roles become known. A
+ * server keeps what its hello said (DaemonConnection.launcher, host_get's daemon.launcher), so each
+ * change is sent to it (`send`, the `launcher-facts` event) instead of waiting for its next reconnect
+ * (2026-12-16: host_get said probation and the old good build 30 minutes after both hosts committed).
+ * `check()` compares now; the clock compares every `everyMs`. Facts that went away send nothing.
+ */
+export function watchLauncherFacts(opts: {
+  read: () => LauncherFacts | null
+  send: (facts: LauncherFacts) => void
+  everyMs?: number
+  setInterval?: (fn: () => void, ms: number) => unknown
+  clearInterval?: (timer: never) => void
+}): { check(): void; stop(): void } {
+  const key = (facts: LauncherFacts | null) => JSON.stringify(facts)
+  // What the hellos already said: only a change after them is sent.
+  let told = key(opts.read())
+  const check = (): void => {
+    let now: LauncherFacts | null
+    try { now = opts.read() } catch { return }
+    const k = key(now)
+    if (k === told) return
+    told = k
+    if (now) try { opts.send(now) } catch { /* a closed socket: the next hello says it */ }
+  }
+  const every = opts.setInterval ?? setInterval
+  const timer = every(check, opts.everyMs ?? LAUNCHER_FACTS_WATCH_MS) as { unref?: () => void } | undefined
+  timer?.unref?.()
+  return { check, stop: () => (opts.clearInterval ?? clearInterval)(timer as never) }
 }
