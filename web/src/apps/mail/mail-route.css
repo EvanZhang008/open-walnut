@@ -46,7 +46,7 @@
 .mail-route-by + .mail-route-reader { margin-top: 1px; }
 .mail-route-by-name { color: var(--fg-secondary); }
 .mail-route-by .mail-route-link { color: var(--fg-secondary); }
-.mail-route-by .mail-route-link:hover { color: var(--accent-text); }
+.mail-route-by .mail-route-link:hover { color: var(--accent-text); text-decoration: underline; }
 
 .mail-route-mark {
   flex: 0 0 auto;

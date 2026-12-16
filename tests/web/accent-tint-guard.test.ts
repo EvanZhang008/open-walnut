@@ -24,6 +24,16 @@
  * under the pointer nor the element painted carries a state (a state class, or an ARIA or data state
  * that is not false). What is tinted at rest and steps up under the pointer is listed below with what
  * it is. The keyboard's own mark (`:focus-visible`) is not the pointer's and is not read.
+ *
+ * The same for words: under the pointer a key's words or icon turn `--fg`, and only a link's words
+ * turn the accent, with an underline. 2026-12-16 UI audit: forty-six hover rules turned words or an
+ * icon accent; the composer's mic and send caret, a dozen fold keys and seven bordered keys among
+ * them read as switched on, while the family's keys (`.btn-icon`, `.btn-round`) turn `--fg`. The
+ * class: a `color` holding `--accent`, `--accent-text` or `--accent-hover` in a rule with `:hover`
+ * and no state on the element under the pointer or the one painted, unless the rule underlines
+ * (`text-decoration` or `text-decoration-line` with `underline`) or paints an `a` element. The
+ * underline is read in the hover rule itself, so a link underlined at rest says it again there. A
+ * border that turns accent under the pointer is not read here.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -147,5 +157,66 @@ describe('the accent tint is a state’s fill, never the pointer’s', () => {
     const found = pointerAccentTints(sheets)
     expect(found.filter((g) => !(g in POINTER_TINTS)), 'Under the pointer a fill is `background: var(--bg-hover)`; the accent tint is for what is selected, current, on or dropped on. Split a rule that names the pointer and a state together. If the element is tinted at rest, list it in POINTER_TINTS with what it is').toEqual([])
     expect(Object.keys(POINTER_TINTS).filter((k) => !found.includes(k)), 'a listed tint no longer exists: remove its line').toEqual([])
+  })
+})
+
+const ACCENT_WORDS = /var\(--accent(?:-text|-hover)?\)/
+/** Accent words under the pointer that are no link, each with what it is. `file | selector`. */
+const POINTER_ACCENT_WORDS: Record<string, string> = {
+  'styles/globals.css | .task-checkbox:hover': 'a task’s status mark: a mark in the statuses’ colours, with no words',
+  'styles/globals.css | .task-status-todo:hover': 'a task’s status mark: a press starts the task, and in progress is the accent',
+  'styles/globals.css | .task-status-in_progress:hover': 'a task in progress wears the accent at rest: its status’s colour, kept under the pointer',
+  'styles/globals.css | .model-picker-refresh.model-picker-refresh-refreshing:hover': 'the refresh key while it refreshes: its state’s colour, kept under the pointer',
+}
+
+/** `file | selector` of every rule that turns words accent under the pointer alone and is no link. */
+export function pointerAccentWords(sheets: [string, string][]): string[] {
+  const out: string[] = []
+  for (const [rel, text] of sheets) {
+    const decls = scanCss(rel, text)
+    const ruleOf = (d: Decl) => `${d.atRules.join('|')}|${d.selectors.join(',')}`
+    decls.forEach((d, i) => {
+      if (d.prop !== 'color' || !ACCENT_WORDS.test(d.value)) return
+      // The declarations of the same rule stand next to each other.
+      let from = i
+      while (from > 0 && ruleOf(decls[from - 1]) === ruleOf(d)) from--
+      let to = i
+      while (to + 1 < decls.length && ruleOf(decls[to + 1]) === ruleOf(d)) to++
+      const underlines = decls.slice(from, to + 1).some((o) => /^text-decoration(?:-line)?$/.test(o.prop) && /\bunderline\b/.test(o.value))
+      if (underlines) return
+      for (const sel of d.selectors) {
+        const parts = compounds(sel.replace(/:not\([^()]*\)/g, ''))
+        const hovered = parts.filter((c) => c.includes(':hover'))
+        if (!hovered.length) continue
+        const painted = parts[parts.length - 1]
+        if ([...hovered, painted].some(hasState) || /^a(?![\w-])/.test(painted)) continue
+        out.push(`${rel} | ${sel}`)
+      }
+    })
+  }
+  return out
+}
+
+describe('accent words under the pointer are a link’s', () => {
+  it('finds a key whose words turn accent, and passes the text colour, a link that underlines, an anchor and a state', () => {
+    expect(pointerAccentWords([['a.css', '.fold:hover { color: var(--accent); }']])).toEqual(['a.css | .fold:hover'])
+    expect(pointerAccentWords([['a.css', '.key:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-text); }']])).toEqual(['a.css | .key:hover:not(:disabled)'])
+    expect(pointerAccentWords([['a.css', '.card:hover .card-open { color: var(--accent-hover); }']])).toEqual(['a.css | .card:hover .card-open'])
+    expect(pointerAccentWords([['a.css', '.fold:hover { color: var(--fg); }\n.fold.is-open:hover, .tab[aria-selected="true"]:hover { color: var(--accent); }']])).toEqual([])
+    // A link underlines, in the same rule; an anchor is a link by its element.
+    expect(pointerAccentWords([['a.css', '.title:hover { color: var(--accent); text-decoration: underline; }\n.part:hover { text-decoration-line: underline; color: var(--accent-text); }\na:hover, .list a:hover { color: var(--accent-hover); }']])).toEqual([])
+    // An underline taken off, a decoration colour alone, and a class that only starts with "a" are no link.
+    expect(pointerAccentWords([['a.css', '.k:hover { color: var(--accent); text-decoration: none; }\n.p:hover { color: var(--accent); text-decoration-color: currentColor; }\nabbr:hover { color: var(--accent); }']])).toEqual(['a.css | .k:hover', 'a.css | .p:hover', 'a.css | abbr:hover'])
+    // The next rule's underline is not this rule's.
+    expect(pointerAccentWords([['a.css', '.k:hover { color: var(--accent); }\n.l:hover { text-decoration: underline; }']])).toEqual(['a.css | .k:hover'])
+    // At rest, or under the keys alone, the accent is not the pointer's.
+    expect(pointerAccentWords([['a.css', '.link { color: var(--accent-text); }\n.key:focus-visible { color: var(--accent); }']])).toEqual([])
+  })
+
+  it('no stylesheet of web/src turns a key’s words accent under the pointer', () => {
+    const sheets = walk(WEB_SRC, ['.css']).sort().map((f) => [path.relative(WEB_SRC, f).split(path.sep).join('/'), fs.readFileSync(f, 'utf8')] as [string, string])
+    const found = pointerAccentWords(sheets)
+    expect(found.filter((g) => !(g in POINTER_ACCENT_WORDS)), 'Under the pointer a key’s words are `color: var(--fg)`. Words in a line of text that open something (a title, a name, an id) are a link: keep the accent and write `text-decoration: underline` in the same rule. Split a rule that names the pointer and a state together').toEqual([])
+    expect(Object.keys(POINTER_ACCENT_WORDS).filter((k) => !found.includes(k)), 'a listed rule no longer exists: remove its line').toEqual([])
   })
 })

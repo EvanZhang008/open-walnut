@@ -252,7 +252,7 @@
   cursor: pointer;
 }
 
-.mail-group-more-rows:hover:not(:disabled) { color: var(--accent); }
+.mail-group-more-rows:hover:not(:disabled) { color: var(--fg); }
 
 .mail-group-foot {
   display: flex;

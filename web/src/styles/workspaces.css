@@ -270,7 +270,7 @@
   font-size: var(--font-size-xs);
   cursor: pointer;
 }
-.script-run-action:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.script-run-action:hover:not(:disabled) { border-color: var(--border-strong); color: var(--fg); background: var(--bg-hover); }
 .script-run-action:disabled { color: var(--btn-off-text); cursor: default; }
 .script-run-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .script-run-action.is-primary:not(:disabled) { border-color: var(--accent); color: var(--accent); }

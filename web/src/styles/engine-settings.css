@@ -195,7 +195,7 @@
 }
 
 .engine-setting-reset:hover {
-  color: var(--accent);
+  color: var(--fg);
 }
 
 /* ── Files footer ── */

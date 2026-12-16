@@ -337,7 +337,8 @@
   cursor: pointer;
   z-index: 1;
 }
-.tree-sibling-knob:hover { color: var(--accent-text); border-color: var(--accent); }
+/* The knob sits on the divider line, so the grey goes over its own fill. */
+.tree-sibling-knob:hover { color: var(--fg); border-color: var(--border-strong); background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg); }
 
 /* A light composer (Tree Mode's pages but Main) is one row: the text, then the
    mic and send on its right, growing with the text. What rides above the text

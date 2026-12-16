@@ -1840,7 +1840,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 }
 
 .session-detail-collapse-toggle:hover {
-  color: var(--accent);
+  color: var(--fg);
 }
 
 .session-detail-collapse-arrow {
@@ -2068,7 +2068,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 }
 
 .user-messages-summary-toggle:hover:not(:disabled) {
-  color: var(--accent);
+  color: var(--fg);
 }
 .user-messages-summary-toggle:disabled { color: var(--btn-off-text); cursor: default; }
 
@@ -3243,7 +3243,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 .wf-card--bar:hover { background: var(--bg); border-color: var(--border-strong); }
 .wf-card--bar:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .wf-card-open { margin-left: auto; font-size: var(--font-size-sm); color: var(--fg-muted); white-space: nowrap; flex: none; }
-.wf-card--bar:hover .wf-card-open { color: var(--accent); }
+.wf-card--bar:hover .wf-card-open { color: var(--fg); }
 .wf-card-running { color: var(--accent); }
 .wf-card-failed { color: var(--warning); }
 .wf-card-tokens { flex: none; font-size: var(--font-size-xs); color: var(--fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -5970,7 +5970,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 }
 
 .plan-preview-toggle:hover {
-  color: var(--accent);
+  color: var(--fg);
 }
 
 .plan-preview-arrow {
@@ -6531,7 +6531,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   cursor: pointer;
   transition: color 0.15s, background 0.15s;
 }
-.chat-send-caret:hover { color: var(--accent); background: var(--bg-hover); }
+.chat-send-caret:hover { color: var(--fg); background: var(--bg-hover); }
 .chat-send-menu {
   min-width: 180px;
   /* useMenuPlacement caps its height for the room beside its key: it scrolls inside (the hook's contract). */
@@ -6564,7 +6564,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 }
 
 .mic-btn:hover:not(:disabled) {
-  color: var(--accent);
+  color: var(--fg);
   background-color: var(--bg-hover);
 }
 
@@ -8348,7 +8348,7 @@ body.walnut-dragging {
 }
 
 .session-panel-id-link:hover {
-  color: var(--accent);
+  color: var(--fg);
   background: var(--bg-hover);
 }
 
@@ -9564,8 +9564,8 @@ body.walnut-dragging {
 }
 .focus-inline-add-trigger:hover {
   background: var(--bg-hover);
-  color: var(--accent);
-  border-color: var(--accent);
+  color: var(--fg);
+  border-color: var(--border-strong);
 }
 /* The drawn plus (ICON_PLUS): a box for it, level with the words. */
 .focus-inline-add-plus {
@@ -9634,7 +9634,7 @@ body.walnut-dragging {
 
 .todo-tier-btn:hover {
   opacity: 1 !important;
-  color: var(--accent);
+  color: var(--fg);
 }
 
 /* ── Recent tasks (time-ago + pin button) ── */
@@ -10553,9 +10553,11 @@ body.walnut-dragging {
   transition: color 0.15s;
 }
 
+/* Under the pointer an id that copies is a key (its words turn the text colour); one that opens
+   something is a link, below. */
 .copyable-id-value:hover,
 .copyable-id-value:focus-visible {
-  color: var(--accent);
+  color: var(--fg);
 }
 /* The keys reach it as a button: the shared 2 px accent ring (no ring for a mouse click). */
 .copyable-id-value:focus-visible {
@@ -10571,7 +10573,7 @@ body.walnut-dragging {
    words like any text, and it underlines on hover as the chat's other links do. */
 .copyable-id-value[data-link] { user-select: text; -webkit-user-select: text; }
 .copyable-id-value[data-link="on"]:hover,
-.copyable-id-value[data-link="on"]:focus-visible { text-decoration: underline; text-underline-offset: 2px; }
+.copyable-id-value[data-link="on"]:focus-visible { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 .copyable-id-value[data-link="off"] { cursor: default; }
 .copyable-id-value[data-link="off"]:hover { color: var(--fg-muted); }
 
@@ -10807,7 +10809,7 @@ body.walnut-dragging {
 }
 
 .session-id-mono:hover {
-  color: var(--accent);
+  color: var(--fg);
 }
 
 /* ===== Global Notes Section (TodoPanel bottom) ===== */
@@ -12206,7 +12208,7 @@ body.walnut-dragging {
 }
 
 .task-external-link:hover {
-  color: var(--accent);
+  color: var(--fg);
   /* The pointer's grey over the chip's own fill (alone it would read lighter than the chip at rest). */
   background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg-tertiary);
 }
@@ -13692,7 +13694,7 @@ html .task-kebab-section-label.wn-menu-heading {
 }
 
 .tool-picker-category-header:hover {
-  color: var(--accent);
+  color: var(--fg);
 }
 
 .tool-picker-tools {
@@ -14198,7 +14200,7 @@ html .task-kebab-section-label.wn-menu-heading {
 }
 .file-mention-item[data-active='true'] .fmp-pick,
 .file-mention-item:hover .fmp-pick { opacity: 1; }
-.fmp-pick:hover { background: var(--bg-hover); color: var(--accent); border-color: var(--accent); }
+.fmp-pick:hover { background: var(--bg-hover); color: var(--fg); border-color: var(--border-strong); }
 
 .file-mention-preview {
   flex: 1;
@@ -16217,7 +16219,7 @@ td.usage-share-col {
 }
 
 .execute-plan-toggle:hover {
-  color: var(--accent);
+  color: var(--fg);
 }
 
 .execute-plan-arrow {
@@ -17208,7 +17210,7 @@ a.tag-chip:hover .tag-chip-value,
 }
 
 .dock-task-expand:hover {
-  color: var(--accent);
+  color: var(--fg);
 }
 
 .dock-task-unpin {
@@ -21765,7 +21767,10 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   user-select: none;
   position: relative;
 }
-.session-diff-base-help:hover,
+.session-diff-base-help:hover {
+  border-color: var(--fg-muted);
+  color: var(--fg);
+}
 .session-diff-base-help:focus-visible {
   border-color: var(--accent);
   color: var(--accent);
@@ -26530,7 +26535,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   color: var(--fg-muted);
   opacity: 0.75;
 }
-.todo-pinned-stale-fold:hover { opacity: 1; color: var(--accent); }
+.todo-pinned-stale-fold:hover { opacity: 1; color: var(--fg); }
 .todo-pinned-stale-fold svg { width: 10px; height: 10px; margin-right: 4px; vertical-align: -1px; }
 
 /* Completed-results toggle chip: rides the right edge of the section-tab strip
@@ -26550,7 +26555,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   font-size: var(--font-size-xs);
   color: var(--fg-muted);
 }
-.todo-search-done-reveal:hover { color: var(--accent); border-color: var(--accent); }
+.todo-search-done-reveal:hover { color: var(--fg); border-color: var(--border-strong); background: var(--bg-hover); }
 
 /* ── Agent task search (✦ AI section pinned atop the task panel) ─────────── */
 .agent-search-panel {
@@ -26617,7 +26622,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   padding: 0 2px;
   opacity: 0.6;
 }
-.agent-search-toggle:hover { opacity: 1; color: var(--accent); }
+.agent-search-toggle:hover { opacity: 1; color: var(--fg); }
 /* The one-click hand-off to a full Ask Walnut session on the same question. A
    small outlined chip, not a ghost glyph: it is an action, unlike the toggle. */
 .agent-search-open-session {

@@ -144,4 +144,4 @@
   text-align: left;
   cursor: pointer;
 }
-.nfc-health-link:hover { color: var(--accent-text); border-color: var(--accent); }
+.nfc-health-link:hover { color: var(--fg); border-color: var(--border-strong); background: var(--bg-hover); }

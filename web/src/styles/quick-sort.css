@@ -26,7 +26,7 @@
 /* The card's task or project name wraps whole (`wn-title`, QuickSortView.tsx). */
 .quick-sort-card-title { padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: var(--font-size-lg); font-weight: 600; line-height: 1.4; text-align: left; }
 button.quick-sort-card-title { cursor: pointer; }
-button.quick-sort-card-title:hover { color: var(--accent); }
+button.quick-sort-card-title:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 .quick-sort-card-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--fg-muted); font-size: var(--font-size-sm); }
 .quick-sort-card-line { padding: 6px 8px; border-radius: var(--radius-sm); background: var(--bg-secondary); color: var(--fg); font-size: var(--font-size-sm); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .quick-sort-card-list { margin: 0; padding: 0; list-style: none; font-size: var(--font-size-sm); line-height: 1.5; }
