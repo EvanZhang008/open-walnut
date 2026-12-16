@@ -5,8 +5,8 @@
  * box owns tokens, and which box sends". Two sorts of row, both the Mac's:
  *   - a phone row: one of its APNs push rows (config.yaml `push_tokens`, core/push/registry.ts);
  *   - a quiet row: one of its live quiet holds (core/quiet/quiet-state.ts), so the companion holds
- *     a push exactly when the Mac would (quiet-hold.ts asks macQuietHere there). The person sets
- *     quiet on the Mac; the companion's own quiet.json is nobody's.
+ *     a push whenever the Mac would (quiet-hold.ts asks macQuietHere there). The person sets quiet
+ *     on the Mac; a hold the companion keeps itself (its own quiet.json) holds a push there too.
  * One kind, not two: phone rows never arrive without the quiet that governs them, and one switch,
  * one copy choice and one freshness rule cover both.
  *
@@ -24,16 +24,22 @@
  *     letter types (nothing here chooses devices: an ask rings every phone, as on the Mac) or a
  *     field added to a row later. The follower refuses a row with any other field;
  *   - a quiet row holds only QUIET_FIELDS (who holds it, since, until, whether permission asks pass,
- *     which tasks it lets through), never its reason;
+ *     which tasks it lets through, QUIET_SCOPE_FIELDS), never its reason;
+ *   - a field added to or dropped from either row moves PUSH_TARGETS_SCHEMA_VERSION
+ *     (tests/core/push-targets-kind.test.ts pins the fields of each version): an older follower then
+ *     answers `schema_newer`, stops hearing the kind and soon reads its copy as stale, where with
+ *     the same version it would refuse the rows and still read its old copy as in use;
  *   - no half rule (PUSH_TARGETS_REMOVAL_FLOOR): a revoked phone's row or an ended hold leaves the
  *     copy on the next round even when it empties it, never held for a confirm;
  *   - a phone row's key names the origin, the device name and a hash of the token, never the
  *     token; a quiet row's is `quiet:<source>`. No log line here or in the round prints a row.
  *
  * The companion uses the copy only while it is the Mac's word now (copyInUse):
- *   - the Mac's switch reads on in the companion's copy of the Mac's settings (the `config` kind):
- *     a Mac whose switch went off without a round of this kind (a build that never sends it) leaves
- *     rows nobody may ring;
+ *   - the companion keeps the Mac's settings (the `config` kind; the person may turn that copy off
+ *     in the Mac's Settings, "Settings and speech vocabulary"): without them it cannot tell the
+ *     switch below, so it rings nobody;
+ *   - the Mac's switch reads on in that settings copy: a Mac whose switch went off without a round
+ *     of this kind (a build that never sends it) leaves rows nobody may ring;
  *   - the copy is fresh: the config copy was heard at most PUSH_TARGETS_STALE_MS after this one. A
  *     Mac that still sends its settings but no longer this kind (rolled back, or a schema this box
  *     refuses) leaves a frozen copy, which then reads as none. While the Mac is away neither copy
@@ -95,6 +101,8 @@ export type PushCopyRow = PushTargetRow | QuietRow
 export const PHONE_FIELDS: readonly (keyof PushTargetRow)[] = ['token', 'platform', 'key_name', 'origin', 'registered_at', 'environment']
 /** Every field a quiet row's hold may carry. */
 export const QUIET_FIELDS: readonly (keyof QuietHoldCopy)[] = ['source', 'since', 'until', 'allowPermissions', 'scope']
+/** Every field of a hold's scope. */
+export const QUIET_SCOPE_FIELDS: readonly (keyof NonNullable<QuietHoldCopy['scope']>)[] = ['projects', 'tasks']
 
 const isQuiet = (r: PushCopyRow): r is QuietRow => 'quiet' in r
 
@@ -199,7 +207,7 @@ function isQuietRow(r: Record<string, unknown>): boolean {
   if (!onlyKeys(r, ['quiet']) || !q || typeof q !== 'object' || Array.isArray(q) || !onlyKeys(q, QUIET_FIELDS)) return false
   const scope = q.scope as Record<string, unknown> | undefined
   return str(q.source) && num(q.since) && (q.until === undefined || num(q.until)) && typeof q.allowPermissions === 'boolean'
-    && (scope === undefined || (typeof scope === 'object' && scope !== null && onlyKeys(scope, ['projects', 'tasks'])
+    && (scope === undefined || (typeof scope === 'object' && scope !== null && onlyKeys(scope, QUIET_SCOPE_FIELDS)
       && (scope.projects === undefined || strings(scope.projects)) && (scope.tasks === undefined || strings(scope.tasks))))
 }
 
@@ -221,15 +229,24 @@ const copy = createFileCopy<PushCopyRow>({
 
 export const pushTargetsFollower = copy.follower
 
-export type CopyUse = 'in_use' | 'none' | 'switch_off' | 'stale'
+/**
+ * Whether this box may use its copy, or why not: `none` no copy yet (never sent here), `no_settings`
+ * no copy of the Mac's settings (that copy turned off for the companion, or not here yet),
+ * `switch_off` the Mac's experiment reads off there, `stale` the Mac sends its settings but no
+ * longer this kind.
+ */
+export type CopyUse = 'in_use' | 'none' | 'no_settings' | 'switch_off' | 'stale'
+/** As CopyUse, and `not_kept` where the kind is not kept at all (the Mac, a host replica). */
+export type PushTargetsUse = CopyUse | 'not_kept'
 
 /**
- * Whether this box may use its copy now (see the header): there is one, the Mac's switch reads on in
- * this box's copy of the Mac's settings, and the copy was heard at most PUSH_TARGETS_STALE_MS before
- * that settings copy. Both times are this box's clock.
+ * Whether this box may use its copy now (see the header): there is one, this box keeps a copy of
+ * the Mac's settings, the Mac's switch reads on in it, and the copy was heard at most
+ * PUSH_TARGETS_STALE_MS before that settings copy. Both times are this box's clock.
  */
-export function copyInUse(o: { hasCopy: boolean; macExperimental: unknown; copyAt: number; configAt: number }): CopyUse {
+export function copyInUse(o: { hasCopy: boolean; hasSettings: boolean; macExperimental: unknown; copyAt: number; configAt: number }): CopyUse {
   if (!o.hasCopy || !o.copyAt) return 'none'
+  if (!o.hasSettings) return 'no_settings'
   if (!experimentalEnabled(o.macExperimental as ExperimentalFlags | undefined, LED_ASKS_EXPERIMENT)) return 'switch_off'
   if (o.configAt - o.copyAt > PUSH_TARGETS_STALE_MS) return 'stale'
   return 'in_use'
@@ -237,21 +254,31 @@ export function copyInUse(o: { hasCopy: boolean; macExperimental: unknown; copyA
 
 let lastUse: CopyUse | null = null
 
-/** The copy's rows while it may be used here; none otherwise. One log line each time that changes to a refusal. */
-async function rowsInUse(): Promise<PushCopyRow[]> {
-  if (!keepsCopies(PUSH_TARGETS)) return []
+const NOT_USED_WHY: Partial<Record<CopyUse, string>> = {
+  no_settings: 'this box keeps no copy of the Mac\'s settings',
+  switch_off: 'the Mac\'s experiment is off in its settings copy',
+  stale: 'the Mac no longer sends it',
+}
+
+/** The copy's rows while it may be used here (none otherwise), and why. One log line each time that changes to a refusal. */
+async function rowsInUse(): Promise<{ use: PushTargetsUse; rows: PushCopyRow[] }> {
+  if (!keepsCopies(PUSH_TARGETS)) return { use: 'not_kept', rows: [] }
   const { readConfigCopy, configCopyHeardAt } = await import('./config.js')
   const [rows, copyAt, mac, configAt] = await Promise.all([
     copy.read().catch(() => null), copy.heardAt().catch(() => 0), readConfigCopy().catch(() => null), configCopyHeardAt().catch(() => 0),
   ])
-  const use = copyInUse({ hasCopy: !!rows, macExperimental: mac?.experimental, copyAt, configAt })
+  const use = copyInUse({ hasCopy: !!rows, hasSettings: !!mac, macExperimental: mac?.experimental, copyAt, configAt })
   if (use !== lastUse) {
     lastUse = use
-    if (use === 'switch_off' || use === 'stale') {
-      log.notif.info('push targets copy: not used', { why: use === 'stale' ? 'the Mac no longer sends it' : 'the Mac\'s experiment is off in its settings copy', copyAt, configAt })
-    }
+    const why = NOT_USED_WHY[use]
+    if (why) log.notif.info('push targets copy: not used', { why, copyAt, configAt })
   }
-  return use === 'in_use' && rows ? Object.values(rows) : []
+  return { use, rows: use === 'in_use' && rows ? Object.values(rows) : [] }
+}
+
+/** Why this box sends to the rows it does (pushTargetsHere): `in_use`, or the reason it sends to none. */
+export async function pushTargetsUse(): Promise<PushTargetsUse> {
+  return (await rowsInUse()).use
 }
 
 /**
@@ -262,7 +289,7 @@ async function rowsInUse(): Promise<PushCopyRow[]> {
  * copied yet, or not in use (copyInUse).
  */
 export async function pushTargetsHere(): Promise<PushTokenEntry[]> {
-  return (await rowsInUse())
+  return (await rowsInUse()).rows
     .filter((r): r is PushTargetRow => !isQuiet(r) && tokenKind(r) === 'apns')
     .map((r) => ({ ...r, origin: r.origin === 'relay' ? 'local' as const : 'relay' as const }))
 }
@@ -274,7 +301,7 @@ export async function pushTargetsHere(): Promise<PushTokenEntry[]> {
  */
 export async function macQuietHere(now = Date.now()): Promise<QuietState | null> {
   if (!keepsCopies(PUSH_TARGETS)) return null
-  const holds = (await rowsInUse()).filter(isQuiet).map((r) => r.quiet)
+  const holds = (await rowsInUse()).rows.filter(isQuiet).map((r) => r.quiet)
   const { quietStateOf } = await import('../../quiet/quiet-state.js')
   return quietStateOf(holds, now)
 }

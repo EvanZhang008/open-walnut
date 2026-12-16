@@ -39,11 +39,16 @@ import { PUSH_TARGETS_KIND, pushTargetsFollower } from './push-targets.js'
 // What hosts never hold (host-private.ts): the ids of the tasks kept local, for the host's own answers.
 import { LOCAL_TASKS_KIND, localTasksFollower } from './local-tasks.js'
 
-/** The leader's copy kinds, in the order a round serves them. */
+/**
+ * The leader's copy kinds, in the order a round serves them. The phones' push rows come before the
+ * settings: the companion reads its copy of them as stale once the settings copy is heard well after
+ * it (push-targets.ts copyInUse), so a round cut short between the two must leave the settings the
+ * older one, never the rows.
+ */
 export function copyKinds(): CopyKind<any>[] {
   return [SESSIONS_KIND, REQUESTS_KIND, BOARDS_KIND, INBOX_KIND, INBOX_BODIES_KIND,
-    ROUTINES_KIND, CONVERSATIONS_KIND, PREFS_KIND, CONFIG_KIND, PERSONAS_KIND, CONVERSATION_BODIES_KIND, MODEL_CATALOGS_KIND,
-    STT_VOCAB_KIND, NOTIFICATIONS_KIND, PUSH_TARGETS_KIND, LOCAL_TASKS_KIND]
+    ROUTINES_KIND, CONVERSATIONS_KIND, PREFS_KIND, PUSH_TARGETS_KIND, CONFIG_KIND, PERSONAS_KIND, CONVERSATION_BODIES_KIND, MODEL_CATALOGS_KIND,
+    STT_VOCAB_KIND, NOTIFICATIONS_KIND, LOCAL_TASKS_KIND]
 }
 
 /**

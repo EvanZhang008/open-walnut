@@ -1,16 +1,22 @@
 /**
  * The companion's own APNs key (scripts/cloud/install-apns-key.sh): run here with ETC_WALNUT in a
- * temp dir, this user as the service user and root, and a stub systemctl. Keys made in the test,
- * never a real one.
+ * temp dir, this user as the service user and root, a stub systemctl, and the two scripts copied
+ * into a fresh code tree of this user's (the script refuses a tree anyone but root could change).
+ * Keys made in the test, never a real one.
  *
  * Pinned: the key file is the service user's 0600 in a 0750 directory, renamed in; walnut.env
  * keeps its other lines and gets the four WALNUT_APNS_* lines once, at 0600; the service restarts
  * on the new settings and only then is a key of another id removed (a failed restart keeps it);
  * the output names the public key's SHA-256 and never the key. Refused with nothing changed: bad
  * arguments, a terminal on stdin (a forgotten `< file`, under a pseudo-terminal), no openssl, a
- * stdin that is not a private key, a key that is not EC P-256, an encrypted key (never a pass
- * phrase prompt). An older box's /etc/walnut is taken back first as setup.sh does: a walnut.env
- * link is removed unread, a planted apns link is never written through, the dir is chowned to root.
+ * stdin that is not a private key, a key that is not EC P-256, an encrypted key in either PEM form
+ * (never a pass phrase prompt), and code root must not run (a script, etc-walnut.sh or a directory
+ * above them not root's or writable by others, a sticky one above excepted; setup.sh's record of an
+ * exposed tree). A refused key leaves an older box's /etc/walnut as it was, a walnut.env link
+ * included. Accepted, an older box's /etc/walnut is taken back first as setup.sh does: a
+ * walnut.env link is removed unread, a planted apns link is never written through, the dir is
+ * chowned to root, and a link or a directory at the key's own name is removed unread (with words
+ * when it cannot be). etc-walnut.sh's put_file leaves no temp file when it fails.
  */
 import { afterAll, describe, expect, it } from 'vitest'
 import { spawnSync } from 'node:child_process'
@@ -20,7 +26,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 const REPO = path.resolve(__dirname, '../..')
-const SCRIPT = path.join(REPO, 'scripts/cloud/install-apns-key.sh')
+const SCRIPTS = ['install-apns-key.sh', 'etc-walnut.sh']
 const dirs: string[] = []
 afterAll(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }) })
 
@@ -32,7 +38,22 @@ const HAS_PTY = (spawnSync('script', ['--version'], { encoding: 'utf8' }).stdout
 
 const OLD_ENV = 'OTHER_SECRET=keep-me\nWALNUT_APNS_KEY_ID=OLDKEY0000\nWALNUT_APNS_ENV=sandbox\n'
 
+/** The two scripts in a fresh code tree `<root>/scripts/cloud`: this user's, 0755 dirs and 0644 files. */
+function codeTree() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'apns-key-tree-'))
+  dirs.push(root)
+  const cloud = path.join(root, 'scripts', 'cloud')
+  fs.mkdirSync(cloud, { recursive: true })
+  for (const d of [root, path.join(root, 'scripts'), cloud]) fs.chmodSync(d, 0o755)
+  for (const name of SCRIPTS) {
+    fs.copyFileSync(path.join(REPO, 'scripts/cloud', name), path.join(cloud, name))
+    fs.chmodSync(path.join(cloud, name), 0o644)
+  }
+  return { root, cloud, script: path.join(cloud, 'install-apns-key.sh') }
+}
+
 function world(envText = OLD_ENV, opts: { restartFails?: boolean } = {}) {
+  const tree = codeTree()
   const etc = fs.mkdtempSync(path.join(os.tmpdir(), 'apns-key-'))
   dirs.push(etc)
   fs.chmodSync(etc, 0o750)
@@ -48,11 +69,14 @@ function world(envText = OLD_ENV, opts: { restartFails?: boolean } = {}) {
     `exit ${opts.restartFails ? 1 : 0}`,
     '',
   ].join('\n'), { mode: 0o755 })
-  return { etc, bin, systemctl }
+  return { etc, bin, systemctl, tree, script: tree.script }
 }
 
 function env(w: ReturnType<typeof world>, extra: Record<string, string> = {}) {
-  return { ...process.env, ETC_WALNUT: w.etc, ROOT_USER: me, WALNUT_USER: me, WALNUT_GROUP: myGroup, SYSTEMCTL: w.systemctl, ...extra }
+  return {
+    ...process.env, ETC_WALNUT: w.etc, ROOT_USER: me, WALNUT_USER: me, WALNUT_GROUP: myGroup, SYSTEMCTL: w.systemctl,
+    EXPOSED_MARKER: path.join(w.bin, 'no-exposed-tree-record'), ...extra,
+  }
 }
 
 function calls(w: ReturnType<typeof world>) {
@@ -60,7 +84,7 @@ function calls(w: ReturnType<typeof world>) {
 }
 
 function run(w: ReturnType<typeof world>, args: string[], stdin: string, extra: Record<string, string> = {}) {
-  const r = spawnSync('bash', [SCRIPT, ...args], { input: stdin, encoding: 'utf8', timeout: 30_000, env: env(w, extra) })
+  const r = spawnSync('bash', [w.script, ...args], { input: stdin, encoding: 'utf8', timeout: 30_000, env: env(w, extra) })
   return { ...r, calls: calls(w) }
 }
 
@@ -156,7 +180,7 @@ describe('install-apns-key.sh', () => {
     const notKey = run(w, ['ABCDE12345', 'TEAMID1234'], '-----BEGIN PRIVATE KEY-----\nnot a key\n-----END PRIVATE KEY-----\n')
     expect(notKey.status).toBe(1)
     expect(notKey.stderr).toContain('not a PEM private key')
-    expect(notKey.stderr).toContain('no key and no setting was changed')
+    expect(notKey.stderr).toContain('nothing was changed')
     expect(run(w, ['ABCDE12345', 'TEAMID1234'], '').status).toBe(1)
     expect(fs.readFileSync(path.join(w.etc, 'walnut.env'), 'utf8')).toBe(OLD_ENV)
     // Checked before the key's directory is even made.
@@ -173,7 +197,7 @@ describe('install-apns-key.sh', () => {
       const r = run(w, ['ABCDE12345', 'TEAMID1234'], pem)
       expect(r.status).toBe(1)
       expect(r.stderr).toContain('not an EC P-256 key')
-      expect(r.stderr).toContain('no key and no setting was changed')
+      expect(r.stderr).toContain('nothing was changed')
     }
     expectUnchanged(w)
   })
@@ -191,7 +215,7 @@ describe('install-apns-key.sh', () => {
     const w = workingBox()
     const keyPath = path.join(w.bin, 'encrypted.p8')
     fs.writeFileSync(keyPath, makeKey().privateKey.export({ type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: 'made-up-phrase' }) as string)
-    const r = runInPty(w, `bash '${SCRIPT}' ABCDE12345 TEAMID1234 < '${keyPath}'`)
+    const r = runInPty(w, `bash '${w.script}' ABCDE12345 TEAMID1234 < '${keyPath}'`)
     expect(r.status, r.stdout).toBe(1)
     expect(r.stdout).toContain('encrypted')
     expect(r.stdout).not.toMatch(/pass ?phrase for/i)
@@ -200,7 +224,7 @@ describe('install-apns-key.sh', () => {
 
   it.skipIf(!HAS_PTY)('a terminal on stdin (a forgotten `< file`) gets the usage at once, not a wait', () => {
     const w = workingBox()
-    const r = runInPty(w, `bash '${SCRIPT}' ABCDE12345 TEAMID1234`)
+    const r = runInPty(w, `bash '${w.script}' ABCDE12345 TEAMID1234`)
     expect(r.status, r.stdout).toBe(2)
     expect(r.stdout).toContain('usage: install-apns-key.sh')
     expectUnchanged(w)
@@ -246,19 +270,165 @@ describe('install-apns-key.sh', () => {
     })
 
     it('a dir the service user owns is given to root before any file is written in it', () => {
-      // Not root here, so chown only records its argv; root and the service user get different names.
+      // Not root here, so chown only records its argv; the service user gets a name of its own.
+      // Root stays this user: it owns the code tree the script checks.
       const w = world()
       const chownLog = path.join(w.bin, 'chown.log')
       fs.writeFileSync(path.join(w.bin, 'chown'), `#!/bin/sh\necho "$*" >> '${chownLog}'\n`, { mode: 0o755 })
       const r = run(w, ['ABCDE12345', 'TEAMID1234'], makeKey().pem, {
-        PATH: `${w.bin}:${process.env.PATH ?? '/usr/bin:/bin'}`, ROOT_USER: 'root-stand-in', WALNUT_USER: 'walnut-stand-in',
+        PATH: `${w.bin}:${process.env.PATH ?? '/usr/bin:/bin'}`, WALNUT_USER: 'walnut-stand-in',
       })
       expect(r.status, r.stderr).toBe(0)
       const lines = fs.readFileSync(chownLog, 'utf8').split('\n').filter(Boolean)
-      expect(lines[0]).toBe(`-h root-stand-in:${myGroup} ${w.etc}`)
-      expect(lines[1]).toBe(`-h root-stand-in:${myGroup} ${path.join(w.etc, 'apns')}`)
-      expect(lines[2]).toMatch(new RegExp(`^-h walnut-stand-in:${myGroup} ${w.etc}/\\.tmp\\.`))
+      expect(lines[0]).toBe(`-h ${me}:${myGroup} ${w.etc}`)
+      expect(lines[1]).toBe(`-h ${me}:${myGroup} ${path.join(w.etc, 'apns')}`)
+      expect(lines[2]).toMatch(new RegExp(`^-h walnut-stand-in:${myGroup} ${w.etc}/apns/\\.tmp\\.`))
       expect(lines).toHaveLength(3)
     })
+
+    it('a refused key changes nothing there either: a walnut.env link stays, the dir is not taken back', () => {
+      const w = world()
+      fs.chmodSync(w.etc, 0o770)
+      const victim = path.join(w.bin, 'root-only-secrets')
+      fs.writeFileSync(victim, 'ROOT_ONLY_SECRET=never-for-the-service\n', { mode: 0o600 })
+      const envFile = path.join(w.etc, 'walnut.env')
+      fs.rmSync(envFile)
+      fs.symlinkSync(victim, envFile)
+      const rsa = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }) as string
+      const r = run(w, ['ABCDE12345', 'TEAMID1234'], rsa)
+      expect(r.status).toBe(1)
+      expect(r.stderr).toContain('not an EC P-256 key')
+      expect(r.stderr).toContain('nothing was changed')
+      expect(r.stdout).not.toContain('removing')
+      expect(fs.lstatSync(envFile).isSymbolicLink()).toBe(true)
+      expect(fs.readlinkSync(envFile)).toBe(victim)
+      expect(mode(w.etc)).toBe(0o770)
+      expect(lexists(path.join(w.etc, 'apns'))).toBe(false)
+      expect(tmpNames(w.etc)).toEqual([])
+      expect(r.calls).toEqual([])
+    })
+
+    it('a link or a directory at the key\'s own name is removed unread and the key put there', () => {
+      const w = workingBox()
+      const keyFile = path.join(w.etc, 'apns', 'AuthKey_ABCDE12345.p8')
+      fs.mkdirSync(path.join(keyFile, 'inside'), { recursive: true })
+      fs.writeFileSync(path.join(keyFile, 'inside', 'note'), 'planted')
+      const key = makeKey()
+      const r = run(w, ['ABCDE12345', 'TEAMID1234'], key.pem)
+      expect(r.status, r.stderr).toBe(0)
+      expect(fs.lstatSync(keyFile).isFile()).toBe(true)
+      expect(fs.readFileSync(keyFile, 'utf8')).toBe(key.pem)
+      expect(mode(keyFile)).toBe(0o600)
+      // A link there: replaced, and what it pointed at is neither read nor written.
+      const victim = path.join(w.bin, 'victim.p8')
+      fs.writeFileSync(victim, 'not the service\'s', { mode: 0o600 })
+      fs.rmSync(keyFile)
+      fs.symlinkSync(victim, keyFile)
+      const again = run(w, ['ABCDE12345', 'TEAMID1234', 'sandbox'], key.pem)
+      expect(again.status, again.stderr).toBe(0)
+      expect(fs.lstatSync(keyFile).isFile()).toBe(true)
+      expect(fs.readFileSync(victim, 'utf8')).toBe('not the service\'s')
+    })
+
+    it.skipIf(me === '0')('a directory at the key\'s name that cannot be removed: its own words, walnut.env and the service as they were', () => {
+      const w = workingBox()
+      const keyFile = path.join(w.etc, 'apns', 'AuthKey_ABCDE12345.p8')
+      const locked = path.join(keyFile, 'locked')
+      fs.mkdirSync(locked, { recursive: true })
+      fs.writeFileSync(path.join(locked, 'note'), 'planted')
+      fs.chmodSync(locked, 0o500)
+      try {
+        const r = run(w, ['ABCDE12345', 'TEAMID1234'], makeKey().pem)
+        expect(r.status).toBe(1)
+        expect(r.stderr).toContain(`${keyFile} is not a plain file and could not be removed, so the key was not installed; walnut.env and the service are as they were`)
+        expect(fs.readFileSync(path.join(w.etc, 'walnut.env'), 'utf8')).toBe(OLD_ENV)
+        expect(fs.readFileSync(path.join(w.etc, 'apns', 'AuthKey_OLDKEY0000.p8'), 'utf8')).toBe('old working key')
+        expect(r.calls).toEqual([])
+        expect(tmpNames(path.join(w.etc, 'apns'))).toEqual([])
+      } finally {
+        fs.chmodSync(locked, 0o700)
+      }
+    })
+  })
+
+  it('refuses a traditional encrypted EC key (Proc-Type: 4,ENCRYPTED) by name, never asking', () => {
+    const w = workingBox()
+    const traditional = makeKey().privateKey.export({ type: 'sec1', format: 'pem', cipher: 'aes-256-cbc', passphrase: 'made-up-phrase' }) as string
+    expect(traditional).toContain('Proc-Type: 4,ENCRYPTED')
+    const r = run(w, ['ABCDE12345', 'TEAMID1234'], traditional)
+    expect(r.status).toBe(1)
+    expect(r.stderr).toContain('the key on stdin is encrypted')
+    expectUnchanged(w)
+  })
+
+  describe('root runs only root\'s code', () => {
+    const refusedUnchanged = (w: ReturnType<typeof world>, r: ReturnType<typeof run>, first: string) => {
+      expect(r.status, r.stderr).toBe(3)
+      expect(r.stderr).toContain(`root will not run this: ${first} is not root's, or someone other than root can write it`)
+      expect(r.stderr).toContain('nothing was changed')
+      expectUnchanged(w)
+    }
+
+    it('a script, etc-walnut.sh or their directory that others can write is refused', () => {
+      for (const [name, bits] of [['etc-walnut.sh', 0o664], ['install-apns-key.sh', 0o646], ['', 0o775]] as const) {
+        const w = workingBox()
+        const target = name ? path.join(w.tree.cloud, name) : w.tree.cloud
+        fs.chmodSync(target, bits)
+        refusedUnchanged(w, run(w, ['ABCDE12345', 'TEAMID1234'], makeKey().pem), target)
+      }
+    })
+
+    it('a directory above them that others can write is refused; a sticky one (as /tmp) is fine', () => {
+      const w = workingBox()
+      fs.chmodSync(path.join(w.tree.root, 'scripts'), 0o777)
+      refusedUnchanged(w, run(w, ['ABCDE12345', 'TEAMID1234'], makeKey().pem), path.join(w.tree.root, 'scripts'))
+      fs.chmodSync(path.join(w.tree.root, 'scripts'), 0o1777)
+      expect(run(w, ['ABCDE12345', 'TEAMID1234'], makeKey().pem).status).toBe(0)
+    })
+
+    it.skipIf(me === '0')('a tree that is not root\'s is refused', () => {
+      const w = workingBox()
+      // Root here is another uid than the one that owns the copied tree.
+      const other = String(Number(me) + 4242)
+      refusedUnchanged(w, run(w, ['ABCDE12345', 'TEAMID1234'], makeKey().pem, { ROOT_USER: other }), w.script)
+    })
+
+    it('the script reached through a link is refused', () => {
+      const w = workingBox()
+      const link = path.join(w.tree.cloud, 'via-link.sh')
+      fs.symlinkSync(w.script, link)
+      const r = spawnSync('bash', [link, 'ABCDE12345', 'TEAMID1234'], { input: makeKey().pem, encoding: 'utf8', timeout: 30_000, env: env(w) })
+      expect(r.status, r.stderr).toBe(3)
+      expect(r.stderr).toContain(`${link} is not root's`)
+      expectUnchanged(w)
+    })
+
+    it('setup.sh\'s record of an exposed code tree refuses it too', () => {
+      const w = workingBox()
+      const marker = path.join(w.bin, 'exposed-record')
+      fs.writeFileSync(marker, '2026-12-01T00:00:00Z setup.sh: /opt/walnut was writable by a non-root user (first: x)\n', { mode: 0o600 })
+      const r = run(w, ['ABCDE12345', 'TEAMID1234'], makeKey().pem, { EXPOSED_MARKER: marker })
+      expect(r.status).toBe(3)
+      expect(r.stderr).toContain(`${marker} records a code tree a non-root user could change`)
+      expect(r.stderr).toContain('nothing was changed')
+      expectUnchanged(w)
+    })
+  })
+})
+
+describe('etc-walnut.sh put_file', () => {
+  it('leaves no temp file and the name as it was when the rename fails', () => {
+    const etc = fs.mkdtempSync(path.join(os.tmpdir(), 'apns-key-put-'))
+    dirs.push(etc)
+    // A non-empty directory at the name: `mv -T` cannot replace it.
+    fs.mkdirSync(path.join(etc, 'taken'))
+    fs.writeFileSync(path.join(etc, 'taken', 'kept'), 'x')
+    const lib = path.join(REPO, 'scripts/cloud/etc-walnut.sh')
+    const r = spawnSync('bash', ['-c', `. '${lib}'; echo hi | put_file "$ETC_WALNUT/taken" 600; echo "rc=$?"`], {
+      encoding: 'utf8', timeout: 20_000, env: { ...process.env, ETC_WALNUT: etc },
+    })
+    expect(r.stdout).toContain('rc=1')
+    expect(tmpNames(etc)).toEqual([])
+    expect(fs.readdirSync(path.join(etc, 'taken'))).toEqual(['kept'])
   })
 })

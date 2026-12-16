@@ -6,11 +6,12 @@
  *     unlike every other /api/push route). `whenMacAway`: kept on a box with a backup leader that
  *     has heard the Mac and sent once the Mac is away (409 `no_backup_leader` or `mac_never_heard`).
  *   - `companion`, on the Mac: the same call made on the cloud companion over the Mac's pairing
- *     with it (core/net/companion-request.ts), and its answer. A follower refuses it (400). When
- *     the companion could not answer: 502 `companion_refused` (it no longer accepts the Mac's
- *     pairing), 502 `companion_unreachable`, 504 `companion_timeout` (the request may have reached
- *     it: read GET ?box=companion), 503 `pairing_unreadable`, 409 `companion_too_old`; its 429
- *     comes back with its Retry-After.
+ *     with it (core/net/companion-request.ts), and its answer, marked `via: 'companion'` (its 429
+ *     keeps its Retry-After). A follower refuses it (400). When the companion gave no answer of its
+ *     own, the Mac says why in its own words, never marked `via`: 502 `companion_refused` (it no
+ *     longer accepts the Mac's pairing), 409 `companion_too_old` (it has no such route), 502
+ *     `companion_unreachable`, 504 `companion_timeout` (the request may have reached it: read GET
+ *     ?box=companion), 503 `pairing_unreadable`, 400 `no_companion`, 409 `test_server`.
  *   - 409 `test_run` for a test-run caller (`x-walnut-test-run`): nothing is sent to a real phone.
  *   - 429 `rate_limited` within 30 s of this box's last test sent now.
  * GET /api/push/test   this box's report: can it send now (APNs key, rows), its last result, its
@@ -39,7 +40,8 @@ export function _setCompanionTimeoutForTesting(ms: number | null): void {
   companionTimeoutMs = ms ?? 15_000
 }
 
-interface Answer { status: number; body: Record<string, unknown>; retryAfter?: string }
+/** `own`: the companion's own answer, passed on as it is; else the Mac's words for why there is none. */
+interface Answer { status: number; body: Record<string, unknown>; retryAfter?: string; own?: true }
 
 const refusal = (status: number, code: string, message: string): Answer => ({ status, body: { error: { code, message } } })
 
@@ -55,7 +57,7 @@ async function onCompanion(method: 'GET' | 'POST', body?: Record<string, unknown
     if (r.status === 404) return refusal(409, 'companion_too_old', 'Your cloud companion predates the test push; it has it after its next update.')
     // Its 401 is about the Mac's pairing there, never about the caller's own sign-in here.
     if (r.status === 401) return refusal(502, 'companion_refused', `Your cloud companion no longer accepts ${thisMachine()}'s pairing (it may have been unpaired there), so it was not asked. Pair it again in Settings > Phones & Cloud.`)
-    return r
+    return { ...r, own: true }
   } catch (err) {
     if (err instanceof NetError) return refusal(err.status, err.code, err.message)
     if ((err as { name?: unknown } | null)?.name === 'TimeoutError') {
@@ -70,7 +72,7 @@ async function onCompanion(method: 'GET' | 'POST', body?: Record<string, unknown
 
 function answer(res: Response, r: Answer): void {
   if (r.retryAfter) res.setHeader('Retry-After', r.retryAfter)
-  res.status(r.status).json({ ...r.body, via: 'companion' })
+  res.status(r.status).json(r.own ? { ...r.body, via: 'companion' } : r.body)
 }
 
 pushTestRouter.post('/', async (req: Request, res: Response, next) => {

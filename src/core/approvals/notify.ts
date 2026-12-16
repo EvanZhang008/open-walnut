@@ -12,11 +12,15 @@
  *     boot policy `led-ask-ring`). It needs an APNs key of its own; without one nothing is sent
  *     and apns.ts says why once. Presence is not asked of it (single-use-fence.ts `ring: false`).
  * The Mac's mirror of a led ask never rings: it is announced to the screens only (led-mirrors.ts).
- * One ask, one banner across a hand-back: when the Mac makes an ask from the same asking write as a
- * led ask the companion still holds open (its answer to the host was lost and the host asked the Mac
- * again), the Mac's push takes the companion's ask id as its collapse id, so the phone's banner of
- * the first is replaced by the second (led-mirror-effects.ts pendingMirrorOfSameAsk). The tap opens
- * the Mac's ask; the companion's is withdrawn (askedHereToo).
+ * A hand-back: the companion rang for a led ask L1, its answer to the host was lost, and the host
+ * asked the Mac again, which makes its own ask M1 from the same asking write and withdraws L1. Which
+ * banners the phone keeps depends on what the Mac knew when M1 rang:
+ *   - L1's mirror arrived first: M1's push takes L1's id as its collapse id, so its banner replaces
+ *     L1's, one banner (led-mirror-effects.ts pendingMirrorOfSameAsk; askedHereToo withdraws L1);
+ *   - M1 rang first (the host's ask reached the Mac before the companion's journal did): M1 has its
+ *     own collapse id, and when L1's mirror arrives L1 is withdrawn (afterLedAskState) with no
+ *     push, so the phone keeps both banners and L1's opens a withdrawn ask. Nothing is sent to
+ *     replace L1's banner: it would be one more push for one question.
  */
 
 import { bus } from '../event-bus.js'

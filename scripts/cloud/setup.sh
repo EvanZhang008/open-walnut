@@ -591,10 +591,7 @@ fi
 if [ -f "$ENV_FILE" ]; then put_file "$ENV_FILE" 600 < "$ENV_FILE"; else put_file "$ENV_FILE" 600 </dev/null; fi
 
 # claim/: a real directory, the service user's (made here when missing).
-if [ -L "$CLAIM_DIR" ] || { [ -e "$CLAIM_DIR" ] && [ ! -d "$CLAIM_DIR" ]; }; then rm -f "$CLAIM_DIR"; fi
-if [ ! -d "$CLAIM_DIR" ]; then mkdir -m 700 "$CLAIM_DIR"; fi
-chown -h "$WALNUT_USER:$WALNUT_GROUP" "$CLAIM_DIR"
-chmod 700 "$CLAIM_DIR"
+root_dir "$CLAIM_DIR" "$WALNUT_USER:$WALNUT_GROUP" 700
 # Pairing code (a pre-generated setup token) if provisioning burned one in via
 # cloud-init: handed to the service user, which writes its own copy, then
 # root's copy goes. The value itself never enters the unit file (only the

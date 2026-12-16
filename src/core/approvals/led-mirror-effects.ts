@@ -202,8 +202,9 @@ export async function askedHereToo(rec: ApprovalRecord): Promise<void> {
 /**
  * The companion's pending copy of the ask `rec` (the same asking write, step 3), if any. The phone
  * may already show its banner (the companion rang for it): `rec`'s push takes that mirror's id as
- * its collapse id, so its banner replaces the first instead of joining it (notify.ts). Only the
- * id leaves here, never the asking write's hash.
+ * its collapse id, so its banner replaces the first instead of joining it (notify.ts). Only when the
+ * mirror is here before `rec` rings: a mirror that arrives after is withdrawn with no push, and its
+ * banner stays (notify.ts header). Only the id leaves here, never the asking write's hash.
  */
 export async function pendingMirrorOfSameAsk(rec: ApprovalRecord): Promise<ApprovalRecord | undefined> {
   return (await pendingMirrorsOfSameAsk(rec, false))[0]

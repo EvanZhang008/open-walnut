@@ -15,16 +15,18 @@
  *   - a new led ask rings each live phone once with the approval payload; a phone unpaired on the
  *     companion is skipped; a token Apple calls dead is not pruned here (no config write);
  *   - quiet set on the Mac reaches the companion with the copy: nothing is sent and nothing is
- *     kept; a hold ends by its own `until` on the companion's clock; the companion's own quiet.json
- *     holds nothing;
- *   - the copy is used only while the Mac's switch reads on in its settings copy and the copy is
- *     not stale against that settings copy;
+ *     kept; a hold ends by its own `until` on the companion's clock; a hold in the companion's own
+ *     quiet.json holds a push too (either one holds it);
+ *   - the copy is used only while the companion keeps the Mac's settings copy, the Mac's switch
+ *     reads on there, and the copy is not stale against it; the test push's report and result name
+ *     which of these it is;
  *   - the test push is answered here, never relayed, for the phone and for the Mac's own call (its
  *     pairing token and machine proof); it counts only phones still paired; a test run gets 409, a
  *     second one in 30 s 429;
  *   - "when the Mac is away": refused before the companion heard the Mac; then sent once, after the
  *     backup leader stops hearing the Mac (while `primaryHeard` still says true) and only once the
- *     Mac's quiet lets it, its result kept; a request past 24 h expires unsent;
+ *     Mac's quiet lets it, its result kept, the hold it waited for shown meanwhile; a request past
+ *     24 h expires unsent and leaves a result that says why it waited;
  *   - revokes and the experiment turned off empty the copy without a confirm;
  *   - no answer carries a token.
  */
@@ -81,7 +83,8 @@ import { bootPolicy } from '../../../src/core/boot-policy.js'
 import { createApproval } from '../../../src/core/approvals/store.js'
 import { clearQuiet, setQuiet } from '../../../src/core/quiet/quiet-state.js'
 import { heldPushes } from '../../../src/core/push/quiet-hold.js'
-import { checkPendingPushTest } from '../../../src/core/push/push-test.js'
+import { NO_ROWS_WORDS, _resetPushTestForTesting, checkPendingPushTest } from '../../../src/core/push/push-test.js'
+import { _resetConfigCopyForTesting } from '../../../src/core/replication/kinds/config.js'
 import { getBackupLeader } from '../../../src/core/leader/backup-leader.js'
 import { startAppleStandIn, type AppleStandIn } from '../../helpers/apns-stand-in.js'
 
@@ -256,7 +259,7 @@ describe('the companion rings for the asks it leads', () => {
     expect((await macQuietHere())?.active, 'the hold the Mac cleared left with the next round').toBe(false)
   })
 
-  it('a hold ends by its own until on the companion\'s clock; the companion\'s own quiet.json holds nothing', async () => {
+  it('a hold ends by its own until on the companion\'s clock; a hold in the companion\'s own quiet.json holds a push too', async () => {
     const until = Date.now() + 60 * 60_000
     macHolds = [{ source: 'plugin:focus', since: Date.now(), until }]
     await round('push-targets')
@@ -267,12 +270,24 @@ describe('the companion rings for the asks it leads', () => {
       macHolds = []
       await round('push-targets')
     }
+    expect((await macQuietHere())?.active, 'the Mac holds nothing now').toBe(false)
+    expect(await quietHoldsPushNow()).toBe(false)
+    // A hold set on the companion itself (a plugin, its own toggle): either one holds the push.
     await setQuiet({ source: 'user', allowPermissions: false })
     try {
-      expect(await quietHoldsPushNow(), 'the person sets quiet on the Mac; this box\'s own file is nobody\'s').toBe(false)
+      expect(await quietHoldsPushNow(), 'the companion\'s own hold').toBe(true)
+      // Both at once: still held, and the companion's own hold stays once the Mac's ends.
+      macHolds = [{ source: 'plugin:focus', since: Date.now(), until: Date.now() + 60 * 60_000 }]
+      await round('push-targets')
+      expect(await quietHoldsPushNow()).toBe(true)
+      macHolds = []
+      await round('push-targets')
+      expect(await quietHoldsPushNow()).toBe(true)
     } finally {
+      macHolds = []
       await clearQuiet('user')
     }
+    expect(await quietHoldsPushNow()).toBe(false)
   })
 })
 
@@ -332,7 +347,7 @@ describe('the test push on the companion', () => {
     // `primaryHeard` stays true for the life of the process: the check reads the takeover window.
     expect(leader.status().primaryHeard).toBe(true)
     expect(await checkPendingPushTest(), 'away, but quiet would drop it: it waits').toBe('waiting')
-    expect((await call('GET', '/api/push/test')).body.pending).toBeTruthy()
+    expect((await call('GET', '/api/push/test')).body.pending, 'what it waits for is shown').toMatchObject({ heldBy: 'quiet mode is on' })
     expect(seen.length).toBe(from)
     macHolds = []
     await round('push-targets')
@@ -354,13 +369,26 @@ describe('the test push on the companion', () => {
     expect(kept).toMatchObject({ pending: null, last: { whenMacAway: true, sent: 1 } })
   })
 
-  it('a request older than 24 h expires unsent', async () => {
+  it('a request older than 24 h expires unsent, and its result says the hold it waited for', async () => {
     const asked = await call('POST', '/api/push/test', { whenMacAway: true })
     expect(asked.status).toBe(200)
     const from = seen.length
-    expect(await checkPendingPushTest(Date.now() + 25 * 60 * 60_000)).toBe('expired')
+    // The Mac is away (no heartbeat since the test above) and its quiet holds the whole day.
+    macHolds = [{ source: 'user', since: Date.now() }]
+    await round('push-targets')
+    try {
+      expect(await checkPendingPushTest()).toBe('waiting')
+      expect(await checkPendingPushTest(Date.now() + 25 * 60 * 60_000)).toBe('expired')
+    } finally {
+      macHolds = []
+      await round('push-targets')
+    }
     expect(await checkPendingPushTest()).toBe('none')
     expect(seen.length).toBe(from)
+    const report = await call('GET', '/api/push/test')
+    expect(report.body.pending).toBeNull()
+    expect(report.body.last).toMatchObject({ whenMacAway: true, sent: 0 })
+    expect(report.body.last.reason).toContain('(quiet mode is on)')
   })
 })
 
@@ -376,9 +404,33 @@ describe('the companion uses its copy only while it is the Mac\'s word now', () 
       expect(Object.keys(kept.rows).length).toBeGreaterThan(0)
       expect(await pushTargetsHere()).toEqual([])
       expect(await sendableRows()).toEqual([])
+      expect((await call('GET', '/api/push/test')).body).toMatchObject({ devices: 0, canSendNow: false, reason: NO_ROWS_WORDS.switch_off })
     } finally {
       macConfig.experimental = saved
       await round()
+    }
+    expect((await pushTargetsHere()).length).toBe(3)
+  })
+
+  it('no copy of the Mac\'s settings (that copy turned off for the companion): it rings nobody, and says which copy to turn on', async () => {
+    const file = copyStateFile('config')
+    const kept = fsSync.readFileSync(file, 'utf8')
+    fsSync.rmSync(file)
+    _resetConfigCopyForTesting()
+    try {
+      expect(await pushTargetsHere()).toEqual([])
+      const report = await call('GET', '/api/push/test')
+      expect(report.body).toMatchObject({ devices: 0, canSendNow: false, reason: NO_ROWS_WORDS.no_settings })
+      expect(report.body.reason).toContain('"Settings and speech vocabulary"')
+      // The result of a test sent now says the same.
+      _resetPushTestForTesting()
+      const from = seen.length
+      const now = await call('POST', '/api/push/test', {})
+      expect(now.body).toMatchObject({ ok: false, result: { sent: 0, devices: 0, reason: NO_ROWS_WORDS.no_settings } })
+      expect(seen.length).toBe(from)
+    } finally {
+      fsSync.writeFileSync(file, kept, { mode: 0o600 })
+      _resetConfigCopyForTesting()
     }
     expect((await pushTargetsHere()).length).toBe(3)
   })
@@ -391,7 +443,7 @@ describe('the companion uses its copy only while it is the Mac\'s word now', () 
     try {
       expect(await pushTargetsHere()).toEqual([])
       const report = await call('GET', '/api/push/test')
-      expect(report.body).toMatchObject({ devices: 0, canSendNow: false })
+      expect(report.body).toMatchObject({ devices: 0, canSendNow: false, reason: NO_ROWS_WORDS.stale })
     } finally {
       fsSync.writeFileSync(file, JSON.stringify(kept), { mode: 0o600 })
       _resetPushTargetsCopyForTesting()
@@ -418,8 +470,8 @@ describe('the copy follows the Mac\'s rows', () => {
     await pause(400)
     expect(seen.length).toBe(from)
     const report = await call('GET', '/api/push/test')
-    expect(report.body).toMatchObject({ devices: 0, canSendNow: false })
-    expect(report.body.reason).toContain('holds no phone rows')
+    // The settings copy still reads the switch on (only push-targets went this round): the rows are simply none.
+    expect(report.body).toMatchObject({ devices: 0, canSendNow: false, reason: NO_ROWS_WORDS.in_use })
     expect(expoCalls).toEqual([])
   })
 })

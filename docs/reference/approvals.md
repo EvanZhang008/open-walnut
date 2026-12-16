@@ -440,13 +440,18 @@ The companion rings the phone for a new ask it keeps when it holds an APNs key o
 the same push as the Mac's, sent to its copy of the Mac's phone rows (the `push-targets` copy
 kind, which the Mac sends only while the experiment is on in its own settings;
 docs/reference/ios-push-notifications.md, "The companion rings while the Mac is away"). Without a
-key nothing is sent and its log says why once. The Mac's quiet mode holds the push: the same copy
-carries the Mac's quiet holds, and the companion judges by them (each ending by its `until` on the
-companion's clock), never by a quiet file of its own. Since the companion sends no reminder after
-quiet, a held push is not sent at all. Nothing rings on the Mac for an ask the companion keeps (its
-mirror is announced to the screens only), so one ask rings once; and when the Mac makes its own
-ask from the same asking write (the companion's answer to the host was lost), its push takes the
-companion's ask id as its collapse id, so the phone shows one banner, not two. Either way the person also finds the ask in the list he opens, which carries
+key nothing is sent and its log says why once. The companion rings only while it keeps a copy of
+the Mac's settings (the "Settings and speech vocabulary" copy choice), where it reads that switch.
+The Mac's quiet mode holds the push: the same copy carries the Mac's quiet holds, and the companion
+judges by them (each ending by its `until` on the companion's clock), and by any hold it keeps
+itself; either one holds the push. Since the companion sends no reminder after quiet, a held push
+is not sent at all. Nothing rings on the Mac for an ask the companion keeps (its
+mirror is announced to the screens only), so one ask rings once. When the Mac makes its own ask
+from the same asking write (the companion's answer to the host was lost) and the companion's ask
+has already reached it, its push takes the companion's ask id as its collapse id, so the phone shows
+one banner, not two. When the Mac's ask rings before the companion's ask reaches it, the phone keeps
+both banners: the companion's is withdrawn with no push, and its banner opens a withdrawn ask.
+Either way the person also finds the ask in the list he opens, which carries
 `macAway: true` while the Mac does not answer. The companion's ring does not ask whether he is at
 hand: the fence does not ask for presence there; one single-use ask at a time and the retry rule
 stay, with "he did something since" read as the last request a paired device made on the

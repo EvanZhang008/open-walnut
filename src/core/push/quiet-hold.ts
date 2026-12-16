@@ -18,7 +18,7 @@ import { WALNUT_HOME } from '../../constants.js'
 import { getConfig } from '../config-manager.js'
 import { log } from '../../logging/index.js'
 import { readJsonFile, writeJsonFile } from '../../utils/fs.js'
-import { getQuiet, logQuietSkipOnce, onQuietChanged, quietSuppresses, type QuietState } from '../quiet/quiet-state.js'
+import { getQuiet, logQuietSkipOnce, onQuietChanged, quietStateOf, quietSuppresses, type QuietState } from '../quiet/quiet-state.js'
 import { isFollower } from '../server-role.js'
 import { deliverPush } from './deliver.js'
 import { accountDoorsGuarded, doorsClosed, holdUntilDoorsOpen, outwardDoorRefusal } from '../leader/switch/doors.js'
@@ -172,17 +172,20 @@ async function quietHolds(quiet: QuietState, about: { taskId?: string | null }):
 }
 
 /**
- * The quiet a push from this box obeys. On the cloud companion, the Mac's: the person sets quiet
- * there, and the companion keeps a copy of its holds (replication/kinds/push-targets.ts
- * macQuietHere), each ending by its `until` on the companion's clock. Elsewhere this box's own.
+ * The quiet a push from this box obeys: its own holds, and on the cloud companion the Mac's too.
+ * The person sets quiet on the Mac, and the companion keeps a copy of its holds
+ * (replication/kinds/push-targets.ts macQuietHere), each ending by its `until` on the companion's
+ * clock; a hold the companion keeps itself (its quiet.json) holds a push there as well. Either one
+ * holds it.
  */
 async function pushQuiet(): Promise<QuietState> {
-  if (isFollower()) {
-    const { macQuietHere } = await import('../replication/kinds/push-targets.js')
-    const mac = await macQuietHere()
-    if (mac) return mac
-  }
-  return getQuiet()
+  const own = await getQuiet()
+  if (!isFollower()) return own
+  const { macQuietHere } = await import('../replication/kinds/push-targets.js')
+  const mac = await macQuietHere()
+  if (!mac || !mac.active) return own
+  if (!own.active) return mac
+  return quietStateOf([...mac.holds, ...own.holds])
 }
 
 /** Whether a push about this task would be held by quiet right now (nothing is kept): what a sender tells an agent about where the person was asked. */
@@ -210,7 +213,7 @@ export async function pushHeldNow(about: { taskId?: string | null } = {}): Promi
  * What is held is kept for that one reminder only where a reminder can follow: never on a follower
  * (the cloud companion ringing for the asks it keeps), whose release sends nothing, and never for
  * a sender that says `remember: false` (a test push). There the push is simply not sent. On the
- * companion the quiet it judges by is the Mac's (pushQuiet).
+ * companion the quiet it judges by is the Mac's as well as its own (pushQuiet).
  */
 export async function holdPushForQuiet(
   channel: string, item: HeldPush, about: { taskId?: string | null } = {}, opts: { remember?: false } = {},

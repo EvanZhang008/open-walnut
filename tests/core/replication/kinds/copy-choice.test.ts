@@ -56,6 +56,6 @@ describe('the copied kinds choice', () => {
       if (k.kind === 'local-tasks' || k.kind === 'push-targets') expect(k.choice).toBeUndefined()
       else expect(Object.keys(DEFAULT_COPY_CHOICE)).toContain(k.choice)
     }
-    expect(copyKinds().map((k) => k.kind)).toEqual(['sessions', 'requests', 'boards', 'inbox', 'inbox-bodies', 'routines', 'conversations', 'prefs', 'config', 'personas', 'conversation-bodies', 'model-catalogs', 'stt-vocab', 'notifications', 'push-targets', 'local-tasks'])
+    expect(copyKinds().map((k) => k.kind)).toEqual(['sessions', 'requests', 'boards', 'inbox', 'inbox-bodies', 'routines', 'conversations', 'prefs', 'push-targets', 'config', 'personas', 'conversation-bodies', 'model-catalogs', 'stt-vocab', 'notifications', 'local-tasks'])
   })
 })

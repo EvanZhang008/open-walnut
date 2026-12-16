@@ -164,10 +164,14 @@ things have to be true:
 - The companion has its own APNs key (below). Without one nothing is sent, and the
   log says why once (`apns: cannot send`).
 
-The companion uses the copy only while it is the Mac's word now. The Mac's switch
-must read on in the companion's copy of the Mac's settings (the `config` copy
-kind), so a Mac whose switch went off without a round of `push-targets` (a build
-that never sends it) leaves rows nobody rings. And the copy must be fresh: when the
+The companion uses the copy only while it is the Mac's word now. It must keep a
+copy of the Mac's settings (the `config` copy kind; on the Mac, "Settings and
+speech vocabulary" under "What the cloud companion keeps"): with that copy turned
+off it cannot read the switch, so it rings no phone, and the test push's report
+says so. The Mac's switch must read on in that copy, so a Mac whose switch went
+off without a round of `push-targets` (a build that never sends it) leaves rows
+nobody rings. The Mac sends `push-targets` just before its settings in each round,
+so a round cut short between the two never leaves the rows the older copy. And the copy must be fresh: when the
 Mac's settings arrive more than 15 minutes after the last `push-targets` round (the
 Mac sends every kind at least every 5 minutes while it runs), the Mac has stopped
 sending this kind (rolled back, or a schema the companion refuses), and the copy
@@ -190,18 +194,22 @@ collapse id the ask's id). Quiet mode is the Mac's: you set it there (the consol
 toggle, a focus block), and the copy carries the Mac's live quiet holds (who holds
 it, since, until, whether permission asks pass, which tasks a focus block lets
 through; never its reason). The companion judges every push by those holds, each
-ending by its own `until` on the companion's clock, never by a quiet file of its
-own. Since the companion sends no reminder after quiet, a push quiet held is simply
-not sent; the ask stays listed on the phone. The companion's ring does not ask
+ending by its own `until` on the companion's clock, and by any hold it keeps itself
+(its own `quiet.json`): either one holds a push. Since the companion sends no
+reminder after quiet, a push quiet held is simply not sent; the ask stays listed
+on the phone. The companion's ring does not ask
 whether you are at hand (presence): the one-at-a-time and retry fence of led asks
 stays as it is (`src/core/approvals/single-use-fence.ts`). The Mac's mirror of a
 led ask never rings, so one ask rings once.
 
-One ask also shows one banner across a hand-back. When the companion's answer to
-the host was lost and the host asks the Mac again once it is back, the Mac makes
-its own ask from the same asking write and withdraws the companion's. The Mac's
-push then takes the companion's ask id as its collapse id, so its banner replaces
-the first one instead of joining it; a tap opens the Mac's ask.
+Across a hand-back, one ask usually shows one banner. When the companion's answer
+to the host was lost and the host asks the Mac again once it is back, the Mac makes
+its own ask from the same asking write and withdraws the companion's. If the
+companion's ask already reached the Mac, the Mac's push takes the companion's ask
+id as its collapse id, so its banner replaces the first one instead of joining it;
+a tap opens the Mac's ask. If the Mac's ask rang first, the phone keeps both
+banners: the companion's ask is withdrawn when it arrives, with no push, and its
+banner then opens a withdrawn ask. Nothing is sent to replace that banner.
 
 ### Giving the companion its own key
 
@@ -242,28 +250,40 @@ infra/README.md, "Updating the instance later", says (as root, `git pull` in
 a fresh clone or the deploy), and never copy the script out of the service user's
 tree.
 
-What the script does, in this order, so a refused key changes nothing:
+What the script does, in this order. Every refusal comes before the first change,
+so a refused key or a refused tree leaves the box exactly as it was:
 
-1. Takes `/etc/walnut` back exactly as `setup.sh` does (`root:walnut`, `0750`),
+1. Checks the code it runs: the script, `etc-walnut.sh` beside it and every
+   directory above them must be root's and writable by nobody else (a sticky
+   directory such as `/tmp` above them is fine), and the box must have no record
+   of a code tree the service user could change (`/root/.walnut-code-tree-exposed`,
+   which `setup.sh` and the deploy keep). Otherwise it refuses, exit 3.
+2. Reads the key from stdin into a temp directory only root can reach (under
+   `/tmp`, `0700`) and checks it there: an unencrypted PEM EC P-256 private key,
+   which is what Apple serves. Anything else (an RSA key, another curve, an
+   encrypted key in either PEM form, nothing on stdin) is refused. An App Store
+   Connect API key is also an EC P-256 `.p8` file, so the script cannot tell it from
+   an APNs key: Apple refuses it at the first send, which the test push below shows.
+3. Takes `/etc/walnut` back exactly as `setup.sh` does (`root:walnut`, `0750`),
    for a box set up before setup did that: a `walnut.env` that is a link or not a
    plain file is removed unread, never read into the service's environment.
-2. Reads the key from stdin into a temp file in that directory and checks it: an
-   unencrypted PEM EC P-256 private key, which is what Apple serves. Anything else
-   (an RSA key, another curve, an encrypted key, nothing on stdin) is refused and
-   nothing changes. An App Store Connect API key is also an EC P-256 `.p8` file, so
-   the script cannot tell it from an APNs key: Apple refuses it at the first send,
-   which the test push below shows.
-3. Puts the key at `/etc/walnut/apns/AuthKey_<key id>.p8`, owned by the service
+4. Puts the key at `/etc/walnut/apns/AuthKey_<key id>.p8`, owned by the service
    user, mode `0600`, in a directory only root can write (`root:walnut`, `0750`),
-   so the service user can read the key and cannot swap names in its directory.
-4. Rewrites only the `WALNUT_APNS_KEY_ID`, `_TEAM_ID`, `_KEY_PATH` and `_ENV` lines
+   so the service user can read the key and cannot swap names in its directory. A
+   link or a directory already at that name is removed unread first.
+5. Rewrites only the `WALNUT_APNS_KEY_ID`, `_TEAM_ID`, `_KEY_PATH` and `_ENV` lines
    of `/etc/walnut/walnut.env` (root's, `0600`, read by systemd), keeping every
    other line.
-5. Restarts the companion's service (`systemctl restart walnut`). That interrupts
+6. Restarts the companion's service (`systemctl restart walnut`). That interrupts
    whatever runs there, sessions included, like a deploy does, so pick a quiet
-   moment.
-6. Only after the restart succeeded, removes an older key of another key id. A
-   failed restart keeps it and says so.
+   moment. A restart that succeeded means systemd started the new process with
+   the new `walnut.env`; it does not mean the server is up, which the test push
+   below shows.
+7. Only after the restart succeeded, removes an older key of another key id: no
+   process runs with the old key's path any more. A failed restart keeps it and
+   says so.
+
+A failure from step 3 on says what was already changed.
 
 It prints the key's public key SHA-256 fingerprint (never the key).
 
@@ -603,8 +623,8 @@ check that a box can ring your phone before you depend on it.
 | Body | What it does |
 |---|---|
 | `{}` | One test push now, from this box. At most one every 30 seconds (`429` otherwise). |
-| `{ "box": "companion" }` | On the Mac: the same call made on the companion (over the Mac's pairing with it), and its answer, with `via: "companion"`. |
-| `{ "whenMacAway": true }` | On the companion: keep one request and send it the first time the companion stops hearing the Mac (no heartbeat for its takeover window, a minute by default) while nothing would hold a push. Checked every 30 seconds, sent at most once, and dropped unsent after 24 hours; a new request replaces the old one. While the Mac's quiet holds (or the companion may not send), it keeps waiting, within its 24 hours. On a box that does not stand in for the Mac, `409 no_backup_leader`; while the companion has not heard the Mac since it started, `409 mac_never_heard`. From the Mac: `{ "box": "companion", "whenMacAway": true }`. |
+| `{ "box": "companion" }` | On the Mac: the same call made on the companion (over the Mac's pairing with it), and its answer, with `via: "companion"` (only on an answer the companion gave; the Mac's own refusals below carry no `via`). |
+| `{ "whenMacAway": true }` | On the companion: keep one request and send it the first time the companion stops hearing the Mac (no heartbeat for its takeover window, a minute by default) while nothing would hold a push. Checked every 30 seconds, sent at most once, and dropped unsent after 24 hours; a new request replaces the old one. While quiet holds (the Mac's or the companion's own) or the companion may not send, it keeps waiting, within its 24 hours, and the pending request says what holds it (`heldBy`). A request that runs out unsent leaves a `last` result whose `reason` says why it waited: what held it while the Mac was away, or that the companion never saw the Mac away. On a box that does not stand in for the Mac, `409 no_backup_leader`; while the companion has not heard the Mac since it started, `409 mac_never_heard`. From the Mac: `{ "box": "companion", "whenMacAway": true }`. |
 
 The notification reads "Walnut test notification", with "Sent by this Mac at 22:41
 UTC" or "Sent by the cloud companion at 22:41 UTC while the Mac was away". It never
@@ -639,8 +659,8 @@ words: `502 companion_refused` (the companion no longer accepts the Mac's pairin
 never passed on as a `401`), `502 companion_unreachable`, `504 companion_timeout`
 (the request may have reached the companion and the test may have been sent: read
 `GET /api/push/test?box=companion`), `503 pairing_unreadable` (the Mac could not
-read its own pairing; nothing was asked), `409 companion_too_old`, and
-`409 test_server` on a test server. The companion's own `429` comes back with its
+read its own pairing; nothing was asked), `409 companion_too_old`, `400
+no_companion` when none is paired, and `409 test_server` on a test server. The companion's own `429` comes back with its
 `Retry-After`. A host replica does not answer this route while the Mac is away
 (`503 needs_leader`): it keeps no phone rows.
 
@@ -711,12 +731,15 @@ read its own pairing; nothing was asked), `409 companion_too_old`, and
 6. Nothing arrived from the **companion** while the Mac was away: run
    `GET /api/push/test` on it (from the Mac, `?box=companion`). `configured: false`
    means it has no APNs key of its own (see "Giving the companion its own key").
-   `devices: 0` means it holds no phone rows it may use: the Mac's experiment
-   `companion_owns_asks` is off, the Mac has not sent a round since it was turned
-   on, the Mac stopped sending the copy (one `push targets copy: not used` line in
-   the companion's log says which), or every row is of a phone no longer paired. A push the Mac's quiet holds is not sent by the companion at all (`approval
-   push: not sent, quiet held it` in its log): quiet set on the Mac reaches the
-   companion with the next round of the copy.
+   `devices: 0` means it holds no phone rows it may use, and `reason` says which
+   of these it is: no copy of the rows yet (the Mac has not sent a round since its
+   experiment `companion_owns_asks` was turned on), no copy of the Mac's settings
+   (the "Settings and speech vocabulary" copy is off for the companion), the
+   experiment off, or a copy the Mac stopped sending (one `push targets copy: not
+   used` line in the companion's log says so too). With none of these, every row
+   is of a phone no longer paired. A push quiet holds is not sent by the companion
+   at all (`approval push: not sent, quiet held it` in its log): quiet set on the
+   Mac reaches the companion with the next round of the copy.
 7. The companion answers `configured: true` but nothing arrives. `configured` only
    says it found a key file and its ids, not that Apple accepts them, so send a
    real test from the Mac (`POST /api/push/test` with `{ "box": "companion" }`) and

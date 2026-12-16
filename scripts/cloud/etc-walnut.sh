@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # /etc/walnut, root's config for the companion's service: how root takes it back and writes in it.
 # Sourced, never run, by setup.sh (step 8) and install-apns-key.sh, so both follow one rule.
 # Needs ETC_WALNUT, ROOT_USER and WALNUT_GROUP.
@@ -11,11 +12,19 @@
 
 plain_file() { [ -f "$1" ] && [ ! -L "$1" ] && [ -n "$(find "$1" -maxdepth 0 -links 1 -print 2>/dev/null)" ]; }
 
+# root_dir <path> <owner:group> <mode>: <path> becomes a real directory with that owner and mode.
+# A link or a non-directory planted at the name is removed unread first. The one way root takes
+# a directory back here: /etc/walnut itself, apns/ (install-apns-key.sh), claim/ (setup.sh).
+root_dir() {
+  if [ -L "$1" ] || { [ -e "$1" ] && [ ! -d "$1" ]; }; then rm -f "$1"; fi
+  # shellcheck disable=SC2174  # -m for the last directory only is the point: its parent exists.
+  mkdir -p -m "$3" "$1"
+  chown -h "$2" "$1"
+  chmod "$3" "$1"
+}
+
 etc_walnut_take_back() {
-  if [ -L "$ETC_WALNUT" ] || { [ -e "$ETC_WALNUT" ] && [ ! -d "$ETC_WALNUT" ]; }; then rm -f "$ETC_WALNUT"; fi
-  mkdir -p "$ETC_WALNUT"
-  chown -h "$ROOT_USER:$WALNUT_GROUP" "$ETC_WALNUT"
-  chmod 750 "$ETC_WALNUT"
+  root_dir "$ETC_WALNUT" "$ROOT_USER:$WALNUT_GROUP" 750
   local name
   for name in walnut.env setup-token; do
     if { [ -e "$ETC_WALNUT/$name" ] || [ -L "$ETC_WALNUT/$name" ]; } && ! plain_file "$ETC_WALNUT/$name"; then
@@ -26,10 +35,9 @@ etc_walnut_take_back() {
 }
 
 # stdin -> <path in $ETC_WALNUT>, root-owned, mode <mode>: a temp file renamed over the name.
+# On any failure the temp file goes and it returns 1, leaving the name as it was.
 put_file() {
   local tmp
-  tmp="$(mktemp "$ETC_WALNUT/.tmp.XXXXXX")"
-  cat > "$tmp"
-  chmod "$2" "$tmp"
-  mv -fT "$tmp" "$1"
+  tmp="$(mktemp "$ETC_WALNUT/.tmp.XXXXXX")" || return 1
+  { cat > "$tmp" && chmod "$2" "$tmp" && mv -fT "$tmp" "$1"; } || { rm -f "$tmp"; return 1; }
 }

@@ -57,7 +57,8 @@ function nothingWritten(): void {
 describe('the WP5 kinds are registered and chosen like the WP4 ones', () => {
   it('each is a leader kind, a confirmable name, and on by default in the host choice', () => {
     // (model-catalogs, stage 2c of the companion plan, the companion keeps too.)
-    expect(copyKinds().map((k) => k.kind)).toEqual(['sessions', 'requests', 'boards', 'inbox', 'inbox-bodies', ...HOST_ONLY, 'conversation-bodies', 'model-catalogs', 'stt-vocab', 'notifications', 'push-targets', ...HOST_ONLY_LAST])
+    // The phones' push rows (the companion's only) ride just before the settings (kinds/index.ts).
+    expect(copyKinds().map((k) => k.kind)).toEqual(['sessions', 'requests', 'boards', 'inbox', 'inbox-bodies', 'routines', 'conversations', 'prefs', 'push-targets', 'config', 'personas', 'conversation-bodies', 'model-catalogs', 'stt-vocab', 'notifications', ...HOST_ONLY_LAST])
     for (const k of [...HOST_ONLY, ...HOST_ONLY_LAST]) expect(COPY_KIND_NAMES).toContain(k)
     expect(DEFAULT_COPY_CHOICE).toMatchObject({ routines: true, conversations: true, prefs: true, config: true, personas: true })
     expect(copyChoiceFrom({ config: false, prefs: 'no' })).toMatchObject({ config: false, prefs: true })

@@ -9,10 +9,13 @@
  *                  started: ONE pending request, kept in `local/push-test.json` (this machine's
  *                  own: git sync never carries `local/`) for PENDING_TEST_MS, a new one replacing
  *                  it. Every MAC_AWAY_CHECK_MS the box asks its backup leader; once it says the Mac
- *                  is away and nothing would hold a push now (the Mac's quiet, or a server that may
- *                  not send), the request is taken (written off before the send, so a crash never
- *                  sends it twice) and sent, and the result is kept with it and logged as one line.
- *                  While a push would be held it keeps waiting, within its 24 h.
+ *                  is away and nothing would hold a push now (quiet, the Mac's or its own, or
+ *                  a server that may not send), the request is taken (written off before the
+ *                  send, so a crash never sends it twice) and sent, and the result is kept with
+ *                  it and logged as one line.
+ *                  While a push would be held it keeps waiting, within its 24 h, and says
+ *                  what holds it (`pending.heldBy`); a request that runs out unsent leaves a
+ *                  result that says why it waited (the hold, or a Mac never seen away).
  *
  * What it looks like: "Walnut test notification", the sender and the time in UTC, data
  * `{ type: 'push_test' }`, never a sound, `active` now and `passive` when the Mac is away (it may
@@ -29,12 +32,15 @@ import { followerName, isFollower } from '../server-role.js'
 import { thisMachine } from '../own-machine.js'
 import { serialChain } from '../replication/kind-follower.js'
 import type { BackupLeaderStatus } from '../leader/backup-leader.js'
+import type { PushTargetsUse } from '../replication/kinds/push-targets.js'
 import { apnsStatus } from './apns.js'
 import { deliverPush } from './deliver.js'
 import { partitionByPairing } from './paired-rows.js'
 import { holdPushForQuiet, pushHeldNow } from './quiet-hold.js'
 import { sendableRows } from './send-rows.js'
 import { tokenKind, type PushContent } from './send.js'
+import { EXPERIMENTAL_FEATURES } from '../experimental.js'
+import { LED_ASKS_EXPERIMENT } from '../approvals/led-asks.js'
 
 export const PUSH_TEST_TYPE = 'push_test'
 export const PUSH_TEST_TITLE = 'Walnut test notification'
@@ -59,7 +65,12 @@ export interface PushTestResult {
   backupAllowed?: boolean | null
 }
 
-export interface PendingPushTest { requestedAt: string; expiresAt: string }
+export interface PendingPushTest {
+  requestedAt: string
+  expiresAt: string
+  /** The Mac was away but a push would have been held, by this (quiet-hold.ts words): it waits for the hold to end. */
+  heldBy?: string
+}
 
 interface StateFile { v: 1; pending: PendingPushTest | null; last: PushTestResult | null }
 
@@ -73,7 +84,10 @@ const errorText = (err: unknown): string => (err instanceof Error ? err.message 
 /** The kept read (utils/json-kept.ts): the 30 s check and every GET look; nothing here changes what it gets. */
 async function readState(): Promise<StateFile> {
   const raw = await readJsonFileKept<Partial<StateFile> | null>(stateFile(), null).catch(() => null)
-  const pending = raw?.pending && typeof raw.pending.requestedAt === 'string' && typeof raw.pending.expiresAt === 'string' ? raw.pending : null
+  const p = raw?.pending
+  const pending = p && typeof p.requestedAt === 'string' && typeof p.expiresAt === 'string'
+    ? { requestedAt: p.requestedAt, expiresAt: p.expiresAt, ...(typeof p.heldBy === 'string' && p.heldBy ? { heldBy: p.heldBy } : {}) }
+    : null
   const last = raw?.last && typeof raw.last.at === 'string' ? raw.last : null
   return { v: 1, pending, last }
 }
@@ -105,11 +119,23 @@ export function pushTestContent(o: { at: number; macAway: boolean }): PushConten
   }
 }
 
+const SWITCH_NAME = EXPERIMENTAL_FEATURES.find((f) => f.id === LED_ASKS_EXPERIMENT)?.name ?? LED_ASKS_EXPERIMENT
+
+/** On a box that rings from its copy of the Mac's rows (push-targets.ts pushTargetsUse), why it has none to ring. */
+export const NO_ROWS_WORDS: Record<PushTargetsUse, string> = {
+  in_use: `The Mac's phone rows here list no iPhone with the Walnut app. The Mac sends them only while its experiment "${SWITCH_NAME}" is on.`,
+  none: `This server has no copy of the Mac's phone rows yet. The Mac sends it only while its experiment "${SWITCH_NAME}" is on, with its next round of copies.`,
+  no_settings: 'This server keeps no copy of the Mac\'s settings, so it cannot tell that the Mac still lets it ring the phone, and it rings none. On the Mac, turn on "Settings and speech vocabulary" under "What the cloud companion keeps" in Settings.',
+  switch_off: `The Mac's experiment "${SWITCH_NAME}" reads off in this server's copy of its settings, so it rings no phone.`,
+  stale: 'The Mac still sends its settings here but no longer its phone rows (a Mac on an older Walnut, or a copy this server refuses), so the copy here is out of date and not used.',
+  not_kept: 'This server keeps no copy of the Mac\'s phone rows: only the Mac and the cloud companion ring the phone.',
+}
+
 /** Why this box holds no row to send to, in words the person can act on. */
-function noRowsWords(): string {
-  return isFollower()
-    ? 'This server holds no phone rows it may use. The Mac sends them to the cloud companion only while its experiment "The cloud companion asks you while your Mac is away" is on, and only phones with the iPhone app.'
-    : `No iPhone is registered for notifications on ${thisMachine()}.`
+async function noRowsWords(): Promise<string> {
+  if (!isFollower()) return `No iPhone is registered for notifications on ${thisMachine()}.`
+  const { pushTargetsUse } = await import('../replication/kinds/push-targets.js')
+  return NO_ROWS_WORDS[await pushTargetsUse()]
 }
 
 export const ALL_UNPAIRED_WORDS = 'every row belongs to a device that is no longer paired here'
@@ -128,7 +154,7 @@ async function testRows() {
 async function send(macAway: boolean, now: number): Promise<PushTestResult> {
   const { rows, devices } = await testRows()
   const base = { at: iso(now), whenMacAway: macAway, devices }
-  if (rows.length === 0) return { ...base, sent: 0, failed: 0, reason: noRowsWords() }
+  if (rows.length === 0) return { ...base, sent: 0, failed: 0, reason: await noRowsWords() }
   const held = await holdPushForQuiet('push-test', { key: 'push-test', title: PUSH_TEST_TITLE }, {}, { remember: false })
   if (held) return { ...base, sent: 0, failed: 0, reason: held }
   const out = await deliverPush(rows, pushTestContent({ at: now, macAway }))
@@ -185,6 +211,14 @@ export async function requestPushTestWhenMacAway(now = Date.now()): Promise<{ ok
 
 export type PendingCheck = 'none' | 'expired' | 'waiting' | 'sent' | 'no_backup_leader'
 
+/** Why a request ran out unsent: what last held it while the Mac was away, else that the Mac was never seen away. */
+function expiredWords(p: PendingPushTest): string {
+  const window = `between ${p.requestedAt} and ${p.expiresAt}`
+  return p.heldBy
+    ? `Not sent: the Mac was away ${window}, but a push would have been held then (${p.heldBy}), and the request ran out.`
+    : `Not sent: this server did not see the Mac away ${window}, and the request ran out.`
+}
+
 /** The request and the hold already said in the log: one line per hold of one request. */
 let heldSaid = ''
 
@@ -197,7 +231,9 @@ export function checkPendingPushTest(now = Date.now(), status?: BackupLeaderStat
     const state = await readState()
     if (!state.pending) { disarm(); return 'none' }
     if (Date.parse(state.pending.expiresAt) <= now) {
-      await writeState({ ...state, pending: null })
+      // Its result says why it never went, so GET shows it in place of an earlier one.
+      const last: PushTestResult = { at: iso(now), whenMacAway: true, devices: 0, sent: 0, failed: 0, reason: expiredWords(state.pending) }
+      await writeState({ v: 1, pending: null, last })
       log.notif.info('push test: the request to send it while the Mac is away expired', { ...state.pending })
       disarm()
       return 'expired'
@@ -208,6 +244,8 @@ export function checkPendingPushTest(now = Date.now(), status?: BackupLeaderStat
     // A push now would be held and lost (nothing is kept on this box for after quiet): wait it out.
     const held = await pushHeldNow()
     if (held) {
+      // Kept with the request (GET shows it, and a request that runs out says it), written when it changes.
+      if (state.pending.heldBy !== held) await writeState({ ...state, pending: { ...state.pending, heldBy: held } })
       const said = `${state.pending.requestedAt}|${held}`
       if (heldSaid !== said) { heldSaid = said; log.notif.info('push test: the Mac is away, waiting while a push would be held', { reason: held, ...state.pending }) }
       return 'waiting'
@@ -250,8 +288,10 @@ export async function resumePendingPushTest(): Promise<{ stop: () => void }> {
 
 /** What GET /api/push/test answers about this box: whether it can send now, its last result, its pending request. */
 export async function pushTestReport(): Promise<Record<string, unknown>> {
-  const [apns, { devices }, state, status] = await Promise.all([apnsStatus(), testRows(), readState(), leaderStatus()])
-  const reason = !apns.configured ? apns.reason : devices === 0 ? noRowsWords() : undefined
+  const [apns, { rows, devices }, state, status] = await Promise.all([apnsStatus(), testRows(), readState(), leaderStatus()])
+  const reason = !apns.configured ? apns.reason
+    : devices > 0 ? undefined
+      : rows.length > 0 ? `No phone to ring: ${ALL_UNPAIRED_WORDS}.` : await noRowsWords()
   return {
     from: senderWords(),
     configured: apns.configured,

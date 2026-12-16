@@ -10,17 +10,21 @@
  *   - a test run gets 409 and nothing is sent; a second test within 30 s gets 429;
  *   - `whenMacAway` on the Mac is refused (409): it has no backup leader to tell it the Mac is away;
  *   - `box: 'companion'` is the same call on the companion over the Mac's pairing, its answer
- *     passed back; with no companion paired, 400. What the companion could not answer is said in
- *     this route's own words: its 401 is 502 `companion_refused` (never the caller's 401), its 429
- *     keeps its Retry-After, its 404 is `companion_too_old`, a network failure 502, the deadline
- *     504 (the test may have been sent), a pairing the Mac cannot read 503, a test server 409;
+ *     passed back with `via: 'companion'`; with no companion paired, 400. What the companion could
+ *     not answer is said in this route's own words, with no `via`: its 401 is 502
+ *     `companion_refused` (never the caller's 401), its 404 is `companion_too_old`, a network
+ *     failure 502, the deadline 504 (the test may have been sent), a pairing the Mac cannot read
+ *     503, a test server 409; its 429 keeps its Retry-After;
  *   - GET answers 400 on an unknown box, as POST does;
  *   - with no APNs key nothing is sent and the answer says why;
- *   - a request kept for when the Mac is away waits while quiet would hold it, and a send that
- *     throws is written to its result;
+ *   - a request kept for when the Mac is away waits while quiet would hold it and says so in the
+ *     request; one that runs out leaves a result that says why it waited (the hold, or the Mac
+ *     never seen away); a send that throws is written to its result;
  *   - the Mac's approval ring is as before: one push per row, the approval payload; an ask of the
  *     same asking write as a led ask the companion still holds open takes that ask's id as its
- *     collapse id, so its banner replaces the first;
+ *     collapse id, so its banner replaces the first; in the reverse order (the Mac's ask rang before
+ *     the companion's arrived) the Mac's keeps its own id and the late one is withdrawn with no
+ *     push, so the phone keeps both banners;
  *   - the away rule: `primaryHeard` stays true once the Mac was heard, so the check reads the
  *     takeover window (a restart notice stretches it).
  * The Mac's mirror of a led ask never rings: tests/core/approvals/led-handback-mac.test.ts.
@@ -87,6 +91,9 @@ import { createBackupLeader } from '../../src/core/leader/backup-leader.js'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { initApprovalNotify } from '../../src/core/approvals/notify.js'
 import { createApproval } from '../../src/core/approvals/store.js'
+import { importLedAskState } from '../../src/core/approvals/led-mirrors.js'
+import { afterLedAskState } from '../../src/core/approvals/led-mirror-effects.js'
+import type { ApprovalView } from '../../src/core/approvals/types.js'
 import { startAppleStandIn, type AppleStandIn } from '../helpers/apns-stand-in.js'
 import { thisMachine } from '../../src/core/own-machine.js'
 
@@ -191,8 +198,9 @@ describe('the test push on the Mac', () => {
       pairing.endpoint = null
       await new Promise<void>((r) => server.close(() => r()))
     }
+    // The Mac's own refusal: the companion said nothing, so it is not marked as the companion's.
     const none = await post({ box: 'companion' })
-    expect([none.status, none.body.error?.code, none.body.via]).toEqual([400, 'no_companion', 'companion'])
+    expect([none.status, none.body.error?.code, none.body.via]).toEqual([400, 'no_companion', undefined])
   })
 
   it('what the companion could not answer is said in this route\'s own words', async () => {
@@ -207,23 +215,23 @@ describe('the test push on the Mac', () => {
       // Its 401 is about the Mac's pairing there: never handed to the caller as its own 401.
       reply = (_req, res) => { res.status(401).json({ error: 'Unauthorized' }) }
       const refused = await post({ box: 'companion' })
-      expect([refused.status, refused.body.error?.code, refused.body.via]).toEqual([502, 'companion_refused', 'companion'])
+      expect([refused.status, refused.body.error?.code, refused.body.via]).toEqual([502, 'companion_refused', undefined])
       expect(refused.body.error.message).toContain('no longer accepts')
       const refusedGet = await request(app()).get('/api/push/test?box=companion')
       expect([refusedGet.status, refusedGet.body.error?.code]).toEqual([502, 'companion_refused'])
       // Its 429 keeps its Retry-After.
       reply = (_req, res) => { res.setHeader('Retry-After', '17'); res.status(429).json({ error: { code: 'rate_limited', message: 'One test push every 30 seconds; try again shortly.' } }) }
       const limited = await post({ box: 'companion' })
-      expect([limited.status, limited.body.error?.code, limited.headers['retry-after']]).toEqual([429, 'rate_limited', '17'])
+      expect([limited.status, limited.body.error?.code, limited.headers['retry-after'], limited.body.via]).toEqual([429, 'rate_limited', '17', 'companion'])
       // An older companion has no such route.
       reply = (_req, res) => { res.status(404).json({ error: 'Not found' }) }
       const old = await post({ box: 'companion' })
-      expect([old.status, old.body.error?.code]).toEqual([409, 'companion_too_old'])
+      expect([old.status, old.body.error?.code, old.body.via]).toEqual([409, 'companion_too_old', undefined])
       // No answer in time: the test may have gone out, and where to read it is said.
       _setCompanionTimeoutForTesting(200)
       reply = () => { /* never answers */ }
       const late = await post({ box: 'companion' })
-      expect([late.status, late.body.error?.code]).toEqual([504, 'companion_timeout'])
+      expect([late.status, late.body.error?.code, late.body.via]).toEqual([504, 'companion_timeout', undefined])
       expect(late.body.error.message).toContain('may have been sent')
       expect(late.body.error.message).toContain('GET /api/push/test?box=companion')
     } finally {
@@ -232,12 +240,12 @@ describe('the test push on the Mac', () => {
     }
     // Nothing listens there now: the companion could not be reached.
     const gone = await post({ box: 'companion' })
-    expect([gone.status, gone.body.error?.code]).toEqual([502, 'companion_unreachable'])
+    expect([gone.status, gone.body.error?.code, gone.body.via]).toEqual([502, 'companion_unreachable', undefined])
     // The Mac could not read its own pairing (its data repo's git timed out): nothing was asked.
     pairing.throws = true
     try {
       const unreadable = await post({ box: 'companion' })
-      expect([unreadable.status, unreadable.body.error?.code]).toEqual([503, 'pairing_unreadable'])
+      expect([unreadable.status, unreadable.body.error?.code, unreadable.body.via]).toEqual([503, 'pairing_unreadable', undefined])
       expect(unreadable.body.error.message).toContain('nothing was asked of the companion')
     } finally {
       pairing.throws = false
@@ -247,7 +255,7 @@ describe('the test push on the Mac', () => {
     process.env.WALNUT_NET_ACTIVE = '0'
     try {
       const probe = await post({ box: 'companion' })
-      expect([probe.status, probe.body.error?.code]).toEqual([409, 'test_server'])
+      expect([probe.status, probe.body.error?.code, probe.body.via]).toEqual([409, 'test_server', undefined])
     } finally {
       process.env.WALNUT_NET_ACTIVE = '1'
     }
@@ -292,7 +300,7 @@ describe('a test kept for when the Mac is away', () => {
     await setQuiet({ source: 'user' })
     try {
       expect(await checkPendingPushTest(Date.now(), away)).toBe('waiting')
-      expect(state().pending, 'not spent by quiet').toBeTruthy()
+      expect(state().pending, 'not spent by quiet').toMatchObject({ heldBy: 'quiet mode is on' })
     } finally {
       await clearQuiet('user')
     }
@@ -300,6 +308,31 @@ describe('a test kept for when the Mac is away', () => {
     expect(await checkPendingPushTest(Date.now(), away)).toBe('sent')
     expect(state()).toMatchObject({ pending: null, last: { whenMacAway: true, sent: 1, devices: 1, backupAllowed: true } })
     expect(apple.seen.length - from).toBe(1)
+  })
+
+  it('a request that runs out while quiet held it leaves a result that says so; one the Mac was never away for says that', async () => {
+    const from = apple.seen.length
+    keep()
+    await setQuiet({ source: 'user' })
+    try {
+      expect(await checkPendingPushTest(Date.now(), away)).toBe('waiting')
+      // Its hour passes with quiet still on.
+      expect(await checkPendingPushTest(Date.now() + 2 * 60 * 60_000, away)).toBe('expired')
+    } finally {
+      await clearQuiet('user')
+    }
+    expect(state().pending).toBeNull()
+    expect(state().last).toMatchObject({ whenMacAway: true, sent: 0, failed: 0 })
+    expect(String(state().last?.reason)).toContain('the Mac was away')
+    expect(String(state().last?.reason)).toContain('(quiet mode is on)')
+    const g = await request(app()).get('/api/push/test')
+    expect(String(g.body.last?.reason)).toContain('(quiet mode is on)')
+    // The Mac was never away while it waited.
+    keep()
+    expect(await checkPendingPushTest(Date.now(), { ...away, primaryLastSeenAt: Date.now(), takeoverMs: 60 * 60_000 })).toBe('waiting')
+    expect(await checkPendingPushTest(Date.now() + 2 * 60 * 60_000, null)).toBe('expired')
+    expect(String(state().last?.reason)).toContain('did not see the Mac away')
+    expect(apple.seen.length).toBe(from)
   })
 
   it('a send that throws after the request was taken is written to its result', async () => {
@@ -351,6 +384,30 @@ describe('the Mac\'s approval ring', () => {
     } finally {
       led.mirrors = []
     }
+  })
+
+  it('the reverse order: the Mac\'s ask rang before the companion\'s arrived, so both banners stay and nothing rings again', async () => {
+    initApprovalNotify()
+    const requester = { host: 'devbox', taskId: 't-acme-12', sessionId: '11111111-2222-4333-8444-555555555512' }
+    const what = 'Publish the marina log'
+    const from = apple.seen.length
+    // The host asked the Mac again before the companion's journal reached it: no mirror yet.
+    const { approval: m1 } = await createApproval({ what, detailRole: 'technical', outsideSwitch: true, askKey: 'op-acme-12', requester, context: { why: 'Ready.', whyFrom: 'asker' } })
+    await vi.waitFor(() => expect(apple.seen.length - from).toBe(1), { timeout: 10_000 })
+    expect(apple.seen.at(-1)!.headers['apns-collapse-id'], 'no mirror to replace: its own id').toBe(m1.id)
+    // Then the companion's ask L1 (which it rang for while the Mac was away) arrives as a mirror.
+    const L1 = 'apr-C1abcdefgh12345612'
+    const view = {
+      id: L1, status: 'pending', what, mode: 'tap', requester, createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+    } as unknown as ApprovalView
+    const { mirror } = await importLedAskState({ id: L1, rev: 1, view, ended: false, led: { host: 'devbox', epoch: 1 }, askKeyHash: askKeyHashOf('op-acme-12') })
+    await afterLedAskState(mirror)
+    await vi.waitFor(() => expect(led.relayed.some((r) => r.op === 'cancel' && r.id === L1 && (r.duplicateOf as { id?: string } | undefined)?.id === m1.id)).toBe(true))
+    // No push replaces L1's banner: the next push the phone gets is the next ask's own.
+    const { approval: next } = await createApproval({ what: 'Publish the marina map', detailRole: 'technical', outsideSwitch: true, askKey: 'op-acme-13', requester, context: { why: 'Ready.', whyFrom: 'asker' } })
+    await vi.waitFor(() => expect(apple.seen.length - from).toBe(2), { timeout: 10_000 })
+    expect(apple.seen.slice(from).map((p) => p.headers['apns-collapse-id'])).toEqual([m1.id, next.id])
   })
 })
 
