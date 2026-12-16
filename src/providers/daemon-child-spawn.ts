@@ -229,6 +229,8 @@ function spawnOffLoop(pool: OffLoopPool, command: string, args: string[], opts: 
 }
 
 type StandIn = OffLoopChild & { pid: number | undefined; exitCode: number | null; signalCode: NodeJS.Signals | null; killed: boolean }
+/** The pool's child of a detached start (spawn-pool.ts PooledChild), once it started. */
+type PoolChild = cp.ChildProcess & { pid: number; killGroup?: (signal?: NodeJS.Signals) => boolean }
 
 /** A detached start's stand-in, returned at once: what the pool's child tells, once it started, is told here. */
 function detachedStart(pool: OffLoopPool, command: string, args: string[], opts: Opts): cp.ChildProcess {
@@ -241,18 +243,24 @@ function detachedStart(pool: OffLoopPool, command: string, args: string[], opts:
   ;(ee as unknown as Record<string, unknown>).stdout = null
   ;(ee as unknown as Record<string, unknown>).stderr = null
   const abort = new AbortController()
-  let started: (cp.ChildProcess & { pid: number }) | null = null
+  /** The pool's child (spawn-pool.ts PooledChild): its signals go through the pool's thread (send). */
+  let started: PoolChild | null = null
   /** Its end is known (or it never ran): nothing is signalled any more (its pid may be another's). */
   let over = false
   /** Signalled before it started: the start is called off, or, when it already began, the signal follows it. */
   let calledOff: { signal: NodeJS.Signals; group: boolean } | null = null
   const tell = (event: string, ...a: unknown[]) => { if (ee.listenerCount(event) > 0 || event !== 'error') ee.emit(event, ...a) }
-  const send = (pid: number, signal: NodeJS.Signals, group: boolean): boolean => {
-    if (!(pid > 1)) return false
-    try { process.kill(group ? -pid : pid, signal); return true } catch { return false }
+  /**
+   * Through the pool's child, never by pid from here: while the pool's thread lives it signals the
+   * child it still holds (one it reaped, ended before this side read its 'exit', is no longer there,
+   * so a pid taken by another process meanwhile is never reached); only after the thread died (the
+   * child is `lost`, unreaped, its pid still its own) does the pool's child signal its pid itself.
+   */
+  const send = (child: PoolChild, signal: NodeJS.Signals, group: boolean): boolean => {
+    try { return group && child.killGroup ? child.killGroup(signal) : child.kill(signal) } catch { return false }
   }
   let withdraw: (() => StartState) | null = null
-  void (pool.spawnDetached!(command, args, { ...opts, signal: abort.signal }, { onWithdraw: (w) => { withdraw = w } }) as Promise<cp.ChildProcess & { pid: number }>).then((child) => {
+  void (pool.spawnDetached!(command, args, { ...opts, signal: abort.signal }, { onWithdraw: (w) => { withdraw = w } }) as Promise<PoolChild>).then((child) => {
     started = child
     ee.pid = child.pid
     child.on('exit', (code: number | null, signal: NodeJS.Signals | null) => { over = true; ee.exitCode = code; ee.signalCode = signal; tell('exit', code, signal) })
@@ -260,7 +268,7 @@ function detachedStart(pool: OffLoopPool, command: string, args: string[], opts:
     // Its pool's thread ended while it runs on: the pool follows its pid and tells 'exit' when it ends.
     child.on('error', (err: Error & { code?: unknown }) => { if (err.code !== 'POOL_WORKER_DIED') tell('error', err) })
     tell('spawn')
-    if (calledOff) send(child.pid, calledOff.signal, calledOff.group)
+    if (calledOff) send(child, calledOff.signal, calledOff.group)
   }, (err: Error & { errno?: unknown; name?: string; code?: unknown }) => {
     over = true
     // Its caller withdrew it (withdrawStart) and starts it elsewhere: nothing more to tell.
@@ -278,11 +286,12 @@ function detachedStart(pool: OffLoopPool, command: string, args: string[], opts:
   })
   const signalIt = (signal: NodeJS.Signals | number, group: boolean): boolean => {
     if (over) return false
-    // Signal 0 only asks whether it is there: a start still to come is.
-    if (signal === 0) return started ? send(started.pid, 0 as never, group) : true
+    // Signal 0 only asks whether it is there: a start still to come is, and so is a child whose end
+    // is not known yet (one that ended is told by its pool's child: 'exit').
+    if (signal === 0) return true
     const name = (typeof signal === 'number' ? (Object.entries(os.constants.signals).find(([, n]) => n === signal)?.[0] ?? 'SIGTERM') : signal) as NodeJS.Signals
     ee.killed = true
-    if (started) return send(started.pid, name, group)
+    if (started) return send(started, name, group)
     calledOff = { signal: name, group }
     abort.abort()
     return true

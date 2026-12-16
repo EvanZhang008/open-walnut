@@ -31,7 +31,7 @@ import * as cp from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createDaemonChildSpawn, type OffLoopChild } from '../../src/providers/daemon-child-spawn.js'
+import { createDaemonChildSpawn, offLoopStart, type OffLoopChild } from '../../src/providers/daemon-child-spawn.js'
 import { createSpawnPool, POOL_DEATHS_TO_TRIP, POOL_KILL_GRACE_MS, POOL_OVERDUE_TO_TRIP, POOL_TRIPPED_MS, type SpawnPool, type SpawnPoolOptions } from '../../src/providers/spawn-pool.js'
 import * as triggerCheck from '../../src/providers/trigger-check-core.js'
 import * as triggerEnvelope from '../../src/providers/trigger-envelope-core.js'
@@ -621,6 +621,40 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
     } finally { slow(); release(); rig.stop() }
   })
 
+  it('after its trip as stalled the pool takes one call to try, and trips again at once when that one is given up on with no progress', async () => {
+    let now = 1_000_000
+    const pool = makePool({ now: () => now })
+    const rt = runtime(pool)
+    const release = pool.__stallWorkerForTest()
+    let released = false
+    const stalled = () => reports.filter((r) => r.code === 'POOL_STALLED').length
+    try {
+      for (let i = 0; i < POOL_OVERDUE_TO_TRIP; i++) pool.startOverdue(pool.progress())
+      expect(pool.available).toBe(false)
+      expect(stalled()).toBe(1)
+      now += POOL_TRIPPED_MS
+      expect(pool.available).toBe(true)
+      // The one call it takes to try: until it is over, the next start is made on this thread.
+      const tried = rt.spawn('/bin/sh', ['-c', 'exit 0'], { detached: true, stdio: ['ignore', 'ignore', 'ignore'], env: ENV, offLoop: true } as cp.SpawnOptions) as OffLoopChild
+      expect(offLoopStart(tried)).not.toBeNull()
+      expect(pool.available).toBe(false)
+      // Given up on, the thread still stalled: tripped again by this one alone.
+      tried.startOverdue!()
+      expect(stalled()).toBe(2)
+      now += POOL_TRIPPED_MS - 1
+      expect(pool.available).toBe(false)
+      // Let go, the thread makes the start it was given: a start heard, the pool takes calls as before.
+      release()
+      released = true
+      expect(await new Promise((resolve) => tried.once('exit', (code) => resolve(code)))).toBe(0)
+      now += 1
+      expect(pool.available).toBe(true)
+      const next = rt.spawn('/bin/sh', ['-c', 'exit 0'], { detached: true, stdio: ['ignore', 'ignore', 'ignore'], env: ENV, offLoop: true } as cp.SpawnOptions)
+      expect(pool.available).toBe(true)
+      expect(await new Promise((resolve) => next.once('exit', (code) => resolve(code)))).toBe(0)
+    } finally { if (!released) release() }
+  })
+
   it('a check of a short timeout waits CHECK_START_WAIT_MIN_MS for its start, not its timeout plus the grace', async () => {
     const pool = makePool()
     const rt = runtime(pool)
@@ -665,6 +699,55 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
       pidIn(path.join(marks, 'leader'))
       expect(await exited).toBe('SIGTERM')
       await eventually('the whole group ended', () => !processRuns(grandchild))
+    })
+
+    it('signalled after it ended, its end not read here yet, nothing is sent to its pid from this side; after a thread death it is', async () => {
+      const marks = fs.mkdtempSync(path.join(root, 'ended-unread-'))
+      const quiet = { detached: true, stdio: ['ignore', 'ignore', 'ignore'], env: ENV, offLoop: true } as cp.SpawnOptions
+      // Gone from the process table: ended and reaped (by the pool's thread, which this thread does not wait for).
+      const reaped = (pid: number) => (fs.existsSync('/proc/self/stat')
+        ? !fs.existsSync(`/proc/${pid}`)
+        : cp.spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim() === '')
+      const recorded = (fn: () => void): unknown[][] => {
+        const calls: unknown[][] = []
+        const spy = vi.spyOn(process, 'kill').mockImplementation(((...a: unknown[]) => { calls.push(a); return true }) as typeof process.kill)
+        try { fn() } finally { spy.mockRestore() }
+        return calls
+      }
+      // While the thread lives: the child ends and is reaped there before this thread reads its 'exit'.
+      const rt = runtime()
+      const flag = path.join(marks, 'go')
+      const child = rt.spawn('/bin/sh', ['-c', `while [ ! -e ${flag} ]; do sleep 0.05; done; exit 0`], quiet) as OffLoopChild
+      await new Promise<void>((resolve) => child.once('spawn', () => resolve()))
+      const pid = child.pid!
+      own(pid, true)
+      const exited = new Promise<number | null>((resolve) => child.once('exit', (code) => resolve(code)))
+      fs.writeFileSync(flag, '')
+      const cell = new Int32Array(new SharedArrayBuffer(4))
+      const until = Date.now() + 20_000
+      while (!reaped(pid) && Date.now() < until) Atomics.wait(cell, 0, 0, 10)
+      expect(reaped(pid), 'the child ended and was reaped').toBe(true)
+      expect(child.exitCode, 'its exit is not read here yet').toBeNull()
+      const sent = recorded(() => { child.kill('SIGTERM'); child.killGroup!('SIGTERM') })
+      expect(sent.filter(([p]) => p === pid || p === -pid)).toEqual([])
+      expect(await exited).toBe(0)
+
+      // After the thread died: the child is unreaped and its pid still its own, so its group is signalled from here.
+      const pool = makePool()
+      const rt2 = runtime(pool)
+      const lost = rt2.spawn('/bin/sh', ['-c', 'while :; do sleep 0.05; done'], quiet) as OffLoopChild
+      await new Promise<void>((resolve) => lost.once('spawn', () => resolve()))
+      const lostPid = lost.pid!
+      own(lostPid, true)
+      const lostExit = new Promise<void>((resolve) => lost.once('exit', () => resolve()))
+      pool.__terminateWorkerForTest()
+      await eventually('the thread death was told', () => reports.some((r) => r.code === 'POOL_WORKER_DIED'))
+      const calls: unknown[][] = []
+      const kill = process.kill.bind(process)
+      const spy = vi.spyOn(process, 'kill').mockImplementation(((p: number, sig?: string | number) => { calls.push([p, sig]); return kill(p, sig) }) as typeof process.kill)
+      try { expect(lost.killGroup!('SIGTERM')).toBe(true) } finally { spy.mockRestore() }
+      expect(calls).toContainEqual([-lostPid, 'SIGTERM'])
+      await lostExit
     })
 
     it('outlives the pool that started it', async () => {

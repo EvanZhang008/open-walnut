@@ -109,8 +109,6 @@ const RAW_SIGNAL_BUDGET: Record<string, number> = {
   'src/providers/spawn-pool.ts': 4,                // a child its own Worker spawned: kill() and killGroup() of a lost child (its Worker died) and endTarget's
                                                    // SIGTERM of one still running when the pool gives it up (pid > 1), and its SIGKILL after the grace only after
                                                    // the Worker died (nothing else reaps it, so it stays this process's zombie and its pid cannot be reused)
-  'src/providers/daemon-child-spawn.ts': 1,        // a detached child its spawn pool started (the pid the pool told), signalled by its caller's kill() or
-                                                   // killGroup() only until its end is known; never a pid <= 1
   'src/providers/local-daemon.ts': 1,              // an ISOLATED daemon it manages (refuses the production dir)
   'src/providers/trigger-check-core.ts': 1,        // its own check-script child's group
   'src/providers/vscode-server-core.ts': 2,        // the editor server it launched

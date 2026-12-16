@@ -112,7 +112,7 @@ export class PooledChild extends EventEmitter {
     this.send({ op: 'signal-group', id: this.id, signal })
     return true
   }
-  /** Started detached (a streamed spawn): it leads its own group. */
+  /** Started detached (a streamed spawn, or spawnDetached's): it leads its own group. */
   detached = false
   /** Set by the pool: whether this child may hold the process alive (keepAliveWhileBusy). */
   onRef: ((held: boolean) => void) | null = null
@@ -164,6 +164,7 @@ export const POOL_KILL_GRACE_MS = 2_000
  * each was called (the progress cell did not move), in a row: the thread is alive but does not work
  * (stalled). A thread that is only slow (busy with the starts before) moves the cell and never
  * counts. The pool is then not trusted for POOL_TRIPPED_MS, as after deaths, and told POOL_STALLED once.
+ * After that it takes one call to try; given up on with no progress too, it trips again at once.
  */
 export const POOL_OVERDUE_TO_TRIP = 3
 
@@ -228,7 +229,8 @@ export interface SpawnPool {
   /**
    * False while the pool's thread keeps ending (POOL_DEATHS_TO_TRIP deaths within
    * POOL_DEATH_WINDOW_MS, then for POOL_TRIPPED_MS): a caller that has a start of its own on its
-   * thread uses that meanwhile. Told to onError once a trip (POOL_TRIPPED).
+   * thread uses that meanwhile. Told to onError once a trip (POOL_TRIPPED). After a trip as stalled
+   * (POOL_STALLED) also false while the one call it then takes to try is not over.
    */
   readonly available: boolean
   /**
@@ -308,9 +310,19 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
   }
   /** Starts given up on in a row with no progress (startOverdue), and since when; none once a start is heard. */
   let overdue = { n: 0, since: 0 }
+  /**
+   * Tripped as stalled, and no start heard since: once POOL_TRIPPED_MS is over the pool takes one
+   * call (`probeId`) and is not available for another until that one is over; if it too is given
+   * up on with no progress, the pool trips again at once (not after POOL_OVERDUE_TO_TRIP more).
+   */
+  let probing = false
+  let probeId: number | null = null
+  const probe = (id: number) => { if (probing && probeId === null) probeId = id }
   const trip = (at: number, error: Error) => {
     if (at >= trippedUntil) report(error)
     trippedUntil = at + POOL_TRIPPED_MS
+    probing = true
+    probeId = null
   }
   /** Its cell is free again once this side knows the pid (or the call is over). */
   const releaseSlot = (p: Pending) => {
@@ -420,6 +432,7 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
     void Promise.all(ends).then(() => { try { child.emit('close', code, signal) } catch (err) { report(err) } })
   }
   const settle = (id: number, p: Pending, ended: boolean) => {
+    if (id === probeId) probeId = null
     releaseSlot(p)
     pending.delete(id)
     unrefd.delete(id)
@@ -570,6 +583,7 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
   /** The thread started this call's child (pid): told as its 'spawn' would have been. */
   const heardStart = (p: Pending, pid: number) => {
     overdue = { n: 0, since: 0 }
+    probing = false
     releaseSlot(p)
     p.child.pid = pid
     p.child.emit('spawn')
@@ -641,6 +655,7 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
       }
       ensure()
       const slot = takeSlot()
+      probe(id)
       pending.set(id, { child, callback, slot, scope: new AsyncResource('SpawnPoolCall'), unwatch: watchAbort(id, child, options) })
       hold()
       sendStart(id, { op: 'execFile', id, file, args, options: plainOptions(options), umask: opts.umask, at: Date.now(), slot })
@@ -687,6 +702,7 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
       ensure()
       child.detached = options?.detached === true
       const slot = takeSlot()
+      probe(id)
       pending.set(id, { child, streamed: true, group: child.detached, slot, scope: new AsyncResource('SpawnPoolCall'), unwatch: watchAbort(id, child, options) })
       hold()
       sendStart(id, { op: 'spawn', id, command, args, options: { ...plainOptions(options), stdio }, umask: opts.umask, at: Date.now(), slot, ...(start?.line ? { line: start.line } : {}) })
@@ -698,8 +714,11 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
       ensure()
       const id = ++nextId
       const child = new PooledChild(send, id)
+      // It leads its own group (the options' `detached`): killGroup() signals the group, on the thread.
+      child.detached = options.detached === true
       return new Promise((resolve, reject) => {
         const slot = takeSlot()
+        probe(id)
         pending.set(id, { child, started: () => resolve(child), failed: reject, slot, scope: new AsyncResource('SpawnPoolCall'), unwatch: watchAbort(id, child, options) })
         hold()
         // Withdrawn only while its cell still says the thread has not begun it (0 -> -2; the thread
@@ -729,14 +748,14 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
       const at = clock()
       if (overdue.n === 0) overdue.since = at
       overdue.n++
-      if (overdue.n < POOL_OVERDUE_TO_TRIP) return
+      if (overdue.n < POOL_OVERDUE_TO_TRIP && !probing) return
       const n = overdue.n
       const forMs = at - overdue.since
       overdue = { n: 0, since: 0 }
       trip(at, poolError(`the spawn pool's thread did not start ${n} call(s) in a row in time, with no progress since each was made (over ${Math.round(forMs / 1000)} s): it is stalled; callers start on their own thread for ${POOL_TRIPPED_MS / 60_000} min`, 'POOL_STALLED'))
     },
     get pending() { return pending.size },
-    get available() { return clock() >= trippedUntil },
+    get available() { return clock() >= trippedUntil && probeId === null },
     close() {
       const w = worker
       worker = null
