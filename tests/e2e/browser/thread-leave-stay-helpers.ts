@@ -270,6 +270,35 @@ export async function footClashes(box: Locator): Promise<{ parts: string[]; clas
   return { parts: drawn.map(([n]) => n), clashes }
 }
 
+/**
+ * Every pair of keys drawn on `card` (its foot's keys, the stay's word and keys, its fields) that overlap,
+ * read with the card's end in view, so a row that sticks at the list's edge stands at its own place. The
+ * card's head is left out (a plain key holding the title, which a fold's label stands over by design), and
+ * so is a key inside another (one drawn over the other is the fault, not one holding the other).
+ */
+export async function keyClashes(card: Locator): Promise<{ keys: string[]; clashes: string[] }> {
+  await card.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+  await framesDrawn(card.page(), 3)
+  return card.evaluate((root) => {
+    const KEYS = 'button, [role="button"], a.btn, input:not([type="hidden"]), textarea, [contenteditable="true"], [data-testid="thread-ack-stay-label"], [data-testid="thread-ack-stay-final"]'
+    const drawn = Array.from(root.querySelectorAll<HTMLElement>(KEYS)).filter((k) => {
+      if (k.closest('.org-thread-head, .org-request-head')) return false
+      const r = k.getBoundingClientRect()
+      return r.width > 0 && r.height > 0 && k.checkVisibility({ visibilityProperty: true, opacityProperty: true } as never)
+    })
+    const nameOf = (k: HTMLElement) => `${k.dataset.testid ?? k.tagName.toLowerCase()} "${(k.textContent ?? '').trim().slice(0, 24)}"`
+    const clashes: string[] = []
+    for (let i = 0; i < drawn.length; i++) for (let j = i + 1; j < drawn.length; j++) {
+      const a = drawn[i]!, b = drawn[j]!
+      if (a.contains(b) || b.contains(a)) continue
+      const p = a.getBoundingClientRect(), q = b.getBoundingClientRect()
+      const w = Math.min(p.right, q.right) - Math.max(p.left, q.left), h = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top)
+      if (w > 0.5 && h > 0.5) clashes.push(`${nameOf(a)} / ${nameOf(b)}: ${Math.round(w)}x${Math.round(h)} px`)
+    }
+    return { keys: drawn.map(nameOf), clashes }
+  })
+}
+
 /** A picture of `target` (at most 1280 wide, inside the viewport) into the stills folder. */
 export async function still(page: Page, target: Locator, name: string): Promise<void> {
   fs.mkdirSync(STILLS, { recursive: true })

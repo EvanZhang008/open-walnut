@@ -236,9 +236,15 @@
 
 /* A card of a task below greyed whole by "Acknowledge n replies" (PoppedThreadCard.tsx): "Acknowledged"
    stands over that key, and the row's reply field and its tools (Snooze) are drawn greyed in place and take
-   no pointer, never a blank where they were (2026-12-11: 57 px over "Acknowledged" and a row under it). */
+   no pointer, never a blank where they were (2026-12-11: 57 px over "Acknowledged" and a row under it).
+   Its tools are drawn only where that field is, on the field's line under the label's. The Threads list's
+   own actions row (OrgThreads.tsx) holds no field: its tools stand on the label's line, where the label
+   with its Undo and Clear all is wider than the key it stands over, so they stay hidden with their room
+   kept, as in every greyed card's row (org-threads.css), and the label covers no key and moves nothing
+   (QA 2026-12-16: drawn, Snooze lay under Clear all, 47 px at 1440, and the Watch eye too at 390;
+   tests/e2e/browser/thread-stay-foot-keys.spec.ts). */
 .org-thread[data-ack-stay] .ask-card-answer:has(> .org-thread-ack-all) > .org-answer-words,
-.org-thread[data-ack-stay] .ask-card-answer:has(> .org-thread-ack-all) > .ask-card-tools { visibility: visible; }
+.org-thread[data-ack-stay] .ask-card-answer:has(> .org-thread-ack-all):has(> .org-answer-words) > .ask-card-tools { visibility: visible; }
 /* Over "Acknowledge n replies", on the row's first line where that key is (its items keep 4 px above them:
    actions/ask-card.css), never the middle of a row of several lines. */
 .org-thread[data-ack-stay] .ask-card-answer:has(> .org-thread-ack-all) > .thread-ack-stay-label { top: 4px; transform: none; }
