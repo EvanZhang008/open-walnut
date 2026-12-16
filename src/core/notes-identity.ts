@@ -47,7 +47,7 @@ import {
 import { reconcileNote, collectIndexableNotePaths } from './notes-indexer.js'
 import { log } from '../logging/index.js'
 import { bootPolicy } from './boot-policy.js'
-import { walnutOwnedNote } from './notes/vault-files.js'
+import { noteIdFromPath } from './notes/vault-files.js'
 
 export interface StampAllResult {
   /** Total indexable notes scanned. */
@@ -88,7 +88,7 @@ export async function stampAllIds(): Promise<StampAllResult> {
     // A locked note's file is written only by its lock (docs/reference/locked-notes.md): an id
     // stamped here would differ from the one inside its ciphertext. A hidden note only by the
     // person. The indexer ids either by its path.
-    if (readId(data) || walnutOwnedNote(relPath) || looksProtectedNoteText(bytes)) {
+    if (readId(data) || noteIdFromPath(relPath) || looksProtectedNoteText(bytes)) {
       // Already identified (or Walnut's own file, identified by its path) — ensure it is in the index, then move on.
       await reconcileNote(relPath).catch(() => {})
       continue
