@@ -13,9 +13,11 @@
  * bottom, below newer content, in the wrong chronological order
  * (inc-1783472776601 "my message stuck at the bottom even after new input").
  * On shrink the whole rewritten array IS the new truth — scan all of it.
- * (Trade-off: an identical-text message from an older turn may consume the
- * optimistic entry early; benign — the message is delivered and persisted,
- * only the grey bubble disappears sooner. Stuck-forever is strictly worse.)
+ * (An identical-text row from an older turn cannot consume the bubble when both
+ * are dated: a row more than BUBBLE_CLOCK_SLACK_MS older than the bubble's
+ * enqueue is never its twin. Only undated rows, or a bubble with no time, still
+ * match by index alone; consumption is sticky, so such a match hides the bubble
+ * for good, its Failed state too.)
  */
 
 import { typedUserText } from '@open-walnut/history-injected-banner';
@@ -124,16 +126,49 @@ export function settleShownByUuid<T extends OptimisticLike & { failedError?: str
 }
 
 /**
- * Backward clock slack between the bubble's enqueue time (walnut's clock) and the
- * row's timestamp (the CLI host's clock). Delivery puts the row AFTER the enqueue
- * (measured 0.3–0.5 s later on a remote host), so only clock drift can make it
- * look earlier, and NTP keeps that under a second. A row older than this can
- * never be the bubble's twin. Kept SMALL on purpose: every second of slack is a
- * second in which an identical earlier send ("ok", "go on") could absorb the new
- * bubble early. A host whose clock drifts past it only loses the time path and
- * falls back to the index window, never worse than before.
+ * Backward clock slack between a bubble's enqueue time and its row's timestamp:
+ * a dated row more than this older than the bubble's enqueue is never its twin,
+ * wherever it sits (below the turn watermark or past it).
+ *
+ * The two times come from different machines. The bubble's: the browser's clock
+ * at send until the send RPC answers, then the Walnut server's `enqueuedAt`
+ * (send-acceptance.ts acceptedBubble; a queue read and another tab's send carry
+ * the server's too). The row's: the machine the session runs on. Claude Code
+ * writes each JSONL line with its own host's clock (history-parse.ts reads it;
+ * a line without one gets the parse time, which is later, never earlier); an ACP
+ * engine's rows carry the time its worker journaled them, on that host
+ * (acp-worker/journal.ts `ts: Date.now()`). Delivery puts the row AFTER the
+ * enqueue (measured 0.3 to 0.5 s later on a remote host), so only the drift
+ * between those machines can make it look earlier, and NTP keeps that under a
+ * second.
+ *
+ * Kept SMALL on purpose: every second of slack is a second in which a row with the
+ * same words that someone else wrote before the send (another device, the agent,
+ * a turn written in the minutes before a wake) is taken for it and hides it. A
+ * row that already stood for an earlier bubble never can, whatever the slack
+ * (`claimed`). The text path is the fallback: nearly every send carries a
+ * userUuid the CLI writes on its row, and an ACP row carries its walnutMessageId,
+ * so the clock decides only for a send with neither (another tab's send, an ACP
+ * send after a server restart dropped its echo claim). The cost, stated plainly:
+ * a host clock more than this behind loses the text path for such a send, and
+ * its bubble stays "Delivered" beside its own row (twice, never hidden) until a
+ * later read brings a uuid or echo claim, or the panel reloads. Nothing else
+ * removes it: session:batch-completed only rereads history.
  */
 export const BUBBLE_CLOCK_SLACK_MS = 10_000;
+
+/**
+ * The key a row is remembered by once it stood for a bubble (`claimed`): its own
+ * id and words, else its time and words. The words too, so a rewritten transcript
+ * that reuses an id for another line (a lab's counter, an id scheme that restarts)
+ * never keeps that line out: a collision would show its message twice for good.
+ * Undated rows without an id have no stable key and are never remembered.
+ */
+export function dedupRowKey(row: { role: string; text: string; msgId?: string; timestamp?: string }): string | undefined {
+  if (row.msgId) return `id:${row.msgId}:${row.text}`;
+  if (row.timestamp) return `ts:${row.timestamp}:${row.text}`;
+  return undefined;
+}
 
 function tsMs(iso: string | undefined): number | undefined {
   if (!iso) return undefined;
@@ -207,8 +242,9 @@ export function dedupScanStart(prevMsgLen: number, messagesLen: number): number 
  *
  * Evidence passes, strongest first — a bubble is hidden only when one of them
  * PROVES history absorbed it:
- *   1. id-exact via echo-claim `walnutMessageId` (any scope, can't false-match)
- *   2. per-bubble text multiset within the watermark window
+ *   1. id-exact: the bubble's pre-assigned uuid on a row, or the echo-claim
+ *      `walnutMessageId` (any scope, can't false-match)
+ *   2. per-bubble text multiset (by time and index, below)
  *   3. id-anchored merged run: the id-bound line's OWN text reconstructed as the
  *      join of that bubble + the following unproven ones (the production shape —
  *      bindEchoClaims stamps qmIds[0] only, so 2..N have no id of their own)
@@ -217,12 +253,23 @@ export function dedupScanStart(prevMsgLen: number, messagesLen: number): number 
  *   5. above the loaded window: a delivered bubble enqueued before the first
  *      loaded row (by more than the clock slack), whose row therefore sits in
  *      the unloaded head of a tail window
- * Passes 2–4 reach a row by INDEX (at or past the watermark) or by TIME (below
- * the watermark but not older than the bubble's enqueue): the index window
- * alone stranded a bubble whenever its row landed under a watermark that had
- * already moved, or the array was swapped for a tail window.
- * No pass can ever remove a bubble history doesn't account for, so the failure
- * direction is a brief duplicate — never a vanished or permanently pinned one.
+ * Passes 2–4 reach a row by TIME for a bubble that knows its enqueue: a row not
+ * older than it (minus BUBBLE_CLOCK_SLACK_MS), below the watermark or past it.
+ * By INDEX alone only past the watermark, for an undated row or a bubble with no
+ * time. The index window alone stranded a bubble whenever its row landed under a
+ * watermark that had already moved, or the array was swapped for a tail window,
+ * and it hid a new send behind an hours-old row with its words that a read after
+ * a wake appended past the watermark.
+ * A row stands for one bubble only, also across calls: one that proved a bubble
+ * (any pass) is retired from the multisets, and with `claimed` it stays out after
+ * that bubble left the list (sticky consumption), so a second send of the same
+ * words waits for its own row.
+ * No pass removes a bubble history does not account for: the failure direction
+ * is a duplicate (a clock past the slack with no id evidence), never a vanished
+ * or permanently pinned bubble, except where the evidence is ambiguous: an
+ * undated row past the watermark, or a row with the same words someone else
+ * (another device, the agent) wrote after the send, or up to the slack before it,
+ * while its own row is still on the way.
  */
 export function dedupeOptimisticMessages<T extends OptimisticLike>(
   optimistic: readonly T[],
@@ -231,7 +278,14 @@ export function dedupeOptimisticMessages<T extends OptimisticLike>(
   /** false when `messages` is a tail window with older rows unloaded: the
    *  launch row then sits before it (see launchRowIndex). `gaps`: stretches
    *  of the transcript missing from INSIDE `messages` (history-gap.ts). */
-  { historyFromStart = true, gaps }: { historyFromStart?: boolean; gaps?: readonly GapSpan[] } = {},
+  { historyFromStart = true, gaps, claimed }: {
+    historyFromStart?: boolean;
+    gaps?: readonly GapSpan[];
+    /** Rows (dedupRowKey) that stood for a bubble an earlier call hid: never anyone's
+     *  twin again. The keys of the rows this call takes are added. The caller keeps it
+     *  as long as its sticky consumption (SessionChatHistory: per session view). */
+    claimed?: Set<string>;
+  } = {},
 ): T[] {
   // This runs on every render of the timeline; with nothing to absorb there is
   // nothing to index, and that is the state a whale session sits in most of the time.
@@ -244,9 +298,13 @@ export function dedupeOptimisticMessages<T extends OptimisticLike>(
   // The line's TEXT is kept too, not just the id: for a merged batch that text is
   // the whole run's join, and it is the ONLY evidence bubbles 2..N will ever get.
   const persistedIdText = new Map<string, string>();
-  for (const msg of messages) {
+  const persistedIdRow = new Map<string, number>();
+  for (const [i, msg] of messages.entries()) {
     if (msg.role !== 'user' || !msg.walnutMessageId) continue;
-    if (!persistedIdText.has(msg.walnutMessageId)) persistedIdText.set(msg.walnutMessageId, msg.text);
+    if (!persistedIdText.has(msg.walnutMessageId)) {
+      persistedIdText.set(msg.walnutMessageId, msg.text);
+      persistedIdRow.set(msg.walnutMessageId, i);
+    }
   }
 
   // Uuid-first evidence: a bubble whose pre-assigned uuid a user row carries IS
@@ -305,21 +363,39 @@ export function dedupeOptimisticMessages<T extends OptimisticLike>(
   // "Delivered" at the bottom of the timeline (inc-1790922678361: a server restart
   // mid-turn swapped the array for a tail window). A row can only be consumed once
   // whichever multiset it sits in.
-  const newUserTextCounts = new Map<string, number>();
-  const datedRows = new Map<string, number[]>();
+  // The same clock rule holds past the watermark: the read after a wake appends the
+  // turns written while the laptop slept there (the watermark was seeded at the
+  // first, shorter read), hours old, and a message sent with the words of one of
+  // them was taken for it and hidden (2026-12-16). Only an undated row past the
+  // watermark still matches by index alone.
+  // Each entry keeps its row index, so the row a bubble took can be remembered
+  // (`claimed`) and the launch and id-bound rows can be retired by index.
+  type RowAt = { i: number; ms: number | undefined };
+  const windowedRows = new Map<string, RowAt[]>();
+  const datedRows = new Map<string, RowAt[]>();
   const peeledToRaw = new Map<string, string[]>();
+  const push = (rows: Map<string, RowAt[]>, t: string, entry: RowAt) => {
+    const list = rows.get(t);
+    if (list) list.push(entry);
+    else rows.set(t, [entry]);
+  };
+  const wasClaimed = (i: number): boolean => {
+    if (!claimed?.size) return false;
+    const key = dedupRowKey(messages[i]);
+    return key !== undefined && claimed.has(key);
+  };
   for (let i = 0; i < messages.length; i++) {
     if (messages[i].role !== 'user' || uuidClaimed.has(i)) continue;
     const t = messages[i].text;
+    const ms = tsMs(messages[i].timestamp);
     if (i >= scanStart) {
-      newUserTextCounts.set(t, (newUserTextCounts.get(t) ?? 0) + 1);
+      if (wasClaimed(i)) continue;
+      push(windowedRows, t, { i, ms });
     } else {
       if (datedCutoffMs === undefined) continue; // no bubble carries a clock: index only
-      const ms = tsMs(messages[i].timestamp);
       if (ms === undefined || ms < datedCutoffMs) continue; // undated or too old to be anyone's twin
-      const list = datedRows.get(t);
-      if (list) list.push(ms);
-      else datedRows.set(t, [ms]);
+      if (wasClaimed(i)) continue;
+      push(datedRows, t, { i, ms });
     }
     const peeled = typedUserText(t);
     // A banner-ONLY row peels to '' — it holds nothing a human typed, so it must
@@ -331,41 +407,51 @@ export function dedupeOptimisticMessages<T extends OptimisticLike>(
     }
   }
 
-  /** Consume one row of exactly this raw text from the windowed multiset. */
-  const takeWindowed = (raw: string): boolean => {
-    const n = newUserTextCounts.get(raw);
-    if (n && n > 0) {
-      newUserTextCounts.set(raw, n - 1);
-      return true;
-    }
-    return false;
+  /** Whether a row of this time can be the twin of a bubble enqueued at `floorMs`. */
+  const notOlder = (ms: number | undefined, floorMs: number) => ms !== undefined && ms >= floorMs - BUBBLE_CLOCK_SLACK_MS;
+  /**
+   * Take one row of exactly this raw text from the windowed multiset: for a bubble
+   * with a time, a row not older than it (BUBBLE_CLOCK_SLACK_MS) or an undated one;
+   * for a bubble without, any. Returns the row's index, or -1.
+   */
+  const takeWindowed = (raw: string, floorMs?: number): number => {
+    const list = windowedRows.get(raw);
+    if (!list) return -1;
+    const k = floorMs === undefined ? (list.length > 0 ? 0 : -1)
+      : list.findIndex((r) => r.ms === undefined || notOlder(r.ms, floorMs));
+    return k < 0 ? -1 : list.splice(k, 1)[0]!.i;
   };
-  /** Consume one row of this raw text written at or after `floorMs` (minus slack). */
-  const takeDated = (raw: string, floorMs: number): boolean => {
+  /** Take one row of this raw text below the watermark, not older than `floorMs` (minus slack). */
+  const takeDated = (raw: string, floorMs: number): number => {
     const list = datedRows.get(raw);
-    if (!list) return false;
-    const k = list.findIndex((ms) => ms >= floorMs - BUBBLE_CLOCK_SLACK_MS);
-    if (k < 0) return false;
-    list.splice(k, 1);
-    return true;
+    if (!list) return -1;
+    const k = list.findIndex((r) => notOlder(r.ms, floorMs));
+    return k < 0 ? -1 : list.splice(k, 1)[0]!.i;
+  };
+  /** Retire this very row from whichever multiset holds it (the launch row, an id-bound row). */
+  const retireRow = (i: number) => {
+    const rows = i >= scanStart ? windowedRows : datedRows;
+    const list = rows.get(messages[i].text);
+    const k = list?.findIndex((r) => r.i === i) ?? -1;
+    if (list && k >= 0) list.splice(k, 1);
   };
 
   /**
-   * Consume one persisted row matching `key`, by its own text or via a banner peel.
-   * Rows inside the index window qualify unconditionally; rows below it qualify
-   * only when the bubble's enqueue time is known and the row is not older than it.
-   * The dated rows are tried first: they are filtered by THIS bubble's clock, so
-   * they are the tighter evidence, and taking one leaves the shared window for a
-   * later bubble whose own row may only be there. Returns false when neither can
-   * account for it — the caller must then leave the bubble on screen.
+   * Take one persisted row matching `key`, by its own text or via a banner peel.
+   * A bubble with a time takes only a row not older than it (minus the clock
+   * slack), below the watermark or past it; past it an undated row qualifies too,
+   * by index. A bubble without a time takes any row past the watermark.
+   * The rows below the watermark are tried first: taking one leaves the window for
+   * a later bubble whose own row may only be there. Returns the row's index, or -1
+   * when none can account for it: the caller must then leave the bubble on screen.
    */
-  const takeText = (key: string, floorMs?: number): boolean => {
+  const takeText = (key: string, floorMs?: number): number => {
     const raws = [key, ...(peeledToRaw.get(key) ?? [])];
     if (floorMs !== undefined) {
-      for (const raw of raws) if (takeDated(raw, floorMs)) return true;
+      for (const raw of raws) { const i = takeDated(raw, floorMs); if (i >= 0) return i; }
     }
-    for (const raw of raws) if (takeWindowed(raw)) return true;
-    return false;
+    for (const raw of raws) { const i = takeWindowed(raw, floorMs); if (i >= 0) return i; }
+    return -1;
   };
 
   // Pass 1 — per-bubble evidence. `state[i]` records WHICH evidence proved bubble
@@ -374,7 +460,10 @@ export function dedupeOptimisticMessages<T extends OptimisticLike>(
   type Evidence = 'failed' | 'uuid' | 'id' | 'text' | 'window' | 'open';
   const state: Evidence[] = [];
   const idLine: Array<string | undefined> = [];
+  /** The rows that proved a bubble here, and which bubble: remembered in `claimed` at the end. */
+  const tookRows: Array<{ row: number; by?: number }> = [];
   const floorOf = (m: OptimisticLike): number | undefined => tsMs(m.timestamp);
+  for (const [by, row] of uuidRowOf) tookRows.push({ row, by });
 
   // Launch prompt: absorbed by position (launchRowIndex), and that row is retired
   // from the multisets FIRST, so a later send with the same words cannot be
@@ -385,27 +474,46 @@ export function dedupeOptimisticMessages<T extends OptimisticLike>(
   const launchFound = launchAt >= 0 && historyFromStart ? launchRowIndex(messages) : -1;
   // A row a bubble's uuid already claimed is that bubble's, never the launch's.
   const launchRow = uuidClaimed.has(launchFound) ? -1 : launchFound;
-  if (launchRow >= scanStart) takeWindowed(messages[launchRow].text);
-  else if (launchRow >= 0) {
-    const ms = tsMs(messages[launchRow].timestamp);
-    const list = ms === undefined ? undefined : datedRows.get(messages[launchRow].text);
-    const k = list?.indexOf(ms as number) ?? -1;
-    if (list && k >= 0) list.splice(k, 1);
-  }
+  if (launchRow >= 0) { retireRow(launchRow); tookRows.push({ row: launchRow, by: launchAt }); }
   const launchAbsorbed = !historyFromStart || launchRow >= 0;
 
+  // The exact evidence first, for every bubble, so the rows it names are out of the
+  // multisets before any text match runs.
+  const byText: number[] = [];
   for (const [i, m] of optimistic.entries()) {
-    if (uuidProven.has(i)) { state.push('uuid'); idLine.push(undefined); continue; }
-    if (m.status === 'failed') { state.push('failed'); idLine.push(undefined); continue; }
-    if (m.launch) { state.push(i === launchAt && launchAbsorbed ? 'text' : 'open'); idLine.push(undefined); continue; }
-    const line = m.queueId ? persistedIdText.get(m.queueId) : undefined;
-    if (line !== undefined) { state.push('id'); idLine.push(line); continue; }
     idLine.push(undefined);
-    if (takeText(dedupKeyOf(m), floorOf(m))) {
-      state.push('text');
+    if (uuidProven.has(i)) { state.push('uuid'); continue; }
+    const line = m.queueId ? persistedIdText.get(m.queueId) : undefined;
+    // The row its echo claim names is this bubble's: out of the multisets, as a
+    // uuid-proven row is, so it cannot stand for a later bubble with its words.
+    // A failed bubble's too (parked: the CLI journaled the line, then its process
+    // ended): it stays on screen with its Retry, and its row is not anyone else's.
+    const idRow = line !== undefined ? persistedIdRow.get(m.queueId!)! : -1;
+    if (idRow >= 0) retireRow(idRow);
+    if (m.status === 'failed') { state.push('failed'); continue; }
+    if (m.launch) { state.push(i === launchAt && launchAbsorbed ? 'text' : 'open'); continue; }
+    if (line !== undefined) {
+      // For a merged line it is the whole batch's, proved below (pass 3).
+      tookRows.push({ row: idRow, by: i });
+      state.push('id');
+      idLine[i] = line;
       continue;
     }
     state.push('open');
+    byText.push(i);
+  }
+  // Then the text, in the order the sends were enqueued: the CLI takes the queue first
+  // come first served, so the earliest send is the one a row with its words is from.
+  // A Retry re-enqueues a send (its bubble takes the new enqueuedAt) behind the ones
+  // sent since, and taking the list's order instead gave the retried bubble a later
+  // send's row and hid it until its own came. A bubble without a time goes last: it
+  // can take any row past the watermark, so it takes what the dated ones leave.
+  const floors = byText.map((i) => floorOf(optimistic[i]) ?? Number.POSITIVE_INFINITY);
+  const order = byText.map((_, k) => k).sort((x, y) => floors[x]! - floors[y]! || x - y);
+  for (const k of order) {
+    const i = byText[k]!;
+    const row = takeText(dedupKeyOf(optimistic[i]), floorOf(optimistic[i]));
+    if (row >= 0) { tookRows.push({ row, by: i }); state[i] = 'text'; }
   }
 
   // ── Merged-batch passes (inc-1785888617044) ──
@@ -435,19 +543,12 @@ export function dedupeOptimisticMessages<T extends OptimisticLike>(
   // the first stayed "Delivered ✓" under five later messages. Without this the
   // batch's other bubbles are orphaned forever.
   //
-  // It MUST still retire the line from the windowed multiset (`claimLine` below).
-  // Skipping that looks harmless — the id already proved this batch — but it lets
-  // pass 4 match the SAME persisted line again for a second, identical batch whose
-  // messages are NOT in history yet, hiding live sends. Verified: with 1 merged line
-  // and 2 identical 3-message batches on screen, all 6 bubbles disappeared instead
-  // of 3. One persisted line accounts for exactly one batch. (A uuid-claimed row is
-  // out of the multisets already.)
-  const claimLine = (line: string, floorMs: number | undefined) => {
-    // Only lines inside the index window, or dated at/after the anchor's enqueue,
-    // are in a multiset. An id-bound line from elsewhere has no entry — nothing to
-    // retire, and pass 4 can't reach it either.
-    takeText(line, floorMs);
-  };
+  // The id-bound line is out of the multisets already (pass 1 retired that very
+  // row), so pass 4 cannot match the SAME persisted line again for a second,
+  // identical batch whose messages are NOT in history yet. Verified: with 1 merged
+  // line and 2 identical 3-message batches on screen, all 6 bubbles disappeared
+  // instead of 3 while the line stayed in. One persisted line accounts for exactly
+  // one batch. (A uuid-claimed row is out of the multisets too.)
   const joinsTo = (a: number, b: number, line: string): boolean => {
     const texts = optimistic.slice(a, b + 1).map(dedupKeyOf);
     return SEPARATORS.some(sep => texts.join(sep).trim() === line);
@@ -461,7 +562,6 @@ export function dedupeOptimisticMessages<T extends OptimisticLike>(
         if (state[j] !== 'open') break; // contiguity: a proven bubble ends the run
         if (!joinsTo(i, j, line)) continue;
         for (let k = i + 1; k <= j; k++) state[k] = 'id';
-        claimLine(raw as string, floorOf(optimistic[i])); // key the multiset by the RAW text, as built above
         break;
       }
       continue;
@@ -498,7 +598,8 @@ export function dedupeOptimisticMessages<T extends OptimisticLike>(
       for (const sep of SEPARATORS) {
         // takeText, so a merged batch delivered behind a banner is provable too:
         // the row peels to the same join the bubbles reconstruct.
-        if (takeText(texts.join(sep), floorOf(optimistic[i]))) { hit = true; break; }
+        const row = takeText(texts.join(sep), floorOf(optimistic[i]));
+        if (row >= 0) { tookRows.push({ row, by: i }); hit = true; break; }
       }
       if (hit) {
         for (let k = i; k <= j; k++) state[k] = 'text';
@@ -540,6 +641,17 @@ export function dedupeOptimisticMessages<T extends OptimisticLike>(
     }
   }
 
+  if (claimed) {
+    for (const { row, by } of tookRows) {
+      // A bubble hidden while it still had its client id (`temp-`, queue-reconcile.ts
+      // isClientId) comes back under its qm- id once its send RPC answers, if that
+      // lands before the caller's sticky set dropped it: its row must still be free
+      // to hide it again.
+      if (by !== undefined && optimistic[by].queueId?.startsWith('temp-')) continue;
+      const key = dedupRowKey(messages[row]);
+      if (key !== undefined) claimed.add(key);
+    }
+  }
   return optimistic.filter((_, i) => state[i] === 'failed' || state[i] === 'open');
 }
 

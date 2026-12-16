@@ -70,6 +70,9 @@ export class HeadlessChatClient {
    *  once dedup hides a bubble it is GC'd permanently — the watermark advancing
    *  past its persisted twin must not resurrect it. */
   private consumedQueueIds = new Set<string>();
+  /** The rows those bubbles took (SessionChatHistory's consumedRowKeys): a row that
+   *  stood for one bubble never stands for a later one with the same words. */
+  private consumedRowKeys = new Set<string>();
   private bubbleSeq = 0;
 
   constructor(private server: ScriptedServer, opts?: { tailLimit?: number }) {
@@ -94,6 +97,7 @@ export class HeadlessChatClient {
     // Optimistic bubbles live in useSessionSend state, which a reload resets.
     this.optimistic = [];
     this.consumedQueueIds.clear();
+    this.consumedRowKeys.clear();
   }
 
   /** "Load N earlier messages" — the one deliberately unbounded fetch. */
@@ -248,7 +252,7 @@ export class HeadlessChatClient {
     // Sticky consumption, exactly as the component does it: dedup runs on the
     // still-visible bubbles, and anything it hides is consumed FOREVER.
     const visible = this.optimistic.filter(b => !this.consumedQueueIds.has(b.queueId));
-    const kept = dedupeOptimisticMessages(visible, this.messages, this.watermark);
+    const kept = dedupeOptimisticMessages(visible, this.messages, this.watermark, { claimed: this.consumedRowKeys });
     const keptIds = new Set(kept.map(b => b.queueId));
     for (const b of visible) {
       if (!keptIds.has(b.queueId)) this.consumedQueueIds.add(b.queueId);

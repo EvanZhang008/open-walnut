@@ -862,6 +862,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // queueIds already matched to a persisted twin — never re-render their bubble
   // (see "Sticky consumption" at the dedup call site). Reset on session switch.
   const consumedQueueIds = useRef<Set<string>>(new Set());
+  // The rows those bubbles were matched to (dedupRowKey): a row that stood for one
+  // bubble never stands for a later one with the same words. Reset with it.
+  const consumedRowKeys = useRef<Set<string>>(new Set());
   // Consumed queueIds already reported to the owner (useSessionSend GC).
   const notifiedConsumedIds = useRef<Set<string>>(new Set());
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -1782,6 +1785,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     stepPlace.current = null;
     blockIndexMap.current.clear();
     consumedQueueIds.current.clear();
+    consumedRowKeys.current.clear();
     notifiedConsumedIds.current.clear();
     // A mount starts there already (its refs' first values); writing them again
     // here, after the layout effects, would undo the place the box was put back
@@ -3559,10 +3563,13 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // fallback). The remaining dedup handles edge cases where persisted history
   // grows and matches a pending/delivered msg the events missed.
   //
-  // Rules live in optimistic-dedup.ts (pure, unit-tested): id-exact via
-  // echo-claim walnutMessageId (any scope), text-multiset within
-  // messages[turnWatermark..]. On shrink (/compact rewrote the JSONL) the
-  // helper scans the whole rewritten array (inc-1783472776601).
+  // Rules live in optimistic-dedup.ts (pure, unit-tested): id-exact via the
+  // bubble's uuid or the echo-claim walnutMessageId (any scope), then a text
+  // multiset over rows not more than BUBBLE_CLOCK_SLACK_MS older than the
+  // bubble's enqueue (below the watermark or past it; past it an undated row by
+  // index), skipping rows an earlier bubble took (consumedRowKeys). On shrink
+  // (/compact rewrote the JSONL) the helper scans the whole rewritten array
+  // (inc-1783472776601).
   const allOptimistic = optimisticMessages ?? [];
   // Sticky consumption: dedup is a per-render DISPLAY filter over optimistic
   // state it doesn't own — durable removal normally comes from
@@ -3572,7 +3579,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // queueIds for the lifetime of this session view (cleared on session switch).
   const visibleOptimistic = allOptimistic.filter(m => !consumedQueueIds.current.has(m.queueId));
   const deduped = dedupeOptimisticMessages(visibleOptimistic, loadedMessages, turnWatermark.current,
-    { historyFromStart: olderHidden === 0 && !olderWindowed, gaps });
+    { historyFromStart: olderHidden === 0 && !olderWindowed, gaps, claimed: consumedRowKeys.current });
   if (deduped.length !== visibleOptimistic.length) {
     const keptIds = new Set(deduped.map(m => m.queueId));
     for (const m of visibleOptimistic) {
