@@ -1,8 +1,9 @@
 /**
- * Whether the sweep's bar (ThreadSweepBar.tsx) has cards scrolled under it: the bar stays at the top
- * of the list's scroller, and only while it has left its own place in the list does it draw an edge
- * at its bottom (styles/thread-sweep.css reads SWEEP_STUCK). Written on the element itself, one read
- * a frame while the list scrolls, so a scroll draws nothing of React again.
+ * Whether the list's bar row (ThreadListBar.tsx: the sweep's count, the list's keys) has cards scrolled
+ * under it: the row stays at the top of the list's scroller, and only while it has left its own place
+ * in the list does it draw an edge at its bottom (styles/thread-list-bar.css reads SWEEP_STUCK).
+ * Written on the element itself, one read a frame while the list scrolls, so a scroll draws nothing
+ * of React again. A ref that holds no element (a row that does not stay at the top) is watched by nothing.
  */
 import { useEffect, type RefObject } from 'react';
 import { frameLater } from '@/utils/frame-later';

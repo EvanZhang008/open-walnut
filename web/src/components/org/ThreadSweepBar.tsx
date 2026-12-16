@@ -1,11 +1,11 @@
 /**
- * The bar at the top of a Threads list while the sweep is on (experiment threads_sweep): the count of
- * the cards he has not seen as a key that goes to the next of them, or, with none left, the words
- * that say so; under it, while cards from before the switch are still unread, one quiet line that
- * reads them all in one act, with one Undo. It stays at the top of the list's own scroller, so the
- * key is in reach wherever he reads. Every word of the count comes from the shared rule
- * (src/core/org/thread-sweep.ts sweepWords, olderWords, ackBeforeLabel); the sweep itself is
- * useThreadSweep.ts. Off, nothing is drawn.
+ * What the bar row of a Threads list says at its left while the sweep is on (experiment threads_sweep;
+ * the row itself, its place at the top of the list's own scroller and the keys at its right are
+ * ThreadListBar.tsx): the count of the cards he has not seen as a key that goes to the next of them,
+ * or, with none left, the words that say so; under it, while cards from before the switch are still
+ * unread, one quiet line that reads them all in one act, with one Undo. Every word of the count comes
+ * from the shared rule (src/core/org/thread-sweep.ts sweepWords, olderWords, ackBeforeLabel); the
+ * sweep itself is useThreadSweep.ts. Off, nothing is drawn.
  *
  * "Acknowledge all before <day>" first asks which cards: this view's, or every view's (the numbers
  * are the server's, read when the choice opens). Nothing is drawn as done before the server said so;
@@ -26,10 +26,8 @@ import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { log } from '@/utils/log';
 import { ackBeforeLabel, olderWords } from '../../../../src/core/org/thread-sweep';
 import { ACK_WORD } from './stay-words';
-import { LIST_BAR } from './thread-focus';
 import { SWEEP_COUNT_KEY } from './thread-sweep-frame';
 import { OLDER_SCOPE_NOTE, OLDER_UNDO_MS, REFUSED_BACK, olderCards, olderScopes, refusedWords, undoneWords } from './thread-sweep-page-model';
-import { useBarStuck } from './thread-sweep-stuck';
 import { failureWords, undoGone } from './thread-write-failure';
 import type { ThreadSweep } from './useThreadSweep';
 import '@/styles/org-rail.css';
@@ -38,8 +36,11 @@ import '@/styles/thread-sweep.css';
 /** A batch of older cards he acknowledged: what its Undo names, and how many cards it read. */
 interface Batch { id: string; cards: number; gone?: true }
 
+/** The sweep draws its count: the switch on, the list read, and a node to count for. Pure. */
+export const sweepDrawn = (sweep: ThreadSweep): boolean => sweep.on && !!sweep.node;
+
 export function ThreadSweepBar({ sweep }: { sweep: ThreadSweep }) {
-  if (!sweep.on || !sweep.node) return null;
+  if (!sweepDrawn(sweep) || !sweep.node) return null;
   // Another node's list starts with no batch and no failure of the last one.
   return <SweepBar key={sweep.node} sweep={sweep} node={sweep.node} />;
 }
@@ -53,8 +54,6 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
   // What an Undo had to open again, and what it could not bring back (undoneWords), said under the line until his next press there.
   const [undone, setUndone] = useState<string | null>(null);
   const doneRef = useRef<HTMLParagraphElement>(null);
-  const barRef = useRef<HTMLDivElement>(null);
-  useBarStuck(barRef);
   // The line of a batch stays as long as the server keeps the batch for its Undo, or until he leaves the view.
   useEffect(() => {
     if (!batch) return undefined;
@@ -81,7 +80,7 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
     }
   };
   return (
-    <div ref={barRef} className="thread-sweep" data-testid="thread-sweep" {...{ [LIST_BAR]: '' }}>
+    <div className="thread-sweep" data-testid="thread-sweep">
       <div className="thread-sweep-top">
         {words.key
           ? <button type="button" className="btn btn-sm" data-testid="thread-sweep-key" {...{ [SWEEP_COUNT_KEY]: '' }} onClick={sweep.next}>{words.key}</button>

@@ -50,6 +50,7 @@ import { useFocusedThread } from './thread-focus';
 import { showHitPage } from './threads-search-place';
 import { useThreadsSearchHolds } from './useThreadsViewSearch';
 import { useKeepCardPlace } from './useKeepCardPlace';
+import { ThreadListBar } from './ThreadListBar';
 import '@/styles/notice-card.css';
 // The one card frame its reply cards share with the old screen's (.org-request-frame).
 import '@/styles/org-threads.css';
@@ -337,6 +338,8 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   return (
     <div ref={rootRef} className="org-requests" data-testid="org-requests" data-view="list" {...(stay.until ? { 'data-stay-until': String(stay.until) } : {})}>
       {bar}
+      {/* The list's bar row: this screen's own Clear all, in sight without a greyed card (a plain first row here: this root clips its overflow, so nothing sticks in it). */}
+      <ThreadListBar clear={acts.clear} sticky={false} />
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
       {/* Watching first, as on the cards; each watched thread stands in its own groups below too. */}
       {watching?.(go)}

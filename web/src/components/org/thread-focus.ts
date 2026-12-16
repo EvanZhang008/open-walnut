@@ -106,7 +106,7 @@ const SETTLE_MS = 1_200;
 const FILLING_MAX_MS = 10_000;
 /** The space above the card's top. */
 const HEAD_GAP = 8;
-/** On a row the list keeps at the top of its scroller over its cards (the sweep's bar, ThreadSweepBar.tsx). */
+/** On a row the list keeps at the top of its scroller over its cards (the list's bar row, ThreadListBar.tsx: the sweep's count, the list's keys). */
 export const LIST_BAR = 'data-thread-list-bar';
 /**
  * That row of the list `root`, or null: what is under it is covered, so a card's top and the view's
@@ -144,7 +144,7 @@ function scrollToTop(root: HTMLElement, selector: string): () => void {
   const align = () => {
     card = root.querySelector<HTMLElement>(selector);
     if (!card) return;
-    // Below a bar the list keeps at its top (the sweep's, ThreadSweepBar.tsx): the card's top is never under it.
+    // Below a bar the list keeps at its top (ThreadListBar.tsx): the card's top is never under it.
     const bar = listBarOf(root)?.offsetHeight || 0;
     card.style.scrollMarginTop = `${HEAD_GAP + bar}px`;
     // His own act: the list's keeper holds this card from here, never the row under a still pointer.

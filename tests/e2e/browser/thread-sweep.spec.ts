@@ -212,7 +212,8 @@ test.afterAll(async ({ request }) => {
 })
 
 const rail = (p: Page) => p.getByTestId('org-rail')
-const bar = (p: Page) => rail(p).getByTestId('thread-sweep')
+/** The bar: the list's bar row, which the sweep's count is drawn in and which stays at the top of the scroller (ThreadListBar.tsx). */
+const bar = (p: Page) => rail(p).getByTestId('thread-list-bar')
 const key = (p: Page) => rail(p).getByTestId('thread-sweep-key')
 const said = (p: Page) => rail(p).getByTestId('thread-sweep-said')
 const card = (p: Page, id: string) => p.locator(cardSel(id))
@@ -966,7 +967,7 @@ async function openHost(p: Page, where: Host): Promise<void> {
 /** In `where`: the bar stays at the top of the list's scroller, the jump lands each card below it with the page's one ring and no jump mark, and Enter acknowledges. */
 async function hostWalk(p: Page, where: Host): Promise<void> {
   const root = hostRoot(where)
-  const barIn = p.locator(`${root} [data-testid="thread-sweep"]`)
+  const barIn = p.locator(`${root} [data-testid="thread-list-bar"]`)
   const keyIn = p.locator(`${root} [data-testid="thread-sweep-key"]`)
   const scroller = p.locator(hostScroller(where))
   await expect(keyIn).toHaveText(/^\d+ to acknowledge$/, { timeout: 30_000 })
@@ -1068,14 +1069,14 @@ test('a waiting place\'s dot never paints over the bar, and the dot at the view\
   await expect(place.first()).toBeVisible({ timeout: 30_000 })
   // Where each dot stands against the bar: what is drawn at the points they share, and whether it is clear of the bar.
   const dotsNow = () => p.evaluate((root) => {
-    const br = document.querySelector(`${root} [data-testid="thread-sweep"]`)!.getBoundingClientRect()
+    const br = document.querySelector(`${root} [data-testid="thread-list-bar"]`)!.getBoundingClientRect()
     return Array.from(document.querySelectorAll<HTMLElement>(`${root} .thread-feed-dot`)).filter((dot) => getComputedStyle(dot).visibility !== 'hidden').map((dot) => {
       const r = dot.getBoundingClientRect()
       const top = Math.max(r.top, br.top), bottom = Math.min(r.bottom, br.bottom)
       const shared = bottom - top > 1
       const under = shared ? document.elementFromPoint(r.left + r.width / 2, (top + bottom) / 2) : null
       const mid = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
-      return { top: dot.classList.contains('is-top'), shared, barOnTop: !shared || !!under?.closest('[data-testid="thread-sweep"]'), below: r.top >= br.bottom - 1, own: !!mid?.closest('.thread-feed-dot') }
+      return { top: dot.classList.contains('is-top'), shared, barOnTop: !shared || !!under?.closest('[data-testid="thread-list-bar"]'), below: r.top >= br.bottom - 1, own: !!mid?.closest('.thread-feed-dot') }
     })
   }, RAIL)
   // The list scrolled by hand until the place is as near under the bar's bottom edge as a waiting place gets

@@ -146,7 +146,7 @@ import { LiveLatestRoom, LiveRoom } from './card-live-words';
 import { LiveOwnRow } from './thread-reply-entries';
 import { Exchange, newLine, quoteOf } from './thread-exchange';
 import { OrgRequestView } from './OrgRequestView';
-import { ThreadSweepBar } from './ThreadSweepBar';
+import { StayListBar } from './ThreadListBar';
 import { ThreadSweepFoot, sweepFrameAttrs } from './thread-sweep-frame';
 import { useThreadSweep } from './useThreadSweep';
 import { RequestWatchRow } from './request-view-watching';
@@ -785,7 +785,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const layers = useThreadLayersValue(all, state);
   // A folded group's dot: only a card the server shows him counts (thread-group-folds.ts serverShows).
   // A card greyed whole is filed on the server already: no news; one drawn live in its stay is (ack-stay.ts newsShows).
-  // The sweep (threads_sweep, useThreadSweep.ts): the count of the cards he has not seen, the jump to the next and the keys on it; its bar is the list's first row.
+  // The sweep (threads_sweep, useThreadSweep.ts): the count of the cards he has not seen, the jump to the next and the keys on it; its count is the left of the list's bar row (ThreadListBar.tsx).
   const sweep = useThreadSweep({ node: owner?.id, root: rootRef, rows: given.threads, groups: hold.groups, stays: greyed.stays, listed: listedIds, triage: triageIds, shared, now: clock, reveal: showCard, failureOf: given.failureOf, subscribeFailures: given.subscribeLeft });
   const newsOf = (g: FoldName, list: readonly OrgThread[]) => groupHasNews(g, list, clock, (t) => newsShows(greyed, t.id) && serverShows(t, listedIds.has(t.id)));
   // Watching: his watched threads, each also drawn in its own group below (a thread of a task
@@ -804,9 +804,9 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
     <ThreadLayersContext.Provider value={layers}>
     <AtWorkProvider value={working}>
     <div ref={rootRef} className={`org-threads${stable ? ' is-feed-stable' : ''}`} data-testid="org-threads" {...sweep.rootProps} onClick={onEntityClick} {...hold.handlers}>
-      {/* The feed's layer is out of the layout; before the bar, so the bar (the list's first row) is drawn over its dots (thread-sweep.css). */}
+      {/* The feed's layer is out of the layout; before the bar, so the bar (the list's first row: the sweep's count at its left, the list's Clear all at its right) is drawn over its dots (thread-list-bar.css). */}
       <FeedLayer root={rootRef} feed={hold.feed} sections={hold.sections} />
-      <ThreadSweepBar sweep={sweep} />
+      <StayListBar sweep={sweep} />
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
       {all === null && !state.error && <LoadingState size="section" title="Loading threads…" />}
       {/* His pick draws at once the cards it brings back (an empty list read as nothing); a new card held behind the feed's dot stays there (thread-origin.ts pickBrings). */}

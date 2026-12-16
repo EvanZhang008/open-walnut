@@ -2,30 +2,16 @@
    useThreadSweep.ts, thread-sweep-frame.tsx). Nothing here applies with the switch off: every rule
    hangs on an element or an attribute only the sweep draws. */
 
-/* The bar: the first row of the list, kept at the top of the list's own scroller while he reads, on
-   the pane's own ground so no card shows through it. The ground reaches a little above it too: a
-   scroller with a top padding of its own keeps a sticky row inside that padding. Under a header drawn
-   over the scroller's top (Threads only: threads-only.css says how much it covers, as the view's
-   `scroll-padding-top`) it stays below that header with no word of its own: a sticky row's top is
-   counted from the scroller's top less its scroll padding (measured in Chromium and in WebKit), so
-   an offset here would be added to it. */
-.thread-sweep {
-  position: sticky; top: 0; z-index: 1;
-  display: flex; flex-direction: column; gap: 4px;
-  margin: 0 -4px; padding: 4px;
-  background: var(--bg); box-shadow: 0 -12px 0 var(--bg);
-  font-size: var(--font-size-md);
+/* What the bar row of the list says at its left (the row itself, its place at the top of the list's
+   scroller, its ground, its layer and its edge: thread-list-bar.css): the count's line, and under it
+   the lines of the sweep, each the row's whole width. Its columns are the row's own, so the count's
+   line ends where the row's keys begin and the lines under it run on below them. */
+.thread-sweep { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; row-gap: 4px; min-width: 0; }
+@supports (grid-template-columns: subgrid) {
+  .thread-sweep { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
+  .thread-sweep > * { grid-column: 1 / -1; }
+  .thread-sweep > .thread-sweep-top { grid-column: 1; }
 }
-/* Nothing of the list paints over it: each list of cards keeps the layers its cards raise to itself (a
-   card's close key and its sticky "Acknowledge n replies" row, a waiting place's dot between two
-   cards: all 1, later in the page than the bar), so the bar's one layer is above them all. The dots
-   of the list's own layer (the one at the view's top edge) stay above every card: that layer keeps
-   nothing to itself and is written before the bar (OrgThreads.tsx), so the bar, the same layer and
-   later in the page, is drawn over them. The bar stays under every overlay (the menu family's own
-   layers, drawn at the page's root). */
-.org-threads[data-sweep-list] > :is(.org-thread-groups, .org-thread-list) { isolation: isolate; }
-/* Cards scrolled under it (thread-sweep-stuck.ts): an edge at its bottom, only then. */
-.thread-sweep[data-stuck] { box-shadow: 0 -12px 0 var(--bg), 0 1px 0 var(--border); }
 .thread-sweep-top { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 28px; }
 /* What stands in the key's place once nothing recent is left: plain words behind a small check. */
 .thread-sweep-said { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-secondary); }

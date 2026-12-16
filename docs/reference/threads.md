@@ -2477,6 +2477,21 @@ close after a batch, which stay closed, `gone`), `tests/e2e/thread-sweep-list-gu
 (the cards the server reads are the cards the list shows, with a handed thread, its pointer and a
 task below).
 
+### The bar row of a Threads list: the count, and "Clear all" at the top
+
+2026-12-15. A Threads list has one bar row as its first row (`web/src/components/org/ThreadListBar.tsx`,
+`web/src/styles/thread-list-bar.css`), drawn only while something is in it. At its left, what the sweep
+says (`threads_sweep`: `ThreadSweepBar.tsx`). At its right, the list's keys: "Clear all (n)"
+(`threads_ack_clear`), there whenever a card or a box of the list is greyed, so he need not find a
+greyed card to press it. It is the list's own Clear all, the one a greyed card's foot offers (the same
+`StayClear`: one count, one `run`), and its press starts from the first greyed card of the list, so the
+focus goes on to a card that stays by the list's one rule. On the Threads list the row stays at the top
+of the list's scroller, marked `data-thread-list-bar` (`thread-focus.ts` `listBarOf`, the one lookup of
+what covers the list's top). On the new Threads screen (`threads_request_view`) it is a plain first row
+of the list with that screen's own Clear all: the screen's root clips its own overflow, so nothing
+sticks in it. Tests: `tests/web/thread-list-bar.test.ts`, `tests/web/thread-sweep-bar-top-guard.test.ts`
+(the row's place and layer), `tests/e2e/browser/thread-clear-all-top.spec.ts`.
+
 ### threads_seen_check
 
 A node's claim that he reacted to an answer is read against his words (2026-11-26, a trial with a

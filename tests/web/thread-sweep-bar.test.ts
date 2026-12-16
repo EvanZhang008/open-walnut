@@ -1,6 +1,7 @@
 /**
  * The bar of the Threads sweep (web/src/components/org/ThreadSweepBar.tsx with useThreadSweep.ts,
- * experiment threads_sweep), rendered with real React on a DOM: every row of the head's words table
+ * experiment threads_sweep, drawn in the list's bar row: ThreadListBar.tsx; the row's own tests are
+ * tests/web/thread-list-bar.test.ts), rendered with real React on a DOM: every row of the head's words table
  * (src/core/org/thread-sweep.ts sweepWords) as the bar draws it, the line of the cards from before the
  * switch, and the switch off, where the list's root gets nothing and the bar draws nothing.
  * Invented garden data.
@@ -33,6 +34,7 @@ vi.mock('../../web/src/hooks/useMenuPlacement', () => ({ useMenuPlacement: () =>
 vi.mock('../../web/src/hooks/useOverlayLayer', () => ({ useOverlayLayer: () => {} }))
 
 const { ThreadSweepBar } = await import('../../web/src/components/org/ThreadSweepBar')
+const { StayListBar } = await import('../../web/src/components/org/ThreadListBar')
 const { useThreadSweep } = await import('../../web/src/components/org/useThreadSweep')
 const { LIST_BAR, listBarOf } = await import('../../web/src/components/org/thread-focus')
 const { sweepCountKeyOf } = await import('../../web/src/components/org/thread-sweep-frame')
@@ -57,12 +59,12 @@ const groupsOf = (g: Partial<Record<ThreadGroup, OrgThread[]>>): Record<ThreadGr
 const NONE: ReadonlySet<string> = new Set()
 const NO_STAYS = new Map()
 
-/** The list's root with the sweep's props on it and its bar inside, as OrgThreads draws them. */
+/** The list's root with the sweep's props on it and its bar row inside, as OrgThreads draws them (no list that greys around it: no Clear all). */
 function List({ groups, node = 'task-garden' }: { groups: Record<ThreadGroup, OrgThread[]> | null; node?: string | undefined }) {
   const root = useRef<HTMLDivElement>(null)
   const rows = groups ? Object.values(groups).flat() : []
   const sweep = useThreadSweep({ node, root, rows, groups, stays: NO_STAYS, listed: new Set(rows.map((t) => t.id)), triage: NONE, shared: NONE, now: NOW, reveal: () => {} })
-  return createElement('div', { ref: root, 'data-testid': 'list', ...sweep.rootProps }, createElement(ThreadSweepBar, { sweep }))
+  return createElement('div', { ref: root, 'data-testid': 'list', ...sweep.rootProps }, createElement(StayListBar, { sweep }))
 }
 
 let dom: ReturnType<typeof parseHTML>
@@ -93,6 +95,8 @@ async function draw(groups: Parameters<typeof groupsOf>[0] | null, node?: string
   return host.querySelector('[data-testid="list"]') as HTMLElement
 }
 const bar = (list: HTMLElement) => list.querySelector('[data-testid="thread-sweep"]')
+/** The list's bar row, which the sweep's bar is drawn in. */
+const row = (list: HTMLElement) => list.querySelector('[data-testid="thread-list-bar"]')
 const text = (list: HTMLElement, id: string) => list.querySelector(`[data-testid="${id}"]`)?.textContent ?? null
 
 describe('the head of the sweep, row by row of its words', () => {
@@ -159,9 +163,11 @@ describe('the head of the sweep, row by row of its words', () => {
     expect(text(list, 'thread-sweep-older-words')).toBe('1 older card not marked')
   })
 
-  it('the bar marks itself for the jump, which lands a card below it', async () => {
+  it('the row the bar is drawn in marks itself for the jump, which lands a card below it', async () => {
     const list = await draw({ working: [fresh('w1')] })
-    expect(bar(list)!.hasAttribute('data-thread-list-bar')).toBe(true)
+    expect(row(list)!.hasAttribute('data-thread-list-bar')).toBe(true)
+    expect(bar(list)!.parentElement).toBe(row(list))
+    expect(bar(list)!.hasAttribute('data-thread-list-bar')).toBe(false)
     expect(list.hasAttribute('data-sweep-list')).toBe(true)
     // What it says about the focused card has its place from the start, empty.
     const note = list.querySelector('[data-testid="thread-sweep-note"]')!
@@ -288,7 +294,8 @@ describe('the one lookup of a list\'s bar', () => {
 
   it('the bar the list draws is the one its own root finds', async () => {
     const list = await draw({ working: [fresh('w1')] })
-    expect(listBarOf(list)).toBe(bar(list))
+    expect(listBarOf(list)).toBe(row(list))
+    expect(listBarOf(list)!.contains(bar(list))).toBe(true)
     expect(sweepCountKeyOf(list)).toBe(list.querySelector('[data-testid="thread-sweep-key"]'))
   })
 })
