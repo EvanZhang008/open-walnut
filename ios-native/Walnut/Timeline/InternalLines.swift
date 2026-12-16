@@ -22,16 +22,16 @@ enum InternalLines {
     // `\z`, not `$`: ICU's `$` also matches before a final line break.
     /// A line of the report: a FOR_USER_ field name (any, "FOR_USER_THREAD t1:" too),
     /// optionally bold, then a colon (a full-width one too), or the bare name alone.
-    private static let field = js(#"^\s{0,3}(?:\*\*)?FOR_USER_[A-Z][A-Z0-9_]*(?:\*\*)?(?:(?:\s+[^\s:\x{FF1A}]{1,40})?\s*(?:\*\*)?[:\x{FF1A}]|\s*\z)"#)
+    static let field = js(#"^\s{0,3}(?:\*\*)?FOR_USER_[A-Z][A-Z0-9_]*(?:\*\*)?(?:(?:\s+[^\s:\x{FF1A}]{1,40})?\s*(?:\*\*)?[:\x{FF1A}]|\s*\z)"#)
     /// The version tag a versioned block put before each of its lines until 2026-11-19: one or several,
     /// then a space or the line's end (a card line taken off first can leave a tag alone; the server's `VERSION_TAG`).
     private static let versionTag = js(#"^(\s{0,3})(?:\[v[0-9a-f]{8}\]\s*)*\[v[0-9a-f]{8}\](?:\s+|\z)"#)
-    private static let continuation = js(#"^(?:\s+\S|\s{0,3}(?:[-*+]|[0-9]+[.)])\s)"#)
+    static let continuation = js(#"^(?:\s+\S|\s{0,3}(?:[-*+]|[0-9]+[.)])\s)"#)
     /// While a reply streams in, a last line that is so far only the start of a field name.
     private static let fieldStart = js(#"^\s{0,3}(?:\*\*)?F(?:O(?:R(?:_(?:U(?:S(?:E(?:R(?:_[A-Z0-9_]*)?)?)?)?)?)?)?)?\z"#)
     private static let briefField = js(#"FOR_USER_BRIEF(?![A-Za-z0-9_])"#)
 
-    private static let tagName = js(#"<(walnut-[a-z0-9-]+)"#, [.caseInsensitive])
+    static let tagName = js(#"<(walnut-[a-z0-9-]+)"#, [.caseInsensitive])
     /// While a reply streams in, a last line that is so far a tag of Walnut's still coming in (no ">" yet).
     private static let tagSoFar = js(#"^\s{0,3}</?(?:w(?:a(?:l(?:n(?:u(?:t(?:-[^>\n]*)?)?)?)?)?)?)?\z"#, [.caseInsensitive])
     /// While a reply streams in, a text that may end with that heading (its lines still to come).
@@ -58,7 +58,7 @@ enum InternalLines {
     private static let spaces = js(#"\s+"#)
     private static let ruleSoFar = js(#"^\s{0,3}-{2,}\s*\z"#)
     private static let fence = js(#"^\s{0,3}(`{3,}|~{3,})([^\n\r\x{2028}\x{2029}]*)\z"#)
-    private static let indentedCode = js(#"^(?: {4}|\t)"#)
+    static let indentedCode = js(#"^(?: {4}|\t)"#)
     private static let trailingSpace = js(#"\s+\z"#)
     private static let streamingTail = js(#"[Ft<]\S*\z"#)
 
@@ -71,6 +71,8 @@ enum InternalLines {
     /// `MessageAboutTag`): a start of one of them is left to that hold.
     private static let heldElsewhere = [TimelineTurnMarker.tag, TimelineTurnMarker.legacyTag]
     private static let aboutStart = "<\(MessageAboutTag.name)"
+    /// A tasks line on a line of its own (MessageAboutTag): every screen takes it off.
+    static let aboutOnlyLine = js(#"^\s{0,3}<walnut-about\s+tasks="[^"]*"\s*/>\s*\z"#)
 
     /// True when the line is a thread's line of the status question (outside code: the caller
     /// tracks fences): a thread's id, then its state word, with at most a title and separators
@@ -188,23 +190,50 @@ enum InternalLines {
         while end > first && blank(end) { end -= 1 }
         let soFar = streaming && end >= 0 && end >= first && !code[end] && threadLineSoFar(bares[end])
         let indent = { (i: Int) -> Int in matchLength(leadingSpace, bares[i]) }
+        // With `wrappers` .drop, the pairs of wrapper tag lines that go whatever the report is: found
+        // first, so the report's scan reads past them as it reads past Walnut's own tags. So does a pair
+        // of tags a session made up around thread lines (`<thread-status>`). An opening line with no
+        // closing one stays.
+        var pairGone = Set<Int>()
+        if wrappers == .drop {
+            let inBlock = { (i: Int) -> Bool in !code[i] && (strict[i] || item[i] || ThreadListLines.isThreadListLine(bares[i])) }
+            let tagAt = { (i: Int) -> Bool in
+                let l = bares[i]
+                return i >= first && i <= last && !code[i] && !inThreadTag[i] && (isWrapper(l) || isMadeUpWrapper(l))
+            }
+            for (i, at) in P.wrapperPairs(bares, tagAt).enumerated() where at >= 0 {
+                if isWrapper(bares[i]) || (at + 1..<i).contains(where: inBlock) { pairGone.insert(at); pairGone.insert(i) }
+            }
+        }
+        // The line above, past blank lines, a tasks line (every screen takes it off) and a wrapper pair
+        // that goes: the rules below read the lines as they will stand, so a second read reads them the same.
+        let gone = { (j: Int) -> Bool in blank(j) || (!code[j] && test(aboutOnlyLine, bares[j])) || pairGone.contains(j) }
         let above = { (i: Int) -> Int in
             var j = i - 1
-            while j >= 0 && blank(j) { j -= 1 }
+            while j >= 0 && gone(j) { j -= 1 }
+            return j
+        }
+        // For a field's value, also past a wrapper line of Walnut's in drop mode.
+        let aboveValue = { (i: Int) -> Int in
+            var j = i - 1
+            while j >= 0 && (gone(j) || (!code[j] && wrappers == .drop && isWrapper(bares[j]))) { j -= 1 }
             return j
         }
         // A list item or an indented line carries a field's value on when nothing but such lines stand
         // between it and the field: a thread's line ends that (what follows one is not a field's value).
         let carriesField = { (i: Int) -> Bool in
-            var j = above(i)
+            var j = aboveValue(i)
             while j >= 0 {
                 let l = bares[j]
                 if isField(j) { return true }
                 if strict[j] || item[j] || (code[j] && !test(indentedCode, l)) || !test(continuation, l) { return false }
-                j = above(j)
+                j = aboveValue(j)
             }
             return false
         }
+        // From the Brief's field on, everything is the Brief, whatever came after it: read as the report's
+        // end before anything looks for a block above it.
+        let briefAt = out.indices.first(where: { $0 > first && isField($0) && test(briefField, bares[$0]) }) ?? -1
         // A line carries a thread's list item on only when it is indented deeper than the item.
         let carriesThread = { (i: Int, isBlock: (Int) -> Bool) -> Bool in
             let own = indent(i)
@@ -236,11 +265,14 @@ enum InternalLines {
             while i >= first && i >= 0 {
                 defer { i -= 1 }
                 let line = bares[i]
-                if trimmed(line).isEmpty { continue }
+                if briefAt > first && i >= briefAt { start = i; continue }
+                if trimmed(line).isEmpty || pairGone.contains(i) { continue }
                 if inBlock(i) { start = i; threads = true; continue }
                 // A heading over thread lines below it is part of the block (the one at its top is added below).
                 if threads && !code[i] && test(P.threadHeading, line) { heading = true; continue }
                 if test(P.walnutTag, line) { continue }
+                // A rule between parts of the report (a field above it, a thread block below) is the report's too.
+                if start >= 0 && !code[i] && test(P.ruleLine, line) { continue }
                 if isField(i) { start = i; continue }
                 // While it streams in, a thread's line as far as it has come.
                 if withThreads && soFar && i == end { continue }
@@ -306,7 +338,10 @@ enum InternalLines {
             let up = above(start)
             let tailOfList = up >= 0 && !code[up] && test(listItem, bares[start]) && test(continuation, bares[up])
             // Proof in it the reply keeps nowhere else, or a line that waits on him.
-            let blockLines = (start..<out.count).map { bares[$0] }
+            // Only the lines that stay if the block stays: the report's fields after it (and the Brief) go
+            // either way, so what they hold decides nothing (a second pass, without them, decides the same).
+            let goesAnyway = reportStart(nil).start
+            let blockLines = (start..<(goesAnyway > start ? goesAnyway : out.count)).map { bares[$0] }
             let keeps = evidenceIn(blockLines).contains { !has(shown, $0) } || blockLines.contains(where: asksHim)
             // They stay then, and only the report's field lines after them go.
             // With `wrappers` .drop, the wrapper tag lines around them go too.
@@ -319,31 +354,17 @@ enum InternalLines {
                 threads = fieldsOnly.threads
             }
         }
-        // With `wrappers` .drop, a pair of wrapper tag lines anywhere goes too: around a block with more
-        // words after it, which is no block of the end at all. So does a pair of tags a session made up
-        // around thread lines (`<thread-status>`). An opening line with no closing one stays.
-        if wrappers == .drop {
-            let inBlock = { (i: Int) -> Bool in !code[i] && (strict[i] || item[i] || ThreadListLines.isThreadListLine(bares[i])) }
-            let tagAt = { (i: Int) -> Bool in
-                let l = bares[i]
-                return i >= first && i <= last && !code[i] && !inThreadTag[i] && (isWrapper(l) || isMadeUpWrapper(l))
-            }
-            for (i, at) in P.wrapperPairs(out.map(bare), tagAt).enumerated() where at >= 0 {
-                if isWrapper(bares[i]) || (at + 1..<i).contains(where: inBlock) { wrapperGone.insert(at); wrapperGone.insert(i) }
-            }
-        }
-        // From the Brief's field on, everything is the Brief, whatever came after it.
-        if let briefAt = out.indices.first(where: { $0 > first && isField($0) && test(briefField, bares[$0]) }),
-           briefAt > first, start < 0 || briefAt < start {
-            start = briefAt
-        }
+        // With `wrappers` .drop, a wrapper pair anywhere goes too (pairGone, found above).
+        wrapperGone.formUnion(pairGone)
+        if briefAt > first, start < 0 || briefAt < start { start = briefAt }
         // Walnut's own self-closing tags after the report stay (the turn marker); a wrapper or a
         // thread's tag goes with the thread lines it holds. While it streams in, a tag still coming in
         // after them waits until it shows whether it is one. A bare `<walnut-` (no name yet) is no tag
         // anyone reads: it goes with the report.
         let keepTag = { (i: Int) -> Bool in
             let l = bares[i]
-            return test(P.walnutTag, l) && test(tagName, l) && (!threads || (!inThreadTag[i] && !isWrapper(l) && !(streaming && i == end && tagComing(l))))
+            // A tag line in code stays only as code: with the report gone, its fence may be gone too.
+            return !code[i] && test(P.walnutTag, l) && test(tagName, l) && (!threads || (!inThreadTag[i] && !isWrapper(l) && !(streaming && i == end && tagComing(l))))
         }
         // What shows before the report: a kept block's wrapper tag lines out first (`wrappers` .drop), so
         // the list rule below reads the lines he would read (their indexes in `out`: shownAt; nil when none went).
@@ -353,8 +374,11 @@ enum InternalLines {
         // threads_list_hidden: the list lines of what shows go; while it streams in, its last line waits
         // while it may still become a list line (the end is in what shows).
         let holdAt = streaming && end >= 0 && end >= first && end < before ? (shownAt.map { $0.firstIndex(of: end) ?? -1 } ?? end) : -1
-        let head = !listHidden ? shownLines : ThreadListLines.hide(shownLines, code: shownAt.map { $0.map { code[$0] } } ?? code,
+        let list = !listHidden ? nil : ThreadListLines.hide(shownLines, code: shownAt.map { $0.map { code[$0] } } ?? code,
             holdAt: holdAt, streaming: streaming)
+        // The list rule takes thread lines off what shows after the report was found: report fields it
+        // leaves at the end go too, in this read.
+        let head = list.map { $0.removed > 0 ? withoutTrailingFields($0.lines) : $0.lines } ?? shownLines
         var kept = start < 0 ? head : head + (start..<out.count).filter { !wrapperGone.contains($0) && keepTag($0) }.map { out[$0] }
         if streaming, kept.count > 1, let tail = kept.last, test(fieldStart, bare(tail)), trimmed(tail).utf16.count >= 4 {
             kept.removeLast()
@@ -412,7 +436,7 @@ enum InternalLines {
     }
 
     /// A wrapper tag line of Walnut's (opening or closing, never self-closing).
-    private static func isWrapper(_ line: String) -> Bool { test(P.walnutWrapper, line) && !test(P.selfClosing, line) }
+    static func isWrapper(_ line: String) -> Bool { test(P.walnutWrapper, line) && !test(P.selfClosing, line) }
     /// A wrapper tag line a session made up (`<thread-status>`), never self-closing.
     private static func isMadeUpWrapper(_ line: String) -> Bool { test(P.madeUpWrapper, line) && !test(P.selfClosing, line) }
 

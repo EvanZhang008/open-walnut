@@ -14,7 +14,17 @@ final class CardLinesOutCasesTests: XCTestCase {
         let streaming: Bool?
     }
 
-    private struct File: Decodable { let cases: [Case] }
+    private struct Live: Decodable {
+        let name: String
+        let raw: String
+        let hidden: String
+        let drawn: String
+    }
+
+    private struct File: Decodable {
+        let cases: [Case]
+        let liveFold: [Live]
+    }
 
     private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent()
@@ -24,41 +34,49 @@ final class CardLinesOutCasesTests: XCTestCase {
         XCTAssertEqual(Array(got.utf16), Array(want.utf16), label, file: file, line: line)
     }
 
-    func testTheHiddenViewTakesOutEveryCardLineAsTheServerDoes() throws {
+    private func file() throws -> File {
         let url = Self.root.appendingPathComponent("tests/fixtures/hidden-lines/no-card-lines.json")
-        let all = try JSONDecoder().decode(File.self, from: Data(contentsOf: url)).cases
+        return try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
+    }
+
+    func testTheHiddenViewTakesOutEveryCardLineAsTheServerDoes() throws {
+        let all = try file().cases
         XCTAssertGreaterThanOrEqual(all.count, 10)
         for c in all {
             same(CardLinesOut.hiddenWithoutCardLines(c.hidden, streaming: c.streaming ?? false), c.drawn, c.name)
         }
     }
 
-    func testAHalfCardLineIsHeldAtEveryCharacterUntilItsLineEnds() {
-        let before = "FOR_USER_STATE: working"
-        let tag = #"<walnut-card thread="th-00000000be01" state="answered" summary="The beds are dug"/>"#
-        let text = before + "\n" + tag
-        let units = Array(text.utf16)
-        for n in (before.utf16.count + 2)...units.count {
-            let soFar = String(decoding: units[..<n], as: UTF16.self)
-            same(CardLinesOut.withoutHeldCardLine(soFar), before, "held at \(n)")
+    /// The live fold's held end is read off the raw reply, as the server's `withoutHeldLines`.
+    func testTheLiveFoldHoldsTheRepliesOpenEndAsTheServerDoes() throws {
+        let all = try file().liveFold
+        XCTAssertGreaterThanOrEqual(all.count, 5)
+        for c in all { same(CardLinesOut.withoutHeldLines(c.hidden, raw: c.raw), c.drawn, c.name) }
+    }
+
+    /// The live fold as the phone draws it: a card line with words after it is in the fold; as the
+    /// reply's open last line it is held at every character until a line break follows it.
+    func testACardLineIsHeldOnlyWhileItIsTheOpenLastLine() {
+        let card = #"<walnut-card thread="th-00000000be01" state="done" summary="x"/>"#
+        let fold = { (raw: String) in CardLinesOut.liveHiddenLines(raw: raw, shown: TimelineTurnMarker.stripLive(raw, listHidden: false)) }
+        same(fold("Working.\n\(card)\nThe beds are"), card, "words after it")
+        let units = Array("Working.\n\(card)".utf16)
+        for n in ("Working.\n".utf16.count + 1)...units.count {
+            same(fold(String(decoding: units[..<n], as: UTF16.self)), "", "held at \(n)")
         }
-        // Once its line ends, the whole card line is in the fold.
-        same(CardLinesOut.withoutHeldCardLine(text + "\n"), text + "\n", "whole once its line ends")
+        same(fold("Working.\n\(card)\n"), card, "whole once a line break follows")
     }
 
-    /// The live fold holds only the reply's own open last line: a whole card line with words after it
-    /// is in the fold while the words still come in.
-    func testTheLiveFoldHoldsOnlyTheOpenLastLine() {
-        let tag = #"<walnut-card thread="th-00000000be01" state="done" summary="x"/>"#
-        let raw = "Working.\n\(tag)\nThe beds are"
-        same(TimelineRowBuilder.liveHiddenLines(raw: raw, shown: "Working.\nThe beds are"), tag, "whole line, words after it")
-        let half = "Working.\n<walnut-card thread=\"th-00000000be01\" sta"
-        same(TimelineRowBuilder.liveHiddenLines(raw: half, shown: "Working."), "", "its own last line, still open")
+    /// A tasks line is never in the live fold, half or whole; one inside code is code, never held.
+    func testATasksLineNeverReachesTheLiveFold() {
+        let fold = { (raw: String) in CardLinesOut.liveHiddenLines(raw: raw, shown: TimelineTurnMarker.stripLive(raw, listHidden: false)) }
+        same(fold("Done.\n<walnut-about\ntasks=\"mvm0n3bu-69"), "", "a tag over lines, still written")
+        same(fold("Done.\n<walnut-about\ntasks=\"mvm0n3bu-6910\"\n/>"), "", "the same tag, closed")
+        let code = "Here is the tag:\n```\n<walnut-about\ntasks=\"mvm0n3bu-6910\"\nmore code"
+        same(MessageAboutTag.strip(code, streaming: true), code, "inside code it is drawn as it comes")
     }
 
-    func testOtherHiddenLinesAreNeverHeld() {
-        let text = "FOR_USER_STATE: working\n<walnut-turn status=\"agent-ack\"/>"
-        same(CardLinesOut.withoutHeldCardLine(text), text, "a turn marker is no card line")
+    func testIsCardLinesOnly() {
         XCTAssertTrue(CardLinesOut.isCardLinesOnly(#"<walnut-card open="th-1"/>"#))
         XCTAssertFalse(CardLinesOut.isCardLinesOnly("FOR_USER_STATE: working"))
     }

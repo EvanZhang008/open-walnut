@@ -89,8 +89,15 @@ enum ThreadListLines {
     /// `known`/`unknown`/`new`. "" for a line with no words beyond its id and state: it goes. `open`:
     /// the line still streams in, so its last field waits while it may still grow into one of those.
     /// Only for a line `isThreadListLine` says is one.
-    static func listLineWords(_ line: String, open: Bool = false) -> String {
-        guard let m = firstMatch(P.threadID, line) else { return line }
+    static func listLineWords(_ line: String, open: Bool = false) -> String { listLineCut(line, open: open).words }
+
+    /// A kept list line read once (the server's `listLineCut`): its words, and what it loses for them
+    /// (`lost`: its id, its state and every field he never reads, as one thread list line,
+    /// `th-...: waiting | known`), so the hidden lines show the line once as words and once as what
+    /// Walnut took. A field still streaming in that waits is neither.
+    static func listLineCut(_ line: String, open: Bool = false) -> (words: String, lost: String) {
+        guard let m = firstMatch(P.threadID, line) else { return (line, "") }
+        let id = ns(line).substring(with: m.range)
         let before = ns(line).substring(to: m.range.location)
         let rest = ns(line).substring(from: NSMaxRange(m.range))
         let mark = ns(line).substring(to: L.matchLength(listMark, line))
@@ -112,17 +119,19 @@ enum ThreadListLines {
         var fields = split(L.replaceFirst(firstSeparator, in: tail, with: ""), on: fieldSeparator).map(L.trimmed)
         if open, let last = fields.last, mayStillHide(last) { fields.removeLast() }
         var said: [String] = []
+        var dropped: [String] = state.map { [ns(after).substring(with: $0.range)] } ?? []
         for field in fields where !field.isEmpty {
-            if L.test(knownField, field) || stateWords.contains(field.lowercased()) { continue }
+            if L.test(knownField, field) || stateWords.contains(field.lowercased()) { dropped.append(field); continue }
             if let named = firstMatch(titleField, field), title.isEmpty {
                 title = L.trimmed(ns(field).substring(with: named.range(at: 1)))
             } else {
                 said.append(field)
             }
         }
+        let lost = L.trimmedEnd("\(id): \(dropped.joined(separator: " | "))")
         let words = said.joined(separator: "; ")
-        if words.isEmpty { return title.isEmpty ? "" : mark + title }
-        return mark + (title.isEmpty ? words : "\(title): \(words)")
+        if words.isEmpty { return (title.isEmpty ? "" : mark + title, lost) }
+        return (mark + (title.isEmpty ? words : "\(title): \(words)"), lost)
     }
 
     /// A last field still streaming in that may yet grow into one he never reads as written: nothing
@@ -237,8 +246,9 @@ enum ThreadListLines {
 
     /// With the switch on, the list lines of the lines a reply shows (`code`: which are code, by index;
     /// `holdAt`: while it streams in, the index of its last line, which waits while it may still become
-    /// a list line, -1 for none; `streaming`: it streams in). The server's `hideListLines`.
-    static func hide(_ all: [String], code: [Bool], holdAt: Int, streaming: Bool) -> [String] {
+    /// a list line, -1 for none; `streaming`: it streams in). The server's `hideListLines`: the lines
+    /// that show, and how many list lines it took out (`removed`).
+    static func hide(_ all: [String], code: [Bool], holdAt: Int, streaming: Bool) -> (lines: [String], removed: Int) {
         let b = L.bare
         let isCode = { (i: Int) -> Bool in i < code.count && code[i] }
         let hold = holdAt >= 0 && holdAt < all.count && !isCode(holdAt) ? b(all[holdAt]) : nil
@@ -253,7 +263,7 @@ enum ThreadListLines {
         let head = from < 0 ? all : from == 0 ? Array(all[..<holdAt]) : Array(all[..<holdAt]) + [ns(all[holdAt]).substring(to: from)]
         let bares = head.map(b)
         let list = Shape.listOf(bares, code: code)
-        if !list.contains(true) { return streaming ? withoutWrapperSoFar(head, isCode) : head }
+        if !list.contains(true) { return (streaming ? withoutWrapperSoFar(head, isCode) : head, 0) }
         let shape = Shape(head, code: code, list: list)
         // Words of the reply's own: a line that is no list line, heading, rule, tag of Walnut's, made-up
         // wrapper around the list or lead-in.
@@ -268,7 +278,7 @@ enum ThreadListLines {
             // While it streams in, a list no lead-in introduces may still get words of the reply's own
             // after it, and then it goes: it waits, with the heading over it, and nothing of it shows.
             while wait > 0 && (shape.blank[wait - 1] || shape.headingOver[wait - 1] || shape.wrapper[wait - 1]) { wait -= 1 }
-            return Array(head[..<wait])
+            return (Array(head[..<wait]), 0)
         }
         // The reply's only words, or proof a list line holds that no other line keeps: that line stays,
         // as words. An empty proof is in every text, as JS `includes` reads it.
@@ -295,8 +305,13 @@ enum ThreadListLines {
         var lines: [String] = []
         var at: [Int] = []
         var gap = false
+        var removed = 0
         for (i, l) in head.enumerated() {
-            if gone(i) || headingGoes(i) || shape.wrapper[i] { gap = true; continue }
+            if gone(i) || headingGoes(i) || shape.wrapper[i] {
+                if gone(i) && !keep[i] { removed += 1 }
+                gap = true
+                continue
+            }
             let isBlank = shape.blank[i]
             // The blank lines around what went fold into one, and none is left at the start.
             if isBlank && gap && (lines.last.map { L.trimmed($0).isEmpty } ?? true) { continue }
@@ -305,7 +320,7 @@ enum ThreadListLines {
             at.append(i)
         }
         let shown = withoutEmptiedWrappers(lines, at, gone)
-        return streaming ? withoutWrapperSoFar(shown.lines, { isCode(shown.at[$0]) }) : shown.lines
+        return (streaming ? withoutWrapperSoFar(shown.lines, { isCode(shown.at[$0]) }) : shown.lines, removed)
     }
 
     /// While it streams in, `lines` without a made-up wrapper (or a tag as far as it has come) at their

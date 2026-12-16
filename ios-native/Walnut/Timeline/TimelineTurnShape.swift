@@ -55,8 +55,17 @@ enum TimelineTurnMarker {
             }
         }
         guard open == nil else { return Reading(text: text, ack: false) }
-        let kept = lines[..<last].joined(separator: "\n")
-        return Reading(text: String(kept.reversed().drop(while: \.isWhitespace).reversed()), ack: true)
+        // A marker written twice at the end goes whole: one per read left the next for a second strip.
+        var cut = last
+        var k = last - 1
+        while k >= 0 {
+            defer { k -= 1 }
+            if trimmed(lines[k]).isEmpty { continue }
+            if !tags.contains(trimmed(lines[k])) || lines[k].hasPrefix("    ") || lines[k].hasPrefix("\t") { break }
+            cut = k
+        }
+        let kept = lines[..<cut].joined(separator: "\n")
+        return Reading(text: InternalLines.trimmedEnd(kept), ack: true)
     }
 
     /// The text as the screen shows it: the marker line never prints, nor the

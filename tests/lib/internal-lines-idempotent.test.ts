@@ -132,7 +132,11 @@ describe('the strip is idempotent in one pass (finding 4 of the phone review, 20
   })
 })
 
-describe('the web-only shared cases (tests/fixtures/internal-lines/cases-web.json; the phone moves them into cases.json)', () => {
-  const { cases } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../fixtures/internal-lines/cases-web.json'), 'utf8')) as { cases: Array<{ label: string; text: string; shown: string }> }
-  it.each(cases.map((c) => [c.label, c] as const))('%s', (_label, c) => expect(stripInternalLines(c.text)).toBe(c.shown))
+describe('the phone runs the same guard', () => {
+  it('its test uses the same generator, seeds and residue ratchet (ios-native/WalnutTests/InternalLinesIdempotentTests.swift)', () => {
+    const swift = fs.readFileSync(path.join(import.meta.dirname, '../../ios-native/WalnutTests/InternalLinesIdempotentTests.swift'), 'utf8')
+    expect(swift).toContain('Replies.replies(seed: 1216, count: 10000) + Replies.replies(seed: 7, count: 10000)')
+    expect(swift).toContain(`listResidueMax = ${LIST_RESIDUE_MAX}`)
+    for (const shape of SHAPES) if (shape) expect(swift, shape).toContain(JSON.stringify(shape).replaceAll('\u00b7', '\\u{00B7}'))
+  })
 })
