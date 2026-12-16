@@ -24,7 +24,7 @@
  */
 import { CLOSING_TAG, ENDS_WITH_COLON, EVIDENCE, EVIDENCE_TAIL, ID_FIRST, ID_SO_FAR_END, isWrapperOpen, LEAD_IN, LIST_ID_SO_FAR, MADE_UP_WRAPPER_LINE, RULE_LINE,
   TABLE_OR_QUOTE, TAG_START_SO_FAR, THREAD_AFTER_ID, THREAD_HEADING, THREAD_ID, THREAD_STATE, THREAD_TAG_LINE, TITLE_FIRST, TITLE_ID_CLOSE, TITLE_ITEM_SO_FAR,
-  WALNUT_TAG_LINE } from './thread-line-patterns.js';
+  WALNUT_TAG_LINE, wrapperName, wrapperPairs } from './thread-line-patterns.js';
 
 /**
  * A line of an agent's own thread list: a thread's id first (or a short title, the id in brackets and
@@ -372,17 +372,9 @@ function madeUpWrappers(lines: readonly string[], code: readonly boolean[], list
   // A closing tag goes or stays with its opening one (review listkept r2 L1: an opening tag over a lead-in
   // stayed, its closing one went, and the lone opening tag ran the lines under it into one raw-HTML
   // paragraph). The opening decides: it shows while the reply streams in, so it is never taken back.
-  const open: number[] = [];
-  lines.forEach((l, i) => {
-    if (!tag[i]) return;
-    if (!CLOSING_TAG.test(l)) { open.push(i); return; }
-    const at = open.map((k) => wrapperName(lines[k])).lastIndexOf(wrapperName(l));
-    if (at >= 0) goes[i] = goes[open.splice(at)[0]];
-  });
+  wrapperPairs(lines, (i) => tag[i]).forEach((at, i) => { if (at >= 0) goes[i] = goes[at]; });
   return goes;
 }
-/** A tag line's name, to pair it with its other end (a made-up wrapper, or a wrapper of Walnut's). */
-const wrapperName = (line: string) => /^\s*<\/?([A-Za-z][A-Za-z0-9-]*)/u.exec(line)?.[1].toLowerCase();
 
 /**
  * `lines` (each from line `at[k]` of the reply) without a wrapper tag pair of Walnut's the hide left

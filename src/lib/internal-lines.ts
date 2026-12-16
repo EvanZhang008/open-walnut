@@ -31,7 +31,7 @@ import { ABOUT_TAG_NAME } from '../core/org/message-about.js';
 import { stripCardTags } from './card-tag.js';
 import { ENDS_WITH_COLON, EVIDENCE, EVIDENCE_TAIL, ID_FIRST, ID_SO_FAR_END, LEAD_IN, RULE_LINE, TABLE_OR_QUOTE, THREAD_AFTER_ID,
   THREAD_HEADING, THREAD_ID, THREAD_ID_SO_FAR, THREAD_STATE, THREAD_TAG_LINE, TITLE_FIRST, TITLE_ID_CLOSE, TITLE_ITEM_SO_FAR, WALNUT_TAG_LINE,
-  WALNUT_WRAPPER_LINE, SELF_CLOSING, CLOSING_TAG, MADE_UP_WRAPPER_LINE, isWrapperOpen, TAG_START_SO_FAR } from './thread-line-patterns.js';
+  WALNUT_WRAPPER_LINE, SELF_CLOSING, MADE_UP_WRAPPER_LINE, isWrapperOpen, TAG_START_SO_FAR, wrapperPairs } from './thread-line-patterns.js';
 import { hideListLines, isThreadListLine, listLineSoFar, type ListView } from './thread-list-lines.js';
 import { hiddenLinesOf } from './reply-parts.js';
 
@@ -69,8 +69,6 @@ const FIELD_START = /^\s{0,3}(?:\*\*)?F(?:O(?:R(?:_(?:U(?:S(?:E(?:R(?:_[A-Z0-9_]
 const BRIEF_FIELD = /FOR_USER_BRIEF(?![A-Za-z0-9_])/u;
 
 const TAG_NAME = /<(walnut-[a-z0-9-]+)/iu;
-/** A wrapper tag line's name, opening or closing, Walnut's or one a session made up. */
-const WRAPPER_NAME = /<\/?([a-z][a-z0-9-]*)/iu;
 /** While a reply streams in, a last line that is so far a tag of Walnut's still coming in (no ">" yet). */
 const TAG_SO_FAR = /^\s{0,3}<\/?(?:w(?:a(?:l(?:n(?:u(?:t(?:-[^>\n]*)?)?)?)?)?)?)?$/iu;
 /**
@@ -520,18 +518,11 @@ function reportView(text: string, streaming: boolean, opts: StripOptions): Repor
   // lines (`<thread-status>`, 2026-12-15 QA: kept, it glued the kept lines into one paragraph). An
   // opening line with no closing one stays where it is.
   if (dropKeptWrappers) {
-    const opened = new Map<string, number[]>();
     const inBlock = (i: number) => !code[i] && (strict[i] || item[i] || isThreadListLine(bare(out[i])));
-    for (let i = first; i <= last; i++) {
-      const line = bare(out[i]);
-      const own = isWrapper(line);
-      if (code[i] || inThreadTag[i] || (!own && !isMadeUpWrapper(line))) continue;
-      const name = WRAPPER_NAME.exec(line)![1].toLowerCase();
-      if (!CLOSING_TAG.test(line)) { opened.set(name, [...(opened.get(name) ?? []), i]); continue; }
-      const at = opened.get(name)?.pop();
-      if (at === undefined) continue;
-      if (own || out.slice(at + 1, i).some((_l, k) => inBlock(at + 1 + k))) { wrapperGone.add(at); wrapperGone.add(i); }
-    }
+    const tagAt = (i: number) => i >= first && i <= last && !code[i] && !inThreadTag[i] && (isWrapper(bare(out[i])) || isMadeUpWrapper(bare(out[i])));
+    wrapperPairs(out.map(bare), tagAt).forEach((at, i) => {
+      if (at >= 0 && (isWrapper(bare(out[i])) || out.slice(at + 1, i).some((_l, k) => inBlock(at + 1 + k)))) { wrapperGone.add(at); wrapperGone.add(i); }
+    });
   }
   // From the Brief's field on, everything is the Brief, whatever came after it.
   const briefAt = out.findIndex((l, i) => i > first && isField(i) && BRIEF_FIELD.test(bare(l)));

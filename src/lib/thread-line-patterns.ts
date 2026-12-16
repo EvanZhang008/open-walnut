@@ -81,6 +81,22 @@ export const SELF_CLOSING = /\/>\s*$/u;
  */
 export const MADE_UP_WRAPPER_LINE = /^\s{0,3}<\/?(?!walnut-)[a-z][a-z0-9]*(?:-[a-z0-9]+)+(?:\s[^<>]*)?>\s*$/iu;
 export const CLOSING_TAG = /^\s*<\//u;
+/** A tag line's name, lower case, to pair it with its other end (a made-up wrapper, or a wrapper of Walnut's). */
+export const wrapperName = (line: string): string | undefined => /^\s*<\/?([A-Za-z][A-Za-z0-9-]*)/u.exec(line)?.[1].toLowerCase();
+/**
+ * For each closing tag line `isTag` takes, the index of the opening one of its name it closes (the
+ * nearest still open), else -1; -1 for every other line. The made-up wrappers that go with a list
+ * (thread-list-lines.ts) and the kept wrapper pairs that go (internal-lines.ts) pair their tags here.
+ */
+export function wrapperPairs(lines: readonly string[], isTag: (i: number) => boolean): number[] {
+  const open: number[] = [];
+  return lines.map((l, i) => {
+    if (!isTag(i)) return -1;
+    if (!CLOSING_TAG.test(l)) { open.push(i); return -1; }
+    const at = open.map((k) => wrapperName(lines[k])).lastIndexOf(wrapperName(l));
+    return at < 0 ? -1 : open.splice(at, 1)[0];
+  });
+}
 /** An opening wrapper tag of Walnut's, never its closing one or a self-closing tag. */
 export const isWrapperOpen = (line: string): boolean => WALNUT_WRAPPER_LINE.test(line) && !SELF_CLOSING.test(line) && !CLOSING_TAG.test(line);
 /**
