@@ -111,14 +111,14 @@ function forgetLeftCards(taskId: string, threads: readonly OrgThread[]): void {
  * comes first (reply-card-told.ts tellRefusals, the same path). The key is spent only on a tell that
  * went out. Never throws; true when told.
  */
-async function tellAlikeAsk(taskId: string, sessionId: string, thread: string, cardAsk: string, now = Date.now()): Promise<boolean> {
+async function tellAlikeAsk(taskId: string, sessionId: string, thread: string, cardAsk: string, now = Date.now(), card?: AlikeAsk): Promise<boolean> {
   const key = toldKey(taskId, thread);
   if (told.has(key)) return false;
   try {
-    const [{ rideLine }, { alikeAnswerText, noteRefusedRow }] = await Promise.all([import('../sessions/status-riding.js'), import('../sessions/status-thread-asked.js')]);
-    const ride = `alike-answer:${thread}`;
-    const text = alikeAnswerText(thread, cardAsk);
-    if (!rideLine(sessionId, ride, `- On your last status answer: ${text}`, now)) return false;
+    const [{ rideLine }, { alikeAnswerText, alikeCardText, noteRefusedRow }] = await Promise.all([import('../sessions/status-riding.js'), import('../sessions/status-thread-asked.js')]);
+    const ride = `alike-${card ? 'card' : 'answer'}:${thread}`;
+    const text = card ? alikeCardText(thread, card.ask, card.id) : alikeAnswerText(thread, cardAsk);
+    if (!rideLine(sessionId, ride, card ? `- ${text}` : `- On your last status answer: ${text}`, now)) return false;
     noteRefusedRow(taskId, thread, sessionId, { ride, text }, now);
     told.set(key, now);
     while (told.size > TOLD_MAX) told.delete(told.keys().next().value as string);
@@ -155,6 +155,18 @@ export async function tellAlikeAfterAnswer(taskId: string, sessionId: string, sa
   } catch {
     return false;
   }
+}
+
+/**
+ * The other order (thread-report-ask.ts keepAskOnThread): a card the task's own session put in needs
+ * asks in other words the decision `open` its report asks, nothing certain joining them. The session
+ * is told once per card, the same way (tellAlikeAsk), naming the call that makes the two one: its card
+ * line with decision="<open's id>" (declareTaskDecision). Never throws; true when told.
+ */
+export async function tellAlikeCard(taskId: string, sessionId: string, thread: string, open: { id: string; ask: string }): Promise<boolean> {
+  if (!(await tellAlikeAsk(taskId, sessionId, thread, '', Date.now(), { id: open.id, ask: open.ask }))) return false;
+  log.session.info('own card: alike the task\'s open ask, with no id joining them: told once, both show', { taskId, threadId: thread });
+  return true;
 }
 
 /** Tests: forget what was told. */

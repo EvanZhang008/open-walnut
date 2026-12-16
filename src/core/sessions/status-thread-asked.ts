@@ -106,6 +106,15 @@ export function alikeAnswerText(thread: string, cardAsk: string): string {
 }
 
 /**
+ * The line a session hears when a card it put in needs looks like its own open ask in other words
+ * (org/ask-alike.ts tellAlikeCard): it names the card line that makes the two one decision.
+ */
+export function alikeCardText(thread: string, ask: string, askId: string): string {
+  const w = ask.replace(/\s+/g, ' ').trim();
+  return `Your card on ${thread} looks like your open ask ("${w.length > TOLD_ASK_MAX ? `${w.slice(0, TOLD_ASK_MAX - 1)}…` : w}") in other words, so he sees both: if it is that decision, its card line with decision="${askId}" makes them one; if another, nothing.`;
+}
+
+/**
  * Card lines the turn's end did not write, waiting to be told on their thread's row of the next
  * status question (org/reply-card-told.ts). Each is told once: it rides the session's next message
  * under its `ride` key as well, and whichever comes first tells it; the other path then says nothing.

@@ -36,8 +36,8 @@ import type { Task } from '../types.js';
 import { openNotWaiting, snoozedNow, type ThreadHeldAsk } from './thread-view.js';
 import type { OrgThread, ThreadReportAsk, ThreadsFile } from './threads-model.js';
 import { isDecisionId, readDeclared, sameOwnDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
-import { declaresTaskDecision, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
-import { asksHim, asksOwn, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
+import { declaresTaskDecision, sameDecisionExactly, tellAlikeCard, threadWords, type DecisionLine } from './ask-alike.js';
+import { alikeNeedsThread, asksHim, asksOwn, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
 import { ownItemOf } from '../action-needed.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { askNotPlaced, askScopeOf, closeEndedAskThreads, repliedSinceAsk, reportOwnDecision, standingAskId, type AskNotPlacedWhy, type AskScope } from './ask-threads.js';
@@ -61,10 +61,15 @@ const ASK_KEPT_MAX = 400;
 /** The longest detail of a task's ask a thread carries under the question (the card reads it whole on the task). */
 const ASK_MORE_MAX = 1200;
 
-/** `since`: when this decision began to be asked (askBegan); absent when unknown. */
-export interface TaskAsk { id: string; ask: string; /** What stands under the question on the task's own card (its ask's detail). */ more?: string; options?: AskOption[]; since?: string }
+/**
+ * `since`: when this decision began to be asked (askBegan); absent when unknown. `asked`: the decision
+ * whole as its report asks it (card-decision.ts reportWords: its question uncut, its choices), what a
+ * card is compared with (taskAskWords): the shown `ask` may be a summary cut short, and a standing ask
+ * shows no choices.
+ */
+export interface TaskAsk { id: string; ask: string; /** What stands under the question on the task's own card (its ask's detail). */ more?: string; options?: AskOption[]; since?: string; asked?: DecisionWords }
 
-type AskingTask = Pick<Task, 'id' | 'phase' | 'status' | 'user_status' | 'org_role' | 'threads_on'> & Partial<Pick<Task, 'status_report'>>;
+type AskingTask = Pick<Task, 'id' | 'phase' | 'status' | 'user_status' | 'org_role' | 'threads_on'> & Partial<Pick<Task, 'status_report' | 'session_id'>>;
 
 /**
  * The ask the task shows him now, as its Action needed item (action-needed.ts): its id (the
@@ -87,7 +92,7 @@ export function reportAskOf(r: StatusReport | null | undefined): TaskAsk | null 
   const d = reportOwnDecision(r);
   if (!d || !r) return null;
   const since = askBegan(r);
-  return { ...d, ...(since ? { since } : {}) };
+  return { ...d, ...(since ? { since } : {}), asked: reportWords(r, d.id) };
 }
 
 /**
@@ -324,8 +329,15 @@ export function askThreadOfAnother(t: Pick<OrgThread, 'askThread' | 'reportAsk' 
   return !sameOwnDecision({ id: t.askThread.id, ask: t.reportAsk?.ask || t.title }, { ask: ask.ask });
 }
 
-/** The task's shown ask as the threads compare it. */
-const taskAskWords = (a: TaskAsk): DecisionWords => ({ id: a.id, ask: a.ask, ...(a.options?.length ? { options: a.options.map((o) => o.label) } : {}) });
+/**
+ * The task's ask as the threads compare it: its decision id, and the decision whole as its report asks
+ * it when known (`asked`), else its shown words and choices (2026-12-16: a standing ask's item has no
+ * choices, so a card asking it word for word read as another decision). Pure.
+ */
+export function taskAskWords(a: TaskAsk): DecisionWords {
+  if (a.asked) return { ...a.asked, id: a.id };
+  return { id: a.id, ask: a.ask, ...(a.options?.length ? { options: a.options.map((o) => o.label) } : {}) };
+}
 
 function withoutPlace(t: OrgThread): OrgThread {
   if (!t.reportAsk) return t;
@@ -395,32 +407,40 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
   const reported = reportAskOf(task.status_report);
   // A status a step behind its report never places an older decision; none at all clears the places.
   const placedId = placedAskId(task, now, reported);
-  const ask = !reported ? null : placedId ? { ...now!, id: placedId, ...(reported.since ? { since: reported.since } : {}) } : undefined;
+  // Compared with the threads as its report asks it (taskAskWords), whatever words the status shows.
+  const ask = !reported ? null : placedId ? { ...now!, id: placedId, ...(reported.since ? { since: reported.since } : {}), ...(reported.asked ? { asked: reported.asked } : {}) } : undefined;
   // ask_threads: an asking task whose ask no rule places says why, once (ask-threads.ts askNotPlaced).
   if (!now) askNotPlaced(task.id, null);
   else if (!reported) askNotPlaced(task.id, unplacedWhy(task));
-  if (ask === undefined) { if (now) askNotPlaced(task.id, 'status_behind'); return false; }
   try {
     const store = await import('./threads-store.js');
-    const list = threads ?? (await store.readThreads(task.id)).threads;
+    let list = threads;
+    const read = async () => (list ??= (await store.readThreads(task.id)).threads);
+    // The report stops asking its decision when a card the task's own session put in needs is that
+    // decision, whatever door wrote the card (2026-12-15 replay: its thread_create into needs left the
+    // ask standing beside the card), and whatever the status reads now: judged by the report's own
+    // question and choices, before any check of the status's shape (2026-12-16, QA, 5 of 27: a
+    // standing ask's item has no choices, so even a card asking it word for word stayed a decision of
+    // its own beside it). Only a card the task's own session put up (putUpByTask): a lead's leaves the
+    // report asking (review 2026-12-15). True: the report changed, its places went with it.
+    if (reported && ownCardAsks(task.id, await read(), task.status_report) && await askNowOnThread(task.id, (t) => putUpByTask(t, task.id))) return true;
+    // A card of its own only alike it joins nothing; the session is told once how to make the two one.
+    if (reported && task.session_id) tellOwnCardAlike(task.id, task.session_id, await read(), task.status_report);
+    if (ask === undefined) { if (now) askNotPlaced(task.id, 'status_behind'); return false; }
     // One a thread in needs already carries keeps no place (needsThreadOf): it clears like none.
-    const carried = ask ? needsThreadOf(list, taskAskWords(ask)) : null;
-    // And the report stops asking it, whatever door the task's own session used to put that card in
-    // needs (2026-12-15 replay: its thread_create into needs left the ask standing beside the card).
-    // Only a card the task's own session put up (putUpByTask): a lead's leaves the report asking
-    // (review 2026-12-15). True: the report changed, its places went with it.
-    if (carried && putUpByTask(carried, task.id) && await askNowOnThread(task.id, (t) => putUpByTask(t, task.id))) return true;
+    const carried = ask ? needsThreadOf(await read(), taskAskWords(ask)) : null;
     const placed = ask && !carried ? ask : null;
     // ask_threads (ask-threads.ts): the same rule, run on the file as read, says whether anything moves.
     const scope = askScopeOf(task, task.status_report?.at);
     if (scope) {
-      const file: ThreadsFile = { version: 1, taskId: task.id, threads: [...list] };
+      const file: ThreadsFile = { version: 1, taskId: task.id, threads: [...(await read())] };
       const next = store.askThreadsPlaced(task.id, file, placed, new Date().toISOString(), undefined, scope);
       const wrote = next === file ? false : await store.placeTaskAsk(task.id, placed, scope);
       if (placed) askNotPlaced(task.id, placeMissing(next.threads, placed.id));
       return wrote;
     }
-    if (placed ? list.some((t) => t.reportAsk?.id === placed.id && !askThreadOfAnother(t, taskAskWords(placed))) || !askThreadFor(list, undefined, placed.since, taskAskWords(placed)) : !list.some((t) => t.reportAsk)) return false;
+    const cur = await read();
+    if (placed ? cur.some((t) => t.reportAsk?.id === placed.id && !askThreadOfAnother(t, taskAskWords(placed))) || !askThreadFor(cur, undefined, placed.since, taskAskWords(placed)) : !cur.some((t) => t.reportAsk)) return false;
     return await store.placeTaskAsk(task.id, placed);
   } catch (err) {
     rethrowFrozenWrite(err);
@@ -540,6 +560,27 @@ export async function askNowOnThread(taskId: string, only?: (t: OrgThread) => bo
   } catch {
     return false;
   }
+}
+
+/**
+ * A card the task's own session put in needs is the decision its report asks (needsThreadOf: its id
+ * for certain, or the report's question and choices word for word, as askNowOnThread judges it): the
+ * take is due. Pure.
+ */
+export function ownCardAsks(taskId: string, threads: readonly OrgThread[], report: StatusReport | null | undefined): boolean {
+  return asksOwn(report) && !!needsThreadOf(threads.filter((t) => putUpByTask(t, taskId)), reportWords(report, report.ask_id));
+}
+
+/**
+ * A card the task's own session put in needs whose words are only alike the decision its report asks
+ * (card-decision.ts alikeNeedsThread) joins nothing: the session is told once, on its next message,
+ * that its card line with decision="<the report's id>" makes them one (ask-alike.ts tellAlikeCard).
+ * Never throws, never waits.
+ */
+function tellOwnCardAlike(taskId: string, sessionId: string, threads: readonly OrgThread[], report: StatusReport | null | undefined): void {
+  if (!asksOwn(report) || !isDecisionId(report.ask_id)) return;
+  const alike = alikeNeedsThread(threads.filter((t) => putUpByTask(t, taskId)), reportWords(report, report.ask_id));
+  if (alike) void tellAlikeCard(taskId, sessionId, alike.id, { id: report.ask_id, ask: report.ask }).catch(() => {});
 }
 
 /** Why a task that asks has no report ask to place (keepAskOnThread): a close's hold, another task's decision, or none. */

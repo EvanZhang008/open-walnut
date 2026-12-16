@@ -181,7 +181,8 @@ describe('the place, once per decision', () => {
 
   it('only a real ask with its decision id is placed: none for another task\'s, or a kindless one', () => {
     const r: StatusReport = { state: 'needs', ask: 'Pick the seed tray size', ask_id: 'ask-aaaa01', at: T(10) }
-    expect(reportAskOf(r)).toEqual({ id: 'ask-aaaa01', ask: 'Pick the seed tray size', since: T(10) })
+    // `asked`: the decision whole as the report asks it, what a card is compared with (taskAskWords).
+    expect(reportAskOf(r)).toEqual({ id: 'ask-aaaa01', ask: 'Pick the seed tray size', since: T(10), asked: { id: 'ask-aaaa01', ask: 'Pick the seed tray size' } })
     expect(reportAskOf({ ...r, same_as: 'task-b' })).toBeNull()
     expect(reportAskOf({ ...r, kindless_ask: true })).toBeNull()
     expect(reportAskOf({ ...r, ask_id: undefined })).toBeNull()
