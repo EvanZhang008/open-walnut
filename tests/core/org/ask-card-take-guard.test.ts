@@ -30,7 +30,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-ask-card-take-guard'))
 
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { ownCardAsks, placeAsk, reportAskOf, taskAskWords, type TaskAsk } from '../../../src/core/org/thread-report-ask.js'
+import { askNotHisNow, ownCardAsks, placeAsk, reportAskOf, taskAskWords, type TaskAsk } from '../../../src/core/org/thread-report-ask.js'
 import { alikeNeedsThread, needsThreadOf, putUpByTask, reportWords } from '../../../src/core/org/card-decision.js'
 import { emptyThreads, enteredNeeds, fileMessage, openThread, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import type { StatusReport } from '../../../src/core/user-status.js'
@@ -229,5 +229,51 @@ describe('every comparison of a decision with the cards names its words', () => 
   it('a new comparison fails until it is listed', () => {
     const planted = { 'src/core/org/garden-take.ts': 'export const x = (threads, ask) => needsThreadOf(threads, { ask: ask.summary })' }
     expect(unlisted(planted)).toEqual([expect.stringContaining('src/core/org/garden-take.ts: 1 comparison(s) of a decision with the cards, 0 listed')])
+  })
+})
+
+describe('no card takes a decision that is not his to answer now (review 2026-12-16)', () => {
+  const SRC = path.join(ROOT, 'src')
+  const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [path.join(dir, e.name)] : []))
+  const rel = (f: string) => path.relative(ROOT, f)
+  const TAKE_FILE = 'src/core/org/thread-report-ask.ts'
+  const answer = { key: 'k', ask: ASK, text: 'The south bed.', by: 'lead-1', byTitle: 'Garden lead', at: new Date().toISOString() }
+
+  it('answered in his place (while the answer holds), or folded under another task: not his now; a snooze, another ask or no answer is', () => {
+    expect(askNotHisNow({ user_status: { state: 'waiting' }, ask_answered: answer } as never, report)).toBe(true)
+    expect(askNotHisNow({ user_status: { state: 'needs' }, asks_answered: [answer] } as never, report)).toBe(true)
+    expect(askNotHisNow({ user_status: { state: 'waiting', sameAsk: { id: 'task-2', title: 'Beds' } } } as never, report)).toBe(true)
+    expect(askNotHisNow({ user_status: { state: 'needs' } } as never, report)).toBe(false)
+    expect(askNotHisNow({ user_status: { state: 'waiting', snoozed: { ask: ASK } } } as never, report)).toBe(false)
+    // An answer to another decision, an answer withdrawn by its age, or a report that asks nothing.
+    expect(askNotHisNow({ user_status: { state: 'needs' }, ask_answered: { ...answer, key: 'x', ask: 'Order more seed potatoes for the north plot this week?' } } as never, report)).toBe(false)
+    expect(askNotHisNow({ user_status: { state: 'needs' }, ask_answered: { ...answer, at: '2026-01-01T00:00:00.000Z' } } as never, report)).toBe(false)
+    expect(askNotHisNow({ user_status: { state: 'waiting' }, ask_answered: answer } as never, { state: 'working', at: T(0) } as StatusReport)).toBe(false)
+  })
+
+  // The take is the one call that moves a report's ask off it (ask-taken-report.ts takenOff). Read
+  // from the SOURCE: a new function that takes fails here until it holds the rule before its take.
+  const takers = files(SRC).filter((f) => /\btakenOff\(/.test(code(readFileSync(f, 'utf8'))) && rel(f) !== 'src/core/org/ask-taken-report.ts').map(rel)
+
+  it('the takes all live in one file', () => {
+    expect(takers).toEqual([TAKE_FILE])
+  })
+
+  const src = code(readFileSync(path.join(ROOT, TAKE_FILE), 'utf8'))
+  const fns = src.split(/\n(?=export (?:async )?function |(?:async )?function )/).filter((f) => /\btakenOff\(/.test(f))
+  const name = (f: string) => /function (\w+)/.exec(f)?.[1] ?? '?'
+
+  it('the functions that take are the ones known', () => {
+    expect(fns.map(name).sort()).toEqual(['askNowOnThread', 'askOnNeedsThread'])
+  })
+
+  it.each(fns.map((f) => [name(f), f] as const))('%s holds the rule before every take', (_n, body) => {
+    for (const part of body.split(/\btakenOff\(/).slice(0, -1)) expect(part).toMatch(/\baskNotHisNow\(/)
+  })
+
+  it('askNowOnThread holds it on the task as it is at the write, not only as it was read', () => {
+    const body = fns.find((f) => name(f) === 'askNowOnThread')!
+    const write = body.slice(body.indexOf('updateTaskRaw(taskId, (cur)'))
+    expect(write.slice(0, write.indexOf('takenOff('))).toMatch(/askNotHisNow\(cur, cur\.status_report\)/)
   })
 })

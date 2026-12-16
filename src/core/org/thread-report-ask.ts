@@ -39,6 +39,7 @@ import { isDecisionId, readDeclared, sameOwnDecision, stampSaidDecision, type De
 import { declaresTaskDecision, sameDecisionExactly, tellAlikeCard, threadWords, type DecisionLine } from './ask-alike.js';
 import { alikeNeedsThread, asksHim, asksOwn, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
 import { ownItemOf } from '../action-needed.js';
+import { answerContextOf, answerFor, answersOf } from '../same-ask.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { askNotPlaced, askScopeOf, closeEndedAskThreads, repliedSinceAsk, reportOwnDecision, standingAskId, type AskNotPlacedWhy, type AskScope } from './ask-threads.js';
 
@@ -69,7 +70,21 @@ const ASK_MORE_MAX = 1200;
  */
 export interface TaskAsk { id: string; ask: string; /** What stands under the question on the task's own card (its ask's detail). */ more?: string; options?: AskOption[]; since?: string; asked?: DecisionWords }
 
-type AskingTask = Pick<Task, 'id' | 'phase' | 'status' | 'user_status' | 'org_role' | 'threads_on'> & Partial<Pick<Task, 'status_report' | 'session_id'>>;
+type AskingTask = Pick<Task, 'id' | 'phase' | 'status' | 'user_status' | 'org_role' | 'threads_on'> & Partial<Pick<Task, 'status_report' | 'session_id' | 'ask_answered' | 'asks_answered'>>;
+
+/**
+ * The report's ask is not his to answer now: a lead, VP or Main answered it in his place and that
+ * answer still holds (same-ask.ts answerFor, the fact his status reads), or it is folded under
+ * another task's ask (user_status.sameAsk). No card takes such an ask off the report, at any door
+ * (review 2026-12-16): the take would end that answer or that fold, and the card would put a
+ * decision already answered back on his Needs you. A snooze is no answer: the card takes it. Pure.
+ */
+export function askNotHisNow(
+  task: Pick<Task, 'user_status'> & Partial<Pick<Task, 'ask_answered' | 'asks_answered'>>, report: StatusReport | null | undefined, nowMs = Date.now(),
+): boolean {
+  if (!report?.ask?.trim()) return false;
+  return !!task.user_status?.sameAsk || !!answerFor(answersOf(task), report.ask, nowMs, answerContextOf(report));
+}
 
 /**
  * The ask the task shows him now, as its Action needed item (action-needed.ts): its id (the
@@ -423,10 +438,9 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     // standing ask's item has no choices, so even a card asking it word for word stayed a decision of
     // its own beside it). Only a card the task's own session put up (putUpByTask): a lead's leaves the
     // report asking (review 2026-12-15). True: the report changed, its places went with it.
-    // Not while a lead answered it in his place (answeredFor) or another task asks it (sameAsk): the
-    // take would end that answer or that fold, and his Needs you would read the card again (review
-    // 2026-12-16). A snooze is no answer: the card takes it.
-    const join = !!reported && !task.user_status?.answeredFor && !task.user_status?.sameAsk;
+    // Not an ask answered in his place or folded under another task's (askNotHisNow; askNowOnThread
+    // holds the same rule for every door, on the task as it is at the write).
+    const join = !!reported && !askNotHisNow(task, task.status_report);
     if (join && ownCardAsks(task.id, await read(), task.status_report) && await askNowOnThread(task.id, (t) => putUpByTask(t, task.id))) return true;
     // A card of its own only alike it joins nothing; the session is told once how to make the two one.
     if (join && task.session_id) tellOwnCardAlike(task.id, task.session_id, await read(), task.status_report);
@@ -508,7 +522,10 @@ export async function askOnNeedsThread(taskId: string, report: StatusReport): Pr
     // Remembered as stamped against the report before it (as the caller stamps it), so it is asked
     // again as it was if that card stops asking without his answer (ask-taken.ts).
     const { getTask } = await import('../task-manager.js');
-    const prev = (await getTask(taskId).catch(() => null))?.status_report;
+    const task = await getTask(taskId).catch(() => null);
+    // Answered in his place, or folded under another task's ask: the answer keeps its ask, the card takes nothing.
+    if (task && askNotHisNow(task, report)) return report;
+    const prev = task?.status_report;
     // Full (ask-taken-report.ts TAKEN_MAX): it keeps asking beside the card, two places at worst, never none.
     if (takenFull(prev, reportWords(report, readDeclared(report.ask_id, undefined).id))) { takeRefusedTold(taskId, held.id, report.ask); return report; }
     takeRefusedTold(taskId, null);
@@ -534,7 +551,7 @@ export async function askNowOnThread(taskId: string, only?: (t: OrgThread) => bo
   try {
     const [{ getTask, updateTaskRaw }, store] = await Promise.all([import('../task-manager.js'), import('./threads-store.js')]);
     const task = await getTask(taskId).catch(() => null);
-    if (!task || !placesAskOnThread(task) || !asksOwn(task.status_report)) return false;
+    if (!task || !placesAskOnThread(task) || !asksOwn(task.status_report) || askNotHisNow(task, task.status_report)) return false;
     // `only`: the threads that may take it (keepAskOnThread: a card the task's own session put up).
     const threads = (await store.readThreads(taskId)).threads;
     const held = needsThreadOf(only ? threads.filter(only) : threads, reportWords(task.status_report, task.status_report.ask_id));
@@ -544,6 +561,8 @@ export async function askNowOnThread(taskId: string, only?: (t: OrgThread) => bo
     const { changed } = await updateTaskRaw(taskId, (cur) => {
       // Another report came meanwhile: that one is judged when it is stored (status-question.ts runs this again then).
       if (cur.phase === 'COMPLETE' || cur.status === 'done' || cur.status_report?.at !== was.at || cur.status_report?.ask !== was.ask) return null;
+      // Answered in his place meanwhile (an answer recorded while the threads were read): nothing is taken.
+      if (askNotHisNow(cur, cur.status_report)) return null;
       // Full (ask-taken-report.ts TAKEN_MAX): the report keeps asking it beside the card, two places at worst, never none.
       if (takenFull(cur.status_report, reportWords(cur.status_report, cur.status_report.ask_id))) { full = true; return null; }
       // Asking nothing of its own, stamped as every report is (ask-decision.ts): the decision stays as

@@ -43,7 +43,7 @@ import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { replyTagNow, setReplyTag } from '../../src/core/org/reply-card-switch.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { openThread, type OrgThread, type ThreadWriter } from '../../src/core/org/threads-model.js'
-import { declareTaskDecision, keepAskOnThread } from '../../src/core/org/thread-report-ask.js'
+import { askNowOnThread, askOnNeedsThread, declareTaskDecision, keepAskOnThread } from '../../src/core/org/thread-report-ask.js'
 import { pendingRiding } from '../../src/core/sessions/status-riding.js'
 import type { Task } from '../../src/core/types.js'
 
@@ -375,5 +375,14 @@ describe("a card that asks the task's own decision while the status reads it as 
     expect(after.user_status?.answeredFor?.by, JSON.stringify(after.user_status)).toBe(leadId)
     expect(after.user_status?.state).toBe('waiting')
     expect((await stored(id, card))?.state).toBe('needs')
+    // Every other door that takes (review 2026-12-16: the derive alone was guarded), the switch on: a
+    // card line or a stored status answer (askNowOnThread), a status answer on its way to the store
+    // (askOnNeedsThread), and the card line naming the task's decision (declareTaskDecision).
+    expect(await askNowOnThread(id), 'askNowOnThread takes nothing').toBe(false)
+    expect(await askOnNeedsThread(id, after.status_report!), 'a status answer asking it again is stored asking').toBe(after.status_report)
+    await declareTaskDecision(id, { thread: card, ask: question('11', 'squash'), options: BEDS, decisionId: after.status_report!.ask_id! })
+    const still = await getTask(id)
+    expect(still.status_report?.ask, JSON.stringify(still.status_report)).toBe(before.ask)
+    expect(still.status_report?.ask_taken).toBeUndefined()
   })
 })
