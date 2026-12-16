@@ -15,15 +15,21 @@ const ends = new Map()
 // The pool's shared pid table (op 'init'): a started child's pid goes into its call's cell at once,
 // so the pool still knows it if this thread ends before its 'spawn' message is read.
 // A cell holds 0 (not begun), -1 (this thread is starting it), -2 (the pool withdrew it: it never
-// starts), or the child's pid.
+// starts), or the child's pid. Its last cell counts this thread's progress: one up as each start
+// begins and as it is over, so the pool tells a busy thread from a stalled one (startOverdue).
 let pids = null
+const moved = () => { if (pids) Atomics.add(pids, pids.length - 1, 1) }
 const wrote = (m, child) => { if (pids && m.slot != null && child && child.pid > 0) Atomics.store(pids, m.slot, child.pid) }
 // Claimed right before the start: false when the pool withdrew it first (its caller started it
 // elsewhere), so the two never both start it.
 const claim = (m) => !(pids && m.slot != null) || Atomics.compareExchange(pids, m.slot, 0, -1) === 0
-// Tests only: a cell that holds this thread (Atomics.wait) until the pool lets it go: now, or in the
-// next detached start right after its claim; and a throw after the next streamed start.
+// Tests only: a cell that holds this thread (Atomics.wait) until the pool lets it go: now, in the
+// next detached start right after its claim, or right after it wrote that start's pid; a gate each
+// detached start waits at right after its claim, until the pool lets that many through; and a throw
+// after the next streamed start.
 let stallNext = null
+let stallAfterPid = null
+let gate = null
 let faultNext = false
 // A streamed child's output streams ('<id>:<fd>'), and how much of each crossed unacked.
 const flows = new Map()
@@ -120,8 +126,9 @@ const next = () => {
   queued.delete(entry.m.id)
   if (lines.size) turn = setImmediate(next)
   const t0 = Date.now()
+  moved()
   try { start(entry.m) } catch (err) { postMessage({ op: 'fault', id: entry.m.id, error: errorOf(err) }); return }
-  finally { lastWork = { what: 'start ' + key, ms: Date.now() - t0, at: t0 } }
+  finally { moved(); lastWork = { what: 'start ' + key, ms: Date.now() - t0, at: t0 } }
   // What was written to its stdin before it started reaches it now, in order.
   for (const w of entry.stdin) handle(w)
 }
@@ -188,6 +195,8 @@ const handle = (m) => {
   } else if (m.op === 'test-stall') {
     const cell = new Int32Array(m.cell)
     if (m.where === 'next-start') stallNext = cell
+    else if (m.where === 'after-pid') stallAfterPid = cell
+    else if (m.where === 'gate') gate = cell
     else Atomics.wait(cell, 0, 0)
   } else if (m.op === 'test-fault-next') {
     faultNext = true
@@ -233,6 +242,7 @@ const start = (m) => {
     return
   }
   if (stallNext && m.op === 'spawnDetached') { const cell = stallNext; stallNext = null; Atomics.wait(cell, 0, 0) }
+  if (gate && m.op === 'spawnDetached') { let n; while ((n = Atomics.load(gate, 0)) <= 0) Atomics.wait(gate, 0, n); Atomics.sub(gate, 0, 1) }
   if (!spentWaiting(m)) { answerUnstarted(m, (m.options && m.options.killSignal) || 'SIGTERM'); return }
   if (m.op === 'execFile') {
     let child
@@ -297,6 +307,7 @@ const start = (m) => {
     }
     children.set(m.id, child)
     wrote(m, child)
+    if (stallAfterPid) { const cell = stallAfterPid; stallAfterPid = null; Atomics.wait(cell, 0, 0) }
     postMessage({ op: 'spawn', id: m.id, pid: child.pid })
     child.on('error', (err) => postMessage({ op: 'error', id: m.id, error: errorOf(err) }))
     child.on('exit', (code, signal) => { children.delete(m.id); postMessage({ op: 'exit', id: m.id, code, signal }); retireIfIdle() })

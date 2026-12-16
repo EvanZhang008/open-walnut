@@ -85,6 +85,11 @@ export const CHECK_ERROR_BACKOFF_MS = 5 * 60 * 1000;
  * the trigger's `running` flag, so the trigger would never tick again.
  */
 export const CHECK_SETTLE_GRACE_MS = 5_000;
+/**
+ * The least a check waits for its start (a start off the loop waits its turn on the pool's thread):
+ * its own timeout no longer counts that wait, so a check of 1 s does not give its start up at 6 s.
+ */
+export const CHECK_START_WAIT_MIN_MS = 30_000;
 /** The check deadline ticks this often and counts what it saw awake. */
 export const AWAKE_TICK_MS = 1_000;
 /** A tick later than this was asleep (or the process was stopped): it counts as one tick. */
@@ -1534,10 +1539,11 @@ export function runCheckProcess(
       };
       if (opts.startsWaiting) opts.startsWaiting.n++;
       // A start that never comes (a stalled pool thread) is called off and ends as not run, as late as
-      // a run of the full timeout would have settled, so the trigger ticks again.
-      stopSettleTimer = startAwakeDeadline(timeoutMs + CHECK_SETTLE_GRACE_MS, () => {
-        // Told to the pool first: a few of these in a row and it is not trusted (spawn-pool.ts
-        // POOL_OVERDUE_TO_TRIP), so the next checks start on this thread, as before the pool.
+      // a run of the full timeout would have settled (CHECK_START_WAIT_MIN_MS at least), so the
+      // trigger ticks again.
+      stopSettleTimer = startAwakeDeadline(Math.max(timeoutMs + CHECK_SETTLE_GRACE_MS, CHECK_START_WAIT_MIN_MS), () => {
+        // Told to the pool first: a few of these in a row with no progress of its thread and it is
+        // not trusted (spawn-pool.ts POOL_OVERDUE_TO_TRIP), so the next checks start on this thread.
         try { child.startOverdue?.(); } catch { /* the pool's own */ }
         killGroup();
         if (opts.signal) opts.signal.removeEventListener('abort', onAbort);

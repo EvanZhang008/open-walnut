@@ -153,12 +153,17 @@ const isObject = (v: unknown): v is Opts => !!v && typeof v === 'object' && !Arr
 export interface OffLoopPool {
   execFile(file: string, args: string[], options: Record<string, unknown>, callback?: (error: Error | null, stdout: unknown, stderr: unknown) => void): unknown
   spawn?(command: string, args: string[], options: Record<string, unknown>, start?: { line?: string }): unknown
-  spawnDetached?(command: string, args: string[], options: Record<string, unknown>, start?: { onWithdraw?: (withdraw: () => boolean) => void }): Promise<unknown>
+  spawnDetached?(command: string, args: string[], options: Record<string, unknown>, start?: { onWithdraw?: (withdraw: () => StartState) => void }): Promise<unknown>
   /** False while the pool is not trusted (spawn-pool.ts available). */
   readonly available?: boolean
-  /** A caller gave up waiting for a start (spawn-pool.ts startOverdue). */
-  startOverdue?(o?: { trip?: boolean }): void
+  /** The thread's progress now (spawn-pool.ts progress). */
+  progress?(): number | undefined
+  /** A caller gave up waiting for a start made at that progress (spawn-pool.ts startOverdue). */
+  startOverdue?(since?: number): void
 }
+
+/** What a withdraw of a detached start found (spawn-pool.ts StartState). */
+export type StartState = 'withdrawn' | 'starting' | 'answered'
 
 /** spawn's options with the opt-in; node's own spawn never sees these two through the runtime. */
 export type OffLoopSpawnOptions = cp.SpawnOptions & { offLoop?: true; offLoopLine?: string }
@@ -168,15 +173,16 @@ export type OffLoopOutcome = { pid: number } | { error: Error & { code?: unknown
 
 /**
  * A child started with `offLoop`: node's ChildProcess, its pid known from 'spawn', and its group's
- * signal. A caller that gives up waiting for its start says so (`startOverdue`: the pool is then
- * trusted less, spawn-pool.ts POOL_OVERDUE_TO_TRIP; `trip`: not at all for a while). A detached one
- * can be withdrawn (`withdrawStart`): true when the pool's thread had not begun it and never will
- * (nothing more is told; the caller may start it elsewhere), false when it may still start.
+ * signal. A caller that gives up waiting for its start says so (`startOverdue`: counted against the
+ * pool only when its thread made no progress since this call, spawn-pool.ts POOL_OVERDUE_TO_TRIP). A
+ * detached one can be withdrawn (`withdrawStart`, StartState): 'withdrawn' when the pool's thread had
+ * not begun it and never will (nothing more is told; the caller may start it elsewhere), else its
+ * start's outcome comes as usual.
  */
 export type OffLoopChild = cp.ChildProcess & {
   killGroup?: (signal?: NodeJS.Signals) => boolean
-  startOverdue?: (o?: { trip?: boolean }) => void
-  withdrawStart?: () => boolean
+  startOverdue?: () => void
+  withdrawStart?: () => StartState
 }
 
 const STARTED = Symbol('offLoopStarted')
@@ -245,7 +251,7 @@ function detachedStart(pool: OffLoopPool, command: string, args: string[], opts:
     if (!(pid > 1)) return false
     try { process.kill(group ? -pid : pid, signal); return true } catch { return false }
   }
-  let withdraw: (() => boolean) | null = null
+  let withdraw: (() => StartState) | null = null
   void (pool.spawnDetached!(command, args, { ...opts, signal: abort.signal }, { onWithdraw: (w) => { withdraw = w } }) as Promise<cp.ChildProcess & { pid: number }>).then((child) => {
     started = child
     ee.pid = child.pid
@@ -282,8 +288,9 @@ function detachedStart(pool: OffLoopPool, command: string, args: string[], opts:
     return true
   }
   ee.withdrawStart = () => {
-    const w = withdraw as (() => boolean) | null
-    return !over && !started && w !== null && w()
+    const w = withdraw as (() => StartState) | null
+    if (over || started) return 'answered'
+    return w ? w() : 'starting'
   }
   ee.kill = ((signal: NodeJS.Signals | number = 'SIGTERM') => signalIt(signal, false)) as cp.ChildProcess['kill']
   ee.killGroup = (signal: NodeJS.Signals = 'SIGTERM') => signalIt(signal, true)
@@ -314,12 +321,15 @@ export function createDaemonChildSpawn(raw: RawChildProcess, defaults: DaemonChi
     const given = isObject(rest[0]) ? rest[0] : isObject(rest[1]) ? rest[1] : undefined
     const { offLoop, offLoopLine, ...opts } = given ?? {}
     if (offLoop === true && raw.pool && raw.pool.available !== false && offLoopStdio(opts)) {
+      const pool = raw.pool
+      // The thread's progress at this call: a start given up on counts only if none came since.
+      let since: number | undefined
+      try { since = pool.progress?.() } catch { /* the pool's own */ }
       let child: cp.ChildProcess | null = null
       // A pool that cannot take it told why (POOL_START_FAILED); the start is made here, as before.
-      try { child = spawnOffLoop(raw.pool, command, args, fill(opts), typeof offLoopLine === 'string' ? offLoopLine : undefined) } catch { /* below */ }
+      try { child = spawnOffLoop(pool, command, args, fill(opts), typeof offLoopLine === 'string' ? offLoopLine : undefined) } catch { /* below */ }
       if (child) {
-        const pool = raw.pool
-        ;(child as OffLoopChild).startOverdue = (o) => { try { pool.startOverdue?.(o) } catch { /* the pool's own */ } }
+        ;(child as OffLoopChild).startOverdue = () => { try { pool.startOverdue?.(since) } catch { /* the pool's own */ } }
         return containChild(withStart(child), defaults.contain)
       }
     }

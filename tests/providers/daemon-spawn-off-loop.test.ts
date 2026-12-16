@@ -206,6 +206,24 @@ function triggerRig(childUse: { spawn: typeof cp.spawn; env: NodeJS.ProcessEnv }
   return { store, runs, due, tick: () => tick!(), stop: () => runs.stopTriggers() }
 }
 
+/**
+ * Awake deadlines (trigger-check-core.ts startAwakeDeadline) armed while `armedFast()` holds, until
+ * the returned stop, tick every few ms, each tick AWAKE_TICK_MS of awake time (Date.now runs ahead
+ * by as much), so a wait of CHECK_START_WAIT_MIN_MS runs out at once; one armed otherwise ticks as
+ * ever. `awakeMs()`: how far the clock ran ahead.
+ */
+function fastAwakeTime(armedFast: () => boolean = () => true): (() => void) & { awakeMs: () => number } {
+  let ahead = 0
+  const realNow = Date.now.bind(Date)
+  vi.spyOn(Date, 'now').mockImplementation(() => realNow() + ahead)
+  const realSetInterval = globalThis.setInterval
+  globalThis.setInterval = ((fn: (...a: unknown[]) => void, ms?: number, ...a: unknown[]) => {
+    if (ms !== triggerCheck.AWAKE_TICK_MS || !armedFast()) return realSetInterval(fn, ms, ...a)
+    return realSetInterval((...b: unknown[]) => { ahead += triggerCheck.AWAKE_TICK_MS; fn(...b) }, 10, ...a)
+  }) as typeof setInterval
+  return Object.assign(() => { globalThis.setInterval = realSetInterval }, { awakeMs: () => ahead })
+}
+
 describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start off the event loop', () => {
   it('the loop thread starts none of the checks and detached runs; a run with pipes is still its own', async () => {
     const rt = runtime()
@@ -558,19 +576,25 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
     }
   })
 
-  it('a thread that throws right after it started a child names it from the pid table, and the child ends', async () => {
+  it('a thread that throws right after it started a child names it from the pid table, and the child ends; no SIGKILL is armed here while the thread lives', async () => {
     const rt = runtime()
-    const mark = path.join(root, 'fault-after-start')
     pools[0]!.__faultNextStartForTest()
-    const child = rt.spawn('/bin/sh', ['-c', `echo $$ > ${mark}; exec sleep 600`], { stdio: ['pipe', 'pipe', 'pipe'], env: ENV, offLoop: true } as cp.SpawnOptions)
-    const heard: unknown[] = []
-    child.on('spawn', () => heard.push(['spawn', child.pid]))
-    child.on('error', (e: Error) => heard.push(['error', e.message]))
-    await eventually('the throw was told', () => heard.length >= 2, () => heard)
-    await eventually('the child wrote its pid', () => written(mark))
-    const pid = pidIn(mark)
-    expect(heard).toEqual([['spawn', pid], ['error', expect.stringMatching(/a throw after the start/)]])
-    await eventually('the child ended', () => !processRuns(pid))
+    // The thread lives on and reaps the child after its SIGTERM: a SIGKILL from this side later could hit a reused pid.
+    const timers = watchTimers(POOL_KILL_GRACE_MS)
+    try {
+      const child = rt.spawn('/bin/sh', ['-c', 'exec sleep 600'], { stdio: ['pipe', 'pipe', 'pipe'], env: ENV, offLoop: true } as cp.SpawnOptions)
+      const heard: unknown[] = []
+      child.on('spawn', () => heard.push(['spawn', child.pid]))
+      child.on('error', (e: Error) => heard.push(['error', e.message]))
+      await eventually('the throw was told', () => heard.length >= 2, () => heard)
+      // Its pid from the table (its SIGTERM may come before the child could write anything).
+      const pid = child.pid!
+      own(pid)
+      expect(pid).toBeGreaterThan(1)
+      expect(heard).toEqual([['spawn', pid], ['error', expect.stringMatching(/a throw after the start/)]])
+      expect(timers.armed(), 'SIGKILL timers armed on this side').toBe(0)
+      await eventually('the child ended', () => !processRuns(pid))
+    } finally { timers.stop() }
   })
 
   it('a pool thread that stalls: checks whose start never comes trip it, are told once as a machine fault, and run on this thread', async () => {
@@ -579,9 +603,12 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
     const logs: Array<[string, string, Record<string, unknown>?]> = []
     const rig = triggerRig({ spawn: rt.spawn, env: ENV }, logs)
     const release = pool.__stallWorkerForTest()
+    // A start is waited for CHECK_START_WAIT_MIN_MS of awake time at least: those waits (armed while
+    // the pool is trusted) run on a fast clock; a check on this thread after the trip runs on the real one.
+    const slow = fastAwakeTime(() => pool.available)
     try {
-      // A deadline of 1 s each: a start that has not come after it plus CHECK_SETTLE_GRACE_MS is given up on.
-      const entries = Array.from({ length: 6 }, (_, i) => rig.due(`stall-${i}`, `echo '{"fire":false}'`, 1, 6 - i))
+      // Its start is given up on after its timeout plus CHECK_SETTLE_GRACE_MS.
+      const entries = Array.from({ length: 6 }, (_, i) => rig.due(`stall-${i}`, `echo '{"fire":false}'`, 30, 6 - i))
       rig.tick()
       await eventually('every check ran', () => { rig.tick(); return entries.every((e) => e.state.lastCheck) }, () => entries.filter((e) => !e.state.lastCheck).length)
       expect(pool.available).toBe(false)
@@ -591,7 +618,21 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
       const told = logs.filter(([level, msg]) => level === 'warn' && /spawn pool's thread does not answer/.test(msg))
       expect(told).toHaveLength(1)
       expect(told[0]![2]).toMatchObject({ checks: TRIGGER_CHECK_OVERDUE_TO_REPORT, forMs: expect.any(Number), startWaitMs: expect.any(Number) })
-    } finally { release(); rig.stop() }
+    } finally { slow(); release(); rig.stop() }
+  })
+
+  it('a check of a short timeout waits CHECK_START_WAIT_MIN_MS for its start, not its timeout plus the grace', async () => {
+    const pool = makePool()
+    const rt = runtime(pool)
+    const release = pool.__stallWorkerForTest()
+    const slow = fastAwakeTime()
+    try {
+      const run = runCheckProcess(check('echo ok', { timeoutSeconds: 1 }), '', { childProcess: { spawn: rt.spawn, env: ENV } })
+      const result = await run
+      expect(result).toMatchObject({ notRun: true, startOverdue: true })
+      // Its timeout plus the grace would be 6 s; the floor holds it about CHECK_START_WAIT_MIN_MS.
+      expect(slow.awakeMs(), 'awake time its start was waited for').toBeGreaterThan(1_000 + triggerCheck.CHECK_SETTLE_GRACE_MS)
+    } finally { slow(); release() }
   })
 
   describe('a detached start', () => {
@@ -690,39 +731,112 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
       expect(fs.readFileSync(runs, 'utf8').trim().split('\n')).toHaveLength(1)
     })
 
-    it('a detached run whose start the stalled pool thread may be making fails as stalled, trips the pool, and a late start is ended', async () => {
+    it('a detached run whose start the pool thread is making at the deadline waits for it: no trip, no failure, and it runs once', async () => {
       const pool = makePool()
       const rt2 = runtime(pool)
-      const stateDir = path.join(root, 'state-stall-fail')
-      let wrapper: OffLoopChild | null = null
-      const c = hostExec(rt2, stateDir, {
-        offLoopStartMs: 200,
-        spawn: (cmd, args, opts) => {
-          const child = rt2.spawn(cmd, args, opts)
-          if (cmd === '/bin/sh' && (opts as { offLoop?: boolean }).offLoop) wrapper = child as OffLoopChild
-          return child
-        },
-      })
+      const stateDir = path.join(root, 'state-stall-starting')
+      const runs = path.join(root, 'stall-starting-runs')
+      const warns: Array<[string, Record<string, unknown>?]> = []
+      const DEADLINE_MS = 237
+      const c = hostExec(rt2, stateDir, { offLoopStartMs: DEADLINE_MS, warn: (m, f) => warns.push([m, f]) })
       // The thread holds right after it claimed the next start: it is making it.
       const release = pool.__stallWorkerForTest('next-start')
+      const deadline = watchTimers(DEADLINE_MS)
       let released = false
       try {
-        await c.run({ jobId: 'hx-offloop-stalled', command: 'sleep 600', cwd: home, detach: true, endGroup: true })
-        await eventually('the run ended', async () => !(await c.read({ jobId: 'hx-offloop-stalled' })).running)
-        expect(await c.read({ jobId: 'hx-offloop-stalled' })).toMatchObject({ running: false, exitCode: null })
-        expect(auditOf(stateDir, 'hx-offloop-stalled')).toEqual(['start', 'end'])
-        expect(linesOf(stateDir, 'hx-offloop-stalled').at(-1)?.error).toMatch(/stalled/)
-        expect(pool.available).toBe(false)
-        expect(reports.map((r) => r.code)).toContain('POOL_STALLED')
-        // Let go, the thread makes the start after all: it is ended at once, with its group.
-        const late = new Promise<void>((resolve) => wrapper!.once('spawn', () => resolve()))
+        const run = c.run({ jobId: 'hx-offloop-starting', command: `echo $$ >> ${runs}`, cwd: home, detach: true, endGroup: true })
+        await eventually('its start deadline ran out', () => deadline.fired() > 0)
+        expect(reports.map((r) => r.code)).toEqual([])
+        expect(pool.available).toBe(true)
+        expect(auditOf(stateDir, 'hx-offloop-starting')).toEqual(['start'])
         release()
         released = true
-        await late
-        const pid = wrapper!.pid!
-        own(pid)
-        await eventually('the late start ended', () => !processRuns(pid))
+        await run
+        await eventually('the run ended', async () => !(await c.read({ jobId: 'hx-offloop-starting' })).running)
+        expect(await c.read({ jobId: 'hx-offloop-starting' })).toMatchObject({ exitCode: 0 })
+        expect(auditOf(stateDir, 'hx-offloop-starting').filter((e) => e !== 'listed')).toEqual(['start', 'spawned', 'end'])
+        expect(fs.readFileSync(runs, 'utf8').trim().split('\n')).toHaveLength(1)
+        expect(pool.available).toBe(true)
+        expect(reports.map((r) => r.code)).toEqual([])
+        expect(warns).toEqual([[expect.stringMatching(/came late/), expect.objectContaining({ jobId: 'hx-offloop-starting', waitedMs: expect.any(Number), pid: expect.any(Number) })]])
+      } finally { deadline.stop(); if (!released) release(); c.close() }
+    })
+
+    it('a detached run whose pid the pool thread wrote by the deadline, its message not read yet, is recorded as started: no failure, no signal', async () => {
+      const pool = makePool()
+      const rt2 = runtime(pool)
+      const stateDir = path.join(root, 'state-stall-pid')
+      const runs = path.join(root, 'stall-pid-runs')
+      const DEADLINE_MS = 239
+      const c = hostExec(rt2, stateDir, { offLoopStartMs: DEADLINE_MS })
+      // The thread holds right after it wrote the next start's pid, before its 'spawn' message.
+      const release = pool.__stallWorkerForTest('after-pid')
+      const signals: unknown[][] = []
+      const kill = process.kill.bind(process)
+      vi.spyOn(process, 'kill').mockImplementation(((pid: number, signal?: string | number) => {
+        if (signal !== 0 && signal !== undefined) signals.push([pid, signal])
+        return kill(pid, signal)
+      }) as typeof process.kill)
+      let released = false
+      try {
+        const run = c.run({ jobId: 'hx-offloop-pid', command: `echo $$ >> ${runs}`, cwd: home, detach: true, endGroup: true })
+        // Recorded with its pid while the thread still holds its message: read from its cell at the deadline.
+        await eventually('its start was recorded', () => linesOf(stateDir, 'hx-offloop-pid').some((l) => l.event === 'spawned' || l.event === 'end'), () => auditOf(stateDir, 'hx-offloop-pid'))
+        expect(auditOf(stateDir, 'hx-offloop-pid').filter((e) => e !== 'listed').slice(0, 2)).toEqual(['start', 'spawned'])
+        const pid = linesOf(stateDir, 'hx-offloop-pid').find((l) => l.event === 'spawned')!.pid!
+        own(pid, true)
+        release()
+        released = true
+        await run
+        await eventually('the run ended', async () => !(await c.read({ jobId: 'hx-offloop-pid' })).running)
+        expect(await c.read({ jobId: 'hx-offloop-pid' })).toMatchObject({ exitCode: 0 })
+        expect(auditOf(stateDir, 'hx-offloop-pid').filter((e) => e !== 'listed')).toEqual(['start', 'spawned', 'end'])
+        expect(fs.readFileSync(runs, 'utf8').trim().split('\n')).toHaveLength(1)
+        // No signal from this side reached it or its group (a late SIGKILL would go out on its 'spawn').
+        expect(signals.filter(([p]) => p === pid || p === -pid)).toEqual([])
+        expect(pool.available).toBe(true)
+        expect(reports.map((r) => r.code)).toEqual([])
       } finally { if (!released) release(); c.close() }
+    })
+
+    it('20 detached runs on a slow thread that makes progress: none trips the pool or fails, and each starts once', async () => {
+      const pool = makePool()
+      const rt2 = runtime(pool)
+      const stateDir = path.join(root, 'state-slow-thread')
+      const marks = fs.mkdtempSync(path.join(root, 'slow-thread-'))
+      const N = 20
+      // Long enough for the thread to make one start after the last call (its progress), short of the test.
+      const DEADLINE_MS = 3_001
+      let calls = 0
+      const c = hostExec(rt2, stateDir, {
+        offLoopStartMs: DEADLINE_MS,
+        spawn: (cmd, args, opts) => { if ((opts as { offLoop?: boolean }).offLoop) calls++; return rt2.spawn(cmd, args, opts) },
+      })
+      // Every detached start waits at a gate right after its claim: the thread goes one start per step of the test.
+      const step = pool.__stallWorkerForTest('gate')
+      const deadline = watchTimers(DEADLINE_MS)
+      let opened = false
+      try {
+        const ids = Array.from({ length: N }, (_, i) => `hx-offloop-slow-${i}`)
+        const started = ids.map((jobId, i) => c.run({ jobId, command: `echo $$ >> ${marks}/${i}`, cwd: home, detach: true, endGroup: true }))
+        await eventually('every run called its start', () => calls === N, () => calls)
+        // One start through after the last call: the thread made progress since each of them.
+        step(1)
+        await eventually('the deadlines ran out', () => deadline.fired() >= N - 1, () => deadline.fired())
+        expect(pool.available).toBe(true)
+        expect(reports.map((r) => r.code)).toEqual([])
+        step()
+        opened = true
+        await Promise.all(started)
+        for (const jobId of ids) await eventually(`${jobId} ended`, async () => !(await c.read({ jobId })).running)
+        for (const [i, jobId] of ids.entries()) {
+          expect(await c.read({ jobId }), jobId).toMatchObject({ exitCode: 0 })
+          expect(auditOf(stateDir, jobId).filter((e) => e !== 'listed'), jobId).toEqual(['start', 'spawned', 'end'])
+          expect(fs.readFileSync(path.join(marks, String(i)), 'utf8').trim().split('\n'), jobId).toHaveLength(1)
+        }
+        expect(pool.available).toBe(true)
+        expect(reports.map((r) => r.code)).toEqual([])
+      } finally { deadline.stop(); if (!opened) step(); c.close() }
     })
 
     it('a run with pipes runs on past a close of the pool, and ends by itself', async () => {

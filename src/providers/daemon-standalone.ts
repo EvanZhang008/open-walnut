@@ -6745,6 +6745,7 @@ const hostExec = createHostExec({
   // wait_for's matcher: this program again (the stable copy once the shim made one), as --wait-matcher.
   matcher: () => ({ command: walnutCliArgv[0]!, args: [...walnutCliArgv.slice(1), '--wait-matcher'] }),
   childProcess: childUse,
+  warn: (message, fields) => logMsg('warn', message, fields),
 })
 // Which kinds of listed detached work this service adopts, for the launcher (detached-registry.ts
 // `adopts`); any other kind is ended now.
