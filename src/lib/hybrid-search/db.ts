@@ -310,6 +310,10 @@ const SPARE_MODEL_META = 'vec_spare_model';
 
 
 export function openSearchDb(options: OpenOptions): OpenResult {
+  // Without its version an open reads the stored one as changed and drops the full-text table to
+  // re-tokenize, which only createSearchIndex does: a notes move opened it so (unify/refs.ts, through a
+  // cast) and left the index with no full text (2026-12-16).
+  if (!Number.isInteger(options.tokenizerVersion)) throw new TypeError(`openSearchDb: tokenizerVersion must be an integer, got ${String(options.tokenizerVersion)}`);
   // SQLite won't create parent directories, and its CANTOPEN error names no
   // path — ensure the directory instead of surfacing that riddle.
   if (options.dbPath !== ':memory:') {
@@ -372,18 +376,28 @@ function openedSearchDb(db: SearchDb, options: OpenOptions): OpenResult {
     // The doc table itself changed — stored rows can't be trusted as source.
     wipeIndex(db);
     needsRebuild = true;
-  } else if (hasDocs && (storedTokenizer !== wantTokenizer || storedFts !== wantFts)) {
+  } else if (hasDocs && (
+    storedTokenizer !== wantTokenizer || storedFts !== wantFts
+    // Docs and not one full-text row, under the stamps of this version: what an open that dropped
+    // the table and never re-tokenized left (unify/refs.ts before 2026-12-16), until a write added a
+    // row. Two one-row reads, not a count of either table, so a table with some rows is not seen.
+    || (hasAnyDoc(db) && !db.prepare(`SELECT rowid FROM doc_fts LIMIT 1`).get())
+  )) {
     // Tokenization/FTS layout changed but doc rows are intact: drop only the
     // FTS layer and let the caller re-tokenize from doc (seconds, not a full
-    // source re-read).
+    // source re-read). The first write unsets the FTS stamp, so a re-tokenize cut short (a stop,
+    // the lock, an open that never re-tokenizes) is taken again by the next open as a version
+    // change, even when a write added a row meanwhile (review of 2026-12-17). Refused for another
+    // connection's lock, the open throws at once, before the re-tokenize's batches (writer.ts) wait.
+    deleteMeta(db, 'fts_version');
     db.exec(`DROP TABLE IF EXISTS doc_fts;`);
     db.exec(FTS_DDL);
     needsReindex = true;
   }
   setMeta(db, 'schema_version', wantSchema);
   // With a re-tokenize to do, the versions are stamped once it is done (stampFtsVersions): one that
-  // stops halfway (the lock, a crash) leaves the old stamps, and the next open drops and re-tokenizes
-  // again, where a stamp written first left the full-text layer short for good.
+  // stops halfway (the lock, a crash) leaves fts_version unset, and the next open drops and
+  // re-tokenizes again, where a stamp written first left the full-text layer short for good.
   if (!needsReindex) stampFtsVersions(db, options.tokenizerVersion);
 
   let vectorsWiped = false;

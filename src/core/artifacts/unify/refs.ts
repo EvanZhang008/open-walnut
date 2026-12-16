@@ -32,7 +32,11 @@ async function rewriteSearch(move: RefMove): Promise<number> {
   const { isSqliteBusy } = await import('../../../lib/sqlite.js');
   const { searchV2IndexPath } = await import('../../search/wiring.js');
   const { openSearchDb } = await import('../../../lib/hybrid-search/db.js');
-  const opened = openSearchDb({ dbPath: searchV2IndexPath() } as Parameters<typeof openSearchDb>[0]);
+  const { TOKENIZER_VERSION } = await import('../../../lib/hybrid-search/tokenizer.js');
+  // With the version the index is written in: an open that names none reads the stored one as
+  // changed and drops the full-text table (2026-12-16: every note, task and session then missing
+  // from keyword search until a rebuild, since the next open finds the stamps unchanged).
+  const opened = openSearchDb({ dbPath: searchV2IndexPath(), tokenizerVersion: TOKENIZER_VERSION });
   type Stmt = { run(...a: unknown[]): { changes: number }; all(...a: unknown[]): Array<{ id: number; ref: string }> };
   const db = opened.db as unknown as { prepare(sql: string): Stmt; transaction(fn: () => void): () => void; close(): void };
   try {
