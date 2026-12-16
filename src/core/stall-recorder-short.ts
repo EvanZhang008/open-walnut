@@ -31,6 +31,10 @@ export interface ShortHoldLimits {
   sliceMaxPerHour: number;
   sliceMaxBytesPerHour: number;
   sliceMaxFileBytes: number;
+  /** Records an hour of gaps that read starved, where one is kept (macOS): a cap of their own. */
+  starvedRecordsMaxPerHour: number;
+  /** The system whose rules judge a gap (process.platform; a test names one). */
+  platform: NodeJS.Platform;
 }
 
 /** A gap the checkpoint timer saw (two of its runs far apart): a hold too short for a whole window, when judgeGap says it was one. */
@@ -47,7 +51,7 @@ export interface ShortHold {
   startedAt: number;
   suspectSection: string | null;
   closedSections: string[];
-  /** The whole process's page faults and involuntary switches in the gap; null where they could not be read. */
+  /** The whole process's page faults and context switches in the gap; null where they could not be read. */
   counts: GapCounts | null;
   /** The machine's one minute load when the gap was noted. */
   load1: number;
@@ -71,26 +75,39 @@ export interface HoldWindow {
  * When a gap the thread neither ran in nor was sampled in still keeps a record (`faults`), and when
  * it is counted as starved instead of stopped. The counts are the whole process's (every thread's).
  *
- * Starting values, set on 2026-12-16 from what could be measured without the Mac; every record
- * now carries the counts, so they are set again from a day of its own records:
+ * Starting values, set on 2026-12-16 from what could be measured without the Mac. Every record
+ * carries the counts, and the hourly stats line the largest counts among the gaps that kept none
+ * (takeNotHeld), so they are set again from a day of the Mac's own lines:
  *  - A process that was stopped (7 gaps of 456 to 499 ms, a Linux host at load 165): 0 to 2 minor
  *    faults, no major one, no involuntary switch. An idle one, per 100 ms: 0 to 7 minor faults nine
  *    times in ten (350 at most, once in 388), no major one, 0 to 17 involuntary switches.
  *  - The Mac, 2026-12-15, two quiet SQLite calls of 344 and 355 ms with 2 and 13 ms of CPU: 6 and
- *    16 minor faults, no major one, 114 and 128 involuntary switches.
- *  - Code that allocates takes minor faults as it runs: 24 to 65 per ms of the thread's CPU on the
- *    Mac (16 KB pages, five CPU-bound calls), up to 436 on the Linux host (4 KB pages). So the
- *    faults the thread's own CPU explains (FAULTS_PER_CPU_MS each ms) are taken off first: a stop
- *    that follows 50 ms of busy code is still a stop.
+ *    16 minor faults, no major one, 114 and 128 involuntary switches, one voluntary each.
+ *  - Code that allocates takes minor faults as it runs: 23 to 65 per ms of the thread's CPU on the
+ *    Mac (16 KB pages; five CPU-bound calls of 2026-12-15, read from its slow call lines), up to
+ *    436 on the Linux host (4 KB pages). So the faults the thread's own CPU explains are taken off
+ *    first, at the system's own rate (faultsPerCpuMs): a stop that follows 50 ms of busy code is
+ *    still a stop, and on the Mac a wait for memory with a few ms of CPU is not excused eight
+ *    times over by Linux's rate.
  *  - What this cannot tell: another thread that allocates while the loop is stopped or starved
  *    (a worker: up to 45,510 minor faults in 100 ms here) reads as `faults`; and a wait for a few
- *    slow page-ins (a swap file under pressure) stays under the floor and reads as `starved` or
- *    `stopped`. The record's own numbers (faults, switches, load, memory pressure) say more.
+ *    slow pages back from the compressor or the swap file stays under the floor. On macOS that
+ *    wait adds involuntary switches (every wait inside the kernel is one there), so it reads as
+ *    `starved`: the three counts cannot tell it from a thread other processes kept off the CPU.
+ *    So on macOS a starved gap keeps a record too (KERNEL_WAIT_REASON), under a cap of its own.
  */
 export const UNSAMPLED_MAJOR_FAULTS_MIN = 4;
 export const UNSAMPLED_MINOR_FAULTS_MIN = 256;
+/** Minor faults a ms of the thread's CPU explains: above the highest rate seen (65 on the Mac, 436 on Linux). */
+export const FAULTS_PER_CPU_MS_DARWIN = 80;
 export const FAULTS_PER_CPU_MS = 512;
 export const STARVED_SWITCHES_MIN = 20;
+/** The reason on the record of a gap that read starved on macOS: a wait inside the kernel, or other processes had the CPU. */
+export const KERNEL_WAIT_REASON = 'unsampled-kernel-wait-or-starved';
+
+export function faultsPerCpuMs(platform: NodeJS.Platform): number {
+  return platform === 'darwin' ? FAULTS_PER_CPU_MS_DARWIN : FAULTS_PER_CPU_MS;
+}
 
 /**
  * What a gap of the timer was:
@@ -101,18 +118,19 @@ export const STARVED_SWITCHES_MIN = 20;
  *    loop may have waited for its own memory with no JavaScript on the stack, where the sampler
  *    takes nothing (bun samples only a thread that is in the VM). Kept as a record with no slice.
  *  - `starved`: neither, few faults, and the process's threads were switched out often: other
- *    processes had the CPU (on macOS the count holds waits inside the kernel too). Counted.
+ *    processes had the CPU. Counted; on macOS, where the count holds the waits inside the kernel
+ *    too, it also keeps a record with no slice (sliceOne).
  *  - `stopped`: none of that. The process was stopped, or the machine slept on a clock that runs
  *    through it. Counted.
  */
 export type GapKind = 'held' | 'faults' | 'starved' | 'stopped';
 
-export function judgeGap(h: Pick<ShortHold, 'gapMs' | 'cpuMs' | 'counts'>, sampledMs: number): GapKind {
+export function judgeGap(h: Pick<ShortHold, 'gapMs' | 'cpuMs' | 'counts'>, sampledMs: number, platform: NodeJS.Platform = process.platform): GapKind {
   const least = h.gapMs - CHECKPOINT_PERIOD_MS;
   if (h.cpuMs >= least / 2 || sampledMs >= least / 2) return 'held';
   const c = h.counts;
   if (!c) return 'stopped';
-  const unexplained = c.minorFaults - Math.max(0, h.cpuMs) * FAULTS_PER_CPU_MS;
+  const unexplained = c.minorFaults - Math.max(0, h.cpuMs) * faultsPerCpuMs(platform);
   if (c.majorFaults >= UNSAMPLED_MAJOR_FAULTS_MIN || unexplained >= UNSAMPLED_MINOR_FAULTS_MIN) return 'faults';
   return c.involuntary >= STARVED_SWITCHES_MIN ? 'starved' : 'stopped';
 }
@@ -120,11 +138,47 @@ export function judgeGap(h: Pick<ShortHold, 'gapMs' | 'cpuMs' | 'counts'>, sampl
 /**
  * The timer's gaps (`noted`) and what became of them: a record (`records`, `written` with a slice
  * file), a hold past the hourly cap (`capped`) or past its window's limit (`unfiled`), no hold
- * (`slept`, `starved`, `unseen`). cutMs is the time one gap's turn took on the loop.
+ * (`slept`, `starved`, `unseen`; `starvedRecords` of the starved ones kept a record, on macOS).
+ * cutMs is the time one gap's turn took on the loop.
  */
-export const sliceStats = { noted: 0, records: 0, written: 0, capped: 0, slept: 0, starved: 0, unseen: 0, unfiled: 0, errors: 0, cutMsMax: 0, cutMsSum: 0, cuts: 0 };
+export const sliceStats = { noted: 0, records: 0, written: 0, capped: 0, slept: 0, starved: 0, starvedRecords: 0, unseen: 0, unfiled: 0, errors: 0, cutMsMax: 0, cutMsSum: 0, cuts: 0 };
 const SLICE_STATS_ZERO = { ...sliceStats };
 let slicesThisHour: Array<{ at: number; bytes: number }> = [];
+/** When each record of a starved gap was written, this hour. */
+let starvedRecordsThisHour: number[] = [];
+
+/**
+ * The gaps judged no hold since the last hourly stats line, per kind: how many, and the largest
+ * gap and counts among them. Most of them keep nothing else, so this is what says how close the
+ * floors of judgeGap came to what they dropped.
+ */
+export interface NotHeldStats { n: number; gapMsMax: number; majorFaultsMax: number; minorFaultsMax: number; involuntaryMax: number; voluntaryMax: number }
+const noneNotHeld = (): NotHeldStats => ({ n: 0, gapMsMax: 0, majorFaultsMax: 0, minorFaultsMax: 0, involuntaryMax: 0, voluntaryMax: 0 });
+let notHeld = { starved: noneNotHeld(), unseen: noneNotHeld() };
+
+function noteNotHeld(kind: 'starved' | 'unseen', h: ShortHold): void {
+  const s = notHeld[kind];
+  s.n += 1;
+  s.gapMsMax = Math.max(s.gapMsMax, Math.round(h.gapMs));
+  if (!h.counts) return;
+  s.majorFaultsMax = Math.max(s.majorFaultsMax, h.counts.majorFaults);
+  s.minorFaultsMax = Math.max(s.minorFaultsMax, h.counts.minorFaults);
+  s.involuntaryMax = Math.max(s.involuntaryMax, h.counts.involuntary);
+  s.voluntaryMax = Math.max(s.voluntaryMax, h.counts.voluntary);
+}
+
+/** The gaps judged no hold since the last call, for the hourly stats line; a new count begins. Null when there were none. */
+export function takeNotHeld(): { starved: NotHeldStats; unseen: NotHeldStats } | null {
+  const taken = notHeld;
+  if (taken.starved.n + taken.unseen.n === 0) return null;
+  notHeld = { starved: noneNotHeld(), unseen: noneNotHeld() };
+  return taken;
+}
+
+/** The same, left in place (tests). */
+export function peekNotHeld(): { starved: NotHeldStats; unseen: NotHeldStats } {
+  return { starved: { ...notHeld.starved }, unseen: { ...notHeld.unseen } };
+}
 /** The holds past the hourly cap since the last line that counted them. */
 const capped = { count: 0, longestGapMs: 0 };
 let capTimer: ReturnType<typeof setTimeout> | null = null;
@@ -139,6 +193,8 @@ function stamp(d: Date): string {
 export function resetShortHolds(): void {
   if (capTimer) { clearTimeout(capTimer); capTimer = null; }
   slicesThisHour = [];
+  starvedRecordsThisHour = [];
+  notHeld = { starved: noneNotHeld(), unseen: noneNotHeld() };
   capped.count = 0;
   capped.longestGapMs = 0;
   Object.assign(sliceStats, SLICE_STATS_ZERO);
@@ -151,10 +207,50 @@ function noteCutMs(since: number): void {
   if (ms > sliceStats.cutMsMax) sliceStats.cutMsMax = ms;
 }
 
+/** Whether one more record of a starved gap fits this hour (and takes its place when it does). */
+function starvedRecordFits(opts: ShortHoldLimits): boolean {
+  const now = Date.now();
+  starvedRecordsThisHour = starvedRecordsThisHour.filter((at) => now - at < 3_600_000);
+  if (starvedRecordsThisHour.length >= opts.starvedRecordsMaxPerHour) return false;
+  starvedRecordsThisHour.push(now);
+  return true;
+}
+
+/** The flight record of one gap: a hold with what its slice says, or a gap that keeps a record with no slice (`reason`). */
+function logRecord(
+  h: ShortHold, win: HoldWindow, sampledMs: number,
+  d: { slice?: ReturnType<typeof cutSlice>; profileHold?: ProfileHold | null; file?: string | null; reason?: string } = {},
+): void {
+  log.web.warn(SHORT_HOLD_RECORD_MESSAGE, {
+    holdId: h.id,
+    gapMs: Math.round(h.gapMs),
+    // The hold lasted between the gap less the timer's period and the gap.
+    holdMinMs: Math.round(h.gapMs - CHECKPOINT_PERIOD_MS),
+    threadCpuMs: Math.round(h.cpuMs),
+    sampledMs,
+    // The whole process's counts in the gap (what each means: GapCounts), and the machine's load.
+    ...(h.counts ? {
+      majorFaults: h.counts.majorFaults, minorFaults: h.counts.minorFaults,
+      involuntarySwitches: h.counts.involuntary, voluntarySwitches: h.counts.voluntary,
+    } : {}),
+    load1: h.load1,
+    holdStart: new Date(h.startedAt).toISOString(),
+    suspectSection: h.suspectSection,
+    ...(h.closedSections.length > 0 ? { closedSections: h.closedSections } : {}),
+    ...(d.profileHold ? { profileHold: d.profileHold } : {}),
+    stacks: d.slice?.stacks ?? [],
+    slice: d.file ?? null,
+    profile: win.wholeFile,
+    ...(d.reason ? { reason: d.reason } : {}),
+    memoryPressure: memoryPressureSnapshot(),
+  });
+}
+
 /**
  * One gap of the timer, in one turn of the loop. It is judged first, before any cap (judgeGap):
- * what was no hold is counted as that and nothing else. A hold then gets its slice (cut and
- * serialized here), the file (written off the loop) and its flight record, under the hourly cap.
+ * what was no hold is counted as that (and, starved on macOS, keeps a record with no slice under
+ * a cap of its own). A hold then gets its slice (cut and serialized here), the file (written off
+ * the loop) and its flight record, under the hourly cap.
  * `full`: the gap's window already kept as many holds as one window may, so a hold is only counted.
  * Resolves true when the gap was a hold, whatever became of it.
  */
@@ -167,8 +263,20 @@ export async function sliceOne(opts: ShortHoldLimits, h: ShortHold, win: HoldWin
   // a window of any size has (no cut, no index of its nodes).
   const sampled = (): number => { const s = win.samples(); return s ? sampledIn(s, fromUs, toUs, opts.intervalUs).sampledMs : 0; };
   let sampledMs: number | null = h.cpuMs < least / 2 ? sampled() : null;
-  const kind = judgeGap(h, sampledMs ?? 0);
-  if (kind === 'starved' || kind === 'stopped') { sliceStats[kind === 'starved' ? 'starved' : 'unseen'] += 1; noteCutMs(t0); return false; }
+  const kind = judgeGap(h, sampledMs ?? 0, opts.platform);
+  if (kind === 'starved' || kind === 'stopped') {
+    const as = kind === 'starved' ? 'starved' : 'unseen';
+    sliceStats[as] += 1;
+    noteNotHeld(as, h);
+    // On macOS the switches of a starved gap may be waits inside the kernel (a page on its way
+    // back from the compressor or the swap file): the counts cannot say which, so it keeps a record.
+    if (kind === 'starved' && opts.platform === 'darwin' && starvedRecordFits(opts)) {
+      sliceStats.starvedRecords += 1;
+      logRecord(h, win, sampledMs ?? 0, { reason: KERNEL_WAIT_REASON });
+    }
+    noteCutMs(t0);
+    return false;
+  }
   if (full) { sliceStats.unfiled += 1; noteCutMs(t0); return true; }
   const now = Date.now();
   slicesThisHour = slicesThisHour.filter((s) => now - s.at < 3_600_000);
@@ -223,26 +331,7 @@ export async function sliceOne(opts: ShortHoldLimits, h: ShortHold, win: HoldWin
     }
   }
   sliceStats.records += 1;
-  log.web.warn(SHORT_HOLD_RECORD_MESSAGE, {
-    holdId: h.id,
-    gapMs: Math.round(h.gapMs),
-    // The hold lasted between the gap less the timer's period and the gap.
-    holdMinMs: Math.round(least),
-    threadCpuMs: Math.round(h.cpuMs),
-    sampledMs,
-    // The whole process's counts in the gap (what each means: GapCounts), and the machine's load.
-    ...(h.counts ? { majorFaults: h.counts.majorFaults, minorFaults: h.counts.minorFaults, involuntarySwitches: h.counts.involuntary } : {}),
-    load1: h.load1,
-    holdStart: new Date(h.startedAt).toISOString(),
-    suspectSection: h.suspectSection,
-    ...(h.closedSections.length > 0 ? { closedSections: h.closedSections } : {}),
-    ...(profileHold ? { profileHold } : {}),
-    stacks: slice?.stacks ?? [],
-    slice: file,
-    profile: win.wholeFile,
-    ...(reason ? { reason } : {}),
-    memoryPressure: memoryPressureSnapshot(),
-  });
+  logRecord(h, win, sampledMs, { slice, profileHold, file, reason });
   if (file) await pruneSlices(opts);
   return true;
 }

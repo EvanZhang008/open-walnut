@@ -56,8 +56,11 @@ Claude Code CLI: `docs/reference/logs-and-debugging.md`.
   100 ms checkpoint timer (two runs 250 ms or more apart), never by the probe. Each gap is judged
   before anything is kept (`judgeGap`): a gap the machine slept through, a stopped process and a
   starved one are only counted, and one with nothing sampled but many page faults keeps a record
-  with no slice (`reason: unsampled-faults`). Every record carries the gap's page faults,
-  involuntary switches and the load. A slice holds only function names, file locations and sample
+  with no slice (`reason: unsampled-faults`). On macOS a starved gap keeps one too, 10 an hour at
+  most (`unsampled-kernel-wait-or-starved`): a wait in the kernel for a page reads the same there.
+  Every record carries the gap's page faults, both kinds of context switches and the load, and
+  the stats line (hourly, and at the recorder's stop) the largest of those among the gaps that
+  kept nothing (`shortGapsNotHeld`). A slice holds only function names, file locations and sample
   times. Its limits are its own: 200 files, 16 MB, 3 days, 30 records or 2 MB an hour, then one
   counting line. The cut runs on the loop, one gap per turn; the file is written with async fs.
   The record and the counting line are in `STALL_LOG_LINES` (`src/core/health-monitor/alarms.ts`):

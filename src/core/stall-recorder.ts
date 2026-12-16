@@ -55,9 +55,10 @@
  *     sampled in (a stopped process, one other processes kept off the CPU), is
  *     no hold and leaves nothing, unless the process took many page faults in
  *     it: that one keeps a record with no slice (stall-recorder-short.ts
- *     judgeGap). Slices have limits of their own (files, bytes, age, and a count
- *     and bytes per hour; past the hourly cap the holds are only counted, in
- *     one line).
+ *     judgeGap). On macOS a gap that reads starved keeps one too, a few an
+ *     hour: there its switches may be waits inside the kernel for a page.
+ *     Slices have limits of their own (files, bytes, age, and a count and bytes
+ *     per hour; past the hourly cap the holds are only counted, in one line).
  *
  * Rotation is make-before-break: the next window is a NEW titled profile
  * started before the old one ends, so V8's profiler stays alive across
@@ -98,7 +99,7 @@ import { refreshVmBaseline, resetSystemContext, sampleMemContext } from './stall
 import { pruneStallDir, writeWhole } from './stall-recorder-retention.js';
 import { connectInspectorDriver, stallViews, type CpuProfile, type ProfilerDriver } from './stall-recorder-profiler.js';
 import { indexProfile, indexSamples, SLICE_WINDOW_MAX_NODES, type ProfileIndex, type SampleIndex } from './stall-recorder-slice.js';
-import { pruneSlices, resetShortHolds, sliceOne, sliceStats, tellCapped, type HoldWindow, type ShortHold } from './stall-recorder-short.js';
+import { peekNotHeld, pruneSlices, resetShortHolds, sliceOne, sliceStats, takeNotHeld, tellCapped, type HoldWindow, type ShortHold } from './stall-recorder-short.js';
 import { onMemoryBurst, processMemoryMb } from './observability/memory-ledger.js';
 import { BURST_KEEP_EVERY_MS, BURST_PROFILE_MIN_MB, profileTopFrames } from './stall-recorder-burst.js';
 import { takeTopSample, wantsTopSample, type TopPending } from './stall-recorder-top.js';
@@ -156,6 +157,13 @@ export interface StallRecorderOptions {
   sliceMaxBytesPerHour?: number;
   /** A slice larger than this is not written (its flight record still carries the stacks). */
   sliceMaxFileBytes?: number;
+  /**
+   * A gap that reads starved keeps a record with no slice on macOS, where its switches may be waits
+   * inside the kernel (stall-recorder-short.ts): at most this many an hour, apart from sliceMaxPerHour.
+   */
+  starvedRecordsMaxPerHour?: number;
+  /** The system whose rules judge a gap (tests name one; else this process's). */
+  platform?: NodeJS.Platform;
   /** Tests: false starts no checkpoint timer, so the only runs of it are the ones a test makes by hand. */
   checkpointTimer?: boolean;
   /** Start even where the defaults say off (tests). */
@@ -718,6 +726,8 @@ export async function startStallRecorder(options: StallRecorderOptions = {}): Pr
     sliceMaxPerHour: options.sliceMaxPerHour ?? 30,
     sliceMaxBytesPerHour: options.sliceMaxBytesPerHour ?? 2 * 1048576,
     sliceMaxFileBytes: options.sliceMaxFileBytes ?? 256 * 1024,
+    starvedRecordsMaxPerHour: options.starvedRecordsMaxPerHour ?? 10,
+    platform: options.platform ?? process.platform,
     checkpointTimer: options.checkpointTimer ?? true,
   };
   running = true;
@@ -752,30 +762,42 @@ export async function startStallRecorder(options: StallRecorderOptions = {}): Pr
       }
     }
   }
-  statsTimer = setInterval(() => {
-    if (stats.rotations === 0) return;
-    log.web.info('stall recorder stats', {
-      rotations: stats.rotations,
-      rotateMsAvg: Math.round((stats.rotateMsSum / stats.rotations) * 10) / 10,
-      rotateMsMax: Math.round(stats.rotateMsMax * 10) / 10,
-      kept: stats.kept, skippedRate: stats.skippedRate, errors: stats.errors,
-      ...(sliceStats.noted > 0 ? {
-        shortHolds: sliceStats.noted, sliceRecords: sliceStats.records, slices: sliceStats.written, slicesCapped: sliceStats.capped,
-        shortHoldsSlept: sliceStats.slept, shortHoldsStarved: sliceStats.starved, shortHoldsUnseen: sliceStats.unseen, shortHoldsUnfiled: sliceStats.unfiled,
-        sliceCutMsAvg: sliceStats.cuts ? Math.round((sliceStats.cutMsSum / sliceStats.cuts) * 100) / 100 : 0,
-        sliceCutMsMax: Math.round(sliceStats.cutMsMax * 100) / 100,
-      } : {}),
-      ...memoryFields(),
-    });
-    stats.rotateMsMax = 0;
-    sliceStats.cutMsMax = 0;
-  }, envNum('WALNUT_STALL_STATS_MS', 3_600_000));
+  statsTimer = setInterval(logStats, envNum('WALNUT_STALL_STATS_MS', 3_600_000));
   statsTimer.unref?.();
   log.web.info('stall recorder started', {
     profile: driver !== null, firstStartMs: stats.firstStartMs, intervalUs: opts.intervalUs, windowMs: opts.windowMs,
     profileMinMs: opts.profileMinMs, slices: driver !== null && opts.slices, dir: opts.dir, ...memoryFields(),
   });
   return true;
+}
+
+/**
+ * The stats line: every hour, and once more at the recorder's stop (a server that is restarted
+ * before its first hour is over would write none, and its numbers would go with it). The counts
+ * are since the recorder's start; the largest times, and `shortGapsNotHeld` (the gaps judged no
+ * hold, per kind: how many, their longest and the largest counts among them), are since the line
+ * before.
+ */
+function logStats(): void {
+  if (stats.rotations === 0) return;
+  const notHeld = takeNotHeld();
+  log.web.info('stall recorder stats', {
+    rotations: stats.rotations,
+    rotateMsAvg: Math.round((stats.rotateMsSum / stats.rotations) * 10) / 10,
+    rotateMsMax: Math.round(stats.rotateMsMax * 10) / 10,
+    kept: stats.kept, skippedRate: stats.skippedRate, errors: stats.errors,
+    ...(sliceStats.noted > 0 ? {
+      shortHolds: sliceStats.noted, sliceRecords: sliceStats.records, slices: sliceStats.written, slicesCapped: sliceStats.capped,
+      shortHoldsSlept: sliceStats.slept, shortHoldsStarved: sliceStats.starved, shortHoldsStarvedRecords: sliceStats.starvedRecords,
+      shortHoldsUnseen: sliceStats.unseen, shortHoldsUnfiled: sliceStats.unfiled,
+      sliceCutMsAvg: sliceStats.cuts ? Math.round((sliceStats.cutMsSum / sliceStats.cuts) * 100) / 100 : 0,
+      sliceCutMsMax: Math.round(sliceStats.cutMsMax * 100) / 100,
+    } : {}),
+    ...(notHeld ? { shortGapsNotHeld: notHeld } : {}),
+    ...memoryFields(),
+  });
+  stats.rotateMsMax = 0;
+  sliceStats.cutMsMax = 0;
 }
 
 function memoryFields(): Record<string, number> {
@@ -791,8 +813,9 @@ export async function stopStallRecorder(): Promise<void> {
   lastBurstKeepAt = -Infinity;
   lastBurstKeepRssMb = 0;
   setProbeObserver(null);
-  // The holds past the cap are told of before their count goes.
+  // The holds past the cap are told of before their count goes, and so are the numbers since the last stats line.
   tellCapped(opts);
+  logStats();
   if (rotateTimer) { clearTimeout(rotateTimer); rotateTimer = null; }
   if (statsTimer) { clearInterval(statsTimer); statsTimer = null; }
   stopGcRing();
@@ -812,8 +835,13 @@ export async function stopStallRecorder(): Promise<void> {
 }
 
 /** Test hook: rotation and keep counters. */
-export function _stallRecorderStats(): typeof stats & { running: boolean; windowOpen: boolean; previousHeld: boolean; clusterPending: number; currentStalls: number; slices: typeof sliceStats } {
-  return { ...stats, running, windowOpen: current !== null, previousHeld: previous !== null, clusterPending: clusterPending.length, currentStalls: current?.stalls.length ?? 0, slices: { ...sliceStats } };
+export function _stallRecorderStats(): typeof stats & { running: boolean; windowOpen: boolean; previousHeld: boolean; clusterPending: number; currentStalls: number; slices: typeof sliceStats; notHeld: ReturnType<typeof peekNotHeld> } {
+  return { ...stats, running, windowOpen: current !== null, previousHeld: previous !== null, clusterPending: clusterPending.length, currentStalls: current?.stalls.length ?? 0, slices: { ...sliceStats }, notHeld: peekNotHeld() };
+}
+
+/** Test hook: the hourly stats line, now. */
+export function _logStatsForTest(): void {
+  logStats();
 }
 
 /** Test hook: two runs of the checkpoint timer far apart, as the timer reports them. */

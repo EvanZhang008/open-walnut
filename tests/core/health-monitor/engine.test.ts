@@ -402,9 +402,10 @@ describe('health monitor engine', () => {
     expect(h.m.alarms[`log.spike:${signatureId(fresh)}`]?.state).toBe('ALARM')
   })
 
-  it('the stall recorder\'s records of short holds, 30 in an hour and the line that counts the rest, raise no log alarm', async () => {
+  it('the stall recorder\'s records of short holds, 30 in an hour with 10 more of gaps that read starved, and the line that counts the rest, raise no log alarm', async () => {
     // The short holds' hourly cap is the log spike's floor: a bad hour writes 30 records of a kind
     // whose normal is 0 (and the hours of short holds are the ones the stall alarms already judge).
+    // On macOS a gap that reads starved keeps a record too, 10 an hour at most, on the same line.
     const record = signatureKey(STALL_LOG_SUBSYSTEM, SHORT_HOLD_RECORD_MESSAGE)
     const capped = signatureKey(STALL_LOG_SUBSYSTEM, SHORT_HOLDS_CAPPED_MESSAGE)
     const fresh = signatureKey('session', 'gateway relay refused')
@@ -415,9 +416,9 @@ describe('health monitor engine', () => {
     const h = await harness()
     const web = createSubsystemLogger(STALL_LOG_SUBSYSTEM)
     const session = createSubsystemLogger('session')
-    // one record a minute for half an hour, then the one line for the holds past the cap; beside each, a line no alarm claims
-    await minutes(h, 30, (i) => {
-      web.warn(SHORT_HOLD_RECORD_MESSAGE, { holdId: `4242-${i + 1}`, gapMs: 300 + i, slice: null })
+    // one record a minute for 40 minutes, the last ten of starved gaps, then the one line for the holds past the cap; beside each, a line no alarm claims
+    await minutes(h, 40, (i) => {
+      web.warn(SHORT_HOLD_RECORD_MESSAGE, { holdId: `4242-${i + 1}`, gapMs: 300 + i, slice: null, ...(i >= 30 ? { reason: 'unsampled-kernel-wait-or-starved' } : {}) })
       session.warn('gateway relay refused')
     })
     web.warn(SHORT_HOLDS_CAPPED_MESSAGE, { holds: 5, longestGapMs: 610, maxPerHour: 30 })
@@ -426,7 +427,7 @@ describe('health monitor engine', () => {
       expect(h.m.alarms[`log.spike:${signatureId(sig)}`]?.state ?? 'none').not.toBe('ALARM')
       expect(h.m.alarms[`log.chronic:${signatureId(sig)}`]).toBeUndefined()
     }
-    // the same 30 of a kind no alarm claims ring, and theirs is the only fix task
+    // the same number of a kind no alarm claims ring, and theirs is the only fix task
     expect(h.m.alarms[`log.spike:${signatureId(fresh)}`]?.state).toBe('ALARM')
     expect(h.fixes.map((f) => f.alarmId)).toEqual([`log.spike:${signatureId(fresh)}`])
     // both are the stall alarm's lines

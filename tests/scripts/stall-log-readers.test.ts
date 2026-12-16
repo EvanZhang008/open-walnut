@@ -57,8 +57,14 @@ beforeAll(() => {
     // A gap nothing was sampled in, the thread's CPU low, the process's page faults many: a record with its counts and no slice.
     JSON.stringify({
       time: '2026-10-09T01:04:01.000Z', level: 'warn', subsystem: 'web', message: 'event-loop short hold flight record',
-      holdId: '4242-9', gapMs: 520, holdMinMs: 420, threadCpuMs: 4, sampledMs: 0, majorFaults: 12, minorFaults: 3400, involuntarySwitches: 31, load1: 6.2,
+      holdId: '4242-9', gapMs: 520, holdMinMs: 420, threadCpuMs: 4, sampledMs: 0, majorFaults: 12, minorFaults: 3400, involuntarySwitches: 31, voluntarySwitches: 2, load1: 6.2,
       holdStart: '2026-10-09T01:04:00.000Z', suspectSection: null, stacks: [], slice: null, profile: null, reason: 'unsampled-faults',
+    }),
+    // macOS: a gap with nothing sampled, few faults and many switches. A wait inside the kernel or a starved thread: no hold for sure, a record all the same.
+    JSON.stringify({
+      time: '2026-10-09T01:05:01.000Z', level: 'warn', subsystem: 'web', message: 'event-loop short hold flight record',
+      holdId: '4242-10', gapMs: 355, holdMinMs: 255, threadCpuMs: 13, sampledMs: 0, majorFaults: 0, minorFaults: 16, involuntarySwitches: 128, voluntarySwitches: 1, load1: 3.1,
+      holdStart: '2026-10-09T01:05:00.000Z', suspectSection: null, stacks: [], slice: null, profile: null, reason: 'unsampled-kernel-wait-or-starved',
     }),
     JSON.stringify({ time: '2026-10-09T02:00:00.000Z', level: 'warn', subsystem: 'web', message: 'event-loop short holds past the hourly slice cap', holds: 5, longestGapMs: 610, maxPerHour: 30, maxBytesPerHour: 2_097_152 }),
   ].join('\n') + '\n')
@@ -119,10 +125,14 @@ describe('walnut-logs.sh stalls', () => {
     expect(lines.find((l) => l.includes('short hold 4242-8 '))).toMatch(/ gap=290ms held=190\.\.290ms .* too-large$/)
     // Nothing sampled, but the process took page faults: the line carries the gap's counts and says why there is no slice.
     expect(lines.find((l) => l.includes('short hold 4242-9 '))).toBe(
-      '2026-10-09T01:04:01.000Z short hold 4242-9 gap=520ms held=420..520ms cpu=4ms sampled=0ms faults=12major/3400minor switches=31 load=6.2 code=- section=- top=- unsampled-faults')
+      '2026-10-09T01:04:01.000Z short hold 4242-9 gap=520ms held=420..520ms cpu=4ms sampled=0ms faults=12major/3400minor switches=31inv/2vol load=6.2 code=- section=- top=- unsampled-faults')
+    // A gap that read starved on macOS is listed as what it is, not as a hold, with both kinds of switches.
+    expect(lines.find((l) => l.includes(' 4242-10 '))).toBe(
+      '2026-10-09T01:05:01.000Z unsampled gap 4242-10 gap=355ms held=255..355ms cpu=13ms sampled=0ms faults=0major/16minor switches=128inv/1vol load=3.1 code=- section=- top=- unsampled-kernel-wait-or-starved')
     // None of them is taken for a stall of a second or more.
     expect(lines.filter((l) => l.includes('late='))).toHaveLength(2)
-    expect(out).toContain('short holds: n=3 of 250ms or more=2 maybe 150 to 250ms=1 with a slice=1 no samples but page faults=1 past the hourly cap (counted only)=5')
+    // The holds are counted without it; it has a count of its own.
+    expect(out).toContain('short holds: n=3 of 250ms or more=2 maybe 150 to 250ms=1 with a slice=1 no samples but page faults=1 past the hourly cap (counted only)=5; gaps with no samples and many switches (a wait in the kernel, or starved; macOS)=1')
     expect(out).toMatch(/: 2 profiles, 1 slices /)
   })
 })

@@ -25,7 +25,8 @@ import { HOST_BUSY_METRIC } from '../hosts/busy-count.js'
  * alarms judge (by length and cause). The histogram line reports the same holds from a
  * 5 s window; one it sees and the probe misses is under the probe's 1 s interval, so
  * under the stall alarms' 1 s threshold too. The flight recorder's records of those short
- * holds (up to 30 an hour, then one counting line) are the histogram line's detail.
+ * holds (up to 30 an hour and, on macOS, 10 more of gaps that read starved, then one counting
+ * line) are the histogram line's detail.
  */
 const STALL_LOG_LINES = [
   signatureKey(STALL_LOG_SUBSYSTEM, PROBE_LATE_MESSAGE),

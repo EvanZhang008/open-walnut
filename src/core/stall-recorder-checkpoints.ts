@@ -22,7 +22,7 @@
  * of 250 ms or more is seen, and one of 150 to 250 ms is seen when it starts late in the timer's
  * 100 ms (the gap says which: a hold lasted between its gap less 100 ms and its gap).
  *
- * Each run also reads the whole process's page fault and involuntary switch counts (readTick's one
+ * Each run also reads the whole process's page fault and context switch counts (readTick's one
  * getrusage), so a gap says how many of each fell in it: a process that was stopped has none, one
  * that waited for its memory has faults, one that other processes kept off the CPU has switches.
  */
@@ -57,13 +57,14 @@ export interface CheckpointGap {
 /**
  * The whole process's counts across a gap (getrusage, every thread's). What each means on macOS
  * and on Linux is written at CallWait (blocking-calls.ts): on macOS a page taken back from the
- * compressor or the swap file is a minor fault, and the involuntary switches hold the waits inside
- * the kernel too, not only a thread put off the CPU.
+ * compressor or the swap file is a minor fault, the involuntary switches hold the waits inside
+ * the kernel too (not only a thread put off the CPU), and a read from disk sleeps as a voluntary
+ * switch, which tells a wait for the disk from a wait for memory.
  */
-export interface GapCounts { majorFaults: number; minorFaults: number; involuntary: number }
+export interface GapCounts { majorFaults: number; minorFaults: number; involuntary: number; voluntary: number }
 
 /** The counts as one run of the timer read them (running totals). */
-interface RunCounts { majflt: number; minflt: number; nivcsw: number }
+export interface RunCounts { majflt: number; minflt: number; nivcsw: number; nvcsw: number }
 
 const monoMs = (): number => Number(process.hrtime.bigint()) / 1e6;
 
@@ -92,7 +93,7 @@ function timerRun(at?: { mono: number; cpuUs: number; wall: number; counts?: Run
     const mono = monoMs();
     try {
       const tick = readTick(mono);
-      lastRun = { mono, cpuUs: tick.threadUserUs + tick.threadSysUs, wall: Date.now(), counts: { majflt: tick.majflt, minflt: tick.minflt, nivcsw: tick.nivcsw } };
+      lastRun = { mono, cpuUs: tick.threadUserUs + tick.threadSysUs, wall: Date.now(), counts: { majflt: tick.majflt, minflt: tick.minflt, nivcsw: tick.nivcsw, nvcsw: tick.nvcsw } };
       cpuCheckpoint(mono, lastRun.cpuUs, tick.idleMs);
     } catch {
       // No counts on this runtime: the checkpoint as it was.
@@ -103,7 +104,10 @@ function timerRun(at?: { mono: number; cpuUs: number; wall: number; counts?: Run
   const run = lastRun;
   if (!before || !onGap || run.mono - before.mono < CHECKPOINT_GAP_MIN_MS) return;
   const counts = run.counts && before.counts
-    ? { majorFaults: run.counts.majflt - before.counts.majflt, minorFaults: run.counts.minflt - before.counts.minflt, involuntary: run.counts.nivcsw - before.counts.nivcsw }
+    ? {
+      majorFaults: run.counts.majflt - before.counts.majflt, minorFaults: run.counts.minflt - before.counts.minflt,
+      involuntary: run.counts.nivcsw - before.counts.nivcsw, voluntary: run.counts.nvcsw - before.counts.nvcsw,
+    }
     : null;
   try {
     onGap({ fromMono: before.mono, toMono: run.mono, cpuMs: (run.cpuUs - before.cpuUs) / 1000, fromWall: before.wall, toWall: run.wall, counts });
@@ -116,7 +120,7 @@ export function lookForGapNow(): void {
 }
 
 /** Test hook: one run of the timer at the given clocks (and running counts, when the test has them). */
-export function _checkpointTimerRunForTest(mono: number, cpuUs: number, wall: number, counts?: { majflt: number; minflt: number; nivcsw: number }): void {
+export function _checkpointTimerRunForTest(mono: number, cpuUs: number, wall: number, counts?: RunCounts): void {
   timerRun({ mono, cpuUs, wall, counts });
 }
 

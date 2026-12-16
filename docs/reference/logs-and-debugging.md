@@ -162,9 +162,11 @@ hold flight record` line with `holdId`, `gapMs`, `holdMinMs`, `threadCpuMs`, `sa
 heaviest `stacks` (the frame on top first, then its callers) and `slice`. The line has a name of
 its own so that nothing reading `event-loop stall flight record` takes a short hold for a stall of
 a second or more. The record also carries what the whole process counted in the gap,
-`majorFaults`, `minorFaults` and `involuntarySwitches` (on macOS a page taken back from the
-compressor or the swap file is a minor fault, and the involuntary switches hold the waits inside
-the kernel too), and the machine's `load1`. The probe looks once a second and cannot find these,
+`majorFaults`, `minorFaults`, `involuntarySwitches` and `voluntarySwitches` (on macOS a page taken
+back from the compressor or the swap file is a minor fault, the involuntary switches hold the
+waits inside the kernel too, and a read from disk sleeps as a voluntary switch, so the two kinds
+tell a wait for the disk from a wait for memory), and the machine's `load1`. The probe looks once
+a second and cannot find these,
 so the recorder's 100 ms checkpoint timer does: two of its runs `gapMs` apart (250 ms or more)
 mean the loop was held between `holdMinMs` (the gap less the timer's 100 ms) and `gapMs`. So
 `holdMinMs` of 250 or more is a hold of 250 ms for sure, and under that it may have been one of
@@ -172,19 +174,29 @@ mean the loop was held between `holdMinMs` (the gap less the timer's 100 ms) and
 
 What a gap was is judged before anything is kept (`judgeGap` in `src/core/stall-recorder-short.ts`).
 It is a hold when the thread ran its own code, or the profile sampled code on it, for half of
-`holdMinMs`. A gap with neither is no hold: the process was stopped, or other processes had the
-CPU (20 or more involuntary switches in the gap). It is only counted, in the hourly `stall
-recorder stats` line (`shortHoldsUnseen`, `shortHoldsStarved`). One such gap still keeps a record:
-when the process took many page faults in it (4 major ones, or 256 minor ones beyond what the
-thread's CPU explains), the loop may have waited for its own memory where the sampler takes
-nothing, so the record is written with `reason: "unsampled-faults"`, its counts and no slice. A gap
-the machine slept through (the wall clock ran a second or more past the monotonic one) is counted
-as `shortHoldsSlept`.
+`holdMinMs`. A gap with neither is no hold: the process was stopped (`shortHoldsUnseen` in the
+hourly `stall recorder stats` line), or other processes had the CPU (20 or more involuntary
+switches in the gap, `shortHoldsStarved`). Two such gaps still keep a record with their counts and
+no slice, because the loop may have waited for its own memory where the sampler takes nothing:
+- `reason: "unsampled-faults"`: the process took many page faults in the gap, 4 major ones or 256
+  minor ones beyond what the thread's CPU explains (80 a ms on macOS, 512 on Linux).
+- `reason: "unsampled-kernel-wait-or-starved"`, macOS only: the gap reads starved. There a wait
+  inside the kernel for a few pages back from the compressor or the swap file adds involuntary
+  switches and few faults, so the counts cannot tell it from a thread kept off the CPU; read the
+  record's `memoryPressure`, `load1` and `voluntarySwitches` to tell. At most 10 an hour
+  (`shortHoldsStarvedRecords`), apart from the holds' 30; on Linux a starved gap is only counted.
 
-`slice` is null and `reason` says why when no file was written: `unsampled-faults` (above),
-`window-too-large` (a window of over 12,000 nodes is not indexed), `no-samples`, `too-large` (the
-slice was over 256 KB) or `write-failed`. When the window of a short hold is kept whole anyway (a
-long stall in the same minute), its record names that file in `profile` and no slice is written.
+The hourly stats line also says what the gaps that kept nothing looked like, so the floors above
+can be set from real hours: `shortGapsNotHeld: { starved, unseen }`, each with `n` and the largest
+`gapMsMax`, `majorFaultsMax`, `minorFaultsMax`, `involuntaryMax` and `voluntaryMax` since the line
+before. The line is written every hour and once more when the recorder stops, so a server that
+is restarted within its first hour still leaves its numbers. A gap the machine slept through (the
+wall clock ran a second or more past the monotonic one) is counted as `shortHoldsSlept`.
+
+`slice` is null and `reason` says why when no file was written: the two above, `window-too-large`
+(a window of over 12,000 nodes is not indexed), `no-samples`, `too-large` (the slice was over
+256 KB) or `write-failed`. When the window of a short hold is kept whole anyway (a long stall in
+the same minute), its record names that file in `profile` and no slice is written.
 
 The same id is on the stall lines of the hold's span (`holds: [{ id, gapMs }]` on `event-loop
 stall detected (histogram)` and `event-loop blocked (probe late)`) and in the slice's name. An id
@@ -197,10 +209,10 @@ after the hold).
 A slice holds function names, where each function is (a file's url, line and column) and sample
 times, and nothing else. Limits of their own: 200 files, 16 MB, 3 days, and 30 records or 2 MB in
 any hour; past the hourly cap the holds are counted in one `event-loop short holds past the hourly
-slice cap` line. Both lines belong to the stall alarms (`STALL_LOG_LINES` in
-`src/core/health-monitor/alarms.ts`), so their number raises no log alarm. `WALNUT_STALL_SLICES=0`
-turns the slices off alone. `bun scripts/stall-profile-summary.mjs <slice>` reads a slice as it
-reads a profile.
+slice cap` line. `stalls` lists a starved gap's record as `unsampled gap` and counts it apart.
+Both lines belong to the stall alarms (`STALL_LOG_LINES` in `src/core/health-monitor/alarms.ts`),
+so their number raises no log alarm. `WALNUT_STALL_SLICES=0` turns the slices off alone.
+`bun scripts/stall-profile-summary.mjs <slice>` reads a slice as it reads a profile.
 
 The shorter stalls (250 ms and up) are also the `event-loop stall detected (histogram)`
 lines, one per 5 s window (`src/core/event-loop-monitor.ts`). `suspectSection` is the longest-open

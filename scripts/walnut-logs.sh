@@ -787,7 +787,9 @@ PY
     # range the hold lasted, the thread's CPU, how much of it the profile saw, the
     # process's page faults and involuntary switches in the gap, the machine's load,
     # the frame on top and the slice (or why there is none: unsampled-faults is a gap
-    # nothing was sampled in but the process took many page faults). Summarize a profile or a slice with
+    # nothing was sampled in but the process took many page faults; on macOS a gap with
+    # no samples and many switches, a wait in the kernel or a starved thread, is listed
+    # as "unsampled gap"). Summarize a profile or a slice with
     #   bun scripts/stall-profile-summary.mjs <profile>   (no argument: the newest)
     mins="${1:-1440}"
     if [[ "$mins" == "0" ]]; then since="1970-01-01T00:00:00"; else
@@ -799,7 +801,7 @@ PY
     cat $logs | grep -aF -e 'event-loop stall flight record' -e 'event-loop short hold flight record' | jq -r --arg since "$since" '
       select(.time >= $since) |
       if .holdId then
-      "\(.time) short hold \(.holdId) gap=\(.gapMs)ms held=\(.holdMinMs)..\(.gapMs)ms cpu=\(.threadCpuMs // "?")ms sampled=\(.sampledMs // "?")ms\(if .minorFaults != null then " faults=\(.majorFaults)major/\(.minorFaults)minor switches=\(.involuntarySwitches) load=\(.load1 // "?")" else "" end) code=\(.profileHold.codeShare // "-") section=\(.suspectSection // "-") top=\(.stacks[0].frames[0] // "-") \(.slice // .profile // .reason // "no slice")"
+      "\(.time) \(if .reason == "unsampled-kernel-wait-or-starved" then "unsampled gap" else "short hold" end) \(.holdId) gap=\(.gapMs)ms held=\(.holdMinMs)..\(.gapMs)ms cpu=\(.threadCpuMs // "?")ms sampled=\(.sampledMs // "?")ms\(if .minorFaults != null then " faults=\(.majorFaults)major/\(.minorFaults)minor switches=\(.involuntarySwitches)inv/\(.voluntarySwitches // "?")vol load=\(.load1 // "?")" else "" end) code=\(.profileHold.codeShare // "-") section=\(.suspectSection // "-") top=\(.stacks[0].frames[0] // "-") \(.slice // (if .reason and .profile then "\(.reason) \(.profile)" else (.profile // .reason // "no slice") end))"
       else
       "\(.time) late=\(.lateByMs)ms \(.hold.verdict // "?")\(if .hold.loadStretched then "(load-stretched)" else "" end) code=\(.profileHold.codeShare // "-") sampled=\(.profileHold.coverage // "-") cpu=\(.hold.mainCpuMs // "?")/\(.hold.windowMs // "?")ms held=\(.hold.holdCpuMs // "-")ms after=\(.hold.afterHoldCpuMs // "-")ms afterCode=\(.profileAfter.codeShare // "-") waited=\(.hold.loopIdleMs // "-")ms pause=\(.hold.afterWaitMs // "-")/\(.hold.afterHoldPauseMs // "-")ms base=\(.hold.baseCpuShare // "-")/\(.hold.baseTurnMs // "-")ms sys=\(.hold.mainSysMs // "?") gc=\(.hold.gcMs // "?")ms majflt=\(.hold.majorFaults // "?") invcsw=\(.hold.invCtxSwitches // "?") load=\(.hold.load1 // "?") rss=\(.hold.rssMb // "?")MB heap=\(.hold.heapUsedMb // "?")MB swapins=\(.system.swapins // "?") decompress=\(.system.decompressions // "?") cmprs=\(.process.compressedMb // "-")MB \(.profile // .reason // "no profile")"
       end'
@@ -814,9 +816,10 @@ PY
     # shellcheck disable=SC2086
     cat $logs | grep -aF -e 'event-loop short hold flight record' -e 'event-loop short holds past the hourly slice cap' | jq -rs --arg since "$since" '
       map(select(.time >= $since)) |
-      (map(select(.holdId != null))) as $short | (map(select(.message == "event-loop short holds past the hourly slice cap") | .holds) | add // 0) as $capped |
-      if ($short | length) == 0 and $capped == 0 then "short holds (250 ms to 1 s): none" else
-      "short holds: n=\($short | length) of 250ms or more=\($short | map(select(.holdMinMs >= 250)) | length) maybe 150 to 250ms=\($short | map(select(.holdMinMs < 250)) | length) with a slice=\($short | map(select(.slice != null)) | length) no samples but page faults=\($short | map(select(.reason == "unsampled-faults")) | length) past the hourly cap (counted only)=\($capped)" end'
+      (map(select(.holdId != null and .reason != "unsampled-kernel-wait-or-starved"))) as $short | (map(select(.reason == "unsampled-kernel-wait-or-starved"))) as $waits |
+      (map(select(.message == "event-loop short holds past the hourly slice cap") | .holds) | add // 0) as $capped |
+      if ($short | length) == 0 and $capped == 0 and ($waits | length) == 0 then "short holds (250 ms to 1 s): none" else
+      "short holds: n=\($short | length) of 250ms or more=\($short | map(select(.holdMinMs >= 250)) | length) maybe 150 to 250ms=\($short | map(select(.holdMinMs < 250)) | length) with a slice=\($short | map(select(.slice != null)) | length) no samples but page faults=\($short | map(select(.reason == "unsampled-faults")) | length) past the hourly cap (counted only)=\($capped)\(if ($waits | length) > 0 then "; gaps with no samples and many switches (a wait in the kernel, or starved; macOS)=\($waits | length)" else "" end)" end'
     pdir="$LOG_DIR/stall-profiles"
     if [[ -d "$pdir" ]]; then
       echo "── kept in $pdir: $(ls "$pdir"/stall-*.cpuprofile 2>/dev/null | wc -l | tr -d ' ') profiles, $(ls "$pdir"/slice-*.cpuprofile 2>/dev/null | wc -l | tr -d ' ') slices ──"
