@@ -75,7 +75,7 @@ import { filedPress } from '@/components/org/useAckStay';
 import { ReplyThreadContext, useOpenReplyThread } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
 import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone, type WriteFailure } from '@/components/org/thread-write-failure';
-import { AWAY_FOOTS, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, partStandingOf, pressKey, type ChatPress } from './chat-thread-card-model';
+import { AWAY_FOOTS, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, partStandingOf, pressKey, pressUndoOf } from './chat-thread-card-model';
 import { CHAT_CARD_ROWS, FootLine } from './chat-thread-card-foot';
 import { LightRowTail } from './chat-thread-card-light';
 import { replyTargetOf } from './chat-card-reply-model';
@@ -84,7 +84,7 @@ import { SEEN_BY, cardAckOf, cardGreyOf } from './chat-thread-card-grey';
 import { markCardSeenHere, unmarkCardSeenHere, useCardSeenMarks, useCardSeenSince } from './chat-card-seen';
 import { SEEN_UNDO_MS, seenMarkOf, type CardRef } from '../../../../src/core/org/card-seen';
 import { STAY_GREYED } from '@/utils/stay-live';
-import { DrawnCardsContext, cardAsksOf, cardFolds, drawnAtOf, useNewerCardDrawn } from './chat-card-fold';
+import { DrawnCardsContext, cardAsksOf, cardFolds, drawnAtOf, foldedAcksOf, liveStandingOf, useThreadCardsDrawn } from './chat-card-fold';
 import { useRowDisclosure } from './row-disclosure';
 import '@/styles/thread-reply-entries.css';
 import '@/styles/thread-card-boxes.css';
@@ -132,12 +132,17 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const words = useMemo(() => stripTurnMarker(stripQuestionTag(piece.text), streaming, listHidden, { keptAsWords: true }), [piece.text, streaming, listHidden]);
   // The row's entry for this thread, by its id now or as the part named it: when its turn filed the part.
   const turnAt = rowThreads?.find((e) => e.id === at.id || e.id === piece.thread)?.turnAt;
-  const standing = useMemo(
+  const own = useMemo(
     () => (t ? partStandingOf(t, shared, now, { at: rowAt, streaming: rowStreaming, turnAt, listHidden }, { words, closed: piece.closed }) : null),
     [t, shared, now, rowAt, rowStreaming, turnAt, listHidden, words, piece.closed],
   );
-  const answer = standing?.answer ?? null;
   const key = pressKey(piece.thread, rowAt);
+  // One live card per thread in the chat (chat-card-fold.ts): a newer card of the thread drawn below folds
+  // this one; the older ones drawn above fold under it, and what they asked moves here.
+  const drawn = useContext(DrawnCardsContext);
+  const cardsDrawn = useThreadCardsDrawn(drawn, key, t ? { thread: at.id, at: drawnAtOf(rowAt, rowStreaming), closed: piece.closed, words, standing: own } : null);
+  const standing = useMemo(() => (cardsDrawn.newer ? own : liveStandingOf(own, words, cardsDrawn.older)), [cardsDrawn, own, words]);
+  const answer = standing?.answer ?? null;
   const marks = useSyncExternalStore(chatPresses.subscribe, () => chatPresses.get(key));
   const press = marks?.press;
   const failed = marks?.failed;
@@ -145,6 +150,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   // end line on, on a thread the chat reads here (one moved or gone keeps its away foot).
   const light = !!t && lightPartOf(piece, words);
   const ack = answer?.ack ?? null;
+  // The open boxes of the cards folded under this one: its Acknowledge reads them with its own (a decision is asked once).
+  const more = useMemo(() => (cardsDrawn.newer ? [] : foldedAcksOf(ack, cardsDrawn.older)), [cardsDrawn, ack]);
   const title = t?.title || where.title || piece.tag?.title || UNKNOWN_TITLE;
   const merged = at.id !== piece.thread && !at.gone;
   // A light card says its own part's state (lightBadgeOf); a full card the thread's.
@@ -170,11 +177,13 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
     if (!t || !chat) return;
     setMarkFailed(null);
     log.info('chat-thread-card', 'card marked seen in the chat', { taskId: chat, threadId: t.id, row: seenCard.row });
+    // The boxes of the cards folded under it are read with the mark: nothing they asked stays out of his reach.
+    if (more.length) void state.update(t.id, ackAnswersPatch(more), undefined, { box: more[0]!.id, failed: (err) => log.warn('chat-thread-card', 'folded cards\' boxes not read with the mark', { taskId: chat, threadId: t.id, boxes: more.map((a) => a.id), error: err instanceof Error ? err.message : String(err) }) });
     try { await markCardSeenHere(chat, seenCard); } catch (err) {
       log.warn('chat-thread-card', 'card seen mark not taken', { taskId: chat, threadId: t.id, row: seenCard.row, error: err instanceof Error ? err.message : String(err) });
       setMarkFailed({ how: 'ack', why: failureWords(err) });
     }
-  }, [t, host?.chat, seenCard]);
+  }, [t, host?.chat, seenCard, more, state]);
   const onUnmark = useLeanCallback(async () => {
     const chat = host?.chat;
     if (!t || !chat) return;
@@ -190,8 +199,11 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   // filed anew since he saw it), the grey comes off and the shared words say why beside the key.
   const onAck = useLeanCallback(async () => {
     if (!t || !ack) return;
-    chatPresses.set(key, { press: { ack } });
-    log.info('chat-thread-card', 'acknowledged in the chat', { taskId: host?.chat ?? '', threadId: t.id, boxId: ack.id });
+    // Its own box first, then the boxes of the cards folded under it: one press reads the whole decision.
+    const acks = [ack, ...more];
+    const boxes = acks.map((a) => a.id);
+    chatPresses.set(key, { press: { ack, ...(more.length ? { boxes } : {}) } });
+    log.info('chat-thread-card', 'acknowledged in the chat', { taskId: host?.chat ?? '', threadId: t.id, boxId: ack.id, boxes });
     // The card's mark goes with the box read, sent at the press (never after the box's save: a reload
     // right after it lost the mark), so the card stays grey once newer words replace this box. While the
     // card is `ack` its box read alone decides (chat-thread-card-grey.ts), so the mark changes nothing until then.
@@ -199,48 +211,52 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
     const markLost = (err: unknown) => log.warn('chat-thread-card', 'seen mark beside the box read not written', { taskId: chat ?? '', threadId: t.id, row: seenCard.row, error: err instanceof Error ? err.message : String(err) });
     if (chat) void markCardSeenHere(chat, seenCard).catch(markLost);
     const heard: { why?: string } = {};
-    const ok = await state.update(t.id, ackAnswersPatch([ack]), undefined, {
+    const ok = await state.update(t.id, ackAnswersPatch(acks), undefined, {
       box: ack.id,
       skipped: (s) => { if (s.length) heard.why = CHANGED_WORDS; },
       failed: (err) => { heard.why = failureWords(err); },
-      saved: (s) => { const f = filedPress(s, [ack.id]); const p = chatPresses.get(key)?.press; if (f && p) chatPresses.set(key, { press: { ...p, undoAt: f.at } }); },
+      saved: (s) => { const f = filedPress(s, boxes); const p = chatPresses.get(key)?.press; if (f && p) chatPresses.set(key, { press: { ...p, undoAt: f.at } }); },
     });
     if (!ok || heard.why) {
       log.warn('chat-thread-card', 'acknowledge in the chat not taken', { taskId: host?.chat ?? '', threadId: t.id, boxId: ack.id, skipped: ok });
-      chatPresses.set(key, { failed: failureOfPatch(ackAnswersPatch([ack]), heard.why ?? NOT_SAVED_WORDS, ack.id) });
+      chatPresses.set(key, { failed: failureOfPatch(ackAnswersPatch(acks), heard.why ?? NOT_SAVED_WORDS, ack.id) });
       // Refused: the box was not read, and its mark comes off too (queued after its own write:
       // chat-card-seen.ts). Skipped as filed anew since he saw it: he did see these words, and the card
       // now has no box to read, so the mark he pressed stays its record (review r2 M2).
       if (!ok && chat) void unmarkCardSeenHere(chat, seenCard).catch(markLost);
     }
-  }, [t, ack, key, state, host?.chat, seenCard]);
+  }, [t, ack, more, key, state, host?.chat, seenCard]);
+  // His press's Undo: the press made here (its server record's time), else, after a reload, the server's
+  // record of a press that read this card's box (OrgThread.ackUndo), each only while in reach (SEEN_UNDO_MS).
+  const pressUndo = useMemo(() => pressUndoOf(press, standing, t, marks, now), [press, standing, t, marks, now]);
   const onUndo = useLeanCallback(async () => {
     const p = chatPresses.get(key)?.press;
-    if (!t || !p?.undoAt) return;
-    log.info('chat-thread-card', 'acknowledge undone in the chat', { taskId: host?.chat ?? '', threadId: t.id, boxId: p.ack.id });
-    chatPresses.set(key, { press: p });
+    const u = pressUndo;
+    if (!t || !u) return;
+    const box = u.boxes[0]!;
+    log.info('chat-thread-card', 'acknowledge undone in the chat', { taskId: host?.chat ?? '', threadId: t.id, boxId: box, boxes: u.boxes });
+    if (p) chatPresses.set(key, { press: p });
     const heard: { why?: string; gone?: boolean } = {};
-    const ok = await state.update(t.id, { unack: { at: p.undoAt, boxes: [p.ack.id] } }, undefined, { box: p.ack.id, failed: (err) => { heard.why = failureWords(err); heard.gone = undoGone(err); } });
+    const ok = await state.update(t.id, { unack: { at: u.at, boxes: [...u.boxes] } }, undefined, { box, failed: (err) => { heard.why = failureWords(err); heard.gone = undoGone(err); } });
     if (ok) {
       chatPresses.set(key, undefined);
       // The mark his press wrote beside the box read goes with it.
       if (host?.chat && seenMarkOf(seenMarks, seenCard)) void unmarkCardSeenHere(host.chat, seenCard).catch((err: unknown) => log.warn('chat-thread-card', 'seen mark beside the box read not taken off', { taskId: host.chat ?? '', threadId: t.id, row: seenCard.row, error: err instanceof Error ? err.message : String(err) }));
       return;
     }
-    log.warn('chat-thread-card', 'undo in the chat not taken', { taskId: host?.chat ?? '', threadId: t.id, boxId: p.ack.id });
-    // The press stays read; an Undo too late to take back offers no Undo again.
-    const kept: ChatPress = heard.gone ? { ack: p.ack } : p;
-    chatPresses.set(key, { press: kept, failed: { how: 'undo', why: heard.why ?? NOT_SAVED_WORDS, box: p.ack.id } });
-  }, [t, key, state, host?.chat, seenMarks, seenCard]);
+    log.warn('chat-thread-card', 'undo in the chat not taken', { taskId: host?.chat ?? '', threadId: t.id, boxId: box });
+    // The press stays read; an Undo too late to take back offers no Undo again (a reloaded card's record neither: `gone`).
+    const failure: WriteFailure = { how: 'undo', why: heard.why ?? NOT_SAVED_WORDS, box };
+    if (p) chatPresses.set(key, { press: heard.gone ? { ack: p.ack } : p, failed: failure });
+    else chatPresses.set(key, { failed: failure, ...(heard.gone ? { undoGone: true } : {}) });
+  }, [t, key, state, host?.chat, seenMarks, seenCard, pressUndo]);
 
   const elsewhere = elsewhereWord(at);
   // Every finished card of a thread the chat reads here takes a Reply (chat-card-reply.tsx), greyed or not.
   const target = useMemo(() => (t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null) : null), [t, standing?.foot, shared, now, answer?.box]);
   const reply = useCardReply({ t, threads, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, cardKey: key, partThread: piece.thread });
-  // Folded under the newer card of its thread drawn below (chat-card-fold.ts): never while his Reply row is open on it.
-  const drawn = useContext(DrawnCardsContext);
-  const newer = useNewerCardDrawn(drawn, key, t ? { thread: at.id, at: drawnAtOf(rowAt, rowStreaming), closed: piece.closed } : null);
-  const folded = cardFolds(standing?.foot, newer, !!reply.row);
+  // Folded under the newer card of its thread drawn below, whatever its standing (chat-card-fold.ts): never while his Reply row is open on it.
+  const folded = cardFolds(cardsDrawn.newer, !!reply.row);
   const asks = cardAsksOf(folded);
   const [opened, setOpened] = useRowDisclosure(`chat-card-fold\n${piece.thread}\n${seenCard.row}`, false);
   const toggle = () => setOpened((o) => !o);
@@ -254,7 +270,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const markAck = cardAckOf(kind, grey) === 'mark';
   // His Undo takes back his Acknowledge only (of the box, else the card's mark, while in reach); a card his Reply greyed has none (a sent reply stays sent).
   const markUndo = !!grey?.byMark && !!mark && !press && now - Date.parse(mark.at) < SEEN_UNDO_MS;
-  const undo = grey?.replied ? null : press?.undoAt ? onUndo : markUndo ? onUnmark : null;
+  const undo = grey?.replied ? null : pressUndo ? onUndo : markUndo ? onUnmark : null;
   const stay = <StayLabel on={greyed} scope={CHAT_CARD_ROWS} place="end" clear={null} {...(grey?.word ? { word: grey.word } : {})} {...(undo ? { undo: () => void undo() } : {})} />;
   // Nothing to press and nothing read: the standing's quiet line (PART_FOOTS), unless the grey's label stands in the foot.
   const look = standing?.foot ? PART_FOOTS[standing.foot] : null;
@@ -263,7 +279,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   // A box press that did not go leaves a line's card its line (review r2 M2: never a white card with
   // only Reply): the failure words stand in the line's own failure slot.
   const line = away ? AWAY_FOOTS[away] : look?.kind === 'line' && grey?.seat !== 'foot' ? look : null;
-  const latest = (folded || light) && look?.kind === 'line' && look.link === 'latest' ? { threadId: at.id, onOpen: () => open(at) } : null;
+  // A folded row always links to the newest card of its thread; a light row when newer words exist.
+  const latest = folded || (light && look?.kind === 'line' && look.link === 'latest') ? { threadId: at.id, onOpen: () => open(at) } : null;
   // The white card's Acknowledge, its box's: only on a card that asks.
   const boxAck = asks.ack ? ack : null;
   const rowLook = light || folded;

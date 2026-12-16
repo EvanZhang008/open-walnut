@@ -1,8 +1,8 @@
 /**
- * An older chat card of a thread whose words a newer write replaced folds to one grey row once the newer
- * card is drawn below it with its end line (web/src/components/sessions/chat-card-fold.ts; 2026-12-15, the
+ * An older chat card of a thread folds to one grey row once a newer card of the thread is drawn below it
+ * with its end line, whatever its standing (web/src/components/sessions/chat-card-fold.ts; 2026-12-15, the
  * user, paraphrased: why is the same card there twice; he answered on the older of two whole cards of one
- * decision). Only the newest card of a thread asks him anything. Each standing is placed; a guard fails
+ * decision). Only the newest card of a thread asks him anything. A guard fails
  * when a card that is not its thread's newest would draw a state head, a Reply or an Acknowledge; the
  * hook is mounted for real (linkedom and the web app's own React), so the order cards register in, a
  * newer card still streaming and one leaving are read as the chat reads them. Invented garden data.
@@ -14,57 +14,35 @@ import { parseHTML } from 'linkedom'
 import { createElement as h, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
-import { FOLDS, cardAsksOf, cardFolds, drawnAtOf, drawnCardsStore, newerCardDrawn, useNewerCardDrawn, type DrawnCard, type DrawnCards } from '../../web/src/components/sessions/chat-card-fold'
-import { PART_FOOTS, UPDATED_WORDS, type PartFoot } from '../../web/src/components/sessions/chat-thread-card-model'
+import { cardAsksOf, cardFolds, drawnAtOf, drawnCardsStore, newerCardDrawn, useNewerCardDrawn, type DrawnCard, type DrawnCards } from '../../web/src/components/sessions/chat-card-fold'
+import { UPDATED_WORDS } from '../../web/src/components/sessions/chat-thread-card-model'
 
 const { LightRowTail } = await import('../../web/src/components/sessions/chat-thread-card-light')
 
 const SOURCES = join(__dirname, '../../web/src/components/sessions')
 const read = (name: string) => readFileSync(join(SOURCES, name), 'utf8')
-/** Every PartFoot, read from its source union, so a new standing is checked here the day it is added. */
-function partFoots(): PartFoot[] {
-  const union = /export type PartFoot = ([^;]+);/.exec(read('chat-thread-card-model.ts'))?.[1] ?? ''
-  return [...union.matchAll(/'([a-z]+)'/g)].map((m) => m[1]! as PartFoot)
-}
-
 const BED = 'th-00000000fd01'
 const HEDGE = 'th-00000000fd02'
 const T0 = Date.parse('2026-12-15T19:10:36.000Z')
 const T1 = Date.parse('2026-12-15T19:12:24.000Z')
 
-describe('which standings fold under a newer card of their thread', () => {
-  it('each PartFoot is placed, and none that is not one', () => {
-    const values = partFoots()
-    expect(values.length).toBeGreaterThan(0)
-    expect(Object.keys(FOLDS).sort()).toEqual([...values].sort())
-  })
-
-  it('every standing whose foot points to newer words (Latest reply) folds; the others keep their card (class guard)', () => {
-    for (const foot of partFoots()) {
-      const look = PART_FOOTS[foot]
-      const pointsNewer = look.kind === 'line' && look.link === 'latest'
-      expect(FOLDS[foot], foot).toBe(pointsNewer)
-    }
-    expect(FOLDS.replaced && FOLDS.updated).toBe(true)
-  })
-
+describe('a card folds under a newer card of its thread by place, whatever its standing', () => {
   it('folds only with a newer card drawn and no Reply row of his open on it', () => {
-    for (const foot of partFoots()) {
-      expect(cardFolds(foot, false, false), `${foot}, nothing newer`).toBe(false)
-      expect(cardFolds(foot, true, true), `${foot}, his Reply row open`).toBe(false)
-      expect(cardFolds(foot, true, false), `${foot}, newer below`).toBe(FOLDS[foot])
-    }
-    // No standing yet (the row streams, its end line not come): never folded.
-    expect(cardFolds(null, true, false)).toBe(false)
-    expect(cardFolds(undefined, true, false)).toBe(false)
+    expect(cardFolds(false, false), 'nothing newer').toBe(false)
+    expect(cardFolds(true, true), 'his Reply row open').toBe(false)
+    expect(cardFolds(true, false), 'newer below').toBe(true)
+  })
+
+  it('the card reads no standing to fold (2026-12-16: two white cards of one decision, both `ack`, were left whole by a fold by standing)', () => {
+    const src = read('chat-thread-card.tsx')
+    expect(src).toMatch(/const folded = cardFolds\(cardsDrawn\.newer, !!reply\.row\);/)
+    expect(read('chat-card-fold.ts')).not.toMatch(/FOLDS/)
   })
 })
 
 describe('a card that is not its thread\'s newest asks nothing (guard)', () => {
-  it('for every standing a newer card replaced: no state head, no Reply, no Acknowledge, its words only on open', () => {
-    for (const foot of partFoots().filter((f) => FOLDS[f])) {
-      expect(cardAsksOf(cardFolds(foot, true, false)), foot).toEqual({ head: false, reply: false, ack: false, words: 'on-open' })
-    }
+  it('a folded card: no state head, no Reply, no Acknowledge, its words only on open', () => {
+    expect(cardAsksOf(cardFolds(true, false))).toEqual({ head: false, reply: false, ack: false, words: 'on-open' })
     // The newest card keeps every part.
     expect(cardAsksOf(false)).toEqual({ head: true, reply: true, ack: true, words: 'shown' })
   })

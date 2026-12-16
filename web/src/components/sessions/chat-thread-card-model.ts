@@ -23,7 +23,7 @@
  * A part spread over several messages gets it only on the row the store filed it at: a lost button,
  * never an acknowledgement of words he did not see (2026-12-11 review).
  */
-import { boxReadByHim } from '../../../../src/core/org/card-seen';
+import { SEEN_UNDO_MS, boxReadByHim } from '../../../../src/core/org/card-seen';
 import { cardView } from '@open-walnut/thread-view';
 import type { ReplyThread } from '@open-walnut/reply-thread';
 import type { OrgThread } from '@/api/org-threads';
@@ -37,7 +37,7 @@ import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
 
 /** The answer a part is on its thread's card: what its Acknowledge sends (null: nothing to acknowledge), and its box. */
-export interface PartAnswer { box: string; ack: { id: string; at: string } | null }
+export interface PartAnswer { box: string; ack: { id: string; at: string } | null; /** The box's ack id where it is not its key (absent: the key), read or not: the server's Undo record of a press names it (OrgThread.ackUndo). */ ackId?: string }
 
 /** Words compared by their start, as the reply index finds an answer's row. */
 const HEAD_CHARS = 80;
@@ -275,7 +275,7 @@ export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: n
     // Short holding words (under the store's bare-hold length, thread-answer-facts.ts answerForHim) carry no
     // `seen` with the experiment off: they are no news for him, and the card says the thread's state (kept).
     const seen = hit.b.seen ? { id: hit.b.seen.id, at: hit.b.seen.at } : null;
-    const answer: PartAnswer = { box: hit.b.key, ack: hit.open ? hit.b.ack ?? seen : null };
+    const answer: PartAnswer = { box: hit.b.key, ack: hit.open ? hit.b.ack ?? seen : null, ...(hit.b.ackId !== hit.b.key ? { ackId: hit.b.ackId } : {}) };
     if (answer.ack) return { answer, foot: 'ack', filedAt: filedAt(hit.b) };
     const acked = ackRead(t, hit.b.ackId, filedAt(hit.b));
     // Behind Earlier only because newer words replaced it: white unless he read it, here or in the
@@ -302,15 +302,39 @@ export function rowThreadsOf(row: { thread?: ReplyThread | undefined; wrote?: re
   return [...(row.thread ? [row.thread] : []), ...(row.wrote ?? [])];
 }
 
-/** His press of a chat card's Acknowledge, until his Undo: what it read, and the server's record of it (its Undo names it). */
-export interface ChatPress { ack: { id: string; at: string }; undoAt?: string }
+/**
+ * His press of a chat card's Acknowledge, until his Undo: what it read (its own box, and `boxes`, every box
+ * the press named when the cards folded under it joined: chat-card-fold.ts foldedAcksOf), and the server's
+ * record of it (its Undo names it).
+ */
+export interface ChatPress { ack: { id: string; at: string }; boxes?: string[]; undoAt?: string }
 
 /**
  * A chat card's marks: his press while the server holds it, and the write of his that did not go
  * (an Acknowledge refused or skipped as stale: no press; an Undo refused: the press stays), said
  * beside the key he pressed in the shared words (thread-write-failure.tsx). His next press clears it.
+ * `undoGone`: the server said a reloaded card's Undo came too late; it is offered no more.
  */
-export interface ChatCardMarks { press?: ChatPress; failed?: WriteFailure }
+export interface ChatCardMarks { press?: ChatPress; failed?: WriteFailure; undoGone?: boolean }
+
+/** What an Undo of his press takes back: the server's record's time and the boxes it named. */
+export interface PressUndo { at: string; boxes: readonly string[] }
+
+/**
+ * The Undo a chat card offers for his Acknowledge: the press made here once the server filed it, else
+ * (after a reload: the press store is this page's own) the server's record of a press that read this
+ * card's box (OrgThread.ackUndo, served while in reach), unless the server said that Undo came too late.
+ * Either only while in reach at `now`: SEEN_UNDO_MS from the record's time, on a reload or not (QA
+ * 2026-12-15: a press made here kept its Undo 15.5 min on; a reload lost one made a minute before). Pure.
+ */
+export function pressUndoOf(press: ChatPress | undefined, standing: PartStanding | null | undefined, t: Pick<OrgThread, 'ackUndo'> | undefined, m: ChatCardMarks | undefined, now: number): PressUndo | null {
+  const inReach = (u: PressUndo | null) => (u && now - Date.parse(u.at) < SEEN_UNDO_MS ? u : null);
+  if (press) return inReach(press.undoAt ? { at: press.undoAt, boxes: press.boxes ?? [press.ack.id] } : null);
+  const id = standing?.foot === 'read' && standing.how === 'acknowledged' && standing.answer ? standing.answer.ackId ?? standing.answer.box : undefined;
+  if (!id || m?.undoGone) return null;
+  const r = [...(t?.ackUndo ?? [])].reverse().find((x) => x.boxes.includes(id));
+  return inReach(r ? { at: r.at, boxes: r.boxes } : null);
+}
 
 const marks = new Map<string, ChatCardMarks>();
 const listeners = new Set<() => void>();
