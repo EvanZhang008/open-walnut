@@ -174,7 +174,8 @@ describe('spawn-off-thread ratchet', () => {
   it('every allowance is still used in full (the numbers only fall)', () => {
     const counts = countUses()
     const stale: string[] = []
-    for (const [file, [allowed]] of Object.entries({ ...BASELINE, ...Object.fromEntries(Object.entries(PM_BASELINE).map(([f, n]) => [f, [n, PM]])) })) {
+    const allowances: Record<string, [number, string]> = { ...BASELINE, ...Object.fromEntries(Object.entries(PM_BASELINE).map(([f, n]): [string, [number, string]] => [f, [n, PM]])) }
+    for (const [file, [allowed]] of Object.entries(allowances)) {
       const n = counts.get(file)?.length ?? 0
       if (n < allowed) stale.push(`${file}: allowed ${allowed} but ${n} remain: lower it to ${n}${n === 0 ? ' (remove the entry)' : ''}.`)
     }

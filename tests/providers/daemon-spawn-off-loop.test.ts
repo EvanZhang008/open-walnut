@@ -60,13 +60,42 @@ afterAll(() => { if (root.includes('walnut-spawn-off-loop-')) fs.rmSync(root, { 
 
 const pools: SpawnPool[] = []
 const reports: Array<{ code?: unknown; message: string }> = []
-/** Pids this file's own children wrote: any still running at a test's end is ended (it is ours). */
-const ours = new Set<number>()
+/**
+ * A process's start, which tells it from a later one under the same pid: /proc's starttime (Linux),
+ * else ps's lstart (macOS, to the second). Null for one that ended (a zombie too) or cannot be read.
+ */
+function startOf(pid: number): string | null {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8')
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+    return fields[0] === 'Z' || fields[0] === 'X' ? null : `proc ${fields[19]}`
+  } catch {
+    if (fs.existsSync('/proc/self/stat')) return null
+  }
+  try {
+    const out = cp.execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    return out ? `ps ${out}` : null
+  } catch { return null }
+}
+/**
+ * This file's own children (their pid read from a file they wrote, or from the audit), each with its
+ * start: one still running at the test's end is ended, only while that start still matches (its pid
+ * may be another process's by then); `group`: its whole group, which it still leads.
+ */
+const ours = new Map<number, { start: string; group: boolean }>()
+function own(pid: number, group = false): void {
+  if (!(pid > 1)) return
+  const start = startOf(pid)
+  if (start !== null) ours.set(pid, { start, group })
+}
 afterEach(() => {
   for (const p of pools.splice(0)) p.close()
   reports.length = 0
   vi.restoreAllMocks()
-  for (const pid of ours) if (pid > 1 && processRuns(pid)) { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
+  for (const [pid, o] of ours) {
+    if (startOf(pid) !== o.start) continue
+    try { process.kill(o.group ? -pid : pid, 'SIGKILL') } catch { /* gone */ }
+  }
   ours.clear()
 })
 
@@ -110,7 +139,7 @@ function holdUntil(file: string): void {
 function pidIn(file: string): number {
   const pid = Number(fs.readFileSync(file, 'utf8').trim().split('\n')[0])
   expect(pid).toBeGreaterThan(1)
-  ours.add(pid)
+  own(pid)
   return pid
 }
 
@@ -257,7 +286,7 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
     expect(r.durationMs).toBeGreaterThanOrEqual(2000)
     const group = fs.readFileSync(pids, 'utf8').trim().split('\n').map(Number)
     expect(group).toHaveLength(2)
-    for (const pid of group) ours.add(pid)
+    for (const pid of group) own(pid)
     await eventually('every process of the check\'s group ended', () => group.every((pid) => !processRuns(pid)), () => group.filter(processRuns))
   })
 
@@ -316,8 +345,9 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
     })
     const N = 150
     try {
-      // Due at once, as after a restart or a wake; a deadline of 2 s each, from its own start.
-      const entries = Array.from({ length: N }, (_, i) => rig.due(`burst-${i}`, `touch ${marks}/${i}; echo '{"fire":false}'`, 2, N - i))
+      // Due at once, as after a restart or a wake. Deadlines far past the test's: a starved machine
+      // cannot make one an error; where a deadline is armed is the next case's.
+      const entries = Array.from({ length: N }, (_, i) => rig.due(`burst-${i}`, `touch ${marks}/${i}; echo '{"fire":false}'`, 600, N - i))
       rig.tick()
       expect(waiting).toBeLessThanOrEqual(TRIGGER_CHECK_STARTS_WAITING_MAX)
       const run = c.run({ jobId: 'hx-offloop-burst', command: 'echo burst', cwd: home, detach: true, endGroup: true })
@@ -336,6 +366,57 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
       expect(heard.slice(to).filter((e) => e === 'check').length, 'checks that started after the run').toBeGreaterThan(0)
       expect(heard.slice(from, to).filter((e) => e === 'check').length, 'checks that started while the run waited for its start').toBeLessThanOrEqual(TRIGGER_CHECK_STARTS_WAITING_MAX)
     } finally { rig.stop(); c.close() }
+  })
+
+  it('a check\'s deadlines are armed at its start, not while it waits its turn', async () => {
+    const pool = makePool()
+    const rt = runtime(pool)
+    // In order: each awake deadline armed (its AWAKE_TICK_MS interval), and the check's start.
+    const seen: string[] = []
+    const realSetInterval = globalThis.setInterval
+    globalThis.setInterval = ((fn: (...a: unknown[]) => void, ms?: number, ...a: unknown[]) => {
+      if (ms === triggerCheck.AWAKE_TICK_MS) seen.push('deadline')
+      return realSetInterval(fn, ms, ...a)
+    }) as typeof setInterval
+    const release = pool.__stallWorkerForTest()
+    let released = false
+    try {
+      const spawn = ((cmd: string, args: string[], opts: cp.SpawnOptions) => {
+        const child = rt.spawn(cmd, args, opts)
+        child.once('spawn', () => seen.push('start'))
+        return child
+      }) as typeof cp.spawn
+      const run = runCheckProcess(check('echo ok', { timeoutSeconds: 1 }), '', { childProcess: { spawn, env: ENV } })
+      // While it waits (the thread is held): only the wait for its start is armed, never its deadline.
+      expect(seen).toEqual(['deadline'])
+      release()
+      released = true
+      expect(await run).toMatchObject({ exitCode: 0, timedOut: false, stdout: 'ok\n' })
+      // At its start: the check's deadline and its settle grace.
+      expect(seen).toEqual(['deadline', 'start', 'deadline', 'deadline'])
+    } finally { if (!released) release(); globalThis.setInterval = realSetInterval }
+  })
+
+  it('an armed check whose start is called off before it ran is no strike: its state is untouched and it stays due', async () => {
+    const rt = runtime()
+    const marks = fs.mkdtempSync(path.join(root, 'abort-armed-'))
+    const rig = triggerRig({ spawn: rt.spawn, env: ENV })
+    try {
+      // A line of starts ahead of it on the checks' line: its own still waits its turn when the stop comes.
+      const ahead = Array.from({ length: 12 }, (_, i) => runCheckProcess(check(`touch ${marks}/ahead-${i}`), '', { childProcess: { spawn: rt.spawn, env: ENV } }))
+      const entry = rig.due('abort-armed', `touch ${marks}/armed; echo '{"fire":false}'`, 30, 1)
+      const dueAt = entry.nextRunAtMs
+      rig.tick()
+      expect(entry.running).toBe(true)
+      // The daemon's own stop of its checks (demo.quiesce, cleanup): an abort of their signal.
+      rig.runs.demoTriggerChecks.abort()
+      await eventually('the run is over', () => !entry.running)
+      await Promise.all(ahead)
+      expect(fs.existsSync(path.join(marks, 'armed'))).toBe(false)
+      expect(entry.state.consecutiveErrors).toBe(0)
+      expect(entry.state.lastCheck).toBeUndefined()
+      expect(entry.nextRunAtMs).toBe(dueAt)
+    } finally { rig.stop() }
   })
 
   it('a pool that cannot be used starts on this thread, as before, says so once, and is trusted again later', async () => {
@@ -390,7 +471,7 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
     const results = await Promise.all(runs)
     for (const r of results) expect(r).toMatchObject({ exitCode: null, notRun: true, spawnError: expect.stringMatching(/spawn pool closed/) })
     const started = fs.existsSync(pids) ? fs.readFileSync(pids, 'utf8').trim().split('\n').filter(Boolean).map(Number) : []
-    for (const pid of started) ours.add(pid)
+    for (const pid of started) own(pid)
     await eventually('no check of the closed pool runs', () => started.every((pid) => !processRuns(pid)), () => started.filter(processRuns))
   })
 
@@ -553,7 +634,7 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
       try {
         await new Promise<void>((resolve) => child.once('spawn', () => resolve()))
         const pid = child.pid!
-        ours.add(pid)
+        own(pid)
         pool.close()
         expect(processRuns(pid)).toBe(true)
         fs.writeFileSync(flag, '')
@@ -639,7 +720,7 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
         released = true
         await late
         const pid = wrapper!.pid!
-        ours.add(pid)
+        own(pid)
         await eventually('the late start ended', () => !processRuns(pid))
       } finally { if (!released) release(); c.close() }
     })
@@ -693,6 +774,9 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
           await new Promise((r) => setImmediate(r))
         } finally { release() }
         await running
+        // Its wrapper leads its group (it ignores TERM, as its command does): ended at the test's end if a regression leaves it.
+        const wrapperPid = linesOf(stateDir, 'hx-offloop-rollback').find((l) => l.event === 'spawned')?.pid
+        if (wrapperPid) own(wrapperPid, true)
         expect(ended).toBe(1)
         await drained
         // The drain waited for it: it ended before the drain was over.
