@@ -94,6 +94,17 @@ function trackRequests(page: Page): { done: Req[]; pending: () => Array<{ url: s
 
 test.beforeAll(() => { fs.mkdirSync(SHOTS, { recursive: true }) })
 
+/**
+ * The read bound's degraded answer names Cloud one of two ways (remote-read-bound.ts askTheLink):
+ * "Reconnecting to Cloud" once the silent link is closed and re-dialled, "Cloud is not answering"
+ * while the link is kept, as it is while this Mac sent 256 KB or more on it in the last 10 s
+ * (DaemonConnection.PROBE_SENDING_BYTES). 2026-12-15 and 12-16 nightlies: the session's start had
+ * just sent that much, the first probes kept the link, and the Files reads said the second.
+ * Both are the bound's answer; tests/core/hosts/bound-sentence-guard.test.ts holds this list to
+ * every sentence askTheLink, the bound's answer to a silent host, can say.
+ */
+const BOUND_SENTENCE = /Reconnecting to Cloud|Cloud is not answering/
+
 test('a connected companion that went silent: Files, the slash menu and the folder picker answer in time, in its name', async ({ page, browserName }) => {
   test.setTimeout(420_000)
   const fx = await fixture()
@@ -143,11 +154,11 @@ test('a connected companion that went silent: Files, the slash menu and the fold
   const silentAt = Date.now()
   await page.waitForTimeout(1_500)
 
-  // 1. The Files tab: its listing answers "Reconnecting to Cloud" in place.
+  // 1. The Files tab: its listing answers the read bound's sentence in place.
   let t0 = Date.now()
   await column.locator('.session-header-tool').filter({ hasText: 'Files' }).click()
   const explorer = column.locator('.session-file-explorer')
-  const filesAnswer = explorer.getByText('Reconnecting to Cloud').first()
+  const filesAnswer = explorer.getByText(BOUND_SENTENCE).first()
   // Every wait below is for an answer that must come, never the claim: which path answered is
   // read off the answers at the end. The test's own timeout catches a hang.
   await expect(filesAnswer).toBeVisible({ timeout: 0 })
@@ -207,12 +218,12 @@ test('a connected companion that went silent: Files, the slash menu and the fold
   for (const [k, t] of [['files', filesText], ['slash', slashText], ['picker', pickerText]] as const) {
     expect(t, k).not.toContain(CLOUD)
   }
-  expect(filesText).toContain('Reconnecting to Cloud')
+  expect(filesText).toMatch(BOUND_SENTENCE)
   expect(filesText).not.toMatch(/daemon command timeout/)
   expect(pickerText).toContain('Cloud')
   // Which path answered, not how fast. The companion never answers in blackhole, so a read ends
   // only by the host read bound (remote-read-bound.ts: a quiet window, one probe, then its degraded
-  // answer, 503 host_reconnecting "Reconnecting to Cloud"), a palette read on the host also by its
+  // answer, 503 host_reconnecting with a BOUND_SENTENCE), a palette read on the host also by its
   // own answer budget (200 `degraded`, slash-commands.ts), or else by the daemon's own 30 s command timeout (a
   // 500 "daemon command timeout", a 400 for list-dirs). Each host read
   // below answered the bound's or the budget's way, and every request made while silent has its
@@ -220,7 +231,7 @@ test('a connected companion that went silent: Files, the slash menu and the fold
   // (tests/core/hosts/remote-read-bound.test.ts).
   const all = JSON.stringify(silentReqs)
   const reads = (re: RegExp) => silentReqs.filter((r) => re.test(r.url))
-  const boundAnswer = (r: Req) => r.status === 503 && /"host_reconnecting"/.test(r.body ?? '') && /Reconnecting to Cloud/.test(r.body ?? '')
+  const boundAnswer = (r: Req) => r.status === 503 && /"host_reconnecting"/.test(r.body ?? '') && BOUND_SENTENCE.test(r.body ?? '')
   const listings = reads(/^\/api\/files\/list\?/)
   expect(listings.length, all).toBeGreaterThan(0)
   expect(listings.filter((r) => !boundAnswer(r)), 'Files listed through the read bound').toEqual([])
