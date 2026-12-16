@@ -36,7 +36,7 @@ import { useWorkingDirs } from './path-selector/useWorkingDirs';
 import { buildHomeFolderSections, homeSearchHostStates } from './path-selector/home-folders';
 import { hydrateHostStatus } from '@/hooks/useHostStatus';
 import { openHostSettings } from '@/utils/host-settings-nav';
-import { ALL_TAB, REMOVED_TAB, buildHostTabs, historyForTab, hostOfTab, tabInfersHost, usePickerHostView } from './path-selector/host-tabs';
+import { ALL_TAB, REMOVED_TAB, buildHostTabs, confirmedHistoryRow, historyForTab, hostOfTab, tabInfersHost, usePickerHostView, type TakenRow } from './path-selector/host-tabs';
 import { FoundHostNote, HostNote, HostTabBar, RemoteOffNote, RemovedHostsNote } from './path-selector/HostNote';
 import { capHistorySections, isMoreRow } from './path-selector/history-cap';
 import { useHistoryCap } from './path-selector/useHistoryCap';
@@ -46,6 +46,7 @@ import { freshLauncherMeta } from './task-meta-constants';
 import { localHostLabel } from '@/utils/host-display-label';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { KeyHints } from '@/components/common/KeyHints';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 
 export interface QuickStartPath {
   cwd: string;
@@ -200,12 +201,22 @@ export function SessionPathSelector({
     programmaticFillRef.current = true;
     setEditingPath(p);
   }, []);
+  // The row whose folder the user took into the field (a click, Enter, Tab or a ghost accept on
+  // it): on All or Removed hosts its host starts the session, never another host's row for the
+  // same folder (confirmedHistoryRow). A hand edit or Escape forgets it: a typed folder takes the
+  // first row in the tab's order.
+  const takenRowRef = useRef<TakenRow | null>(null);
+  const fillFromRow = useLeanCallback((p: string, row: { host?: string | null }) => {
+    takenRowRef.current = { cwd: p, host: row.host ?? null };
+    fillPath(p);
+  }, [fillPath]);
 
   // Reset the picker on open (history + per-host pre-warm: useWorkingDirs)
   useEffect(() => {
     if (!open) return;
     setQuery('');
     setSelectedIdx(0);
+    takenRowRef.current = null;
     setMeta(initialMetaRef.current ?? freshLauncherMeta());
     // Re-opening to edit a confirmed selection: open straight into edit mode with the
     // path pre-filled and its host tab active — an "edit this selection" view. Without
@@ -605,8 +616,10 @@ export function SessionPathSelector({
     // A typed `~` or `~/x` the listing has not rewritten yet still names an absolute folder.
     const trimmed = resolvedFieldPath(editingPath, fieldHome).replace(/\/+$/, '') || '/';
     const anyTab = tabInfersHost(hostFilter);
+    const t = takenRowRef.current;
+    const taken = t ? { host: t.host, cwd: resolvedFieldPath(t.cwd, fieldHome).replace(/\/+$/, '') || '/' } : null;
     const match = anyTab
-      ? historyForTab(dirs, hostFilter, tabsModel.removedHosts, tabsModel.foundHosts).find(d => d.cwd === trimmed)
+      ? confirmedHistoryRow(historyForTab(dirs, hostFilter, tabsModel.removedHosts, tabsModel.foundHosts), trimmed, taken)
       : dirs.find(d => d.cwd === trimmed && (d.host ?? null) === currentHost);
     onSelect({
       cwd: trimmed,
@@ -659,12 +672,12 @@ export function SessionPathSelector({
       setSelectedIdx(0);
     }
     if (d.source === 'live') {
-      fillPath(d.cwd + '/');
+      fillFromRow(d.cwd + '/', d);
       if (d.host && hostFilter === 'all') setHostFilter(d.host);
     } else {
-      fillPath(d.cwd);
+      fillFromRow(d.cwd, d);
     }
-  }, [editMode, hostFilter, fillPath, showMoreHistory, byHost, inputState, handleSelect]);
+  }, [editMode, hostFilter, fillFromRow, showMoreHistory, byHost, inputState, handleSelect]);
 
   // Dismiss by clicking outside / Esc.
   const handleDismiss = useCallback(() => {
@@ -748,8 +761,9 @@ export function SessionPathSelector({
         const input = e.currentTarget;
         if (ghost && input.selectionStart === input.value.length && input.selectionEnd === input.value.length) {
           e.preventDefault();
-          const oneLevel = segmentCompletion(inputState, flatItems[selectedIdx]?.cwd ?? null);
-          if (oneLevel) fillPath(oneLevel);
+          const row = flatItems[selectedIdx];
+          const oneLevel = segmentCompletion(inputState, row?.cwd ?? null);
+          if (oneLevel) { if (row) fillFromRow(oneLevel, row); else fillPath(oneLevel); }
         }
       } else if (e.key === 'Backspace' && e.altKey) {
         // Option+Backspace: delete last path segment. Native word-delete already
@@ -770,7 +784,7 @@ export function SessionPathSelector({
         const sel = flatItems[Math.max(selectedIdx, 0)];
         if (sel) {
           const oneLevel = segmentCompletion(inputState, sel.cwd);
-          fillPath(oneLevel ?? (sel.cwd.endsWith('/') ? sel.cwd : sel.cwd + '/'));
+          fillFromRow(oneLevel ?? (sel.cwd.endsWith('/') ? sel.cwd : sel.cwd + '/'), sel);
         }
       }
     } else {
@@ -797,7 +811,7 @@ export function SessionPathSelector({
         if (flatItems[selectedIdx]) drillOrFill(flatItems[selectedIdx]);
       }
     }
-  }, [editMode, flatItems, selectedIdx, confirmCurrent, handleSelect, drillOrFill, hostFilter, hostTabs, ghost, editingPath, inputState, fillPath, validity, createOption, createTarget, handleConfirm, handleCreate]);
+  }, [editMode, flatItems, selectedIdx, confirmCurrent, handleSelect, drillOrFill, hostFilter, hostTabs, ghost, editingPath, inputState, fillPath, fillFromRow, validity, createOption, createTarget, handleConfirm, handleCreate]);
 
   // Escape and an outside press go through the one overlay layer. Escape in edit mode steps
   // back to browse first; otherwise both dismiss (which saves a picked path, see handleDismiss).
@@ -812,6 +826,7 @@ export function SessionPathSelector({
       if (!editMode) return false;
       setEditMode(false);
       setEditingPath('');
+      takenRowRef.current = null;
       return true;
     },
     passOutsideClick: true,
@@ -883,6 +898,8 @@ export function SessionPathSelector({
           editing={editMode}
           placeholder={editMode ? 'Type your path... (Enter select, ⇧Enter use it, Esc back)' : 'Type a folder path, or pick one below'}
           onChange={v => {
+            // A hand edit forgets the row the user took: a typed folder takes the tab's first row.
+            takenRowRef.current = null;
             if (editMode) { setEditingPath(keptFieldPath(restartTypedPath(v), fieldHome)); return; }
             // Path-like input flips straight into edit mode (shell mental model) —
             // ghost text / Option+Backspace / create-row all live there.

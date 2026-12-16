@@ -95,6 +95,26 @@ export function tabInfersHost(tab: string): boolean {
   return tab === ALL_TAB || tab === REMOVED_TAB;
 }
 
+/** The history row the user took (a click or Enter on it put its folder in the field). */
+export interface TakenRow { cwd: string; host: string | null }
+
+/**
+ * The history row a confirm on a tab that infers its host (All, Removed hosts) starts in, for the
+ * folder `cwd`. The row the user took is the host authority: the same folder on another host (one
+ * `~/work/api` on two boxes) never wins over it, whichever of the two ranks first (2026-12-15: a
+ * Removed hosts pick of Old box's folder started on Cert box, whose same folder ranked above it).
+ * A typed folder, or one the user took on no row, takes the first row for it in the tab's order.
+ */
+export function confirmedHistoryRow(
+  rows: readonly WorkingDirEntry[], cwd: string, taken: TakenRow | null,
+): WorkingDirEntry | undefined {
+  if (taken && taken.cwd === cwd) {
+    const own = rows.find((d) => d.cwd === cwd && (d.host ?? null) === taken.host);
+    if (own) return own;
+  }
+  return rows.find((d) => d.cwd === cwd);
+}
+
 /** The remote host a tab stands for, or null (All, Local, Removed hosts). */
 export function hostOfTab(tab: string): string | null {
   return tab === ALL_TAB || tab === LOCAL_TAB || tab === REMOVED_TAB ? null : tab;

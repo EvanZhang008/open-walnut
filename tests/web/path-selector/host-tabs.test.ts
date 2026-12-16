@@ -4,9 +4,10 @@
  * 'Removed hosts' tab, and every remote tab has ONE title from the shared dot.
  * Pure function tests, no IO.
  */
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import {
-  ALL_TAB, LOCAL_TAB, REMOVED_TAB, REMOVED_TAB_LABEL, buildHostTabs, goneHosts, historyForTab, hostOfTab,
+  ALL_TAB, LOCAL_TAB, REMOVED_TAB, REMOVED_TAB_LABEL, buildHostTabs, confirmedHistoryRow, goneHosts, historyForTab, hostOfTab,
   tabInfersHost, tabTitle,
 } from '../../../web/src/components/sessions/path-selector/host-tabs';
 import type { ConfiguredHost, WorkingDirEntry } from '../../../web/src/api/sessions';
@@ -105,5 +106,41 @@ describe('tab helpers', () => {
   it('goneHosts: a host the store once reported and no longer does', () => {
     const now = [{ host: 'buildbox' } as HostStatus];
     expect([...goneHosts(new Set(['devbox', 'buildbox']), now)]).toEqual(['devbox']);
+  });
+});
+
+describe('confirmedHistoryRow: the row the user took names the host (C73, 2026-12-15)', () => {
+  // The same folder on two removed hosts; Cert box's row ranks first (it was used more).
+  const rows = [dir('/home/alice/work/api', 'certbox'), dir('/home/alice/work/api', 'oldbox'), dir('/home/alice/work/web', 'oldbox')];
+
+  it('a taken row keeps its own host, even when another host\'s row for the folder ranks above it', () => {
+    expect(confirmedHistoryRow(rows, '/home/alice/work/api', { cwd: '/home/alice/work/api', host: 'oldbox' })?.host).toBe('oldbox');
+    expect(confirmedHistoryRow(rows, '/home/alice/work/api', { cwd: '/home/alice/work/api', host: 'certbox' })?.host).toBe('certbox');
+  });
+
+  it('every host-inferring tab takes the row the user took, for every host that shares the folder', () => {
+    const shared = [dir('/srv/app', 'devbox'), dir('/srv/app', null), dir('/srv/app', 'buildbox')];
+    for (const tab of [ALL_TAB, REMOVED_TAB]) expect(tabInfersHost(tab)).toBe(true);
+    for (const taken of shared) {
+      expect(confirmedHistoryRow(shared, '/srv/app', { cwd: '/srv/app', host: taken.host ?? null })).toBe(taken);
+    }
+  });
+
+  it('a typed folder, or a taken row for another folder, falls back to the first row in the tab\'s order', () => {
+    expect(confirmedHistoryRow(rows, '/home/alice/work/api', null)?.host).toBe('certbox');
+    expect(confirmedHistoryRow(rows, '/home/alice/work/api', { cwd: '/home/alice/work/web', host: 'oldbox' })?.host).toBe('certbox');
+    expect(confirmedHistoryRow(rows, '/home/alice/nowhere', { cwd: '/home/alice/nowhere', host: 'oldbox' })).toBeUndefined();
+  });
+
+  it('the picker infers a host from history only through confirmedHistoryRow, and every row fill records the row', () => {
+    // Tripwire for the class: a history match by folder alone picks whichever host ranks first, and
+    // a fill from a row (click, Enter, Tab, a ghost accept) that skips fillFromRow loses its host.
+    const src = readFileSync(new URL('../../../web/src/components/sessions/SessionPathSelector.tsx', import.meta.url), 'utf8');
+    const cwdOnly = [...src.matchAll(/\.find\(\s*\(?\w+\)?\s*=>\s*\w+\.cwd\s*===\s*[\w.]+\s*\)/g)].map((m) => m[0]);
+    expect(cwdOnly, 'a history match by folder alone picks whichever host ranks first').toEqual([]);
+    expect(src).toMatch(/confirmedHistoryRow\(historyForTab\(/);
+    const rowFillsSkippingHost = [...src.matchAll(/fillPath\(\s*(?:d|sel|row)\.cwd/g)].map((m) => m[0]);
+    expect(rowFillsSkippingHost, 'a fill from a row goes through fillFromRow').toEqual([]);
+    expect([...src.matchAll(/fillFromRow\(/g)].length).toBeGreaterThanOrEqual(4);
   });
 });
