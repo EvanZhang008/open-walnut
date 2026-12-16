@@ -15,7 +15,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { tldrOf } from '../../web/src/components/org/thread-tldr'
+import { tldrOf, tldrSaid } from '../../web/src/components/org/thread-tldr'
 
 const ROOT = path.resolve(__dirname, '../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
@@ -37,6 +37,13 @@ describe('the TLDR', () => {
   it('else the summary\'s first sentence', () => {
     expect(tldrOf({ reply: '## The tulips are in. They went in at 15 cm, pointed end up.' })).toBe('The tulips are in.')
     expect(tldrOf({ ask: '  ', reply: 'Mulched the whole bed' })).toBe('Mulched the whole bed')
+  })
+  it('a TLDR the card draws whole right under its head is said already: the summary\'s first sentence, or the question row\'s first line', () => {
+    const summary = '## The tulips are in. They went in at 15 cm, pointed end up.'
+    expect(tldrSaid(tldrOf({ reply: summary })!, summary)).toBe(true)
+    expect(tldrSaid('Net the berries fine or coarse?', '**Net the berries fine or coarse?**\nThe birds came back.')).toBe(true)
+    expect(tldrSaid('The tulips are in.', 'Mulched the whole bed.')).toBe(false)
+    expect(tldrSaid('The tulips are in.', null)).toBe(false)
   })
   it('none with neither', () => {
     expect(tldrOf({})).toBeNull()
@@ -63,7 +70,9 @@ describe('every card kind names its thread in its head', () => {
     const src = read('web/src/components/org/PoppedThreadCard.tsx')
     const line = src.split('\n').find((l) => l.includes('<CardHeadName'))
     expect(line, 'the popped card draws its name').toBeDefined()
-    expect(line).toMatch(/\{\.\.\.\(names \? \{ question: <CardHeadName t=\{t\} title /)
+    expect(line).toMatch(/\{\.\.\.\(names \? \{ question: <><CardHeadName t=\{t\} title /)
+    // The question row stays whole beside it (its links), drawn after the name.
+    expect(line!.slice(line!.indexOf('<CardHeadName'))).toMatch(/testId="org-thread-popped-ask"/)
     // The switch is the only gate before the name: a decision is checked only on the line's other branch.
     expect(line!.slice(0, line!.indexOf('<CardHeadName'))).not.toMatch(STATE_GATES)
     expect(src).toMatch(/const names = useCardNames\(\);/)

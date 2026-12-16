@@ -61,8 +61,8 @@ import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadBadge } from '@/components/org/thread-badge';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState } from '@/components/org/ThreadState';
-import { CardHeadName, ConversationWord, useConversations } from '@/components/org/ConversationStatus';
-import { boxStatusOf, headBadgeOf } from '@/components/org/conversation-status';
+import { CardHeadName, ConversationWord, useConversations, useHeadBadge } from '@/components/org/ConversationStatus';
+import { boxStatusOf } from '@/components/org/conversation-status';
 import { ThreadParentLine } from '@/components/org/ThreadParentLine';
 import { StayLabel } from '@/components/org/stay-label';
 import { ackAnswersPatch } from '@/components/org/thread-card-ack';
@@ -145,7 +145,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   // threads_conversation_status: a full card's head says the thread's status from its conversations, and
   // the conversation this part answers (its box) says its own above the words; a light card keeps its part's word.
   const conv = useConversations(light ? undefined : t);
-  const badge = fullBadge && conv ? headBadgeOf(fullBadge, conv) : fullBadge;
+  const badge = useHeadBadge(fullBadge, conv);
   const convStatus = conv && answer ? boxStatusOf(conv, { key: answer.box }) : null;
 
   // The card's seen mark (card-seen.ts): by ids, the thread the card names (as the reply named it, so two

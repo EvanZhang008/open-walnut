@@ -13,14 +13,26 @@ import { descriptionOf, type Described } from '../../../../src/core/org/thread-r
 /** The words of the line: one line, Markdown's leading marks off, its emphasis marks off. */
 const plain = (s: string): string => firstSentence(s).replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim();
 
+/** An ask's line: its first line, Markdown's leading marks and emphasis marks off. */
+const askLine = (s: string): string => (s.split('\n').find((l) => l.trim()) ?? '').replace(/^[#>*\-\s]+/, '').replace(/\*\*|__|`/g, '').trim();
+
 /** A thread's TLDR: its open ask (its first line), else its summary's first sentence; null with neither. */
 export function tldrOf(t: Described & { ask?: string; state?: string }, ask?: string): string | null {
   const own = (ask ?? (t.state === 'needs' ? t.ask : undefined))?.trim();
   if (own) {
-    const line = own.split('\n').find((l) => l.trim()) ?? '';
-    const words = line.replace(/^[#>*\-\s]+/, '').replace(/\*\*|__|`/g, '').trim();
+    const words = askLine(own);
     if (words) return words;
   }
   const summary = descriptionOf(t)?.trim();
   return summary ? plain(summary) || null : null;
+}
+
+/**
+ * The card draws words whole right under its head (its summary, or its question row) whose own TLDR
+ * line this is (their first sentence, or an ask's first line): the TLDR would say them a second time,
+ * so the card leaves it out (the title stays). Pure.
+ */
+export function tldrSaid(tldr: string, whole: string | null | undefined): boolean {
+  const w = whole?.trim();
+  return !!w && (plain(w) === tldr || askLine(w) === tldr);
 }

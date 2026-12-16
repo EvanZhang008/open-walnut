@@ -8,14 +8,28 @@ import type { RequestStatus } from '../../../../src/core/org/thread-requests';
 import type { OrgThread } from '@/api/org-threads';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import { useExperimental } from '@/hooks/useExperimental';
-import { conversationsOf, STATUS_LOOK, type ThreadConversations } from './conversation-status';
-import { tldrOf } from './thread-tldr';
+import { conversationsOf, headBadgeOf, STATUS_LOOK, type ThreadConversations } from './conversation-status';
+import type { ThreadBadge } from './thread-badge';
+import { tldrOf, tldrSaid } from './thread-tldr';
 import '@/styles/thread-card-boxes.css';
+import '@/styles/org-threads.css';
 
 /** The thread's conversations with the switch on and request data stored; else null (the card as before). */
 export function useConversations(t: OrgThread | undefined): ThreadConversations | null {
   const on = useExperimental('threads_conversation_status');
   return useMemo(() => (on && t ? conversationsOf(t) : null), [on, t]);
+}
+
+/**
+ * The card head's badge (headBadgeOf), the same object while its inputs hold (a card's badge is made anew
+ * on every render: the memo reads its fields). With no conversations (the switch off, no request data,
+ * or `null` handed in while a reply is written: the live word wins), the badge as it came.
+ */
+export function useHeadBadge<B extends ThreadBadge | null>(badge: B, c: ThreadConversations | null): B {
+  const status = badge && c ? c.status : null;
+  const { group, label, dot, stands } = badge ?? {};
+  const made = useMemo(() => (status && group && label !== undefined && dot !== undefined ? headBadgeOf({ group, label, dot, ...(stands ? { stands } : {}) }, { status }) : null), [group, label, dot, stands, status]);
+  return (made ?? badge) as B;
 }
 
 /** One conversation's status: its dot and word. */
@@ -33,12 +47,13 @@ export const useCardNames = (): boolean => useExperimental('threads_conversation
 
 /**
  * A card head's name of its thread with the switch on (amendment 1; thread-tldr.ts): `title` on a card
- * whose head draws none of its own (a thread of a task below holding a decision), then its TLDR, one
- * line cut with an ellipsis, the whole on hover. Off: nothing.
+ * whose head draws none of its own (a thread of a task below), then its TLDR, one line cut with an
+ * ellipsis, the whole on hover. `shown`: the words the card draws whole right under its head (its
+ * summary, its question row): a TLDR that is their first sentence is left out (tldrSaid). Off: nothing.
  */
-export function CardHeadName({ t, title = false, ask, className = '' }: { t: OrgThread; title?: boolean; ask?: string; className?: string }) {
+export function CardHeadName({ t, title = false, ask, shown, className = '' }: { t: OrgThread; title?: boolean; ask?: string; shown?: string | null; className?: string }) {
   const on = useCardNames();
-  const tldr = useMemo(() => (on ? tldrOf(t, ask) : null), [on, t, ask]);
+  const tldr = useMemo(() => { const x = on ? tldrOf(t, ask) : null; return x && !tldrSaid(x, shown) ? x : null; }, [on, t, ask, shown]);
   if (!on) return null;
   return (
     <>

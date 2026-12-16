@@ -98,14 +98,3 @@
    choices, as its ask card's does (top-thread.css). */
 .session-top:is([data-room="lean"], [data-room="min"]) .top-thread-list .org-thread.is-popped .org-thread-box.is-decision > .org-thread-decision-question { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .session-top:is([data-room="lean"], [data-room="min"]) .top-thread-list .org-thread.is-popped .org-thread-box.is-decision > .org-thread-decision-question * { display: inline; white-space: nowrap; }
-
-/* A card head's TLDR under its title (threads_conversation_status, ConversationStatus.tsx CardHeadName):
-   one grey line, cut with an ellipsis (the whole on hover); in the old card's head grid, the row under
-   the title, the latest line below it. */
-.org-thread-tldr {
-  display: block; grid-column: 1 / -1; grid-row: 3; min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: var(--font-size-sm); line-height: 1.4; color: var(--fg-secondary);
-}
-.org-thread-head > .org-thread-tldr ~ .org-thread-latest { grid-row: 4; }
-.org-thread-head-name { display: block; }

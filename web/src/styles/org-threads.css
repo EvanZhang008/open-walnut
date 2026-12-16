@@ -60,6 +60,16 @@
 }
 .org-thread-state i, .org-thread-task i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .org-thread-title { grid-column: 1 / -1; grid-row: 2; min-width: 0; font-weight: 600; font-size: var(--font-size-md); line-height: 1.4; overflow-wrap: break-word; }
+/* A card head's TLDR under its title (threads_conversation_status, ConversationStatus.tsx CardHeadName):
+   one grey line, cut with an ellipsis (the whole on hover); in the head grid, the row under the title,
+   the latest line below it. A card of a task below draws its title and TLDR as lines of their own. */
+.org-thread-tldr {
+  display: block; grid-column: 1 / -1; grid-row: 3; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--font-size-sm); line-height: 1.4; color: var(--fg-secondary);
+}
+.org-thread-head > .org-thread-tldr ~ .org-thread-latest { grid-row: 4; }
+.org-thread-head-name { display: block; }
 /* The row beside the state fills its column and lays its pieces out right-aligned; only the node's
    name gives way (ellipsis, the full name on hover), the state and the time stay whole. An
    end-aligned item at its text width overflowed to the left over the state in WebKit (2026-11-09). */

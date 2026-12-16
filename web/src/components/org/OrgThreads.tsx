@@ -77,8 +77,7 @@ import { useThreadTasks } from './thread-tasks';
 import { ORIGIN_ALL, fromOrigin, pickBrings, threadOrigin } from './thread-origin';
 import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
 import { ThreadState } from './ThreadState';
-import { CardHeadName, useConversations } from './ConversationStatus';
-import { headBadgeOf } from './conversation-status';
+import { CardHeadName, useConversations, useHeadBadge } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
 import { PoppedThreadCard } from './PoppedThreadCard';
 import { noteInTriage } from './thread-triage';
@@ -306,7 +305,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Its word and dot are its group's (core/org/thread-groups.ts, thread-badge.ts); while a reply is written, the live state's (liveHeadOf).
   const head = liveHeadOf(t, live), badge = threadBadge(head, listed, now, useAtWork(), backingNode(owner), shared);
   // Its head's word and dot: the thread's status from its conversations (threads_conversation_status); its group stays the list's.
-  const headBadge = headBadgeOf(badge, useConversations(t));
+  // While a reply is written the live word wins (liveHeadOf): the stored conversations say where it stood before.
+  const conversations = useConversations(t);
+  const headBadge = useHeadBadge(badge, live ? null : conversations);
   const origin = threadOrigin(t, name);
   // In a bound room a click on its title reads it whole elsewhere (onReadWhole); in a list, it unfolds in place. In Watching, one line that opens the card in place, so a few watched threads never push Needs you down.
   const [copyOpen, setCopyOpen] = useState(false);
@@ -366,6 +367,10 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const hisFirst = hisFirstAsk && !onEntries.has(hisFirstAsk.id) ? hisFirstAsk : null;
   // The "You asked" line above the card's words: the live entry never draws his message a second time.
   const youAsked = replyCard && hisFirst && !asked && !held && !known ? hisFirst : null;
+  // The summary its body draws whole right under the head (the branches below): its TLDR there is not drawn again (CardHeadName `shown`).
+  const bodyWhole = boxed || youAsked ? null
+    : replyCard && (drawn || (bodyDesc && !asked && !held && !known)) ? (drawn ? null : bodyDesc?.text ?? null)
+    : !asked && !held && !known && card.summary.by === 'node' ? card.summary.text : null;
   const unread = card.unread;
   const standIn = card.summary.from && card.summary.from !== 'none' ? standInNote(card.summary.from, name, replyTag) : null;
   // It sat too long with nothing from the node: the card says so (core/org/thread-view.ts threadOverdue).
@@ -427,7 +432,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         </span>
         <span className="org-thread-title" data-testid="org-thread-title">{t.title}</span>
         {/* Its TLDR under the title, whatever it holds (threads_conversation_status, amendment 1). */}
-        <CardHeadName t={t} />
+        <CardHeadName t={t} shown={bodyWhole} />
         {/* Only a latest line of its own: the description's first sentence would stand right above itself (the folded row keeps it). */}
         {headLatest && !fold.latestHeld ? <ThreadLatest text={headLatest.text} from={headLatest.from} /> : fold.room && <LiveLatestRoom />}
       </button>

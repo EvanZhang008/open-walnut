@@ -72,7 +72,7 @@ export function boxStatusOf(c: ThreadConversations, b: BoxRef): RequestStatus | 
 }
 
 /** The card head's badge with the thread's own status (its word and dot); the group, and all it drives, stays the list's. Pure. */
-export function headBadgeOf(badge: ThreadBadge, c: ThreadConversations | null): ThreadBadge {
+export function headBadgeOf(badge: ThreadBadge, c: Pick<ThreadConversations, 'status'> | null): ThreadBadge {
   if (!c) return badge;
   const look = STATUS_LOOK[c.status];
   return { ...badge, label: look.word, dot: look.dot };
