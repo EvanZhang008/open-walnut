@@ -10,6 +10,7 @@ import { useOpenTask } from '@/hooks/useOpenTask';
 import { taskPath } from '@/utils/task-path';
 import { ICON_CHEVRON_RIGHT } from '@/components/common/Icons';
 import type { Approval } from '@/api/approvals';
+import { HostWordLine } from './approval-marks';
 
 /**
  * The asking task's name as a task link: a click opens it the way every task link does, on Home
@@ -195,6 +196,8 @@ export function ApprovalContextRows({ a, hostName }: { a: Approval; hostName: st
           {r.taskId
             ? <AskerLink a={a} label={r.taskTitle || 'Its task'} />
             : <span className="approval-unknown">{`A script with no task${outside ? `, ${outside}` : ''}`}</span>}
+          {/* Under the task's name, in its column: the name is its host's word. */}
+          <HostWordLine a={a} hostName={hostWords(a, hostName)} />
         </span>
       </div>
       <div className="approval-field" data-testid="approval-where">

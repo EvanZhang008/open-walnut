@@ -26,7 +26,9 @@ export interface Approval {
     /** For a request from no session: the process that ran it and the account it ran as. */
     process?: string; user?: string;
     /** The command line that ran it, read by Walnut from the process table. */
-    ranBy?: string; local?: boolean; };
+    ranBy?: string; local?: boolean;
+    /** The session and the task are the asking host's own word: the box that made the ask held no record of the session (src/core/approvals/types.ts). */
+    hostWord?: true; };
   /** Why it asks, the task's goal and its last steps, read when it asked (src/core/approvals/asker-context.ts). */
   context?: ApprovalContext;
   /** An approval that is used once (its detail is the envelope the asker checks). */
@@ -44,6 +46,8 @@ export interface Approval {
   status: ApprovalStatus;
   answer?: { decision: 'approve' | 'deny'; at: string; mode: ApprovalMode; device: { id?: string; name: string; kind: string } };
   canceledReason?: string;
+  /** On an ask he approved whose command asked the step again as another ask, the one it waits on: that ask's id (src/core/approvals/supersedes.ts). */
+  askedAgainAs?: string;
   testRun?: string;
 }
 
@@ -59,6 +63,11 @@ export interface ApprovalContext {
 
 export function listApprovals(status: 'pending' | 'all' = 'pending'): Promise<{ approvals: Approval[]; askMe?: boolean }> {
   return apiGet('/api/v1/approvals', status === 'all' ? { status } : undefined, { quietStatuses: [404, 503] });
+}
+
+/** One approval by its id, waiting or not: the dialog reads an ask that left the list (approvals-store.ts readAskedAgain). */
+export function getApproval(id: string): Promise<{ approval: Approval }> {
+  return apiGet(`/api/v1/approvals/${encodeURIComponent(id)}`, undefined, { quietStatuses: [404, 503] });
 }
 
 export interface AnswerBody {

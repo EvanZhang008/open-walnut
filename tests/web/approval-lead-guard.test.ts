@@ -72,13 +72,19 @@ function placesIn(file: string): Place[] {
   return out;
 }
 
-/** The place leads with the summary: its function does, or a function of the file that draws it does. */
-function leads(p: Place): boolean {
+/** The place draws what `re` finds: its function does, or a function of the file that draws it does. */
+function draws(p: Place, re: RegExp): boolean {
   if (!p.fn) return false;
-  if (LEADS.test(p.fn.text)) return true;
+  if (re.test(p.fn.text)) return true;
   const name = p.fn.name;
-  return !!name && p.fns.some((f) => f.name !== name && new RegExp(`<${name}\\b`).test(f.text) && LEADS.test(f.text));
+  return !!name && p.fns.some((f) => f.name !== name && new RegExp(`<${name}\\b`).test(f.text) && re.test(f.text));
 }
+const leads = (p: Place) => draws(p, LEADS);
+
+/** What says an ask's task is its host's own word (approval-marks.tsx HostWordLine), itself or through a body that draws it. */
+const HOST_WORD = /<HostWordLine\b|<ApprovalBody\b|<ApprovalContextRows\b/;
+/** Places with Approve that do not say it yet (docs/reference/approvals.md "The card says it": not built yet). */
+const HOST_WORD_NOT_BUILT = ['web/src/components/actions/ActionNeeded.tsx', 'web/src/popout/ExtApprovals.tsx', 'web/src/popout/PopoutExtTasks.tsx'];
 
 describe('every place with Approve leads with the summary', () => {
   const web = files('web/src', /\.tsx?$/);
@@ -113,6 +119,14 @@ describe('every place with Approve leads with the summary', () => {
     const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const raw = places.filter((p) => new RegExp(`\\{\\s*${esc(p.who)}\\.what\\s*\\}`).test(p.box)).map((p) => `${p.file}:${p.line}`);
     expect(raw, 'an Approve with the request\'s raw line drawn beside it').toEqual([]);
+  });
+
+  it('on the web, each Approve says when its task is its host\'s word, but the places not built yet', () => {
+    // 2026-12-15, the design he agreed to: the line under who asks wherever Approve stands; a
+    // task's Action needed card and the browser panel are left for later, named here.
+    const places = web.filter((f) => f.endsWith('.tsx') && /<ApprovalButtons\b/.test(read(f))).flatMap(placesIn);
+    const without = [...new Set(places.filter((p) => !draws(p, HOST_WORD)).map((p) => p.file))].sort();
+    expect(without, 'an Approve that does not say its task is its host\'s word').toEqual([...HOST_WORD_NOT_BUILT].sort());
   });
 
   it('on the phone: each view that answers says the lead and the lines under it', () => {

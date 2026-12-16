@@ -402,9 +402,13 @@ The rules, each kept by `tests/core/approvals/approval-owner-ratchet.test.ts`:
   `tests/core/approvals/same-asker-ratchet.test.ts` lists every place in the approvals source that
   compares a task id, each with its reason; a new one is red until it calls the function, and a
   new place that matches by `memory` is red until it is listed as one that only remembers.
-- **Not built yet: no card draws the mark.** No screen (web, Mac app, phone) reads
-  `requester.hostWord`, so the person cannot yet see that an ask's session and task are its host's
-  word. The capability `lead-approvals` must stay off on every box until a card does.
+- **The card says it.** The web console's card (and the Mac app, which shows the console's pages)
+  reads `requester.hostWord` and adds one quiet line under who asks: "Task name from <host> (not
+  verified by Walnut)", on the corner card, its two-line form, a thread's card and the dialog's
+  Task row (`web/src/components/approvals/approval-marks.tsx` `HostWordLine`; in a phone-sized window the short
+  card, which has no buttons, leaves it to the dialog). An ask without the mark draws exactly as
+  before. Not built yet: the phone app's card, and the Action needed card on a task row and the
+  browser extension's panel, which show the ask without the line.
 - **A task kept local on the Mac** is in the companion's copy and not on its host. On the host, a
   call that names such a task (a working directory under a folder named after it is enough) is
   refused as `task_kept_local` and waits for the Mac alone (`src/replica/kept-local-calls.ts`).
@@ -702,9 +706,12 @@ Mac back: takes Y's state (its claim, its proof, that mark) ─► withdraws X, 
 
 Not built, and what happens instead:
 
-- **No screen draws `askedAgainAs`.** An ask he approved on the Mac while its command waits on the
-  companion's ask names that ask in the API only; the web card of a settled ask shows its outcome
-  and no such line yet.
+- **Only the web console's dialog draws `askedAgainAs`.** Opened on an ask he approved while its
+  command waits on the companion's ask (a Mac app notification, a link), the dialog reads that one
+  ask (`GET /api/v1/approvals/X`) and says under "Approved": "Asked again while your Mac was away.
+  Your approval did not apply to the new request.", then "Open the new request" while Y waits, or
+  "The new request is no longer waiting." once it does not (`approval-marks.tsx`
+  `AskedAgainLine`, `tests/e2e/browser/approval-marks.spec.ts`). The phone app does not show it yet.
 - **A yes to a Y nobody waits on.** Its answer was lost on the way and he approved it on the phone
   before the Mac was back: nobody holds Y's token, so nothing spends it, X stays open for the
   command that waits on it, and he is asked the step once more, on X. Never two spends.

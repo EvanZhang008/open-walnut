@@ -265,10 +265,27 @@ async function runAction(action: string, body: Body): Promise<Record<string, unk
       const taskId = str(body.taskId)
       if (!taskId) throw new FixtureError(400, 'task-approval needs taskId')
       const detail = str(body.detail)
+      // `host` + `hostWord`: an ask the cloud companion took on that host's word while the Mac was
+      // away (types.ts ApprovalRequester.hostWord), so a spec can check the card's line for it.
+      const host = str(body.host)
+      if (body.hostWord === true && !host) throw new FixtureError(400, 'task-approval with hostWord needs the host whose word it is')
       return await createApproval({
         what: str(body.what) ?? 'A step of a task', ...(detail ? { detail, detailRole: 'summary' as const } : {}), untilBack: true, outsideSwitch: true,
-        requester: { host: 'this computer', local: true, taskId, ...(str(body.taskTitle) ? { taskTitle: str(body.taskTitle) } : {}), sessionId: str(body.sessionId) ?? `s-${taskId}` },
+        requester: {
+          host: host ?? 'this computer', ...(host ? {} : { local: true }), taskId, ...(str(body.taskTitle) ? { taskTitle: str(body.taskTitle) } : {}),
+          sessionId: str(body.sessionId) ?? `s-${taskId}`, ...(host && body.hostWord === true ? { hostWord: true as const } : {}),
+        },
       })
+    }
+    case 'asked-again': {
+      // The mark the leader writes on an ask he approved whose command asked the step again on the
+      // companion (supersedes.ts, store.ts noteAskedAgain), so a spec can check the dialog's line.
+      const { noteAskedAgain } = await import('../../core/approvals/store.js')
+      const id = str(body.id)
+      const askedAgainAs = str(body.askedAgainAs)
+      if (!id || !askedAgainAs) throw new FixtureError(400, 'asked-again needs id and askedAgainAs')
+      await noteAskedAgain(id, { askedAgainAs })
+      return { ok: true }
     }
     case 'git-push-approval': {
       // A Git push as the Git gate asks it (a walnut-git-operation-v1 context in a single-use

@@ -169,6 +169,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The asker is its host's own word (approval-marks.tsx): one quiet line under who asks, whole, on every form of the card.
+   --fg-secondary, the colour of the "on <host>" words above it: --fg-muted read under 4.5:1 on the glass card and in the dark dialog. */
+.approval-host-word { display: block; color: var(--fg-secondary); font-size: var(--font-size-sm); line-height: 1.35; overflow-wrap: anywhere; }
+.corner-stack .approval-host-word { flex: 1 0 100%; }
+.approval-card-line .approval-host-word { margin-top: 4px; }
+/* An old ask's link to the one asked again (approval-marks.tsx): the family's link on a line of its own under the sentence. */
+.approval-asked-again-open { display: flex; width: fit-content; margin-top: 6px; }
+.approval-asked-again-open:hover { text-underline-offset: 2px; }
 /* The folder is in the dialog: cut to an ellipsis here it would say nothing. */
 /* The command it runs: in the dialog, where the whole request reads (ApprovalBody). */
 .approval-command { display: block; margin-top: 2px; font-family: var(--font-mono); font-size: var(--font-size-sm); color: var(--fg-muted); overflow-wrap: anywhere; }

@@ -12,7 +12,7 @@
  * (src/core/approvals/types.ts; 2026-11-21, the user: no signing key, a signed-in device approves).
  */
 import { useSyncExternalStore } from 'react';
-import { answerApproval, listApprovals, setApprovalsAskMe, type Approval } from '@/api/approvals';
+import { answerApproval, getApproval, listApprovals, setApprovalsAskMe, type Approval } from '@/api/approvals';
 import { vaultCall } from '@/api/vault';
 import { withMasterPassword } from '@/components/passwords/with-passwords-unlock';
 import { SHEET_BUSY_WORDS, unlockSheetBusy } from '@/components/passwords/unlock-sheet-busy';
@@ -40,6 +40,11 @@ export interface ApprovalsState {
   stoppingId: string | null;
   /** The server's list was read at least once: `items` is then every request waiting, not a guess. */
   listed?: boolean;
+  /**
+   * Asks the dialog was opened on after they stopped waiting, by id: kept only when the ask says its
+   * command asked the step again as another ask (`askedAgainAs`), so the dialog can lead to that one.
+   */
+  askedAgain?: Readonly<Record<string, Approval>>;
 }
 
 const EMPTY: ApprovalsState = { items: new Map(), busy: {}, errors: {}, done: {}, openId: null, stoppedAsking: null, stoppingId: null };
@@ -253,6 +258,21 @@ export function openApproval(id: string): void {
   set({ openId: id });
   // A notification clicked for one this window has not read yet (it came in while the page slept).
   if (!state.items.has(id) && !state.done[id]) void refreshApprovals();
+}
+
+/**
+ * The dialog shows an ask that no longer waits and is not one just answered here: read that one ask,
+ * and keep it when its command asked the step again as another ask (`askedAgainAs`). Read at each
+ * such look, never remembered as "not asked again": the mark is written a while after his answer.
+ */
+export async function readAskedAgain(id: string): Promise<void> {
+  try {
+    const { approval } = await getApproval(id);
+    if (approval?.id !== id || approval.status === 'pending' || !approval.askedAgainAs) return;
+    set({ askedAgain: { ...state.askedAgain, [id]: approval } });
+  } catch {
+    // 404/503: gone from the server, an older server, or a replica whose Mac is away: the dialog's plain note stays.
+  }
 }
 
 setApprovalOpener(openApproval);

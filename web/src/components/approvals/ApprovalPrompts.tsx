@@ -34,11 +34,12 @@ import { useHostDisplayLabel } from '@/hooks/useHostDisplayLabel';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { APPROVALS_SWITCH_LABEL, type Approval } from '@/api/approvals';
 import {
-  applyApprovalEvent, approveAndStopAsking, dismissStoppedAsking, undoStopAsking, closeApproval, decideApproval, openApproval, pendingAt, refreshApprovals,
+  applyApprovalEvent, approveAndStopAsking, dismissStoppedAsking, undoStopAsking, closeApproval, decideApproval, openApproval, pendingAt, readAskedAgain, refreshApprovals,
   useApprovals, type ApprovalsState,
 } from './approvals-store';
 import { askNoticePermission, nativeNoticeStatus, noticeAccess, openNoticeSettings, OPEN_APPROVAL_EVENT, takeClickedApproval, type NoticeAccess } from './approval-notify';
 import { ApprovalContextRows, AskerLink, hostWords, leadLines, technicalDetail, wordsOf } from './approval-context';
+import { AskedAgainLine, HostWordLine } from './approval-marks';
 import { useYieldsToTaskOpen } from '@/hooks/useOpenTask';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
 import './approvals.css';
@@ -271,6 +272,7 @@ export function ApprovalBody({ a, s, now, onOpen, onMinimize, onClose, total = 0
             ? <><AskerLink a={a} label={a.requester.taskTitle || 'Its task'} />{' '}<span className="approval-who-host">{`on ${hostWords(a, hostName)}`}</span></>
             : <span className="approval-who-host">{requesterText(a, hostName)}</span>}</span>
         </div>
+        <HostWordLine a={a} hostName={hostWords(a, hostName)} />
         <ApprovalDetail a={a} />
       </>) : <ApprovalContextRows a={a} hostName={hostName} />}
       {s.errors[a.id] ? <div className="approval-error" role="alert">{s.errors[a.id]}</div> : null}
@@ -372,6 +374,9 @@ function OpenApprovalDialog({ s, now }: { s: ApprovalsState; now: number }) {
   return <ApprovalDialog s={s} now={now} id={id} />;
 }
 
+/** The longest a dialog on an ask that no longer waits holds its plain note for the read of that ask. */
+const GONE_NOTE_MS = 800;
+
 function ApprovalDialog({ s, now, id }: { s: ApprovalsState; now: number; id: string }) {
   // Focus goes into the dialog (its close button, never Approve) and back where it came from.
   const boxRef = useRef<HTMLDivElement>(null);
@@ -388,6 +393,23 @@ function ApprovalDialog({ s, now, id }: { s: ApprovalsState; now: number; id: st
   const a = s.items.get(id);
   const settled = s.done[id];
   const live = a && Date.parse(a.expiresAt) > now ? a : null;
+  // An ask that left the list before this window heard its answer: read once more, for the one fact
+  // the dialog still has to say about it (its command asked the step again as another ask). Its
+  // plain "no longer waiting" note waits for that read (at most GONE_NOTE_MS), so the dialog never
+  // says it and then changes its words.
+  const gone = !live && !settled;
+  const [readFor, setReadFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!gone) return;
+    let on = true;
+    const shown = () => { if (on) setReadFor(id); };
+    const t = setTimeout(shown, GONE_NOTE_MS);
+    void readAskedAgain(id).finally(shown);
+    return () => { on = false; clearTimeout(t); };
+  }, [id, gone]);
+  const old = gone ? s.askedAgain?.[id] : undefined;
+  // Whether the ask it was asked again as still waits: unknown (null) until the list was read.
+  const waits = (x: Approval) => (s.listed ? pendingAt(s, now).some((y) => y.id === x.askedAgainAs) : null);
   // More than one waiting: list them all, this one marked, and show another without closing. In
   // the order they came, as the corner shows them: its card is 1.
   const list = pendingAt(s, now);
@@ -414,9 +436,16 @@ function ApprovalDialog({ s, now, id }: { s: ApprovalsState; now: number; id: st
               </div>
             )}
           </>
-        ) : (
+        ) : old ? (
+          <>
+            <div className={`approval-settled-line approval-${old.status}`} data-testid="approval-dialog-settled">
+              {settledWord(old)}<span className="approval-settled-what">{old.what}</span>
+            </div>
+            <AskedAgainLine a={old} waiting={waits(old)} onOpen={openApproval} />
+          </>
+        ) : readFor === id ? (
           <div className="approval-note" data-testid="approval-dialog-gone">This request is no longer waiting: it was answered, withdrawn or ran out of time.</div>
-        )}
+        ) : null}
         {at >= 0 && list.length > 1 && (
           // Every request waiting, by its title, in the order they came: one click shows another.
           <div className="approval-dialog-list" data-testid="approval-dialog-list">
@@ -665,6 +694,8 @@ export function ApprovalPrompts() {
                     <Clock a={card} now={now} />
                   </span>
                   {!phone && <ApprovalButtons a={card} s={s} />}
+                  {/* Under the asker's name, where its Approve is: a phone's line has none (a tap opens the dialog, which says it). */}
+                  {!phone && <HostWordLine a={card} hostName={hostWords(card, cardHost)} />}
                   {s.errors[card.id] ? <div className="approval-error" role="alert">{s.errors[card.id]}</div> : null}
                 </NoticeCard>
               ) : (

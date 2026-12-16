@@ -18,6 +18,7 @@ import type { Approval } from '../../web/src/api/approvals';
 
 const api = vi.hoisted(() => ({
   list: vi.fn(async () => ({ approvals: [] as Approval[] })),
+  get: vi.fn(async (_id: string): Promise<{ approval: Approval }> => { throw Object.assign(new Error('not found'), { status: 404 }); }),
   answer: vi.fn(),
   askMe: vi.fn(async () => undefined),
   label: null as string | null,
@@ -29,6 +30,7 @@ const api = vi.hoisted(() => ({
 
 vi.mock('@/api/approvals', () => ({
   listApprovals: api.list,
+  getApproval: api.get,
   answerApproval: api.answer,
   setApprovalsAskMe: api.askMe,
 }));
@@ -282,5 +284,26 @@ describe('the system notice', () => {
     const a = approval({ requester: { host: '2d34e77b685c', local: true } });
     expect(notify.approvalNoticeText(a, '2d34e77b685c').body).toContain('A script on this computer is waiting');
     expect(notify.approvalNoticeText(a, '2d34e77b685c').body).not.toContain('2d34e77b685c');
+  });
+});
+
+describe('an ask the dialog opens after it stopped waiting (approval-marks.tsx AskedAgainLine)', () => {
+  it('is kept only when it was approved and its command asked the step again; a waiting one, an unmarked one or a failed read keeps nothing', async () => {
+    const marked = approval({ status: 'approved', askedAgainAs: 'apr-new' });
+    const plain = approval({ status: 'approved' });
+    const waiting = approval({ askedAgainAs: 'apr-new' });
+    const byId = new Map([marked, plain, waiting].map((a) => [a.id, a]));
+    api.get.mockImplementation(async (id: string) => {
+      const a = byId.get(id);
+      if (!a) throw Object.assign(new Error('not found'), { status: 404 });
+      return { approval: a };
+    });
+    await store.readAskedAgain(plain.id);
+    await store.readAskedAgain(waiting.id);
+    await store.readAskedAgain('apr-gone');
+    expect(snapshot().askedAgain ?? {}).toEqual({});
+    await store.readAskedAgain(marked.id);
+    expect(Object.keys(snapshot().askedAgain ?? {})).toEqual([marked.id]);
+    expect(snapshot().askedAgain?.[marked.id]?.askedAgainAs).toBe('apr-new');
   });
 });
