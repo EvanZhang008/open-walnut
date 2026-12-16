@@ -54,7 +54,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { log } from '../../logging/index.js'
-import { linkFailureFields, linkWasSilent, markLinkFailure } from '../../providers/link-failure.js'
+import { linkFailureFields, linkWasSilent, markLinkFailure, markLinkSilent } from '../../providers/link-failure.js'
 import { execNeedsBunBeBun } from '../../lib/runtime.js'
 import type { HostServerStatus } from '../../providers/host-server-core.js'
 import { getExposeProvider } from '../expose/registry.js'
@@ -95,6 +95,8 @@ const LINK_BACK_MS = 60_000
 /** Leads the view while the link is down and an upload or install still goes on. */
 const DROPPED_LINE = 'The link to the host dropped for a moment; the build keeps going over its own connection.'
 const FIRST_REPORT_MS = 60_000
+/** Setups on one connection of a host's link that may meet a quiet link before Walnut Health hears of the next (2026-12-16: two at most per connection on a hotspot). */
+export const QUIET_SETUPS_PER_LINK = 2
 /** A report older than this says the server is not answering its daemon. */
 const REPORT_STALE_MS = 20_000
 /** The view of a host row that is the machine leading this Walnut (its daemon refused a follower of it, or its hello's machine id is this one's). */
@@ -144,11 +146,25 @@ export function createHostServerManager(deps: ManagerDeps) {
   const keeperOf = new Map<string, string>()
   /** The host's setup failed in this pass: why, and whether it tries again by itself (Walnut Health is told once per pass). */
   const failedNow = new Map<string, { message: string; triesAgain: boolean; unanswered?: Unanswered; linkSilent?: boolean }>()
-  /** Hosts whose last first-report wait ran out with its status reads unanswered: the link's failure, not the new process's. */
-  const missedSlowLink = new Set<string>()
-  /** A first-report wait that ran out, as the error a reconcile throws (tagged no-answer when its reads got none). */
-  const missError = (hostKey: string, missed: string): Error =>
-    missedSlowLink.delete(hostKey) ? markLinkFailure(new Error(missed), 'no-answer') : new Error(missed)
+  /** Hosts whose last first-report wait ran out with its status reads unanswered: the link's failure, not the new process's (true: on a quiet link). */
+  const missedSlowLink = new Map<string, boolean>()
+  /** A first-report wait that ran out, as the error a reconcile throws (tagged no-answer when its reads got none, and quiet when the link heard nothing). */
+  const missError = (hostKey: string, missed: string): Error => {
+    const quiet = missedSlowLink.get(hostKey)
+    if (quiet === undefined) return new Error(missed)
+    missedSlowLink.delete(hostKey)
+    const err = markLinkFailure(new Error(missed), 'no-answer')
+    return quiet ? markLinkSilent(err) : err
+  }
+  /** Hosts whose latest status read got no answer while the link heard nothing at all (link-failure.ts markLinkSilent). */
+  const statusQuiet = new Set<string>()
+  /**
+   * Setups that met a quiet link, per host, on the connection they met it on. A quiet link is the
+   * link's own check to judge, but a host whose server freezes for less than that check's bound
+   * (three missed pongs) would read quiet on every try and never drop: past this many on one
+   * connection, Walnut Health hears of it again.
+   */
+  const quietSetups = new Map<string, { epoch: number | undefined; n: number }>()
   /** A setup that runs again by itself, later and later (try-later.ts: a refused login, a failed start, a gate). */
   const tryLater = createTryLater({
     ...(deps.tryLaterMs ? { schedules: deps.tryLaterMs } : {}),
@@ -494,10 +510,12 @@ export function createHostServerManager(deps: ManagerDeps) {
     const daemon = await host.send('server.status', { home: deps.home }, 10_000).catch((err: unknown) => {
       linkDown = linkFault(err, { connected: host.connected, hostCallOnly: true })
       unanswered = linkDown === 'no-answer'
+      if (unanswered && linkWasSilent(err)) statusQuiet.add(host.hostKey)
+      else statusQuiet.delete(host.hostKey)
       return null
     })
     // No answer on a slow link is no verdict on a server that answered moments ago (status-unanswered.ts).
-    if (daemon) statusAnsweredAt.set(host.hostKey, deps.now())
+    if (daemon) { statusAnsweredAt.set(host.hostKey, deps.now()); statusQuiet.delete(host.hostKey) }
     else if (unanswered) statusUnansweredAt.set(host.hostKey, deps.now())
     // A read the link failed says nothing of the server: it changes only a view that says running (once
     // the grace below ran out), never what the host itself said (a server stopped, a failed setup, a
@@ -570,6 +588,14 @@ export function createHostServerManager(deps: ManagerDeps) {
     youngLooks.delete(hostKey)
   }
 
+  /** Count a setup that met a quiet link on connection `epoch`: true while that connection has met no more than QUIET_SETUPS_PER_LINK. */
+  function quietSetupWithinBound(hostKey: string, epoch: number | undefined): boolean {
+    const was = quietSetups.get(hostKey)
+    const n = was && was.epoch === epoch ? was.n + 1 : 1
+    quietSetups.set(hostKey, { epoch, n })
+    return n <= QUIET_SETUPS_PER_LINK
+  }
+
   /** Tell the daemon to run `spec`, and remember what it runs. */
   async function configure(host: HostServerHost, spec: Record<string, unknown> & { command: string; args: string[] }, replica: boolean): Promise<void> {
     const hostKey = host.hostKey
@@ -619,7 +645,7 @@ export function createHostServerManager(deps: ManagerDeps) {
         const slow = deps.now() > until + windowMs
         const within = slow ? `${inWords(2 * windowMs)} (its status reads got no answer on a slow link)` : 'a minute'
         // Its status reads got no answer: the link's failure, no word of the new process (missError tags it).
-        if (slow && unanswered) missedSlowLink.add(host.hostKey)
+        if (slow && unanswered) missedSlowLink.set(host.hostKey, statusQuiet.has(host.hostKey))
         else missedSlowLink.delete(host.hostKey)
         return `the server on the host did not answer within ${within}${status?.lastError ? ` (${status.lastError})` : ''}; its log is ${logFile} on the host`
       }
@@ -1141,7 +1167,7 @@ export function createHostServerManager(deps: ManagerDeps) {
       // No answer, and not a byte from the host all the while: the link went quiet (link-failure.ts
       // markLinkSilent). The view and the retry ladder stay; Walnut Health is not told, as the
       // link's own liveness check and alarm judge a quiet link.
-      const linkSilent = linkDown === 'no-answer' && linkWasSilent(err)
+      const linkSilent = linkDown === 'no-answer' && linkWasSilent(err) && quietSetupWithinBound(hostKey, hosts.get(hostKey)?.connectionEpoch)
       failedNow.set(hostKey, { message, triesAgain: !(err instanceof UntilRetry), ...(linkDown ? { unanswered: linkDown } : {}), ...(linkSilent ? { linkSilent } : {}) })
       // The host's one service is this Walnut's follower (2026-11-24: a first report a lossy link
       // delayed past a minute took it down, and the host came back as two programs for good): a

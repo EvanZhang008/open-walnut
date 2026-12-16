@@ -1950,8 +1950,13 @@ export class DaemonConnection {
   get connected(): boolean { return this._connected }
   /** When the daemon last sent a frame or a pong (ms epoch, 0 before any): core/link/daemon-connection-link.ts heard(). */
   lastHeardAt(): number { return Math.max(this._lastFrameAt, this.lastPongAt) }
-  /** Changes whenever anything comes from the host: a byte on any of this link's sockets, a frame or a pong. */
-  private heardFromHostMark(): string { return `${this._heardBytes + this._ownBulkHeardBytes}:${this.lastHeardAt()}` }
+  /**
+   * Changes whenever anything comes from the host: a byte on any of this link's sockets (as the
+   * liveness probe counts them, startProbe anyByte), its lane on a host network machine, a frame or a pong.
+   */
+  private heardFromHostMark(): string {
+    return [this._heardBytes + this._ownBulkHeardBytes, socketBytesRead(this.ws), socketBytesRead(this.sharedBulkWs), this.laneHeardAt(), this.lastHeardAt()].join(':')
+  }
   private _lastFrameAt = 0
   /** When a byte last came on the main socket (a frame still arriving); the bulk socket's never count here. */
   private _lastMainByteAt = 0

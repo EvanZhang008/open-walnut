@@ -17,7 +17,7 @@ import http from 'node:http'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { createHostServerManager, type HostServerSettings, type HostServerView, type ManagerDeps } from '../../src/core/host-server/manager.js'
+import { QUIET_SETUPS_PER_LINK, createHostServerManager, type HostServerSettings, type HostServerView, type ManagerDeps } from '../../src/core/host-server/manager.js'
 import type { HostFile, HostFileSource } from '../../src/core/host-server/host-file.js'
 import { hostServerUnanswered, STATUS_UNANSWERED_GRACE_MS, unansweredMessage, unansweredPhaseWords, withWakeWords } from '../../src/core/host-server/status-unanswered.js'
 import { wokeLabelNow } from '../../src/core/host-server/woke-now.js'
@@ -215,6 +215,43 @@ describe('every producer of the view\'s error, given a link failure, says no ans
     expect(v.unanswered).toBe('no-answer')
     expect(cardWords(cardOf(v))).not.toMatch(SAYS_DOWN)
     expect(failed).toEqual(['no-answer'])
+    m.stop()
+  })
+
+  it('the same wait on a link that heard nothing at all: the view says no answer, Walnut Health is not told', async () => {
+    const failed: Array<string | undefined> = []
+    const h = makeFakeHost({ followerPort: () => followerPort })
+    const send = h.send.bind(h)
+    let configured = false
+    h.send = async (cmd, params, ms) => {
+      if (cmd === 'server.configure') configured = true
+      if (cmd === 'server.status' && configured) throw markLinkSilent(linkError('no-answer', cmd))
+      return send(cmd, params, ms)
+    }
+    const m = createHostServerManager(deps({ health: { failed: (_k, _m, _r, unanswered) => { failed.push(unanswered) }, settled: () => {} } }))
+    await m.connected(h)
+    const v = m.view('devbox')
+    expect(v.phase).toBe('error')
+    expect(v.unanswered).toBe('no-answer')
+    expect(failed).toEqual([])
+    m.stop()
+  })
+
+  it(`past ${QUIET_SETUPS_PER_LINK} quiet setups on one connection that never drops, Walnut Health hears of the next (a host frozen under the link's own bound)`, async () => {
+    const failed: string[] = []
+    const h = makeFakeHost({ followerPort: () => followerPort })
+    const send = h.send.bind(h)
+    h.send = async (cmd, params, ms) => {
+      if (cmd === 'server.configure') throw markLinkSilent(linkError('no-answer', cmd))
+      return send(cmd, params, ms)
+    }
+    const m = createHostServerManager(deps({ health: { failed: (k) => { failed.push(k) }, settled: () => {} } }))
+    await m.connected(h)
+    // Each pass on the same connection (its epoch unchanged) meets the quiet link again.
+    for (let i = 1; i < QUIET_SETUPS_PER_LINK; i++) await m.connected(h)
+    expect(failed).toEqual([])
+    await m.connected(h)
+    expect(failed).toEqual(['devbox'])
     m.stop()
   })
 
