@@ -33,7 +33,8 @@
  */
 import { answeredUpTo, asksAnswer, heldOpen, type HoldThread } from './thread-answer-facts.js';
 import { pastHeld, summaryWords, type AnsweredSinceThread } from './answered-since.js';
-import { outdatesSummary, type StandingThread } from './thread-reply-standing.js';
+import { outdatesSummary, reachedAt, type StandingThread } from './thread-reply-standing.js';
+import { wordsOverOrigin } from './thread-words-over.js';
 import { onlyHoldsWork } from './thread-summary-content.js';
 import { holdsHeld, liveHeld } from './held-marks.js';
 import type { OrgThread } from './threads-model.js';
@@ -66,11 +67,18 @@ const SUMMARY_SHOWN: ReadonlySet<string> = new Set(['answered', 'needs']);
  *  - past the holding words under `m` (answered-since.ts pastHeld): filed at or before the summary, a
  *    reply's part that answered other messages of his never answers this one, and a hand-off settled
  *    after the summary is owed its result.
- * A later message of his outdates the summary only for itself: it is owed on its own. Pure.
+ * A line's words above a result he has not read (a valid `wordsOver` mark: a working line on an
+ * answered card stays answered, sessions/status-thread-line.ts aboveResult) are no answer: the card's
+ * answer is the result under them, read by its own time and words (thread-words-over.ts
+ * wordsOverOrigin; no time on the mark answers nothing). A later message of his outdates the summary
+ * only for itself: it is owed on its own. Pure.
  */
 export function summaryAnswers(t: OwedThread, m: OwedThread['messages'][number]): boolean {
   if (!t.state || !SUMMARY_SHOWN.has(t.state) || outdatesSummary(t, m)) return false;
-  return !onlyHoldsWork(summaryWords(t)) && pastHeld(t, m, t.replyAt!);
+  const kept = wordsOverOrigin(t);
+  const s = kept ? kept.at : t.replyAt!;
+  if (!s || s < reachedAt(m)) return false;
+  return !onlyHoldsWork(kept ? t.wordsOver!.result : summaryWords(t)) && pastHeld(t, m, s);
 }
 
 /** His questions on `t` with no answer on record, oldest first (the rule above). Pure. */

@@ -108,6 +108,26 @@ describe('what still protects him stays refused', () => {
     owedHolding(t)
   })
 
+  it('a working line\'s words above a result he has not read: the result is from before his question, so it stays owed', () => {
+    // The result at -60, his question at 0 with holding words at 10, then a working line on the
+    // answered card: its words go above the result, the card stays answered (status-thread-line.ts
+    // aboveResult), written through the real writer with the mark it leaves.
+    const f0 = file(thread([Q(), heldQ('tm-0d0d0d000043', 5, 'And the leaf mould?')], { replyAt: at(-60), lineReplyAt: undefined }))
+    const words = 'Turning the heap: 2 of 3 bays done.'
+    const t = model.updateThread(f0, ID, { state: 'answered', reply: `${words}\n\nEarlier: ${RESULT}`, words_over: RESULT }, by, at(400), undefined, { line: true }).file.threads[0]!
+    expect(t.wordsOver).toMatchObject({ result: RESULT, at: at(400), resultAt: at(-60) })
+    expect(summaryAnswers(t, t.messages[0]!)).toBe(false)
+    expect(owedQuestions(t).map((q) => q.id)).toContain('tm-0d0d0d000041')
+    expect(read(t).refused).toBe('no_answer')
+    // The same words above a result written after his question: that result answers it.
+    const later = { ...t, wordsOver: { ...t.wordsOver!, resultAt: at(200) } }
+    expect(summaryAnswers(later, later.messages[0]!)).toBe(true)
+    // A mark that does not know its result's time answers nothing.
+    const noTime = { ...t.wordsOver! }
+    delete noTime.resultAt
+    expect(summaryAnswers({ ...t, wordsOver: noTime }, t.messages[0]!)).toBe(false)
+  })
+
   it('the refusal\'s call is true: the summary written in answered after it lets the close through', () => {
     setNodeCloses(true)
     const t = thread([Q()], { state: 'working' })
