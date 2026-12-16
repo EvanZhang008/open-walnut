@@ -134,6 +134,8 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     'src/core/org/thread-merged-record.ts': { calls: 1, word: 'threadsAfterMerge builds the record' },
     // Organize (threads_organize): Walnut only proposes a pair; nothing merges until he presses Apply on it.
     'src/core/org/organize/merge.action.ts': { calls: 2, word: 'his press on Apply of a pair the Organize key proposed, under his writer: a trial inside the store\'s merge write for Organize\'s three rules, and that store merge' },
+    // threads_chat_first: the one thread the node's own lines write takes his chat-only messages of that turn (placeTurn, checked below).
+    'src/core/org/thread-chat-first.ts': { calls: 1, word: 'the turn end, on the node\'s one thread line of that turn (thread-agent-files.ts placeTurn)', before: /async function joinTurn\(input: ForNowTurn, t: OrgThread, into: string\)/ },
     // The status side question is no line of the chat's: it merges only a thread holding no message of his, never a pair kept apart.
     'src/core/sessions/status-thread-title.ts': { calls: 1, word: 'the status answer: a node-only thread; one of his is proposed (thread-for-now.ts proposeRead)', before: /if \(hasHisMessage\(t\)\) \{[\s\S]*walnutMayMerge\(t, into\)/ },
   }
@@ -314,5 +316,84 @@ describe('only the agent files his messages (threads_agent_files)', () => {
     expect(gate, 'the no_turn drop').toBeGreaterThan(0)
     expect(merge).toBeGreaterThan(gate)
     expect(body.match(/\bmergeThreads\(/g)!.length).toBe(1)
+  })
+})
+
+// threads_chat_first (src/core/org/thread-chat-first.ts, part 2): his chat message is chat until a line of
+// the node's takes it. The mark that lets a turn end remove a thread is set in one place, the removal is in
+// one place, the join it makes rests on the turn's own lines, and no filing path puts a chat message of his
+// into an existing thread.
+describe('his chat message is chat until the node tracks it (threads_chat_first)', () => {
+  const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+  const CHAT = 'src/core/org/thread-chat-first.ts'
+
+  it('chatOnly is given a value only in forNowMark', () => {
+    // A value written to the field: `chatOnly: <expr>` that is no destructuring (`chatOnly: _x`) and no type (`chatOnly?:`).
+    const SETS = /\bchatOnly\s*:\s*(?!_)[A-Za-z0-9'"`]/g
+    const found: Record<string, number> = {}
+    for (const f of files(SRC)) {
+      const text = fs.readFileSync(f, 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n')
+      const n = [...text.matchAll(SETS)].length
+      if (n) found[rel(f)] = n
+    }
+    expect(found, 'a new place that marks a thread chat only: only forNowMark does').toEqual({ 'src/core/org/thread-one-matter.ts': 1 })
+    expect(read('src/core/org/thread-one-matter.ts')).toMatch(/export function forNowMark\([\s\S]{0,500}return chatFirstNow\(\) \? \{ forNow: at, chatOnly: at \} : \{ forNow: at \};/)
+  })
+
+  it('only thread-chat-first.ts removes a thread, and only one still chat only as read', () => {
+    const chat = read(CHAT)
+    // The one removal: a flatMap step that drops a thread, behind stillChat and the two marks.
+    expect(chat.match(/return \[\];/g), 'one removal step').toHaveLength(1)
+    expect(chat).toMatch(/if \(!ids \|\| !t\.forNow \|\| !t\.chatOnly\) return \[t\];\n\s*if \(stillChat\(cur\.threads, t, ids\)\) \{ out\.gone\.push\(t\); return \[\]; \}/)
+    expect(chat).toMatch(/export function stillChat\([^)]*\): boolean \{\n\s*if \(!t\.forNow \|\| !t\.chatOnly \|\|/)
+    // The turn end reaches it only for a chat-only thread, with the switch on.
+    const forNow = read('src/core/org/thread-for-now.ts')
+    expect(forNow).toMatch(/else if \(chatFirst && t\.chatOnly\) chatTurn\.push\(t\);/)
+    expect(forNow).toMatch(/const chatFirst = chatFirstNow\(\);\n\s*const chatTurn: OrgThread\[\] = \[\];/)
+    // Its merge is made only on placeTurn's join, the turn's own lines.
+    expect(chat.match(/\bjoinTurn\(/g)).toHaveLength(2)
+    expect(chat).toMatch(/const places = placeTurn\(threads, lines, marked\);/)
+    expect(chat).toMatch(/else if \(place\.how === 'join' && await joinTurn\(input, t, place\.into\)\)/)
+    // The pure rule reads only the turn's lines: no clock, no reading of his words.
+    const agent = read('src/core/org/thread-agent-files.ts')
+    const place = agent.slice(agent.indexOf('export function placeTurn('), agent.indexOf('\n}\n', agent.indexOf('export function placeTurn(')))
+    expect(place).not.toMatch(/Date\.|\.at\b|\.text\b|messages/)
+  })
+
+  it('behaviour: no chat message of his goes into an existing thread at filing', async () => {
+    const { emptyThreads, fileMessage, SAME_CONVERSATION_MS } = await import('../../../src/core/org/threads-model.js')
+    const { setAgentFilesForTest, setChatFirstForTest } = await import('../../../src/core/org/thread-agent-files.js')
+    const { setOneMatter } = await import('../../../src/core/org/thread-one-matter.js')
+    const { setReplyTag } = await import('../../../src/core/org/reply-card-switch.js')
+    const { setEachQuestion } = await import('../../../src/core/org/thread-question.js')
+    const { setMatterHome } = await import('../../../src/core/org/thread-matter-home-switch.js')
+    const T = Date.parse('2026-12-16T09:00:00.000Z')
+    const iso = (s: number) => new Date(T + s * 1000).toISOString()
+    // A node with an open thread, an answered one (his last message seconds ago) and one waiting on his decision.
+    const fixture = () => {
+      let f = emptyThreads('garden-sweep')
+      const mk = (text: string, sec: number, more: Record<string, unknown>) => {
+        const r = fileMessage(f, { text, via: 'chat', sid: 's1', at: iso(sec) })
+        f = { ...f, threads: r.file.threads.map((t) => (t.id === r.thread.id ? (({ forNow: _f, chatOnly: _c, ...rest }) => ({ ...rest, ...more }))(t) : t)) }
+        return r.thread.id
+      }
+      mk('Which compost suits the tomato beds?', 0, { state: 'working', title: 'Compost' })
+      mk('Order the acme seeds?', 10, { state: 'needs', title: 'Acme seeds', options: ['Order', 'Wait'] })
+      mk('When does the tomato label arrive?', 50, { state: 'answered', title: 'Tomato label', reply: 'Tuesday.', replyAt: iso(55) })
+      return f
+    }
+    const subjects = ['compost', 'tomato label', 'acme order', 'the weather', 'tomate \u00e0 la ferme', 'compost bin lid']
+    const forms = [(x: string) => `also ${x}`, (x: string) => `and the ${x}?`, (x: string) => `what about ${x}`, (x: string) => `${x}, please check it again tomorrow morning before the rain`, (x: string) => `#2 ${x}`, (x: string) => `${x}`.toUpperCase()]
+    const setAll = (on: boolean) => { setOneMatter(on); setReplyTag(on); setAgentFilesForTest(on); setChatFirstForTest(on); setEachQuestion(on); setMatterHome(on) }
+    setAll(true)
+    try {
+      const misfiled: string[] = []
+      for (const s of subjects) for (const form of forms) for (const sec of [1, 5, 60, 600]) {
+        const text = form(s)
+        const r = fileMessage(fixture(), { text, via: 'chat', sid: 's1', at: iso(60 + sec), joinRecent: SAME_CONVERSATION_MS })
+        if (!r.created || !r.thread.chatOnly) misfiled.push(`${JSON.stringify(text)} +${sec}s -> ${r.created ? 'no chatOnly mark' : r.joined ?? 'an existing thread'}`)
+      }
+      expect(misfiled, 'a filing path put a chat message of his into an existing thread: it is the node\'s to place').toEqual([])
+    } finally { setAll(false) }
   })
 })
