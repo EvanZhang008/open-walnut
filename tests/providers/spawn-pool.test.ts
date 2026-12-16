@@ -12,6 +12,8 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSpawnPool, LOST_POLL_MS, type SpawnPool } from '../../src/providers/spawn-pool.js'
 import { guardedPath } from '../setup/exec-guard.js'
+import { _resetBlockingCallsForTesting, installBlockingCallTiming, takeChildStarts } from '../../src/core/blocking-calls.js'
+import { longestLoopHold } from '../helpers/loop-sqlite-verdict.js'
 
 const isBun = !!process.versions.bun
 let pool: SpawnPool | null = null
@@ -131,22 +133,22 @@ describe.skipIf(!isBun)('createSpawnPool', () => {
     } finally { fs.rmSync(dir, { recursive: true, force: true }) }
   })
 
-  it('100 starts at once leave this thread\'s loop on time', async () => {
+  it('100 starts at once leave this thread\'s loop on time: this thread starts none of them', async () => {
     pool = createSpawnPool({ umask: 0o077 })
-    // One start on this thread, for scale (about 30 ms at the container's nofile of 32768, about 4 ms
-    // at the 4,096 a test run starts under: tests/setup/fd-limit.ts). 100 of them on this thread would
-    // hold it far past the bar below at either.
-    const t = performance.now()
-    cp.spawn('true', [], { stdio: 'ignore' }).on('error', () => {})
-    const oneStart = performance.now() - t
-    let last = performance.now()
-    let late = 0
-    const iv = setInterval(() => { const now = performance.now(); late = Math.max(late, now - last - 5); last = now }, 5)
+    // A start holds the thread that makes it (about 30 ms at the container's nofile of 32768, about
+    // 4 ms at the 4,096 a test run starts under: tests/setup/fd-limit.ts). Counted, never timed: the
+    // wall gap between two turns of a loop on a loaded machine is not this code's (it read 62 to 111 ms
+    // against a bar of 50 to 93 in 5 of 18 runs under load, 2026-12-15).
+    installBlockingCallTiming()
+    takeChildStarts()
     try {
-      await Promise.all(Array.from({ length: 100 }, () => run(pool!, 'true', [])))
-    } finally { clearInterval(iv) }
-    // On this thread the 100 would hold it about 100 x oneStart; here at most a few ms of messages.
-    expect(late).toBeLessThan(Math.max(50, 4 * oneStart))
+      const { holdMs } = await longestLoopHold(() => Promise.all(Array.from({ length: 100 }, () => run(pool!, 'true', []))))
+      const tally = takeChildStarts()
+      expect(tally.reduce((a, r) => a + r.n, 0), `started on this thread: ${tally.map((r) => `${r.command} x${r.n}`).join(', ')} (longest hold ${holdMs} ms)`).toBe(0)
+      // The same tally sees a start that is made here.
+      cp.spawn('true', [], { stdio: 'ignore' }).on('error', () => {})
+      expect(takeChildStarts().reduce((a, r) => a + r.n, 0)).toBe(1)
+    } finally { _resetBlockingCallsForTesting() }
   })
 
   it('a child that closes its stdin early (EPIPE) never ends the pool: the next start still answers', async () => {
