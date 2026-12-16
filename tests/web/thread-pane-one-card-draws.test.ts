@@ -1,0 +1,298 @@
+/**
+ * One thread's update draws that thread's card, never the other cards of the Threads pane
+ * (2026-12-16, the user: typing in a full-screen panel whose Threads pane held about 60 threads
+ * was "very lagg"). Measured: every reply an agent filed on ONE thread drew all 49 cards of the
+ * pane in one commit (2,420 components, long tasks of 200 to 550 ms), and keys typed meanwhile
+ * stalled. Each read built new objects for unchanged threads, and the list handed every card a
+ * new clock, a new list, a new state and a new fold place on every update.
+ *
+ * Mounted with real React on a DOM: the pane's list (OrgThreads, place chat-pane, beside the chat)
+ * over the node's store (useOrgThreads), 60 made-up threads, with the switches off and with every
+ * experiment on. Then one thread's update arrives the way the page learns of it, and the cards
+ * drawn are counted by thread (render-count.ts countRenderOf 'ThreadCard'). Invented garden data.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { createElement, act, useEffect, useRef } from '../../web/node_modules/react/index.js'
+import { createRoot } from '../../web/node_modules/react-dom/client.js'
+import type { OrgThread } from '../../web/src/api/org-threads'
+import { EXPERIMENTAL_FEATURES, experimentalEnabled } from '../../src/core/experimental'
+
+const flags: Record<string, boolean> = {}
+const api = vi.hoisted(() => ({ calls: 0, list: [] as unknown[], patches: [] as unknown[] }))
+vi.mock('@/api/org-threads', () => ({
+  // Every read answers fresh objects, as a JSON body does.
+  fetchOrgThreads: async () => { api.calls++; return JSON.parse(JSON.stringify(api.list)) },
+  fetchOrgThread: async () => null,
+  patchOrgThread: async (_n: string, id: string, patch: unknown) => {
+    api.patches.push(patch)
+    const t = (api.list as Array<{ id: string }>).find((x) => x.id === id)
+    return { thread: JSON.parse(JSON.stringify(t)) }
+  },
+  replyOnOrgThread: async (_n: string, id: string) => ({ thread: JSON.parse(JSON.stringify((api.list as Array<{ id: string }>).find((x) => x.id === id))) }),
+  splitOrgThread: async () => undefined,
+}))
+const bus = vi.hoisted(() => new Map<string, Set<(d: unknown) => void>>())
+vi.mock('@/hooks/useWebSocket', () => ({
+  useEvent: (name: string, fn: (d: unknown) => void) => {
+    const ref = useRef(fn)
+    ref.current = fn
+    useEffect(() => {
+      const h = (d: unknown) => ref.current(d)
+      if (!bus.has(name)) bus.set(name, new Set())
+      bus.get(name)!.add(h)
+      return () => { bus.get(name)!.delete(h) }
+    }, [name])
+  },
+  useWebSocket: () => ({}),
+}))
+vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
+vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => undefined, trackSession: () => {} }))
+vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
+vi.mock('../../web/src/hooks/useExperimental', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  useExperimentalFlags: () => flags,
+  useExperimental: (k: string) => experimentalEnabled(flags, k as never),
+  experimentalOn: (k: string) => experimentalEnabled(flags, k as never),
+}))
+const plain = (text: string) => `<p>${String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`
+vi.mock('@/utils/markdown', async (orig) => ({ ...(await orig<Record<string, unknown>>()), renderMarkdownWithRefs: plain, renderMarkdown: plain }))
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+
+const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
+const { OrgThreads } = await import('../../web/src/components/org/OrgThreads')
+const { useOrgThreads, resetOrgThreadsForTest } = await import('../../web/src/components/org/useOrgThreads')
+const { ChatBeside } = await import('../../web/src/components/org/thread-chat-beside')
+
+const NODE = 'task-garden-node'
+const NOW = Date.now()
+const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
+const OWNER = { id: NODE, title: 'Garden', status: 'todo', phase: 'IN_PROGRESS', session_id: 'sess-garden-1' } as Record<string, unknown>
+let owner = OWNER
+const CROPS = ['tomato', 'bean', 'pea', 'squash', 'kale', 'leek', 'onion', 'carrot', 'beet', 'chard']
+
+/** Thread n of the made-up list: answered, needs him, or working, with an answer under his question. */
+function threadOf(n: number): OrgThread {
+  const id = `th-garden${String(n).padStart(4, '0')}`
+  const crop = CROPS[n % CROPS.length]
+  const state = n % 5 === 0 ? 'needs' : n % 5 === 1 ? 'working' : 'answered'
+  return {
+    id, title: `Water the ${crop} bed ${n}`, titled: true, state, createdAt: at(300 - n), updatedAt: at(100 - n),
+    tasks: [`task-bed-${String(n).padStart(4, '0')}`], reply: `The ${crop} bed ${n} gets two litres a day.`, replyIs: 'reply', replyAt: at(100 - n),
+    messages: [{ id: `tm-garden${String(n).padStart(4, '0')}`, at: at(200 - n), text: `How much water for the ${crop} bed ${n}?`, via: 'chat', answer: { text: `Two litres a day for bed ${n}.`, at: at(100 - n) } }],
+  } as unknown as OrgThread
+}
+
+const counts = () => ((globalThis as { __walnutRenderCounts?: Record<string, number> }).__walnutRenderCounts ??= {})
+/** The cards drawn since the last call, by thread id. */
+function cardsDrawn(): string[] {
+  const c = counts()
+  const ids = Object.keys(c).filter((k) => k.startsWith('ThreadCard@') && c[k]! > 0).map((k) => k.slice('ThreadCard@'.length))
+  for (const k of Object.keys(c)) delete c[k]
+  return ids.sort()
+}
+
+let root: ReturnType<typeof createRoot> | undefined
+let host: HTMLElement
+let state: ReturnType<typeof useOrgThreads> | null = null
+const followUp = async () => true
+function Pane() {
+  state = useOrgThreads(NODE, true)
+  return createElement(MemoryRouter, null, createElement(ChatBeside.Provider, { value: true }, createElement(OrgThreads, { name: 'Garden', owner: owner as never, state, onFollowUp: followUp, place: 'chat-pane' })))
+}
+const settle = async (ms = 40, rounds = 8) => { for (let i = 0; i < rounds; i++) await act(async () => { await new Promise((r) => setTimeout(r, ms)) }) }
+const emit = async (name: string, data: unknown) => { await act(async () => { for (const h of bus.get(name) ?? []) h(data) }) }
+
+beforeAll(() => {
+  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+  const g = globalThis as unknown as Record<string, unknown>
+  g.window = dom.window
+  g.document = dom.document
+  g.IS_REACT_ACT_ENVIRONMENT = true
+  for (const k of ['Node', 'Element', 'HTMLElement', 'Event', 'CustomEvent', 'KeyboardEvent']) g[k] ??= (dom.window as unknown as Record<string, unknown>)[k]
+  const proto = (dom.window as unknown as { Element: { prototype: Record<string, unknown> } }).Element.prototype
+  proto.getClientRects ??= () => []
+  proto.getBoundingClientRect ??= () => ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 })
+  g.CSS = { supports: () => false, escape: (x: string) => x }
+  g.MutationObserver = class { observe() {} disconnect() {} takeRecords() { return [] } }
+  g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  g.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} takeRecords() { return [] } }
+  g.getComputedStyle = () => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : '') })
+  g.requestAnimationFrame = (cb: (t: number) => void) => setTimeout(() => cb(performance.now()), 4) as unknown as number
+  g.cancelAnimationFrame = (id: number) => clearTimeout(id)
+  ;(dom.window as unknown as Record<string, unknown>).requestAnimationFrame = g.requestAnimationFrame
+  ;(dom.window as unknown as Record<string, unknown>).cancelAnimationFrame = g.cancelAnimationFrame
+  g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+})
+beforeEach(() => {
+  owner = OWNER
+  ;(globalThis as { __walnutRenderCounts?: Record<string, number> }).__walnutRenderCounts = {}
+  resetOrgThreadsForTest()
+  bus.clear()
+  api.calls = 0
+  api.patches = []
+  api.list = Array.from({ length: 60 }, (_, i) => threadOf(i + 1))
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+})
+afterEach(async () => {
+  await act(async () => { root?.unmount() })
+  root = undefined
+  state = null
+  document.body.innerHTML = ''
+  for (const k of Object.keys(flags)) delete flags[k]
+})
+
+/** One thread gets the node's next answer, as its agent's thread_update files it. */
+function replyOn(id: string, words: string) {
+  api.list = (api.list as OrgThread[]).map((t) => (t.id === id ? { ...t, reply: words, replyAt: new Date().toISOString(), updatedAt: new Date().toISOString(), state: 'answered' } as OrgThread : t))
+}
+
+async function mountPane(): Promise<string[]> {
+  await act(async () => { root!.render(createElement(Pane)) })
+  await settle()
+  return cardsDrawn()
+}
+
+/** The bed the made-up thread's work is about: a task:updated of it reads the node again. */
+const taskOf = (id: string) => `task-bed-${id.slice(-4)}`
+const byTestId = (el: Element, id: string) => el.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+const cardOf = (id: string) => host.querySelector(`[data-testid="org-thread"][data-thread-id="${id}"]`) as HTMLElement
+const fire = async (el: Element, type: string) => { await act(async () => { el.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event(type, { bubbles: true })) }) }
+/** His words in a card's field, the way a key sets them (the value through its own setter, then the input event). */
+async function typeIn(field: HTMLElement, text: string) {
+  if (field.isContentEditable || field.getAttribute('contenteditable') === 'true') field.textContent = text
+  else {
+    const proto = Object.getPrototypeOf(field) as object
+    const set = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+    if (set) set.call(field, text); else (field as HTMLTextAreaElement).value = text
+  }
+  await fire(field, 'input')
+}
+
+/**
+ * Every way the page learns of one thread's change. The events are the hook's own (each useEvent
+ * of useOrgThreads.ts, read from its source below); the rest are his actions on the card and the
+ * node's own task replaced by a status write (its thread counts move with every reply).
+ */
+const WAYS: Record<string, (target: string) => Promise<void>> = {
+  'org-threads:changed': async (t) => { replyOn(t, 'The bed is mulched and watered.'); await emit('org-threads:changed', { taskId: NODE }) },
+  'org-threads:queued': async (t) => { await emit('org-threads:queued', { taskId: NODE, queued: { [t]: { 'sess-garden-1': [`tm-garden${t.slice(-4)}`] } } }) },
+  'task:updated': async (t) => { replyOn(t, 'The trellis is tied.'); await emit('task:updated', { task: { id: taskOf(t), title: 'Tie the trellis', status: 'in_progress' } }) },
+  'task:completed': async (t) => { replyOn(t, 'The compost is turned.'); await emit('task:completed', { task: { id: taskOf(t), title: 'Turn the compost' } }) },
+  'task:deleted': async (t) => { replyOn(t, 'The old pots are gone.'); await emit('task:deleted', { taskId: taskOf(t) }) },
+  '_ws:reconnected': async (t) => { replyOn(t, 'Seedlings are hardened off.'); await emit('_ws:reconnected', {}) },
+  'a status write of the node\'s own task': async (t) => {
+    replyOn(t, 'Slug traps are set.')
+    owner = { ...owner, updated_at: new Date().toISOString(), user_status: { threads: { needs: 13, answered: 34 } } }
+    await emit('org-threads:changed', { taskId: NODE })
+    await act(async () => { root!.render(createElement(Pane)) })
+  },
+  'his Acknowledge': async (t) => {
+    const card = cardOf(t)
+    const ack = [...card.querySelectorAll('button[data-testid]')].find((b) => /ack/i.test(b.getAttribute('data-testid')!) && !/undo/i.test(b.getAttribute('data-testid')!))
+    expect(ack, 'the card has an Acknowledge').toBeTruthy()
+    await fire(ack!, 'click')
+  },
+  'his Snooze': async (t) => { await act(async () => { await state!.update(t, { snooze: new Date(Date.now() + 86_400_000).toISOString() }) }) },
+  'his Follow up sent': async (t) => {
+    const field = byTestId(cardOf(t), 'org-thread-follow-input') ?? byTestId(cardOf(t), 'org-thread-box-follow-input')
+    expect(field, 'the card has a Follow up field').toBeTruthy()
+    const input = (field!.matches('textarea, input, [contenteditable]') ? field : field!.querySelector('textarea, input, [contenteditable]')) as HTMLElement
+    await typeIn(input, 'Use the rain barrel first.')
+    const send = byTestId(cardOf(t), 'org-thread-follow-send') ?? byTestId(cardOf(t), 'org-thread-box-follow-send')
+    expect(send, 'the card has a Send').toBeTruthy()
+    await fire(send!, 'click')
+  },
+  'the first character typed in a card\'s field': async (t) => {
+    const field = byTestId(cardOf(t), 'org-thread-follow-input') ?? byTestId(cardOf(t), 'org-thread-box-follow-input')
+    expect(field, 'the card has a Follow up field').toBeTruthy()
+    const input = (field!.matches('textarea, input, [contenteditable]') ? field : field!.querySelector('textarea, input, [contenteditable]')) as HTMLElement
+    await typeIn(input, 'W')
+  },
+}
+
+const SWITCHES: Array<[string, () => void]> = [
+  ['the switches as they ship', () => {}],
+  ['every experiment on (the old cards)', () => { for (const f of EXPERIMENTAL_FEATURES) flags[f.id] = true; flags.threads_request_view = false }],
+]
+
+describe('a card keeps what it drew only by rules that cover it', () => {
+  it('every prop of ThreadItem has its rule (thread-item-same.ts ITEM_PROPS), and the list hands its cards the memoized item', async () => {
+    const src = fs.readFileSync(path.join(__dirname, '../../web/src/components/org/OrgThreads.tsx'), 'utf8')
+    const sig = /export function ThreadItem\(\{([^}]*)\}/.exec(src)![1]!
+    const props = sig.split(',').map((x) => x.split('=')[0]!.trim()).filter(Boolean).sort()
+    const { ITEM_PROPS } = await import('../../web/src/components/org/thread-item-same')
+    expect(Object.keys(ITEM_PROPS).sort()).toEqual(props)
+    // The list's cards: the memoized item, handed the cards' state (cards-state.ts), never the list's own.
+    const list = src.slice(src.indexOf('function OrgThreadsCards('))
+    expect(list).toMatch(/<ListThreadItem key=\{t\.id\}[^>]*state=\{cardsState\}/)
+    expect(list).not.toMatch(/<ThreadItem /)
+  })
+
+  it('a card reads the whole list only where its rule looks (follows, its parent line, its approvals)', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../../web/src/components/org/OrgThreads.tsx'), 'utf8')
+    const body = src.slice(src.indexOf('function ThreadCard('), src.indexOf('function ThreadSoon('))
+    // Comments and the words of strings left out: each line that names the list itself.
+    const code = body.split('\n').map((l) => l.replace(/\{\/\*.*?\*\/\}/g, '').replace(/\/\/.*$/, '').replace(/(['`"]).*?\1/g, ''))
+    const reads = code.filter((l) => /(?<![\w.])all(?![\w:])/.test(l)).map((l) => l.trim().slice(0, 70))
+    // Its signature, then exactly the three readers below: a new one needs its rule in thread-item-same.ts.
+    expect(reads.length, reads.join(' | ')).toBe(4)
+    expect(body).toMatch(/all\.find\(\(x\) => x\.id === t\.follows\)/)
+    expect(body).toMatch(/<ThreadParentLine t=\{t\} all=\{all\}/)
+    expect(body).toMatch(/<ThreadApprovals t=\{t\} all=\{all\}/)
+  })
+})
+
+describe('the ways an update arrives are enumerated from the hook', () => {
+  it('every event useOrgThreads listens to has its way above', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../../web/src/components/org/useOrgThreads.ts'), 'utf8')
+    const events = [...src.matchAll(/useEvent\('([^']+)'/g)].map((m) => m[1]!)
+    expect(events.length).toBeGreaterThan(4)
+    expect(events.filter((e) => !(e in WAYS))).toEqual([])
+  })
+})
+
+for (const [label, set] of SWITCHES) {
+  describe(`one thread's update draws only its card (${label})`, () => {
+    beforeEach(() => set())
+
+    for (const [way, run] of Object.entries(WAYS)) {
+      it(`${way}: its card alone, never another card`, async () => {
+        const first = await mountPane()
+        expect(first.length, 'the pane draws most of its 60 cards').toBeGreaterThan(20)
+        // An answered thread, so every action has its control.
+        const target = first.find((id) => Number(id.slice(-4)) % 5 === 2)!
+        await run(target)
+        await settle()
+        const drawn = cardsDrawn()
+        expect(drawn.filter((id) => id !== target), `other cards drawn, of ${first.length}`).toEqual([])
+      })
+    }
+
+    it('a pushed change shows on its card at once', async () => {
+      const first = await mountPane()
+      const target = first[3]!
+      replyOn(target, 'The bed is mulched and watered.')
+      await emit('org-threads:changed', { taskId: NODE })
+      await settle()
+      expect(cardsDrawn()).toContain(target)
+      expect(host.textContent).toContain('The bed is mulched and watered.')
+    })
+
+    it('a read that brings one thread changed and every other thread equal: unchanged threads keep their objects', async () => {
+      await mountPane()
+      const before = state!.threads!
+      const target = before[5]!.id
+      replyOn(target, 'Netting is up over the peas.')
+      await emit('org-threads:changed', { taskId: NODE })
+      await settle()
+      const after = state!.threads!
+      expect(after.filter((t) => t.id !== target).every((t) => before.includes(t))).toBe(true)
+      expect(after.find((t) => t.id === target)).not.toBe(before.find((t) => t.id === target))
+    })
+  })
+}
