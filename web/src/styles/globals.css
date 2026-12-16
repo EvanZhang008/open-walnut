@@ -17821,17 +17821,6 @@ a.tag-chip:hover .tag-chip-value,
   border-color: color-mix(in srgb, var(--warning) 40%, transparent);
   background: color-mix(in srgb, var(--warning) 8%, var(--bg-secondary));
 }
-.draft-fallback-use {
-  padding: 2px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: var(--bg);
-  color: var(--fg);
-  font: inherit;
-  font-size: var(--font-size-md);
-  cursor: pointer;
-}
-.draft-fallback-use:hover { background: var(--bg-hover); }
 /* Its × (NoticeClose) at the end of the line. */
 .draft-fallback-close { margin: -4px -6px -4px auto; }
 .draft-needs-folder {
@@ -22802,18 +22791,6 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   gap: 6px;
   flex: none;
 }
-.session-diff-pending-copy,
-.session-diff-pending-remove {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: var(--bg);
-  color: var(--fg-muted);
-  font-size: var(--font-size-xs);
-  padding: 2px 8px;
-  cursor: pointer;
-}
-.session-diff-pending-copy:hover,
-.session-diff-pending-remove:hover { color: var(--fg); border-color: var(--border-strong); background-image: linear-gradient(var(--bg-hover), var(--bg-hover)); }
 .session-diff-pending-body {
   font-size: var(--font-size-md);
   color: var(--fg);
@@ -22947,11 +22924,6 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   font-weight: 600;
 }
 
-/* This key typed the heavy cross of a symbol font (0.70em of ink, where the system font's is 0.47em):
-   its drawn cross keeps that size, so the key stays as large as it was. The larger cross stands
-   on the baseline 0.15em lower, so its centre stays where the smaller one's is (0.30em up, the middle of the
-   key's line): left on the baseline it sat 2 px above the middle of its key. */
-.session-diff-pending-remove .wn-cross { width: 0.9em; height: 0.9em; vertical-align: -0.15em; }
 /* The dialog's 28 px close (btn btn-icon wn-dialog-close) beside a 15 px heading in a row that was 26 px:
    a 1 px negative block margin keeps the head as tall as it was. */
 .routine-modal-close { margin-block: -1px; }
@@ -26958,26 +26930,13 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   container-type: inline-size;
 }
 @container (max-width: 300px) { .quote-pin-comment-keys { display: none; } }
-/* Under the field: what happens to the comment, then Discard, quieter than Add. */
+/* Under the field: what happens to the comment, then Discard, quieter than Add (the family's quiet key, its words red). */
 .quote-pin-comment-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
-.quote-pin-comment-cancel {
-  flex-shrink: 0;
-  height: 24px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: none;
-  color: var(--fg-secondary);
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-.quote-pin-comment-cancel:hover { color: var(--fg); background: var(--bg-hover); }
-.quote-pin-comment-cancel:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .quote-pin-comment-hint {
   min-width: 0;
   padding: 0 2px;

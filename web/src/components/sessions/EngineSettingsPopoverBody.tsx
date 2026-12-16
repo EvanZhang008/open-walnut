@@ -460,7 +460,7 @@ export function EngineSettingsFooter(props: FooterProps) {
                     {created && <span className="engine-settings-file-created">created just now</span>}
                     {file.error && <span className="engine-settings-file-error">{file.error}</span>}
                     {!isLocalHost && (
-                      <button type="button" className="engine-settings-copy-path" onClick={() => copyPath(file.path)}>Copy path</button>
+                      <button type="button" className="btn btn-sm btn-dense engine-settings-copy-path" onClick={() => copyPath(file.path)}>Copy path</button>
                     )}
                   </p>
                 );

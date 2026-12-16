@@ -91,6 +91,14 @@ carries `aria-busy`. `tests/web/main-key-family-guard.test.ts` holds it, on a `<
 `role="button"` element, and lists the few that stay (a round talk key, a play circle, a badge, today's
 number, the browser side panel's amber key) with what they are.
 
+**A plain key of words** is never drawn by hand either: a capsule with a hairline of its own (Retry,
+Copy, Open, Show, Cancel, a row's Run) is `btn btn-sm`, dense on a line of text or beside 24 px keys;
+the main action of its view is `btn btn-primary`, a destructive one carries `btn-danger`, a remove
+with no words is the icon key. A Discard that throws away what was typed or queued, with no confirm,
+carries the red words: on the plain key in a bar of its own, on the quiet key beside a main action. `tests/web/plain-key-family-guard.test.ts` holds it and lists the
+ones still drawn by hand (menu triggers, state chips, keys over a document or a picture, keys not
+moved yet); the list only gets shorter.
+
 **The close key** of a panel, drawer, popover, reader or pane is the icon key, `btn btn-icon btn-sm`
 drawing `ICON_CLOSE` (28 px, no `btn-sm`, where the icon keys beside it in the same head are 28 px). A
 dialog's is the same key marked `wn-dialog-close`; a card's or notice's is `NoticeClose`. The key's own

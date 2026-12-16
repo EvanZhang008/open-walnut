@@ -11,12 +11,13 @@
 .hii-item summary, .hii-selector summary { color: var(--fg-secondary); }
 .hii-item code, .hii-selector code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .hii-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0; }
-.hii-action { font: inherit; font-size: var(--font-size-xs); color: var(--fg); background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-full); padding: 6px; min-height: 28px; max-width: 100%; }
-.hii-action-read { width: 120px; }
-.hii-action-task { width: 150px; }
-.hii-action-ai { width: 180px; }
-.hii-action:hover:not(:disabled) { background: var(--bg-hover); }
-.hii-action:disabled { color: var(--btn-off-text); cursor: default; }
+/* A letter's action keys are one width per kind at least, so a label that changes (Mark read,
+   Marking read…) does not move the row; longer words widen their key, and a question longer than
+   the line wraps inside it. */
+.hii-action { max-width: 100%; white-space: normal; }
+.hii-action-read { min-width: 120px; }
+.hii-action-task { min-width: 150px; }
+.hii-action-ai { min-width: 180px; }
 .hii-item button:focus-visible, .hii-selector button:focus-visible, .hii-item summary:focus-visible, .hii-selector summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hii-receipts { font-size: var(--font-size-xs); color: var(--fg-secondary); }
 .hii-status-line { height: 18px; line-height: 18px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

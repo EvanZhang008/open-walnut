@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useCalendarVisibility } from '@/hooks/useCalendarEvents';
 import type { CalendarEvent, CalendarInfo } from '@/api/calendar';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
@@ -43,10 +44,11 @@ function HiddenEventsFlyout({ anchorRef, events, onShow, onClose }: {
 }) {
   const listRef = useRef<HTMLDivElement | null>(null);
   const placement = useMenuPlacement(true, anchorRef, listRef, { minHeight: 120, onAnchorLost: onClose });
+  const phone = usePhoneLayout();
   return createPortal(
     <div
       ref={listRef}
-      className="cal-cals-popover cal-hidden-events wn-overlay wn-glass"
+      className={`cal-cals-popover cal-hidden-events wn-overlay wn-glass${phone ? ' is-phone-layer' : ''}`}
       style={{ ...menuPlacementStyle(placement) }}
       role="dialog"
       aria-label="Hidden events"
@@ -62,7 +64,7 @@ function HiddenEventsFlyout({ anchorRef, events, onShow, onClose }: {
             <span className="cal-cals-name" title={ev.title}>{ev.title || '(No title)'}</span>
             <span className="cal-hidden-events-when">{lineStart(formatWhen(ev))}</span>
           </span>
-          <button type="button" className="cal-hidden-events-show" onClick={() => onShow(ev.id)}>
+          <button type="button" className="btn btn-sm btn-dense" onClick={() => onShow(ev.id)}>
             Show
           </button>
         </div>

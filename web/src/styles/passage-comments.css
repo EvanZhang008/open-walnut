@@ -65,19 +65,6 @@
   color: var(--fg-secondary);
   font-size: var(--font-size-sm);
 }
-.passage-comment-card-cancel {
-  flex-shrink: 0;
-  height: 24px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: none;
-  color: var(--fg-secondary);
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-.passage-comment-card-cancel:hover { color: var(--fg); background: var(--bg-hover); }
-.passage-comment-card-cancel:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .passage-comment-card-remove {
   padding: 4px 8px;
   border: none;

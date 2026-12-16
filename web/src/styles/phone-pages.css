@@ -404,10 +404,9 @@
     align-items: center;
   }
 
-  /* The detail's controls added after that rule (Watch, Complete and Delete,
-     + Dependency, the note box with its mic and Add) take a finger too. */
+  /* The detail's controls added after that rule (Watch, + Dependency, the note box's mic) take a
+     finger too; its family keys (Complete, Delete, Add) take the family's 44 px target. */
   html body .is-phone-layer .task-watch-btn,
-  html body .is-phone-layer .tdp-action,
   html body .is-phone-layer .tdp-link,
   html body .is-phone-layer .mic-btn {
     min-height: 44px;

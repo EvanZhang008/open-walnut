@@ -96,7 +96,7 @@ export function ProjectLaunchDefaults({ project, row }: { project: string; row: 
         <span className="project-launch-defaults-title" data-fit-title="">New tasks start on</span>
         <button
           type="button"
-          className="project-launch-defaults-clear"
+          className="btn btn-sm btn-dense"
           data-testid="project-launch-defaults-clear"
           disabled={!any || busy}
           onClick={() => { void save({ default_engine: null, default_model: null, default_effort: null, default_mode: null, isolated_workspace: null }); }}

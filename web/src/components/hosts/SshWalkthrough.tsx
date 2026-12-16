@@ -21,7 +21,7 @@ export function CopyCommand({ command, testId }: { command: string; testId?: str
   return (
     <span className="fr-command">
       <code data-testid={testId}>{command}</code>
-      <button type="button" tabIndex={0} className="fr-copy" onClick={copy} aria-label={`Copy ${command}`}>
+      <button type="button" tabIndex={0} className="btn btn-sm btn-dense" onClick={copy} aria-label={`Copy ${command}`}>
         {copied === 'yes' ? 'Copied' : copied === 'failed' ? 'Select and copy' : 'Copy'}
       </button>
     </span>

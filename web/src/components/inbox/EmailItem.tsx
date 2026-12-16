@@ -90,7 +90,7 @@ export function EmailItem({ letterId, item, duplicateLabels, canOpenMail = false
         const label = mail ? state.submitting.read ? 'Marking read…' : observation?.read ? 'Already read' : readDone ? 'Mark read again'
           : read?.recovery.includes('retry_mark_read') ? 'Retry mark read' : actionText(action)
           : actionText(action);
-        return <button type="button" key={action.id} className={`hii-action hii-action-${mail ? 'read' : work ? 'task' : 'ai'}`}
+        return <button type="button" key={action.id} className={`btn btn-sm hii-action hii-action-${mail ? 'read' : work ? 'task' : 'ai'}`}
           aria-label={`${label} for ${item.subject}`} disabled={!!blocked || !state.loaded || busy || mail && (local || !!observation?.read) || !!done}
           title={mail ? local ? `Marking email read is only available from the console on ${localHostWords()}.` : observation?.read ? 'Already read' : 'Mark only this email as read. It stays in the mailbox.'
             : action.kind === 'reply_ai' ? "Send this question to the letter's AI. No email or task operation runs." : undefined}

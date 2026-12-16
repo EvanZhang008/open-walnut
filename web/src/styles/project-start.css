@@ -52,16 +52,6 @@
 
 /* Project settings: Code source. */
 .project-code-source { display: flex; flex-direction: column; gap: 8px; }
-.pcs-choice {
-  padding: 3px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: none;
-  color: var(--fg);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
 .pcs-field { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-size-sm); }
 .pcs-field-label { color: var(--fg-muted); }
 .pcs-input {

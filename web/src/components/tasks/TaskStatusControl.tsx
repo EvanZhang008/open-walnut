@@ -150,7 +150,7 @@ function WaitUntilRow({ task, onSet }: { task: Pick<Task, 'id' | 'phase' | 'wait
         {task.wait_until && (
           <button
             type="button"
-            className="task-status-until-clear"
+            className="btn btn-sm btn-dense"
             data-testid="task-status-until-clear"
             title="No time limit: it waits until something happens"
             onClick={(e) => { e.stopPropagation(); setOpen(false); onSet(''); }}

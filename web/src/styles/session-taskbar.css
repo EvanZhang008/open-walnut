@@ -148,16 +148,6 @@
   flex: 1;
   font-weight: 600;
 }
-.session-taskbar-card-open {
-  flex: 0 0 auto;
-  padding: 3px 9px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: var(--bg-secondary);
-  color: var(--fg);
-  font: inherit;
-  cursor: pointer;
-}
 .session-taskbar-card-line { color: var(--fg); }
 .session-taskbar-card[data-state='needs'] .session-taskbar-card-line { color: var(--error); }
 .session-taskbar-card-reply {

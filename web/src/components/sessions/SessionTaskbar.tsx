@@ -32,6 +32,7 @@ import { useSessionStatus } from '@/hooks/useSessionStatus';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { RECENT_SHOWN, chipStateOf, taskbarView, type ChipState, type TaskbarSettings } from '@/pages/sessionTaskbar';
 import { fetchSessionHistory } from '@/api/sessions';
 import { taskOfSession, taskStatusLabel } from '@/utils/session-status';
@@ -371,6 +372,7 @@ function PeekCard({ sessionId, task, title, state, running, anchorRef, processSt
   // the page's own Escape handlers). The press's click goes through: a press on another chip
   // opens that one. A peek card never takes Tab from the page.
   useOverlayLayer({ open: true, refs: [cardRef, anchorRef], onClose: onDismiss, passOutsideClick: true, trapFocus: false });
+  const phone = usePhoneLayout();
 
   const submit = useCallback(async (raw: string) => {
     const text = raw.trim();
@@ -386,7 +388,7 @@ function PeekCard({ sessionId, task, title, state, running, anchorRef, processSt
   return createPortal(
     <div
       ref={cardRef}
-      className="session-taskbar-card wn-overlay"
+      className={`session-taskbar-card wn-overlay${phone ? ' is-phone-layer' : ''}`}
       data-state={state}
       data-running={running || undefined}
       data-testid="session-taskbar-card"
@@ -399,7 +401,7 @@ function PeekCard({ sessionId, task, title, state, running, anchorRef, processSt
       <div className="session-taskbar-card-head" data-fit-header="">
         <span className="session-taskbar-dot" aria-hidden="true" />
         <span className="session-taskbar-card-title wn-title" data-fit-title="">{title}</span>
-        <button type="button" className="session-taskbar-card-open" onClick={onOpen}>Open</button>
+        <button type="button" className="btn btn-sm btn-dense" onClick={onOpen}>Open</button>
       </div>
       {/* The status line and the last reply are the agent's words, source as written: a path, link,
           task or letter in them opens; the card's CSS keeps the reply to a few lines. */}

@@ -63,10 +63,10 @@ export function TaskDetailActions({ task, onDeleted, onError }: {
 
   return (
     <div className="tdp-actions">
-      <button type="button" className="tdp-action tdp-action-primary" data-testid="task-detail-complete" onClick={() => void complete()}>
+      <button type="button" className="btn" data-testid="task-detail-complete" onClick={() => void complete()}>
         {done ? 'Reopen' : 'Complete'}
       </button>
-      <button type="button" className="tdp-action tdp-action-danger" data-testid="task-detail-delete" onClick={() => void remove()}>
+      <button type="button" className="btn btn-danger" data-testid="task-detail-delete" onClick={() => void remove()}>
         Delete
       </button>
     </div>
@@ -215,7 +215,7 @@ export function TaskNoteAdd({ taskId, onAdded, onError }: {
         placeholder="Add to note..."
       />
       <BoxMic boxRef={box} text={draft.text} setText={draft.setText} handleRef={mic} />
-      <button type="button" className="tdp-action" onClick={gate.send} {...dictationWaitProps(gate)}>Add</button>
+      <button type="button" className="btn" onClick={gate.send} {...dictationWaitProps(gate)}>Add</button>
     </div>
   );
 }

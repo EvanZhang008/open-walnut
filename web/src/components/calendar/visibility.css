@@ -44,19 +44,3 @@
   font-size: var(--font-size-xs);
   color: var(--fg-muted);
 }
-
-.cal-hidden-events-show {
-  flex: 0 0 auto;
-  height: 24px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: var(--card-bg);
-  color: var(--fg);
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-
-.cal-hidden-events-show:hover {
-  background: var(--bg-hover);
-}

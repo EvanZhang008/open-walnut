@@ -258,22 +258,8 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
-.script-run-action {
-  align-self: flex-start;
-  margin-top: 2px;
-  padding: 2px 9px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--fg-secondary);
-  font-family: inherit;
-  font-size: var(--font-size-xs);
-  cursor: pointer;
-}
-.script-run-action:hover:not(:disabled) { border-color: var(--border-strong); color: var(--fg); background: var(--bg-hover); }
-.script-run-action:disabled { color: var(--btn-off-text); cursor: default; }
+.script-run-action { align-self: flex-start; margin-top: 2px; }
 .script-run-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.script-run-action.is-primary:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 
 /* ── Project scripts: the editor dialog ── */
 /* Pinned near the top, not centered: the form opening or closing grows the dialog downward

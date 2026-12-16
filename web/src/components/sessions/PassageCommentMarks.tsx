@@ -23,6 +23,7 @@ import { createPortal } from 'react-dom';
 import { useQuotePinPaint } from '@/hooks/useQuotePinPaint';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { HL_COMMENT, HL_COMMENT_SENT, panelLayer } from '@/utils/pin-highlights';
 import { MAX_COMMENT_CHARS, snippetOf } from '@/utils/passage-comments';
 import { AnswerBox } from '@/components/common/AnswerBox';
@@ -63,6 +64,7 @@ export function PassageCommentMarks({ containerRef, comments, panelKey, renderNo
   // A plain Quote leaves no mark once sent; a comment does.
   // A doc comment's words are in its doc (DocCommentsLayer), not in this transcript.
   const pending = useMemo(() => comments.filter((c) => !c.doc && !c.sentAt && !c.removedAt), [comments]);
+  const phone = usePhoneLayout();
   const sent = useMemo(() => comments.filter((c) => !c.doc && c.sentAt && !c.removedAt && c.comment.trim()), [comments]);
   const byId = useMemo(() => new Map(comments.map((c) => [c.id, c])), [comments]);
 
@@ -384,7 +386,7 @@ export function PassageCommentMarks({ containerRef, comments, panelKey, renderNo
       {open && openItem && (
         <div
           ref={cardRef}
-          className="passage-comment-card wn-overlay"
+          className={`passage-comment-card wn-overlay${phone ? ' is-phone-layer' : ''}`}
           style={menuPlacementStyle(placement)}
           role="dialog"
           aria-label={openItem.comment ? 'Comment' : 'Quote'}
@@ -422,7 +424,7 @@ export function PassageCommentMarks({ containerRef, comments, panelKey, renderNo
                 </span>
                 <button
                   type="button"
-                  className="passage-comment-card-cancel"
+                  className="btn btn-ghost btn-sm btn-dense"
                   data-testid="passage-comment-cancel"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={cancelEdit}

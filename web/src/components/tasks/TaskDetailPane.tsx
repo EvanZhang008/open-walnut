@@ -40,7 +40,7 @@ import { TaskFieldEditor } from './TaskFieldEditor';
 import { TeamUnlinkButton, leaveTitle, releaseTitle } from './TeamUnlinkButton';
 import { log } from '@/utils/log';
 import { TaskDependencies, TaskDetailActions, TaskNoteAdd } from './TaskDetailEdits';
-import { StartQueueLine } from './StartQueueLine';
+import { StartQueueLine, refusedStartWords } from './StartQueueLine';
 import { AnsweredForLine } from './AnsweredForLine';
 import { badge, priorityTone } from '@/components/common/badge';
 import '@/styles/task-detail-pane.css';
@@ -209,6 +209,8 @@ export function TaskDetailPane({ task, allTasks, onClose, onOpenTriageForTask, o
   );
   // A session the server no longer has is not a row (it would read "Loading…" forever).
   const showPrimary = !!primarySessionId && (loadingRows || !!primaryRecord);
+  // A queued or refused start's line holds the pane's main key (Start, Start now): Open session is the plain key beside it.
+  const startLineLeads = !!task.start_queue || !!refusedStartWords(task);
   const hasSessions = showPrimary || earlierSessionIds.length > 0;
 
   return (
@@ -359,7 +361,7 @@ export function TaskDetailPane({ task, allTasks, onClose, onOpenTriageForTask, o
       <footer className="tdp-footer">
         <TaskDetailActions task={task} onDeleted={onClose} onError={reportError} />
         {showPrimary && primarySessionId && (
-          <button type="button" className="tdp-open-session" onClick={() => openSession(primarySessionId)}>Open session<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span></button>
+          <button type="button" className={`btn${startLineLeads ? '' : ' btn-primary'} tdp-open-session`} onClick={() => openSession(primarySessionId)}>Open session<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span></button>
         )}
       </footer>
     </div>

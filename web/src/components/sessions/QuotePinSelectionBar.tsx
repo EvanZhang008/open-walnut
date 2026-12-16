@@ -885,7 +885,7 @@ export function QuotePinSelectionBar({ containerRef, sessionId, onPin, onAsk, as
             {/* Discard throws the words away; an Esc keeps them as the passage's draft. */}
             <button
               type="button"
-              className="quote-pin-comment-cancel"
+              className="btn btn-ghost btn-danger btn-sm btn-dense"
               onMouseDown={(e) => e.preventDefault()}
               title="Throw this comment away"
               onClick={() => { commentDraft.clear(commentDraft.key); dismiss(); }}

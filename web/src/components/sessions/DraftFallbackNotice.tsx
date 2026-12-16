@@ -129,7 +129,7 @@ export function DraftFallbackNotice({ now, named, onUseFallback }: {
     <div className={`draft-fallback-notice${line.waits ? ' is-wait' : ''}`} role="status" data-testid="draft-fallback-notice">
       <span className="draft-fallback-words">{line.before}{line.strong && <strong>{line.strong}</strong>}{line.after}</span>
       {line.action && onUseFallback && (
-        <button type="button" className="draft-fallback-use" data-testid="draft-fallback-use" onClick={onUseFallback}>{line.action}</button>
+        <button type="button" className="btn btn-sm btn-dense" data-testid="draft-fallback-use" onClick={onUseFallback}>{line.action}</button>
       )}
       <NoticeClose onClose={closed.dismiss} label="Hide this line until it says something new" testId="draft-fallback-close" className="draft-fallback-close" />
     </div>

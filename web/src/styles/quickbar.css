@@ -417,16 +417,6 @@ html.qb-panel-doc #root {
 
 .qb-foot > span.qb-foot-trouble { display: flex; align-items: center; gap: 8px; }
 .qb-foot-trouble-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.qb-foot-retry {
-  flex: none;
-  padding: 1px 8px;
-  border-radius: var(--radius-full);
-  border: 1px solid currentColor;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
 
 .qb-results {
   max-height: min(340px, 46vh);

@@ -64,7 +64,7 @@ export function QuickBarFoot({
         <span className="qb-foot-trouble-text" title={`Walnut is restarting or busy, trying again in a few seconds. Sends go to ${who}.`}>
           Walnut is restarting, trying again in a few seconds. Sends go to {who}.
         </span>
-        <button type="button" className="qb-foot-retry" onClick={onRetryPeople}>Retry now</button>
+        <button type="button" className="btn btn-sm btn-dense" onClick={onRetryPeople}>Retry now</button>
         <NoticeClose onClose={trouble.close} label="Hide: Walnut keeps trying" testId="qb-foot-trouble-close" />
       </span>
     );

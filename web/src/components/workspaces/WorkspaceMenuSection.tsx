@@ -21,6 +21,7 @@ import { useStoreTask } from '@/contexts/TasksContext';
 import { createPortal } from 'react-dom';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useAlert, useConfirm } from '@/hooks/useConfirm';
 import { fetchWorkspaceRemoval, removeTaskWorkspace, rerunTaskSetup, retryTaskWorkspace, startTaskAnyway } from '@/api/workspaces';
 import { ScriptRunCard } from './ScriptRunCard';
@@ -150,13 +151,14 @@ function WorkspaceFlyout({ open, anchorRef, anchorPoint, taskId, taskTitle, ws, 
   }, [taskId, alert, onClose, afterAction]);
 
   const completed = useStoreTask(taskId)?.phase === 'COMPLETE';
+  const phone = usePhoneLayout();
   if (!open) return null;
   const repos = ws.repos ?? [];
   const showRepos = ws.provider !== 'git-worktree' && repos.length > 0;
   return createPortal(
     <div
       ref={listRef}
-      className="task-kebab-project-flyout workspace-flyout wn-overlay"
+      className={`task-kebab-project-flyout workspace-flyout wn-overlay${phone ? ' is-phone-layer' : ''}`}
       // A short panel beside the menu, never one to the window's bottom: its outputs scroll on their own.
       style={{ ...menuPlacementStyle(placement), ...(placement ? { maxHeight: Math.min(placement.maxHeight, FLYOUT_MAX_HEIGHT) } : {}) }}
       data-testid="workspace-flyout"
@@ -194,16 +196,16 @@ function WorkspaceFlyout({ open, anchorRef, anchorPoint, taskId, taskTitle, ws, 
           openOutput={ws.setup.state === 'failed'}
           action={isWorkspaceUsable(ws) && !completed && ws.setup.state !== 'running' && (ws.setup.untrusted ? (
             <span className="script-run-actions">
-              <button className="script-run-action is-primary" disabled={!!busy} onClick={(e) => { e.stopPropagation(); void rerunSetup(true); }} data-testid="workspace-allow-setup"
+              <button type="button" className="btn btn-primary btn-sm btn-dense script-run-action" disabled={!!busy} onClick={(e) => { e.stopPropagation(); void rerunSetup(true); }} data-testid="workspace-allow-setup"
                 title={`Run it now, and let this ${ws.setup.source} run by itself in new workspaces until it changes`}>
                 Allow and run
               </button>
-              <button className="script-run-action" disabled={!!busy} onClick={(e) => { e.stopPropagation(); void rerunSetup(); }} data-testid="workspace-rerun-setup"
+              <button type="button" className="btn btn-sm btn-dense script-run-action" disabled={!!busy} onClick={(e) => { e.stopPropagation(); void rerunSetup(); }} data-testid="workspace-rerun-setup"
                 title="Run it this once">
                 Run once
               </button>
               {setupWaitsForYou(ws) && (
-                <button className="script-run-action" disabled={!!busy} onClick={(e) => { e.stopPropagation(); void startAnyway(); }} data-testid="workspace-start-anyway"
+                <button type="button" className="btn btn-sm btn-dense script-run-action" disabled={!!busy} onClick={(e) => { e.stopPropagation(); void startAnyway(); }} data-testid="workspace-start-anyway"
                   title="Start the waiting session in the workspace without running its setup">
                   Start without it
                 </button>
@@ -211,16 +213,16 @@ function WorkspaceFlyout({ open, anchorRef, anchorPoint, taskId, taskTitle, ws, 
             </span>
           ) : setupWaitsForYou(ws) ? (
             <span className="script-run-actions">
-              <button className="script-run-action is-primary" disabled={!!busy} onClick={(e) => { e.stopPropagation(); void rerunSetup(); }} data-testid="workspace-rerun-setup">
+              <button type="button" className="btn btn-primary btn-sm btn-dense script-run-action" disabled={!!busy} onClick={(e) => { e.stopPropagation(); void rerunSetup(); }} data-testid="workspace-rerun-setup">
                 <span className="wn-text-icon" aria-hidden="true">{ICON_REFRESH}</span> Run setup again
               </button>
-              <button className="script-run-action" disabled={!!busy} onClick={(e) => { e.stopPropagation(); void startAnyway(); }} data-testid="workspace-start-anyway"
+              <button type="button" className="btn btn-sm btn-dense script-run-action" disabled={!!busy} onClick={(e) => { e.stopPropagation(); void startAnyway(); }} data-testid="workspace-start-anyway"
                 title="Start the waiting session in the workspace as it is now">
                 Start anyway
               </button>
             </span>
           ) : (
-            <button className="script-run-action" disabled={!!busy} onClick={(e) => { e.stopPropagation(); void rerunSetup(); }} data-testid="workspace-rerun-setup">
+            <button type="button" className="btn btn-sm btn-dense script-run-action" disabled={!!busy} onClick={(e) => { e.stopPropagation(); void rerunSetup(); }} data-testid="workspace-rerun-setup">
               <span className="wn-text-icon" aria-hidden="true">{ICON_REFRESH}</span> Run setup again
             </button>
           ))}

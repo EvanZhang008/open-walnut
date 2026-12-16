@@ -24,21 +24,13 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { walk, scanCss } from './css-scan'
-import { openingTags, valueEnd } from './jsx-scan'
-import { compoundsOf } from './ui-off-key-scan'
+import { keysAtRest, otherKeyClasses } from './key-rest-scan'
 import { WEB_SRC, FAMILY_CSS, pluginStyles, bareKeyClasses, keyFiles } from './ui-standard-scan'
 
 const SOLID_TOKEN = /var\(--(?:accent-fill|accent-fill-hover|btn-primary-fill|btn-primary-fill-hover|accent|walnut-accent|walnut-accent-strong)\b(?!-)/
 const TINT = /transparent|var\(--(?:bg|card|surface|page)/
 const isSolidAccent = (value: string) => SOLID_TOKEN.test(value) && !TINT.test(value)
 const FILL_PROP = /^background(?:-color|-image)?$/
-/** What a `:not()` or `:has()` names is not the element the rule draws. */
-const strip = (s: string) => s.replace(/:(?:not|has)\((?:[^()]|\([^()]*\))*\)/g, '')
-const MOMENT = /:(?:hover|active|focus|focus-visible|focus-within|disabled|checked)\b|::/
-/** An attribute that says a state; `[type='submit']` says what the element is. */
-const STATE_ATTR = /\[(?:aria-(?:pressed|selected|checked|current|expanded|disabled|busy|invalid)|data-[\w-]+|disabled|open)\b/
-/** A class that says a state (picked, on, current): its fill is the state's, not the key's. */
-const STATE_CLASS = /^(?:is|has)-[\w-]+$|^(?:selected|active|on|current|checked|picked|pressed)$|-(?:selected|active|current|checked|picked|pressed)$/
 
 /** The classes of keys outside the family that a rule at rest fills with the solid accent. */
 export function handMadeMainKeys(sheets: [string, string][], keys: Set<string>): string[] {
@@ -47,35 +39,10 @@ export function handMadeMainKeys(sheets: [string, string][], keys: Set<string>):
     if (rel.split(path.sep).join('/') === FAMILY_CSS) continue
     for (const d of scanCss(rel, text)) {
       if (!FILL_PROP.test(d.prop) || !isSolidAccent(d.value)) continue
-      for (const s of d.selectors) {
-        if (MOMENT.test(strip(s))) continue
-        const last = strip(compoundsOf(s.trim()).at(-1) ?? '')
-        if (STATE_ATTR.test(last)) continue
-        const classes = [...last.matchAll(/\.([\w-]+)/g)].map((m) => m[1]!)
-        // The family's own key drawn in a scope (a card's answer key) is the family's.
-        if (classes.includes('btn') || classes.some((c) => STATE_CLASS.test(c))) continue
-        for (const c of classes) if (keys.has(c)) out.add(c)
-      }
+      for (const s of d.selectors) for (const c of keysAtRest(s, keys)) out.add(c)
     }
   }
   return [...out].sort()
-}
-
-/** The classes written on an `<a>` or a `role="button"` element outside the family, in one TSX source. */
-export function otherKeyClasses(src: string): string[] {
-  const out: string[] = []
-  for (const name of ['a', 'span', 'div', 'label', 'li']) {
-    for (const tag of openingTags(src, name)) {
-      if (name !== 'a' && !/\brole=["']button["']/.test(tag)) continue
-      const at = tag.search(/\bclassName=/)
-      if (at < 0) continue
-      const start = at + 'className='.length
-      const value = tag.slice(start, valueEnd(tag, start)).replace(/\$\{/g, ' ')
-      if (/(^|[\s"'`{(])btn(?=$|[\s"'`}$])/.test(value)) continue
-      for (const m of value.matchAll(/[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)+/g)) out.push(m[0])
-    }
-  }
-  return out
 }
 
 /**

@@ -1084,7 +1084,7 @@ export function PageFind() {
         Couldn&apos;t search the rest of the session
         <button
           type="button"
-          className="page-find-retry"
+          className="btn btn-sm btn-dense page-find-retry"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => { setRetry((n) => n + 1); focusField(); }}
         >Retry</button>

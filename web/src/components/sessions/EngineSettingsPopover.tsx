@@ -417,7 +417,7 @@ export function EngineSettingsPopover(props: EngineSettingsPopoverProps) {
           </p>
           {group?.help && <p className="engine-settings-group-help">{group.help}</p>}
           {view.note && <p className="engine-settings-about-body">{view.note}</p>}
-          <button type="button" className="engine-settings-about-close" onClick={() => { setAboutOpen(false); aboutButtonRef.current?.focus(); }}>
+          <button type="button" className="btn btn-sm engine-settings-about-close" onClick={() => { setAboutOpen(false); aboutButtonRef.current?.focus(); }}>
             Done
           </button>
         </div>

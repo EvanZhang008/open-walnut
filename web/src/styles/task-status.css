@@ -105,18 +105,6 @@ button.task-status-badge:hover { background: var(--bg-hover); }
   color: var(--fg-secondary);
 }
 .task-status-until-label b { font-weight: 500; color: var(--fg); }
-.task-status-until-clear {
-  flex: none;
-  padding: 1px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--fg-secondary);
-  font: inherit;
-  font-size: var(--font-size-xs);
-  cursor: pointer;
-}
-.task-status-until-clear:hover { color: var(--fg); background: var(--bg-tertiary); }
 
 /* The event half of Start / Snooze until, under the calendar: one rule apart from it. */
 .task-kebab-date.open > .task-snooze-event { border-top: 1px solid var(--border); }

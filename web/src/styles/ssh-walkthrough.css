@@ -9,10 +9,4 @@
   background: var(--bg-tertiary); color: var(--fg); padding: 3px 8px; border-radius: var(--radius-xs);
   overflow-wrap: anywhere; user-select: all;
 }
-.fr-copy {
-  flex: none; font-size: var(--font-size-xs); padding: 3px 8px; border-radius: var(--radius-full); cursor: pointer;
-  border: 1px solid var(--border); background: var(--bg-elevated); color: var(--fg);
-}
-.fr-copy:hover { background: var(--bg-tertiary); }
-.fr-copy:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; }
 .rh-row-walk { display: block; margin-top: 4px; font-size: var(--font-size-sm); line-height: 1.5; }

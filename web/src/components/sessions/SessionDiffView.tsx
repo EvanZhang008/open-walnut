@@ -49,7 +49,7 @@ import {
   wordAtPoint, claimSearchOwner, onSearchOwnerLost, SYMBOL_RE,
 } from '@/utils/dom-text-search';
 import { NoticeClose } from '@/components/common/NoticeClose';
-import { ICON_REFRESH, ICON_WARNING, ICON_PANEL_LEFT, ICON_PANEL_LEFT_FILLED, ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT, ICON_CLOSE, ICON_CROSS, ICON_ARROW_DOWN, ICON_ARROW_LEFT, ICON_ARROW_UP, ICON_ARROW_UP_DOWN, ICON_CHECK } from '@/components/common/Icons';
+import { ICON_REFRESH, ICON_WARNING, ICON_PANEL_LEFT, ICON_PANEL_LEFT_FILLED, ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT, ICON_CLOSE, ICON_ARROW_DOWN, ICON_ARROW_LEFT, ICON_ARROW_UP, ICON_ARROW_UP_DOWN, ICON_CHECK } from '@/components/common/Icons';
 import { log } from '@/utils/log';
 import { pointerOwnedElsewhere } from '@/utils/find-scope';
 import { SessionCommitButton } from '@/components/sessions/SessionCommitDialog';
@@ -484,10 +484,10 @@ function PendingCommentCard({ loc, code, comment, onCopy, onRemove }: {
       <div className="session-diff-pending-head">
         <span className="session-diff-pending-loc">{loc}</span>
         <div className="session-diff-pending-actions">
-          <button className="session-diff-pending-copy" onClick={copy} title="Copy this comment">
+          <button type="button" className="btn btn-sm btn-dense" onClick={copy} title="Copy this comment">
             {copied ? 'Copied' : 'Copy'}
           </button>
-          <button className="session-diff-pending-remove" onClick={onRemove} title="Remove this comment">{ICON_CROSS}</button>
+          <button type="button" className="btn btn-icon btn-sm btn-danger" onClick={onRemove} title="Remove this comment" aria-label="Remove this comment">{ICON_CLOSE}</button>
         </div>
       </div>
       <div className="session-diff-pending-body">{comment}</div>

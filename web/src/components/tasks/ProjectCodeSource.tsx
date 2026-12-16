@@ -87,7 +87,7 @@ export function ProjectCodeSource({ project, metadata, row, onSaved }: {
         <div className="pcs-legacy" data-testid="project-code-source-legacy">
           <span>A fresh isolated workspace of {row?.startSource?.anchor} <span className="pcs-note">(from the project's Workspace setting)</span></span>
           <div className="pcs-actions">
-            <button type="button" className="pcs-choice" data-testid="project-code-source-make-explicit" disabled={saving}
+            <button type="button" className="btn btn-sm" data-testid="project-code-source-make-explicit" disabled={saving}
               onClick={() => { void save({ provider: 'git-worktree', ...(row?.defaultCwd ? { anchor: row.defaultCwd } : {}) }); }}>
               Make it a git worktree source
             </button>

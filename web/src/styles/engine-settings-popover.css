@@ -129,18 +129,6 @@
   color: var(--fg);
 }
 
-.engine-settings-about-close {
-  padding: 3px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: var(--bg-secondary);
-  color: var(--fg);
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-
-.engine-settings-about-close:hover { background: var(--bg-hover); }
-
 /* ── Alert (a failed save): rendered inside the footer status slot ── */
 
 /* A bounded flex row. The text wraps (the server's sentence is shown in

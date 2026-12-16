@@ -255,7 +255,8 @@ test('setup runs in a new workspace before its first session; the session has no
   await expect(dialog.getByTestId('project-script-save-hint')).toHaveText('Add a name and a command to save it.')
   await dialog.getByTestId('project-script-name').fill('Dev server')
   await expect(dialog.getByTestId('project-script-save-hint')).toHaveText('Add a command to save it.')
-  await expect(dialog.getByTestId('project-script-save')).toHaveCSS('cursor', 'not-allowed')
+  // The family's off key (buttons.css): the plain arrow, never a pointer.
+  await expect(dialog.getByTestId('project-script-save')).toHaveCSS('cursor', 'default')
   await dialog.getByTestId('project-script-command').fill('echo "dev server on :5173"')
   await shot(page, 'editor-form', dialog, 4)
   await dialog.getByTestId('project-script-save').click()
