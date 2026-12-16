@@ -102,24 +102,25 @@ const toldKey = (taskId: string, thread: string) => `${taskId}:${thread}`;
 /** Drop the task's keys whose card no longer waits on him (asksHim): its next stint in needs may be told again. */
 function forgetLeftCards(taskId: string, threads: readonly OrgThread[]): void {
   const waiting = new Set(threads.filter(asksHim).map((t) => toldKey(taskId, t.id)));
-  for (const k of [...told.keys()]) if (k.startsWith(`${taskId}:`) && !waiting.has(k)) told.delete(k);
+  for (const k of [...told.keys()]) if (k.startsWith(`${taskId}:`) && !k.startsWith(`${taskId}:repeat:`) && !waiting.has(k)) told.delete(k);
 }
 
 /**
  * Tell the session once that its status answer's ask looks like the decision the card `thread` asks.
  * It rides the session's next message and the next status question's row of that card, whichever
  * comes first (reply-card-told.ts tellRefusals, the same path). The key is spent only on a tell that
- * went out. Never throws; true when told.
+ * went out. `repeat` (ask-repeat.ts): a decision he answered on another node's card, told once per
+ * task and answer with its own line; no row of this task's own cards carries it. Never throws; true when told.
  */
-async function tellAlikeAsk(taskId: string, sessionId: string, thread: string, cardAsk: string, now = Date.now(), card?: AlikeAsk): Promise<boolean> {
-  const key = toldKey(taskId, thread);
+export async function tellAlikeAsk(taskId: string, sessionId: string, thread: string, cardAsk: string, now = Date.now(), card?: AlikeAsk, repeat?: { key: string; line: string }): Promise<boolean> {
+  const key = toldKey(taskId, repeat ? `repeat:${repeat.key}` : thread);
   if (told.has(key)) return false;
   try {
     const [{ rideLine }, { alikeAnswerText, alikeCardText, noteRefusedRow }] = await Promise.all([import('../sessions/status-riding.js'), import('../sessions/status-thread-asked.js')]);
-    const ride = `alike-${card ? 'card' : 'answer'}:${thread}`;
-    const text = card ? alikeCardText(thread, card.ask, card.id) : alikeAnswerText(thread, cardAsk);
-    if (!rideLine(sessionId, ride, card ? `- ${text}` : `- On your last status answer: ${text}`, now)) return false;
-    noteRefusedRow(taskId, thread, sessionId, { ride, text }, now);
+    const ride = repeat ? `ask-repeat:${repeat.key}` : `alike-${card ? 'card' : 'answer'}:${thread}`;
+    const text = repeat ? repeat.line : card ? alikeCardText(thread, card.ask, card.id) : alikeAnswerText(thread, cardAsk);
+    if (!rideLine(sessionId, ride, repeat || card ? `- ${text}` : `- On your last status answer: ${text}`, now)) return false;
+    if (!repeat) noteRefusedRow(taskId, thread, sessionId, { ride, text }, now);
     told.set(key, now);
     while (told.size > TOLD_MAX) told.delete(told.keys().next().value as string);
     return true;

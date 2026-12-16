@@ -1,0 +1,290 @@
+/**
+ * A decision he answered in the last 7 days, asked of him again by another task (experiment
+ * asks_once_across_org; 2026-12-16: he chose an option on one card in the evening, and overnight four
+ * other places, in other teams and in two nodes' chats, asked him the same thing again).
+ *
+ * His answer is read from the thread records the readers already share (threads-store.ts readThreads:
+ * one parse per node per version), never copied into a store of its own: his press on a card is filed
+ * there as his message with the decision it answered (ThreadMessage.answers.ask_id, thread-reply.ts),
+ * and the card keeps the question it asked (OrgThread.ask, or the task's own question it held,
+ * reportAsk.ask) while it holds that decision's id. answersOn reads those; the choices themselves are
+ * dropped from the card at his press (threads-model.ts fileMessage), so "the same question and choices
+ * word for word" is read as the same question word for word, and, when the new ask has choices, his
+ * choice among them word for word.
+ *
+ * How sure, and what follows (the owner's call, 2026-12-16):
+ *  - `id`: the new ask carries the decision id his card held for certain (ask-id-words.ts
+ *    holdsDecisionIdCertainly); `words`: the same question word for word (above). The op doors
+ *    (refuseSameAsk: a report, a card, a letter, a Board choice) refuse the first write (409
+ *    `same_ask`) naming where he answered and what he chose; the same write again goes through.
+ *  - `alike`: words alike his answered question (ask-decision.ts sameDecisionWords). Told once on the
+ *    session's next message, never refused.
+ *  - By meaning: not here.
+ * The turn-end doors (a status answer, an org node's question in its chat, which is its status answer)
+ * are told once at any level (tellRepeatAfterAnswer, called by sessions/status-question.ts), never refused.
+ *
+ * Privacy, on the lookup's inputs before any text is built (privacyAllows): a task the private mark
+ * covers (private-tasks/visibility.ts keptFromProviders: any sync_hold, or a local task in a project
+ * that syncs) is never an asker that is told and never a place whose words are told; words never
+ * cross from a task in a project that syncs nowhere into a task in a project that syncs to an outside
+ * service; and never across areas (router/same-area.ts). The marks cannot tell a task created
+ * `local: true` in a local project from any other task there (private-tasks/birth.ts leaves no mark),
+ * so such a task's words may still be told to another local project's task.
+ *
+ * Cost: one read of every node's threads (shared, version-checked) and a pass over their cards whose
+ * result is kept per parsed list; the whole lookup has a deadline (REPEAT_DEADLINE_MS) and, missed or
+ * failed, answers null: the ask goes as today. Once-only counts live in memory (a restart may tell
+ * one more time: bounded, and a tell only asks, it never hides an ask).
+ */
+import { log } from '../logging/index.js';
+import type { ProjectRecord, Task } from './types.js';
+import type { OrgThread } from './org/threads-model.js';
+import { hisOwnMessage } from './org/thread-answer-facts.js';
+import { holdsDecisionId, holdsDecisionIdCertainly, wordsOnlyAskId } from './org/ask-id-words.js';
+import { sameDecisionWords } from './ask-decision.js';
+import { ASK_ANSWER_HOLD_MS, SameAskError, outletVerb, type AskOutlet } from './same-ask.js';
+import { sameTaskArea } from './router/same-area.js';
+import { keptFromProviders } from './private-tasks/visibility.js';
+import { isInboxProject } from './inbox-project.js';
+import { experimentCache } from './experimental-cache.js';
+
+const flag = experimentCache('asks_once_across_org');
+/** The experiment, read from the config now. */
+export const asksOnceOn = flag.on;
+
+/** The whole lookup's deadline: missed, the ask goes as today. */
+export const REPEAT_DEADLINE_MS = 1500;
+
+/** A decision he answered on a card, as its thread record holds it. */
+export interface HisAnswer {
+  /** The node whose Threads hold the card. */
+  node: string;
+  threadId: string;
+  title: string;
+  /** The question the card asked when he answered. */
+  ask: string;
+  /** The decision his press answered, and whether the card holds it for certain. */
+  askId: string;
+  certain: boolean;
+  /** His words as filed (the pressed label, or what he typed). */
+  chose: string;
+  at: string;
+  /** The tasks the card is about (the node, and the tasks it lists): the privacy rule reads each. */
+  tasks: readonly string[];
+}
+
+export type RepeatLevel = 'id' | 'words' | 'alike';
+export interface Repeat { level: RepeatLevel; answer: HisAnswer }
+
+/** The ask being written, as the lookup reads it. */
+export interface AskWords {
+  text: string; options?: readonly string[]; decisionId?: string | null;
+  /** Only the same id or the same words count (a card's summary beside its question: its words share the question's). */
+  exact?: boolean;
+}
+
+const norm = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+const clip = (s: string, n: number) => s.replace(/\s+/g, ' ').trim().slice(0, n);
+
+/** Per parsed thread list (readThreads shares one per node version): the answers it holds. */
+const onList = new WeakMap<readonly OrgThread[], HisAnswer[]>();
+
+/**
+ * The decisions he answered on the cards of `node`'s Threads: per card, his newest own message that
+ * answered a decision the card still holds (its needs, or the task's question it holds), with the
+ * card's question. Not a letter's or a Board choice's card (they answer through their own door), a
+ * pointer to another task's ask, or a card moved or merged away (its copy is read where it went).
+ * Every age: the caller reads the window. Pure; kept per list.
+ */
+export function answersOn(node: string, threads: readonly OrgThread[]): HisAnswer[] {
+  const kept = onList.get(threads);
+  if (kept) return kept;
+  const out: HisAnswer[] = [];
+  for (const t of threads) {
+    if (t.letter || t.choice || t.askOwner || t.movedTo || t.mergedInto) continue;
+    for (let i = t.messages.length - 1; i >= 0; i--) {
+      const m = t.messages[i]!;
+      const id = m.answers?.ask_id;
+      if (!id || m.answers!.stale || !hisOwnMessage(m) || !m.text?.trim()) continue;
+      const onCard = holdsDecisionId(t, id) || wordsOnlyAskId(t) === id;
+      const ask = onCard ? t.ask : t.reportAsk?.id === id ? t.reportAsk.ask : undefined;
+      // An older answer is to words the card no longer holds: nothing certain to read.
+      if (!ask?.trim()) break;
+      out.push({
+        node, threadId: t.id, title: t.title, ask, askId: id, certain: onCard ? holdsDecisionIdCertainly(t, id) : true,
+        chose: m.text, at: m.at, tasks: [...new Set([node, ...(t.tasks ?? [])])],
+      });
+      break;
+    }
+  }
+  onList.set(threads, out);
+  return out;
+}
+
+/** How sure `ask` repeats the answer `a`, or null. Pure. */
+export function repeatLevel(ask: AskWords, a: HisAnswer): RepeatLevel | null {
+  if (ask.decisionId && a.certain && (ask.decisionId === a.askId || (/^ask-/i.test(a.askId) && ask.decisionId.toLowerCase() === a.askId.toLowerCase()))) return 'id';
+  if (norm(ask.text) && norm(ask.text) === norm(a.ask) && (!ask.options?.length || ask.options.some((o) => norm(o) === norm(a.chose)))) return 'words';
+  return !ask.exact && sameDecisionWords(ask.text, a.ask) ? 'alike' : null;
+}
+
+/** The answer `ask` repeats, the surest first, then the newest; none older than ASK_ANSWER_HOLD_MS. Pure. */
+export function repeatIn(ask: AskWords, answers: readonly HisAnswer[], nowMs = Date.now()): Repeat | null {
+  const rank: Record<RepeatLevel, number> = { id: 0, words: 1, alike: 2 };
+  let best: Repeat | null = null;
+  for (const a of answers) {
+    const at = Date.parse(a.at);
+    if (!Number.isFinite(at) || nowMs - at > ASK_ANSWER_HOLD_MS || at > nowMs + 60_000) continue;
+    const level = repeatLevel(ask, a);
+    if (!level) continue;
+    if (!best || rank[level] < rank[best.level] || (level === best.level && a.at > best.answer.at)) best = { level, answer: a };
+  }
+  return best;
+}
+
+type Projects = Record<string, Pick<ProjectRecord, 'source'>>;
+
+/** The project of `t` syncs to an outside service (or the task itself came from one). */
+function syncsOut(t: Pick<Task, 'source' | 'project'>, projects: Projects): boolean {
+  if (t.source && t.source !== 'local') return true;
+  if (isInboxProject(t.project)) return false;
+  const name = (t.project ?? '').trim().toLowerCase();
+  const key = Object.keys(projects).find((k) => k.toLowerCase() === name);
+  const source = key ? projects[key]!.source : undefined;
+  return !!source && source !== 'local';
+}
+
+/**
+ * Whether the words of the answer's card may be told to `writer` (see the file's comment): neither
+ * side under the private mark, the same area, and no task of the card in a project that syncs
+ * nowhere while the writer's syncs out. A card task gone from the store is unknown: not told. Pure.
+ */
+export function privacyAllows(writer: Task, a: Pick<HisAnswer, 'tasks'>, byId: ReadonlyMap<string, Task>, projects: Projects): boolean {
+  if (keptFromProviders(writer, projects)) return false;
+  const out = syncsOut(writer, projects);
+  for (const id of a.tasks) {
+    const t = byId.get(id);
+    if (!t || keptFromProviders(t, projects) || !sameTaskArea(writer, t)) return false;
+    if (out && !syncsOut(t, projects)) return false;
+  }
+  return true;
+}
+
+/** The line that says where he answered, what he chose, and what to do. Pure. */
+export function repeatLine(r: Repeat, nodeTitle: string): string {
+  const a = r.answer;
+  return `The user already answered this on the card "${clip(a.title, 60)}" of ${clip(nodeTitle, 40)} (${a.node}) at ${a.at.slice(5, 16).replace('T', ' ')} UTC: he chose "${clip(a.chose, 80)}". `
+    + 'If yours is that decision, do not ask it again: act on his choice, only for what that card was about. '
+    + 'If yours is another step, or one needing his own yes (outward, in his name, spending, credentials, permissions, deleting data, no undo), ask it and say how it differs.';
+}
+
+/** The once-only key of a writer and an answer. */
+const spentKey = (writer: string, a: HisAnswer) => `${writer}:${a.threadId}:${a.askId}`;
+/** Writer and answer pairs already refused or told (in memory: see the file's comment). */
+const spent = new Map<string, number>();
+const SPENT_MAX = 2000;
+function spend(key: string): void {
+  spent.set(key, Date.now());
+  while (spent.size > SPENT_MAX) spent.delete(spent.keys().next().value as string);
+}
+
+async function withDeadline<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ms); timer.unref?.(); });
+  try { return await Promise.race([p, late]); } finally { if (timer) clearTimeout(timer); }
+}
+
+/** What the lookup found, with what the line and the tell need. */
+export interface RepeatFound extends Repeat { nodeTitle: string; writer: Task }
+
+/**
+ * The decision he answered in the last 7 days that `ask` from `writerId` repeats, or null: the
+ * experiment off, a private writer, nothing found, or the deadline (REPEAT_DEADLINE_MS) missed.
+ * `everything`: the store's rows the caller holds. Never throws.
+ */
+export async function repeatOf(
+  writerId: string, ask: AskWords | readonly AskWords[], opts: { everything?: readonly Task[]; deadlineMs?: number; nowMs?: number } = {},
+): Promise<RepeatFound | null> {
+  const list: readonly AskWords[] = Array.isArray(ask) ? (ask as readonly AskWords[]) : [ask as AskWords];
+  const asks = list.filter((a) => !!a.text?.trim());
+  if (!asks.length) return null;
+  try {
+    if (!(await asksOnceOn())) return null;
+    const started = Date.now();
+    const found = await withDeadline(lookup(writerId, asks, opts), opts.deadlineMs ?? REPEAT_DEADLINE_MS);
+    if (found === null && Date.now() - started >= (opts.deadlineMs ?? REPEAT_DEADLINE_MS)) log.task.warn('ask-repeat: degraded, the lookup missed its deadline', { taskId: writerId, ms: Date.now() - started });
+    return found;
+  } catch (err) {
+    log.task.warn('ask-repeat: degraded, the lookup failed', { taskId: writerId, error: err instanceof Error ? err.message : String(err) });
+    return null;
+  }
+}
+
+async function lookup(writerId: string, asks: readonly AskWords[], opts: { everything?: readonly Task[]; nowMs?: number }): Promise<RepeatFound | null> {
+  const [{ taskStoreSnapshot, getStoreProjects }, { threadTaskIds, readThreads }] = await Promise.all([import('./task-manager.js'), import('./org/threads-store.js')]);
+  const everything = opts.everything ?? await taskStoreSnapshot();
+  const byId = new Map(everything.map((t) => [t.id, t] as const));
+  const writer = byId.get(writerId);
+  if (!writer) return null;
+  const projects = await getStoreProjects();
+  if (keptFromProviders(writer, projects)) return null;
+  const nodes = await threadTaskIds();
+  const files = await Promise.all(nodes.map((n) => readThreads(n).then((f) => answersOn(n, f.threads)).catch(() => [] as HisAnswer[])));
+  const answers = files.flat().filter((a) => privacyAllows(writer, a, byId, projects));
+  // The surest over every wording the write carries (a card's title and its question), the first wording on a tie.
+  const rank: Record<RepeatLevel, number> = { id: 0, words: 1, alike: 2 };
+  let hit: Repeat | null = null;
+  for (const a of asks) {
+    const r = repeatIn(a, answers, opts.nowMs);
+    if (r && (!hit || rank[r.level] < rank[hit.level])) hit = r;
+  }
+  if (!hit) return null;
+  return { ...hit, nodeTitle: byId.get(hit.answer.node)?.title ?? hit.answer.node, writer };
+}
+
+/**
+ * The op doors' part (same-ask-tree.ts refuseSameAsk, after its other checks): a decision he answered
+ * repeated for certain (`id`, `words`) is refused once, naming where he answered and what he chose;
+ * alike words are told once on the writer's session's next message. The same write again goes
+ * through. Throws only the SameAskError.
+ */
+export async function refuseRepeat(
+  taskId: string, text: string, what: AskOutlet, decision: { id?: string; options?: readonly unknown[] } | null | undefined, everything: readonly Task[],
+  /** The other wordings of the write (a letter's items, a card's title, question and summary), one per line. */
+  more: readonly string[] = [],
+): Promise<void> {
+  const options = (decision?.options ?? []).map((o) => (typeof o === 'string' ? o : (o as { label?: unknown })?.label)).filter((o): o is string => typeof o === 'string');
+  const texts = [...new Set([text, ...more.flatMap((m) => m.split('\n'))].map((x) => x.trim()).filter(Boolean))].slice(0, 6);
+  // The write's own ask, and each other wording that is a question, by any level; any other wording
+  // (a summary, a reply) by the same words only: a summary shares most words of the question it explains.
+  const found = await repeatOf(taskId, texts.map((t, i) => ({
+    text: t, ...(options.length ? { options } : {}), decisionId: i === 0 ? decision?.id ?? null : null, ...(i > 0 && !t.endsWith('?') ? { exact: true } : {}),
+  })), { everything });
+  if (!found) return;
+  const key = spentKey(taskId, found.answer);
+  if (spent.has(key)) { log.task.info('ask-repeat: asked again after it was told, let through', { taskId, threadId: found.answer.threadId, what }); return; }
+  const line = repeatLine(found, found.nodeTitle);
+  if (found.level !== 'alike') {
+    spend(key);
+    log.task.info('ask-repeat: refused once, he answered it already', { taskId, node: found.answer.node, threadId: found.answer.threadId, level: found.level, what });
+    throw new SameAskError(`${outletVerb(what)}: ${line} Sent again as it is, it goes through.`, {
+      taskId: found.answer.node, title: found.nodeTitle, ask: found.answer.ask, where: 'thread', threadId: found.answer.threadId, threadTitle: found.answer.title, relation: 'elsewhere',
+    });
+  }
+  if (await tellOnce(found, key, `On your last ask: ${line}`)) log.task.info('ask-repeat: alike an answered decision, told once', { taskId, node: found.answer.node, threadId: found.answer.threadId, what });
+}
+
+/** Tell the writer's session once (org/ask-alike.ts tellAlikeAsk, the one teller of a decision told). */
+async function tellOnce(found: RepeatFound, key: string, line: string, sessionId?: string): Promise<boolean> {
+  const sid = sessionId ?? found.writer.session_id;
+  if (!sid) return false;
+  const { tellAlikeAsk } = await import('./org/ask-alike.js');
+  if (!(await tellAlikeAsk(found.writer.id, sid, found.answer.threadId, '', Date.now(), undefined, { key: `${found.answer.threadId}:${found.answer.askId}`, line }))) return false;
+  spend(key);
+  return true;
+}
+
+/** Tests: forget what was refused or told. */
+export function __resetAskRepeat(): void {
+  spent.clear();
+}

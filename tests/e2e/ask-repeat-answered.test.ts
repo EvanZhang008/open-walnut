@@ -1,0 +1,215 @@
+/**
+ * A decision he answered is not asked again by another task (src/core/ask-repeat.ts, experiment
+ * asks_once_across_org; 2026-12-16: he chose an option on one card in the evening, and overnight other
+ * places in other teams asked him the same thing again).
+ *
+ *   Orchard lead (a top-level task) -> Pump task (its card asks the decision; he presses "Wait for the timer" from the lead's view)
+ *   Allotment lead (another top-level task) -> tasks that ask the same decision through the op doors (a card, a report)
+ *
+ * Held here through the real routes: the same question word for word on a card (thread_update) is
+ * refused once (409 same_ask) naming his card and his choice, and the same write again goes through;
+ * alike words on a report (task_report_set) go through and are told once on the writer's session's
+ * next message; a private task on either side is told nothing and refused nothing, and no words of
+ * the private side reach the other; the switch off is today's behaviour; an answer older than 7 days
+ * is nothing.
+ *
+ * What's real: server, task store, threads store, the routes, the switches, the riding lines. Mocked:
+ * constants and the Claude CLI (no session runs). Invented garden data.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import type { AddressInfo } from 'node:net'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-ask-repeat-answered-e2e'))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+
+import { WALNUT_HOME } from '../../src/constants.js'
+import { startServer, stopServer } from '../../src/web/server.js'
+import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { sessionRunner } from '../../src/providers/claude-code-session.js'
+import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
+import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
+import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { ridingKeys, ridingLine } from '../../src/core/sessions/status-riding.js'
+import { asksOnceOn } from '../../src/core/ask-repeat.js'
+
+const ASK = 'Restart the greenhouse pump now, or wait for the timer to restart it tonight?'
+const ALIKE = 'Should I restart the greenhouse pump now, or wait for the timer to restart it tonight for us?'
+const CHOSE = 'Wait for the timer'
+const OPTIONS = [{ label: 'Restart now' }, { label: CHOSE }]
+const KIND = { user_kind: 'irreversible', user_kind_why: 'A restart now loses the morning log for good' }
+const REPLY = 'The pump stalled at noon and the seedlings are dry. The timer restarts it at nine tonight; a restart now loses the morning log. I recommend waiting for the timer.'
+
+let base = ''
+let n = 0
+let orchardLead = ''
+let allotmentLead = ''
+let pumpTask = ''
+let cardId = ''
+
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+async function call(method: string, p: string, body: unknown, sid?: string): Promise<{ status: number; text: string }> {
+  const res = await fetch(`${base}${p}`, { method, headers: { 'content-type': 'application/json', ...(sid ? { 'x-walnut-caller-sid': sid } : {}) }, body: JSON.stringify(body) })
+  return { status: res.status, text: await res.text() }
+}
+const setSwitches = async (flags: Record<string, boolean>) => expect((await call('PUT', '/api/config', { experimental: flags })).status).toBe(200)
+
+/** A task with a session of its own (idle: no turn runs), under `parent`. */
+async function taskWithSession(title: string, project: string, parent: string, over: Record<string, unknown> = {}): Promise<{ id: string; sid: string }> {
+  n += 1
+  const id = (await addTask({ title, project, parent_task_id: parent } as never)).task.id
+  const sid = `${String(n).padStart(8, '0')}-aaaa-4bbb-8ccc-dddddddddddd`
+  await createSessionRecord(sid, id, project, WALNUT_HOME)
+  await updateSessionRecord(sid, { process_status: 'idle' } as never)
+  await updateTaskRaw(id, { phase: 'IN_PROGRESS', session_id: sid, threads_on: true, ...over } as never, { source: 'test' })
+  const fake = { sessionId: sid, askSideQuestion: vi.fn(async () => ''), detach: () => {}, kill: () => {}, get active() { return false } }
+  ;(sessionRunner as unknown as { sessions: Map<string, unknown> }).sessions.set(sid, fake)
+  return { id, sid }
+}
+
+/** A card of the task in needs asking ASK with the two choices. */
+const needsCard = (taskId: string, id: string, askId: string, ask = ASK): OrgThread => ({
+  id, title: 'Greenhouse pump restart', titled: true, ask, state: 'needs', askId,
+  options: OPTIONS.map((o, i) => ({ id: `o${i + 1}`, label: o.label })), needsAt: ago(30), createdAt: ago(31), updatedAt: ago(30), by: `task:${taskId}`,
+  reply: REPLY, replyAt: ago(30), reply_by: `task:${taskId}`,
+  opener: { text: 'The greenhouse pump stalled at noon.', at: ago(31), from: 'node', by: `task:${taskId}` }, messages: [],
+} as OrgThread)
+
+/** The writer's own card, opened answered, then moved to needs asking `ask`. */
+async function openCard(w: { id: string; sid: string }, title: string): Promise<string> {
+  const r = await call('POST', `/api/v1/tasks/${w.id}/threads/open`, { title, text: 'The pump in the north greenhouse stopped.', reply: 'Looking at the pump.', from: 'task', state: 'answered' }, w.sid)
+  expect(r.status, r.text).toBe(201)
+  return (JSON.parse(r.text) as { thread: { id: string } }).thread.id
+}
+const toNeeds = (w: { id: string; sid: string }, tid: string, ask = ASK) =>
+  call('PATCH', `/api/v1/tasks/${w.id}/threads/${tid}`, { state: 'needs', ask, reply: REPLY, options: OPTIONS, ...KIND }, w.sid)
+const report = (w: { id: string; sid: string }, ask: string) =>
+  call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask, ask_more: REPLY, ...KIND }, w.sid)
+/** A team of its own (a top-level task leading its project), so no ask of another case meets the team check of today. */
+async function teamOf(project: string): Promise<string> {
+  const id = (await addTask({ title: `${project} lead`, project })).task.id
+  await updateTaskRaw(id, { threads_on: true, phase: 'IN_PROGRESS' } as never, { source: 'test' })
+  return id
+}
+const repeatRides = (sid: string) => ridingKeys(sid).filter((k) => k.startsWith('ask-repeat:'))
+
+beforeAll(async () => {
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+  vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
+  const server = await startServer({ port: 0, dev: true })
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  // Two teams: two top-level tasks, each leading its own project (same-ask-tree.ts teamKeysOf).
+  orchardLead = (await addTask({ title: 'Orchard lead', project: 'Orchard' })).task.id
+  allotmentLead = (await addTask({ title: 'Allotment lead', project: 'Allotment' })).task.id
+  for (const id of [orchardLead, allotmentLead]) await updateTaskRaw(id, { threads_on: true, phase: 'IN_PROGRESS' } as never, { source: 'test' })
+  await setSwitches({ ask_threads: true, threads_pop_up: true, asks_once_across_org: true })
+  await vi.waitFor(async () => expect(askThreadsNow() && threadsPopUpNow() && await asksOnceOn()).toBe(true), { timeout: 5000 })
+  // His evening answer: the pump task's card asks; he presses "Wait for the timer" from the lead's Threads.
+  pumpTask = (await taskWithSession('Greenhouse pump', 'Orchard', orchardLead)).id
+  const card = needsCard(pumpTask, 'th-feed0001', 'ak-pump0001')
+  cardId = card.id
+  await writeThreadsFor(pumpTask, (cur) => ({ file: { ...cur, threads: [...cur.threads, card] }, out: null }))
+  const pressed = await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text: CHOSE, thread: cardId, ask_id: 'ak-pump0001' })
+  expect(pressed.status, pressed.text).toBeLessThan(300)
+  const stored = (await readThreads(pumpTask)).threads.find((t) => t.id === cardId)!
+  expect(stored, 'the card is stored on the pump task').toBeDefined()
+  expect(stored.state).not.toBe('needs')
+  expect(stored.messages.at(-1)).toMatchObject({ text: CHOSE, answers: { ask_id: 'ak-pump0001' } })
+}, 120_000)
+
+afterAll(async () => {
+  await stopServer()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe('another team asks the decision he answered', () => {
+  it('the same question word for word on a card: refused once naming his card and his choice; the same write again goes through', async () => {
+    const w = await taskWithSession('North greenhouse watering', 'Allotment', allotmentLead)
+    const tid = await openCard(w, 'Pump for the north greenhouse')
+    const first = await toNeeds(w, tid)
+    expect(first.status, first.text).toBe(409)
+    expect(first.text).toContain('same_ask')
+    expect(first.text).toContain('Greenhouse pump restart')
+    expect(first.text).toContain(`he chose \\"${CHOSE}\\"`)
+    expect(first.text).toContain(pumpTask)
+    expect((await readThreads(w.id)).threads.find((t) => t.id === tid)?.state).not.toBe('needs')
+    const again = await toNeeds(w, tid)
+    expect(again.status, again.text).toBe(200)
+    expect((await readThreads(w.id)).threads.find((t) => t.id === tid)?.state).toBe('needs')
+  })
+
+  it('alike words on a report: it goes through, and the session is told once', async () => {
+    const w = await taskWithSession('Seedling trays', 'Allotment', allotmentLead)
+    const first = await report(w, ALIKE)
+    expect(first.status, first.text).toBe(200)
+    expect(repeatRides(w.sid)).toHaveLength(1)
+    const line = ridingLine(w.sid, repeatRides(w.sid)[0]!)!
+    expect(line).toContain('Greenhouse pump restart')
+    expect(line).toContain(`he chose "${CHOSE}"`)
+    const again = await report(w, `${ALIKE} `)
+    expect(again.status, again.text).toBe(200)
+    expect(repeatRides(w.sid)).toHaveLength(1)
+  })
+
+  it('a private writer: nothing told, nothing refused', async () => {
+    const hold = { sync_hold: { target: 'tracker', state: 'chosen', by: 'user', reason: 'Kept local when it was created', at: ago(5) } }
+    const w = await taskWithSession('Private greenhouse notes', 'Beans', await teamOf('Beans'), hold)
+    const tid = await openCard(w, 'Pump, my own notes')
+    const r = await toNeeds(w, tid)
+    expect(r.status, r.text).toBe(200)
+    expect(r.text).not.toContain(CHOSE)
+    expect(repeatRides(w.sid)).toEqual([])
+  })
+
+  it('a private card: its words reach no other task', async () => {
+    const hold = { sync_hold: { target: 'tracker', state: 'chosen', by: 'user', reason: 'Kept local when it was created', at: ago(5) } }
+    const secret = await taskWithSession('Private pump', 'Orchard', orchardLead, hold)
+    const ask = 'Cover the private fig tree with fleece tonight, or leave it open to the frost?'
+    const card = needsCard(secret.id, 'th-feed0002', 'ak-pump0002', ask)
+    await writeThreadsFor(secret.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, { ...card, title: 'Private seal' }] }, out: null }))
+    expect((await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text: 'Cover it', thread: card.id, ask_id: 'ak-pump0002' })).status).toBeLessThan(300)
+    const w = await taskWithSession('Fig tree in the yard', 'Figs', await teamOf('Figs'))
+    const tid = await openCard(w, 'Seal')
+    const r = await toNeeds(w, tid, ask)
+    expect(r.status, r.text).toBe(200)
+    expect(r.text).not.toContain('Private seal')
+    expect(r.text).not.toContain('Cover it')
+    expect(repeatRides(w.sid)).toEqual([])
+  })
+
+  it('an answer older than 7 days: nothing', async () => {
+    const old = await taskWithSession('Old pump', 'Orchard', orchardLead)
+    const ask = 'Drain the rain barrels before the frost, or leave them full this year?'
+    const card: OrgThread = {
+      ...needsCard(old.id, 'th-feed0003', 'ak-pump0003', ask), state: 'working', options: undefined,
+      messages: [{ id: 'tm-feed0003', at: ago(8 * 24 * 60), text: 'Drain them', via: 'follow-up', delivery: { state: 'delivered', at: ago(8 * 24 * 60) }, answers: { ask_id: 'ak-pump0003' } }],
+    } as OrgThread
+    await writeThreadsFor(old.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, card] }, out: null }))
+    const w = await taskWithSession('Rain barrels', 'Barrels', await teamOf('Barrels'))
+    const tid = await openCard(w, 'Barrels')
+    const r = await toNeeds(w, tid, ask)
+    expect(r.status, r.text).toBe(200)
+    expect(repeatRides(w.sid)).toEqual([])
+  })
+
+  it('the switch off: today\'s behaviour, nothing checked', async () => {
+    await setSwitches({ asks_once_across_org: false })
+    await vi.waitFor(async () => expect(await asksOnceOn()).toBe(false), { timeout: 5000 })
+    const herbLead = await teamOf('Herbs')
+    const w = await taskWithSession('South greenhouse watering', 'Herbs', herbLead)
+    const tid = await openCard(w, 'Pump for the south greenhouse')
+    const r = await toNeeds(w, tid)
+    expect(r.status, r.text).toBe(200)
+    expect(r.text).not.toContain(CHOSE)
+    expect(repeatRides(w.sid)).toEqual([])
+    const trays = await taskWithSession('Trays two', 'Herbs', herbLead)
+    const rep = await report(trays, ALIKE)
+    expect(rep.status, rep.text).toBe(200)
+    expect(repeatRides(trays.sid)).toEqual([])
+    await setSwitches({ asks_once_across_org: true })
+  })
+})
