@@ -808,6 +808,8 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
         const logId = frame.logId
         serial(async () => {
           const c = await o.loadCursor(hostId)
+          // Closed while the position was read: no resume on a link that is gone.
+          if (!open) return
           const known = !!c && c.logId === logId
           cursor = known ? c! : { logId, seq: 0 }
           // A host this leader knew under another log (set up again, its log lost): -1, so it sends
@@ -880,6 +882,7 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
           const next = { logId: cursor.logId, seq: frame.upTo }
           const gone = Array.isArray(frame.gone) ? frame.gone.filter((x): x is string => typeof x === 'string' && x !== '') : []
           await o.applyRows(hostId, frame.rows, next, { at: Number(frame.rowsAt) || frame.upTo, gone })
+          if (!open) return
           cursor = next
           rowsAt = Math.max(rowsAt, Number(frame.rowsAt) || 0)
           scheduleAck()
