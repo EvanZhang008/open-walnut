@@ -30,8 +30,10 @@
  * kernel's memory pressure level at critical. There one pause is better than paging the
  * server's heap out, so the ask goes ahead past every rule above, a person's request in flight
  * included (paging would stall that request longer), at most one per GC_NUDGE_EMERGENCY_GAP_MS;
- * inside that gap the rules above decide. An emergency's pause (often paging under pressure) is
- * no measurement of a normal one: it never feeds the prediction.
+ * inside that gap the rules above decide, unless the footprint has risen GC_NUDGE_EMERGENCY_RISE_MB
+ * over the lowest reading since the last emergency ask (its after-value, noteGcReading): then it
+ * asks again past the same rules, at most one per GC_NUDGE_EMERGENCY_RISE_GAP_MS. An emergency's
+ * pause (often paging under pressure) is no measurement of a normal one: it never feeds the prediction.
  *
  * Each wanted ask is counted once by what decided it (the probe asks again every 2 s while it
  * wants one: one count, until the reason changes or it stops wanting for GC_WANT_EPISODE_GAP_MS),
@@ -91,6 +93,23 @@ export const GC_PAUSE_REFRESH_EVERY_MS = 15 * 60_000;
 export const GC_NUDGE_EMERGENCY_MB = 6144;
 /** Emergency asks at most this often: each one can hold the loop seconds at that size. */
 export const GC_NUDGE_EMERGENCY_GAP_MS = 30_000;
+/**
+ * Inside that gap, a rise this big over the last emergency's after-value asks again, a person
+ * waiting or a wake just past included. 2026-12-16 05:32Z on the Mac, a wake: the emergency ask at
+ * 6452 MB (1878 ms) left 5830 MB, then the footprint climbed to 9125 MB in 9 s and 10083 MB in 15 s
+ * while 11 asks were skipped for a person and 6 for the wake; the free memory read 404 to 788 MB and
+ * the machine swapped out 125 MB a minute. The next ask, 66 s later, freed 1911 MB: it was garbage.
+ * At that size a pause of two seconds costs the person less than the paging it saves (the same
+ * trade as the first emergency ask), and 2 GB is past any one ordinary job's step (a burst's step
+ * after a start was +528 MB a tick, memory-ledger.ts BURST_RISE_MB).
+ */
+export const GC_NUDGE_EMERGENCY_RISE_MB = 2048;
+/**
+ * Such a rise asks at most this long after the last emergency collection ENDED (the rise probe's own
+ * gap, gc-nudge.ts GC_NUDGE_MIN_GAP_MS): a rise that keeps on can take at most pause/(pause + gap) of
+ * the loop, never back-to-back pauses.
+ */
+export const GC_NUDGE_EMERGENCY_RISE_GAP_MS = 5_000;
 /** Wanted asks this close together with the same answer are one (2.5 of the probe's 2 s readings). */
 export const GC_WANT_EPISODE_GAP_MS = 5_000;
 
@@ -104,6 +123,10 @@ interface MeasuredPause { at: number; footprintMb: number; ms: number }
 const pauses: MeasuredPause[] = [];
 let priorMsPerGb = GC_PAUSE_PRIOR_MS_PER_GB;
 let lastEmergencyAt = -Infinity;
+/** What the last emergency collection took (gc-nudge.ts tells it): the rise gap counts from its end. */
+let lastEmergencyPauseMs = 0;
+/** The lowest footprint read since the last emergency ask (its after-value once one is read). */
+let sinceEmergencyLowMb = Infinity;
 let lastRefreshAt = -Infinity;
 let lastWantAt = -Infinity;
 let lastSkipReason: GcSkipReason | null = null;
@@ -122,6 +145,11 @@ export function predictGcPauseMs(now: number, footprintMb: number): number {
     .slice(-GC_PAUSE_RECENT);
   if (near.length < GC_PAUSE_MIN_MEASURED) return Math.round((footprintMb / 1024) * priorMsPerGb);
   return Math.round(median(near.map((p) => (p.ms * footprintMb) / p.footprintMb)));
+}
+
+/** What an emergency ask's collection took: the next rise ask waits its gap after that pause ended. */
+export function noteEmergencyGcPause(ms: number): void {
+  if (Number.isFinite(ms) && ms >= 0) lastEmergencyPauseMs = ms;
 }
 
 /** Keep what a normal ask's collection took (never an emergency's: see the file comment). */
@@ -157,9 +185,13 @@ export function judgeGcAsk(now: number, footprintMb: number, via: 'tick' | 'rise
     lastSkipReason = null;
     return { ask: true, predictedMs, emergency, refresh: kind === 'refresh' };
   };
+  noteGcReading(footprintMb);
   const emergency = emergencyOf(footprintMb);
-  if (emergency && now - lastEmergencyAt >= GC_NUDGE_EMERGENCY_GAP_MS) {
+  const sinceEmergencyMs = now - lastEmergencyAt;
+  const risenAgain = sinceEmergencyMs >= lastEmergencyPauseMs + GC_NUDGE_EMERGENCY_RISE_GAP_MS && footprintMb - sinceEmergencyLowMb >= GC_NUDGE_EMERGENCY_RISE_MB;
+  if (emergency && (sinceEmergencyMs >= GC_NUDGE_EMERGENCY_GAP_MS || risenAgain)) {
     lastEmergencyAt = now;
+    sinceEmergencyLowMb = footprintMb;
     return ask('emergency', emergency);
   }
   // Under the lines, or inside the emergency gap: the normal rules.
@@ -171,6 +203,14 @@ export function judgeGcAsk(now: number, footprintMb: number, via: 'tick' | 'rise
   if (!refreshDue) return skip('pause');
   lastRefreshAt = now;
   return ask('refresh', null);
+}
+
+/**
+ * A footprint reading (the nudge's every reading, gc-nudge.ts): the lowest since the last emergency
+ * ask is what an emergency's rise is measured from.
+ */
+export function noteGcReading(footprintMb: number): void {
+  if (footprintMb > 0) sinceEmergencyLowMb = Math.min(sinceEmergencyLowMb, footprintMb);
 }
 
 /**
@@ -205,6 +245,8 @@ export function _setGcPausePriorForTesting(msPerGb: number | null): void {
 export function _resetGcNudgeGateForTesting(): void {
   pauses.length = 0;
   lastEmergencyAt = -Infinity;
+  lastEmergencyPauseMs = 0;
+  sinceEmergencyLowMb = Infinity;
   lastRefreshAt = -Infinity;
   lastWantAt = -Infinity;
   lastSkipReason = null;

@@ -8,7 +8,7 @@ import { log } from '../../logging/index.js';
 import { sleepLedgerMonoNow } from '../../lib/sleep-ledger.js';
 import { memoryReadingMb } from './footprint.js';
 import { loadJsc, loadedJsc } from './jsc.js';
-import { judgeGcAsk, noteGcPause, _resetGcNudgeGateForTesting, type GcEmergency, type GcVerdict } from './gc-nudge-gate.js';
+import { judgeGcAsk, noteEmergencyGcPause, noteGcPause, noteGcReading, _resetGcNudgeGateForTesting, type GcEmergency, type GcVerdict } from './gc-nudge-gate.js';
 
 const MB = 1048576;
 
@@ -132,6 +132,7 @@ export function nudgeGcUnderPressure(now = Date.now(), gc: GcFn | null = bunGc()
   settleNudge(rssMb);
   const heap = heapMb ?? heapNowMb();
   troughMb = Math.min(troughMb, rssMb);
+  noteGcReading(rssMb);
   noteHeapReading(rssMb, heap);
   if (rssMb < GC_NUDGE_RSS_MB) return;
   if (now - lastNudgeAt < GC_NUDGE_EVERY_MS && rssMb - troughMb < GC_NUDGE_RISE_MB) return;
@@ -155,6 +156,7 @@ export function nudgeGcOnRise(now = Date.now(), gc: GcFn | null = bunGc(), rssMb
   if (process.env.WALNUT_GC_NUDGE === '0' || !gc) return false;
   const heap = heapMb ?? heapNowMb();
   troughMb = Math.min(troughMb, rssMb);
+  noteGcReading(rssMb);
   noteHeapReading(rssMb, heap);
   if (rssMb < GC_NUDGE_RSS_MB || rssMb - troughMb < GC_NUDGE_RISE_MB || now - lastNudgeAt < GC_NUDGE_MIN_GAP_MS) return false;
   // Both are read: garbageToTake also lowers what the last full collection left.
@@ -186,6 +188,7 @@ function askGc(now: number, gc: GcFn, rssMb: number, heapMb: number, via: 'tick'
   lastGcMs = Math.round(sleepLedgerMonoNow() - t0);
   // An emergency's pause (often paging under pressure) says nothing of a normal one.
   if (!verdict.emergency) noteGcPause(now, rssMb, lastGcMs);
+  else noteEmergencyGcPause(lastGcMs);
   if (typeof left === 'number' && left > 0) liveAfterFullMb = left / MB;
   // The heap reading after a collection starts over from the next reading.
   heapReadingMb = null;

@@ -16,8 +16,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sampleMemory, _resetMemoryLedgerForTesting } from '../../../src/core/observability/memory-ledger.js'
 import { nudgeGcOnRise, nudgeGcUnderPressure, GC_NUDGE_EVERY_MS } from '../../../src/core/observability/gc-nudge.js'
 import {
-  GC_NUDGE_EMERGENCY_GAP_MS, GC_NUDGE_EMERGENCY_MB, GC_NUDGE_PERSON_TAIL_MS, GC_NUDGE_WAKE_QUIET_MS, GC_PAUSE_MEMORY_MS,
-  GC_PAUSE_REFRESH_AWAY_MS, GC_PAUSE_REFRESH_EVERY_MS, noteGcPause, predictGcPauseMs,
+  GC_NUDGE_EMERGENCY_GAP_MS, GC_NUDGE_EMERGENCY_MB, GC_NUDGE_EMERGENCY_RISE_GAP_MS, GC_NUDGE_EMERGENCY_RISE_MB, GC_NUDGE_PERSON_TAIL_MS,
+  GC_NUDGE_WAKE_QUIET_MS, GC_PAUSE_MEMORY_MS, GC_PAUSE_REFRESH_AWAY_MS, GC_PAUSE_REFRESH_EVERY_MS, judgeGcAsk, noteEmergencyGcPause, noteGcPause, noteGcReading,
+  predictGcPauseMs,
 } from '../../../src/core/observability/gc-nudge-gate.js'
 import { APP_IN_FLIGHT_STALE_MS, __resetBackgroundTurnsForTest, appRequestQuietMs, noteAppRequest } from '../../../src/core/background-turns.js'
 import { requestLogger } from '../../../src/web/middleware/request-logger.js'
@@ -365,6 +366,78 @@ describe('the emergency line', () => {
     applyPressureReading('normal', wall)
     nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
     expect(gc).toHaveBeenCalledTimes(4)
+  })
+})
+
+describe('a climb inside the emergency gap (2026-12-16 05:32Z on the Mac, after a wake)', () => {
+  /** Just after a wake, with a request from the app in flight: every normal ask is skipped. */
+  function wokeWithAPersonWaiting(): () => void {
+    awake(60_000)
+    sleeps(8 * 60_000)
+    awake(1_000)
+    return noteAppRequest()
+  }
+
+  it('an emergency at 6452 MB that left 5830 MB, then 9125 MB 10 s later: asks again, past the person and the wake', () => {
+    wokeWithAPersonWaiting()
+    expect(judgeGcAsk(wall, 6452, 'rise')).toMatchObject({ ask: true, emergency: 'footprint' })
+    noteGcReading(5830)
+    awake(10_000)
+    noteAppRequest()
+    expect(9125 - 5830).toBeGreaterThanOrEqual(GC_NUDGE_EMERGENCY_RISE_MB)
+    expect(judgeGcAsk(wall, 9125, 'rise')).toMatchObject({ ask: true, emergency: 'footprint' })
+    // A further 2 GB inside GC_NUDGE_EMERGENCY_RISE_GAP_MS waits: at most one such ask per 5 s.
+    awake(GC_NUDGE_EMERGENCY_RISE_GAP_MS - 1_000)
+    expect(judgeGcAsk(wall, 9125 + GC_NUDGE_EMERGENCY_RISE_MB, 'rise')).toMatchObject({ ask: false, reason: 'person' })
+    awake(1_000)
+    expect(judgeGcAsk(wall, 9125 + GC_NUDGE_EMERGENCY_RISE_MB, 'rise')).toMatchObject({ ask: true, emergency: 'footprint' })
+    expect(sampleCounts()).toBe('asked tick=0 rise=0 refresh=0 emergency=3 skipped person=1 wake=0 pause=0')
+  })
+
+  it('the rise gap counts from the end of the last emergency pause: a 2 s pause, then 5 s more', () => {
+    wokeWithAPersonWaiting()
+    expect(judgeGcAsk(wall, 6452, 'rise')).toMatchObject({ ask: true, emergency: 'footprint' })
+    noteEmergencyGcPause(2_000)
+    noteGcReading(5830)
+    awake(GC_NUDGE_EMERGENCY_RISE_GAP_MS + 1_000)
+    noteAppRequest()
+    expect(judgeGcAsk(wall, 9125, 'rise')).toMatchObject({ ask: false, reason: 'person' })
+    awake(1_000)
+    expect(judgeGcAsk(wall, 9125, 'rise')).toMatchObject({ ask: true, emergency: 'footprint' })
+  })
+
+  it('6900 MB 10 s after that emergency is no such rise: the gap and the normal rules still hold it', () => {
+    const first = wokeWithAPersonWaiting()
+    expect(judgeGcAsk(wall, 6452, 'rise')).toMatchObject({ ask: true })
+    noteGcReading(5830)
+    awake(10_000)
+    const second = noteAppRequest()
+    expect(judgeGcAsk(wall, 6900, 'rise')).toMatchObject({ ask: false, reason: 'person' })
+    // With nobody waiting the wake still holds it; once the 30 s gap is over the emergency asks again.
+    first()
+    second()
+    awake(GC_NUDGE_PERSON_TAIL_MS + 1_000)
+    expect(judgeGcAsk(wall, 6900, 'rise')).toMatchObject({ ask: false, reason: 'wake' })
+    awake(GC_NUDGE_EMERGENCY_GAP_MS)
+    expect(judgeGcAsk(wall, 6900, 'rise')).toMatchObject({ ask: true, emergency: 'footprint' })
+  })
+
+  it('through the nudge: the reading after the emergency is the floor the rise counts from', () => {
+    const gc = gcTaking(1878)
+    wokeWithAPersonWaiting()
+    nudgeGcUnderPressure(wall, gc, 6452, HEAP)
+    expect(gc).toHaveBeenCalledTimes(1)
+    awake(2_000)
+    expect(nudgeGcOnRise(wall, gc, 5830, HEAP)).toBe(false)
+    awake(8_000)
+    noteAppRequest()
+    expect(nudgeGcOnRise(wall, gc, 9125, HEAP)).toBe(true)
+    expect(gc).toHaveBeenCalledTimes(2)
+    // Under 2 GB over the floor inside the gap: the person still holds it off.
+    awake(GC_NUDGE_EMERGENCY_RISE_GAP_MS)
+    noteAppRequest()
+    expect(nudgeGcOnRise(wall, gc, 9125 + GC_NUDGE_EMERGENCY_RISE_MB - 600, HEAP)).toBe(false)
+    expect(gc).toHaveBeenCalledTimes(2)
   })
 })
 
