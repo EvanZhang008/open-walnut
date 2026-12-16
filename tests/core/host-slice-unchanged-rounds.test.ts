@@ -21,7 +21,7 @@ import path from 'node:path';
 import { SESSION_QUEUE_FILE, USER_FILE, WALNUT_HOME } from '../../src/constants.js';
 import { bus } from '../../src/core/event-bus.js';
 import { addTask, deleteTask, updateTask } from '../../src/core/task-manager.js';
-import { createSessionRecord, importSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js';
+import { createSessionRecord, getSessionByClaudeId, importSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js';
 import {
   buildChangedHostSlice, buildHostSlice, hostSliceJson, _forgetHostSliceBuildsForTesting, _hostSliceBuildStatsForTesting,
 } from '../../src/core/host-slice.js';
@@ -39,6 +39,15 @@ const NOW = Date.now();
 const ids = { team: [] as string[], devbox: [] as string[], unrelated: [] as string[], parent: '' };
 const sids = { local: [] as string[], devbox: [] as string[], far: '' };
 
+/**
+ * Waits until the clock reads a later millisecond, so the next row written is stamped strictly
+ * after the last. Bounded: a clock that never moves (a faked Date) is left to the check below.
+ */
+async function nextMillisecond(): Promise<void> {
+  const at = Date.now();
+  for (let i = 0; i < 50 && Date.now() <= at; i++) await new Promise((r) => setTimeout(r, 1));
+}
+
 beforeAll(async () => {
   ids.parent = (await addTask({ title: 'Team lead work', project: 'Acme' })).task.id;
   for (let i = 0; i < 6; i++) ids.team.push((await addTask({ title: `Worker ${i}`, project: 'Acme', parent_task_id: ids.parent, description: `Step ${i} of the plan, with words past Latin-1: \u4e2d\u6587 ${'detail '.repeat(30)}` })).task.id);
@@ -48,7 +57,14 @@ beforeAll(async () => {
     const sid = randomUUID();
     await createSessionRecord(sid, id, 'Acme', WALNUT_HOME, { title: `Session for ${id}` });
     sids.local.push(sid);
+    await nextMillisecond();
   }
+  // The rounds below write the last of these and expect its place in the copy to hold: it must be
+  // strictly the newest. A copy lists sessions newest first by lastActiveAt (millisecond ISO), so
+  // two made in one millisecond tie, keep the store's order, and the write moves the last one to
+  // the front, a real change of the copy (2026-12-16, main CI: round 3 built a copy on a fast runner).
+  const made = await Promise.all(sids.local.map(async (sid) => (await getSessionByClaudeId(sid))!.lastActiveAt));
+  for (let i = 1; i < made.length; i++) expect(made[i]! > made[i - 1]!, `local session ${i} is newer than ${i - 1}: ${made.join(', ')}`).toBe(true);
   for (const id of ids.devbox) {
     const sid = randomUUID();
     await createSessionRecord(sid, id, 'Infra', '/work', { host: 'devbox', title: `Box session ${id}` });
