@@ -9,8 +9,9 @@
  * where threads open from every link (components/org/open-thread.ts): the agent's Threads, the
  * thread scrolled to and marked; the request it found is named too, so the new Threads screen
  * (threads_request_view) opens the thread's page at that request (the cards' list opens the thread's
- * card). An agent's own Threads view draws the same rows
- * (org/ThreadsViewSearch.tsx), opening a hit of its own in place.
+ * card). An agent's own Threads view draws the same rows for another agent's hit, and on the new
+ * Threads screen for every hit, opening one of its own in place (org/ThreadsViewSearch.tsx); its
+ * cards list draws a hit of its own as that thread's card (org/threads-found.tsx).
  */
 import { useMemo } from 'react';
 import { orgDisplayTitle } from '@open-walnut/org-tree';

@@ -221,8 +221,10 @@ export interface BoxPress { typed: HTMLElement; key: string; card: HTMLElement; 
  * The press on the box `key` of the card `threadId` now (BoxPress), found by that box's key, never by
  * where the focus is: a clicked Send in WebKit (the Mac app, iOS) focuses nothing and blurs his field,
  * so the focus is on the page (review rz M2). The card the focus is in comes first (one card drawn on
- * two surfaces). No key (a send from no box's own field): read where the focus is. Null when that box
- * or card is not drawn, or, with no key, when the focus is not in the card.
+ * two surfaces), and a card under a cover is never his (`[inert]`: the list while its search's found
+ * cards stand over it, the same thread's card drawn in both). No key (a send from no box's own
+ * field): read where the focus is. Null when that box or card is not drawn, or, with no key, when the
+ * focus is not in the card.
  */
 export function boxPressOf(threadId: string, key?: string): BoxPress | null {
   if (typeof document === 'undefined' || typeof HTMLElement === 'undefined') return null;
@@ -233,7 +235,7 @@ export function boxPressOf(threadId: string, key?: string): BoxPress | null {
   let card: HTMLElement | null = null;
   if (key === undefined) [typed, card] = [focused ? active : null, focused];
   else {
-    const cards = Array.from(document.querySelectorAll<HTMLElement>(`${CARD_ROWS}[data-thread-id="${threadId}"]:not([data-copy])`));
+    const cards = Array.from(document.querySelectorAll<HTMLElement>(`${CARD_ROWS}[data-thread-id="${threadId}"]:not([data-copy])`)).filter((c) => !c.closest('[inert]'));
     for (const c of focused ? [focused, ...cards.filter((x) => x !== focused)] : cards) {
       const field = Array.from(c.querySelectorAll<HTMLElement>(BOX_FIELDS)).find((f) => keyOf(f) === key);
       if (field) { card = c; typed = active && field.closest(BOX_ROW)?.contains(active) ? active : field; break; }

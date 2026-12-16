@@ -10,8 +10,12 @@
  *
  * Which place an ending owes (placeOwed, 2026-12-10 review): the one read as his words came only when
  * the hits stood over the list he looked at; with the list itself on screen as the search ends, what
- * is on screen then, so his own scrolling is never thrown away. Either way the list moves back up by
- * what opening the field moved it down (`shift`, measured as it opened) when the field goes.
+ * is on screen then, so his own scrolling is never thrown away. Where the cards list draws, the hits
+ * cover the list only once the first answer came: the place is read again just before they do
+ * (useThreadsViewSearch.ts noteCover), so a scroll of his while the request ran is kept too. Either way the list moves back up by
+ * what opening the field moved it down (`shift`, measured as it opened) when the field goes. Off a
+ * phone layout the field always shows (threads-view-search.ts searchFieldOpen): it never opens or
+ * goes, so only the words coming and going are steps there.
  *
  * Every mounted view of a node notes its own place (watchSearchPlace): two views of one node (a
  * task's pane and the Org page's Threads view) share its search, and the one that did not open it
@@ -25,7 +29,7 @@
 import { tellKeepersMoved } from '@/hooks/scroll-jump';
 import { firstReaching, firstWhole } from '@/hooks/useScrollAnchor';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
-import type { ThreadsViewSearchKept } from './threads-view-search';
+import { searchFieldOpen, type ThreadsViewSearchKept } from './threads-view-search';
 import { THREAD_CARD_ROWS, threadRowKey } from './useThreadsHold';
 
 export interface ListPlace {
@@ -99,14 +103,19 @@ export function restorePlace(scroller: HTMLElement, place: ListPlace, shift = 0,
   if (before) tellIfMoved(scroller, before);
 }
 
-/** Where the search stands: the field open, and words in it. */
+/** Where the search stands: the field shown, and words in it. */
 export interface SearchStep { open: boolean; words: boolean }
 
-export const searchStepOf = (k: ThreadsViewSearchKept): SearchStep => ({ open: k.open, words: k.open && !!k.q.trim() });
+/** `phone`: the phone layout, where the field shows only once opened; off it the field always shows, so only `words` changes. */
+export function searchStepOf(k: ThreadsViewSearchKept, phone: boolean): SearchStep {
+  const open = searchFieldOpen(k, phone);
+  return { open, words: open && !!k.q.trim() };
+}
 
 /**
  * The place a change of the search owes the list, or null when nothing ended: the words gone or the
- * field closed. `covered`: the hits stood over the list as it ended (words, no hit's card on show).
+ * field closed. `covered`: the hits stood over the list as it ended (words, no hit's card on show,
+ * and where the cards list draws, the first answer come: until then the list is his to scroll).
  * Pure.
  */
 export function placeOwed(was: SearchStep, will: SearchStep, covered: boolean): 'words' | 'now' | null {
@@ -141,8 +150,12 @@ export function leaveHitPages(node: string): void {
   for (const page of Array.from(hitPagesOf.get(node) ?? [])) page.back();
 }
 
-/** One mounted view's noter: reads its own list's place as the node's search changes. */
-export type PlaceNoter = { current: (was: ThreadsViewSearchKept, will: ThreadsViewSearchKept) => void };
+/**
+ * One mounted view's noter: reads its own list's place as the node's search changes. `jump`: the
+ * search gives way to a jump to a thread (thread-focus.ts), whose own scroll places the list, so
+ * this ending owes it no place.
+ */
+export type PlaceNoter = { current: (was: ThreadsViewSearchKept, will: ThreadsViewSearchKept, jump: boolean) => void };
 
 const viewsOf = new Map<string, Set<PlaceNoter>>();
 
@@ -157,7 +170,7 @@ export function watchSearchPlace(node: string, noter: PlaceNoter): () => void {
   };
 }
 
-/** The node's search is about to change from `was` to `will`: every view of it notes its own place. */
-export function noteSearchPlaces(node: string, was: ThreadsViewSearchKept, will: ThreadsViewSearchKept): void {
-  for (const noter of Array.from(viewsOf.get(node) ?? [])) noter.current(was, will);
+/** The node's search is about to change from `was` to `will`: every view of it notes its own place (`jump`: PlaceNoter). */
+export function noteSearchPlaces(node: string, was: ThreadsViewSearchKept, will: ThreadsViewSearchKept, jump = false): void {
+  for (const noter of Array.from(viewsOf.get(node) ?? [])) noter.current(was, will, jump);
 }

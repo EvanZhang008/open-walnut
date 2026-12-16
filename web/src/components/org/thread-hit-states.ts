@@ -1,5 +1,6 @@
 /**
- * Where each thread of an agent's Threads view stands, for its search hits (ThreadsViewSearch.tsx):
+ * Where each thread of an agent's Threads view stands, for its search hits drawn as rows (the new
+ * Threads screen, ThreadsViewSearch.tsx; the cards list draws a hit as its thread's own card):
  * the word and dot its card shows (thread-badge.ts threadBadge), from the same inputs its list hands
  * the card: whether his view lists it (thread-view.ts listedForHim), the tasks at work (useAtWork) and
  * the node that backs its threads (backingNode). A hit the view does not list (All agents) keeps the

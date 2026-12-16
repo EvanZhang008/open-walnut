@@ -74,6 +74,31 @@ async function frames(): Promise<void> {
   }
 }
 
+describe('a card under a cover is never the one he pressed in', () => {
+  // The list while its search's found cards stand over it is inert, and the same thread's card is
+  // drawn in both: the first in the document is the list's, the one he pressed in is the layer's.
+  it('his clicked Send on a found card: the press is read in that card, not the list\'s copy before it', () => {
+    const under = card()
+    const cover = document.createElement('div')
+    cover.setAttribute('inert', '')
+    document.body.insertBefore(cover, under.list)
+    cover.appendChild(under.list)
+    const over = card()
+    // WebKit: a clicked Send focuses nothing, so the box is found by its key alone.
+    active = null
+    const press = boxPressOf(ID, 'tm-plums00001')
+    expect(press?.card, 'the card in the layer').toBe(over.list.querySelector('[data-testid="org-thread"]'))
+    expect(press?.typed).toBe(over.field)
+    // Only the covered copy drawn: no press is read in it.
+    over.list.remove()
+    expect(boxPressOf(ID, 'tm-plums00001')).toBeNull()
+    // The cover gone, the list's own card is his again.
+    cover.removeAttribute('inert')
+    expect(boxPressOf(ID, 'tm-plums00001')?.typed).toBe(under.field)
+    cover.remove()
+  })
+})
+
 describe('his clicked Send on a box: the focus goes to his new box', () => {
   it('read at his press: the Send disabled, the list\'s head took the focus, his box drawn before the answer', async () => {
     const c = card()

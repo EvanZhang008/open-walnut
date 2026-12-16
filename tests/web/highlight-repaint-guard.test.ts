@@ -82,6 +82,7 @@ describe('every highlight registry Walnut paints in is patched', () => {
     'hooks/useThreadMarks.ts': MAIN,
     'hooks/useQuotePinPaint.ts': MAIN,
     'components/sessions/EngineSettingsPopoverBody.tsx': MAIN,
+    'components/org/threads-found-marks.ts': MAIN,
     'components/sessions/SessionDiffView.tsx': MAIN,
     'utils/dom-text-search.ts': FRAME,
   };

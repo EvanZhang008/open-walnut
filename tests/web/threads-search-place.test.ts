@@ -121,14 +121,23 @@ describe('threads search place', () => {
     const stops = [watchSearchPlace('node-garden', { current: pane } as PlaceNoter), watchSearchPlace('node-garden', { current: rail } as PlaceNoter), watchSearchPlace('node-orchard', { current: other } as PlaceNoter)]
     const opened = { open: true, q: '', all: false }
     noteSearchPlaces('node-garden', THREADS_SEARCH_CLOSED, opened)
-    expect(pane).toHaveBeenCalledWith(THREADS_SEARCH_CLOSED, opened)
-    expect(rail).toHaveBeenCalledWith(THREADS_SEARCH_CLOSED, opened)
+    expect(pane).toHaveBeenCalledWith(THREADS_SEARCH_CLOSED, opened, false)
+    expect(rail).toHaveBeenCalledWith(THREADS_SEARCH_CLOSED, opened, false)
     expect(other).not.toHaveBeenCalled()
     stops[1]!()
     noteSearchPlaces('node-garden', opened, THREADS_SEARCH_CLOSED)
     expect(pane).toHaveBeenCalledTimes(2)
     expect(rail).toHaveBeenCalledTimes(1)
     for (const stop of stops) stop()
+  })
+
+  it('tells every view when the search gives way to a jump, which owes the list no place', () => {
+    const pane = vi.fn()
+    const stop = watchSearchPlace('node-garden', { current: pane } as PlaceNoter)
+    const words = { open: true, q: 'mulch', all: false }
+    noteSearchPlaces('node-garden', words, THREADS_SEARCH_CLOSED, true)
+    expect(pane).toHaveBeenLastCalledWith(words, THREADS_SEARCH_CLOSED, true)
+    stop()
   })
 
 })

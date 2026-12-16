@@ -16,4 +16,5 @@ mark.search-mark {
    light, under AA; its text shade passes in both themes, on the tint over the page (5.3:1 light,
    7.3:1 dark) and over a hovered or pressed row's tint too (4.9:1, 6.4:1). The notes search keeps
    its look in this change. */
-.thread-search-row mark.search-mark { color: var(--accent-text); }
+.thread-search-row mark.search-mark,
+.threads-found-why mark.search-mark { color: var(--accent-text); }

@@ -197,10 +197,11 @@
 }
 /* While a list holds such a row, what the keyboard reaches in it (a box's own Acknowledge, its field)
    scrolls into view above the row, never under it: the list's bottom scroll padding is the row's room
-   (the row measured 50px: its line of keys and its bottom padding; plus a gap). */
-:is(.org-rail-body, .session-threads-body, .threads-only-view):has(.org-thread-ack-all) { scroll-padding-bottom: 58px; }
+   (the row measured 50px: its line of keys and its bottom padding; plus a gap). The layer of cards
+   the list's search found scrolls the same cards (threads-view-search.css). */
+:is(.org-rail-body, .session-threads-body, .threads-only-view, .threads-search-layer.is-cards):has(.org-thread-ack-all) { scroll-padding-bottom: 58px; }
 /* The card of a task below sticks its whole answer row (the key, its reply field, Snooze: about 120px). */
-:is(.org-rail-body, .session-threads-body, .threads-only-view):has(.org-thread.is-popped .org-thread-ack-all) { scroll-padding-bottom: 136px; }
+:is(.org-rail-body, .session-threads-body, .threads-only-view, .threads-search-layer.is-cards):has(.org-thread.is-popped .org-thread-ack-all) { scroll-padding-bottom: 136px; }
 /* The "Acknowledged" label sits at the content's edge, not at the row's wider one. */
 .org-thread:not(.is-popped) > .org-thread-actions:last-child:has(.org-thread-ack-all) .thread-ack-stay-label.is-start { left: 10px; }
 /* Greyed for the stay, it keeps that place on the greyed ground (thread-ack-stay.css). */

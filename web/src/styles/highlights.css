@@ -187,6 +187,12 @@
   color: var(--fg);
 }
 
+/* ── Found thread cards (components/org/threads-found-marks.ts) ── */
+/* The searched words on the cards a Threads view's search found, in the search mark's colours
+   (search-mark.css): the theme's own accent, as on a hit row, not a chat's grey (the hue the
+   chat resolved before greying it, chat-palette.css). */
+::highlight(walnut-threads-found) { background-color: var(--chat-hue-accent-subtle, var(--accent-subtle)); color: var(--chat-hue-accent-text, var(--accent-text)); }
+
 /* ── Search, selection matches, quote pins, held quote (from globals.css) ── */
 ::highlight(walnut-search) { background-color: rgba(255, 200, 0, 0.35); }
 ::highlight(walnut-search-active) { background-color: rgba(255, 145, 0, 0.85); color: #1a1a1a; }

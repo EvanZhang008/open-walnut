@@ -99,7 +99,7 @@ test.afterAll(async ({ request }) => {
   await release?.(request)
 })
 
-interface View { scope: Locator; scroller: Locator; key: Locator }
+interface View { scope: Locator; scroller: Locator }
 
 async function prepare(page: Page): Promise<void> {
   await page.setViewportSize({ width: 800, height: 900 })
@@ -137,7 +137,7 @@ async function leadView(page: Page): Promise<View> {
   await expect(detail).toHaveAttribute('data-key', key)
   if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
   const rail = page.getByTestId('org-rail')
-  return { scope: rail, scroller: rail.locator('.threads-search-host > .org-rail-body'), key: rail.getByTestId('threads-search-key') }
+  return { scope: rail, scroller: rail.locator('.threads-search-host > .org-rail-body') }
 }
 
 const chipOf = (page: Page) => page.locator(`.main-page-session-column .session-panel[data-session-id="${ids.sid}"]`).getByTestId('session-threads-chip')
@@ -150,7 +150,7 @@ async function paneView(page: Page): Promise<View> {
   await expect(chip).toBeVisible({ timeout: 30_000 })
   if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
   const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${ids.sid}"]`).getByTestId('session-threads-pane')
-  return { scope: pane, scroller: pane.locator('.session-threads-body'), key: pane.getByTestId('threads-search-key') }
+  return { scope: pane, scroller: pane.locator('.session-threads-body') }
 }
 
 const listOf = (v: View) => v.scope.locator('[data-testid="org-requests"][data-view="list"]')
@@ -182,16 +182,16 @@ async function settled(page: Page, v: View): Promise<void> {
   await expect.poll(async () => { await frames(page); reads.push(JSON.stringify(await rowsOnScreen(v.scroller))); return reads.length >= 3 && reads.slice(-3).every((r) => r === reads.at(-1)) }, { timeout: 30_000, intervals: [400] }).toBe(true)
 }
 
-/** The list drawn, scrolled to its middle by a wheel; the field opened and the word typed: the hits. Returns where the rows stood as the words came. */
+/** The list drawn, scrolled to its middle by a wheel; the field (always there at this width) clicked and the word typed: the hits. Returns where the rows stood as the words came. */
 async function search(page: Page, v: View, opts: { middle?: boolean } = {}): Promise<Record<string, number>> {
-  await expect(v.key).toBeVisible({ timeout: 30_000 })
+  await expect(field(v)).toBeVisible({ timeout: 30_000 })
   if (opts.middle) {
     await v.scroller.hover()
     await page.mouse.wheel(0, 900)
     await page.mouse.move(0, 0)
     await settled(page, v)
   }
-  await v.key.click()
+  await field(v).click()
   await expect(field(v)).toBeFocused()
   await settled(page, v).catch(() => undefined)
   const words = await rowsOnScreen(v.scroller)

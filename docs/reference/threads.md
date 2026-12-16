@@ -751,6 +751,48 @@ bug among them, all three decisions opened beside an answered thread.
   list holds `ThreadSearchRows` in every view, Recent too: title, `#n` and the agent, the matching
   words, Closed or Done; a failed request says so there with a Retry). A hit opens the node's Threads at the thread through
   `useOpenThread` (not at the request: the opener takes a thread only).
+- **Inside an agent's Threads view** (`web/src/components/org/ThreadsViewSearch.tsx`, state in
+  `useThreadsViewSearch.ts`, mounted by the pane beside a chat, Threads only and the Org rail's
+  Threads tab; guard `tests/web/threads-view-search-guard.test.ts`): the same request scoped to what
+  the view lists (`within=`: the node, and `<task>/<thread>` for each thread of a task below it
+  lists), All agents lifting the scope. Off a phone layout the field always shows, one line under
+  the view's bar, lined up with the cards' edges, and never takes the focus by itself
+  (`searchFieldOpen`, 2026-12-16), over a view with no thread too; on a phone a key in the bar opens it. While it holds words a layer covers the
+  list, which stays mounted and untouched beneath, and the list comes back where it stood when the
+  words go (`threads-search-place.ts`). The last answer and a failure go with the words, so the next
+  words never start under another search's hits. Where the cards list draws:
+  - **The hits are the cards.** Each hit the view holds is its real thread card, in the answer's
+    order (the server's rank), in one ordered list: the list draws them itself through a portal into
+    the layer (`threads-found.tsx`). The keys on a found card act on the thread as in the list
+    (Acknowledge, Follow up, fold, Conversation, menu). Its reply box shares the draft's text with
+    the same thread's box in the list; attachments not sent yet stay with the list's own box, never
+    the found card's. Another agent's hit is a row under "Other agents" that opens where it is kept,
+    and a hit whose thread the view no longer holds is left out. The count says both
+    ("5 threads, 2 in other agents", `foundCountLine`); its plus and the "Showing the first" line
+    follow the answer's own `more`.
+  - **The words are marked on the card itself**, with the CSS Custom Highlight API, the card's DOM
+    untouched (`threads-found-marks.ts`, the name `walnut-threads-found`, its one rule in
+    `highlights.css`); the marks are read again when the cards' text changes, one pass per frame. A
+    card whose visible text holds none of the words (the match is in a message under its folded
+    Conversation) has one quiet line above it with the words around the match; the same pass decides
+    it, so the line never flashes above a card that shows its match. A hit whose card draws nothing
+    (he just took it away) shows no line. Where the API is missing nothing is painted and every
+    found card keeps its line.
+  - **The hits cover the list once the first answer (or a failure) for the words came.** Until then
+    the list stays on screen and usable, the field's ring says a request runs, and off a phone the
+    head line (the count, All agents) comes with the hits, so nothing moves at the first keystroke.
+    The list's place is read as the words come and again just before the hits cover it (a scroll of
+    his in between is kept); the ending gives that place back. A list not read yet is never covered.
+  - **A jump from outside the search ends it**: a chat's thread line, a card's parent link or the
+    top card's "read whole" (`askThreadFocus` with no `search` mark, `outsideAskSeq`) clears the
+    words so the card it asked for shows. That ending owes the list no place: the jump's own scroll
+    places it.
+  - **A covered card is not his**: the list under the hits is inert, so a send's focus never lands
+    in its copy of a card (`ack-stay-focus.ts` `boxPressOf`) and its holding words are never marked
+    seen (`thread-seen-write.ts` `inFrontOfHim`).
+
+  On the new screen (`threads_request_view`) every hit is a row and opens its thread's page at the
+  request, and the hits cover the list from the first word, as before.
 - **Off**: no thread is indexed or found, and the sweep deletes the thread index's file.
 - **A follower** (the cloud companion, a server on a host) holds no thread index: its search copy is
   of the shared index alone. Asked for `thread`, the companion's console asks the leader while it

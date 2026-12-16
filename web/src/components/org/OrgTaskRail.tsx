@@ -453,7 +453,7 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
   // widen beside the chat before): entering it here leaves a session's, a reload keeps it.
   const sheetAt = useSheetPlace('org-rail', row.key);
   const { isFullscreen, enterFullscreen, exitFullscreen, fullscreenClass, FullscreenBackdrop } = useFullscreen({ keepAcrossRoutes: true, place: sheetAt });
-  // Search inside the node's Threads (threads_search): its key in the head, its field under it, its hits over the list.
+  // Search inside the node's Threads (threads_search): its field under the head (on a phone, behind the head's key), its hits over the list.
   const search = useThreadsViewSearch(contact?.id, threads.threads);
   return (<>
     {FullscreenBackdrop}

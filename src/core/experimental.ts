@@ -961,7 +961,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_search',
     name: 'Search finds threads',
-    description: 'Every request in your threads (your words, the replies under it, the thread title, the agent that keeps it, its status and times) goes into a search index of its own on this machine, so every other search ranks exactly as before. Search finds it by its words the moment it is filed and by meaning once it is indexed for meaning, closed and done threads too, marked as such. The search on Home gains a Threads filter and the phone search a Threads group; a row opens the thread. Off: no thread is indexed, searched or shown, and the thread index is deleted.',
+    description: 'Every request in your threads (your words, the replies under it, the thread title, the agent that keeps it, its status and times) goes into a search index of its own on this machine, so every other search ranks exactly as before. Search finds it by its words the moment it is filed and by meaning once it is indexed for meaning, closed and done threads too, marked as such. The search on Home gains a Threads filter and the phone search a Threads group; a row opens the thread. An agent\'s Threads view gets a search field too (always shown on a computer; found threads show as their cards, best match first). Off: no thread is indexed, searched or shown, and the thread index is deleted.',
     summary: 'Search finds your threads by words at once and by meaning once indexed; a Threads group opens them.',
     default: false,
   },

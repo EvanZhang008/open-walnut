@@ -142,27 +142,36 @@ function locate(index: DomTextIndex, offset: number): { node: Text; off: number 
   return { node: nodes[lo], off: offset - starts[lo] };
 }
 
+/**
+ * The live DOM Range of `index`'s text from `start` to `end` (exclusive), or null
+ * when a node changed under it. Exported for a search that walks its own index
+ * (visible text only: components/org/threads-found-marks.ts).
+ */
+export function rangeOfOffsets(index: DomTextIndex, start: number, end: number): Range | null {
+  const first = index.nodes[0];
+  if (!first || end <= start) return null;
+  const from = locate(index, start);
+  // end is exclusive; locate the char BEFORE it so a match ending exactly at
+  // a node boundary anchors in that node, not the next one's offset 0.
+  const to = locate(index, end - 1);
+  const r = first.ownerDocument.createRange();
+  try {
+    r.setStart(from.node, from.off);
+    r.setEnd(to.node, to.off + 1);
+    return r;
+  } catch { return null; /* node mutated under us — skip this match */ }
+}
+
 /** Find every match of `query` under `root` as live DOM Ranges (cross-node). */
 export function collectTextMatches(
   root: HTMLElement, query: string, caseSensitive: boolean, cap = 5000, skipSelector?: string,
 ): Range[] {
   const index = buildDomTextIndex(root, skipSelector);
   if (!index.nodes.length) return [];
-  const offsets = findMatchOffsets(index.text, query, caseSensitive, cap);
-  const doc = root.ownerDocument;
   const ranges: Range[] = [];
-  for (const start of offsets) {
-    const end = start + query.length;
-    const from = locate(index, start);
-    // end is exclusive; locate the char BEFORE it so a match ending exactly at
-    // a node boundary anchors in that node, not the next one's offset 0.
-    const to = locate(index, end - 1);
-    const r = doc.createRange();
-    try {
-      r.setStart(from.node, from.off);
-      r.setEnd(to.node, to.off + 1);
-      ranges.push(r);
-    } catch { /* node mutated under us — skip this match */ }
+  for (const start of findMatchOffsets(index.text, query, caseSensitive, cap)) {
+    const r = rangeOfOffsets(index, start, start + query.length);
+    if (r) ranges.push(r);
   }
   return ranges;
 }

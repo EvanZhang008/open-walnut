@@ -55,6 +55,7 @@ export const NOT_OVERLAY: Record<string, string> = {
   'components/sessions/SessionPanel.tsx': 'portals the panel\'s own header controls into place',
   'components/sessions/SessionChatHistory.tsx': 'portals the empty state into the timeline',
   'components/sessions/ThreadsOnlyView.tsx': 'portals its search key into the session header\'s slot (the tool row, or a phone\'s top bar)',
+  'components/org/threads-found.tsx': 'portals the found thread cards into the search layer\'s slot over the list (ThreadsViewSearch.tsx), a region of the view, never a floating surface',
   'components/sessions/SessionTerminalPane.tsx': 'portals the terminal strip into the pane',
   'components/common/PageFind.tsx': 'the find bar, docked to the page like a toolbar',
   'hooks/useFullscreen.tsx': 'the full-screen view of a pane, not a dialog',

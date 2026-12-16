@@ -58,6 +58,16 @@ export function dropSearchAsk(node: string): void {
   if (asks.get(node)?.where.search) asks.delete(node);
 }
 
+/**
+ * The ask kept on this node that came from outside its search (a chat's thread line, a card's parent
+ * link, the top card's "read whole"), by its number, else 0: the found cards over the list give way
+ * to it, so the card it asked for shows (useThreadsViewSearch.ts).
+ */
+export function outsideAskSeq(node: string | undefined, now = Date.now()): number {
+  const ask = askOf(node, now);
+  return ask && !ask.where.search ? ask.seq : 0;
+}
+
 /** Changes with every new ask, so a view on screen looks again. */
 export function useThreadFocusTick(): number {
   return useSyncExternalStore(

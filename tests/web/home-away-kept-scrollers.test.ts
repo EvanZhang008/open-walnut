@@ -33,6 +33,7 @@ const NEVER_HOME: Record<string, string> = {
   'web/src/utils/overlay-exit.ts': 'reads the inline style of the overlay it copies, not whether it shows',
   'web/src/utils/scroller-census.ts': 'reads boxes the reader scrolled, to say how each was lost (hidden Home\'s stay scroll boxes)',
   'web/src/components/board/kanban/KanbanCard.tsx': 'the focus inside a card the person is on: hidden Home takes no focus (useHiddenHome)',
+  'web/src/components/org/threads-found-marks.ts': 'reads which words of a found thread card show inside the card (a folded part does not), not whether the card is on screen: the answer must be the same while Home is away, or every page switch would draw the found cards again',
 };
 
 /** Single reads, in a file that asks insideAwayHome elsewhere, that never judge an element of hidden

@@ -5,13 +5,16 @@
  * a lead, a task's Threads pane beside its chat, the same task in Threads only), at 800 wide, and the
  * pane and Threads only at 390 on a phone, with real clicks:
  *
- *   the list scrolled to its middle; the key opens the field; an invented garden word finds this
- *   agent's threads alone; a hit opens its thread's page with the request that holds the word at
- *   the top of the view and its number focused, the words kept; the clear key gives back the list
- *   with each thread where it stood as the words came; the clear key again closes the field and
- *   each thread stands where it stood before the search.
+ *   the list scrolled to its middle; the field takes the focus (at 800 it is always there, clicked;
+ *   on a phone its key opens it); an invented garden word finds this agent's threads alone, each
+ *   row saying where its thread stands (on a phone a finger on a row scrolls the rows); a hit
+ *   opens its thread's page with the request that holds the word at the top of the view and its
+ *   number focused, the words kept; Results brings the rows back with the focus in the field, and
+ *   the hit opens its page again; the clear key gives back the list with each thread where it
+ *   stood as the words came; then the field is left (Esc at 800, where it stays; on a phone the
+ *   clear key again closes it) and each thread stands where it stood before the search.
  *
- * With threads_request_view off the old cards' search is threads-view-search.spec.ts (unchanged).
+ * With threads_request_view off the hits are the list's thread cards: threads-view-search.spec.ts.
  * The Org page has no side panel on a phone, so the lead is walked at 800 only.
  *
  * Real: server, tasks, threads (requests and replies written as the stored threads), the page. Stubbed:
@@ -93,7 +96,8 @@ test.afterAll(async ({ request }) => {
 })
 
 /** One entry's parts: what holds it, the box that scrolls its list, its search key. */
-interface View { scope: Locator; scroller: Locator; key: Locator }
+/** `key`: a phone's search key (off a phone the field always shows and there is none). */
+interface View { scope: Locator; scroller: Locator; key?: Locator }
 
 async function prepare(page: Page, width: number): Promise<void> {
   if (width > 390) await page.setViewportSize({ width, height: 900 })
@@ -115,7 +119,7 @@ async function leadView(page: Page): Promise<View> {
   await expect(detail).toHaveAttribute('data-key', key)
   if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
   const rail = page.getByTestId('org-rail')
-  return { scope: rail, scroller: rail.locator('.threads-search-host > .org-rail-body'), key: rail.getByTestId('threads-search-key') }
+  return { scope: rail, scroller: rail.locator('.threads-search-host > .org-rail-body') }
 }
 
 async function paneView(page: Page): Promise<View> {
@@ -126,7 +130,7 @@ async function paneView(page: Page): Promise<View> {
   await expect(chip).toBeVisible({ timeout: 30_000 })
   if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
   const pane = panelOf(page).getByTestId('session-threads-pane')
-  return { scope: pane, scroller: pane.locator('.session-threads-body'), key: pane.getByTestId('threads-search-key') }
+  return { scope: pane, scroller: pane.locator('.session-threads-body') }
 }
 
 async function onlyView(page: Page): Promise<View> {
@@ -134,7 +138,7 @@ async function onlyView(page: Page): Promise<View> {
   await seedColumns(page, [ids.sid])
   await loadHome(page)
   const panel = panelOf(page)
-  return { scope: panel, scroller: panel.getByTestId('threads-only-view'), key: panel.locator('.session-panel-header').first().getByTestId('threads-search-key') }
+  return { scope: panel, scroller: panel.getByTestId('threads-only-view') }
 }
 
 /** On a phone: the task opened from Home's list; its Threads from the top bar's menu, or the task itself in Threads only. */
@@ -196,8 +200,14 @@ async function walk(page: Page, v: View, name: string, node: string): Promise<vo
   const list = listOf(v)
   await expect(list).toBeVisible({ timeout: 30_000 })
   await expect.poll(() => list.locator('[data-testid="org-request-thread"]').count(), { timeout: 30_000 }).toBeGreaterThanOrEqual(BEDS.length)
-  await expect(v.key).toBeVisible({ timeout: 15_000 })
-  await expect(v.key).toHaveAttribute('aria-label', 'Search threads')
+  if (v.key) {
+    await expect(v.key).toBeVisible({ timeout: 15_000 })
+    await expect(v.key).toHaveAttribute('aria-label', 'Search threads')
+  } else {
+    // Off a phone the field is there with no press, and no key.
+    await expect(field(v)).toBeVisible({ timeout: 15_000 })
+    await expect(v.scope.getByTestId('threads-search-key')).toHaveCount(0)
+  }
   await v.scroller.evaluate((el) => { el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) / 2) })
   await page.mouse.move(0, 0)
   await settled(page, v)
@@ -205,7 +215,7 @@ async function walk(page: Page, v: View, name: string, node: string): Promise<vo
   expect(Object.keys(before).length, 'threads on screen').toBeGreaterThan(0)
   await still(v.scope, `${name}-1-list`)
 
-  await v.key.click()
+  await (v.key ?? field(v)).click()
   await expect(field(v)).toBeFocused()
   await settled(page, v)
   const opened = await rowsOnScreen(v.scroller)
@@ -213,6 +223,16 @@ async function walk(page: Page, v: View, name: string, node: string): Promise<vo
   const mine = docs.filter((d) => d.node === node)
   await expect.poll(async () => (await hits(v).evaluateAll((els) => els.map((e) => e.getAttribute('data-thread-hit')))).sort(), { timeout: 15_000 }).toEqual(mine.map((d) => d.threadId).sort())
   await expect(hits(v).first()).toBeInViewport()
+  // Each row says where its thread stands, as its card would: a dot and its group's word (Needs you
+  // its dot alone, the word its name).
+  for (const d of mine) {
+    const state = v.scope.getByTestId('threads-search-layer').locator(`[data-thread-hit="${d.threadId}"] .thread-search-state [data-testid="org-thread-state"]`)
+    await expect(state).toHaveCount(1)
+    await expect(state.locator('> i')).toHaveCount(1)
+    expect(((await state.textContent()) ?? '').trim() || (await state.getAttribute('aria-label')) || '', 'the state, shown or named').not.toBe('')
+  }
+  // On a phone a finger on a row scrolls the rows: no drag gesture of the task list's rows.
+  if (v.key) expect(await hits(v).first().evaluate((el) => getComputedStyle(el).touchAction)).toBe('pan-y')
   await still(v.scope, `${name}-2-hits`)
 
   // A hit opens its thread's page here, at the request that holds the word, its number focused.
@@ -238,6 +258,14 @@ async function walk(page: Page, v: View, name: string, node: string): Promise<vo
   await expect(field(v)).toHaveValue(WORD)
   await still(v.scope, `${name}-3-page`)
 
+  // Results: the rows are back and the focus is in the field; the hit opens its page again.
+  await v.scope.getByTestId('threads-search-back').click()
+  await expect(hits(v)).toHaveCount(mine.length)
+  await expect(field(v)).toBeFocused()
+  await v.scope.getByTestId('threads-search-layer').locator(`[data-thread-hit="${target.threadId}"]`).click()
+  await expect(v.scope.getByTestId('threads-search-layer')).toHaveCount(0)
+  await expect(pg).toBeVisible({ timeout: 15_000 })
+
   // Cleared: the list back, each thread where it stood as the words came.
   await v.scope.getByTestId('threads-search-clear').click()
   await expect(field(v)).toHaveValue('')
@@ -249,9 +277,17 @@ async function walk(page: Page, v: View, name: string, node: string): Promise<vo
   await expect(field(v)).toBeFocused()
   await still(v.scope, `${name}-4-cleared`)
 
-  // Closed: each thread where it stood before the search.
-  await v.scope.getByTestId('threads-search-clear').click()
-  await expect(v.scope.getByTestId('threads-search-row')).toHaveCount(0)
+  // Closed (a phone: the clear key on the empty field; off a phone the field stays, left by Esc):
+  // each thread where it stood before the search.
+  if (v.key) {
+    await v.scope.getByTestId('threads-search-clear').click()
+    await expect(v.scope.getByTestId('threads-search-row')).toHaveCount(0)
+  } else {
+    await expect(v.scope.getByTestId('threads-search-clear')).toHaveCount(0)
+    await field(v).press('Escape')
+    await expect(field(v)).not.toBeFocused()
+    await expect(v.scope.getByTestId('threads-search-row')).toBeVisible()
+  }
   await frames(page)
   const closed = await movedFrom(v.scroller, before)
   console.log(`${name}: closed ${JSON.stringify(closed)}`)

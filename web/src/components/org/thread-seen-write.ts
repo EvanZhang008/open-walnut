@@ -10,7 +10,9 @@
  *    closed (the box unmounts), the tab hid or the page went away, so a card never changes group or
  *    leaves while he reads it; one write per card view;
  *  - a failed write shows him nothing (S1): it was not his action. It is logged, and tried at most
- *    once more, on a later view of that card.
+ *    once more, on a later view of that card;
+ *  - never under a cover (`[inert]`: the list while its search's found cards stand over it): a box
+ *    he cannot see is not in front of him, wherever it is on the screen.
  */
 import { useEffect, useRef, type RefObject } from 'react';
 import { passiveWritesAllowed } from '@/api/test-run';
@@ -60,6 +62,14 @@ export async function writeSeen(key: string, write: () => Promise<boolean>, ids:
   else log.warn('org-threads', 'holding words seen mark not saved', { ...ids, tries: tries.get(key) });
 }
 
+/**
+ * The box is in front of him now: on screen (`inView`: at least half of it, or half the window),
+ * not under a cover (`[inert]`), the tab visible and the window focused.
+ */
+export function inFrontOfHim(el: Element, inView: boolean, doc: Pick<Document, 'visibilityState' | 'hasFocus'> = document): boolean {
+  return inView && !el.closest('[inert]') && doc.visibilityState === 'visible' && (typeof doc.hasFocus !== 'function' || doc.hasFocus());
+}
+
 /** Test hook: forget the writes of this page. */
 export function _resetSeenWrites(): void { tries.clear(); }
 
@@ -82,8 +92,7 @@ export function useSeenOnScreen<T>(ref: RefObject<HTMLElement | null>, mark: { k
     let clock = SEEN_CLOCK;
     let inView = false;
     const step = (leave = false) => {
-      const shown = inView && document.visibilityState === 'visible' && (typeof document.hasFocus !== 'function' || document.hasFocus());
-      const r = seenStep(clock, ms, { shown, leave, now: Date.now() });
+      const r = seenStep(clock, ms, { shown: inFrontOfHim(el, inView), leave, now: Date.now() });
       clock = r.clock;
       if (r.send) fn.current(value);
     };
@@ -95,12 +104,16 @@ export function useSeenOnScreen<T>(ref: RefObject<HTMLElement | null>, mark: { k
     io.observe(el);
     const onChange = () => step();
     const onGone = () => step(true);
+    // A cover coming or going moves nothing on screen: the clock hears of it here.
+    const covers = typeof MutationObserver === 'undefined' ? null : new MutationObserver(onChange);
+    covers?.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['inert'] });
     document.addEventListener('visibilitychange', onChange);
     window.addEventListener('focus', onChange);
     window.addEventListener('blur', onChange);
     window.addEventListener('pagehide', onGone);
     return () => {
       io.disconnect();
+      covers?.disconnect();
       document.removeEventListener('visibilitychange', onChange);
       window.removeEventListener('focus', onChange);
       window.removeEventListener('blur', onChange);

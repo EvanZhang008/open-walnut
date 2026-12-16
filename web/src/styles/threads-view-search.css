@@ -1,12 +1,22 @@
 /* Search inside an agent's Threads view (components/org/ThreadsViewSearch.tsx): a row under the
-   view's bar while the field is open, and the hits over the list while it holds words. The field,
-   its keys and the rows keep their own looks (input-box.css, buttons.css, todo-search.css). */
+   view's bar (always, off a phone layout: one line, the field; on a phone while its key opened it),
+   and the hits over the list while the field holds words: the thread cards it found
+   (components/org/threads-found.tsx), or rows on the new Threads screen. The field, its keys, the
+   rows and the cards keep their own looks (input-box.css, buttons.css, todo-search.css,
+   org-threads.css). */
+/* The cards' inline room in a view, which the field's row and the hits' rows take so their edges
+   are the cards' edges: the list's own 16 px (org-threads.css .org-threads), and beside a chat the
+   4 px more its scroller keeps around the list (session-threads.css .session-threads-body). */
+.threads-search-row,
+.threads-search-layer { --threads-search-inline: 16px; }
+.session-threads-pane > .threads-search-row,
+.session-threads-pane .threads-search-layer:not(.is-cards) { --threads-search-inline: 20px; }
 .threads-search-row {
   display: flex;
   flex-direction: column;
   gap: 4px;
   /* The standard 8 px between the bar and the field. */
-  padding: 8px 12px 4px;
+  padding: 8px var(--threads-search-inline) 4px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-secondary);
   flex-shrink: 0;
@@ -15,9 +25,12 @@
    and there an on key (All agents) read the same as an off one, and a hit's tint (its hover, press
    and keyboard focus) and its marked words were grey where Home's are blue (2026-12-09 review). The
    theme's own accent comes back on both, as on the draft form (draft-v6.css), so the field's keys
-   and the hits draw each state as Home's do. */
+   and the hits draw each state as Home's do. A found card keeps the colours its list gives it (in a
+   chat, the chat's own): only the line above it, with its marked words, takes Home's. */
 .threads-search-row,
-.threads-search-layer {
+.threads-search-layer:not(.is-cards),
+.threads-found-rows,
+.threads-found-why {
   --accent: var(--chat-hue-accent);
   --accent-fill: color-mix(in srgb, var(--accent) var(--btn-primary-share), var(--btn-shade));
   --accent-fill-hover: color-mix(in srgb, var(--accent) var(--btn-primary-share-hover), var(--btn-shade));
@@ -26,10 +39,11 @@
 }
 /* The field takes its whole line: the words he types are never squeezed by a count or a key. */
 .threads-search-field { flex: none; width: 100%; min-width: 0; }
-/* The hits' head line: what was found, then Results and All agents at its end; one line, set when
-   the field opens, so nothing above the list moves while he types. A scope cut is said on a line of
-   its own under it, full width (its words never rewrap when Results comes or goes). Its words start
-   where the hits' words do: 12 + 8 px in from the edge, as the layer's 12 and a hit's 8. */
+/* The hits' head line: what was found, then Results and All agents at its end; one line, there
+   with the hits (on a phone from when the field opens), so nothing above the hits moves while he
+   types more. A scope cut is said on a line of its own under it, full width (its words never
+   rewrap when Results comes or goes). Its words start where a hit row's words do: 8 px in from
+   the field's edge, as a row's. */
 .threads-search-head {
   display: flex;
   align-items: center;
@@ -67,7 +81,7 @@
   inset: 0;
   z-index: 1;
   overflow-y: auto;
-  padding: 4px 12px 12px;
+  padding: 4px var(--threads-search-inline) 12px;
   background: var(--bg);
 }
 /* Its rows line up with the field above them: the row's highlight starts at the field's edge and its
@@ -80,21 +94,42 @@
    own list does, home-navigation.css). */
 .threads-search-layer .todo-panel-item { touch-action: pan-y; }
 
-/* A phone: the field takes the bar's row while it is open, the bar's other controls give way. */
+/* The hits as thread cards (threads-found.tsx): each card stands where the same card stands in the
+   list beneath. The layer gives its room to its parts: the cards' slot is the list's own root
+   (.org-threads: its padding and gaps), and beside a chat the layer keeps what the list's scroller
+   keeps around it (session-threads.css); other agents' rows keep the rows' room. */
+.threads-search-layer.is-cards { padding: 0; }
+.threads-found-rows { padding: 4px 16px 12px; }
+/* Why a card matched, on a card that shows none of the searched words: one quiet line above it,
+   the words around the match. It sits close to its card, apart from the card before it, and its
+   words wrap, as a hit row's do (todo-search.css .thread-search-snippet): a cut line could hide
+   the marked word it is there to show. */
+.threads-found-why {
+  margin: 6px 0 4px;
+  padding: 0 4px;
+  font-size: var(--font-size-xs);
+  line-height: 16px;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+.threads-found-hit:first-child > .threads-found-why { margin-top: 0; }
+
+/* A phone: the field its key opened (`is-phone`, ThreadsSearchRow) takes the bar's row, the bar's
+   other controls give way. Never the always-shown field: a narrow window that is no phone (the
+   browser extension's side panel) keeps its bar above it. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   /* Each rule names the element it hides (an unnamed last compound after `:has()` restyles the page on
      every insert: tests/web/css-has-invalidation-ratchet.test.ts). */
-  .session-threads-pane:has(> .threads-search-row) > .session-threads-bar,
-  .org-rail:has(> .threads-search-row) > .org-top { display: none; }
-  .threads-search-row { padding: 8px 16px 4px; }
-  .threads-search-layer { padding-inline: 16px; }
+  .session-threads-pane:has(> .threads-search-row.is-phone) > .session-threads-bar,
+  .org-rail:has(> .threads-search-row.is-phone) > .org-top { display: none; }
   /* A finger's target: the keys' 44 px touch area (buttons.css) stays inside the line, off the field's mic. */
   .threads-search-head { min-height: 44px; }
 }
 
 /* Threads only (ThreadsOnlyView): the page is the Threads view under the see-through session header.
-   The field opens just under that header and the list then starts under the field; the Show chat
-   grid (threads-only.css) places the field and the host where the view itself sits. */
+   The field sits just under that header (always, off a phone layout) and the list starts under the
+   field; the Show chat grid (threads-only.css) places the field and the host where the view itself
+   sits. */
 .session-panel-chat-col.is-threads-only > .threads-search-row {
   margin-top: var(--sp-cover, var(--sp-header-h, 76px));
 }

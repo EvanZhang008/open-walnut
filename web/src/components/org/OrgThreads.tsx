@@ -152,6 +152,7 @@ import { StayListBar } from './ThreadListBar';
 import { ThreadSweepFoot, sweepFrameAttrs } from './thread-sweep-frame';
 import { useThreadSweep } from './useThreadSweep';
 import { RequestWatchRow } from './request-view-watching';
+import { ThreadsFound } from './threads-found';
 import '@/styles/org-threads.css';
 import '@/styles/notice-card.css';
 
@@ -791,7 +792,8 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const lifted = useMemo(() => liftedIds.flatMap((id) => (all ?? []).filter((t) => t.id === id)), [liftedIds, all]);
   // A card drawn in Pending triage keeps how it showed, and one an approval waits on is never folded away (thread-fold-default.ts),
   // nor one his press holds in its stay (his answered approval no longer waits: the card would fold under his click).
-  const card = (t: OrgThread, copy?: WatchingCopy) => <ThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={clock} snoozed={snoozedIds.has(t.id)} owner={owner} focused={focused === t.id && !copy} listed={listedIds.has(t.id)} foldPlace={{ triage: triageIds.has(t.id), approval: waiting.has(t.id) || greyed.stays.has(t.id) }} inList {...(copy ? { copy } : {})} />;
+  // `found`: drawn again over the list by its search (threads-found.tsx), outside the list: never focused, not `inList`.
+  const card = (t: OrgThread, copy?: WatchingCopy, found = false) => <ThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={clock} snoozed={snoozedIds.has(t.id)} owner={owner} focused={focused === t.id && !copy && !found} listed={listedIds.has(t.id)} foldPlace={{ triage: triageIds.has(t.id), approval: waiting.has(t.id) || greyed.stays.has(t.id) }} inList={!found} {...(copy ? { copy } : {})} />;
   // Threads under a parent (threads_layers): what the card menu's Move under... reads. Every thread is its own card in its own list.
   const layers = useThreadLayersValue(all, state);
   // A folded group's dot: only a card the server shows him counts (thread-group-folds.ts serverShows).
@@ -830,6 +832,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
       )}
       <ThreadDupRecord node={owner?.id} name={name} threads={all} now={clock} />
     </div>
+    <ThreadsFound node={owner?.id} threads={all} card={(t) => card(t, undefined, true)} onClick={onEntityClick} />
     </AtWorkProvider>
     </ThreadLayersContext.Provider>
   );

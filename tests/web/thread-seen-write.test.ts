@@ -6,11 +6,14 @@
  * logged, never shown, and tried at most once more.
  *
  * Fails when the write fires under automation, fires while the box is still in front of him, fires
- * after a stretch shorter than the reading time, fires twice, or is tried a third time.
+ * after a stretch shorter than the reading time, fires twice, or is tried a third time; and when a
+ * box under a cover (`[inert]`: the list while its search's found cards stand over it) counts as in
+ * front of him.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
 import { passiveWritesAllowed } from '../../web/src/api/test-run'
-import { SEEN_AUTOMATION_OPT_IN, SEEN_CLOCK, SEEN_TRIES, _resetSeenWrites, seenMayTry, seenStep, writeSeen, type SeenClock } from '../../web/src/components/org/thread-seen-write'
+import { SEEN_AUTOMATION_OPT_IN, SEEN_CLOCK, SEEN_TRIES, _resetSeenWrites, inFrontOfHim, seenMayTry, seenStep, writeSeen, type SeenClock } from '../../web/src/components/org/thread-seen-write'
 
 afterEach(() => { vi.unstubAllGlobals(); _resetSeenWrites() })
 
@@ -69,6 +72,48 @@ describe('sent when the box is no longer in front of him, after the reading time
 
   it('never shown at all: nothing, even when it goes', () => {
     expect(run([{ shown: false, now: 0 }, { shown: false, leave: true, now: 60_000 }])).toEqual([])
+  })
+})
+
+describe('a box under a cover is never in front of him', () => {
+  const { document } = parseHTML('<!DOCTYPE html><html><body>'
+    + '<div id="list" inert><ul><li><div id="covered"></div></li></ul></div>'
+    + '<div id="layer"><ul><li><div id="found"></div></li></ul></div>'
+    + '</body></html>')
+  const page = (visibilityState: 'visible' | 'hidden', focused = true) => ({ visibilityState, hasFocus: () => focused })
+  const covered = document.getElementById('covered')!
+  const found = document.getElementById('found')!
+
+  it('the same box on screen: in the list under the found cards no, in the layer over it yes', () => {
+    expect(inFrontOfHim(covered, true, page('visible'))).toBe(false)
+    expect(inFrontOfHim(found, true, page('visible'))).toBe(true)
+  })
+
+  it('the cover gone, the list\'s box counts again', () => {
+    const list = document.getElementById('list')!
+    list.removeAttribute('inert')
+    expect(inFrontOfHim(covered, true, page('visible'))).toBe(true)
+    list.setAttribute('inert', '')
+    expect(inFrontOfHim(covered, true, page('visible'))).toBe(false)
+  })
+
+  it('off screen, a hidden tab or an unfocused window are still not in front of him', () => {
+    expect(inFrontOfHim(found, false, page('visible'))).toBe(false)
+    expect(inFrontOfHim(found, true, page('hidden'))).toBe(false)
+    expect(inFrontOfHim(found, true, page('visible', false))).toBe(false)
+  })
+
+  it('a covered stretch is no reading time: the clock stops as the cover comes', () => {
+    const MS = 4000
+    // In view the whole time; covered from 1 s to 9 s; off screen at 10 s.
+    let c: SeenClock = SEEN_CLOCK
+    const sent: number[] = []
+    for (const [el, now, inView] of [[found, 0, true], [covered, 1000, true], [found, 9000, true], [found, 10_000, false]] as const) {
+      const r = seenStep(c, MS, { shown: inFrontOfHim(el, inView, page('visible')), now })
+      c = r.clock
+      if (r.send) sent.push(now)
+    }
+    expect(sent).toEqual([])
   })
 })
 

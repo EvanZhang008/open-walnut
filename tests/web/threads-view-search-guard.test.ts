@@ -12,6 +12,17 @@
  * (`change` in useThreadsViewSearch.ts, which has every mounted view of the node note where its list
  * stands first, noteSearchPlaces), nothing else in web/src writes it, and the list's scroll is put
  * back by restorePlace alone, a write marked as the page's own (markProgrammaticScroll).
+ *
+ * Off a phone layout the field always shows (2026-12-16): whether it shows is read through the
+ * model's helpers in every step of the search, never from the kept `open` itself.
+ *
+ * And the hits are the list's own thread cards (2026-12-16, the user: "keep the card, only show the
+ * relevant ones, and have a rank"): drawn through the one component (threads-found.tsx ThreadsFound),
+ * rendered by the cards list alone, into the slot the search's host hands it. No view draws found
+ * cards of its own, the list itself never reads the search (a landed answer draws the found cards,
+ * not the whole list), and the searched words are painted on the cards by one module that never
+ * touches their DOM. What each of these does on screen is the browser specs' to prove
+ * (tests/e2e/browser/threads-view-search*.spec.ts); these guards keep who draws what.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -187,7 +198,7 @@ describe('threads view search guard', () => {
       expect(change.indexOf('leaveHitPages(node)')).toBeLessThan(change.indexOf('setKept('))
       expect(change.indexOf('dropSearchAsk(node)'), 'a hit no view took yet goes with the search').toBeGreaterThan(0)
       expect(change.indexOf('dropSearchAsk(node)')).toBeLessThan(change.indexOf('setKept('))
-      expect(hook, 'with a hit\'s page in place of the list the place owed is the one read as the words came').toMatch(/placeOwed\(a, b, hitCardNow\.current === null \|\| hitPageShown\(node\)\)/)
+      expect(hook, 'with a hit\'s page in place of the list the place owed is the one read as the words came').toMatch(/placeOwed\(a, b, coveredNow\.current \|\| hitPageShown\(node\)\)/)
     })
 
     it('keeps its rows apart by group, so the list\'s place is found again on the right row', () => {
@@ -196,6 +207,77 @@ describe('threads view search guard', () => {
       const place = code(readFileSync(join(WEB_SRC, 'components/org/threads-search-place.ts'), 'utf8'))
       expect(place).toMatch(/\[data-testid="org-request-thread"\]/)
     })
+  })
+
+  describe('the field always shown off a phone', () => {
+    const hook = code(readFileSync(join(WEB_SRC, HOOK), 'utf8'))
+    const place = code(readFileSync(join(WEB_SRC, 'components/org/threads-search-place.ts'), 'utf8'))
+
+    it('never reads the kept `open` on its own: every step of the search is asked with the layout', () => {
+      expect(hook).not.toMatch(/\bkept\.open\b/)
+      expect(place).not.toMatch(/\bk\.open\b/)
+      const steps = hook.match(/searchStepOf\([^)]*\)/g) ?? []
+      expect(steps.length).toBeGreaterThan(0)
+      for (const call of steps) expect(call, 'a step asked without the layout').toMatch(/, phone\)$/)
+    })
+  })
+
+  describe('the hits as the list\'s own thread cards', () => {
+    const ENTRIES = ['components/org/OrgTaskRail.tsx', 'components/sessions/SessionThreadsPane.tsx', 'components/sessions/ThreadsOnlyView.tsx']
+    const FOUND = 'components/org/threads-found.tsx'
+    const MARKS = 'components/org/threads-found-marks.ts'
+    const LIST = 'components/org/OrgThreads.tsx'
+    const VIEW = 'components/org/ThreadsViewSearch.tsx'
+    const all = () => files(WEB_SRC, /\.(ts|tsx)$/).map((p) => ({ rel: relative(WEB_SRC, p), src: code(readFileSync(p, 'utf8')) }))
+    const using = (re: RegExp) => all().filter((f) => re.test(f.src)).map((f) => f.rel).sort()
+
+    it('are drawn through the one component, rendered by the cards list alone, once', () => {
+      expect(using(/<ThreadsFound[\s/>]/)).toEqual([LIST])
+      const list = code(readFileSync(join(WEB_SRC, LIST), 'utf8'))
+      expect(list.match(/<ThreadsFound[\s/>]/g)).toHaveLength(1)
+    })
+
+    it('go through a portal into the slot the host hands the list, and only the component reads it', () => {
+      expect(using(/\bThreadsFoundContext\b/), 'the context is made and read in the component, and given by the host').toEqual([VIEW, FOUND])
+      const found = code(readFileSync(join(WEB_SRC, FOUND), 'utf8'))
+      expect(found).toMatch(/useContext\(ThreadsFoundContext\)/)
+      expect(found).toMatch(/createPortal\(/)
+      expect(found, 'no card of its own: each is the list\'s').not.toMatch(/<(ThreadItem|ThreadCard|PoppedThreadCard)[\s/>]/)
+      const view = code(readFileSync(join(WEB_SRC, VIEW), 'utf8'))
+      expect(view.match(/<ThreadsFoundContext\.Provider /g), 'given once, around the list').toHaveLength(1)
+      // The heavy list never reads the search: an answer that lands draws the found cards alone.
+      const list = code(readFileSync(join(WEB_SRC, LIST), 'utf8'))
+      expect(list).not.toMatch(/ThreadsFoundContext|useThreadsViewSearch/)
+    })
+
+    it.each(ENTRIES)('%s draws no found card of its own', (rel) => {
+      const src = code(readFileSync(join(WEB_SRC, rel), 'utf8'))
+      expect(src).not.toMatch(/<(ThreadsFound|ThreadItem|ThreadCard)[\s/>]|ThreadsFoundContext|threads-found/)
+    })
+
+    it('marks the searched words on them from one module, which paints ranges and writes nothing into a card', () => {
+      // One painter of the name, called by the component alone.
+      expect(using(/\bHL_THREADS_FOUND\b/)).toEqual([MARKS])
+      expect(using(/\bmarkFoundCards\(/)).toEqual([FOUND, MARKS].sort())
+      const marks = code(readFileSync(join(WEB_SRC, MARKS), 'utf8'))
+      expect(marks).toMatch(/applyHighlights\(/)
+      // Reads only: no node made, moved or rewritten, no attribute or style set.
+      expect(marks).not.toMatch(/createElement|appendChild|insertBefore|replaceChild|\.remove\(|innerHTML|textContent\s*=|setAttribute|\.hidden\s*=|\.style\.|classList/)
+    })
+  })
+
+  // 2026-12-16 review: the phone rule that hid the view's bar keyed on the media query alone, so a
+  // narrow window that is no phone (the browser extension's side panel) lost its bar under the
+  // always-shown field. Every rule of the search's sheet that hides something names the field a
+  // phone's key opened.
+  it('hides a view\'s bar only under the field a phone\'s key opened, never by the window\'s width alone', () => {
+    const css = readFileSync(join(WEB_SRC, 'styles/threads-view-search.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const hiding = [...css.matchAll(/([^{}]+)\{[^{}]*display:\s*none[^{}]*\}/g)].flatMap((m) => m[1]!.split(',').map((sel) => sel.trim()))
+    expect(hiding.length).toBeGreaterThan(0)
+    for (const sel of hiding) expect(sel).toMatch(/\.threads-search-row\.is-phone\b/)
+    // The class is the component's word for that field: set exactly where the field is not the always-shown one.
+    const view = code(readFileSync(join(WEB_SRC, 'components/org/ThreadsViewSearch.tsx'), 'utf8'))
+    expect(view).toMatch(/search\.always \? 'threads-search-row' : 'threads-search-row is-phone'/)
   })
 
   it('the checks above catch a second writer and a way that skips change()', () => {

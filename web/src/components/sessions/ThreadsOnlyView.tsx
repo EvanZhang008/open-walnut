@@ -21,8 +21,9 @@
  * opens it (SessionPanel).
  *
  * Its search (experiment threads_search, org/ThreadsViewSearch.tsx) as in every Threads view: the
- * key on the session header's tool row, or on a phone in the top bar before its menu (`searchKeySlot`,
- * the panel's slot for it), the field above the list, the hits over it, the box under it untouched.
+ * field above the list, always there off a phone; on a phone its key in the top bar before its menu
+ * (`searchKeySlot`, the panel's slot for it) opens it; the hits over the list, the box under it
+ * untouched.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -99,7 +100,7 @@ export function ThreadsOnlyView(props: ThreadsOnlyProps) {
 function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, searchKeySlot }: ThreadsOnlyProps) {
   // Read here, not by the panel: a read of the threads draws this view, never the whole panel and its chat.
   const threads = useOrgThreads(task.id, true);
-  // Search inside these threads (threads_search): its key on the header's tool row, its field above the list.
+  // Search inside these threads (threads_search): its field above the list (on a phone, behind the top bar's key).
   const search = useThreadsViewSearch(task.id, threads.threads);
   const { send } = useSessionSend(sessionId);
   const now = useMinuteNow(true);

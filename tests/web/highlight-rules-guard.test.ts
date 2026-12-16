@@ -20,6 +20,7 @@ import { THREAD_HUES } from '@/utils/thread-tree';
 import { HL_SEARCH, HL_SEARCH_ACTIVE, HL_SELMATCH } from '@/utils/dom-text-search';
 import { HL_COMMENT, HL_COMMENT_SENT, HL_HELD_QUOTE, HL_PIN, HL_PIN_FLASH } from '@/utils/pin-highlights';
 import { HL_FIND, HL_FIND_ACTIVE, HL_PAGE_SELMATCH } from '@/utils/page-find';
+import { HL_THREADS_FOUND } from '@/components/org/threads-found-marks';
 
 const WEB_SRC = path.resolve(__dirname, '../../web/src');
 const SHEET = path.join(WEB_SRC, 'styles/highlights.css');
@@ -231,6 +232,8 @@ describe('ratchets', () => {
     'utils/pin-highlights.ts': [HL_PIN, HL_PIN_FLASH, HL_HELD_QUOTE, HL_COMMENT, HL_COMMENT_SENT],
     'utils/page-find.ts': [HL_FIND, HL_FIND_ACTIVE, HL_PAGE_SELMATCH],
     'components/sessions/EngineSettingsPopoverBody.tsx': ['engine-settings-help-match'],
+    // The searched words on the thread cards a Threads view's search found.
+    'components/org/threads-found-marks.ts': [HL_THREADS_FOUND],
     // Mentions only (a comment, the pins' consumer, the gate itself).
     'hooks/useQuotePinPaint.ts': [],
     'components/sessions/SessionDiffView.tsx': [],

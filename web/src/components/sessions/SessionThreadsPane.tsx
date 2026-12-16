@@ -34,7 +34,7 @@ export function SessionThreadsPane({ task, sessionId, barRightSlot }: {
   const store = useTaskStoreActions();
   const [failed, setFailed] = useState(false);
   const barRef = useHeaderFit();
-  // Search inside this view (threads_search): its key in the bar, its field under it, its hits over the list.
+  // Search inside this view (threads_search): its field under the bar (on a phone, behind the bar's key), its hits over the list.
   const search = useThreadsViewSearch(task.id, threads.threads);
   // "3 min ago" stays true by the list's own minute clock (minute-clock.ts), which draws the list alone.
   const followUp = useMemo(() => threadFollowUp(send, sessionId), [send, sessionId]);
