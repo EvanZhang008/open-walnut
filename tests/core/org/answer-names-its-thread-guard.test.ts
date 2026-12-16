@@ -177,6 +177,9 @@ describe('the chat\'s read (thread-answers.ts) and the answered check (thread-an
     expect(answerOfRow(r, 1, Y)?.text).toBe('Yes, once a week.')
     expect(answerOfRow(r, 1)).toBeNull()
     expect(answerOfRow(r, 1, 'th-aaaaaaaaaaaa')).toBeNull()
+    // A merge line on Y: where its words land is the part door's call, never the chat's read.
+    const merged = [row('user', M, 23), row('assistant', j('Yes, once a week.', `<walnut-card thread="${Y}" merge="th-aaaaaaaaaaaa"/>`), 37)]
+    expect(answerOfRow(merged, 1, Y)).toBeNull()
   })
 
   it('lines naming Y and X1: none of it is M\'s whole answer, on Y or not', () => {
