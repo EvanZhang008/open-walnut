@@ -8174,6 +8174,21 @@ export async function fileTasksIntoProject(
 /** The row writes both filing calls share, inside their open transaction. With a
  *  `groupId` every task joins that folder; without one, a task keeps its folder
  *  unless it changes project (prepareRawUpdate then drops it) or asks for the top level. */
+/**
+ * A write's statements by their SQL, each prepared once (a loop over rows whose columns are mostly
+ * the same). Each prepare of a task row write compiles the change log's triggers into it: prepared
+ * for each of 8,853 rows, they cost a write of every row about 500 ms of CPU (2026-12-16,
+ * evidence/task-reload/write-triggers-isolated.jsonl).
+ */
+function statementsOn(handle: Parameters<Parameters<typeof dbTransaction>[0]>[0]): (sql: string) => ReturnType<typeof handle.prepare> {
+  const prepared = new Map<string, ReturnType<typeof handle.prepare>>();
+  return (sql) => {
+    let stmt = prepared.get(sql);
+    if (!stmt) { stmt = handle.prepare(sql); prepared.set(sql, stmt); }
+    return stmt;
+  };
+}
+
 function fileTasksLocked(
   handle: Parameters<Parameters<typeof dbTransaction>[0]>[0],
   items: TaskFilingItem[],
@@ -8182,6 +8197,7 @@ function fileTasksLocked(
   const filed: Task[] = [];
   const skipped: TaskFilingSkip[] = [];
   const sel = handle.prepare('SELECT * FROM tasks WHERE id = ?');
+  const statement = statementsOn(handle);
   const now = new Date().toISOString();
   const seen = new Set<string>();
   // Tiers are checked before any row is written: a tier that does not exist is the
@@ -8293,7 +8309,7 @@ function fileTasksLocked(
     if ('payload' in patchRow) patchRow.payload = taskToRow({ ...task, ...prepared }).payload ?? null;
     const cols = Object.keys(patchRow);
     // history-write exempt: a filing patch sets only project, folder, sync hold and pin fields.
-    handle.prepare(`UPDATE tasks SET ${cols.map((c) => `${c} = @${c}`).join(', ')} WHERE id = @id`).run({ ...patchRow, id: task.id });
+    statement(`UPDATE tasks SET ${cols.map((c) => `${c} = @${c}`).join(', ')} WHERE id = @id`).run({ ...patchRow, id: task.id });
     Object.assign(task, prepared);
     normalizeNullClears(task);
     filed.push(task);
@@ -10736,6 +10752,7 @@ export async function updateTasksBulk(
     // that id. One transaction, O(k) prepared statements where k = changed.
     dbTransaction((handle) => {
       const sel = handle.prepare('SELECT * FROM tasks WHERE id = ?');
+      const statement = statementsOn(handle);
       for (const { id, patch } of updates) {
         const row = sel.get(id) as Record<string, any> | undefined;
         if (!row) continue;
@@ -10757,7 +10774,7 @@ export async function updateTasksBulk(
         const merged = { ...task, ...prepared } as Task;
         if (taskHistoryWriteNeedsCheck(task, merged)) assertTaskHistoryWrite(task, merged, historySessionDb());
         const setClause = cols.map((c) => `${c} = @${c}`).join(', ');
-        handle.prepare(`UPDATE tasks SET ${setClause} WHERE id = @id`).run({ ...patchRow, id });
+        statement(`UPDATE tasks SET ${setClause} WHERE id = @id`).run({ ...patchRow, id });
         // Apply the patch to the in-memory task object so callers see the
         // post-update view in the returned array.
         Object.assign(task, prepared);
