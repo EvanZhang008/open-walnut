@@ -104,7 +104,12 @@ task once asked (`askOwner`) on a thread no longer in needs. Now both ask
   the thread is in answered or needs (never working or pending, where the work goes on), and it is
   past those holding words (`answered-since.ts` `pastHeld`: filed at or before it, a reply's part
   that answered other messages of his never answers this one, a hand-off settled after it is owed its
-  result). His Acknowledge or Known mark is no answer. A summary with no `replyAt` (written before
+  result). A status line's words written above a result he has not read (a `wordsOver` mark: a
+  working line leaves the card answered) are no answer: the result under them is, by its own time and
+  words, and a mark with no time answers nothing. His Acknowledge or Known mark is no answer. The
+  overdue reminder and the Stop hook still read the stricter `answered-since.ts` rule (no status
+  line's summary, no later message of his anywhere), so on such a card they may name a question
+  this rule counts answered; the close goes through and ends the reminder. A summary with no `replyAt` (written before
   2026-11-07) has no time after his question and answers nothing; one with no `reply_by` reads as the
   node's, as the card reads it. `thread_get`'s "N with no answer yet" and `thread_list`'s
   `unanswered` count exactly these (2026-12-16: three answered cards whose summaries were rewritten
