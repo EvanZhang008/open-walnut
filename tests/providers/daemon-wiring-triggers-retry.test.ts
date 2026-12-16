@@ -112,8 +112,12 @@ describe('walnut-trigger', () => {
     expect(tickStart).toBeGreaterThan(-1)
     const tickBody = standaloneSrc.slice(tickStart, standaloneSrc.indexOf('\n}', tickStart))
     // Overlap is SKIPPED, never queued — a slow check must not build a backlog. The tick starts its
-    // due checks through startDueChecks (within a start budget), which leaves out a running one.
-    expect(tickBody).toMatch(/startDueChecks\(armedTriggers\.values\(\), now,/)
+    // due checks through startDue (also what a check over refills with, daemon-trigger-runs.ts),
+    // which goes through startDueChecks (within a start budget), which leaves out a running one.
+    expect(tickBody).toMatch(/startDue\(now, tick\)/)
+    const startDueAt = standaloneSrc.indexOf('function startDue(')
+    expect(startDueAt).toBeGreaterThan(-1)
+    expect(standaloneSrc.slice(startDueAt, standaloneSrc.indexOf('\n  }', startDueAt))).toMatch(/startDueChecks\(armedTriggers\.values\(\), now,/)
     const dueStart = standaloneSrc.indexOf('export function startDueChecks')
     expect(standaloneSrc.slice(dueStart, standaloneSrc.indexOf('\n}', dueStart))).toMatch(/!e\.running && e\.nextRunAtMs <= now/)
     const cleanupStart = standaloneSrc.indexOf('function cleanup(')
