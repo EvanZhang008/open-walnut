@@ -113,7 +113,7 @@ describe.skipIf(!RUN)('a legacy ACP session at rest is resumed by its host\'s se
     expect(resultsOn(await channelEvents(), 'ACP round host')).toEqual([])
     await send('ACP round host')
     await waitFor(async () => resultsOn(await channelEvents(), 'ACP round host').length > 0, 120_000, 'the resumed ACP answer over the channel').catch(fail)
-    expect(h.c.logs().mac).toContain('host resume: the host resumes the session; it is host-judged from now on')
+    await waitFor(() => h.c.logs().mac.includes('host resume: the host resumes the session; it is host-judged from now on'), 30_000, 'the Mac to log the host\'s resume').catch(fail)
     // The same session: its id, its engine and its runtime (the worker's journal) on both ends.
     expect(await macRow()).toMatchObject({ claudeSessionId: sid, judge: 'host', host: HOST_KEY, engine: 'opencode', acpRuntimeId: runtimeId })
     expect((await h.host(`/row?sid=${sid}`)).row).toMatchObject({ claudeSessionId: sid, judge: 'host', engine: 'opencode', acpRuntimeId: runtimeId })

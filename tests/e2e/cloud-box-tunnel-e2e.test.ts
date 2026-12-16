@@ -293,7 +293,7 @@ describe('the cloud box as a host of the Mac', () => {
     await turnLandsOnSameCli(cliPid, 'after-a-restart')
     // The new server adopted the running daemon: same process, same instance, no second one.
     expect(replica.tunnelDaemon()).toEqual(daemon)
-    expect(replica.log()).toMatch(new RegExp(`local daemon already running[^\\n]*${daemon.instanceId}`))
+    await waitFor(async () => new RegExp(`local daemon already running[^\\n]*${daemon.instanceId}`).test(replica.log()), 30_000, 'the server to log the daemon it adopted')
   }, 300_000)
 
   it.skipIf(!findBun())('a companion on a new build replaces the box daemon, which adopts the CLI: same process, still talkable', async () => {
@@ -321,7 +321,7 @@ describe('the cloud box as a host of the Mac', () => {
     }, 120_000, 'the daemon on the new build')
     expect(alive(before.pid!)).toBe(false)
     expect(alive(after.pid!)).toBe(true)
-    expect(replica.log()).toMatch(new RegExp(`local daemon version mismatch \u2014 restarting[^\\n]*${before.instanceId}`))
+    await waitFor(async () => new RegExp(`local daemon version mismatch \u2014 restarting[^\\n]*${before.instanceId}`).test(replica.log()), 30_000, 'the server to log the version mismatch')
 
     await turnLandsOnSameCli(cliPid, 'after-an-upgrade')
     expect(replica.tunnelDaemon()).toEqual(after)

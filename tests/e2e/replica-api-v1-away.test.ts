@@ -85,7 +85,13 @@ describe.each(TWINS)('the iOS app against a host replica with the Mac asleep (%s
     }
     // What turned it away is its quiet-window rule (presence.ts: the Mac unheard for the window the
     // daemon's view names), not a slower path: the daemon's view gone stale, or another leader taking over.
-    const judged = presenceChanges().slice(judgedBefore).filter((p) => p.answers === false && p.why !== 'unreachable')
+    // Waited for, never read once: the replica's terminal copy of its log reaches server.log a writer
+    // thread's turn after the judgement it tells of (src/logging/terminal-sink.ts), so a read made the
+    // moment the replica answers away can come before the line (2026-12-16: [answers, unreachable] only).
+    const judged = await waitFor(() => {
+      const j = presenceChanges().slice(judgedBefore).filter((p) => p.answers === false && p.why !== 'unreachable')
+      return j.length > 0 ? j : null
+    }, 30_000, 'the replica to log the judgement that turned it away')
     expect(judged[0]?.why, JSON.stringify(judged)).toBe('mac-away')
   }, 900_000)
 

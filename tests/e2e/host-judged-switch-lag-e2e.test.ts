@@ -81,9 +81,10 @@ describe.skipIf(!RUN)('the host\'s copy of the switch lags the write that turned
     expect((await h.mac(`/row?sid=${sid}`)).row).toMatchObject({ claudeSessionId: sid, judge: 'host', host: HOST_KEY })
     expect((await h.mac(`/parses?sid=${sid}`)).parses).toBe(0)
     // The first answer was the lag's, and the start went exactly once more.
-    const mac = h.c.logs().mac
-    expect(mac).toContain('host start: the host says its switch is off while this leader says on')
-    expect(mac.split('\n').filter((l) => l.includes('host start: asked once more after the host caught up with the switch'))).toHaveLength(1)
+    // Waited for, never read once: a line reaches the log a writer's turn after what it tells of.
+    const askedAgain = () => h.c.logs().mac.split('\n').filter((l) => l.includes('host start: asked once more after the host caught up with the switch')).length
+    await waitFor(() => h.c.logs().mac.includes('host start: the host says its switch is off while this leader says on') && askedAgain() > 0, 30_000, 'the Mac to log the lag and the start asked once more')
+    expect(askedAgain()).toBe(1)
     await h.mac('/hold-copy?kind=config&on=0')
   }, 400_000)
 })

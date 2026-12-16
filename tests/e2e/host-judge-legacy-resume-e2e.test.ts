@@ -110,7 +110,7 @@ describe.skipIf(!RUN)('a legacy session at rest is resumed by its host\'s servic
     try {
       await send(sidB, 'ROUND b-refused')
       await waitFor(() => turnsWith(h.c, sidB, 'ROUND b-refused') > 0, 120_000, 'the legacy resume after the refusal').catch(fail)
-      expect(h.c.logs().mac).toMatch(/host resume: the host refused the resume; delivered here as legacy.*not at rest on this host/)
+      await waitFor(() => /host resume: the host refused the resume; delivered here as legacy.*not at rest on this host/.test(h.c.logs().mac), 30_000, 'the Mac to log the refusal').catch(fail)
       expect((await macRow(sidB))?.judge).toBeUndefined()
       expect(await h.mac(`/judge?sid=${sidB}`)).toEqual({ judge: 'here', host: null })
       expect(cliArgs(sidB) ?? '').toContain(`--resume ${sidB}`)
@@ -153,11 +153,11 @@ describe.skipIf(!RUN)('a legacy session at rest is resumed by its host\'s servic
     await new Promise((r) => setTimeout(r, 4_000))
     expect(turnsWith(h.c, sidD, 'ROUND d-lost')).toBe(0)
     expect(cliArgs(sidD)).toBeNull()
-    expect(h.c.logs().mac).toContain('host-run session: its lines wait here until its host answers the hand-over')
+    await waitFor(() => h.c.logs().mac.includes('host-run session: its lines wait here until its host answers the hand-over'), 30_000, 'the Mac to log the wait').catch(fail)
     expect(await h.mac(`/judge?sid=${sidD}`)).toEqual({ judge: 'host', host: HOST_KEY })
     // The lost check (15 s here): the host's runtime runs no CLI of it, so it is the Mac's again.
     await waitFor(() => turnsWith(h.c, sidD, 'ROUND d-window') > 0, 120_000, 'the legacy delivery after the lost check').catch(fail)
-    expect(h.c.logs().mac).toContain('host resume: the host never took a resume whose answer was lost; delivered here as legacy')
+    await waitFor(() => h.c.logs().mac.includes('host resume: the host never took a resume whose answer was lost; delivered here as legacy'), 30_000, 'the Mac to log the legacy delivery').catch(fail)
     expect((await macRow(sidD))?.judge).toBeUndefined()
     expect(await h.mac(`/judge?sid=${sidD}`)).toEqual({ judge: 'here', host: null })
     expect(await handover(sidD)).toEqual({ pending: false, onDisk: false })
