@@ -565,31 +565,13 @@ echo "==> [8/10] walnut.service"
 # Root never writes by path in a directory the service user can write: files
 # here are temp files renamed into place, and the code reaches claim/ through
 # the service user itself (root only opens its own copy). Older versions gave
-# the whole dir to the service user, so first take it back; from then on no
-# name in it can be swapped under root. `mkdir -p` alone is not enough:
-# cloud-init already made the dir, and mkdir -p leaves an existing dir as it is.
-if [ -L "$ETC_WALNUT" ] || { [ -e "$ETC_WALNUT" ] && [ ! -d "$ETC_WALNUT" ]; }; then rm -f "$ETC_WALNUT"; fi
-mkdir -p "$ETC_WALNUT"
-chown -h "$ROOT_USER:$WALNUT_GROUP" "$ETC_WALNUT"
-chmod 750 "$ETC_WALNUT"
-# A name planted there before the take-back is kept only when it is a plain
-# file with one link; anything else (a link, a dir, a hard link to someone
-# else's file) is removed unread.
-plain_file() { [ -f "$1" ] && [ ! -L "$1" ] && [ -n "$(find "$1" -maxdepth 0 -links 1 -print 2>/dev/null)" ]; }
-for name in walnut.env setup-token; do
-  if { [ -e "$ETC_WALNUT/$name" ] || [ -L "$ETC_WALNUT/$name" ]; } && ! plain_file "$ETC_WALNUT/$name"; then
-    echo "    removing $ETC_WALNUT/$name: not a plain file"
-    rm -rf "${ETC_WALNUT:?}/$name"
-  fi
-done
-# stdin -> <path in $ETC_WALNUT>, root-owned, mode <mode>: renamed over the name.
-put_file() {
-  local tmp
-  tmp="$(mktemp "$ETC_WALNUT/.tmp.XXXXXX")"
-  cat > "$tmp"
-  chmod "$2" "$tmp"
-  mv -fT "$tmp" "$1"
-}
+# the whole dir to the service user, so first take it back (etc-walnut.sh, the
+# same take-back install-apns-key.sh does): from then on no name in it can be
+# swapped under root, and a name planted before is removed unless it is a
+# plain file. put_file is the one way root writes a file here.
+# shellcheck source=scripts/cloud/etc-walnut.sh
+. "$REPO_DIR/scripts/cloud/etc-walnut.sh"
+etc_walnut_take_back
 ENV_FILE="$ETC_WALNUT/walnut.env"
 # walnut.env holds secrets the companion needs at runtime. Config.yaml is the
 # wrong home for them: it git-syncs through the data hub, and cloud-held

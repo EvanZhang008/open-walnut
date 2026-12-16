@@ -404,7 +404,9 @@ terminal (so it cannot type into, or read from, a root shell it was started
 from). The one secret a person may add there is the companion's own APNs key, for
 ringing the phone while the Mac is away: the key file in `/etc/walnut/apns/`
 (`root:walnut 0750`, the file the service user's `0600`) and its `WALNUT_APNS_*`
-lines in `walnut.env` (`scripts/cloud/install-apns-key.sh`;
+lines in `walnut.env` (`scripts/cloud/install-apns-key.sh`, run as root from
+`/opt/walnut` only, never from the service user's build tree; it takes
+`/etc/walnut` back first with setup's own helper, `scripts/cloud/etc-walnut.sh`;
 docs/reference/ios-push-notifications.md, "Giving the companion its own key").
 
 **Which engine.** One-click setup reads the default engine you chose in

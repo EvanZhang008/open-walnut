@@ -1453,7 +1453,8 @@ describe('setup.sh root-side blocks, run for real', () => {
       fs.writeFileSync(path.join(victim, 'token-target'), 'v\n')
       fs.chmodSync(path.join(victim, 'passwd'), 0o644)
       fs.chmodSync(path.join(victim, 'token-target'), 0o644)
-      return { etc, victim, vars: { ETC_WALNUT: etc, CLAIM_DIR: path.join(etc, 'claim') } }
+      // REPO_DIR: the block sources scripts/cloud/etc-walnut.sh from the code tree, as on the box.
+      return { etc, victim, vars: { ETC_WALNUT: etc, CLAIM_DIR: path.join(etc, 'claim'), REPO_DIR: REPO_ROOT } }
     }
 
     it('replaces links a service user planted in the old layout, and never writes through them', () => {
