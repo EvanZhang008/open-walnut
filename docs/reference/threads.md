@@ -1057,6 +1057,11 @@ line of its own outside a code block with at most 3 other lines after it; a quot
   and as the task's own item). The task reads Needs you through the thread (`taskThreadNeeds`). The
   status question says which decisions are up ("Your threads' cards already ask him: ..."), so a
   session need not say one twice. Another decision in the status answer is still the task's own ask.
+  A decision a card took stays on the report (`ask_taken`) until his answer on that card or its
+  card's close by him, and comes back as the task's ask when the card leaves needs without them;
+  several taken at once each stay, are judged by his word on their own card (his answer on one card
+  never settles another), and come back one at a time, the oldest first (`ask-taken-report.ts`,
+  `ask-taken.ts`; `docs/reference/user-status.md`, 2026-12-16 review).
   A decision on a needs thread is still its task's to hold (`thread-held-decision.ts`), whether its
   report asked it first, never asked it, or asks another decision now: a teammate's same ask folds
   under the thread (its decision is a fold target, `threadRelatives`), a `same_as` pointer binds to
