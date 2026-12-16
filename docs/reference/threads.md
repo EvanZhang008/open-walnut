@@ -1077,9 +1077,16 @@ line of its own outside a code block with at most 3 other lines after it; a quot
   quotes each card's decision id ("Your threads' cards already ask him: "..." (ask-...)"), and a
   status answer that asks it again names that id as `FOR_USER_ASK_ID`, so the same decision in
   other words with no choices is still one card. A decision an open thread of the task stores in needs is that thread's
-  (`needsThreadOf`): by that id, or by one task's words rule (`sameOwnDecision`: the same content
-  words, or the same question reworded offering the same choices with words of their own); when
-  `askNowOnThread` takes the report's ask off for it, the thread takes the report's id. Shared words alone never make one decision (review 2026-11-25:
+  (`needsThreadOf`, `src/core/org/card-decision.ts`): by that id held for certain (`holdsDecisionId`),
+  or by the same question with the same choices word for word (`sameDecisionExactly`, case and spaces
+  aside); a card whose words are only alike joins nothing (`alikeNeedsThread`) and its session is told
+  once (`src/core/org/ask-alike.ts`); when `askNowOnThread` takes the report's ask off for it, the
+  thread takes the report's id. A card is judged against the decision as the report asks it, its whole
+  question and its choices (`reportWords`, or `taskAskWords` of an ask holding `asked`), never the
+  status's shown words: a standing ask shows no choices and a current one's summary is cut at 120
+  characters (2026-12-16, QA: one decision asked on the card and on his request card, even with the
+  card asking it word for word). Every such comparison is listed in
+  `tests/core/org/ask-card-take-guard.test.ts`. Shared words alone never make one decision (review 2026-11-25:
   "Turn the sync toggle on by default?" and "Shorten the sync toggle description?"). The task's ask that is the
   same decision is no ask of its own, in either order: a status answer that names it is stored
   asking nothing (`askOnNeedsThread`), a report that asked it before the line stops asking when the
