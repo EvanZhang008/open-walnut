@@ -61,7 +61,7 @@ function shapes(): Array<{ name: string; t: T }> {
       ...(desc === 'older' ? { reply: 'The beds are planned for spring.', replyAt: '2026-12-09T09:00:30.000Z', replyIs: 'reply' } : {}),
       ...(desc === 'isAnswer' ? { reply: a!.text, replyAt: a!.at, replyIs: 'reply' } : {}),
       // Closed by its node (finished): his unread words stay unread (a close of his reads them all).
-      ...(closed ? { closed: { how: 'done', at: T2, by: 'node', why: 'The beds are planted.' } } : {}),
+      ...(closed ? { closed: { how: 'acked', at: T2, by: 'node', why: 'The beds are planted.' } } : {}),
       // He acknowledged it before the reply came.
       ...(acked ? { ackedAt: '2026-12-09T08:00:00.000Z' } : {}),
     } as T
@@ -181,7 +181,7 @@ describe('threads_ack_every_card: every box kind is placed', () => {
 
 describe('threads_ack_every_card: the unit rules', () => {
   const working = { closed: undefined }
-  const closed = { closed: { how: 'done' } }
+  const closed = { closed: { how: 'acked' } }
   it('a closed card\'s rows take their own Acknowledge only with the switch on', () => {
     setAckEveryCard(() => false)
     expect(entryAckDrawn(closed, { ackId: 'tm-q1' }, { ackEach: true, decision: false })).toBe(false)
@@ -206,7 +206,7 @@ describe('threads_ack_every_card: the unit rules', () => {
     const sub = (closed: boolean) => ({
       id: 'th-000000a11002', title: 'The herb spiral', state: 'working', createdAt: T0, updatedAt: T2,
       messages: [{ id: 'tm-h1', at: T0, text: 'is the thyme in?', via: 'follow-up', answer: { text: 'The thyme is in the top ring.', at: T1, part: true } }],
-      ...(closed ? { closed: { how: 'done', at: T2, by: 'node' } } : {}),
+      ...(closed ? { closed: { how: 'acked', at: T2, by: 'node' } } : {}),
     }) as unknown as T
     const rowKeys = (t: T) => {
       const ackEach = unreadReplyAbove(t, NOW)

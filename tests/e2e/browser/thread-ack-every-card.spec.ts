@@ -56,12 +56,13 @@ test.beforeAll(async ({ request }) => {
     const lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
     made.push(lead)
     const id = `th-${`a${i}c0`.padStart(12, '0')}`
-    const msg = `tm-${`a${i}m0`.padStart(12, '0')}`
+    // Ids as the store files them: hex only (thread-answer-ack.ts MESSAGE_ID refuses any other with 400).
+    const msg = `tm-${`a${i}d0`.padStart(12, '0')}`
     const thread = {
       id, title: `Which bed gets the beans ${STAMP}`, titled: true, state: c.closed ? 'answered' : 'working', createdAt: at(60), updatedAt: at(2),
       messages: [{ id: msg, at: at(30), text: 'Which bed gets the runner beans this year?', via: 'chat', readsNothing: true,
         answer: { text: 'The east bed: it gets the morning sun and the poles from last year still stand there. I am now checking the soil for the peas.', at: at(3), part: true } }],
-      ...(c.closed ? { closed: { how: 'done', at: at(2), by: 'node', why: 'The beans are planned.' } } : {}),
+      ...(c.closed ? { closed: { how: 'acked', at: at(2), by: 'node', why: 'The beans are planned.' } } : {}),
     }
     fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
     fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify({ version: 1, taskId: lead, threads: [thread] }))
@@ -128,7 +129,8 @@ async function acknowledge(page: Page, card: Locator, id: string): Promise<void>
   await expect(key).toBeVisible()
   const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(id), { timeout: 30_000 })
   await key.click()
-  expect((await answered).ok()).toBe(true)
+  const res = await answered
+  expect(res.ok(), `PATCH ${res.status()}: ${await res.text()}`).toBe(true)
 }
 
 test('a Working card with a reply he has not read: open in For your information, Acknowledge greys it with Undo, it stays Working and leaves the group after the stay', async ({ page }) => {
@@ -164,7 +166,8 @@ test('his Undo brings the reply back unread, with its Acknowledge', async ({ pag
   await expect(undo).toBeVisible({ timeout: 15_000 })
   const undone = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(n.id), { timeout: 30_000 })
   await undo.click()
-  expect((await undone).ok()).toBe(true)
+  const back = await undone
+  expect(back.ok(), `PATCH ${back.status()}: ${await back.text()}`).toBe(true)
   await expect(card.locator(ACK).first()).toBeVisible({ timeout: 15_000 })
   await expect(card.getByTestId('thread-ack-stay-undo')).toHaveCount(0)
   await expect.poll(async () => (await storedThread(page, n.lead, n.id)).messages.find((m) => m.id === n.msg)?.readAt ?? null, { timeout: 15_000 }).toBeNull()
