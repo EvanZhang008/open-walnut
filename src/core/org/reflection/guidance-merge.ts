@@ -28,7 +28,7 @@ import fsp from 'node:fs/promises';
 import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
 import { normalizeForQuote, type CallModel } from './judge.js';
-import { keepsLimit, limitCoresOf } from './guidance-limits.js';
+import { keepsLimit, limitCoresOf, limitShownOf } from './guidance-limits.js';
 import { screenSkillWrite } from '../../memory-safety.js';
 import { addGuidance, appendDayNote, dayNoteSaid, readDayEntries, readGuidance, reflectionDayFileOf, replaceGuidanceLines, ruleLine, type GuidanceLine } from './records.js';
 import { EDIT_CHECK_SYSTEM, editCheckPrompt, readEditCheck } from './guidance-check.js';
@@ -242,7 +242,7 @@ export async function mergeGuidance(
     // The rule the compaction keeps holds for a merge too: a limit of the line is never said away (review of the 12-14
     // diff: a merge at no room is where a line is most often squeezed).
     const lost = limitCoresOf(old.text).find((c) => !keepsLimit(c, r.text));
-    if (lost) return { kind: 'failed', why: `the rewrite drops a limit of the line: "${lost}"` };
+    if (lost) return { kind: 'failed', why: `the rewrite drops a limit of the line: "${limitShownOf(old.text, lost)}"` };
     const checked = readEditCheck(await deps.callModel(EDIT_CHECK_SYSTEM, editCheckPrompt([{ old: [old.text], text: r.text }]), node.id).catch(() => ''), 1);
     if (!checked) return { kind: 'failed', why: 'the rewrite could not be checked' };
     if (checked.has(1)) return { kind: 'failed', why: `the rewrite acts against the line: ${checked.get(1)}` };

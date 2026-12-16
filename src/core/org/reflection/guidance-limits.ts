@@ -17,8 +17,12 @@ const CLOSE_Q = `["\u201d\u300d\u300f']`;
  */
 const STRONG_USE_RE = /(?:\u4e0d\u8981|\u4e0d\u80fd|\u4e0d\u5f97|\u4e0d\u8bb8|\u4e0d\u51c6|\u522b\u518d|\u5207\u52ff|\u7981\u6b62|\u4e25\u7981|(?<!\u7279)\u522b|\u52ff)\u7528/g;
 // "Mei" before "fa" or "ban fa" (cannot, no way to) says what follows, never a limit (2026-12-14 audit: "the reader
-// has no way to pick" was read as one).
-const ZH_NEG_RE = /(?:\u4e0d\u8981|\u4e0d\u80fd|\u4e0d\u5f97|\u4e0d\u518d|\u4e0d\u8bb8|\u522b\u518d|\u5207\u52ff|\u7981\u6b62|\u4e25\u7981|\u6ca1\u6709|\u6ca1(?![\u6cd5\u529e])|(?<!\u7279)\u522b(?![\u7684\u4eba])|\u52ff)/g;
+// has no way to pick" was read as one). "Bie" is "do not" only on its own: in a word ("elsewhere", "others", "other
+// kinds", "difference", "each", "level", "kind", "tell apart") it negates nothing (2026-12-16 audit: "never move it
+// elsewhere" gave the core "not where", and a merge that kept the limit was refused); "bie chu li" is "do not handle".
+const BIE_WORD_BEFORE = '\u7279\u533a\u5206\u544a\u7ea7\u7c7b\u8bc6\u5dee\u4e2a\u6027\u8fa8\u9274\u79bb\u9001\u9053\u5224\u6d3e';
+const BIE_WORD_AFTER = '\u7684\u4eba\u6837\u626d\u540d\u5885\u81f4\u53f7\u9488\u79f0\u5bb6';
+const ZH_NEG_RE = new RegExp(String.raw`(?:\u4e0d\u8981|\u4e0d\u80fd|\u4e0d\u5f97|\u4e0d\u518d|\u4e0d\u8bb8|\u522b\u518d|\u5207\u52ff|\u7981\u6b62|\u4e25\u7981|\u6ca1\u6709|\u6ca1(?![\u6cd5\u529e])|(?<![${BIE_WORD_BEFORE}])\u522b(?![${BIE_WORD_AFTER}]|\u5904(?!\u7406))|\u52ff)`, 'g');
 /** "Bu yong" before these is "no need to" (ask, wait, mind, answer...): a freedom. */
 const FREE_USE = '(?:\u95ee|\u7b49(?!\u5f85)|\u7ba1|\u518d|\u56de|\u62c5\u5fc3|\u7406|\u505a|\u8bf4|\u544a\u8bc9|\u901a\u77e5|\u6279|\u786e\u8ba4|\u62a5|\u6025|\u7279\u610f|\u4e13\u95e8)';
 /**
@@ -84,6 +88,16 @@ export function limitCoresOf(line: string): string[] {
   // A strong "do not use" of a word in Latin letters ("never use emoji as labels"): its core is that word.
   const words = [...zh.matchAll(USE_WORD_RE)].map((m) => `\u4e0d\u7528 ${m[1]!.toLowerCase()}`);
   return [...used, ...zhCores, ...words, ...en];
+}
+
+/**
+ * The limit as the node reads it in a refusal: the clause of the line that sets the core, in the line's own words,
+ * never the core alone (2026-12-16 audit: refusals named "not where" and "not stack the bottom mach", pieces of no
+ * sentence, and the node could not tell which limit it had dropped). Pure.
+ */
+export function limitShownOf(line: string, core: string): string {
+  const clause = line.split(/[\uff0c\u3002\uff1b\uff1a\uff01\uff1f,;:!?\n]|\.(?:\s|$)/).map((c) => c.trim()).find((c) => c && limitCoresOf(c).includes(core));
+  return clause ? clause.slice(0, 80) : core;
 }
 
 /**

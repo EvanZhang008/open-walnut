@@ -38,7 +38,7 @@ import { guidanceRoomLeft } from './team-guidance-hint.js';
 import { contentTokens, kept, mostlyCjk, reflectionsOwn, rewritable, type MergeDeps } from './guidance-merge.js';
 import { GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX } from './guidance-budget.js';
 import { EDIT_CHECK_SYSTEM, editCheckPrompt, readEditCheck } from './guidance-check.js';
-import { keepsLimit, limitCoresOf } from './guidance-limits.js';
+import { keepsLimit, limitCoresOf, limitShownOf } from './guidance-limits.js';
 
 /**
  * Edit calls a day. 12 since 2026-11-30 (4 before): with each edit call making up to COMPACT_EDITS_MAX
@@ -119,7 +119,7 @@ function editRefusal(nums: readonly number[], text: string, lines: readonly Guid
   // would do what the old one forbade (2026-12-13 audit: "do not play it to him" left a line and the check let it go).
   for (const [i, l] of old.entries()) {
     const lost = limitCoresOf(l).find((c) => !keepsLimit(c, text));
-    if (lost) return `the rewrite drops a limit of line ${nums[i]}: "${lost}"`;
+    if (lost) return `the rewrite drops a limit of line ${nums[i]}: "${limitShownOf(l, lost)}"`;
   }
   if (screenSkillWrite(text, 'reflection guidance compact')) return 'the rewrite was refused by the injection screen';
   return '';

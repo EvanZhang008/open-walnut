@@ -509,7 +509,7 @@ describe('what the sessions read', () => {
     const limit = 'Never post in his name; ask him first and wait for his yes before anything goes out.'
     await write([{ text: limit, from: 'x', date: DAY }])
     const dropped = 'Ask him first before anything goes out; a step that follows from what he already agreed to is yours.'
-    expect(await mergeGuidance(vp, 'Marina VP', lesson, md(JSON.stringify({ line: 1, text: dropped })).deps, NOW)).toEqual({ kind: 'failed', why: 'the rewrite drops a limit of the line: "not post name"' })
+    expect(await mergeGuidance(vp, 'Marina VP', lesson, md(JSON.stringify({ line: 1, text: dropped })).deps, NOW)).toEqual({ kind: 'failed', why: 'the rewrite drops a limit of the line: "Never post in his name"' })
     expect((await readGuidance(vp.id))[0].text).toBe(limit)
   })
 
