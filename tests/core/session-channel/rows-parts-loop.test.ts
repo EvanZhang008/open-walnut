@@ -85,7 +85,7 @@ import type { SessionRecord } from '../../../src/core/types.js'
 const MEASURED = {
   ROWS_PART_BYTES: 512 * 1024, ROWS_PART_ROWS: 64,
   REPLAY_BATCH: 256, REPLAY_FRAME_BYTES: 512 * 1024, FACT_WRITE_BYTES: 1024 * 1024,
-  FACTS_APPLY_MAX_RECS: 1024,
+  FACTS_APPLY_MAX_RECS: 1024, FACTS_APPLY_ROW_BYTES: 256 * 1024,
   LOOP_SQLITE_BUDGET_MS: 25, CALL_CPU_FLOOR_MS: 50,
 } as const
 const { LOOP_SQLITE_BUDGET_MS, CALL_CPU_FLOOR_MS } = MEASURED
@@ -745,10 +745,10 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
     const results: Array<{ name: string; steppedMs: number; unsteppedWork: string[]; report: string; judged: boolean; scenario: string }> = []
     const problems: string[] = []
     {
-      const [product, measured] = pinOf({ ROWS_PART_ROWS: channelJs.ROWS_PART_ROWS, FACTS_APPLY_MAX_RECS: leaderApplyJs.FACTS_APPLY_MAX_RECS })
+      const [product, measured] = pinOf({ ROWS_PART_ROWS: channelJs.ROWS_PART_ROWS, FACTS_APPLY_MAX_RECS: leaderApplyJs.FACTS_APPLY_MAX_RECS, FACTS_APPLY_ROW_BYTES: leaderApplyJs.FACTS_APPLY_ROW_BYTES })
       expect(product, 'the sizes this guard was measured at: another is a new measurement').toEqual(measured)
     }
-    const { ROWS_PART_ROWS, FACTS_APPLY_MAX_RECS } = MEASURED
+    const { ROWS_PART_ROWS, FACTS_APPLY_MAX_RECS, FACTS_APPLY_ROW_BYTES } = MEASURED
 
     /** One send of the host's rows to this leader, the write lock held 200 ms after the third part. */
     async function once(name: string, records: 'none' | 'during', judged = true, scenario = name): Promise<void> {
@@ -762,6 +762,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       let factRows = 0
       let factBatches = 0
       let partRows = 0
+      let mostFactBytes = 0
       let held: Promise<void> | null = null
       collectBeforeRun()
       const probe = probeTurns(() => (lockHeld ? ', the other process holding the write lock' : ''))
@@ -786,12 +787,16 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
           const kind = (b as { part?: unknown }).part ? 'part' : b.snapshot ? 'end' : 'facts'
           // The work bounds (leader-apply.ts): a part's batch at most a part's rows (ROWS_PART_ROWS);
           // a batch that settles the host's rows (a rows-end) carries none (they came in parts); a
-          // batch of facts at most FACTS_APPLY_MAX_RECS records.
+          // batch of facts at most FACTS_APPLY_MAX_RECS records, and at most FACTS_APPLY_ROW_BYTES of
+          // whole rows' JSON or one row (a row costs by its size: 6 rows of 823 KB were 24.4 ms).
           most[kind] = Math.max(most[kind], b.rows.length)
           if (kind === 'part' && b.rows.length > ROWS_PART_ROWS) problems.push(`${name}: a part's batch of ${b.rows.length} rows, past ${ROWS_PART_ROWS}`)
           if (kind === 'end' && b.rows.length > 0) problems.push(`${name}: a batch settling the rows carries ${b.rows.length} rows`)
           if (kind === 'facts' && b.rows.length > FACTS_APPLY_MAX_RECS) problems.push(`${name}: a facts batch of ${b.rows.length} records, past ${FACTS_APPLY_MAX_RECS}`)
-          const kb = (b.rows.reduce((n, r) => n + (bytesOf.get(r.sid) ?? 0), 0) / 1024) | 0
+          const bytes = b.rows.reduce((n, r) => n + (bytesOf.get(r.sid) ?? 0), 0)
+          if (kind === 'facts' && b.rows.length > 1 && bytes > FACTS_APPLY_ROW_BYTES) problems.push(`${name}: a facts batch of ${b.rows.length} rows and ${bytes} bytes, past ${FACTS_APPLY_ROW_BYTES}`)
+          if (kind === 'facts') mostFactBytes = Math.max(mostFactBytes, b.rows.length > 1 ? bytes : 0)
+          const kb = (bytes / 1024) | 0
           sql.take()
           const at = threadCpuMs()!
           probe.begin()
@@ -844,7 +849,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       expect(factsTo, `${name}: the read-back applied up to the host log's head`).toBe(head)
       expect(factRows, `${name}: every row of the log applied as a fact`).toBe(head)
       expect(m.steppedMs, `${name}: a turn had a step`).toBeGreaterThan(0)
-      const report = runLine(name, m, wallMs, `, ${partBatches} part batches, ${factBatches} facts batches of ${factRows} rows, work: at most ${most.part} rows a part's batch, ${most.end} rows in the batch settling the rows, ${most.facts} records a facts batch`)
+      const report = runLine(name, m, wallMs, `, ${partBatches} part batches, ${factBatches} facts batches of ${factRows} rows, work: at most ${most.part} rows a part's batch, ${most.end} rows in the batch settling the rows, ${most.facts} records a facts batch, ${mostFactBytes} bytes of rows a facts batch of more than one`)
       results.push({ name, steppedMs: m.steppedMs, unsteppedWork: m.unsteppedWork, report, judged, scenario })
     }
 

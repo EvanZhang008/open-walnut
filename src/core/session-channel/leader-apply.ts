@@ -36,6 +36,23 @@ export const ROWS_APPLY_FIRST_ROWS = 2
 const FACTS_APPLY_FIRST_RECS = 256
 /** Never more than this many records a batch, however cheap they measured (a bound on one transaction). */
 export const FACTS_APPLY_MAX_RECS = 1024
+/**
+ * At most this many bytes of whole rows (their JSON, UTF-8) in one facts batch; a row larger alone is
+ * a batch of its own. A whole row's write costs by its size, not its count: the read-back of a
+ * busy dev host's rows took 18.2 to 24.4 ms a batch for 3 to 6 rows of 609 to 823 KB, about 30 us a
+ * KB, while the estimate by rows (ROWS_APPLY_SLICE_MS at a row's measured cost) let them through
+ * (2026-12-16, restart/r3/final2.log). 256 KB at 30 us a KB is about ROWS_APPLY_SLICE_MS. Whichever
+ * of the two stops a batch first.
+ */
+export const FACTS_APPLY_ROW_BYTES = 256 * 1024
+
+/** A whole row's JSON size in UTF-8 bytes, made once a record (applyRecs looks at a batch's first record again as the next one's). */
+const wholeRowBytes = new WeakMap<AppliedFact, number>()
+function rowBytesOf(r: AppliedFact): number {
+  let n = wholeRowBytes.get(r)
+  if (n === undefined) { n = Buffer.byteLength(JSON.stringify(r.data) ?? ''); wholeRowBytes.set(r, n) }
+  return n
+}
 
 /** Still the link the apply runs for (attachLeaderChannel): false once it closed or a newer one replaced it. */
 export type StillOpen = () => boolean
@@ -187,7 +204,8 @@ export function createLeaderApply(deps: LeaderSideDeps, ctx: ApplyContext) {
    * Records in order, `next` kept with the last, in batches of about ROWS_APPLY_SLICE_MS each: a
    * whole row (a born or `resync` row record: the emitter's start writes each own row so, about
    * 20 KB with its prompt) costs what a rows part's row does, any other record what such records
-   * measured, and a replay brings them by the thousand (64 frames merge into one call, channel.ts).
+   * measured, and a replay brings them by the thousand (64 frames merge into one call, channel.ts);
+   * and at most FACTS_APPLY_ROW_BYTES of whole rows, since a large row costs by its size.
    * Each batch keeps the position at its last record, a turn before the next; none starts once
    * `open` says the link is gone.
    */
@@ -200,11 +218,15 @@ export function createLeaderApply(deps: LeaderSideDeps, ctx: ApplyContext) {
     for (;;) {
       if (!open()) return
       let est = 0
+      let bytes = 0
       let cut = rest.length
       for (let i = 0; i < rest.length; i++) {
-        const w = isWholeRow(rest[i]!) ? partRowMs : recMs
-        if (i > 0 && (est + w > ROWS_APPLY_SLICE_MS || i >= FACTS_APPLY_MAX_RECS)) { cut = i; break }
+        const whole = isWholeRow(rest[i]!)
+        const w = whole ? partRowMs : recMs
+        const b = whole ? rowBytesOf(rest[i]!) : 0
+        if (i > 0 && (est + w > ROWS_APPLY_SLICE_MS || i >= FACTS_APPLY_MAX_RECS || bytes + b > FACTS_APPLY_ROW_BYTES)) { cut = i; break }
         est += w
+        bytes += b
       }
       if (cut === rest.length) { await applyRecsNow(hostId, rest, next, renamedTo); return }
       await applyRecsNow(hostId, rest.slice(0, cut), { logId: next.logId, seq: rest[cut - 1]!.seq }, renamedTo)
