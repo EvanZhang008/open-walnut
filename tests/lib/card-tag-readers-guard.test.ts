@@ -140,7 +140,9 @@ const NOT_A_READER: Record<string, string> = {
   'card-turn.ts turnPiecesOf': 'picks the parts of lines already read',
   'card-turn.ts turnWordsOf': 'joins the parts of lines already read (joinTurnWords)',
   'card-turn.ts withTurnParts': 'puts the joined parts on lines already read (joinTurnWords)',
-  'card-turn.ts turnTextOutsidePairs':'gives the text outside every pair for the answered check, never a screen; card lines off (tests/lib/card-tag-open.test.ts)',
+  'card-turn.ts turnTextOutsidePairs':'gives the text outside every part for the answered check, never a screen; card lines off (tests/lib/card-tag-open.test.ts)',
+  'card-turn.ts textAfterLastLine': 'gives the words after a message\'s last card line (cardSpans), never a screen: no line in it',
+  'card-turn.ts readNamesThread': 'answers yes or no',
   'card-tag.ts hasCardLine': 'answers yes or no',
   'card-tag.ts cardLinesOf': 'says which lines are card lines, shows none',
   'card-tag.ts cardSpans': 'says which lines each card tag holds, shows none',
@@ -530,10 +532,11 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/lib/card-turn.ts', 'readCardTags', 'm', 'each whole message of the turn alone (the switch off)'],
     ['src/lib/card-turn.ts', 'readCardTags', 'm', 'each whole message of the turn, oldest first, with what the ones before it left open'],
     ['src/lib/card-turn.ts', 'readCardTurn', 'messages', 'its own definition (the line that names it)'],
+    ['src/lib/card-turn.ts', 'cardSpans', 'lines', 'every line of one whole message (textAfterLastLine)'],
     ['src/core/sessions/brief-structure.ts', 'cardLinesOf', 'rawLines.map', 'every line of the Brief'],
     ['src/core/sessions/reply-language-count.ts', 'cardLinesOf', 'lines', 'every line of the reply'],
     ['src/core/org/reply-card.ts', 'readCardTurn', 'turnReplyTexts', 'the turn\'s whole messages as the stream gave them, the reply last (the reply alone with the switch off)'],
-    ['src/core/org/turn-unpaired.ts', 'readCardTurn', 'turnReplyTexts', 'the same messages, for the text outside every pair (ReplyTurn.unpaired)'],
+    ['src/core/org/turn-unpaired.ts', 'readCardTurn', 'texts', 'the same messages (turnReplyTexts), for the text outside every part (ReplyTurn.unpaired)'],
     ['src/core/org/reply-card-stop.ts', 'readCardTags', 'tail', 'the Stop hook\'s shape, tags whole'],
     ['src/core/org/reply-card-stop.ts', 'readCardTurn', 'texts', 'the turn\'s whole messages so far as the stream gave them (peekTurnReplies), each holding a tag'],
     ['src/core/org/reply-card-earlier.ts', 'readCardTurn', 'messages', 'each whole message of the turn, as the stream gave it'],
@@ -632,7 +635,7 @@ describe('7. the opening line is read by one rule, and every reader drops it', (
     expect(partsFromTurn([{ thread: FENCE, state: 'answered' }], turn)[0].part).toBe(WORDS)
     // The live card, and the answered check's text outside every pair.
     expect(cardStreamParts(turn)).toEqual([{ thread: FENCE, words: WORDS, closed: true }])
-    expect(turnTextOutsidePairs(reads)).toBe('')
+    expect(turnTextOutsidePairs(reads, turn)).toBe('')
   })
 
   it('the developer\'s fold links the thread an opening line names', async () => {

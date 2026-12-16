@@ -13,9 +13,13 @@
  * now: cardsNow). When no
  * message of the turn holds one, the turn's last message with words gives its whole text only when
  * that message holds no card line at all and no message of the turn holds an opening line
- * (threads_card_stream: the turn is read as one, card-turn.ts, and a fault's words go on no card);
- * otherwise the card gets no part (its state and latest line only: another thread's words never
- * land on it). reply-part.ts partWords then decides what is written, as for any part.
+ * (threads_card_stream: the turn is read as one, card-turn.ts, and a fault's words go on no card).
+ * When that message holds lines (none opening), the words after its last line are no line's part
+ * (lib/card-turn.ts textAfterLastLine): they go to the one thread whose line is left with no words
+ * (the line first, the answer below it: 2026-12-16 review of the misanswer fix), and to none when two
+ * are (whose they are cannot be told). Otherwise the card gets no part (its state and latest line
+ * only: another thread's words never land on it). reply-part.ts partWords then decides what is
+ * written, as for any part.
  *
  * Where the turn's messages come from: the turn-end hook's own record (session-hooks/derive/session.ts
  * noteReply, handed as OnTurnCompletePayload.replies): every main-lane message of the turn the user
@@ -29,7 +33,7 @@
  */
 import type { CardTag } from '../../lib/card-tag.js';
 import { cardReadNow } from './card-read-now.js';
-import { readCardTurn, turnOpensCards, turnWordsOf } from '../../lib/card-turn.js';
+import { readCardTurn, textAfterLastLine, turnOpensCards, turnWordsOf } from '../../lib/card-turn.js';
 import { withoutWalnutControl } from '../../lib/walnut-control-text.js';
 import { REPLY_PART_MAX, replyPartText } from './reply-part.js';
 import { cardsNow, lineSlot, turnLinesNow } from './reply-card-decision.js';
@@ -53,16 +57,22 @@ export function partsFromTurn(cards: readonly CardTag[], messages: readonly stri
   const byMessage = file ? turnLinesNow(file, reads) : reads;
   const at = messages.map((m) => wholeText(m) !== '').lastIndexOf(true);
   // threads_card_stream in force (cardStreamNow): a turn with an opening line is never filed whole.
-  const lastWhole = at >= 0 && !reads[at].tagged && !(cardStreamNow() && turnOpensCards(reads)) ? wholeText(messages[at]) : '';
+  const whole = at >= 0 && !(cardStreamNow() && turnOpensCards(reads));
+  const lastWhole = whole && !reads[at].tagged ? wholeText(messages[at]) : '';
+  // That message's words below its last line: no line's part, so the one line left with no words speaks for them (see the header).
+  const below = whole && reads[at].tagged ? wholeText(textAfterLastLine(messages[at])) : '';
   let wholeTaken = false;
-  const out = cards.map((c) => {
+  const turned = cards.map((c) => {
     if (!wordless(c) || c.merge) return c;
     // The turn's words for its thread, by the turn's one rule (lib/card-turn.ts joinTurnWords).
     const { words, total } = turnWordsOf(byMessage, c.thread, { max: REPLY_PART_MAX });
-    if (replyPartText(words)) return { ...c, part: words, ...(total !== undefined ? { turnTotal: total } : {}) };
-    if (!lastWhole) return c;
-    wholeTaken = true;
-    return { ...c, part: lastWhole };
+    return replyPartText(words) ? { ...c, part: words, ...(total !== undefined ? { turnTotal: total } : {}) } : c;
+  });
+  const left = new Set(turned.filter((c) => wordless(c) && !c.merge).map((c) => c.thread));
+  const out = turned.map((c) => {
+    if (!wordless(c) || c.merge) return c;
+    if (lastWhole) { wholeTaken = true; return { ...c, part: lastWhole }; }
+    return below && left.size === 1 ? { ...c, part: below } : c;
   });
   // A merge line takes no thread's words (its thread's state line does: lib/card-turn.ts withTurnParts), only a
   // message of words with no line at all that no other line took (review answer-once r1, A m2: never on two), which

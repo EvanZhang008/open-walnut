@@ -193,8 +193,9 @@ export interface ReplyTurn {
   after?: string;
   upTo: string;
   /**
-   * threads_card_stream, a turn that opened its threads' words: its text outside every pair
-   * (lib/card-turn.ts turnTextOutsidePairs), handed in memory from its end to its answered check
+   * A turn whose lines are its threads' words (one that opened them, threads_card_stream, or whose
+   * lines name threads with the reply as the card: turn-unpaired.ts unpairedOf): its text outside every
+   * part (lib/card-turn.ts turnTextOutsidePairs), handed in memory from its end to its answered check
    * (reply-card.ts turnEndedWith). Never stored.
    */
   unpaired?: string;

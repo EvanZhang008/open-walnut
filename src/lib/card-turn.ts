@@ -7,7 +7,7 @@
  * last one says which threads' words never got their line. A turn with no opening line reads each
  * message exactly as readCardTags alone does. Pure, shared with the web client.
  */
-import { readCardTags, type CardRead, type CardReadOptions, type CardTag } from './card-tag.js';
+import { cardSpans, readCardTags, type CardRead, type CardReadOptions, type CardTag } from './card-tag.js';
 import { emptyCarry, type PairCarry } from './card-pairs.js';
 
 /** Each message of a turn (oldest first) read with the pairs the ones before it left open. Pure. */
@@ -219,13 +219,32 @@ export function turnPairsRow(reads: readonly CardRead[]): { pairs?: string[]; in
 /**
  * The turn's text outside every thread's words (threads_card_stream; review round 3): a message read
  * by pairs gives what no pair holds, one read before the turn's first opening its whole text, card
- * lines left out; in order, a blank line between messages, '' for none. Words of a pair that is not
- * read (a thread opened again, a malformed opening) are inside a pair, never outside. The only text
- * of a turn that opened cards that can be the answer to a thread it never opened
- * (org/thread-answered-check.ts). Pure.
+ * lines left out; a message of plain lines (no opening: each line's part is the words above it), the
+ * words after its last line (2026-12-16 review of the misanswer fix); a message with no line, its whole
+ * text. In order, a blank line between messages, '' for none. Words of a pair that is not read (a
+ * thread opened again, a malformed opening) are inside a pair, never outside. The only text of a turn
+ * whose lines name threads that can be the answer to a thread no line names
+ * (org/thread-answered-check.ts). `texts`: the messages `reads` were read from, in order. Pure.
  */
-export function turnTextOutsidePairs(reads: readonly CardRead[]): string {
-  return reads.map((r) => (r.outside ?? r.text).trim()).filter(Boolean).join('\n\n');
+export function turnTextOutsidePairs(reads: readonly CardRead[], texts: ReadonlyArray<string | undefined>): string {
+  return reads.map((r, i) => (r.outside ?? (r.tagged ? textAfterLastLine(texts[i]) : r.text)).trim()).filter(Boolean).join('\n\n');
+}
+
+/** A message's words after its last card line (the tag rule's spans, card-tag.ts cardSpans): no line's part. All of it with no line. Pure. */
+export function textAfterLastLine(text: string | undefined): string {
+  const lines = (text ?? '').split('\n');
+  const last = cardSpans(lines).at(-1);
+  return last ? lines.slice(last.end + 1).join('\n') : (text ?? '');
+}
+
+/**
+ * Whether a message's lines name a thread (an opening line, a state or merge line, read or not): the
+ * one test of the whole-reply rule (org/thread-answer-rows.ts turnNamesThreads) and of the text the
+ * answered check may file (org/turn-unpaired.ts unpairedOf). A line that names no thread ("none") does
+ * not. Pure.
+ */
+export function readNamesThread(r: Pick<CardRead, 'cards' | 'opens' | 'unread'>): boolean {
+  return r.cards.length > 0 || !!r.opens?.length || r.unread.length > 0;
 }
 
 /**

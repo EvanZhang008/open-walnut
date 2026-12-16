@@ -580,8 +580,9 @@ function judgedOn(v: TurnVerdict, cands: readonly AnswerCandidate[]): void {
 }
 
 /**
- * The answer a thread the turn never opened takes from a turn that opened others' (threads_card_stream):
- * the turn's text outside every pair, as main's whole reply is kept (answerOfRow's fields: its words
+ * The answer a thread the turn never opened takes from a turn that opened others' (threads_card_stream),
+ * or whose lines named others (threads_reply_is_card: turn-unpaired.ts unpairedOf, the words after the
+ * last line): the turn's text outside every part, as main's whole reply is kept (answerOfRow's fields: its words
  * as the chat shows them, the reply's time, its tasks line), for one confirmed thread only. Pure.
  */
 function unpairedAnswer(row: AnswerRow, turn: ReplyTurn | undefined, yes: number): ThreadAnswer | null {
@@ -648,10 +649,10 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
   // Within what is left of the check's time: past it nothing is confirmed and nothing written.
   const left = deadline - Date.now();
   const sure = asked.length && left > 0 ? await within<Awaited<ReturnType<typeof confirmNamed>> | null>(confirmNamed(asked, prose, taskId), left, null) : null;
-  // threads_card_stream: a turn that opened its threads' words is never filed whole (thread-answer-rows.ts
-  // answerOfRow). A thread a line named is that line's (its pair's words), never a candidate here; one
+  // threads_card_stream, or the reply as the card with lines naming threads: such a turn is never filed whole
+  // (thread-answer-rows.ts answerOfRow). A thread a line named is that line's (its part's words), never a candidate here; one
   // no line names was judged above on the same reply as main judges it (review round 2, L3). A "no" is
-  // its verdict, as on main. A "yes" takes the turn's text outside every pair (ReplyTurn.unpaired), the
+  // its verdict, as on main. A "yes" takes the turn's text outside every part (ReplyTurn.unpaired), the
   // only text that can be its answer, filed as main files the reply; with none, or two threads said
   // "yes" to the same text (whose it is cannot be told), nothing is written and they get no verdict.
   const whole = answerOfRow(rows, at) ?? unpairedAnswer(row, turn, sure?.yes.length ?? 0);

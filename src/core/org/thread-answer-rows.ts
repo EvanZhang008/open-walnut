@@ -7,6 +7,7 @@
 import { hasWordsBeyondControl } from '../../lib/walnut-control-text.js';
 import { lastWordRow, spanEndsInAnswer } from '../../lib/turn-end-marker.js';
 import { readCardTags } from '../../lib/card-tag.js';
+import { readNamesThread } from '../../lib/card-turn.js';
 import { cardStreamNow } from './card-stream-switch.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { cardReadNow } from './card-read-now.js';
@@ -93,10 +94,14 @@ export function turnOpensCards(rows: readonly AnswerRow[], at: number): boolean 
  * (reply-part-answers.ts), and the reply is no one's whole answer. 2026-12-16, a lead's own threads:
  * his message on Y waited, the next reply held parts for X1 and X2 only, and the words of a reply row
  * were filed under his message on Y (plain lines, or opening lines while the stream read off). A line
- * that names no thread (`unnamed`: "none", a placeholder) is no thread's part. Pure but for the switch.
+ * that names no thread (`unnamed`: "none", a placeholder) is no thread's part (lib/card-turn.ts
+ * readNamesThread, the test turn-unpaired.ts unpairedOf shares). The words outside every part (after
+ * the last line) still answer: a line with no words of its own takes them (reply-card-earlier.ts), and
+ * the answered check may file them under a thread no line named, judged (thread-answered-check.ts).
+ * Pure but for the switch.
  */
 export function turnNamesThreads(rows: readonly AnswerRow[], at: number): boolean {
-  return replyIsCardNow() && turnLinesHold(rows, at, (r) => r.cards.length > 0 || !!r.opens?.length || r.unread.length > 0);
+  return replyIsCardNow() && turnLinesHold(rows, at, readNamesThread);
 }
 
 /**

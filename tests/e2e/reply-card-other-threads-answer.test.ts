@@ -30,14 +30,18 @@ import { settleStatusQuestion } from '../../src/core/sessions/status-question.js
 import { cardStreamNow } from '../../src/core/org/card-stream-switch.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { resolveThreadAnswers } from '../../src/core/org/thread-answers.js'
+import { checkTurnVerdict, setAnsweredJudgeOverride } from '../../src/core/org/thread-answered-check.js'
+import { replyTurnOf } from '../../src/core/org/reply-card.js'
+import { unpairedOf } from '../../src/core/org/turn-unpaired.js'
+import { getTask } from '../../src/core/task-manager.js'
 
 const SID = '77777777-6666-4777-8888-eeeeeeeeeeee'
 chat.sid = SID
 
-async function setFlags(stream: boolean): Promise<void> {
+async function setFlags(stream: boolean, extra: Record<string, boolean> = {}): Promise<void> {
   const experimental = {
     reply_thread_line: true, reply_turn_threads: true, threads_reply_tag: true, threads_kept_by_walnut: true, threads_one_matter: true,
-    threads_reply_is_card: true, threads_card_stream: stream, threads_reminder: true,
+    threads_reply_is_card: true, threads_card_stream: stream, threads_reminder: true, ...extra,
   }
   const put = await fetch(`${chat.base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental }) })
   expect(put.status).toBe(200)
@@ -150,5 +154,65 @@ describe('his message on Y gets no answer from a reply whose parts name only X1 
     expect(stored, `M on Y: ${JSON.stringify(stored)}`).toBeUndefined()
     // X1 and X2 keep their own words.
     expect((await answerOn(x1, `which seeds go in the order this spring, ${k}?`))?.text).toBeDefined()
+  }, 120_000)
+})
+
+// Review of the fix: text outside every part (after the last line) may still answer M; a part of another thread never does.
+describe('the words after the last line, outside every part', () => {
+  /** A thread's plain line alone (no words above it): the reply as the card. */
+  const line = (thread: string, state: string, latest: string) => `<walnut-card thread="${thread}" state="${state}" latest="${latest}"/>`
+
+  it.each([{ stream: true }, { stream: false }])('stream $stream: Y\'s line first, the answer below it: M on Y is answered with those words', async ({ stream }) => {
+    await setFlags(stream)
+    const k = `below-${stream ? 'on' : 'off'}`
+    const y = await hisMessage(`when does the compost get turned, ${k}?`)
+    await replies([part(y, 'Every second week in summer.', 'Every second week')])
+    await nextTurn(`${k} a`)
+    const mWords = `and does the compost need water in a dry spell, ${k}?`
+    expect(await hisMessage(mWords, y)).toBe(y)
+    const below = `Yes, once a week, ${k}.`
+    await replies([`${line(y, 'answered', 'Once a week')}\n\n${below}`])
+    await nextTurn(`${k} b`)
+    await resolveThreadAnswers(chat.leadId)
+    // The turn's end files its parts in its own write queue, after the end returns: waited for.
+    await vi.waitFor(async () => { expect((await answerOn(y, mWords))?.text).toBe(below) }, { timeout: 15_000 })
+    expect(await answerOn(y, mWords)).toMatchObject({ part: true })
+  }, 120_000)
+
+  it.each([{ stream: true }, { stream: false }])('stream $stream: Y\'s progress and line, then M\'s answer below the last line: M is answered with those words only, judged', async ({ stream }) => {
+    await setFlags(stream, { threads_each_question: true })
+    const k = `after-${stream ? 'on' : 'off'}`
+    const y = await hisMessage(`when does the compost get turned, ${k}?`)
+    await replies([part(y, 'Every second week in summer.', 'Every second week')])
+    await nextTurn(`${k} a`)
+    // M on a thread of its own, which no line of the reply names.
+    const mWords = `and does the rain barrel need a lid, ${k}?`
+    // Where this turn starts, as its end hands it on (the end before it); the read mark moves to M itself at this end.
+    const after = new Date(Date.now() - 1).toISOString()
+    const z = await hisMessage(mWords)
+    expect(z).not.toBe(y)
+    const progress = `The compost is turned halfway, ${k}.`
+    const below = `Yes, a lid keeps the mosquitoes out, ${k}.`
+    const reply = `${progress}\n${line(y, 'working', 'Turning')}\n\n${below}`
+    await replies([reply])
+    const endedMs = Date.now()
+    // The chat's read and the part filing file nothing whole under M.
+    await resolveThreadAnswers(chat.leadId)
+    expect(await answerOn(z, mWords)).toBeUndefined()
+    // The answered check, which this chat never reaches on its own (no status answer is stored), run on this
+    // very turn as its end hands it on (reply-card.ts turnEndedWith), with a judge that says yes to anything.
+    setAnsweredJudgeOverride(async () => 'ANSWERED: 1', async () => `"${progress}" => YES`)
+    try {
+      const turn = { ...replyTurnOf(SID, await getTask(chat.leadId), endedMs), after, unpaired: unpairedOf({ reply }) }
+      const v = await checkTurnVerdict(chat.leadId, SID, endedMs, endedMs, Promise.resolve(turn))
+      expect(v.marked).toBe(1)
+    } finally {
+      setAnsweredJudgeOverride(null)
+    }
+    const stored = await answerOn(z, mWords)
+    expect(stored, `M: ${JSON.stringify(stored)}`).toMatchObject({ text: below, judged: true })
+    await nextTurn(`${k} b`)
+    await resolveThreadAnswers(chat.leadId)
+    expect((await answerOn(z, mWords))?.text).toBe(below)
   }, 120_000)
 })

@@ -158,10 +158,11 @@ describe('faults: one clear behaviour each, told once, his card never guessed', 
   // thread. The later message's opening starts the thread over: its pair is the card, nothing is told
   // (tests/e2e/reply-card-stream.test.ts shows the card through the server).
   it('the same thread opened in two messages of one turn: the later pair is the card, no fault', () => {
-    const turn = readCardTurn([reply(cardOpenLine(A), 'Checking now.', end(A, 'working')), reply(cardOpenLine(A), 'The fence is up.', end(A))], { reply: true })
+    const texts = [reply(cardOpenLine(A), 'Checking now.', end(A, 'working')), reply(cardOpenLine(A), 'The fence is up.', end(A))]
+    const turn = readCardTurn(texts, { reply: true })
     expect(turn.map((r) => r.cards.map((c) => [c.thread, c.state, c.part]))).toEqual([[[A, 'working', 'Checking now.']], [[A, 'answered', 'The fence is up.']]])
     expect(turn.flatMap((r) => r.faults ?? [])).toEqual([])
-    expect(turnTextOutsidePairs(turn)).toBe('')
+    expect(turnTextOutsidePairs(turn, texts)).toBe('')
     // The interim message with no end line: the later pair takes the thread whole, no fault.
     const open = readCardTurn([reply(cardOpenLine(A), 'Checking now.'), reply(cardOpenLine(A), 'The fence is up.', end(A))], { reply: true })
     expect(open.map((r) => r.cards.map((c) => [c.thread, c.part]))).toEqual([[], [[A, 'The fence is up.']]])
@@ -195,7 +196,7 @@ describe('faults: one clear behaviour each, told once, his card never guessed', 
     const turn = readCardTurn(msgs, { reply: true })
     expect(turn[1].cards.map((c) => [c.thread, c.state, c.part])).toEqual([[A, 'answered', 'Checked the gauge.\nThe fence is up.']])
     expect(turn.flatMap((r) => r.faults ?? [])).toEqual([])
-    expect(turnTextOutsidePairs(turn)).toBe('')
+    expect(turnTextOutsidePairs(turn, msgs)).toBe('')
     const { partsFromTurn } = await import('../../src/core/org/reply-card-earlier.js')
     expect(partsFromTurn([{ thread: A, state: 'answered' }], msgs)[0].part).toBe('Checked the gauge.\nThe fence is up.')
     // The words after the previous tag only: a closed pair of another thread before them keeps its own.
@@ -435,7 +436,7 @@ describe('a line of a thread the turn never opened', () => {
 // answer a thread it never opened (org/thread-answered-check.ts unpairedAnswer).
 describe('the turn\'s text outside every pair', () => {
   const j = (...l: string[]) => l.join('\n')
-  const outside = (msgs: string[]) => turnTextOutsidePairs(readCardTurn(msgs, { reply: true }))
+  const outside = (msgs: string[]) => turnTextOutsidePairs(readCardTurn(msgs, { reply: true }), msgs)
 
   it('before, between and after the pairs, in order; never a pair\'s words or a line', () => {
     expect(outside([j('First the gate.', cardOpenLine(A), 'Words for A.', cardTagLine(A), 'Between them.', cardOpenLine(B), 'Words for B.', cardTagLine(B), 'Last of all.')]))
@@ -454,5 +455,12 @@ describe('the turn\'s text outside every pair', () => {
 
   it('none outside: empty', () => {
     expect(outside([j(cardOpenLine(A), 'Words for A.', cardTagLine(A))])).toBe('')
+  })
+
+  // 2026-12-16 review of the misanswer fix: plain lines (no opening) part the words above each line.
+  it('plain lines: only the words after the last line, never a part above a line', () => {
+    expect(outside([j('Words for A.', cardTagLine(A, 'working'), '', 'After it.')])).toBe('After it.')
+    expect(outside([j(cardTagLine(A), 'Yes, once a week.')])).toBe('Yes, once a week.')
+    expect(outside([j('Words for A.', cardTagLine(A), 'Words for B.', cardTagLine(B))])).toBe('')
   })
 })

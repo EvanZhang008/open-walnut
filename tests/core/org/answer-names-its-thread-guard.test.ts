@@ -2,13 +2,16 @@
  * A card part's words go only to the thread it names (2026-12-16, a lead's own threads, shape only:
  * his message M on thread Y waited; the next reply held two parts, for X1 and X2, none for Y; the words
  * of a reply row were stored as M's answer on Y). M gets an answer only from a part that names Y (or a
- * merge line into Y), never from a part naming another thread; a reply with no part for Y leaves M
- * unanswered, and the reminder asks for its line.
+ * merge line into Y), never from a part naming another thread. Text outside every part (after the last
+ * line) may still answer M (review of the fix): Y's line with no words of its own takes it (the line
+ * first, the answer below), and on a thread no line names the answered check may file it, judged. A
+ * reply whose words all sit in other threads' parts leaves M unanswered, and the reminder asks for its line.
  *
  * Every door that files an answer under his message is listed here with the case that holds it to the
- * rule; a new module that writes answers fails the ratchet until it is listed with its case. The whole
- * turn end (the chat's read, the part filing, the answered check with a judge that says yes to
- * everything) runs in tests/e2e/reply-card-other-threads-answer.test.ts. Invented garden data.
+ * rule; a new module that writes answers fails the ratchet until it is listed with its case. The turn
+ * end's chat read and part filing run in tests/e2e/reply-card-other-threads-answer.test.ts; the answered
+ * check never runs there (no status answer is stored), so its door is held by answerOfRow's cases and
+ * the unpairedOf case below, and run whole by tests/core/org/thread-answered-verdict.test.ts. Invented garden data.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -23,6 +26,9 @@ import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { setCardStream } from '../../../src/core/org/card-stream-switch.js'
+import { partsFromTurn } from '../../../src/core/org/reply-card-earlier.js'
+import { unpairedOf } from '../../../src/core/org/turn-unpaired.js'
+import { cardReadNow } from '../../../src/core/org/card-read-now.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const at = (min: number) => new Date(Date.UTC(2026, 11, 16, 0, min)).toISOString()
@@ -80,6 +86,61 @@ describe('the part door (reply-part-answers.ts): each part only on its own threa
   })
 })
 
+describe('text outside every part (review of the fix): it may still answer M, never a part of another thread', () => {
+  const BELOW = 'Yes, once a week.'
+  /** The turn's end: the lines of the reply, each with no words of its own given the turn's (reply-card-earlier.ts), filed as parts. */
+  const filed = (f: ThreadsFile, reply: string) => {
+    const cards = partsFromTurn(readCardTags(reply, cardReadNow(true)).cards, [reply], f)
+    return setAnswers(f, byMessage(partAnswers(f, cards, SAW, TURN, TURN.upTo))).file
+  }
+  for (const stream of [true, false]) {
+    it(`stream ${stream ? 'on' : 'off'}: Y's line first, the answer below it: M on Y is answered with those words`, () => {
+      switches(true, stream)
+      const { f, y, m } = threeThreads()
+      expect(mOf(filed(f, j(cardTagLine(y, 'answered'), '', BELOW)), y, m).answer).toMatchObject({ text: BELOW, part: true })
+    })
+  }
+
+  it('Y\'s line first, then X1\'s part, then words below the last line: Y takes only those, never X1\'s', () => {
+    const { f, x1, y, m } = threeThreads()
+    const next = filed(f, j(cardTagLine(y, 'answered'), plain(x1, X1_WORDS), BELOW))
+    expect(mOf(next, y, m).answer?.text).toBe(BELOW)
+  })
+
+  it('two lines with no words of their own: whose the words below are cannot be told, so neither takes them', () => {
+    const { f, x2, y, m } = threeThreads()
+    const next = filed(f, j(cardTagLine(x2, 'answered'), cardTagLine(y, 'answered'), BELOW))
+    expect(mOf(next, y, m).answer).toBeUndefined()
+  })
+
+  it('no words below the last line: M stays unanswered, as for X1 and X2 alone', () => {
+    const { f, x1, y, m } = threeThreads()
+    // Y's line first (a line stacked right under X1's part would share it: card-tag.ts partsOf).
+    expect(mOf(filed(f, j(cardTagLine(y, 'answered'), plain(x1, X1_WORDS))), y, m).answer).toBeUndefined()
+  })
+
+  // Item 2: the answered check's text (ReplyTurn.unpaired) on a reply of end lines only, the switch rule turnNamesThreads uses.
+  for (const stream of [true, false]) {
+    it(`stream ${stream ? 'on' : 'off'}: Y's progress and line, then M's answer below: the check may file the words below only`, () => {
+      switches(true, stream)
+      const reply = j('The compost is turning, halfway through.', cardTagLine('th-cccccccccccc', 'working'), '', BELOW)
+      expect(unpairedOf({ reply })).toBe(BELOW)
+      expect(unpairedOf({ reply, replies: [j(X1_WORDS, cardTagLine('th-aaaaaaaaaaaa')), reply] })).toBe(BELOW)
+      // Every word inside a part: nothing the check may file; no line at all: read whole as before (undefined).
+      expect(unpairedOf({ reply: j(plain('th-aaaaaaaaaaaa', X1_WORDS), plain('th-bbbbbbbbbbbb', X2_WORDS)) })).toBe('')
+      expect(unpairedOf({ reply: BELOW })).toBeUndefined()
+      // The chat's read files none of it whole.
+      const r = [row('user', M, 23), row('assistant', reply, 37)]
+      expect(answerOfRow(r, 1)).toBeNull()
+    })
+  }
+
+  it('switch off: no text outside is read, as before', () => {
+    switches(false)
+    expect(unpairedOf({ reply: j(cardTagLine('th-cccccccccccc', 'working'), BELOW) })).toBeUndefined()
+  })
+})
+
 /** A transcript row as a rich read gives it: an assistant row's hidden lines apart. */
 function row(role: string, text: string, min: number): AnswerRow {
   const h = role === 'assistant' ? splitInternalLines(text) : { text }
@@ -124,7 +185,7 @@ const DOORS: Record<string, string> = {
   'src/core/org/threads-model.ts': 'updateThread: a summary answers only the thread written (case above)',
   'src/core/org/reply-part-answers.ts': 'the part door (cases above)',
   'src/core/org/thread-answers.ts': 'the chat\'s read, through answerOfRow (cases above)',
-  'src/core/org/thread-answered-check.ts': 'the answered check, through answerOfRow (cases above; the e2e runs it with a judge that says yes)',
+  'src/core/org/thread-answered-check.ts': 'the answered check, through answerOfRow and the text outside every part (unpairedOf case above; run whole with a judge in thread-answered-verdict.test.ts)',
   'src/core/org/thread-handed-settle.ts': 'a hand-off\'s result fills holding words on the same thread, never words of another thread',
 }
 

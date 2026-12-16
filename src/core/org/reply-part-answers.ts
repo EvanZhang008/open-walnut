@@ -10,8 +10,12 @@
  * in threads-model.ts setAnswers keeps the part (a part takes the place of a whole reply filed
  * first; nothing that is not a part takes the place of a part). So a reply that spoke for two
  * threads never sits under both: each holds its own words, and no part is "one reply to this and
- * another thread". A message no line spoke for, a line with no words (the status path) and the
- * switch off: filed as before.
+ * another thread". A part that names another thread is never his message's answer: a reply whose lines
+ * name threads is no one's whole answer (thread-answer-rows.ts answerOfRow), and only its text outside
+ * every part (after the last line) may still answer him: on his thread's line when that line has no
+ * words of its own (reply-card-earlier.ts), or, on a thread no line names, through the answered check,
+ * judged (thread-answered-check.ts). A line with no words (the status path) and the switch off: filed
+ * as before.
  *
  * A line that holds the work (working, waiting) gives a holding part (ThreadAnswer.interim), and in the
  * turn that handed his request on the hand-off's row, with `handedTo` (thread-handed-on.ts handedThisTurn), as

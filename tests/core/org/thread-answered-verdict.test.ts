@@ -23,6 +23,8 @@ import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { setCardStream } from '../../../src/core/org/card-stream-switch.js'
 import { noteLinesSpoken } from '../../../src/core/org/lines-spoken.js'
+import { unpairedOf } from '../../../src/core/org/turn-unpaired.js'
+import { splitInternalLines } from '../../../src/lib/internal-lines.js'
 
 const NODE = 'mill-verdict-node'
 const state: { file: ThreadsFile; rows: AnswerRow[]; quotedOn: boolean } = { file: emptyThreads(NODE), rows: [], quotedOn: true }
@@ -431,6 +433,45 @@ describe('with the card stream in force too: a turn that opens cards still judge
     state.rows = [{ role: 'assistant', text: '<walnut-turn status="agent-ack"/>', timestamp: new Date().toISOString() }]
     setAnsweredJudgeOverride(async () => { throw new Error('never asked') })
     expect((await checkTurn()).read).toEqual([])
+  })
+})
+
+// 2026-12-16 review of the misanswer fix: with the reply as the card and plain end lines (no opening), a
+// reply whose line names another thread is no one's whole answer, and the words after its last line are
+// the only text the check may file under a thread no line names (turn-unpaired.ts unpairedOf, by the rule
+// thread-answer-rows.ts turnNamesThreads uses), on a confirmed "yes" only.
+describe('the reply as the card, end lines only: the words after the last line are the only text the check may file', () => {
+  const REQUEST = 'Please grease the mill wheel axle before the Sunday opening.'
+  const PROGRESS = 'The pond pump is half cleaned out.'
+  const REPLIED = `${PROGRESS}\n${cardTagLine('th-0123456789ab', 'working')}\n\n${REPLY}`
+  const switchesOn = (on: boolean) => { setReplyIsCard(on); setOneMatter(on); setCardStream(false) }
+  beforeEach(() => {
+    state.file = emptyThreads(NODE)
+    switchesOn(true)
+    const r = splitInternalLines(REPLIED)
+    state.rows = [{ role: 'assistant', text: r.text, timestamp: new Date().toISOString(), ...(r.hidden ? { hidden: r.hidden } : {}) }]
+  })
+  afterEach(() => switchesOn(false))
+  // The turn as its end hands it on (reply-card.ts turnEndedWith): its text outside every part read by the real reader.
+  const endedTurn = () => checkTurnVerdict(NODE, SID, Date.now(), Date.now(), Promise.resolve({ ...replyTurnOf(SID, {}, Date.now()), unpaired: unpairedOf({ reply: REPLIED }) }))
+  const answerOf = (q: { thread: string; message: string }) => state.file.threads.find((t) => t.id === q.thread)!.messages.find((m) => m.id === q.message)!.answer
+
+  it('a "yes": the words below the last line are his answer, judged, never the other thread\'s part', async () => {
+    const q = quotedOn(REQUEST)
+    setAnsweredJudgeOverride(async () => 'ANSWERED: 1', async () => '"opens at ten on Sundays" => YES')
+    const v = await endedTurn()
+    expect(v.marked).toBe(1)
+    expect(answerOf(q)).toMatchObject({ text: REPLY, judged: true })
+    expect(answerOf(q)?.text).not.toContain(PROGRESS)
+  })
+
+  it('a "no": its verdict, nothing filed', async () => {
+    const q = quotedOn(REQUEST)
+    setAnsweredJudgeOverride(async () => 'NONE')
+    const v = await endedTurn()
+    expect(v.messages).toEqual([q.message])
+    expect(answerOf(q)?.judged).toBeUndefined()
+    expect(answerOf(q)?.text).not.toContain(PROGRESS)
   })
 })
 
