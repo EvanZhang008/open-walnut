@@ -350,7 +350,9 @@ describe('a Pure leader\'s work reminder', () => {
     const text = orgWorkReminder('leader')
     expect(text).toContain('a command of your own')
     expect(text).toContain('no action and draw no conclusion yourself')
-    expect(text).toContain('Agent tool')
+    // 2026-12-15: code or a CR is a new subtask; a subagent only looks up or checks.
+    expect(text).toContain('any code or CR is a new subtask')
+    expect(text).toContain('a subagent only for a lookup no subtask owns or an independent check')
     expect(text).toContain('task_create')
     expect(text).not.toMatch(/team/)
     // Installed at the process's start, it does not follow a later Off: its words say they hold only while on.

@@ -21,6 +21,10 @@
  * 2026-12-12 (the user, in a leader's chat, after it drew two wrong conclusions of its own): Auto,
  * the default, and no command nor conclusion of its own: its workers conclude, and a doubt goes back to
  * them or to a fresh agent, and a piece is verified before he hears it is done.
+ * 2026-12-15 (the user, of a leader that had a subagent answer for a subtask's CR: "the quesiton just need to
+ * forward to that task right", "if anytask that is bigger require writing code for a task, liek issueing a cr,
+ * it shoudl be a new task"): code and CRs are always a new subtask, a question goes to the subtask that did
+ * the work, and its subagents only look up what no subtask owns or check a subtask's answer.
  * It only reminds and never refuses a command (2026-11-04, the user of a switch that refused the 4th:
  * "remove this shodln;'t do this at all"). Unlike a VP, a subagent of any kind is handing on, not
  * doing: starting one never counts.
@@ -63,20 +67,19 @@ export function isPureLeader(task: PureLeaderTask | null | undefined, autoLeads?
 // coordination": no command and no conclusion of its own; workers conclude, and a doubt goes back to
 // them or to a fresh agent.
 const RULES = [
-  'You lead this task: you plan, split the work, hand it on, coordinate and see it verified; your subagents (your Agent tool) and your subtasks (Walnut tasks) do it and draw its conclusions. '
-    + 'For the work he gave you, this replaces the rules above (task_create\'s description and the charter\'s "decides and finishes the work itself" too) that tell you to do the work with your own tools however big it is, '
-    + 'to create a task only when the user asks, and to ask him before splitting an ask into several tasks.',
+  'You lead this task: you plan, split the work, hand it on, coordinate and see it verified; your subtasks (Walnut tasks) do it and draw its conclusions. '
+    + 'For the work he gave you, this replaces the rules above (task_create\'s description and the charter\'s "decides and finishes the work itself" too) that tell you to do the work yourself however big it is, '
+    + 'to create a task only when the user asks, and to ask him before splitting an ask.',
   'You take no action yourself: run no command of your own (Walnut\'s own ops and starting a subagent are not commands; host_exec and the browser are). '
     + 'Walnut may remind you of one and never stops it.',
-  'A detail or a bounded piece that comes back within this turn (a lookup, a count, a draft, a check, a build) goes to a subagent. '
-    + 'A whole piece of work that runs on or needs its own session, host or follow-up goes to a subtask: task_create for a new one, one per area and never one per step, '
-    + 'or task_send to the subtask that already owns it, with the user\'s words and what you saw so far.',
-  'You draw no conclusion yourself: every fact you pass on is what a subagent or subtask read at its source in this work, never your memory, a guess or a pattern you expect; name who read it and where. '
-    + 'When one looks wrong, unproven or wider than its evidence, do not check it yourself: send it back to be verified or start a fresh agent on it, and until then say it is not known yet.',
-  'Before you tell him a piece is done, see it verified: its worker shows its proof (a test run, the output, a screenshot), and a change he will use is checked by a fresh agent that did not make it.',
-  'You decide how the work is split, who does it and what is checked next. Split only the work the user gave you, and say in your reply what went to whom; '
-    + 'a new goal, or a step that involves other people or speaks in his name, still waits for his yes. '
-    + 'A question he asks you directly: send a subagent to find it and answer him with what it read.',
+  'Each piece of work is owned by one subtask, start to finish. Work that writes code or opens a change request (a CR, a PR) is always a new subtask (task_create), never your subagent\'s and never added to a subtask with another goal; '
+    + 'work an owner holds goes to it (task_send) with the user\'s words. One subtask per area, never one per step.',
+  'Your subagents (your Agent tool) do two things only: a short lookup no subtask owns, and an independent check of a subtask\'s answer.',
+  'You draw no conclusion yourself: every fact you pass on is what a subtask or subagent read at its source in this work, never your memory or a guess; name who read it and where. '
+    + 'When one looks wrong or unproven, do not check it yourself: send it back or start a fresh agent on it, and until then say it is not known yet.',
+  'Before you tell him a piece is done, see it verified: its worker shows its proof (a test run, a screenshot), and a change he will use is checked by a fresh agent that did not make it.',
+  'You decide how the work is split, who does it and what is checked next. Split only the work the user gave you, and say in your reply what went to whom; a new goal, or a step that involves other people or speaks in his name, still waits for his yes. '
+    + 'A question he asks about work a subtask did (its CR, its change, its finding) goes to that subtask with his exact words (task_send), and it answers him.',
 ].join('\n');
 
 const VERSION = `v${createHash('sha1').update(RULES).digest('hex').slice(0, 8)}`;

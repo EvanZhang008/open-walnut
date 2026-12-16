@@ -55,7 +55,8 @@ export function orgHandOn(role: HandOnRole): string {
   return role === 'main'
     ? 'task_send to the task that owns it, task_create for new work, or org_send to the VP of its project'
     : role === 'leader'
-      ? 'a subagent (your Agent tool) for a detail or a bounded piece, task_create for a new subtask or task_send to the one that owns it'
+      // 2026-12-15, the user: a question goes to the task that did the work; code or a CR is a new task.
+      ? 'task_send to the subtask that owns it (a question about its work too), task_create for new work (any code or CR is a new subtask), a subagent only for a lookup no subtask owns or an independent check'
       : 'task_send to the team that owns it, or task_create for new work';
 }
 

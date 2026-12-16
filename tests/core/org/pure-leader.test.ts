@@ -138,6 +138,12 @@ describe('the prompt block', () => {
     expect(prompt).toContain('You take no action yourself: run no command of your own')
     expect(prompt).toContain('You draw no conclusion yourself')
     expect(prompt).toContain('start a fresh agent on it')
+    // 2026-12-15, the user: "if anytask that is bigger require writing code for a task, liek issueing a cr, it shoudl be a new task";
+    // "the quesiton just need to forward to that task right, why u have tos tart a new subagwent".
+    expect(prompt).toContain('Work that writes code or opens a change request (a CR, a PR) is always a new subtask (task_create), never your subagent\'s')
+    expect(prompt).toContain('Your subagents (your Agent tool) do two things only: a short lookup no subtask owns, and an independent check of a subtask\'s answer.')
+    expect(prompt).toContain('A question he asks about work a subtask did (its CR, its change, its finding) goes to that subtask with his exact words (task_send)')
+    expect(prompt).not.toContain('a check, a build) goes to a subagent')
     expect(prompt).toContain('Before you tell him a piece is done, see it verified')
     expect(prompt).not.toContain('reminds you at your first')
     expect(defaultInstructions({ ...LEADER, pure_leader: undefined } as never)).not.toContain(HEAD)
@@ -185,7 +191,9 @@ describe('the hand-on hint', () => {
     expect(orgHandOnHint('leader')).toContain('you lead this task')
     expect(orgHandOnHint('leader')).toContain('no command and no conclusion of your own')
     expect(orgHandOnHint('leader')).not.toContain('at most')
-    expect(orgHandOnHint('leader')).toContain('Agent tool')
+    // 2026-12-15, the user: a question goes to the task that did the work; code or a CR is a new task.
+    expect(orgHandOnHint('leader')).toContain('task_send to the subtask that owns it (a question about its work too)')
+    expect(orgHandOnHint('leader')).toContain('any code or CR is a new subtask')
     // A saved audience from before the switch (Main's and the leads' only) still reaches it.
     const saved = effectiveHints({ session: { hints: { 'hand-on': { audience: { roles: ['main', 'lead'] } } } } } as never).find((h) => h.kind === 'hand-on')!
     expect(hintApplies(saved, target)).toBe(true)
