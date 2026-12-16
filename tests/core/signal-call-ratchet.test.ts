@@ -106,8 +106,11 @@ const RAW_SIGNAL_BUDGET: Record<string, number> = {
   'src/providers/host-exec-matcher.ts': 1,         // the wait_for matcher ends its own process once the daemon that started it is gone
   'src/providers/daemon-boot-proof.ts': 1,         // the trial daemon it spawned detached, its group only while that leader lives
   'src/providers/host-fix-core.ts': 3,             // its own fix-script child (a process.kill wrapper + its two calls)
-  'src/providers/spawn-pool.ts': 3,                // a child its own Worker spawned, once that Worker died: kill() and killGroup() of a lost child and giveUp's SIGTERM of one
-                                                   // still running (pid > 1; nothing else reaps it, so it stays this process's zombie and its pid cannot be reused)
+  'src/providers/spawn-pool.ts': 4,                // a child its own Worker spawned: kill() and killGroup() of a lost child (its Worker died) and endTarget's
+                                                   // SIGTERM of one still running when the pool gives it up (pid > 1), and its SIGKILL after the grace only after
+                                                   // the Worker died (nothing else reaps it, so it stays this process's zombie and its pid cannot be reused)
+  'src/providers/daemon-child-spawn.ts': 1,        // a detached child its spawn pool started (the pid the pool told), signalled by its caller's kill() or
+                                                   // killGroup() only until its end is known; never a pid <= 1
   'src/providers/local-daemon.ts': 1,              // an ISOLATED daemon it manages (refuses the production dir)
   'src/providers/trigger-check-core.ts': 1,        // its own check-script child's group
   'src/providers/vscode-server-core.ts': 2,        // the editor server it launched

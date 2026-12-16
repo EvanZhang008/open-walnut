@@ -292,7 +292,7 @@ function detachedStart(pool: OffLoopPool, command: string, args: string[], opts:
     if (over || started) return 'answered'
     return w ? w() : 'starting'
   }
-  ee.kill = ((signal: NodeJS.Signals | number = 'SIGTERM') => signalIt(signal, false)) as cp.ChildProcess['kill']
+  ee.kill = ((signal: NodeJS.Signals | number = 'SIGTERM') => signalIt(signal, false)) as typeof ee.kill
   ee.killGroup = (signal: NodeJS.Signals = 'SIGTERM') => signalIt(signal, true)
   ee.ref = () => ee
   ee.unref = () => ee

@@ -58,10 +58,14 @@ describe('a trigger tick starts checks within its budget', () => {
 
   it('the clock\'s tick starts its checks only through startDueChecks', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../../src/providers/daemon-trigger-runs.ts'), 'utf8')
-    const at = src.indexOf('function tickTriggers(')
-    const body = src.slice(at, src.indexOf('\n  }\n', at))
-    expect(body).toMatch(/startDueChecks\(armedTriggers\.values\(\)/)
+    const bodyOf = (name: string) => { const at = src.indexOf(`function ${name}(`); expect(at, name).toBeGreaterThan(-1); return src.slice(at, src.indexOf('\n  }\n', at)) }
+    // The tick starts them through startDue (also what a check that is over refills with).
+    const tick = bodyOf('tickTriggers')
+    expect(tick).toMatch(/startDue\(now, tick\)/)
+    const startDue = bodyOf('startDue')
+    expect(startDue).toMatch(/startDueChecks\(armedTriggers\.values\(\)/)
     // A loop over the armed triggers that starts runs itself would hold the loop for every due one again.
-    expect(body.replace(/startDueChecks\([\s\S]*?\n    \}[^\n]*\)\n/, '')).not.toMatch(/runTrigger\(/)
+    expect(tick).not.toMatch(/runTrigger\(/)
+    expect(`${startDue}\n`.replace(/startDueChecks\([\s\S]*?\n    \}[^\n]*\)\n/, '')).not.toMatch(/runTrigger\(/)
   })
 })

@@ -37,10 +37,13 @@ describe('a slow trigger tick names its step', () => {
 
   it('the tick times every step and logs the report', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../../src/providers/daemon-trigger-runs.ts'), 'utf8')
-    const at = src.indexOf('function tickTriggers(')
-    const body = src.slice(at, src.indexOf('\n  }\n', at))
-    for (const step of ['startDueChecks(', 'deliverUnclaimedFires(now)', 'replayPendingFires(now)', 'settleChecks(entry)']) expect(body).toContain(step)
-    expect(body).toMatch(/noteStart\(tick, entry\.def\.id, performance\.now\(\) - s\)/)
+    const bodyOf = (name: string) => { const at = src.indexOf(`function ${name}(`); expect(at, name).toBeGreaterThan(-1); return src.slice(at, src.indexOf('\n  }\n', at)) }
+    const body = bodyOf('tickTriggers')
+    // Its checks start through startDue (also what a check that is over refills with), timed per start there.
+    for (const step of ['startDue(now, tick)', 'deliverUnclaimedFires(now)', 'replayPendingFires(now)', 'settleChecks(entry)']) expect(body).toContain(step)
+    const startDue = bodyOf('startDue')
+    expect(startDue).toContain('startDueChecks(')
+    expect(startDue).toMatch(/noteStart\(tick, entry\.def\.id, performance\.now\(\) - s\)/)
     expect(body).toMatch(/tick\.persists\+\+/)
     expect(body).toMatch(/if \(slow\) logMsg\('warn', 'trigger tick slow', slow\)/)
   })
