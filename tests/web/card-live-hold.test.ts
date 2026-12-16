@@ -26,6 +26,7 @@ vi.mock('@/api/org-threads', () => ({
   fetchOrgThreads: () => { api.calls++; return new Promise((resolve, reject) => { api.pending.push({ resolve, reject }) }) },
   patchOrgThread: async () => null,
   splitOrgThread: async () => undefined,
+  forgetHeldThreads: () => undefined,
 }))
 vi.mock('@/hooks/useWebSocket', () => ({ useEvent: () => {} }))
 vi.mock('@/contexts/TasksContext', () => ({ useTaskStoreActions: () => null }))

@@ -4,7 +4,7 @@
  */
 import './reads-nothing-switch';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
-import { fetchOrgThreads, patchOrgThread, splitOrgThread, type OrgThread, type OrgThreadPatch } from '@/api/org-threads';
+import { fetchOrgThreads, forgetHeldThreads, patchOrgThread, splitOrgThread, type OrgThread, type OrgThreadPatch } from '@/api/org-threads';
 import { useEvent } from '@/hooks/useWebSocket';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useTaskStoreActions } from '@/contexts/TasksContext';
@@ -75,6 +75,10 @@ interface NodeThreads {
   leftTimers: Map<string, ReturnType<typeof setTimeout>>;
   /** When the read drawn now left the page, and the one on its way, on the page clock (page-clock.ts; null none): live words wait for one sent after they came (card-live-hold.ts). */
   readSeen: number | null; flightSeen: number | null;
+  /** The last answer judged the same JSON as `read` while `read` was this very list: the same
+   *  answer object again (an unchanged poll hands back the one it holds, api/org-threads.ts) is not
+   *  compared again, two stringifies of a list that can be megabytes. */
+  sameRead?: { answer: OrgThread[]; read: OrgThread[] | null };
 }
 /** How long after a write's answer the server's derived status for an EARLIER write may still land. */
 const SETTLE_MS = 3_000;
@@ -258,13 +262,18 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
     // list: no surface of the node draws again (2026-12-11, his data: 23 nodes read on one reconnect).
     // Not a snooze's end: the lists regroup by the clock and the next snooze's timer is set only
     // when the list object is new (the snooze effect below), whatever the server's answer.
-    if (!dropped && !node.failed && !whys.has('snooze-ended') && sameJson(node.read, read)) {
+    const judged = node.sameRead?.answer === read && node.sameRead.read === node.read;
+    if (!dropped && !node.failed && !whys.has('snooze-ended') && (judged || sameJson(node.read, read))) {
+      node.sameRead = { answer: read, read: node.read };
       // Its start is still stamped: live words held for a read begun after them (card-live-hold.ts) are
       // released by this one too. Only the readers of that stamp draw; the lists keep `drawn`.
       if (node.readSeen !== startedAt) { node.readSeen = startedAt; for (const fn of [...listeners]) fn(); }
       return true;
     }
-    node.read = read;
+    // The held answer again (an unchanged poll hands back the very array, api/org-threads.ts) taken
+    // anyway (a snooze's end, a failure cleared, a mark dropped): a new list object all the same, so
+    // the surfaces draw and the snooze effect below sets its next timer.
+    node.read = read === node.read ? [...read] : read;
     node.failed = false; node.readSeen = startedAt;
     if (catchUp) node.catchUp++;
     redraw(taskId);
@@ -383,6 +392,7 @@ export function useOrgThreadsShown(taskId: string | undefined): number {
 export function resetOrgThreadsForTest(): void {
   for (const n of nodes.values()) { if (n.ownerTimer) clearTimeout(n.ownerTimer); for (const t of n.leftTimers.values()) clearTimeout(t); }
   nodes.clear(); listeners.clear(); leftListeners.clear(); heardTasks.clear();
+  forgetHeldThreads();
 }
 
 /**

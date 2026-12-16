@@ -4,7 +4,9 @@
  * the node and the user both change them here, the same way (2026-10-27, the user: "all human
  * action can be done by agent also").
  *
- *   GET   /api/v1/tasks/:id/threads[?open=1|closed=1][&limit=N][&answer_max=N]
+ *   GET   /api/v1/tasks/:id/threads[?open=1|closed=1][&limit=N][&answer_max=N][&known=<digest>]
+ *                                                        (`known`, opt-in: the same bytes as the client holds answer { unchanged: true, digest },
+ *                                                          else the answer with `digest` first: threads-known-digest.ts)
  *                                                        { task_id, threads, closed_count, shown_count }  (with threads_layers on, each
  *                                                          thread under a parent carries `parent` { id, title, named }; open first; each message with
  *                                                          the node's answer, read from its chat in the background; each thread's
@@ -107,6 +109,7 @@ import { withoutFullTold } from '../../core/org/card-full-told.js'
 import { cardStreamNow } from '../../core/org/card-stream-switch.js'
 import { turnCardsRead } from '../../core/org/turn-cards-read.js'
 import { queuedOnThreads, queuedServed, queuedSessionsOf } from '../../core/org/turn-queued.js'
+import { answerUnchangedWhenKnown } from './threads-known-digest.js'
 
 export const orgThreadsV1Router = Router()
 
@@ -337,6 +340,8 @@ orgThreadsV1Router.get('/thread-states', route(async (req, res) => {
 }))
 
 orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
+  // `?known=`: the same bytes as the answer the client holds come back as `{ unchanged, digest }` (threads-known-digest.ts).
+  answerUnchangedWhenKnown(req, res)
   const { task, askOnly } = await nodeOrAskTask(req)
   // Only the primary keeps Threads. A replica asked for them (the Mac out of reach, or its answer
   // too large to carry back) has none to give, and an empty list read as "no open threads" on the

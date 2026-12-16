@@ -182,9 +182,47 @@ export interface OrgThread {
 
 const base = (taskId: string) => `/api/v1/tasks/${encodeURIComponent(taskId)}/threads`;
 
+/**
+ * The last whole answer read for each node, by the digest the server gave it (`?known=`,
+ * src/web/routes/threads-known-digest.ts): a poll whose answer has the same bytes comes back as
+ * `{ unchanged: true }` and this list is used again, never sent or parsed again (2026-12-15: a
+ * busy node's 3.8 MB list read 70 times in ten minutes after a wake, each time for nothing new).
+ * The same array each time, so a reader that compares by identity sees nothing changed.
+ */
+const held = new Map<string, { digest: string; threads: OrgThread[] }>();
+/** Nodes kept at most: a node read again after this many others is read whole once. */
+const HELD_MAX = 40;
+
+type ThreadsAnswer = { threads?: OrgThread[]; digest?: string; unchanged?: boolean };
+
+/** Every read of a node's Threads list on this page (guard: tests/web/org-threads-known-digest.test.ts). */
 export async function fetchOrgThreads(taskId: string): Promise<OrgThread[]> {
-  const res = await apiGet<{ threads: OrgThread[] }>(base(taskId), undefined, { quietStatuses: [404, 409, 501] });
-  return res.threads ?? [];
+  const kept = held.get(taskId);
+  const ask = (known: string) => apiGet<ThreadsAnswer>(base(taskId), { known }, { quietStatuses: [404, 409, 501] });
+  let res = await ask(kept?.digest ?? '');
+  if (res.unchanged) {
+    if (kept && res.digest === kept.digest) {
+      // Used again: the newest in the order the oldest leave by.
+      held.delete(taskId); held.set(taskId, kept);
+      return kept.threads;
+    }
+    // Unchanged against nothing this page holds (it never should be): read it whole.
+    res = await ask('');
+  }
+  const threads = res.threads ?? [];
+  held.delete(taskId);
+  // An older server sends no digest: nothing is held, and every read is whole, as before.
+  if (typeof res.digest === 'string' && !res.unchanged) {
+    held.set(taskId, { digest: res.digest, threads });
+    if (held.size > HELD_MAX) held.delete(held.keys().next().value as string);
+  }
+  return threads;
+}
+
+/** Forget the answers held for `fetchOrgThreads` (one node, or all): its next read is whole. */
+export function forgetHeldThreads(taskId?: string): void {
+  if (taskId === undefined) held.clear();
+  else held.delete(taskId);
 }
 
 /** One thread as the node `taskId` lists it (a thread of a task below included, read where it lives); null when the node holds it no more. */

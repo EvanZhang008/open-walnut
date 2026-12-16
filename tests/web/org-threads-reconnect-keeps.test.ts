@@ -18,6 +18,7 @@ vi.mock('@/api/org-threads', () => ({
   fetchOrgThreads: () => new Promise((resolve, reject) => { api.pending.push({ resolve, reject }) }),
   patchOrgThread: async () => null,
   splitOrgThread: async () => undefined,
+  forgetHeldThreads: () => undefined,
 }))
 const bus = vi.hoisted(() => new Map<string, Set<(d: unknown) => void>>())
 vi.mock('@/hooks/useWebSocket', () => ({
@@ -108,6 +109,43 @@ describe('a reconnect read of a node', () => {
     // The second one is still read at its own end.
     await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
     expect(api.pending.length, 'the second snooze\'s read').toBeGreaterThan(0)
+  })
+
+  it('a snooze\'s end answered with the very array held (an unchanged poll) still draws, and the next snooze is read', async () => {
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString()
+    const snoozed = [
+      { ...thread('Working, back at 1 s'), id: 'th-aaaaa1', snoozed: { until: at(1_000) } },
+      { ...thread('Needs him, back at 3 s'), id: 'th-bbbbb2', snoozed: { until: at(3_000) } },
+    ] as unknown as OrgThread[]
+    await emit('_ws:reconnected')
+    while (api.pending.length) await answer(snoozed)
+    const drawnBefore = shown!.threads
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_300) })
+    expect(api.pending.length, 'the first snooze\'s read').toBeGreaterThan(0)
+    // api/org-threads.ts hands back the same array on `unchanged`.
+    while (api.pending.length) await answer(snoozed)
+    expect(shown!.threads, 'a new list object, so the lists regroup by the clock').not.toBe(drawnBefore)
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+    expect(api.pending.length, 'the second snooze\'s read').toBeGreaterThan(0)
+  })
+
+  it('the very answer judged equal before is not compared again, and nothing draws', async () => {
+    const same = [thread('Ship the fix')]
+    // An equal answer as a new object: compared once, kept.
+    await emit('_ws:reconnected')
+    while (api.pending.length) await answer(same)
+    const list = shown!.threads
+    const before = draws
+    const spy = vi.spyOn(JSON, 'stringify')
+    try {
+      await emit('_ws:reconnected')
+      expect(api.pending.length).toBeGreaterThan(0)
+      // The same array again (an unchanged poll): no stringify of the lists at all.
+      while (api.pending.length) await answer(same)
+      expect(spy.mock.calls.filter(([v]) => v === same || v === list)).toHaveLength(0)
+    } finally { spy.mockRestore() }
+    expect(draws - before).toBe(0)
+    expect(shown!.threads).toBe(list)
   })
 
   it('draws an equal answer after a failed read, so the failure clears', async () => {

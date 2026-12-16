@@ -1989,6 +1989,12 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   node's hands, a task's thread below while his reply travels to it) never lights a count up. A client reads the open ones
   and a page of the closed ones with `answer_max`: the whole list (over 1 MB for a busy VP) is
   past what the companion carries back from the Mac (256 KB).
+  `known=<digest>` (opt-in, additive, 2026-12-15; the web's Threads poll): the answer comes back
+  with `digest` as its first field, an opaque digest (its length and a 64-bit hash) of the rest of
+  the answer's text exactly as it would be sent without `known`; when that digest is `known` itself, the answer is only
+  `{ unchanged: true, digest }` and the client keeps the answer it holds. `known=` (empty) asks for
+  the digest on a first read. A read without `known` is byte for byte what it was; an error is
+  never replaced (`src/web/routes/threads-known-digest.ts`).
   A thread the user acknowledged (experiment `ack_means_known`) is open, `state: "pending"`, with
   `ackedAt`; it is in Acknowledged (group id `known`) while the node's AI decides where it goes.
   Once placed it carries `ackPlaced` (additive, 2026-11-20): `{ to: "working" | "waiting" |

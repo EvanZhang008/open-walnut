@@ -37,6 +37,7 @@ vi.mock('@/api/org-threads', () => ({
   },
   patchOrgThread: async () => null,
   splitOrgThread: async () => undefined,
+  forgetHeldThreads: () => undefined,
 }))
 const bus = vi.hoisted(() => new Map<string, Set<(d: unknown) => void>>())
 vi.mock('@/hooks/useWebSocket', () => ({
