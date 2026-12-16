@@ -1887,7 +1887,11 @@ const ROW_BYTES = [...EXPLICIT_TASK_COLUMNS, 'payload'].map((c) => `COALESCE(LEN
 const REWRITE_INDEX_WARMUP = [
   ['sqlite_autoindex_tasks_1', 'id'], ['tasks_updated_at', 'updated_at'], ['tasks_created_at_id', 'created_at, id'],
   ['tasks_updated_at_id', 'updated_at, id'], ['tasks_phase_updated_at_id', 'phase, updated_at, id'],
-].map(([index, cols]) => ({ sql: `SELECT COUNT(*) AS n FROM (SELECT ${cols} FROM tasks INDEXED BY ${index} ORDER BY ${cols})`, emptyOnError: true }));
+].map(([index, cols]) => ({ sql: `SELECT COUNT(*) AS n FROM (SELECT ${cols} FROM tasks INDEXED BY ${index} ORDER BY ${cols})`, emptyOnError: true as boolean, ifTable: undefined as string | undefined }))
+  // The change log's ends: each rewritten row's trigger appends an entry at its last page and trims
+  // from its first (taskChangeLogStatements). Cold, the first batch fetched that page on the loop
+  // (4 KB, tests/core/task-store-repair-warmup.test.ts, 2026-12-16).
+  .concat({ sql: `SELECT MIN(seq) AS low, MAX(seq) AS high FROM ${TASK_CHANGE_LOG_TABLE}`, emptyOnError: true, ifTable: TASK_CHANGE_LOG_TABLE });
 
 /**
  * The freelist trunk pages readFreelistTrunks reads at most, a bound on a chain that loops in a
