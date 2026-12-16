@@ -27,6 +27,8 @@ export interface DecodedTaskRows {
   registry?: RegistryRows;
   /** Tasks kept from `reuse` (their rows unchanged) rather than decoded again. */
   reused?: number;
+  /** Rows compared with the object `reuse` held for them (the change log did not say whether they changed). */
+  compared?: number;
   /** Where the change log stood in the snapshot the rows were read from (task-manager.ts changeLogMark); none when not read with them. */
   logMark?: ChangeLogMark | null;
 }
@@ -92,14 +94,28 @@ export async function readTaskRowsOffThread(db: Database, deadlineMs = BOOT_LOAD
   };
 }
 
-/** One row's task, and whether it was kept from `reuse`. */
-function decodeOne(row: TaskRow, fingerprints: Map<string, RowFingerprint> | null, order: string[] | null, reuse: ReusableTasks | undefined, counts: { reused: number }): Task {
+/**
+ * One row's task, and whether it was kept from `reuse`. `changed`: the ids the change log says changed
+ * since `reuse`'s snapshot was complete (read with these rows): a row not among them is that snapshot's
+ * own, kept with no compare, and one among them is decoded with none (a compare of two equal rows
+ * reads each long text through: 44 ms for 8,853 rows, 2026-12-16).
+ */
+function decodeOne(row: TaskRow, fingerprints: Map<string, RowFingerprint> | null, order: string[] | null, reuse: ReusableTasks | undefined, counts: { reused: number; compared: number }, changed?: ReadonlySet<string>): Task {
   if (!fingerprints || !order) return rowToTask(row);
   const id = String(row.id);
-  const fingerprint = storedRowFingerprint(row);
   order.push(id);
   const earlier = reuse?.get(id);
-  const known = earlier ? storedFingerprint(earlier) : undefined;
+  if (changed && earlier !== undefined && !changed.has(id)) {
+    const kept = storedFingerprint(earlier);
+    if (kept !== undefined) {
+      fingerprints.set(id, kept);
+      counts.reused += 1;
+      return earlier;
+    }
+  }
+  const fingerprint = storedRowFingerprint(row);
+  const known = earlier && !changed?.has(id) ? storedFingerprint(earlier) : undefined;
+  if (known !== undefined) counts.compared += 1;
   if (known !== undefined && sameFingerprint(known, fingerprint)) {
     fingerprints.set(id, known);
     counts.reused += 1;
@@ -116,14 +132,14 @@ function decodeOne(row: TaskRow, fingerprints: Map<string, RowFingerprint> | nul
  * The rows decoded in one step. `withShadow`: freeze each task with its row's fingerprint and keep
  * the shadow (the store cache's load; WALNUT_STORE_FREEZE=0 keeps none).
  */
-export function decodeTaskRows(rows: readonly TaskRow[], withShadow: boolean, reuse?: ReusableTasks): DecodedTaskRows {
+export function decodeTaskRows(rows: readonly TaskRow[], withShadow: boolean, reuse?: ReusableTasks, changed?: ReadonlySet<string>): DecodedTaskRows {
   const keep = withShadow && STORE_FREEZE_ENABLED;
   const fingerprints = keep ? new Map<string, RowFingerprint>() : null;
   const order = keep ? [] as string[] : null;
   const tasks = new Array<Task>(rows.length);
-  const counts = { reused: 0 };
-  for (let i = 0; i < rows.length; i++) tasks[i] = decodeOne(rows[i]!, fingerprints, order, reuse, counts);
-  return { tasks, shadow: fingerprints && order ? { fingerprints, order } : null, reused: counts.reused };
+  const counts = { reused: 0, compared: 0 };
+  for (let i = 0; i < rows.length; i++) tasks[i] = decodeOne(rows[i]!, fingerprints, order, reuse, counts, changed);
+  return { tasks, shadow: fingerprints && order ? { fingerprints, order } : null, reused: counts.reused, compared: counts.compared };
 }
 
 /**
@@ -167,7 +183,7 @@ export async function decodeTaskRowsInSlices(rows: readonly TaskRow[], withShado
   const fingerprints = keep ? new Map<string, RowFingerprint>() : null;
   const order = keep ? [] as string[] : null;
   const tasks = new Array<Task>(rows.length);
-  const counts = { reused: 0 };
+  const counts = { reused: 0, compared: 0 };
   let sliceAt = -Infinity;
   for (let i = 0; i < rows.length; i++) {
     if (performance.now() - sliceAt >= sliceMs) {
@@ -178,5 +194,5 @@ export async function decodeTaskRowsInSlices(rows: readonly TaskRow[], withShado
     tasks[i] = decodeOne(rows[i]!, fingerprints, order, reuse, counts);
   }
   if (rows.length > 0) onSlice?.(performance.now() - sliceAt);
-  return { tasks, shadow: fingerprints && order ? { fingerprints, order } : null, reused: counts.reused };
+  return { tasks, shadow: fingerprints && order ? { fingerprints, order } : null, reused: counts.reused, compared: counts.compared };
 }

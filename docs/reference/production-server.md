@@ -381,7 +381,12 @@ every reader and writer, read again when a commit lands under its read, one load
 that applied nothing), `path: 'worker'` in that line. A write section that finds the cache stale
 under its file lock waits for a catch-up or a load through the worker at most 1.5 s, then loads in
 place. A load keeps each cached task whose row is still stored as the task remembers
-(`rowsChanged` counts the others). A project's settings, a new project and a folder's or launch's project no
+(`rowsChanged` counts the others). The plan reads the log 512 entries at a time and stops once they
+name more rows than the threshold; a load in place reads the rest in the same read transaction as
+the rows, decodes the rows the log names and keeps the others with no compare (a compare of 8,853
+equal rows costs about 44 ms). Where the log cannot answer, it compares each row with the task kept
+for it. As many entries as cached tasks (and over the threshold): no entry is read, and every row is
+decoded, as before the log. A project's settings, a new project and a folder's or launch's project no
 longer empty the cache: the registry is read again into it (`registryWritten`).
 `WALNUT_TASK_CHANGE_LOG=0` reloads every row through the worker; `WALNUT_TASK_RELOAD_OFF_LOOP=0`
 puts the reloads back on the loop (`tests/core/task-store-reload-off-loop.test.ts`); every place that

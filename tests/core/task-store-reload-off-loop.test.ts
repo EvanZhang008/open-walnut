@@ -356,19 +356,34 @@ describe('a server\'s reload from the change log', () => {
     expect((await tm.listTasks()).filter((t) => t.summary === 'eleven')).toHaveLength(11);
     expect(reloadsSince(before)).toEqual({ caughtUp: 0, offThread: 0, inPlace: 1 });
     expect(fullScans(seen)).toBe(1);
+    // The rows the log names are decoded, the rest kept, with no row compared (read in one snapshot with the log).
+    const now = tm._storeStatsForTesting();
+    expect({ reused: now.reusedRows - before.reusedRows, compared: now.comparedRows - before.comparedRows }).toEqual({ reused: 19, compared: 0 });
     // No plan scanned the table's ids for it: the log's entries alone said too many.
     expect(seen.filter((sql) => sql.startsWith('SELECT rowid AS r, id FROM tasks'))).toHaveLength(1);
 
-    const [byLog, inPlace] = lines();
+    // Every row changed (as many entries as cached tasks): every row decoded, none kept or compared,
+    // and no entry read.
+    otherConnection((db) => { db.prepare("UPDATE tasks SET summary = 'every'").run(); });
+    const entryReads = seen.filter((sql) => sql.startsWith('SELECT id FROM task_row_changes')).length;
+    before = tm._storeStatsForTesting();
+    expect((await tm.listTasks()).filter((t) => t.summary === 'every')).toHaveLength(30);
+    expect(reloadsSince(before)).toEqual({ caughtUp: 0, offThread: 0, inPlace: 1 });
+    const all = tm._storeStatsForTesting();
+    expect({ reused: all.reusedRows - before.reusedRows, compared: all.comparedRows - before.comparedRows }).toEqual({ reused: 0, compared: 0 });
+    expect(seen.filter((sql) => sql.startsWith('SELECT id FROM task_row_changes')).length).toBe(entryReads);
+
+    const [byLog, inPlace, everyRow] = lines();
     expect(Object.keys(byLog!).sort()).toEqual(['entries', 'longestTurnMs', 'loopMs', 'path', 'rowsChanged', 'rowsRead', 'tasks', 'waitMs', 'why'].sort());
     expect(byLog).toMatchObject({ path: 'change log', rowsRead: 10, rowsChanged: 10, tasks: 30, entries: 10 });
     expect(inPlace).toMatchObject({ path: 'in place', why: 'more than 10 rows changed', rowsRead: 30, rowsChanged: 11, tasks: 30, entries: 11 });
-    for (const line of [byLog!, inPlace!]) {
+    expect(everyRow).toMatchObject({ path: 'in place', why: 'as many entries as cached tasks', rowsRead: 30, rowsChanged: 30, tasks: 30, entries: 30 });
+    for (const line of [byLog!, inPlace!, everyRow!]) {
       for (const key of ['waitMs', 'longestTurnMs', 'loopMs']) expect(typeof line[key]).toBe('number');
       expect(line.longestTurnMs as number).toBeLessThanOrEqual(line.loopMs as number);
-      expect(JSON.stringify(line)).not.toMatch(/Task \d|eleven|ten/);
+      expect(JSON.stringify(line)).not.toMatch(/Task \d|eleven|ten|every/);
     }
-    expect(lines()).toHaveLength(2);
+    expect(lines()).toHaveLength(3);
   });
 
   it('rows changed apart from each other: read by a list of rowids, sixteen a statement, prepared once', async () => {
@@ -418,12 +433,15 @@ describe('a server\'s reload from the change log', () => {
     before = tm._storeStatsForTesting();
     expect((await tm.getTask(ids[1]!)).title).toBe('after the prune');
     expect(reloadsSince(before)).toEqual({ caughtUp: 0, offThread: 0, inPlace: 1 });
+    // Nor does the load in place trust it: every row is compared with the object kept for it.
+    expect(tm._storeStatsForTesting().comparedRows - before.comparedRows).toBe(20);
 
     // An older build rebuilt the table (its triggers gone): its writes are not in the log.
     otherConnection((db) => { db.exec('DROP TRIGGER task_row_changes_update'); db.prepare('UPDATE tasks SET title = ? WHERE id = ?').run('unlogged', ids[2]!); });
     before = tm._storeStatsForTesting();
     expect((await tm.getTask(ids[2]!)).title).toBe('unlogged');
     expect(reloadsSince(before)).toEqual({ caughtUp: 0, offThread: 0, inPlace: 1 });
+    expect(tm._storeStatsForTesting().comparedRows - before.comparedRows).toBe(20);
 
     expect(fullScans(seen)).toBe(2);
     expect(info.mock.calls.filter((c) => c[0] === 'task store reloaded').map((c) => (c[1] as { path: string; why: string })))

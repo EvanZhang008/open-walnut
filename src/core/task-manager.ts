@@ -271,10 +271,15 @@ function withUnstored(store: TaskStore): TaskStore {
  * the rows that changed.
  */
 let droppedTasks: readonly Task[] | null = null;
-/** droppedTasks by id, for a load's decode (undefined when there are none). */
-function reusableTasks(): ReadonlyMap<string, Task> | undefined {
+/**
+ * droppedTasks by id, for a load's decode (undefined when there are none). `changed`: the ids the log
+ * says changed since droppedTasks' snapshot; those are left out (their rows are decoded anew).
+ */
+function reusableTasks(changed?: ReadonlySet<string> | null): ReadonlyMap<string, Task> | undefined {
   if (!droppedTasks || !STORE_FREEZE_ENABLED) return undefined;
-  return new Map(droppedTasks.map((t) => [t.id, t]));
+  const byId = new Map<string, Task>();
+  for (const t of droppedTasks) if (!changed?.has(t.id)) byId.set(t.id, t);
+  return byId;
 }
 
 /** Drop the cached whole-store snapshot. Called from withWriteLock.finally. */
@@ -291,9 +296,9 @@ function invalidateTaskStoreCache(): void {
 /** Store-shape counters for tests and the daily loop check (`scripts/walnut-logs.sh loop`). */
 /** `copiedRows`: task rows copied out by listTasks and the whole-store clone. */
 /** `inPlaceLoads`/`offThreadLoads`: full loads read on the loop thread / on a worker (the boot load). */
-/** `reusedRows`: cached task objects a full load kept, their rows unchanged (droppedTasks). */
+/** `reusedRows`: cached task objects a full load kept, their rows unchanged (droppedTasks); `comparedRows`: rows it compared with the object kept for them to know. */
 /** `catchUps`/`caughtUpRows`: reloads made from the change log, and the rows they read again. */
-const storeStats = { storedShadows: 0, fullScans: 0, inPlaceLoads: 0, offThreadLoads: 0, reusedRows: 0, catchUps: 0, caughtUpRows: 0, initsInsideSection: 0, fingerprintedRows: 0, rowsWritten: 0, wholeStoreWrites: 0, viewReads: 0, cloneReads: 0, copiedRows: 0, sampledRows: 0, visitedRows: 0 };
+const storeStats = { storedShadows: 0, fullScans: 0, inPlaceLoads: 0, offThreadLoads: 0, reusedRows: 0, comparedRows: 0, catchUps: 0, caughtUpRows: 0, initsInsideSection: 0, fingerprintedRows: 0, rowsWritten: 0, wholeStoreWrites: 0, viewReads: 0, cloneReads: 0, copiedRows: 0, sampledRows: 0, visitedRows: 0 };
 export function _storeStatsForTesting(): Readonly<typeof storeStats> { return { ...storeStats }; }
 /** Forget the cached snapshot (the next reader scans), leaving init and the connection alone. */
 export function _dropTaskStoreCacheForTesting(): void { invalidateTaskStoreCache(); }
@@ -366,6 +371,7 @@ function applyLoadedStore(db: NonNullable<ReturnType<typeof getDb>>, decoded: De
   droppedTasks = null;
   droppedLog = null;
   storeStats.reusedRows += decoded.reused ?? 0;
+  storeStats.comparedRows += decoded.compared ?? 0;
   if (how === 'in place') storeStats.inPlaceLoads += 1;
   else if (how === 'off thread') storeStats.offThreadLoads += 1;
   else storeStats.catchUps += 1;
@@ -409,6 +415,8 @@ let cacheLog: CacheLogPosition | null = null;
 let droppedLog: CacheLogPosition | null = null;
 /** A server (enterTaskStoreServerMode) catches up from the change log; WALNUT_TASK_CHANGE_LOG=0 reads every row, as the commit before it. */
 let changeLogOn = false;
+/** Log entries a plan reads a statement (it stops once they name more rows than a catch-up reads). */
+const PLAN_READ_ENTRIES = 512;
 /** Log entries a catch-up reads at most (one per row write since its position). */
 const CATCH_UP_MAX_ENTRIES = 20_000;
 /** The log is pruned to its newest CHANGE_LOG_KEEP entries once it holds CHANGE_LOG_PRUNE_AT past what was pruned. */
@@ -425,6 +433,34 @@ let changeLogPruneAt = CHANGE_LOG_PRUNE_AT;
 let changeLogPrunedThrough = -1;
 let changeLogPrunedGen = -1;
 let changeLogPruning = false;
+
+/**
+ * For a load in place: the ids the change log says changed since the dropped snapshot's position
+ * (droppedLog), on `db` in the load's read transaction (`mark` read there too); null when it cannot
+ * say (no position, another handle or schema, triggers missing, entries pruned or too many).
+ */
+function changedSinceDropped(db: NonNullable<ReturnType<typeof getDb>>, mark: ChangeLogMark, known?: LoggedChanges): Set<string> | null {
+  const from = droppedLog;
+  if (!changeLogOn || !from || from.gen !== dbGeneration() || mark.schema !== from.schema) return null;
+  if (mark.seq - from.seq < 0 || mark.seq - from.seq > CATCH_UP_MAX_ENTRIES) return null;
+  // The plan's read of the same entries (its reader on the way here), when from the same position and
+  // under this schema: only the entries since it are read (its own were complete, without gaps).
+  const base = known && known.from === from.seq && known.gen === from.gen && known.schema === mark.schema && known.through <= mark.seq ? known : null;
+  const after = base ? base.through : from.seq;
+  const span = mark.seq - after;
+  try {
+    const triggers = (db.prepare(`SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'trigger' AND name IN (${TASK_CHANGE_LOG_TRIGGERS.map(() => '?').join(', ')})`)
+      .get(...TASK_CHANGE_LOG_TRIGGERS) as { n: number }).n;
+    if (triggers !== TASK_CHANGE_LOG_TRIGGERS.length) return null;
+    const logged = span === 0 ? [] : db.prepare('SELECT id FROM task_row_changes WHERE seq > ? AND seq <= ?').pluck().all(after, mark.seq) as string[];
+    if (logged.length !== span) return null;
+    const ids = base ? base.ids : new Set<string>();
+    for (const id of logged) ids.add(id);
+    return ids;
+  } catch {
+    return null;
+  }
+}
 
 /** The log's position and the schema now, on the shared handle; null without the log. */
 function readChangeLogMark(db: NonNullable<ReturnType<typeof getDb>>): ChangeLogMark | null {
@@ -480,7 +516,7 @@ export function _setCatchUpInPlaceAboveForTesting(rows?: number): void { catchUp
  * time in its own steps (the plan, each turn of reading and decoding, the apply): the longest and
  * in all. `why`: why it took the way it took.
  */
-interface ReloadMeter { startedAt: number; longestTurnMs: number; loopMs: number; why: string; entries: number | null; version?: string | null }
+interface ReloadMeter { startedAt: number; longestTurnMs: number; loopMs: number; why: string; entries: number | null; version?: string | null; changed?: LoggedChanges; every?: boolean }
 let reloadMeter: ReloadMeter | null = null;
 /** A reload that will read in place (joinBootLoad found too many rows changed): its meter, for loadStore. */
 let inPlaceReload: ReloadMeter | null = null;
@@ -507,7 +543,9 @@ function logReload(meter: ReloadMeter, path: 'change log' | 'in place' | 'worker
  * one state only once the rows are read with no commit since its reads (catchUp).
  */
 /** No catch-up: the reload reads every row in place, as before the log (its reader waits no longer than then). */
-interface InPlace { inPlace: string; entries: number | null }
+interface InPlace { inPlace: string; entries: number | null; changed?: LoggedChanges; every?: boolean }
+/** The ids the log holds after position `from` through `through` (one plan's read, on handle `gen` under `schema`). */
+interface LoggedChanges { ids: Set<string>; from: number; through: number; gen: number; schema: number }
 function planCatchUp(): CatchUpPlan | InPlace | null {
   if (!changeLogOn || !STORE_CACHE_ENABLED || !STORE_FREEZE_ENABLED) return null;
   const base = taskStoreCache !== null ? taskStoreCache.tasks : droppedTasks;
@@ -528,12 +566,26 @@ function planCatchUp(): CatchUpPlan | InPlace | null {
     const span = mark.seq - from.seq;
     if (span < 0) return cannot('numbers behind the position');
     if (span > CATCH_UP_MAX_ENTRIES) return { inPlace: `more than ${CATCH_UP_MAX_ENTRIES} entries`, entries: span };
-    const logged = span === 0 ? [] : db.prepare('SELECT id FROM task_row_changes WHERE seq > ? AND seq <= ?').pluck().all(from.seq, mark.seq) as string[];
-    // Numbered without gaps: fewer entries than numbers is a prune past the position.
-    if (logged.length !== span) return cannot('entries pruned past the position', span);
-    const changed = new Set(logged);
-    // Too many to read again: no scan of the table's ids for a plan that would not be used.
-    if (changed.size > catchUpInPlaceAbove) return { inPlace: `more than ${catchUpInPlaceAbove} rows changed`, entries: span };
+    // As many entries as cached tasks, and more than a catch-up reads: every cached row has most likely
+    // changed. No entry is read, and every row is decoded in place, as before the log (reading the
+    // entries to keep the few unchanged would cost more than it keeps).
+    if (span >= base.length && span > catchUpInPlaceAbove) return { inPlace: `as many entries as cached tasks`, entries: span, every: true };
+    // The entries a few hundred at a time, up to the first that make too many rows to read again: past
+    // them nothing is read for a plan that would not be used (no more entries, no scan of the ids).
+    const changed = new Set<string>();
+    const entriesIn = db.prepare('SELECT id FROM task_row_changes WHERE seq > ? AND seq <= ?').pluck();
+    for (let through = from.seq; through < mark.seq;) {
+      const upTo = Math.min(through + PLAN_READ_ENTRIES, mark.seq);
+      const logged = entriesIn.all(through, upTo) as string[];
+      // Numbered without gaps: fewer entries than numbers is a prune past the position.
+      if (logged.length !== upTo - through) return cannot('entries pruned past the position', span);
+      for (const id of logged) changed.add(id);
+      through = upTo;
+      // The load in place takes these ids on, reading only the entries after them (changedSinceDropped).
+      if (changed.size > catchUpInPlaceAbove) {
+        return { inPlace: `more than ${catchUpInPlaceAbove} rows changed`, entries: span, changed: { ids: changed, from: from.seq, through, gen: from.gen, schema: mark.schema } };
+      }
+    }
     // The table's ids in row order (the store's order), from an index that holds them.
     const idRows = db.prepare('SELECT rowid AS r, id FROM tasks').all() as { r: number; id: string }[];
     idRows.sort((a, b) => a.r - b.r);
@@ -832,7 +884,7 @@ function joinBootLoad(): Promise<void> | null {
   // Too many rows changed for a catch-up to beat one scan, or the log cannot answer: the reader loads
   // in place, as before the log, so it waits no longer than it did then.
   if (planned && 'inPlace' in planned) {
-    inPlaceReload = { startedAt, longestTurnMs: 0, loopMs: 0, why: planned.inPlace, entries: planned.entries, version: readDataVersion(getDb()!) };
+    inPlaceReload = { startedAt, longestTurnMs: 0, loopMs: 0, why: planned.inPlace, entries: planned.entries, version: readDataVersion(getDb()!), changed: planned.changed, every: planned.every };
     return null;
   }
   const plan = planned;
@@ -1849,9 +1901,19 @@ async function loadStore(): Promise<TaskStore> {
   // this position of the change log. Read after the decode, a commit landed meanwhile would make the
   // older rows read as current, and their changes never read again.
   const version = readDataVersion(db) ?? undefined;
-  const logMark = readChangeLogMark(db);
-  const taskRows = db.prepare('SELECT * FROM tasks').all() as Record<string, any>[];
-  const decoded = decodeTaskRows(taskRows, STORE_CACHE_ENABLED, reusableTasks());
+  const known = meter?.changed;
+  // The plan found every cached row most likely changed: every row is decoded, as before the log.
+  const decodeEvery = meter?.every === true;
+  // Nothing kept: the dropped snapshot is let go before the read (its tasks are garbage, as before the log).
+  if (decodeEvery) droppedTasks = null;
+  // One snapshot (a read transaction): the log's position, the ids it says changed since the dropped
+  // snapshot's, and the rows. Not IMMEDIATE: a read takes no write lock.
+  const { logMark, taskRows, changed } = db.transaction(() => {
+    const mark = readChangeLogMark(db);
+    const rows = db.prepare('SELECT * FROM tasks').all() as Record<string, any>[];
+    return { logMark: mark, taskRows: rows, changed: !decodeEvery && droppedTasks && STORE_FREEZE_ENABLED && mark ? changedSinceDropped(db, mark, known) : null };
+  }).deferred();
+  const decoded = decodeTaskRows(taskRows, STORE_CACHE_ENABLED, decodeEvery ? undefined : reusableTasks(changed), changed ?? undefined);
   const store = applyLoadedStore(db, { ...decoded, logMark }, 'in place', version);
   if (meter) {
     meterTurn(meter, performance.now() - loadAt);
