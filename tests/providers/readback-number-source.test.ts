@@ -169,42 +169,37 @@ describe('readback check: a number passed on with its source named (class guard)
     ['NUMBER_SOURCE_ALL', NUMBER_SOURCE_ALL, FOR_ALL],
   ]
 
-  it.each(lists)('%s: every entry has a sentence that passes, and is held with the entry\'s words taken out', (_name, list, examples) => {
-    const low = examples.map((t) => t.toLowerCase())
-    for (const e of listEntries(list)) {
-      const text = low.find((t) => e.test(t))
-      expect(text, String(e)).toBeDefined()
-      expect(afterNote(text!), text).toBeUndefined()
-      const without = text!.replace(e, ' it ')
-      expect(afterNote(without), `${String(e)}: ${without}`).toMatch(NOT_CARRIED)
-    }
+  // One test per entry and per text: a long loop of hook runs in one test passes the test time limit on a loaded host.
+  const entries = lists.flatMap(([name, list, examples]) => listEntries(list).map((e) => [name, String(e), e, examples.map((t) => t.toLowerCase())] as const))
+  it.each(entries)('%s %s has a sentence that passes, and is held with the entry\'s words taken out', (_name, _entry, e, low) => {
+    const text = low.find((t) => e.test(t))
+    expect(text, String(e)).toBeDefined()
+    expect(afterNote(text!), text).toBeUndefined()
+    const without = text!.replace(e, ' it ')
+    expect(afterNote(without), `${String(e)}: ${without}`).toMatch(NOT_CARRIED)
   })
 
-  it('every sentence here passes in a turn a notice started, to the chat and to a report op, and in a turn the person started', () => {
-    for (const text of [...BY_ID, ...BY_READER, ...READER_SAYS, ...BY_PLACE, ...FOR_ALL]) {
-      expect(afterNote(text), text).toBeUndefined()
-      const p = session()
-      p.ask(NOTE)
-      expect(p.pre('mcp__walnut__task_send', { to: 'Main', text })?.permissionDecision, text).toBeUndefined()
-      const s = session()
-      s.ask('how dry are the beds?')
-      expect(s.stop(text), text).toBeNull()
-    }
+  it.each([...BY_ID, ...BY_READER, ...READER_SAYS, ...BY_PLACE, ...FOR_ALL])('passes in a turn a notice started, to the chat and to a report op, and in a turn the person started: %s', (text) => {
+    expect(afterNote(text), text).toBeUndefined()
+    const p = session()
+    p.ask(NOTE)
+    expect(p.pre('mcp__walnut__task_send', { to: 'Main', text })?.permissionDecision, text).toBeUndefined()
+    const s = session()
+    s.ask('how dry are the beds?')
+    expect(s.stop(text), text).toBeNull()
   })
 
-  it('a number in a sentence with no source named is held in both kinds of turn, once', () => {
-    for (const text of UNSOURCED) {
-      const s = session()
-      s.ask(NOTE)
-      expect(s.stop(text)?.reason, text).toMatch(NOT_CARRIED)
-      expect(s.stop(text, { active: true }), text).toBeNull()
-      const p = session()
-      p.ask('how dry are the beds?')
-      expect(p.stop(text)?.reason, text).toMatch(NUMBER_HOLD)
-      const q = session()
-      q.ask(NOTE)
-      expect(q.pre('mcp__walnut__task_send', { to: 'Main', text })?.permissionDecision, text).toBe('deny')
-    }
+  it.each(UNSOURCED)('a number in a sentence with no source named is held in both kinds of turn, once: %s', (text) => {
+    const s = session()
+    s.ask(NOTE)
+    expect(s.stop(text)?.reason, text).toMatch(NOT_CARRIED)
+    expect(s.stop(text, { active: true }), text).toBeNull()
+    const p = session()
+    p.ask('how dry are the beds?')
+    expect(p.stop(text)?.reason, text).toMatch(NUMBER_HOLD)
+    const q = session()
+    q.ask(NOTE)
+    expect(q.pre('mcp__walnut__task_send', { to: 'Main', text })?.permissionDecision, text).toBe('deny')
   })
 
   it('the number a mixed text is held for is the one with no source', () => {

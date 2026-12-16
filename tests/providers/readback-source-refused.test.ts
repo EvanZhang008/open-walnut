@@ -110,30 +110,27 @@ const STILL_HELD: string[] = [
 ]
 
 describe('readback check: a relay marked not checked, with a source that cannot be read now (class guard)', () => {
-  it('every entry of SOURCE_REFUSED has a reason here that passes after the mark and as the next sentence, and is held without it', () => {
-    const low = REFUSED.map((t) => t.toLowerCase())
-    for (const e of listEntries(SOURCE_REFUSED)) {
-      const why = low.find((t) => e.test(t))
-      expect(why, String(e)).toBeDefined()
-      expect(afterNote(after(why!)), after(why!)).toBeUndefined()
-      expect(afterNote(next(why!)), next(why!)).toBeUndefined()
-      const without = why!.replace(e, ' it ')
-      expect(afterNote(after(without)), `${String(e)}: ${after(without)}`).toMatch(HELD)
-      expect(afterNote(next(without)), `${String(e)}: ${next(without)}`).toMatch(HELD)
+  // One test per entry and per text: a long loop of hook runs in one test passes the test time limit on a loaded host.
+  const LOW = REFUSED.map((t) => t.toLowerCase())
+  it.each(listEntries(SOURCE_REFUSED).map((e) => [String(e), e] as const))('SOURCE_REFUSED %s has a reason here that passes after the mark and as the next sentence, and is held without it', (_name, e) => {
+    const why = LOW.find((t) => e.test(t))
+    expect(why, String(e)).toBeDefined()
+    expect(afterNote(after(why!)), after(why!)).toBeUndefined()
+    expect(afterNote(next(why!)), next(why!)).toBeUndefined()
+    const without = why!.replace(e, ' it ')
+    expect(afterNote(after(without)), `${String(e)}: ${after(without)}`).toMatch(HELD)
+    expect(afterNote(next(without)), `${String(e)}: ${next(without)}`).toMatch(HELD)
+  })
+
+  it.each(REFUSED)('"%s" passes after the mark and as the next sentence at a report op', (why) => {
+    for (const text of [after(why), next(why)]) {
+      const p = session()
+      p.ask(NOTE)
+      expect(p.pre('mcp__walnut__task_send', { to: 'Main', text })?.permissionDecision, text).toBeUndefined()
     }
   })
 
-  it('every reason here passes after the mark and as the next sentence at a report op', () => {
-    for (const why of REFUSED) {
-      for (const text of [after(why), next(why)]) {
-        const p = session()
-        p.ask(NOTE)
-        expect(p.pre('mcp__walnut__task_send', { to: 'Main', text })?.permissionDecision, text).toBeUndefined()
-      }
-    }
-  })
-
-  it('a failed read counts with every noun and every tried word of SOURCE_NAMED, and not with none', () => {
+  it('a failed read counts with every English noun and tried word of SOURCE_NAMED, and not with none', () => {
     for (const n of SOURCE_NOUNS_EN) {
       const text = `${RELAY}. The ${n} returned 429.`
       expect(afterNote(text), text).toBeUndefined()
@@ -144,6 +141,9 @@ describe('readback check: a relay marked not checked, with a source that cannot 
     }
     expect(afterNote(`${RELAY}. I could not get past the captcha.`)).toBeUndefined()
     expect(afterNote(`${RELAY}. It timed out.`)).toMatch(HELD)
+  })
+
+  it('a failed read counts with every Chinese noun and tried word of SOURCE_NAMED, and not with none', () => {
     // "<noun> answered 429"; "I <tried word>, it timed out"; "it timed out"
     for (const n of SOURCE_NOUNS_ZH) {
       const text = `${RELAY_ZH}\u3002${n}\u56de 429\u3002`
@@ -189,13 +189,11 @@ describe('readback check: a relay marked not checked, with a source that cannot 
     expect(afterNote('The lead says the deploy failed because the disk is full, so I have not verified it.')).toMatch(/did not check what it passes on|gives a cause/)
   })
 
-  it('nothing held before is let go (the guard against loosening)', () => {
-    for (const text of STILL_HELD) {
-      expect(afterNote(text), text).toMatch(HELD)
-      const p = session()
-      p.ask(NOTE)
-      expect(p.pre('mcp__walnut__task_send', { to: 'Main', text })?.permissionDecision, text).toBe('deny')
-    }
+  it.each(STILL_HELD)('nothing held before is let go (the guard against loosening): %s', (text) => {
+    expect(afterNote(text), text).toMatch(HELD)
+    const p = session()
+    p.ask(NOTE)
+    expect(p.pre('mcp__walnut__task_send', { to: 'Main', text })?.permissionDecision, text).toBe('deny')
   })
 
   it('the hold says where the reason may stand, and its own example goes', () => {
