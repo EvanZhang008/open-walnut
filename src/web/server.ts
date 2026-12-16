@@ -3056,7 +3056,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   })).catch((err: unknown) => log.web.warn('thread list switch: not read at boot', { error: String(err) }))
 
   // ── Only the agent files his messages (src/core/org/thread-agent-files.ts): the pure filing and placing
-  // rules read the switch synchronously, read here at boot and again on each config change.
+  // rules read the switch synchronously, read here at boot and again on each config change. Kept here, not
+  // beside the other threads switches in user-status-sync.ts: that file is another change's, and moves later.
   await import('../core/org/thread-agent-files.js').then((m) => m.followAgentFiles((fn) => {
     bus.subscribe('agent-files-follow', fn, { global: true, interest: [EventNames.CONFIG_CHANGED] })
     if (isHostReplica()) void import('../core/replication/kinds/config.js').then((c) => c.onConfigCopyChanged(fn)).catch(() => {})

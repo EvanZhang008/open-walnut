@@ -106,9 +106,10 @@ async function unanimous<A>(read: 'file' | 'group', input: (marker: string) => s
 async function readsMayRun(): Promise<boolean> {
   if (homeWritesStopped()) return false;
   const [{ IS_EPHEMERAL }, { isFollower }, { isOrgEnabled }, { agentFilesOn }] = await Promise.all([import('../../constants.js'), import('../server-role.js'), import('./org-enabled.js'), import('./thread-agent-files.js')]);
-  // threads_agent_files as it is now: mayAutoPlace leaves a thread of his words to the agent.
+  if (IS_EPHEMERAL || isFollower() || !(await layersAutoOn()) || !(await isOrgEnabled())) return false;
+  // threads_agent_files as it is now, only for a read that runs: mayAutoPlace leaves a thread of his words to the agent.
   await agentFilesOn();
-  return !IS_EPHEMERAL && !isFollower() && (await layersAutoOn()) && (await isOrgEnabled());
+  return true;
 }
 
 /** The watch log's rows (real use is watched by these strings): one a parent Walnut placed threads under, one a read that placed nothing. */

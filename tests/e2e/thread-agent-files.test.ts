@@ -89,5 +89,17 @@ describe('only the agent files his messages', () => {
     expect(after.closed, 'the tomato card closed with the compost card').toBeUndefined()
     expect(after.mergedInto).toBeUndefined()
     expect(after.messages.map((m) => m.text)).toEqual([TOMATO])
+    // Where "Ok, thanks." ends (review 2026-12-16, F5): on the compost card the node closed on it, and on no
+    // open card; the card it was first filed on, when one of its own, went with it (carried or closed).
+    const all = await threads()
+    const holders = all.filter((t) => !t.mergedInto && t.messages.some((m) => m.text === 'Ok, thanks.'))
+    expect(holders.map((t) => t.id), 'the cards holding "Ok, thanks." after the close').toEqual([compost])
+    expect((await thread(compost)).closed).toBeDefined()
+    if (ok.id !== compost) {
+      const own = await thread(ok.id)
+      expect(!!own.closed || own.mergedInto?.id === compost, 'the card "Ok, thanks." was filed on stayed open').toBe(true)
+    }
+    // Only that card closed: every other card of his is still open.
+    expect(all.filter((t) => t.closed && !t.mergedInto && t.id !== compost && t.id !== ok.id).map((t) => t.id)).toEqual([])
   }, 120_000)
 })
