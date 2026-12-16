@@ -70,12 +70,41 @@ export function hasOverview(category: string): boolean {
   return hasSkillDir(category, 'overview');
 }
 
-/** Next archive volume name for today: log.<yyyymmdd>-<seq>.md */
-function nextVolumeName(historyDir: string, now: Date): string {
+/** Next archive volume name for today: <base>.<yyyymmdd>-<seq>.md */
+function nextVolumeName(historyDir: string, base: string, now: Date): string {
   const stamp = now.toISOString().slice(0, 10).replace(/-/g, '');
   let seq = 1;
-  while (fs.existsSync(path.join(historyDir, `log.${stamp}-${seq}.md`))) seq++;
-  return `log.${stamp}-${seq}.md`;
+  while (fs.existsSync(path.join(historyDir, `${base}.${stamp}-${seq}.md`))) seq++;
+  return `${base}.${stamp}-${seq}.md`;
+}
+
+/**
+ * Append `entry` to `<base>.md` of a history dir, rotating by size first when needed, so one volume
+ * never exceeds the cap. `heading` opens a new volume. A failed rotation never loses the entry.
+ */
+function appendToVolume(
+  historyDir: string, base: string, heading: string, entry: string, now: Date, logCtx: Record<string, unknown>,
+): { file: string; rotated: boolean; archivedVolume?: string } {
+  fs.mkdirSync(historyDir, { recursive: true });
+  const current = path.join(historyDir, `${base}.md`);
+  let rotated = false;
+  let archivedVolume: string | undefined;
+  try {
+    const size = fs.existsSync(current) ? fs.statSync(current).size : 0;
+    if (size > 0 && size + Buffer.byteLength(entry, 'utf-8') > OVERVIEW_LOG_ROTATE_LIMIT) {
+      archivedVolume = nextVolumeName(historyDir, base, now);
+      fs.renameSync(current, path.join(historyDir, archivedVolume));
+      fs.writeFileSync(current, `${heading}\n\nPrevious volume: [${archivedVolume}](./${archivedVolume})\n\n`, 'utf-8');
+      rotated = true;
+    }
+  } catch (err) {
+    log.memory.warn('skill-history: rotation failed, appending to current volume', {
+      ...logCtx, file: `${base}.md`, error: err instanceof Error ? err.message : String(err),
+    });
+  }
+  if (!fs.existsSync(current)) fs.writeFileSync(current, `${heading}\n\n`, 'utf-8');
+  fs.appendFileSync(current, entry, 'utf-8');
+  return { file: current, rotated, archivedVolume };
 }
 
 export interface OverviewLogAppendResult {
@@ -111,43 +140,34 @@ export function appendSkillHistoryLog(
   }
 
   const title = headerTitle ?? (name === 'overview' ? category : name);
-  const historyDir = skillHistoryDir(category, name);
-  fs.mkdirSync(historyDir, { recursive: true });
-  const current = path.join(historyDir, CURRENT_LOG);
-
   const now = new Date();
   const ts = now.toISOString().slice(0, 16).replace('T', ' ');
   const entry = `## ${ts}${source ? ` — ${source}` : ''}\n\n${entryText}\n\n`;
+  return appendToVolume(skillHistoryDir(category, name), 'log', `# ${title} progress log`, entry, now, { category, name });
+}
 
-  // Size-based rotation BEFORE appending, so one volume never exceeds the cap.
-  let rotated = false;
-  let archivedVolume: string | undefined;
-  try {
-    const size = fs.existsSync(current) ? fs.statSync(current).size : 0;
-    if (size > 0 && size + Buffer.byteLength(entry, 'utf-8') > OVERVIEW_LOG_ROTATE_LIMIT) {
-      archivedVolume = nextVolumeName(historyDir, now);
-      fs.renameSync(current, path.join(historyDir, archivedVolume));
-      fs.writeFileSync(
-        current,
-        `# ${title} progress log\n\nPrevious volume: [${archivedVolume}](./${archivedVolume})\n\n`,
-        'utf-8',
-      );
-      rotated = true;
-    }
-  } catch (err) {
-    // Rotation is best-effort — a failed rotate must not lose the entry.
-    log.memory.warn('skill-history: rotation failed, appending to current volume', {
-      category,
-      name,
-      error: err instanceof Error ? err.message : String(err),
-    });
-  }
+/** The file of a skill's history dir that holds the lines a rewrite of its SKILL.md body left out. */
+export const SKILL_LEFT_OUT_FILE = 'left-out.md';
 
-  if (!fs.existsSync(current)) {
-    fs.writeFileSync(current, `# ${title} progress log\n\n`, 'utf-8');
-  }
-  fs.appendFileSync(current, entry, 'utf-8');
-  return { file: current, rotated, archivedVolume };
+/**
+ * Keep the lines a rewrite takes out of a skill's SKILL.md body, word for word and in order, under the
+ * time of the rewrite, in `history/left-out.md` (rotated like the progress log). Called BEFORE the
+ * body is written: the user and agents write that body too, and a line a model's rewrite drops is
+ * otherwise kept nowhere (2026-12-15, the class of the task note's folded entries). Throws when it
+ * cannot keep them; the caller then leaves the body as it was.
+ */
+export function keepSkillLinesLeftOut(
+  category: string, name: string, lines: string[], source: string, now: Date = new Date(),
+): { file: string } {
+  validateSegment('category', category);
+  validateSegment('skill name', name);
+  if (!lines.length) throw new Error('No lines to keep.');
+  if (!hasSkillDir(category, name)) throw new Error(`Skill "${category}/${name}" does not exist.`);
+  const entry = `## Left out ${now.toISOString()} — ${source}\n${lines.join('\n')}\n\n`;
+  const heading = `# Lines left out of ${name === 'overview' ? category : name}'s SKILL.md\n\n`
+    + '(Walnut keeps this file: every line a rewrite by Walnut took out of the SKILL.md body, word for word and in order, under the time of the rewrite. Walnut only adds to it.)';
+  const { file } = appendToVolume(skillHistoryDir(category, name), SKILL_LEFT_OUT_FILE.replace(/\.md$/, ''), heading, entry, now, { category, name });
+  return { file };
 }
 
 /**

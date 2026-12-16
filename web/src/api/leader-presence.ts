@@ -291,6 +291,7 @@ export const NEEDS_LEADER_REASONS: Readonly<Record<string, string>> = {
   reorder_needs_mac: 'Only one task can be moved at a time while your Mac is away.',
   list_order_needs_mac: 'Reordering a list needs your Mac; the Focus bar can be reordered while it is away.',
   images_need_mac: 'Pictures reach a session through your Mac; send the text alone, or wait for your Mac.',
+  note_entries_need_mac: 'A note replace that may leave out kept entries needs your Mac; send the sections alone to keep the entries as they are.',
   // The copies (kinds/gate.ts, notes-routes.ts).
   kind_not_copied: 'This host keeps no copy of it.',
   // What the user chose not to keep on this replica (Settings, What this replica keeps): only on the Mac.

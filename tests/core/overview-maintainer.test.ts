@@ -62,6 +62,7 @@ const LOCATION: ProjectSkillLocation = { skillCategory: SKILL_CAT, name: PROJECT
 
 const SKILL_FILE = path.join(GLOBAL_SKILLS_DIR, SKILL_CAT, PROJECT, 'SKILL.md');
 const LOG_FILE = path.join(skillHistoryDir(SKILL_CAT, PROJECT), 'log.md');
+const LEFT_OUT_FILE = path.join(skillHistoryDir(SKILL_CAT, PROJECT), 'left-out.md');
 
 /** The body every fixture skill ships with (long enough to exercise the shrink guard). */
 const SEED_BODY = [
@@ -311,6 +312,72 @@ describe('applying the one-shot answer', () => {
     expect(raw).toContain(`description: ${PROJECT} project skill`);
     // The log entry still landed; both writes come from one answer.
     expect(fs.readFileSync(LOG_FILE, 'utf-8')).toContain('history.db index shipped');
+    // The one line the new body leaves out is kept word for word, and the log says where.
+    const leftOut = fs.readFileSync(LEFT_OUT_FILE, 'utf-8');
+    expect(leftOut).toMatch(/^## Left out \d{4}-\d{2}-\d{2}T[\d:.]+Z . task-hook\nCurrent direction: build the Personal AI\.\n/m);
+    expect(leftOut.split('\n').filter((l) => l && !l.startsWith('#') && !l.startsWith('('))).toEqual(['Current direction: build the Personal AI.']);
+    expect(fs.readFileSync(LOG_FILE, 'utf-8')).toContain('The 1 line the new body leaves out is kept word for word in history/left-out.md.');
+  });
+
+  it('a rewrite that only adds lines keeps nothing and writes no left-out file', async () => {
+    await seedProjectSkill();
+    const ran = await maybeRunForTaskEvent(
+      EventNames.TASK_COMPLETED, makeTask(), 'api',
+      answering({ log: 'index shipped.', skill: `${SEED_BODY}\n- The lantern index shipped.` }),
+    );
+    expect(ran).toBe(true);
+    expect(fs.readFileSync(SKILL_FILE, 'utf-8')).toContain('- The lantern index shipped.');
+    expect(fs.existsSync(LEFT_OUT_FILE)).toBe(false);
+    expect(fs.readFileSync(LOG_FILE, 'utf-8')).not.toContain('left-out.md');
+  });
+
+  it('a rewrite whose left-out lines cannot be kept leaves the body as it was; the log entry still lands', async () => {
+    await seedProjectSkill();
+    const before = fs.readFileSync(SKILL_FILE, 'utf-8');
+    // The keep cannot write: its file's place is taken by a directory.
+    fs.mkdirSync(LEFT_OUT_FILE, { recursive: true });
+    const ran = await maybeRunForTaskEvent(
+      EventNames.TASK_COMPLETED, makeTask(), 'api',
+      answering({ log: 'quartz counts moved.', skill: SEED_BODY.replace('- Tasks are the atom; Project is the only grouping layer.', '- Tasks are the atom.') }),
+    );
+    expect(ran).toBe(true);
+    expect(fs.readFileSync(SKILL_FILE, 'utf-8')).toBe(before);
+    expect(fs.readFileSync(LOG_FILE, 'utf-8')).toContain('quartz counts moved.');
+    expect(fs.readFileSync(LOG_FILE, 'utf-8')).not.toContain('left-out.md');
+  });
+
+  it('the log says the body was rewritten only once it was: its line comes after the first entry, never without the body', async () => {
+    await seedProjectSkill();
+    await maybeRunForTaskEvent(
+      EventNames.TASK_COMPLETED, makeTask(), 'api',
+      answering({ log: 'quartz counts moved.', skill: SEED_BODY.replace('- Tasks are the atom; Project is the only grouping layer.', '- Tasks are the atom.') }),
+    );
+    const logText = fs.readFileSync(LOG_FILE, 'utf-8');
+    expect(fs.readFileSync(SKILL_FILE, 'utf-8')).toContain('- Tasks are the atom.\n');
+    expect(logText.indexOf('quartz counts moved.')).toBeGreaterThan(0);
+    expect(logText.indexOf('Walnut rewrote the SKILL.md body. The 1 line')).toBeGreaterThan(logText.indexOf('quartz counts moved.'));
+  });
+
+  it('a heading the new body leaves out is a line too, also one named like a note section', async () => {
+    await seedProjectSkill();
+    const withContext = `${SEED_BODY}\n\n## Context\n- quartz counts live in the pier ledger.`;
+    await maybeRunForTaskEvent(EventNames.TASK_COMPLETED, makeTask({ id: 'task-c1' }), 'api', answering({ log: 'one.', skill: withContext }));
+    await maybeRunForTaskEvent(EventNames.TASK_COMPLETED, makeTask({ id: 'task-c2' }), 'api', answering({ log: 'two.', skill: `${SEED_BODY}\n- quartz counts live in the pier ledger.` }));
+    expect(fs.readFileSync(LEFT_OUT_FILE, 'utf-8').split('\n')).toContain('## Context');
+  });
+
+  it('every line a rewrite takes out is kept, in order, across two rewrites', async () => {
+    await seedProjectSkill();
+    const second = SEED_BODY.replace('- Sessions are owned by the daemon on each exec host.\n', '');
+    const third = second.replace('- Search runs hybrid keyword + semantic over tasks and sessions.', '- Search: hybrid.');
+    await maybeRunForTaskEvent(EventNames.TASK_COMPLETED, makeTask({ id: 'task-a' }), 'api', answering({ log: 'one.', skill: second }));
+    await maybeRunForTaskEvent(EventNames.TASK_COMPLETED, makeTask({ id: 'task-b' }), 'api', answering({ log: 'two.', skill: third }));
+    expect(fs.readFileSync(SKILL_FILE, 'utf-8')).toContain('- Search: hybrid.');
+    const kept = fs.readFileSync(LEFT_OUT_FILE, 'utf-8').split('\n').filter((l) => l.startsWith('- '));
+    expect(kept).toEqual([
+      '- Sessions are owned by the daemon on each exec host.',
+      '- Search runs hybrid keyword + semantic over tasks and sessions.',
+    ]);
   });
 
   it('refuses a rewrite that would drop most of the doc, and writes NOTHING', async () => {

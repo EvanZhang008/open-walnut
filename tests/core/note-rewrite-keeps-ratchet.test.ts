@@ -4,20 +4,29 @@
  * question the session answers, src/core/session-hooks/builtins.ts runTriage) folded them, and the lines
  * of the sections it shortened were kept nowhere.
  *
- * Three scans of the source, each failing when a new member appears:
+ * Four scans of the source, each failing when a new member appears:
  *  1. An entry joins a task note only through appendNoteEntry (src/core/note-sections.ts), which puts it
  *     in the kept entries no summary rewrites: no other code joins text onto a note.
  *  2. Every caller of a task note writer is listed with what it is: an entry, the person's own edit, a
  *     replace that keeps the entries, or the summary, which keeps the lines it leaves out first.
  *  3. Every file that asks a model a hidden question or calls the fast model says here what its answer
- *     becomes: Walnut's own text or a verdict (`own`), text that replaces what others wrote, with the
- *     function that keeps what it leaves out (`keeps`), or a named gap. A new caller fails until listed.
+ *     becomes: Walnut's own text or a verdict (`own`), or text that replaces what others wrote, with the
+ *     function that keeps what it leaves out (`keeps`). A new caller fails until listed; there is no
+ *     third kind: a rewrite of others' text ships with its keep (the two gaps the first version named,
+ *     a project SKILL.md body and a task's title, were closed 2026-12-16).
+ *  4. Every call (in no route and no op: those answer their writer) that sets a task's title or rewrites a
+ *     skill file through the skill store is listed, by file and count, with why no word of a person's is lost.
  *
  * The limits, said plainly. Scan 1 reads names (`x.note`, `currentNote`, ...): text joined onto a note held
  * in a variable of another name, across several lines, or by a single line break, passes it. Scan 2 reads the three writers of task-manager.ts: a write of
- * the `note` field through a raw row update is not one of them (today: a replica's and a host's merged
- * writes, a sync plugin's pull). Scan 3 reads the callers of four entry points, and each `own` line rests
- * on that module's own description; a session's own turn writes through ops, which answer their writer.
+ * the `note` field through a raw row update is not one of them. A replica's and an away host's queued
+ * writes are such a write: they go through the one merge (offline-merge/task-fields.ts), held below; a
+ * sync plugin's pull is the one left unread. Scan 3 reads the callers of four entry points, and each `own` line rests
+ * on that module's own description; a session's own turn writes through ops, which answer their writer. A
+ * background job that asks the main model directly (`sendMessage`) and takes no text through one of the four
+ * is not seen. Scan 4 reads a `title` key written in the arguments of updateTask or updateTaskRaw: a patch
+ * built in a variable (a sync plugin's pull, the merge of a queued write, which cuts a session's long title
+ * as online), a quoted key (`{ 'title': x }`), a wrapper of another name, and a SKILL.md written straight to disk (the copies Walnut hands a host) pass it.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -112,7 +121,8 @@ describe('every caller of a task note writer is known for what it is', () => {
     'src/core/routines/run-start-deps.ts': ['walnut'],
     'src/core/pull-requests/pr-watch.ts': ['walnut'],
     'src/core/plugins/plugin-walnut-writes.ts': ['keeps', 'entry'],
-    'src/core/session-hooks/builtins.ts': ['summary'],
+    // entry: the old title, kept before the summary renames the task (keepTitleBeforeRename).
+    'src/core/session-hooks/builtins.ts': ['entry', 'summary'],
     'src/core/health-monitor/fix-task.ts': ['entry', 'entry'],
   }
   /** A sync plugin's own updateNote (a push outward) is another function of the same name. */
@@ -145,6 +155,23 @@ describe('every caller of a task note writer is known for what it is', () => {
     expect(code('src/ops/tasks.ts')).toMatch(/keep_entries: true/)
   })
 
+  it('a replace made away from the main computer keeps the entries, on the host and in the merge', () => {
+    // The away host queues the sections with the entries it shows; the flag is read on the console route only.
+    const away = code('src/replica/away-writes.ts')
+    expect(away).toMatch(/const kept = replaceKeepingEntries\(row\.note as string, value\)\s+return port\.taskUpdate\(w, actor, p\.id!, \{ note: kept \}\)/)
+    expect(away, 'the note is queued by its own handler, never as a bare text field').not.toMatch(/textField\('note'\)/)
+    expect(away).toMatch(/pattern: '\/tasks\/:id\/note', handle: note\(true\)/)
+    expect(away).toMatch(/pattern: '\/v1\/tasks\/:id\/note', handle: note\(false\)/)
+    // The merge marks every note write that is not a person's, and reads the mark where it merges and where it merges ahead.
+    // (What the mark does to a session's, a device's and an unnamed writer's record: tests/core/offline-merge/drain-correctness.test.ts.)
+    expect(code('src/core/offline-merge/apply-fields.ts'))
+      .toMatch(/const asSent = ctx\.hostKey === COMPANION_HOST_KEY \|\| record\.person === true \|\| actorRules\(record\.actor\)\.person;\s+fields = \{ \.\.\.fields, note: \{ \.\.\.fields\.note, keepEntries: !asSent \} \}/)
+    const merge = code('src/core/offline-merge/task-fields.ts')
+    expect(merge).toMatch(/const kept = withMacEntries\(str\(r\.take\), str\(mac\[field\]\)\)/)
+    expect(merge.match(/noteWriteKeepingEntries\(fields\[field\], mac\[field\]\)/g)?.length).toBe(2)
+    expect(merge.match(/\bnoteParts\(/g)?.length, 'the note merges by its parts in resolveOne and in premergeTexts').toBe(3)
+  })
+
   it('the summary keeps first, and falls back to shortening nothing', () => {
     const src = code('src/core/session-hooks/builtins.ts')
     const keep = src.indexOf('await keptLeftOut(taskId, assembled.leftOut)')
@@ -160,20 +187,19 @@ describe('every hidden question and fast-model call says what its answer becomes
   type Use =
     | { kind: 'own'; writes: string }
     | { kind: 'keeps'; writes: string; by: string[] }
-    | { kind: 'gap'; writes: string; missing: string }
 
   const USES: Record<string, Use> = {
     'src/core/session-hooks/builtins.ts': {
-      kind: 'keeps', writes: 'the task note\'s sections and the task\'s own MEMORY.md (the title it may rewrite is the gap below)',
-      by: ['keepNoteLinesLeftOut(', 'applyAgentMemoryAnswer(', 'noteShrinkRejected('],
+      kind: 'keeps', writes: 'the task note\'s sections, the task\'s own MEMORY.md and the task\'s title',
+      by: ['keepNoteLinesLeftOut(', 'applyAgentMemoryAnswer(', 'noteShrinkRejected(', 'keepTitleBeforeRename('],
     },
     'src/core/sessions/status-question.ts': {
       kind: 'keeps', writes: 'the status lines and the node\'s thread cards (an unread result stays whole under new words)',
       by: ['applyThreadLines('],
     },
     'src/core/overview-maintainer.ts': {
-      kind: 'gap', writes: 'the body of a project SKILL.md, which the user and agents also write',
-      missing: 'the body it replaces is kept nowhere and its writers are not told (only a rewrite under half the old length is refused)',
+      kind: 'keeps', writes: 'the body of a project SKILL.md, which the user and agents also write',
+      by: ['keptBodyLinesLeftOut(', 'keepSkillLinesLeftOut('],
     },
     'src/core/sessions/session-extras.ts': { kind: 'own', writes: 'nothing: the answer to a side question the user asked is returned to them' },
     'src/core/diff-summary.ts': { kind: 'own', writes: 'Walnut\'s captions of a diff' },
@@ -203,11 +229,6 @@ describe('every hidden question and fast-model call says what its answer becomes
     'src/core/org/thread-join-check.ts': { kind: 'own', writes: 'a verdict: a message is the thread\'s subject' },
   }
 
-  /** Rewrites of others\' text inside a listed file that keep nothing yet. */
-  const OTHER_GAPS = {
-    'src/core/session-hooks/builtins.ts applyTitleDirective': 'a title the summary rewrites is replaced; the old one is kept nowhere (a topic is told to the task: noticeTitleTopic)',
-  }
-
   const ASKS = /\b(?:fastCallText|callFastModel|requestTurnCompleteSelfReport|askSideQuestion)\(/
   // The providers define and forward the questions; they write nothing with the answer.
   const callers = SOURCES.filter((rel) => !rel.startsWith('src/providers/') && ASKS.test(code(rel))).sort()
@@ -225,9 +246,72 @@ describe('every hidden question and fast-model call says what its answer becomes
     }
   })
 
-  it('the known gaps only shrink', () => {
-    const gaps = Object.entries(USES).filter(([, u]) => u.kind === 'gap').map(([rel]) => rel)
-    expect(gaps, 'a gap was added: a rewrite of others\' text ships with its keep, never as a new gap').toEqual(['src/core/overview-maintainer.ts'])
-    expect(Object.keys(OTHER_GAPS)).toEqual(['src/core/session-hooks/builtins.ts applyTitleDirective'])
+  it('the skill body rewrite keeps first: the body is written only after its left-out lines are kept', () => {
+    const src = code('src/core/overview-maintainer.ts')
+    expect(src.match(/\bupdateSkill\(/g)?.length, 'a second skill write in the maintainer: keep what it leaves out first').toBe(1)
+    expect(src).toMatch(/const gone = bodyLinesLeftOut\(skillBody\(skill\.content\), answer\.skill\);\s+if \(keptBodyLinesLeftOut\(location, gone\)\) \{[\s\S]{0,400}?await updateSkill\(key, md\)/)
+    const keeper = src.slice(src.indexOf('function keptBodyLinesLeftOut('))
+    expect(keeper.indexOf('keepSkillLinesLeftOut(')).toBeGreaterThan(0)
+    expect(keeper.indexOf('return false')).toBeGreaterThan(keeper.indexOf('keepSkillLinesLeftOut('))
+    // The log says so only after the body is written.
+    expect(src.indexOf('sayBodyRewritten(location, gone.length)')).toBeGreaterThan(src.indexOf('await updateSkill(key, md)'))
+  })
+
+  it('the title rename keeps first: the title is written only after the old one is a kept entry', () => {
+    const src = code('src/core/session-hooks/builtins.ts')
+    const keep = src.indexOf('if (!(await keepTitleBeforeRename(taskId, fresh.title, next, fresh.note))) return')
+    const write = src.indexOf("await updateTask(taskId, { title: next }, { source: 'title-drift' })")
+    expect(keep).toBeGreaterThan(0)
+    expect(write).toBeGreaterThan(keep)
+    const keeper = src.slice(src.indexOf('async function keepTitleBeforeRename('), src.indexOf('async function applyTitleDirective('))
+    expect(keeper).toMatch(/await addNote\(taskId, /)
+    expect(keeper).toMatch(/to === old \|\| to\.startsWith\(`\$\{old\} `\)/)
+  })
+})
+
+describe('every title or skill file that code rewrites is known for what it is', () => {
+  const OUTSIDE = SOURCES.filter((rel) => !rel.startsWith('src/web/routes/') && !rel.startsWith('src/ops/'))
+  /** How many calls of one of `fns` in a file have arguments `wants` reads as a member (a definition is no call). */
+  function callsIn(rel: string, fns: string, wants: (args: string) => boolean): number {
+    const src = code(rel)
+    return [...src.matchAll(new RegExp(`\\b(?:${fns})\\(`, 'g'))].filter((m) => {
+      const line = src.slice(src.lastIndexOf('\n', m.index!) + 1, m.index!)
+      return !/\bfunction\s*$/.test(line) && wants(argsAt(src, m.index! + m[0].length - 1))
+    }).length
+  }
+  const counted = (fns: string, wants: (args: string) => boolean): Record<string, number> =>
+    Object.fromEntries(OUTSIDE.map((rel) => [rel, callsIn(rel, fns, wants)] as const).filter(([, n]) => n > 0))
+  /** A `title` key anywhere in a call's arguments: `{ title }`, `{ a, title: x }`, a callback that returns one. */
+  const TITLE_KEY = /[{,]\s*title\b\s*(?::|,|\})/
+
+  it('each call that sets a task title says why no word of a person is lost', () => {
+    // Per file: how many such calls, and why each is no silent rewrite.
+    const TITLE_WRITERS: Record<string, [number, string]> = {
+      'src/core/session-hooks/builtins.ts': [2, 'title-drift keeps the old title first (keepTitleBeforeRename); the auto-title writes only over the placeholder it re-reads'],
+      'src/core/sessions/lane-ask-link.ts': [1, 'an ask follows its chat: the person\'s own rename, or over a placeholder or the chat\'s previous automatic title'],
+      'src/core/sessions/personal-ai-lane.ts': [1, 'the person files a chat as a task: the title they typed, or the chat\'s own name'],
+      'src/core/sessions/quick-start.ts': [1, 'the placeholder of a task this very call just made'],
+      'src/core/sessions/session-controls.ts': [1, 'refines only the "Fork of" placeholder Walnut made a moment before'],
+      'src/core/sessions/task-title-brake.ts': [1, 'refines only the cut the brake made of a session\'s long title; that session was told (title_shortened_from)'],
+      'src/core/sessions/external-session-import.ts': [1, 'an imported session\'s task: only over the import\'s own stale title, read again under the lock'],
+      'src/core/org/vp-title-migration.ts': [1, 'renames the legacy title Walnut gave a lead; a title the user changed stays'],
+      'src/core/org/org-store.ts': [1, 'the placeholder "Main" becomes Walnut\'s own name for the main task'],
+    }
+    expect(counted('updateTask|updateTaskRaw', (args) => TITLE_KEY.test(args)),
+      'a new write of a task title by code: it writes only over Walnut\'s own text, or keeps the old title first (keepTitleBeforeRename)')
+      .toEqual(Object.fromEntries(Object.entries(TITLE_WRITERS).map(([rel, [n]]) => [rel, n])))
+  })
+
+  it('the title key is read wherever it stands in a call', () => {
+    for (const args of ['id, { title }, { source }', 'id, { phase: \'TODO\', title: next }', 'id, { cwd, ...(x ? {} : { title: y }) }', 'id, (cur) => (ok(cur) ? { title } : null)', 'id, {\n  title,\n  project }']) {
+      expect(TITLE_KEY.test(args), args).toBe(true)
+    }
+    for (const args of ['id, { phase }', 'id, { note: cur.title }', 'id, (cur) => (cur.title === old ? { phase } : null)']) expect(TITLE_KEY.test(args), args).toBe(false)
+  })
+
+  it('the one place code rewrites a skill file through the store keeps what it leaves out', () => {
+    expect(counted('updateSkill', () => true),
+      'a new rewrite of a skill file by code: keep the lines it leaves out first (keepSkillLinesLeftOut)')
+      .toEqual({ 'src/core/overview-maintainer.ts': 1 })
   })
 })

@@ -38,6 +38,7 @@ import { followUpThreadOf } from '../core/org/thread-follow-up-intent.js'
 import { routeIsPerson } from '../core/sessions/send-sent-by.js'
 import { PIN_TIER_POLICY, migrateFocusTier } from '../core/types.js'
 import { threadBoxOf } from '../core/org/box-ref.js'
+import { KEPT_ENTRIES_HEADER, linesLeftOut, replaceKeepingEntries, splitNote } from '../core/note-sections.js'
 
 /** The built-in Focus tiers (task-v1.ts BUILTIN_TIERS): a tier write names one of them or a custom tier. */
 const BUILTIN_TIERS: readonly string[] = PIN_TIER_POLICY.map((entry) => entry.tier)
@@ -113,11 +114,36 @@ export function awayWrites(deps: AwayWritesDeps): RequestHandler {
     return undefined
   }
   const missing = (id: string): PortAnswer => (deps.missing ? deps.missing(id) : refusalAnswer('not_found', `Task ${id} not found`))
-  const textField = (field: 'note' | 'description' | 'summary'): Handler => (req, w, actor, p) => {
+  const textField = (field: 'description' | 'summary'): Handler => (req, w, actor, p) => {
     const b = body(req)
     const value = text(b, 'content', field, 'text')
     if (value === undefined) return Promise.resolve(refusalAnswer('bad_request', `${field} must be a string`))
     return port.taskUpdate(w, actor, p.id!, { [field]: value })
+  }
+  // A replace by anyone but the person editing the note (task_note_write sends keep_entries) sets the
+  // sections and leaves the kept entries, as the Mac's own route does (task-manager.ts updateNote):
+  // the write queued is the text with the entries this host shows put back, so the Mac's row keeps
+  // them and the answer here shows them. Until 2026-12-16 the flag was dropped here and the Mac took
+  // the bare text: the entries were gone and the op still answered that they stayed.
+  // Only the console route reads the flag, as on the Mac (routes/tasks.ts): the phone's route sends the person's own text.
+  const note = (takesFlag: boolean): Handler => async (req, w, actor, p) => {
+    const b = body(req)
+    const value = text(b, 'content', 'note', 'text')
+    if (value === undefined) return refusalAnswer('bad_request', 'note must be a string')
+    if (!takesFlag || b.keep_entries !== true) return port.taskUpdate(w, actor, p.id!, { note: value })
+    const row = await deps.task(p.id!)
+    if (!row) return missing(p.id!)
+    const next = splitNote(value)
+    // A row that does not hold the note here (a host's slice carries none): the Mac puts its own
+    // entries back for sections alone (task-fields.ts). Content that carries the header sets the
+    // entries too; the lines it drops are kept first, in a file only the Mac holds, so a write that
+    // drops some, or one this host cannot judge, waits for the Mac.
+    if (typeof row.note !== 'string' && !next.header) return port.taskUpdate(w, actor, p.id!, { note: value })
+    if (next.header && (typeof row.note !== 'string' || linesLeftOut(splitNote(row.note).entries, next.entries).length)) {
+      return needsLeaderAnswer('note_entries_need_mac', `Away from your Mac, a replace whose content carries "${KEPT_ENTRIES_HEADER}" and may leave out entries the note holds needs your Mac to answer (it keeps those lines first); nothing was written. Send the sections alone to keep the entries as they are.`)
+    }
+    const kept = replaceKeepingEntries(row.note as string, value)
+    return port.taskUpdate(w, actor, p.id!, { note: kept })
   }
   const toggle: Handler = async (_req, w, actor, p) => {
     const row = await deps.task(p.id!)
@@ -217,14 +243,14 @@ export function awayWrites(deps: AwayWritesDeps): RequestHandler {
     { method: 'PATCH', pattern: '/tasks/:id', handle: (req, w, actor, p) => port.taskUpdate(w, actor, p.id!, body(req)) },
     { method: 'POST', pattern: '/tasks/:id/complete', handle: (req, w, actor, p) => port.taskComplete(w, actor, p.id!, body(req)) },
     { method: 'POST', pattern: '/tasks/:id/toggle-complete', handle: toggle },
-    { method: 'PUT', pattern: '/tasks/:id/note', handle: textField('note') },
+    { method: 'PUT', pattern: '/tasks/:id/note', handle: note(true) },
     { method: 'PUT', pattern: '/tasks/:id/description', handle: textField('description') },
     { method: 'PUT', pattern: '/tasks/:id/summary', handle: textField('summary') },
     // The phone's (and the console's v1) twins.
     { method: 'POST', pattern: '/v1/tasks', handle: create },
     { method: 'PATCH', pattern: '/v1/tasks/:id', handle: (req, w, actor, p) => port.taskUpdate(w, actor, p.id!, body(req)) },
     { method: 'POST', pattern: '/v1/tasks/:id/complete', handle: (req, w, actor, p) => port.taskComplete(w, actor, p.id!, body(req)) },
-    { method: 'PUT', pattern: '/v1/tasks/:id/note', handle: textField('note') },
+    { method: 'PUT', pattern: '/v1/tasks/:id/note', handle: note(false) },
     { method: 'PUT', pattern: '/v1/tasks/:id/description', handle: textField('description') },
     { method: 'PUT', pattern: '/v1/tasks/:id/summary', handle: textField('summary') },
     // Focus: pinned and its tier are task fields.

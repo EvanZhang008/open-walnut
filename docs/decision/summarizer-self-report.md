@@ -196,17 +196,55 @@ nowhere, and nothing told the writer).
   routine that did not run, a watch that closed the task) goes to the end of
   the sections (`appendToSections`, `addNote(..., { walnutLine: true })`),
   never among the entries.
+- **Away from the main computer** (2026-12-16: an agent's replace made on a
+  host that could not reach it dropped its `keep_entries` flag, the main
+  computer took the bare text, and the entries were gone while the op answered
+  that they stayed). The away host queues the sections with the entries it
+  shows (`src/replica/away-writes.ts`); content that carries the header and
+  leaves out an entry, or that this host cannot judge because its rows hold no
+  note, waits for the main computer, which keeps those lines first. The merge
+  of a queued write (`src/core/offline-merge/task-fields.ts`) marks every note
+  write of a host that is not a person's (a session, a trigger, a plugin job,
+  a record that names no writer: `keepEntries`, set in `apply-fields.ts`,
+  never read off the wire). Such a write sets the sections when it carries no
+  header (the bare text an older host queued), and it never takes out an entry
+  line the main computer holds: those stay word for word and in order, and the
+  write's own entries follow them whole (`withMacEntries`). A companion's op is
+  applied as sent: its own route already kept the entries for an agent's
+  replace, and its note events name no writer, so a person's edit there cannot
+  be told from Walnut's own. A note that holds kept entries merges by its two parts:
+  an append and a replace never meet, and a part both sides changed takes the
+  newer side's part while the other part keeps its merge. A person's edit from
+  a paired device is applied as sent.
+- **The same rule for the two other texts a model rewrites.** A project
+  SKILL.md body the overview maintainer replaces (`src/core/overview-maintainer.ts`):
+  the lines the new body leaves out go first, word for word, to the skill's
+  `history/left-out.md` (`keepSkillLinesLeftOut`), a rewrite whose lines
+  cannot be kept leaves the body as it was, and once the body is written the
+  progress log says where the lines are. A task title the summary renames
+  (`applyTitleDirective`): a rename that drops words of the old title (a
+  `rewrite:`, a topic that replaces another) first writes the old title as a
+  kept entry of the note (`keepTitleBeforeRename`), once per old title; one
+  that cannot keep it, or whose new title the task's plugin would refuse, is
+  dropped. A push outward that fails after the entry is stored is no failed
+  keep.
 - `tests/core/note-rewrite-keeps-ratchet.test.ts` holds the class: no code
   joins text onto a note beside the helper, every caller of a note writer is
-  listed with what it is, and every hidden question or fast-model call is
-  listed with what its answer becomes. Its header names what it cannot see.
-- Not covered: a replace made on a host away from the main computer or through
-  the companion reaches it as a field write and sets the whole note; the kept
-  entries have no size limit (the op's answer says so past 20,000 characters);
-  an older release reads the kept entries as Work Log text again; a notice
-  Walnut writes on a follower reaches the main computer as a dated entry; a
-  note over its budget on a server that cannot keep lines stays as it is until
-  one that can keeps them.
+  listed with what it is, every hidden question or fast-model call is listed
+  with what its answer becomes (Walnut's own text, or a rewrite with the
+  function that keeps what it leaves out: there is no third kind), and every
+  place code sets a task title or rewrites a skill file is listed with why no
+  word of a person is lost there. Its header names what it cannot see.
+- Not covered: the kept entries have no size limit (the op's answer says so
+  past 20,000 characters); an older release reads the kept entries as Work Log
+  text again; a notice Walnut writes on a follower reaches the main computer as
+  a dated entry; a note over its budget on a server that cannot keep lines
+  stays as it is until one that can keeps them; a session that writes the note
+  through the raw `api` route while away has its text treated as the sections
+  (online that route sets the whole note); a sync plugin's pull of a note; a
+  comment a person wrote in a SKILL.md's frontmatter, which a body rewrite
+  writes again from its fields; a conflict of a note's two parts is listed as
+  one conflict that names the newer side, though the other part kept its merge.
 
 ### Plain-Text Protocol
 

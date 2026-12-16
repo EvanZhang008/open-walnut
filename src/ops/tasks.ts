@@ -1085,16 +1085,20 @@ defineOp({
     // keep_entries: this writer is not the person editing the note, so a replace leaves the kept entries as they are.
     const written = await call(append ? 'POST' : 'PUT', append ? `/api/tasks/${id}/notes` : `/api/tasks/${id}/note`,
       append ? { content: args.content } : { content: args.content, keep_entries: true }) as
-      { task?: Record<string, unknown>; note_left_out?: string } | undefined
+      { task?: Record<string, unknown>; note_left_out?: string; offline?: boolean } | undefined
     const task = written?.task
     const note = typeof task?.note === 'string' ? task.note : ''
     const kept = splitNote(note).entries.length
     const setEntries = !append && splitNote(String(args.content)).header
     return withOutcome(
-      { ...headline(task), noteChars: note.length, keptEntriesChars: kept, ...(written?.note_left_out ? { leftOutFile: written.note_left_out } : {}) },
+      // Away from the main computer this host may hold no copy of the note: no count is given for a guess.
+      { ...headline(task), ...(written?.offline ? {} : { noteChars: note.length, keptEntriesChars: kept }), ...(written?.note_left_out ? { leftOutFile: written.note_left_out } : {}) },
       (append
         ? `Entry added under "${KEPT_ENTRIES_HEADER}", which the summary never changes.`
-        : `Task note replaced: ${setEntries ? `its sections and, as your content carries "${KEPT_ENTRIES_HEADER}", its kept entries` : `its sections; its kept entries (${kept} characters) stay as they were`}. ${NOTE_PARTS_RULE}`)
+        : `Task note replaced: ${setEntries ? `its sections and, as your content carries "${KEPT_ENTRIES_HEADER}", its kept entries` : written?.offline
+          // Away from the main computer this host may hold no copy of the note: the count would be a guess.
+          ? 'its sections; its kept entries stay as they are on your Mac, which applies this write when it answers'
+          : `its sections; its kept entries (${kept} characters) stay as they were`}. ${NOTE_PARTS_RULE}`)
         + (written?.note_left_out ? ` Lines a rewrite left out of this note are in ${written.note_left_out} (agent_memory_read {"file":"${written.note_left_out}"}).` : '')
         + (kept > KEPT_ENTRIES_LONG ? ` The kept entries hold ${kept} characters and nothing shortens them: keep long evidence in a file and an entry that points to it.` : '')
         + ' Execution is unchanged.',

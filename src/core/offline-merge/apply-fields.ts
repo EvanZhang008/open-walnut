@@ -26,7 +26,8 @@ import { RefusedWrite, checkResolvedPatch, normalizeQueuedFields } from './patch
 import { lookupRemap } from './ledger.js';
 import { frozenFieldTimes } from '../task-field-times.js';
 import type { V2Context, V2Record } from './apply-v2.js';
-import type { JournalActorLike } from './journal-actor.js';
+import { actorRules, type JournalActorLike } from './journal-actor.js';
+import { COMPANION_HOST_KEY } from './companion-op.js';
 
 /** The id a host's record names, after a re-mint this Mac made for that host's create. */
 export function resolveTaskId(hostKey: string, id: string, remap?: Map<string, string>): string {
@@ -204,6 +205,17 @@ async function applyFieldsOnce(
   if (opKey && pre.applied_ops?.includes(opKey)) return 'skipped';
   const fieldAt = (w: FieldWrite): number => (typeof w.at === 'number' && Number.isFinite(w.at) ? w.at + ctx.offset : ctx.at);
   let fields = await normalizeQueuedFields(remapIdFields(ctx, rawFields), fieldAt);
+  // A host's note write by anyone but a person (a session, a trigger, a plugin job, a record that
+  // names no writer) sets the sections and never takes a kept entry the Mac holds (task-fields.ts
+  // noteWriteKeepingEntries, withMacEntries). A device's write is the person's own edit, applied as
+  // sent. So is every companion op: its own route already kept the entries for an agent's replace
+  // (task-manager.ts updateNote), and its note events name no writer, so a person's edit of the Note
+  // box there cannot be told from Walnut's own (2026-12-16 review: marked, their deleted entry came
+  // back and nobody was told). Set here for every note write: a mark off the wire is never read.
+  if (fields.note) {
+    const asSent = ctx.hostKey === COMPANION_HOST_KEY || record.person === true || actorRules(record.actor).person;
+    fields = { ...fields, note: { ...fields.note, keepEntries: !asSent } };
+  }
   const pairValid = await pairValidator();
   const extra: ConflictEntry[] = [];
   // The text merges, made once and off the event loop against the row read here; the

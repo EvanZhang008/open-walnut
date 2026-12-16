@@ -19,23 +19,30 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-const { getTaskMock, updateTaskMock } = vi.hoisted(() => ({
+const { getTaskMock, updateTaskMock, addNoteMock } = vi.hoisted(() => ({
   getTaskMock: vi.fn(),
   updateTaskMock: vi.fn(),
+  addNoteMock: vi.fn(),
 }));
+const { titleRuleMock } = vi.hoisted(() => ({ titleRuleMock: vi.fn((): string | null => null) }));
 vi.mock('../../src/core/task-manager.js', () => ({
   getTask: getTaskMock,
   updateTask: updateTaskMock,
+  addNote: addNoteMock,
+  validatePluginContent: titleRuleMock,
 }));
 // Who hears of an added topic: tests/core/sessions/title-topic-notice.test.ts.
 vi.mock('../../src/core/sessions/title-topic-notice.js', () => ({ noticeTitleTopic: async () => {} }));
 
 import { applyTitleDirective } from '../../src/core/session-hooks/builtins.js';
+import { TaskSyncError } from '../../src/core/task-sync-error.js';
 import { appendTopicToTitle } from '../../src/core/fork-title.js';
 
 beforeEach(() => {
   vi.clearAllMocks();
   updateTaskMock.mockResolvedValue({ task: { id: 't1', title: 'x' } });
+  addNoteMock.mockResolvedValue({ task: { id: 't1' } });
+  titleRuleMock.mockReturnValue(null);
 });
 
 describe('appendTopicToTitle', () => {
@@ -214,5 +221,97 @@ describe('applyTitleDirective', () => {
     getTaskMock.mockRejectedValue(new Error('task gone'));
     await expect(applyTitleDirective('t1', 'topic: Inspector', 'Old title')).resolves.toBeUndefined();
     expect(updateTaskMock).not.toHaveBeenCalled();
+  });
+});
+
+// 2026-12-15: a title the summary replaced was kept nowhere. A rename that drops words of the old
+// title writes it into the task's kept entries first (keepTitleBeforeRename).
+describe('a rename keeps the old title first', () => {
+  const OLD = 'Lantern survey \u00b7 Quartz Counts';
+
+  it('a rewrite writes the old title, word for word, as a note entry before the title changes', async () => {
+    getTaskMock.mockResolvedValue({ id: 't1', title: OLD });
+
+    await applyTitleDirective('t1', 'rewrite: Lantern and quartz survey', OLD);
+
+    expect(addNoteMock).toHaveBeenCalledTimes(1);
+    expect(addNoteMock.mock.calls[0]![0]).toBe('t1');
+    expect(addNoteMock.mock.calls[0]![1]).toContain(`"${OLD}"`);
+    expect(addNoteMock.mock.calls[0]![1]).toContain('"Lantern and quartz survey"');
+    expect(updateTaskMock).toHaveBeenCalledWith('t1', { title: 'Lantern and quartz survey' }, { source: 'title-drift' });
+    expect(addNoteMock.mock.invocationCallOrder[0]!).toBeLessThan(updateTaskMock.mock.invocationCallOrder[0]!);
+  });
+
+  it('a topic that replaces another keeps the old title; one that only adds words keeps nothing', async () => {
+    getTaskMock.mockResolvedValue({ id: 't1', title: OLD });
+    await applyTitleDirective('t1', 'topic: Pipe Audit', OLD);
+    expect(updateTaskMock).toHaveBeenCalledWith('t1', { title: 'Lantern survey \u00b7 Pipe Audit' }, { source: 'title-drift' });
+    expect(addNoteMock).toHaveBeenCalledTimes(1);
+    expect(addNoteMock.mock.calls[0]![1]).toContain(`"${OLD}"`);
+
+    vi.clearAllMocks();
+    updateTaskMock.mockResolvedValue({ task: { id: 't1', title: 'x' } });
+    getTaskMock.mockResolvedValue({ id: 't1', title: 'Lantern survey' });
+    await applyTitleDirective('t1', 'topic: Pipe Audit', 'Lantern survey');
+    expect(updateTaskMock).toHaveBeenCalledWith('t1', { title: 'Lantern survey \u00b7 Pipe Audit' }, { source: 'title-drift' });
+    expect(addNoteMock).not.toHaveBeenCalled();
+  });
+
+  it('a rename whose old title cannot be kept changes nothing', async () => {
+    getTaskMock.mockResolvedValue({ id: 't1', title: OLD });
+    addNoteMock.mockRejectedValue(new Error('note refused'));
+
+    await applyTitleDirective('t1', 'rewrite: Lantern and quartz survey', OLD);
+    await applyTitleDirective('t1', 'topic: Pipe Audit', OLD);
+
+    expect(addNoteMock).toHaveBeenCalledTimes(2);
+    expect(updateTaskMock).not.toHaveBeenCalled();
+  });
+
+  it('a rename by a person that landed while the old title was being kept wins', async () => {
+    getTaskMock.mockResolvedValueOnce({ id: 't1', title: OLD }).mockResolvedValue({ id: 't1', title: 'Renamed by hand meanwhile' });
+
+    await applyTitleDirective('t1', 'rewrite: Lantern and quartz survey', OLD);
+
+    expect(addNoteMock).toHaveBeenCalledTimes(1);
+    expect(updateTaskMock).not.toHaveBeenCalled();
+  });
+
+  it('a push outward that fails after the entry was stored is no failed keep: the rename goes on', async () => {
+    getTaskMock.mockResolvedValue({ id: 't1', title: OLD });
+    addNoteMock.mockRejectedValue(new TaskSyncError('acme-sync', 'no write access here'));
+
+    await applyTitleDirective('t1', 'rewrite: Lantern and quartz survey', OLD);
+
+    expect(updateTaskMock).toHaveBeenCalledWith('t1', { title: 'Lantern and quartz survey' }, { source: 'title-drift' });
+  });
+
+  it('an old title is kept once: a rename tried again, or a title that came back, adds no second entry', async () => {
+    const note = `## Progress\n- x\n\n## Kept Entries\n### 2026-12-16 05:00 UTC\nTitle before a rename the turn-end summary asked for: "${OLD}" (asked for: "Lantern and quartz survey").`;
+    getTaskMock.mockResolvedValue({ id: 't1', title: OLD, note });
+
+    await applyTitleDirective('t1', 'rewrite: Lantern and quartz survey', OLD);
+
+    expect(addNoteMock).not.toHaveBeenCalled();
+    expect(updateTaskMock).toHaveBeenCalledWith('t1', { title: 'Lantern and quartz survey' }, { source: 'title-drift' });
+  });
+
+  it('a title the plugin\'s rule refuses is dropped before anything is written', async () => {
+    getTaskMock.mockResolvedValue({ id: 't1', title: OLD });
+    titleRuleMock.mockReturnValue('titles are at most 20 characters');
+
+    await applyTitleDirective('t1', 'rewrite: Lantern and quartz survey', OLD);
+
+    expect(addNoteMock).not.toHaveBeenCalled();
+    expect(updateTaskMock).not.toHaveBeenCalled();
+  });
+
+  it('a new title that only shares its first letters with the old one drops a word: the old title is kept', async () => {
+    getTaskMock.mockResolvedValue({ id: 't1', title: 'Budget 20' });
+
+    await applyTitleDirective('t1', 'rewrite: Budget 2026', 'Budget 20');
+
+    expect(addNoteMock).toHaveBeenCalledTimes(1);
+    expect(addNoteMock.mock.calls[0]![1]).toContain('"Budget 20"');
   });
 });

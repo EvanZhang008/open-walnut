@@ -101,6 +101,66 @@ describe('two hosts drain one task at once', () => {
   })
 })
 
+// 2026-12-16: an agent's note replace made away took the kept entries with it. What the drain does
+// with one record of each writer, on the real store (the mark is set in apply-fields.ts).
+describe('a queued note write and the kept entries the Mac holds', () => {
+  const SECTIONS = '## Progress\n- [WIP] lantern survey'
+  const ENTRIES = '### 2026-12-16 01:00 UTC\nEntry one: quartz 4172.\n\n### 2026-12-16 02:30 UTC\nEntry two: two spaces  kept.'
+  const NOTE = `${SECTIONS}\n\n## Kept Entries\n${ENTRIES}`
+  const BARE = '## Progress\n- [TODO] a new plan'
+  const seeded = async (title: string): Promise<string> => {
+    const id = (await addTask({ title, project: 'Acme' } as never)).task.id
+    await updateTaskRaw(id, { note: NOTE })
+    return id
+  }
+  const drained = async (rec: Record<string, unknown>): Promise<string> => {
+    const d = daemon('marina', [rec])
+    await drainUntilEmpty(d)
+    expect(d.pending).toHaveLength(0)
+    return (await getTask(String(rec.taskId))).note ?? ''
+  }
+
+  it('a session\'s bare text sets the sections; one that carries the header and leaves an entry out takes none', async () => {
+    const a = await seeded('Session bare')
+    expect(await drained(fieldsRec(a, { note: { base: NOTE, value: BARE } }))).toBe(`${BARE}\n\n## Kept Entries\n${ENTRIES}`)
+    const b = await seeded('Session header')
+    const kept = await drained(fieldsRec(b, { note: { base: NOTE, value: `${BARE}\n\n## Kept Entries\n### 2026-12-16 03:00 UTC\nEntry three: kelp 77.` } }))
+    expect(kept).toBe(`${BARE}\n\n## Kept Entries\n${ENTRIES}\n\n### 2026-12-16 03:00 UTC\nEntry three: kelp 77.`)
+    // From a host whose rows hold no note.
+    const c = await seeded('Session no base')
+    expect(await drained(fieldsRec(c, { note: { base: 'unknown', value: BARE } }))).toBe(`${BARE}\n\n## Kept Entries\n${ENTRIES}`)
+  })
+
+  it('a record that names no writer, a trigger\'s and a plugin job\'s keep them too', async () => {
+    for (const [title, actor] of [['No writer', undefined], ['Trigger', { kind: 'trigger', id: 'trg-note' }], ['Job', { kind: 'plugin-job', plugin: 'acme-worker', job: 'worker' }]] as const) {
+      const id = await seeded(title)
+      expect(await drained(fieldsRec(id, { note: { base: NOTE, value: BARE } }, { actor })), title).toBe(`${BARE}\n\n## Kept Entries\n${ENTRIES}`)
+    }
+  })
+
+  it('a companion\'s op is applied as sent: the person\'s edit of the Note box there names no writer', async () => {
+    const id = await seeded('Companion edit')
+    const { applyCompanionFields } = await import('../../../src/core/offline-merge/companion-op.js')
+    const oneLeft = `${SECTIONS}\n\n## Kept Entries\n### 2026-12-16 01:00 UTC\nEntry one: quartz 4172.`
+    const fields = { note: { base: NOTE, value: oneLeft, at: Date.now() } }
+    const r = await applyCompanionFields(
+      { opId: op(), type: 'update', at: new Date().toISOString(), task: { id }, fields, by: { kind: 'walnut' } } as never,
+      fields as never,
+    )
+    expect(r.applied).toBe(true)
+    expect((await getTask(id)).note).toBe(oneLeft)
+  })
+
+  it('a person\'s edit from a paired device is applied as sent, whatever mark the record carries', async () => {
+    const id = await seeded('Device edit')
+    const { createDevice, listDeviceRecords } = await import('../../../src/core/device-auth.js')
+    await createDevice('marina-phone')
+    const deviceId = (await listDeviceRecords()).find((d) => d.name === 'marina-phone')!.id
+    const rec = fieldsRec(id, { note: { base: NOTE, value: BARE, keepEntries: true } }, { actor: { kind: 'device', deviceId, name: 'marina-phone' } })
+    expect(await drained(rec)).toBe(BARE)
+  })
+})
+
 describe('the conflict log is on disk before the ledger row and the ack', () => {
   it('a log write that fails once leaves the record unapplied; the redrain letters the away text', async () => {
     const id = (await addTask({ title: 'Doc', project: 'Acme', description: 'one\n' } as never)).task.id

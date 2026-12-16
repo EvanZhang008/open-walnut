@@ -15,6 +15,9 @@ const { tasks, sends } = vi.hoisted(() => ({
 vi.mock('../../../src/core/task-manager.js', () => ({
   getTask: async (id: string) => { const t = tasks.get(id); if (!t) throw new Error('missing'); return t },
   updateTask: async (id: string, patch: Record<string, unknown>) => ({ task: { ...tasks.get(id), ...patch } }),
+  // A rename is checked against the task's plugin rule and keeps the old title first (fork-title-drift.test.ts).
+  validatePluginContent: () => null,
+  addNote: async (id: string) => ({ task: tasks.get(id) }),
 }))
 vi.mock('../../../src/core/sessions/session-send-core.js', () => ({
   performSessionSend: async (input: Record<string, unknown>) => { sends.push(input); return { delivery: 'held' } },

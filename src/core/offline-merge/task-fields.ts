@@ -9,6 +9,12 @@
  *                              listed only when the Mac's value is kept
  *   text (description, note, summary): merge3(base, mac, value); clean applies; a
  *                              conflict takes the newer side, the other goes to the log
+ *   note                       merged as its two parts (note-sections.ts splitNote): the
+ *                              sections and the kept entries each merge3; a part that
+ *                              conflicts takes the newer side's part, the other part its
+ *                              merge. A write that is not a person's (`keepEntries`) sets the
+ *                              sections when it carries no kept entries header, and never
+ *                              takes out an entry line the Mac holds.
  *   else, scalar               newer by time wins (shifted at vs field_at(Mac))
  *
  * `(project, group_id)` is ONE compound field; a resolved pair the Mac would refuse
@@ -19,6 +25,7 @@ import { fieldTimeOf, sameFieldValue } from '../task-field-times.js';
 import { projectOrInbox } from '../inbox-project.js';
 import { mergeText, mergeTextOffLoop, type TextMergeResult } from './text-merge.js';
 import { QUEUEABLE_TASK_FIELDS } from '../../providers/offline-host-core.js';
+import { joinNote, splitNote } from '../note-sections.js';
 
 export const TEXT_TASK_FIELDS = new Set(['description', 'note', 'summary']);
 export const UNKNOWN_BASE = 'unknown';
@@ -29,7 +36,17 @@ const PAIR = 'project+group_id';
  * coalesced record folded several writes: each field is judged by when IT was written,
  * never by the record's latest write (offline-journal-core.ts coalesceInto).
  */
-export interface FieldWrite { base: unknown; value: unknown; at?: number }
+export interface FieldWrite {
+  base: unknown; value: unknown; at?: number
+  /**
+   * A `note` write by anyone but the person editing the note (a session, a trigger, a plugin job:
+   * apply-fields.ts sets it from the record's actor, it is never read off the wire). Online such a
+   * replace sets the sections and leaves the kept entries (task_note_write sends keep_entries;
+   * task-manager.ts updateNote). Away, a host from before 2026-12-16 queued the bare text, and the
+   * Mac's row took it whole: the entries were gone and nobody was told.
+   */
+  keepEntries?: boolean
+}
 
 /** The Mac's task as the merge reads it. */
 export interface MacTask {
@@ -54,8 +71,11 @@ export interface FieldConflict {
   overBudget?: boolean;
 }
 
-/** Text merges made before the lock (premergeTexts), by field, with the texts they merged. */
-export type TextMerges = Record<string, { base: string; mac: string; replica: string; result: TextMergeResult }>;
+/** A note's merge: its sections and its kept entries, each merged three-way on its own. */
+export interface NoteMerge { managed: TextMergeResult; entries: TextMergeResult }
+
+/** Text merges made before the lock (premergeTexts), by field, with the texts they merged (`note`: by its parts). */
+export type TextMerges = Record<string, { base: string; mac: string; replica: string; result: TextMergeResult; note?: NoteMerge }>;
 
 export interface Resolution {
   /** Text fields whose merge was not made beforehand (the Mac's text moved since): resolve again. */
@@ -97,6 +117,87 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : v === undefined
 const projectOf = (v: unknown): string => projectOrInbox(str(v));
 const isUnknown = (v: unknown): boolean => v === UNKNOWN_BASE;
 
+/**
+ * A `keepEntries` note write as a host that knows the rule queues it (replica/away-writes.ts): its
+ * text carries no kept entries header, so it sets the sections, and the kept entries are the ones
+ * its writer saw (its base), or the Mac's own when the base is unknown. A text with the header says
+ * what the entries are itself. Pure; every other write comes back as it is.
+ */
+export function noteWriteKeepingEntries(w: FieldWrite, mac: unknown): FieldWrite {
+  // No text at all (null: a row that held no note) clears the sections as an empty text does.
+  if (!w.keepEntries || (typeof w.value !== 'string' && w.value !== null && w.value !== undefined)) return w;
+  const next = splitNote(str(w.value));
+  if (next.header) return w;
+  const seen = splitNote(str(isUnknown(w.base) ? mac : w.base)).entries;
+  return seen ? { ...w, value: joinNote(next.managed, seen) } : w;
+}
+
+/**
+ * A `keepEntries` write never takes an entry line out of the Mac's note. Away, the host refuses a
+ * replace that would (it waits for the Mac, which keeps the lines first); what still arrives is an
+ * older host's write, one whose sections quote the header line, or two appends at the same end that
+ * the merge reads as a conflict. The Mac's entries stay as they are, word for word and in order, and
+ * the write's own entries follow them whole: each of its entries (from one `### ` heading to the next)
+ * that holds a line the Mac lacks, as written, also where it repeats a line the Mac holds. 2026-12-16
+ * review: such a write took the entries with no conflict listed. Pure; `text` comes back as it is
+ * when it holds every line.
+ */
+export function withMacEntries(text: string, mac: string): string {
+  const have = splitNote(mac).entries;
+  if (!have) return text;
+  const got = splitNote(text);
+  const said = new Set(got.entries.split('\n').map((l) => l.trim()));
+  if (have.split('\n').every((l) => !l.trim() || said.has(l.trim()))) return text;
+  const held = new Set(have.split('\n').map((l) => l.trim()));
+  const extra = got.entries.split(/\n(?=### )/).map((e) => e.replace(/^\s*\n/, '').trimEnd())
+    .filter((e) => e.split('\n').some((l) => l.trim() && !held.has(l.trim())));
+  return joinNote(got.managed, [have, ...extra].join('\n\n'));
+}
+
+/**
+ * The three texts of a note merge, part by part; null when none of them holds kept entries (the
+ * note then merges as any text does, byte for byte as before the parts existed).
+ */
+function noteParts(base: string, mac: string, replica: string): { managed: [string, string, string]; entries: [string, string, string] } | null {
+  const b = splitNote(base); const m = splitNote(mac); const r = splitNote(replica);
+  if (!b.header && !m.header && !r.header) return null;
+  return { managed: [b.managed, m.managed, r.managed], entries: [b.entries, m.entries, r.entries] };
+}
+
+/** One result for a note's two merges: clean only when both are (the log and the letter read it). */
+function noteMergeResult(parts: NoteMerge): TextMergeResult {
+  if (parts.managed.clean && parts.entries.clean) return { clean: true, text: joinNote(parts.managed.text, parts.entries.text) };
+  const bad = [parts.managed, parts.entries].filter((p): p is Extract<TextMergeResult, { clean: false }> => !p.clean);
+  return { clean: false, conflicts: bad.reduce((n, p) => n + p.conflicts, 0), overBudget: bad.some((p) => p.overBudget) };
+}
+
+/**
+ * The note two sides both changed, when it holds kept entries. An append changes only the entries
+ * and a replace by an agent or a summary only the sections, so the two never meet: each part merges
+ * on its own, and a part that conflicts takes the newer side's part while the other part keeps its
+ * merge (one conflict is listed). Until 2026-12-16 the whole text was one merge: the Mac's first
+ * kept entry and a replace that changed the note's last line conflicted, and the newer replace took
+ * the entry with it.
+ */
+function resolveNote(
+  parts: NoteMerge, mac: string, replica: string, macAt: number, at: number,
+  conflict: (kept: 'mac' | 'replica', why: ConflictWhy, extra?: Partial<FieldConflict>) => void,
+): { take?: unknown } | null {
+  const newer = macAt < at ? 'replica' : 'mac';
+  const m = splitNote(mac); const r = splitNote(replica);
+  const side = newer === 'mac' ? m : r;
+  const managed = parts.managed.clean ? parts.managed.text : side.managed;
+  const entries = parts.entries.clean ? parts.entries.text : side.entries;
+  const merged = noteMergeResult(parts);
+  if (!merged.clean) conflict(newer, 'text-conflict', { overBudget: merged.overBudget });
+  // A side's own text as it stands (its spacing too) when the merge says the same as that side.
+  const text = joinNote(managed, entries);
+  const got = splitNote(text);
+  const says = (x: { managed: string; entries: string }): boolean => x.managed === got.managed && x.entries === got.entries;
+  if (says(m)) return null;
+  return { take: says(r) ? replica : text };
+}
+
 /** One field (or the compound pair) by the section 7 table. */
 function resolveOne(
   field: string, mac: unknown, w: FieldWrite, macAt: number, at: number, out: Resolution, texts?: TextMerges,
@@ -122,6 +223,11 @@ function resolveOne(
     const made = texts?.[field];
     const fresh = made && made.base === str(w.base) && made.mac === str(mac) && made.replica === str(w.value);
     if (texts && !fresh) { (out.staleText ??= []).push(field); return null; }
+    const p = field === 'note' ? noteParts(str(w.base), str(mac), str(w.value)) : null;
+    if (p) {
+      const parts: NoteMerge = (fresh ? made?.note : undefined) ?? { managed: mergeText(...p.managed), entries: mergeText(...p.entries) };
+      return resolveNote(parts, str(mac), str(w.value), macAt, at, conflict);
+    }
     const merged = fresh ? made.result : mergeText(str(w.base), str(mac), str(w.value));
     if (merged.clean) return sameFieldValue(merged.text, mac) ? null : { take: merged.text };
     // Over budget (the diff gave up, or the worker hit its deadline) is one conflict over the
@@ -158,11 +264,18 @@ function pairWrite(mac: MacTask, fields: Record<string, FieldWrite>, pairValid?:
 export async function premergeTexts(mac: MacTask, fields: Record<string, FieldWrite>): Promise<TextMerges> {
   const out: TextMerges = {};
   for (const field of Object.keys(fields)) {
-    const w = fields[field];
+    const w = field === 'note' && fields[field] ? noteWriteKeepingEntries(fields[field], mac[field]) : fields[field];
     if (!TEXT_TASK_FIELDS.has(field) || !w || isUnknown(w.base)) continue;
     const base = str(w.base);
     const m = str(mac[field]);
     const replica = str(w.value);
+    const p = field === 'note' ? noteParts(base, m, replica) : null;
+    if (p) {
+      const [managed, entries] = await Promise.all([mergeTextOffLoop(...p.managed), mergeTextOffLoop(...p.entries)]);
+      const note: NoteMerge = { managed, entries };
+      out[field] = { base, mac: m, replica, result: noteMergeResult(note), note };
+      continue;
+    }
     out[field] = { base, mac: m, replica, result: await mergeTextOffLoop(base, m, replica) };
   }
   return out;
@@ -181,7 +294,14 @@ export function resolveTaskFields(input: ResolveInput): Resolution {
     const at = timeOf(fields[field]);
     const stamp = (f: string, macAt: number): void => { out.fieldTimes[f] = Math.max(at, macAt); };
     const macAt = fieldTimeOf(mac as never, field);
-    const r = resolveOne(field, mac[field], fields[field], macAt, at, out, input.textMerges);
+    const w = field === 'note' ? noteWriteKeepingEntries(fields[field], mac[field]) : fields[field];
+    const r = resolveOne(field, mac[field], w, macAt, at, out, input.textMerges);
+    // The Mac's kept entries stay under a write that is not a person's, whichever row above took it.
+    if (r && !r.bump && field === 'note' && w.keepEntries && 'take' in r && (typeof r.take === 'string' || r.take === null || r.take === undefined)) {
+      const kept = withMacEntries(str(r.take), str(mac[field]));
+      if (kept !== str(r.take)) r.take = kept;
+      if (sameFieldValue(r.take, mac[field])) continue;
+    }
     if (r?.bump) out.fieldTimes[field] = r.at!;
     else if (r) { out.patch[field] = r.take; if (r.at !== undefined) out.fieldTimes[field] = r.at; else stamp(field, macAt); }
   }

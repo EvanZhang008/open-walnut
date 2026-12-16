@@ -404,3 +404,57 @@ describe('away routes: the Mac\'s checks and derivations', () => {
     expect(r.records().map((x) => x.taskId)).toEqual([TASK_B])
   })
 })
+
+// 2026-12-16: an agent's replace made here dropped its keep_entries flag, the Mac took the bare text,
+// and the kept entries were gone while the op answered that they stayed.
+describe('away note replace: the kept entries this host shows go with it', () => {
+  const SECTIONS = '## Progress\n- [WIP] lantern survey'
+  const ENTRY = '### 2026-12-16 01:00 UTC\nEntry one: quartz 4172, two spaces  kept.'
+  const NOTE = `${SECTIONS}\n\n## Kept Entries\n${ENTRY}`
+  const noteWrites = (r: ReturnType<typeof rig>) => r.records().filter((x) => x.kind === 'task-fields' && x.fields?.note).map((x) => x.fields.note)
+
+  it('a replace with the flag queues its sections with the entries shown, and answers the note that way', async () => {
+    const r = rig()
+    r.copy[0]!.note = NOTE
+    const res = await request(r.app).put(`/api/tasks/${TASK_A}/note`).set(auth).send({ content: '## Progress\n- [TODO] a new plan', keep_entries: true })
+    expect(res.status).toBe(200)
+    const want = `## Progress\n- [TODO] a new plan\n\n## Kept Entries\n${ENTRY}`
+    expect(res.body.task.note).toBe(want)
+    expect(noteWrites(r)).toEqual([{ base: NOTE, value: want }])
+  })
+
+  it('content that carries the header and leaves out an entry the note holds waits for the Mac; nothing is queued', async () => {
+    const r = rig()
+    r.copy[0]!.note = NOTE
+    const res = await request(r.app).put(`/api/tasks/${TASK_A}/note`).set(auth).send({ content: '## Progress\n- x\n\n## Kept Entries\n### 2026-12-16 02:00 UTC\nanother', keep_entries: true })
+    expect(res.status).toBe(503)
+    expect(JSON.stringify(res.body)).toMatch(/note_entries_need_mac/)
+    expect(noteWrites(r)).toEqual([])
+    // The same header with every entry still there is a plain write.
+    const kept = `## Progress\n- x\n\n## Kept Entries\n${ENTRY}\n\n### 2026-12-16 02:00 UTC\nanother`
+    const ok = await request(r.app).put(`/api/tasks/${TASK_A}/note`).set(auth).send({ content: kept, keep_entries: true })
+    expect(ok.status).toBe(200)
+    expect(noteWrites(r)).toEqual([{ base: NOTE, value: kept }])
+  })
+
+  it('a row that holds no note here cannot judge content that carries the header: it waits for the Mac', async () => {
+    const r = rig()
+    const res = await request(r.app).put(`/api/tasks/${TASK_B}/note`).set(auth).send({ content: '## Progress\n- x\n\n## Kept Entries\n### 2026-12-16 02:00 UTC\nanother', keep_entries: true })
+    expect(res.status).toBe(503)
+    expect(JSON.stringify(res.body)).toMatch(/note_entries_need_mac/)
+    expect(noteWrites(r)).toEqual([])
+  })
+
+  it('the person\'s own edit (no flag, or the phone\'s route) is queued as sent; a row that holds no note here too', async () => {
+    const r = rig()
+    r.copy[0]!.note = NOTE
+    r.copy[2]!.note = NOTE
+    await request(r.app).put(`/api/tasks/${TASK_A}/note`).set(auth).send({ content: 'only this' })
+    // Another task: two writes of one task's note fold into one record.
+    await request(r.app).put(`/api/v1/tasks/${r.copy[2]!.id}/note`).set(auth).send({ content: 'phone text', keep_entries: true })
+    // TASK_B's row holds no note on this host: the Mac puts its own entries back (task-fields.ts).
+    await request(r.app).put(`/api/tasks/${TASK_B}/note`).set(auth).send({ content: 'bare sections', keep_entries: true })
+    expect(noteWrites(r).map((w) => w.value)).toEqual(['only this', 'phone text', 'bare sections'])
+  })
+})
+

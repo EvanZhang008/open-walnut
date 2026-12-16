@@ -5,7 +5,9 @@
  * the task's PROJECT and apply its answer in code:
  * - ALWAYS: append one progress entry to the project skill's history log
  *   (rotation/naming stays 100% in code, see overview-log.ts).
- * - WHEN WARRANTED: replace the project SKILL.md body (direction/status changes).
+ * - WHEN WARRANTED: replace the project SKILL.md body (direction/status changes); the lines
+ *   the new body leaves out are kept first in the skill's history (left-out.md), and the
+ *   progress log says so.
  * - RARELY: create a new class-level skill (fires a UI notification, no
  *   confirmation gate — some tasks reveal recurring work worth a skill).
  *
@@ -29,7 +31,9 @@ import path from 'node:path';
 import yaml from 'js-yaml';
 import type { Task } from './types.js';
 import {
+  SKILL_LEFT_OUT_FILE,
   appendSkillHistoryLog,
+  keepSkillLinesLeftOut,
   resolveProjectSkillDir,
   skillDir,
   skillHistoryDir,
@@ -338,6 +342,47 @@ export interface MaintainerWrites {
 }
 
 /**
+ * The user and agents write a project's SKILL.md body too, so a line this rewrite takes out is kept
+ * BEFORE the body is written: word for word in the skill's history (left-out.md); once the body is
+ * written the progress log says where (sayBodyRewritten). False when
+ * the lines could not be kept: the body then stays as it was (2026-12-15: until then the body it
+ * replaced was kept nowhere; only a rewrite under half the old length was refused).
+ */
+function keptBodyLinesLeftOut(location: ProjectSkillLocation, gone: string[]): boolean {
+  if (!gone.length) return true;
+  try {
+    keepSkillLinesLeftOut(location.skillCategory, location.name, gone, 'task-hook');
+    return true;
+  } catch (err) {
+    log.agent.warn('overview-maintainer: lines the rewrite leaves out could not be kept, body left as it was', {
+      project: location.name, lines: gone.length, error: err instanceof Error ? err.message : String(err),
+    });
+    return false;
+  }
+}
+
+/** The lines of a body the new one holds nowhere, word for word and in order; a heading is a line too (a note's section headers are not: note-sections.ts linesLeftOut). */
+function bodyLinesLeftOut(before: string, after: string): string[] {
+  const there = new Set(after.split('\n').map((l) => l.trim()));
+  return before.split('\n').filter((l) => l.trim() && !there.has(l.trim()));
+}
+
+/** The progress log's line on a rewrite that left lines out; never fails the run. */
+function sayBodyRewritten(location: ProjectSkillLocation, lines: number): void {
+  try {
+    appendSkillHistoryLog(
+      location.skillCategory, location.name,
+      `Walnut rewrote the SKILL.md body. The ${lines} line${lines === 1 ? '' : 's'} the new body leaves out ${lines === 1 ? 'is' : 'are'} kept word for word in history/${SKILL_LEFT_OUT_FILE}.`,
+      'task-hook',
+    );
+  } catch (err) {
+    log.agent.warn('overview-maintainer: the rewrite is not in the progress log', {
+      project: location.name, error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+/**
  * Apply a validated answer. Order matters: the log entry (the always-write) goes
  * first, so a failure in the rarer writes still leaves the progress trail.
  */
@@ -361,16 +406,21 @@ async function applyMaintainerAnswer(
     if (!skill) {
       log.agent.warn('overview-maintainer: project skill vanished, body update skipped', { skill: key });
     } else {
-      const md = buildSkillMd({
-        name: skill.name,
-        description: skill.description,
-        type: skill.type === 'knowledge' ? 'knowledge' : 'action',
-        content: answer.skill,
-        base: parseRawFrontmatter(skill.content),
-      });
-      await updateSkill(key, md);
-      await recordSkillPatched(key);
-      writes.skillUpdated = true;
+      const gone = bodyLinesLeftOut(skillBody(skill.content), answer.skill);
+      if (keptBodyLinesLeftOut(location, gone)) {
+        const md = buildSkillMd({
+          name: skill.name,
+          description: skill.description,
+          type: skill.type === 'knowledge' ? 'knowledge' : 'action',
+          content: answer.skill,
+          base: parseRawFrontmatter(skill.content),
+        });
+        await updateSkill(key, md);
+        await recordSkillPatched(key);
+        writes.skillUpdated = true;
+        // Said once the body is written: the log is what its writers and the next run read.
+        if (gone.length) sayBodyRewritten(location, gone.length);
+      }
     }
   }
 

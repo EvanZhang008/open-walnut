@@ -289,6 +289,7 @@ import { NOTE_REORG_CAP, managedNoteLength, noteShrinkRejected, noteSectionSizes
 
 export { NOTE_SECTIONS, parseNoteSections, type NoteSection } from '../note-sections.js';
 import { KEPT_ENTRIES_HEADER, NOTE_SECTIONS, RECORD_SECTIONS, joinNote, linesLeftOut, parseNoteSections, splitNote, type NoteSection } from '../note-sections.js';
+import { isTaskSyncError } from '../task-sync-error.js';
 
 /** Report label per note section (what the session answers with). */
 const NOTE_LABELS: Record<NoteSection, string> = {
@@ -878,6 +879,35 @@ export function decideNotify(report: string, dedupKey: string): string | null {
 const TITLE_REWRITE_MAX_LEN = 80;
 
 /**
+ * A title is words someone wrote (the user, the lead that made the task). A rename that keeps them
+ * all (`Head` to `Head · Topic`) loses nothing. One that drops any of them (a `rewrite:`, a topic
+ * that replaces another, a stacked title collapsed) first writes the old title, word for word, as a
+ * kept entry of the task's note: dated, searched, shown to the person and to the session, and never
+ * changed by a summary (note-sections.ts). False when it could not be kept: the title then stays.
+ * 2026-12-15: until then a replaced title was kept nowhere. Exported for tests.
+ */
+export async function keepTitleBeforeRename(taskId: string, from: string, to: string, note?: string): Promise<boolean> {
+  const old = (from ?? '').trim();
+  // Whole words kept: "Budget 20" is not the start of "Budget 2026".
+  if (!old || to === old || to.startsWith(`${old} `)) return true;
+  const kept = `Title before a rename the turn-end summary asked for: "${old}"`;
+  // Kept once: a rename tried again after it failed past the keep, or a title that came back.
+  if (splitNote(note ?? '').entries.includes(kept)) return true;
+  try {
+    const { addNote } = await import('../task-manager.js');
+    await addNote(taskId, `${kept} (asked for: "${to}").`);
+    return true;
+  } catch (err) {
+    // The entry is stored before the push outward (task-manager.ts addNote): a failed push is no failed keep.
+    if (isTaskSyncError(err)) return true;
+    log.session.warn('title rename dropped: the old title could not be kept', {
+      taskId, error: err instanceof Error ? err.message : String(err),
+    });
+    return false;
+  }
+}
+
+/**
  * Title drift, driven by the self-report's TITLE field — the SESSION judges its
  * own title as part of the one batched report (no separate cheap-model call;
  * user direction 2026-08-16). Directives:
@@ -888,6 +918,7 @@ const TITLE_REWRITE_MAX_LEN = 80;
  *                            the pre-2026-09-24 name, still honoured so a report
  *                            written against the old prompt lands during a deploy.
  *   `rewrite: <new title>` → full replacement, for a title that got long/stale
+ * A rename that drops words of the old title keeps it first (keepTitleBeforeRename).
  * `expectedTitle` is the title the prompt showed the session; if the task was
  * renamed while the report was in flight (human wins), the directive is stale
  * and dropped. Best-effort, never throws. Exported for unit tests.
@@ -904,7 +935,7 @@ export async function applyTitleDirective(taskId: string, directive: string, exp
     const value = screenTitle(m[2].replace(/\s+/g, ' ').trim());
     if (!value) return;
 
-    const { getTask, updateTask } = await import('../task-manager.js');
+    const { getTask, updateTask, validatePluginContent } = await import('../task-manager.js');
     const fresh = await getTask(taskId);
     if (fresh.org_role === 'main') return;
     // Concurrent rename (human or another fire) wins over an in-flight report.
@@ -921,6 +952,12 @@ export async function applyTitleDirective(taskId: string, directive: string, exp
       if (rewritten && rewritten !== fresh.title) next = rewritten;
     }
     if (!next) return;
+    // A title its plugin's rule would refuse is dropped before anything is written (as the auto-title does).
+    if (validatePluginContent(fresh, 'title', next)) return;
+    // The old title goes into the task's kept entries first; a rename that cannot keep it is dropped.
+    if (!(await keepTitleBeforeRename(taskId, fresh.title, next, fresh.note))) return;
+    // The keep waits on the store and on a push outward: a rename that landed meanwhile still wins.
+    if ((await getTask(taskId)).title !== fresh.title) return;
 
     const { task: updated } = await updateTask(taskId, { title: next }, { source: 'title-drift' });
     bus.emit(EventNames.TASK_UPDATED, { task: updated }, ['web-ui'], { source: 'title-drift' });
