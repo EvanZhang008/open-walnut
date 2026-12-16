@@ -189,6 +189,49 @@ test('Tab lists what the bar does: the arrows pick Search notes, its words searc
   expect(sends.bodies).toHaveLength(0)
 })
 
+test('Cmd-Enter opens the chat instead of sending: a task in the Tab list, and who the words go to', async ({ page }) => {
+  // 2026-12-16, the user: "what if u want to open this task ... how about command enter and open that task?"
+  await pinFlag(page, true)
+  const sends = await stubAll(page)
+  await voiceOff(page)
+  await stubSearches(page)
+  const opened = await tasksOpened(page)
+  await openApp(page)
+  await page.getByTestId('sidebar-quick-bar').click()
+  await expect(page.locator('.qb-keys')).toContainText('open')
+  // In the Tab list: the highlighted task opens, nobody is picked, nothing is sent.
+  await box(page).press('Tab')
+  await expect(page.locator('.qb-keys')).toHaveText(/choose.*pick.*⌘↵\s*open chat.*back/)
+  await page.keyboard.type('tile')
+  await expect(page.locator('.qb-person-name')).toHaveText(['Pick the tile color'])
+  await shot(page, 'm6-cmd-enter-list')
+  await page.keyboard.press('Meta+Enter')
+  await expect(bar(page)).toBeHidden()
+  await expect.poll(opened).toEqual(['/tasks/pw-task-tile'])
+  // A Cmd-click on a row does the same.
+  await page.getByTestId('sidebar-quick-bar').click()
+  await box(page).press('Tab')
+  await page.locator('.qb-person', { hasText: 'Garden VP' }).click({ modifiers: ['Meta'] })
+  await expect(bar(page)).toBeHidden()
+  await expect.poll(opened).toEqual(['/tasks/pw-task-tile', '/tasks/pw-vp-garden'])
+  // From the box: the chat of who the words go to opens; the words stay in the bar for its next open.
+  await page.getByTestId('sidebar-quick-bar').click()
+  await page.keyboard.press('Meta+2')
+  await expect(chip(page)).toHaveText('Walnut VP')
+  await box(page).fill('Ship it today')
+  await box(page).press('Meta+Enter')
+  await expect(bar(page)).toBeHidden()
+  await expect.poll(opened).toEqual(['/tasks/pw-task-tile', '/tasks/pw-vp-garden', '/tasks/pw-vp-walnut'])
+  expect(sends.bodies).toHaveLength(0)
+  await page.getByTestId('sidebar-quick-bar').click()
+  await expect(box(page)).toHaveValue('Ship it today')
+  await expect(chip(page)).toHaveText('Walnut VP')
+  // Enter still sends.
+  await box(page).press('Enter')
+  await expect.poll(() => sends.bodies.length).toBe(1)
+  expect(sends.bodies[0]).toMatchObject({ to: 'pw-vp-walnut', text: 'Ship it today' })
+})
+
 test('a message that only starts like a keyword still sends on Enter', async ({ page }) => {
   await pinFlag(page, true)
   const sends = await stubAll(page)

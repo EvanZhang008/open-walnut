@@ -325,4 +325,9 @@ test('/quickbar, the Mac app panel page, reports its size and mode and answers t
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
   await page.evaluate((data) => (window as unknown as { __walnutQuickBar: { attach(d: string): void } }).__walnutQuickBar.attach(data), png)
   await expect(page.getByTestId('qb-pictures').locator('img')).toHaveCount(1)
+  // Cmd-Enter asks the app to open the chat of who the words go to, by its task id too (an older app reads only that).
+  await expect(chip(page)).toHaveText('Walnut VP')
+  await box(page).press('Meta+Enter')
+  await expect.poll(async () => (await posted()).filter((m) => m.type === 'open').at(-1)).toMatchObject({ type: 'open', to: '/tasks/pw-vp-walnut', taskId: 'pw-vp-walnut' })
+  expect(sends.bodies).toHaveLength(1)
 })

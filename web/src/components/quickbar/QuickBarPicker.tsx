@@ -41,6 +41,8 @@ interface PickerProps {
   /** What else the bar does, listed first. */
   modes: readonly ModeSpec[];
   onMode: (id: Exclude<QuickMode, 'send'>) => void;
+  /** Cmd-Enter (or a Cmd-click) on a person: open their chat instead of picking them (2026-12-16). */
+  onOpenPerson: (p: QuickPerson) => void;
   /** Opened during a take: the highlight starts on the first person, so Enter keeps the words a message. */
   startOnPeople: boolean;
   /** In a focus space: a line under the people saying the tasks outside it are left out. */
@@ -49,7 +51,7 @@ interface PickerProps {
 
 type Row = { kind: 'mode'; mode: ModeSpec } | { kind: 'person'; person: QuickPerson };
 
-export function QuickBarPicker({ sections, current, onPick, onClose, modes: modesNow, onMode, startOnPeople: onPeopleNow, focusNote }: PickerProps) {
+export function QuickBarPicker({ sections, current, onPick, onClose, modes: modesNow, onMode, onOpenPerson, startOnPeople: onPeopleNow, focusNote }: PickerProps) {
   // Fixed while the list is open: a take that ends under it never moves the rows or the highlight.
   const [modes] = useState(modesNow);
   const [startOnPeople] = useState(onPeopleNow);
@@ -107,9 +109,16 @@ export function QuickBarPicker({ sections, current, onPick, onClose, modes: mode
   const onKeyDown = useLeanCallback((e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setIndex((i) => Math.min(rows.length - 1, i + 1)); return; }
     if (e.key === 'ArrowUp') { e.preventDefault(); setIndex((i) => Math.max(0, i - 1)); return; }
-    if (e.key === 'Enter') { e.preventDefault(); choose(rows[index]); return; }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const r = rows[index];
+      // Cmd-Enter on a person opens their chat (a mode row has nothing else to open: it starts).
+      if ((e.metaKey || e.ctrlKey) && r?.kind === 'person') { onOpenPerson(r.person); return; }
+      choose(r);
+      return;
+    }
     if (e.key === 'Tab') { e.preventDefault(); onClose(); }
-  }, [rows, index, choose, onClose]);
+  }, [rows, index, choose, onClose, onOpenPerson]);
 
   // Rows are numbered for the arrows across both parts; Cmd-number counts only the people.
   let n = 0;
@@ -185,7 +194,7 @@ export function QuickBarPicker({ sections, current, onPick, onClose, modes: mode
                   data-pick="browse"
                   data-active={at === index ? 'true' : undefined}
                   onMouseMove={() => { if (at !== index) setIndex(at); }}
-                  onMouseDown={(e) => { e.preventDefault(); onPick(p); }}
+                  onMouseDown={(e) => { e.preventDefault(); if (e.metaKey || e.ctrlKey) onOpenPerson(p); else onPick(p); }}
                 >
                   <PersonAvatar person={p} size={26} />
                   <span className="qb-person-main">

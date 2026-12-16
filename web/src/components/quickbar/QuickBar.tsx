@@ -233,6 +233,19 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
     leave();
   }, [onOpen, enterMode, leave]);
 
+  /**
+   * Cmd-Enter: open the chat of who the words go to, a task, a VP or the CEO, instead of sending
+   * (2026-12-16, the user: "what if u want to open this task ... how about command enter and open
+   * that task?"). Nothing is sent: the words stay in the bar for its next open, as Esc keeps them.
+   */
+  const openChatOf = useLeanCallback((p: QuickPerson | null) => {
+    setPicking(false);
+    onOpen(p?.id ? taskPath(p.id) : '/');
+    // Words already on their way from an Enter keep going: the bar only leaves, as Enter would.
+    if (take.sending()) leave();
+    else close();
+  }, [onOpen, close, leave, take]);
+
   /** A send that never went out comes back into the box, to fix and send again. */
   const restoreWords = useLeanCallback((to: QuickPerson, words: string, shots: QuickImage[], shown = true) => {
     // The host shows the bar for them (a put-back that waited may find it closed again: then they
@@ -351,6 +364,11 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
       setPicking(true);
       return;
     }
+    if (e.key === 'Enter' && mod && !e.shiftKey) {
+      e.preventDefault();
+      openChatOf(shownFor(text));
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       if (stt.micOpening && !stt.isRecording) {
@@ -374,7 +392,7 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
     }
     // Any other key during the count is an edit: the words wait for Enter.
     if (countdownAt !== null && !['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) stopCount();
-  }, [picks, pick, picking, countdownAt, close, recording, stt, finishTake, send, onCapture, mode, query, typedMode, enterMode, openResult, asking, leave, text, images, shownFor, switchVoice]);
+  }, [picks, pick, picking, countdownAt, close, recording, stt, finishTake, send, onCapture, mode, query, typedMode, enterMode, openResult, asking, leave, text, images, shownFor, switchVoice, openChatOf, onOpen]);
 
   // The box grows with the words, up to five lines.
   useEffect(() => {
@@ -472,6 +490,7 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
         sections={sections}
         current={shown}
         onPick={pick}
+        onOpenPerson={openChatOf}
         onClose={() => { setPicking(false); boxRef.current?.focus(); }}
         modes={MODES}
         // During a take the words are a message: Enter still picks who gets them.
@@ -501,6 +520,7 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
       onMode={(next) => enterMode(next)}
       canCapture={!!onCapture}
       finishing={finishing}
+      picking={picking}
     />
   </div>
 );
