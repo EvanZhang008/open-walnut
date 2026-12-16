@@ -40,7 +40,7 @@ import { census, heavyOrg, pinBesideMain, USER_PAGE, withOrgWork } from './heavy
 import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
 import { DENSE_SESSION } from './threads-fixture'
 import { serveProductionBundle } from './production-bundle'
-import { instrument, paintPhaseOf, type Counted, type Read } from './forced-layout-count'
+import { instrument, paintPhaseOf, timedOutSays, type Counted, type Read } from './forced-layout-count'
 
 type Switch = 'home>org' | 'org>home'
 /**
@@ -253,8 +253,8 @@ export function defineCommitReadsTest({ rounds = ROUNDS }: { rounds?: number } =
     const count = async (sw: Switch, round: number, press: () => Promise<void>, drawn: string) => {
       await page.evaluate((sel) => { (window as unknown as { __counted: Promise<Counted> }).__counted = (window as unknown as { __commitReads: (s: string) => Promise<Counted> }).__commitReads(sel) }, drawn)
       await press()
-      const { forced, all, paint, dirtyAtPaint, frameHadWork, neverDrawn, pressAt, commitAt, drawnAt } = await page.evaluate(() => (window as unknown as { __counted: Promise<Counted> }).__counted)
-      expect(neverDrawn, `${sw} round ${round}: the new page's messages never showed within 30 s of the press (nothing is counted)`).toBeFalsy()
+      const { forced, all, paint, dirtyAtPaint, frameHadWork, neverDrawn, pressAt, commitAt, drawnAt, timedOut } = await page.evaluate(() => (window as unknown as { __counted: Promise<Counted> }).__counted)
+      expect(neverDrawn, `${sw} round ${round}: the count's window did not end within 30 s of the press, nothing is counted (${timedOutSays(timedOut)})`).toBeFalsy()
       const here = new Map<string, number>()
       for (const r of forced) { here.set(r.reader, (here.get(r.reader) ?? 0) + 1); if (!seen.has(`${sw} ${r.reader}`)) seen.set(`${sw} ${r.reader}`, r) }
       for (const [k, n] of here) most[sw].set(k, Math.max(most[sw].get(k) ?? 0, n))

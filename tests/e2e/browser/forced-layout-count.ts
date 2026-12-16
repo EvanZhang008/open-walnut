@@ -61,7 +61,20 @@ export interface Counted {
   commits?: number; pressAt?: number; commitAt?: number; drawnAt?: number; spans?: Array<[number, number]>; frameGaps?: number[]
   /** A push's window: where it started, a message listener of the page's socket or its onmessage. */
   armedBy?: string
+  /** A window that never ended (`neverDrawn`): whether it started (the press, or the push's frame
+   *  reached the page), the commits in it and its own commit's time from the start (`commitAt`'s: the
+   *  press's that put the new page in, the push's after which no transition is pending; null: none),
+   *  the frames it ran and the probe's observer deliveries in them (one a frame while the probe is
+   *  resized), and whether the page it waits for was drawn at the end. */
+  timedOut?: TimedOut
 }
+
+export interface TimedOut { started: boolean; commits: number; commitMs: number | null; frames: number; delivered: number; drawn: boolean }
+
+/** A window that never ended, said as what was seen (for a guard's failure message). */
+export const timedOutSays = (t: TimedOut | undefined): string => (!t ? 'no account' : !t.started
+  ? 'it never started'
+  : `it started; ${t.commits} commits, ${t.commitMs === null ? 'none its own' : `its own ${t.commitMs} ms in`}; ${t.frames} frames, ${t.delivered} probe deliveries in them; the page it waits for ${t.drawn ? 'drawn' : 'not drawn'}`)
 
 /** A read's phase as the to-paint count names it: a frame's, an observer's, a late microtask's, or a task's. */
 export const paintPhaseOf = (r: Read): string => (r.phase === 'frame' || r.phase === 'observer' || r.phase === 'late' ? r.phase : 'task')
@@ -69,7 +82,7 @@ export const paintPhaseOf = (r: Read): string => (r.phase === 'frame' || r.phase
 export async function instrument(page: Page): Promise<void> {
   await page.addInitScript(() => { try {
     type R = { reader: string; where: string; phase: string; stack: string; ms?: number; at?: number; timer?: boolean; own?: boolean }
-    type C = { forced: R[]; all: number; paint: R[]; dirtyAtPaint: boolean; frameHadWork: boolean; neverDrawn?: boolean; noCommit?: boolean; commits?: number; pressAt?: number; commitAt?: number; drawnAt?: number; spans?: Array<[number, number]>; frameGaps?: number[]; armedBy?: string }
+    type C = { forced: R[]; all: number; paint: R[]; dirtyAtPaint: boolean; frameHadWork: boolean; neverDrawn?: boolean; noCommit?: boolean; commits?: number; pressAt?: number; commitAt?: number; drawnAt?: number; spans?: Array<[number, number]>; frameGaps?: number[]; armedBy?: string; timedOut?: { started: boolean; commits: number; commitMs: number | null; frames: number; delivered: number; drawn: boolean } }
     const w = window as unknown as Record<string, unknown>
     let on = false
     let forced: R[] = []
@@ -124,6 +137,10 @@ export async function instrument(page: Page): Promise<void> {
     let frameGaps: number[] = []
     // The end of the frame's last callback so far, and of the microtasks right after it.
     let cbEnd = 0
+    // The window's frames (the probe's tick ran in them) and the probe's observer deliveries in it.
+    let ticked = 0
+    let delivered = 0
+    let started = false
     const cbDone = () => { cbEnd = performance.now(); afterMicrotasks(() => { cbEnd = performance.now() }) }
     const probe = document.createElement('div')
     // A change since the page was last laid out (a box read, or a frame): the next box read lays it out.
@@ -371,6 +388,7 @@ export async function instrument(page: Page): Promise<void> {
     probe.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none;opacity:0;contain:strict'
     const after = new RO(() => {
       if (on) {
+        delivered++
         const now = performance.now()
         let inReads = 0
         for (const [a, b] of spans) if (a >= cbEnd && b <= now) inReads += b - a
@@ -399,7 +417,13 @@ export async function instrument(page: Page): Promise<void> {
         end.port2.postMessage(0)
       }
     })
-    const tick = () => { if (!on) return; probe.style.width = probe.style.width === '1px' ? '2px' : '1px'; raf(tick); cbDone() }
+    // The frame tick, one at a time: a window that starts while the last one's next tick is still to
+    // run takes that tick on. Two would resize the probe twice a frame, back to the size its observer
+    // saw last: no delivery, and the window never ends (WebKit, 2026-12-16: a push's window started
+    // and committed, then ran 30 s of frames with no delivery, on trunk as on the stack).
+    let ticking = false
+    const tick = () => { ticking = false; if (!on) return; ticked++; probe.style.width = probe.style.width === '1px' ? '2px' : '1px'; ticking = true; raf(tick); cbDone() }
+    const startTick = () => { if (ticking) return; ticking = true; raf(tick) }
     // React's commit hook labels the reads of the synchronous run it ends as the commit's, for the log
     // (the count is the same without it).
     const hook = (w.__REACT_DEVTOOLS_GLOBAL_HOOK__ as Record<string, unknown> | undefined) ?? {
@@ -543,6 +567,39 @@ export async function instrument(page: Page): Promise<void> {
       }
       ch.port2.postMessage(0)
     })
+    // The positive control of the frame tick: a window that starts while the last one's next tick is
+    // still to run (the window ended in that frame) has the probe resized every frame after, each frame
+    // an observer delivery. The deliveries to an observer of its own in the 5 frames after the second
+    // start (two ticks a frame: none); -1 when a window is armed (it would end that window).
+    w.__commitReadsSelfTestTick = () => new Promise<number>((resolve) => {
+      if (stop) { resolve(-1); return }
+      if (!probe.isConnected) { document.body.appendChild(probe); after.observe(probe) }
+      const was = { on, forced, paint, run, all, spans, frameGaps, ticked, delivered, commits, commitAt }
+      forced = []; paint = []; run = []; spans = []; frameGaps = []
+      // Its first delivery is the observer's start, not a resize.
+      let seen = -1
+      const mine = new RO(() => { seen++ })
+      let finished = false
+      const done = () => {
+        if (finished) return
+        finished = true
+        clearTimeout(cap)
+        mine.disconnect()
+        ;({ on, forced, paint, run, all, spans, frameGaps, ticked, delivered, commits, commitAt } = was)
+        resolve(Math.max(0, seen))
+      }
+      const cap = setTimeout(done, 5_000)
+      on = true
+      startTick()
+      raf(() => {
+        // In the frame the first tick ran in, after it: the next window starts, its tick still to run.
+        startTick()
+        mine.observe(probe)
+        let left = 6
+        const frame = () => { if (--left === 0) done(); else raf(frame) }
+        raf(frame)
+      })
+    })
     // A push: the frame that brings the next task:updated of the task starts a count armed for it,
     // before the page's own handler of it runs, and that handler is the window's own work. The page's
     // socket hands each frame to its onmessage or its message listeners. Under the test's socket route
@@ -589,16 +646,25 @@ export async function instrument(page: Page): Promise<void> {
       if (!probe.isConnected) { document.body.appendChild(probe); after.observe(probe) }
       changes.observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
       forced = []; all = 0; run = []; paint = []; shownSel = sel; spans = []; frameGaps = []
-      fromPush = from === 'push'; noCommit = false; commits = 0; armedBy = ''
-      const timer = setTimeout(() => { on = false; toPaint = false; stop = null; armPush = null; changes.disconnect(); resolve({ forced: [], all, paint: [], dirtyAtPaint: false, frameHadWork: false, neverDrawn: true }) }, 30_000)
+      fromPush = from === 'push'; noCommit = false; commits = 0; armedBy = ''; started = false; ticked = 0; delivered = 0
+      const timer = setTimeout(() => {
+        // The count's own read, not the page's.
+        inner = true
+        const drawn = !!document.querySelector(sel)?.getClientRects().length
+        inner = false
+        const timedOut = { started, commits, commitMs: started && commitAt ? Math.round(commitAt - pressAt) : null, frames: ticked, delivered, drawn }
+        on = false; toPaint = false; stop = null; armPush = null; changes.disconnect()
+        resolve({ forced: [], all, paint: [], dirtyAtPaint: false, frameHadWork: false, neverDrawn: true, armedBy, timedOut })
+      }, 30_000)
       stop = (c) => { clearTimeout(timer); changes.disconnect(); resolve(c) }
       // From the press (a trusted pointerdown) or the push, with the page as it was laid out last.
       const start = () => {
         changes.takeRecords(); clean(); on = true; toPaint = true; gen++
         pressAt = performance.now()
         commitAt = 0
+        started = true; ticked = 0; delivered = 0
         try { console.timeStamp('commit-reads-press') } catch { /* an engine without it */ }
-        raf(tick)
+        startTick()
       }
       if (fromPush) {
         pushTask = taskId

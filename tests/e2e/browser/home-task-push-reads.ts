@@ -36,7 +36,7 @@
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { idle, openHeavyHome } from './home-to-org-commit-reads'
-import { paintPhaseOf, type Counted } from './forced-layout-count'
+import { paintPhaseOf, timedOutSays, type Counted } from './forced-layout-count'
 
 type Kind = 'row drawn anew' | 'row unchanged' | 'task drawn nowhere' | 'row below the one held' | 'row above the one held'
 type Reader = { at: string; most: number; exact?: boolean }
@@ -127,6 +127,11 @@ export function defineTaskPushReadsTest({ pushes = PUSHES }: { pushes?: number }
     // asked for (forced-layout-count.ts).
     expect(await page.evaluate(() => (window as unknown as { __commitReadsSelfTestOwn: () => Promise<string[]> }).__commitReadsSelfTestOwn()), 'the window\'s own work marked')
       .toEqual(['clientWidth own', 'offsetHeight own', 'offsetLeft not own timer', 'offsetTop not own timer', 'offsetWidth own', 'scrollHeight not own timer', 'scrollWidth own'])
+    // A window that starts while the last one's frame tick is still to run (a push within a frame of
+    // the last count's end) still ends: the probe is resized every frame after, one tick a frame. At
+    // least 4 of the 5 frames, one frame's slack.
+    expect(await page.evaluate(() => (window as unknown as { __commitReadsSelfTestTick: () => Promise<number> }).__commitReadsSelfTestTick()), 'the probe\'s deliveries in the 5 frames after a window started with a tick still to run (two ticks a frame: none; -1: a window was armed)')
+      .toBeGreaterThanOrEqual(4)
     // A fold's hold of the list (useFoldAnchor.ts: a click's, a fold its clock folds) stands its keeper
     // down, its commits then keeping nothing: when one comes in a push's window, the log says so.
     await page.evaluate(() => {
@@ -247,10 +252,10 @@ async function countPushes(page: Page, browserName: string, pushes: number, seen
       const change = write(n)
       const wroteAt = Date.now()
       expect((await page.request.patch(`/api/tasks/${id}`, { data: change })).ok(), `${kind} push ${n}: the write`).toBe(true)
-      const { forced, paint, dirtyAtPaint, all, neverDrawn, noCommit, commits, pressAt, commitAt, drawnAt, armedBy } = await page.evaluate(() => (window as unknown as { __counted: Promise<Counted> }).__counted)
+      const { forced, paint, dirtyAtPaint, all, neverDrawn, noCommit, commits, pressAt, commitAt, drawnAt, armedBy, timedOut } = await page.evaluate(() => (window as unknown as { __counted: Promise<Counted> }).__counted)
       const reached = (seen.framesAt.get(id) ?? []).filter((t) => t >= wroteAt).map((t) => `${t - wroteAt} ms`)
       const reopened = neverDrawn ? await page.evaluate((from) => (window as unknown as { __socketsOpened: number[] }).__socketsOpened.filter((t) => t >= from).map((t) => `${Math.round(t - from)} ms`), wrotePageAt) : []
-      expect(neverDrawn, `${kind} push ${n}: never counted (no task:updated of the task reached the page's socket within 30 s; its frames through the test's socket since the write: ${reached.join(', ') || 'none'}; sockets the page opened since: ${reopened.join(', ') || 'none'})`).toBeFalsy()
+      expect(neverDrawn, `${kind} push ${n}: its window did not end within 30 s (${timedOutSays(timedOut)}; the task's frames through the test's socket since the write: ${reached.join(', ') || 'none'}; sockets the page opened since: ${reopened.join(', ') || 'none'})`).toBeFalsy()
       // Under the test's socket route the page's socket is the route's mock, and the window starts at
       // its message listener, where the page gets the frame (forced-layout-count.ts).
       expect(armedBy, `${kind} push ${n}: counted from where the page got the frame`).toBe('listener')
