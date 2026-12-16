@@ -4,8 +4,10 @@
  * and a Walnut step of its own put it on another thread). Each place Walnut itself moved his words,
  * with the switch on and off (off is today's behaviour):
  *   - the timing join (threads-model.ts fileMessage): a remark a minute after his last message;
- *   - the reaction join: "ok, thanks" with one, and with two, answers he has not reacted to;
- *   - the remembered join (thread-join-due.ts joinsDue): a mark with no reply turn, and one with;
+ *   - the reaction join: "ok, thanks" with one, and with two, answers he has not reacted to (in his sight, by
+ *     the node-wide receipt);
+ *   - the remembered join (thread-join-due.ts joinsDue): a mark from before `asked`, one the node or its lead
+ *     asked outside a reply turn, and one with its turn;
  *   - Walnut's own placing under a parent (thread-layers-auto-rules.ts): a thread of his, and one of the node's.
  * The source guard for the class: tests/core/org/thread-followup-joins-doors-guard.test.ts. Garden data.
  */
@@ -15,6 +17,7 @@ import { agentFilesNow, holdsHisWords, reactionHomeClear, setAgentFilesForTest }
 import { setEachQuestion } from '../../../src/core/org/thread-question.js'
 import { setJoinLater, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { joinsDue, mutateOrMark, type HeldRefusal } from '../../../src/core/org/thread-join-due.js'
+import { normalizeJoinAfter } from '../../../src/core/org/thread-join-later.js'
 import { applyAutoPlans, mayAutoPlace, planFile, planGroups } from '../../../src/core/org/thread-layers-auto-rules.js'
 
 const TASK = 'garden-agent-files'
@@ -76,22 +79,30 @@ describe('no timing join: a remark a minute after his question', () => {
 })
 
 describe('a bare reaction joins only the one answer he has not reacted to', () => {
-  /** Two questions of his, minutes apart, each answered by the node; `both`: the second answered too. */
-  const twoCards = (both: boolean) => {
+  const BASIL = 'is the basil getting enough sun on the sill'
+  const DAY = 24 * 3_600_000
+  /**
+   * His compost question at 0 and his basil question at 10 min, each on its own card. `late`: both answered
+   * after his basil question (11 and 12 min), so he has read neither; else compost answered at 30 s, before
+   * he typed the basil question. `basilAnswered`: false leaves the basil card waiting on the node.
+   */
+  const twoCards = (late: boolean, basilAnswered = true) => {
     let f = chat(emptyThreads(TASK), COMPOST, 0).file
     const compost = f.threads[0]!.id
-    f = updateThread(f, compost, { state: 'answered', reply: 'Use a peat-free mix with some grit.' }, NODE, at(30)).file
-    const two = chat(f, 'is the basil getting enough sun on the sill', 10 * 60)
+    const answerCompost = (sec: number) => { f = updateThread(f, compost, { state: 'answered', reply: 'Use a peat-free mix with some grit.' }, NODE, at(sec)).file }
+    if (!late) answerCompost(30)
+    const two = chat(f, BASIL, 10 * 60)
     const basil = two.thread.id
     f = two.file
-    if (both) f = updateThread(f, basil, { state: 'answered', reply: 'Six hours is enough for basil.' }, NODE, at(11 * 60)).file
+    if (late) answerCompost(11 * 60)
+    if (basilAnswered) f = updateThread(f, basil, { state: 'answered', reply: 'Six hours is enough for basil.' }, NODE, at(12 * 60)).file
     return { f, compost, basil }
   }
 
-  it('on, two unreacted answers: "ok, thanks" is not joined to the newest; it is his own message for the agent', () => {
+  it('on, two answers he has read neither of: "ok, thanks" is not joined to the newest; it is his own message for the agent', () => {
     setAgentFilesForTest(true)
     const { f, compost, basil } = twoCards(true)
-    expect(reactionHomeClear(f, at(15 * 60), find(f, basil), 24 * 3_600_000)).toBe(false)
+    expect(reactionHomeClear(f, at(15 * 60), find(f, basil), DAY)).toBe(false)
     const ok = chat(f, 'ok, thanks', 15 * 60)
     expect(ok.joined).toBeUndefined()
     expect(ok.created).toBe(true)
@@ -108,25 +119,55 @@ describe('a bare reaction joins only the one answer he has not reacted to', () =
 
   it('on, one unreacted answer: joined to it, as today', () => {
     setAgentFilesForTest(true)
-    const { f, compost } = twoCards(false)
+    const { f, compost } = twoCards(false, false)
     const ok = chat(f, 'ok, thanks', 15 * 60)
     expect(ok.joined).toBe('reaction')
     expect(ok.thread.id).toBe(compost)
+  })
+
+  it('on, he wrote a newer request on another card after an answer: that answer reads as read, node-wide (reactedSince)', () => {
+    // Review 2026-12-16, F3: compost answered, then his basil question, then the basil answer; his "ok" is about basil.
+    setAgentFilesForTest(true)
+    const { f, compost, basil } = twoCards(false)
+    expect(find(f, compost).messages.some((m) => m.at > find(f, compost).replyAt!)).toBe(false)
+    expect(reactionHomeClear(f, at(15 * 60), find(f, basil), DAY)).toBe(true)
+    const ok = chat(f, 'ok, thanks', 15 * 60)
+    expect(ok.joined).toBe('reaction')
+    expect(ok.thread.id).toBe(basil)
   })
 
   it('on, two answers but he reacted on one since: joined to the other', () => {
     setAgentFilesForTest(true)
     const { f, compost, basil } = twoCards(true)
     // His word on the compost card since its answer: that answer is no longer unreacted.
-    const read = fileMessage(f, { text: 'got it', via: 'follow-up', threadId: compost, at: at(12 * 60) }).file
-    expect(reactionHomeClear(read, at(15 * 60), find(read, basil), 24 * 3_600_000)).toBe(true)
+    const read = fileMessage(f, { text: 'got it', via: 'follow-up', threadId: compost, at: at(13 * 60) }).file
+    expect(reactionHomeClear(read, at(15 * 60), find(read, basil), DAY)).toBe(true)
     const ok = chat(read, 'ok, thanks', 15 * 60)
     expect(ok.joined).toBe('reaction')
     expect(ok.thread.id).toBe(basil)
   })
+
+  it('on, only cards in his sight count: a working card\'s fresh summary, a snoozed or a closed answer never hold the join back', () => {
+    // Review 2026-12-16, F2: a busy node's status line rewrites a working card's summary every turn.
+    setAgentFilesForTest(true)
+    const { f: base, compost, basil } = twoCards(true, false)
+    const working = updateThread(base, basil, { state: 'working', reply: 'Checking how much light the sill gets.' }, NODE, at(13 * 60)).file
+    expect(find(working, basil).replyAt).toBe(at(13 * 60))
+    // compost holds the newest answer once the node's last word on it comes after the working line.
+    const f = updateThread(working, compost, { reply: 'Use a peat-free mix with some grit, and water it well.' }, NODE, at(14 * 60)).file
+    expect(reactionHomeClear(f, at(15 * 60), find(f, compost), DAY)).toBe(true)
+    const ok = chat(f, 'ok, thanks', 15 * 60)
+    expect(ok.thread.id).toBe(compost)
+    // Answered, but put aside until tomorrow, or closed: out of his sight, so his "ok" is not about it.
+    const answered = twoCards(true)
+    const snoozed: ThreadsFile = { ...answered.f, threads: answered.f.threads.map((t) => (t.id === answered.compost ? { ...t, snoozed: { until: at(DAY / 1000), at: at(13 * 60), by: 'human' } } : t)) }
+    expect(reactionHomeClear(snoozed, at(15 * 60), find(snoozed, answered.basil), DAY)).toBe(true)
+    const closed: ThreadsFile = { ...answered.f, threads: answered.f.threads.map((t) => (t.id === answered.compost ? { ...t, closed: { how: 'acked', at: at(13 * 60), by: 'human' } } : t)) }
+    expect(reactionHomeClear(closed, at(15 * 60), find(closed, answered.basil), DAY)).toBe(true)
+  })
 })
 
-describe('a remembered join with no reply turn is given up', () => {
+describe('a remembered join the node did not ask is given up', () => {
   const HIS = 'th-a1a1a1a1a1a1'
   const DEC = 'th-d1d1d1d1d1d1'
   const T1 = at(60)
@@ -138,25 +179,42 @@ describe('a remembered join with no reply turn is given up', () => {
     options: [{ id: 'o1', label: 'Green', recommended: true }, { id: 'o2', label: 'White' }], messages: [], createdAt: at(0), updatedAt: at(0), by: NODE, needsAt: at(0),
     opener: { text: 'Which colour for the labels?', at: at(0), from: 'task', by: NODE },
   } as OrgThread
-  /** The node's join, refused because the decision waits on him, kept with or without its reply turn; then the node settles the decision. */
-  const due = (withTurn: boolean) => {
+  const LEAD = 'task:garden-lead' as const
+  /**
+   * A join of `by` (the node, or its lead's thread_update merge_into outside any reply turn), refused because
+   * the decision waits on him, kept with or without its reply turn; `old`: the mark as a release before
+   * `asked` wrote it. Then the node settles the decision.
+   */
+  const due = (withTurn: boolean, opts: { by?: typeof NODE | typeof LEAD; old?: boolean } = {}) => {
     setOneMatter(true)
     setJoinLater(true)
     const f = normalizeThreads({ version: 1, taskId: TASK, threads: [his, decision] }, TASK)
     const later: { refused: HeldRefusal | null } = { refused: null }
-    const kept = mutateOrMark(f, (cur) => ({ file: mergeThreads(cur, HIS, DEC, NODE, T1, withTurn ? { replyTurn: turn } : {}).file, out: null }), later, T1).file
+    let kept = mutateOrMark(f, (cur) => ({ file: mergeThreads(cur, HIS, DEC, opts.by ?? NODE, T1, withTurn ? { replyTurn: turn } : {}).file, out: null }), later, T1).file
     expect(find(kept, HIS).joinAfter?.turn).toEqual(withTurn ? turn : undefined)
+    expect(find(kept, HIS).joinAfter?.asked).toBe(true)
+    if (opts.old) kept = { ...kept, threads: kept.threads.map((t) => (t.id === HIS ? { ...t, joinAfter: { into: DEC, at: T1, by: opts.by ?? NODE } } : t)) }
     const settled = updateThread(kept, DEC, { state: 'answered', reply: 'Green it is.' }, NODE, T2).file
     return joinsDue(settled, T2)!
   }
 
-  it('on, no turn: dropped with its reason, his thread stays its own', () => {
+  it('on, a mark from before this release (no turn, not asked): dropped with its reason, his thread stays its own', () => {
     setAgentFilesForTest(true)
-    const d = due(false)
+    const d = due(false, { old: true })
     expect(d.made).toEqual([])
     expect(d.dropped).toEqual([expect.objectContaining({ from: HIS, into: DEC, reason: 'no_turn' })])
     expect(find(d.file, HIS).mergedInto).toBeUndefined()
     expect(find(d.file, HIS).joinAfter).toBeUndefined()
+  })
+
+  it('on, a join the node asked outside a reply turn, kept by this release: made (review 2026-12-16, F4)', () => {
+    setAgentFilesForTest(true)
+    expect(due(false).made).toEqual([expect.objectContaining({ from: HIS, into: DEC })])
+  })
+
+  it('on, a lead\'s thread_update merge_into outside a reply turn: made, as the refusal promised', () => {
+    setAgentFilesForTest(true)
+    expect(due(false, { by: LEAD }).made).toEqual([expect.objectContaining({ from: HIS, into: DEC })])
   })
 
   it('on, with its turn: made (today)', () => {
@@ -164,8 +222,18 @@ describe('a remembered join with no reply turn is given up', () => {
     expect(due(true).made).toEqual([expect.objectContaining({ from: HIS, into: DEC })])
   })
 
-  it('off, no turn: made (today)', () => {
+  it('off, no turn, even an old mark: made (today)', () => {
     expect(due(false).made).toEqual([expect.objectContaining({ from: HIS, into: DEC })])
+    expect(due(false, { old: true }).made).toEqual([expect.objectContaining({ from: HIS, into: DEC })])
+  })
+
+  it('the mark reads in both shapes: an older one with no `asked`, and one with it; anything else in it is no `asked`', () => {
+    const mark = { into: DEC, at: T1, by: NODE }
+    expect(normalizeJoinAfter(mark)).toEqual(mark)
+    expect(normalizeJoinAfter({ ...mark, asked: true })).toEqual({ ...mark, asked: true })
+    expect(normalizeJoinAfter({ ...mark, asked: 'yes' })).toEqual(mark)
+    const disk = normalizeThreads({ version: 1, taskId: TASK, threads: [{ ...his, joinAfter: mark }, decision] }, TASK)
+    expect(find(disk, HIS).joinAfter).toEqual(mark)
   })
 })
 

@@ -82,7 +82,7 @@ describe('the refused join is kept on the moving thread', () => {
     expect(thrown).toBeInstanceOf(ThreadError)
     expect(refusedJoinOf(thrown)).toEqual({ from: HIS, into: DEC, by: NODE, turn })
     const kept = refusedIn(f)
-    expect(find(kept, HIS).joinAfter).toEqual({ into: DEC, at: expect.any(String), by: NODE, turn })
+    expect(find(kept, HIS).joinAfter).toEqual({ into: DEC, at: expect.any(String), by: NODE, turn, asked: true })
     // Asked again: the first time stands.
     const first = find(kept, HIS).joinAfter!.at
     expect(find(markJoinLater(kept, { from: HIS, into: DEC, by: NODE }, '2026-12-01T10:00:00.000Z')!, HIS).joinAfter!.at).toBe(first)

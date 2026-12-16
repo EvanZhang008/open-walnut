@@ -59,7 +59,7 @@ export function markJoinLater(file: ThreadsFile, join: RefusedJoin, at: string):
   const t = file.threads.find((x) => x.id === join.from);
   if (!t || !here(t)) return null;
   const at0 = t.joinAfter && t.joinAfter.into === join.into ? t.joinAfter.at : at;
-  const mark: ThreadJoinAfter = { into: join.into, at: at0, by: join.by, ...(join.turn ? { turn: join.turn } : {}) };
+  const mark: ThreadJoinAfter = { into: join.into, at: at0, by: join.by, ...(join.turn ? { turn: join.turn } : {}), asked: true };
   return replaceThread(file, { ...t, joinAfter: mark });
 }
 
@@ -133,9 +133,11 @@ export function joinsDue(file: ThreadsFile, at: string): DueJoins | null {
       dropped.push({ from: id, into: mark.into, reason, waitedMs, ...(detail ? { detail } : {}) });
     };
     if (!here(t)) { drop('moving_closed'); continue; }
-    // threads_agent_files: only a join asked in a reply turn of the node is its word; a mark with no
-    // turn (the status side answer's, before it stopped keeping joins) is given up, never made (thread-agent-files.ts).
-    if (!mark.turn && agentFilesNow()) { drop('no_turn'); continue; }
+    // threads_agent_files: only a join the node asked is its word: one asked in a reply turn, or one this
+    // release kept for the node (`asked`: markJoinLater, its decision's fold; a lead's thread_update outside
+    // a reply turn too). A mark with neither (the status side answer's, before it stopped keeping joins) is
+    // given up, never made (thread-agent-files.ts).
+    if (!mark.turn && !mark.asked && agentFilesNow()) { drop('no_turn'); continue; }
     if (placedApart(t, mark)) { drop('apart'); continue; }
     if (t.messages.some((m) => m.via === 'follow-up' && m.at > mark.at)) { drop('his_follow_up'); continue; }
     if (waitedMs > JOIN_LATER_MAX_MS) { drop('stale'); continue; }

@@ -102,7 +102,7 @@ export function foldSuperseded(file: ThreadsFile, openedId: string, supersedes: 
     const reply = withEarlierOf(main, t, earlier, THREAD_REPLY_MAX);
     // The new card must show it, or the fold would hide what he has not seen: two cards, as before.
     if (!holdsEarlier(reply, earlier)) continue;
-    const old: OrgThread = { ...t, state: 'pending', updatedAt: at, by, foldedUnder: { into: openedId, at }, joinAfter: { into: openedId, at, by } };
+    const old: OrgThread = { ...t, state: 'pending', updatedAt: at, by, foldedUnder: { into: openedId, at }, joinAfter: { into: openedId, at, by, asked: true } };
     const kept: OrgThread = { ...opened, reply };
     return { file: { ...file, threads: file.threads.map((x) => (x.id === id ? old : x.id === openedId ? kept : x)) }, folded: { from: id, into: openedId } };
   }

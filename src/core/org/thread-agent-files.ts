@@ -9,12 +9,17 @@
  * With the switch on, every place where Walnut itself would put his words somewhere asks here:
  *  - threads-model.ts fileMessage: no join for coming within minutes of his last message
  *    (`timingJoinsNow`); a bare "ok" goes to the node's newest answer only when that is the one answer
- *    he has not reacted to yet (`reactionHomeClear`).
- *  - thread-join-due.ts joinsDue: a remembered join with no reply turn on its mark is dropped
- *    (`no_turn`); only a join asked in a reply turn of the node is proof of the node's word.
+ *    in his sight he has not reacted to yet (`reactionHomeClear`).
+ *  - thread-join-check.ts moveRemark: no remark of his moved into another thread (`timingJoinsNow`).
+ *  - thread-join-due.ts joinsDue: a remembered join the node did not ask (no reply turn and no `asked`
+ *    on its mark: marks from before this release) is dropped (`no_turn`).
  *  - thread-layers-auto-rules.ts mayAutoPlace: a thread holding his words is never put under a parent
  *    by Walnut's own read (`holdsHisWords`); threads with only the node's words still are.
- * Guard: tests/core/org/thread-followup-joins-doors-guard.test.ts (WALNUT_FILES).
+ *  - Walnut's own merges never move a thread holding his words (`holdsHisWords`): the thread check's
+ *    auto-merge (thread-audit-merge.ts, told to the node as `his_words`), the answered check
+ *    (thread-answered-check.ts markAnsweredGroup: the oldest question's thread takes the answer, the
+ *    others are left) and one reply's cards (thread-one-reply.ts mergeOneReply).
+ * Guard: tests/core/org/thread-followup-joins-doors-guard.test.ts (its threads_agent_files block).
  *
  * The switch as last read (`agentFilesNow`, sync for the pure rules), set at boot and on every config
  * change (server.ts followAgentFiles) and read again by the filing of each of his messages
@@ -22,7 +27,8 @@
  */
 import { experimentCache } from '../experimental-cache.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
-import { threadReactionAt } from './thread-view.js';
+import { readAfter, threadReactionAt } from './thread-view.js';
+import { lastReactionAt } from './thread-reacted.js';
 
 const flag = experimentCache('threads_agent_files');
 
@@ -56,6 +62,12 @@ export const holdsHisWords = (t: Pick<OrgThread, 'messages' | 'opened'>): boolea
 /** Walnut joins his chat message to the thread of his last one for its timing alone: only with the switch off. */
 export const timingJoinsNow = (): boolean => !agentFilesNow();
 
+/** A thread his view can show for what it holds: open, not snoozed, waiting on him or answered. Pure. */
+export function inHisSight(t: OrgThread, now: number): boolean {
+  const snoozed = !!t.snoozed && Date.parse(t.snoozed.until) > now;
+  return !t.closed && !snoozed && (t.state === 'needs' || t.state === 'answered');
+}
+
 /** The node's newest word on `t` (its opener, its summary or an answer) at most `within` before `at`, in ms; NaN when none. */
 function newestNodeWord(t: OrgThread, at: number, within: number): number {
   let best = NaN;
@@ -68,20 +80,25 @@ function newestNodeWord(t: OrgThread, at: number, within: number): number {
 
 /**
  * May Walnut join his bare reaction to `newest`, the open thread holding the node's newest word
- * (threads-model.ts latestAnswered)? Off: always, as before. On: only when no other open card holds
- * an answer of the node, within `within`, that he has not reacted to or acted on since (thread-view.ts
- * threadReactionAt): with two such, his "ok" may be about either, and the agent places it. Pure but
- * for the switch.
+ * (threads-model.ts latestAnswered)? Off: always, as before. On: only when no other card in his sight
+ * (inHisSight: open, not snoozed, answered or waiting on him; a working card's status line rewrites
+ * its summary every turn and is no answer for him) holds a word of the node's, within `within`, that he
+ * has not reacted to since: not on that card (thread-view.ts threadReactionAt) and not anywhere on the
+ * node (thread-reacted.ts lastReactionAt, the node-wide receipt reactedSince reads: a request he typed
+ * after it read what came before). With two such, his "ok" may be about either, and the agent places
+ * it. Pure but for the switch.
  */
-export function reactionHomeClear(file: Pick<ThreadsFile, 'threads'>, at: string, newest: OrgThread, within: number): boolean {
+export function reactionHomeClear(file: ThreadsFile, at: string, newest: OrgThread, within: number): boolean {
   if (!agentFilesNow()) return true;
   const now = Date.parse(at);
+  const hisLast = lastReactionAt(file);
   const unreacted = (t: OrgThread): boolean => {
-    if (t.closed) return false;
+    if (!inHisSight(t, now)) return false;
     const word = newestNodeWord(t, now, within);
     if (!Number.isFinite(word)) return false;
     const reacted = Date.parse(threadReactionAt(t));
-    return !(Number.isFinite(reacted) && reacted >= word);
+    if (Number.isFinite(reacted) && reacted >= word) return false;
+    return !readAfter({ at: new Date(word).toISOString() }, hisLast);
   };
   return !file.threads.some((t) => t.id !== newest.id && unreacted(t));
 }

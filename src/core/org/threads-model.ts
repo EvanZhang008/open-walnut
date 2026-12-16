@@ -97,7 +97,7 @@ import { ackHoldsResult, isKnown, lineMay, NO_LINE_REPLY } from './thread-known.
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
 import { MATTER_HOMES, quotedHome, quotedTitle, hasQuote, withoutQuoted, type MatterHome } from './thread-matter-home.js';
 import { matterHomeNow } from './thread-matter-home-switch.js';
-import { reactionHomeClear, timingJoinsNow } from './thread-agent-files.js';
+import { inHisSight, reactionHomeClear, timingJoinsNow } from './thread-agent-files.js';
 import { asksQuestion, eachQuestionFilingNow, inReplyTurn, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey, type ReplyTurn } from './thread-question.js';
 import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged, type ThreadOpened } from './thread-merged-record.js';
 import { carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
@@ -1408,12 +1408,6 @@ function latestAnswered(file: ThreadsFile, at: string): OrgThread | undefined {
     }
   }
   return best?.t;
-}
-
-/** A thread his view can show for what it holds: open, not snoozed, waiting on him or answered. */
-function inHisSight(t: OrgThread, now: number): boolean {
-  const snoozed = !!t.snoozed && Date.parse(t.snoozed.until) > now;
-  return isOpen(t) && !snoozed && (t.state === 'needs' || t.state === 'answered');
 }
 
 /** He closed it himself (not moved, not the node's close) at most `FOLLOW_UP_REOPENS_MS` before `at`. */

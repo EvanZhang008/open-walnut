@@ -28,6 +28,12 @@ export interface ThreadJoinAfter {
   by: ThreadWriter;
   /** The reply's turn that asked it, so his words of that turn read answered as in the reply's own join (thread-question.ts mergedState). */
   turn?: ReplyTurn;
+  /**
+   * The node itself asked it (a refused join it made, thread-join-due.ts markJoinLater, or its decision's
+   * fold, thread-decision-fold.ts), with or without a reply turn: with threads_agent_files on, a mark with
+   * neither is given up (joinsDue `no_turn`; marks from before this field). An older release drops it on read.
+   */
+  asked?: true;
 }
 
 /** The join a refusal carries: the moving thread, its target, the writer and the turn. */
@@ -53,7 +59,7 @@ export function normalizeJoinAfter(v: unknown): ThreadJoinAfter | undefined {
   const t = x.turn;
   const turn = t && typeof t === 'object' && isStr(t.sid) && validTime(t.upTo) && (t.after === undefined || validTime(t.after))
     ? { sid: t.sid, upTo: t.upTo, ...(t.after ? { after: t.after } : {}), ...(queuedOf(t.queued, t.queuedAll)) } : undefined;
-  return { into: x.into, at: x.at, by: x.by as ThreadWriter, ...(turn ? { turn } : {}) };
+  return { into: x.into, at: x.at, by: x.by as ThreadWriter, ...(turn ? { turn } : {}), ...(x.asked === true ? { asked: true as const } : {}) };
 }
 
 const CARRIED = 'joinLater';
