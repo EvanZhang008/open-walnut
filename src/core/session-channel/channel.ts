@@ -223,6 +223,8 @@ export interface HostChannelOptions {
 export class HostChannel {
   private readers = new Set<Reader>()
   private leaderReader: Reader | null = null
+  /** Counts resumes that passed their checks: only the last to arrive takes the leader's place. */
+  private resumeTurn = 0
   private readonly flows: FlowMerger
   /**
    * Per role, after rows over the cap: links refused until `until` (ROWS_CAP_HOLD_MS); `row`: one
@@ -329,7 +331,13 @@ export class HostChannel {
     if (f.hostId !== this.o.hostId) return refuse('host_mismatch')
     const pair = permitOfResume(f)
     if (!pair || comparePermit(pair, log.permitPair) < 0) return refuse('stale_permit')
+    const turn = ++this.resumeTurn
+    // The pair is written in the log's chain (behind a flush or a compaction when it rose): the link
+    // may have closed meanwhile, and a resume that came after this one may have linked. Neither is
+    // replaced by this one (review round 3: a dead link was the leader until the leader dialed again).
     await log.notePermit(pair)
+    if (!reader.alive) return
+    if (turn !== this.resumeTurn) return refuse('replaced')
     // One leader at a time: a newer resume (same or higher permit) replaces the link before it.
     if (this.leaderReader && this.leaderReader !== reader) {
       const old = this.leaderReader

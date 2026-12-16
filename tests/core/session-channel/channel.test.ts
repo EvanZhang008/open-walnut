@@ -492,6 +492,58 @@ describe('the leader standing: (permitNumber, epoch), compared in that order', (
   })
 })
 
+describe('a resume that waits on its permit write: the newest live link stays the leader', () => {
+  /** A host link that keeps what the host sent it and why it closed (null: open). */
+  const linkOf = () => {
+    const l = { sent: [] as ChannelFrame[], closed: null as string | null, link: null as unknown as ChannelLink }
+    l.link = { send: (f) => { l.sent.push(f) }, close: (why) => { if (l.closed === null) l.closed = why ?? '' } }
+    return l
+  }
+  const resumeOf = (logId: string): ChannelFrame => ({ ch: 'sf', op: 'resume', walnutId: 'w1', hostId: 'devbox', permitNumber: 0, epoch: 5, logId, after: -1 })
+
+  // Review round 3, must-fix 2: A's resume raised the pair and waited in the log's chain (behind a
+  // flush or a compaction); A closed and the leader redialed B with the same pair. When A's wait ended,
+  // it refused B as 'replaced' and took the leader's place itself, on a dead link: no leader link
+  // until the leader dialed again.
+  it('a link closed during its wait never replaces the link that came after it', async () => {
+    const { log, host } = await hostOf()
+    let release!: () => void
+    vi.spyOn(log, 'notePermit').mockImplementationOnce(() => new Promise<void>((r) => { release = r }))
+    const a = linkOf()
+    const sideA = host.attach(a.link)
+    sideA.onFrame(resumeOf(log.logId))
+    await tick()
+    sideA.onClose()
+    const b = linkOf()
+    host.attach(b.link).onFrame(resumeOf(log.logId))
+    await until(() => host.leaderLive())
+    release()
+    for (let i = 0; i < 5; i++) await tick()
+    expect(b.closed).toBeNull()
+    expect(b.sent.filter((f) => f.op === 'refuse')).toEqual([])
+    expect(host.leaderLive()).toBe(true)
+    await log.close()
+  })
+
+  it('of two open links, the one whose resume came last stays, whichever wait ends first', async () => {
+    const { log, host } = await hostOf()
+    let release!: () => void
+    vi.spyOn(log, 'notePermit').mockImplementationOnce(() => new Promise<void>((r) => { release = r }))
+    const a = linkOf()
+    host.attach(a.link).onFrame(resumeOf(log.logId))
+    await tick()
+    const b = linkOf()
+    host.attach(b.link).onFrame(resumeOf(log.logId))
+    await until(() => host.leaderLive())
+    release()
+    for (let i = 0; i < 5; i++) await tick()
+    expect(b.closed).toBeNull()
+    expect(a.closed).toBe('replaced')
+    expect(host.leaderLive()).toBe(true)
+    await log.close()
+  })
+})
+
 describe('deltas merge on the host for a moment; facts stay one record each', () => {
   /** A listener that is caught up, its frames as they come. */
   async function caughtUpReader(host: HostChannel) {
