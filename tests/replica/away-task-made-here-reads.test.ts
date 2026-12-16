@@ -49,6 +49,7 @@ beforeAll(async () => {
   app.use('/api/v1', (await import('../../src/web/routes/org-threads-v1.js')).orgThreadsV1Router)
   app.use('/api/v1', (await import('../../src/web/routes/thread-audit-v1.js')).threadAuditV1Router)
   app.use('/api/v1', (await import('../../src/web/routes/transfer-v1.js')).transferV1Router)
+  app.use('/api/v1', (await import('../../src/web/routes/card-seen-v1.js')).cardSeenV1Router)
   app.use('/api', notFoundHandler)
   app.use(errorHandler)
 }, 60_000)
