@@ -580,7 +580,7 @@ export function ownCardAsks(taskId: string, threads: readonly OrgThread[], repor
 function tellOwnCardAlike(taskId: string, sessionId: string, threads: readonly OrgThread[], report: StatusReport | null | undefined): void {
   if (!asksOwn(report) || !isDecisionId(report.ask_id)) return;
   const alike = alikeNeedsThread(threads.filter((t) => putUpByTask(t, taskId)), reportWords(report, report.ask_id));
-  if (alike) void tellAlikeCard(taskId, sessionId, alike.id, { id: report.ask_id, ask: report.ask }).catch(() => {});
+  if (alike) void tellAlikeCard(taskId, sessionId, alike.id, { id: report.ask_id, ask: report.ask ?? '' }).catch(() => {});
 }
 
 /** Why a task that asks has no report ask to place (keepAskOnThread): a close's hold, another task's decision, or none. */
