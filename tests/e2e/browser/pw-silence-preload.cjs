@@ -56,14 +56,22 @@ if (!globalThis[HOOKED]) {
 }
 
 // A held machine, or one in its quiet night, launches no test browser (src/lib/machine-hold.ts).
-function machineHold(home, now) {
+function machineHold(home, now, cwd) {
   const fs = require('node:fs'), path = require('node:path');
   const dir = path.join(home || require('node:os').homedir(), '.config', 'walnut');
   const hold = path.join(dir, 'hold');
   if (fs.existsSync(hold)) {
-    let why = '';
-    try { why = fs.readFileSync(hold, 'utf8').split('\n')[0].trim(); } catch (e) {}
-    return 'this machine holds every new test run for now (~/.config/walnut/hold' + (why ? ': ' + why : '') + '). ' +
+    let why = '', text = '';
+    try { text = fs.readFileSync(hold, 'utf8'); why = text.split('\n')[0].trim(); } catch (e) {}
+    const real = (p) => { try { return fs.realpathSync(p); } catch (e) { return null; } };
+    let cwdNow = cwd; if (!cwdNow) { try { cwdNow = process.cwd(); } catch (e) { cwdNow = ''; } }
+    const here = cwdNow ? real(cwdNow) : null;
+    const allowed = here !== null && text.split('\n').slice(1).some((l) => {
+      const m = /^allow-under:\s*(\/.*\S)\s*$/.exec(l); const f = m && real(m[1]);
+      if (!f || f === path.parse(f).root) return false;
+      return here === f || here.startsWith(f.endsWith(path.sep) ? f : f + path.sep);
+    });
+    if (!allowed) return 'this machine holds every new test run for now (~/.config/walnut/hold' + (why ? ': ' + why : '') + '). ' +
       'Run it elsewhere (a remote dev host, a container, CI) or once the hold is lifted.';
   }
   const h = (now || new Date()).getHours();

@@ -33,7 +33,7 @@ function home(name: string, files: Record<string, string>): string {
 }
 const at = (hour: number, minute = 0) => new Date(2026, 10, 9, hour, minute)
 
-interface Twin { machineHold(home?: string, now?: Date): string | null }
+interface Twin { machineHold(home?: string, now?: Date, cwd?: string): string | null }
 const preloadFile = path.join(tmp, 'pw-silence-preload.cjs')
 fs.writeFileSync(preloadFile, pwSilencePreloadSource())
 const twin = require(preloadFile) as Twin
@@ -59,6 +59,38 @@ describe('the rule, and its preload twin', () => {
       expect(twin.machineHold(h, now), 'the preload says the same').toBe(ts)
     })
   }
+
+  // A hold lets runs through from the folders its writer names (2026-12-16: walnut-cloud's quiet
+  // window names the Mac queue's own clone, whose runner lets only its real-data runs go).
+  const runner = path.join(tmp, 'queue-clone'), inside = path.join(runner, 'web'), other = path.join(tmp, 'agent-clone')
+  for (const d of [inside, other]) fs.mkdirSync(d, { recursive: true })
+  const link = path.join(tmp, 'queue-link'); fs.symlinkSync(runner, link)
+  const ALLOW: Array<[string, string, string, Date, RegExp | null]> = [
+    ['the named folder runs', `quiet\nallow-under: ${runner}`, runner, at(14), null],
+    ['a folder inside it runs', `quiet\nallow-under: ${runner}`, inside, at(14), null],
+    ['named through a link, it runs', `quiet\nallow-under: ${link}`, inside, at(14), null],
+    ['any other folder is held', `quiet\nallow-under: ${runner}`, other, at(14), /hold: quiet\)/],
+    ['a sibling with the same start is held', `quiet\nallow-under: ${runner}`, `${runner}-x`, at(14), /hold: quiet\)/],
+    ['the root lets nothing through', 'quiet\nallow-under: //', other, at(14), /hold: quiet\)/],
+    ['a relative path lets nothing through', 'quiet\nallow-under: queue-clone', runner, at(14), /hold: quiet\)/],
+    ['a folder that is not there lets nothing through', `quiet\nallow-under: ${tmp}/gone`, other, at(14), /hold: quiet\)/],
+    ['the first line is the reason, never an allowance', `allow-under: ${runner}`, runner, at(14), /hold: allow-under/],
+  ]
+  fs.mkdirSync(`${runner}-x`, { recursive: true })
+  for (const [name, hold, cwd, now, want] of ALLOW) {
+    it(name, () => {
+      const h = home(`allow-${name.replace(/\W+/g, '-')}`, { hold })
+      const ts = machineHold(h, now, cwd)
+      if (want) expect(ts).toMatch(want)
+      else expect(ts).toBeNull()
+      expect(twin.machineHold(h, now, cwd), 'the preload says the same').toBe(ts)
+    })
+  }
+  it('an allowed folder still keeps the quiet night', () => {
+    const h = home('allow-night', { hold: `quiet\nallow-under: ${runner}`, 'night-quiet': '' })
+    expect(machineHold(h, at(23), runner)).toMatch(/22:00 to 08:00/)
+    expect(twin.machineHold(h, at(23), runner)).toMatch(/22:00 to 08:00/)
+  })
   it('there is no override but the file', () => {
     const src = read('src/lib/machine-hold.ts')
     expect(src).not.toMatch(/process\.env/)

@@ -4,14 +4,19 @@
  * its hold file said its person was asleep; they called the browser lease and the
  * ephemeral launcher themselves, and neither read the hold).
  *
- *   ~/.config/walnut/hold         no test run while it exists (its first line says why)
+ *   ~/.config/walnut/hold         no test run while it exists (its first line says why), but
+ *                                 one run from a folder a line `allow-under: <absolute path>` of it
+ *                                 names (the hold's writer chooses: walnut-cloud's quiet window
+ *                                 names the Mac queue's own clone, whose runner lets only its
+ *                                 real-data runs through, 2026-12-16)
  *   ~/.config/walnut/night-quiet  no test run from 22:00 to 08:00, the machine's own clock
  *
  * Read at every test entry point: every vitest config (`maxWorkers()`), every Playwright
  * config and hand-written script (`perRunWorkers()`, the :3457 lease `acquireSync`), the
  * ephemeral test server (`runEphemeralLauncher`), and every Playwright browser launched
  * under a Walnut session (the silencer preload, `MACHINE_HOLD_PRELOAD_PART`). The file is
- * the switch: there is no environment override, so lifting a hold is removing its file.
+ * the switch: there is no environment override, so lifting a hold is removing its file, and
+ * letting a folder's runs through is a line in it.
  * Ratchet: tests/setup/machine-hold.test.ts.
  */
 import fs from 'node:fs'
@@ -23,15 +28,42 @@ export function nightHour(hour: number): boolean {
   return hour >= 22 || hour < 8
 }
 
-/** Why this machine takes no test run now, or null. */
-export function machineHold(home: string = os.homedir(), now: Date = new Date()): string | null {
+/** The folders a hold's text lets runs from: its `allow-under: <absolute path>` lines, real paths. */
+export function holdAllowedFolders(text: string): string[] {
+  const out: string[] = []
+  for (const line of text.split('\n').slice(1)) {
+    const m = /^allow-under:\s*(\/.*\S)\s*$/.exec(line)
+    if (!m) continue
+    // A folder that is not there, or the root, lets nothing through.
+    try { const f = fs.realpathSync(m[1]); if (f !== path.parse(f).root) out.push(f) } catch { /* not there */ }
+  }
+  return out
+}
+
+function safeCwd(): string {
+  try { return process.cwd() } catch { return '' }
+}
+
+/** True when cwd is one of the folders, or inside one. */
+function underAny(cwd: string, folders: string[]): boolean {
+  if (!cwd) return false
+  let real = cwd
+  try { real = fs.realpathSync(cwd) } catch { return false }
+  return folders.some((f) => real === f || real.startsWith(f.endsWith(path.sep) ? f : f + path.sep))
+}
+
+/** Why this machine takes no test run now, or null. cwd: the folder the run starts from. */
+export function machineHold(home: string = os.homedir(), now: Date = new Date(), cwd?: string): string | null {
   const dir = path.join(home, '.config', 'walnut')
   const hold = path.join(dir, 'hold')
   if (fs.existsSync(hold)) {
-    let why = ''
-    try { why = fs.readFileSync(hold, 'utf8').split('\n')[0].trim() } catch { /* unreadable: still held */ }
-    return `this machine holds every new test run for now (~/.config/walnut/hold${why ? `: ${why}` : ''}). ` +
-      'Run it elsewhere (a remote dev host, a container, CI) or once the hold is lifted.'
+    let why = '', text = ''
+    try { text = fs.readFileSync(hold, 'utf8'); why = text.split('\n')[0].trim() } catch { /* unreadable: still held */ }
+    // process.cwd() only here: it throws in a folder that was removed, and no hold needs none.
+    if (!underAny(cwd ?? safeCwd(), holdAllowedFolders(text))) {
+      return `this machine holds every new test run for now (~/.config/walnut/hold${why ? `: ${why}` : ''}). ` +
+        'Run it elsewhere (a remote dev host, a container, CI) or once the hold is lifted.'
+    }
   }
   if (fs.existsSync(path.join(dir, 'night-quiet')) && nightHour(now.getHours())) {
     return 'this machine runs no test from 22:00 to 08:00 (~/.config/walnut/night-quiet). ' +
@@ -57,14 +89,22 @@ export function assertNoMachineHold(home?: string, now?: Date): void {
 export function machineHoldPreloadPart(): string {
   return [
     '// A held machine, or one in its quiet night, launches no test browser (src/lib/machine-hold.ts).',
-    'function machineHold(home, now) {',
+    'function machineHold(home, now, cwd) {',
     "  const fs = require('node:fs'), path = require('node:path');",
     "  const dir = path.join(home || require('node:os').homedir(), '.config', 'walnut');",
     "  const hold = path.join(dir, 'hold');",
     '  if (fs.existsSync(hold)) {',
-    "    let why = '';",
-    "    try { why = fs.readFileSync(hold, 'utf8').split('\\n')[0].trim(); } catch (e) {}",
-    "    return 'this machine holds every new test run for now (~/.config/walnut/hold' + (why ? ': ' + why : '') + '). ' +",
+    "    let why = '', text = '';",
+    "    try { text = fs.readFileSync(hold, 'utf8'); why = text.split('\\n')[0].trim(); } catch (e) {}",
+    "    const real = (p) => { try { return fs.realpathSync(p); } catch (e) { return null; } };",
+    "    let cwdNow = cwd; if (!cwdNow) { try { cwdNow = process.cwd(); } catch (e) { cwdNow = ''; } }",
+    "    const here = cwdNow ? real(cwdNow) : null;",
+    "    const allowed = here !== null && text.split('\\n').slice(1).some((l) => {",
+    "      const m = /^allow-under:\\s*(\\/.*\\S)\\s*$/.exec(l); const f = m && real(m[1]);",
+    "      if (!f || f === path.parse(f).root) return false;",
+    "      return here === f || here.startsWith(f.endsWith(path.sep) ? f : f + path.sep);",
+    '    });',
+    "    if (!allowed) return 'this machine holds every new test run for now (~/.config/walnut/hold' + (why ? ': ' + why : '') + '). ' +",
     "      'Run it elsewhere (a remote dev host, a container, CI) or once the hold is lifted.';",
     '  }',
     '  const h = (now || new Date()).getHours();',
