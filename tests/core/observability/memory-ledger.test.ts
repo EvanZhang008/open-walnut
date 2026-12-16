@@ -587,12 +587,14 @@ describe('the caches that grow with the user\'s data are on the ledger', () => {
       import('../../../src/core/sessions/instruction-text-cache.js'),
       import('../../../src/core/private-tasks/sync-exit-mask.js'),
       import('../../../src/core/org/thread-answer-row-cache.js'),
+      import('../../../src/core/org/node-view.js'),
+      import('../../../src/providers/claude-code-session-census.js'),
     ]);
     expect(memoryHolderNames()).toEqual(expect.arrayContaining([
       'history-tail-window', 'instruction-diff.texts',
       'session-history.parsed', 'session-changes.diffs', 'acp-history.folds', 'threads.texts',
       'session-tracker.store', 'task-manager.store', 'threads-held.below', 'sync-exit-mask.exitCache',
-      'thread-answer.rows',
+      'thread-answer.rows', 'node-view.kept', 'claude-code-session.instances',
     ]));
     // Raising a cache's cap past this total is a decision, made here, not a side effect.
     // 1100 since 2026-11-30: the tail windows (192 MB, held all along) joined the ledger, and the
@@ -608,8 +610,12 @@ describe('the caches that grow with the user\'s data are on the ledger', () => {
     // 24 MB) joined it. They replaced reading the same rows whole again, 716 MB in 31 minutes on the Mac.
     // 1205 on 2026-12-12: the answer reader's kept chat rows (thread-answer-row-cache.ts, 23 MB) joined it.
     // They replaced paging the same leads' chats back again at each turn end, 56 pages and 293 MB in one pass.
+    // 1567 on 2026-12-16: memory held all along and never counted joined it, no cap raised: the kept Threads
+    // views and the task lists they pin (node-view.kept, 192 MB), the session objects' own fields
+    // (claude-code-session.instances, 96 MB), and the threads' views now counted by their cells too
+    // (threads.texts, 64 to 128 MB), and about 10 MB of a holder node-view.ts's imports load. The live heap grew 1 to 2 GB an hour while the holders stayed flat.
     const total = readMemoryHolders().filter((r) => !r.name.startsWith('test.')).reduce((n, r) => n + r.budgetBytes, 0);
-    expect(total / 1048576).toBeLessThanOrEqual(1205);
+    expect(total / 1048576).toBeLessThanOrEqual(1567);
   });
 });
 

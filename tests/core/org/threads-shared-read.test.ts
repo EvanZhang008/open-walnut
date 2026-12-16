@@ -96,6 +96,23 @@ for (const store of ['database', 'json'] as const) {
       expect(await useThreadsDb()).toBe(store === 'database')
     })
 
+    if (store === 'database') {
+      it('the threads.texts holder counts the shared view\'s cells, and reads empty once nothing is kept', async () => {
+        const { readMemoryHolders } = await import('../../../src/core/observability/memory-ledger.js')
+        const { _forgetThreadsSyncForTesting } = await import('../../../src/core/org/threads-sync.js')
+        const holder = () => readMemoryHolders().find((r) => r.name === 'threads.texts')!
+        _forgetThreadsSyncForTesting()
+        expect(holder()).toMatchObject({ entries: 0, objects: 0, bytes: 0 })
+        await twoThreads()
+        await readThreads(NODE)
+        const r = holder()
+        expect(r.entries).toBeGreaterThan(0)
+        // Two threads with their messages: far more cells than threads.
+        expect(r.objects).toBeGreaterThan(20)
+        _forgetThreadsSyncForTesting()
+      })
+    }
+
     it('a burst of reads of one node parses it once, and every read is the same value', async () => {
       await twoThreads()
       await settle()

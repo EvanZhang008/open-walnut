@@ -27,7 +27,7 @@ import { writeTextFile } from '../../utils/fs.js'
 import { dbNodes, dirtyNodes, dropExpired, loadNode, markDirty, nodeRow, replaceNode, setJsonMark, snapshotOf, threadsDb, threadsDbGeneration, positionsOf, unchangedText, writeNode, type NodeSnapshot } from './threads-db.js'
 import { mergeThreadsConflict } from './threads-merge.js'
 import { CLOSED_KEEP_MS, normalizeThreads, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js'
-import { registerMemoryHolder } from '../observability/memory-ledger.js'
+import { registerMemoryHolder, OBJECT_BYTES, jsonCellCount } from '../observability/memory-ledger.js'
 import { freezeReadForTests } from './frozen-read.js'
 import { forgetLooks, lookIsRecent, noteListed, noteLook, recentListing, recentLook } from './threads-file-looks.js'
 import { inReadScope, onceInRead } from '../read-scope.js'
@@ -374,7 +374,7 @@ async function exportWaiting(node: string): Promise<void> {
  * No reader changes what it reads (tests/core/org/threads-shared-read.test.ts lists how each is
  * kept from it); a write's step gets its own copy (current). Let go VIEW_KEEP_MS after its last read.
  */
-const cache = new Map<string, { texts: string[]; pos: number[]; until: number; chars: number; view?: ThreadsFile; viewAt?: number }>()
+const cache = new Map<string, { texts: string[]; pos: number[]; until: number; chars: number; view?: ThreadsFile; viewAt?: number; viewCells?: number }>()
 /**
  * The cache's bound: the nodes used last are kept, up to this much text (2026-11-25: 2.8 M chars
  * for every node on the live server). A node's view takes about two bytes per char of its text.
@@ -387,12 +387,14 @@ let viewSweep: ReturnType<typeof setTimeout> | undefined
 let viewParses = 0
 registerMemoryHolder({
   name: 'threads.texts',
-  // The texts (two bytes a char) and their views (measured about two bytes a char of text).
-  budgetBytes: CACHE_CHARS * 4,
+  // The texts (two bytes a char) and their views: the views' strings (about the text's chars) and
+  // their cells, counted from the text when parsed (2026-12-16: chars alone missed the view's objects).
+  budgetBytes: CACHE_CHARS * 8,
   read: () => {
     let viewChars = 0
-    for (const c of cache.values()) if (c.view) viewChars += c.chars
-    return { entries: cache.size, bytes: cacheChars * 2 + viewChars * 2 }
+    let cells = 0
+    for (const c of cache.values()) if (c.view) { viewChars += c.chars; cells += c.viewCells ?? 0 }
+    return { entries: cache.size, objects: cache.size + cells, bytes: cacheChars * 2 + viewChars * 2 + cells * OBJECT_BYTES }
   },
 })
 
@@ -457,7 +459,7 @@ function sharedView(node: string): ThreadsFile {
   viewParses++
   freezeReadForTests(view)
   const kept = cache.get(node)
-  if (kept) { kept.view = view; kept.viewAt = Date.now(); armViewSweep() }
+  if (kept) { kept.view = view; kept.viewAt = Date.now(); kept.viewCells = kept.texts.reduce((n, t) => n + jsonCellCount(t), 0); armViewSweep() }
   return view
 }
 
@@ -478,7 +480,7 @@ function armViewSweep(): void {
     const old = Date.now() - VIEW_KEEP_MS
     let left = false
     for (const c of cache.values()) {
-      if (c.view && (c.viewAt ?? 0) <= old) { c.view = undefined; c.viewAt = undefined }
+      if (c.view && (c.viewAt ?? 0) <= old) { c.view = undefined; c.viewAt = undefined; c.viewCells = undefined }
       else if (c.view) left = true
     }
     if (left) armViewSweep()

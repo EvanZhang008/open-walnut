@@ -25,6 +25,7 @@ import { readDaemonInstanceOwner, type DaemonLockOwnerInfo } from './daemon-inst
 import { serviceRuntime } from '../core/server-role.js'
 import { assertNoTrialDial, trialDialRefusal } from './daemon-dial-gate.js'
 import { foldPrewarmLogLine, type FoldPrewarmReport } from './fold-prewarm.js'
+import { registerInProcessDaemonMemory } from './in-process-daemon-memory.js'
 
 export { IN_PROCESS_DAEMON_URL }
 
@@ -307,6 +308,8 @@ export function inProcessDaemonRunning(): boolean { return !!held && !held.ended
  * follower seat from it (replica/front.ts), which asks again until the runtime has started.
  */
 export function inProcessDaemonRuntime(): DaemonRuntime | null { return held && !held.ended ? held.runtime : null }
+// The runtime shares this heap: what it holds goes on the memory ledger (in-process-daemon-memory.ts).
+registerInProcessDaemonMemory(() => inProcessDaemonRuntime()?.memory?.() ?? null)
 
 /**
  * The launcher's readiness check for the runtime (service-launcher-beat.ts daemonServesCheck), asked

@@ -253,6 +253,7 @@ import {
 import { homeWritesStopped } from '../lib/leader-clocks.js'
 import { awakeBetween } from '../lib/sleep-ledger.js'
 import type { RespawnOpts } from '../core/sessions/prompt-refresh-respawn.js'
+import { noteLiveSession } from './claude-code-session-census.js'
 
 /** stale-notice.ts, loaded when a line is written (its imports reach most of the core). */
 const dropStaleNotices: typeof import('../core/sessions/stale-notice.js').dropStaleNotices = async (...args) =>
@@ -3068,6 +3069,8 @@ export class ClaudeCodeSession {
     cliCommand?: string,
   ) {
     this.cliCommand = cliCommand ?? 'claude'
+    // The memory sample counts the session objects alive and what they hold (claude-code-session-census.ts).
+    noteLiveSession(this)
     this.sessionReady = new Promise<string>((resolve, reject) => {
       // Wrapped so EVERY settle path flips _sessionReadySettled — the death path
       // keys "init failure vs ordinary shutdown" off it.

@@ -68,6 +68,8 @@ SOURCES=(
   src/providers/daemon-host-services.ts
   src/providers/daemon-session-types.ts
   src/providers/daemon-session-owner.ts
+  src/providers/daemon-memory.ts
+  src/core/observability/memory-shape.ts
   src/providers/daemon-usage-budget.ts
   src/providers/daemon-session-resume.ts
   src/providers/daemon-acp-sessions.ts

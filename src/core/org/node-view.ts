@@ -30,6 +30,8 @@ import { clockFactsHold } from './view-clock.js';
 import { switchEpoch } from '../switch-epoch.js';
 import { sameTreeShape, taskByIdIn, treeShapeIdOf } from '../task-tree-index.js';
 import { markThreadsReadOnly } from './thread-kept.js';
+import { registerMemoryHolder } from '../observability/memory-ledger.js';
+import { keptViewsReading } from './node-view-memory.js';
 
 export type NodeThreadsView = NodeViewOf<OrgThread>;
 
@@ -52,6 +54,9 @@ const kept = new Map<string, Kept>();
 const KEPT_MAX = 1_000;
 const KEPT_IDLE_MS = 10 * 60_000;
 let lastPrune = 0;
+// Each kept view pins the task list it read rows on (node-view-memory.ts counts the lists and the
+// rows only older lists still hold): 2026-12-16 it was a candidate for the heap's unnamed growth.
+registerMemoryHolder({ name: 'node-view.kept', budgetBytes: 192 * 1048576, read: () => keptViewsReading(kept) });
 /** A miss being computed, shared by the reads of the same inputs that come meanwhile. */
 const computing = new Map<string, { source: readonly OrgThread[]; all: readonly Task[]; epoch: number; p: Promise<NodeThreadsView> }>();
 

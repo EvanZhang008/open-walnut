@@ -1,6 +1,7 @@
 import type { RangeBytesAnswer } from './daemon-fs-read.js'
 import type { FollowerEntry } from './follower-entry-core.js'
 import type { DaemonPath } from './host-runtime-types.js'
+import type { DaemonMemoryReading } from './daemon-memory.js'
 
 /**
  * The session daemon as a runtime a process creates (createDaemonRuntime in daemon-standalone.ts):
@@ -199,4 +200,9 @@ export interface DaemonRuntime {
   readonly follower: FollowerSeat
   /** A line in the daemon's own log. */
   log(level: 'info' | 'warn' | 'error', msg: string, data?: Record<string, unknown>): void
+  /**
+   * What the runtime holds now (daemon-memory.ts), for the memory ledger of the server it runs in.
+   * Absent on a runtime built before it.
+   */
+  memory?(): DaemonMemoryReading
 }

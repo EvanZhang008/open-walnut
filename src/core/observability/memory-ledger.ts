@@ -21,19 +21,28 @@ import { bunGc, nudgeGcOnRise, _resetGcNudgeForTesting } from './gc-nudge.js';
 import { personWaitsOn, takeGcNudgeCounts } from './gc-nudge-gate.js';
 import { memoryReadingMb, physFootprintMb } from './footprint.js';
 import { loadJsc } from './jsc.js';
+import { OBJECT_BYTES } from './memory-shape.js';
 
 // The forced collection lives in gc-nudge.ts; the health tick and the tests reach it from here.
 export {
   nudgeGcUnderPressure, nudgeGcOnRise, GC_NUDGE_RSS_MB, GC_NUDGE_EVERY_MS, GC_NUDGE_RISE_MB, GC_NUDGE_MIN_GAP_MS, GC_NUDGE_GARBAGE_MB,
 } from './gc-nudge.js';
 export { memoryReadingMb } from './footprint.js';
+// The estimators every holder uses live in memory-shape.ts (self-contained: the daemon uses them too).
+export { stringCharsOf, sampledStringChars, shapeOf, shapeBytes, jsonCellCount, OBJECT_BYTES } from './memory-shape.js';
 
 export interface MemoryHolderReading {
   /** Entries held (rows, sessions, nodes). */
   entries: number;
   /** JS string characters held; counted as 2 bytes each (a string with any non-Latin-1 character is UTF-16). */
   chars?: number;
-  /** Bytes held, when the holder knows them directly (buffers). */
+  /**
+   * Heap cells held (objects, arrays, Map/Set entries, strings; memory-shape.ts shapeOf). Counted
+   * OBJECT_BYTES each when `bytes` is absent, and shown on the sample line: a parsed record is mostly
+   * cells, which a count of its characters misses (2026-12-16: 12.3M objects, holders flat).
+   */
+  objects?: number;
+  /** Bytes held, when the holder knows them directly (buffers, or its own estimate); then chars and objects are not added. */
   bytes?: number;
 }
 
@@ -48,6 +57,8 @@ export interface MemoryHolder {
 export interface MemoryHolderRow {
   name: string;
   entries: number;
+  /** Heap cells, when the holder counts them. */
+  objects?: number;
   bytes: number;
   budgetBytes: number;
   overBudget: boolean;
@@ -65,39 +76,8 @@ export function memoryHolderNames(): string[] {
   return [...holders.keys()].sort();
 }
 
-/**
- * Characters of every string reachable from `value` (arrays and plain objects, `depth`
- * levels down): an estimate of a record cache's text, one pass, no allocation.
- */
-export function stringCharsOf(value: unknown, depth = 4): number {
-  if (typeof value === 'string') return value.length;
-  if (depth <= 0 || value === null || typeof value !== 'object') return 0;
-  let n = 0;
-  if (Array.isArray(value)) {
-    for (const v of value) n += stringCharsOf(v, depth - 1);
-    return n;
-  }
-  for (const k in value as Record<string, unknown>) {
-    n += k.length + stringCharsOf((value as Record<string, unknown>)[k], depth - 1);
-  }
-  return n;
-}
-
-/**
- * stringCharsOf over every `step`-th row, scaled back up: a record cache of thousands of rows is
- * estimated in a fraction of a full walk (the sample runs on the event loop every 10 min).
- */
-export function sampledStringChars(rows: readonly unknown[] | null | undefined, step = 8): number {
-  if (!rows || rows.length === 0) return 0;
-  if (rows.length <= step * 4) return stringCharsOf(rows as unknown[]);
-  let n = 0;
-  let seen = 0;
-  for (let i = 0; i < rows.length; i += step) { n += stringCharsOf(rows[i], 3); seen++; }
-  return Math.round((n / seen) * rows.length);
-}
-
 function bytesOf(r: MemoryHolderReading): number {
-  return Math.round(r.bytes ?? (r.chars ?? 0) * 2);
+  return Math.round(r.bytes ?? (r.chars ?? 0) * 2 + (r.objects ?? 0) * OBJECT_BYTES);
 }
 
 /** Every holder's reading, biggest first. A holder whose read throws reads as empty. */
@@ -107,7 +87,10 @@ export function readMemoryHolders(): MemoryHolderRow[] {
     let r: MemoryHolderReading = { entries: 0 };
     try { r = h.read(); } catch { /* a holder mid-reset: count it as empty this time */ }
     const bytes = bytesOf(r);
-    rows.push({ name: h.name, entries: r.entries, bytes, budgetBytes: h.budgetBytes, overBudget: bytes > h.budgetBytes });
+    rows.push({
+      name: h.name, entries: r.entries, ...(r.objects !== undefined ? { objects: Math.round(r.objects) } : {}),
+      bytes, budgetBytes: h.budgetBytes, overBudget: bytes > h.budgetBytes,
+    });
   }
   return rows.sort((a, b) => b.bytes - a.bytes);
 }
@@ -131,8 +114,6 @@ export function processMemoryMb(): ProcessMemoryMb {
     ...(footprintMb !== null ? { footprintMb } : {}),
   };
 }
-
-
 
 export interface MemoryReport {
   uptimeSec: number;
@@ -178,9 +159,9 @@ export async function memoryReport(opts: { heap?: boolean } = {}, now = Date.now
 const HEAP_WALK_EVERY_MS = 60_000;
 let lastHeapWalkAt = -Infinity;
 
-const sampleNotes = new Map<string, () => string>();
+const sampleNotes = new Map<string, () => string | number>();
 /** A short note a module adds to every `memory sample` line (what it moved lately). Returns its unregister. */
-export function registerSampleNote(name: string, read: () => string): () => void {
+export function registerSampleNote(name: string, read: () => string | number): () => void {
   sampleNotes.set(name, read);
   return () => { if (sampleNotes.get(name) === read) sampleNotes.delete(name); };
 }
@@ -231,6 +212,25 @@ export function copyCallerKey(stack: string, frames: number): string {
   }).join('<');
 }
 
+/**
+ * The counts every sample line carries, so a live heap that climbs and drops can be read against
+ * them: `cliSessions` the CLI processes this host's in-process session daemon runs (in-process-daemon.ts),
+ * `ccSessions` the ClaudeCodeSession objects still alive in this heap (claude-code-session-census.ts).
+ */
+export const SESSION_COUNTS = ['cliSessions', 'ccSessions'] as const;
+
+/** One holder on the sample line: `name=<MB>MB/<entries>`, then `/<cells>obj` when it counts them. */
+export function topEntry(r: MemoryHolderRow): string {
+  const cells = r.objects === undefined ? '' : `/${compactCount(r.objects)}obj`;
+  return `${r.name}=${Math.round(r.bytes / MB)}MB/${r.entries}${cells}`;
+}
+
+function compactCount(n: number): string {
+  if (n >= 1e6) return `${Math.round(n / 1e5) / 10}M`;
+  if (n >= 1e4) return `${Math.round(n / 1e3)}k`;
+  return String(n);
+}
+
 /** How often the health tick logs a sample. */
 export const SAMPLE_EVERY_MS = 10 * 60_000;
 /** A holder over budget re-warns at most this often. */
@@ -250,7 +250,11 @@ export function sampleMemory(now = Date.now()): void {
     ...processMemoryMb(),
     uptimeSec: Math.round(process.uptime()),
     holdersMb: Math.round(rows.reduce((n, r) => n + r.bytes, 0) / MB),
-    top: rows.slice(0, 8).map((r) => `${r.name}=${Math.round(r.bytes / MB)}MB/${r.entries}`).join(' '),
+    // The cells the holders count, beside a heap census's object count.
+    holdersObjects: rows.reduce((n, r) => n + (r.objects ?? 0), 0),
+    top: rows.slice(0, 12).map(topEntry).join(' '),
+    // The live heap read beside what runs on it: unknown until the module that knows registers it.
+    ...Object.fromEntries(SESSION_COUNTS.map((k) => [k, 'unknown'])),
     ...Object.fromEntries([...sampleNotes].map(([name, read]) => {
       try { return [name, read()]; } catch { return [name, 'unreadable']; }
     })),
@@ -420,7 +424,6 @@ export function footprintCategories(text: string, limit = 10): Array<[string, nu
 // BURST_PROBE_EVERY_MS (one cheap call) and runs the same check, so a rise is caught within
 // seconds of crossing BURST_RISE_MB, with what was in flight then. WALNUT_MEMORY_PROBE=0 turns it off.
 export const BURST_PROBE_EVERY_MS = 2_000;
-
 
 /** Start the fast burst probe; returns its stop. */
 export function startMemoryBurstProbe(everyMs = BURST_PROBE_EVERY_MS, readRssMb: () => number = memoryReadingMb): () => void {

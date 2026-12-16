@@ -20,6 +20,7 @@
 import { createHash } from 'node:crypto'
 import type { OpOutcome } from './executor.js'
 import { ANSWER_SECRET_KEYS } from '../lib/secret-keys.js'
+import { jsonCellCount } from '../core/observability/memory-shape.js'
 
 /** How long a finished call is kept for a retry or a read. */
 export const OP_CALL_TTL_MS = 24 * 60 * 60 * 1000
@@ -54,10 +55,27 @@ export interface OpCallRecord {
 }
 
 /** `done` is the running call's promise; once it settled, only `record.outcome` is held. */
-interface Entry { record: OpCallRecord; done?: Promise<OpOutcome>; bytes: number }
+interface Entry { record: OpCallRecord; done?: Promise<OpOutcome>; bytes: number; cells: number }
 
 const calls = new Map<string, Entry>()
 let heldBytes = 0
+/** Heap cells of the answers held, counted from their JSON when kept (memory-shape.ts jsonCellCount). */
+let heldCells = 0
+/** Cells of a record beside its answer (the record, its strings, the entry). */
+const RECORD_CELLS = 6
+/** What the kept calls hold: the answers as parsed objects, their JSON's characters and cells (running counters). */
+export function opCallsMemoryReading(): { entries: number; chars: number; objects: number } {
+  return { entries: calls.size, chars: heldBytes, objects: calls.size === 0 ? 0 : heldCells + calls.size * RECORD_CELLS }
+}
+let onLedger = false
+/** The memory ledger hears of the calls once this process keeps one (a CLI that never does never loads it). */
+function joinLedger(): void {
+  if (onLedger) return
+  onLedger = true
+  void import('../core/observability/memory-ledger.js').then(({ registerMemoryHolder }) => {
+    registerMemoryHolder({ name: 'op-calls.calls', budgetBytes: 128 * 1024 * 1024, read: opCallsMemoryReading })
+  }).catch(() => { onLedger = false })
+}
 /** When this process began keeping calls; a call started after it and not held never reached it. */
 let keptSince = Date.now()
 /** The latest start of a call no longer held (its time ran out, or the cap dropped it). */
@@ -66,7 +84,9 @@ let droppedThrough = 0
 function drop(id: string, e: Entry): void {
   if (calls.get(id) === e) calls.delete(id)
   heldBytes -= e.bytes
+  heldCells -= e.cells
   e.bytes = 0
+  e.cells = 0
 }
 
 /**
@@ -179,8 +199,9 @@ export async function runOnce(
   let settle!: (o: OpOutcome) => void
   const done = new Promise<OpOutcome>((resolve) => { settle = resolve })
   if (seen) drop(callId, seen)
-  const entry: Entry = { record, done, bytes: 0 }
+  const entry: Entry = { record, done, bytes: 0, cells: 0 }
   calls.set(callId, entry)
+  joinLedger()
   let outcome: OpOutcome
   try {
     outcome = await run()
@@ -203,6 +224,8 @@ export async function runOnce(
     record.outcome = outcome
     entry.bytes = bytes
     heldBytes += bytes
+    entry.cells = jsonCellCount(text)
+    heldCells += entry.cells
   }
   if (notKept || runsAgain(outcome)) record.rerun = true
   // Copies waiting now get the full answer; later ones read only what is held.
@@ -222,6 +245,7 @@ export function opCallOf(callId: string, now = Date.now()): OpCallRecord | null 
 export function _resetOpCallsForTesting(): void {
   calls.clear()
   heldBytes = 0
+  heldCells = 0
   keptSince = Date.now()
   droppedThrough = 0
 }

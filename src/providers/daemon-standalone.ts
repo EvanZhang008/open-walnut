@@ -210,6 +210,7 @@ import {
   type GatewayResponse,
 } from './gateway-core.js'
 import type { DaemonRuntimeOptions, DaemonFrame, DaemonClient, DaemonRuntime, FollowerSeat } from './daemon-runtime-types.js'
+import { daemonMemoryReading } from './daemon-memory.js'
 import { createRuntimeTimers } from './daemon-runtime-timers.js'
 import { sharedLoopBudget } from './loop-budget.js'
 import { createInProcessClient } from './daemon-in-process-client.js'
@@ -8261,6 +8262,10 @@ return {
   },
   connect: inProcessClient,
   follower: followerSeat,
+  memory: () => daemonMemoryReading({
+    sessions, clients: wsClients, agentSubs,
+    pending: [gatewayRelayPending.size, gatewayWaiting.size, [...heldLaneOpens.values()].reduce((n, l) => n + l.length, 0)],
+  }),
   cli: { stop: cliStop, status: cliStatus, prewarmFolds: cliPrewarmFolds },
   log: (level: 'info' | 'warn' | 'error', msg: string, data?: Record<string, unknown>) => logMsg(level, msg, data),
 }

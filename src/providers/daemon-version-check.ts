@@ -58,6 +58,9 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/daemon-host-services.ts',
   'src/providers/daemon-session-types.ts',
   'src/providers/daemon-session-owner.ts',
+  // What the runtime holds, for an in-process server's memory ledger, and the estimator it uses.
+  'src/providers/daemon-memory.ts',
+  'src/core/observability/memory-shape.ts',
   'src/providers/daemon-usage-budget.ts',
   'src/providers/daemon-session-resume.ts',
   'src/providers/daemon-acp-sessions.ts',

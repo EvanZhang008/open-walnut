@@ -50,6 +50,8 @@ const TASK_LOGIC_MAX = 19
 
 /** Modules of src/core/ the runtime loads that are no task logic: pure helpers of the process itself. */
 const CORE_HELPERS = new Set([
+  // The heap-shape estimator (counting only, no imports): the runtime's memory reading for an in-process server's ledger.
+  'src/core/observability/memory-shape.ts',
   // The box a Follow up was typed in, as a relay frame carries it (two fields, parsing only): the daemon in the middle passes it on.
   'src/core/org/box-ref.ts',
   // The locked-note format (a stub and an envelope, parsing only): the replica and the offline host copy answer its stub.
