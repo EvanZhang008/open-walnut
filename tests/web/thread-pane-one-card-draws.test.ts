@@ -127,6 +127,10 @@ beforeAll(() => {
   g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
 })
 beforeEach(() => {
+  // Each case starts a second into a wall minute, the clock moving at its real pace: a case that crossed
+  // a minute drew every card by design (thread-item-same.ts sameMinute), so it failed now and then on a
+  // loaded host (seen in a full run: 46 other cards drew on one update).
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true, now: Math.ceil(Date.now() / 60_000) * 60_000 + 1_000 })
   owner = OWNER
   ;(globalThis as { __walnutRenderCounts?: Record<string, number> }).__walnutRenderCounts = {}
   resetOrgThreadsForTest()
@@ -140,6 +144,7 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await act(async () => { root?.unmount() })
+  vi.useRealTimers()
   root = undefined
   state = null
   document.body.innerHTML = ''
