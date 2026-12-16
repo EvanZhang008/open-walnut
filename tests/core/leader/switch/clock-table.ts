@@ -83,6 +83,7 @@ export const CLOCKS: Record<string, Clock[]> = {
   'src/core/plugins/plugin-file-area.ts': [['stopped', 'stopped by stopServer before the final batch', 'disposeLoadedPlugins(']],
   'src/core/projection-cache.ts': [['none', 'Every SELF_HEAL_INTERVAL_MS (5 min) re-pushes cache projections and alive-session transcript tails to the cloud companion over the daemon bridge (network only). Reads cache/projections and cache/transcripts (rebuildable);']],
   'src/core/pull-requests/pr-watch.ts': [['gated', 'runPeriodic(\'pr-watch\', PR_WATCH_TICK_MS=30 s) (pr-watch.ts:400, defined :44).']],
+  'src/core/push/push-test.ts': [['none', 'Every 30 s, only while a test push waits for the Mac to be away (the companion): asks the backup leader (memory), sends one push (network) and writes local/push-test.json (machine).']],
   'src/core/push/work-card.ts': [['stopped', 'stopped by stopServer before the final batch', 'stopWorkCard(']],
   'src/core/recording-reaper.ts': [['stopped', 'stopped by stopServer before the final batch', 'recordingReaperHandle.stop(']],
   'src/core/replication/device-replica.ts': [['none', 'First round 10 s :188, tick 30 s :190, 10-min sweep :192: posts the device-token hash list to each host server (network only) and records status in memory (noteKindRound). No local file written.'], 'same'],

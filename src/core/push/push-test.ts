@@ -23,6 +23,7 @@ import { WALNUT_HOME } from '../../constants.js'
 import { log } from '../../logging/index.js'
 import { readJsonFile, writeJsonFile } from '../../utils/fs.js'
 import { followerName, isFollower } from '../server-role.js'
+import { thisMachine } from '../own-machine.js'
 import type { BackupLeaderStatus } from '../leader/backup-leader.js'
 import { apnsStatus } from './apns.js'
 import { deliverPush } from './deliver.js'
@@ -82,7 +83,7 @@ async function writeState(s: StateFile): Promise<void> {
 
 /** Who sent it, in the middle of a sentence. */
 function senderWords(): string {
-  if (!isFollower()) return 'this Mac'
+  if (!isFollower()) return thisMachine()
   const name = followerName()
   return name.charAt(0).toLowerCase() + name.slice(1)
 }
@@ -104,7 +105,7 @@ export function pushTestContent(o: { at: number; macAway: boolean }): PushConten
 function noRowsWords(): string {
   return isFollower()
     ? 'This server holds no phone rows. The Mac sends them to the cloud companion only while its experiment "The cloud companion asks you while your Mac is away" is on, and only phones with the iPhone app.'
-    : 'No iPhone is registered for notifications on this Mac.'
+    : `No iPhone is registered for notifications on ${thisMachine()}.`
 }
 
 /** The APNs rows this box sends a test to (the native app's; Expo rows belong to the retired app). */

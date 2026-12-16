@@ -50,6 +50,7 @@ import { createBackupLeader } from '../../src/core/leader/backup-leader.js'
 import { initApprovalNotify } from '../../src/core/approvals/notify.js'
 import { createApproval } from '../../src/core/approvals/store.js'
 import { startAppleStandIn, type AppleStandIn } from '../helpers/apns-stand-in.js'
+import { thisMachine } from '../../src/core/own-machine.js'
 
 const PHONE = 'e5'.repeat(32)
 const TOKENS = [PHONE]
@@ -106,7 +107,7 @@ describe('the test push on the Mac', () => {
     expect(p!.body).toMatchObject({ type: 'push_test', data: { type: 'push_test' } })
     expect(p!.body.aps).not.toHaveProperty('sound')
     expect(p!.body.aps).toMatchObject({ 'interruption-level': 'active', alert: { title: 'Walnut test notification' } })
-    expect(p!.body.aps.alert.body).toMatch(/^Sent by this Mac at \d\d:\d\d UTC$/)
+    expect(p!.body.aps.alert.body).toMatch(new RegExp(`^Sent by ${thisMachine()} at \\d\\d:\\d\\d UTC$`))
   })
 
   it('a test run gets 409 and nothing is sent; a second test within 30 s gets 429', async () => {
@@ -168,7 +169,7 @@ describe('the test push on the Mac', () => {
       expect(r.body.result).toMatchObject({ sent: 0, devices: 1 })
       expect(r.body.result.reason).toContain('APNs auth key not configured')
       const g = await request(app()).get('/api/push/test')
-      expect(g.body).toMatchObject({ configured: false, canSendNow: false, devices: 1, from: 'this Mac' })
+      expect(g.body).toMatchObject({ configured: false, canSendNow: false, devices: 1, from: thisMachine() })
       expect(apple.seen.length).toBe(from)
     } finally {
       process.env.WALNUT_APNS_KEY_ID = keyId

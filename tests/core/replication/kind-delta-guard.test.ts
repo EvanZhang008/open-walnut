@@ -83,7 +83,7 @@ describe('every manifest round of a kind of many rows tries the delta first', ()
     }
     expect(noDigest.sort()).toEqual([
       'boards', 'config', 'conversation-bodies', 'conversations', 'inbox', 'local-tasks', 'model-catalogs',
-      'notifications', 'personas', 'prefs', 'requests', 'routines', 'stt-vocab',
+      'notifications', 'personas', 'prefs', 'push-targets', 'requests', 'routines', 'stt-vocab',
     ])
   })
 

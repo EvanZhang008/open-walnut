@@ -82,6 +82,7 @@ export const WAKE_CLOCKS: Record<string, Wake[]> = {
   'src/core/plugins/plugin-file-area.ts': [UNREAD],
   'src/core/projection-cache.ts': [UNREAD],
   'src/core/pull-requests/pr-watch.ts': [['turn', 'runPeriodic(\'pr-watch\')']],
+  'src/core/push/push-test.ts': [['light', 'armed only while a test push waits for the Mac to be away (the companion); a tick reads one small file (local/push-test.json) and the backup leader\'s status in memory, and sends one push at most once']],
   'src/core/push/work-card.ts': [UNREAD],
   'src/core/recording-reaper.ts': [UNREAD],
   'src/core/replication/device-replica.ts': [UNREAD, UNREAD],
