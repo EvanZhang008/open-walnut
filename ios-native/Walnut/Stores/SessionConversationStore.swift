@@ -1646,10 +1646,12 @@ final class SessionConversationStore {
         sendBaselines[optimistic.id] = Set(historyMessages.lazy.filter(\.isUser).map(\.id))
         closeRun(before: optimistic.id, messageID: optimistic.clientMessageId)
         pendingUser.append(optimistic)
-        // Sending explicitly accepts a re-pin: the user wants to see their own
-        // message land even if they were reading history.
-        bottomPinned = true
-        if isActive { scrollToBottomSignal += 1 }
+        // His own send goes to the newest message only where he is there already, with the
+        // experiment on (SendKeepsPlace); off, every send re-pins, as before.
+        if SendKeepsPlace.goesToEnd(pinned: bottomPinned) {
+            bottomPinned = true
+            if isActive { scrollToBottomSignal += 1 }
+        }
         return await deliver(
             bubbleID: optimistic.id, messageId: optimistic.clientMessageId,
             text: text, jpegDatas: jpegDatas, attempt: 0, firstFailureAt: nil

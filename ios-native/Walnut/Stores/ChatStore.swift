@@ -1381,10 +1381,12 @@ final class ChatStore {
             wordSendsInFlight.insert(optimistic.id)
         }
         defer { if drain == nil { wordSendsInFlight.remove(optimistic.id) } }
-        // Sending explicitly accepts a re-pin: the user wants to see their own
-        // message land even if they were reading history.
-        bottomPinned = true
-        if isActive { scrollToBottomSignal += 1 }
+        // His own send goes to the newest message only where he is there already, with the
+        // experiment on (SendKeepsPlace); off, every send re-pins, as before.
+        if SendKeepsPlace.goesToEnd(pinned: bottomPinned) {
+            bottomPinned = true
+            if isActive { scrollToBottomSignal += 1 }
+        }
         do {
             let payloads = await Self.buildImagePayloads(jpegDatas)
             // Every await is a suspension point where the store can be torn
@@ -1736,8 +1738,11 @@ final class ChatStore {
             queuedSends.filter { $0.conversationID == activeID && $0.agentID == activeAgentID }.map(\.id)))
         messages.append(bubble)
         if let activeID { localRowConversation[bubble.id] = activeID }
-        bottomPinned = true
-        scrollToBottomSignal += 1
+        // His own send: to the newest message only where he is there already (SendKeepsPlace).
+        if SendKeepsPlace.goesToEnd(pinned: bottomPinned) {
+            bottomPinned = true
+            scrollToBottomSignal += 1
+        }
         AppLog.info("chat-upload", "send with files", ["files": String(files.count), "conversationID": activeID ?? "-"])
         return await deliverFiles(bubbleID: bubble.id)
     }
@@ -2308,8 +2313,12 @@ final class ChatStore {
             messages.append(bubble(for: entry))
         }
         localRowConversation[rowID] = conversationID
-        bottomPinned = true
-        if isActive { scrollToBottomSignal += 1 }
+        // His own send goes to the newest message only where he is there already, with the
+        // experiment on (SendKeepsPlace); off, every send re-pins, as before.
+        if SendKeepsPlace.goesToEnd(pinned: bottomPinned) {
+            bottomPinned = true
+            if isActive { scrollToBottomSignal += 1 }
+        }
         return rowID
     }
 
@@ -2605,8 +2614,12 @@ final class ChatStore {
         messages.append(bubble)
         localRowConversation[bubble.id] = conversationID
         joinsOut[conversationID, default: 0] += 1
-        bottomPinned = true
-        if isActive { scrollToBottomSignal += 1 }
+        // His own send goes to the newest message only where he is there already, with the
+        // experiment on (SendKeepsPlace); off, every send re-pins, as before.
+        if SendKeepsPlace.goesToEnd(pinned: bottomPinned) {
+            bottomPinned = true
+            if isActive { scrollToBottomSignal += 1 }
+        }
         let send = JoinedSend(
             bubbleID: bubble.id, text: text, messageId: messageId,
             conversationID: conversationID, agentID: activeAgentID, createdAt: bubble.createdAt
