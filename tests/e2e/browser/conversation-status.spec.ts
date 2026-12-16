@@ -20,7 +20,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
-import { holdServerFlags } from './server-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { loadHome } from './draft-helpers'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
@@ -32,9 +32,10 @@ const PROJECT = `Conversation status ${STAMP}`
 const SHOTS = process.env.CONVSTATUS_SHOTS ?? 'test-results/convstatus'
 const made: string[] = []
 const lead = { task: '' }
+let releaseServer: RestoreServerFlags | null = null
 const T = 'th-00000000cs01'
 const M = { done: 'tm-00000000cs11', fyi: 'tm-00000000cs12', working: 'tm-00000000cs13' }
-const FLAGS = ['threads_chat_cards', 'threads_modes', 'reply_thread_line', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_conversation_status']
+const FLAGS = ['threads_chat_cards', 'threads_modes', 'reply_thread_line', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_conversation_status', 'threads_layers', 'threads_ack_stays']
 
 const now = Date.now()
 const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
@@ -65,6 +66,9 @@ test.beforeAll(async ({ request }) => {
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  // Chat cards draw from the server's layered threads, held on before the threads file's first read,
+  // as chat-thread-cards.spec.ts holds them.
+  releaseServer = await holdServerFlags(request, walnutHome, { threads_layers: true, threads_ack_stays: true })
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   writeLeadThreads(walnutHome, lead.task, [{
     id: T, title: `Tulip bed ${STAMP}`, titled: true, state: 'working', createdAt: at(120), updatedAt: FILED_AT, tno: 3,
@@ -82,6 +86,7 @@ test.beforeAll(async ({ request }) => {
 
 test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
+  if (releaseServer) await releaseServer(request)
 })
 
 async function shot(page: Page, target: Locator, name: string): Promise<void> {
@@ -148,34 +153,27 @@ test('the chat card: its head the thread\'s status, its conversation its own', a
   await page.setViewportSize({ width: 1440, height: 900 })
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
-  // Chat cards draw only with the server's layered threads on, as chat-thread-cards.spec.ts holds them.
-  const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
-  const release = await holdServerFlags(page.request, walnutHome, { threads_layers: true, threads_ack_stays: true })
-  try {
-    await pinPageFlags(page, [...FLAGS, 'threads_layers', 'threads_ack_stays'], ['top_thread', 'threads_request_view'])
-    await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
-    await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
-      const url = new URL(route.request().url())
-      if (url.searchParams.get('raw') !== '1') return route.fallback()
-      const messages = ROWS.map((r) => ({ ...r, ...(r.msgId === 'cs-1' ? { rawText: WRITTEN } : {}) }))
-      await route.fulfill({ json: { messages, cursor: ROWS.length, delta: false } })
-    })
-    const hist = await open(page)
-    await waitForWs(page)
-    await expect(hist).toContainText('CS_ASK', { timeout: 60_000 })
-    const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
-    await pickCards(page, panel)
-    const card = hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${T}"]`)
-    await expect(card).toBeVisible({ timeout: 30_000 })
-    await expect(card.getByTestId('org-thread-state')).toHaveText('For your information')
-    await expect(card.getByTestId('chat-thread-card-title')).toHaveText(`Tulip bed ${STAMP}`)
-    await expect(card.getByTestId('org-thread-tldr')).toHaveText(TLDR)
-    await expect(card.getByTestId('chat-thread-card-conversation').getByTestId('org-conversation-status')).toHaveAttribute('data-status', 'fyi')
-    // The card keeps its words (its Acknowledge follows the old view's read of the box: see convstatus/left.md).
-    await expect(card.getByTestId('chat-thread-card-words')).toContainText('three times as deep')
-    await shot(page, card, 'chat-card')
-    expect(errors).toEqual([])
-  } finally {
-    await release(page.request)
-  }
+  await pinPageFlags(page, FLAGS, ['top_thread', 'threads_request_view'])
+  await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
+  await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get('raw') !== '1') return route.fallback()
+    const messages = ROWS.map((r) => ({ ...r, ...(r.msgId === 'cs-1' ? { rawText: WRITTEN } : {}) }))
+    await route.fulfill({ json: { messages, cursor: ROWS.length, delta: false } })
+  })
+  const hist = await open(page)
+  await waitForWs(page)
+  await expect(hist).toContainText('CS_ASK', { timeout: 60_000 })
+  const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
+  await pickCards(page, panel)
+  const card = hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${T}"]`)
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await expect(card.getByTestId('org-thread-state')).toHaveText('For your information')
+  await expect(card.getByTestId('chat-thread-card-title')).toHaveText(`Tulip bed ${STAMP}`)
+  await expect(card.getByTestId('org-thread-tldr')).toHaveText(TLDR)
+  await expect(card.getByTestId('chat-thread-card-conversation').getByTestId('org-conversation-status')).toHaveAttribute('data-status', 'fyi')
+  // The card keeps its words (its Acknowledge follows the old view's read of the box: see convstatus/left.md).
+  await expect(card.getByTestId('chat-thread-card-words')).toContainText('three times as deep')
+  await shot(page, card, 'chat-card')
+  expect(errors).toEqual([])
 })
