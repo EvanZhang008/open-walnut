@@ -816,7 +816,9 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
         // and move the position past rows the end never settled.
         broken('rows_send_open', { op: frame.op })
       } else if (frame.op === 'rows-part') {
-        if (!readsParts) return
+        // A part to a leader whose resume did not name READS_ROWS_PARTS: its rows would go unapplied
+        // and the facts after it apply over them, so the link closes as on any other broken send.
+        if (!readsParts) return broken('rows_part_unasked')
         if (!partShaped(frame)) return broken('rows_part_shape')
         if (!cursor || frame.logId !== cursor.logId) return broken('rows_part_log')
         if (!parts) {
@@ -837,7 +839,7 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
           await o.applyRowsPart!(hostId, rows, { logId: p.logId, at: p.rowsAt }, stillOpen)
         })
       } else if (frame.op === 'rows-end') {
-        if (!readsParts) return
+        if (!readsParts) return broken('rows_end_unasked')
         if (!endShaped(frame)) return broken('rows_end_shape')
         if (!cursor || frame.logId !== cursor.logId) return broken('rows_end_log')
         const p = parts

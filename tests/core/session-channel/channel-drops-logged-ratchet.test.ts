@@ -9,7 +9,8 @@
  * of both machines could not say which. The class: every `continue` and every `return` (of
  * anything: nothing, null, [], an object) in one of those functions. Each passes only when its
  * statement calls one of its file's drop reporters (REPORTERS: noteDroppedRecords, a wrapper of it,
- * a session log line, or a list the batch logs after its commit), else its line must be named below
+ * a session log line, a list the batch logs after its commit, or channel.ts broken(), which says its
+ * reason and closes the link), else its line must be named below
  * with why. A reporter's sink (SINKS) or a named line that is gone fails too.
  */
 import { describe, expect, it } from 'vitest'
@@ -34,6 +35,9 @@ const NAMED_ON_PURPOSE: Array<[string, string, string]> = [
   ['src/core/session-tracker.ts', 'if (named.has(id) || keep?.has(id) || leaderDroppedIn(handle, id)) continue;', 'a rows frame\'s sweep of rows it does not name: a row kept, no record dropped'],
   ['src/core/session-tracker.ts', 'if (te.seq <= after || gone.has(te.sid)) continue;', 'a turn end\'s mark of a record applied before or of a deleted session: the record itself is said by the step loop (applied_before, leader_deleted)'],
   ['src/core/session-tracker.ts', 'if (g.seq <= after || gone.has(g.sid)) continue;', 'the same for a held row\'s gone mark'],
+  ['src/core/session-tracker.ts', 'if (!row || !hostOwns(row.host, hostId) || !judgedByHost(row)) continue;', 'a rows end\'s sweep of the leader\'s own rows the host did not name: a row gone, moved to another host since the ids were read, or judged by the leader is not this host\'s to settle; it carries no record of the host'],
+  ['src/core/session-tracker.ts', 'if (plan.remove.length) { deleteSessionRowSqlite(handle, id); removed.push(id); continue; }', 'the same sweep: a row the host named gone is deleted, and the batch says it after its commit (rows the host no longer has were removed)'],
+  ['src/core/session-tracker.ts', 'if (!plan.orphan.length) continue;', 'the same sweep: a row at rest with no pid is left as it is (planSnapshot), as the whole-frame sweep left it; no record of the host'],
   ['src/core/session-channel/channel.ts', 'if (typeof hostNow !== \'number\' || !Number.isFinite(hostNow)) return', 'a clock reading, no record'],
   ['src/core/session-channel/channel.ts', 'if (helloHead === null || !cursor || cursor.seq < helloHead) return', 'the caught-up note, no record'],
   ['src/core/session-channel/channel.ts', 'if (ackTimer || !cursor) return', 'an ack timer, no record'],
@@ -52,7 +56,7 @@ const NAMED_ON_PURPOSE: Array<[string, string, string]> = [
 /** The calls that report a drop, per file: a statement reports one only through these. */
 const REPORTERS: Record<string, RegExp[]> = {
   'src/core/session-tracker.ts': [/(?<![.\w])drop\(/, /(?<![.\w])skipped\.push\(/, /(?<![.\w])refused\.push\(/, /(?<![.\w])resync\.add\(/, /(?<![.\w])stale = true\b/, /(?<![.\w])log\.session\.(?:warn|info)\(/],
-  'src/core/session-channel/channel.ts': [/(?<![.\w])dropped\(/, /(?<![.\w])noteDroppedRecords\(/, /(?<![.\w])o\.onLog\?\.\(/],
+  'src/core/session-channel/channel.ts': [/(?<![.\w])dropped\(/, /(?<![.\w])noteDroppedRecords\(/, /(?<![.\w])o\.onLog\?\.\(/, /(?<![.\w])broken\(/],
   'src/core/session-channel/leader-side.ts': [/(?<![.\w])noteDroppedRecords\(/],
   'src/core/session-channel/host-emitter.ts': [/(?<![.\w])noteDroppedRecords\(/],
 }
@@ -67,6 +71,7 @@ const SINKS: Array<[string, string, string]> = [
   ['src/core/session-tracker.ts', "resync: [...resync]", 'the batch answers with the rows to ask for; leader-apply.ts asks the host for each'],
   ['src/core/session-tracker.ts', "if (stale) log.session.info(", 'a stale rows frame is said'],
   ['src/core/session-channel/channel.ts', "noteDroppedRecords({ where: 'leader-channel', reason, hostId, sids, level", 'dropped() is noteDroppedRecords'],
+  ['src/core/session-channel/channel.ts', "o.onLog?.('warn', 'session channel: the host broke the rows send; the link is closed and resumes from the last applied record', { hostId, why, ...data })", 'broken() says which break (why) and closes the link: nothing more of it applies, and the next link resumes from the stored position (a replay, or the rows first)'],
 ]
 
 /** Every `continue` and every `return`. */

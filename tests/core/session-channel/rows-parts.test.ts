@@ -283,22 +283,27 @@ describe('the host\'s send', () => {
 })
 
 describe('a send that is not whole closes the leader\'s link', () => {
-  function leaderOn() {
+  function leaderOn(o: { readsParts?: boolean } = {}) {
     const store = new LeaderStore()
     store.cursor = { logId: 'L', seq: 50 }
     const closed: string[] = []
-    const side = attachLeaderChannel({ send: () => {}, close: (w) => closed.push(w ?? '') }, {
+    const sent: ChannelFrame[] = []
+    const logs: Array<{ level: string; msg: string; data?: Record<string, unknown> }> = []
+    const side = attachLeaderChannel({ send: (f) => { sent.push(f) }, close: (w) => closed.push(w ?? '') }, {
       walnutId: 'w1', hostId: 'devbox', permit: () => ({ permitNumber: 0, epoch: 1 }), loadCursor: async () => store.cursor,
       apply: async (_h, recs, next) => { store.applied.push(...recs); store.cursor = next },
       applyRows: async () => { store.frames++ },
-      applyRowsPart: async () => { store.partCalls++ },
-      applyRowsEnd: async (_h, named, next, f) => { store.ends.push({ named: [...named], next, at: f.at, gone: f.gone }); store.cursor = next },
+      ...(o.readsParts === false ? {} : {
+        applyRowsPart: async () => { store.partCalls++ },
+        applyRowsEnd: async (_h: string, named: ReadonlySet<string>, next: { logId: string; seq: number }, f: { at: number; gone: string[] }) => { store.ends.push({ named: [...named], next, at: f.at, gone: f.gone }); store.cursor = next },
+      }),
+      onLog: (level, msg, data) => { logs.push({ level, msg, ...(data ? { data } : {}) }) },
     })
     side.onFrame({ ch: 'sf', op: 'hello', walnutId: 'w1', hostId: 'devbox', logId: 'L', floor: 400, head: 900 })
     const part = (k: number, rid = 'r1'): ChannelFrame => ({ ch: 'sf', op: 'rows-part', rid, k, logId: 'L', rowsAt: 900, rows: [rowOf(`s${k}`)] })
     const end = (parts: number, count: number, rid = 'r1'): ChannelFrame => ({ ch: 'sf', op: 'rows-end', rid, parts, count, upTo: 399, rowsAt: 900, logId: 'L' })
     const facts: ChannelFrame = { ch: 'sf', op: 'facts', recs: [400, 401, 402].map((seq) => ({ seq, sid: 's1', name: 'session:result', data: {}, at: Date.now() })), replay: true }
-    return { store, closed, side, part, end, facts }
+    return { store, closed, sent, logs, side, part, end, facts }
   }
 
   it('a part out of order: closed, and the end and the facts after it apply nothing', async () => {
@@ -349,6 +354,44 @@ describe('a send that is not whole closes the leader\'s link', () => {
       expect(t.closed).toEqual(['rows_send_open'])
       expect(t.store.applied).toEqual([])
       expect(t.store.frames).toBe(0)
+    }
+  })
+
+  it('a part or an end to a leader that does not read parts: closed and said, and the facts after it apply nothing', async () => {
+    // Its resume names no rows-parts-v1, so no host sends it parts; one that did would have its rows
+    // unapplied and the facts after them applied over them.
+    for (const [frame, why] of [
+      [(t: ReturnType<typeof leaderOn>) => t.part(0), 'rows_part_unasked'],
+      [(t: ReturnType<typeof leaderOn>) => t.end(0, 0), 'rows_end_unasked'],
+    ] as const) {
+      const t = leaderOn({ readsParts: false })
+      await t.side.idle()
+      expect((t.sent.find((f) => f.op === 'resume') as { reads?: string[] } | undefined)?.reads).not.toContain(READS_ROWS_PARTS)
+      t.side.onFrame(frame(t))
+      t.side.onFrame(t.facts)
+      await t.side.idle()
+      expect(t.closed, why).toEqual([why])
+      expect(t.logs.filter((l) => l.level === 'warn').map((l) => l.data?.why), why).toEqual([why])
+      expect(t.store.partCalls + t.store.ends.length, why).toBe(0)
+      expect(t.store.applied, why).toEqual([])
+      expect(t.store.cursor, why).toEqual({ logId: 'L', seq: 50 })
+    }
+  })
+
+  it('every break of a send says which one in its warning, as the reason the link closed with', async () => {
+    for (const frames of [
+      (t: ReturnType<typeof leaderOn>) => [t.part(1)],
+      (t: ReturnType<typeof leaderOn>) => [t.part(0), t.part(1, 'r2')],
+      (t: ReturnType<typeof leaderOn>) => [t.part(0), t.end(2, 1)],
+      (t: ReturnType<typeof leaderOn>) => [t.part(0), t.facts],
+      (t: ReturnType<typeof leaderOn>) => [{ ch: 'sf', op: 'rows-part', rid: 'r1', k: 0, logId: 'other', rowsAt: 900, rows: [] } as ChannelFrame],
+    ]) {
+      const t = leaderOn()
+      await t.side.idle()
+      for (const f of frames(t)) t.side.onFrame(f)
+      await t.side.idle()
+      expect(t.closed).toHaveLength(1)
+      expect(t.logs.filter((l) => l.level === 'warn').map((l) => l.data?.why)).toEqual(t.closed)
     }
   })
 
