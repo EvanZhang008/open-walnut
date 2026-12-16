@@ -280,6 +280,8 @@ export interface ReplayDaemonOptions {
   setTimeout?: typeof globalThis.setTimeout
   /** The CLI's cron config as the runtime read it (absent: a config; null: it could not be read). */
   cronConfig?: () => unknown
+  /** Whether the runtime began its exit cleanup (daemon-standalone.ts daemonStopping; absent: never). */
+  stopping?: () => boolean
   now?: () => number
 }
 
@@ -364,6 +366,7 @@ export function replayDaemon(opts: ReplayDaemonOptions) {
     persistRegistry: () => { persists++ },
     setInterval: () => noTimer, clearInterval: () => {},
     setTimeout: opts.setTimeout ?? manualTimer,
+    ...(opts.stopping ? { stopping: opts.stopping } : {}),
     // No turn here is cut by its time budget: what a start reads is the same bytes on any machine.
     cronReplay: { armBudget: () => () => {}, ...(opts.budget ? { budget: opts.budget } : {}), ...(opts.holdMs !== undefined ? { startHoldMs: opts.holdMs } : {}) },
     logMsg: (level: string, msg: string, data?: Record<string, unknown>) => { logs.push({ level, msg, data }) },

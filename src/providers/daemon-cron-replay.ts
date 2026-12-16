@@ -166,6 +166,14 @@ export interface CronReplayDeps<S extends CronReplaySession> {
   /** Cursors moved once replays that read ended, or one was dropped: the registry has something to write. */
   cursorsKept?: () => void
   /**
+   * The runtime began its exit cleanup, where its registry is written for the last time. A process
+   * ends there. A runtime inside a server's process does not: its replays would read on beside the
+   * next runtime's start and then ask the registry for a write, the stopped runtime's inventory
+   * over the file its successor has taken. So past it a replay reads no further turn (the one in
+   * flight ends) and asks the registry for nothing; its cursor is where the cleanup kept it.
+   */
+  stopped?: () => boolean
+  /**
    * The start hold: how long after the first replay is asked for one too big for the start waits
    * (absent or 0: no hold; the tailer gives the runtime's REPLAY_START_HOLD_MS), and the timer it ends on.
    */
@@ -211,6 +219,7 @@ export function createCronMetadataReplay<S extends CronReplaySession>(deps: Cron
   const later = deps.later ?? ((fn: () => void, ms: number) => { setTimeout(fn, ms).unref?.() })
   const turnBytes = deps.turnBytes ?? REPLAY_TURN_BYTES
   const budget = deps.budget ?? sharedLoopBudget
+  const stopped = () => deps.stopped?.() === true
 
   const queue: Job<S>[] = []
   let pumping = false
@@ -256,6 +265,8 @@ export function createCronMetadataReplay<S extends CronReplaySession>(deps: Cron
     pumping = true
     try {
       while (queue.length) {
+        // A stopped runtime reads no further turn: the replays stay where its cleanup kept them.
+        if (stopped()) { queue.length = 0; break }
         const job = queue.shift()!
         try { await replayTurn(job) } catch (error) {
           try { failReplay(job, error) } catch (again) { logMsg('error', 'cron metadata replay failure handling threw', { sid: job.sid, error: String(again) }) }
@@ -273,10 +284,10 @@ export function createCronMetadataReplay<S extends CronReplaySession>(deps: Cron
    * Nothing is left to read for now: what the replays read since the last time is kept (as the
    * sweep keeps it) and the registry asked to write it, so a process manager that dies before its
    * next sweep does not leave the next one to read it again. Not while the start hold lasts: the
-   * start's own minute is spared the write too.
+   * start's own minute is spared the write too, and never by a runtime that stopped (deps.stopped).
    */
   function keepWhatWasRead(): void {
-    if (hold === 'on' || readSinceKept === 0) return
+    if (stopped() || hold === 'on' || readSinceKept === 0) return
     readSinceKept = 0
     try { if (saveCursors(CRON_CURSOR_KEEP_BYTES)) deps.cursorsKept?.() } catch (error) { logMsg('error', 'cron cursors not kept after the replays', { error: String(error) }) }
   }
@@ -284,9 +295,11 @@ export function createCronMetadataReplay<S extends CronReplaySession>(deps: Cron
   /**
    * A cursor was dropped (found inside a line, or its replay failed): the registry is asked to
    * write that, so a process manager that dies before its next registry write does not leave the
-   * cursor for the next one to begin at again.
+   * cursor for the next one to begin at again. Not by a runtime that stopped (deps.stopped): its
+   * registry holds the cursor its cleanup kept, which the next start tries once more.
    */
   function cursorDropped(): void {
+    if (stopped()) return
     try { deps.cursorsKept?.() } catch (error) { logMsg('error', 'cron cursor dropped but not written', { error: String(error) }) }
   }
 

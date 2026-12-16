@@ -6597,6 +6597,8 @@ const sessionTailer: DaemonSessionTailer<ServerWebSocket<WsData>> = createDaemon
   // Made further down (the transcripts), so asked on use.
   turnSnapshots: { onTurnEnd: (sid, cwd, v) => turnSnapshots.onTurnEnd(sid, cwd, v) },
   parsedFor, wsId, setInterval, clearInterval, setTimeout, logMsg, sendEvent,
+  // Set by cleanup(), further down: a runtime that stopped inside a server's process reads no more of a cron replay.
+  stopping: () => daemonStopping,
   // What a replay waits on between its pieces: Bun's unwritten bytes and safeSend's drain queue.
   socketBuffered: (ws) => {
     let n = ws.data?.sendQueueBytes ?? 0

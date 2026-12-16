@@ -23,6 +23,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { readCronMetadataStream } from '../../src/providers/daemon-cron-metadata.js'
+import { CRON_CURSOR_KEEP_BYTES } from '../../src/providers/daemon-cron-replay.js'
 import { createDaemonCore } from '../../src/providers/daemon-core.js'
 import type { LoopBudget } from '../../src/providers/loop-budget.js'
 import { eventually } from '../helpers/wall-clock-cures.js'
@@ -216,6 +217,75 @@ describe('a restart of the process manager and the cron metadata of its sessions
     const whole = await started({ streams: [stream], startedAt: STARTED_AT, registry: 'spawn', holdMs: 0 })
     expect(next.said()).toEqual(whole.said())
     expect(next.said()[stream.sid]).toMatchObject({ presence: 'active', jobs: [{ id: stream.armed[0] }] })
+  })
+
+  // A runtime inside a server's process outlives its stop (2026-12-16, review). Its replays read
+  // on beside the next runtime's start and, when they ended, asked the registry for a write: the
+  // stopped runtime's inventory over the file its successor had taken.
+  describe('a runtime that began its exit cleanup while a replay still reads', () => {
+    /** A start over `streams` whose reader waits at its eighth ask of the loop, then the exit cleanup: the stop flag, the cursors kept, the registry written. */
+    async function stoppedMidRead(streams: ReplayStream[]) {
+      let asked = 0
+      let free = false
+      let letGo = () => {}
+      const budget: LoopBudget = { over: () => !free && ++asked >= 8, yieldTurn: () => new Promise<void>((resolve) => { letGo = resolve }) }
+      // However the test ends, the reader is let go and closes its file.
+      undo.push(() => { free = true; letGo() })
+      let stopping = false
+      const daemon = replayDaemon({ streams, startedAt: STARTED_AT, registry: 'spawn', holdMs: 0, budget, stopping: () => stopping })
+      daemon.start()
+      await eventually('the reader to wait for the loop, or to end without asking it', () => asked >= 8 || daemon.loaded(), () => asked, 5)
+      expect(asked).toBeGreaterThanOrEqual(8)
+      stopping = true
+      const registry = daemon.stop(path.join(dir, 'sessions.json'))
+      const first = streams[0]!
+      // The replay in flight is kept where it stands; one not begun has no cursor.
+      const kept = registry[first.sid]?.cronMetadataCursor as { offset: number }
+      expect(kept.offset).toBeGreaterThan(first.origin)
+      expect(kept.offset).toBeLessThan(first.size)
+      for (const s of streams.slice(1)) expect(registry[s.sid]?.cronMetadataCursor, s.sid).toBeUndefined()
+      // The runtime lives on: its reader goes on when the loop comes back to it.
+      return { daemon, first, kept, readOn: () => { free = true; letGo() } }
+    }
+    const ended = (daemon: Daemon, stream: ReplayStream) => daemon.sessions.get(stream.sid)?.cronMetadataLoading !== true
+
+    it('reads no further turn: the turn in flight ends, and the next session\'s stream is not opened', async () => {
+      const reads = counted()
+      // Two sessions of 17 MB: each is one turn of the queue.
+      const run = await stoppedMidRead([fillerStream('c17a', 17 * MB), fillerStream('c17b', 17 * MB)])
+      expect(reads.asked).toBe(1)
+      run.readOn()
+      // The pump goes on to its next turn in the same turn of the loop in which this one ends.
+      await eventually('the turn in flight to end', () => ended(run.daemon, run.first), run.daemon.loading, 5)
+      expect(reads.asked).toBe(1)
+      expect(run.daemon.loading()).toBe(1)
+      expect(run.daemon.persists).toBe(0)
+      expect(failures(run.daemon)).toEqual([])
+    })
+
+    it('asks the registry for nothing when its replay ends, though it read 8 MB and more past the kept cursor', async () => {
+      counted()
+      const run = await stoppedMidRead([fillerStream('c17c', 17 * MB)])
+      // A live runtime keeps what a replay read once that is this far past the cursor: this one has that far to go.
+      expect(run.first.size - run.kept.offset).toBeGreaterThanOrEqual(CRON_CURSOR_KEEP_BYTES)
+      run.readOn()
+      await eventually('the replay to end', () => ended(run.daemon, run.first), run.daemon.loading, 5)
+      expect(failures(run.daemon)).toEqual([])
+      // What it read is not kept either: the registry holds the cursor the cleanup kept.
+      expect(run.daemon.persists).toBe(0)
+    })
+
+    it('asks the registry for nothing when its replay fails, the cursor it drops being the cleanup\'s own', async () => {
+      counted()
+      const run = await stoppedMidRead([fillerStream('c17d', 17 * MB)])
+      // The stream loses its last bytes while the reader waits: the turn in flight fails.
+      fs.truncateSync(run.first.file, run.first.size - 40)
+      run.readOn()
+      await eventually('the replay to fail', () => ended(run.daemon, run.first), run.daemon.loading, 5)
+      expect(failures(run.daemon)).toEqual([run.first.sid])
+      expect(run.daemon.sessions.get(run.first.sid)?.cronMetadataCursor).toBeUndefined()
+      expect(run.daemon.persists).toBe(0)
+    })
   })
 
   it('scans what it reads under the loop\'s budget, and says the same as a read that never waits', async () => {
@@ -550,6 +620,10 @@ describe('a kept cron cursor is used only for the process, stream, rule and conf
     expect(runtime).toContain('startHoldMs: REPLAY_START_HOLD_MS,')
     expect(runtime).toContain('...(onRuntimeTimer ? { startTimer: onRuntimeTimer, later: onRuntimeTimer } : {}),')
     expect(runtime).toContain('cronConfig: cronMetadataConfig, cursorsKept: persistRegistry,')
+    // And the runtime's stop flag, set where its exit cleanup begins: past it a replay reads no further turn and asks the registry for nothing.
+    expect(runtime).toMatch(/cursorsKept: persistRegistry,\n\s+stopped: deps\.stopping,\n/)
+    expect(runtime).toContain('stopping: () => daemonStopping,')
+    expect(runtime).toMatch(/function cleanup\(opts: \{ registrySaved\?: boolean \} = \{\}\) \{\n(\s+[^\n]*\n){0,4}\s+daemonStopping = true\n/)
     expect(runtime).toContain('parsedFor, wsId, setInterval, clearInterval, setTimeout, logMsg, sendEvent,')
     // A kept state already holds what a fresh process's first read said: it is not said again over it.
     expect(runtime).toContain('kept === undefined && process.fresh)')

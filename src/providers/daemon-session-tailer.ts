@@ -74,6 +74,8 @@ export interface DaemonSessionTailerDeps<W extends { data: WsData; readyState: n
   socketBuffered: (ws: W) => number
   /** Close a client (it reconnects and attaches again). */
   closeClient: (ws: W) => void
+  /** The runtime began its exit cleanup: its cron replays read no further and ask the registry for nothing (daemon-cron-replay.ts `stopped`). */
+  stopping?: () => boolean
   /** Tests only: the cron replay's reader, budget, waits, start hold and loop budget (daemon-cron-replay.ts). */
   cronReplay?: Pick<CronReplayDeps<SessionData<W>>, 'read' | 'armBudget' | 'stallWaitMs' | 'later' | 'turnBytes' | 'startHoldMs' | 'startTimer' | 'budget'>
 }
@@ -125,6 +127,7 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
     ...(onRuntimeTimer ? { startTimer: onRuntimeTimer, later: onRuntimeTimer } : {}),
     ...deps.cronReplay,
     sessions, cronMetadata, cronProcess, streamEpochOf, logMsg, cronConfig: cronMetadataConfig, cursorsKept: persistRegistry,
+    stopped: deps.stopping,
   })
 
   // A subscriber's catch-up replay, and its live lines held while it runs (daemon-session-replay.ts).
