@@ -94,6 +94,12 @@ export interface CardTag {
    * reply-card-merged.ts writeMerges), and the words above the line are the decision's. Absent otherwise.
    */
   rides?: string;
+  /**
+   * Set by the server's reading only (core/org/reply-card-decision.ts cardsNowRead): the thread id the line
+   * named, when a merge put that thread under `thread`. Such a line never writes the title of `thread`, and
+   * one kept apart nothing of it (core/org/reply-card-named.ts). Absent for a line that names its thread's own id.
+   */
+  named?: string;
 }
 
 /** A line that was not read, by the thread it names (when that much can be read), whether it asked him to decide, and why it was not read (one of `errors`). */

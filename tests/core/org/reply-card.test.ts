@@ -547,7 +547,7 @@ describe('a line that names a thread a merge put under another', () => {
     // As written, the line names no thread of this node.
     expect(cardLines(file, read.cards, ALL).refused.map((r) => r.thread)).toEqual([seeds])
     const now = cardsNow(file, read.cards)
-    expect(now.map((c) => c.thread)).toEqual([fence])
+    expect(now.map((c) => [c.thread, c.named])).toEqual([[fence, seeds]])
     const lines = cardLines(file, now, ALL)
     expect(lines.refused).toEqual([])
     expect(written(file, lines.fields).threads.find((t) => t.id === fence)).toMatchObject({ state: 'answered', reply: 'Ordered from the first supplier.' })
@@ -571,7 +571,7 @@ describe('a line that names a thread a merge put under another', () => {
     const more = fileMessage(file, { text: 'and the gate, which way should it open?', via: 'chat', at: at(8) }).file
     const gate = more.threads.find((t) => t.id !== fence && !t.mergedInto)!.id
     const both = mergeThreads(more, fence, gate, 'task:lead-1', at(9)).file
-    expect(cardsNow(both, [tag(seeds, 'first'), tag(fence, 'second')])).toEqual([{ thread: gate, state: 'working', summary: 'second' }])
+    expect(cardsNow(both, [tag(seeds, 'first'), tag(fence, 'second')])).toEqual([{ thread: gate, state: 'working', summary: 'second', named: fence }])
   })
 
   it('a decision written under the old id stays before a state line for the thread, and the line left out is named', () => {
@@ -580,7 +580,7 @@ describe('a line that names a thread a merge put under another', () => {
     const state = { thread: fence, state: 'working', summary: 'Comparing.' } as CardTag
     for (const cards of [[needs, state], [state, needs]]) {
       const now = cardsNowRead(file, cards)
-      expect(now.cards).toEqual([{ ...needs, thread: fence }])
+      expect(now.cards).toEqual([{ ...needs, thread: fence, named: seeds }])
       expect(now.dropped).toEqual([{ thread: fence, under: fence }])
     }
     // Two state lines: the one left out is the one that wrote the old id.

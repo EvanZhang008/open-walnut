@@ -344,7 +344,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   };
   // threads_apart_own_card: a line its card's record names speaks for that card; one that would split its card is held for the turn's end, which splits
   // first (reply-card-apart.ts): its trials run here on the split made on a copy (a refusal still holds the turn), only its writes wait (review r23-B3 M-b).
-  const { now, due: apartDue } = await (await import('./reply-card-apart.js')).apartAtStop(file, cardsNow(file, read.cards), sid, fenceTurn(replyTurnOf(sid, task, nowMs, rec), file, queued), `task:${taskId}`, new Date(nowMs).toISOString());
+  const { now, due: apartDue } = await (await import('./reply-card-apart.js')).apartAtStop(file, (await import('./reply-card-named.js')).namedLinesNow(cardsNow(file, read.cards)), sid, fenceTurn(replyTurnOf(sid, task, nowMs, rec), file, queued), `task:${taskId}`, new Date(nowMs).toISOString());
   // Begun first, so its model read runs beside the writes below; it may outlast this check (done-read.ts).
   // With threads_reply_is_card on the card is the reply, which the shape does not hold: the turn's end reads it. A line held for its split is read there, on its new card.
   const doneRead = startDoneRead(taskId, sid, file.threads, replyIsCard ? [] : now.filter((c) => !apartDue.has(c)), turn);

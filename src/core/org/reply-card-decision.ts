@@ -57,7 +57,8 @@ export function cardsNowRead(file: ThreadsFile, cards: readonly CardTag[]): { ca
   const now = open.map((x) => ({ ...x.c, thread: threadIdNow(file, x.c.thread) }));
   // A line not of the merge slot alone (a state line, or a merge line that shares its thread's state slot) is of the state kind.
   const stateKind = new Set(open.filter((x, k) => !x.c.merge || slotsAmong(now[k]!, now).length > 1));
-  const kinds = [open.filter((x) => stateKind.has(x)), open.filter((x) => !stateKind.has(x))].map((k) => linesNow(file, k, (x) => x.c.thread, (x, thread) => ({ c: { ...x.c, thread }, i: x.i }), (x) => (x.c.state === 'needs' ? 1 : 0)));
+  // A line that reached its thread through a merge keeps the id it named (`named`): it never writes that thread's title, and one kept apart nothing (reply-card-named.ts).
+  const kinds = [open.filter((x) => stateKind.has(x)), open.filter((x) => !stateKind.has(x))].map((k) => linesNow(file, k, (x) => x.c.thread, (x, thread) => ({ c: { ...x.c, thread, ...(thread !== x.c.thread ? { named: x.c.thread } : {}) }, i: x.i }), (x) => (x.c.state === 'needs' ? 1 : 0)));
   // Each kind deduped on its own, the lines kept in the order they were written.
   const lines = kinds.flatMap((k) => k.lines).sort((a, b) => a.i - b.i).map((x) => x.c);
   const mergeOn = new Set(kinds[0]!.lines.filter((x) => x.c.merge).map((x) => x.c.thread));
@@ -290,7 +291,7 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
   const store = await import('./threads-store.js');
   const by = `task:${taskId}` as const;
   const input = {
-    title: card.title ? cut(card.title, THREAD_TITLE_MAX) : before.title, text: patch.ask ?? '', reply: patch.reply, from: 'node' as const, state: 'needs' as const, ask: patch.ask,
+    title: card.title ? cut(card.title, THREAD_TITLE_MAX) : before.title, ...(!card.title && !before.titled ? { titleStandIn: true as const } : {}), text: patch.ask ?? '', reply: patch.reply, from: 'node' as const, state: 'needs' as const, ask: patch.ask,
     ...(card.options?.length ? { options: card.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : {}),
     ...(patch.user_kind ? { user_kind: patch.user_kind } : {}), ...(patch.user_kind_why ? { user_kind_why: patch.user_kind_why } : {}),
     supersedes: [before.id],

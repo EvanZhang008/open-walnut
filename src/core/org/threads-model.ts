@@ -2839,6 +2839,8 @@ export function splitMessageInto(file: ThreadsFile, threadId: string, messageId:
 
 export interface OpenThreadInput {
   title: string;
+  /** Walnut's own, never a route's: `title` is a stand-in no one wrote (a new decision's thread taking the old one's Walnut title), so no subject is taken with it. */
+  titleStandIn?: true;
   text: string;
   from: ThreadSource;
   ref?: string;
@@ -2936,6 +2938,9 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
   };
   if (quiet) { setReply(thread, quiet, by, source); thread.replyAt = at; }
   else if (isStr(input.reply) && input.reply.trim()) { setReply(thread, clip(input.reply, THREAD_REPLY_MAX), by, source); thread.replyAt = at; }
+  // The title a session opens a thread with is its first subject (thread-latest-write.ts): kept, as one a line gave.
+  // Not Walnut's quiet thread for a task's ask, titled with the question, nor a stand-in title no one wrote: a later line may name its subject.
+  if (!quiet && !input.titleStandIn) noteTitleTaken(thread, by, at);
   return { file: { ...file, threads: prune([...file.threads, thread], at) }, thread };
 }
 

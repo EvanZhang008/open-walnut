@@ -39,7 +39,7 @@ export const APART_OUT_MAX = 8;
 /** The row of a line kept apart that leaves his tangent where it was filed, with the code of why (apartWhyNot). */
 export const APART_STAYS_LOG = 'reply card lines: a line kept apart leaves its card as it is';
 
-type Line = Pick<CardTag, 'thread' | 'title' | 'apart' | 'merge'>;
+type Line = Pick<CardTag, 'thread' | 'title' | 'apart' | 'merge'> & Partial<Pick<CardTag, 'named'>>;
 const norm = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 
 /**
@@ -50,10 +50,12 @@ const norm = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').t
  * its placement, so that line still needs a title. A title needs a card the node titled (the title
  * only names a card Walnut titled). Pure.
  */
-export function apartStays(t: OrgThread | undefined, c: Line): 'no_reason' | 'merge' | 'gone' | 'not_open' | 'same_title' | 'same_reason' | 'needs_title' | 'untitled_card' | null {
+export function apartStays(t: OrgThread | undefined, c: Line): 'no_reason' | 'merge' | 'merged' | 'gone' | 'not_open' | 'same_title' | 'same_reason' | 'needs_title' | 'untitled_card' | null {
   const why = apartOf(c);
   if (!why) return 'no_reason';
   if (c.merge) return 'merge';
+  // Its thread reached this card through a merge (cardsNowRead `named`): the apart is about that merge (reply-card-named.ts), never his tangent here.
+  if (c.named) return 'merged';
   if (!t) return 'gone';
   if (t.closed || t.mergedInto || t.movedTo) return 'not_open';
   if (t.apart && norm(t.apart.reason) === norm(why)) return 'same_reason';

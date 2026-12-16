@@ -236,7 +236,9 @@ export const droppedOnMerge = (d: { thread: string; under: string }): LineRefusa
  */
 export async function afterMerges(taskId: string, given: readonly CardTag[], every: readonly CardTag[], merged: ReadonlySet<string>, refuse: (...rs: LineRefusal[]) => void, place?: TurnPlace, unridden: ReadonlySet<string> = new Set()): Promise<{ cards: CardTag[]; all: CardTag[] }> {
   // A decision a merge line carried whose merge did not go through here (writeMerges `unridden`) is not written.
-  const [cards, all] = [given, every].map((cs) => cs.filter((c) => !c.rides || !unridden.has(c.rides)));
+  const [rode, all] = [given, every].map((cs) => cs.filter((c) => !c.rides || !unridden.has(c.rides)));
+  // A line through a merged id writes no title, and one kept apart nothing; its words still file from `all` (reply-card-named.ts).
+  const cards = (await import('./reply-card-named.js')).namedLinesNow(rode!, refuse);
   if (!merged.size && !cards.some((c) => c.merge)) return { cards: [...cards], all: [...all] };
   const after = await (await import('./threads-store.js')).readThreads(taskId);
   const now = linesAfterMerges(after, cards, merged, place);
