@@ -132,6 +132,18 @@ export function handForNewSession(handle: DatabaseType, hostId: string, sid: str
   return { hand: h.id }
 }
 
+/**
+ * Inside the apply transaction: does `hostId` hold a hand of a start still in flight for task
+ * `taskId` whose answer has not named its session yet (an unseeded start)? A born row refused as
+ * nobody's ('none') while one does is most likely that start's own row, which came without its
+ * echo (host-port.ts handFor: a row written outside the start's run); the answer names it, and the
+ * leader asks for the row (answered-rows.ts). refused-sessions.ts holds such a refusal until then.
+ */
+export function startInFlightFor(handle: DatabaseType, hostId: string, taskId: string, now = Date.now()): boolean {
+  return (prepared(handle, `SELECT ${COLS} FROM session_host_hands WHERE sid IS NULL AND task_id = ? AND until > ?`).all(taskId, now) as HandRow[])
+    .some((h) => hostOwns(h.host_id, hostId))
+}
+
 /** Inside the apply transaction: does a hand of `hostId` name `sid` (its row is expected, worth a resync)? */
 export function handedTo(handle: DatabaseType, hostId: string, sid: string, now = Date.now()): boolean {
   return hostOwns(handOf(handle, sid, now)?.host_id, hostId)

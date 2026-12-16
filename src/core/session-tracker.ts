@@ -64,10 +64,10 @@ import { clearLeaderDrops, leaderDroppedIn, noteLeaderDrop } from './session-cha
 import { noteTurnEndIn, type HostTurnEnd } from './session-channel/turn-ends.js';
 import { noteHeldGoneIn } from './session-channel/held-gone.js';
 import { clearHandOverMarkIn } from './session-channel/handover-marks.js';
-import { handForNewSession, handedTo, hostOwns, mayRenameInto, settleHandsOf, useHand } from './session-channel/handed-sessions.js';
+import { handForNewSession, handedTo, hostOwns, mayRenameInto, settleHandsOf, startInFlightFor, useHand } from './session-channel/handed-sessions.js';
 import { noteDroppedRecords } from './session-channel/dropped-records.js';
 import { oneDaemonNow } from './session-channel/revoked-hosts.js';
-import { noteRefusedSessions } from './session-channel/refused-sessions.js';
+import { holdRefusedSessions, noteRefusedSessions } from './session-channel/refused-sessions.js';
 import { _resetRowsSnapshotForTesting, noteSnapshotApplied, orphanedRow, planSnapshot, snapshotIsStale } from './session-channel/rows-snapshot.js';
 import { hasOwnRowListener, noteSessionRowWritten } from './session-channel/row-hook.js';
 import { prepared } from '../lib/sqlite-prepared.js';
@@ -4389,6 +4389,8 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
   const endedPrompts: { sid: string; taskId?: string; requestId: string }[] = [];
   const handOversEnded: string[] = [];
   const refused: string[] = [];
+  /** Born rows refused as nobody's while this host's start for their task awaits its answer (startInFlightFor). */
+  const refusedAwaitingAnswer: string[] = [];
   const taskKept: string[] = [];
   const renamed: Array<{ from: string; to: string }> = [];
   let stale = false;
@@ -4459,7 +4461,11 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
         if (before && (next.taskId ?? '') !== (before.taskId ?? '')) { next.taskId = before.taskId; taskKept.push(change.sid); }
         // A session the leader has no row of: only one it handed this host, for that task (handed-sessions.ts).
         const hand = before ? null : handForNewSession(handle, hostId, change.sid, { echo: change.hand, taskId: next.taskId ?? '' });
-        if (hand && 'refused' in hand) { refused.push(change.sid); continue; }
+        if (hand && 'refused' in hand) {
+          refused.push(change.sid);
+          if (hand.refused === 'none' && startInFlightFor(handle, hostId, next.taskId ?? '')) refusedAwaitingAnswer.push(change.sid);
+          continue;
+        }
         try {
           // The prompts the host's change names (set, or cleared: null, or left out of a whole row).
           writeSessionRowSqlite(handle, next, promptChangesOf(change.patch, { whole: change.born === true, keep: change.keep }), { stored: readBefore.stored });
@@ -4547,7 +4553,10 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
   for (const [reason, sids] of dropped) noteDroppedRecords({ where: 'leader-batch', reason, hostId, sids, level: 'info', extra: { position: after } });
   if (orphaned.length > 0) log.session.warn('host channel: rows the host does not name were kept and marked stopped', { hostId, sessionIds: orphaned.slice(0, 20), count: orphaned.length });
   if (skipped.length > 0) log.session.warn('host channel: changes skipped (not this host\'s rows)', { hostId, sessionIds: skipped.slice(0, 20), count: skipped.length });
-  if (refused.length > 0) noteRefusedSessions(hostId, refused, 'row');
+  // Refused all the same; one that may be its start's own row, still unanswered, is counted only if no answer names it.
+  const counted = refused.filter((sid) => !refusedAwaitingAnswer.includes(sid));
+  if (counted.length > 0) noteRefusedSessions(hostId, counted, 'row');
+  if (refusedAwaitingAnswer.length > 0) holdRefusedSessions(hostId, refusedAwaitingAnswer);
   if (taskKept.length > 0) noteRefusedSessions(hostId, taskKept, 'task');
   // After the commit: one announcement that throws never stops the others, nor the channel.
   for (const a of announce) {

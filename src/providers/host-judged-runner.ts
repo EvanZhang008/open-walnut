@@ -273,6 +273,8 @@ export async function startOnJudgingHost<T extends StartData>(
     })
     : null
   const foreign = settled?.ok === false
+  // A born row of it refused before this answer (refused-sessions.ts holdRefusedSessions) was this start's.
+  if (settled?.ok === true) (await import('../core/session-channel/refused-sessions.js')).startAnswerNamed(host, a.sessionId as string)
   if (foreign) {
     const { noteRefusedSessions } = await import('../core/session-channel/refused-sessions.js')
     noteRefusedSessions(host, [a.sessionId as string], 'answer')

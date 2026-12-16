@@ -43,8 +43,61 @@ export function noteRefusedSessions(hostKey: string, sids: readonly string[], wh
   }).catch(() => { /* raiseHealthItem logs its own */ })
 }
 
+/**
+ * How long a born row refused while its host's start awaited its answer is held before it counts
+ * as a refusal (the answer names its session within the start's spawn wait, seconds as a rule).
+ */
+export const HELD_REFUSAL_MS = 5 * 60_000
+/** `host\nsid` refused while a start of that host was in flight, and the clock that counts it. */
+const held = new Map<string, ReturnType<typeof setTimeout>>()
+
+/**
+ * `hostKey` sent born rows nobody handed it while its start for their task awaited its answer
+ * (handed-sessions.ts startInFlightFor): most likely that start's own row, come before its echo
+ * could (host-port.ts handFor). Nothing of it was applied, as for any refusal; the start's answer
+ * names the session and the leader asks for its row (answered-rows.ts). Walnut Health hears of it
+ * only when no answer names it within HELD_REFUSAL_MS (2026-12-16: a subagent lane's Codex session
+ * on clouddev: its row came 8 s into the start and the answer about 90 ms after it).
+ */
+export function holdRefusedSessions(hostKey: string, sids: readonly string[]): void {
+  const fresh = [...new Set(sids)].filter((sid) => !held.has(`${hostKey}\n${sid}`))
+  if (fresh.length === 0) return
+  log.session.info('host channel: a born row came before its start\'s answer; refused for now, counted only if no answer names it', { hostId: hostKey, sessionIds: fresh.slice(0, 20), count: fresh.length })
+  for (const sid of fresh) {
+    const key = `${hostKey}\n${sid}`
+    const timer = setTimeout(() => {
+      held.delete(key)
+      noteRefusedSessions(hostKey, [sid], 'row')
+    }, HELD_REFUSAL_MS)
+    timer.unref?.()
+    held.set(key, timer)
+  }
+}
+
+/** A start's answer from `hostKey` named `sid` as its own (handed-sessions.ts settleAnswer): a row of it held above was that start's. */
+export function startAnswerNamed(hostKey: string, sid: string): void {
+  const key = `${hostKey}\n${sid}`
+  const timer = held.get(key)
+  if (!timer) return
+  clearTimeout(timer)
+  held.delete(key)
+  log.session.info('host channel: the born row refused before its start\'s answer was that start\'s; not counted', { hostId: hostKey, sessionId: sid })
+}
+
+/** Tests only: the hold's bound passes now for every refusal still held. */
+export function _endHeldRefusalsForTesting(): void {
+  for (const [key, timer] of [...held]) {
+    clearTimeout(timer)
+    held.delete(key)
+    const [hostKey, sid] = key.split('\n') as [string, string]
+    noteRefusedSessions(hostKey, [sid], 'row')
+  }
+}
+
 /** Tests only. */
 export function _resetRefusedSessionsForTesting(): void {
   said.clear()
   conditions.reset()
+  for (const t of held.values()) clearTimeout(t)
+  held.clear()
 }
