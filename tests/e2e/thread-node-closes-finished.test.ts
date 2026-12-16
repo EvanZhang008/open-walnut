@@ -10,7 +10,10 @@
  *      and stay open;
  *   4. what thread_get reads as answered with none unanswered closes (2026-12-16: old cards were
  *      refused while the read said answered, 0 unanswered), and what it counts as unanswered is
- *      refused naming the message and the call that answers it, which then lets the close through.
+ *      refused naming the message and the call that answers it, which then lets the close through;
+ *   5. his question with only holding words, the summary written after it (one message, and six),
+ *      reads 0 unanswered and closes with nothing written but the close; a summary from before his
+ *      question still leaves it owed and refused.
  *
  * What's real: server, bus, task store, threads store, the thread routes. Mocked: constants, the
  * daemon (MockDaemon), the CLI.
@@ -35,6 +38,7 @@ import { nodeClosesNow } from '../../src/core/org/thread-node-close.js'
 import { threadGroupOf } from '../../src/core/org/thread-groups.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { executeOp } from '../../src/ops/index.js'
+import { threadRow } from '../../src/ops/org-answer-shapes.js'
 
 let server: Server
 let daemon: MockDaemon
@@ -180,5 +184,57 @@ describe('a node closes its own finished thread', () => {
     expect((await close(owed, { reply: 'Water every other day until they flower.', state: 'answered' })).status).toBe(200)
     expect(await read(owed)).not.toContain('with no answer yet')
     expect((await close(owed, { close: 'acked', close_why: 'Sown and netted.' })).status).toBe(200)
+  }, 60_000)
+
+  it('on: his question with only holding words, the summary rewritten after it, reads answered and closes with nothing else written', async () => {
+    // 2026-12-16: three answered cards, each summary written after his message, read 1, 6 and 2
+    // unanswered and were refused "only your holding words"; the call the refusal named would have put
+    // a card he had read back in his unread.
+    await nodeCloses(true)
+    const node = `task:${vp.taskId}` as const
+    const T = Date.now() - 6 * 86_400_000
+    const iso = (sec: number) => new Date(T + sec * 1000).toISOString()
+    const RESULT = 'Sow the peas in March, two rows 40 cm apart; the netting is up.'
+    const held = (id: string, sec: number, text: string, after = 10) => ({ id, at: iso(sec), text, via: 'chat', answer: { at: iso(sec + after), text: `Checking bed ${id.slice(-2)} now.`, part: true, interim: true } })
+    // The summary as a turn's status line writes it (its time is the line's), after his messages.
+    const card = (id: string, messages: unknown[], replyAt: number) => ({
+      id, title: 'Pea rows', state: 'answered', createdAt: iso(0), updatedAt: iso(replyAt), by: node,
+      reply: RESULT, replyAt: iso(replyAt), reply_by: node, lineReplyAt: iso(replyAt), messages,
+    })
+    const one = card('th-0e2e0d0d0d01', [held('tm-0e2e0d000001', 0, 'When do the peas go in?')], 300)
+    const six = card('th-0e2e0d0d0d02', [0, 1, 2, 3, 4, 5].map((i) => held(`tm-0e2e0d00001${i}`, i * 600, `Which bed takes row ${i + 1}?`)), 4_000)
+    // Still owed: holding words, and the summary from before his question.
+    const before = card('th-0e2e0d0d0d03', [held('tm-0e2e0d000021', 600, 'Is the compost ready to spread?')], 300)
+    await writeThreadsFor(vp.taskId, (cur) => ({ file: { ...cur, threads: [...cur.threads, ...([one, six, before] as unknown as OrgThread[])] }, out: null }))
+    const listed = async (id: string) => (await api<{ threads: Array<OrgThread & { unread?: unknown }> }>('GET', `/tasks/${vp.taskId}/threads`)).json.threads.find((x) => x.id === id)!
+    const read = async (id: string) => {
+      const out = await executeOp('thread_get', { id }, { apiBase: `http://127.0.0.1:${port}`, origin: '__local__', callerMode: 'session', callerSid: vp.sid })
+      expect(out.ok, JSON.stringify(out)).toBe(true)
+      return String((out.result as { outcome?: string }).outcome)
+    }
+    for (const id of [one.id, six.id]) {
+      const view = await listed(id)
+      expect(threadRow(view as never).unanswered, id).toBe(0)
+      expect(await read(id)).not.toContain('with no answer yet')
+      const was = await stored(id)
+      const r = await close(id, { close: 'acked', close_why: 'Sown and netted.' })
+      expect(r.status, `${id} ${JSON.stringify(r.json)}`).toBe(200)
+      const after = await stored(id)
+      expect(after.closed).toMatchObject({ how: 'acked', why: 'Sown and netted.' })
+      // Nothing but the close: his messages, the summary and its time as they were; no read mark, no reaction.
+      expect(after.messages).toEqual(was.messages)
+      expect({ reply: after.reply, replyAt: after.replyAt, reply_by: after.reply_by }).toEqual({ reply: was.reply, replyAt: was.replyAt, reply_by: was.reply_by })
+      expect(after.messages.every((m) => m.readAt === undefined)).toBe(true)
+      expect(after.known).toBeUndefined()
+      expect(after.reactedAt).toBeUndefined()
+      // Never back in his unread: the card's unread entries as they were.
+      expect((await listed(id)).unread ?? []).toEqual(view.unread ?? [])
+    }
+    expect(threadRow((await listed(before.id)) as never).unanswered).toBe(1)
+    expect(await read(before.id)).toContain('1 with no answer yet')
+    const refused = await close(before.id, { close: 'acked', close_why: 'Compost spread.' })
+    expect(refused.status).toBe(409)
+    expect(JSON.stringify(refused.json)).toContain('tm-0e2e0d000021')
+    expect((await stored(before.id)).closed).toBeUndefined()
   }, 60_000)
 })

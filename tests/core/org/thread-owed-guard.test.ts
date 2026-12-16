@@ -93,3 +93,40 @@ describe('one rule for "his question has no answer" and "waits on his decision"'
     for (const f of ['src/ops/org-threads.ts', 'src/ops/org-answer-shapes.ts']) expect(code(read(f)), f).toMatch(/\bowedQuestions\(/)
   })
 })
+
+/**
+ * 2026-12-16 (second): a summary rewritten after his held question left it "with no answer yet",
+ * because the rule asked the reminder's whole-thread reading (answered-since.ts heldOwed: no status
+ * line's summary, no later message anywhere) instead of the card's stale mark for that message.
+ */
+const COUNT_WORDS = /with no answer yet|\bunanswered: /
+/** Code that says "unanswered" of something other than a count of his questions, each with what it is. */
+const NOT_A_COUNT: Record<string, string> = {
+  'src/core/org/thread-view.ts': 'the overdue clock: his last message has its reply (thread-reply-standing.ts replyStanding)',
+  'src/core/org/thread-reply-standing.ts': 'ReplyStanding.unanswered: his last message has its reply',
+  'src/core/org/thread-node-close.ts': 'a prompt\'s words about closing, no count',
+}
+const COUNTERS = [...new Set([...['src/ops', 'src/core/org', 'src/web/routes'].flatMap(srcFiles).filter((f) => f !== RULE && COUNT_WORDS.test(code(read(f)))), ...Object.keys(NOT_A_COUNT)])].sort()
+
+describe('a count of his questions with no answer is the rule\'s', () => {
+  it.each(COUNTERS)('%s counts with owedQuestions, or is listed with what else it says', (f) => {
+    expect(COUNT_WORDS.test(code(read(f))), `${f} is listed but says no such words any more: take it off NOT_A_COUNT`).toBe(true)
+    if (NOT_A_COUNT[f]) return
+    expect(code(read(f)), `${f} counts his unanswered messages by hand: count them with thread-owed.ts owedQuestions`).toMatch(/\bowedQuestions\(/)
+  })
+
+  it.each([
+    ['the summary is read by the card\'s stale mark for that message', /\boutdatesSummary\(/, true],
+    ['past his holding words by the one rule answered-since keeps', /\bpastHeld\(/, true],
+    ['never the reminder\'s whole-thread reading', /\b(?:heldOwed|answeredSince|owesNothingSince)\(/, false],
+    ['never the summary time compared by hand', /\bsummaryRepliedAt\b|\breplyStanding\(/, false],
+  ] as Array<[string, RegExp, boolean]>)('the rule: %s', (_what, re, has) => {
+    expect(re.test(code(read(RULE)))).toBe(has)
+  })
+
+  it('the stale mark and the per-message reading are one test', () => {
+    const src = code(read('src/core/org/thread-reply-standing.ts'))
+    expect(src).toMatch(/summaryBehind = !!reached && outdates\(/)
+    expect(body('src/core/org/thread-reply-standing.ts', 'outdatesSummary')).toMatch(/\boutdates\(summaryReplyAt\(t\), reachedAt\(m\)\)/)
+  })
+})
