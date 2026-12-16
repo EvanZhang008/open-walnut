@@ -103,3 +103,12 @@ export function openTaskOf(to: string): { taskId?: string } {
   const taskId = taskIdOfPath(to);
   return taskId ? { taskId } : {};
 }
+
+/**
+ * Command held (Control off a Mac): the bar's "open, don't pick or send" modifier, for Cmd-Enter
+ * and a Cmd-click (2026-12-16). On a Mac Control-click is the right click and Control-Enter is not
+ * Command-Enter, so only Command counts there.
+ */
+export function isQuickBarOpenMod(e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey'>): boolean {
+  return e.metaKey || (!onMac() && e.ctrlKey);
+}

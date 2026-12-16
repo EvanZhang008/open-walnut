@@ -218,6 +218,12 @@ export function useQuickTake(bar: TakeBar) {
   const park = useLeanCallback(() => {
     stopCount();
     due(takeWhenKnown, false);
+    // A take still being written out (its key ended it) only fills the box: no count starts out of
+    // sight, so nothing goes without the person's Enter (2026-12-16 review: Cmd-Enter, which opens a
+    // chat and sends nothing, sent those words two seconds later). Words Enter sent keep going.
+    if (!sendWhenDone.current) quietAfterTake.current = true;
+    // A mic still opening never opens in a bar that is gone.
+    if (stt.micOpening && !stt.isRecording) stt.toggleRecording();
     if (stt.isRecording) void stt.finishRecording();
   }, [stt]);
 

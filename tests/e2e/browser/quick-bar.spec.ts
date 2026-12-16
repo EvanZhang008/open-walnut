@@ -146,6 +146,23 @@ test('Enter during the take closes the bar at once; the last words are written o
   expect(sends.bodies).toHaveLength(1)
 })
 
+test('Cmd-Enter while the last words are still being written out opens the chat and sends nothing: they wait in the bar', async ({ page }) => {
+  // 2026-12-16 review: the take's late words started the two-second count in a bar already gone.
+  await pinFlag(page, true)
+  const sends = await stubAll(page, { finalDelayMs: 1_500 })
+  await openApp(page)
+  await page.keyboard.press(KEY)
+  await expect(bar(page)).toHaveAttribute('data-recording', 'true', { timeout: 10_000 })
+  await expect(box(page)).toHaveValue(DRAFT, { timeout: 15_000 })
+  // The key ends the take; its words are still being written out when Cmd-Enter comes.
+  await page.keyboard.press(KEY)
+  await box(page).press('Meta+Enter')
+  await expect(bar(page)).toBeHidden()
+  await page.waitForTimeout(4_500)
+  expect(sends.bodies).toHaveLength(0)
+  await expect(page.locator('.qb-count')).toHaveCount(0)
+})
+
 test('Esc during the take only stops listening: the words stay, the bar stays, nothing is sent', async ({ page }) => {
   await pinFlag(page, true)
   const sends = await stubAll(page)

@@ -11,7 +11,7 @@ import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { personLine, type QuickPerson } from './quickbar-people';
 
 export function QuickBarFoot({
-  mode, recording, transcribing, micLive, counting, to, note, onCloseNote, peopleFailed, onRetryPeople, typedMode, empty, onMode, canCapture, switchTo, finishing, picking,
+  mode, recording, transcribing, micLive, counting, to, note, onCloseNote, peopleFailed, onRetryPeople, typedMode, empty, onMode, canCapture, switchTo, finishing, picking, pickOnPerson,
 }: {
   mode: QuickMode;
   recording: boolean;
@@ -32,6 +32,8 @@ export function QuickBarFoot({
   finishing?: boolean;
   /** The Tab list is open: its own keys (choose, pick, open, back). */
   picking?: boolean;
+  /** Its highlight is on a person: Cmd-Enter opens their chat (on a mode it only starts it). */
+  pickOnPerson?: boolean;
   /** Who Shift-Tab switches to (null: the CEO when the list did not load); undefined: nobody, no key shown. */
   switchTo?: QuickPerson | null;
 }) {
@@ -90,7 +92,7 @@ export function QuickBarFoot({
 
   let keys: React.ReactNode;
   if (counting) keys = <><Key k="esc" />stop <Key k="↵" />send now</>;
-  else if (picking) keys = <><Key k="↑↓" />choose <Key k="↵" />pick <Key k="⌘↵" />open chat <Key k="esc" />back</>;
+  else if (picking) keys = <><Key k="↑↓" />choose <Key k="↵" />{pickOnPerson ? 'pick' : 'start'}{pickOnPerson && <> <Key k="⌘↵" />open chat</>} <Key k="esc" />back</>;
   else if (recording) keys = <><Key k="tab" />more <Key k="esc" />stop listening <Key k="↵" />send</>;
   else if (finishing && mode === 'send') keys = <><Key k="esc" />close</>;
   else if (mode === 'tasks' || mode === 'notes') keys = <><Key k="↑↓" />choose <Key k="↵" />open <Key k="esc" />back</>;

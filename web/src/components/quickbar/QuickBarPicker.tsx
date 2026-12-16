@@ -15,6 +15,7 @@ import { MicInput } from '@/components/common/BoxMic';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
 import type { ModeSpec, QuickMode } from './quickbar-modes';
 import { ModeGlyph } from './quickbar-glyphs';
+import { isQuickBarOpenMod } from './quickbar-native';
 import '@/styles/pick-and-nav.css';
 
 /**
@@ -43,6 +44,8 @@ interface PickerProps {
   onMode: (id: Exclude<QuickMode, 'send'>) => void;
   /** Cmd-Enter (or a Cmd-click) on a person: open their chat instead of picking them (2026-12-16). */
   onOpenPerson: (p: QuickPerson) => void;
+  /** Where the highlight is, for the footer's key hint: on a person (true) or a mode. */
+  onCursorKind: (onPerson: boolean) => void;
   /** Opened during a take: the highlight starts on the first person, so Enter keeps the words a message. */
   startOnPeople: boolean;
   /** In a focus space: a line under the people saying the tasks outside it are left out. */
@@ -51,7 +54,7 @@ interface PickerProps {
 
 type Row = { kind: 'mode'; mode: ModeSpec } | { kind: 'person'; person: QuickPerson };
 
-export function QuickBarPicker({ sections, current, onPick, onClose, modes: modesNow, onMode, onOpenPerson, startOnPeople: onPeopleNow, focusNote }: PickerProps) {
+export function QuickBarPicker({ sections, current, onPick, onClose, modes: modesNow, onMode, onOpenPerson, onCursorKind, startOnPeople: onPeopleNow, focusNote }: PickerProps) {
   // Fixed while the list is open: a take that ends under it never moves the rows or the highlight.
   const [modes] = useState(modesNow);
   const [startOnPeople] = useState(onPeopleNow);
@@ -105,15 +108,19 @@ export function QuickBarPicker({ sections, current, onPick, onClose, modes: mode
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>(`[data-row="${index}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [index]);
+  const onPersonNow = rows[index]?.kind === 'person';
+  useEffect(() => { onCursorKind(onPersonNow); }, [onPersonNow, onCursorKind]);
 
   const onKeyDown = useLeanCallback((e: React.KeyboardEvent) => {
+    // An input method's own keys (its confirming Enter; Safari reports keyCode 229) are never the list's.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === 'ArrowDown') { e.preventDefault(); setIndex((i) => Math.min(rows.length - 1, i + 1)); return; }
     if (e.key === 'ArrowUp') { e.preventDefault(); setIndex((i) => Math.max(0, i - 1)); return; }
     if (e.key === 'Enter') {
       e.preventDefault();
       const r = rows[index];
       // Cmd-Enter on a person opens their chat (a mode row has nothing else to open: it starts).
-      if ((e.metaKey || e.ctrlKey) && r?.kind === 'person') { onOpenPerson(r.person); return; }
+      if (isQuickBarOpenMod(e) && r?.kind === 'person') { onOpenPerson(r.person); return; }
       choose(r);
       return;
     }
@@ -194,7 +201,7 @@ export function QuickBarPicker({ sections, current, onPick, onClose, modes: mode
                   data-pick="browse"
                   data-active={at === index ? 'true' : undefined}
                   onMouseMove={() => { if (at !== index) setIndex(at); }}
-                  onMouseDown={(e) => { e.preventDefault(); if (e.metaKey || e.ctrlKey) onOpenPerson(p); else onPick(p); }}
+                  onMouseDown={(e) => { e.preventDefault(); if (isQuickBarOpenMod(e)) onOpenPerson(p); else onPick(p); }}
                 >
                   <PersonAvatar person={p} size={26} />
                   <span className="qb-person-main">

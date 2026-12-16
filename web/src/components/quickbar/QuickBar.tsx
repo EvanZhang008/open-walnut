@@ -26,7 +26,7 @@ import { QuickBarFoot, MicGlyph, Waveform } from './QuickBarFoot';
 import { QuickBarPicker, flatPicks } from './QuickBarPicker';
 import { PersonAvatar } from './PersonAvatar';
 import { voiceLeftOn } from './quickbar-voice';
-import { isQuickBarVoiceKey, quickBarVoiceKeyLabel } from './quickbar-native';
+import { isQuickBarOpenMod, isQuickBarVoiceKey, quickBarVoiceKeyLabel } from './quickbar-native';
 import { useQuickPeople } from './useQuickPeople';
 import { SEND_COUNTDOWN_MS, useQuickTake, type Taken } from './useQuickTake';
 import { AttachPictureButton, PictureStrip, usePictureInput } from '@/components/common/PictureStrip';
@@ -85,6 +85,8 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
   const images = pictures.images;
   const pictureInput = usePictureInput(pictures);
   const [picking, setPicking] = useState(false);
+  // The Tab list's highlight is on a person (Cmd-Enter opens their chat) or on a mode (it starts).
+  const [pickOnPerson, setPickOnPerson] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [pickedBySpeech, setPickedBySpeech] = useState(false);
   // What the words are for (quickbar-modes.ts); in a mode the box holds a query, never the message.
@@ -364,7 +366,7 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
       setPicking(true);
       return;
     }
-    if (e.key === 'Enter' && mod && !e.shiftKey) {
+    if (e.key === 'Enter' && isQuickBarOpenMod(e) && !e.shiftKey) {
       e.preventDefault();
       openChatOf(shownFor(text));
       return;
@@ -450,7 +452,8 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
         <button
           type="button"
           className={`qb-to${pickedBySpeech ? ' qb-to-heard' : ''}`}
-          onClick={() => { if (take.sending()) return; stopCount(); setPicking((v) => !v); }}
+          // A Cmd-click opens the chat of who it names, as Cmd-Enter does (the Tab list's rows do the same).
+          onClick={(e) => { if (isQuickBarOpenMod(e)) { openChatOf(shown); return; } if (take.sending()) return; stopCount(); setPicking((v) => !v); }}
           aria-label={`To ${shown?.title ?? 'CEO'}. Change`}
           title={switchTo === undefined ? 'Change who gets it (Tab)' : `Change who gets it (Tab). Shift-Tab: ${switchTo?.title ?? 'CEO'}`}
           aria-haspopup="dialog"
@@ -491,6 +494,7 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
         current={shown}
         onPick={pick}
         onOpenPerson={openChatOf}
+        onCursorKind={setPickOnPerson}
         onClose={() => { setPicking(false); boxRef.current?.focus(); }}
         modes={MODES}
         // During a take the words are a message: Enter still picks who gets them.
@@ -521,6 +525,7 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
       canCapture={!!onCapture}
       finishing={finishing}
       picking={picking}
+      pickOnPerson={pickOnPerson}
     />
   </div>
 );
