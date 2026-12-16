@@ -63,6 +63,15 @@ describe('installed desktop update', () => {
     expect(s.execFile.mock.calls[0][0]).toBe('/tmp/e2e/Apps/Walnut.app/Contents/MacOS/Walnut')
     expect(s.readFileSync).not.toHaveBeenCalledWith('/Applications/Walnut.app/Contents/MacOS/Walnut')
   })
+  it('a daemon judged isolated at each use (a faked HOME) offers no app and restarts none', async () => {
+    const s = setup()
+    s.deps.isolated = async () => true
+    const judged = createDesktopUpdate(s.deps)
+    expect((await judged.status()).available).toBe(false)
+    await judged.restart('12:old:new', 'yes')
+    expect(s.execFile).not.toHaveBeenCalled()
+    expect(s.spawn).not.toHaveBeenCalled()
+  })
   it('never sends --force to an older helper that does not report windows', async () => {
     const s = setup()
     await s.core.restart('12:old:new', true)

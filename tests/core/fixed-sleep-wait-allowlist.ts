@@ -7,7 +7,6 @@
 export interface FixedSleepAllowed { file: string; sleep: string; reason: string }
 
 export const FIXED_SLEEP_ALLOWLIST: readonly FixedSleepAllowed[] = [
-  { file: "tests/providers/daemon-fallback-dir-twins-e2e.test.ts", sleep: "await new Promise((r) => setTimeout(r, 3000))", reason: "negative: after startup a daemon under a faked HOME takes no lock in and leaves no registry link in the real shared dir" },
   { file: "tests/web/handover/handover-protocol.test.ts", sleep: "await new Promise((r) => setTimeout(r, 100))", reason: "negative: a new server that said hello and died starts no stop on the old one" },
   { file: "tests/providers/service-launcher-handover.test.ts", sleep: "await new Promise((r) => setTimeout(r, 1_500))", reason: "negative: after the hand-back the launcher starts no second old version and the old one stays up" },
   { file: "tests/core/acp-completed-task-summary-stop.test.ts", sleep: "await new Promise((r) => setTimeout(r, 50));", reason: "negative: the open task's worker must not be stopped" },

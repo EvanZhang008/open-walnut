@@ -20,7 +20,11 @@ export interface DesktopUpdateDeps {
   platform: string
   home: string
   env: Record<string, string | undefined>
-  isolated?: boolean
+  /**
+   * An isolated daemon (a test's, a demo's) offers no app but the copy a test names. Asked at each
+   * use when a function: a daemon under a faked HOME is isolated whatever its dir (daemon-shared-places.ts).
+   */
+  isolated?: boolean | (() => Promise<boolean>)
 }
 
 export function createDesktopUpdate(deps: DesktopUpdateDeps) {
@@ -29,7 +33,9 @@ export function createDesktopUpdate(deps: DesktopUpdateDeps) {
     // WALNUT_DESKTOP_UPDATE_APP (a test knob, desktop/README.md): the app copy a test runs,
     // the only one an isolated daemon may offer; otherwise an isolated daemon offers none.
     var testApp = deps.env.WALNUT_DESKTOP_UPDATE_APP
-    if (deps.platform !== 'darwin' || (deps.isolated && !testApp)) return null
+    if (deps.platform !== 'darwin') return null
+    var isolated = typeof deps.isolated === 'function' ? await deps.isolated().catch(function () { return true }) : deps.isolated
+    if (isolated && !testApp) return null
     var candidates = testApp ? [testApp + '/Contents/MacOS/Walnut']
       : ['/Applications/Walnut.app/Contents/MacOS/Walnut', deps.home + '/Applications/Walnut.app/Contents/MacOS/Walnut']
     for (var file of candidates) {

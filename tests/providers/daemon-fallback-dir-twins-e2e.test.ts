@@ -22,12 +22,48 @@ import { testBun } from '../helpers/bun-runtime.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
 import { readDaemonInstanceHolder } from '../../src/providers/daemon-instance-lock.js'
 import { SHARED_DAEMON_DIR } from '../../src/lib/daemon-dir.js'
+import { SHARED_PLACES_LEFT_ALONE } from '../../src/providers/daemon-shared-places.js'
 
 let root = ''
 const BUN: string | undefined = testBun()
 const STANDALONE = path.resolve(__dirname, '../../src/providers/daemon-standalone.ts')
 let proc: ChildProcess | null = null
 let ws: WebSocket | null = null
+
+/**
+ * A machine nothing real runs on (a container, a CI runner): there the test may leave the
+ * legacy streams dir unnamed and put a made-up file in it. Never on a dev box or a Mac, whose
+ * /tmp/open-walnut* are a person's own.
+ */
+const THROWAWAY_MACHINE = fs.existsSync('/.dockerenv') || (process.env.CI === 'true' && process.env.GITHUB_ACTIONS === 'true')
+
+interface LegacyProbe { dir: string; file: string; madeDir: boolean }
+
+/** A made-up ended session's stream in the legacy dir (no pgid file: nothing runs it). */
+function seedLegacyProbe(dir: string): LegacyProbe {
+  const madeDir = !fs.existsSync(dir)
+  if (madeDir) fs.mkdirSync(dir, { mode: 0o700 })
+  const file = path.join(dir, `faked-home-probe-${process.pid}-${Date.now()}.jsonl`)
+  fs.writeFileSync(file, '{"type":"made-up"}\n')
+  return { dir, file, madeDir }
+}
+
+function unseedLegacyProbe(probe: LegacyProbe): void {
+  fs.rmSync(probe.file, { force: true })
+  if (probe.madeDir) { try { fs.rmdirSync(probe.dir) } catch { /* not empty: left */ } }
+}
+
+/** Every /tmp/open-walnut* entry and, for a dir, its entries: name, inode and mtime. */
+function sharedPlacesSnapshot(): string {
+  const line = (p: string): string => { try { const st = fs.lstatSync(p); return `${p} ${st.ino} ${st.mtimeMs}` } catch { return `${p} gone` } }
+  const out: string[] = []
+  for (const name of fs.readdirSync('/tmp').filter((n) => n.startsWith('open-walnut')).sort()) {
+    const p = path.join('/tmp', name)
+    out.push(line(p))
+    try { if (fs.lstatSync(p).isDirectory()) for (const e of fs.readdirSync(p).sort()) out.push(line(path.join(p, e))) } catch { /* gone meanwhile */ }
+  }
+  return out.join('\n')
+}
 
 async function boot(env: Record<string, string>): Promise<void> {
   const full: Record<string, string | undefined> = { ...process.env, SHELL: '/bin/sh', PATH: '/usr/bin:/bin', ...env }
@@ -109,28 +145,45 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
   }, 60_000)
 
   // 2026-12-14, clouddev: this file's first test left the real /tmp/open-walnut/sessions.json linked
-  // into its temp dir. Under bun the userInfo home answers $HOME, so the daemon took the faked
-  // home's ~/.cache/open-walnut for the account's own and kept the shared dir for older releases.
-  // Read only: the shared dir is looked at, never written.
-  it('a daemon under a faked HOME never touches the real shared dir: no registry link, no lock there', async () => {
+  // into its temp dir: under bun the userInfo home answers $HOME, so the daemon took the faked home's
+  // ~/.cache/open-walnut for the account's own. The machine-wide shared places (the shared dir and the
+  // legacy streams dir, daemon-shared-places.ts) are the account's own daemon's only. Everywhere this
+  // only reads the shared places; on a throwaway machine (a container, CI) it also leaves the legacy
+  // dir unnamed with a made-up ended session in it, and checks nothing named /tmp/open-walnut* moved.
+  it('a daemon under a faked HOME leaves every machine-wide shared place alone', async () => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-fallback-dir-')))
     const home = path.join(root, 'home')
     const daemonDir = path.join(home, '.cache', 'open-walnut')
     fs.mkdirSync(daemonDir, { recursive: true })
-    await boot({ HOME: home, WALNUT_DAEMON_DIR: daemonDir, WALNUT_LEGACY_STREAMS_DIR: path.join(root, 'no-legacy-streams') })
-    const log = (): string => fs.readdirSync(daemonDir).filter((f) => /^daemon-.*\.log$/.test(f))
-      .map((f) => fs.readFileSync(path.join(daemonDir, f), 'utf-8')).join('\n')
-    expect(await waitFor(() => log().includes('startup: complete'), 30_000)).toBe(true)
-    // The shared-dir decision runs after the passwd read: give it time to act, were it to.
-    await new Promise((r) => setTimeout(r, 3000))
+    const legacy = '/tmp/' + 'open-walnut-streams'
+    const probe = THROWAWAY_MACHINE ? seedLegacyProbe(legacy) : null
+    const before = THROWAWAY_MACHINE ? sharedPlacesSnapshot() : ''
+    try {
+      await boot({ HOME: home, WALNUT_DAEMON_DIR: daemonDir, ...(probe ? {} : { WALNUT_LEGACY_STREAMS_DIR: path.join(root, 'no-legacy-streams') }) })
+      const log = (): string => fs.readdirSync(daemonDir).filter((f) => /^daemon-.*\.log$/.test(f))
+        .map((f) => fs.readFileSync(path.join(daemonDir, f), 'utf-8')).join('\n')
+      // The daemon says it leaves them alone, once it has read the passwd entry.
+      expect(await waitFor(() => log().includes(SHARED_PLACES_LEFT_ALONE), 30_000)).toBe(true)
+      expect(await waitFor(() => log().includes('startup: complete'), 30_000)).toBe(true)
+      // A round trip after startup: the older-release link, were it made, is made by then.
+      expect((await rpc({ id: 7, cmd: 'hello' })).runtime).toBe('bun')
 
-    expect(log()).not.toContain('registry linked for older releases')
-    expect(log()).not.toContain('instance lock of the shared dir')
-    let target: string | null = null
-    try { target = fs.readlinkSync(path.join(SHARED_DAEMON_DIR, 'sessions.json')) } catch { /* no link there */ }
-    expect(target === null || !target.startsWith(root)).toBe(true)
-    const holder = await readDaemonInstanceHolder({ runtimeDir: SHARED_DAEMON_DIR, uid: process.getuid?.() ?? 0, deadlineMs: 2000 })
-    expect(holder?.pid).not.toBe(proc!.pid)
+      expect(log()).not.toContain('registry linked for older releases')
+      expect(log()).not.toContain('legacy streams migration: done')
+      let target: string | null = null
+      try { target = fs.readlinkSync(path.join(SHARED_DAEMON_DIR, 'sessions.json')) } catch { /* no link there */ }
+      expect(target === null || !target.startsWith(root)).toBe(true)
+      // The shared dir's instance lock is not this daemon's (taking it logs nothing).
+      const holder = await readDaemonInstanceHolder({ runtimeDir: SHARED_DAEMON_DIR, uid: process.getuid?.() ?? 0, deadlineMs: 2000 })
+      expect(holder?.pid).not.toBe(proc!.pid)
+      if (probe) {
+        expect(fs.existsSync(probe.file)).toBe(true)
+        expect(fs.existsSync(path.join(home, '.open-walnut', 'tmp', 'streams', path.basename(probe.file)))).toBe(false)
+        expect(sharedPlacesSnapshot()).toBe(before)
+      }
+    } finally {
+      if (probe) unseedLegacyProbe(probe)
+    }
   }, 60_000)
 
   it('any other dir stays a sandbox: no home streams, no shim', async () => {

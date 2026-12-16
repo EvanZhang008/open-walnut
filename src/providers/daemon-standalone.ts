@@ -109,6 +109,7 @@ import { ACP_HOST_FILES, ACP_HOST_WORKER } from './acp-host-artifacts.js'
 import { singleFile } from '../lib/single-file.js'
 import { handedOverHomeAt, readHandOverStrict } from '../lib/leader-home-gate.js'
 import { knownAccount, primeAccount } from '../lib/account.js'
+import { SHARED_PLACES_LEFT_ALONE, sharedPlacesAreOurs } from './daemon-shared-places.js'
 import { resolveAgentCommand } from './agent-command-map.js'
 import { createDaemonGit } from './daemon-git.js'
 import { createDaemonSkills } from './daemon-skills.js'
@@ -402,6 +403,21 @@ const LEGACY_STREAMS_DIR = daemonEnv.WALNUT_LEGACY_STREAMS_DIR || '/tmp/open-wal
 const FALLBACK_DAEMON_DIR = path.join(daemonEnv.HOME || HOME_DIR, '.cache', 'open-walnut')
 const IS_PROD_DAEMON_DIR = path.resolve(DAEMON_DIR) === path.resolve(PROD_DAEMON_DIR)
   || path.resolve(DAEMON_DIR) === path.resolve(FALLBACK_DAEMON_DIR)
+// The machine-wide shared places (/tmp/open-walnut, the legacy streams dir in /tmp) are the
+// account's own daemon's only, by the passwd home (daemon-shared-places.ts): IS_PROD_DAEMON_DIR is
+// true for a test's daemon in its fake home's ~/.cache/open-walnut too, which keeps every write in
+// that home. Asked at each use (an answer is kept, so a lookup that failed at boot is made good later).
+const sharedPlaces = { logged: false }
+function realDir(p: string): string { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
+async function sharedPlacesOurs(): Promise<boolean> {
+  const account = await primeAccount(childUse).catch(() => null)
+  const ours = sharedPlacesAreOurs({ home: HOME_DIR, accountHome: account?.homedir ?? null, real: realDir })
+  if (!ours && !sharedPlaces.logged) {
+    sharedPlaces.logged = true
+    logMsg('info', SHARED_PLACES_LEFT_ALONE, { home: HOME_DIR, accountHome: account?.homedir ?? null })
+  }
+  return ours
+}
 // A host's own service set beside another Walnut's (service-set.ts): its unit names it in
 // WALNUT_SERVICE_SET, read only as a service with a state dir. Its runtime is a real install
 // (KEEPS_SESSIONS: sessions outlive it, durable state, no test knobs), but the machine's single
@@ -451,9 +467,14 @@ const PICTURE_ROOTS: string[] = (() => {
   // A daemon in the home dir that no server started (a login service's) is named none: the server's
   // pictures are then in the shared temp dir (daemon-fs-write.ts serverImagesDir). By /tmp's two
   // spellings, since that dir may not be made yet.
-  const shared = !named && path.resolve(DAEMON_DIR) === path.resolve(FALLBACK_DAEMON_DIR)
-    ? both(path.dirname(PROD_DAEMON_DIR)).map((d) => `${d}/${path.basename(PROD_DAEMON_DIR)}/images/`) : []
-  return [...new Set([...both(DAEMON_DIR).flatMap((d) => [`${d}/images/`, `${d}-images/`]), ...(named ? both(named).map((d) => `${d}/`) : []), ...shared])]
+  const roots = [...new Set([...both(DAEMON_DIR).flatMap((d) => [`${d}/images/`, `${d}-images/`]), ...(named ? both(named).map((d) => `${d}/`) : [])])]
+  // The shared dir's, the account's own daemon's only (sharedPlacesOurs): added once that is known.
+  if (!named && path.resolve(DAEMON_DIR) === path.resolve(FALLBACK_DAEMON_DIR)) {
+    void sharedPlacesOurs().then((ours) => {
+      if (ours) for (const d of both(path.dirname(PROD_DAEMON_DIR))) roots.push(`${d}/${path.basename(PROD_DAEMON_DIR)}/images/`)
+    }, () => {})
+  }
+  return roots
 })()
 
 // Which Walnut a pushed setting belongs to, and where its copy is kept
@@ -1410,14 +1431,15 @@ type RegistryEntry = CoreRegistryEntry
 // Asked again at each use (an answer is kept, so that is free), so a lookup that failed at boot (a
 // slow NSS moment) is made good at the next tick instead of switching the door off for good.
 async function servesOlderReleasesNow(): Promise<boolean> {
+  if (!(await sharedPlacesOurs())) return false
   const account = await primeAccount(childUse).catch(() => null)
   return servesOlderReleases({ daemonDir: DAEMON_DIR, serviceMode: SERVICE_MODE, platform: process.platform, resolve: path.resolve, accountHome: account?.homedir || null })
 }
-void servesOlderReleasesNow()
 /** The account's own home daemon dir, by the passwd home, or null while it is not known (daemon-fs-write.ts). */
 function accountDaemonDir(): string | null {
   const home = knownAccount()?.homedir
-  return home ? path.join(home, '.cache', 'open-walnut') : null
+  if (!home || !sharedPlacesAreOurs({ home: HOME_DIR, accountHome: home, real: realDir })) return null
+  return path.join(home, '.cache', 'open-walnut')
 }
 /** The shared dir is this user's own real dir (made when it is free and no other account's system unit runs its daemon there). */
 async function ownsSharedDir(): Promise<boolean> {
@@ -6614,7 +6636,7 @@ const sessionChanges = createDaemonChanges<ServerWebSocket<WsData>>({ daemonEnv,
 const { computeChangesCached, releaseIdleChangesState, CHANGES_RELEASE_AFTER_MS } = sessionChanges
 
 // ── One-shot claude runs, workspace transfer, host facts (daemon-host-transfer.ts) ──
-const hostTransfer = createDaemonHostTransfer({ daemonEnv, DAEMON_DIR, HOME_DIR, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, SET_ID, DAEMON_INSTANCE_ID, DAEMON_START_TS, TASK_DIR_ROOT, spawn, execFile, cliArgvFiles, sessions, hostResume, wsClients, isServerClient, daemonCommands, sendEvent, logMsg, sendOk, sendError })
+const hostTransfer = createDaemonHostTransfer({ daemonEnv, DAEMON_DIR, HOME_DIR, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, machineWideOurs: sharedPlacesOurs, SET_ID, DAEMON_INSTANCE_ID, DAEMON_START_TS, TASK_DIR_ROOT, spawn, execFile, cliArgvFiles, sessions, hostResume, wsClients, isServerClient, daemonCommands, sendEvent, logMsg, sendOk, sendError })
 const { oneShot, replyOneShot, transferCore, transferPack, desktopUpdate, hostFacts, hostVitals, uploadsOwnerlessRoot, uploadsRootFor, transferAnswer } = hostTransfer
 
 // ── Commands for tasks on other hosts (capability 'host-exec-v1') ──
@@ -7490,7 +7512,11 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   // reboot-surviving HOME dir. MUST run before reconcileRegistry: adopted
   // sessions resolve their files by the registry's absolute paths, and the
   // pgid scan below walks STREAMS_DIR.
-  try { migrateLegacyStreams() } catch (err) {
+  // The default legacy dir is a machine-wide shared place: only the account's own daemon moves
+  // files out of it (a test names its own with WALNUT_LEGACY_STREAMS_DIR).
+  const legacyOurs = (STREAMS_DIR === PROD_STREAMS_DIR || !!daemonEnv.WALNUT_FORCE_STREAMS_MIGRATION)
+    && (!!daemonEnv.WALNUT_LEGACY_STREAMS_DIR || await sharedPlacesOurs())
+  try { if (legacyOurs) migrateLegacyStreams() } catch (err) {
     logMsg('error', 'legacy streams migration failed', { error: (err as Error).message })
   }
 

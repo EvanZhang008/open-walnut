@@ -36,6 +36,8 @@ export interface DaemonHostTransferDeps<W extends object> extends DaemonReplies<
   DAEMON_STATE_DIR: string | undefined
   /** The production daemon dir (its ledgers live under HOME, which a reboot keeps). */
   IS_PROD_DAEMON_DIR: boolean
+  /** Whether this daemon may act on the machine's own things (its HOME is the account's: daemon-shared-places.ts). */
+  machineWideOurs: () => Promise<boolean>
   /** The service set this runtime is, '' for the default one. */
   SET_ID: string
   DAEMON_INSTANCE_ID: string
@@ -61,7 +63,7 @@ export interface DaemonHostTransferDeps<W extends object> extends DaemonReplies<
 }
 
 export function createDaemonHostTransfer<W extends object>(deps: DaemonHostTransferDeps<W>) {
-  const { daemonEnv, DAEMON_DIR, HOME_DIR, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, SET_ID, DAEMON_INSTANCE_ID, DAEMON_START_TS, TASK_DIR_ROOT, spawn, execFile, cliArgvFiles, sessions, hostResume, wsClients, isServerClient, daemonCommands, sendEvent, logMsg, sendOk, sendError } = deps
+  const { daemonEnv, DAEMON_DIR, HOME_DIR, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, machineWideOurs, SET_ID, DAEMON_INSTANCE_ID, DAEMON_START_TS, TASK_DIR_ROOT, spawn, execFile, cliArgvFiles, sessions, hostResume, wsClients, isServerClient, daemonCommands, sendEvent, logMsg, sendOk, sendError } = deps
 
   // ── One-shot claude runs (host-local, capability 'oneshot-v1') ──
   // PARITY: The logic is oneshot-core.ts
@@ -101,7 +103,9 @@ export function createDaemonHostTransfer<W extends object>(deps: DaemonHostTrans
     gitWriteRefused: daemonGitWriteRefusal,
     gitReadEnv: readOnlyGitEnv,
   })
-  const desktopUpdate = createDesktopUpdate({ fs, execFile, spawn, platform: process.platform, home: HOME_DIR, env: daemonEnv, isolated: !IS_PROD_DAEMON_DIR })
+  const desktopUpdate = createDesktopUpdate({ fs, execFile, spawn, platform: process.platform, home: HOME_DIR, env: daemonEnv,
+    // The Mac app in /Applications is the machine's: a daemon under a faked HOME never restarts it.
+    isolated: async () => !IS_PROD_DAEMON_DIR || !(await machineWideOurs()) })
   const hostFacts = createHostFacts({
     fs, os, execFile: execFile as unknown as HostFactsDeps['execFile'], http, https,
     env: daemonEnv, home: HOME_DIR, platform: process.platform, arch: process.arch,
