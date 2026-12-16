@@ -74,10 +74,16 @@ const heapNow: () => number = (() => {
  *
  * bun 1.4.4 took a `gc` observer and reported no entry, also while the heap fell 10 MB
  * (2026-12-16, restart/c91-from.log): a heap that shrank is then the only sign of a collection.
+ *
+ * The heap is read between turns, outside every turn's count: a window closes at the tick's first
+ * clock read and the next opens after the tick's own work. heapSize() walks the heap, 0.5 ms a call
+ * at 118 MB and 2.4 at 396 (restart/c105-heapsize.log), work the server never does: read inside the
+ * windows it was 0.2 to 1.9 ms of each turn, and up to 22 percent of the samples of the host's
+ * longest turns (c107-probe.log, c104-stacks-host-send.txt).
  */
 function probeTurns(state: () => string = () => '', beforeTick: () => void = () => {}): { note(event: string, ms?: number): void; stop(): { turnMs: number; turns: number; over: string[]; longest: string } } {
-  let last = threadCpuMs()!
   let lastHeap = heapNow()
+  let last = threadCpuMs()!
   let turnMs = 0
   let turns = 0
   let events: string[] = []
@@ -92,21 +98,22 @@ function probeTurns(state: () => string = () => '', beforeTick: () => void = () 
   } catch { gcObserver = null }
   const tick = () => {
     beforeTick()
-    const now = threadCpuMs()!
+    const d = threadCpuMs()! - last
+    // The window is closed: from here on, the probe's own work.
     const heap = heapNow()
-    const d = now - last
+    const fell = heap < lastHeap ? ` (fell ${mb(lastHeap - heap)} MB: a collection ran in it)` : ''
     const gc = gcs.length ? `, gc ${gcs.length} of ${gcs.reduce((a, b) => a + b, 0).toFixed(1)} ms` : ''
     const other = notedMs === null ? '' : ` (other ${(d - notedMs).toFixed(1)})`
-    const what = `${d.toFixed(1)} ms, heap ${mb(lastHeap)} -> ${mb(heap)} MB${gc}${state()}: ${events.join(' ') || 'none of the send\'s own steps'}${other}`
+    const what = `${d.toFixed(1)} ms, heap ${mb(lastHeap)} -> ${mb(heap)} MB${fell}${gc}${state()}: ${events.join(' ') || 'none of the send\'s own steps'}${other}`
     if (d > LOOP_SQLITE_BUDGET_MS) over.push(what)
     if (d > turnMs) longest = what
     turnMs = Math.max(turnMs, d)
-    last = now
     lastHeap = heap
     events = []
     notedMs = null
     gcs = []
     turns++
+    last = threadCpuMs()!
   }
   const probe = setInterval(tick, 1)
   return {
@@ -222,20 +229,17 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       await new Promise<void>((resolve, reject) => { ws.once('open', () => resolve()); ws.once('error', reject) })
       const wallAt = performance.now()
       // The host's own steps a turn, each with its CPU: the rows' JSON (HostChannel's rowText), each
-      // send with the heap across it (a heap that shrank: a collection ran in the send), and the
-      // frames from the far side; the turn's CPU outside them is its `other`.
+      // send, and the frames from the far side; the turn's CPU outside them is its `other`.
       let json = { n: 0, ms: 0 }
       let noted = 0
       const noteJson = () => { if (json.n) { probe.note(`json(${json.n}) ${json.ms.toFixed(1)}`, json.ms); noted += json.ms; json = { n: 0, ms: 0 } } }
       const probe = probeTurns(() => '', noteJson)
       const sent = (what: string, text: string): void => {
         noteJson()
-        const heap = heapNow()
         const at = threadCpuMs()!
         ws.send(text)
         const ms = threadCpuMs()! - at
-        const after = heapNow()
-        probe.note(`${what} ${(text.length / 1024) | 0}K ${ms.toFixed(1)}${after < heap ? ` (heap ${mb(heap)} -> ${mb(after)} MB)` : ''}`, ms)
+        probe.note(`${what} ${(text.length / 1024) | 0}K ${ms.toFixed(1)}`, ms)
         noted += ms
       }
       const stringify = JSON.stringify
