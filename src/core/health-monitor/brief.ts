@@ -97,6 +97,17 @@ function reading(v: number | null | undefined, unit: string): string {
   return typeof v === 'number' ? `${v}${unit ? ` ${unit}` : ''}` : 'not recorded'
 }
 
+/** For an owner task's lead: the person closed the owner while its alarm rings, so Walnut asks instead of reopening it. */
+export function personClosedNote(b: BriefInput, owner: string, closedAt: number | undefined): string {
+  return [
+    `The alarm "${b.def.title}" (${b.inst.id}) is in ALARM. Reading now (${new Date(b.now).toISOString()}): ${reading(b.inst.value, b.def.unit)}.`,
+    `Its owner task ${owner}, which you lead, was closed by the person${closedAt ? ` at ${new Date(closedAt).toISOString()}` : ''}, so Walnut did not reopen it and filed no task beside it.`,
+    'You decide: reopen that task, hand the alarm to another task (health_monitor owner_task), or leave it closed.',
+    '',
+    ...evidence(b),
+  ].filter((l) => l !== '').join('\n')
+}
+
 /** For the finished task that fixed this alarm last, reopened because the alarm recurred. */
 export function recurredNote(b: BriefInput, last: { at: number; value: number | null }, owns?: { told: boolean }): string {
   const was = owns && !owns.told ? 'Reading at its last ring' : 'Reading when this task last had it'

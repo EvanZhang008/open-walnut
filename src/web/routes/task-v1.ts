@@ -322,7 +322,9 @@ taskV1Router.post('/tasks/:id/complete', async (req: Request, res: Response, nex
         const { noteReviewScore } = await import('../../core/sessions/session-send-core.js')
         await noteReviewScore(id, fields.score, 'complete')
       }
-      const result = await closeWithSettle(owed.settle, fields, () => tm.completeTask(id, actorSid ? { actorSid } : undefined))
+      // The person's own close is kept on the task (health-monitor never reopens it for an alarm).
+      const byPerson = !actorSid && (await import('./person-caller.js')).noSessionIsPerson(req)
+      const result = await closeWithSettle(owed.settle, fields, () => tm.completeTask(id, actorSid ? { actorSid } : byPerson ? { byPerson } : undefined))
       log.web.info('task completed via api-v1', { taskId: result.task.id, ...(actorSid ? { actorSid } : {}) })
       // fields (additive): scopes the replica outbox op to what completion
       // actually changes (auto-unpin was removed 2026-08-26 — pins persist).

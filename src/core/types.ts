@@ -1060,6 +1060,11 @@ export interface Task {
    */
   applied_ops?: string[];
   completed_at?: string;
+  /**
+   * The person closed it themself (a write that carried person proof), kept until it reopens. The
+   * health monitor never reopens such an owner task for an alarm: it asks the task's lead instead.
+   */
+  completed_by_person?: boolean;
   due_date?: string;
   /** When to START working on the task (ISO date or datetime). Drives the "Now"
    *  view: a task with a future start_date is deferred (hidden) until that time

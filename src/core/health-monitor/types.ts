@@ -113,6 +113,8 @@ export interface AlarmActionRecord {
   value?: number | null
   /** A failed read of the task's state: the next good read acts at once, never waits the retry. */
   unread?: boolean
+  /** The person closed this owner task (at this time, 0 unknown) and its lead was asked: once per close. */
+  askedLead?: number
 }
 
 export interface AlarmInstanceState {
@@ -191,6 +193,8 @@ export interface EngineDeps {
   isTaskOpen: (taskId: string) => Promise<boolean>
   /** Open, closed (with when) or gone: how an owner task is read. Left out: read through isTaskOpen, never gone. */
   taskState?: (taskId: string) => Promise<TaskState>
+  /** Tell an owner task's lead what only it decides (the person closed the owner); no lead: not delivered, no leadId. */
+  tellLead?: (input: { taskId: string; text: string; start: boolean }) => Promise<TellTaskResult & { leadId?: string }>
   /**
    * Reopen a finished fix task for its alarm coming back, with the note (fix-task.ts): `start` runs
    * it again, else it goes back to the board. `gone`: no such task any more, so a new one is filed.
@@ -215,4 +219,4 @@ export type RouteAlarmResult =
   | { handled: false; fallback: boolean; detail: string }
 
 /** A task as the health monitor reads it: open, closed (and since when, when known) or deleted. */
-export type TaskState = { state: 'open' } | { state: 'closed'; closedAt?: number } | { state: 'gone' }
+export type TaskState = { state: 'open' } | { state: 'closed'; closedAt?: number; byPerson?: boolean } | { state: 'gone' }

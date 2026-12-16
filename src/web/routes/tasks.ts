@@ -1795,7 +1795,9 @@ tasksRouter.post('/:id/complete', async (req: Request, res: Response, next: Next
     const { admitSessionClose, closeWithSettle } = await import('../../core/sessions/owed-to-user.js')
     const owed = await admitSessionClose(id, callerSidOf(req.headers), { force: req.body?.force === true, reason: typeof req.body?.reason === 'string' ? req.body.reason : undefined, userWords: typeof req.body?.user_words === 'string' ? req.body.user_words : undefined })
     if (!owed.ok) { res.status(409).json({ error: owed.message, code: owed.code, items: owed.items }); return }
-    const result = await closeWithSettle(owed.settle, null, () => completeTask(id))
+    // The person's own close is kept on the task (health-monitor never reopens it for an alarm).
+    const byPerson = !callerSidOf(req.headers) && noSessionIsPerson(req)
+    const result = await closeWithSettle(owed.settle, null, () => completeTask(id, byPerson ? { byPerson } : undefined))
     log.web.info('task completed via REST', { taskId: id })
     bus.emit(EventNames.TASK_COMPLETED, { task: result.task, fields: phaseWriteFields('COMPLETE') }, ['web-ui'], { source: 'api' })
     res.json(result)
@@ -1956,7 +1958,9 @@ tasksRouter.post('/:id/toggle-complete', async (req: Request, res: Response, nex
     const { admitSessionClose, closeWithSettle } = await import('../../core/sessions/owed-to-user.js')
     const owed = await admitSessionClose(id, callerSidOf(req.headers), { force: req.body?.force === true, reason: typeof req.body?.reason === 'string' ? req.body.reason : undefined, userWords: typeof req.body?.user_words === 'string' ? req.body.user_words : undefined })
     if (!owed.ok) { res.status(409).json({ error: owed.message, code: owed.code, items: owed.items }); return }
-    const result = await closeWithSettle(owed.settle, null, () => toggleComplete(id))
+    // The person's own close is kept on the task (health-monitor never reopens it for an alarm).
+    const byPerson = !callerSidOf(req.headers) && noSessionIsPerson(req)
+    const result = await closeWithSettle(owed.settle, null, () => toggleComplete(id, byPerson ? { byPerson } : undefined))
     res.json(result)
   } catch (err) {
     next(err)

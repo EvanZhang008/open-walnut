@@ -30,6 +30,10 @@ function world(mode: 'record' | 'start' = 'start') {
   const told: TellTaskInput[] = []
   const io = { failRead: false }
   const closedAt = new Map<string, number>()
+  const byPerson = new Set<string>()
+  const asked: { taskId: string; text: string }[] = []
+  const lead = { id: 'lead-1' as string | undefined, closed: false }
+  const cards: string[] = []
   let n = 0
   const deps = {
     fixMode: async () => mode,
@@ -39,8 +43,16 @@ function world(mode: 'record' | 'start' = 'start') {
       if (io.failRead) throw new Error('task store busy')
       if (open.has(id)) return { state: 'open' }
       if (!exists.has(id)) return { state: 'gone' }
-      return closedAt.has(id) ? { state: 'closed', closedAt: closedAt.get(id) } : { state: 'closed' }
+      const who = byPerson.has(id) ? { byPerson: true } : {}
+      return closedAt.has(id) ? { state: 'closed', closedAt: closedAt.get(id), ...who } : { state: 'closed', ...who }
     },
+    tellLead: async (input: { taskId: string; text: string; start: boolean }) => {
+      if (!lead.id) return { delivered: false, started: false, detail: 'its owner task has no lead' }
+      asked.push(input)
+      if (lead.closed) return { delivered: false, started: false, detail: 'the task is closed', leadId: lead.id }
+      return { delivered: true, started: false, detail: 'told', leadId: lead.id }
+    },
+    notify: (id: string) => { cards.push(id) },
     tellTask: async (input: TellTaskInput) => { told.push(input); return { delivered: true, started: false, detail: 'told' } },
     reopenFixTask: async (input: TellTaskInput) => {
       if (!exists.has(input.taskId)) return { delivered: false, started: false, gone: true, detail: 'gone' }
@@ -49,7 +61,7 @@ function world(mode: 'record' | 'start' = 'start') {
     },
   } as unknown as EngineDeps
   const fixes = new FixTasks(deps, () => state, (def, inst, reason, now) => ({ def, inst, reason, now, rows: [], hours: {} }))
-  return { state, open, exists, opened, reopened, told, io, fixes, closedAt }
+  return { state, open, exists, opened, reopened, told, io, fixes, closedAt, byPerson, asked, lead, cards }
 }
 
 function ringing(def: AlarmDef, at: number, value: number): AlarmInstanceState {
@@ -266,6 +278,54 @@ describe('an alarm with an owner task goes to it, open or closed, never to a tas
     await w.fixes.take(def, inst, 'crossed', T0 + 31 * 60_000, 'owner-1')
     expect(w.reopened.map((r) => r.taskId)).toEqual(['owner-1'])
     expect(w.opened).toHaveLength(0)
+  })
+
+  it.each(EVERY_KIND.map((d) => [d.id, d] as const))('%s: an owner the person closed is never reopened: its lead is asked once, with the alarm, the reading and when he closed it', async (_id, def) => {
+    const w = world()
+    w.exists.add('owner-1'); w.byPerson.add('owner-1'); w.closedAt.set('owner-1', T0 - HOUR)
+    const inst = ringing(def, T0, 30)
+    await w.fixes.take(def, inst, 'crossed', T0, 'owner-1')
+    await w.fixes.take(def, inst, 'crossed', T0 + 8 * HOUR, 'owner-1')
+    expect(w.reopened).toHaveLength(0)
+    expect(w.opened).toHaveLength(0)
+    expect(w.asked.map((a) => a.taskId)).toEqual(['owner-1'])
+    const text = w.asked[0]!.text
+    expect(text).toContain(`(${inst.id}) is in ALARM`)
+    expect(text).toContain(`: 30${def.unit ? ` ${def.unit}` : ''}.`)
+    expect(text).toContain(`closed by the person at ${new Date(T0 - HOUR).toISOString()}`)
+    // Closed again later (a new close): asked again, once.
+    w.closedAt.set('owner-1', T0 + 9 * HOUR)
+    await w.fixes.take(def, inst, 'crossed', T0 + 9 * HOUR + 60_000, 'owner-1')
+    expect(w.asked).toHaveLength(2)
+  })
+
+  it('an owner the person closed with no lead: the person gets the card, nothing reopened or filed; an agent close is reopened', async () => {
+    const def = BUILTIN_ALARMS.find((d) => d.id === 'disk.free')!
+    const w = world()
+    w.lead.id = undefined
+    w.exists.add('owner-1'); w.byPerson.add('owner-1')
+    const inst = ringing(def, T0, 12)
+    await w.fixes.take(def, inst, 'crossed', T0, 'owner-1')
+    expect(w.cards).toEqual([inst.id])
+    expect(w.reopened).toHaveLength(0)
+    expect(w.opened).toHaveLength(0)
+    // A lead it cannot reach (closed): the person's card too, and the card goes when the alarm clears.
+    const u = world()
+    u.lead.closed = true
+    u.exists.add('owner-3'); u.byPerson.add('owner-3')
+    const ui = ringing(def, T0, 12)
+    await u.fixes.take(def, ui, 'crossed', T0, 'owner-3')
+    expect(u.asked).toHaveLength(1)
+    expect(u.cards).toEqual([ui.id])
+    expect(ui.actions.some((a) => a.kind === 'notify')).toBe(true)
+    expect(u.reopened).toHaveLength(0)
+    expect(u.opened).toHaveLength(0)
+    // The same task closed by an agent: reopened as before.
+    const v = world()
+    v.exists.add('owner-2')
+    await v.fixes.take(def, ringing(def, T0, 12), 'crossed', T0, 'owner-2')
+    expect(v.reopened.map((r) => r.taskId)).toEqual(['owner-2'])
+    expect(v.asked).toHaveLength(0)
   })
 
   it('a read that failed once does not hold the next good read', async () => {

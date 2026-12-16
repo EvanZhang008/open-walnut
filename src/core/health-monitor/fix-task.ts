@@ -150,7 +150,17 @@ export async function taskState(taskId: string): Promise<TaskState> {
   if (!t) return { state: 'gone' }
   if (t.phase !== 'COMPLETE') return { state: 'open' }
   const at = t.completed_at ? Date.parse(t.completed_at) : NaN
-  return Number.isFinite(at) ? { state: 'closed', closedAt: at } : { state: 'closed' }
+  const byPerson = t.completed_by_person === true ? { byPerson: true } : {}
+  return Number.isFinite(at) ? { state: 'closed', closedAt: at, ...byPerson } : { state: 'closed', ...byPerson }
+}
+
+/** An owner task's lead hears what only it decides (types.ts EngineDeps.tellLead), started or resumed like a task_send. */
+export async function tellLead(input: { taskId: string; text: string; start: boolean }): Promise<TellTaskResult & { leadId?: string }> {
+  const { listTasksByIds } = await import('../task-manager.js')
+  const [t] = await listTasksByIds([input.taskId])
+  const lead = t?.parent_task_id
+  if (!lead) return { delivered: false, started: false, detail: 'its owner task has no lead' }
+  return { ...(await tellTask({ taskId: lead, text: input.text, start: input.start })), leadId: lead }
 }
 
 export async function isTaskOpen(taskId: string): Promise<boolean> {

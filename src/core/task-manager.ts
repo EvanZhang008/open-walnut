@@ -5014,7 +5014,8 @@ export async function completeTask(
   idPrefix: string,
   // `source` names an internal closer (a triage run, an org handover, a plugin) on the phase event;
   // left out it is 'api', a person's or a session's call through the routes.
-  opts?: { actorSid?: string; source?: string },
+  // `byPerson`: the route's caller carried person proof (the close is kept as the person's own).
+  opts?: { actorSid?: string; source?: string; byPerson?: boolean },
 ): Promise<{ task: Task }> {
   // Lock-internal phase: write local store. Push runs OUTSIDE the lock because
   // autoPushIfConfigured() acquires the same lock when setting sync_error;
@@ -5034,7 +5035,7 @@ export async function completeTask(
 
     const t = matches[0];
     const oldPhase = t.phase;
-    applyPhase(t, 'COMPLETE');
+    applyPhase(t, 'COMPLETE', { person: opts?.byPerson === true && !opts.actorSid });
     // No auto-unpin on completion (removed 2026-08-26, user request): a pin is
     // a manual placement, so the done card stays in its tier until the user
     // unpins it. Same rule in toggleComplete and setPhaseBulk.
@@ -5059,7 +5060,7 @@ export async function completeTask(
 /**
  * Toggle a task between todo and done states by partial ID match.
  */
-export async function toggleComplete(idPrefix: string): Promise<{ task: Task }> {
+export async function toggleComplete(idPrefix: string, opts?: { byPerson?: boolean }): Promise<{ task: Task }> {
   // Lock-internal: write local store. Push runs outside the lock to avoid
   // self-deadlock (autoPushIfConfigured re-acquires the same lock on plugin
   // not loaded → set sync_error).
@@ -5081,7 +5082,8 @@ export async function toggleComplete(idPrefix: string): Promise<{ task: Task }> 
     if (t.phase === 'COMPLETE') {
       applyPhase(t, 'TODO');
     } else {
-      applyPhase(t, 'COMPLETE');
+      // `byPerson`: the route's caller carried person proof (kept as the person's own close).
+      applyPhase(t, 'COMPLETE', { person: opts?.byPerson === true });
       // No auto-unpin on completion — see completeTask.
     }
     t.updated_at = new Date().toISOString();
@@ -5177,7 +5179,7 @@ export async function setPhaseBulk(
       if (userAskPark === 'keep') continue;
       if (userAskPark) log.task.info('park not applied: the task asks the user', { taskId: t.id, currentPhase: t.phase, source: 'bulk', actorSid: writer?.actorSid });
       priorPhases.set(t.id, t.phase);
-      applyPhase(t, userAskPark ?? phase);
+      applyPhase(t, userAskPark ?? phase, { person: writer?.byPerson === true && !writer.actorSid });
       // No auto-unpin on completion — see completeTask.
       t.updated_at = now;
       applied.push(t);
@@ -5726,7 +5728,7 @@ export async function updateTask(
       log.task.info('park not applied: the task asks the user', { taskId: task.id, currentPhase: task.phase, source, actorSid: eventOptions?.actorSid });
       if (userAskPark === 'NEED_ACTION') applyPhase(task, 'NEED_ACTION');
     } else {
-      applyPhase(task, updates.phase);
+      applyPhase(task, updates.phase, { person: eventOptions?.byPerson === true && !eventOptions.actorSid });
     }
     }
   } else if (updates.status !== undefined) {
@@ -5742,7 +5744,7 @@ export async function updateTask(
         taskId: task.id, currentPhase: task.phase, requestedPhase: derivedPhase, source,
       });
     } else {
-      applyPhase(task, derivedPhase);
+      applyPhase(task, derivedPhase, { person: eventOptions?.byPerson === true && !eventOptions.actorSid });
     }
   }
   // A completed task given more work counts as reopened (the engine comparison reads it as rework).
@@ -9849,6 +9851,8 @@ function prepareRawUpdate(
       if (safeUpdates.user_status === undefined && task.user_status?.state === 'done') {
         (safeUpdates as Record<string, unknown>).user_status = null;
       }
+      // Who closed it goes with the close (phaseDerivedFields' twin).
+      if (task.completed_by_person) (safeUpdates as Record<string, unknown>).completed_by_person = null;
     } else {
       log.task.warn('terminal phase guard (raw): blocked sync phase change', {
         taskId: task.id, currentPhase: task.phase, requestedPhase: incomingPhase,

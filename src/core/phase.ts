@@ -206,7 +206,8 @@ export function readMarkerForPhase(phase: TaskPhase, task?: { tags?: string[] | 
  * marker in only one of the two is what let a task hand-dragged to
  * NEED_ACTION stay dot-less while a session-driven one lit up.
  */
-export function applyPhase(task: Task, phase: TaskPhase): void {
+export function applyPhase(task: Task, phase: TaskPhase, closer?: { person?: boolean }): void {
+  const closing = phase === 'COMPLETE' && task.phase !== 'COMPLETE'
   // wait_until belongs to WAITING alone: any move out of it ends the clock.
   if (phase !== 'WAITING') task.wait_until = undefined;
   if (task.phase !== phase) {
@@ -217,10 +218,12 @@ export function applyPhase(task: Task, phase: TaskPhase): void {
   const derived = phaseDerivedFields(task, phase, new Date().toISOString());
   Object.assign(task, derived.set);
   for (const f of derived.clear) task[f] = undefined;
+  // Who closed it, for the close only: a person's own (`closer.person`), or anyone else's.
+  if (closing) { if (closer?.person) task.completed_by_person = true; else delete task.completed_by_person }
 }
 
 /** The fields a phase clears (completed_at and a Done user_status off COMPLETE; the session slots on it). */
-export type PhaseClearedField = 'completed_at' | 'session_id' | 'plan_session_id' | 'exec_session_id' | 'user_status';
+export type PhaseClearedField = 'completed_at' | 'completed_by_person' | 'session_id' | 'plan_session_id' | 'exec_session_id' | 'user_status';
 
 /**
  * What a phase write derives besides phase and status, THE one rule both write paths
@@ -260,13 +263,14 @@ export function phaseDerivedFields(
     // status reads Done in the same write, so no reader meets its last open words
     // ("waits on the user to install the build"). A reopen derives it again (user-status-sync).
     set.user_status = { state: 'done' };
-    return { set, clear: ['session_id', 'plan_session_id', 'exec_session_id'] };
+    // A new close is nobody's until its writer says (applyPhase's closer): a mark of an earlier close never carries over.
+    return { set, clear: [...(task.completed_at ? [] : ['completed_by_person' as const]), 'session_id', 'plan_session_id', 'exec_session_id'] };
   }
   // Reopened: the first completion is kept before completed_at goes (a task completed before
   // first_completed_at existed has only completed_at; without this a reopen would lose it).
   if (task.completed_at && !task.first_completed_at) set.first_completed_at = task.completed_at;
   // Reopened: Done is no longer true; readers fall back to the phase until the sync derives it.
-  return { set, clear: task.user_status?.state === 'done' ? ['completed_at', 'user_status'] : ['completed_at'] };
+  return { set, clear: task.user_status?.state === 'done' ? ['completed_at', 'completed_by_person', 'user_status'] : ['completed_at', 'completed_by_person'] };
 }
 
 // ── Phase migration (legacy data) ──

@@ -15,7 +15,7 @@
  */
 
 import { log } from '../../logging/index.js'
-import { fixBrief, recurredNote, ringAgainNote, type BriefInput } from './brief.js'
+import { fixBrief, personClosedNote, recurredNote, ringAgainNote, type BriefInput } from './brief.js'
 import { episodeStart } from './transitions.js'
 import type { StateFile } from './store.js'
 import type { AlarmActionRecord, AlarmDef, AlarmInstanceState, EngineDeps, FixMode, TaskState, TellTaskResult } from './types.js'
@@ -84,6 +84,8 @@ export class FixTasks {
     if (st.state === 'gone') return false
     // A step before that only failed to read stands for nothing now.
     const prior = done?.unread ? undefined : done
+    // The person closed it: never reopened over that; its lead decides (2026-12-16, Walnut VP).
+    if (st.state === 'closed' && st.byPerson) return this.askLead(def, inst, owner, done, prior, st.closedAt, reason, now)
     // A closed owner takes the problem up again: one problem, one task.
     if (st.state === 'closed') return this.reopenOwner(def, inst, owner, done, prior, st.closedAt, reason, now)
     if (prior?.ok) return true
@@ -135,6 +137,40 @@ export class FixTasks {
     inst.fixTaskIsOwner = true
     this.record(inst, done, { ok: true, detail: r.detail, taskId: owner, started: r.delivered || r.started, value: inst.value }, now)
     log.obs.info('health monitor: owner task reopened', { alarm: inst.id, taskId: owner, started: r.started, delivered: r.delivered })
+    return true
+  }
+
+  /**
+   * Its owner was closed by the person and the alarm rings: the owner's lead is asked, once per
+   * close (with the alarm, its reading and when the person closed it); with no lead, the person's
+   * notification card. Nothing is reopened or filed meanwhile. False only when fix tasks are off.
+   */
+  private async askLead(
+    def: AlarmDef, inst: AlarmInstanceState, owner: string, done: AlarmActionRecord | undefined, prior: AlarmActionRecord | undefined,
+    closedAt: number | undefined, reason: string, now: number,
+  ): Promise<boolean> {
+    const close = closedAt ?? 0
+    if (prior?.askedLead === close && (prior.ok || now - prior.at < RETRY_MS)) return true
+    const mode = await this.deps.fixMode()
+    if (mode === 'off') return false
+    const text = personClosedNote(this.briefInput(def, inst, reason, now), owner, closedAt)
+    const r: TellTaskResult & { leadId?: string } = this.deps.tellLead
+      ? await this.deps.tellLead({ taskId: owner, text, start: mode === 'start' })
+        .catch((err) => ({ delivered: false, started: false, detail: `could not reach its lead: ${err instanceof Error ? err.message : String(err)}` }))
+      : { delivered: false, started: false, detail: 'its owner task has no lead' }
+    let ok = r.delivered || r.started
+    let detail = ok ? `its owner task was closed by you; asked its lead ${r.leadId ?? ''} what to do`.trim() : r.detail
+    // No lead, or one it could not reach (closed, no running session): the person's own card.
+    if (!ok && this.deps.notify) {
+      this.deps.notify(inst.id, def.title, text)
+      if (!inst.actions.some((a) => a.kind === 'notify')) inst.actions.push({ at: now, kind: 'notify', ok: true, detail: 'told you in the notification center' })
+      ok = true
+      detail = `its owner task was closed by you; ${r.detail}, so told you in the notification center`
+    }
+    inst.fixTaskId = owner
+    inst.fixTaskIsOwner = true
+    this.record(inst, done, { ok, detail, taskId: owner, askedLead: close, value: inst.value }, now)
+    log.obs.info('health monitor: owner closed by the person, lead asked', { alarm: inst.id, taskId: owner, lead: r.leadId, ok })
     return true
   }
 

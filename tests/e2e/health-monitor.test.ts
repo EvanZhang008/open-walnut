@@ -38,10 +38,11 @@ import { runningHealthMonitor } from '../../src/core/health-monitor/index.js'
 import { MinuteCollector } from '../../src/core/health-monitor/collect.js'
 import { HealthMonitor } from '../../src/core/health-monitor/engine.js'
 import { HealthStore } from '../../src/core/health-monitor/store.js'
-import { openFixTask, isTaskOpen, reopenFixTask, taskState, FIX_PROJECT } from '../../src/core/health-monitor/fix-task.js'
+import { openFixTask, isTaskOpen, reopenFixTask, taskState, tellLead, FIX_PROJECT } from '../../src/core/health-monitor/fix-task.js'
 import { executeOp } from '../../src/ops/index.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
-import { addTask, completeTask, getTask } from '../../src/core/task-manager.js'
+import { addTask, completeTask, getTask, updateTask } from '../../src/core/task-manager.js'
+import { applySessionPhase } from '../../src/core/phase.js'
 import { tellTask } from '../../src/core/health-monitor/fix-task.js'
 import { getConfig } from '../../src/core/config-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
@@ -204,6 +205,58 @@ describe('what an alarm does, and who owns it', () => {
     expect(st.state).toBe('closed')
     expect(st.state === 'closed' && st.closedAt! >= before - 1000).toBe(true)
     expect(await taskState('no-such-task-0001')).toEqual({ state: 'gone' })
+  })
+
+  it("the person's own close is kept on the task and read by the monitor; an agent's close and a reopen clear it; the lead is told", async () => {
+    const { task: lead } = await addTask({ title: 'Lead of the disk owner (test)', project: 'Walnut' })
+    const { task } = await addTask({ title: 'Owns the disk, closed by the person (test)', project: 'Walnut', parent_task_id: lead.id } as never)
+    await completeTask(task.id, { byPerson: true })
+    expect((await getTask(task.id)).completed_by_person).toBe(true)
+    expect(await taskState(task.id)).toMatchObject({ state: 'closed', byPerson: true })
+    await updateTask(task.id, { phase: 'TODO' }, { source: 'agent' })
+    expect((await getTask(task.id)).completed_by_person).toBeUndefined()
+    await completeTask(task.id, { actorSid: 'agent-session-0001', byPerson: true })
+    expect((await getTask(task.id)).completed_by_person).toBeUndefined()
+    expect((await taskState(task.id)) as { byPerson?: boolean }).not.toHaveProperty('byPerson')
+    // The lead hears it in its own session, never the closed owner.
+    const sid = 'health-lead-0000-4000-8000-000000000003'
+    await createSessionRecord(sid, lead.id, 'Walnut', WALNUT_HOME)
+    await updateSessionRecord(sid, { process_status: 'stopped' } as never)
+    fakeSend.on = true
+    try {
+      // Fix tasks only record: a stopped lead session is not resumed for it (the monitor then cards the person).
+      expect(await tellLead({ taskId: task.id, text: 'x', start: false })).toMatchObject({ delivered: false, leadId: lead.id })
+      const r = await tellLead({ taskId: task.id, text: 'The alarm "Disk space low" (disk.free) is in ALARM.', start: true })
+      expect(r).toMatchObject({ delivered: true, leadId: lead.id })
+      expect(fakeSend.sent.map((m) => m.sid)).toEqual([sid])
+    } finally {
+      fakeSend.on = false
+      fakeSend.sent.length = 0
+    }
+    expect(await tellLead({ taskId: lead.id, text: 'x', start: false })).toMatchObject({ delivered: false, detail: 'its owner task has no lead' })
+  })
+
+  it("every way the person closes a task over HTTP marks it his own; a session's close and a session's reopen never keep the mark", async () => {
+    const mk = async (title: string) => (await addTask({ title, project: 'Walnut' })).task.id
+    const post = (path: string, headers: Record<string, string> = {}, body: unknown = {}) =>
+      fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
+    const patch = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+      fetch(`${base}${path}`, { method: 'PATCH', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
+    const marked = async (id: string) => (await getTask(id)).completed_by_person === true
+    // The web list's checkbox (toggle-complete), the Kanban button (complete), iOS's single tick (PATCH status done), its batch move.
+    const a = await mk('Closed by checkbox (test)'); expect((await post(`/api/tasks/${a}/toggle-complete`)).ok).toBe(true); expect(await marked(a)).toBe(true)
+    const b = await mk('Closed by button (test)'); expect((await post(`/api/tasks/${b}/complete`)).ok).toBe(true); expect(await marked(b)).toBe(true)
+    const c = await mk('Closed by status (test)'); expect((await patch(`/api/tasks/${c}`, { status: 'done' })).ok).toBe(true); expect(await marked(c)).toBe(true)
+    const d = await mk('Closed by phase (test)'); expect((await patch(`/api/tasks/${d}`, { phase: 'COMPLETE' })).ok).toBe(true); expect(await marked(d)).toBe(true)
+    // A session's own close through the same route: not the person's.
+    const e = await mk('Closed by a session (test)')
+    expect((await post(`/api/tasks/${e}/toggle-complete`, { 'x-walnut-caller-sid': 'health-caller-0000-4000-8000-000000000004' }, { force: true })).status).toBeLessThan(500)
+    expect(await marked(e)).toBe(false)
+    // A session's reopen (the raw path) clears the mark with the close.
+    await applySessionPhase(a, 'session:input', 'session', { reopenTerminal: true })
+    const back = await getTask(a)
+    expect(back.phase).not.toBe('COMPLETE')
+    expect(back.completed_by_person).toBeFalsy()
   })
 
   it("Main's Brief read carries Walnut's health beside its lists", async () => {
