@@ -249,22 +249,25 @@ export class SessionStopCoordinator {
   /**
    * The session's host refused a delivery fenced by `sent` because it holds a settled stop of its
    * own, `host` (its daemon's recorded stop id and when it was recorded, on this server's clock:
-   * daemon-cron-runtime.ts settledStopOf, adoptFromRefusal). When this record's own stop never took effect there (it
-   * failed or was withdrawn: the host never confirmed it) and was asked for after the host's stop,
-   * the host's stop is the last one that took effect: it becomes this record's confirmed stop, so
-   * the fence both sides read is one again, and whatever was sent under ours was sent after it.
-   * Never with no stop of ours (the host's could be a person's Stop this server never heard of,
-   * after rows it still holds), while one is pending, over one the host confirmed, when the host's
-   * stop is the newer, or when the fence moved since `sent`. 2026-12-16 (task 4202e9c9): three
-   * completion stops were refused by the host, each left a failed stop of a new id on the record,
-   * and every send after was refused for hours.
+   * daemon-cron-runtime.ts settledStopOf, adoptFromRefusal). When this record's own stop was asked
+   * for after the host's and never became the host's fence, the host's stop is the last one that
+   * took effect: it becomes this record's confirmed stop, so the fence both sides read is one
+   * again, and whatever was sent under ours was sent after it. Ours never became the host's fence
+   * when it failed or was withdrawn, and also when the host confirmed it without recording it (a
+   * stop answered as done because nothing ran for a session another server of this Walnut started:
+   * daemon-session-stop.ts, noop): a stop the host did record is its fence, so it refuses nothing
+   * fenced by it, and a later one it holds is newer than ours. Never with no stop of ours (the
+   * host's could be a person's Stop this server never heard of, after rows it still holds), while
+   * one is pending, when the host's stop is the newer, or when the fence moved since `sent`.
+   * 2026-12-16 (task 4202e9c9): three completion stops were refused by the host, each left a failed
+   * stop of a new id on the record, and every send after was refused for hours.
    */
   adoptHostFence(sid: string, sent: string | null, host: { id: string; atMs: number }): Promise<boolean> {
     return this.serial(sid, async () => {
       if (!host.id || !Number.isFinite(host.atMs)) return false
       const current = await this.deps.get(sid)
       const own = current?.stopRequest
-      if (!current || !own || own.id !== sent || own.id === host.id || own.state !== 'failed') return false
+      if (!current || !own || own.id !== sent || own.id === host.id || own.state === 'pending') return false
       if (!(Date.parse(own.requestedAt) > host.atMs)) return false
       // requestedAt stays ours: every reader orders stops by this server's own times
       // (cloud-stop-fence.ts newerStop), and the host's stop took effect before it. It ties with

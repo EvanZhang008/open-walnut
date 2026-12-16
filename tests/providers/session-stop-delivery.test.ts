@@ -215,13 +215,46 @@ describe('a host holding an older settled stop than the record', () => {
     expect((await getSessionByClaudeId(SID))?.stopRequest).toBeUndefined()
   })
 
-  it('a stop the host confirmed stands: its refusal is not adopted', async () => {
+  // Reported 2026-12-16 by task mxphyf5y-e893: the host answers a stop as done with nothing
+  // recorded (daemon-session-stop.ts, the not_this_server noop), the record marks it confirmed,
+  // and the host still holds its older stop: the same refusal, for good.
+  it('a stop the host answered as done without recording it gives way to the host\'s older one', async () => {
     const { updateSessionRecord } = await import('../../src/core/session-tracker.js')
-    await updateSessionRecord(SID, { stopRequest: { id: FAILED_STOP, requestedAt: new Date().toISOString(), state: 'confirmed' } } as never)
+    await updateSessionRecord(SID, { stopRequest: { id: FAILED_STOP, requestedAt: OURS_AT, state: 'confirmed' } } as never)
     const { transport, sent } = refusingOnce()
+    await expect(transport.writeMessage('hello', { stopFence: FAILED_STOP })).resolves.toBe(true)
+    expect(sent.map((p) => p.stopFence)).toEqual([FAILED_STOP, HOST_STOP])
+    expect((await getSessionByClaudeId(SID))?.stopRequest).toMatchObject({ id: HOST_STOP, state: 'confirmed', requestedAt: OURS_AT })
+  })
+
+  it('rows a person\'s Stop came after stay behind it when the host\'s older stop is adopted', async () => {
+    const { updateSessionRecord } = await import('../../src/core/session-tracker.js')
+    const { parkMessages } = await import('../../src/core/session-queue-park.js')
+    await updateSessionRecord(SID, { stopRequest: { id: HOST_STOP, requestedAt: new Date(DAY_BEFORE).toISOString(), state: 'confirmed' } } as never)
+    const waiting = await enqueueMessage(SID, 'an agent wait parked under the host stop')
+    await parkMessages([waiting], { reason: 'Waits for the agent on its host', waitsFor: 'agent' })
+    await updateSessionRecord(SID, { stopRequest: { id: FAILED_STOP, requestedAt: OURS_AT, state: 'confirmed' } } as never)
+    expect(await sessionStops.adoptHostFence(SID, FAILED_STOP, OLDER)).toBe(true)
+    resetCache()
+    const row = (await getQueue(SID)).find((r) => r.id === waiting.id)
+    expect(row).toMatchObject({ status: 'parked', stopFence: FAILED_STOP })
+    expect(await sessionStops.fence(SID)).toBe(HOST_STOP)
+  })
+
+  it('a confirmed stop of ours stands over a newer one the host holds', async () => {
+    const { updateSessionRecord } = await import('../../src/core/session-tracker.js')
+    await updateSessionRecord(SID, { stopRequest: { id: FAILED_STOP, requestedAt: new Date(Date.now() - 3600_000).toISOString(), state: 'confirmed' } } as never)
+    const { transport, sent } = refusingOnce(Date.now() - 60_000)
     await expect(transport.writeMessage('hello', { stopFence: FAILED_STOP })).rejects.toBeInstanceOf(SessionStopSupersededError)
     expect(sent).toHaveLength(1)
     expect((await getSessionByClaudeId(SID))?.stopRequest).toMatchObject({ id: FAILED_STOP, state: 'confirmed' })
+  })
+
+  it('a stop of ours still pending is never adopted over', async () => {
+    const { updateSessionRecord } = await import('../../src/core/session-tracker.js')
+    await updateSessionRecord(SID, { stopRequest: { id: FAILED_STOP, requestedAt: OURS_AT, state: 'pending' } } as never)
+    expect(await sessionStops.adoptHostFence(SID, FAILED_STOP, OLDER)).toBe(false)
+    expect((await getSessionByClaudeId(SID))?.stopRequest).toMatchObject({ id: FAILED_STOP, state: 'pending' })
   })
 
   it('an older daemon that names no stop, or no clock to compare by: refused as before', async () => {

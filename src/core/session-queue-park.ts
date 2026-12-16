@@ -227,12 +227,17 @@ export const REFUSED_REQUEUE_MS = 15 * 60_000;
  * the last REFUSED_REQUEUE_MS goes back in line. An older one stays parked for a person's Retry:
  * its sender was told to send a new message and may have. Returns how many rows it moved and how
  * many of them went back in line.
+ * The rows fenced by `to` swap the other way: they came before `from` and stay behind it.
  */
 export async function refenceRows(sessionId: string, from: string | null, to: string, nowMs = Date.now()): Promise<{ moved: number; requeued: number }> {
   let moved = 0;
   let requeued = 0;
   await mutateStore((s) => {
     for (const msg of s.queues[sessionId] ?? []) {
+      // A row fenced by `to` predates `from` (the stop asked for after it): it stays behind that stop,
+      // fenced by it now, so no rule that reads "fenced by the current stop" sends it (ridesAhead,
+      // agent waits, folder waits); only a person's Retry does.
+      if (from !== null && (msg.stopFence ?? null) === to) { msg.stopFence = from; moved++; continue; }
       if ((msg.stopFence ?? null) !== from) continue;
       const parkedMs = msg.parkedAt ? Date.parse(msg.parkedAt) : NaN;
       if (msg.status === 'parked' && msg.parkedCode === 'session_stopped' && nowMs - parkedMs < REFUSED_REQUEUE_MS) { backInLine(msg, to); requeued++; }
