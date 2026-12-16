@@ -170,7 +170,8 @@ describe('one closed line per reply holds everything Walnut hid of its own lines
         const drawn = drawReply(raw, listHidden, row)
         const words = drawn.parts.flatMap((p) => (p.kind === 'words' ? [p.text] : [])).join('\n')
         expect(words, `${row} list ${listHidden}`).not.toMatch(/thread-status/u)
-        expect(words.split('\n').filter((l) => l.includes('| known')), `${row} list ${listHidden}`).toHaveLength(listHidden ? 1 : 2)
+        // A kept line, as written or as its words (thread-list-lines.ts listLineWords), on a line of its own.
+        expect(words.split('\n').filter((l) => /tomatoes|beds\.md/u.test(l)), `${row} list ${listHidden}`).toHaveLength(listHidden ? 1 : 2)
         expect(faultsOf(drawn)).toEqual([])
         if (row === 'ready') expect(drawn.fold).toEqual(expect.arrayContaining(['<thread-status>', '</thread-status>']))
       }

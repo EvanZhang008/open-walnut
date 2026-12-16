@@ -7,7 +7,8 @@
  * parse's about read: its `<walnut-about>` line leaves the text, the row is `aboutTagged`) before the
  * chat's raw read; `ready`: the same row once the raw read answered with the reply as written.
  */
-import { hiddenLinesOf, replyPartsOf, splitInternalLines } from '../../src/lib/internal-lines'
+import { splitInternalLines } from '../../src/lib/internal-lines'
+import { hiddenLinesOf, replyPartsOf } from '../../src/lib/reply-parts'
 import { stripTurnMarker } from '../../src/lib/turn-end-marker'
 import { aboutTagLine, readAboutTag } from '../../src/core/org/message-about'
 import { finishedLines, ownLinesOf, replyDrawn, tagLinesSoFar, type ReplyDrawn } from '../../web/src/components/sessions/hidden-card-lines-model'

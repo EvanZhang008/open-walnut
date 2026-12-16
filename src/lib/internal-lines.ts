@@ -529,8 +529,9 @@ function reportView(text: string, streaming: boolean, opts: StripOptions): Repor
   if (briefAt > first && (start < 0 || briefAt < start)) start = briefAt;
   // Walnut's own self-closing tags after the report stay (the turn marker); a wrapper or a thread's tag
   // goes with the thread lines it holds. While it streams in, a tag still coming in after them waits
-  // until it shows whether it is one.
-  const keepTag = (l: string, i: number) => WALNUT_TAG_LINE.test(l) && (!threads || (!inThreadTag[i] && !isWrapper(l) && !(streaming && i === end && tagComing(l))));
+  // until it shows whether it is one. A bare `<walnut-` (no name yet, TAG_NAME) is no tag anyone reads: it
+  // goes with the report, so the closed line that held `<walnut` holds it until its name comes in.
+  const keepTag = (l: string, i: number) => WALNUT_TAG_LINE.test(l) && TAG_NAME.test(l) && (!threads || (!inThreadTag[i] && !isWrapper(l) && !(streaming && i === end && tagComing(l))));
   // What shows before the report: a kept block's wrapper tag lines out first (dropKeptWrappers), so the
   // list rule below reads the lines he would read (their indexes in `out`: shownAt; null when none went).
   const before = start < 0 ? out.length : start;
