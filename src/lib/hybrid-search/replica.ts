@@ -144,6 +144,21 @@ export function exportReplicaDocs(db: SearchDb, keys: Array<{ kind: string; ref:
 }
 
 /**
+ * Docs the search worker exported (search-worker-core.ts, op `export`: exportReplicaDocs on its
+ * connection), as exportReplicaDocs gives them here: a vector crosses the thread as a Uint8Array, and
+ * the copy's wire encodes a Buffer.
+ */
+export function replicaDocsFromWorker(docs: readonly ReplicaDoc[]): ReplicaDoc[] {
+  return docs.map((d) => ({
+    ...d,
+    vectors: d.vectors.map((v) => {
+      const b = v.vec as Uint8Array;
+      return { seq: v.seq, vec: Buffer.isBuffer(b) ? b : Buffer.from(b.buffer, b.byteOffset, b.byteLength) };
+    }),
+  }));
+}
+
+/**
  * The stamps' reads, as statements a worker can run too (index.ts reads them off the loop). A
  * stamp's doc gives only its kind and ref, from the doc_head index: the planner takes the table's
  * rowid for the join, and a doc row is a long body (9 KB on average on a host's copy), so each

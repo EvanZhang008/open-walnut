@@ -45,6 +45,7 @@ import {
 import {
   createReplicaWriter,
   exportReplicaDocs,
+  replicaDocsFromWorker,
   replicaStates,
   replicaStatesOf,
   replicaTags,
@@ -452,6 +453,10 @@ export interface SearchIndex {
     states(afterId: number, limit: number): ReplicaStateRow[];
     statesOf(ids: number[]): ReplicaStateRow[];
     exportDocs(keys: Array<{ kind: string; ref: string }>): ReplicaDoc[];
+    /** exportDocs, read on the export worker (exportOffLoop): the same docs. Never reads on the loop:
+     *  rejects with CopyExportUnreadError when the worker cannot read them, and with ReaderClosedError
+     *  once the handle closed. */
+    exportDocsOffLoop(keys: Array<{ kind: string; ref: string }>): Promise<ReplicaDoc[]>;
     importDocs(docs: Array<ReplicaDoc & { tag: string }>): ReplicaImportResult;
     /** The copy's stamps, read off the loop (stampsOffLoop). Rejects with ReaderClosedError once the handle closed. */
     tags(afterId: number, limit: number): Promise<ReplicaTagRow[]>;
@@ -478,6 +483,29 @@ export const EMBED_HEALTH_PROBE_TEXT = 'search index health check';
 const STAMP_READ_DEADLINE_MS = 10_000;
 /** Stamps of the incremental read one call reads on the loop (stampsOfHere): about 18 ms cold. */
 export const STAMPS_HERE_SLICE = 25;
+/**
+ * A copy's export read (exportOffLoop) not answered by then (from the call) rejects, and the worker
+ * reading it is ended. A cold doc read on the loop took up to 572 ms on the Mac after a wake (its
+ * stall lines of 2026-12-16), so a batch of search-replica.ts EXPORT_BATCH (16) docs is estimated
+ * at up to 16 x 572 ms, about 9 s: an estimate, the export worker was not timed on the Mac.
+ * Measured on clouddev: 16 cold docs in 0.4 to 0.6 s on the export worker (2026-12-16).
+ */
+const EXPORT_READ_DEADLINE_MS = 30_000;
+/** The export worker gives back its page cache after this long without an export (a round is every 2 minutes). */
+const EXPORT_WORKER_IDLE_MS = 60_000;
+
+/**
+ * A copy's export the search index could not read on its export worker (late, failed, or no worker
+ * could start): this machine's fault, not the follower's. Nothing was read on the loop instead.
+ */
+export class CopyExportUnreadError extends Error {
+  /** How a caller that imports no value of this module tells it from a follower's failure (search-replica.ts). */
+  readonly localFault = true;
+  constructor(message: string, readonly reason: SearchWorkerError['reason']) {
+    super(message);
+    this.name = 'CopyExportUnreadError';
+  }
+}
 
 /** Host entries are namespaced so they can never shadow a version gate. */
 const hostMetaKey = (key: string): string => `host:${key}`;
@@ -777,6 +805,39 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
 
   /** The stamp reads' fallback (sqlite-read-worker.ts readFallback). */
   const stampFallback = readFallback();
+  /**
+   * The worker a copy's exports read on: a search reader of its own with one worker, started by the
+   * first export (a leader with followers), never shared with a search. On the search worker an
+   * export took its warm worker for the batch, and the search that came meanwhile went to a second
+   * one starting cold: on clouddev the first cold search after an eviction was 0.2 to 1.2 s slower
+   * (2026-12-16). Searches now share only the disk with an export. On clouddev, 8 pairs of rounds
+   * with and without an export showed no slowdown of a search, but each export overlapped only the
+   * first search, for about 0.4 s, and 8 pairs cannot show a difference under about half a second;
+   * on the Mac, where a cold batch is estimated at up to 9 s, it was not measured.
+   * Once started, the worker stays until the handle closes: after EXPORT_WORKER_IDLE_MS it gives
+   * back its page cache (the review of 2026-12-16 measured on clouddev: about 5 MB and one thread
+   * stay, up to about 30 MB for the minute after a round), and a round every 2 minutes would start it again anyway.
+   */
+  const exportReader = createSearchReader(db, { maxWorkers: 1, idleMs: EXPORT_WORKER_IDLE_MS, name: 'export worker' });
+  /**
+   * The docs a copy asked for, read on exportReader (one request: one snapshot), never on the loop,
+   * where one cold doc held it 49 ms at the median and up to 245 ms (the Mac's stall lines,
+   * 2026-12-11 to 14; 216 to 572 ms after the 12-16 wake). A worker that is late, fails or cannot
+   * start rejects with CopyExportUnreadError, and with it the copy round: nobody waits on a round,
+   * the next one, 2 minutes on, asks again (search-replica.ts, round-outage.ts noteLocalFault). A late
+   * read's worker is terminated, which lands between two statements: a long native statement holds
+   * its read mark (and the WAL's checkpoint) until it returns; the export's statements are one doc's
+   * rows each, so at most one cold statement later.
+   */
+  async function exportOffLoop(keys: Array<{ kind: string; ref: string }>): Promise<ReplicaDoc[]> {
+    if (keys.length === 0) return [];
+    try {
+      return replicaDocsFromWorker(await exportReader.read({ op: 'export', keys: keys.map(({ kind, ref }) => ({ kind, ref })) }, { deadlineMs: EXPORT_READ_DEADLINE_MS }));
+    } catch (err) {
+      if (!(err instanceof SearchWorkerError)) throw err;
+      throw new CopyExportUnreadError(`a copy's export could not be read on the export worker (${err.message}): nothing is read on the loop, the next round asks again`, err.reason);
+    }
+  }
   /**
    * A copy's stamps (replica.ts), read on the kept reader (stampReader; a search reads on the search
    * worker, never here): a host server reads them all after each start, when the copy's pages are out of the OS
@@ -1391,6 +1452,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       states: (afterId, limit) => replicaStates(db, afterId, limit),
       statesOf: (ids) => replicaStatesOf(db, ids),
       exportDocs: (keys) => exportReplicaDocs(db, keys),
+      exportDocsOffLoop: (keys) => exportOffLoop(keys),
       importDocs: (docs) => replicaWriter.importDocs(docs),
       tags: (afterId, limit) => stampsOffLoop(replicaTagsQuery(db, afterId, limit), () => replicaTags(db, afterId, limit)),
       tagsOf: (ids) => (ids.length === 0 ? Promise.resolve([]) : stampsOffLoop(replicaTagsOfQuery(db, ids), () => stampsOfHere(ids))),
@@ -1402,6 +1464,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       // closes its own connection and exits a moment later (a stuck one is ended after a grace).
       if (warmTimer) clearTimeout(warmTimer);
       searchReader.close();
+      exportReader.close();
       stampReader.close();
       void embedder?.dispose();
       db.close();

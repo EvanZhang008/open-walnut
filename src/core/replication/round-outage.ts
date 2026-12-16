@@ -215,6 +215,36 @@ export function noteRoundFailure(
   return true
 }
 
+/** `<scope>` → this machine's own fault that fails every round of that scope, whatever the target. */
+const localFaults = new Map<string, Outage>()
+
+/**
+ * A round of `scope` failed on this machine, not on its target (the search copy's export: this
+ * machine's export worker could not read the docs). One fault for the scope: a warn when it
+ * starts, then once an hour, until noteLocalFaultEnded; no target is blamed (`fields` may name the
+ * one whose read failed, for a fault of that target's reads only).
+ */
+export function noteLocalFault(log: RoundLog, scope: string, error: string, opts: { now?: number; message?: string; fields?: Record<string, unknown> } = {}): void {
+  noteStanding(localFaults, scope, opts.now ?? Date.now(), error, (known, at) => {
+    const message = opts.message ?? `${scope}: this machine cannot run its rounds, they wait for it`
+    if (!known) log.warn(message, { ...opts.fields, error })
+    else log.warn(message, { ...opts.fields, error, still: true, waitedS: Math.round((at - known.since) / 1000), rounds: known.rounds })
+  })
+}
+
+/** When the fault of `scope` noted by noteLocalFault began; null when none stands. */
+export function localFaultSince(scope: string): number | null {
+  return localFaults.get(scope)?.since ?? null
+}
+
+/** The part of a round of `scope` that failed on this machine worked: a fault noted before ends, with one info line. */
+export function noteLocalFaultEnded(log: RoundLog, scope: string, opts: { now?: number } = {}): void {
+  const known = localFaults.get(scope)
+  if (!known) return
+  localFaults.delete(scope)
+  log.info(`${scope}: this machine runs its rounds again`, { waitedS: Math.round(((opts.now ?? Date.now()) - known.since) / 1000), rounds: known.rounds, error: known.error })
+}
+
 /** A standing state (an outage, a refusal) met again: `say` runs when it starts and once an hour after. */
 function noteStanding(map: Map<string, Outage>, key: string, at: number, error: string, say: (known: Outage | null, at: number) => void): void {
   const known = map.get(key)
@@ -309,6 +339,7 @@ export function answeredBy<T extends { id: string; post(payload: Record<string, 
 /** Tests only. */
 export function _resetRoundOutagesForTesting(): void {
   outages.clear()
+  localFaults.clear()
   noAnswers.clear()
   refusals.clear()
   diskFull.clear()

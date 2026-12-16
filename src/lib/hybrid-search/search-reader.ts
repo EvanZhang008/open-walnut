@@ -134,9 +134,11 @@ interface Slot {
 
 export function searchReader(
   db: SearchDb,
-  opts: { entry?: string | null; idleMs?: number; spareIdleMs?: number; maxWorkers?: number; cooldownMs?: number; now?: () => number } = {},
+  /** `name`: what its errors call its workers (default 'search worker'; a copy's exports: 'export worker'). */
+  opts: { entry?: string | null; idleMs?: number; spareIdleMs?: number; maxWorkers?: number; cooldownMs?: number; now?: () => number; name?: string } = {},
 ): SearchReader {
   const file = db.name;
+  const theWorker = `the ${opts.name ?? 'search worker'}`;
   const inPlace = !file || file === ':memory:' || db.memory;
   const idleMs = opts.idleMs ?? SEARCH_WORKER_IDLE_MS;
   const spareIdleMs = Math.min(idleMs, opts.spareIdleMs ?? SEARCH_WORKER_SPARE_IDLE_MS);
@@ -229,17 +231,17 @@ export function searchReader(
       // either, for a while. What waits rejects (a late request rejected already).
       coolingUntil = now() + cooldownMs;
       const waiting = [...(r ? [r] : []), ...queue.filter(() => slots.length === 0)];
-      for (const w of waiting) fail(w, new SearchWorkerError(`the search worker could not start: ${why}`, 'unavailable', now() - w.at));
+      for (const w of waiting) fail(w, new SearchWorkerError(`${theWorker} could not start: ${why}`, 'unavailable', now() - w.at));
     } else if (r && !r.settled) {
       if (r.sends < 2 && !closed) queue.unshift(r);
-      else fail(r, new SearchWorkerError(`the search worker failed: ${why}`, 'failed', now() - r.at));
+      else fail(r, new SearchWorkerError(`${theWorker} failed: ${why}`, 'failed', now() - r.at));
     }
     pump();
   };
 
   const start = (): Slot => {
     const entry = opts.entry !== undefined ? opts.entry : searchWorkerEntry();
-    if (!entry) throw new SearchWorkerError('the search worker is not in this build', 'unavailable', 0);
+    if (!entry) throw new SearchWorkerError(`${theWorker} is not in this build`, 'unavailable', 0);
     const drop = new SharedArrayBuffer(4);
     const worker = new Worker(entry, {
       workerData: { file, drop, bundleUrl: (globalThis as Record<string, unknown>).__WALNUT_BUNDLE_URL__ },
@@ -268,7 +270,7 @@ export function searchReader(
           finish(r);
           if (m.ok) r.resolve(m.answer);
           // Its read failed (SQLITE_BUSY, a bad page): the search goes on without it, as for a crash.
-          else r.reject(new SearchWorkerError(`the search worker's read failed: ${m.message}`, 'failed', now() - r.at));
+          else r.reject(new SearchWorkerError(`${theWorker}'s read failed: ${m.message}`, 'failed', now() - r.at));
         }
         pump();
         if (!slot.busy) armIdle(slot);
@@ -289,7 +291,7 @@ export function searchReader(
         if (slots.length >= maxWorkers) return;
         if (now() < coolingUntil) {
           if (slots.length === 0) {
-            for (const r of [...queue]) fail(r, new SearchWorkerError('the search worker failed to start a moment ago', 'unavailable', now() - r.at));
+            for (const r of [...queue]) fail(r, new SearchWorkerError(`${theWorker} failed to start a moment ago`, 'unavailable', now() - r.at));
           }
           return;
         }
@@ -300,7 +302,7 @@ export function searchReader(
           if (slots.length > 0) return;
           const why = err instanceof Error ? err.message : String(err);
           for (const r of [...queue]) {
-            fail(r, err instanceof SearchWorkerError ? err : new SearchWorkerError(`the search worker could not start: ${why}`, 'unavailable', now() - r.at));
+            fail(r, err instanceof SearchWorkerError ? err : new SearchWorkerError(`${theWorker} could not start: ${why}`, 'unavailable', now() - r.at));
           }
           return;
         }
@@ -329,14 +331,14 @@ export function searchReader(
       if (signal?.aborted) return Promise.reject(signal.reason);
       if (inPlace) return Promise.resolve().then(() => answerSearchOp(db, req));
       if (slots.length === 0 && now() < coolingUntil) {
-        return Promise.reject(new SearchWorkerError('the search worker failed to start a moment ago', 'unavailable', 0));
+        return Promise.reject(new SearchWorkerError(`${theWorker} failed to start a moment ago`, 'unavailable', 0));
       }
       return new Promise<SearchOpAnswer<O>>((resolve, reject) => {
         const r: Request = {
           id: ++nextId, req, at: now(), sends: 0, settled: false, resolve: resolve as (a: unknown) => void, reject, signal,
           timer: setTimeout(() => {
             const reading = readingSlot(r);
-            fail(r, new SearchWorkerError(`the search worker did not answer in ${deadlineMs} ms`, 'late', now() - r.at));
+            fail(r, new SearchWorkerError(`${theWorker} did not answer in ${deadlineMs} ms`, 'late', now() - r.at));
             if (reading) { reading.busy = null; lost(reading, `a read was not answered in ${deadlineMs} ms`); }
           }, deadlineMs),
         };

@@ -16,6 +16,7 @@
 import Database from '../sqlite.js';
 import { docCards, readStoredDoc, type DocCard, type SearchDb, type StoredDoc } from './db.js';
 import { allowedDocIds, keywordHits, VOCAB_DDL, type KeywordHit, type KeywordSearchOptions } from './query.js';
+import { exportReplicaDocs, type ReplicaDoc } from './replica.js';
 
 /** The keyword search's options as they cross to the worker (no logger: a function cannot cross). */
 export type KeywordWorkerOptions = Omit<KeywordSearchOptions, 'log'>;
@@ -26,14 +27,17 @@ export type SearchOp =
   /** The cards of these doc ids (db.ts docCards). */
   | { op: 'cards'; ids: number[] }
   /** The stored rows of these docs, null where absent. */
-  | { op: 'docs'; keys: Array<{ kind: string; ref: string }> };
+  | { op: 'docs'; keys: Array<{ kind: string; ref: string }> }
+  /** A copy's export of these docs (replica.ts exportReplicaDocs), absent ones skipped. */
+  | { op: 'export'; keys: Array<{ kind: string; ref: string }> };
 
 export interface KeywordAnswer { hits: KeywordHit[]; scopeIds: number[] | null }
 
 export type SearchOpAnswer<O extends SearchOp> =
   O extends { op: 'keyword' } ? KeywordAnswer
     : O extends { op: 'cards' } ? DocCard[]
-      : Array<StoredDoc | null>;
+      : O extends { op: 'export' } ? ReplicaDoc[]
+        : Array<StoredDoc | null>;
 
 /** One request's answer, every read on `db` (a worker's connection, or an index no other thread can open). */
 export function answerSearchOp<O extends SearchOp>(db: SearchDb, req: O): SearchOpAnswer<O> {
@@ -47,6 +51,8 @@ export function answerSearchOp<O extends SearchOp>(db: SearchDb, req: O): Search
       return docCards(db, req.ids) as SearchOpAnswer<O>;
     case 'docs':
       return req.keys.map((k) => readStoredDoc(db, k.kind, k.ref)) as SearchOpAnswer<O>;
+    case 'export':
+      return exportReplicaDocs(db, req.keys) as SearchOpAnswer<O>;
   }
 }
 

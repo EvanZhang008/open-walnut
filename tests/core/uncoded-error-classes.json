@@ -50,6 +50,7 @@
   "ConsentRequiredError",
   "ContentNotFoundError",
   "ControlToolRefusedError",
+  "CopyExportUnreadError",
   "CopyStopped",
   "CorruptFile",
   "CronJobChangedError",

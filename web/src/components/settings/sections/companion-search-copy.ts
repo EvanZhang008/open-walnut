@@ -5,6 +5,7 @@
  * the warning rule are unit tested.
  */
 import { localHostLabel, localHostWords } from '@/utils/host-display-label';
+import { pointInTime } from '@/utils/time';
 
 export type CompanionSearchMode = 'auto' | 'on' | 'off';
 
@@ -24,6 +25,8 @@ export interface FollowerSearchStatus {
   syncedAt?: number | null;
   checkedAt: number;
   error?: string;
+  /** The copy waits for this Mac, which could not read the items to copy since then. */
+  waitingSince?: number;
 }
 
 /** Same numbers as the server (search-replica-wire.ts), for a status that has none yet. */
@@ -52,6 +55,10 @@ export function followerSearchHelp(s: FollowerSearchStatus): { text: string; war
       }
       return { text: s.docs ? `Ready: ${count(s.docs)} items.` : 'Ready.' };
     case 'syncing':
+      if (s.waitingSince) {
+        const last = s.syncedAt ? ` Last copied ${pointInTime(s.syncedAt)}.` : '';
+        return { text: `Waiting for ${localHostWords()}: it could not read the items to copy since ${pointInTime(s.waitingSince)}.${last}`, warning: true };
+      }
       return { text: s.pending ? `Copying this index: ${count(s.pending)} items left.` : 'Copying this index.' };
     case 'memory':
       return { text: s.totalMb ? `Off: Auto needs ${gb(autoMin)} of memory and it has ${gb(s.totalMb)}.` : `Off: Auto needs ${gb(autoMin)} of memory.` };

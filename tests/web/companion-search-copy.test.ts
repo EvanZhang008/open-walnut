@@ -10,6 +10,7 @@ import {
   followerSearchHelp, memoryWarningMessage, onNeedsMemoryWarning, visibleFollowers, gb,
   type FollowerSearchStatus,
 } from '../../web/src/components/settings/sections/companion-search-copy'
+import { pointInTime } from '../../web/src/utils/time'
 
 const at = (s: Partial<FollowerSearchStatus>): FollowerSearchStatus => ({
   id: 'companion', kind: 'companion', label: 'Cloud companion', mode: 'auto', state: 'ready', checkedAt: 0, ...s,
@@ -34,6 +35,16 @@ describe('follower search rows', () => {
     expect(followerSearchHelp(at({ state: 'error', error: 'HTTP 502' }))).toEqual({ text: 'Couldn\'t reach it: HTTP 502.', warning: true })
     expect(followerSearchHelp(at({ state: 'unsupported' })).text).toBe('It runs an older build that keeps no copy yet.')
     expect(gb(7_814)).toBe('7.6 GB')
+  })
+
+  it('a copy that waits for this Mac (its export worker) says so, since when, and when it was last copied, as a warning', () => {
+    const since = Date.UTC(2026, 11, 16, 15, 4)
+    const synced = Date.UTC(2026, 11, 16, 14, 30)
+    expect(followerSearchHelp(at({ state: 'syncing', waitingSince: since, syncedAt: synced, error: 'the export worker could not start' }))).toEqual({
+      text: `Waiting for this Mac: it could not read the items to copy since ${pointInTime(since)}. Last copied ${pointInTime(synced)}.`, warning: true,
+    })
+    expect(followerSearchHelp(at({ state: 'syncing', waitingSince: since })).text).toBe(`Waiting for this Mac: it could not read the items to copy since ${pointInTime(since)}.`)
+    expect(pointInTime(since)).toMatch(/\d{1,2}:\d{2} [AP]M$/)
   })
 
   it('On warns unless every listed server is known to have the memory, and names the ones that lack it', () => {

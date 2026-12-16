@@ -35,6 +35,7 @@ import { createSearchIndex, docStampsOfKind, type SearchIndex } from '../../src/
 import { docCards } from '../../src/lib/hybrid-search/db.js'
 import { createWriter } from '../../src/lib/hybrid-search/writer.js'
 import { replicaStates, replicaStatesOf } from '../../src/lib/hybrid-search/replica.js'
+import { answerSearchOp } from '../../src/lib/hybrid-search/search-worker-core.js'
 import { UsageTracker } from '../../src/core/usage/tracker.js'
 import { buildLateIndexesNow, lateIndexesOf } from '../../src/lib/sqlite-late-index.js'
 
@@ -258,6 +259,30 @@ describe('search index: a doc\'s ident rows are read by doc from an index, never
     const identReads = plans.filter((p) => /FROM ident( INDEXED BY \w+)? WHERE doc_id/.test(p.sql))
     expect(identReads.length).toBeGreaterThanOrEqual(3)
     for (const p of identReads) expect(p.plan, p.sql).toMatch(/USING COVERING INDEX ident_doc_field/)
+  })
+
+  it('a copy\'s export statements (the export worker runs the same ones): each doc found by its kind and ref, its rows by doc, never a scan', async () => {
+    // The export worker (a search reader of its own) answers op `export` (search-worker-core.ts) with exportReplicaDocs on its own
+    // connection (index.ts exportOffLoop): the same statements, read here on a fresh handle.
+    index = createSearchIndex({ dbPath: ':memory:' })
+    const shas = Array.from({ length: 20 }, (_, i) => `${i}`.padStart(40, 'b'))
+    for (let i = 0; i < 5; i++) {
+      index.upsert({ kind: 'session', ref: `s${i}`, title: `session ${i}`, note: 'body', updatedAt: 1 + i, identifiers: shas.map((x) => `${x}${i}`), names: [`file-${i}.ts`] })
+    }
+    const db = index.db
+    const keys = [{ kind: 'session', ref: 's1' }, { kind: 'session', ref: 'gone' }, { kind: 'session', ref: 's3' }]
+    let answer: unknown = null
+    const plans = await plansOf(db, () => { answer = answerSearchOp(db, { op: 'export', keys }) })
+    expect((answer as Array<{ ref: string }>).map((d) => d.ref)).toEqual(['s1', 's3'])
+    expect(answer).toEqual(index.replica.exportDocs(keys))
+    const reads = plans.filter((p) => /FROM (doc|ident|doc_vec)\b/.test(p.sql))
+    expect(reads.map((p) => p.sql.match(/FROM (\w+)/)![1]).sort()).toEqual(['doc', 'doc_vec', 'ident', 'ident'])
+    for (const p of reads) {
+      expect(p.plan, p.sql).not.toMatch(/\bSCAN\b/)
+      if (/FROM doc WHERE/.test(p.sql)) expect(p.plan, p.sql).toMatch(/SEARCH doc USING (COVERING )?INDEX \w+ \(kind=\? AND ref=\?\)/)
+      if (/FROM ident/.test(p.sql)) expect(p.plan, p.sql).toMatch(/SEARCH ident USING COVERING INDEX ident_doc_field \(doc_id=\?/)
+      if (/FROM doc_vec/.test(p.sql)) expect(p.plan, p.sql).toMatch(/SEARCH doc_vec USING PRIMARY KEY \(doc_id=\?\)/)
+    }
   })
 })
 

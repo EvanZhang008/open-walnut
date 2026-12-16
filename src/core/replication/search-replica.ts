@@ -35,7 +35,7 @@ import { isFollower, type FollowerKind } from '../server-role.js'
 import type { ReplicaTarget } from './replica-targets.js'
 import { refOfReplicaKey, replicaKey } from '../search/replica-refs.js'
 import { DigestMap } from './search-digest.js'
-import { noteRoundFailure, noteRoundReached, noteWriteTaken } from './round-outage.js'
+import { localFaultSince, noteLocalFault, noteLocalFaultEnded, noteRoundFailure, noteRoundReached, noteWriteTaken } from './round-outage.js'
 import { companionKeepOf } from './companion-keep.js'
 import { keepsAllSearch, searchKeyKept, searchNoteKeyPrefix, type SearchKeep } from './search-replica-keep.js'
 import { hostPrivacyNow, leavesOutPrivate, onHostPrivacyChange, searchKeyKeptFromHosts, type HostPrivacy } from './host-private.js'
@@ -56,6 +56,15 @@ const SCAN_SLICE = 32
  */
 const PUT_BATCH_BYTES = 256 * 1024
 const PUT_TIMEOUT_MS = 60_000
+/**
+ * Docs a round exports in one read on the index's export worker; the round yields (pause) between.
+ * 16: on the Mac a cold doc read on the loop took up to 572 ms after a wake (its stall lines of
+ * 2026-12-16), so a batch is estimated at up to 16 x 572 ms, about 9 s, against the read's 30 s
+ * deadline (index.ts EXPORT_READ_DEADLINE_MS); an estimate, the export worker was not timed on the
+ * Mac. Its one read snapshot, which holds the WAL's checkpoint back, stays as short. Measured on
+ * clouddev: 16 cold docs in 0.4 to 0.6 s on the export worker, its start included.
+ */
+export const EXPORT_BATCH = 16
 /** A follower that does not know kind 'search' is asked again after this. */
 const UNSUPPORTED_REST_MS = 30 * 60_000
 
@@ -112,6 +121,8 @@ export interface FollowerSearchStatus {
   syncedAt?: number | null
   checkedAt: number
   error?: string
+  /** The copy waits for this machine, which could not read the docs to copy (its export worker) since then; `error` says why. */
+  waitingSince?: number
 }
 
 interface FollowerState {
@@ -273,19 +284,37 @@ async function sendManifest(
     bytes = 0
     fs.status = { ...fs.status!, pending: Math.max(0, need.length - sent) }
   }
-  for (let i = 0; i < need.length; i++) {
-    const key = need[i]!
-    const at = refOfReplicaKey(key, deps.home)
-    const value = snapshot.get(key)
-    if (!at || !value) continue
-    const [doc] = index.replica.exportDocs([at])
-    if (!doc) continue // removed since the manifest: the next round says so
-    const wire = toWire(doc, key, value)
-    const size = wireBytes(wire)
-    if (batch.length > 0 && bytes + size > PUT_BATCH_BYTES) await flush(false)
-    batch.push(wire)
-    bytes += size
-    if (i % 32 === 31) await pause()
+  // EXPORT_BATCH docs a read, on the index's export worker (index.ts exportOffLoop): read here, a
+  // doc's rows with their pages out of the OS cache held the loop up to 245 ms (2026-12-11 to 14).
+  // A read the worker cannot do rejects: the round ends there (its docs not yet put are dropped,
+  // no digest goes) and the next round sends what the follower still needs.
+  for (let at = 0; at < need.length; at += EXPORT_BATCH) {
+    const wanted: Array<{ key: string; value: string; kind: string; ref: string }> = []
+    for (const key of need.slice(at, at + EXPORT_BATCH)) {
+      const ref = refOfReplicaKey(key, deps.home)
+      const value = snapshot.get(key)
+      if (ref && value) wanted.push({ key, value, ...ref })
+    }
+    const docs = await index.replica.exportDocsOffLoop(wanted.map(({ kind, ref }) => ({ kind, ref })))
+    // A worker read docs: a fault of no worker starting ends. An export of no keys reads nothing on
+    // a worker, so it proves nothing.
+    if (wanted.length > 0) noteLocalFaultEnded(log.memory, MACHINE_FAULT)
+    const byRef = new Map(docs.map((d) => [`${d.kind}\u0000${d.ref}`, d]))
+    for (const w of wanted) {
+      const doc = byRef.get(`${w.kind}\u0000${w.ref}`)
+      if (!doc) continue // removed since the manifest: the next round says so
+      const wire = toWire(doc, w.key, w.value)
+      const size = wireBytes(wire)
+      if (batch.length > 0 && bytes + size > PUT_BATCH_BYTES) {
+        await flush(false)
+        // A put that answers at once (a follower on this machine) resolves in a microtask: without a
+        // turn of the loop between puts, a whole batch's conversions and puts ran in one turn.
+        await pause()
+      }
+      batch.push(wire)
+      bytes += size
+    }
+    if (at + EXPORT_BATCH < need.length) await pause()
   }
   await flush(true)
   return { need: need.length, sent, removed, inSync, kb: Math.round(up / 1024) }
@@ -294,9 +323,39 @@ async function sendManifest(
 type RoundOutcome =
   | { action: 'unavailable' | 'unsupported' | 'keyword-only' | 'off' | 'in-sync' | 'resting' }
   | { action: 'synced'; need: number; sent: number; removed: number; inSync: boolean }
-  | { action: 'failed'; error: string }
+  /**
+   * `local`: this machine failed (its export worker), not the follower, and why (search-reader.ts
+   * SearchWorkerError). 'unavailable' (no worker can start) fails every follower alike, so the
+   * round's others wait for the next round; 'failed' or 'late' was one read of this follower's
+   * docs, and the others run their rounds.
+   */
+  | { action: 'failed'; error: string; local?: LocalFaultReason }
 
 export type SearchReplicaRoundResult = { target: string } & RoundOutcome
+
+type LocalFaultReason = 'unavailable' | 'failed' | 'late'
+
+/** The outage scope of a fault of this machine that fails every follower (no export worker can start). */
+const MACHINE_FAULT = 'search replica'
+/** The outage scope of a fault of this machine in one follower's reads (a read failed or was late). */
+const readFaultOf = (targetId: string): string => `search replica (${targetId})`
+
+/** States in which a follower holds or takes a copy: a local fault makes its copy wait. */
+const COPYING: ReadonlySet<FollowerSearchStatus['state']> = new Set(['ready', 'syncing', 'error'])
+
+/**
+ * A follower whose copy waits for this machine (its export worker: a local fault): its status says
+ * so and since when, and keeps what it showed before the round (`last`: its docs, its last sync). A bare 'syncing'
+ * dropped them, and a follower the round skipped went on saying 'ready' while its copy fell behind
+ * (review of 2026-12-16). A follower that takes no copy now (off, unreachable, an older build)
+ * keeps its status. The next round that gets through writes its status anew.
+ */
+function waitsOnThisMachine(fs: FollowerState, last: FollowerSearchStatus | null, target: ReplicaTarget, mode: CompanionSearchMode, error: string, since: number): void {
+  if (last && !COPYING.has(last.state)) { fs.status = last; return }
+  const first: FollowerSearchStatus = { id: target.id, kind: target.kind, label: target.label, mode, checkedAt: 0, state: 'syncing' }
+  const { error: _error, pending: _pending, waitingSince: _since, ...kept } = last ?? first
+  fs.status = { ...kept, mode, checkedAt: Date.now(), state: 'syncing', waitingSince: since, error }
+}
 
 let running: Promise<SearchReplicaRoundResult[]> | null = null
 
@@ -315,9 +374,25 @@ async function roundAll(deps: SearchReplicaDeps, urgent: boolean): Promise<Searc
   // A follower that left the list (a host server removed) leaves Settings too.
   for (const id of [...followers.keys()]) if (!targets.some((t) => t.id === id)) followers.delete(id)
   const out: SearchReplicaRoundResult[] = []
+  let noWorker: string | null = null
   for (const target of targets) {
+    // No export worker can start on this machine: every other follower would meet the same, so it
+    // waits for the next round, and its status says why.
+    if (noWorker !== null) {
+      const skipped = stateOf(target.id)
+      // Resting, it would be sent nothing this round: its copy waits for nothing, and its next round
+      // after the fault ended returns 'resting' without writing a status (review of 2026-12-17: a
+      // host showed "Waiting" up to its 10 minutes' rest after the fault ended). If the fault outlasts
+      // its rest, a later round marks it.
+      if (restsNow(deps, target, skipped, urgent)) { out.push({ target: target.id, action: 'resting' }); continue }
+      waitsOnThisMachine(skipped, skipped.status, target, await deps.mode(), noWorker, localFaultSince(MACHINE_FAULT) ?? Date.now())
+      out.push({ target: target.id, action: 'failed', error: noWorker, local: 'unavailable' })
+      continue
+    }
     try {
-      out.push({ target: target.id, ...(await round(deps, target, urgent)) })
+      const r = await round(deps, target, urgent)
+      if (r.action === 'failed' && r.local === 'unavailable') noWorker = r.error
+      out.push({ target: target.id, ...r })
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err)
       out.push({ target: target.id, action: 'failed', error })
@@ -326,15 +401,22 @@ async function roundAll(deps: SearchReplicaDeps, urgent: boolean): Promise<Searc
   return out
 }
 
+/** `target` is not due this round: it synced within its rest, and nothing urgent asks for it. */
+function restsNow(deps: SearchReplicaDeps, target: ReplicaTarget, fs: FollowerState, urgent: boolean): boolean {
+  const rest = deps.restMs?.(target) ?? 0
+  return !urgent && rest > 0 && fs.syncedAt > 0 && (deps.now ?? Date.now)() - fs.syncedAt < rest
+}
+
 async function round(deps: SearchReplicaDeps, target: ReplicaTarget, urgent = false): Promise<RoundOutcome> {
   const pause = deps.pause ?? defaultPause
   const fs = stateOf(target.id)
+  /** What Settings showed for it before this round (a local fault keeps it if it was a copy's: waitsOnThisMachine). */
+  const shown = fs.status
   const mode = await deps.mode()
   const base = { id: target.id, kind: target.kind, label: target.label, mode, checkedAt: Date.now() }
   if (Date.now() < fs.unsupportedUntil) return { action: 'unsupported' }
   const now = deps.now ?? Date.now
-  const rest = deps.restMs?.(target) ?? 0
-  if (!urgent && rest > 0 && fs.syncedAt > 0 && now() - fs.syncedAt < rest) return { action: 'resting' }
+  if (restsNow(deps, target, fs, urgent)) return { action: 'resting' }
   if (!(await target.available())) {
     fs.status = { ...base, state: 'unavailable' }
     return { action: 'unavailable' }
@@ -380,6 +462,7 @@ async function round(deps: SearchReplicaDeps, target: ReplicaTarget, urgent = fa
       fs.confirmed = snapshot
       fs.syncedAt = now()
       fs.status = { ...base, ...info, ...counts, state: 'ready' }
+      noteLocalFaultEnded(log.memory, readFaultOf(target.id))
       return { action: 'in-sync' }
     }
     fs.status = { ...base, ...info, ...counts, state: 'syncing' }
@@ -403,6 +486,9 @@ async function round(deps: SearchReplicaDeps, target: ReplicaTarget, urgent = fa
     }
     log.memory.info('search replica: round', { target: target.id, entries: snapshot.size, ...totals, inSync, sentKB: kb })
     noteWriteTaken(log.memory, 'search replica', target.id)
+    // Every read of this follower's docs went through: a fault of its reads ends (at the round's
+    // end, not a batch's: a bad doc in a later batch fails the round every time).
+    noteLocalFaultEnded(log.memory, readFaultOf(target.id))
     return { action: 'synced', ...totals, inSync }
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err)
@@ -412,8 +498,25 @@ async function round(deps: SearchReplicaDeps, target: ReplicaTarget, urgent = fa
       log.memory.info('search replica: this follower keeps no search copy yet (older build), asking again in 30 minutes', { target: target.id })
       return { action: 'unsupported' }
     }
-    fs.status = { ...base, state: 'error', error }
     fs.syncedAt = 0
+    // This machine's export worker, not the follower: one warn for the outage (no worker can start:
+    // for every follower; a read failed or late: for this follower's reads), and the follower's
+    // status says its copy waits for this machine.
+    const local = err as { localFault?: unknown; reason?: unknown } | null
+    if (local?.localFault === true) {
+      const reason: LocalFaultReason = local.reason === 'late' || local.reason === 'failed' ? local.reason : 'unavailable'
+      const scope = reason === 'unavailable' ? MACHINE_FAULT : readFaultOf(target.id)
+      noteLocalFault(log.memory, scope, error, reason === 'unavailable'
+        ? { message: 'search replica: this machine cannot read the docs to copy (its export worker), the rounds wait for it' }
+        : { message: 'search replica: this machine could not read docs a follower needs (its export worker), its next round tries again', fields: { target: target.id, reason } })
+      // Kept only when it showed a copy before: this round reached it, and it answered that it takes
+      // one (enabled, a need list), so a status from before (unavailable, off, an older build) is
+      // no longer true; the status this round wrote has its own docs and last sync (review of
+      // 2026-12-17: a host that came up hid itself as 'unavailable' while its copy waited).
+      waitsOnThisMachine(fs, shown && COPYING.has(shown.state) ? shown : fs.status, target, mode, error, localFaultSince(scope) ?? Date.now())
+      return { action: 'failed', error, local: reason }
+    }
+    fs.status = { ...base, state: 'error', error }
     noteRoundFailure(log.memory, 'search replica', target.id, error, {}, { answered: err instanceof StepFailed && err.answered })
     return { action: 'failed', error }
   }
