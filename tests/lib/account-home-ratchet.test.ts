@@ -5,13 +5,13 @@
  * (2026-12-14: a test's session daemon under a temp HOME took itself for the account's production
  * daemon and left the real /tmp/open-walnut/sessions.json linked into its temp dir).
  *
- * Judged per file, so no way of writing it slips past (a bracket, an optional chain, a name given
- * the result, a destructuring, two lines, a wrapper, a renamed import): a file of code that runs
- * (src/, scripts/, plugins, test helpers and setup) that names `userInfo` and also reads a
- * `homedir` other than os.homedir() is listed here, with why, and with how many of its code lines
- * read a `homedir`, so a second read in a listed file fails too. A new file fails this test: read
- * accountInfo() / knownAccount() / primeAccount() instead. What this cannot see (a userInfo result
- * handed to another file) the behavioural guard does: tests/providers/daemon-fallback-dir-twins-e2e.
+ * Judged by what is allowed, so no way of writing a home read slips past (a bracket, an optional
+ * chain, a name given the result, a destructuring, two lines, a wrapper, a renamed import): in code
+ * that runs (src/, scripts/, plugins, test helpers and setup) os.userInfo() is used only as
+ * `userInfo().uid`, `.gid`, `.username` or `.shell`. Every other code line naming `userInfo` is
+ * listed here per file, with why and how many, so a second one in a listed file fails too. A new one
+ * fails this test: read accountInfo() / knownAccount() / primeAccount() instead. What no source scan
+ * sees, the behavioural guard does: tests/providers/daemon-fallback-dir-twins-e2e.test.ts.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -22,16 +22,14 @@ const ROOT = path.resolve(__dirname, '../..')
 /** Where code that runs, or runs a test's processes, lives. */
 const SCANNED = ['src', 'scripts', 'tests/helpers', 'tests/setup', 'plugin-store']
 
-/** file (relative to the repo root) → its `homedir` code lines, and why they stay. */
+/** file (relative to the repo root) → its other `userInfo` code lines, and why they stay. */
 const ALLOWED: Record<string, { lines: number; why: string }> = {
   // The one reader: on Node, os.userInfo() IS the passwd entry.
-  'src/lib/account.ts': { lines: 5, why: 'the reader itself: its Node branch and the entry it builds' },
-  // userInfo() there is only for the uid; the home is accountInfo()'s.
-  'src/providers/daemon-service-cli.ts': { lines: 1, why: 'compares $HOME with the passwd home; userInfo() is for the uid' },
-  // The terminal (pty) user's HOME is the daemon's own env, as its sessions' is; the rest is passwd.
-  'src/providers/daemon-standalone.ts': { lines: 5, why: 'the terminal user (its env HOME, not a guard); the others read the passwd entry' },
+  'src/lib/account.ts': { lines: 1, why: 'the Node branch of accountInfo(), where os.userInfo() reads passwd' },
+  // The service-unit check (name and uid) and the terminal (pty) user, whose HOME is the daemon's own env.
+  'src/providers/daemon-standalone.ts': { lines: 2, why: 'the unit check (name, uid) and the terminal user (its env HOME, not a guard)' },
   // Asked only after accountInfo() could not answer: the documented last resort.
-  'src/core/search/semantic-default.ts': { lines: 3, why: 'passwd first; os.userInfo() only as the last resort after that lookup failed' },
+  'src/core/search/semantic-default.ts': { lines: 1, why: 'passwd first; os.userInfo() only as the last resort after that lookup failed' },
   // A plugin cannot import src/lib/account.ts; under bun its stand-in-home check never fires (its
   // other signals still catch a test copy). Known, to be read from passwd there: remove it then.
   'plugin-store/walnut-rhythm/src/server/test-copy.ts': { lines: 1, why: 'known: the stand-in home check of a plugin' },
@@ -50,11 +48,12 @@ function walk(dir: string, out: string[] = []): string[] {
   return out
 }
 
-/** The code lines (comments dropped) of a file that names `userInfo` and reads a `homedir` other than os.homedir(). */
+/** A use of os.userInfo() that reads no home: one of the fields the env cannot fake on its own. */
+const ALLOWED_USE = /\buserInfo\([^()]*\)\s*\.\s*(uid|gid|username|shell)\b/g
+
+/** The code lines (comments dropped) naming `userInfo` other than as an allowed field read. */
 function homedirReads(text: string): string[] {
-  const code = stripComments(text)
-  if (!/\buserInfo\b/.test(code)) return []
-  return code.split('\n').filter((line) => /(?<!os\.)\bhomedir\b/.test(line))
+  return stripComments(text).split('\n').filter((line) => /\buserInfo\b/.test(line.replace(ALLOWED_USE, '')))
 }
 
 describe('the account home comes from passwd, never from os.userInfo() home', () => {
@@ -69,7 +68,7 @@ describe('the account home comes from passwd, never from os.userInfo() home', ()
     expect(fresh, `read the home with accountInfo()/knownAccount()/primeAccount() (src/lib/account.ts): ${fresh.join(', ')}`).toEqual([])
   })
 
-  it('a listed file reads no more homedir lines than listed (a new one needs its own reason)', () => {
+  it('a listed file has exactly the lines listed (a new one needs its own reason)', () => {
     for (const [file, reads] of found) if (file in ALLOWED) expect(reads.length, `${file}: ${reads.map((l) => l.trim()).join(' | ')}`).toBe(ALLOWED[file]!.lines)
   })
 
@@ -94,5 +93,6 @@ describe('the account home comes from passwd, never from os.userInfo() home', ()
     for (const s of shapes) expect(homedirReads(s).length, s).toBeGreaterThan(0)
     expect(homedirReads(`// os.userInfo().${H} answers $HOME\nconst h = os.homedir()`)).toEqual([])
     expect(homedirReads(`const h = accountInfo().${H}`)).toEqual([])
+    expect(homedirReads('const uid = os.userInfo().uid\nconst who = os.userInfo({ encoding: "utf8" }).username')).toEqual([])
   })
 })

@@ -31,11 +31,13 @@ let proc: ChildProcess | null = null
 let ws: WebSocket | null = null
 
 /**
- * A machine nothing real runs on (a container, a CI runner): there the test may leave the
- * legacy streams dir unnamed and put a made-up file in it. Never on a dev box or a Mac, whose
- * /tmp/open-walnut* are a person's own.
+ * A machine nothing real runs on: walnut-dev's test container (its /.dockerenv and WALNUT_DEV=1),
+ * or a runner GitHub hosts. There the test may leave the legacy streams dir unnamed and put a
+ * made-up file in it. Never a dev box, a Mac, a devcontainer or a self-hosted runner, whose
+ * /tmp/open-walnut* may be a person's own.
  */
-const THROWAWAY_MACHINE = fs.existsSync('/.dockerenv') || (process.env.CI === 'true' && process.env.GITHUB_ACTIONS === 'true')
+const THROWAWAY_MACHINE = (fs.existsSync('/.dockerenv') && process.env.WALNUT_DEV === '1')
+  || (process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted')
 
 interface LegacyProbe { dir: string; file: string; madeDir: boolean }
 
@@ -53,16 +55,12 @@ function unseedLegacyProbe(probe: LegacyProbe): void {
   if (probe.madeDir) { try { fs.rmdirSync(probe.dir) } catch { /* not empty: left */ } }
 }
 
-/** Every /tmp/open-walnut* entry and, for a dir, its entries: name, inode and mtime. */
-function sharedPlacesSnapshot(): string {
+/** What a daemon would change in the shared places: the legacy dir's entries and the shared dir's registry name. */
+function sharedPlacesSnapshot(legacy: string): string {
   const line = (p: string): string => { try { const st = fs.lstatSync(p); return `${p} ${st.ino} ${st.mtimeMs}` } catch { return `${p} gone` } }
-  const out: string[] = []
-  for (const name of fs.readdirSync('/tmp').filter((n) => n.startsWith('open-walnut')).sort()) {
-    const p = path.join('/tmp', name)
-    out.push(line(p))
-    try { if (fs.lstatSync(p).isDirectory()) for (const e of fs.readdirSync(p).sort()) out.push(line(path.join(p, e))) } catch { /* gone meanwhile */ }
-  }
-  return out.join('\n')
+  let entries: string[] = []
+  try { entries = fs.readdirSync(legacy).sort() } catch { /* none */ }
+  return [...entries.map((e) => line(path.join(legacy, e))), line(path.join(SHARED_DAEMON_DIR, 'sessions.json'))].join('\n')
 }
 
 async function boot(env: Record<string, string>): Promise<void> {
@@ -148,17 +146,18 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
   // into its temp dir: under bun the userInfo home answers $HOME, so the daemon took the faked home's
   // ~/.cache/open-walnut for the account's own. The machine-wide shared places (the shared dir and the
   // legacy streams dir, daemon-shared-places.ts) are the account's own daemon's only. Everywhere this
-  // only reads the shared places; on a throwaway machine (a container, CI) it also leaves the legacy
-  // dir unnamed with a made-up ended session in it, and checks nothing named /tmp/open-walnut* moved.
+  // only reads the shared places; on a throwaway machine (walnut-dev's container, a GitHub-hosted runner)
+  // it also leaves the legacy dir unnamed with a made-up ended session in it, and checks nothing there moved.
   it('a daemon under a faked HOME leaves every machine-wide shared place alone', async () => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-fallback-dir-')))
     const home = path.join(root, 'home')
     const daemonDir = path.join(home, '.cache', 'open-walnut')
     fs.mkdirSync(daemonDir, { recursive: true })
     const legacy = '/tmp/' + 'open-walnut-streams'
-    const probe = THROWAWAY_MACHINE ? seedLegacyProbe(legacy) : null
-    const before = THROWAWAY_MACHINE ? sharedPlacesSnapshot() : ''
+    let probe: LegacyProbe | null = null
     try {
+      probe = THROWAWAY_MACHINE ? seedLegacyProbe(legacy) : null
+      const before = probe ? sharedPlacesSnapshot(legacy) : ''
       await boot({ HOME: home, WALNUT_DAEMON_DIR: daemonDir, ...(probe ? {} : { WALNUT_LEGACY_STREAMS_DIR: path.join(root, 'no-legacy-streams') }) })
       const log = (): string => fs.readdirSync(daemonDir).filter((f) => /^daemon-.*\.log$/.test(f))
         .map((f) => fs.readFileSync(path.join(daemonDir, f), 'utf-8')).join('\n')
@@ -179,7 +178,7 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
       if (probe) {
         expect(fs.existsSync(probe.file)).toBe(true)
         expect(fs.existsSync(path.join(home, '.open-walnut', 'tmp', 'streams', path.basename(probe.file)))).toBe(false)
-        expect(sharedPlacesSnapshot()).toBe(before)
+        expect(sharedPlacesSnapshot(legacy)).toBe(before)
       }
     } finally {
       if (probe) unseedLegacyProbe(probe)

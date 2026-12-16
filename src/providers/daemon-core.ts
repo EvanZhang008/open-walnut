@@ -199,7 +199,7 @@ export interface DaemonCoreDeps<S extends CoreSessionData = CoreSessionData> {
   streamsDir: string
   /** Walnut's picture folders on this host (`<daemon dir>/images/`, `<daemon dir>-images/`):
    *  a user line's pictures there go as image blocks (user-line-images-core.ts). */
-  pictureRoots?: readonly string[]
+  pictureRoots?: readonly string[] | (() => readonly string[])
   registryFile: string
   orphanPollIntervalMs?: number
   /** Budget for one FIFO send (chain wait + write) while nothing of it is in, ms,
@@ -1338,7 +1338,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
       // would drop it either way, but keeping the key conditional makes the
       // "absent ⇒ identical bytes" contract visible at the write site.
       // The pictures the message names go as image blocks (user-line-images-core.ts).
-      const lineContent = userLineContent(message, fs, pictureRoots)
+      const lineContent = userLineContent(message, fs, typeof pictureRoots === 'function' ? pictureRoots() : pictureRoots)
       if (lineContent.attached.length > 0 || lineContent.skipped.length > 0) {
         logger('info', lineContent.attached.length > 0 ? 'send: pictures went as image blocks' : 'send: pictures went as paths to Read', {
           sid, messageIds: pending.map((m) => m.messageId), attached: lineContent.attached, skipped: lineContent.skipped,
