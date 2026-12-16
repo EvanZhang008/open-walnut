@@ -2226,7 +2226,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     next.messages = off;
   }
   // threads_reply_is_card: a session's subject is taken once (thread-latest-write.ts); its caller tells a second one.
-  if (patch.title !== undefined && !titleKept(cur, by)) { next.title = clip(credentialFreeTitle(patch.title, cur.opener?.text ?? cur.messages[0]?.text), THREAD_TITLE_MAX); next.titled = true; delete next.titleHeld; noteTitleTaken(next, by, at); }
+  if (patch.title !== undefined && !titleKept(cur, by, patch.title)) { next.title = clip(credentialFreeTitle(patch.title, cur.opener?.text ?? cur.messages[0]?.text), THREAD_TITLE_MAX); next.titled = true; delete next.titleHeld; noteTitleTaken(next, by, at); }
   if (patch.ask !== undefined) { if (patch.ask.trim()) next.ask = clip(patch.ask, THREAD_ASK_MAX); else delete next.ask; }
   // The summary's writer moves only with its words: the same words sent again (a state move that
   // repeats the reply) keep the writer they had, so a path in them still opens where it was written.

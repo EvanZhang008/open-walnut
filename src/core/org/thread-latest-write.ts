@@ -52,14 +52,27 @@ export function replyHead(text: string, max: number): string {
   return `${room.slice(0, end).trimEnd()}\u2026`;
 }
 
-/** A session's title for this thread is not written: the switch is on and the thread's subject was taken already. Pure but for the switch. */
-export function titleKept(cur: Pick<OrgThread, 'titleTaken'>, by: ThreadWriter): boolean {
-  return by !== 'human' && replyIsCardNow() && !!cur.titleTaken;
+/**
+ * A session's title for this thread is not written: the switch is on, the thread's subject was taken
+ * already, and the title is neither the one it holds (sent again, nothing to tell) nor its first one
+ * (`titleFirst`, trimmed: a node putting back a subject a later title replaced wrongly). The one rule
+ * of every door (threads-model.ts updateThread, the thread_update route). Pure but for the switch.
+ */
+export function titleKept(cur: Pick<OrgThread, 'title' | 'titleTaken' | 'titleFirst'>, by: ThreadWriter, title: string): boolean {
+  if (by === 'human' || !replyIsCardNow() || !cur.titleTaken) return false;
+  const t = title.trim();
+  return t !== cur.title.trim() && t !== (cur.titleFirst ?? '').trim();
 }
 
-/** A session's title was written: the subject is taken from now on (with the switch on). Pure but for the switch. */
+/**
+ * A session's title was written: the subject is taken from now on (with the switch on). The first
+ * time, its title is kept as `titleFirst` and the time as `titleTaken`; later (the same or the first
+ * title put back) both stay. Pure but for the switch.
+ */
 export function noteTitleTaken(next: OrgThread, by: ThreadWriter, at: string): void {
-  if (by !== 'human' && replyIsCardNow()) next.titleTaken = at;
+  if (by === 'human' || !replyIsCardNow() || next.titleTaken) return;
+  next.titleTaken = at;
+  next.titleFirst = next.title;
 }
 
 const SKIP = new Set(['latest', 'latest_at', 'updatedAt', 'by']);

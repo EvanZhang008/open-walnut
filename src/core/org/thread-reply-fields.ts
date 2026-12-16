@@ -57,4 +57,10 @@ export interface ReplyCardThreadFields {
    * version keeps it unread.
    */
   titleTaken?: string;
+  /**
+   * The title a session's first taken subject was (stored with `titleTaken` when it is first set), so
+   * a node can put it back after a title went on wrongly (thread-latest-write.ts titleKept). A thread
+   * taken before this field has none. An older version keeps it unread.
+   */
+  titleFirst?: string;
 }
