@@ -18,6 +18,7 @@ import { PLACE_READY, PLACE_SESSION, PLACE_TASK, PLACE_TITLES } from './threads-
 import { captureSends, leftHalf, pagesOnScreen, rightBody, rightComposer, scrollBoxOf, send } from './tree-split-helpers'
 import { openThreadsSession, sessionPanel } from './threads-helpers'
 import { waitForBoardList } from './home-navigation-helpers'
+import { pinPageFlags } from './page-flags'
 
 const T = PLACE_TITLES
 
@@ -335,6 +336,37 @@ test.describe('every chat pane keeps the reader\'s place', () => {
     await expect(leftHalf(panel).locator('.session-history')).toContainText('Straight after the place came back')
     await page.waitForTimeout(2500)
     expect((await placeOf(leftHalf(panel))).fromBottom, 'Main follows the send to its end').toBeLessThan(40)
+  })
+
+  test('with chat_send_keeps_place on, a send from a page at its kept place leaves it there', async ({ page }) => {
+    // 2026-12-15, the user: he reads a point earlier in a chat, writes about it, and the send must
+    // not throw him to the newest message (web/src/utils/send-keeps-place.ts). A Tree Mode page had
+    // a jump of its own after its composer's send (TreeSplitLeft), beside the page's rule.
+    await pinPageFlags(page, ['chat_send_keeps_place'])
+    const panel = await openSheet(page)
+    await clickAt(page, await askedRow(page, rightBody(panel), T.Q1))
+    await expectPages(panel, ['L Main conversation', 'R 1'])
+    const main = await settledPlace(page, leftHalf(panel))
+    const box = leftHalf(panel).locator('textarea.chat-input-textarea')
+    await box.click()
+    await box.fill('About the point I am reading')
+    await box.press('Enter')
+    await expect(leftHalf(panel).locator('.session-history')).toContainText('About the point I am reading')
+    await page.waitForTimeout(2500)
+    expectSamePlace(await settledPlace(page, leftHalf(panel)), main, 'Main, after a send from its composer at its kept place')
+    // His own way down still goes to what he sent.
+    await wheel(page, leftHalf(panel), 20_000)
+    await expect.poll(async () => (await placeOf(leftHalf(panel))).fromBottom, { timeout: 15_000 }).toBeLessThan(40)
+    await expect(leftHalf(panel).locator('.session-history').getByText('About the point I am reading').first()).toBeInViewport()
+    // At the end, a send from the page's composer shows what he sent, as before (the page's own
+    // rule: the jump TreeSplitLeft made after a send is off with the experiment on).
+    await box.click()
+    await box.fill('From the end of Main')
+    await box.press('Enter')
+    await expect(leftHalf(panel).locator('.session-history')).toContainText('From the end of Main')
+    await page.waitForTimeout(2500)
+    expect((await placeOf(leftHalf(panel))).fromBottom, 'Main follows a send made at its end').toBeLessThan(40)
+    await expect(leftHalf(panel).locator('.session-history').getByText('From the end of Main').first()).toBeInViewport()
   })
 
   test('a place older than the rows a session first loads is fetched and shown', async ({ page }) => {

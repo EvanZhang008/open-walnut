@@ -33,6 +33,8 @@ import { useImageAttachments, type ImageAttachments } from '@/components/common/
 import { AttachPictureButton, PictureStrip, usePictureInput } from '@/components/common/PictureStrip';
 import type { ImageAttachment } from '@/api/chat';
 import { useDraft } from '@/hooks/useDraft';
+import { useExperimental } from '@/hooks/useExperimental';
+import { endGapOf, sendGoesToEnd } from '@/utils/send-keeps-place';
 import { useHidesHighlights } from '@/hooks/useHidesHighlights';
 import { claimFailedDraft, draftOriginOf, draftSaveMark, onDraftSettled, type DraftOrigin } from '@/utils/drafts';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
@@ -298,6 +300,7 @@ export const ThreadCommentCard = memo(function ThreadCommentCard(p: ThreadCommen
   }, []);
   useEffect(() => { grow(); }, [text, grow]);
 
+  const sendKeepsPlaceOn = useExperimental('chat_send_keeps_place');
   const send = useCallback(async () => {
     const t = text.trim();
     const images = pictures.images;
@@ -308,6 +311,10 @@ export const ThreadCommentCard = memo(function ThreadCommentCard(p: ThreadCommen
     // The recordings dictated into the box whose words go now: the send names them (origin).
     const dictation = mic.current?.claimDictation(t);
     const origin = sentKey ? draftOriginOf(sentKey, t, dictation?.dictation) : undefined;
+    // Experiment chat_send_keeps_place: a send while he reads earlier in the card's conversation
+    // leaves it there (send-keeps-place.ts). Read as the send leaves: its rows are in by the answer.
+    const wasPinned = pinned.current;
+    const toEnd = sendGoesToEnd({ keepsPlace: sendKeepsPlaceOn, following: wasPinned, gapPx: bodyRef.current ? endGapOf(bodyRef.current) : 0 });
     try {
       const ok = await p.onSend(t, images.length ? images : undefined, origin);
       if (ok) {
@@ -316,7 +323,8 @@ export const ThreadCommentCard = memo(function ThreadCommentCard(p: ThreadCommen
         mic.current?.clear();
         pictures.clear();
         draft.clear(sentKey, t);
-        pinned.current = true;
+        // He left the end himself while the send was out (onBodyScroll): it stays where he went.
+        if (toEnd && !(sendKeepsPlaceOn && wasPinned && !pinned.current)) pinned.current = true;
       } else if (origin) {
         // The words stay in the box, stored now, for the failed message's Retry to settle.
         draft.flush();
@@ -327,7 +335,7 @@ export const ThreadCommentCard = memo(function ThreadCommentCard(p: ThreadCommen
       // Once the box is enabled again (focus on a disabled box goes nowhere).
       refocus.current = true;
     }
-  }, [text, sending, p, draft, pictures]);
+  }, [text, sending, p, draft, pictures, sendKeepsPlaceOn]);
   // Send (button or Enter) while the mic is recording waits for its last words.
   const gate = useSendAfterDictation([mic], () => { void send(); });
   // The keyboard back in the box after a send: done once the box is enabled

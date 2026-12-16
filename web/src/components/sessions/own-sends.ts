@@ -13,3 +13,13 @@ export function ownSendCount<M extends Pick<OptimisticMessage, 'adopted'>>(bubbl
   for (const m of bubbles ?? []) if (!m.adopted && (!onPage || onPage(m))) n++;
   return n;
 }
+
+/** His newest send here, by the same rule (a new bubble joins at the end), or undefined. Pure. */
+export function newestOwnSend<M extends Pick<OptimisticMessage, 'adopted'>>(bubbles: readonly M[] | null | undefined, onPage?: (m: M) => boolean): M | undefined {
+  const list = bubbles ?? [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const m = list[i]!;
+    if (!m.adopted && (!onPage || onPage(m))) return m;
+  }
+  return undefined;
+}

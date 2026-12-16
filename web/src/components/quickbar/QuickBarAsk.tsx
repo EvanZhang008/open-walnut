@@ -3,12 +3,13 @@
  * model call (POST /api/v1/quick/ask: no task, no session), asked again to go on with the same
  * conversation, or made a task, a normal Ask Walnut chat that carries the exchange on.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type UIEvent } from 'react';
 import { quickAsk, startAskTask } from '@/api/quick';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { AgentText } from '@/components/common/AgentText';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
 import { useExperimental } from '@/hooks/useExperimental';
+import { endGapOf, sendGoesToEnd, SEND_NEAR_PX } from '@/utils/send-keeps-place';
 import { EmptyState } from '@/components/common/EmptyState';
 
 /** What one quick question or the chat a task starts with may hold (MAX_TEXT_CHARS, quick-input-v1.ts). */
@@ -64,7 +65,26 @@ export function QuickBarAsk({ turns, onTask }: { turns: readonly AskTurn[]; onTa
   const [making, setMaking] = useState<'idle' | 'making' | string>('idle');
   const listHidden = useExperimental('threads_list_hidden');
   const endRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => { endRef.current?.scrollIntoView({ block: 'nearest' }); }, [turns]);
+  // Experiment chat_send_keeps_place: a question sent while he reads an earlier answer leaves the
+  // answers where he reads (send-keeps-place.ts). How far they were from their end when last scrolled.
+  const sendKeepsPlaceOn = useExperimental('chat_send_keeps_place');
+  // Read when the answers change, never a reason to move by itself (the switch turned over).
+  const keepsPlace = useRef(sendKeepsPlaceOn);
+  keepsPlace.current = sendKeepsPlaceOn;
+  const gapSeen = useRef(0);
+  const topSeen = useRef(0);
+  // Only he leaves the end, by moving up: an answer growing under a write of ours is not that.
+  const onScroll = useLeanCallback((e: UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    const gap = endGapOf(el);
+    if (gap <= SEND_NEAR_PX || el.scrollTop < topSeen.current) gapSeen.current = gap;
+    topSeen.current = el.scrollTop;
+  }, []);
+  useEffect(() => {
+    // No answers: their box is gone, and the next ones start at their end.
+    if (turns.length === 0) { gapSeen.current = 0; topSeen.current = 0; }
+    if (sendGoesToEnd({ keepsPlace: keepsPlace.current, following: false, gapPx: gapSeen.current })) endRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [turns]);
 
   const makeTask = useLeanCallback(() => {
     setMaking('making');
@@ -81,7 +101,7 @@ export function QuickBarAsk({ turns, onTask }: { turns: readonly AskTurn[]; onTa
   }
   const last = turns[turns.length - 1];
   return (
-    <div className="qb-ask" data-testid="qb-ask">
+    <div className="qb-ask" data-testid="qb-ask" onScroll={onScroll}>
       <div className="qb-ask-turns">
         {turns.map((t, i) => (
           <div key={i} className="qb-ask-turn">

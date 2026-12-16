@@ -17,6 +17,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { PointerEvent } from 'react';
 import { clampShare, distanceFromEnd, docPaneMax, FOLLOW_WITHIN } from './thread-pane-model';
 import { scrollToEnd } from '@/utils/open-at-newest';
+import { sendGoesToEnd } from '@/utils/send-keeps-place';
 
 interface Anchor { el: Element; top: number }
 
@@ -223,6 +224,12 @@ export function useThreadPane({ letterId, turns, enabled }: {
     }
   }, []);
 
+  /** The human's own send: to the newest turn, unless it keeps the place he reads earlier in the thread (send-keeps-place.ts). */
+  const followSend = useCallback((keepsPlace: boolean) => {
+    const el = scrollRef.current;
+    if (sendGoesToEnd({ keepsPlace, following: following.current, gapPx: el ? distanceFromEnd(el) : null })) follow();
+  }, [follow]);
+
   // The bar between the panes moves the split: drag it, double-click resets.
   const setShare = useCallback((share: number | undefined) => {
     dragged.current = share === undefined ? undefined : clampShare(share);
@@ -256,5 +263,5 @@ export function useThreadPane({ letterId, turns, enabled }: {
     onDoubleClick: () => setShare(undefined),
   };
 
-  return { viewRef, docRef, paneRef, scrollRef, innerRef, onScroll, newBelow, follow, barProps };
+  return { viewRef, docRef, paneRef, scrollRef, innerRef, onScroll, newBelow, follow, followSend, barProps };
 }

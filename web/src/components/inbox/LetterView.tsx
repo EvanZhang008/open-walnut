@@ -48,6 +48,7 @@ import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterD
 import { useLetterEnvelope } from './letter-store';
 import { sessionInboxLetterHref } from './session-inbox-link';
 import { useThreadPane } from './useThreadPane';
+import { useExperimental } from '@/hooks/useExperimental';
 import { useDraft } from '@/hooks/useDraft';
 import { draftKey } from '@/utils/drafts';
 import '@/styles/human-inbox.css';
@@ -265,7 +266,8 @@ export function LetterView({
 
   const turns = letter?.thread.length ?? 0;
   const thread = useThreadPane({ letterId, turns, enabled: turns > 0 });
-  const followThread = thread.follow;
+  const followSend = thread.followSend;
+  const sendKeepsPlaceOn = useExperimental('chat_send_keeps_place');
 
   // Resolves true once the reply is recorded; false keeps its words and pictures in the box
   // (the composer waits for a live dictation's words and the uploads before it calls this).
@@ -273,8 +275,8 @@ export function LetterView({
     // A decision on its way: the reply waits in the box for it.
     if (busy) return false;
     setBusy(true);
-    // The human's own reply always comes into view, wherever they were reading.
-    followThread();
+    // The human's own reply comes into view, unless the send keeps the place they read earlier in the thread.
+    followSend(sendKeepsPlaceOn);
     try {
       const result = await humanReplyToLetter(letterId, text.trim(), images);
       applyResult(result.letter, deliveryText(result.delivery, result.reason));
@@ -287,7 +289,7 @@ export function LetterView({
     } finally {
       setBusy(false);
     }
-  }, [busy, letterId, applyResult, followThread]);
+  }, [busy, letterId, applyResult, followSend, sendKeepsPlaceOn]);
 
   // A decision's note waits for a live dictation's words, then goes.
   const pendingAction = useRef<string | null>(null);

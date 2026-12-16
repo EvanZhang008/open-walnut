@@ -51,7 +51,8 @@ import { COMPACTED_MESSAGE, COMPACTING_MESSAGE, COMPACTION_WAIT_NOTE, compaction
 import { useForegroundActive } from '@/stores/background-agents-store';
 import { streamAgentSettled, knownAgentFromStream, type LiveLane } from './LaneTimeline';
 import { dedupeOptimisticMessages } from './optimistic-dedup';
-import { ownSendCount } from './own-sends';
+import { newestOwnSend, ownSendCount } from './own-sends';
+import { endGapOf, rowGapOf, sendGoesToEnd } from '@/utils/send-keeps-place';
 import { headsAsLaunch, nextTryLabel, parkedWords } from './parked-bubbles';
 import { AgentWaitNote } from './AgentWaitNote';
 import { HeldNotesLine } from './HeldNotesLine';
@@ -898,6 +899,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // place is kept by the message rows on screen (reader-row.ts). Off, today's code paths, untouched.
   const windowBoundOn = useExperimental('chat_render_window_bound');
   const readerAnchorOn = useExperimental('chat_reader_anchor');
+  const sendKeepsPlaceOn = useExperimental('chat_send_keeps_place');
   const compactionNoteOn = useExperimental('compaction_hold_note');
   const heldNotesOn = useExperimental('held_notes_visible');
   // Experiment threads_reminder_quiet: a refused Walnut op made good on the same target folds (noActionRows).
@@ -3347,16 +3349,24 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     cardSendHold.current++;
     try { return await send(); } finally { cardSendHold.current--; }
   }, []);
-  const ownBubbleCount = useMemo(() => {
+  const ownBubbles = useMemo(() => {
     // Only what this composer sent: a bubble read from the queue or queued elsewhere never moves the
     // chat (2026-12-13: a chat card's Reply, sent from a card of an earlier page, came back through
     // the queue read about 3 s later and threw the reader to the live end, its pages dropped).
-    if (!stackMode) return ownSendCount(optimisticMessages);
-    return ownSendCount(optimisticMessages, (m) => {
+    const onPage = !stackMode ? undefined : (m: OptimisticMessage) => {
       const key = rowThreadKey(m.msgId ?? m.userUuid ?? m.walnutMessageId);
       return key === currentKey || (!!pagePending && !threadTree.byKey.has(key));
-    });
+    };
+    return { count: ownSendCount(optimisticMessages, onPage), newest: newestOwnSend(optimisticMessages, onPage)?.queueId };
   }, [optimisticMessages, stackMode, rowThreadKey, currentKey, pagePending, threadTree]);
+  // The rule below runs when the COUNT changes, never when the list is only read again (a bubble's
+  // status, the tree built again): after a session switch reset what it compares with, such a
+  // run read the bubbles already there as a send. His newest bubble and the switch are read in it.
+  const ownBubbleCount = ownBubbles.count;
+  const newestOwnBubble = useRef(ownBubbles.newest);
+  newestOwnBubble.current = ownBubbles.newest;
+  const sendKeepsPlace = useRef(sendKeepsPlaceOn);
+  sendKeepsPlace.current = sendKeepsPlaceOn;
   // A move to another page brings that page's bubbles along: no send, no follow.
   // A box that mounts with bubbles already there (Main moving into the left
   // page while a send is on its way) counts them as there, not as a send.
@@ -3370,10 +3380,21 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     }
     // A card's send still in flight holds it (the count drops when its send returns).
     if (len > prevOptimisticLen.current && cardSendHold.current === 0) {
-      releasePlace();
-      isAtBottom.current = true;
-      setShowScrollArrow(false);
-      toLiveEnd();
+      // Experiment chat_send_keeps_place: he reads a point earlier in the chat and writes about it,
+      // so the chat stays there (send-keeps-place.ts). At the end it follows as before, also where
+      // something else turned following off (a card's hold): his bubble lands in what he sees.
+      const el = containerRef.current;
+      const keepsPlace = sendKeepsPlace.current;
+      const newest = newestOwnBubble.current;
+      // A bubble not drawn in a chat drawn to its end (none seen yet): the box's own distance from its end.
+      const gapPx = !keepsPlace || isAtBottom.current || !el || !newest || windowEnd.below.current > 0 ? null
+        : rowGapOf(el, `[data-queue-id="${CSS.escape(newest)}"]`, chatRoom(el).bottom) ?? endGapOf(el);
+      if (sendGoesToEnd({ keepsPlace, following: isAtBottom.current, gapPx })) {
+        releasePlace();
+        isAtBottom.current = true;
+        setShowScrollArrow(false);
+        toLiveEnd();
+      }
     }
     prevOptimisticLen.current = len;
   }, [ownBubbleCount, currentKey, releasePlace, toLiveEnd]);
@@ -6618,7 +6639,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const renderQueuedRow = (m: OptimisticMessage): React.ReactNode => {
     if (m.status === 'received' && editingId === m.queueId) {
       return (
-        <div key={`r-${m.queueId}`} className="session-msg-received">
+        <div key={`r-${m.queueId}`} className="session-msg-received" data-queue-id={m.queueId}>
           <EditableQueuedMessage
             queueId={m.queueId}
             message={m.text}
@@ -6650,7 +6671,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       && (m.status === 'pending' || m.status === 'received' || m.status === 'delivered');
 
     return (
-      <div key={`u-${m.queueId}`} {...threadWrapperProps(optimisticRowId, wrapperClass)}>
+      <div key={`u-${m.queueId}`} {...threadWrapperProps(optimisticRowId, wrapperClass)} data-queue-id={m.queueId}>
         {turnLabelFor(optimisticRowId, 'user')}
         <SessionMessage message={m} sessionId={sessionId} sessionCwd={sessionCwd} sessionHost={sessionHost} onSessionClick={onSessionClick} onFileOpen={onFileOpen} />
         {queuedBehind && (

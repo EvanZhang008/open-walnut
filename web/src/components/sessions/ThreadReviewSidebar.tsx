@@ -37,6 +37,8 @@ import { stripTurnMarker } from '@/utils/turn-end-marker';
 import type { ImageAttachment } from '@/api/chat';
 import { cardFollowUpPlaceholder } from './ThreadCommentCard';
 import { ThreadReplyBox } from './ThreadReplyBox';
+import { useExperimental } from '@/hooks/useExperimental';
+import { endGapOf, sendGoesToEnd } from '@/utils/send-keeps-place';
 import '@/styles/thread-review.css';
 
 export interface ReviewEntry {
@@ -337,8 +339,19 @@ export const ThreadReviewSidebar = memo(function ThreadReviewSidebar(p: ThreadRe
   // (2026-11-10 review: a third follow-up's answer arrived below the card's fold).
   const follows = useRef(new Map<string, () => void>());
   useEffect(() => () => { for (const stop of [...follows.current.values()]) stop(); }, []);
+  // Experiment chat_send_keeps_place: a send while he reads earlier in the card's conversation leaves
+  // it there (send-keeps-place.ts). Read as the send leaves the box: its rows may be in by `onSent`.
+  const sendKeepsPlaceOn = useExperimental('chat_send_keeps_place');
+  const gapAtSend = useRef(new Map<string, number>());
+  const noteSend = useCallback((key: string) => {
+    const body = cards.current.get(key)?.querySelector<HTMLElement>('.thread-review-body');
+    if (body) gapAtSend.current.set(key, endGapOf(body));
+  }, []);
   const followEnd = useCallback((key: string) => {
     follows.current.get(key)?.();
+    const gapPx = gapAtSend.current.get(key) ?? 0;
+    gapAtSend.current.delete(key);
+    if (!sendGoesToEnd({ keepsPlace: sendKeepsPlaceOn, following: false, gapPx })) return;
     const body = cards.current.get(key)?.querySelector<HTMLElement>('.thread-review-body');
     if (!body) return;
     let at = 0;
@@ -371,7 +384,7 @@ export const ThreadReviewSidebar = memo(function ThreadReviewSidebar(p: ThreadRe
     const timer = window.setTimeout(stop, FOLLOW_ANSWER_MS);
     follows.current.set(key, stop);
     toEnd();
-  }, [cards]);
+  }, [cards, sendKeepsPlaceOn]);
 
   const refFor = useCallback((key: string) => (el: HTMLDivElement | null) => {
     if (el) cards.current.set(key, el); else cards.current.delete(key);
@@ -423,7 +436,7 @@ export const ThreadReviewSidebar = memo(function ThreadReviewSidebar(p: ThreadRe
             placeholder={cardFollowUpPlaceholder(e.title)}
             asked={e.question}
             askedTitle={e.questionFull || e.question}
-            onSend={(text, images) => p.onSend(e.key, text, images)}
+            onSend={(text, images) => { noteSend(e.key); return p.onSend(e.key, text, images); }}
             onFocus={() => p.onPick(e.key)}
             onSent={() => followEnd(e.key)}
           />}

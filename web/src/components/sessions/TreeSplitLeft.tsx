@@ -37,6 +37,7 @@
  */
 import { memo, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { useExperimental } from '@/hooks/useExperimental';
 import type { ImageAttachment } from '@/api/chat';
 import type { DraftOrigin } from '@/utils/drafts';
 import { ChatInput } from '@/components/chat/ChatInput';
@@ -174,6 +175,7 @@ export const TreeSplitLeft = memo(function TreeSplitLeft(p: TreeSplitLeftProps) 
     ...(where ? { where } : {}), ...(onSwapAt ? { onSwap: swap } : {}), ...(onShowSibling ? { onShowSibling: show } : {}),
   }), [p.side, p.number, closes, close, where, onSwapAt, swap, onShowSibling, show]);
   const [scrollNonce, setScrollNonce] = useState(0);
+  const sendKeepsPlaceOn = useExperimental('chat_send_keeps_place');
   const [focusNonce, setFocusNonce] = useState(0);
   const requestFocus = useLeanCallback(() => setFocusNonce((x) => x + 1), []);
   // A move to this page: focus its composer (the timeline stays where it is) and flash it.
@@ -201,9 +203,11 @@ export const TreeSplitLeft = memo(function TreeSplitLeft(p: TreeSplitLeftProps) 
   const { onSendFor, onInterruptSendFor } = p;
   const send = useLeanCallback(async (text: string, images?: ImageAttachment[], origin?: DraftOrigin): Promise<boolean> => {
     const ok = await onSendFor(leftKey, text, images, origin);
-    if (ok) setScrollNonce((x) => x + 1);
+    // Experiment chat_send_keeps_place: the page's own rule decides (SessionChatHistory, Path A-0),
+    // which keeps a page he reads earlier in where it is; this jump would take it to its end.
+    if (ok && !sendKeepsPlaceOn) setScrollNonce((x) => x + 1);
     return ok;
-  }, [onSendFor, leftKey]);
+  }, [onSendFor, leftKey, sendKeepsPlaceOn]);
   const interruptSend = useLeanCallback((text: string, images?: ImageAttachment[], origin?: DraftOrigin) => onInterruptSendFor(leftKey, text, images, origin), [onInterruptSendFor, leftKey]);
   return (
     <div
