@@ -26,12 +26,23 @@
  *   2. time, by the median: each judged scenario runs a fixed three times, all counted, and the
  *      median of the three runs' longest turns, in the thread's CPU (tests/helpers/thread-cpu.ts),
  *      is at most the loop budget (src/core/sqlite-loop-budget.ts, 25 ms).
- *   3. time, a hard top: no turn of any judged run past CALL_CPU_FLOOR_MS (50 ms), the least CPU cap
- *      of one call the loop tests hold (tests/helpers/loop-sqlite-verdict.ts capOf).
+ *   3. time, a hard top: no turn of any judged run in which the code under test ran past
+ *      CALL_CPU_FLOOR_MS (50 ms), the least CPU cap of one call the loop tests hold
+ *      (tests/helpers/loop-sqlite-verdict.ts capOf). A turn counts as one the code ran in when a
+ *      step the guard names (the host's reads of its rows and their JSON, its sends and frames in,
+ *      the emitter's appends, the log's writes and compactions, the leader's frames and applies)
+ *      started or was under way in it: each step says so itself as it starts (probeTurns mark,
+ *      begin and end), never a profile. A turn with no step is not judged by 3 but is reported:
+ *      each run's count of them, the longest with its wall time and the kernel's schedstat for it,
+ *      and each one past 50 ms. Verdict 2 counts every turn, a step in it or not, so a runtime made
+ *      steadily slower by this work still fails it.
  * Not one run's single turn against 25 ms: at a load of 100 to 190 on this host, one turn's CPU came
  * to 35.3 ms with none of the send's steps in it and the heap unchanged (2026-12-16,
  * restart/c129-alt-1.log), and the same work read the same bytes in 44 ms once and 14 to 19 the
  * other five times on another guard. Each report says how many turns were past 25 ms of how many.
+ * Turns with no step: 47.8 ms of thread CPU in 75.7 ms wall, the kernel counting 47.9 on a CPU, no
+ * JS frame in a 100 us profile and the heap unchanged; and 64.4 ms once (2026-12-16,
+ * restart/c154-diag-summary.txt, c148-final.log): what the runtime does, not this code's work.
  *
  * The leader runs its WAL checkpoints off the loop, as the server does (sqlite-wal-checkpoint.ts).
  * Linux only, as the other real-size guards.
@@ -39,6 +50,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import { PerformanceObserver } from 'node:perf_hooks'
@@ -129,8 +141,26 @@ async function sayDiag(label: string, m: Probed): Promise<void> {
   if (DIAG) console.info(`[turn diag] ${label}: ${await m.diag.report(LOOP_SQLITE_BUDGET_MS)}`)
 }
 
-function probeTurns(state: () => string = () => '', beforeTick: () => void = () => {}): { note(event: string, ms?: number): void; stop(): Probed } {
+/** This thread's [ns on a CPU, ns waiting to run, slices] (Linux /proc/thread-self/schedstat), or null. */
+function schedstat(): [number, number, number] | null {
+  try {
+    const [a, b, c] = readFileSync('/proc/thread-self/schedstat', 'utf8').trim().split(/\s+/).map(Number)
+    return [a!, b!, c!]
+  } catch { return null }
+}
+
+/** A probe's handle: `note` an event of a step (it marks the turn too), `mark` a step's start in this turn, `begin`/`end` a step that spans turns. */
+interface Probe { note(event: string, ms?: number): void; mark(): void; begin(): void; end(): void; stop(): Probed }
+
+function probeTurns(state: () => string = () => '', beforeTick: () => void = () => {}): Probe {
   const diag = turnDiag(DIAG)
+  // A turn the code under test ran in: a step started in it (mark, note), or one was under way (begin..end).
+  let stepped = false
+  let active = 0
+  let steppedMs = 0
+  const idle: IdleTurns = { count: 0, cpuMs: 0, longest: '', over: [] }
+  let sched = schedstat()
+  let wallAt = performance.now()
   let lastHeap = heapNow()
   let last = threadCpuMs()!
   let turnMs = 0
@@ -157,48 +187,81 @@ function probeTurns(state: () => string = () => '', beforeTick: () => void = () 
     if (d > LOOP_SQLITE_BUDGET_MS) over.push(what)
     if (d > turnMs) longest = what
     diag.tick(d, `${mb(lastHeap)} -> ${mb(heap)} MB`)
+    const wall = performance.now() - wallAt
+    const sched1 = schedstat()
+    if (stepped) steppedMs = Math.max(steppedMs, d)
+    else {
+      const kernel = sched && sched1 ? `${((sched1[0] - sched[0]) / 1e6).toFixed(1)} ms on a CPU, ${((sched1[1] - sched[1]) / 1e6).toFixed(1)} ms waiting to run, ${sched1[2] - sched[2]} slices` : 'no schedstat'
+      const line = `${d.toFixed(1)} ms CPU in ${wall.toFixed(1)} ms wall, ${kernel}, heap ${mb(lastHeap)} -> ${mb(heap)} MB`
+      idle.count++
+      if (d > idle.cpuMs) { idle.cpuMs = d; idle.longest = line }
+      if (d > CALL_CPU_FLOOR_MS) idle.over.push(line)
+    }
+    stepped = active > 0
     turnMs = Math.max(turnMs, d)
     lastHeap = heap
     events = []
     notedMs = null
     gcs = []
     turns++
+    sched = schedstat()
+    wallAt = performance.now()
     last = threadCpuMs()!
   }
   const probe = setInterval(tick, 1)
   return {
     note: (event, ms) => {
+      stepped = true
       events.push(event)
       if (ms !== undefined) notedMs = (notedMs ?? 0) + ms
     },
-    stop: () => { tick(); clearInterval(probe); gcObserver?.disconnect(); return { turnMs, turns, over, longest, load: os.loadavg()[0]!, diag } },
+    mark: () => { stepped = true },
+    begin: () => { active++; stepped = true },
+    end: () => { active--; stepped = true },
+    stop: () => { tick(); clearInterval(probe); gcObserver?.disconnect(); return { turnMs, steppedMs, idle, turns, over, longest, load: os.loadavg()[0]!, diag } },
   }
 }
 
-interface Probed { turnMs: number; turns: number; over: string[]; longest: string; load: number; diag: TurnDiag }
+/** The turns with no step in them: how many, the longest (its CPU and its line), and each past CALL_CPU_FLOOR_MS. */
+interface IdleTurns { count: number; cpuMs: number; longest: string; over: string[] }
+/** `turnMs`: the longest turn of all (verdict 2); `steppedMs`: the longest a step was in (verdict 3). */
+interface Probed { turnMs: number; steppedMs: number; idle: IdleTurns; turns: number; over: string[]; longest: string; load: number; diag: TurnDiag }
 
 /** One run's line: its longest turn and what was in it, the turns past the budget of all, the load. */
 function runLine(name: string, m: Probed, wallMs: number, extra = ''): string {
-  return `${name}: ${m.turnMs.toFixed(1)} ms longest of ${m.turns} turns${extra}, ${(wallMs / 1000).toFixed(2)} s whole, ${m.over.length} of ${m.turns} turns past ${LOOP_SQLITE_BUDGET_MS} ms, load ${m.load.toFixed(0)}${m.over.length ? ` (over: ${m.over.join(' | ')})` : ` (longest: ${m.longest})`}`
+  const idle = `${m.idle.count} turns with no step, the longest ${m.idle.longest || 'none'}${m.idle.over.length ? `, past ${CALL_CPU_FLOOR_MS} ms: ${m.idle.over.join(' | ')}` : ''}`
+  return `${name}: ${m.turnMs.toFixed(1)} ms longest of ${m.turns} turns (${m.steppedMs.toFixed(1)} ms the longest with a step)${extra}, ${(wallMs / 1000).toFixed(2)} s whole, ${m.over.length} of ${m.turns} turns past ${LOOP_SQLITE_BUDGET_MS} ms, load ${m.load.toFixed(0)}; ${idle}${m.over.length ? ` (over: ${m.over.join(' | ')})` : ` (longest: ${m.longest})`}`
+}
+
+/** A judged run, for verdicts 2 and 3: its longest turn, and its longest turn with a step in it. */
+type RunTurns = Pick<Probed, 'turnMs' | 'steppedMs'>
+
+/** Verdicts 2 and 3 for one scenario's runs: each one failed, its number first ('2. ...', '3. ...'). */
+function timeVerdicts(runs: readonly RunTurns[]): string[] {
+  const all = runs.map((r) => r.turnMs)
+  const sorted = [...all].sort((a, b) => a - b)
+  const mid = sorted.length >> 1
+  const median = sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
+  const stepped = Math.max(...runs.map((r) => r.steppedMs))
+  const failed: string[] = []
+  if (!(median <= LOOP_SQLITE_BUDGET_MS)) failed.push(`2. the median of ${all.length} runs' longest turns (${all.map((t) => t.toFixed(1)).join(', ')} ms) past ${LOOP_SQLITE_BUDGET_MS} ms`)
+  if (!(stepped <= CALL_CPU_FLOOR_MS)) failed.push(`3. a turn with a step in it past ${CALL_CPU_FLOOR_MS} ms (${runs.map((r) => r.steppedMs.toFixed(1)).join(', ')} ms the longest a run)`)
+  return failed
 }
 
 /**
  * The three verdicts of a case (the header), each judged and named apart: 1, its work within bounds;
- * 2, the median of its judged runs' longest turns at most the budget; 3, no turn of them past
- * CALL_CPU_FLOOR_MS.
+ * 2, the median of its judged runs' longest turns at most the budget; 3, no turn with a step in it
+ * past CALL_CPU_FLOOR_MS.
  */
-function judge(report: string, longest: number[], problems: string[]): void {
+function judge(report: string, runs: readonly RunTurns[], problems: string[]): void {
   expect.soft(problems, `1. work past its bounds: ${report}`).toEqual([])
-  judgeTime(report, longest)
+  judgeTime(report, runs)
 }
 
 /** Verdicts 2 and 3 of judge() for one scenario's runs. */
-function judgeTime(report: string, longest: number[]): void {
-  const sorted = [...longest].sort((a, b) => a - b)
-  const mid = sorted.length >> 1
-  const median = sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
-  expect.soft(median, `2. the median of ${longest.length} runs' longest turns (${longest.map((t) => t.toFixed(1)).join(', ')} ms) past ${LOOP_SQLITE_BUDGET_MS} ms: ${report}`).toBeLessThanOrEqual(LOOP_SQLITE_BUDGET_MS)
-  expect.soft(sorted.at(-1)!, `3. a turn past ${CALL_CPU_FLOOR_MS} ms: ${report}`).toBeLessThanOrEqual(CALL_CPU_FLOOR_MS)
+function judgeTime(report: string, runs: readonly RunTurns[]): void {
+  for (const f of timeVerdicts(runs)) expect.soft(f, `${f}: ${report}`).toBe('')
 }
 
 /**
@@ -323,7 +386,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
     const { HostChannel, isChannelFrame, ROWS_PART_BYTES, ROWS_PART_ROWS } = await import('../../../src/core/session-channel/channel.js')
     const { WebSocket } = await import('#ws')
     const reports: string[] = []
-    const turns: number[] = []
+    const turns: RunTurns[] = []
     const problems: string[] = []
     expect([ROWS_PART_BYTES, ROWS_PART_ROWS].every((n) => n > 0)).toBe(true)
     for (let run = 0; run < 3; run++) {
@@ -348,6 +411,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       let made: string[] = []
       const rowFrames: Array<{ text: string; madeBefore: string[]; turned: boolean }> = []
       const sent = (what: string, text: string): void => {
+        probe.mark()
         noteJson()
         const rows = /^\{"ch":"sf","op":"rows(-part)?"/.test(text)
         if (rows) { rowFrames.push({ text, madeBefore: made, turned: rowFrames.length === 0 || marker.turned() }); made = [] }
@@ -360,6 +424,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       }
       const stringify = JSON.stringify
       const jsonSpy = vi.spyOn(JSON, 'stringify').mockImplementation(function (this: JSON, ...args: Parameters<typeof JSON.stringify>) {
+        probe.mark()
         const at = threadCpuMs()!
         const out = stringify.apply(this, args)
         json.n++
@@ -371,6 +436,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
         send: (f) => sent((f as { op: string }).op, JSON.stringify(f)), sendText: (t: string) => sent('part', t), buffered: () => ws.bufferedAmount, close: () => ws.close(), role: 'leader',
       } as never)
       ws.on('message', (raw) => {
+        probe.mark()
         noteJson()
         const before = noted
         const at = threadCpuMs()!
@@ -411,7 +477,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
         const madeBytes = f.madeBefore.reduce((n, t) => n + utf8(t), 0)
         if (madeBytes > ROWS_PART_BYTES + largestRow + 64 * 1024) problems.push(`run ${run} frame ${k}: ${madeBytes} bytes of JSON made since the frame before, past ${ROWS_PART_BYTES + largestRow + 64 * 1024}`)
       }
-      turns.push(m.turnMs)
+      turns.push(m)
       reports.push(runLine(`run ${run}`, m, wallMs, `, work: ${rowFrames.length} frames of rows, at most ${most.rows} rows and ${most.partBytes} bytes of rows a part of more than one, at most ${most.made} bytes of JSON made between two, ${most.unturned} sent with no turn before`))
     }
     const report = `[rows send, host] ${own.length} rows: ${reports.join('; ')}${problems.length ? `; work past its bounds: ${problems.slice(0, 5).join(' | ')}` : ''}`
@@ -429,7 +495,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
     const { startLoopBudget } = await import('../../../src/core/session-channel/start-budget.js')
     const { WebSocket } = await import('#ws')
     const reports: string[] = []
-    const turns: number[] = []
+    const turns: RunTurns[] = []
     const problems: string[] = []
     expect([REPLAY_BATCH, REPLAY_FRAME_BYTES, FACT_WRITE_BYTES].every((n) => n > 0)).toBe(true)
     for (let run = 0; run < 3; run++) {
@@ -462,6 +528,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
         return fh
       }) as typeof fsp.open)
       const sent = (what: string, text: string): void => {
+        probe?.mark()
         if (text.startsWith('{"ch":"sf","op":"facts"')) factsFrames.push({ text, inLive })
         const at = threadCpuMs()!
         ws.send(text)
@@ -477,6 +544,12 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       const writeBuffered = logged.writeBuffered.bind(log)
       let writing = ''
       logged.writeBuffered = async () => {
+        // A step under way until its last piece is written: each turn of it is one the code ran in.
+        const p = probe
+        p?.begin()
+        try { await writeOne() } finally { p?.end() }
+      }
+      const writeOne = async () => {
         const at = threadCpuMs()!
         const kb = (logged.buffered.reduce((n, b) => n + b.line.length, 0) / 1024) | 0
         writing = ` (a log write of ${kb}K under way)`
@@ -490,11 +563,14 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       compacting.compactNow = async () => {
         const was = writing
         writing = `${was} (a compaction under way)`
-        try { await compactNow() } finally { writing = was }
+        const p = probe
+        p?.begin()
+        try { await compactNow() } finally { writing = was; p?.end() }
       }
       const sending = channel as unknown as { live(recs: unknown[]): void }
       const live = sending.live.bind(channel)
       sending.live = (recs) => {
+        probe?.mark()
         const at = threadCpuMs()!
         inLive = true
         try { live(recs) } finally { inLive = false }
@@ -508,6 +584,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       let appended = 0
       let appendMs = 0
       for (const row of own) {
+        probe.mark()
         if (startLoopBudget.over()) {
           probe.note(`appends(${appended}) ${appendMs.toFixed(1)}`)
           appended = 0
@@ -555,7 +632,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
         most.write = Math.max(most.write, n)
         if (n > FACT_WRITE_BYTES + line) problems.push(`run ${run} write ${k}: ${n} ${w.chars !== undefined ? 'characters' : 'bytes'}, past ${FACT_WRITE_BYTES + line}`)
       }
-      turns.push(m.turnMs)
+      turns.push(m)
       reports.push(runLine(`run ${run}`, m, wallMs, `, work: ${factsFrames.length} facts frames, ${most.inLive} inside a live send, at most ${most.recs} records and ${most.frameBytes} bytes of records a frame of more than one; ${writes.length} writes of the log, at most ${most.write} a piece, at most ${atOnce} under way at once`))
     }
     const report = `[rows live, host] ${own.length} rows whole: ${reports.join('; ')}${problems.length ? `; work past its bounds: ${problems.slice(0, 5).join(' | ')}` : ''}`
@@ -586,7 +663,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
     await locker.line('ready')
     const { ROWS_PART_ROWS } = await import('../../../src/core/session-channel/channel.js')
     const { FACTS_APPLY_MAX_RECS } = await import('../../../src/core/session-channel/leader-apply.js')
-    const results: Array<{ name: string; turnMs: number; report: string; judged: boolean; scenario: string }> = []
+    const results: Array<{ name: string; turnMs: number; steppedMs: number; report: string; judged: boolean; scenario: string }> = []
     const problems: string[] = []
     expect([ROWS_PART_ROWS, FACTS_APPLY_MAX_RECS].every((n) => n > 0)).toBe(true)
 
@@ -628,7 +705,9 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
           const kb = (b.rows.reduce((n, r) => n + (bytesOf.get(r.sid) ?? 0), 0) / 1024) | 0
           sql.take()
           const at = threadCpuMs()!
-          const r = await applyHostChannelBatch(b)
+          probe.begin()
+          let r: Awaited<ReturnType<typeof applyHostChannelBatch>>
+          try { r = await applyHostChannelBatch(b) } finally { probe.end() }
           probe.note(`${kind}(${b.rows.length} rows ${kb}K, took ${(r as { taken?: number }).taken ?? b.rows.length}) ${(threadCpuMs()! - at).toFixed(1)} [${sql.take()}]`)
           return r
         },
@@ -642,7 +721,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
         // Before and after the door's own handler: its unmask is done, its parse and the channel's
         // take of the frame are what runs between the two.
         let at = 0
-        ws.on('message', () => { at = threadCpuMs()! })
+        ws.on('message', () => { probe.mark(); at = threadCpuMs()! })
         linkDoorSocket(ws, { hostKey: REPLICA_HOST, name: 'host-rows-parts' }, {
           walnutId: async () => WALNUT, standing: () => null, adopt: (k, s) => side.adopt(k, s), log: () => {},
         })
@@ -663,7 +742,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       expect(caught, name).toBe(true)
       expect(loadChannelCursor(REPLICA_HOST)?.logId, name).not.toBe('old-log')
       const report = runLine(name, m, wallMs, `, ${partBatches} part batches, work: at most ${most.part} rows a part's batch, ${most.end} rows in the batch settling the rows, ${most.facts} records a facts batch`)
-      results.push({ name, turnMs: m.turnMs, report, judged, scenario })
+      results.push({ name, turnMs: m.turnMs, steppedMs: m.steppedMs, report, judged, scenario })
     }
 
     try {
@@ -698,7 +777,42 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
     expect.soft(problems, `1. work past its bounds: ${report}`).toEqual([])
     // Each judged scenario by itself: the store already holding the rows, and the rows whole in the log too.
     for (const scenario of new Set(results.filter((r) => r.judged).map((r) => r.scenario))) {
-      judgeTime(`${scenario}: ${report}`, results.filter((r) => r.judged && r.scenario === scenario).map((r) => r.turnMs))
+      judgeTime(`${scenario}: ${report}`, results.filter((r) => r.judged && r.scenario === scenario))
     }
+  })
+})
+
+describe('verdict 3 judges the turns a step ran in, and reports the others', () => {
+  /** This thread's CPU spent here, `ms` of it, in one turn. */
+  const spin = (ms: number): void => { const at = threadCpuMs()!; while (threadCpuMs()! - at < ms) { /* the turn's CPU */ } }
+  const turnsPass = () => new Promise((r) => setTimeout(r, 20))
+
+  it.runIf(threadCpuIsPrecise)('a named step dragged to 60 ms fails verdict 3; a 60 ms turn with no step does not, and is listed', async () => {
+    const stepped = probeTurns()
+    await turnsPass()
+    stepped.begin()
+    spin(60)
+    stepped.end()
+    await turnsPass()
+    const a = stepped.stop()
+    await sayDiag('self-check, a step', a)
+    expect(a.steppedMs).toBeGreaterThanOrEqual(60)
+    expect(timeVerdicts([a, a, a]).some((f) => f.startsWith('3. '))).toBe(true)
+
+    const idle = probeTurns()
+    await turnsPass()
+    spin(60)
+    await turnsPass()
+    const b = idle.stop()
+    await sayDiag('self-check, no step', b)
+    expect(b.turnMs).toBeGreaterThanOrEqual(60)
+    expect(b.steppedMs).toBe(0)
+    expect(timeVerdicts([b, b, b]).some((f) => f.startsWith('3. '))).toBe(false)
+    // Verdict 2 still counts it: every turn, a step in it or not.
+    expect(timeVerdicts([b, b, b]).some((f) => f.startsWith('2. '))).toBe(true)
+    const line = runLine('no step', b, 0)
+    expect(b.idle.over).toHaveLength(1)
+    expect(line).toContain(`past ${CALL_CPU_FLOOR_MS} ms: ${b.idle.over[0]}`)
+    expect(b.idle.over[0]).toMatch(/^6\d\.\d ms CPU in [0-9.]+ ms wall, ([0-9.]+ ms on a CPU, [0-9.]+ ms waiting to run, \d+ slices|no schedstat)/)
   })
 })
