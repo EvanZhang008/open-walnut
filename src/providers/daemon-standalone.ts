@@ -364,8 +364,11 @@ const goodRolesOf = createServiceRolesReader(childUse.execFile, { env: daemonEnv
  * launcher's state file, not the hello it had. Started with the daemon (startDaemon), stopped with it.
  */
 let launcherFactsWatch: ReturnType<typeof watchLauncherFacts> | null = null
-function tellLauncherFacts(launcher: LauncherFacts): void {
-  for (const client of wsClients) if (isServerClient(client)) sendEvent(client, 'launcher-facts', { launcher })
+function tellLauncherFacts(launcher: LauncherFacts | null): void {
+  for (const client of wsClients) {
+    // One socket that fails takes the change from no other.
+    try { if (isServerClient(client)) sendEvent(client, 'launcher-facts', { launcher }) } catch { /* its next hello says it */ }
+  }
 }
 /** The launcher's facts for hello: this program's own beat, or the host service's (options.launcherFacts), with its good version's roles. */
 const launcherFactsNow = () => withGoodRoles(launcherBeat?.facts() ?? options.launcherFacts?.() ?? null, goodRolesOf)
@@ -7455,8 +7458,6 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
     // The handover and the adoption below can take long on a big registry: no stall until it serves.
     launcherBeat?.busy(600)
   }
-  // Before any hello: a launcher's facts (this program's beat, or the host service's that runs this runtime) change while it runs.
-  launcherFactsWatch ??= watchLauncherFacts({ read: launcherFactsNow, send: tellLauncherFacts, setInterval, clearInterval })
   // A test server's daemon never runs as, or in the place of, the production one.
   if (ISOLATED_FOR && (IS_PROD_DAEMON_DIR || SERVICE_MODE)) {
     throw new Error('isolated Walnut server: refusing to start it in the production runtime dir or as a service (WALNUT_DAEMON_ISOLATED_FOR names a test server)')
@@ -7561,6 +7562,11 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
       if (SERVICE_MODE) throw new Error('An older Walnut server is running; service handover is required')
       return { kind: 'existing', port: legacyPort }
     }
+  }
+  // This runtime serves the dir now, and no hello went out yet: a launcher's facts (this program's beat, or the
+  // host service's that runs this runtime) change while it runs, and each change goes to its servers.
+  if ((launcherBeat || options.launcherFacts) && !launcherFactsWatch) {
+    launcherFactsWatch = watchLauncherFacts({ read: launcherFactsNow, send: tellLauncherFacts, setInterval, clearInterval })
   }
   if (SERVICE_MODE) {
     await consumeDaemonServiceHandover({ stateDir: DAEMON_STATE_DIR!, uid: os.userInfo().uid, platform: process.platform as 'linux' | 'darwin', childProcess: childUse })

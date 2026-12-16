@@ -27,5 +27,16 @@ describe('launcher-facts after hello', () => {
     expect(fleetLauncher(conn.launcher)?.goodRoles).toEqual(['replica', 'leader'])
     frame(conn, { ev: 'launcher-facts', launcher: { phase: 'nonsense' } })
     expect(conn.launcher?.goodRoles).toEqual(['replica', 'leader'])
+    frame(conn, { ev: 'launcher-facts' })
+    expect(conn.launcher?.goodRoles).toEqual(['replica', 'leader'])
+  })
+
+  it('null: the host has no launcher state any more, and host_get shows none', () => {
+    const conn = new DaemonConnection('devbox', null)
+    frame(conn, { ev: 'launcher-facts', launcher: { current: '/v/cur/walnut', good: '/v/cur/walnut', phase: 'committed', since: 1 } })
+    expect(conn.launcher?.phase).toBe('committed')
+    frame(conn, { ev: 'launcher-facts', launcher: null })
+    expect(conn.launcher).toBeNull()
+    expect(fleetLauncher(conn.launcher)).toBeNull()
   })
 })

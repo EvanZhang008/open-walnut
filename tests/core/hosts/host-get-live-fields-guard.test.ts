@@ -46,7 +46,9 @@ function vitalsConnMembers(): string[] {
   const start = src.indexOf('export interface VitalsConn {')
   expect(start, 'fleet.ts declares VitalsConn').toBeGreaterThan(-1)
   const body = src.slice(start, src.indexOf('\n}\n', start))
-  const names = [...body.matchAll(/^\s+(?:readonly\s+)?([A-Za-z_]\w*)\??\s*[:(]/gm)].map((m) => m[1]!)
+  // A member starts its line at the interface's indent, or follows another one's `; readonly` on the same line
+  // (a field type's own members, like servesAs's serviceHome, are not the link's).
+  const names = [...body.matchAll(/(?:^ {2}|; (?=readonly ))(?:readonly\s+)?([A-Za-z_]\w*)\??\s*[:(]/gm)].map((m) => m[1]!)
   return [...new Set(names)]
 }
 
@@ -72,7 +74,7 @@ describe('host_get reads every host fact live', () => {
 
   for (const [member, k] of Object.entries(MEMBERS)) {
     if (k.kind !== 'pushed') continue
-    it(`${member}: the daemon sends ${k.event} on each change, and the connection takes it in place`, () => {
+    it(`${member}: the daemon sends ${k.event} from a watch of what hello says, and the connection takes it in place`, () => {
       const daemon = read('src/providers/daemon-standalone.ts')
       const conn = read('src/providers/daemon-connection.ts')
       expect(daemon).toContain(`sendEvent(client, '${k.event}'`)
@@ -80,15 +82,24 @@ describe('host_get reads every host fact live', () => {
     })
   }
 
-  it('launcher: the watch reads what hello says, and starts before any hello', () => {
+  it('launcher: the watch reads what hello says, sends what it reads, and starts before any socket is served', () => {
     const daemon = read('src/providers/daemon-standalone.ts')
     expect(daemon).toMatch(/launcher: launcherFactsNow\(\)/)
     expect(daemon).toMatch(/watchLauncherFacts\(\{ read: launcherFactsNow, send: tellLauncherFacts/)
-    // Started in startDaemon before the runtime listens, so no hello goes out before the watch has its first read.
+    // Once the runtime holds its dir (after the existing-owner returns), before the handover and the adoption
+    // that come before its port listens or its door opens.
     const start = daemon.indexOf('async function startDaemon(')
-    const watch = daemon.indexOf('launcherFactsWatch ??= watchLauncherFacts', start)
-    const listen = daemon.indexOf('listeningPort', start)
-    expect(watch).toBeGreaterThan(start)
-    expect(watch).toBeLessThan(listen)
+    const watch = daemon.indexOf('launcherFactsWatch = watchLauncherFacts', start)
+    expect(watch).toBeGreaterThan(daemon.lastIndexOf("return { kind: 'existing'", daemon.indexOf('consumeDaemonServiceHandover({', start)))
+    expect(watch).toBeLessThan(daemon.indexOf('consumeDaemonServiceHandover({', start))
+    // Stopped with what an exit gives back.
+    const release = daemon.slice(daemon.indexOf('function releaseWhatAnExitWould()'), daemon.indexOf('clearRuntimeTimers()', daemon.indexOf('function releaseWhatAnExitWould()')))
+    expect(release).toContain('launcherFactsWatch?.stop()')
+  })
+
+  it('launcher: hello and the later event take the facts through one method', () => {
+    const conn = read('src/providers/daemon-connection.ts')
+    expect(conn.match(/this\._launcher = /g)).toHaveLength(1)
+    expect(conn).toContain('this.takeLauncher(launcherFactsFrom(res.launcher))')
   })
 })

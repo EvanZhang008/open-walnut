@@ -2084,6 +2084,12 @@ export class DaemonConnection {
   get helloFileBuild(): string | null { return this._helloFileBuild }
   get serviceExecutable(): string | null { return this._serviceExecutable }
   get launcher(): LauncherFacts | null { return this._launcher }
+  /** The host's launcher facts, from hello or a later `launcher-facts`: one path, so the two never part. */
+  private takeLauncher(facts: LauncherFacts | null): void {
+    this._launcher = facts
+    if (facts?.rollback) void noteLauncherRollback(this.hostKey, facts)
+    void this.noteRoleFallback()
+  }
   get serviceRoles(): ServiceRole[] { return this._serviceRoles }
   /** The hello's `serves` (a host's one Walnut service, or the daemon) and whose service it is. */
   get servesAs(): { serves: ServesAs; serviceHome: string | null } { return servesAsHere(this._servesAs, WALNUT_HOME, this._homeHere) }
@@ -8057,14 +8063,12 @@ export class DaemonConnection {
       this._daemonStartup = typeof startup === 'string' && ['boot', 'login', 'on-demand', 'service'].includes(startup) ? startup : 'on-demand'
       const exe = res.serviceExecutable
       this._serviceExecutable = typeof exe === 'string' && exe.startsWith('/') && exe.length < 1024 && !/[\u0000-\u001f]/.test(exe) ? exe : null
-      this._launcher = launcherFactsFrom(res.launcher)
       this._platform = platformOf(res.platform) ?? this._platform
       this._serviceRoles = serviceRolesFrom(res.serviceRoles)
-      if (this._launcher?.rollback) void noteLauncherRollback(this.hostKey, this._launcher)
       this._helloServiceSet = helloServiceSet(res)
       // Said again by this connection's leader.configure.
       this._homeHere = null
-      void this.noteRoleFallback()
+      this.takeLauncher(launcherFactsFrom(res.launcher))
       const missing = REQUIRED_DAEMON_CAPABILITIES.filter(c => !caps.includes(c))
       if (missing.length > 0) {
         // A daemon this server cannot serve at all is updated past the update gap (daemon-update-gap.ts):
@@ -10024,12 +10028,10 @@ export class DaemonConnection {
       // The launcher's facts again after hello (a commit, a probation's end, a put-back, the good version's
       // roles: daemon-standalone.ts launcherFactsWatch): host_get follows the host's state file, no reconnect needed.
       if (event.ev === 'launcher-facts') {
-        const facts = launcherFactsFrom((event as unknown as { launcher?: unknown }).launcher)
-        if (facts) {
-          this._launcher = facts
-          if (facts.rollback) void noteLauncherRollback(this.hostKey, facts)
-          void this.noteRoleFallback()
-        }
+        const said = (event as unknown as { launcher?: unknown }).launcher
+        // null: the host has no launcher state any more. Anything else that does not hold together changes nothing.
+        const facts = said === null ? null : launcherFactsFrom(said)
+        if (facts || said === null) this.takeLauncher(facts)
         return
       }
       // STT relay (cloud voice input): the daemon forwards phone audio from

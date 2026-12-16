@@ -1,7 +1,7 @@
 /**
  * The launcher's facts follow the host after hello (2026-12-16: host_get said probation with the old
  * good build 30 minutes after both hosts' launchers committed the new one, until the link happened to
- * reconnect). watchLauncherFacts sends each change once, never an unchanged read, and nothing for
+ * reconnect). watchLauncherFacts sends each change once, never an unchanged read, and null for
  * facts that went away. No timer runs: the clock is a stand-in and check() is called by hand.
  */
 import { describe, expect, it } from 'vitest'
@@ -12,7 +12,7 @@ const committed: LauncherFacts = { ...probation, good: '/v/new/walnut', goodBuil
 
 function rig(first: LauncherFacts | null) {
   let now: LauncherFacts | null = first
-  const sent: LauncherFacts[] = []
+  const sent: Array<LauncherFacts | null> = []
   let tick: (() => void) | null = null
   let cleared = false
   const watch = watchLauncherFacts({
@@ -48,12 +48,12 @@ describe('watchLauncherFacts', () => {
     expect(r.sent).toEqual(steps)
   })
 
-  it('facts that went away send nothing; their return is sent', () => {
+  it('facts that went away are sent as null, once; their return is sent', () => {
     const r = rig(probation)
-    r.set(null); r.tick()
-    expect(r.sent).toEqual([])
+    r.set(null); r.tick(); r.tick()
+    expect(r.sent).toEqual([null])
     r.set(probation); r.tick()
-    expect(r.sent).toEqual([probation])
+    expect(r.sent).toEqual([null, probation])
   })
 
   it('no facts at the start (the beat reads them after the first hello): their first read is sent', () => {
@@ -64,7 +64,7 @@ describe('watchLauncherFacts', () => {
 
   it('a send that throws does not stop the watch; stop clears the clock', () => {
     let now: LauncherFacts = probation
-    const sent: LauncherFacts[] = []
+    const sent: Array<LauncherFacts | null> = []
     let throwing = true
     const w = watchLauncherFacts({ read: () => now, send: (f) => { if (throwing) throw new Error('socket closed'); sent.push(f) }, setInterval: () => 1, clearInterval: () => {} })
     now = committed; w.check()

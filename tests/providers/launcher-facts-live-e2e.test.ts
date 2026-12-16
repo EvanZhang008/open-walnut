@@ -44,7 +44,9 @@ function writeState(s: { current: string; good: string; phase: string; since: nu
 beforeAll(async () => {
   if (!testBun()) return
   fs.mkdirSync(home, { recursive: true })
-  fs.mkdirSync(launcherDir, { recursive: true })
+  // The service's state dir is private (daemon-service-handover.ts refuses another).
+  fs.mkdirSync(launcherDir, { recursive: true, mode: 0o700 })
+  fs.chmodSync(stateDir, 0o700)
   const since = Math.floor(Date.now() / 1000)
   writeState({ current: NEW, good: OLD, phase: 'probation', since, build: 'walnut-daemon-newbuild0001', goodBuild: 'walnut-daemon-oldbuild0001' })
   twin = await startDaemonTwin({ home, mockCli: FAKE, action: '--service', env: { WALNUT_DAEMON_STATE_DIR: stateDir, WALNUT_LAUNCHER_DIR: launcherDir } })

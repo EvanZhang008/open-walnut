@@ -313,17 +313,19 @@ export function launcherFactsFrom(value: unknown): LauncherFacts | null {
  * server keeps what its hello said (DaemonConnection.launcher, host_get's daemon.launcher), so each
  * change is sent to it (`send`, the `launcher-facts` event) instead of waiting for its next reconnect
  * (2026-12-16: host_get said probation and the old good build 30 minutes after both hosts committed).
- * `check()` compares now; the clock compares every `everyMs`. Facts that went away send nothing.
+ * `check()` compares now; the clock compares every `everyMs`. Facts that went away are sent as null.
+ * The first read is usually null (the beat reads its files after the start), so a server linked in the
+ * first seconds may hear the facts its hello had once more: a repeat, never a miss.
  */
 export function watchLauncherFacts(opts: {
   read: () => LauncherFacts | null
-  send: (facts: LauncherFacts) => void
+  /** null: the facts went away (no launcher state any more); the server drops what it had. */
+  send: (facts: LauncherFacts | null) => void
   everyMs?: number
   setInterval?: (fn: () => void, ms: number) => unknown
   clearInterval?: (timer: never) => void
 }): { check(): void; stop(): void } {
   const key = (facts: LauncherFacts | null) => JSON.stringify(facts)
-  // What the hellos already said: only a change after them is sent.
   let told = key(opts.read())
   const check = (): void => {
     let now: LauncherFacts | null
@@ -331,7 +333,7 @@ export function watchLauncherFacts(opts: {
     const k = key(now)
     if (k === told) return
     told = k
-    if (now) try { opts.send(now) } catch { /* a closed socket: the next hello says it */ }
+    try { opts.send(now) } catch { /* a closed socket: the next hello says it */ }
   }
   const every = opts.setInterval ?? setInterval
   const timer = every(check, opts.everyMs ?? LAUNCHER_FACTS_WATCH_MS) as { unref?: () => void } | undefined
