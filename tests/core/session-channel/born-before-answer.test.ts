@@ -49,7 +49,7 @@ const bornRow = (sid: string, o: { taskId?: string; hand?: string } = {}) => app
 
 /** The hold's bound passes (HELD_REFUSAL_MS), then the raise it starts finishes. */
 async function pastTheHold(): Promise<void> {
-  _endHeldRefusalsForTesting()
+  await _endHeldRefusalsForTesting()
   await settle()
 }
 
@@ -77,6 +77,14 @@ describe('a born row that comes before its start\'s answer', () => {
     expect(raised).toEqual([])
     expect(await settleAnswer(HOST, 'acp-lane-1', hand, { taskId: '' })).toEqual({ ok: true, row: false })
     startAnswerNamed(HOST, 'acp-lane-1')
+    await pastTheHold()
+    expect(raised).toEqual([])
+  })
+
+  it('a cancel that missed (the answer came under another key) is no item: the session is the host\'s by its hand at the bound', async () => {
+    const hand = await handStart(HOST, null, { taskId: '' })
+    await bornRow('acp-lane-4')
+    expect(await settleAnswer(HOST, 'acp-lane-4', hand, { taskId: '' })).toEqual({ ok: true, row: false })
     await pastTheHold()
     expect(raised).toEqual([])
   })

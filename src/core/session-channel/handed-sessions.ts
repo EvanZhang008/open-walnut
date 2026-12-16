@@ -144,6 +144,15 @@ export function startInFlightFor(handle: DatabaseType, hostId: string, taskId: s
     .some((h) => hostOwns(h.host_id, hostId))
 }
 
+/** Is `sid` this host's now: its row here is `hostId`'s, or a hand of `hostId` names it (a start's answer did)? null: no store to ask. */
+export async function hostsSessionNow(hostId: string, sid: string): Promise<boolean | null> {
+  return inStore((handle) => {
+    const row = sessionJudgeInStore(sid, handle)
+    if (row) return row.judgedByHost && hostOwns(row.host, hostId)
+    return handedTo(handle, hostId, sid)
+  })
+}
+
 /** Inside the apply transaction: does a hand of `hostId` name `sid` (its row is expected, worth a resync)? */
 export function handedTo(handle: DatabaseType, hostId: string, sid: string, now = Date.now()): boolean {
   return hostOwns(handOf(handle, sid, now)?.host_id, hostId)

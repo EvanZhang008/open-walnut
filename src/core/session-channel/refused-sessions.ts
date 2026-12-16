@@ -67,11 +67,25 @@ export function holdRefusedSessions(hostKey: string, sids: readonly string[]): v
     const key = `${hostKey}\n${sid}`
     const timer = setTimeout(() => {
       held.delete(key)
-      noteRefusedSessions(hostKey, [sid], 'row')
+      void heldBoundPassed(hostKey, sid)
     }, HELD_REFUSAL_MS)
     timer.unref?.()
     held.set(key, timer)
   }
+}
+
+/**
+ * The hold ran out with no cancel: counted, unless the session is this host's by now (an answer
+ * that named it under another of the machine's names, its row let in since): never a false item.
+ */
+async function heldBoundPassed(hostKey: string, sid: string): Promise<void> {
+  const { hostsSessionNow } = await import('./handed-sessions.js')
+  const its = await hostsSessionNow(hostKey, sid).catch(() => null)
+  if (its === true) {
+    log.session.info('host channel: the born row refused before its start\'s answer is the host\'s by now; not counted', { hostId: hostKey, sessionId: sid })
+    return
+  }
+  noteRefusedSessions(hostKey, [sid], 'row')
 }
 
 /** A start's answer from `hostKey` named `sid` as its own (handed-sessions.ts settleAnswer): a row of it held above was that start's. */
@@ -85,12 +99,12 @@ export function startAnswerNamed(hostKey: string, sid: string): void {
 }
 
 /** Tests only: the hold's bound passes now for every refusal still held. */
-export function _endHeldRefusalsForTesting(): void {
+export async function _endHeldRefusalsForTesting(): Promise<void> {
   for (const [key, timer] of [...held]) {
     clearTimeout(timer)
     held.delete(key)
     const [hostKey, sid] = key.split('\n') as [string, string]
-    noteRefusedSessions(hostKey, [sid], 'row')
+    await heldBoundPassed(hostKey, sid)
   }
 }
 
