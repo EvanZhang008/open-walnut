@@ -43,6 +43,7 @@ import path from 'node:path'
 import { upsertNotification } from '../../../src/core/notifications/store.js'
 import { log } from '../../../src/logging/index.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
+import { settleBackgroundWork } from '../../helpers/background-work.js'
 
 const HOST = 'marina-box'
 
@@ -94,12 +95,18 @@ beforeEach(async () => {
   recovered.length = 0
   recoveredAtBoot.length = 0
 })
-afterEach(() => {
-  _setActiveLeaderSideForTesting(null)
-  _resetOwedRowsForTesting()
-  vi.restoreAllMocks()
-  closeDb()
-  _resetSessionTrackerForTesting()
+afterEach(async () => {
+  // A host-run send's or start's work after the call ends before the next test removes the store
+  // (tests/helpers/background-work.ts); the resets run even when that wait fails.
+  try {
+    await settleBackgroundWork()
+  } finally {
+    _setActiveLeaderSideForTesting(null)
+    _resetOwedRowsForTesting()
+    vi.restoreAllMocks()
+    closeDb()
+    _resetSessionTrackerForTesting()
+  }
 })
 
 describe('a start answered with no row on the leader', () => {
