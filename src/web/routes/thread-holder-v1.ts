@@ -3,8 +3,10 @@
  * experiment thread_id_links) names no task, and a click opens the Threads view of the task that
  * holds it (web/src/components/org/ThreadLinkOpener.tsx). Additive; no phone build calls it.
  *
- *   GET /api/v1/threads/:id/holder   200 { thread_id, task_id, title, closed }   the live record (a moved
- *                                    thread's new home, a closed one too: its view can show it)
+ *   GET /api/v1/threads/:id/holder   200 { thread_id, task_id, title, closed,     the live record (a moved
+ *             no_view? }             thread's new home, a closed one too: its view can show it); no_view
+ *                                    true when nothing can show its Threads (a task that never had a chat
+ *                                    and is no Org node), so the page says so instead of opening the task
  *                                    404 no_thread                                 no node holds it
  *                                    404 task_gone                                 its task was deleted (its
  *                                                                                  threads file stays behind)
@@ -22,11 +24,13 @@ import { withDeadline } from '../../lib/with-deadline.js'
 import { log } from '../../logging/index.js'
 import { sendLinkFailure } from '../middleware/link-failure-answer.js'
 import { sendV1Error } from './v1-control-relay.js'
+import { keepsThreads } from '../../core/org/keeps-threads.js'
 import type { ThreadHolder } from '../../core/org/thread-holder-find.js'
+import type { Task } from '../../core/types.js'
 
 export const HOLDER_DEADLINE_MS = 3_000
 
-type Hit = (ThreadHolder & { gone: boolean }) | null
+type Hit = (ThreadHolder & { gone: boolean; noView: boolean }) | null
 
 export const threadHolderV1Router = Router()
 
@@ -46,7 +50,7 @@ threadHolderV1Router.get('/threads/:id/holder', (req: Request, res: Response) =>
       if (!hit) { sendV1Error(res, 404, 'no_thread', `No thread ${id}.`); return }
       if (hit.gone) { sendV1Error(res, 404, 'task_gone', `The task that kept thread ${id} no longer exists.`); return }
       log.web.info('thread holder found', { threadId: id, taskId: hit.node, ms: Date.now() - started })
-      res.json({ thread_id: id, task_id: hit.node, title: hit.thread.title, closed: !!hit.thread.closed })
+      res.json({ thread_id: id, task_id: hit.node, title: hit.thread.title, closed: !!hit.thread.closed, ...(hit.noView ? { no_view: true } : {}) })
     })
     .catch((err: unknown) => {
       // A host away (a read that met a link failure) is the 503 every host outage is, never a 500 card.
@@ -56,11 +60,23 @@ threadHolderV1Router.get('/threads/:id/holder', (req: Request, res: Response) =>
     })
 })
 
-/** The thread's holder, and whether that task still exists. */
+/** The thread's holder, whether that task still exists, and whether anything can show its Threads. */
 async function holderOf(id: string): Promise<Hit> {
   const { findThreadHolder } = await import('../../core/org/thread-holder-find.js')
   const hit = await findThreadHolder(id)
   if (!hit) return null
   const { listTasksByIds } = await import('../../core/task-manager.js')
-  return { ...hit, gone: (await listTasksByIds([hit.node])).length === 0 }
+  const task = (await listTasksByIds([hit.node]))[0]
+  return { ...hit, gone: !task, noView: !!task && !threadsViewOf(task) }
+}
+
+/**
+ * Whether the page has a view of a task's Threads to open (web/src/components/org/open-thread.ts): Main's
+ * and a lead's on the Org page, any other task's beside its chat, so only one that has a chat. 2026-12-16,
+ * a walk on the deployed build: a thread of a task that never ran a session only selected the task.
+ */
+export function threadsViewOf(task: Pick<Task, 'org_role' | 'threads_on' | 'session_id' | 'exec_session_id' | 'plan_session_id' | 'session_ids'>): boolean {
+  // A node's Threads are on the Org page (keepsThreads is false for any other org role).
+  if (task.org_role && keepsThreads(task)) return true
+  return !!(task.session_id || task.exec_session_id || task.plan_session_id || task.session_ids?.length)
 }

@@ -196,6 +196,11 @@ export function storedView<T>(raw: string | null, id: string | null, accept: (v:
   return accept(v) ? v : undefined;
 }
 
+/** Every id's view a key holds, oldest first, as [id, view] pairs (checked by the reader). */
+export function storedViews(raw: string | null): Array<[string, unknown]> {
+  return pairsOf(raw);
+}
+
 function useView<T>(key: string, id: string | null, initial: T | (() => T), accept: (v: unknown) => v is T): [T, Dispatch<SetStateAction<T>>, () => void] {
   // Every mount of this key in this tab shows one text, and a write from one of them shows in all
   // (two file explorers open on Home, say); another tab's write never does (see the header).

@@ -13,7 +13,12 @@
  * thread has, a thread whose task was deleted (the server says so: 404 task_gone, so nothing opens a
  * task that is not there), and an ask that failed, which is never kept, so the next click asks again
  * (2026-12-15, a walk on the deployed build: a deleted task's thread did nothing on its first click,
- * and once, with the server's other hosts away, a click opened nothing and said nothing).
+ * and once, with the server's other hosts away, a click opened nothing and said nothing). A thread of
+ * a task nothing can show the Threads of (one that never had a chat: the server says `no_view`) says
+ * so too, where the click used to select that task and say nothing about the thread (2026-12-16).
+ *
+ * One rule maps a lookup to what the click does (`clickOutcome`): the thread's card opens, or a note
+ * says why it cannot; tests/web/thread-link-open-outcomes.test.ts enumerates the outcomes from here.
  */
 import { apiGet } from '@/api/client';
 import { ApiError } from '@/api/api-error';
@@ -31,14 +36,23 @@ export const LOOKUP_MS = 5_000;
 const NOTE_MS = 4_000;
 const asking = new Set<string>();
 
-type Lookup = { kind: 'found'; hit: ThreadFound } | { kind: 'missing' } | { kind: 'gone' } | { kind: 'failed' };
+export type Lookup = { kind: 'found'; hit: ThreadFound } | { kind: 'no_view'; hit: ThreadFound } | { kind: 'missing' } | { kind: 'gone' } | { kind: 'failed' };
 
 /** The note each outcome that opens nothing shows. */
 export const THREAD_LINK_NOTES = {
+  no_view: "This thread's task has no chat yet, so its card has nowhere to open.",
   missing: 'No thread has this id.',
   gone: `${THREAD_TASK_GONE}.`,
   failed: 'Could not find this thread just now. Try again.',
 } as const satisfies Record<Exclude<Lookup['kind'], 'found'>, string>;
+
+/** What a click does with a lookup's answer: the thread's card opens, or a note says why it cannot. */
+export type ClickOutcome = { open: ThreadOpenRequest } | { note: string };
+
+export function clickOutcome(threadId: string, r: Lookup): ClickOutcome {
+  if (r.kind === 'found') return { open: { threadId, node: r.hit.node } };
+  return { note: THREAD_LINK_NOTES[r.kind] };
+}
 
 const codeOf = (err: ApiError) => (err.body as { error?: { code?: unknown } } | undefined)?.error?.code;
 
@@ -47,13 +61,13 @@ export async function lookupThreadHolder(threadId: string): Promise<Lookup> {
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(), LOOKUP_MS);
   try {
-    const r = await apiGet<{ task_id: string; title?: string; closed?: boolean }>(
+    const r = await apiGet<{ task_id: string; title?: string; closed?: boolean; no_view?: boolean }>(
       `/api/v1/threads/${encodeURIComponent(threadId)}/holder`, undefined,
       { timeoutMs: LOOKUP_MS, signal: deadline.signal, quietStatuses: [404, 503], priority: 'interactive' },
     );
     const hit: ThreadFound = { node: r.task_id, ...(r.title ? { title: r.title } : {}), ...(r.closed ? { closed: true } : {}) };
     noteThreadLookup(threadId, hit);
-    return { kind: 'found', hit };
+    return { kind: r.no_view ? 'no_view' : 'found', hit };
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) {
       const gone = codeOf(err) === 'task_gone';
@@ -90,13 +104,14 @@ export function openThreadLink(threadId: string, anchor?: HTMLElement): void {
   void lookupThreadHolder(threadId).then((r) => {
     asking.delete(threadId);
     anchor?.removeAttribute('aria-busy');
-    if (r.kind === 'found') {
-      log.info('threads', 'thread link opened', { threadId, taskId: r.hit.node, closed: !!r.hit.closed });
-      requestThreadOpen({ threadId, node: r.hit.node });
+    const out = clickOutcome(threadId, r);
+    if ('open' in out) {
+      log.info('threads', 'thread link opened', { threadId, taskId: out.open.node, closed: r.kind === 'found' && !!r.hit.closed });
+      requestThreadOpen(out.open);
       return;
     }
-    log.info('threads', 'thread link not opened', { threadId, why: r.kind });
-    showThreadLinkNote(at, THREAD_LINK_NOTES[r.kind]);
+    log.info('threads', 'thread link not opened', { threadId, why: r.kind, ...('hit' in r ? { taskId: r.hit.node } : {}) });
+    showThreadLinkNote(at, out.note);
   });
 }
 
