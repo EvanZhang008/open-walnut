@@ -32,7 +32,10 @@ describe('concurrent explicit adoption requests', () => {
     state.reconcile.mockResolvedValue({ added: [], removed: [] })
     state.verify.mockImplementation(async (_hosts, _members, requested: string[]) => requested.map((host) => ({ host, joined: `${host}-net`, endpoint: 'b'.repeat(64), hostname: `${host}.example.test`, route: 'route' })))
     const initial = syncNet()
-    await vi.waitFor(() => expect(state.configure).toHaveBeenCalledOnce())
+    // The first sync reaches configure only after its lazy imports (net-service-sets, connect-net and
+    // what they pull in) load: about 1.5 s cold in a test container (12-16), past waitFor's 1 s default.
+    // This wait only lines up the race below; what the test judges is the order asserted after it.
+    await vi.waitFor(() => expect(state.configure).toHaveBeenCalledOnce(), { timeout: 15_000 })
     const a = syncNet({ adopt: ['box-a'] })
     const b = syncNet({ enable: true, adopt: ['box-b'] })
     release()
