@@ -38,6 +38,8 @@ final class SendKeepsPlaceUITests: XCTestCase {
     /// is the same short reply and ends in a few seconds.
     private static let firstWords = "Please list the amber ferry times"
     private static let secondWords = "Please list the copper bridge times"
+    /// The last line of that general reply (DemoReplies): the conversation's newest words once a turn ended.
+    private static let replyEnd = "Try asking what to focus on today"
 
     override func setUp() {
         super.setUp()
@@ -73,12 +75,15 @@ final class SendKeepsPlaceUITests: XCTestCase {
         attach(app, "02-sent-stays")
         print("[evidence] step 4: early row \(shown(app, Self.earlyRow)) still on screen, sent words not on screen")
 
-        // 5. One tap on the button: the sent words come on screen and the button goes.
+        // 5. One tap on the button: the newest message comes on screen and the button goes. The
+        // newest is the reply to what was sent; with the keyboard up it can fill the timeline and
+        // leave the sent words just above it (the first run on a hosted runner: it did).
         jump.tap()
-        XCTAssertTrue(waitShown(app, Self.firstWords, timeout: 20), "the jump never brought the sent words on screen")
+        XCTAssertTrue(waitShown(app, Self.replyEnd, timeout: 20), "the jump never brought the newest message on screen")
         XCTAssertTrue(waitOffScreen(jump, timeout: 15), "the jump button stayed after it took the person to the newest message")
+        XCTAssertTrue(shown(app, Self.earlyRow).isEmpty, "the early row is still on screen after the jump")
         attach(app, "03-jumped-to-newest")
-        print("[evidence] step 5: sent words \(shown(app, Self.firstWords)) on screen, jump button gone")
+        print("[evidence] step 5: the reply's end \(shown(app, Self.replyEnd)) on screen, early row gone, jump button gone")
 
         // 6. At the end a send follows: the new words are on screen right after.
         send(app, Self.secondWords)
