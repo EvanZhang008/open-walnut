@@ -10,6 +10,7 @@
  * Real pieces: a DaemonConnection to a MockDaemon over a loopback WebSocket, through a proxy that goes
  * silent, and the signal's own recheck. walnut-net is a stand-in: it always names connection 7, the
  * one the link rode (so a hold would keep it), and the lane is a stand-in that hears bytes all along.
+ * Where a case says so, this Mac's own sending or its relay's silence is a stand-in too.
  *
  * MACHINE SAFETY: loopback sockets only; the mock daemon and the proxy are this test's own.
  */
@@ -85,6 +86,26 @@ describe('a host network link silent after a wake', () => {
 
   it('held because walnut-net still names its connection, it is closed at the bound, not after 45 s', async () => {
     const { conn, proxy } = await netLink()
+    proxy.setMode('blackhole')
+    wake()
+    expect(await closedWithin(conn, WATCH_MS)).not.toBeNull()
+  }, 40_000)
+
+  it('kept because this Mac is still sending on it, it is closed at the bound all the same', async () => {
+    const { conn, proxy } = await netLink()
+    // This Mac's own upload on the link (busySending): before the bound it keeps the link, past it nothing does.
+    ;(conn as unknown as { busySending: () => boolean }).busySending = () => true
+    proxy.setMode('blackhole')
+    const at = wake()
+    const closed = await closedWithin(conn, WATCH_MS)
+    expect(closed).not.toBeNull()
+    expect(closed! - at).toBeGreaterThanOrEqual(NET_WAKE_SILENT_MAX_MS - 250)
+  }, 40_000)
+
+  it('kept because its relay (this machine\'s own daemon) answers nothing either, it is closed at the bound all the same', async () => {
+    const { conn, proxy } = await netLink()
+    // The relay check never answers: no proof the far side is gone before the bound, none needed past it.
+    ;(conn as unknown as { relayWatch: () => () => boolean }).relayWatch = () => () => false
     proxy.setMode('blackhole')
     wake()
     expect(await closedWithin(conn, WATCH_MS)).not.toBeNull()

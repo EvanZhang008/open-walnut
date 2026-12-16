@@ -8,6 +8,7 @@
  */
 import fs from 'node:fs'
 import type { ChildProcess } from 'node:child_process'
+import { nothingListens } from '../lib/nothing-listens.js'
 import { netConfigFileText, parseNetConfig, type NetConfigureRequest } from './net-config-core.js'
 import {
   endpointArg, inviteList, JOIN_PROTOCOL, joinRequest, NETWORK_CHANGE_PROTOCOL, NetConfigRefused, netControlCall,
@@ -63,15 +64,6 @@ export interface NetCore {
 export const CONTROL_GONE_WAIT_MS = 10_000
 const CONTROL_GONE_POLL_MS = 250
 
-/**
- * walnut-net's control socket is gone or not listening: walnut-net ended, and the request never
- * reached it, so it may go again. A socket closed under a request is not: walnut-net may have acted on it.
- */
-export function controlSocketGone(err: unknown): boolean {
-  const code = (err as { code?: unknown } | null)?.code
-  return code === 'ENOENT' || code === 'ECONNREFUSED'
-}
-
 const pause = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms).unref?.() })
 
 type Joined = { joined: boolean; name?: string; error?: string }
@@ -96,7 +88,7 @@ export function createNetCommands(c: NetCore) {
       try {
         return await netControlCall(c.control, req)
       } catch (err) {
-        if (!controlSocketGone(err) || Date.now() >= until) throw err
+        if (!nothingListens(err) || Date.now() >= until) throw err
         c.lookNow?.()
         await pause(CONTROL_GONE_POLL_MS)
         if (!c.ready && !(await c.waitReady(Math.max(1, until - Date.now())))) throw err

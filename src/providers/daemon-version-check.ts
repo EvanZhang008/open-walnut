@@ -128,6 +128,8 @@ export const DAEMON_SOURCE_FILES = [
   // and the follow and resend of a call lost across a sleep: imported by the daemon, CLI and MCP server.
   'src/lib/awake-deadline.ts',
   'src/lib/sleep-ledger.ts',
+  // A socket refused before a byte left (nothing listens): the CLI's daemon socket, walnut-net's control socket.
+  'src/lib/nothing-listens.ts',
   'src/providers/lost-call-follow.ts',
   // The wait a lost read is sent again with (ops/wait-args.ts argsWithWaitLeft), imported by the CLI
   // (wn-cli.ts) and the MCP server (walnut-mcp-stdio.ts).

@@ -1049,6 +1049,8 @@ export class DaemonConnection {
   private _netRodeConn: number | null = null
   /** The dial in flight that a wake or network change may cut (dial-cut.ts), null between dials. */
   private _dialCut: DialCut | null = null
+  /** The reconnect loop's own dial runs now (runReconnectAttempt): only that dial is cut. */
+  private _loopDialing = false
   /** Dials cut in the reconnect attempt running now (at most MAX_CUTS_PER_ATTEMPT). */
   private _cutsThisAttempt = 0
   /** When the main socket's run without an answer since a signal began (net-wake-silence.ts). */
@@ -10614,7 +10616,8 @@ export class DaemonConnection {
   /** A cut for the dial starting now (dial-cut.ts), the one cutDialAfterSignal cuts. */
   private openDialCut(): DialCut {
     const cut = openDialCut(this.hostKey)
-    this._dialCut = cut
+    // Any other dial (a first connect, connectDirect) keeps a cut nothing fires.
+    if (this._loopDialing) this._dialCut = cut
     return cut
   }
 
@@ -10683,18 +10686,22 @@ export class DaemonConnection {
     this._cutsThisAttempt = 0
     const run = (async () => {
       for (;;) {
+        this._loopDialing = true
         try {
           await this.reconnect()
           return
         } catch (rawErr) {
+          this._loopDialing = false
           // A dial a wake or network change cut (dial-cut.ts) is made again at once, inside this
           // attempt: whoever joined it waits for that dial, not for a failure and the backoff.
-          if (rawErr instanceof DialCutError && !this._destroyed && !this._connected && this._cutsThisAttempt <= MAX_CUTS_PER_ATTEMPT) {
+          if (rawErr instanceof DialCutError && !this._destroyed && !this._connected) {
             log.session.info('DaemonConnection: a dial begun before a wake or network change was cut; dialling again now', { host: this.hostKey, dialMs: rawErr.dialMs })
             this._connectStartedAt = Date.now()
             continue
           }
           throw await this.failReconnect(rawErr, chainDelayMs)
+        } finally {
+          this._loopDialing = false
         }
       }
     })()
@@ -11740,9 +11747,11 @@ export class DaemonConnection {
       // A read's probe only: after a wake or a network change (a check), bytes sent before it went
       // into the old path and say nothing of the new one (review: the check must still close fast).
       const sending = this.busySending(kind)
-      const closing = this.noSsh && !superseded && !relayQuiet && !heardSome && !sending
+      // Past the wake bound nothing keeps it: not a quiet relay, nor this Mac's own sending either.
+      const closing = this.noSsh && !superseded && (pastWakeBound || (!relayQuiet && !heardSome && !sending))
       // Unproven since a signal, the deadline came from the old path's round trips: one more window.
-      const confirm = closing && !confirmed && !this.provenSinceSignal()
+      // Past the wake bound it has had that window.
+      const confirm = closing && !confirmed && !pastWakeBound && !this.provenSinceSignal()
       // A link that has not answered since this machine's latest wake or network change: finding it
       // silent is what the recheck is for, not news (2026-11-17: three wakes with the network still
       // down wrote two such warns per host each, 39 in an hour, and the log-spike alarm rang). The
@@ -11766,10 +11775,11 @@ export class DaemonConnection {
         })
         return
       }
-      // After a wake, kept only by its other sockets' bytes within the bound: judged again at the bound,
-      // with one more ping, so a link that stays unanswered closes then, not at QUIC's 30 s idle timeout.
-      const keptByOthers = woke && heardSome && !superseded && !relayQuiet && !confirmed
-      if (!closing && keptByOthers) {
+      // After a wake, kept within the bound (its other sockets' bytes, a quiet relay, this Mac's own
+      // sending): judged again at the bound, with one more ping, so a link that stays unanswered closes
+      // then, not at QUIC's 30 s idle timeout. Only a host network link wakes (`wake` above).
+      const keptInBound = woke && !pastWakeBound && !superseded && !confirmed && (heardSome || relayQuiet || sending)
+      if (!closing && keptInBound) {
         // Watched one window more, as a confirm is: a caller with time left keeps watching (answerBy),
         // and one whose time ends first hears 'judging' (recheckQuiet), not 'silent': it is closed soon.
         confirming = true

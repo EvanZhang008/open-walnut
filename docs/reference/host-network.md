@@ -508,12 +508,14 @@ when it is removed is not told, but it can no longer reach anything.
   19 to 20 s outages that walnut-net's connection rode out on both machines each cost a reconnect,
   back 11 s and 9 s after the network was. `scripts/net-sim` profile `shuttle-outage` drills it.
 - After this Mac wakes, a link whose main socket answers no ping is closed within 8 s
-  (`NET_WAKE_SILENT_MAX_MS`): bytes on its other sockets keep it no longer, and no hold outlasts it,
-  as walnut-net dials every member fresh after a sleep. 2026-12-15 03:19Z: five checks kept a link
+  (`NET_WAKE_SILENT_MAX_MS`): bytes on its other sockets, a relay that answers nothing either, or
+  this Mac's own sending keep it no longer, and no hold outlasts it, as walnut-net dials every member
+  fresh after a sleep. 2026-12-15 03:19Z: five checks kept a link
   silent for 30 s because a lane on the fresh connection heard bytes; the redial took 0.6 s.
   A host op's check meanwhile answers `judging`, not `silent`, and the op waits for the redial.
 - A reconnect dial begun before a wake or network change is cut at the signal and made again at
-  once inside the same attempt, at most twice per attempt (`providers/dial-cut.ts`; it otherwise
+  once inside the same attempt, at most twice per attempt; only the reconnect loop's own dial is cut
+  (`providers/dial-cut.ts`; it otherwise
   waited its whole 30 s upgrade). A cut forward port stays: walnut-net keeps one per member and has
   no op to release it, so the next dial reuses it. A `net.*` request that finds walnut-net's control
   socket gone or refused (ENOENT, ECONNREFUSED: its lease ran out at a wake, or it was ended as hung)
@@ -521,8 +523,11 @@ when it is removed is not told, but it can no longer reach anything.
   (`net-core-commands.ts`); that look never counts a missed hello. A host op's dial (`host_exec`,
   `host_http`, `host_mcp`) that meets a link on its way back waits within its own 15 s
   (`core/hosts/dial-wait.ts`) by joining the loop's attempt or the one it scheduled, never dialling
-  itself; only a link that dropped within 2 minutes, whose next attempt is due within the call's
-  time, is waited for.
+  itself; only a link down less than 2 minutes of awake time (a sleep counts one short step), whose
+  next attempt is due within the call's time, is waited for, and the call's time is counted awake
+  too. A host with a door (`door_daemon_calls`) answers there first, as before; a link back up that
+  answers no check is refused `silent` at once; and a link that stops coming back on a standing
+  cause (a login, a changed host key) answers with that cause.
 - A dial through the forward port that reached the machine but heard nothing back in time says
   "did not answer in time" (kind `timeout`), never that the Walnut server there did not start; a
   reset with the machine reached (walnut-net there found no server listening) is the one case read

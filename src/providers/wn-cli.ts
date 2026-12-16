@@ -52,6 +52,7 @@ import { callStarted, followWithinWaitMs, recoverLostCall } from './lost-call-fo
 import { argsWithWaitLeft, clientDefaultWaitMs } from '../ops/wait-args.js'
 import { PROGRAM_CLIENT, cliAnswerText } from '../lib/tool-answer-size.js'
 import { answerForShell } from '../lib/tool-answer-fit.js'
+import { nothingListens } from '../lib/nothing-listens.js'
 import { RESTART_MARK_FRESH_SECS, RESTART_MARK_NAME, RESTART_POLL_MS, RESTART_RIDE_MAX_MS, restartMarkFresh } from './daemon-restart-mark.js'
 import {
   MCP_CLI_HELP, formatMcpServers, formatMcpToolHelp, formatMcpTools, isNotReadOnlyRefusal, parseMcpCliArgs,
@@ -632,11 +633,6 @@ function tellRestartWait(): void {
   process.stderr.write(RESTART_WAIT_LINE + '\n')
 }
 
-/** Refused before a byte left because nothing listens there (yet): no socket file, or nobody behind it. */
-function noListener(err: unknown): boolean {
-  const code = (err as { code?: unknown } | null)?.code
-  return code === 'ENOENT' || code === 'ECONNREFUSED'
-}
 
 /**
  * The daemon exited with the call still unread, so nothing of it ran: Linux tells the
@@ -723,7 +719,7 @@ export async function requestRidingRestart(
         continue
       }
     }
-    const again = (resp ? stoppingAnswer(resp) : noListener(failure) || unreadReset(failure, platform))
+    const again = (resp ? stoppingAnswer(resp) : nothingListens(failure) || unreadReset(failure, platform))
       && now() < until && now() + RESTART_POLL_MS < ownEnd && restarting(socketPath) && !deps.signal?.aborted
     if (!again) {
       if (resp) return resp

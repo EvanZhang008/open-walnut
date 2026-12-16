@@ -38,7 +38,7 @@
  */
 import { noteHeldRead } from './host-answer-margin.js'
 import { randomUUID } from 'node:crypto'
-import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js'
+import { armAwake, awakeSinceMs, setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js'
 import { sleepLedgerNow, sleptBetween } from '../../lib/sleep-ledger.js'
 import { log } from '../../logging/index.js'
 import { markLinkFailure } from '../../providers/link-failure.js'
@@ -55,6 +55,7 @@ export { redact }
 import { GRANT_ID_RE, assertStillGranted, grantFor, isOwnHost, pinnedGrant } from './host-exec-grant.js'
 import { HostExecError, callRanOut, callerOf, hostAwayError, hostLostError, hostName, normHost, targetHost, type Caller } from './host-exec-target.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
+import { getReconnectCause } from '../../providers/daemon-reconnect-cause.js'
 import { clause } from '../../utils/format.js'
 import type { DaemonConnection } from '../../providers/daemon-connection.js'
 import { DoorDaemonLink, DoorDaemonRefusal } from './door-daemon-link.js'
@@ -163,8 +164,8 @@ const REFRESH_GRACE_MS = 10_000
  * Every caller has passed its own gate (the grant) before it dials.
  */
 export async function dial(host: string, within = DIAL_MS, capability = 'host-exec-v1', what = 'run commands'): Promise<HostLink> {
-  const { linkOrDoor } = await import('./door-daemon-link.js')
-  return dialOn(linkOrDoor, host, within, capability, what)
+  const { doorWhenNoDaemonLink, linkOrDoor } = await import('./door-daemon-link.js')
+  return dialOn(linkOrDoor, host, within, capability, what, doorWhenNoDaemonLink)
 }
 
 /**
@@ -179,10 +180,13 @@ export async function dialDaemon(host: string, within = DIAL_MS, capability = 'h
 /** What dial gives: the daemon link, or a host's door (door-daemon-link.ts DoorDaemonLink). */
 export type HostLink = DaemonConnection | DoorDaemonLink
 
-async function dialOn<T extends HostLink>(open: (host: string) => Promise<T>, host: string, within: number, capability: string, what: string): Promise<T> {
-  const t0 = Date.now()
+/** `door`: the host's door while its daemon link is down (linkOrDoor's first choice), tried before any wait. */
+async function dialOn<T extends HostLink>(open: (host: string) => Promise<T>, host: string, within: number, capability: string, what: string, door?: (host: string) => Promise<T | null>): Promise<T> {
+  // Awake time, as dialOnce's own timer counts it (lib/awake-deadline.ts): a dial that spans a sleep
+  // still has its time after the wake.
+  const mark = armAwake()
   const budget = Math.max(1, Math.min(within, DIAL_MS))
-  const left = () => budget - (Date.now() - t0)
+  const left = () => budget - awakeSinceMs(mark)
   const remote = normHost(host) !== LOCAL
   const { dialLinkBackStep, waitForLinkBack, LINK_BACK_MIN_LEFT_MS, LINK_BACK_PACE_MS } = await import('./dial-wait.js')
   // A link the reconnect loop brings back within this call's time is waited for, not dialled: the
@@ -196,27 +200,44 @@ async function dialOn<T extends HostLink>(open: (host: string) => Promise<T>, ho
       // time, instead of the first failed reconnect being the answer. A link still up that did not
       // answer its check ('silent') is refused as before; one a check still judges after a wake
       // ('judging') closes within seconds and is waited for.
-      if (!(err instanceof HostExecError) || !awayNow(err) || err.data.quietLink === 'silent' || !remote) throw err
+      if (!remote || !stillComing(err)) throw err
       first = err
     }
   }
   let logged = false
   for (;;) {
     const step = await dialLinkBackStep(host, left())
-    if (step === 'no') throw first ?? hostAwayError(`Walnut cannot reach ${await hostName(host)} right now: its link is reconnecting and did not come back within this call's time, so nothing was sent there.`, { nothingSent: true })
+    if (step === 'no') throw first ?? await notBackError(host)
     if (step === 'up') {
       // The link is up again: the pool's fast path hands it out, nothing is dialled.
       try {
         return await dialOnce(open, host, left(), capability, what)
       } catch (err) {
-        // A refusal of another kind is the answer itself; still away, the first refusal's words stand.
-        if (!(err instanceof HostExecError) || !awayNow(err)) throw err
+        // A refusal of another kind, or a silent link, is the answer itself; still away, the first refusal's words stand.
+        if (!stillComing(err)) throw err
       }
+    } else if (door) {
+      // A host with a door answers there while its link comes back, as linkOrDoor does (door_daemon_calls).
+      const viaDoor = await door(host)
+      if (viaDoor) return await dialOnce(async () => viaDoor, host, left(), capability, what)
     }
     if (!logged) { logged = true; log.session.info('host dial: the link is on its way back; the call waits for it within its time', { host, leftMs: left(), ...(first ? { error: first.message } : {}) }) }
     // Joins the loop's attempt, or waits for the one it scheduled: never a dial of this call's own.
     await waitForLinkBack(host, Math.min(LINK_BACK_PACE_MS, left() - LINK_BACK_MIN_LEFT_MS / 2))
   }
+}
+
+/** A dial's refusal a link coming back may change: away now (503 host_offline), and not a link up that answered no check. */
+function stillComing(err: unknown): err is HostExecError {
+  return err instanceof HostExecError && awayNow(err) && err.data?.quietLink !== 'silent'
+}
+
+/** A link that did not come back in the call's time: its standing cause (a login, a host key) when it has one. */
+async function notBackError(host: string): Promise<HostExecError> {
+  const name = await hostName(host)
+  const cause = getReconnectCause(host)
+  if (cause?.standing) return hostAwayError(`Walnut cannot reach ${name} right now (its last connect failed: ${cause.summary}). Nothing was sent there.`, { nothingSent: true })
+  return hostAwayError(`Walnut cannot reach ${name} right now: its link is reconnecting and did not come back within this call's time, so nothing was sent there.`, { nothingSent: true })
 }
 
 /** The refusal of a host that is away now (503 host_offline): what a link coming back may change. */

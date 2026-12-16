@@ -13,8 +13,8 @@
  * of waiting calls cost the host no dial beyond the loop's own, whatever the link's kind.
  *
  * Waited for: a link that was up before (everConnected), with no standing cause (a login, a host key, a
- * name that does not resolve), that dropped within LINK_BACK_WINDOW_MS, and whose next attempt runs now
- * or is due within the call's time. A link still up is tried again (one a check still judges after a
+ * name that does not resolve), down for less than LINK_BACK_WINDOW_MS of awake time, and whose next
+ * attempt runs now or is due within the call's time. A link still up is tried again (one a check still judges after a
  * wake closes within seconds, net-wake-silence.ts). A host down for longer answers degraded at once,
  * whatever signal came since; one waited for answers by the dial's own deadline either way.
  */
@@ -35,6 +35,11 @@ export interface LinkBack {
   nextAt: number | null
   /** When the link dropped (epoch ms), null while it is up. */
   downSince: number | null
+  /**
+   * How long it has been down while this machine was awake (DaemonConnection.disconnectedAwakeMs): a
+   * sleep counts one short step, so a link dropped just before a sleep is still recent after the wake.
+   */
+  downAwakeMs: number
   standing: boolean
 }
 
@@ -44,7 +49,7 @@ export type LinkBackStep = 'up' | 'wait' | 'no'
 export function linkBackStep(s: LinkBack | null, o: { now: number; leftMs: number }): LinkBackStep {
   if (!s || !s.everConnected || s.standing || o.leftMs < LINK_BACK_MIN_LEFT_MS) return 'no'
   if (s.connected) return 'up'
-  if (s.downSince === null || o.now - s.downSince >= LINK_BACK_WINDOW_MS) return 'no'
+  if (s.downSince === null || s.downAwakeMs >= LINK_BACK_WINDOW_MS) return 'no'
   if (s.inFlight) return 'wait'
   return s.nextAt !== null && s.nextAt - o.now <= o.leftMs - LINK_BACK_MIN_LEFT_MS ? 'wait' : 'no'
 }
@@ -60,6 +65,8 @@ export async function readLinkBack(host: string): Promise<LinkBack | null> {
     inFlight: conn.reconnectInFlight !== null,
     nextAt: conn.reconnectAt,
     downSince: conn.disconnectedSince,
+    // A stand-in link with no awake clock reads as just down.
+    downAwakeMs: conn.disconnectedAwakeMs?.() ?? 0,
     standing: getReconnectCause(host)?.standing === true,
   }
 }
