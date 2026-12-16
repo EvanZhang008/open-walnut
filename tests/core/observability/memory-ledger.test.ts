@@ -420,6 +420,38 @@ describe('watchMemoryBurst', () => {
     } finally { warn.mockRestore(); }
   });
 
+  it.runIf(!!process.versions.bun)('a walk put off for a person who never stops waiting walks once BURST_HEAP_WALK_MAX_DEFER_MS has passed', async () => {
+    // 2026-12-16 05:58Z to 08:07Z on the Mac: every burst's walk was skipped for the app's polls while the live heap grew 1.9 to 4.8 GB.
+    const { noteAppRequest } = await import('../../../src/core/background-turns.js');
+    const { __resetSleepLedgerForTest } = await import('../../../src/lib/sleep-ledger.js');
+    const { BURST_HEAP_WALK_MAX_DEFER_MS } = await import('../../../src/core/observability/memory-ledger.js');
+    let wall = Date.UTC(2026, 11, 16, 6, 0, 0);
+    let mono = 0;
+    __resetSleepLedgerForTest({ now: () => wall, monoNow: () => mono });
+    const at = (ms: number) => { wall += ms; mono += ms; noteAppRequest(); return wall; };
+    const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => {});
+    const line = () => warn.mock.calls.find((c) => c[0] === 'memory burst')?.[1] as Record<string, unknown>;
+    try {
+      await watchMemoryBurst(at(0), 2000);
+      expect(await watchMemoryBurst(at(30_000), BURST_HEAP_WALK_MB)).toBe(true);
+      expect(line().heapSkipped).toBe('person');
+      warn.mockClear();
+      // The next burst inside the defer limit is still put off.
+      await watchMemoryBurst(at(BURST_EVERY_MS), 2000);
+      expect(await watchMemoryBurst(at(30_000), BURST_HEAP_WALK_MB)).toBe(true);
+      expect(line().heapSkipped).toBe('person');
+      warn.mockClear();
+      // Past the limit, with the person still waiting: it walks.
+      await watchMemoryBurst(at(BURST_HEAP_WALK_MAX_DEFER_MS), 2000);
+      expect(await watchMemoryBurst(at(30_000), BURST_HEAP_WALK_MB)).toBe(true);
+      expect(line()).toHaveProperty('heap');
+      expect(line()).not.toHaveProperty('heapSkipped');
+    } finally {
+      warn.mockRestore();
+      __resetSleepLedgerForTest(null);
+    }
+  });
+
   it('every heap walk in src/ is the on-demand report or waits for the person', () => {
     // A heap walk (bun:jsc heapStats) holds the loop for every object on the heap: a new caller
     // either asks personWaitsOn first or is listed here with why a person asked for it.

@@ -289,6 +289,12 @@ export const BURST_EVERY_MS = 15 * 60_000;
 // the young generation only: a heap snapshot at a 2.6 GB heap found 1.07 GB reachable.
 export const BURST_HEAP_WALK_MB = 3072;
 export const BURST_HEAP_WALK_EVERY_MS = 60 * 60_000;
+/**
+ * A due walk waits for the person at most this long, then walks anyway: 2026-12-16 05:58Z to 08:07Z
+ * on the Mac the app's polls kept a request in flight at every burst, all eight walks were skipped,
+ * and the live heap grew 1.9 to 4.8 GB with no line saying what it held.
+ */
+export const BURST_HEAP_WALK_MAX_DEFER_MS = 30 * 60_000;
 
 const burstContexts = new Map<string, () => unknown>();
 /** Register what a module has in flight, read only when a burst is logged. Returns its unregister. */
@@ -309,6 +315,8 @@ let lastBurstAt = -Infinity;
 let lastBurstRssMb = Infinity;
 let lastBurstHeapWalkAt = -Infinity;
 let lastBurstHeapWalkRssMb = Infinity;
+/** When a due walk was first put off for the person (-Infinity: none put off). */
+let burstHeapWalkDeferredSince = -Infinity;
 
 /** Health-tick hook (every 30 s): log what was in flight when the footprint jumped. */
 export async function watchMemoryBurst(now = Date.now(), rssMb = memoryReadingMb()): Promise<boolean> {
@@ -335,8 +343,13 @@ export async function watchMemoryBurst(now = Date.now(), rssMb = memoryReadingMb
     && (now - lastBurstHeapWalkAt >= BURST_HEAP_WALK_EVERY_MS || rssMb >= lastBurstHeapWalkRssMb * 2);
   // A walk holds the loop (2026-12-15 14:23:42Z on the Mac: 279 ms at 3.4 GB, while the person
   // used Walnut): never while a person waits on it; the next burst walks instead.
-  const heapSkipped = walkDue ? personWaitsOn(now) : null;
+  // Put off for at most BURST_HEAP_WALK_MAX_DEFER_MS: a census a person never stops waiting long
+  // enough for is no census at all.
+  const waits = walkDue ? personWaitsOn(now) : null;
+  if (waits && burstHeapWalkDeferredSince === -Infinity) burstHeapWalkDeferredSince = now;
+  const heapSkipped = waits && now - burstHeapWalkDeferredSince < BURST_HEAP_WALK_MAX_DEFER_MS ? waits : null;
   if (j && walkDue && !heapSkipped) {
+    burstHeapWalkDeferredSince = -Infinity;
     lastBurstHeapWalkAt = now;
     lastBurstHeapWalkRssMb = rssMb;
     lastHeapWalkAt = now;
@@ -481,6 +494,7 @@ export function _resetMemoryLedgerForTesting(): void {
   lastBurstRssMb = Infinity;
   lastBurstHeapWalkAt = -Infinity;
   lastBurstHeapWalkRssMb = Infinity;
+  burstHeapWalkDeferredSince = -Infinity;
   lastBurstFootprintAt = -Infinity;
   _resetGcNudgeForTesting();
   recentRss.length = 0;
