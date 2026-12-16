@@ -9,6 +9,7 @@ import { lastWordRow, spanEndsInAnswer } from '../../lib/turn-end-marker.js';
 import { readCardTags } from '../../lib/card-tag.js';
 import { cardStreamNow } from './card-stream-switch.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
+import { cardReadNow } from './card-read-now.js';
 import { isEngineRow } from '../sessions/engine-error-row.js';
 import { readAboutTag, stripAboutTag } from './message-about.js';
 import { answerMayAttach } from './thread-answer-off.js';
@@ -109,7 +110,8 @@ function turnLinesHold(rows: readonly AnswerRow[], at: number, hit: (read: Retur
     const row = rows[k];
     if (infoLine(row)) continue;
     if (isEngineRow(row) && k < at) return false;
-    if (row.role === 'assistant' && row.hidden && hit(readCardTags(row.hidden))) return true;
+    // The lines alone, read with the one set of options (card-read-now.ts): a switched attribute never makes a line unread here only.
+    if (row.role === 'assistant' && row.hidden && hit(readCardTags(row.hidden, cardReadNow(false)))) return true;
     if (startsTurn(rows, k)) return false;
   }
   return false;

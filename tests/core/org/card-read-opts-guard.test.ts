@@ -43,7 +43,6 @@ const EXEMPT: Readonly<Record<string, string>> = {
   'src/lib/card-tag.ts readCardTags(text);': 'stripCardTags: the text without its tags, which a line that cannot be read leaves out too',
   'src/lib/card-turn.ts readCardTags(m, opts)': 'readCardTurn itself: its caller\'s options, passed on',
   'src/lib/card-turn.ts readCardTags(m, { ...opts, carry': 'readCardTurn itself: its caller\'s options, passed on with the carry',
-  'src/core/org/thread-answer-rows.ts readCardTags(row.hidden).opens': 'reads only whether a message opened a thread: an opening line has no switched attribute',
   'src/lib/card-chat-pieces.ts readCardTags(lines.join(\'\\n\'), REPLY_READ)': 'replyMerges: only which merge lines the reply\'s whole read keeps, read as the turn\'s end reads them (CARD_SHOW_READ\'s attributes and every line counting, written out), so the chat folds its cards by the merges the store makes; no line is drawn or written from it',
 }
 
