@@ -218,7 +218,9 @@ test('on: each thread id in a reply opens its thread where it is kept', async ({
   await page.reload()
   await page.waitForLoadState('networkidle')
   await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })
-  const again = reply(await openTask(page, BEDS, ids.bedsSid))
+  // The layout comes back as it was left (the compost chat over the list), so the beds chat is read
+  // where it was restored, never through a click on the list under it.
+  const again = reply(page.locator(`.main-page-session-column .session-panel[data-session-id="${ids.bedsSid}"]`))
   await expect(again).toBeVisible({ timeout: 60_000 })
   await expect(link(again, ids.trellis)).toHaveClass(/thread-link-missing/)
   await expect(link(again, ids.trellis)).toHaveAttribute('title', "This thread's task no longer exists")
