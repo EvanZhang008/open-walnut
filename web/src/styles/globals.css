@@ -23531,6 +23531,23 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 .session-panel:not(.pending-session-panel):not(.draft-session-panel):has(> .session-error-banner, > .session-action-panel) {
   --sp-first-flow-top: 4px;
 }
+/* The rows of a chat and of a Threads view take none of the panel's layout variables. They read
+   none of them, and a change of one (a notice above the split that comes or goes, the composer or
+   the header growing a line, the strip above the timeline) otherwise restyles every element under
+   the panel: an inherited custom property that changes makes each descendant compute its style
+   again. 2026-12-15, five heavy chats: a host that went down and came back put its notice in and
+   out of each panel, and each time Chrome restyled 79,000 elements in one task (1.2 to 1.6 s of CPU
+   on a loaded core), paid by the next key. Pinned here, the restyle stops at the rows. The code
+   head's cover takes none either (code-block.css). Guard: tests/web/panel-vars-stop-at-rows.test.ts. */
+.session-history > *,
+.threads-only-view > * {
+  --sp-header-h: initial;
+  --sp-composer-h: initial;
+  --sp-top-h: initial;
+  --sp-cover: initial;
+  --sp-first-flow-top: initial;
+  --sp-bar-cover: initial;
+}
 
 /* ── Session composer card: G4 floating card (radius + shadow always) ── */
 .session-panel-input .chat-input-box {

@@ -164,6 +164,7 @@ const WRITTEN_INHERITED: Record<string, string> = {
   '--wn-keyboard-inset': 'the root on a phone (the keyboard): read throughout the page',
   '--corner-stack-spacer': "inside: read by boxes' ::after, which WebKit gives no non-inherited property",
   '--session-top-room': 'inside: the top strip of a chat and its cards', '--session-top-extra': 'inside: the top strip of a chat and its cards',
+  // The three below stop at the history's rows (globals.css, tests/web/panel-vars-stop-at-rows.test.ts).
   '--sp-top-h': 'inside: the history, the thread stack and the scroll track read it',
   '--sp-header-h': 'inside: the history, the tree bar and the strip read it', '--sp-composer-h': 'inside: the chat body and its history read it',
   '--hib-doc-frame': "inside: the letter's frame", '--dc-top': 'inside: the comment chips', '--sheet-chat-margin': 'inside: the history; once a drag',

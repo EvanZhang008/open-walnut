@@ -46,8 +46,11 @@
    the header hides the code lines that already scrolled past it: a cover of
    the block's own color reaches up from the header behind the glass, and the
    block clips it, so it only ever paints inside the block (never over the
-   paragraph above it while the header sits at the block's top). */
-.session-panel-body .session-history { --md-code-stick-cover: calc(var(--sp-cover, var(--sp-header-h, 76px)) + var(--sp-top-h, 0px)); }
+   paragraph above it while the header sits at the block's top). It reaches the
+   whole view up, a fixed height: one read from the panel's layout variables
+   (the header's height, a notice above the split) restyled every row of the
+   chat each time one changed (globals.css, `.session-history > *`). */
+.session-panel-body .session-history > * { --md-code-stick-cover: 100vh; }
 @supports (overflow: clip) {
   /* The block's own corners round whatever reaches them (the header at the
      block's top, the fold's fade at its foot). A header stuck mid-block is
