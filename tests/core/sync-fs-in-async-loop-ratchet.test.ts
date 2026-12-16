@@ -397,6 +397,7 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   'src/providers/conversation-stores.ts': { max: 0, why: CLEAN },
   'src/providers/tmp-path-awk.ts': { max: 0, why: CLEAN },
   'src/providers/daemon-capability-need.ts': { max: 0, why: CLEAN },
+  'src/providers/daemon-reconnect-cause.ts': { max: 0, why: CLEAN },
   'src/providers/link-failure.ts': { max: 0, why: CLEAN },
   'src/providers/own-walnut-first.ts': { max: 0, why: CLEAN },
   'src/providers/screen-gate.ts': { max: 2, why: 'writeScreenPass (a user\'s own `walnut screen` pass, a command of its own); host-exec.ts takes only the gate\'s check and words' },
