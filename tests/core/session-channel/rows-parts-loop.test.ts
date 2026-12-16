@@ -28,6 +28,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { createRequire } from 'node:module'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
+import { PerformanceObserver } from 'node:perf_hooks'
 import path from 'node:path'
 import readline from 'node:readline'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -66,35 +67,54 @@ const heapNow: () => number = (() => {
 
 /**
  * The longest turn of this thread's loop, in its CPU, from now until `stop()`, and what ran in each
- * turn past the budget: the events `note` was told in it, the heap before and after it (a heap
- * that shrank inside the turn: a collection ran in it), and `state()` (whether the other process
- * held the write lock then). A red then names its turn.
+ * turn past the budget: the events `note` was told in it, with the CPU of the turn outside the
+ * events whose CPU it was told (`other`), the heap before and after it (a heap that shrank inside
+ * the turn: a collection ran in it), the collections perf_hooks reported in it, and `state()`
+ * (whether the other process held the write lock then). A red then names its turn.
+ *
+ * bun 1.4.4 took a `gc` observer and reported no entry, also while the heap fell 10 MB
+ * (2026-12-16, restart/c91-from.log): a heap that shrank is then the only sign of a collection.
  */
-function probeTurns(state: () => string = () => ''): { note(event: string): void; stop(): { turnMs: number; turns: number; over: string[]; longest: string } } {
+function probeTurns(state: () => string = () => '', beforeTick: () => void = () => {}): { note(event: string, ms?: number): void; stop(): { turnMs: number; turns: number; over: string[]; longest: string } } {
   let last = threadCpuMs()!
   let lastHeap = heapNow()
   let turnMs = 0
   let turns = 0
   let events: string[] = []
+  let notedMs: number | null = null
+  let gcs: number[] = []
   const over: string[] = []
   let longest = ''
+  let gcObserver: PerformanceObserver | null = null
+  try {
+    gcObserver = new PerformanceObserver((list) => { for (const e of list.getEntries()) gcs.push(e.duration) })
+    gcObserver.observe({ entryTypes: ['gc'] })
+  } catch { gcObserver = null }
   const tick = () => {
+    beforeTick()
     const now = threadCpuMs()!
     const heap = heapNow()
     const d = now - last
-    const what = `${d.toFixed(1)} ms, heap ${mb(lastHeap)} -> ${mb(heap)} MB${state()}: ${events.join(' ') || 'none of the send\'s own steps'}`
+    const gc = gcs.length ? `, gc ${gcs.length} of ${gcs.reduce((a, b) => a + b, 0).toFixed(1)} ms` : ''
+    const other = notedMs === null ? '' : ` (other ${(d - notedMs).toFixed(1)})`
+    const what = `${d.toFixed(1)} ms, heap ${mb(lastHeap)} -> ${mb(heap)} MB${gc}${state()}: ${events.join(' ') || 'none of the send\'s own steps'}${other}`
     if (d > LOOP_SQLITE_BUDGET_MS) over.push(what)
     if (d > turnMs) longest = what
     turnMs = Math.max(turnMs, d)
     last = now
     lastHeap = heap
     events = []
+    notedMs = null
+    gcs = []
     turns++
   }
   const probe = setInterval(tick, 1)
   return {
-    note: (event) => { events.push(event) },
-    stop: () => { tick(); clearInterval(probe); return { turnMs, turns, over, longest } },
+    note: (event, ms) => {
+      events.push(event)
+      if (ms !== undefined) notedMs = (notedMs ?? 0) + ms
+    },
+    stop: () => { tick(); clearInterval(probe); gcObserver?.disconnect(); return { turnMs, turns, over, longest } },
   }
 }
 
@@ -201,17 +221,47 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       const ws = new WebSocket(`ws://127.0.0.1:${port}`, { maxPayload: 64 * 1024 * 1024 })
       await new Promise<void>((resolve, reject) => { ws.once('open', () => resolve()); ws.once('error', reject) })
       const wallAt = performance.now()
-      const probe = probeTurns()
+      // The host's own steps a turn, each with its CPU: the rows' JSON (HostChannel's rowText), each
+      // send with the heap across it (a heap that shrank: a collection ran in the send), and the
+      // frames from the far side; the turn's CPU outside them is its `other`.
+      let json = { n: 0, ms: 0 }
+      let noted = 0
+      const noteJson = () => { if (json.n) { probe.note(`json(${json.n}) ${json.ms.toFixed(1)}`, json.ms); noted += json.ms; json = { n: 0, ms: 0 } } }
+      const probe = probeTurns(() => '', noteJson)
       const sent = (what: string, text: string): void => {
+        noteJson()
+        const heap = heapNow()
         const at = threadCpuMs()!
         ws.send(text)
-        probe.note(`${what} ${(text.length / 1024) | 0}K ${(threadCpuMs()! - at).toFixed(1)}`)
+        const ms = threadCpuMs()! - at
+        const after = heapNow()
+        probe.note(`${what} ${(text.length / 1024) | 0}K ${ms.toFixed(1)}${after < heap ? ` (heap ${mb(heap)} -> ${mb(after)} MB)` : ''}`, ms)
+        noted += ms
       }
+      const stringify = JSON.stringify
+      const jsonSpy = vi.spyOn(JSON, 'stringify').mockImplementation(function (this: JSON, ...args: Parameters<typeof JSON.stringify>) {
+        const at = threadCpuMs()!
+        const out = stringify.apply(this, args)
+        json.n++
+        json.ms += threadCpuMs()! - at
+        return out
+      } as typeof JSON.stringify)
       const h = channel.attach({
         send: (f) => sent((f as { op: string }).op, JSON.stringify(f)), sendText: (t: string) => sent('part', t), buffered: () => ws.bufferedAmount, close: () => ws.close(), role: 'leader',
       } as never)
-      ws.on('message', (raw) => { const f = JSON.parse(String(raw)) as unknown; if (isChannelFrame(f)) h.onFrame(f) })
+      ws.on('message', (raw) => {
+        noteJson()
+        const before = noted
+        const at = threadCpuMs()!
+        const f = JSON.parse(String(raw)) as unknown
+        if (isChannelFrame(f)) h.onFrame(f)
+        noteJson()
+        // Less the steps noted inside it (a resume starts the send).
+        const ms = threadCpuMs()! - at - (noted - before)
+        probe.note(`in(${(f as { op?: string }).op}) ${ms.toFixed(1)}`, ms)
+      })
       const done = await far.line('done ')
+      jsonSpy.mockRestore()
       const m = probe.stop()
       const wallMs = performance.now() - wallAt
       h.onClose()
@@ -221,7 +271,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       await fsp.rm(dir, { recursive: true, force: true })
       expect(Number(done.split(' ')[1])).toBe(own.length)
       turns.push(m.turnMs)
-      reports.push(`run ${run}: ${m.turnMs.toFixed(1)} ms longest of ${m.turns} turns, ${(wallMs / 1000).toFixed(2)} s whole${m.over.length ? ` (over: ${m.over.join(' | ')})` : ''}`)
+      reports.push(`run ${run}: ${m.turnMs.toFixed(1)} ms longest of ${m.turns} turns, ${(wallMs / 1000).toFixed(2)} s whole${m.over.length ? ` (over: ${m.over.join(' | ')})` : ` (longest: ${m.longest})`}`)
     }
     const report = `[rows send, host] ${own.length} rows: ${reports.join('; ')}`
     console.info(report)
