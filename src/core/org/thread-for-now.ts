@@ -83,6 +83,34 @@ export function proposable(file: Pick<ThreadsFile, 'threads'>, t: OrgThread, int
   return into && !keptApartPair(t, into) ? into : undefined;
 }
 
+/**
+ * Another read of Walnut's that a thread of his is an open thread's subject (the status side
+ * question's FOR_USER_THREAD_MERGE: sessions/status-thread-title.ts settleHeldTitles) is what the
+ * judge's SAME is: a proposal to the session, never a merge (2026-12-16, a walk with a real session:
+ * that answer merged three new questions of his into one open thread, one after the check had kept
+ * the pair apart). Each pair rides the session's next message once: only while still proposable (its
+ * own card, no apart of anyone's, the target open and not waiting on his decision), not while this
+ * turn's mark is on (the turn end's judge reads it and proposes itself), and not when proposed
+ * already. Answers the threads told. Never throws.
+ */
+export async function proposeRead(taskId: string, sessionId: string, pairs: ReadonlyArray<{ from: string; into: string }>, why: string, source: string): Promise<string[]> {
+  try {
+    const file = await (await import('./threads-store.js')).readThreads(taskId);
+    const told: string[] = [];
+    for (const p of pairs) {
+      const t = file.threads.find((x) => x.id === p.from);
+      const into = t && !t.forNow && !proposalOf(taskId, t.id) ? proposable(file, t, p.into) : undefined;
+      const ok = into ? await proposeJoin(taskId, sessionId, t!, into, why) : false;
+      log.task.info('one matter: placed', { taskId, provisional: p.from, by: 'walnut', source, how: into ? (ok ? 'proposed' : 'not_told') : 'refused', kept: p.from, ...(into ? { proposed: into.id } : {}) });
+      if (ok) told.push(p.from);
+    }
+    return told;
+  } catch (err) {
+    log.task.warn('one matter: a read of Walnut\'s was not proposed', { taskId, source, error: err instanceof Error ? err.message : String(err) });
+    return [];
+  }
+}
+
 /** A mark set inside this turn (`after`: the last turn's end, unknown after a restart). Pure. */
 const markedInTurn = (t: Pick<OrgThread, 'forNow'>, after?: string): boolean => !!t.forNow && (!after || t.forNow > after);
 /** A thread holding a message of his from this session. Pure. */

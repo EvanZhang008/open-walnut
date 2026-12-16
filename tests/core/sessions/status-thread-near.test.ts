@@ -139,7 +139,8 @@ describe('the status question lists them beside it, and its merge line puts it t
     expect(order[0]).not.toBe(leak)
   })
 
-  it('a decision waiting on him is listed too, with no line asked, and takes his follow-up', async () => {
+  // 2026-12-16: the side answer is no line of the chat's; and a thread waiting on his decision is never joined by Walnut's read.
+  it('a decision waiting on him is listed too, with no line asked; the answer\'s merge of his follow-up into it merges nothing', async () => {
     let { f, leak, again } = orchard()
     f = put(f, leak, { state: 'needs', needsAt: at(5) })
     await seed(f)
@@ -150,8 +151,11 @@ describe('the status question lists them beside it, and its merge line puts it t
     await applyThreadLines(TASK, readThreadLines(`FOR_USER_THREAD_MERGE: ${refOf(q.refs, again)} | ${ref}`, q.refs))
     const after = await readThreads(TASK)
     const into = after.threads.find((t) => t.id === leak)!
-    expect(into.messages.map((m) => m.text)).toContain('why is it still dripping?')
-    expect(after.threads.find((t) => t.id === again && !t.closed && !t.movedTo)).toBeUndefined()
+    expect(into.messages.map((m) => m.text)).not.toContain('why is it still dripping?')
+    const own = after.threads.find((t) => t.id === again)!
+    expect(own.mergedInto).toBeUndefined()
+    expect(own.closed).toBeUndefined()
+    expect(own.messages.map((m) => m.text)).toContain('why is it still dripping?')
   })
 
   it('every state the older thread can be in, open: listed beside it', async () => {

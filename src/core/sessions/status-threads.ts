@@ -451,6 +451,8 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
     full.readLinesLater({ taskId, ...(sid ? { sessionId: sid } : {}), before, changed: full.linesToRead(changed, planned, had), door: from ? 'card_line' : 'status_line' });
     if (did.opened.length) log.session.info('status question: joined messages split into threads of their own', { taskId, opened: did.opened });
     if (did.merged.length || did.held.length) log.session.info('status question: repeated titles held or merged', { taskId, merged: did.merged, held: did.held });
+    // Its merges of threads holding his words were never made: each is proposed to the chat, the judge's SAME's way (org/thread-for-now.ts proposeRead).
+    if (did.proposed.length && sid) await (await import('../org/thread-for-now.js')).proposeRead(taskId, sid, did.proposed, 'the status answer read it as that subject', 'status_answer');
     // An answer with no thread line still places the task's ask on a thread: said as that, so the
     // log never reads as a thread line written (2026-11-25, a live check read it so).
     const onlyAsk = !lines.length && !opened.length && !marked && !joins && !checks;

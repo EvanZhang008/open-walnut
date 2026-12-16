@@ -19,12 +19,12 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-status-thread-title'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { emptyThreads, fileMessage, normalizeThreads, SAME_CONVERSATION_MS, setAnswers, sortedThreads, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, normalizeThreads, openThread, SAME_CONVERSATION_MS, setAnswers, sortedThreads, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { openNotWaiting } from '../../../src/core/org/thread-view.js'
 import { readThreads } from '../../../src/core/org/threads-store.js'
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { applyThreadLines, listForQuestion, readThreadLines, threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
-import { holdRepeatTitles, MERGES_ASKED_MAX, repeatedBy, throughMerges } from '../../../src/core/sessions/status-thread-title.js'
+import { holdRepeatTitles, MERGES_ASKED_MAX, repeatedBy, settleHeldTitles, throughMerges } from '../../../src/core/sessions/status-thread-title.js'
 
 const TASK = 'orchard-title-task'
 const NODE = `task:${TASK}` as const
@@ -136,14 +136,19 @@ describe('the next question asks whether they are one subject', () => {
 })
 
 describe('the answer settles it', () => {
-  it('a merge line puts it under the other thread before the lines: one card, his words in it, the other\'s line written', async () => {
+  // 2026-12-16: the side answer is no line of the chat's, so a thread holding his words is never merged by it (a proposal to the chat instead).
+  it('a merge line on his thread merges nothing: his words stay on their own card, its held title and both lines are written', async () => {
     const { first, second } = await heldOnce()
     const q = ask(await readThreads(TASK))
-    await applyThreadLines(TASK, readThreadLines(`FOR_USER_THREAD_MERGE: ${refOf(q.refs, second)}\nFOR_USER_THREAD: ${refOf(q.refs, first)} | answered | The oven timer change reached all 12 ovens.\nFOR_USER_THREAD: ${refOf(q.refs, second)} | working | Lost with the merge.`, q.refs))
+    await applyThreadLines(TASK, readThreadLines(`FOR_USER_THREAD_MERGE: ${refOf(q.refs, second)}\nFOR_USER_THREAD: ${refOf(q.refs, first)} | answered | The oven timer change reached all 12 ovens.\nFOR_USER_THREAD: ${refOf(q.refs, second)} | working | Checking which ovens have it.`, q.refs))
     const f = await readThreads(TASK)
-    expect(f.threads.find((t) => t.id === second)?.mergedInto?.id).toBe(first)
+    const own = f.threads.find((t) => t.id === second)!
+    expect(own.mergedInto).toBeUndefined()
+    expect(own.closed).toBeUndefined()
+    expect(own).toMatchObject({ title: REPEAT, titled: true, state: 'working', reply: 'Checking which ovens have it.' })
+    expect(own.messages.map((m) => m.text)).toEqual(['did it reach every oven yet?'])
     const t = f.threads.find((x) => x.id === first)!
-    expect(t.messages.map((m) => m.text)).toContain('did it reach every oven yet?')
+    expect(t.messages.map((m) => m.text)).not.toContain('did it reach every oven yet?')
     expect(t).toMatchObject({ title: FIRST, state: 'answered', reply: 'The oven timer change reached all 12 ovens.' })
   })
 
@@ -201,16 +206,44 @@ describe('the answer settles it', () => {
 })
 
 describe('the same answer can merge an untitled thread (review: no wait for the next turn)', () => {
-  it('the title line says how; a merge line takes his new thread under the open one, and its own line speaks for it there', async () => {
+  it('the title line says how; a merge line on his new thread merges nothing, and its own line is written on it', async () => {
     const { f, first, second } = twoCards()
     await seed(f)
     const q = ask(f)
     expect(q.block).toContain('FOR_USER_THREAD_MERGE: <ref> | <that ref>')
-    await applyThreadLines(TASK, readThreadLines(`FOR_USER_THREAD_MERGE: ${refOf(q.refs, second)} | ${refOf(q.refs, first)}\nFOR_USER_THREAD: ${refOf(q.refs, second)} | answered | The change reached all 12 ovens: https://example.com/ovens/rollout`, q.refs))
+    expect(q.block).toContain('a thread of his messages is never merged here')
+    const r = readThreadLines(`FOR_USER_THREAD_MERGE: ${refOf(q.refs, second)} | ${refOf(q.refs, first)}\nFOR_USER_THREAD: ${refOf(q.refs, second)} | answered | The change reached all 12 ovens: https://example.com/ovens/rollout`, q.refs)
+    expect(r.threads_merge).toEqual([expect.objectContaining({ id: second, into: first })])
+    await applyThreadLines(TASK, r)
     const after = await readThreads(TASK)
-    expect(after.threads.find((t) => t.id === second)?.mergedInto?.id).toBe(first)
-    // The open thread had no line of its own: the merged one's line is its line now (review MEDIUM-1).
-    expect(after.threads.find((t) => t.id === first)).toMatchObject({ title: FIRST, state: 'answered', reply: 'The change reached all 12 ovens: https://example.com/ovens/rollout' })
+    expect(after.threads.find((t) => t.id === second)?.mergedInto).toBeUndefined()
+    expect(after.threads.find((t) => t.id === second)).toMatchObject({ state: 'answered', reply: 'The change reached all 12 ovens: https://example.com/ovens/rollout' })
+    expect(after.threads.find((t) => t.id === first)).toMatchObject({ title: FIRST, state: 'answered', reply: 'Dana approved the oven timer change and it is merged.' })
+  })
+
+  it('settleHeldTitles: a node-only thread merges; one holding his words is proposed; a pair kept apart, by Walnut\'s own check too, is neither', () => {
+    const { f, first, second } = twoCards()
+    const when = at(50)
+    const mark = (id: string) => [{ id, into: first }]
+    // His thread: proposed, never merged.
+    const his = settleHeldTitles(f, [], mark(second), NODE, when)
+    expect(his.merged).toEqual([])
+    expect(his.proposed).toEqual([{ from: second, into: first }])
+    expect(his.file.threads.find((t) => t.id === second)?.mergedInto).toBeUndefined()
+    // Walnut's own check read the pair as different: not even proposed.
+    const apart = { ...f, threads: f.threads.map((t) => (t.id === second ? { ...t, apart: { reason: 'the ovens rollout, not the review', at: at(43), by: 'agent' as const, from: [first] } } : t)) }
+    expect(settleHeldTitles(apart, [], mark(second), NODE, when)).toMatchObject({ merged: [], proposed: [] })
+    // A thread the node opened, holding no word of his: the answer's merge is the node's own bookkeeping.
+    const opened = openThread(f, { title: 'Oven timer follow-up', text: 'Checking the bakery ovens for the timer change', from: 'node', state: 'working' }, NODE, at(44))
+    // Still under a title the node has not given (a held one, say): the answer may merge it.
+    const node = { thread: opened.thread, file: { ...opened.file, threads: opened.file.threads.map((t) => { if (t.id !== opened.thread.id) return t; const { titled: _t, ...rest } = t; return rest }) } }
+    const nodeOnly = settleHeldTitles(node.file, [], mark(node.thread.id), NODE, when)
+    expect(nodeOnly.proposed).toEqual([])
+    expect(nodeOnly.merged.map((m) => m.from)).toEqual([node.thread.id])
+    expect(nodeOnly.file.threads.find((t) => t.id === node.thread.id)?.mergedInto?.id).toBe(first)
+    // ... but never across a pair kept apart either.
+    const kept = { ...node.file, threads: node.file.threads.map((t) => (t.id === node.thread.id ? { ...t, apart: { reason: 'a follow-up of its own, not the review', at: at(45), by: 'agent' as const, from: [first] } } : t)) }
+    expect(settleHeldTitles(kept, [], mark(node.thread.id), NODE, when)).toMatchObject({ merged: [], proposed: [] })
   })
 
   it('one thread only: no merge line is offered', () => {
@@ -260,7 +293,7 @@ describe('lines and marks through a merge', () => {
     expect(throughMerges([{ id: B, upTo: 'm9' }], [{ ...merged[0], intoUpTo: 'm0' }])).toEqual([{ id: A, upTo: 'm0' }])
   })
 
-  it('a seen mark on the other thread is not lost to the merge: its known mark is written (review MEDIUM-2)', async () => {
+  it('a merge line on his thread beside a seen mark on the other: nothing merged, his words stay on his card, the other\'s line written (review MEDIUM-2)', async () => {
     const { first, second } = await heldOnce()
     let f = await readThreads(TASK)
     f = fileMessage(f, { text: 'ok thanks, and did it reach every oven?', via: 'follow-up', threadId: second, at: new Date(Date.now() - 1000).toISOString() }).file
@@ -269,9 +302,11 @@ describe('lines and marks through a merge', () => {
     const r = readThreadLines(`FOR_USER_THREAD_MERGE: ${refOf(q.refs, second)}\nFOR_USER_THREAD_SEEN: ${refOf(q.refs, first)}\nFOR_USER_THREAD: ${refOf(q.refs, first)} | working | Checking which ovens have it.`, q.refs)
     expect(r.threads_seen?.map((m) => m.id)).toEqual([first])
     await applyThreadLines(TASK, r)
-    const t = (await readThreads(TASK)).threads.find((x) => x.id === first)!
-    expect(t.messages.map((m) => m.text)).toContain('ok thanks, and did it reach every oven?')
-    expect(t.known).toBeTruthy()
+    const after = await readThreads(TASK)
+    const t = after.threads.find((x) => x.id === first)!
+    expect(t.messages.map((m) => m.text)).not.toContain('ok thanks, and did it reach every oven?')
+    expect(after.threads.find((x) => x.id === second)!.messages.map((m) => m.text)).toContain('ok thanks, and did it reach every oven?')
+    expect(after.threads.find((x) => x.id === second)!.mergedInto).toBeUndefined()
     expect(t).toMatchObject({ state: 'working', reply: 'Checking which ovens have it.' })
   })
 })
