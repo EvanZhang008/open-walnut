@@ -21,6 +21,9 @@
  * Here, on the real tracker and the real tailer over made-up streams of that size:
  *   - the first start of a build that keeps cursors (the registry it finds has none) reads every
  *     stream once and holds the loop no longer than the budget in any turn;
+ *   - a stop's keep of every session's cursor (each one moved, as after hours of tailing) is one
+ *     turn of the loop within the budget, in memory: it opens no stream (the registry write that
+ *     follows is the one a stop always made);
  *   - a restart after it reads nothing of a stream again and says the same of every session;
  *   - a restart after sessions wrote on reads what they wrote, no more;
  *   - a first start reads no more than the start's allowance before the start hold ends;
@@ -37,7 +40,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { LOOP_SQLITE_BUDGET_MS } from '../../src/core/sqlite-loop-budget.js'
 import { evictFromOsCache } from '../helpers/real-size-home.js'
-import { threadCpuIsPrecise } from '../helpers/thread-cpu.js'
+import { threadCpuIsPrecise, threadCpuMs } from '../helpers/thread-cpu.js'
 import { appendTail, countReads, loopDuring, processReads, replayDaemon, writeReplayStreams, type ReplayStream } from '../helpers/cron-replay-streams.js'
 
 const MB = 1024 * 1024
@@ -95,6 +98,18 @@ describe.skipIf(process.platform !== 'linux')('the cron metadata reader when a p
     const first = await start('first start (no cursor kept yet)', 'spawn', 0)
     report.push(line(first.measured))
     const said = first.daemon.said()
+    // Its stop's keep, measured where every session's cursor has to move (the start kept some when
+    // its replays ended: those are let go first, and the keep puts each back where it was): one go
+    // on the loop thread. A build without cursors keeps none.
+    const alreadyKept = [...first.daemon.sessions.values()].filter((s) => s.cronMetadataCursor !== undefined).length
+    for (const s of first.daemon.sessions.values()) s.cronMetadataCursor = undefined
+    const keepReads = countReads(dir)
+    const keepFrom = threadCpuMs()!
+    try { first.daemon.tailer.saveCronCursors?.() } finally { keepReads.undo() }
+    const keepMs = threadCpuMs()! - keepFrom
+    const keepOpens = keepReads.asked
+    const kept = [...first.daemon.sessions.values()].filter((s) => s.cronMetadataCursor !== undefined).length
+    report.push(`[cron replay] a stop's keep of ${kept} cursors (${alreadyKept} of them the start had kept at its replays' end): ${keepMs.toFixed(1)} ms of the loop thread, ${keepOpens} streams opened`)
     const registry = first.daemon.stop(registryFile)
 
     // A restart: the sessions adopted from that registry, the start hold as the tailer has it.
@@ -145,6 +160,10 @@ describe.skipIf(process.platform !== 'linux')('the cron metadata reader when a p
     expect(first.measured.longestTurnMs, `${report.join('\n')}: the first start's longest turn`).toBeLessThanOrEqual(LOOP_SQLITE_BUDGET_MS)
     // It found the jobs the streams armed.
     for (const s of streams) expect(said[s.sid]?.jobs.map((j) => j.id), s.sid).toEqual(s.armed)
+    // A stop's keep moved every session's cursor without opening a stream, in a turn within the budget.
+    expect(kept, report.join('\n')).toBe(streams.length)
+    expect(keepOpens).toBe(0)
+    expect(keepMs, `${report.join('\n')}: the stop's keep of the cursors`).toBeLessThanOrEqual(LOOP_SQLITE_BUDGET_MS)
 
     // A restart: nothing of a stream read again, and the same said of every session.
     expect(again.measured.bytes, report.join('\n')).toBe(0)

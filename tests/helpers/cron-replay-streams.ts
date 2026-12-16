@@ -369,8 +369,13 @@ export function replayDaemon(opts: ReplayDaemonOptions) {
     logMsg: (level: string, msg: string, data?: Record<string, unknown>) => { logs.push({ level, msg, data }) },
     sendEvent: () => {}, socketBuffered: () => 0, closeClient: () => {}, wsId: () => 1, parsedFor: () => undefined,
   } as never) as ReturnType<typeof createDaemonSessionTailer> & { saveCronCursors?: (minBytes?: number) => boolean }
+  /** The daemon's own registry writer over these sessions (registry-writer-core.ts), writing `file`. */
+  const registryWriter = (file: string) => createRegistryWriter({
+    fs, dirname: path.dirname, file, sessions: sessions as never, now, strict: () => false,
+    log: () => {}, armDeadline: armFilePoolDeadline,
+  })
   return {
-    sessions, tracker, tailer, logs, values,
+    sessions, tracker, tailer, logs, values, registryWriter,
     get persists() { return persists },
     start: () => { for (const sid of sessions.keys()) tailer.ensureWatcher(sid) },
     /** The start hold's timer fires (with `setTimeout` absent): the replays that waited begin. */
@@ -390,11 +395,7 @@ export function replayDaemon(opts: ReplayDaemonOptions) {
      */
     stop(registryFile: string): Record<string, RegistryCronEntry> {
       tailer.saveCronCursors?.()
-      const writer = createRegistryWriter({
-        fs, dirname: path.dirname, file: registryFile, sessions: sessions as never, now, strict: () => false,
-        log: () => {}, armDeadline: armFilePoolDeadline,
-      })
-      writer.writeSync()
+      registryWriter(registryFile).writeSync()
       const written = (JSON.parse(fs.readFileSync(registryFile, 'utf8')) as { sessions: Record<string, RegistryCronEntry> }).sessions
       return Object.fromEntries(Object.entries(written).map(([sid, entry]) => [sid, {
         ...(entry.cronMetadataOrigin ? { cronMetadataOrigin: entry.cronMetadataOrigin } : {}),
@@ -434,14 +435,18 @@ export async function loopDuring(run: () => void | Promise<void>, until: () => b
  * fs.promises.open, which is how it reads a stream: the chunks its read stream hands it (`bytes`,
  * `reads`: a stream that stops early is counted for what it handed over, not for its range) and a
  * read call of its own on the handle (the byte before a cursor). `open`: the handles it holds now
- * (a reader still at work has one). `undo` puts fs.promises.open back.
+ * (a reader still at work has one). `asked`: the opens asked for so far, counted as the call is
+ * made, so synchronous code that began a read is seen in the same turn, before a byte came.
+ * `undo` puts fs.promises.open back.
  */
-export function countReads(dir: string): { bytes: number; reads: number; open: number; undo(): void } {
+export function countReads(dir: string): { bytes: number; reads: number; open: number; asked: number; undo(): void } {
   const open = fs.promises.open
-  const counter = { bytes: 0, reads: 0, open: 0, undo: () => { fs.promises.open = open } }
+  const counter = { bytes: 0, reads: 0, open: 0, asked: 0, undo: () => { fs.promises.open = open } }
   fs.promises.open = (async (file: fs.PathLike, ...rest: unknown[]) => {
+    const ours = typeof file === 'string' && file.startsWith(dir) && file.endsWith('.jsonl')
+    if (ours) counter.asked++
     const handle = await (open as (...a: unknown[]) => Promise<fs.promises.FileHandle>).call(fs.promises, file, ...rest)
-    if (typeof file !== 'string' || !file.startsWith(dir) || !file.endsWith('.jsonl')) return handle
+    if (!ours) return handle
     // Once the handle has a read stream, the stream's own reads go through the handle too (Node):
     // they are counted as the chunks the stream hands over, not twice.
     let streaming = false

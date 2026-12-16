@@ -1,8 +1,9 @@
 import fs from 'node:fs'
+import os from 'node:os'
 import { quotedStrings } from '../helpers/source-literals.js'
 import path from 'node:path'
 import ts from 'typescript'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createDaemonCommandDrain } from '../../src/providers/daemon-command-drain.js'
 import { createDemoDaemonQuiesce } from '../../src/providers/demo-daemon-quiesce-core.js'
 import { DaemonSessionGate } from '../../src/providers/daemon-cron-controller.js'
@@ -25,6 +26,8 @@ import { busyOpenWords } from '../../src/providers/daemon-busy-words.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 import { fail, settleAnswer } from '../../src/providers/daemon-module-deps.js'
 import { handoverRelayHold } from '../../src/providers/daemon-relay-hold.js'
+import { appendTail, countReads, replayDaemon, writeSmallStreams } from '../helpers/cron-replay-streams.js'
+import { eventually } from '../helpers/wall-clock-cures.js'
 
 function deferred<T = void>() {
   let resolve!: (value: T) => void
@@ -173,11 +176,15 @@ const STOP_REAP_OFF = 'const shouldReapOnExit = () => false; const ownsDaemonDir
 /**
  * What every stop run reads that no stop test is about: the standby watch it stops beside the drain,
  * no launcher (its beat is told only on a service update), the sync registry write past the drain
- * cap, and the exit reap off (STOP_REAP_OFF), so its registry hold is never asked for.
+ * cap, and the exit reap off (STOP_REAP_OFF), so its registry hold is never asked for. And the
+ * keep of the sessions' cron cursors (daemon-cron-replay.ts saveCursors: in memory, for the
+ * registry write that follows): the runs that record their order say where a stop keeps them, and
+ * the exit cleanup's own keep runs on the real tailer and registry writer further down.
  */
 const stopRunDefaults = () => ({
   standbyWatch: { stop: vi.fn(async () => {}) },
   launcherBeat: null,
+  saveCronCursors: vi.fn(() => false),
   persistRegistryNow: vi.fn(),
   core: { holdRegistryForExit: () => { throw new Error('the exit reap is off in this run') } },
 })
@@ -670,8 +677,9 @@ describe('daemon command drain', () => {
       noteRestarting: () => { order.push('mark') }, noteLeaderLinks: () => {},
       cronRuntime: { close: vi.fn(() => cron.promise) },
       netSupervisor: { stop: vi.fn(async () => {}), shutdown: vi.fn(async () => {}) },
+      saveCronCursors: () => { order.push('cursors'); return true },
       persistRegistryDurable: async () => { order.push('persist') },
-      cleanup: () => { order.push('cleanup') },
+      cleanup: (opts: { registrySaved?: boolean }) => { order.push(`cleanup:${opts.registrySaved}`) },
       server: { stop: () => { order.push('server') } },
       httpServer: { close: () => { order.push('server') } },
       daemonInstanceLock: { release: async () => { order.push('release') } },
@@ -689,7 +697,9 @@ describe('daemon command drain', () => {
     work.resolve()
     expect(await exited.promise).toBe(cronFails || updating ? 1 : 0)
     // Relays the server still has are answered once the drain is done (answers still came during it).
-    expect(order).toEqual(['mark', 'relays', 'persist', 'cleanup', 'server', 'release', `exit:${cronFails || updating ? 1 : 0}`])
+    // The cron cursors are kept once, when the drain is over and ahead of the stop's one registry
+    // write, which holds them: the exit cleanup is told the registry is saved and keeps none again.
+    expect(order).toEqual(['mark', 'cursors', 'relays', 'persist', 'cleanup:true', 'server', 'release', `exit:${cronFails || updating ? 1 : 0}`])
     expect(exit).toHaveBeenCalledTimes(1)
     expect(hostFix.cancel).toHaveBeenCalledTimes(1)
     expect(standbyWatch.stop).toHaveBeenCalledTimes(1)
@@ -711,7 +721,8 @@ describe('daemon command drain', () => {
       cronRuntime: { close: vi.fn(async () => {}) }, netSupervisor: { stop: vi.fn(async () => {}), shutdown: vi.fn(async () => {}) },
       // A wedged pool: an async write never settles.
       persistRegistryDurable: () => new Promise(() => {}), persistRegistryNow: () => { order.push('persist') },
-      cleanup: () => { order.push('cleanup') },
+      saveCronCursors: () => { order.push('cursors'); return true },
+      cleanup: (opts: { registrySaved?: boolean }) => { order.push(`cleanup:${opts.registrySaved}`) },
       server: { stop: () => {} }, httpServer: { close: () => {} },
       daemonInstanceLock: { release: async () => {} },
       process: {
@@ -724,7 +735,8 @@ describe('daemon command drain', () => {
     stop()
     expect(await exited.promise).toBe(0)
     // Saved first, then ended hard: a stuck pool thread would keep a normal exit from returning.
-    expect(order).toEqual(['mark', 'relays', 'persist', 'cleanup', 'kill:4242:SIGKILL', 'exit:0'])
+    // The cron cursors are kept in memory before that one synchronous write, never by a write of their own.
+    expect(order).toEqual(['mark', 'cursors', 'relays', 'persist', 'cleanup:true', 'kill:4242:SIGKILL', 'exit:0'])
     expect(logMsg).toHaveBeenCalledWith('warn', expect.stringContaining('after the drain limit'), { limitMs: 50 })
   })
 
@@ -740,6 +752,7 @@ describe('daemon command drain', () => {
       releaseGatewayRelays: vi.fn(), noteRestarting: vi.fn(), noteLeaderLinks: () => {},
       cronRuntime: { close: vi.fn(async () => {}) }, netSupervisor: { stop: vi.fn(async () => {}), shutdown: vi.fn(async () => {}) },
       persistRegistryDurable: async () => { throw new Error('EIO: fsync') }, persistRegistryNow: vi.fn(),
+      saveCronCursors: () => { order.push('cursors'); return true },
       cleanup: (opts: { registrySaved?: boolean }) => { order.push(`cleanup:${opts.registrySaved}`) },
       server: { stop: () => {} }, httpServer: { close: () => {} },
       daemonInstanceLock: { release: async () => { order.push('release') } },
@@ -748,8 +761,9 @@ describe('daemon command drain', () => {
     })
     stop()
     await exited.promise
-    // The exit cleanup writes again (registrySaved false), and the lock is still let go.
-    expect(order).toEqual(['cleanup:false', 'release', 'exit:0'])
+    // The exit cleanup writes again (registrySaved false: it keeps the cron cursors anew for that
+    // write, see the cleanup runs below), and the lock is still let go.
+    expect(order).toEqual(['cursors', 'cleanup:false', 'release', 'exit:0'])
     expect(logMsg).toHaveBeenCalledWith('error', 'daemon shutdown: registry write failed', { error: expect.stringContaining('EIO') })
   })
 
@@ -779,7 +793,27 @@ describe('daemon command drain', () => {
     expect(await install).toMatchObject({ error: 'cancelled' })
   })
 
-  it('stops every watcher before publishing the final registry without reaping live CLI processes', () => {
+  /**
+   * What the exit cleanup reads that its runs here are not about. Each run hands in its sessions,
+   * how their watchers stop, the keep of their cron cursors and the registry write.
+   */
+  const cleanupRunDefaults = () => ({
+    flushTriggerWrites: vi.fn(() => 0), abandonTriggerWrites: vi.fn(), triggerWritesOurs: true, offlineHost: { flushSlices: vi.fn(() => 0) },
+    cronRuntime: null, usageBudget: { close: vi.fn() }, budgetControl: { close: vi.fn() }, stopBridges: vi.fn(), triggerRuns: { stopTriggers: vi.fn() },
+    runtimeKeepTimer: null, daemonStopping: false, oneShot: { disposeAll: vi.fn() }, hostMcp: { closeAll: vi.fn() },
+    codeServer: { stopCodeServer: vi.fn() }, checkpointSessionFold: vi.fn(), pushSnapshot: vi.fn(),
+    shouldReapOnExit: () => false, reapAllSessionGroupsSync: vi.fn(), logAppender: null, clearInterval: vi.fn(),
+    fs: { readFileSync: () => '4242', unlinkSync: vi.fn() }, process: { pid: 4242, kill: vi.fn() },
+    path, agentSubs: new Map(), logMsg: vi.fn(), DAEMON_START_TS: 0,
+    PID_FILE: '/fixture/pid', PORT_FILE: '/fixture/port', INSTANCE_ID_FILE: '/fixture/instance',
+    SERVICE_FILE: '/fixture/service', VERSION_FILE: '/fixture/version', STAMP_FILE: '/fixture/stamp',
+    GATEWAY_SOCK_PATH: '/fixture/gateway.sock', GATEWAY_SHIM_PATH: '/fixture/walnut', GATEWAY_SHIM_DIR: '/fixture',
+  })
+
+  // The stop that could not save the registry leaves the write to the cleanup, which keeps the cron
+  // cursors for it first; after a stop that saved it the cleanup keeps none again (the lines a
+  // session wrote since are the next daemon's to read) and writes only what was asked for since.
+  it.each([false, true])('stops every watcher before publishing the final registry without reaping live CLI processes (the stop saved the registry: %s)', (registrySaved) => {
     const order: string[] = []
     const sessions = new Map(['first', 'second'].map((sid) => [sid, {
       watcher: { pollTimer: `${sid}-watcher`, offset: 100 },
@@ -787,12 +821,17 @@ describe('daemon command drain', () => {
       subscribers: new Set(), offset: 0,
     }]))
     const cleared = new Set<unknown>()
-    const persistRegistry = vi.fn(() => {
+    const persistRegistry = vi.fn((_opts?: { unlessClean?: boolean }) => {
       order.push('persist')
       return {
         watchersStopped: [...sessions.values()].every((session) => session.watcher === null),
         orphanPollsStopped: [...sessions.keys()].every((sid) => cleared.has(`${sid}-orphan`)),
       }
+    })
+    // Kept once every watcher has stopped: a session's offset is then where its tailer stood.
+    const saveCronCursors = vi.fn(() => {
+      order.push('cursors')
+      return [...sessions.values()].every((session) => session.watcher === null && session.offset === 100)
     })
     const reapAllSessionGroupsSync = vi.fn()
     const kill = vi.fn()
@@ -806,23 +845,20 @@ describe('daemon command drain', () => {
     // Inside a server, what else is queued off the loop (the ACP busy file) is written, then the rest given up.
     const offLoop: string[] = []
     const offLoopFiles = { flushSync: vi.fn(() => { offLoop.push('flush'); return 0 }), abandon: vi.fn(() => { offLoop.push('abandon') }) }
-    const cleanup = compile<() => void>(`${extract(source, 'stopSessionWatcher')}\n${extract(source, 'cleanup')}\nreturn cleanup;`, {
-      flushTriggerWrites, abandonTriggerWrites, triggerWritesOurs: true, offlineHost: { flushSlices }, offLoopFiles,
-      sessions, cronRuntime: null, usageBudget, budgetControl, stopBridges: vi.fn(), vscodeServerCore: null, triggerRuns: { stopTriggers: vi.fn() },
-      runtimeKeepTimer: null, daemonStopping: false, oneShot: { disposeAll: vi.fn() }, hostMcp: { closeAll: vi.fn() },
-      codeServer: { stopCodeServer: vi.fn() }, checkpointSessionFold: vi.fn(), pushSnapshot: vi.fn(),
-      shouldReapOnExit: () => false, reapAllSessionGroupsSync, persistRegistryNow: persistRegistry, logAppender: null,
-      clearInterval: (timer: unknown) => { cleared.add(timer); order.push(String(timer)) },
-      fs: { readFileSync: () => '4242', unlinkSync: vi.fn() }, process: { pid: 4242, kill },
-      path, agentSubs: new Map(), logMsg: vi.fn(), DAEMON_START_TS: 0,
-      PID_FILE: '/fixture/pid', PORT_FILE: '/fixture/port', INSTANCE_ID_FILE: '/fixture/instance',
-      SERVICE_FILE: '/fixture/service', VERSION_FILE: '/fixture/version', STAMP_FILE: '/fixture/stamp',
-      GATEWAY_SOCK_PATH: '/fixture/gateway.sock', GATEWAY_SHIM_PATH: '/fixture/walnut', GATEWAY_SHIM_DIR: '/fixture',
+    const cleanup = compile<(opts?: { registrySaved?: boolean }) => void>(`${extract(source, 'stopSessionWatcher')}\n${extract(source, 'cleanup')}\nreturn cleanup;`, { offlineHost: { flushSlices }, offLoopFiles, persistRegistryNow: persistRegistry, ...cleanupRunDefaults(), flushTriggerWrites, abandonTriggerWrites, sessions, usageBudget, budgetControl, reapAllSessionGroupsSync, saveCronCursors, clearInterval: (timer: unknown) => { cleared.add(timer); order.push(String(timer)) },
+      process: { pid: 4242, kill },
     })
-    cleanup()
-    expect(persistRegistry).toHaveBeenCalledTimes(1)
+    if (registrySaved) cleanup({ registrySaved: true })
+    else cleanup()
+    expect(persistRegistry).toHaveBeenCalledExactlyOnceWith({ unlessClean: registrySaved })
     expect(persistRegistry.mock.results[0]?.value).toEqual({ watchersStopped: true, orphanPollsStopped: true })
     expect(order.at(-1)).toBe('persist')
+    if (registrySaved) expect(saveCronCursors).not.toHaveBeenCalled()
+    else {
+      expect(saveCronCursors).toHaveBeenCalledTimes(1)
+      expect(saveCronCursors.mock.results[0]?.value).toBe(true)
+      expect(order.slice(-2)).toEqual(['cursors', 'persist'])
+    }
     expect([...sessions.values()].every((session) => session.offset === 100)).toBe(true)
     expect(reapAllSessionGroupsSync).not.toHaveBeenCalled()
     expect(kill).not.toHaveBeenCalled()
@@ -834,6 +870,74 @@ describe('daemon command drain', () => {
     expect(budgetControl.close).toHaveBeenCalledOnce()
     expect(order.indexOf('budget-close')).toBeLessThan(order.indexOf('persist'))
     expect(order.indexOf('budget-control-close')).toBeLessThan(order.indexOf('persist'))
+  })
+
+  /**
+   * The exit cleanup's own source over the real session tailer, cron tracker and registry writer
+   * (tests/helpers/cron-replay-streams.ts): six sessions whose cron metadata a start has read, in
+   * a directory of the run's own with the opens of its stream files counted.
+   * `saved`: the stop wrote the registry first, as stopDaemon does (the cursors kept, then the write).
+   */
+  async function cleanupOverRealSessions(saved: boolean) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'drain-cron-cursors-'))
+    const reads = countReads(dir)
+    // Put back when the test ends, however it ends (a timeout too), before the next one begins.
+    onTestFinished(() => { reads.undo(); fs.rmSync(dir, { recursive: true, force: true }) })
+    const startedAt = Date.now() - 3_600_000
+    const streams = writeSmallStreams(dir, startedAt)
+    const registryFile = path.join(dir, 'sessions.json')
+    const daemon = replayDaemon({ streams, startedAt, registry: 'spawn', holdMs: 0 })
+    daemon.start()
+    await eventually('the cron replays of the start to end', daemon.loaded, daemon.loading, 5)
+    const writer = daemon.registryWriter(registryFile)
+    const keep = vi.fn(daemon.tailer.saveCronCursors)
+    if (saved) { keep(); writer.writeSync() }
+    const savedCalls = keep.mock.calls.length
+    const cleanup = compile<(opts?: { registrySaved?: boolean }) => void>(`${extract(source, 'cleanup')}\nreturn cleanup;`, {
+      ...cleanupRunDefaults(),
+      sessions: daemon.sessions, stopSessionWatcher: daemon.tailer.stopSessionWatcher, saveCronCursors: keep,
+      persistRegistryNow: (opts?: { unlessClean?: boolean }) => writer.writeSync(opts),
+    })
+    // Where each tailer stands. Then two sessions write on, and no tailer reads it: those lines are the next daemon's.
+    const tailerAt = streams.map((s) => s.size)
+    for (const i of [1, 4]) appendTail(streams[i]!, startedAt)
+    const written = () => (JSON.parse(fs.readFileSync(registryFile, 'utf8')) as { sessions: Record<string, { cronMetadataCursor?: { v: number; offset: number } }> }).sessions
+    return {
+      streams, tailerAt, daemon, writer, cleanup, written,
+      keptByCleanup: () => keep.mock.calls.length - savedCalls,
+      // What a keep must not do: open a stream, or ask the registry for a write of its own.
+      asked: () => ({ opens: reads.asked, registryWrites: daemon.persists }),
+    }
+  }
+
+  it('the cleanup of a stop that saved no registry keeps each cron cursor at its tailer\'s place, in its one registry write, and opens no stream for it', async () => {
+    const run = await cleanupOverRealSessions(false)
+    const before = run.asked()
+    run.cleanup()
+    expect(run.keptByCleanup()).toBe(1)
+    expect(run.asked()).toEqual(before)
+    // One write, the synchronous one the cleanup always made.
+    expect(run.writer.stats().sync).toBe(1)
+    expect([...run.daemon.sessions.values()].every((session) => session.watcher === null)).toBe(true)
+    const written = run.written()
+    run.streams.forEach((s, i) => {
+      expect(written[s.sid]?.cronMetadataCursor, s.sid).toMatchObject({ v: 1, offset: run.tailerAt[i] })
+    })
+    // Not the file's end: what sessions 1 and 4 wrote since is past their cursors.
+    for (const i of [1, 4]) expect(run.streams[i]!.size).toBeGreaterThan(run.tailerAt[i]!)
+  })
+
+  it('the cleanup of a stop that saved the registry writes nothing again and leaves the cron cursors as that write held them', async () => {
+    const run = await cleanupOverRealSessions(true)
+    const held = run.written()
+    run.streams.forEach((s, i) => expect(held[s.sid]?.cronMetadataCursor, s.sid).toMatchObject({ v: 1, offset: run.tailerAt[i] }))
+    const before = run.asked()
+    run.cleanup({ registrySaved: true })
+    expect(run.keptByCleanup()).toBe(0)
+    expect(run.asked()).toEqual(before)
+    // The stop's write is the only one: the cleanup found the registry clean.
+    expect(run.writer.stats().sync).toBe(1)
+    expect(run.written()).toEqual(held)
   })
 
   function retryFixture(daemonCommands = createDrain(), allowance: () => Promise<'ok' | 'budget_paused' | 'budget_checking'> = async () => 'ok') {
