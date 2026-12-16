@@ -15,7 +15,7 @@
  *   - frames can land out of order behind a re-hydrate, so an update older than
  *     the stored `at` for the same host is dropped instead of rewinding the UI.
  */
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { useCommittedRef } from '@/hooks/useCommittedRef';
 import { checkHostReadiness, fetchHostStatus, type HostStatus } from '@/api/hosts';
 import { blockingReadinessProblem } from '@open-walnut/host-problem';
@@ -333,17 +333,24 @@ export const hostConnectedOf = (status: HostStatus | undefined): boolean | null 
 /**
  * Calls `onBack` once each time `host`'s link comes back after this mount saw it down: what was
  * written there while nothing reached it is read again (the chat's history, the recovery bar).
+ *
+ * It listens to the store and draws nothing: a hook state here made its view (every open chat's
+ * history) draw again, in one synchronous pass, each time the link went and came back (2026-12-15,
+ * five heavy chats: 600 ms of CPU in one task when a host came back, the next key's wait).
  */
 export function useHostBack(host: string | null | undefined, onBack: () => void): void {
-  const connected = useHostStatusOf(host || null, hostConnectedOf);
-  const wasDown = useRef(false);
   const back = useCommittedRef(onBack);
   useEffect(() => {
-    if (connected === false) { wasDown.current = true; return; }
-    if (connected !== true || !wasDown.current) return;
-    wasDown.current = false;
-    back.current();
-  }, [connected, back]);
+    if (!host) return undefined;
+    let wasDown = hostConnectedOf(statuses.get(host)) === false;
+    return subscribeHostStatus(() => {
+      const connected = hostConnectedOf(statuses.get(host));
+      if (connected === false) { wasDown = true; return; }
+      if (connected !== true || !wasDown) return;
+      wasDown = false;
+      back.current();
+    });
+  }, [host, back]);
 }
 
 /** Live status for every host, in first-seen order (never reshuffles on update). */
