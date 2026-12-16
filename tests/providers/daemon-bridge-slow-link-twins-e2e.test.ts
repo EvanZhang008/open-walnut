@@ -35,6 +35,7 @@ import os from 'node:os'
 import { BRIDGE_WATCHDOG, bridgeSilenceTeardownMs } from '../../src/providers/daemon-core.js'
 import { testBun } from '../helpers/bun-runtime.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
+import { logLineLanded } from '../helpers/wall-clock-cures.js'
 
 const BUN: string | undefined = testBun()
 const STANDALONE = path.resolve(__dirname, '../../src/providers/daemon-standalone.ts')
@@ -295,6 +296,7 @@ describe.skipIf(!BUN)('bridge on a slow link: standalone daemon (bun)', () => {
     expect(cloud.largestChunk).toBeLessThanOrEqual(MARKER_RUN)
     expect(cloud.hellos).toHaveLength(1)
     expect(daemonLog(/inbound silence/)).toHaveLength(0)
+    await logLineLanded(() => daemonLog(/^bridge-conn-open$/).length >= 1)
     expect(daemonLog(/^bridge-conn-open$/).map((r) => r.wsClient)).toEqual(['bun'])
   }, 120_000)
 

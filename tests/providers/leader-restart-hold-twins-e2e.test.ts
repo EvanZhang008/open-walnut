@@ -40,6 +40,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import type { GatewayResponse } from '../../src/providers/gateway-core.js'
+import { logLineLanded } from '../helpers/wall-clock-cures.js'
 import {
   BUN, REPLICA_SPEC_ENV, cleanupFollowerTwins, cmd, connectWs, gatewayCall, linkFollower, nextFrameId, spawnFollowerTwin, startMockSession,
   waitFor, type Daemon,
@@ -187,6 +188,8 @@ describe.skipIf(!BUN)('a call that needs the leader across its restart, standalo
       expect(b.reply, JSON.stringify(b.reply)).toEqual({ ok: true, result: { run: 'run-b' } })
       expect(first.asked).toEqual([])
       expect(next.asked).toEqual([CALL.name, CALL.name])
+      // The line reaches the log a moment after the two replies (logLineLanded says why).
+      await logLineLanded(() => logHas(d, 'gateway: the leader is back; the held call goes to it'))
       expect(logHas(d, 'gateway: the leader is back; the held call goes to it')).toBe(true)
     } finally {
       await next.close()

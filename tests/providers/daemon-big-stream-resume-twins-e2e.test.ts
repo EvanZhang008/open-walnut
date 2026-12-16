@@ -30,6 +30,7 @@ import { guardedPath } from '../setup/exec-guard.js'
 import { loadScaled } from '../helpers/load-timeout-scale.js'
 import { testBun } from '../helpers/bun-runtime.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
+import { logLineLanded } from '../helpers/wall-clock-cures.js'
 
 let root = ''
 const BUN: string | undefined = testBun()
@@ -317,6 +318,8 @@ describe.skipIf(!BUN)('big stream resume: standalone daemon (bun)', () => {
     expect(epochOf(jsonl)).not.toBe(oldEpoch)
     expect(fs.readFileSync(jsonl, 'utf8')).not.toContain('turn 1"')
     expect(fs.existsSync(jsonl + '.fold')).toBe(false)
+    // The rotation's line reaches the log a moment after the reply (logLineLanded says why).
+    await logLineLanded(() => daemonLog(dirs).includes('"stream rotated"'))
     expect(daemonLog(dirs)).toContain('"stream rotated"')
     const state = await rpc({ cmd: 'getState', sid: 'rot-1' })
     expect((state.snapshot as { streamEpoch: string }).streamEpoch).toBe(epochOf(jsonl))
@@ -353,8 +356,12 @@ describe.skipIf(!BUN)('big stream resume: standalone daemon (bun)', () => {
       expect(start.reason, JSON.stringify(start)).toBe('session_stopped')
       expect(stop.id).toBeDefined()
       expect(fs.existsSync(path.join(dirs.streams, `${sid}.pgid`))).toBe(false)
-      const folded = daemonLog(dirs).split('\n').filter((l) => l.includes('"stream folded"') && l.includes(JSON.stringify(jsonl)))
+      const foldedLine = () => daemonLog(dirs).split('\n').filter((l) => l.includes('"stream folded"') && l.includes(JSON.stringify(jsonl)))
         .map((l) => JSON.parse(l) as { boundary: number; aborted: boolean }).at(-1)
+      // A checkpoint was kept, so a fold was cut: its line reaches the log a moment after the two
+      // replies (logLineLanded says why). With none kept, a fold may not have begun and no line comes.
+      if (fs.existsSync(jsonl + '.fold')) await logLineLanded(() => foldedLine()?.aborted === true)
+      const folded = foldedLine()
       if (!fs.existsSync(jsonl + '.fold')) {
         // Too early: the start had not folded past the floor (or not begun), so nothing is
         // kept. A cut past the floor that kept nothing would be the bug this test is for.
@@ -395,6 +402,8 @@ describe.skipIf(!BUN)('big stream resume: standalone daemon (bun)', () => {
     // inode number at once, so the inode alone may repeat (ext4, XFS).
     expect(epochOf(jsonl)).not.toBe(oldEpoch)
     expect(fs.statSync(jsonl).size).toBeLessThan(size / 1000)
+    // The line reaches the log a moment after the reply (logLineLanded says why).
+    await logLineLanded(() => /"stream rotation carried armed work"/.test(daemonLog(dirs)))
     expect(daemonLog(dirs)).toMatch(/"stream rotation carried armed work"/)
     expect(daemonLog(dirs)).not.toMatch(/"stream rotation skipped"/)
     // The fold reads the carry line from the fresh file: the reapers still see both.

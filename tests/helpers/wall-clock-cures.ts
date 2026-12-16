@@ -331,6 +331,22 @@ export async function daemonLogUntil(dir: string, since: number, until: (l: Daem
 }
 
 /**
+ * Waits until `there()` is true: until a process manager's log holds the line the caller's next
+ * assertion reads. A process manager's log lines are queued and appended by one async write at a
+ * time (src/providers/log-appender-core.ts), so the line a handler logged can reach the file a moment
+ * after the answer, or the socket event, the test waited for; a log read once right there may come
+ * before it. It asks every 50 ms for `timeoutMs` at most and resolves either way (a `there` that
+ * throws counts as not yet): the assertion after it stays as it was and makes the failure, on a
+ * fresh read, with what the log held. It polls on the real timer, as daemonLogUntil does
+ * (`await logLineLanded(() => logHas(d, LINE)); expect(logHas(d, LINE)).toBe(true)`).
+ */
+export async function logLineLanded(there: () => boolean, timeoutMs = 20_000): Promise<void> {
+  const landed = (): boolean => { try { return there() } catch { return false } }
+  const by = Date.now() + timeoutMs
+  while (!landed() && Date.now() < by) await new Promise((r) => realSetTimeout(r, 50))
+}
+
+/**
  * How many times longer one call of `big` takes than one call of `small`, both timed per call on
  * this machine right now (timePerCall), so a busy machine slows both alike. A growth check gives
  * `big` 100 times the input: linear work is about 100 times slower, quadratic about 10,000 times,

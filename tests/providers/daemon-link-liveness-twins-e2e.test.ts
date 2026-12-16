@@ -30,6 +30,7 @@ import os from 'node:os'
 import { BRIDGE_WATCHDOG, bridgeSilenceTeardownMs } from '../../src/providers/daemon-core.js'
 import { testBun } from '../helpers/bun-runtime.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
+import { logLineLanded } from '../helpers/wall-clock-cures.js'
 
 const BUN: string | undefined = testBun()
 const STANDALONE = path.resolve(__dirname, '../../src/providers/daemon-standalone.ts')
@@ -277,6 +278,8 @@ describe.skipIf(!BUN)('bridge silence watchdog: standalone daemon (bun)', () => 
     // Torn down by the watchdog at the limit of the ping interval this test runs (not the production
     // interval's 45 s, nor a close): the daemon says which limit it tore down at.
     const bound = bridgeSilenceTeardownMs({ ...BRIDGE_WATCHDOG, pingIntervalMs: PING })
+    // The teardown's line reaches the log a moment after the redial is seen (logLineLanded says why).
+    await logLineLanded(() => daemonLog(/"msg":"bridge: inbound silence/).length >= 1)
     const teardowns = daemonLog(/"msg":"bridge: inbound silence/).map((l) => JSON.parse(l) as { limitMs?: number })
     expect(teardowns.map((l) => l.limitMs)).toEqual([bound.minMs])
     // The old flow is still dead and was never closed by the proxy: the daemon
@@ -309,6 +312,8 @@ describe.skipIf(!BUN)('bridge silence watchdog: standalone daemon (bun)', () => 
     // The daemon logs the least silence it tears down at, which the bridge
     // monitor reads (bridgeSilenceTeardownMs, what the monitor is checked against).
     const bound = bridgeSilenceTeardownMs({ ...BRIDGE_WATCHDOG, pingIntervalMs: PING })
+    // The line reaches the log a moment after the close is seen (logLineLanded says why).
+    await logLineLanded(() => daemonLog(/"msg":"bridge: inbound silence/).length >= 1)
     const lines = daemonLog(/"msg":"bridge: inbound silence/).map((l) => JSON.parse(l) as { limitMs?: number; silentMs?: number })
     expect(lines).toHaveLength(1)
     expect(lines[0].limitMs).toBe(bound.minMs)
@@ -329,6 +334,8 @@ describe.skipIf(!BUN)('trusted client keepalive: standalone daemon (bun)', () =>
     // Pinged on beats 1 to 8, closed on the 9th: not a beat sooner or later.
     expect(mute.pings).toBe(8)
     expect(mute.closedAt! - mute.openedAt).toBeGreaterThanOrEqual(8 * BEAT - 50)
+    // The line reaches the log a moment after the client sees its close (logLineLanded says why).
+    await logLineLanded(() => daemonLog(/client silent, closing it/).length >= 1)
     expect(daemonLog(/client silent, closing it/)).toHaveLength(1)
 
     // The live client only answered pings (said nothing of its own) and is still served.

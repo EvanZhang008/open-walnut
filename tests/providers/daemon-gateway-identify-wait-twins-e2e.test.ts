@@ -34,6 +34,7 @@ import { formatErrorLines, mcpGatewayRequest } from '../../src/providers/wn-cli.
 import { guardedPath } from '../setup/exec-guard.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
 import { testBun } from '../helpers/bun-runtime.js'
+import { logLineLanded } from '../helpers/wall-clock-cures.js'
 
 // A run started inside a Walnut session would post its lines to that session's host call entry.
 for (const k of ['WALNUT_CALL_SOCKET', 'WALNUT_CALL_TOKEN', 'WALNUT_AGENT_SOCKET', 'WALNUT_SESSION_ID', 'WALNUT_TEST_RUN']) delete process.env[k]
@@ -362,6 +363,7 @@ describe.skipIf(!BUN)('a call while the server is starting waits for it, standal
     await bind(next, HOME_A)
     await sleep(1_500)
     expect(next.requests).toEqual([])
+    await logLineLanded(() => daemonLogHas('gateway: a waiting call ends, its caller left; nothing was sent'))
     expect(daemonLogHas('gateway: a waiting call ends, its caller left; nothing was sent')).toBe(true)
     // The next call of the session goes as usual.
     const after = rawCall(sid, 20_000)

@@ -31,6 +31,7 @@ import { promisify } from 'node:util'
 import { guardedPath } from '../setup/exec-guard.js'
 import { testBun } from '../helpers/bun-runtime.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
+import { logLineLanded } from '../helpers/wall-clock-cures.js'
 
 const BUN: string | undefined = testBun()
 const STANDALONE = path.resolve(__dirname, '../../src/providers/daemon-standalone.ts')
@@ -284,6 +285,7 @@ describe.skipIf(!BUN)(BUN
     // size the daemon agreed to, and was put back together whole.
     expect(cloud.chunksOf.get(id), 'the reply arrived unchunked').toBeGreaterThanOrEqual(2)
     expect(cloud.maxFrameBytes).toBeLessThanOrEqual(chunkBytes)
+    await logLineLanded(() => daemonLog(/^bridge-conn-open$/).length >= 1)
     expect(daemonLog(/^bridge-conn-open$/).map((r) => r.wsClient)).toEqual(['bun'])
     expect(daemonAlive()).toBe(true)
   }, 60_000)

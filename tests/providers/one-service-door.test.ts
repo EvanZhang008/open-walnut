@@ -27,6 +27,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createStreamEndpoint } from '../../src/lib/link-stream.js'
 import { alive, doorPort, fakeStreamCli, holderEnv, leaderOnDoor, openDoor, startHolder, stopHolders, until } from '../helpers/service-holder.js'
+import { logLineLanded } from '../helpers/wall-clock-cures.js'
 
 const BUN = process.versions.bun ? process.execPath : null
 const LEADER = '/leader-of-test/walnut-home'
@@ -174,7 +175,11 @@ describe.skipIf(!BUN || process.platform !== 'linux')('a host\'s one Walnut serv
       return (r.status as { report?: unknown } | undefined)?.report ? r : null
     })
     expect(reported.status).toMatchObject({ state: 'running', pid: said.pid, report: { stub: true, pid: said.pid } })
-    expect(daemonLog(dir)).toMatch(new RegExp(`follower: a server on this host follows its leader.*${SECOND.replace(/[/-]/g, '\\$&')}`))
+    // The line the hello left reaches the log a moment after the answers above (logLineLanded says
+    // why): the file is read until it holds the line; if it never does, the assertion says what it held.
+    const followerLine = new RegExp(`follower: a server on this host follows its leader.*${SECOND.replace(/[/-]/g, '\\$&')}`)
+    await logLineLanded(() => followerLine.test(daemonLog(dir)))
+    expect(daemonLog(dir)).toMatch(followerLine)
 
     // A process the runtime did not start cannot speak for that Walnut: a wrong token, an unknown Walnut.
     const stranger = await openDoor(port)
