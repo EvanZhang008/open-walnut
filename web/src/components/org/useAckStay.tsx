@@ -33,6 +33,7 @@ import { useLetGoOnInput } from './let-go-input';
 import { noteReleased, type StayClear } from './ack-stay-release';
 import { sentAccepted, withSent } from './stay-sent';
 import { useStayRows } from './stay-row-read';
+import { AckStaysStoreContext, useAckStaysStore } from './ack-stay-store';
 import { nodeClosesBetween, stayNodeClosed } from './node-close-stay';
 import { undoGone } from './thread-write-failure';
 import { CARD_ROWS, ENTRY_ROWS, heldNoLeave } from './leave-motion-parts';
@@ -429,7 +430,9 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   }, [given.update]);
 
   const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(live, m), update, heard, boxPress, hold, ...(every ? { approved, approvalsLive } : {}), ...(given.leave ? { leave } : {}) } : given), [on, given, live, m, update, heard, boxPress, hold, leave, every, approved, approvalsLive]);
-  const provide = (tree: ReactNode): ReactNode => (on ? <AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}><AckStayDrawnOfContext.Provider value={drawnOf}><AckUndoContext.Provider value={undoKey}><AckReopenContext.Provider value={reopen}><AckClearContext.Provider value={clear}><AckFoldContext.Provider value={folds ? fold : null}>{tree}</AckFoldContext.Provider></AckClearContext.Provider></AckReopenContext.Provider></AckUndoContext.Provider></AckStayDrawnOfContext.Provider></AckStayDrawnContext.Provider></AckStayContext.Provider> : tree);
+  // Read per card from this store (ack-stay-store.tsx): a press draws its card, not every card of the list.
+  const store = useAckStaysStore(m);
+  const provide = (tree: ReactNode): ReactNode => (on ? <AckStaysStoreContext.Provider value={store}><AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}><AckStayDrawnOfContext.Provider value={drawnOf}><AckUndoContext.Provider value={undoKey}><AckReopenContext.Provider value={reopen}><AckClearContext.Provider value={clear}><AckFoldContext.Provider value={folds ? fold : null}>{tree}</AckFoldContext.Provider></AckClearContext.Provider></AckReopenContext.Provider></AckUndoContext.Provider></AckStayDrawnOfContext.Provider></AckStayDrawnContext.Provider></AckStayContext.Provider></AckStaysStoreContext.Provider> : tree);
   return { state, provide, greyed: m };
 }
 

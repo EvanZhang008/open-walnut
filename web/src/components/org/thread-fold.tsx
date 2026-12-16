@@ -30,7 +30,8 @@ const runningOf = (s: StoredSessionStatus | null): boolean => s?.process_status 
  * write is a new snapshot, so a card reading the whole status drew again for each one of a turn.
  */
 export const useSessionRunning = (sid: string | null | undefined): boolean => useSessionStatusOf(sid, runningOf);
-import { AckFoldContext, AckStayContext } from './useAckStay';
+import { AckFoldContext } from './useAckStay';
+import { useAckStaysOf } from './ack-stay-store';
 import { foldHeld } from './ack-stay';
 
 /**
@@ -106,7 +107,7 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   // In a list that holds folds (the new Threads screen's old cards) his × greys the card in place, kept
   // open till the stay ends (ack-stay.ts stayFolded); his fold is kept at once, his Undo shows it again.
   const holdFold = useContext(AckFoldContext);
-  const stayHeld = foldHeld(useContext(AckStayContext), t.id);
+  const stayHeld = useAckStaysOf((m) => foldHeld(m, t.id));
   const { byDefault, show } = fold;
   const folded = fold.folded && !stayHeld;
   const id = on ? t.id : '';

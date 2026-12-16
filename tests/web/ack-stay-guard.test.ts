@@ -100,7 +100,8 @@ describe('every kind of card in a list', () => {
     for (const [f, k] of Object.entries(CARD_KINDS)) {
       const calls = codeOf(f)
       expect(/\buseLeaveCard\(/.test(calls), `${f}: ${k.why}`).toBe(k.greys)
-      expect(/\.\.\.ackStayAttrs\(/.test(calls) && /<AckStayLabel\b/.test(calls), `${f}: ${k.why}`).toBe(k.greys)
+      // Its grey and its label, read from the whole set or for this card alone (ack-stay-store.tsx useAckStayAttrs, CardStayLabel).
+      expect(/\.\.\.ackStayAttrs\(|\buseAckStayAttrs\(/.test(calls) && /<(Ack|Card)StayLabel\b/.test(calls), `${f}: ${k.why}`).toBe(k.greys)
     }
   })
 })

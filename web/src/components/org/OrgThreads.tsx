@@ -49,8 +49,8 @@
  *   Closed     the ones closed this week (kept a week, then deleted) open from one quiet line at
  *              the bottom, Reopen on each
  */
-import { countRender } from '@/utils/render-count';
-import { Children, memo, use, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { countRender, countRenderOf } from '@/utils/render-count';
+import { Children, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { OrgThreadsWatching, type WatchingCopy } from './OrgThreadsWatching';
 import { WatchGrip } from './watch-grip';
@@ -121,10 +121,10 @@ import { useThreadListFolds } from './useThreadListFolds';
 import { groupHasNews, serverShows, type FoldMemory, type FoldName } from './thread-group-folds';
 import { useThreadsHold } from './useThreadsHold';
 import { useLeaveMotion } from './useLeaveMotion';
-import { AckStayContext, ackStayAttrs, useAckStay } from './useAckStay';
+import { useAckStay } from './useAckStay';
 import { newsShows } from './ack-stay';
 import { placedIds } from './ack-stay-draw';
-import { AckStayLabel, AtPressRoot, FoldStayHead } from './stay-label';
+import { AtPressRoot, FoldStayHead } from './stay-label';
 import { CARD_ROWS } from './leave-motion-names';
 import { CardWriteFailure } from './thread-write-failure';
 import { moveLineSaid, useWentOf } from './thread-went';
@@ -153,6 +153,9 @@ import { ThreadSweepFoot, sweepFrameAttrs } from './thread-sweep-frame';
 import { useThreadSweep } from './useThreadSweep';
 import { RequestWatchRow } from './request-view-watching';
 import { ThreadsFound } from './threads-found';
+import { sameItemProps } from './thread-item-same';
+import { useCardsState } from './cards-state';
+import { CardStayLabel, useAckStayAttrs } from './ack-stay-store';
 import '@/styles/org-threads.css';
 import '@/styles/notice-card.css';
 
@@ -231,6 +234,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   /** Drawn in a Threads list, where his input lets a held latest line go (thread-fold.tsx `inList`). */
   inList: boolean;
 }) {
+  countRenderOf('ThreadCard', t.id);
+  // Its grey read for this card alone (ack-stay-store.tsx): another card's press never draws it.
+  const stayAttrs = useAckStayAttrs(t.id);
   // The reply is the card (threads_reply_is_card, thread-reply-card.tsx), in force as the server reads it (thread-reply-view.ts replyIsCardIn).
   const replyCard = replyIsCardIn(useExperimentalFlags());
   // The words its session writes now (threads_card_stream, card-stream.ts), until stored: a typed live row of the
@@ -388,7 +394,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} latest={latest?.text} unread={fold.byState && hasUnreadReply(t, {}, now)} byDefault={fold.byDefault} writing={!!live?.writing} />;
   const close = (copy ? (copyOpen ? () => setCopyOpen(false) : undefined) : foldable ? fold.fold : undefined);
   return (
-    <li ref={copy ? copy.setNodeRef : fold.cardRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : head.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...ackStayAttrs(use(AckStayContext), t.id)} {...sweepFrameAttrs(sweepOn)}>
+    <li ref={copy ? copy.setNodeRef : fold.cardRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : head.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...stayAttrs} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
       {copy && <WatchGrip title={t.title} copy={copy} />}
@@ -518,7 +524,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       <ThreadSweepFoot on={sweepOn} />
       {needs || choice ? null : (
         <div className="ask-card-answer org-thread-actions">
-          <AckStayLabel m={use(AckStayContext)} threadId={t.id} writers={{ name, node: owner?.id, tasks }} />
+          <CardStayLabel threadId={t.id} writers={{ name, node: owner?.id, tasks }} />
           {/* A write of his on this card that did not go, and why, beside the control he pressed (thread-write-failure.tsx). */}
           <CardWriteFailure failure={leave.failure} />
           {closed ? (<>
@@ -604,6 +610,8 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
     </ThreadCardId.Provider>
   );
 }
+/** A list's card: drawn again only for a change of its own (thread-item-same.ts). */
+const ListThreadItem = memo(ThreadItem, sameItemProps);
 
 /**
  * The node's Threads: with threads_request_view on, the new screen (requests by status, replies as
@@ -792,8 +800,9 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const lifted = useMemo(() => liftedIds.flatMap((id) => (all ?? []).filter((t) => t.id === id)), [liftedIds, all]);
   // A card drawn in Pending triage keeps how it showed, and one an approval waits on is never folded away (thread-fold-default.ts),
   // nor one his press holds in its stay (his answered approval no longer waits: the card would fold under his click).
+  const cardsState = useCardsState(state);
   // `found`: drawn again over the list by its search (threads-found.tsx), outside the list: never focused, not `inList`.
-  const card = (t: OrgThread, copy?: WatchingCopy, found = false) => <ThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={clock} snoozed={snoozedIds.has(t.id)} owner={owner} focused={focused === t.id && !copy && !found} listed={listedIds.has(t.id)} foldPlace={{ triage: triageIds.has(t.id), approval: waiting.has(t.id) || greyed.stays.has(t.id) }} inList={!found} {...(copy ? { copy } : {})} />;
+  const card = (t: OrgThread, copy?: WatchingCopy, found = false) => <ListThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={cardsState} onFollowUp={onFollowUp} name={name} now={clock} snoozed={snoozedIds.has(t.id)} owner={owner} focused={focused === t.id && !copy && !found} listed={listedIds.has(t.id)} foldPlace={{ triage: triageIds.has(t.id), approval: waiting.has(t.id) || greyed.stays.has(t.id) }} inList={!found} {...(copy ? { copy } : {})} />;
   // Threads under a parent (threads_layers): what the card menu's Move under... reads. Every thread is its own card in its own list.
   const layers = useThreadLayersValue(all, state);
   // A folded group's dot: only a card the server shows him counts (thread-group-folds.ts serverShows).

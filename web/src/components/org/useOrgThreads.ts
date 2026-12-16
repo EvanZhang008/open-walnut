@@ -17,6 +17,7 @@ import { runWhenVisible } from '@/utils/page-visibility';
 import { pageRests, runNowOrWhenShown } from '@/utils/page-rests';
 import { afterPaint } from '@/utils/after-paint';
 import { sameJson } from '@/utils/same-json';
+import { keepEqual } from '@/utils/keep-equal';
 import { pageNow, isAfter } from './page-clock';
 import { LEFT_HOLD_MS, drawLeft, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
 import { heardOn, keptOpen, nextSnoozeEnd, optimistic, withQueued, type HeardBox } from './thread-drawn-now';
@@ -106,7 +107,7 @@ function heardQueued(taskId: string, queued: Record<string, Record<string, strin
   node.queuedSeq++;
   node.queuedHeard = queued;
   if (!node.read) return;
-  node.read = withQueued(node.read, queued);
+  node.read = keepEqual(node.read, withQueued(node.read, queued));
   redraw(taskId);
 }
 
@@ -257,7 +258,10 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
     let dropped = false;
     for (const id of overtaken(node.left, next)) { dropLeft(node, id); dropped = true; }
     // A list heard while this read was on its way is newer than its `queued`.
-    const read = node.queuedSeq !== queuedAt && node.queuedHeard ? withQueued(next, node.queuedHeard) : next;
+    // A thread that did not change keeps its object (keepEqual), so its card and what is cached by it stay;
+    // a snooze's end still gets a new list (below), its threads kept.
+    const kept = keepEqual(node.read, node.queuedSeq !== queuedAt && node.queuedHeard ? withQueued(next, node.queuedHeard) : next);
+    const read = kept && kept === node.read && whys.has('snooze-ended') ? kept.slice() : kept;
     // A re-read that brought nothing new (every reconnect reads each node again) keeps the drawn
     // list: no surface of the node draws again (2026-12-11, his data: 23 nodes read on one reconnect).
     // Not a snooze's end: the lists regroup by the clock and the next snooze's timer is set only

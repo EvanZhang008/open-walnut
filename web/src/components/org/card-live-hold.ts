@@ -60,7 +60,9 @@ export function liveHeld(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | '
  * `node`, which it asks for once (a read on its way or asked already serves it).
  */
 export function useLiveShown(t: OrgThread, live: LiveFor | null, sid: string | undefined, node: string | undefined): LiveFor | null {
-  const key = useSyncExternalStore(subscribeOrgThreads, () => threadsReadKey(node));
+  // The node's read key only while it has words to hold: every read moves that key, and every card
+  // subscribed to it drew again for every thread's change (thread-item-same.ts).
+  const key = useSyncExternalStore(subscribeOrgThreads, () => (live ? threadsReadKey(node) : null));
   const held = liveHeld(t, live, heldReadOf(key), sid);
   const since = held ? live!.seen : null;
   useEffect(() => { if (since !== null && node) readThreadsAfter(node, since); }, [since, node]);
