@@ -227,7 +227,7 @@ enum DemoFixtureText {
                 detail: detail, resultPreview: result, thinkingText: thinking
             )
         }
-        let today = DemoConversation(
+        var today = DemoConversation(
             id: "c-today", agentID: "general", title: c.planTitle(plan),
             updatedAt: c.minutesAgo(6),
             messages: [
@@ -255,6 +255,9 @@ enum DemoFixtureText {
                 msg("assistant", "Started a session on **Write release notes for 2.4**. It will collect the changes merged since 2.3 and write a short draft you can read in the session.", c.minutesAgo(6)),
             ]
         )
+        // UI tests only (`-walnut.debug.demoLongChat 30`): made-up earlier rows, so it scrolls well
+        // over a screen. No rows otherwise.
+        today.messages = DemoLongChat.rows(c) + today.messages
         let kitchen = DemoConversation(
             id: "c-kitchen", agentID: "general", title: "Kitchen remodel budget",
             updatedAt: c.daysAgo(2),
