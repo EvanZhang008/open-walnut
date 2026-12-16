@@ -25,7 +25,7 @@ import { getConfig, updateConfig } from './config-manager.js';
 import { bus, EventNames } from './event-bus.js';
 import { appendNoteEntry, appendToSections, datedEntry, linesLeftOut, replaceKeepingEntries, splitNote } from './note-sections.js';
 import { VALID_PRIORITIES as VALID_PRIORITIES_ARRAY, READ_MARKER_KEYS, PIN_TIER_POLICY, RETIRED_PIN_TIERS, migrateFocusTier, defaultWaitUntil, keepPluginRunMarker, withPluginRunMarker, PLUGIN_RUN_TAG, type Task, type TaskStore, type TaskStatus, type TaskPhase, type TaskPriority, type TaskSource, type DashboardData, type ProjectRecord, type TaskGroupRecord, type CustomTierRecord, type SyncHold, type TaskRawPatch, TASK_TEXT_FIELDS } from './types.js';
-import { applyPhase, deriveStatusFromPhase, phaseFromStatus, VALID_PHASES, TERMINAL_PHASES, HELD_PHASES, withCompletion } from './phase.js';
+import { applyPhase, deriveStatusFromPhase, phaseFromStatus, VALID_PHASES, TERMINAL_PHASES, HELD_PHASES, withCompletion, phaseWriteFields } from './phase.js';
 import { isMainAgentTask } from './org/main-stays-active.js';
 import { parkOnUserAsk, writerOf } from './user-ask-park.js';
 import { applyDirector, directorRefusal, type DirectorInput } from './task-director.js';
@@ -5096,7 +5096,7 @@ export async function toggleComplete(idPrefix: string): Promise<{ task: Task }> 
   if (task.phase === 'COMPLETE') autoCompleteTaskSessions(task, undefined, oldPhase !== 'COMPLETE');
 
   const eventName = task.phase === 'COMPLETE' ? EventNames.TASK_COMPLETED : EventNames.TASK_UPDATED;
-  bus.emit(eventName, { task }, ['web-ui'], { source: 'internal' });
+  bus.emit(eventName, { task, fields: phaseWriteFields(task.phase) }, ['web-ui'], { source: 'internal' });
   emitPhaseChanged(task, oldPhase, 'api');
   return { task };
 }
@@ -10034,6 +10034,8 @@ export async function updateTaskRaw(
 ): Promise<{ changed: boolean; task?: Task }> {
   await ensureInit();
   let rawOldPhase: TaskPhase | undefined;
+  // The fields this write set, named on its event: the companion's outbox sends exactly these (phase.ts phaseWriteFields).
+  let rawWritten: string[] = [];
   const updated = await withWriteLock(async () => {
     const db = getDb()!;
     const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id) as Record<string, any> | undefined;
@@ -10053,6 +10055,8 @@ export async function updateTaskRaw(
     // Per-field change times (task-field-times.ts), from the row as stored.
     const stamped = stampedFieldTimes(task, { ...task, ...prepared }, opts?.fieldTimes);
     if (stamped) prepared.field_at = stamped;
+    // A key whose value is undefined is not written (taskToRow skips it): never named as a clear.
+    rawWritten = Object.keys(prepared).filter((k) => k !== 'field_at' && (prepared as Record<string, unknown>)[k] !== undefined);
 
     // Build the UPDATE dynamically from the fields that actually changed.
     // taskToRow() already handles column mapping + JSON encoding + payload spill.
@@ -10111,7 +10115,7 @@ export async function updateTaskRaw(
   }
   if (opts?.emitEvent) {
     const eventName = updated.phase === 'COMPLETE' ? EventNames.TASK_COMPLETED : EventNames.TASK_UPDATED;
-    bus.emit(eventName, { task: updated, by: writerOf(opts) }, ['web-ui'], { source: opts.source ?? 'internal' });
+    bus.emit(eventName, { task: updated, fields: rawWritten, by: writerOf(opts) }, ['web-ui'], { source: opts.source ?? 'internal' });
     if (rawOldPhase !== undefined) emitPhaseChanged(updated, rawOldPhase, opts.source ?? 'session', opts.actorSid);
   }
 

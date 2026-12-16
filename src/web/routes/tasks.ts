@@ -6,7 +6,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { log } from '../../logging/index.js'
 import { registerTaskChangeRoutes } from './task-changes.js'
 import { matchParentRef, refNamesId } from '../../lib/id-ref.js'
-import { VALID_PHASES } from '../../core/phase.js'
+import { VALID_PHASES, phaseWriteFields } from '../../core/phase.js'
 import { OrgNodeDirectorError, parseDirectorInput } from '../../core/task-director.js'
 import {
   addTask,
@@ -1127,7 +1127,7 @@ tasksRouter.post('/batch/phase', async (req: Request, res: Response, next: NextF
     // full refetch and blank the list mid-animation.
     const eventName = phase === 'COMPLETE' ? EventNames.TASK_COMPLETED : EventNames.TASK_UPDATED
     for (const task of changed) {
-      bus.emit(eventName, { task, by: writerOf(writer) }, ['web-ui'], { source: 'api' })
+      bus.emit(eventName, { task, fields: phaseWriteFields(phase as Task['phase']), by: writerOf(writer) }, ['web-ui'], { source: 'api' })
     }
     // syncFailed is reported separately from failed — those tasks DID change locally,
     // only their external push failed, so the client must not roll them back.
@@ -1788,7 +1788,7 @@ tasksRouter.post('/:id/complete', async (req: Request, res: Response, next: Next
     if (!owed.ok) { res.status(409).json({ error: owed.message, code: owed.code, items: owed.items }); return }
     const result = await closeWithSettle(owed.settle, null, () => completeTask(id))
     log.web.info('task completed via REST', { taskId: id })
-    bus.emit(EventNames.TASK_COMPLETED, { task: result.task }, ['web-ui'], { source: 'api' })
+    bus.emit(EventNames.TASK_COMPLETED, { task: result.task, fields: phaseWriteFields('COMPLETE') }, ['web-ui'], { source: 'api' })
     res.json(result)
   } catch (err) {
     next(err)

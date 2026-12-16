@@ -45,6 +45,7 @@ import { bus, EventNames } from '../../core/event-bus.js'
 import { CLOUD_MODE } from '../../constants.js'
 import { role } from '../../core/server-role.js'
 import type { SessionEffort, Task, TaskPhase } from '../../core/types.js'
+import { phaseWriteFields } from '../../core/phase.js'
 import { isKnownEngine } from '../../core/agents/engine-registry.js'
 import { PIN_TIER_POLICY, SESSION_ENGINE_IDS, migrateFocusTier } from '../../core/types.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
@@ -327,7 +328,7 @@ taskV1Router.post('/tasks/:id/complete', async (req: Request, res: Response, nex
       // actually changes (auto-unpin was removed 2026-08-26 — pins persist).
       bus.emit(EventNames.TASK_COMPLETED, {
         task: result.task,
-        fields: ['status', 'phase', 'completed_at', ...(wroteReport ? ['result_report'] : [])],
+        fields: [...phaseWriteFields('COMPLETE'), ...(wroteReport ? ['result_report'] : [])],
       }, ['web-ui'], { source: 'api-v1' })
       // Open subtasks never block a completion; the caller is told which ones
       // keep running without it (additive, present only when there are any).
@@ -956,9 +957,7 @@ taskV1Router.post('/tasks/batch/phase', async (req: Request, res: Response, next
     // Per-task events so every surface (and the cloud outbox) reconciles the
     // same way it does for a single-task change.
     const eventName = phase === 'COMPLETE' ? EventNames.TASK_COMPLETED : EventNames.TASK_UPDATED
-    const fields = phase === 'COMPLETE'
-      ? ['status', 'phase', 'completed_at'] // completion no longer touches pin fields (2026-08-26)
-      : ['status', 'phase']
+    const fields = phaseWriteFields(phase as TaskPhase) // completion no longer touches pin fields (2026-08-26)
     for (const task of changed) {
       bus.emit(eventName, { task, fields, by: writerOf(writer) }, ['web-ui'], { source: 'api-v1' })
     }

@@ -147,6 +147,14 @@ let liveOps = 0;
 /** Creates of tasks born here whose op is on its way (the Mac, the journal or the queue takes it next). */
 const createsInFlight = new Set<string>();
 
+/**
+ * While a task's create is on its way, every later write of that task waits for the one before it,
+ * the create first: the last one's hand-over (applied, journaled, queued or refused) per task. So a
+ * write never reaches the Mac ahead of its create (a write to a row not there yet reads as a deleted
+ * task and is dropped, while the create then lands open), and two such writes keep their order.
+ */
+const pendingAfterCreate = new Map<string, Promise<void>>();
+
 /** A create of this task, made here, is on its way to the Mac (dispatchTaskOp has not handed it over yet). */
 export function createInFlight(id: string): boolean {
   return createsInFlight.has(id);
@@ -188,14 +196,21 @@ export function forgetKnownTaskRows(ids: readonly string[]): void {
 
 /**
  * The per-field writes of one update made here, with their bases, or undefined
- * when a field it set is one the Mac does not merge (the op then goes as before).
+ * when it set no field the Mac merges (the op then goes as before).
+ * A field it set that the Mac never takes from an update (no merge rule and not in
+ * task-outbox.ts UPDATE_WHITELIST, which is all merged or derived: a close's
+ * `result_report`, `sync_hold`, `source`) is left out of the bases, never a reason to
+ * send the whole op on the old whole-row gate: that gate drops every write to a task
+ * this box made while the Mac was away (its drained create moves `updated_at` to the
+ * drain's clock), so a close with a report was lost and the start kept for the Mac
+ * ran on a task its asker had closed (2026-12-16).
  * Remembers the row as written: the base of the next write.
  */
 export function companionFieldWrites(task: Task, touched: readonly string[] | undefined): TaskFieldWrites | undefined {
   const known = companionBaseOf(task.id);
   try {
-    const fields = (touched ?? []).filter((f) => !DERIVED.has(f));
-    if (fields.length === 0 || fields.some((f) => !MERGEABLE.has(f))) return undefined;
+    const fields = (touched ?? []).filter((f) => !DERIVED.has(f) && MERGEABLE.has(f));
+    if (fields.length === 0) return undefined;
     const row = task as unknown as Record<string, unknown>;
     const fallback = Date.parse(task.updated_at) || Date.now();
     const out: TaskFieldWrites = {};
@@ -213,6 +228,7 @@ export function companionFieldWrites(task: Task, touched: readonly string[] | un
 export function _resetKnownTaskRowsForTesting(): void {
   liveInFlight.clear();
   createsInFlight.clear();
+  pendingAfterCreate.clear();
   _clearCompanionBasesForTesting();
 }
 
@@ -337,8 +353,14 @@ export async function dispatchTaskOp(input: TaskOpInput): Promise<void> {
   // Taken before the first await too: a start that follows the create at once finds it made here.
   const creating = op.type === 'create' && heldId && !createsInFlight.has(heldId) ? heldId : undefined;
   if (creating) createsInFlight.add(creating);
+  // In line behind the task's create and the writes made since (taken before any await, in call order).
+  let handedOver: (() => void) | undefined;
+  const ahead = heldId ? pendingAfterCreate.get(heldId) : undefined;
+  const mine = heldId && (creating || ahead) ? new Promise<void>((resolve) => { handedOver = resolve; }) : undefined;
+  if (heldId && mine) pendingAfterCreate.set(heldId, mine);
   liveOps++;
   try {
+    if (ahead) await ahead;
     // An older op for the same task still queued goes first: the Mac applies them in
     // the order they were made (a newer edit ahead of an older one of the same field
     // would read as two writers), so this one joins the queue behind it.
@@ -376,6 +398,10 @@ export async function dispatchTaskOp(input: TaskOpInput): Promise<void> {
     // Applied, refused, or queued (a queued op holds the task from its file).
     if (heldId) releaseLive(heldId);
     if (creating) createsInFlight.delete(creating);
+    if (heldId && mine) {
+      if (pendingAfterCreate.get(heldId) === mine) pendingAfterCreate.delete(heldId);
+      handedOver?.();
+    }
     liveOps--;
   }
 }
@@ -482,12 +508,26 @@ function taskIdOf(op: TaskOp): string | undefined {
   return undefined;
 }
 
-/** True when an op for the same task is still queued (the common empty queue costs one readdir). */
+/** The fields of a phase write (a close, a reopen): what may pass a queued note of its task. */
+const PHASE_ONLY = new Set(['phase', 'status']);
+
+/** An appended note (task-outbox.ts appendNote): the Mac adds it to the note as it is then, in any order with a phase write. */
+const isAppendedNote = (q: TaskOp): boolean => q.type === 'update' && !!q.append?.note && !!q.fields
+  && Object.keys(q.fields).every((f) => f === 'note');
+
+/**
+ * True when an op for the same task is still queued (the common empty queue costs one readdir), except
+ * that a phase write merged by field passes queued appended notes of its task: an appended note never
+ * goes into the journal, and a close behind one reached the Mac only after it had run the start kept
+ * for the task (2026-12-16 review). Any other queued op of the task keeps its place ahead.
+ */
 async function queuedForSameTask(op: TaskOp): Promise<boolean> {
   const id = taskIdOf(op);
   if (!id) return false;
   if ((await queuedTaskOpCount()) === 0) return false;
-  return (await listQueuedOps()).some((q) => taskIdOf(q) === id);
+  const phaseOnly = op.type === 'update' && !op.append && !!op.fields && Object.keys(op.fields).length > 0
+    && Object.keys(op.fields).every((f) => PHASE_ONLY.has(f));
+  return (await listQueuedOps()).some((q) => taskIdOf(q) === id && !(phaseOnly && isAppendedNote(q)));
 }
 
 /**

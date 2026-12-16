@@ -149,6 +149,15 @@ export function deriveStatusFromPhase(phase: TaskPhase): TaskStatus {
   return PHASE_TO_STATUS[phase] ?? 'todo';
 }
 
+/**
+ * The task fields a phase write sets, named on its task event (`fields`): the cloud companion's
+ * outbox sends exactly these to the Mac, merged by field. An event with none goes as a whole-row
+ * snapshot, which the Mac drops once its row moved on (a drained create of the same task does).
+ */
+export function phaseWriteFields(phase: TaskPhase): string[] {
+  return phase === 'COMPLETE' ? ['status', 'phase', 'completed_at'] : ['status', 'phase'];
+}
+
 /** Get the default phase for a legacy status (migration). */
 export function phaseFromStatus(status: TaskStatus): TaskPhase {
   return STATUS_TO_DEFAULT_PHASE[status] ?? 'TODO';

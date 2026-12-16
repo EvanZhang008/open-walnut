@@ -52,8 +52,10 @@ type Modules = {
   taskDb: typeof import('../../src/core/task-db.js');
 };
 
-async function load(cloud: boolean): Promise<Modules> {
+async function load(cloud: boolean, extraMocks?: () => void): Promise<Modules> {
   vi.resetModules();
+  vi.doUnmock('../../src/core/companion-journal.js');
+  extraMocks?.();
   vi.doMock('../../src/constants.js', () => ({ ...constantsBase, CLOUD_MODE: cloud }));
   vi.doMock('../../src/web/routes/v1-control-relay.js', () => ({
     callPrimaryControl: async (action: string, sessionId: string, params: unknown) => {
@@ -383,6 +385,63 @@ describe('flushTaskQueue', () => {
     await queue.dispatchTaskOp({ type: 'update', task: snapshot({ id: 'ord-2', title: 'other' }) as never, touched: ['title'] });
     expect(relayCalls.length).toBe(1);
     expect((relayCalls[0].params as { op: { flush?: string } }).op.flush).toBeUndefined();
+  });
+
+  it('a write of a task whose create is still on its way reaches the Mac after the create', async () => {
+    current = await load(true);
+    const { queue } = current;
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => { release = r; });
+    const order: string[] = [];
+    // The create's RPC hangs until released (the mock relay awaits what this returns).
+    relayImpl = ((_action: string, params: unknown) => {
+      const type = (params as { op: { type: string } }).op.type;
+      order.push(`${type}:sent`);
+      const reply = { ok: true as const, result: { applied: true, reason: type === 'create' ? 'created' : 'updated' } };
+      return (type === 'create' ? held.then(() => { order.push('create:answered'); return reply; }) : reply) as never;
+    }) as typeof relayImpl;
+    const created = queue.dispatchTaskOp({ type: 'create', task: snapshot({ id: 'inflight-1' }) as never });
+    // The close made meanwhile (task_complete answered by the companion's own copy) must not overtake it.
+    const closed = queue.dispatchTaskOp({ type: 'update', task: snapshot({ id: 'inflight-1', phase: 'COMPLETE', status: 'done' }) as never, touched: ['status', 'phase'], fields: { phase: { base: 'TODO', value: 'COMPLETE', at: Date.now() }, status: { base: 'todo', value: 'done', at: Date.now() } } });
+    // And a reopen right after it: the two keep their order behind the create.
+    const reopened = queue.dispatchTaskOp({ type: 'update', task: snapshot({ id: 'inflight-1', phase: 'TODO', status: 'todo' }) as never, touched: ['status', 'phase'], fields: { phase: { base: 'COMPLETE', value: 'TODO', at: Date.now() }, status: { base: 'done', value: 'todo', at: Date.now() } } });
+    // The create is on the wire; the two writes wait on it (nothing else can send them before its answer).
+    await vi.waitFor(() => expect(order).toEqual(['create:sent']), { timeout: 10_000, interval: 10 });
+    expect(queue.createInFlight('inflight-1')).toBe(true);
+    release();
+    await Promise.all([created, closed, reopened]);
+    expect(order).toEqual(['create:sent', 'create:answered', 'update:sent', 'update:sent']);
+    const phases = relayCalls.map((c) => (c.params as { op: { type: string; task: { phase: string } } }).op).filter((o) => o.type === 'update').map((o) => o.task.phase);
+    expect(phases).toEqual(['COMPLETE', 'TODO']);
+    expect(queue.createInFlight('inflight-1')).toBe(false);
+  });
+
+  it('the companion\'s close with a report of a task it made while away goes into its journal, past a queued note', async () => {
+    const journaled: Array<{ taskId: string; fields: Record<string, unknown> }> = [];
+    current = await load(true, () => {
+      vi.doMock('../../src/core/companion-journal.js', () => ({
+        macDrains: () => true,
+        companionJournalTaskIds: () => new Set(['away-1']),
+        companionJournalRecords: () => [],
+        journalTaskFields: (input: { taskId: string; fields: Record<string, unknown> }) => { journaled.push(input); return { ok: true, opId: 'x', seq: 1 }; },
+        journalTaskCreate: () => ({ ok: true, opId: 'x', seq: 1 }),
+      }));
+    });
+    const { queue } = current;
+    const made = snapshot({ id: 'away-1', title: 'Marina review' }) as never as import('../../src/core/types.js').Task;
+    queue.noteKnownTaskRows([made]);
+    // A note appended meanwhile: never journaled, so it waits in the queue behind the task's journal records.
+    const noteFields = queue.companionFieldWrites({ ...made, note: 'n' } as never, ['note']);
+    await queue.dispatchTaskOp({ type: 'update', task: { ...made, note: 'n' } as never, touched: ['note'], append: { note: 'n' }, ...(noteFields ? { fields: noteFields } : {}) });
+    expect(await queue.queuedTaskOpCount()).toBe(1);
+    // The close as the companion's outbox builds it from task-v1.ts's event (a report was written).
+    const closed = { ...made, phase: 'COMPLETE', status: 'done', completed_at: new Date().toISOString(), result_report: { result: 'done' } } as never as import('../../src/core/types.js').Task;
+    const touched = ['status', 'phase', 'completed_at', 'result_report'];
+    const fields = queue.companionFieldWrites(closed, touched);
+    await queue.dispatchTaskOp({ type: 'update', task: closed, touched, ...(fields ? { fields } : {}), by: { kind: 'walnut' } });
+    expect(journaled.map((j) => [j.taskId, Object.keys(j.fields).sort()])).toEqual([['away-1', ['phase', 'status']]]);
+    expect(await queue.queuedTaskOpCount()).toBe(1);
+    expect(relayCalls).toEqual([]);
   });
 
   it('a queued op file never stores the flush name or the send clock', async () => {

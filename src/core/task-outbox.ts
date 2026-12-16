@@ -122,7 +122,7 @@ export type TaskOp =
  * patch, so an old op degrades to "project + the other fields" instead of
  * failing or resurrecting the retired column. No op-format version number needed.
  */
-const UPDATE_WHITELIST: (keyof Task)[] = [
+export const UPDATE_WHITELIST: readonly (keyof Task)[] = [
   'title', 'status', 'phase', 'priority', 'project',
   'due_date', 'start_date', 'end_date', 'completed_at', 'pinned', 'tags', 'summary',
   'description', 'note', 'sprint', 'unread', 'updated_at',

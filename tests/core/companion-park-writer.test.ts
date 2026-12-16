@@ -119,7 +119,7 @@ describe('every way a task write is forwarded carries its writer', () => {
   it('the update events of the two phase writes name the writer', () => {
     const tm = code(read('src/core/task-manager.ts'))
     expect(tm).toMatch(/bus\.emit\(EventNames\.TASK_UPDATED, \{ task, fields: \[\.\.\.new Set\(touchedFields\)\], by: writerOf\(eventOptions\) \}/)
-    expect(tm).toMatch(/bus\.emit\(eventName, \{ task: updated, by: writerOf\(opts\) \}/)
+    expect(tm).toMatch(/bus\.emit\(eventName, \{ task: updated, fields: rawWritten, by: writerOf\(opts\) \}/)
   })
 
   it('every update op is built by the two known builders, and both keep the writer', () => {
@@ -143,7 +143,7 @@ describe('every way a task write is forwarded carries its writer', () => {
     for (const f of callers) {
       const text = code(read(f))
       expect(text, f).toMatch(/setPhaseBulk\([^()]*(?:\([^()]*\))?[^()]*, writer\)/)
-      expect(text, f).toMatch(/bus\.emit\(eventName, \{ task(?:, fields)?, by: writerOf\(writer\) \}/)
+      expect(text, f).toMatch(/bus\.emit\(eventName, \{ task(?:, fields(?:: phaseWriteFields\([^()]*\))?)?, by: writerOf\(writer\) \}/)
     }
   })
 
