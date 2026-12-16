@@ -41,6 +41,8 @@ import { threadBadge } from './thread-badge';
 import { useAtWork } from './at-work-hooks';
 import { FROM_BELOW, ownerName, threadOrigin } from './thread-origin';
 import { ThreadState } from './ThreadState';
+import { CardHeadName, useCardNames, useConversations } from './ConversationStatus';
+import { headBadgeOf } from './conversation-status';
 import { ThreadIdMark } from './ThreadIdMark';
 import { ThreadLetterAnswer, answersLetter } from './ThreadLetterAnswer';
 import { ThreadOptions } from './OrgInlineAnswer';
@@ -97,6 +99,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const key = useRef<{ text: string; key: string } | null>(null);
   const owner = t.owner!;
   const badge = threadBadge(t, listed, now, useAtWork(), backing);
+  // Its head's word and dot: the thread's status from its conversations (threads_conversation_status).
+  const headBadge = headBadgeOf(badge, useConversations(t));
+  const names = useCardNames();
   const origin = threadOrigin(t, name);
   // Its task's name wherever the card says it (a task the server cannot read: "a task below", never its id).
   const below = ownerName(owner);
@@ -181,7 +186,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
     ...(letter ? {} : { stayInField: true as const }),
   } : undefined;
   // Started folded by its word (threads_fold_by_state): its line says the news as the node's own cards' does.
-  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} {...(fold.byState ? { latest: replyCard ? latestLine(t, card?.summary.whole ? card.summary : null)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;
+  if (fold.folded) return <ThreadFoldedItem t={t} badge={headBadge} onShow={fold.show} {...(fold.byState ? { latest: replyCard ? latestLine(t, card?.summary.whole ? card.summary : null)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;
   return (
     <li className="org-thread is-popped" data-testid="org-thread" data-thread-id={t.id} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
@@ -191,7 +196,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         data={{ 'data-can-answer': t.can_answer_now === false ? 'false' : 'true' }}
         {...(foldable ? { onClose: fold.fold, closeLabel: THREAD_CLOSE_LABEL, closeTestId: 'org-thread-close', closeStay: <FoldStayHead threadId={t.id} /> } : {})}
         title={(<>
-          <ThreadState badge={badge} threadId={t.id} />
+          <ThreadState badge={headBadge} threadId={t.id} />
           {/* The task below it came from, by name, which opens it (thread-origin.ts): at the right of
               the state line, where a node's own card says it is this task's (org-threads.css). */}
           <span className="org-thread-from" data-testid="org-thread-from" data-origin={origin.from} title={origin.hover}>
@@ -201,8 +206,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           </span>
           <ThreadIdMark id={t.id} node={node} />
         </>)}
-        // Its decision says its question in its own box (boxed); else the card's question line.
-        {...(decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={t.heldAsk?.ask || t.ask?.trim() || t.title} shortLinks testId="org-thread-popped-ask" /> })}
+        // With threads_conversation_status its head names its thread always (amendment 1): its title and TLDR, whatever it holds.
+        // Else its decision says its question in its own box (boxed), or the card's question line.
+        {...(names ? { question: <CardHeadName t={t} title {...(t.heldAsk?.ask ? { ask: t.heldAsk.ask } : {})} /> } : decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={t.heldAsk?.ask || t.ask?.trim() || t.title} shortLinks testId="org-thread-popped-ask" /> })}
         detail={boxed
           ? <ThreadCardBoxes t={t} boxes={boxes} decides={decides} name={below.title} now={now} state={state} leave={leave} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
           : replyCard && card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole)

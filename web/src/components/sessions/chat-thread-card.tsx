@@ -61,6 +61,8 @@ import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadBadge } from '@/components/org/thread-badge';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState } from '@/components/org/ThreadState';
+import { CardHeadName, ConversationWord, useConversations } from '@/components/org/ConversationStatus';
+import { boxStatusOf, headBadgeOf } from '@/components/org/conversation-status';
 import { ThreadParentLine } from '@/components/org/ThreadParentLine';
 import { StayLabel } from '@/components/org/stay-label';
 import { ackAnswersPatch } from '@/components/org/thread-card-ack';
@@ -139,7 +141,12 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const title = t?.title || where.title || piece.tag?.title || UNKNOWN_TITLE;
   const merged = at.id !== piece.thread && !at.gone;
   // A light card says its own part's state (lightBadgeOf); a full card the thread's.
-  const badge = t ? (light ? lightBadgeOf(piece.tag) : null) ?? threadBadge(t, true, now, working, host?.backing, shared) : null;
+  const fullBadge = t ? (light ? lightBadgeOf(piece.tag) : null) ?? threadBadge(t, true, now, working, host?.backing, shared) : null;
+  // threads_conversation_status: a full card's head says the thread's status from its conversations, and
+  // the conversation this part answers (its box) says its own above the words; a light card keeps its part's word.
+  const conv = useConversations(light ? undefined : t);
+  const badge = fullBadge && conv ? headBadgeOf(fullBadge, conv) : fullBadge;
+  const convStatus = conv && answer ? boxStatusOf(conv, { key: answer.box }) : null;
 
   // The card's seen mark (card-seen.ts): by ids, the thread the card names (as the reply named it, so two
   // cards of one row stay two after a later merge) and this reply row (its message id; its time when it has none).
@@ -255,9 +262,12 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
         </span>
         {light && <LightRowTail words={words} latest={latest} replyKey={reply.key} stay={grey?.seat === 'row' && grey.labelled ? stay : null} seenWord={grey?.seat === 'row' && !grey.labelled ? grey.word : undefined} />}
       </div>
+      {/* Its thread's TLDR under the head, on every card the chat reads here (threads_conversation_status, amendment 1). */}
+      {t && <CardHeadName t={t} />}
       {light ? <>{reply.sent}{reply.row}</> : <>
         {merged && <p className="org-thread-follows" data-testid="chat-thread-card-merged">Merged into this thread</p>}
         {t && threads && <ThreadParentLine t={t} all={threads} state={state} node={host?.chat} liveLink />}
+        {convStatus && <div className="org-thread-box-label" data-testid="chat-thread-card-conversation"><ConversationWord status={convStatus} /></div>}
         <div className="chat-thread-card-words" data-testid="chat-thread-card-words">
           {words && <RichMarkdown text={words} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
         </div>

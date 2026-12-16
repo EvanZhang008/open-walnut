@@ -1004,6 +1004,13 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_conversation_status',
+    name: 'Each conversation in a thread shows its own status',
+    description: 'On the Threads cards and the thread cards in the chat, each conversation (your message with its replies, or the first post an agent opened the thread with) shows its own status: Needs you, For your information, In progress or Done. The card\'s head shows the thread\'s status, taken from its conversations: the most urgent one wins. Needs "Threads keep numbered requests and replies": a thread written without them shows its status as before. Off: the cards show their status as before.',
+    summary: 'Each conversation shows its own status; the thread shows the most urgent of them.',
+    default: false,
+  },
+  {
   id: 'phone_plugin_apps',
   name: 'Plugin apps on the phone',
   summary: 'The phone\'s Settings gets an Apps row that opens the apps your plugins add.',

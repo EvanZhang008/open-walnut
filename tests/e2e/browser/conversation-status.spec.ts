@@ -1,0 +1,160 @@
+/**
+ * Each conversation shows its own status; the thread's status comes from them (experiment
+ * threads_conversation_status; web/src/components/org/conversation-status.ts, ConversationStatus.tsx).
+ *
+ * One lead thread holds three conversations stored with request data (numbers and replies): one Done
+ * (its answer acknowledged), one For your information (its answer unread, the chat reply's part) and
+ * one In progress (no answer yet). Invented garden data.
+ *
+ *  1. The old Threads list at 1440 px: each box says its own conversation's status (the Done one behind
+ *     Earlier), the card's head says the thread's, the most urgent: For your information.
+ *  2. The chat card of that reply: its head says the thread's status, its conversation its own.
+ *  3. The switch off: no conversation word, and the head reads today's word again.
+ *  Amendment 1: on both, the head shows the thread's title and one TLDR line (its summary's first sentence).
+ *
+ * The chat's rows and stream are mocked (mock-session-harness.ts) over a real lead task whose threads
+ * file is written before its first read, as chat-thread-cards.spec.ts does.
+ */
+import fs from 'node:fs'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { pinPageFlags } from './page-flags'
+import { loadHome } from './draft-helpers'
+import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
+import { pickCards } from './chat-cards-mode-helpers'
+import { cardOpenLine } from '../../../src/lib/card-tag'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PROJECT = `Conversation status ${STAMP}`
+const SHOTS = process.env.CONVSTATUS_SHOTS ?? 'test-results/convstatus'
+const made: string[] = []
+const lead = { task: '' }
+const T = 'th-00000000cs01'
+const M = { done: 'tm-00000000cs11', fyi: 'tm-00000000cs12', working: 'tm-00000000cs13' }
+const FLAGS = ['threads_chat_cards', 'threads_modes', 'reply_thread_line', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_conversation_status']
+
+const now = Date.now()
+const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
+const REPLY_AT = at(20)
+const FILED_AT = new Date(Date.parse(REPLY_AT) + 1_300).toISOString()
+const ASK = `CS_ASK how deep do the tulip bulbs go? ${STAMP}`
+const PART = 'CS_TULIPS Plant them three times as deep as the bulb is tall, pointed end up, in mid October.'
+const END = `<walnut-card thread="${T}" state="answered" latest="Three times their height"/>`
+const TLDR = 'The tulip bed is planned for October.'
+const WRITTEN = [cardOpenLine(T), PART, END].join('\n')
+const ROWS = [
+  { role: 'user', text: ASK, timestamp: at(21), msgId: 'cs-u1' },
+  { role: 'assistant', text: PART, hidden: [cardOpenLine(T), END].join('\n'), timestamp: REPLY_AT, msgId: 'cs-1', wrote: [{ id: T, title: `Tulip bed ${STAMP}`, turnAt: FILED_AT }] },
+]
+const reply = (name: string, minAgo: number | string, text: string, more: Record<string, unknown> = {}) => {
+  const when = typeof minAgo === 'string' ? minAgo : at(minAgo)
+  return { name, at: when, filedAt: when, kind: 'answer', text, from: 'answer', ...more }
+}
+
+test.describe.configure({ mode: 'serial' })
+test.setTimeout(240_000)
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(300_000)
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
+  made.push(lead.task)
+  const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+  writeLeadThreads(walnutHome, lead.task, [{
+    id: T, title: `Tulip bed ${STAMP}`, titled: true, state: 'working', createdAt: at(120), updatedAt: FILED_AT, tno: 3,
+    // Its summary, which he already acknowledged: the TLDR under the title (amendment 1), no box of its own to read.
+    reply: `${TLDR} Bone meal is still to decide.`, replyAt: at(110), entriesRead: { description: at(110) },
+    messages: [
+      { id: M.done, at: at(120), text: 'Which tulips flower first?', via: 'chat', readAt: at(60), answer: { at: at(100), text: 'Early singles, in March.' }, req: 1, round: 'A', replies: [reply('A1', 100, 'Early singles, in March.', { acted: { at: at(60), how: 'ack' } })] },
+      { id: M.fyi, at: at(21), text: ASK, via: 'chat', sid: MOCK_SESSION_ID, answer: { at: FILED_AT, text: PART, part: true, sid: MOCK_SESSION_ID }, req: 2, round: 'B', replies: [reply('B1', FILED_AT, PART, { sid: MOCK_SESSION_ID })] },
+      { id: M.working, at: at(5), text: 'And should the bed get bone meal this year?', via: 'chat', req: 3, round: 'C', replies: [] },
+    ],
+    turnWrites: [{ sid: MOCK_SESSION_ID, at: FILED_AT, row: 'cs-1' }],
+  }])
+})
+
+test.afterAll(async ({ request }) => {
+  for (const id of made) await removeTask(request, id)
+})
+
+async function shot(page: Page, target: Locator, name: string): Promise<void> {
+  fs.mkdirSync(SHOTS, { recursive: true })
+  const box = await target.boundingBox()
+  if (box) await page.screenshot({ path: `${SHOTS}/${name}.png`, clip: { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 8), width: Math.min(1280, box.width + 16), height: box.height + 16 } })
+}
+
+const word = (box: Locator) => box.getByTestId('org-conversation-status')
+
+test('the old Threads list: each conversation its own status, the head the thread\'s; off: as before', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const flags = await pinPageFlags(page, FLAGS, ['top_thread', 'threads_request_view'])
+  await loadHome(page)
+  await page.getByTestId('sidebar-org').click()
+  await expect(page.getByTestId('org-page')).toBeVisible()
+  await page.locator(`[data-testid="org-channel"][data-key="project:${PROJECT.trim().toLowerCase()}"]`).click()
+  const detail = page.getByTestId('org-detail')
+  if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
+  const card = page.locator(`[data-testid="org-thread"][data-thread-id="${T}"]:not([data-copy])`).first()
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  // The head: the thread's status, the most urgent of its conversations.
+  await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-state')).toHaveText('For your information')
+  // Amendment 1: the head names its thread, its title and one TLDR line under it.
+  await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-title')).toHaveText(`Tulip bed ${STAMP}`)
+  await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-tldr')).toHaveText(TLDR)
+  // Each open box its own conversation's status.
+  const box = (id: string) => card.locator(`[data-testid="org-thread-entry"][data-entry="${id}"]`)
+  await expect(word(box(M.fyi))).toHaveAttribute('data-status', 'fyi')
+  await expect(word(box(M.fyi))).toHaveText('For your information')
+  await expect(word(box(M.working))).toHaveAttribute('data-status', 'working')
+  await expect(word(box(M.working))).toHaveText('In progress')
+  // The Done one is behind Earlier: opened, it says Done.
+  await card.getByTestId('org-thread-history').click()
+  await expect(word(box(M.done))).toHaveAttribute('data-status', 'done')
+  await expect(word(box(M.done))).toHaveText('Done')
+  // Everything the card had is still there: its Acknowledge on the unread answer, its words, the title.
+  await expect(box(M.fyi).getByTestId('org-thread-entry-ack')).toBeVisible()
+  await expect(card.getByTestId('org-thread-title')).toHaveText(`Tulip bed ${STAMP}`)
+  await shot(page, card, 'old-threads-card')
+  // Off: no conversation word, and the head reads today's word.
+  await flags.set({ threads_conversation_status: false })
+  await expect(card.getByTestId('org-conversation-status')).toHaveCount(0, { timeout: 15_000 })
+  await expect(card.getByTestId('org-thread-tldr')).toHaveCount(0)
+  await expect(card.getByTestId('org-thread-title')).toHaveText(`Tulip bed ${STAMP}`)
+  await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-state')).not.toHaveText('For your information')
+  expect(errors).toEqual([])
+})
+
+test('the chat card: its head the thread\'s status, its conversation its own', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await pinPageFlags(page, FLAGS, ['top_thread', 'threads_request_view'])
+  await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
+  await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get('raw') !== '1') return route.fallback()
+    const messages = ROWS.map((r) => ({ ...r, ...(r.msgId === 'cs-1' ? { rawText: WRITTEN } : {}) }))
+    await route.fulfill({ json: { messages, cursor: ROWS.length, delta: false } })
+  })
+  const hist = await open(page)
+  await waitForWs(page)
+  await expect(hist).toContainText('CS_ASK', { timeout: 60_000 })
+  const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
+  await pickCards(page, panel)
+  const card = hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${T}"]`)
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await expect(card.getByTestId('org-thread-state')).toHaveText('For your information')
+  await expect(card.getByTestId('chat-thread-card-title')).toHaveText(`Tulip bed ${STAMP}`)
+  await expect(card.getByTestId('org-thread-tldr')).toHaveText(TLDR)
+  await expect(card.getByTestId('chat-thread-card-conversation').getByTestId('org-conversation-status')).toHaveAttribute('data-status', 'fyi')
+  // The card keeps its Acknowledge and its words.
+  await expect(card.getByTestId('chat-thread-card-ack')).toBeVisible()
+  await expect(card.getByTestId('chat-thread-card-words')).toContainText('three times as deep')
+  await shot(page, card, 'chat-card')
+  expect(errors).toEqual([])
+})

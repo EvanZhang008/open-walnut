@@ -76,6 +76,9 @@ import { ackAnswersPatch } from './thread-card-ack';
 import { ThreadCompactBox } from './ThreadCompactBox';
 import { openWithFold } from './thread-compact-model';
 import { useThreadCompact } from './useThreadCompact';
+import { ConversationWord, useConversations } from './ConversationStatus';
+import { boxStatusOf } from './conversation-status';
+import type { RequestStatus } from '../../../../src/core/org/thread-requests';
 import '@/styles/thread-card-boxes.css';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -107,6 +110,8 @@ export interface BoxFollow { owner: Task | undefined; onFollowUp: NonNullable<On
 interface BoxProps {
   b: Box; t: OrgThread; name: string; now: number; state: OrgThreadsState; leave: CardLeave; tasks: readonly Task[];
   earlier: boolean; chatSid: string | null;
+  /** Its conversation's own status (threads_conversation_status), in its head row; none: no word. */
+  status?: RequestStatus | null;
   /** Its own Follow up field, on a live box of a kind that draws one (BOX_INPUT); `carry`: the card's newest such box. */
   follow?: BoxFollow & { carry: boolean };
 }
@@ -135,7 +140,7 @@ function BoxField({ b, t, leave, follow, greyed }: { b: Box; t: OrgThread; leave
  * when the card gives none, his messages first when the decision answers one of them. Its quiet head
  * "<name> asks" only when nothing else in it says what it decides.
  */
-function DecisionRow({ b, t, name, parts, onShow }: { b: Box; t: OrgThread; name: string; parts: DecisionParts; onShow: ((m: OrgThreadMessage) => void) | null }) {
+function DecisionRow({ b, t, name, parts, onShow, status }: { b: Box; t: OrgThread; name: string; parts: DecisionParts; onShow: ((m: OrgThreadMessage) => void) | null; status?: RequestStatus | null }) {
   // The card's words for the decision (its held ask's description: the node's summary), else the box's own.
   const own = !parts.description?.trim();
   const words = own ? b.text : parts.description;
@@ -146,10 +151,10 @@ function DecisionRow({ b, t, name, parts, onShow }: { b: Box; t: OrgThread; name
   const says = !!parts.question || !!description || !!lead;
   // His choice on it, held greyed for the stay: the box alone (an answer still unread on the card), or the whole card.
   const { attrs } = useBoxStay(t.id, DECISION_BOX);
-  return <DecisionBox parts={parts} description={description} lead={lead} label={says ? null : `${name} asks`} stay={{ attrs, label: <DecisionStayLabel threadId={t.id} /> }} />;
+  return <DecisionBox parts={parts} description={description} lead={lead} label={says ? null : `${name} asks`} {...(status ? { status: <ConversationWord status={status} /> } : {})} stay={{ attrs, label: <DecisionStayLabel threadId={t.id} /> }} />;
 }
 
-function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, follow }: BoxProps) {
+function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, follow, status }: BoxProps) {
   const ref = useRef<HTMLLIElement>(null);
   const label = labelOf(b, t, name, useOpenerFrom(t.opener));
   const ack = !earlier ? b.ack : null;
@@ -181,8 +186,10 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, fo
   return (
     <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...stay.attrs}>
       <AtPressRoot scope={ENTRY_ROWS}>
-      {label && (
+      {(label || status) && (
         <div className="org-thread-box-label" data-testid="org-thread-entry-head">
+          {/* Its conversation's status first (threads_conversation_status), then the quiet head of the node's own words. */}
+          {status && <ConversationWord status={status} />}
           {label}
           {/* Not read yet (the carried note while its summary is unread): the one unread dot every list uses. */}
           {b.unread && <i className="task-unread-dot org-thread-box-unread" role="img" aria-label="Not read yet" title="Not read yet" data-testid="org-thread-entry-unread" />}
@@ -313,14 +320,17 @@ function BoxesGround({ t, boxes, name, now, state, leave, tasks = [], decision: 
   const newestField = follow ? cardDraftBox({ decision: boxes.decision, open }) : null;
   const beside = useChatBeside();
   const toast = useThreadToast();
+  // Each box's conversation status (threads_conversation_status): none with the switch off or no request data.
+  const conv = useConversations(t);
+  const statusOf = (b: Box) => (conv ? boxStatusOf(conv, b) : null);
   const showHis = (m: OrgThreadMessage) => { if (!showInChat(chatSid, m, groundRef.current)) toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 }); };
   const row = (b: Box, earlier = false) => (b.kind === 'decision'
-    ? <DecisionRow key={b.key} b={b} t={t} name={name} parts={parts ?? {}} onShow={beside ? showHis : null} />
+    ? <DecisionRow key={b.key} b={b} t={t} name={name} parts={parts ?? {}} onShow={beside ? showHis : null} status={statusOf(b)} />
     : fold && !earlier && !b.part && b.key === fold.key ? (
     <ThreadCompactBox key={b.key} fold={fold} t={t} name={name} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null}
       {...(follow && fields.length && BOX_INPUT[b.kind] === true ? { field: (greyed: boolean) => <BoxField b={b} t={t} leave={leave} follow={{ ...follow, carry: b.key === newestField }} greyed={greyed} /> } : {})} />
   ) : (
-    <CardBoxRow key={b.key} b={b} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid}
+    <CardBoxRow key={b.key} b={b} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={statusOf(b)}
       {...(follow && fields.length && !earlier ? { follow: { ...follow, carry: b.key === newestField } } : {})} />
   ));
   // Compact: its newest answer in sight once per card, answer or page; a fade while more is below (thread-card-boxes-sight.ts).
