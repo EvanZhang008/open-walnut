@@ -119,6 +119,8 @@ test('Recent shows at most two pills, the rest behind "N more": 0, 1, 2, 3 and 1
 })
 
 test('in a short window the "N more" menu is cut to fit, and the row the keyboard moves to is scrolled into view', async ({ page }) => {
+  // The bundle users run, as the first test: a development-mode load ran this test to its 60 s.
+  await serveProductionBundle(page)
   await isolateUiPrefs(page)
   await pinTaskbarConfig(page, { taskbar_hide_recent_only: false })
   await page.setViewportSize({ width: 900, height: 300 })
@@ -146,6 +148,8 @@ test('in a short window the "N more" menu is cut to fit, and the row the keyboar
 })
 
 test('every dot on the bar wears its task status in the task pills\' colors: red, green, blue, grey only for a wait', async ({ page }) => {
+  // Two page loads: in development mode the second (page.reload) ran past the test's 60 s (2026-12-16).
+  await serveProductionBundle(page)
   await isolateUiPrefs(page)
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/')
@@ -202,4 +206,8 @@ test('every dot on the bar wears its task status in the task pills\' colors: red
   await beat(page)
   await beat(page)
   await page.evaluate(({ r, c }) => { localStorage.setItem(r, JSON.stringify({ v: 1, value: null })); localStorage.setItem(c, JSON.stringify({ v: 1, value: [] })) }, { r: RECENT_KEY, c: CHIPS_KEY })
+  // The status route may still be answering when the test ends: drop it, so a fetch in flight at the
+  // close of the page is not a failure (seen 2026-12-16: every assertion passed, the run was red).
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await isolateUiPrefs(page) // the page still writes its prefs after the routes are gone: keep it cut off
 })
