@@ -122,7 +122,8 @@ async function expectFootClear(page: Page, card: Locator, name: string): Promise
 
 /** The Threads list, opened wide (its sidebar leads to the node), the new screen off. */
 async function openList(page: Page, first: string): Promise<void> {
-  await preparePage(page, WIDE, [...PROD, CLEAR_ID], [NEW_SCREEN, SWEEP_ID])
+  // His live config holds threads_ack_every_card since 2026-12-16 15:45Z: a one-box card's Acknowledge greys it for its stay.
+  await preparePage(page, WIDE, [...PROD, CLEAR_ID, 'threads_ack_every_card'], [NEW_SCREEN, SWEEP_ID])
   await openLead(page, PROJECT, first)
 }
 
