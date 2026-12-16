@@ -357,7 +357,7 @@ test.describe('every chat pane keeps the reader\'s place', () => {
     // His own way down still goes to what he sent.
     await wheel(page, leftHalf(panel), 20_000)
     await expect.poll(async () => (await placeOf(leftHalf(panel))).fromBottom, { timeout: 15_000 }).toBeLessThan(40)
-    await expect(leftHalf(panel).locator('.session-history').getByText('About the point I am reading').first()).toBeInViewport()
+    await expect(leftHalf(panel).locator('.session-history .session-msg-user').getByText('About the point I am reading').first()).toBeInViewport()
     // At the end, a send from the page's composer shows what he sent, as before (the page's own
     // rule: the jump TreeSplitLeft made after a send is off with the experiment on).
     await box.click()
@@ -366,7 +366,7 @@ test.describe('every chat pane keeps the reader\'s place', () => {
     await expect(leftHalf(panel).locator('.session-history')).toContainText('From the end of Main')
     await page.waitForTimeout(2500)
     expect((await placeOf(leftHalf(panel))).fromBottom, 'Main follows a send made at its end').toBeLessThan(40)
-    await expect(leftHalf(panel).locator('.session-history').getByText('From the end of Main').first()).toBeInViewport()
+    await expect(leftHalf(panel).locator('.session-history .session-msg-user').getByText('From the end of Main').first()).toBeInViewport()
   })
 
   test('a place older than the rows a session first loads is fetched and shown', async ({ page }) => {

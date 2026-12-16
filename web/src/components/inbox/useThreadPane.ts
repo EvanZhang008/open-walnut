@@ -18,6 +18,7 @@ import type { PointerEvent } from 'react';
 import { clampShare, distanceFromEnd, docPaneMax, FOLLOW_WITHIN } from './thread-pane-model';
 import { scrollToEnd } from '@/utils/open-at-newest';
 import { sendGoesToEnd } from '@/utils/send-keeps-place';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 
 interface Anchor { el: Element; top: number }
 
@@ -225,7 +226,7 @@ export function useThreadPane({ letterId, turns, enabled }: {
   }, []);
 
   /** The human's own send: to the newest turn, unless it keeps the place he reads earlier in the thread (send-keeps-place.ts). */
-  const followSend = useCallback((keepsPlace: boolean) => {
+  const followSend = useLeanCallback((keepsPlace: boolean) => {
     const el = scrollRef.current;
     if (sendGoesToEnd({ keepsPlace, following: following.current, gapPx: el ? distanceFromEnd(el) : null })) follow();
   }, [follow]);

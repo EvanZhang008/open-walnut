@@ -38,6 +38,7 @@ import type { ImageAttachment } from '@/api/chat';
 import { cardFollowUpPlaceholder } from './ThreadCommentCard';
 import { ThreadReplyBox } from './ThreadReplyBox';
 import { useExperimental } from '@/hooks/useExperimental';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { endGapOf, sendGoesToEnd } from '@/utils/send-keeps-place';
 import '@/styles/thread-review.css';
 
@@ -343,7 +344,7 @@ export const ThreadReviewSidebar = memo(function ThreadReviewSidebar(p: ThreadRe
   // it there (send-keeps-place.ts). Read as the send leaves the box: its rows may be in by `onSent`.
   const sendKeepsPlaceOn = useExperimental('chat_send_keeps_place');
   const gapAtSend = useRef(new Map<string, number>());
-  const noteSend = useCallback((key: string) => {
+  const noteSend = useLeanCallback((key: string) => {
     const body = cards.current.get(key)?.querySelector<HTMLElement>('.thread-review-body');
     if (body) gapAtSend.current.set(key, endGapOf(body));
   }, []);
