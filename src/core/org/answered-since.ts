@@ -51,7 +51,7 @@ export interface AnsweredSinceThread extends Described {
 }
 
 /** The summary's own words: the part kept whole beside it, else `reply` less the earlier note a write carried in. */
-function summaryWords(t: AnsweredSinceThread): string {
+export function summaryWords(t: AnsweredSinceThread): string {
   const whole = descriptionOf(t);
   return whole !== t.reply ? whole ?? '' : carriedNote(t).head;
 }
@@ -121,7 +121,16 @@ export function answeredSince(t: AnsweredSinceThread, held?: SinceMessage): bool
   // A plain reaction ("ok, thanks") or a letter's message asks nothing (asksAnswer): his reaction to
   // the answer leaves it answered, so the close that needs it can follow (threads-model.ts checkClose).
   if (!s || t.messages.some((m) => asksAnswer(m) && reachedAt(m) > s)) return false;
-  if (!held) return true;
+  return !held || pastHeld(t, held, s);
+}
+
+/**
+ * The summary written at `s` answers past the holding words under `held`: it answers that message
+ * (summaryScope), its holding words were filed at or before it or by the same write, and no hand-off
+ * they are a row of was settled after it (finishedAfter). Asked by answeredSince and by the read's
+ * rule (thread-owed.ts summaryAnswers). Pure.
+ */
+export function pastHeld(t: AnsweredSinceThread, held: SinceMessage, s: string): boolean {
   const scope = summaryScope(t, s);
   if (scope && !scope.some((m) => m === held || (!!m.id && m.id === held.id))) return false;
   // A message with nothing filed under it: a summary of the whole thread answers it (the incident's

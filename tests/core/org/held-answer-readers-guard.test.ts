@@ -56,7 +56,7 @@ function readers(): Map<string, boolean> {
 
 /** Readers for which holding words are rightly "an answer is there", each with why. */
 const NOT_OWED: Record<string, string> = {
-  'src/core/org/answered-since.ts > answeredSince': 'asked only by heldOwed and owedAnswer, after each asked the held fact (heldOpen, waitsForAnswer): here the answer being there only tells a message with nothing filed under it (answered by a summary of the whole thread, owed when the summary\'s write answered other messages) from one with holding words, whose time is then compared',
+  'src/core/org/answered-since.ts > pastHeld': 'asked only by answeredSince (for heldOwed and owedAnswer) and thread-owed.ts summaryAnswers, each after the held fact was asked (heldOpen, waitsForAnswer): here the answer being there only tells a message with nothing filed under it (answered by a summary of the whole thread, owed when the summary\'s write answered other messages) from one with holding words, whose time is then compared',
   // The scan names the function above it: the line is ABOVE_REASONS reply_unread's `may`, written after unreadReplyLists.
   'src/core/org/thread-view.ts > unreadReplyLists': 'ABOVE_REASONS reply_unread `may`: a prefilter that can only say no; any answer, holding words too, only sends the thread on to unreadReplyLists, whose unreadReplies asks the held fact through answerForHim',
   'src/core/org/thread-complete-close.ts > newestOn': 'threads_complete_task_closes: reads only when an answer was written, for the quiet day; whether a question is owed (holding words too) is finishedCloseRefusal\'s, which asks heldOpen',

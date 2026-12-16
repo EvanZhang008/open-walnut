@@ -20,17 +20,21 @@
  *    (thread-task-ask.ts threadAskedIn). The join's stricter rule (thread-one-matter.ts
  *    waitsOnHisDecision: any held item while threads_join_later is off) answers another question:
  *    whether his words may go into the card, never whether it may close;
- *  - his question is owed: a message of his that asks an answer (asksAnswer: never a plain "ok,
- *    thanks" or a letter's message) on holding words the node did not answer past (answered-since.ts
- *    heldOwed), or with no answer of its own, sent after his newest message that has one
- *    (thread-answer-facts.ts answeredUpTo: an older one is history) and reaching the thread after the
- *    node's summary (thread-reply-standing.ts replyStanding summaryRepliedAt: a summary after it is
- *    its reply). A message joined only for its timing counts too: a closed card must not hide it.
+ *  - his question is owed only while nothing the node wrote after it answers it: a message of his
+ *    that asks an answer (asksAnswer: never a plain "ok, thanks" or a letter's message) on holding
+ *    words (heldOpen) the thread's summary does not answer (summaryAnswers: written after it, not
+ *    holding words itself, shown in answered or needs, past those holding words), or with no answer
+ *    of its own, sent after his newest message that has one (thread-answer-facts.ts answeredUpTo: an
+ *    older one is history) and outdating the node's summary (thread-reply-standing.ts
+ *    outdatesSummary: a summary after it is its reply). His Acknowledge or Known mark is no answer:
+ *    it read what was on the card, never an answer that was not there (threads-model.ts
+ *    refuseOwedKnownClose). A message joined only for its timing counts too: a closed card must not hide it.
  * What the card DRAWS (a box that still says it waits) stays cardView's. Pure.
  */
-import { answeredUpTo, asksAnswer, type HoldThread } from './thread-answer-facts.js';
-import { heldOwed, type AnsweredSinceThread } from './answered-since.js';
-import { reachedAt, replyStanding, type StandingThread } from './thread-reply-standing.js';
+import { answeredUpTo, asksAnswer, heldOpen, type HoldThread } from './thread-answer-facts.js';
+import { pastHeld, summaryWords, type AnsweredSinceThread } from './answered-since.js';
+import { outdatesSummary, type StandingThread } from './thread-reply-standing.js';
+import { onlyHoldsWork } from './thread-summary-content.js';
 import { holdsHeld, liveHeld } from './held-marks.js';
 import type { OrgThread } from './threads-model.js';
 
@@ -45,14 +49,37 @@ export type OwedThread = AnsweredSinceThread & HoldThread & StandingThread & {
 export type OwedWhy = 'holding' | 'none';
 export interface OwedQuestion { id: string; why: OwedWhy; text: string }
 
+/** The states whose summary is the node's word to him: the result is in, or it asks him back. */
+const SUMMARY_SHOWN: ReadonlySet<string> = new Set(['answered', 'needs']);
+
+/**
+ * The thread's summary answers his question `m` that has only holding words under it (2026-12-16:
+ * three answered cards, each summary rewritten after his message, read 1, 6 and 2 unanswered and
+ * refused their close, and the call the refusal asked for would have put a card he had read back in
+ * his unread). All of these, the record alone:
+ *  - the card does not mark the summary outdated by `m` (thread-reply-standing.ts outdatesSummary,
+ *    its stale mark for that one message): a summary he wrote, or one with no time (written before
+ *    `replyAt` existed), never answers it;
+ *  - its words are not themselves holding words (onlyHoldsWork, the content test the part writer uses);
+ *  - the thread shows it as the node's word: answered or needs, never working or pending, where the
+ *    summary says the work goes on and his question waits with it;
+ *  - past the holding words under `m` (answered-since.ts pastHeld): filed at or before the summary, a
+ *    reply's part that answered other messages of his never answers this one, and a hand-off settled
+ *    after the summary is owed its result.
+ * A later message of his outdates the summary only for itself: it is owed on its own. Pure.
+ */
+export function summaryAnswers(t: OwedThread, m: OwedThread['messages'][number]): boolean {
+  if (!t.state || !SUMMARY_SHOWN.has(t.state) || outdatesSummary(t, m)) return false;
+  return !onlyHoldsWork(summaryWords(t)) && pastHeld(t, m, t.replyAt!);
+}
+
 /** His questions on `t` with no answer on record, oldest first (the rule above). Pure. */
 export function owedQuestions(t: OwedThread): OwedQuestion[] {
   const upTo = answeredUpTo(t);
-  const since = replyStanding(t).summaryRepliedAt;
   const out: OwedQuestion[] = [];
   for (const m of t.messages) {
     if (!asksAnswer(m as Parameters<typeof asksAnswer>[0])) continue;
-    const why: OwedWhy | null = m.answer ? (heldOwed(t, m) ? 'holding' : null) : m.at > upTo && reachedAt(m) > since ? 'none' : null;
+    const why: OwedWhy | null = m.answer ? (heldOpen(t, m) && !summaryAnswers(t, m) ? 'holding' : null) : m.at > upTo && outdatesSummary(t, m) ? 'none' : null;
     if (why) out.push({ id: m.id, why, text: m.text ?? '' });
   }
   return out;

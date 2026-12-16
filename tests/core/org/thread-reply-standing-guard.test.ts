@@ -57,7 +57,7 @@ const OWN_ANSWER_READERS: Record<string, string> = {
 const HELD_READERS: Record<string, string> = {
   'src/core/org/thread-answer-facts.ts': 'the one fact (waitsForAnswer over heldOpen)',
   'src/core/org/thread-view.ts': 'cardView (waiting and unread) and threadOverdue (the holding reminder, on an answered card too)',
-  'src/core/org/thread-owed.ts': 'owedQuestions: a question on holding words the node did not answer past (heldOwed) is owed, for the read\'s unanswered count and every refusal of a close that names his question',
+  'src/core/org/thread-owed.ts': 'owedQuestions: a question on holding words (heldOpen) no summary written after it answers (summaryAnswers) is owed, for the read\'s unanswered count and every refusal of a close that names his question',
   'src/core/org/thread-settle.ts': 'waitsOnHim: a question on holding words keeps the card from the settled rule (unanswered)',
   'src/core/org/thread-ended.ts': 'hisWordOpen: his word is open, so the settle rule (waitsOnHim) and the close keep the card',
   'src/core/org/ask-threads.ts': 'endedAskThread: an ask thread with a word of his still owed is not over',
@@ -91,7 +91,7 @@ const READERS: Record<string, { fn: string; via: RegExp }> = {
   'src/core/org/thread-summary-stop.ts': { fn: 'staleSummaries (the Stop hold that makes the node rewrite an outdated summary)', via: /\bsummaryBehindHim\(t\)/ },
   'src/core/sessions/status-thread-pick.ts': { fn: 'needName (behind, overdue)', via: /\bsummaryBehindHim\(t\)/ },
   'src/core/org/thread-capture.ts': { fn: 'the tidy check (summary)', via: /\bsummaryBehindHim\(t\)/ },
-  'src/core/org/thread-owed.ts': { fn: 'owedQuestions (a summary after his message is its reply: summaryRepliedAt)', via: /\breplyStanding\(t\)/ },
+  'src/core/org/thread-owed.ts': { fn: 'owedQuestions and summaryAnswers (a summary after his message is its reply: the stale mark per message)', via: /\boutdatesSummary\(t, m\)/ },
   'src/ops/org-threads.ts': { fn: 'thread_get ("with no answer yet", by thread-owed.ts)', via: /\bowedQuestions\(/ },
   'src/ops/org-answer-shapes.ts': { fn: 'threadRow (thread_list\'s unanswered, by thread-owed.ts)', via: /\bowedQuestions\(/ },
   'web/src/components/org/OrgThreads.tsx': { fn: 'the card\'s "No reply" line', via: /\boverdueLine\(/ },

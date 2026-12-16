@@ -70,8 +70,19 @@ export interface ReplyStanding {
 }
 
 /** The node's summary as a reply: its own time, written by the node (not him), stamped since `replyAt` existed. */
-function summaryReplyAt(t: StandingThread): string | undefined {
+function summaryReplyAt(t: Pick<StandingThread, 'reply' | 'replyAt' | 'reply_by'>): string | undefined {
   return t.reply?.trim() && t.replyAt && t.reply_by !== 'human' ? t.replyAt : undefined;
+}
+
+/** What reached the thread at `reached` outdates the summary written at `s` (none, or older): the card's stale mark. */
+const outdates = (s: string | undefined, reached: string): boolean => !s || s < reached;
+
+/**
+ * His message `m` outdates the summary of `t`: the card's stale mark (summaryBehind) read for that one
+ * message, so a summary written after it is its reply (thread-owed.ts reads his questions by it). Pure.
+ */
+export function outdatesSummary(t: Pick<StandingThread, 'reply' | 'replyAt' | 'reply_by'>, m: { at: string; arrivedAt?: string }): boolean {
+  return outdates(summaryReplyAt(t), reachedAt(m));
 }
 
 /** Where his last message stands: the one rule (see the head of this file). Pure. */
@@ -87,7 +98,7 @@ export function replyStanding(t: StandingThread): ReplyStanding {
   }
   const s = summaryReplyAt(t);
   const repliedAt = s && s > answeredAt ? s : answeredAt;
-  const summaryBehind = !!reached && (!s || s < reached);
+  const summaryBehind = !!reached && outdates(s, reached);
   const unanswered = !!reached && summaryBehind && !(answeredAt > reached);
   return { hisAt, repliedAt, summaryRepliedAt: s ?? '', summaryBehind, unanswered };
 }
