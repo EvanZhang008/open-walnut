@@ -450,6 +450,9 @@ export function createFollowerReads(deps: FollowerReadsDeps) {
     // fs.ls, fs.read, fs.stat, fs.readRange: one path. A stat out of scope is
     // the daemon's own answer for a missing file, so no reader can tell.
     if (inScope(home, cmd.path)) return { pass: true }
+    // A transcripts root itself (not what is in it): its stat lets a reader prove its own session
+    // wrote no transcript (core/transcript-lookup.ts) and tells nothing of another Walnut.
+    if (c === 'fs.stat' && absolute(cmd.path) && (deps.claudeProjectsDirs ?? []).some((d) => realRoot(d) === realOf(expand(str(cmd.path))))) return { pass: true }
     if (c === 'fs.stat') { refuse(home, c); return { answer: { exists: false } } }
     return refuse(home, c)
   }

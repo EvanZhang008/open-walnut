@@ -20,6 +20,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { SessionRecord } from '../types.js'
 import { isHostReplica } from '../server-role.js'
+import { isSelfHost } from '../../replica/self-host.js'
 
 export type SessionFieldOwner = 'host' | 'leader'
 
@@ -187,6 +188,21 @@ export function cliHostOf(row: Pick<SessionRecord, 'judge' | 'host'> | null | un
  */
 export function readHostOf(row: Pick<SessionRecord, 'host'> | null | undefined): string | undefined {
   return row?.host && row.host !== '__local__' ? row.host : undefined
+}
+
+/**
+ * The name a spawn's own reads of its session's files go by (the resume probe, the stream check,
+ * the restored cost state), from the host its CLI runs on (`execHost`, undefined for this machine):
+ * that host, else this machine. On a host replica this machine's files are read by its own host
+ * key, through its follower link (replica/self-host.ts), as readHostOf names an own row: link.ts
+ * refuses '__local__' there at once (2026-12-16: every resume probe of clouddev's own sessions
+ * answered "could not be told" in 0 to 1 ms, 323 in three days, and every restored cost read
+ * failed with "needs your Mac"). Guard: tests/core/sessions/spawn-read-host.test.ts.
+ */
+export function spawnReadHost(execHost: string | null | undefined): string {
+  if (execHost && execHost !== '__local__') return execHost
+  const own = thisHostKey()
+  return own && isSelfHost(own) ? own : '__local__'
 }
 
 /** This server's own host key: a host replica's WALNUT_HOST_KEY, '' on the leader (and anywhere else). */

@@ -9,19 +9,20 @@ import path from 'node:path'
 import { log } from '../logging/index.js'
 import { registerBurstContext } from './observability/memory-ledger.js'
 import { link, linkTarget } from './hosts/link.js'
+import { linkWithin } from './hosts/link-within.js'
+import { lookupTranscript, type TranscriptUnknownNote } from './transcript-lookup.js'
 import { ReadProgress, creditCurrentRead, currentReadProgress, runWithReadProgress } from './hosts/read-progress.js'
 import { isSelfHost } from '../replica/self-host.js'
 import { getConfig } from './config-manager.js'
 import { byteCeilingError, isByteCeilingError } from './byte-ceiling.js'
 import { rangeBytes } from './range-gz.js'
 import { claudeProjectsSearchRoots, TRANSCRIPT_FIND_DEPTH } from './claude-config-dir.js'
-import { encodeProjectPath, isSafeForProjectEncoding, sessionFolderPrefix, type SessionFileReader } from './session-file-reader.js'
+import { sessionFolderPrefix, type SessionFileReader } from './session-file-reader.js'
 import type { FileGitCommit } from './file-history-git.js'
 
 // Shared with the test double of this reader (tests/helpers/mock-local-daemon-reader.ts),
 // which re-exports the same values, so a mocked module carries every export.
 import { DaemonNeedsUpgradeError, STREAM_EVIDENCE_MAX_BYTES, streamTextHeldConversation } from './daemon-file-reader-shared.js'
-import { MANIFEST_SUFFIX as ARCHIVE_MANIFEST_SUFFIX } from '../providers/transcript-archive-names.js'
 import { needCapability } from '../providers/daemon-capability-need.js'
 export { DaemonNeedsUpgradeError, streamTextHeldConversation }
 
@@ -769,58 +770,31 @@ export class DaemonFileReader implements SessionFileReader {
   /**
    * The transcript at its own path for `cwd` (where the CLI writes it, in every
    * transcripts root), with no search: its path, null when every root exists and
-   * holds no file there, undefined when that cannot be told (a long cwd's hashed
-   * folder, a missing root, a stat that fails). A few stats, never a walk.
+   * holds no file there, undefined when that cannot be told (`note` says why:
+   * transcript-lookup.ts). A few stats, never a walk.
    */
-  async ownSessionPath(sessionId: string, cwd: string, timeoutMs?: number): Promise<string | null | undefined> {
-    return this.transcriptLookup(sessionId, cwd, timeoutMs, false)
+  async ownSessionPath(sessionId: string, cwd: string, timeoutMs?: number, note?: TranscriptUnknownNote): Promise<string | null | undefined> {
+    return this.transcriptLookup(sessionId, cwd, timeoutMs, false, note)
   }
 
   /**
    * Whether the CLI ever wrote this conversation on the host, for its `cwd`: its
-   * path, null only when it is proven absent, undefined when that cannot be told.
-   * Proven absent: every transcripts root exists, the transcript's own path (where
-   * the CLI writes it for this cwd, through any symlink) is ENOENT, and a find over
-   * the roots holds no copy. A root that is missing (a host reinstalled), a stat or
-   * a find that fails or times out, proves nothing: a find skips symlinked folders
-   * and unreadable ones and still answers ok (2026-11-05 review).
+   * path, null only when it is proven absent, undefined when that cannot be told
+   * (`note` says why). What proves absence: transcript-lookup.ts.
    */
-  async probeSessionPath(sessionId: string, cwd: string, timeoutMs?: number): Promise<string | null | undefined> {
-    return this.transcriptLookup(sessionId, cwd, timeoutMs, true)
+  async probeSessionPath(sessionId: string, cwd: string, timeoutMs?: number, note?: TranscriptUnknownNote): Promise<string | null | undefined> {
+    return this.transcriptLookup(sessionId, cwd, timeoutMs, true, note)
   }
 
-  /** Both lookups on one link: the own path in every root, then (with `find`) a walk of the roots. */
-  private async transcriptLookup(sessionId: string, cwd: string, timeoutMs: number | undefined, find: boolean): Promise<string | null | undefined> {
-    // A long cwd's folder carries a hash this side cannot compute: its own path is unknown.
-    if (!isSafeForProjectEncoding(cwd)) return undefined
-    try {
-      await this.resolve()
-      const conn = await link(this.host)
-      const roots = claudeProjectsSearchRoots(this.host)
-      for (const root of roots) {
-        const rootStat = await conn.send('fs.stat', { path: root }, timeoutMs)
-        if (!rootStat.ok || !rootStat.exists) return undefined
-        const own = path.posix.join(root, encodeProjectPath(cwd), `${sessionId}.jsonl`)
-        const ownStat = await conn.send('fs.stat', { path: own }, timeoutMs)
-        if (!ownStat.ok) return undefined
-        if (ownStat.exists) return own
-        // An archive's manifest there proves the CLI wrote it, even while its files are only in
-        // remote storage and could not be fetched: never absent (transcript-archive.ts).
-        if (find) {
-          const kept = await conn.send('fs.stat', { path: own.slice(0, -'.jsonl'.length) + ARCHIVE_MANIFEST_SUFFIX }, timeoutMs)
-          if (!kept.ok || kept.exists) return undefined
-        }
-      }
-      if (!find) return null
-      for (const root of roots) {
-        const result = await conn.send('fs.find', { path: root, name: sessionId + '.jsonl', maxDepth: TRANSCRIPT_FIND_DEPTH }, timeoutMs)
-        if (!result.ok) return undefined
-        if ((result.files as string[] | undefined)?.length) return (result.files as string[])[0]
-      }
-      return null
-    } catch {
-      return undefined
-    }
+  /** Both lookups on one link, its dial bounded by the lookup's own deadline. */
+  private async transcriptLookup(sessionId: string, cwd: string, timeoutMs: number | undefined, find: boolean, note?: TranscriptUnknownNote): Promise<string | null | undefined> {
+    return lookupTranscript({
+      open: async () => {
+        await this.resolve()
+        return timeoutMs ? linkWithin(this.host, timeoutMs) : link(this.host)
+      },
+      roots: claudeProjectsSearchRoots(this.host), sessionId, cwd, timeoutMs, find, note,
+    })
   }
 
   /**

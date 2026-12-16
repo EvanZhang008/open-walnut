@@ -49,6 +49,7 @@ const SITES: Record<string, string> = {
   'src/core/leader/switch/session-carry.ts': 'carries and places an archived session as it is (`<sid>.jsonl.gz`, its manifest, its sidecar `.gz` files: historyIn counts it present), so it restores on open in the new folder',
   // Read through the daemon file commands, which answer from the archive.
   'src/core/daemon-file-reader.ts': 'daemon fs.* (reads through)',
+  'src/core/transcript-lookup.ts': 'daemon fs.stat / fs.find through the reader\'s link (reads through); an archive manifest at its own path counts as there',
   'src/core/session-changes.ts': 'daemon fs.* (reads through)',
   'src/core/history-anchor-reach.ts': 'daemon fs.* (reads through)',
   'src/core/session-history.ts': 'daemon fs.* (reads through)',

@@ -178,6 +178,27 @@ describe('a session\'s own transcript and stream files', () => {
     expect(passes(read(B, path.join(projects, '-x-work', 'sb.jsonl')))).toBe(true)
   })
 
+  // 2026-12-16: a host's own resume probe (core/transcript-lookup.ts) stats the transcripts root to
+  // prove a conversation was never written; out of scope it read as missing, so no absence was ever proven.
+  it('a stat of a transcripts root itself passes; a listing of it, or a stat of what is in it, stays scoped', () => {
+    const projects = path.join(base, 'claude', 'projects')
+    fs.mkdirSync(path.join(projects, '-x-work'), { recursive: true })
+    fs.symlinkSync(projects, path.join(base, 'projects-link'))
+    const r = createFollowerReads({
+      path, homeDir: path.join(base, 'home'), claudeProjectsDirs: [projects],
+      realpath: (p) => { try { return fs.realpathSync(p) } catch { return null } },
+      sliceOwner: (sid) => slice[sid], journalOwner: () => undefined, liveSessions: () => live,
+      journalSize: () => -1, readJournal: () => '', replica: { list: () => null, read: () => null, readMany: () => null }, log: () => {},
+    })
+    expect(passes(r.gate(A, { cmd: 'fs.stat', path: projects }))).toBe(true)
+    expect(passes(r.gate(B, { cmd: 'fs.stat', path: path.join(base, 'projects-link') }))).toBe(true)
+    expect(r.gate(A, { cmd: 'fs.stat', path: path.join(projects, '-x-work') })).toEqual({ answer: { exists: false } })
+    expect(r.gate(A, { cmd: 'fs.stat', path: path.join(projects, '-x-work', 'sb.jsonl') })).toEqual({ answer: { exists: false } })
+    expect(refused(r.gate(A, { cmd: 'fs.ls', path: projects }))).toBe(true)
+    expect(refused(r.gate(A, { cmd: 'fs.read', path: projects }))).toBe(true)
+    expect(r.gate(A, { cmd: 'fs.stat', path: 'claude/projects' })).toEqual({ answer: { exists: false } })
+  })
+
   // 2026-11-24: a Codex session its host judged read "journal unavailable" on the host's own
   // service: the journal is <runtimeId>.acp.jsonl, named by its worker's runtime id, and the
   // gate knew only <sid>.jsonl, so every stat of it answered not_found.

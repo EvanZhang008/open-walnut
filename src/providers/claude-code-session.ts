@@ -46,7 +46,8 @@ import { hostStandsDown, judgingHostOf } from '../core/sessions/judge-of.js'
 import { hostTryLevel } from '../core/session-channel/leader-links.js'
 import { acpResumeHostOf, resumeAtRestOnHost, resumeHostOf, type RunnerRest } from './host-resume.js'
 import { assertHostNotRevoked } from '../core/session-channel/revoked-hosts.js'
-import { cliHostOf, execHostOf, readHostOf, rowOwnedHere, thisHostKey } from '../core/sessions/session-row-owner.js'
+import { cliHostOf, execHostOf, readHostOf, rowOwnedHere, spawnReadHost, thisHostKey } from '../core/sessions/session-row-owner.js'
+import type { TranscriptUnknownNote } from '../core/transcript-lookup.js'
 import { assertDemoAdmission } from '../core/sessions/demo-admission.js'
 import { CostWatermark } from '../core/usage/cost-watermark.js'
 import { readUserSettingsEnv, slimChildSettingsArg } from './inline-subagent.js'
@@ -3884,7 +3885,7 @@ export class ClaudeCodeSession {
       }
       const costRead = resumeSessionId
         ? Promise.resolve()
-          .then(() => new DaemonFileReader(host ?? '__local__').readCostState(resumeSessionId, resolvedCwd, SPAWN_COST_STATE_TIMEOUT_MS))
+          .then(() => new DaemonFileReader(spawnReadHost(host)).readCostState(resumeSessionId, resolvedCwd, SPAWN_COST_STATE_TIMEOUT_MS))
           .catch((error: unknown) => {
             log.session.warn('restored cost state unavailable', { sessionId: resumeSessionId, error: String(error) })
             return null
@@ -3944,8 +3945,13 @@ export class ClaudeCodeSession {
       // fresh start empties that stream, so it keeps the resume (2026-11-06: a side
       // thread's follow-up lost its first answer that way).
       if (isResume && message) {
-        const hostReader = new DaemonFileReader(host ?? '__local__')
-        const found = await hostReader.probeSessionPath(resumeSessionId!, resolvedCwd, 10_000)
+        // Read by the host's own name: on a host replica '__local__' is refused at once (spawnReadHost).
+        const readHost = spawnReadHost(host)
+        const hostReader = new DaemonFileReader(readHost)
+        const untold: TranscriptUnknownNote = {}
+        const probeAt = Date.now()
+        const found = await hostReader.probeSessionPath(resumeSessionId!, resolvedCwd, 10_000, untold)
+        const probeMs = Date.now() - probeAt
         // Its first start was refused before any CLI ran (keepRefusedSession): that record is
         // the proof of absence a probe cannot always give (a fresh home has no transcripts
         // root at all, so the probe answers "unknown"). A transcript found, or a stream that
@@ -3956,12 +3962,13 @@ export class ClaudeCodeSession {
         const neverRan = typeof found !== 'string' && !!ownRecord?.startRefused && !ownRecord.firstTurnAt
         let ran: boolean | undefined
         if (found === null || neverRan) {
-          ran = await hostReader.streamHeldConversation(await streamPathsOf(resumeSessionId!, host), 10_000)
+          ran = await hostReader.streamHeldConversation(await streamPathsOf(resumeSessionId!, readHost), 10_000)
         }
         // Said, so a resume that dies on "No conversation found" after it shows which check could not answer.
         if (found === undefined && !neverRan) {
           log.session.info('resume: whether the conversation was written could not be told; keeping --resume', {
-            taskId: this.taskId, sessionId: resumeSessionId, host: host ?? '__local__', cwd: resolvedCwd,
+            taskId: this.taskId, sessionId: resumeSessionId, host: host ?? '__local__', readHost, cwd: resolvedCwd,
+            why: untold.why ?? 'unnamed', ...(untold.detail ? { detail: untold.detail } : {}), ms: probeMs,
           })
         }
         if (found === null && ran !== false && !neverRan) {
@@ -4008,12 +4015,21 @@ export class ClaudeCodeSession {
         const own = await getSessionByClaudeId(resumeSessionId!).catch(() => null)
         const marked = !!own?.startRefused && !own.firstTurnAt
         if (own && (marked || (own.forkedFromSessionId && !own.firstTurnAt))) {
-          const hostReader = new DaemonFileReader(host ?? '__local__')
+          const readHost = spawnReadHost(host)
+          const hostReader = new DaemonFileReader(readHost)
           // Both reads go out at once; a transcript found needs no stream answer.
           const streamRead = marked
-            ? streamPathsOf(resumeSessionId!, host).then((streams) => hostReader.streamHeldConversation(streams, 10_000)).catch(() => undefined)
+            ? streamPathsOf(resumeSessionId!, readHost).then((streams) => hostReader.streamHeldConversation(streams, 10_000)).catch(() => undefined)
             : undefined
-          const probe = await hostReader.probeSessionPath(resumeSessionId!, resolvedCwd, 10_000)
+          const untold: TranscriptUnknownNote = {}
+          const probeAt = Date.now()
+          const probe = await hostReader.probeSessionPath(resumeSessionId!, resolvedCwd, 10_000, untold)
+          if (probe === undefined) {
+            log.session.info('resume: whether the conversation was written could not be told (no message)', {
+              taskId: this.taskId, sessionId: resumeSessionId, host: host ?? '__local__', readHost, cwd: resolvedCwd,
+              why: untold.why ?? 'unnamed', ...(untold.detail ? { detail: untold.detail } : {}), ms: Date.now() - probeAt,
+            })
+          }
           const ran = typeof probe === 'string' ? undefined : await streamRead
           if (marked ? typeof probe !== 'string' && ran !== true : probe === null) {
             const { forkAgainFrom, forkAgainArgs } = await import('./untouched-fork.js')
