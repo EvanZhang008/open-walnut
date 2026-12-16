@@ -26,9 +26,10 @@ import { mergedAway } from './thread-merged-record.js';
 import { joinLaterNow, waitsOnHisDecision } from './thread-one-matter.js';
 import { joinLaterWords, refusedJoinOf, type RefusedJoin, type ThreadJoinAfter } from './thread-join-later.js';
 import { oneLayer } from './thread-under.js';
+import { agentFilesNow } from './thread-agent-files.js';
 
 /** Why a remembered join was given up (one log row each). */
-export type JoinGivenUp = 'moving_closed' | 'apart' | 'branched' | 'his_follow_up' | 'stale' | 'target_gone' | 'target_closed' | 'target_set_aside' | 'refused';
+export type JoinGivenUp = 'moving_closed' | 'apart' | 'branched' | 'his_follow_up' | 'stale' | 'target_gone' | 'target_closed' | 'target_set_aside' | 'refused' | 'no_turn';
 
 /** A mark older than this is given up: a join read one turn that long ago is no reading of the cards now. */
 export const JOIN_LATER_MAX_MS = 72 * 3600_000;
@@ -132,6 +133,9 @@ export function joinsDue(file: ThreadsFile, at: string): DueJoins | null {
       dropped.push({ from: id, into: mark.into, reason, waitedMs, ...(detail ? { detail } : {}) });
     };
     if (!here(t)) { drop('moving_closed'); continue; }
+    // threads_agent_files: only a join asked in a reply turn of the node is its word; a mark with no
+    // turn (the status side answer's, before it stopped keeping joins) is given up, never made (thread-agent-files.ts).
+    if (!mark.turn && agentFilesNow()) { drop('no_turn'); continue; }
     if (placedApart(t, mark)) { drop('apart'); continue; }
     if (t.messages.some((m) => m.via === 'follow-up' && m.at > mark.at)) { drop('his_follow_up'); continue; }
     if (waitedMs > JOIN_LATER_MAX_MS) { drop('stale'); continue; }

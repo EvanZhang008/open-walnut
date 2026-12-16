@@ -36,6 +36,7 @@ import { extractJson } from '../ai/ai-prompt.js';
 import { clip } from './thread-audit-rules.js';
 import { nameParent, rootOf, WALNUT_PLACES, withBranch, WALNUT_WRITER, type ThreadBranchOf } from './thread-layers.js';
 import { threadIdNow, type OrgThread, type ThreadsFile } from './threads-model.js';
+import { holdsHisWords } from './thread-agent-files.js';
 
 /** Walnut's own `via`: only this module writes it, with the key (thread-layers.ts WALNUT_PLACES; tests/core/org/thread-layers-one-level.test.ts). */
 export const AUTO_VIA = 'walnut' as const;
@@ -194,7 +195,8 @@ const isParentNow = (file: Pick<ThreadsFile, 'threads'>, id: string): boolean =>
  * turn that answers his message (the node's word comes first). Pure.
  */
 export function mayAutoPlace(file: Pick<ThreadsFile, 'threads'>, t: OrgThread | undefined): t is OrgThread {
-  return !!t && readable(t) && !t.branchOf && !t.branchRefused && !t.apart && !t.forNow && !isParentNow(file, t.id);
+  // threads_agent_files: a thread holding his words is placed by the agent alone (thread-agent-files.ts).
+  return !!t && readable(t) && !t.branchOf && !t.branchRefused && !t.apart && !t.forNow && !isParentNow(file, t.id) && !holdsHisWords(t);
 }
 
 /**

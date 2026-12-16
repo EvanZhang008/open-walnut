@@ -105,7 +105,9 @@ async function unanimous<A>(read: 'file' | 'group', input: (marker: string) => s
 /** Reads may run here now: the leader, not an ephemeral server, no switch stop begun, both switches and the org on. */
 async function readsMayRun(): Promise<boolean> {
   if (homeWritesStopped()) return false;
-  const [{ IS_EPHEMERAL }, { isFollower }, { isOrgEnabled }] = await Promise.all([import('../../constants.js'), import('../server-role.js'), import('./org-enabled.js')]);
+  const [{ IS_EPHEMERAL }, { isFollower }, { isOrgEnabled }, { agentFilesOn }] = await Promise.all([import('../../constants.js'), import('../server-role.js'), import('./org-enabled.js'), import('./thread-agent-files.js')]);
+  // threads_agent_files as it is now: mayAutoPlace leaves a thread of his words to the agent.
+  await agentFilesOn();
   return !IS_EPHEMERAL && !isFollower() && (await layersAutoOn()) && (await isOrgEnabled());
 }
 

@@ -3055,6 +3055,13 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     if (isHostReplica()) void import('../core/replication/kinds/config.js').then((c) => c.onConfigCopyChanged(fn)).catch(() => {})
   })).catch((err: unknown) => log.web.warn('thread list switch: not read at boot', { error: String(err) }))
 
+  // ── Only the agent files his messages (src/core/org/thread-agent-files.ts): the pure filing and placing
+  // rules read the switch synchronously, read here at boot and again on each config change.
+  await import('../core/org/thread-agent-files.js').then((m) => m.followAgentFiles((fn) => {
+    bus.subscribe('agent-files-follow', fn, { global: true, interest: [EventNames.CONFIG_CHANGED] })
+    if (isHostReplica()) void import('../core/replication/kinds/config.js').then((c) => c.onConfigCopyChanged(fn)).catch(() => {})
+  })).catch((err: unknown) => log.web.warn('agent files switch: not read at boot', { error: String(err) }))
+
   // ── The one status the user sees per task (src/core/user-status-sync.ts).
   if (bootPolicy('user-status')) {
     const { startUserStatusSync } = await import('../core/user-status-sync.js')

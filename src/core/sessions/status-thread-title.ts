@@ -25,6 +25,7 @@ import { candidatesIn, sameSubjectCandidates, strongMatch, subjectIndex, type Su
 import { markerRe } from './status-marker.js';
 import { isQuestionThread, OWN_QUESTION_DO } from '../org/thread-question.js';
 import { walnutMayMerge } from '../org/thread-one-reply.js';
+import { hasHisMessage } from '../org/thread-agent-files.js';
 
 /** Held threads one question asks about at most. */
 export const MERGES_ASKED_MAX = 3;
@@ -187,9 +188,10 @@ export interface ProposedMerge { from: string; into: string }
  * Any message counts: a thread's messages are only ever his words as filed (thread-capture.ts; an
  * agent's reply on his card is his action too), and the per-message rule (thread-readable.ts
  * isHisMessage) needs the write's own `posted` ids, which an answer does not have: without them a post
- * of his on the node's Threads (`import`) would read as nobody's and be merged. Pure.
+ * of his on the node's Threads (`import`) would read as nobody's and be merged. Pure. One copy, shared
+ * with Walnut's own placing (org/thread-agent-files.ts).
  */
-export const hasHisMessage = (t: Pick<OrgThread, 'messages' | 'opened'>): boolean => t.messages.length > 0 || t.opened?.by === 'him';
+export { hasHisMessage };
 
 /**
  * The threads of `ids` still open and untitled keep the title they show as their own (pure, inside the

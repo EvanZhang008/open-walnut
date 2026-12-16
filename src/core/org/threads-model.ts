@@ -97,6 +97,7 @@ import { ackHoldsResult, isKnown, lineMay, NO_LINE_REPLY } from './thread-known.
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
 import { MATTER_HOMES, quotedHome, quotedTitle, hasQuote, withoutQuoted, type MatterHome } from './thread-matter-home.js';
 import { matterHomeNow } from './thread-matter-home-switch.js';
+import { reactionHomeClear, timingJoinsNow } from './thread-agent-files.js';
 import { asksQuestion, eachQuestionFilingNow, inReplyTurn, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey, type ReplyTurn } from './thread-question.js';
 import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged, type ThreadOpened } from './thread-merged-record.js';
 import { carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
@@ -1511,7 +1512,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // threads_each_question (thread-question.ts): a question he types in the chat opens its own thread, never joins one;
   // with the matter home too, unless it quotes one thread's words (it goes there then).
   const ownQuestion = !quoted && !input.threadId && input.via === 'chat' && eachQuestionFilingNow() && asksQuestion(text);
-  const talk = !input.threadId && !ownQuestion && !quoted && input.joinRecent && input.via === 'chat' ? recentConversation(file, input.at, input.joinRecent) : undefined;
+  // threads_agent_files (thread-agent-files.ts): no join for its timing; the agent places it.
+  const talk = !input.threadId && !ownQuestion && !quoted && input.joinRecent && input.via === 'chat' && timingJoinsNow() ? recentConversation(file, input.at, input.joinRecent) : undefined;
   // A bare reaction ("Done", "ok, thanks") is about the node's newest answer, never a subject of its own
   // (2026-11-23: his "Done" became a third thread of one issue). threads_settle_seen_own: his act on that
   // answer joins too (actOnAnswered: a thanks or a receipt, several phrases in a row, "ok, understood,
@@ -1524,7 +1526,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const plain = bare && isPlainReaction(text);
   const answeredNewest = bare && (plain || settleSeenOwnNow()) ? latestAnswered(file, input.at) : undefined;
   const actsOnNewest = !!answeredNewest && actOnAnswered(answeredNewest, message);
-  const newest = plain || actsOnNewest ? answeredNewest : undefined;
+  const newest = (plain || actsOnNewest) && answeredNewest && reactionHomeClear(file, input.at, answeredNewest, REACTION_JOINS_MS) ? answeredNewest : undefined;
   const reaction = newest && (!talk || (actsOnNewest && newest === talk)) ? newest : undefined;
   const recent = reaction ? undefined : talk;
   const home: MatterHome | undefined = quoted ? 'quote' : recent && homeOn && !waitsOnHisDecision(recent) ? 'recent' : undefined;

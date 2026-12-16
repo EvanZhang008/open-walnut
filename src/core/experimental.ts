@@ -335,6 +335,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'threads_agent_files',
+    name: 'Only the agent files your messages',
+    description: 'Which thread a message you type in an agent\'s chat belongs to is decided by that agent alone (its reply\'s card lines, its thread updates and splits); Walnut only proposes. A message that names no thread gets a card of its own, however soon it follows your last one, until the agent places it. A bare "ok" or "thanks" goes to the agent\'s newest answer only when that is the one answer you have not reacted to yet. Walnut never puts a thread holding your words under a parent by its own reading, and a join remembered from a step that was not the agent\'s reply is dropped. Off: Walnut joins a message to the thread of the one before it within a few minutes, as before.',
+    summary: 'Only the chat agent decides which thread your message joins; Walnut only proposes, and time decides nothing.',
+    default: false,
+  },
+  {
     id: 'threads_reply_tag',
     name: 'A reply is its thread\'s reply',
     description: 'An agent that keeps Threads ends its chat reply to you with one hidden line naming the thread it answers, where it stands (working, waiting, answered, done, or a decision for you) and, when needed, its title or the thread it joins. That reply is then the thread\'s reply: Walnut writes the card from the line, checks it when the turn ends, sends a wrong or missing one back to the agent in the same turn, and no longer asks about that thread after the turn. Off: Walnut asks the agent about each thread after the turn, as before. "Every experiment on" does not turn this on: it changes what every agent writes in its replies, so it keeps its own switch.',

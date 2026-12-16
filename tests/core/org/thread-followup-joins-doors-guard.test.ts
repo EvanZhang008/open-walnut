@@ -122,7 +122,7 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     'src/core/org/reply-card-merged.ts': { calls: 2, word: 'the session\'s own card line merge="..."' },
     'src/core/org/reply-card-stop.ts': { calls: 1, word: 'a trial, on a copy, of the session\'s merge line at its Stop check' },
     'src/core/org/thread-followup-joins.ts': { calls: 3, word: 'the session\'s two doors (its under= line, thread_update branch_of), checked above' },
-    'src/core/org/thread-join-due.ts': { calls: 1, word: 'a join the node itself asked that waited on his decision (markJoinLater keeps a task writer\'s only)' },
+    'src/core/org/thread-join-due.ts': { calls: 1, word: 'a join the node itself asked that waited on his decision (markJoinLater keeps a task writer\'s only; with threads_agent_files only one asked in a reply turn, checked below)' },
     'src/core/org/thread-join-check.ts': { calls: 1, word: 'a node\'s own split with merge_into, of a message already alone where the check put it' },
     'src/core/org/thread-one-reply.ts': { calls: 1, word: 'Walnut, on the node\'s one reply for several cards (listed above with its apart check)' },
     'src/core/org/thread-answered-check.ts': { calls: 1, word: 'Walnut, on the node\'s answer covering several messages (listed above with its apart check)' },
@@ -172,5 +172,103 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     for (const f of ['src/core/org/thread-for-now.ts', 'src/core/org/thread-layers-auto.ts']) {
       expect(fs.readFileSync(path.join(ROOT, f), 'utf8'), f).not.toMatch(/thread-followup-joins\.js/)
     }
+  })
+})
+
+// threads_agent_files (src/core/org/thread-agent-files.ts; 2026-12-16, the user saw the agent file his
+// message right and a Walnut step of its own put it on another thread): only the chat agent files his
+// messages, Walnut only proposes. Read from the source, every place where Walnut itself puts a message of
+// his into an existing thread, places a thread of his under a parent, or makes a remembered join, each
+// listed with its gate (`agentFilesNow`, through the module's readers) or the reason it never moves his
+// words on Walnut's own read. A new one fails here until it is listed.
+describe('only the agent files his messages (threads_agent_files)', () => {
+  const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+  /** The text of `export function <name>` in `text`, to the next top-level declaration. */
+  const fnBody = (text: string, name: string) => {
+    const start = text.indexOf(`export function ${name}(`)
+    expect(start, name).toBeGreaterThanOrEqual(0)
+    const next = text.slice(start + 1).search(/\n(?:export |function |const |\/\*\*)/)
+    return text.slice(start, next < 0 ? undefined : start + 1 + next)
+  }
+  const MODEL = 'src/core/org/threads-model.ts'
+  const AGENT = 'src/core/org/thread-agent-files.ts'
+
+  it('the module\'s readers are the switch', () => {
+    const own = read(AGENT)
+    expect(own).toMatch(/experimentCache\('threads_agent_files'\)/)
+    expect(own).toMatch(/export const holdsHisWords = [^\n]*agentFilesNow\(\) && hasHisMessage\(t\)/)
+    expect(own).toMatch(/export const timingJoinsNow = \(\): boolean => !agentFilesNow\(\)/)
+    expect(fnBody(own, 'reactionHomeClear')).toMatch(/if \(!agentFilesNow\(\)\) return true;/)
+  })
+
+  // fileMessage: the thread his message goes into, every source of it with its gate.
+  const TARGET_SOURCES: Record<string, { word: string; gate: RegExp }> = {
+    named: { word: 'his own word: the thread he named (a Follow up, a Reply on its card)', gate: /const named = input\.threadId \?/ },
+    recent: { word: 'the timing join: only with the switch off', gate: /const talk = [^\n]*timingJoinsNow\(\) \? recentConversation\([\s\S]*const recent = reaction \? undefined : talk;/ },
+    reaction: { word: 'a bare reaction: the newest answer only while it is the one he has not reacted to', gate: /const newest = [^\n]*reactionHomeClear\(file, input\.at, answeredNewest, REACTION_JOINS_MS\)[\s\S]*const reaction = newest &&/ },
+    quoted: { word: 'his own quote of the node\'s words on one thread (threads_matter_home)', gate: /const quoted = homeOn && hasQuote\(text\) \? quotedHome\(/ },
+  }
+  // The threads fileMessage appends his message to: the target, or a copy made of it in the same step.
+  const APPENDS_ON: Record<string, string> = {
+    target: 'the target above',
+    named: 'the thread he named (a target source above)',
+    read: 'the target with his reaction read into it',
+    back: 'the target his quote placed, unsnoozed',
+  }
+  it('every thread fileMessage puts his message into comes from a listed source with its gate', () => {
+    const body = fnBody(read(MODEL), 'fileMessage')
+    const target = body.match(/const target = ([^;]+);/)
+    expect(target, 'fileMessage names its target in one line').toBeTruthy()
+    const sources = target![1]!.split('??').map((s) => s.trim())
+    expect(sources.sort(), 'a new source of the thread his message joins: list it with its gate').toEqual(Object.keys(TARGET_SOURCES).sort())
+    for (const [name, { word, gate }] of Object.entries(TARGET_SOURCES)) {
+      expect(word.length, name).toBeGreaterThan(20)
+      expect(body, `${name}: its gate`).toMatch(gate)
+    }
+    const APPEND = /messages: \[\.\.\.(\w+)\.messages/g
+    const appends = [...body.matchAll(APPEND)].map((m) => m[1]!)
+    expect(appends.length).toBeGreaterThan(0)
+    for (const a of appends) expect(Object.keys(APPENDS_ON), `fileMessage appends his message on \`${a}\`: list it`).toContain(a)
+    // The model's one other append is boxActOn's, on the card he named (fileMessage calls it); every other
+    // move of his words is a merge or a split, in the tables above.
+    expect([...read(MODEL).matchAll(APPEND)].length - appends.length, 'a new append of his message in the model: list it').toBe(1)
+    expect(read(MODEL)).toMatch(/function boxActOn\([^\n]*\n  const withAct: OrgThread = \{ \.\.\.t, messages: \[\.\.\.t\.messages, acted\]/)
+  })
+
+  // Every placement under a parent written as Walnut's own writer (withBranch, nameParent), by file.
+  const WALNUT_PLACINGS: Record<string, { calls: number; word: string }> = {
+    'src/core/org/thread-layers-auto-rules.ts': { calls: 2, word: 'applyAutoPlans: every thread through placeable, so mayAutoPlace, which leaves a thread of his to the agent (holdsHisWords)' },
+  }
+  it('every placement Walnut writes as its own writer passes the one gate', () => {
+    const CALL = /\b(withBranch|nameParent)\s*\(/g
+    const found: Record<string, number> = {}
+    for (const f of files(SRC)) {
+      const text = fs.readFileSync(f, 'utf8')
+      for (const m of text.matchAll(CALL)) {
+        if (/function\s*$/.test(text.slice(Math.max(0, m.index! - 20), m.index!))) continue
+        let depth = 0
+        let end = m.index! + m[0].length - 1
+        for (; end < text.length; end++) {
+          if (text[end] === '(') depth++
+          else if (text[end] === ')' && --depth === 0) break
+        }
+        if (/'agent'|WALNUT_WRITER|WALNUT_PLACES/.test(text.slice(m.index!, end))) found[rel(f)] = (found[rel(f)] ?? 0) + 1
+      }
+    }
+    expect(found, 'a new placement by Walnut\'s own writer: list it with its gate').toEqual(Object.fromEntries(Object.entries(WALNUT_PLACINGS).map(([f, v]) => [f, v.calls])))
+    const rules = read('src/core/org/thread-layers-auto-rules.ts')
+    expect(fnBody(rules, 'mayAutoPlace')).toMatch(/&& !holdsHisWords\(t\);/)
+    const apply = fnBody(rules, 'applyAutoPlans')
+    expect([...apply.matchAll(/const threads = placeable\(next, p\.threads, (?:p\.under|null)\);/g)].length).toBe(2)
+    expect(rules).toMatch(/function placeable\([\s\S]{0,400}!mayAutoPlace\(file, byId\.get\(id\)\)/)
+  })
+
+  it('a remembered join is made only after a mark with no reply turn is given up', () => {
+    const body = fnBody(read('src/core/org/thread-join-due.ts'), 'joinsDue')
+    const gate = body.search(/if \(!mark\.turn && agentFilesNow\(\)\) \{ drop\('no_turn'\); continue; \}/)
+    const merge = body.search(/\bmergeThreads\(/)
+    expect(gate, 'the no_turn drop').toBeGreaterThan(0)
+    expect(merge).toBeGreaterThan(gate)
+    expect(body.match(/\bmergeThreads\(/g)!.length).toBe(1)
   })
 })
