@@ -256,10 +256,12 @@ test('All agents puts the other agent\'s thread in a row under Other agents and 
   await all.click()
   await expect(all).toHaveAttribute('aria-pressed', 'true')
   await page.mouse.move(0, 0)
+  // The key's colours ease over 0.12s (.btn): read them once they settled, never mid-way (a read
+  // right after the press saw a grey between the two in WebKit under load).
+  const hueOf = (color: string) => { const [r, g, b] = cssColorToRgba(color); return Math.max(r, g, b) - Math.min(r, g, b) }
+  await expect.poll(async () => hueOf((await look()).color), { timeout: 5_000 }).toBeGreaterThan(24)
   const on = await look()
   expect(on.bg).not.toBe(off.bg)
-  const [r, g, b] = cssColorToRgba(on.color)
-  expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeGreaterThan(24)
   // The other agent's hit is a row, under its heading, below this view's cards.
   const pondDoc = docs.find((d) => d.node === pond.id)!
   const others = pane.getByTestId('threads-found-others')
