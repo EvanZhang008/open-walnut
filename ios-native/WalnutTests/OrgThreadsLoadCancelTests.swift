@@ -18,9 +18,10 @@ final class OrgThreadsLoadCancelTests: XCTestCase {
     private final class Gate: @unchecked Sendable {
         private let lock = NSLock()
         private var waiting: [CheckedContinuation<Void, Never>] = []
-        private(set) var calls = 0
+        private var count = 0
+        var calls: Int { lock.withLock { count } }
         func read(_ threads: [OrgThread]) async throws -> OrgThreadsRead {
-            lock.withLock { calls += 1 }
+            lock.withLock { count += 1 }
             await withCheckedContinuation { c in lock.withLock { waiting.append(c) } }
             try Task.checkCancellation()
             return OrgThreadsRead(threads: threads, shownCount: threads.count)
@@ -35,8 +36,10 @@ final class OrgThreadsLoadCancelTests: XCTestCase {
         }
     }
 
-    private func until(_ ok: () -> Bool) async {
+    /// Waits up to 2 s for `ok`; false when it never held (the test then fails instead of hanging).
+    private func until(_ ok: () -> Bool) async -> Bool {
         for _ in 0..<200 where !ok() { try? await Task.sleep(for: .milliseconds(10)) }
+        return ok()
     }
 
     /// The asking task is cancelled while its read is out: the read goes on and fills the page.
@@ -46,11 +49,11 @@ final class OrgThreadsLoadCancelTests: XCTestCase {
         let store = OrgThreadsStore(taskId: "task-load-cancel", cache: nil,
                                     read: { try await gate.read(list) })
         let ask = Task { await store.load() }
-        await until { gate.pending == 1 }
+        guard await until({ gate.pending == 1 }) else { return XCTFail("the read never started") }
         ask.cancel()
         gate.openAll()
         await ask.value
-        await until { store.threads != nil }
+        _ = await until { store.threads != nil }
         XCTAssertEqual(store.threads?.map(\.id), ["th-load-1"], "a cancelled ask left the page loading")
         XCTAssertFalse(store.loading)
         XCTAssertEqual(store.lastRead?.failed, false)
@@ -64,32 +67,33 @@ final class OrgThreadsLoadCancelTests: XCTestCase {
         let store = OrgThreadsStore(taskId: "task-load-cancel-2", cache: nil,
                                     read: { try await gate.read(list) })
         let first = Task { await store.load() }
-        await until { gate.pending == 1 }
+        guard await until({ gate.pending == 1 }) else { return XCTFail("the first read never started") }
         let newest = Task { await store.load() }
-        await until { gate.pending == 2 }
+        guard await until({ gate.pending == 2 }) else { return XCTFail("the newest read never started") }
         newest.cancel()
         gate.openAll()
         await first.value
         await newest.value
-        await until { store.threads != nil }
+        _ = await until { store.threads != nil }
         XCTAssertEqual(store.threads?.map(\.id), ["th-load-2"], "the newest ask cancelled left the page loading")
         XCTAssertFalse(store.loading)
         XCTAssertEqual(gate.calls, 2)
     }
 
-    /// A pull that ends (`refresh`, its task cancelled) still reads the list.
-    func testARefreshWhosePullEndsStillReads() async {
+    /// The chat's read ahead (`warm`) starts none while one is out; that one's asking task is then
+    /// cancelled: the page still ends with the threads.
+    func testAWarmThatFindsAReadOutAndThatReadsAskCancelledStillFillsThePage() async {
         let gate = Gate()
         let list = [thread("th-load-3")]
-        let store = OrgThreadsStore(taskId: "task-load-cancel-3", cache: nil,
-                                    read: { try await gate.read(list) },
-                                    askRead: {})
-        let pull = Task { await store.refresh() }
-        await until { gate.pending == 1 }
-        pull.cancel()
+        let store = OrgThreadsStore(taskId: "task-load-cancel-3", cache: nil, read: { try await gate.read(list) })
+        let ask = Task { await store.load() }
+        guard await until({ gate.pending == 1 }) else { return XCTFail("the read never started") }
+        await store.warm()
+        XCTAssertEqual(gate.calls, 1, "warm started a second read while one was out")
+        ask.cancel()
         gate.openAll()
-        await pull.value
-        await until { store.threads != nil }
-        XCTAssertEqual(store.threads?.map(\.id), ["th-load-3"])
+        await ask.value
+        _ = await until { store.threads != nil }
+        XCTAssertEqual(store.threads?.map(\.id), ["th-load-3"], "the page was left loading")
     }
 }

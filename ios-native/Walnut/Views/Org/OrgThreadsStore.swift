@@ -130,7 +130,9 @@ final class OrgThreadsStore {
 
     /// A disconnect: no node's threads outlive the pairing (`LocalDataReset`).
     static func eraseAll() {
-        for store in nodes.values { store.stopFollowing() }
+        // A read still out (or asleep between its retries) lands on no store left: it outlives the
+        // task that asked for it (`load`), so the generation fence ends it here.
+        for store in nodes.values { store.stopFollowing(); store.generation += 1 }
         nodes = [:]
     }
 

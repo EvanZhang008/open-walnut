@@ -293,32 +293,29 @@ final class ThreadsListPerfUITests: XCTestCase {
         XCTAssertGreaterThan(Int(auto[7]) ?? 0, 5000, "the list hardly moved")
     }
 
-    /// Where a tap reaches a row: under the bar, clear of the scroll-edge pockets (`listBand`) and a
-    /// full touch target above the chat box.
-    private func tapBand(_ app: XCUIApplication) -> ClosedRange<CGFloat> {
-        let list = listBand(app)
-        let box = element(app, "chat.composer")
-        guard box.exists else { return list }
-        return list.lowerBound...max(list.lowerBound + 1, min(list.upperBound, box.frame.minY - boxClearance))
-    }
-
-    /// The first element whose identifier passes `match`, drawn whole inside `tapBand` and holding
-    /// still across two reads, each read ONE snapshot of the tree. Asking each of the page's dozens
+    /// The first element of `type` whose identifier passes `match`, drawn whole where a tap reaches
+    /// it (under the bar, clear of the scroll-edge pockets: `listBand`; a full touch target above
+    /// the chat box) and holding still across two reads, each read ONE snapshot of the tree. Asking each of the page's dozens
     /// of keys `isHittable` resolved the whole heavy tree once a key: the test ran 589 to 948 s on
     /// main CI (2026-12-16). And a field that read as hittable under the chat box took no tap (CI
     /// run 49742568419, "no keyboard for the Follow up": the field at y 780, the chat box's field at
     /// 706, the tab bar from 791). Flings the list on until one is in the band.
-    private func bringInSight(_ app: XCUIApplication, _ match: (String) -> Bool) -> (id: String, frame: CGRect)? {
+    private func bringIntoSight(_ app: XCUIApplication, _ type: XCUIElement.ElementType,
+                                _ match: (String) -> Bool) -> (id: String, frame: CGRect)? {
         for attempt in 0..<13 {
             if attempt > 0 { fling(app, up: true) }
-            var last: CGRect?
+            let list = listBand(app)
+            let box = element(app, "chat.composer")
+            let band = box.exists
+                ? list.lowerBound...max(list.lowerBound + 1, min(list.upperBound, box.frame.minY - boxClearance)) : list
+            var last: (id: String, frame: CGRect)?
             for _ in 0..<10 {
-                let band = tapBand(app)
                 guard let hit = (try? app.snapshot())?.allNodes.first(where: {
-                    match($0.identifier) && !$0.frame.isEmpty && $0.frame.minY >= band.lowerBound && $0.frame.maxY <= band.upperBound
+                    $0.elementType == type && $0.isEnabled && match($0.identifier) && !$0.frame.isEmpty
+                        && $0.frame.minY >= band.lowerBound && $0.frame.maxY <= band.upperBound
                 }) else { break }
-                if hit.frame == last { return (hit.identifier, hit.frame) }
-                last = hit.frame
+                if let last, last.id == hit.identifier, last.frame == hit.frame { return last }
+                last = (hit.identifier, hit.frame)
                 // A pause between two reads, not a wait for the work: the loop ends on what it reads.
                 RunLoop.current.run(until: Date().addingTimeInterval(0.3))
             }
@@ -365,7 +362,7 @@ final class ThreadsListPerfUITests: XCTestCase {
         // Two Acknowledge keys in sight: each greys its box where it is.
         var p: [String: String] = [:]
         for n in 0..<2 {
-            let ack = try XCTUnwrap(bringInSight(app) { $0 == "org.thread.box.ack" }, "no Acknowledge in sight")
+            let ack = try XCTUnwrap(bringIntoSight(app, .button) { $0 == "org.thread.box.ack" }, "no Acknowledge in sight")
             p = perf(app)
             tap(app, at: ack.frame)
             Thread.sleep(forTimeInterval: 3)
@@ -374,7 +371,7 @@ final class ThreadsListPerfUITests: XCTestCase {
         shot(app, "heavy-acked")
 
         // A Follow up field (a box's own, or the card's): focus it and type.
-        let field = try XCTUnwrap(bringInSight(app) { id in
+        let field = try XCTUnwrap(bringIntoSight(app, .textView) { id in
             id.hasSuffix(".input") && (id.hasPrefix("org.thread.boxFollowUp.") || id.hasPrefix("org.thread.followUp."))
         }, "no Follow up field in sight")
         p = perf(app)
