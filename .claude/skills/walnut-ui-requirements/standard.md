@@ -83,6 +83,14 @@ beside `btn` carries only layout (margin, flex, width).
 | `.btn-link.btn-link-quiet` | a link among quiet words that must not stand out from them (a light chat card's title and its Latest reply) | `--fg-secondary`, the quiet key's grey (never the off grey), underlined at rest with `.btn-link-inline`; off, the off key's words |
 | `.btn-block` | a key that takes the whole line | full width, label centred; `.btn-block.btn-ghost` is a menu or list row, label at the left |
 
+**The main key** is never drawn by hand: a key of words that fills itself with the solid accent under
+white words is `btn btn-primary`, small (`btn-sm`) in a row, a toolbar or a popover, dense
+(`btn-sm btn-dense`) on a line of text or beside 24 px keys, and the plain keys of its row are the
+family's too (a dismissal the quiet key, any other the plain key). A key that says it is at work
+carries `aria-busy`. `tests/web/main-key-family-guard.test.ts` holds it, on a `<button>`, an `<a>` and a
+`role="button"` element, and lists the few that stay (a round talk key, a play circle, a badge, today's
+number, the browser side panel's amber key) with what they are.
+
 **The close key** of a panel, drawer, popover, reader or pane is the icon key, `btn btn-icon btn-sm`
 drawing `ICON_CLOSE` (28 px, no `btn-sm`, where the icon keys beside it in the same head are 28 px). A
 dialog's is the same key marked `wn-dialog-close`; a card's or notice's is `NoticeClose`. The key's own

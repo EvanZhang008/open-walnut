@@ -325,8 +325,9 @@ describe('the white words on a solid key read 4.5:1 or more', () => {
     expect(rules.filter((r) => /(?:^|[;\s])background(?:-color)?:[^;]*var\(--accent-hover\)/.test(r.body)).map((r) => r.at)).toEqual([])
     // The fill is used: a rename that leaves the rules on a token nobody declares fails here. The
     // count falls as a hand-drawn solid key becomes the family's (39 on 2026-12-10, when the diff
-    // view's Rendered key lost its own fill), so the floor sits well under it.
-    expect(rules.filter((r) => /var\(--accent-fill\)/.test(r.body)).length).toBeGreaterThanOrEqual(30)
+    // view's Rendered key lost its own fill; 24 on 2026-12-16, when thirteen main keys drawn by hand
+    // became `btn btn-primary`), so the floor sits well under it.
+    expect(rules.filter((r) => /var\(--accent-fill\)/.test(r.body)).length).toBeGreaterThanOrEqual(16)
   })
 
   it('no rule writes white on a state colour as it comes, and the words on one read 4.5:1 or more', () => {

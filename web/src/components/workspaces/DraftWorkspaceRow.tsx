@@ -304,7 +304,7 @@ export function DraftWorkspaceRow({ draftId, cwd, host, boundTaskId, project }: 
               {shownSetup?.needsOk ? (
                 <span className="draft-workspace-setup-lead">
                   Setup <strong>{setupScript.name}</strong> from {setupScript.source} is new here: it runs only once you allow it
-                  <button type="button" className="draft-workspace-allow" onClick={() => { void allow(); }} disabled={allowing} data-testid="draft-workspace-allow"
+                  <button type="button" className="btn btn-primary btn-sm btn-dense" onClick={() => { void allow(); }} aria-busy={allowing ? true : undefined} disabled={allowing} data-testid="draft-workspace-allow"
                     title={`Let this ${setupScript.source} run its setup and cleanup by itself until it changes`}>
                     {allowing ? 'Allowing…' : 'Allow setup'}
                   </button>

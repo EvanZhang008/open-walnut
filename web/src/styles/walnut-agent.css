@@ -475,6 +475,7 @@
 .ask-walnut-drawer-link-ic { display: inline-flex; }
 .ask-walnut-drawer-link-ic svg { width: 12px; height: 12px; }
 .ask-walnut-drawer-link.is-active { color: var(--walnut-accent); }
+/* The browser side panel's New key, in the drawer's head (the console's is the family's main key). */
 .ask-walnut-drawer-new {
   display: flex;
   align-items: center;
@@ -507,7 +508,7 @@
 /* The side panel's key keeps the extension's amber (dark words on it in the dark theme, below). */
 .ask-walnut-drawer.is-panel .ask-walnut-drawer-new { background: var(--walnut-accent); }
 .ask-walnut-drawer.is-panel .ask-walnut-drawer-new:hover { background: var(--walnut-accent-strong); }
-.ask-walnut-drawer-new.is-head { width: auto; padding: 5px 12px; border-radius: var(--radius-sm); font-size: var(--font-size-md); flex: none; margin-left: auto; white-space: nowrap; }
+.ask-walnut-drawer-new.is-head { width: auto; padding: 5px 12px; font-size: var(--font-size-md); flex: none; margin-left: auto; white-space: nowrap; }
 .ask-walnut-drawer.is-panel .ask-walnut-drawer-search { height: 34px; margin: 0 10px 10px; }
 .ask-walnut-drawer.is-panel .ask-walnut-drawer-list { padding: 0; }
 .ask-walnut-drawer.is-panel .ask-walnut-drawer-item { align-items: flex-start; gap: 8px; padding: 8px 12px 8px 10px; border-radius: 0; }

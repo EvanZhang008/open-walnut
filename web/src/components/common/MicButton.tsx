@@ -580,7 +580,7 @@ export function MicButton({ onTranscribe, onDraft, onRefine, onTake, controlRef,
           </svg>
           <span>{error}</span>
           {hasLastRecording && (
-            <button type="button" className="mic-error-retry" onClick={() => void retryLast()}>
+            <button type="button" className="btn btn-primary btn-sm btn-dense mic-error-retry" onClick={() => void retryLast()}>
               Retry
             </button>
           )}

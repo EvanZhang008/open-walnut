@@ -456,9 +456,9 @@ function CommentBox({ loc, keepKey, onAdd, onSendNow, onCancel, onDirtyChange, l
       />
       <div className="session-diff-comment-actions">
         <BoxMic boxRef={ref} text={text} setText={update} handleRef={mic} />
-        <button className="session-diff-comment-cancel" onMouseDown={(e) => e.preventDefault()} onClick={cancel}>Cancel</button>
-        <button className="session-diff-comment-sendnow" onMouseDown={(e) => e.preventDefault()} onClick={sendNowGate.send} disabled={!text.trim() && !wordsComing} {...dictationWaitProps(sendNowGate, 'Send this one comment to the agent right now')}>Send now</button>
-        <button className="session-diff-comment-add" onMouseDown={(e) => e.preventDefault()} onClick={addGate.send} disabled={!text.trim() && !wordsComing} {...dictationWaitProps(addGate, 'Record this comment; submit the whole review at the end')}>Add comment</button>
+        <button type="button" className="btn btn-ghost btn-sm session-diff-comment-cancel" onMouseDown={(e) => e.preventDefault()} onClick={cancel}>Cancel</button>
+        <button type="button" className="btn btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={sendNowGate.send} disabled={!text.trim() && !wordsComing} {...dictationWaitProps(sendNowGate, 'Send this one comment to the agent right now')}>Send now</button>
+        <button type="button" className="btn btn-primary btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={addGate.send} disabled={!text.trim() && !wordsComing} {...dictationWaitProps(addGate, 'Record this comment; submit the whole review at the end')}>Add comment</button>
       </div>
     </div>
   );
@@ -3383,11 +3383,11 @@ function ReviewBar({ count, onCopyAll, onSubmit, onDiscard }: {
     <div className="session-diff-reviewbar" role="region" aria-label="Pending review">
       <span className="session-diff-reviewbar-count">{count} comment{count === 1 ? '' : 's'} pending</span>
       <div className="session-diff-reviewbar-actions">
-        <button className="session-diff-reviewbar-discard" onClick={onDiscard} title="Discard all pending comments">Discard</button>
-        <button className="session-diff-reviewbar-copy" onClick={copy} title="Copy all pending comments to the clipboard">
+        <button type="button" className="btn btn-danger btn-sm" onClick={onDiscard} title="Discard all pending comments">Discard</button>
+        <button type="button" className="btn btn-sm" onClick={copy} title="Copy all pending comments to the clipboard">
           {copied ? 'Copied' : 'Copy all'}
         </button>
-        <button className="session-diff-reviewbar-submit" onClick={onSubmit} title="Send all pending comments to the agent as one review">
+        <button type="button" className="btn btn-primary btn-sm" onClick={onSubmit} title="Send all pending comments to the agent as one review">
           Submit review ({count})
         </button>
       </div>

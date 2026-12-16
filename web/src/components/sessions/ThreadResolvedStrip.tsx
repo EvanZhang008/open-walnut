@@ -42,7 +42,7 @@ export function ThreadResolvedStrip({ threadKey, meta, viewStatus, takeawayWaiti
         <span className="thread-strip-label">No answer</span>{/* empty-state-ok: status label of a strip */}
         <span className="thread-strip-waiting">{FAILED_TURN_HINT}</span>
         {onRetry && (
-          <button type="button" className="thread-strip-btn thread-strip-btn--primary" onClick={onRetry}>Retry</button>
+          <button type="button" className="btn btn-primary btn-sm btn-dense thread-strip-btn" onClick={onRetry}>Retry</button>
         )}
       </div>
     );

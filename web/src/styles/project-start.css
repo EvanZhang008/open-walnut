@@ -73,15 +73,4 @@
 .pcs-note { font-size: var(--font-size-xs); color: var(--fg-muted); line-height: 1.4; }
 .pcs-note.is-error { color: var(--error); }
 .pcs-actions { display: flex; gap: 6px; align-items: center; }
-.pcs-save {
-  padding: 3px 12px;
-  border: 1px solid var(--accent-fill);
-  border-radius: var(--radius-full);
-  background: var(--accent-fill);
-  color: var(--on-accent);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-.pcs-save:disabled { border-color: transparent; background: var(--btn-off-fill); color: var(--btn-off-text); cursor: default; }
 .pcs-legacy { display: flex; flex-direction: column; gap: 6px; }

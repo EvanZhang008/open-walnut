@@ -293,7 +293,7 @@ function FileHistoryDiff({
     <div className="fh-diff">
       <div className="fh-diff-head">
         <span className="fh-diff-label">{loaded.label} → now</span>
-        <button type="button" className="fh-restore" onClick={onRestore}>Restore this version</button>
+        <button type="button" className="btn btn-primary btn-sm fh-restore" onClick={onRestore}>Restore this version</button>
       </div>
       <div className="fh-restore-hint">Puts this version in the editor and saves it; the version it replaces stays in this list.</div>
       <div className="fh-diff-body">

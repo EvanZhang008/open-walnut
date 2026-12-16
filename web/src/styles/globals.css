@@ -3963,22 +3963,6 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   flex: 1;
   font-size: var(--font-size-md);
 }
-.team-chat-send-btn {
-  padding: 6px 12px;
-  border: none;
-  border-radius: var(--radius-full);
-  background: var(--accent-fill);
-  color: var(--on-accent);
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  cursor: pointer;
-}
-.team-chat-send-btn:disabled {
-  border-color: transparent;
-  background: var(--btn-off-fill);
-  color: var(--btn-off-text);
-  cursor: not-allowed;
-}
 
 /* No separator line above the composer — the card's own border is enough. */
 .session-chat-input-wrapper {
@@ -6690,20 +6674,9 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 .mic-error-bubble svg {
   color: var(--error);
 }
-.mic-error-retry {
-  flex-shrink: 0;
-  padding: 2px 8px;
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  color: var(--on-accent);
-  background: var(--accent-fill);
-  border: none;
-  border-radius: var(--radius-full);
-  cursor: pointer;
-}
-.mic-error-retry:hover {
-  background: var(--accent-fill-hover);
-}
+/* The family's main key, dense beside the bubble's 24 px close key: the class only places it (whole, and
+   with the close key's negative block margin, so the bubble keeps the height of its line of text). */
+.mic-error-retry { flex-shrink: 0; margin-block: -6px; }
 /* The bubble's `svg` rule above is its warning mark's: the dismiss key's drawn cross keeps the key's colour. */
 .mic-error-bubble .mic-error-dismiss svg { color: inherit; }
 /* The bubble's close is the notice close (NoticeClose, 24 px) on a line of 11 px text: the negative
@@ -14391,22 +14364,6 @@ html .task-kebab-section-label.wn-menu-heading {
   gap: 7px;
   padding-top: 2px;
 }
-.qtc-confirm-primary {
-  padding: 5px 11px;
-  border: 1px solid var(--accent-fill);
-  border-radius: var(--radius-full);
-  font-size: var(--font-size-xs);
-  cursor: pointer;
-  background: var(--accent-fill);
-  color: var(--on-accent);
-  font-weight: 600;
-}
-.qtc-confirm-primary:disabled {
-  cursor: default;
-  border-color: transparent;
-  background: var(--btn-off-fill);
-  color: var(--btn-off-text);
-}
 .qtc-confirm-key-hint {
   margin-left: auto;
   color: var(--fg-muted);
@@ -15888,22 +15845,6 @@ html .model-picker-col-title.wn-menu-heading {
 .usage-daterange-field input {
   font-size: var(--font-size-md);
   font-variant-numeric: tabular-nums;
-}
-
-.usage-daterange-apply {
-  padding: 7px 12px;
-  border-radius: var(--radius-full);
-  background: var(--accent-fill);
-  color: var(--on-accent);
-  font-size: var(--font-size-md);
-  font-weight: 500;
-}
-
-.usage-daterange-apply:disabled {
-  border-color: transparent;
-  background: var(--btn-off-fill);
-  color: var(--btn-off-text);
-  cursor: not-allowed;
 }
 
 /* Active filter chips */
@@ -22829,32 +22770,8 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   gap: 8px;
   margin-top: 8px;
 }
-.session-diff-comment-cancel,
-.session-diff-comment-sendnow,
-.session-diff-comment-add {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  padding: 4px 12px;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-  background: var(--bg);
-  color: var(--fg);
-}
-/* "Send now" is the secondary send option — outlined accent, not filled. */
-.session-diff-comment-sendnow {
-  border-color: var(--accent);
-  color: var(--accent-text);
-  font-weight: 600;
-}
-/* "Add comment" is the primary (default) option — filled accent. */
-.session-diff-comment-add {
-  background: var(--accent-fill);
-  color: var(--on-accent);
-  border-color: var(--accent-fill);
-  font-weight: 600;
-}
-.session-diff-comment-sendnow:disabled,
-.session-diff-comment-add:disabled { border-color: transparent; background: var(--btn-off-fill); color: var(--btn-off-text); cursor: not-allowed; }
+/* Its keys are the family's (buttons.css): Cancel the quiet dismissal, Send now the plain key, Add
+   comment the main key. */
 
 /* Recorded (pending) comment card, rendered read-only under its line. */
 .session-diff-pending-card {
@@ -22928,25 +22845,6 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   margin-left: auto;
   display: flex;
   gap: 8px;
-}
-.session-diff-reviewbar-discard,
-.session-diff-reviewbar-copy,
-.session-diff-reviewbar-submit {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  padding: 5px 14px;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-  background: var(--bg);
-  color: var(--fg);
-}
-.session-diff-reviewbar-discard { color: var(--fg-muted); }
-.session-diff-reviewbar-discard:hover { color: var(--error); border-color: var(--error); }
-.session-diff-reviewbar-submit {
-  background: var(--accent-fill);
-  color: var(--on-accent);
-  border-color: var(--accent-fill);
-  font-weight: 600;
 }
 
 /* Floating "Ask about this" pill at the selection (SelectionAskPill).

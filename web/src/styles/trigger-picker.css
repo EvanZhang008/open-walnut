@@ -217,37 +217,6 @@ html .trigger-picker-section-title.wn-menu-heading {
   gap: 8px;
 }
 
-.trigger-picker-primary,
-.trigger-picker-secondary {
-  padding: 5px 12px;
-  border-radius: var(--radius-full);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.trigger-picker-primary {
-  border: 1px solid var(--accent-fill);
-  background: var(--accent-fill);
-  color: var(--on-accent);
-}
-
-.trigger-picker-primary:disabled {
-  border-color: transparent;
-  background: var(--btn-off-fill);
-  color: var(--btn-off-text);
-  cursor: default;
-}
-
-.trigger-picker-secondary {
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--fg);
-}
-
-.trigger-picker-secondary:hover {
-  background: var(--bg-hover);
-}
 
 .trigger-picker-done {
   display: grid;

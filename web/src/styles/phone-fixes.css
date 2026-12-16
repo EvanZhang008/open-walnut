@@ -211,6 +211,8 @@
     width: 100%;
     font-size: 16px;
   }
+  /* The console's New key is the family's main key: on a phone it keeps the height it had here. */
+  .app-shell-navigation .ask-walnut-drawer-foot > .btn:where(:not(.btn-icon)) { min-height: 48px; }
   .app-shell-navigation .ask-walnut-drawer-links { display: flex; gap: 4px; }
   .app-shell-navigation .ask-walnut-drawer-link {
     min-height: 44px;

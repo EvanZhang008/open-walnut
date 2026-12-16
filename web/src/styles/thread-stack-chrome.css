@@ -271,13 +271,7 @@
 .thread-strip-text:hover { background: var(--bg-hover); }
 .thread-strip-waiting { color: var(--fg-muted); font-style: italic; }
 .thread-strip-input { flex: 1; }
-.thread-strip-btn {
-  height: 24px; padding: 0 9px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--bg);
-  color: var(--fg); font: inherit; font-size: var(--font-size-md); cursor: pointer;
-}
-/* The family's solid fill (buttons.css): white reads 4.5:1 on it in a chat's dark grey too. */
-.thread-strip-btn--primary { border-color: transparent; background: var(--accent-fill); color: var(--on-accent); }
-.thread-strip-btn:focus-visible, .thread-strip-text:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.thread-strip-text:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* ── Reduced motion: no movement, no breathing, opacity only (C44, C48). ── */
 @media (prefers-reduced-motion: reduce) {

@@ -451,7 +451,7 @@ test('N11: the asks list is a full-screen layer: New chat first, 48 px rows, no 
   expect(box.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1)
   expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('INPUT')
   await expect(list.locator('.ask-walnut-drawer-close')).toBeHidden()
-  const newChat = list.locator('.ask-walnut-drawer-new')
+  const newChat = list.getByTestId('ask-walnut-new')
   const nb = (await newChat.boundingBox())!
   expect(nb.height).toBeGreaterThanOrEqual(44)
   const firstRow = list.locator('.ask-walnut-drawer-item').first()

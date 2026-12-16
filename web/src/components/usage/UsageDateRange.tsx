@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { Chip, MenuCaret } from '@/components/controls';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 
 interface Props {
   active: boolean;                     // is a custom range currently the active selection
@@ -22,6 +23,7 @@ interface Props {
  */
 export function UsageDateRange({ active, start, end, bounds, onApply }: Props) {
   const [open, setOpen] = useState(false);
+  const phone = usePhoneLayout();
   const [s, setS] = useState(start ?? bounds.min ?? '');
   const [e, setE] = useState(end ?? bounds.max ?? '');
   // The wrapper holds only the trigger, so it is the popover's anchor too.
@@ -76,7 +78,7 @@ export function UsageDateRange({ active, start, end, bounds, onApply }: Props) {
       {open && createPortal(
         <div
           ref={popRef}
-          className="usage-daterange-pop wn-overlay"
+          className={`usage-daterange-pop wn-overlay${phone ? ' is-phone-layer' : ''}`}
           role="dialog"
           aria-label="Custom period"
           data-testid="usage-daterange-pop"
@@ -94,7 +96,7 @@ export function UsageDateRange({ active, start, end, bounds, onApply }: Props) {
           </label>
           <button
             type="button"
-            className="usage-daterange-apply"
+            className="btn btn-primary"
             disabled={!valid}
             onClick={() => { if (valid) { onApply(s, e); close(); } }}
           >

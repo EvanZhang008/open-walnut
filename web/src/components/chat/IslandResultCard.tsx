@@ -107,7 +107,8 @@ export function IslandResultCard({ storeKey, result, onChange, sendResult }: {
         {!result.sent && sendResult && (
           <button
             type="button"
-            className="island-result-send"
+            className="btn btn-primary btn-sm"
+            aria-busy={state === 'sending' ? true : undefined}
             onPointerDown={() => { pressedText.current = result.text; }}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') pressedText.current = result.text; }}
             onClick={() => { void send(); }}
@@ -116,7 +117,7 @@ export function IslandResultCard({ storeKey, result, onChange, sendResult }: {
             {state === 'sending' ? 'Sending…' : 'Send to AI'}
           </button>
         )}
-        <button type="button" className="island-result-secondary" onClick={() => { void copy(); }}>
+        <button type="button" className="btn btn-sm" onClick={() => { void copy(); }}>
           {copied ? 'Copied' : 'Copy'}
         </button>
       </div>

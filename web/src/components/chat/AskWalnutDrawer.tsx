@@ -428,7 +428,7 @@ export function AskWalnutDrawer({
         <div className="ask-walnut-drawer-foot">
           <button
             type="button"
-            className="ask-walnut-drawer-new"
+            className="btn btn-primary btn-block"
             data-testid="ask-walnut-new"
             onClick={act(onNew)}
             title={`Start a new quick question${forAgent}`}

@@ -164,21 +164,8 @@
   color: var(--fg-secondary);
 }
 
-.fh-restore {
-  flex: 0 0 auto;
-  padding: 3px 10px;
-  border: 1px solid var(--accent-fill);
-  border-radius: var(--radius-full);
-  background: var(--accent-fill);
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  color: var(--on-accent);
-  cursor: pointer;
-}
-
-.fh-restore:hover {
-  filter: brightness(1.08);
-}
+/* The family's main key: the class only keeps it whole beside the label. */
+.fh-restore { flex: 0 0 auto; }
 
 .fh-restore-hint {
   flex: 0 0 auto;

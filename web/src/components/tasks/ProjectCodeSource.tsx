@@ -134,10 +134,10 @@ export function ProjectCodeSource({ project, metadata, row, onSaved }: {
       )}
       {(dirty || saveError) && (
         <div className="pcs-actions">
-          <button type="button" className="pcs-save" data-testid="project-code-source-save" disabled={saving || !dirty || needsAnchor} onClick={() => { void save(edit); }}>
+          <button type="button" className="btn btn-primary btn-sm" data-testid="project-code-source-save" aria-busy={saving ? true : undefined} disabled={saving || !dirty || needsAnchor} onClick={() => { void save(edit); }}>
             {saving ? 'Saving…' : 'Save'}
           </button>
-          <button type="button" className="pcs-choice" disabled={saving} onClick={() => { setEdit(stored); setSaveError(null); }}>Cancel</button>
+          <button type="button" className="btn btn-ghost btn-sm" disabled={saving} onClick={() => { setEdit(stored); setSaveError(null); }}>Cancel</button>
         </div>
       )}
       {dirty && needsAnchor && (

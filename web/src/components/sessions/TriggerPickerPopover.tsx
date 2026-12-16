@@ -273,7 +273,7 @@ function TemplateForm({ template, taskId, sessionId, onHandoff, onDone }: {
         <p className="trigger-picker-note">
           {created.description} Each fire arrives in this session; the task&apos;s trigger pill pauses or removes it.
         </p>
-        <button type="button" className="trigger-picker-primary" onClick={onDone}>Done</button>
+        <button type="button" className="btn btn-primary btn-sm" onClick={onDone}>Done</button>
       </div>
     );
   }
@@ -321,14 +321,15 @@ function TemplateForm({ template, taskId, sessionId, onHandoff, onDone }: {
       <div className="trigger-picker-actions">
         <button
           type="submit"
-          className="trigger-picker-primary"
+          className="btn btn-primary btn-sm"
+          aria-busy={saving ? true : undefined}
           disabled={saving || missing.length > 0}
           {...dictationWaitProps(gate, missing.length ? `Fill in ${missing.join(', ')}` : undefined)}
         >
           {saving ? 'Creating…' : 'Create trigger'}
         </button>
         {/* The words the user sees ("#eng-oncall"), not the ids: the AI resolves a name through the template. */}
-        <button type="button" className="trigger-picker-secondary" onClick={() => onHandoff(shown)}>
+        <button type="button" className="btn btn-sm" onClick={() => onHandoff(shown)}>
           Describe it to the AI instead
         </button>
       </div>

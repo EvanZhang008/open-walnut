@@ -148,7 +148,7 @@ function TeamChatInput({ teamName, agentName, agentStatus, onSent }: {
         className="team-chat-input-field"
       />
       <BoxMic boxRef={box} text={message} setText={setMessage} handleRef={mic} disabled={sending} />
-      <button onClick={gate.send} disabled={(!message.trim() && !gate.micBusy && !gate.waiting) || sending} className="team-chat-send-btn" {...dictationWaitProps(gate)}>
+      <button onClick={gate.send} disabled={(!message.trim() && !gate.micBusy && !gate.waiting) || sending} className="btn btn-primary" {...dictationWaitProps(gate)}>
         Send
       </button>
     </div>

@@ -237,7 +237,7 @@ export function QuickTaskConfirm({
       />
 
       <div className="qtc-confirm-footer">
-        <button type="button" className="qtc-confirm-primary" disabled={submitting || (!draft.title.trim() && !createBusy && !createWaiting)} onClick={fieldsGate.waiting ? fieldsGate.cancel : dictation?.waiting ? onCreate : fieldsGate.send}
+        <button type="button" className="btn btn-primary btn-sm qtc-confirm-primary" aria-busy={submitting ? true : undefined} disabled={submitting || (!draft.title.trim() && !createBusy && !createWaiting)} onClick={fieldsGate.waiting ? fieldsGate.cancel : dictation?.waiting ? onCreate : fieldsGate.send}
           {...dictationWaitProps({ waiting: !!createWaiting })}>
           {submitting ? 'Creating…' : 'Create'}
         </button>
