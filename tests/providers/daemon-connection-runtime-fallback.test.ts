@@ -142,14 +142,16 @@ describe('daemon dir fallback threads through the connect', () => {
     expect(seen.find((c) => c.includes('walnut-daemon-stop-confirmed'))).toContain("'/home/me/.cache/open-walnut/daemon.pid'")
   })
 
-  it('a daemon left on /tmp (the home dir is nearly full) keeps the env-free start it always had', async () => {
+  // Named since 2026-12-16: a daemon with no named dir keeps /tmp/open-walnut only when its HOME is the
+  // account's (daemon-shared-places.ts), so the start names the dir it waits in.
+  it('a daemon left on /tmp (the home dir is nearly full) starts with that dir named', async () => {
     const probe = FALLBACK_PROBE.replace('tmp=read-only', 'tmp=ok').replace('cache=ok', 'cache=unchecked')
     const { conn, starts } = setup({ dirProbe: probe, start: STARTED })
     await priv(conn).resolveRemoteDir()
     expect(conn.remoteDirChoice).toMatchObject({ path: '/tmp/open-walnut', fallback: false })
     await priv(conn).deployAndStart()
-    expect(starts[0]).not.toContain('WALNUT_DAEMON_DIR')
-    expect(starts[0]).toContain("'/tmp/open-walnut/daemon-linux-x64' --start")
+    expect(starts[0]).toContain("env WALNUT_DAEMON_DIR='/tmp/open-walnut' '/tmp/open-walnut/daemon-linux-x64' --start")
+    expect(starts[0]).not.toContain('WALNUT_STREAMS_DIR')
   })
 
   it("ssh's own failure at the probe is the connect error (not a misleading deploy error later)", async () => {

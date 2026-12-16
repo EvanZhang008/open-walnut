@@ -284,12 +284,14 @@ export function chooseDaemonDir(probe: DaemonDirProbe, minFreeMb = MIN_DAEMON_FR
 }
 
 /**
- * Env for the daemon start when it runs from the home dir: the dir itself, and
- * the production streams dir pinned explicitly. Empty for /tmp (the env-free
- * start it always had there).
+ * Env for the daemon start: the dir it was chosen, always named, so the daemon never picks one
+ * itself (a daemon with no named dir keeps the shared dir only for the account's own HOME:
+ * daemon-shared-places.ts; this start then waits where it chose). From the home dir, the production
+ * streams dir pinned explicitly too.
  */
 export function daemonDirEnv(choice: DaemonDirChoice | null, home?: string): Record<string, string> {
-  if (!choice?.fallback) return {}
+  if (!choice) return {}
+  if (!choice.fallback) return { WALNUT_DAEMON_DIR: choice.path }
   const env: Record<string, string> = { WALNUT_DAEMON_DIR: choice.path }
   if (home) env.WALNUT_STREAMS_DIR = path.posix.join(home, '.open-walnut', 'tmp', 'streams')
   return env

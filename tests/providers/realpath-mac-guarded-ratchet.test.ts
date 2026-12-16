@@ -21,7 +21,7 @@ const OWN_PATHS: Record<string, number> = {
   'src/providers/daemon-instance-lock.ts': 2, // the daemon's own dir
   'src/providers/daemon-ownership.ts': 1, // two homes compared
   'src/providers/daemon-skills.ts': 1, // a skill link and its canonical dir
-  'src/providers/daemon-standalone.ts': 5, // picture roots, runtime trees, the daemon dir, follower reads (guarded inside the core), the HOME dir (shared-places gate)
+  'src/providers/daemon-standalone.ts': 6, // picture roots, runtime trees, the daemon dir, follower reads (guarded inside the core), the HOME dir (shared-places gate), the default dir's HOME
   'src/providers/ephemeral-session-gate.ts': 2, // the temp dir, a demo home
   'src/providers/host-fix-core.ts': 2, // install paths of the CLI
   'src/providers/micro-claude-warm.ts': 1, // the temp dir

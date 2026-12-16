@@ -21,8 +21,8 @@ import os from 'node:os'
 import { testBun } from '../helpers/bun-runtime.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
 import { readDaemonInstanceHolder } from '../../src/providers/daemon-instance-lock.js'
-import { SHARED_DAEMON_DIR } from '../../src/lib/daemon-dir.js'
-import { SHARED_PLACES_LEFT_ALONE } from '../../src/providers/daemon-shared-places.js'
+import { DAEMON_STATE_MARKERS, SHARED_DAEMON_DIR } from '../../src/lib/daemon-dir.js'
+import { DAEMON_DIR_IN_HOME, SHARED_PLACES_LEFT_ALONE } from '../../src/providers/daemon-shared-places.js'
 
 let root = ''
 const BUN: string | undefined = testBun()
@@ -63,8 +63,18 @@ function sharedPlacesSnapshot(legacy: string): string {
   return [...entries.map((e) => line(path.join(legacy, e))), line(path.join(SHARED_DAEMON_DIR, 'sessions.json'))].join('\n')
 }
 
-async function boot(env: Record<string, string>): Promise<void> {
+/** A daemon's own files in a dir (its markers, logs, sockets, programs): name, inode and mtime; or absent. */
+function daemonFilesIn(dir: string): string {
+  let names: string[]
+  try { names = fs.readdirSync(dir).sort() } catch { return 'absent' }
+  const own = (n: string): boolean => (DAEMON_STATE_MARKERS as readonly string[]).includes(n) || n.startsWith('daemon') || n.endsWith('.sock') || n === 'bin'
+  return names.filter(own).map((n) => { try { const st = fs.lstatSync(path.join(dir, n)); return `${n} ${st.ino} ${st.mtimeMs}` } catch { return `${n} gone` } }).join('\n')
+}
+
+/** `unset`: env names the daemon must not inherit (the test setup names a daemon dir for every worker). */
+async function boot(env: Record<string, string>, unset: readonly string[] = []): Promise<void> {
   const full: Record<string, string | undefined> = { ...process.env, SHELL: '/bin/sh', PATH: '/usr/bin:/bin', ...env }
+  for (const k of unset) delete full[k]
   for (const k of ['NVM_DIR', 'FNM_DIR', 'VOLTA_HOME', 'ASDF_DATA_DIR', 'XDG_DATA_HOME', 'WALNUT_STREAMS_DIR']) {
     if (!(k in env)) delete full[k]
   }
@@ -183,6 +193,30 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     } finally {
       if (probe) unseedLegacyProbe(probe)
     }
+  }, 60_000)
+
+  // 2026-12-16: with no WALNUT_DAEMON_DIR, a daemon under a faked HOME took the shared dir itself
+  // (/tmp/open-walnut: 13 entries and its instance lock). Its default dir is the shared dir only for
+  // the account's own daemon. Only on a throwaway machine: elsewhere a regression would make this test
+  // the daemon of a person's own shared dir.
+  it.skipIf(!THROWAWAY_MACHINE)('a daemon under a faked HOME with no named dir keeps its files in that HOME', async () => {
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-fallback-dir-')))
+    const home = path.join(root, 'home')
+    fs.mkdirSync(home, { recursive: true })
+    const before = daemonFilesIn(SHARED_DAEMON_DIR)
+    await boot({ HOME: home, WALNUT_LEGACY_STREAMS_DIR: path.join(root, 'no-legacy-streams') }, ['WALNUT_DAEMON_DIR', 'WALNUT_HOME_OVERRIDE'])
+    const own = path.join(home, '.cache', 'open-walnut')
+    const pid = (): number => { try { return parseInt(fs.readFileSync(path.join(own, 'daemon.pid'), 'utf-8').trim(), 10) } catch { return 0 } }
+    expect(await waitFor(() => pid() === proc!.pid, 30_000)).toBe(true)
+    const log = (): string => fs.readdirSync(own).filter((f) => /^daemon-.*\.log$/.test(f))
+      .map((f) => fs.readFileSync(path.join(own, f), 'utf-8')).join('\n')
+    expect(await waitFor(() => log().includes('startup: complete'), 30_000)).toBe(true)
+    expect(log()).toContain(DAEMON_DIR_IN_HOME)
+    expect((await rpc({ id: 8, cmd: 'hello' })).runtime).toBe('bun')
+    // Nothing of a daemon's was made or touched in the shared dir, and its lock is not this daemon's.
+    expect(daemonFilesIn(SHARED_DAEMON_DIR)).toBe(before)
+    const holder = await readDaemonInstanceHolder({ runtimeDir: SHARED_DAEMON_DIR, uid: process.getuid?.() ?? 0, deadlineMs: 2000 })
+    expect(holder?.pid).not.toBe(proc!.pid)
   }, 60_000)
 
   it('any other dir stays a sandbox: no home streams, no shim', async () => {

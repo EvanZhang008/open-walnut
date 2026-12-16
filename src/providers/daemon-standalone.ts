@@ -47,7 +47,7 @@ import {
 } from './daemon-core.js'
 import { Subscribers, type SessionData as SessionDataOf, type AgentSub as AgentSubOf, type WsData } from './daemon-session-types.js'
 import { foldShowsOwnFinishedTurn, type FoldState } from './daemon-fold.js'
-import { setRuntimeTreesDirOf } from './service-set.js'
+import { runtimeDirSocketsFit, setRuntimeTreesDirOf } from './service-set.js'
 import { applyCliLoginPath, installHomeBin, withInstallHomeBin } from './daemon-cli-path.js'
 import { ADVERTISED_DAEMON_CAPABILITIES } from './daemon-capabilities.js'
 import { PS_TREE_ARGS, claimedSidVerdict, parentName, parseProcessTree, proofFor, shortProgram, type ProcRow } from './caller-proof-core.js'
@@ -108,8 +108,8 @@ import { createAcpDaemon } from './acp-daemon.js'
 import { ACP_HOST_FILES, ACP_HOST_WORKER } from './acp-host-artifacts.js'
 import { singleFile } from '../lib/single-file.js'
 import { handedOverHomeAt, readHandOverStrict } from '../lib/leader-home-gate.js'
-import { knownAccount, primeAccount } from '../lib/account.js'
-import { SHARED_PLACES_LEFT_ALONE, sharedPlacesAreOurs } from './daemon-shared-places.js'
+import { accountInfo, knownAccount, primeAccount } from '../lib/account.js'
+import { SHARED_PLACES_LEFT_ALONE, defaultDaemonDir, sharedPlacesAreOurs } from './daemon-shared-places.js'
 import { resolveAgentCommand } from './agent-command-map.js'
 import { createDaemonGit } from './daemon-git.js'
 import { createDaemonSkills } from './daemon-skills.js'
@@ -335,7 +335,19 @@ let serviceUpdateRequested = false
 // binary and cannot import it); any dir OTHER than this one is "isolated" —
 // sandbox, test, ephemeral demo — which decides CLI-reap-on-exit.
 const PROD_DAEMON_DIR = '/tmp/open-walnut'
-const DAEMON_DIR = daemonEnv.WALNUT_DAEMON_DIR || PROD_DAEMON_DIR
+// With no WALNUT_DAEMON_DIR, the shared dir only for the account's own daemon (daemon-shared-places.ts).
+// Every in-process caller names its dir, so the lookup (a spawnSync at worst) never runs in a server.
+const DEFAULT_DAEMON_DIR = daemonEnv.WALNUT_DAEMON_DIR ? null : defaultDaemonDir({
+  home: daemonEnv.HOME, otherHome: daemonEnv.WALNUT_HOME_OVERRIDE, uid: process.getuid?.() ?? null, sharedDir: PROD_DAEMON_DIR,
+  accountHome: () => {
+    try { return accountInfo().homedir || null } catch (e) { return (e as NodeJS.ErrnoException).code === 'ENOENT' ? null : undefined }
+  },
+  real: (p) => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } },
+})
+if (DEFAULT_DAEMON_DIR?.why && !runtimeDirSocketsFit(DEFAULT_DAEMON_DIR.dir)) {
+  throw new Error(`${DEFAULT_DAEMON_DIR.why}, and the socket paths in ${DEFAULT_DAEMON_DIR.dir} would be too long: name a shorter dir with WALNUT_DAEMON_DIR`)
+}
+const DAEMON_DIR = daemonEnv.WALNUT_DAEMON_DIR || DEFAULT_DAEMON_DIR!.dir
 const DAEMON_STATE_DIR = daemonEnv.WALNUT_DAEMON_STATE_DIR
 const SERVICE_MODE = options.mode === 'service'
 // The launcher's heartbeat and ready mark when a launcher runs this service (service-launcher-beat.ts).
@@ -1469,9 +1481,10 @@ async function ownsSharedDir(): Promise<boolean> {
   if (process.platform === 'linux') {
     try {
       const unit = fs.readFileSync(path.join('/etc', 'systemd', 'system', DAEMON_SERVICE_UNIT_NAME), 'utf8')
-      const me = os.userInfo()
-      otherAccountPins = !serviceConfigRunsAs('linux', unit, { name: me.username, uid: me.uid })
-        && path.resolve(readDaemonServiceDir('linux', unit) ?? '') === PROD_DAEMON_DIR
+      // The passwd name (bun's userInfo name answers $USER); not known yet: as if another's, so nothing is made.
+      const me = knownAccount()
+      otherAccountPins = !me || (!serviceConfigRunsAs('linux', unit, { name: me.username, uid: me.uid })
+        && path.resolve(readDaemonServiceDir('linux', unit) ?? '') === PROD_DAEMON_DIR)
     } catch { /* no system unit */ }
   }
   return ownSharedDir({ fs, sharedDir: PROD_DAEMON_DIR, uid: os.userInfo().uid, mayCreate: !otherAccountPins })
@@ -7582,6 +7595,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   // cleanup sweep so the registry's "known good" pids aren't misclassified
   // as orphan process groups to kill.
   try { cronMetadataConfig = await readCronCliConfig(HOME_DIR, daemonEnv, AbortSignal.timeout(5000)) } catch {}
+  if (DEFAULT_DAEMON_DIR?.why) logMsg('warn', DEFAULT_DAEMON_DIR.why, { dir: DAEMON_DIR, home: HOME_DIR })
   logMsg('info', 'startup: reconcile begin', { registryFile: REGISTRY_FILE, streamsDir: STREAMS_DIR })
   await budgetStopsReady.catch(() => {})
   // The registry's temp files a dead daemon left mid-write (sessions.json.<pid>.tmp and

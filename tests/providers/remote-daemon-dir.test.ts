@@ -403,7 +403,8 @@ describe('daemon dir choice (pure)', () => {
   })
 
   it('the start env pins the dir and the production streams dir; /tmp keeps an env-free start', () => {
-    expect(daemonDirEnv({ path: '/tmp/open-walnut', fallback: false })).toEqual({})
+    expect(daemonDirEnv({ path: '/tmp/open-walnut', fallback: false })).toEqual({ WALNUT_DAEMON_DIR: '/tmp/open-walnut' })
+    expect(daemonDirEnv(null)).toEqual({})
     expect(daemonDirEnv({ path: '/home/me/.cache/open-walnut', fallback: true }, '/home/me/')).toEqual({
       WALNUT_DAEMON_DIR: '/home/me/.cache/open-walnut',
       WALNUT_STREAMS_DIR: '/home/me/.open-walnut/tmp/streams',

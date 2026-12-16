@@ -86,6 +86,7 @@ const FILES: Record<string, string> = {
   DAEMON_STATE_DIR: 'host: a service daemon\'s state dir',
   DETACHED_RUNS_DIR: 'host: the list of work that outlives this daemon, for a rollback\'s stop script (detached-registry.ts)',
   PROD_DAEMON_DIR: 'host: the production daemon dir',
+  DEFAULT_DAEMON_DIR: 'host: the daemon dir when no env names one (the shared dir, or a faked HOME\'s)',
   FALLBACK_DAEMON_DIR: 'host: the daemon dir when /tmp/open-walnut is another user\'s',
   IS_PROD_DAEMON_DIR: 'host: a flag, not a path',
   HOME_DIR: 'host: the account\'s home',
