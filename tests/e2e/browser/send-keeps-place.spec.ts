@@ -12,7 +12,10 @@
  *    a draft tall enough to grow the composer, and the arrow then takes him to what he sent;
  *  - at the end, a send still shows what he sent;
  *  - with every experiment on (the chat runs on under a glass composer), the same;
- *  - off, a send goes to the end as before.
+ *  - off, a send goes to the end as before;
+ *  - a quote put in the composer (a long passage, which the app keeps as text rather than as a
+ *    comment above the box) leaves the chat where he reads, and goes to the end with it off;
+ *  - a send that failed out of sight puts a red dot on the arrow, which the arrow's click takes him to.
  */
 import { expect, type Page } from '@playwright/test'
 import { test } from './fixture-lease'
@@ -21,16 +24,22 @@ import { pinPageFlags } from './page-flags'
 
 const TURNS = 30
 const READY = `Answer ${TURNS - 1} ends here.`
+const LONG_MARK = 'Appendix on the flush order'
+/** The answer that holds the long paragraph: a few screens up from the end. */
+const LONG_AT = TURNS - 4
 
 /** A chat of made-up turns, each answer about a screen tall. */
-function chat(): unknown[] {
+function chat(longAnswer?: number): unknown[] {
   const rows: unknown[] = []
   const t0 = Date.parse('2026-11-01T00:00:00.000Z')
   for (let i = 0; i < TURNS; i++) {
     rows.push({ role: 'user', text: `Question ${i}: what does part ${i} of the storage notes say?`, timestamp: new Date(t0 + i * 2000).toISOString(), msgId: `u-${i}` })
     rows.push({
       role: 'assistant', msgId: `a-${i}`, timestamp: new Date(t0 + i * 2000 + 1000).toISOString(),
-      text: [...Array.from({ length: 14 }, (_, k) => `Line ${k + 1} of answer ${i}: the reader keeps its place in the list while the writer flushes once per batch.`), `Answer ${i} ends here.`].join('\n\n'),
+      text: i === longAnswer
+        // One paragraph past the 4000 characters a passage may be kept as a comment with: Quote puts it in the box as text.
+        ? [`Answer ${i} opens here.`, `${LONG_MARK}: ${'the writer flushes once per batch and the reader keeps its place in the list. '.repeat(55)}`, `Answer ${i} ends here.`].join('\n\n')
+        : [...Array.from({ length: 14 }, (_, k) => `Line ${k + 1} of answer ${i}: the reader keeps its place in the list while the writer flushes once per batch.`), `Answer ${i} ends here.`].join('\n\n'),
     })
   }
   return rows
@@ -100,9 +109,9 @@ function expectSamePlace(after: Place, before: Place, what: string): void {
   expect(after.fromBottom, `${what}: not taken to the end`).toBeGreaterThan(600)
 }
 
-async function openChat(page: Page, flags: Record<string, boolean>): Promise<() => Promise<unknown[]>> {
+async function openChat(page: Page, flags: Record<string, boolean>, longAnswer?: number): Promise<() => Promise<unknown[]>> {
   await pinPageFlags(page, flags)
-  const h = await open(page, chat(), READY)
+  const h = await open(page, chat(longAnswer), READY)
   await page.addStyleTag({ content: '.notification-toaster { display: none !important; }' })
   await expect.poll(async () => (await placeOf(page)).fromBottom, { timeout: 15_000 }).toBeLessThan(40)
   await page.waitForTimeout(800)
@@ -172,5 +181,79 @@ test.describe('a send keeps the place he reads (chat_send_keeps_place)', () => {
     await send(page, sent, 'From up here, the old way')
     await expect.poll(async () => (await placeOf(page)).fromBottom, { timeout: 10_000 }).toBeLessThan(40)
     await expect(bubble(page, 'From up here, the old way')).toBeInViewport()
+  })
+
+  /** Reading earlier by the wheel until the long paragraph shows, then triple-click it and settle. */
+  async function readLongParagraph(page: Page): Promise<Place> {
+    const para = page.locator('.session-history p', { hasText: LONG_MARK })
+    // His own wheel until the paragraph's start is inside the chat box (above it: up; under it: down).
+    const box = page.locator('.session-history').first()
+    for (let i = 0; i < 24; i++) {
+      const at = await para.boundingBox()
+      const room = (await box.boundingBox())!
+      if (at && at.y > room.y && at.y < room.y + room.height - 120) break
+      await wheel(page, at && at.y > room.y ? 500 : -500)
+    }
+    await expect(para).toBeVisible()
+    const at = (await para.boundingBox())!
+    const room = (await box.boundingBox())!
+    expect(at.y, 'the paragraph starts inside the chat box').toBeGreaterThan(room.y)
+    expect(at.y).toBeLessThan(room.y + room.height)
+    await para.click({ clickCount: 3 })
+    await expect(page.getByTestId('quote-in-chat-btn')).toBeVisible({ timeout: 10_000 })
+    return settled(page)
+  }
+
+  test('on: a quote put in the composer leaves the chat where he reads, and the box has the words', async ({ page }) => {
+    await openChat(page, { chat_send_keeps_place: true }, LONG_AT)
+    const reading = await readLongParagraph(page)
+    expect(reading.fromBottom, 'he reads earlier in the chat').toBeGreaterThan(1000)
+    await page.getByTestId('quote-in-chat-btn').click()
+    await expect(composer(page)).toHaveValue(new RegExp(LONG_MARK))
+    await page.waitForTimeout(1500)
+    expectSamePlace(await settled(page), reading, 'a quote put in the composer')
+    await expect(composer(page)).toBeFocused()
+  })
+
+  test('off: a quote put in the composer takes the chat to its end, as before', async ({ page }) => {
+    await openChat(page, { chat_send_keeps_place: false, every_experiment: false }, LONG_AT)
+    const reading = await readLongParagraph(page)
+    expect(reading.fromBottom, 'he reads earlier in the chat').toBeGreaterThan(1000)
+    await page.getByTestId('quote-in-chat-btn').click()
+    await expect(composer(page)).toHaveValue(new RegExp(LONG_MARK))
+    await expect.poll(async () => (await placeOf(page)).fromBottom, { timeout: 10_000 }).toBeLessThan(40)
+  })
+
+  test('on: a send that failed out of sight puts a dot on the arrow, and the arrow takes him to it', async ({ page }) => {
+    const sent = await openChat(page, { chat_send_keeps_place: true })
+    const arrow = page.locator('.scroll-to-bottom-btn').first()
+    const dot = arrow.locator('.scroll-to-bottom-dot')
+    await wheel(page, -2400)
+    const reading = await settled(page)
+    expect(reading.fromBottom, 'he reads earlier in the chat').toBeGreaterThan(1500)
+
+    // A send that goes through out of sight: the arrow shows, with no dot.
+    await send(page, sent, 'This one goes through')
+    await page.waitForTimeout(1200)
+    await expect(arrow).toHaveClass(/visible/)
+    await expect(dot).toHaveCount(0)
+    await expect(arrow).toHaveAttribute('aria-label', 'Scroll to bottom')
+
+    // The host refuses the next one: it fails at the end, out of sight, and the arrow says so.
+    await page.evaluate(() => sessionStorage.setItem('pw-refuse-send', 'The host is not reachable.'))
+    await send(page, sent, 'This one is refused')
+    await expect(dot).toHaveCount(1, { timeout: 10_000 })
+    await expect(arrow).toHaveAttribute('aria-label', 'Scroll to bottom, a message was not sent')
+    await expect(arrow).toHaveAttribute('title', 'Scroll to bottom, a message was not sent')
+    expectSamePlace(await settled(page), reading, 'a send that failed')
+    await expect(bubble(page, 'This one is refused')).not.toBeInViewport()
+
+    // The arrow does what it does: the live end, where the failed bubble is; the dot is gone with it.
+    await arrow.click()
+    await expect.poll(async () => (await placeOf(page)).fromBottom).toBeLessThan(40)
+    await expect(bubble(page, 'This one is refused')).toBeInViewport()
+    await expect(page.getByText(/Send failed/).first()).toBeVisible()
+    await expect(dot).toHaveCount(0)
+    await expect(arrow).not.toHaveClass(/visible/)
   })
 })

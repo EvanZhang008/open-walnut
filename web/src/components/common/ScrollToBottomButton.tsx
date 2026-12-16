@@ -5,7 +5,7 @@
  * button of their own (tests/web/scroll-jump-button-guard.test.ts fails on a second one).
  *
  * Rendered inside the scroller (a flex column) it rides sticky at the bottom; `seated` is for a
- * place that positions it itself. `badge` is a small count of rows that arrived below.
+ * place that positions it itself. `badge` is a small count of rows that arrived below; `mark` a red dot.
  */
 import { forwardRef, useEffect, useRef, type ReactNode } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -40,13 +40,16 @@ export interface ScrollToBottomButtonProps {
   label?: string;
   /** A small count beside the arrow (rows that arrived below), or nothing. */
   badge?: ReactNode;
+  /** A small red dot at the top right: something at the end needs the reader (a send that failed
+   *  out of sight). The caller says so in `label` too; the dot itself has no words. */
+  mark?: boolean;
   /** The place positions the button itself (an absolute seat), instead of sticky in its scroller. */
   seated?: boolean;
   testId?: string;
 }
 
 export const ScrollToBottomButton = forwardRef<HTMLButtonElement, ScrollToBottomButtonProps>(function ScrollToBottomButton(
-  { visible, onClick, label = 'Scroll to bottom', badge, seated, testId },
+  { visible, onClick, label = 'Scroll to bottom', badge, mark, seated, testId },
   ref,
 ) {
   const own = useRef<HTMLButtonElement | null>(null);
@@ -71,7 +74,9 @@ export const ScrollToBottomButton = forwardRef<HTMLButtonElement, ScrollToBottom
       data-testid={testId}
     >
       {ARROW_DOWN}
-      {badge != null && badge !== false && <span className="scroll-to-bottom-badge" aria-hidden="true">{badge}</span>}
+      {/* The dot and the count never share the corner: the dot (something needs him) wins. */}
+      {!mark && badge != null && badge !== false && <span className="scroll-to-bottom-badge" aria-hidden="true">{badge}</span>}
+      {mark && <span className="scroll-to-bottom-dot" aria-hidden="true" />}
     </button>
   );
 });

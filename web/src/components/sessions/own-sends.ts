@@ -6,6 +6,7 @@
  * from an earlier page came back through the queue read and threw the reader to the live end).
  */
 import type { OptimisticMessage } from './SessionChatHistory';
+import type { Edges } from '@/utils/chat-room';
 
 /** How many of `bubbles` are his sends here; `onPage`, when given: only those of the page shown (a question page). Pure. */
 export function ownSendCount<M extends Pick<OptimisticMessage, 'adopted'>>(bubbles: readonly M[] | null | undefined, onPage?: (m: M) => boolean): number {
@@ -22,4 +23,30 @@ export function newestOwnSend<M extends Pick<OptimisticMessage, 'adopted'>>(bubb
     if (!m.adopted && (!onPage || onPage(m))) return m;
   }
   return undefined;
+}
+
+/**
+ * Whether a failed bubble is drawn red, as a send that needs him (not a calm waiting row). The
+ * rows that wait and send themselves are left out: the connection is down (`waitsForConnection`,
+ * hooks/send-auto-retry.ts) or the agent is not ready yet (`waitsFor`). The one place that says so;
+ * it matches `failedSend` in SessionChatHistory, which draws those two as waiting notes first.
+ */
+export function drawnAsNotSent(m: Pick<OptimisticMessage, 'status' | 'waitsForConnection' | 'waitsFor'>): boolean {
+  return m.status === 'failed' && !m.waitsForConnection && !m.waitsFor;
+}
+
+/**
+ * The queue ids of his sends here that are drawn as not sent (see drawnAsNotSent), by the same rule
+ * as the count. With experiment chat_send_keeps_place a send made while he reads earlier lands out
+ * of sight at the end, so the jump arrow says when one of these is there.
+ */
+export function failedOwnSendIds<M extends Pick<OptimisticMessage, 'adopted' | 'status' | 'queueId' | 'waitsForConnection' | 'waitsFor'>>(bubbles: readonly M[] | null | undefined, onPage?: (m: M) => boolean): string[] {
+  const ids: string[] = [];
+  for (const m of bubbles ?? []) if (!m.adopted && drawnAsNotSent(m) && (!onPage || onPage(m))) ids.push(m.queueId);
+  return ids;
+}
+
+/** Whether any row of `rows` is not in `room`: not drawn (null), or wholly above or under it. Pure. */
+export function anyOutOfView(rows: readonly (Edges | null)[], room: Edges): boolean {
+  return rows.some((r) => !r || r.bottom <= room.top || r.top >= room.bottom);
 }

@@ -177,7 +177,10 @@ list that offers it) is `ScrollToBottomButton` (`web/src/components/common/Scrol
 styled only by `web/src/styles/scroll-jump.css`): a 36 px circle (44 px on a phone) of the shared
 frosted glass (`wn-glass-frost`), a down arrow centred in it and no words, horizontally centred in its
 scroller and resting 8 px above the scroller's bottom edge, shown only while the view is away from
-its end. A count of rows that arrived below is a small `--accent` badge on its corner. Source: the
+its end. A count of rows that arrived below is a small `--accent` badge on its corner. While a
+message the user sent was not sent and is out of view, the button may carry one small red dot (the
+unread dot's red, no count beside it) and is named "Scroll to bottom, a message was not sent". The
+phone app's jump button sits at the bottom trailing corner, above the composer. Source: the
 user, 2026-11-22, of the old grey ellipse at the lower right: "need to be round and in middle, and
 glass". `tests/web/scroll-jump-button-guard.test.ts` fails on a jump button drawn on its own.
 

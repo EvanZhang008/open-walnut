@@ -51,7 +51,7 @@ import { COMPACTED_MESSAGE, COMPACTING_MESSAGE, COMPACTION_WAIT_NOTE, compaction
 import { useForegroundActive } from '@/stores/background-agents-store';
 import { streamAgentSettled, knownAgentFromStream, type LiveLane } from './LaneTimeline';
 import { dedupeOptimisticMessages } from './optimistic-dedup';
-import { newestOwnSend, ownSendCount } from './own-sends';
+import { failedOwnSendIds, newestOwnSend, ownSendCount } from './own-sends';
 import { endGapOf, rowGapOf, sendGoesToEnd } from '@/utils/send-keeps-place';
 import { headsAsLaunch, nextTryLabel, parkedWords } from './parked-bubbles';
 import { AgentWaitNote } from './AgentWaitNote';
@@ -3357,7 +3357,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       const key = rowThreadKey(m.msgId ?? m.userUuid ?? m.walnutMessageId);
       return key === currentKey || (!!pagePending && !threadTree.byKey.has(key));
     };
-    return { count: ownSendCount(optimisticMessages, onPage), newest: newestOwnSend(optimisticMessages, onPage)?.queueId };
+    return { count: ownSendCount(optimisticMessages, onPage), newest: newestOwnSend(optimisticMessages, onPage)?.queueId, failed: failedOwnSendIds(optimisticMessages, onPage) };
   }, [optimisticMessages, stackMode, rowThreadKey, currentKey, pagePending, threadTree]);
   // The rule below runs when the COUNT changes, never when the list is only read again (a bubble's
   // status, the tree built again): after a session switch reset what it compares with, such a
@@ -3654,6 +3654,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // removing N delivered bubbles when none of these ids match.
     if (unnotified.length > 0) onBatchCompleted(0, unnotified);
   });
+
+  // His failed sends that are drawn: `ownBubbles.failed` reads the list before this filter and the
+  // dedupe, so a bubble the history absorbed (its row is gone) must not raise the arrow's dot.
+  const failedDrawnIds = ownBubbles.failed.length === 0 ? ownBubbles.failed
+    : ownBubbles.failed.filter((id) => deduped.some((m) => m.queueId === id));
 
   // ── Assign blockIndex for non-deduped optimistic messages (set once, never updated) ──
   // Anchors are STABLE: blocks are append-only, so an index captured at send
@@ -7600,7 +7605,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         {!isStreaming && rowsBelow === 0 && <SessionWorkingIndicator sessionId={sessionId} />}
         {/* Floating scroll-to-bottom arrow — sticky to bottom of scroll viewport */}
         {/* Phone: a prompt pill stacked over the jump pill (PhoneTimelinePills). */}
-        <TimelineBottomPills containerRef={containerRef} arrow={scrollArrow} onJump={handleScrollToBottom} />
+        <TimelineBottomPills containerRef={containerRef} arrow={scrollArrow} onJump={handleScrollToBottom} {...(sendKeepsPlaceOn ? { failedIds: failedDrawnIds } : {})} />
       </KeptBox>
       </ThreadStackFrame>
       {lightboxSrc && <Lightbox src={lightboxSrc} onClose={closeLightbox} />}

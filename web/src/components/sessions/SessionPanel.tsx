@@ -1315,6 +1315,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   /** Focus requests that should ALSO bring the timeline down to the composer. Split
    *  from the focus counter above because one caller must not: see the option. */
   const [composerScrollNonce, setComposerScrollNonce] = useState(0);
+  const sendKeepsPlaceOn = useExperimental('chat_send_keeps_place');
   const requestComposerFocus = useCallback((opts?: { keepTimelinePosition?: boolean }) => {
     setComposerFocusNonce((n) => n + 1);
     // `keepTimelinePosition` — the caller just TRAVELLED somewhere in the transcript
@@ -1326,6 +1327,17 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     // REVEAL the composer first: while the chat column is collapsed it is
     // `display:none` and focus() lands on <body>, losing every keystroke (same
     // trap as handleSelectCode).
+    autoCollapsed.current = false;
+    setChatCollapsed(false);
+  }, []);
+  /** Whether the chat column is hidden right now (a ref: the prefill paths below read it without a stale closure). */
+  const chatCollapsedRef = useRef(false);
+  /** Text goes into the composer (a quote, a rewound prompt): show the chat column. A column that
+   *  was hidden (`display:none`, scrollTop may be 0 when it comes back) is taken to its end, also
+   *  with experiment chat_send_keeps_place on, where the prefill itself no longer moves the chat.
+   *  `always`: the timeline remounts anyway (a rewind). */
+  const revealChatForPrefill = useLeanCallback((always?: boolean) => {
+    if (always || chatCollapsedRef.current) setComposerScrollNonce((n) => n + 1);
     autoCollapsed.current = false;
     setChatCollapsed(false);
   }, []);
@@ -1560,9 +1572,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     // the user then types is LOST (2026-08-13 report: "the cursor doesn't go to
     // the input box"). Asking about a selection means "take me to the chat".
     // Reveal is the USER's choice, so it outlives a tab hop (applyOpenCollapse).
-    autoCollapsed.current = false;
-    setChatCollapsed(false);
-  }, [session?.cwd]);
+    revealChatForPrefill();
+  }, [session?.cwd, revealChatForPrefill]);
   // "Inject to chat" from a side thread → the SAME prefill driver as a code
   // selection, with one difference: it KEEPS what the user has already typed and
   // puts the injected block in front of it. The summary variant takes a model turn
@@ -1574,9 +1585,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     setPrefillText(text);
     setPrefillMode('keep-draft');
     setPrefillNonce((n) => n + 1);
-    autoCollapsed.current = false;
-    setChatCollapsed(false);
-  }, []);
+    revealChatForPrefill();
+  }, [revealChatForPrefill]);
   // A terminal selection's "Add to chat": the output goes in as a block AFTER what
   // is typed ('attach'), so several blocks read in the order added and nothing is
   // sent. Reveals the chat like a code selection does (same display:none trap).
@@ -1584,10 +1594,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     setPrefillText(buildTerminalPrefill(text, source));
     setPrefillMode('attach');
     setPrefillNonce((n) => n + 1);
-    autoCollapsed.current = false;
-    setChatCollapsed(false);
+    revealChatForPrefill();
     log.info('session-panel', 'terminal selection added to the composer', { sessionId, source, chars: text.length });
-  }, [sessionId]);
+  }, [sessionId, revealChatForPrefill]);
   // "Quote in session" from a task row elsewhere on the page: append the pill to
   // whatever is typed (a quote joins the sentence in progress, it does not lead
   // it), reveal, focus. Marking the event handled tells the sender the text has
@@ -1637,13 +1646,12 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
         setPrefillMode(detail.mode === 'lead' ? 'keep-draft' : 'append');
         setPrefillNonce((n) => n + 1);
       }
-      autoCollapsed.current = false;
-      setChatCollapsed(false);
+      revealChatForPrefill();
       setActiveSession(sessionId);
     };
     window.addEventListener(COMPOSER_INSERT_EVENT, onInsert);
     return () => window.removeEventListener(COMPOSER_INSERT_EVENT, onInsert);
-  }, [sessionId]);
+  }, [sessionId, revealChatForPrefill]);
   // A keyboard jump to this column (pages/useHomeKeyboard.ts): the caret goes into its
   // composer, revealed first when the chat is collapsed, and the timeline stays put.
   useEffect(() => {
@@ -1675,9 +1683,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     setPrefillText(buildPassagePrefill(passage, comment));
     setPrefillMode('stack');
     setPrefillNonce((n) => n + 1);
-    autoCollapsed.current = false;
-    setChatCollapsed(false);
-  }, [sessionId]);
+    revealChatForPrefill();
+  }, [sessionId, revealChatForPrefill]);
   // The pill's Quote / Comment on a passage with a message id: kept as a comment on
   // its words (listed above the composer), never as text in the box. Same trip back
   // to the main conversation as above, since that is the composer that sends it;
@@ -1765,6 +1772,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   }, [splitOpen, chatPanelRef]);
   // A chat the user hid comes back hidden (panelView.chatHidden); one the window hid does not.
   const [chatCollapsed, setChatCollapsed] = useState(() => panelView.chatHidden);
+  chatCollapsedRef.current = chatCollapsed;
   // Was the collapse the WINDOW's decision (too narrow for both columns) or the
   // user's? An automatic collapse belongs to the view that asked for it, so
   // switching tabs drops it; a hand-hidden chat sticks until the user says
@@ -3440,8 +3448,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                 setPrefillText(result.restoredPrompt);
                 setPrefillMode('replace');
                 setPrefillNonce((n) => n + 1);
-                autoCollapsed.current = false;
-                setChatCollapsed(false);
+                revealChatForPrefill(true);
               }
               return;
             }
@@ -4514,7 +4521,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             // both counters feed it — their sum still only ever moves forward. An
             // outline row's focus is deliberately NOT in this sum (see
             // requestComposerFocus): it just jumped somewhere.
-            scrollToBottomNonce={prefillNonce + composerScrollNonce}
+            // Experiment chat_send_keeps_place: a quote put in the composer is the user discussing the
+            // point he reads, so the prefill leaves the chat where it is (the focus counter still counts).
+            scrollToBottomNonce={sendKeepsPlaceOn ? composerScrollNonce : prefillNonce + composerScrollNonce}
             onRequestComposerFocus={requestComposerFocus}
             onQuoteInChat={quoteInChat}
             {...(plainChat ? { workingText: 'Walnut is thinking…' } : {})}

@@ -14,7 +14,10 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type RefObject } from 'react';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { ScrollToBottomButton, setJumpHidden } from '@/components/common/ScrollToBottomButton';
+import { chatRoom } from '@/utils/chat-room';
+import { anyOutOfView } from './own-sends';
 
 const ROW_SELECTOR = '[data-msg-role]';
 const PROMPT_SELECTOR = '[data-prompt-pending="true"]';
@@ -205,15 +208,46 @@ export function useFlagStore(): FlagStore {
   }, []);
 }
 
-/** The prompt pill and the jump button, at the timeline's bottom. */
-export function TimelineBottomPills({ containerRef, arrow, onJump }: {
+const NO_IDS: readonly string[] = [];
+
+/** The arrow's words while a send of his failed where he does not see it (experiment chat_send_keeps_place). */
+export const FAILED_OUT_OF_SIGHT_LABEL = 'Scroll to bottom, a message was not sent';
+
+/**
+ * Whether one of `ids` (his failed sends, by queue id) is out of the chat's view: not drawn, or above
+ * or under what he sees. Read only while the arrow shows and there is such a send, on the scroller's
+ * own changes (the watch the other pills use), so a chat with nothing failed does no work.
+ */
+function useFailedOutOfSight(containerRef: RefObject<HTMLElement | null>, ids: readonly string[], visible: boolean): boolean {
+  const [out, setOut] = useState(false);
+  const idsRef = useRef(ids);
+  idsRef.current = ids;
+  const active = visible && ids.length > 0;
+  const read = useLeanCallback(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const room = chatRoom(el);
+    const rows = idsRef.current.map((id) => el.querySelector<HTMLElement>(`[data-queue-id="${CSS.escape(id)}"]`)?.getBoundingClientRect() ?? null);
+    setOut(anyOutOfView(rows, room));
+  }, [containerRef]);
+  useScrollerWatch(containerRef, active, read);
+  // The ids changed (one failed, one was retried or dismissed): read again without waiting for a scroll.
+  const sig = ids.join('\u0001');
+  useEffect(() => { if (active) read(); }, [active, sig, read]);
+  return active && out;
+}
+
+/** The prompt pill and the jump button, at the timeline's bottom. `failedIds`: his failed sends here, empty with the experiment off. */
+export function TimelineBottomPills({ containerRef, arrow, onJump, failedIds = NO_IDS }: {
   containerRef: RefObject<HTMLElement | null>;
   arrow: FlagStore;
   onJump: () => void;
+  failedIds?: readonly string[];
 }) {
   const visible = useSyncExternalStore(arrow.subscribe, arrow.get, arrow.get);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const count = useJumpCount(containerRef, buttonRef, visible);
+  const failedOut = useFailedOutOfSight(containerRef, failedIds, visible);
   return (
     <>
       <PromptWaitingPill containerRef={containerRef} stacked={visible} />
@@ -221,8 +255,9 @@ export function TimelineBottomPills({ containerRef, arrow, onJump }: {
         ref={buttonRef}
         visible={visible}
         onClick={onJump}
-        label={count > 0 ? `Scroll to bottom, ${count} new` : 'Scroll to bottom'}
+        label={failedOut ? FAILED_OUT_OF_SIGHT_LABEL : count > 0 ? `Scroll to bottom, ${count} new` : 'Scroll to bottom'}
         badge={count > 0 ? count : null}
+        mark={failedOut}
       />
     </>
   );
