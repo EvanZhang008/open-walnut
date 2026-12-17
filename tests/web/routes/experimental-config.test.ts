@@ -19,8 +19,13 @@ function app(label?: string) {
   a.use((req, res, next) => withTestRun(label, next));
   a.use('/api/config', configRouter); a.use('/api/v1', consoleV1Router); a.use(errorHandler); return a;
 }
-beforeEach(async () => { _resetWriteLockForTest(); _resetTestRunPrefsForTest(); await fs.mkdir(WALNUT_HOME, { recursive: true }); });
-afterEach(async () => { vi.restoreAllMocks(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
+// A person's own config, read and written as it is: none of the test runs' default experiments (vitest.config.ts WALNUT_EXPERIMENTS_ON).
+const runDefault = process.env.WALNUT_EXPERIMENTS_ON;
+beforeEach(async () => { delete process.env.WALNUT_EXPERIMENTS_ON; _resetWriteLockForTest(); _resetTestRunPrefsForTest(); await fs.mkdir(WALNUT_HOME, { recursive: true }); });
+afterEach(async () => {
+  if (runDefault === undefined) delete process.env.WALNUT_EXPERIMENTS_ON; else process.env.WALNUT_EXPERIMENTS_ON = runDefault;
+  vi.restoreAllMocks(); await fs.rm(WALNUT_HOME, { recursive: true, force: true });
+});
 
 describe('experimental config writes', () => {
   it('persists explicit choices and unknown boolean flags, leaving unrelated config intact', async () => {

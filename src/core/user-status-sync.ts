@@ -1751,6 +1751,8 @@ function markAll(): void {
 let followWorkersSeen: boolean | undefined;
 let popUpSeen: boolean | undefined;
 let threadsSeen: boolean | undefined;
+/** The experiment threads (Threads as a whole) as this sync last read it. */
+let threadsOnSeen: boolean | undefined;
 let lettersAsThreadsSeen: boolean | undefined;
 let oneCardSeen: boolean | undefined;
 let briefOffSeen: boolean | undefined;
@@ -1796,8 +1798,20 @@ async function experimentSwitched(): Promise<boolean> {
   const moved = followWorkersSeen !== undefined && followWorkersSeen !== now;
   followWorkersSeen = now;
   // Threads for every task (keeps-threads.ts): a switch moves which tasks read their threads here.
-  const { setThreadsForEveryTask, setThreadsModes } = await import('./org/keeps-threads.js');
+  const { setThreadsForEveryTask, setThreadsModes, setThreadsOn } = await import('./org/keeps-threads.js');
   setThreadsModes(experimentalEnabled(flags, 'threads_modes'));
+  // Threads as a whole (keeps-threads.ts): off, nobody's threads are read here. Never from a config
+  // made up over an unreadable file: read as off, every session would be told its Threads are gone, then back.
+  const { readsSwitches } = await import('./config-manager.js');
+  let threadsOnMoved = false;
+  if (readsSwitches(config)) {
+    const threadsOn = experimentalEnabled(flags, 'threads');
+    // From on at boot (keeps-threads.ts reads on until told): a first reading of off moves what was derived before it.
+    threadsOnMoved = (threadsOnSeen ?? true) !== threadsOn;
+    threadsOnSeen = threadsOn;
+    setThreadsOn(threadsOn);
+    if (threadsOnMoved) threadsChanged();
+  }
   // A task's Pure leader switch (org/pure-leader.ts): which tasks read its block and its hint. Never
   // from a fallback config: read as off, every Pure leader would be told its block is gone, then back.
   if (!isFallbackConfig(config)) {
@@ -1920,7 +1934,7 @@ async function experimentSwitched(): Promise<boolean> {
   if (briefOffMoved || (threadsMoved && briefOff)) dropSlow('choices');
   // Every switch above is read now: a view kept over the earlier values (org/node-view.ts) is made again.
   switchesMoved();
-  return moved || threadsMoved || popMoved || lettersMoved || oneCardMoved || briefOffMoved || oneIdMoved || askThreadsMoved;
+  return moved || threadsMoved || threadsOnMoved || popMoved || lettersMoved || oneCardMoved || briefOffMoved || oneIdMoved || askThreadsMoved;
 }
 
 /**

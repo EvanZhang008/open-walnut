@@ -23,6 +23,7 @@ import { writeConfigSection, type ConfigWriteOptions } from './config-section-wr
 import { dropCopyOnlyConfigKeys, isCopyOnlyConfigKey } from './replication/copy-only-keys.js';
 import { noteLeaderMachine } from './replication/needs-leader.js';
 import { setExperimentConfigReader } from './experimental-cache.js';
+import { runExperimentIds } from './experimental.js';
 import {
   dumpConfig,
   modifyConfigDoc,
@@ -257,11 +258,36 @@ export function normalizeReadConfig(config: Config): Config {
   if (!config.agent?.main_model) {
     config.agent = { ...config.agent, main_model: (MODEL_CATALOG.bedrock ?? [])[0]?.id };
   }
+  config.experimental = withRunExperiments(config.experimental);
   return config;
+}
+
+/** The run's own experiments (experimental.ts runExperimentIds: the test runs) set where this config never chose. */
+export function withRunExperiments<T extends Config['experimental'] | undefined>(flags: T): T {
+  const ids = runExperimentIds();
+  if (ids.length === 0 || (flags !== undefined && (flags === null || typeof flags !== 'object'))) return flags;
+  const unset = ids.filter((id) => typeof flags?.[id] !== 'boolean');
+  if (unset.length === 0) return flags;
+  return { ...flags, ...Object.fromEntries(unset.map((id) => [id, true])) } as T;
 }
 
 /** Configs getConfig made up because config.yaml could not be read. */
 const fallbackConfigs = new WeakSet<object>();
+/** The ones of them made up because there is no config.yaml and no backup of one: a first run. */
+const firstRunConfigs = new WeakSet<object>();
+
+/**
+ * True for the defaults of an install that has no config.yaml yet. A fallback config too, but its
+ * switches are a real reading: nobody chose anything, so each is at its default.
+ */
+export function isFirstRunConfig(config: object): boolean {
+  return firstRunConfigs.has(config);
+}
+
+/** Are this config's experiment switches a reading of what the user chose (never one made up over an unreadable file)? */
+export function readsSwitches(config: object): boolean {
+  return !isFallbackConfig(config) || isFirstRunConfig(config);
+}
 
 /**
  * True for the defaults getConfig answers with when config.yaml could not be
@@ -317,8 +343,10 @@ export async function getConfig(): Promise<Config> {
     const fallback: Config = {
       ...DEFAULT_CONFIG,
       agent: { ...DEFAULT_CONFIG.agent, main_model: (MODEL_CATALOG.bedrock ?? [])[0]?.id },
+      experimental: withRunExperiments(DEFAULT_CONFIG.experimental),
     };
     fallbackConfigs.add(fallback);
+    if (firstRun) firstRunConfigs.add(fallback);
     return fallback;
   }
 }
@@ -340,7 +368,7 @@ export async function experimentalConfig(): Promise<{ experimental?: Config['exp
       noteRequestTagConfig(read.doc);
       const flags = read.doc.experimental;
       // A copy of the section (the parse is shared); anything else as getConfig hands it on.
-      return { experimental: (flags && typeof flags === 'object' ? { ...flags } : flags) as Config['experimental'] };
+      return { experimental: withRunExperiments((flags && typeof flags === 'object' ? { ...flags } : flags) as Config['experimental']) };
     }
   } catch { /* getConfig says why */ }
   return getConfig();

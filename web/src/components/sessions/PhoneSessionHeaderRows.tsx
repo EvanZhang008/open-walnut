@@ -8,7 +8,7 @@
  * and Fork drew a greyed row with no reason. A disabled row says why.
  */
 import type { SessionSplitView } from './sessionSplitView';
-import type { ThreadsMenu } from './session-threads-model';
+import { threadsRowLabel, type ThreadsMenu } from './session-threads-model';
 import { useBackgroundRunning } from '@/hooks/useBackgroundRunning';
 import { useSessionServers } from '@/hooks/useSessionServers';
 import { serversSummary, serversUnavailableNote } from './session-server-label';
@@ -70,7 +70,7 @@ export function PhoneSessionHeaderRows(p: PhoneSessionHeaderRowsProps) {
           onClick={() => { p.close(); p.threads!.only!.onShowChat(); }} testId="phone-row-show-chat" />
       )}
       {p.threads && !p.threads.only && (
-        <Row icon={THREADS_ICON} label={p.threads.on ? 'Threads' : 'Turn on Threads'} active={p.activeView === 'threads'}
+        <Row icon={THREADS_ICON} label={threadsRowLabel(p.threads)} active={p.activeView === 'threads'}
           onClick={() => { p.close(); p.threads!.onOpen(); }} testId="phone-row-threads" />
       )}
       {p.threads?.on && <Row icon={THREADS_ICON} label="Turn off Threads" onClick={() => { p.close(); p.threads!.onTurnOff(); }} testId="phone-row-threads-off" />}

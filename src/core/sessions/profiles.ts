@@ -17,7 +17,8 @@ import { TEAM_CHARTER } from '../team-charter.js'
 import { TASK_ROUTING_CONTRACT } from '../task-routing-contract.js'
 import type { SessionProfile } from '../types.js'
 import { cliEntryOf } from './walnut-mcp-mount.js'
-import { WALNUT_MCP_ROLE_ENV, type ListingRole } from '../../ops/op-groups.js'
+import { WALNUT_MCP_ROLE_ENV, WALNUT_MCP_THREADS_ENV, type ListingRole } from '../../ops/op-groups.js'
+import { threadsOnNow } from '../org/keeps-threads.js'
 
 const CLI_ENTRY: string | null = cliEntryOf(process.argv[1])
 
@@ -34,7 +35,8 @@ const CLI_ENTRY: string | null = cliEntryOf(process.argv[1])
  * out (an ordinary task on the old opt-in mount, an ACP engine), the mount lists everything.
  */
 export function walnutMcpProfile(opts: { role?: ListingRole } = {}): SessionProfile {
-  const env = opts.role ? { env: { [WALNUT_MCP_ROLE_ENV]: opts.role } } : {}
+  // Threads off as a whole (the experiment threads): said beside the role, so its listing holds no thread op.
+  const env = opts.role ? { env: { [WALNUT_MCP_ROLE_ENV]: opts.role, ...(threadsOnNow() ? {} : { [WALNUT_MCP_THREADS_ENV]: 'off' }) } } : {}
   return {
     mcpServers: {
       walnut: CLI_ENTRY

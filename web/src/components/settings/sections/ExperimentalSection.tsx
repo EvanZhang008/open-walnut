@@ -1,4 +1,4 @@
-import { EXPERIMENTAL_FEATURES, EVERY_EXPERIMENT, everyExperimentOn, experimentalEnabled, experimentSummary, type Config } from '@open-walnut/core';
+import { EXPERIMENTAL_FEATURES, EVERY_EXPERIMENT, everyExperimentOn, experimentalEnabled, experimentSummary, needsThreads, THREADS_EXPERIMENT, threadsExperimentOn, type Config } from '@open-walnut/core';
 import { SettingsGroup, SettingsRow, SettingsSection } from '../SettingsSection';
 import { ToggleSwitch } from '../inputs/ToggleSwitch';
 import { useOptimisticSetting } from '../inputs/useOptimisticSetting';
@@ -36,7 +36,14 @@ function HiddenPartsEngineRow() {
 export function ExperimentalSection({ config, onSave }: { config: Config; onSave: OnSave }) {
   const save = useSerialSave(config, onSave);
   const write = (key: string, enabled: boolean) =>
-    save((c) => ({ experimental: { ...c.experimental, [key]: enabled } }), { rowKey: `experimental.${key}` });
+    save((c) => {
+      const next = { ...c.experimental, [key]: enabled };
+      // Threads read on only through another switch (Every experiment on, or one of their experiments)
+      // stay his choice when that switch goes off: written down, so they never leave without his word.
+      const pin = key !== THREADS_EXPERIMENT && threadsExperimentOn(c.experimental) && !threadsExperimentOn(next);
+      return { experimental: pin ? { ...next, [THREADS_EXPERIMENT]: true } : next };
+    }, { rowKey: `experimental.${key}` });
+  const threadsOn = threadsExperimentOn(config.experimental);
   return <SettingsSection id="experimental" title="Experimental">
     {/* A builder's switch in a small group of its own, so the experiments stay the page (2026-11-22 audit). */}
     <SettingsGroup heading="For people who build or test Walnut" data-testid="experimental-builders">
@@ -46,6 +53,8 @@ export function ExperimentalSection({ config, onSave }: { config: Config; onSave
     </SettingsGroup>
     <SettingsGroup>
       {EXPERIMENTAL_FEATURES.flatMap((feature) => {
+        // An experiment of Threads does nothing while Threads are off (the switch named Threads): its row waits with them.
+        if (needsThreads(feature.id) && !threadsOn) return [];
         const on = experimentalEnabled(config.experimental, feature.id);
         const row = <ExperimentalRow key={feature.id} label={feature.name}
           help={experimentSummary(feature)} more={experimentSummary(feature) === feature.description ? undefined : feature.description}

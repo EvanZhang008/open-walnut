@@ -13,7 +13,7 @@
  */
 import type { SessionRecord } from '../types.js';
 import type { ListingRole, ToolListing } from '../../ops/op-groups.js';
-import { keepsThreads } from '../org/keeps-threads.js';
+import { keepsThreads, threadsOnNow } from '../org/keeps-threads.js';
 
 /** The fields of a task that decide its role (a Task, or the prompt builder's slice of one). */
 export type ListingTask = { org_role?: string; threads_on?: boolean; walnut_agent?: boolean; source?: string };
@@ -59,7 +59,9 @@ export function toolListingOfTask(task: ListingTask): ToolListing | undefined {
   const role = listingRoleOfTask(task);
   if (!role) return undefined;
   const source = typeof task.source === 'string' ? task.source.trim() : '';
-  return source && source !== 'local' ? { role, plugins: [source] } : { role };
+  // Threads off as a whole (the experiment threads): no role lists a thread op.
+  const threads = threadsOnNow() ? {} : { threads: false as const };
+  return source && source !== 'local' ? { role, plugins: [source], ...threads } : { role, ...threads };
 }
 
 /** The caller's listing, or undefined to list everything. Never throws. */

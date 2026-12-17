@@ -49,7 +49,9 @@ export async function ownReadbackText(task: Task, hook: OwnReadbackHook, now = D
   ]);
   const skills = agentSkillsIndex(own, org);
   if (skills) parts.push(skills);
-  if (isNode(task)) {
+  const { threadsOnNow } = await import('../org/keeps-threads.js');
+  // Its recent work is read from its Threads: none while they are off as a whole (the experiment threads).
+  if (isNode(task) && threadsOnNow()) {
     const { readThreads } = await import('../org/threads-store.js');
     const { recentWorkLines, recentWorkText } = await import('../org/recent-work.js');
     const threads = await readThreads(task.id).catch(() => null);
@@ -61,13 +63,13 @@ export async function ownReadbackText(task: Task, hook: OwnReadbackHook, now = D
     ? 'Walnut reads back what you keep across conversations, at the start of this new one:'
     : 'Walnut reads back what you keep across conversations, after this compaction:';
   const text = [head, ...parts].join('\n\n');
-  return fitOwn(text);
+  return fitOwn(text, threadsOnNow());
 }
 
 /** Within what a hook may add, cut at a line end, saying where the rest is. */
-function fitOwn(text: string): string {
+function fitOwn(text: string, threads = true): string {
   if (text.length <= HOOK_CONTEXT_MAX) return text;
-  const tail = '\n\n(Cut here: agent_memory_read, agent_skill_read and thread_list read the rest.)';
+  const tail = `\n\n(Cut here: agent_memory_read${threads ? ', agent_skill_read and thread_list' : ' and agent_skill_read'} read the rest.)`;
   const room = HOOK_CONTEXT_MAX - tail.length;
   const end = text.lastIndexOf('\n', room);
   return `${text.slice(0, end > room / 2 ? end : room).trimEnd()}${tail}`;

@@ -351,11 +351,13 @@ export const THREADS_SUMMARY_RULE =
  * me a link to the letter"). A path in a card, a reply or a letter opens on click, and a letter id
  * renders as a link that opens the letter (web/src/utils/open-anywhere.ts, id-links.ts).
  */
-export const PROOF_IN_PLACE_RULE =
+export const proofInPlaceRule = (threads: boolean): string =>
   'The proof of a result (its video, screenshot or link, each by absolute path or URL) goes where he reads the result: in '
-  + 'the thread\'s summary and in your chat reply itself, never only in a letter. A path there opens on click (a video plays, '
-  + 'an image shows). A letter may carry the proof too, never instead. When a thread, a reply or a post refers to a letter, '
+  + `${threads ? 'the thread\'s summary and in ' : ''}your chat reply itself, never only in a letter. A path there opens on click (a video plays, `
+  + `an image shows). A letter may carry the proof too, never instead. When ${threads ? 'a thread, ' : ''}a reply or a post refers to a letter, `
   + 'write the letter\'s id (lt-...) or [words](letter:lt-...): it renders as a link that opens that letter.';
+/** As every keeper of Threads reads it; a Walnut with Threads off as a whole reads it without them (session-context.ts). */
+export const PROOF_IN_PLACE_RULE = proofInPlaceRule(true);
 
 /**
  * A thread goes with its work (2026-11-08, the user, translated: once the task is moved under the other

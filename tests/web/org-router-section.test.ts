@@ -391,7 +391,7 @@ describe('router settings in the page (source guards)', () => {
     expect(names.areaNamesOf({ areas: [{ id: 'personal', name: ' Personal ' }, { id: 'x', name: '' }, { id: 3, name: 'Bad' }, 'junk'] })).toEqual({ personal: 'Personal' })
     expect(names.areaNamesOf(null)).toEqual({})
     // The page hands the names to buildChannels; the section itself still reads nothing.
-    expect(orgPage).toContain('buildChannels(tree, shownTasks, answeredProbe, areaNames)')
+    expect(orgPage).toContain('buildChannels(tree, shownTasks, answeredProbe, areaNames, threadsOn)')
     expect(namesCode.match(/apiGet</g) ?? []).toHaveLength(1)
     expect(namesCode).toContain("'/api/v1/router/areas'")
   })

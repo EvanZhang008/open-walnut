@@ -73,6 +73,7 @@ import { useOpenTask } from '@/hooks/useOpenTask';
 import { threadCountLabel } from '@open-walnut/thread-view';
 import { DisclosureButton, Tab, TabList, SegmentedControl, DisclosureChevron } from '@/components/controls';
 import { EmptyState } from '@/components/common/EmptyState';
+import { ThreadsOffNote } from './ThreadsOffNote';
 
 /** What the rows need from the page to answer in place. */
 export interface OrgAnswers {
@@ -496,6 +497,8 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
           </button>
         </span>
       </div>
+      {/* A node that showed Threads before they became a switch says where they went (ThreadsOffNote). */}
+      {keepsBrief && !threadsTab && <ThreadsOffNote />}
       {view === 'brief' && !briefOff ? (
         <div className="org-rail-body">
           <OrgBrief owner={contact} tasks={tasks} name={title} folded={briefFolded} fresh={briefFresh} updating={briefUpdating} />

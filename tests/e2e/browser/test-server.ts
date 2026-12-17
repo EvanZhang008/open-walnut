@@ -73,6 +73,9 @@ process.env.WALNUT_APPROVALS_ASK ??= '1'
 // session's look-alike create; specs here seed tasks from session callers to test other
 // surfaces, so it is off. Its own coverage is the vitest api-v1-task-create-related files.
 process.env.WALNUT_RELATED_CHECK = '0'
+// Threads on (the experiment `threads`, off by default): the specs stand for a Walnut that keeps
+// Threads, as every Walnut did when they were written. A spec of the default writes `threads: false`.
+process.env.WALNUT_EXPERIMENTS_ON ??= 'threads'
 // Specs write org/threads/<node>.json straight to disk and expect it on the next read: a read takes
 // no earlier look at a node's file (src/core/org/threads-file-looks.ts, 5 s on a real server).
 process.env.WALNUT_THREADS_LOOK_FRESH_MS = '0'

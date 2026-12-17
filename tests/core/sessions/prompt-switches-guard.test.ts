@@ -39,6 +39,8 @@ const read = (rel: string): string => fsSync.readFileSync(path.join(ROOT, rel), 
  * to prompt-inputs.ts.
  */
 const SWITCHES: Record<string, { setter: string; id: string }> = {
+  // Threads as a whole: off, no prompt names them (tests/e2e/threads-off.test.ts).
+  threadsOnNow: { setter: 'setThreadsOn', id: 'threads' },
   askThreadsNow: { setter: 'setAskThreadsSwitch', id: 'ask_threads' },
   threadsKeptNow: { setter: 'setThreadsKept', id: 'threads_kept_by_walnut' },
   replyTagNow: { setter: 'setReplyTag', id: 'threads_reply_tag' },

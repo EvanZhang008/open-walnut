@@ -25,7 +25,7 @@ import { getConfig } from '../config-manager.js';
 import { modifyConfigDoc } from '../config-store.js';
 import type { Config } from '../types.js';
 import { experimentalEnabled } from '../experimental.js';
-import { DEFAULT_ORG_INSTRUCTIONS } from './core-instructions.js';
+import { defaultOrgInstructions } from './core-instructions.js';
 import { noteOrgEnabled, orgEnabledOf } from './org-enabled.js';
 
 export const ORG_NAME_DEFAULT = 'Org';
@@ -62,7 +62,7 @@ export function orgSettingsOf(config: Pick<Config, 'org'> & Partial<Pick<Config,
     name: clean(config.org?.name) || ORG_NAME_DEFAULT,
     founderTitle: clean(config.org?.founder_title) || FOUNDER_TITLE_DEFAULT,
     enabled: orgEnabledOf(config),
-    defaultInstructions: { ...DEFAULT_ORG_INSTRUCTIONS },
+    defaultInstructions: { main: defaultOrgInstructions('main'), lead: defaultOrgInstructions('lead') },
     // A hand-edited wrong value reads as the default.
     directorsLayout: isDirectorsLayout(config.org?.directors_layout) ? config.org.directors_layout : 'fold',
     directorsShowProjects: config.org?.directors_projects !== false,

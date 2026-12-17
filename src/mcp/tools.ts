@@ -20,7 +20,7 @@ import { getOp, getOpOwner, listOps, opNames, resolveApiBase } from '../ops/inde
 import { executeOpRidingRestart } from '../ops/restart-ride.js'
 import { opInputJsonSchema } from '../ops/registry.js'
 import { callerInputShape } from '../ops/count-cap.js'
-import { groupOfOp, listedForRole, summarizeGroups, type ListingRole } from '../ops/op-groups.js'
+import { groupOfOp, listedForRole, summarizeGroups, type ListingRole, type ToolListing } from '../ops/op-groups.js'
 import { inGroup } from '../ops/op-help.js'
 import { LOCAL_ORIGIN } from '../lib/caller-origin.js'
 import { callIdFor, lostCallLines } from '../lib/op-call-id.js'
@@ -160,7 +160,7 @@ async function runWithCallId(name: string, given: Record<string, unknown>, base:
  */
 export function registerWalnutTools(
   server: McpServer,
-  options: { readonly?: boolean; apiBase?: string; core?: boolean; role?: ListingRole } = {},
+  options: { readonly?: boolean; apiBase?: string; core?: boolean; role?: ListingRole | ToolListing } = {},
 ): void {
   const base = resolveApiBase(options.apiBase)
   const role = options.core ? undefined : options.role

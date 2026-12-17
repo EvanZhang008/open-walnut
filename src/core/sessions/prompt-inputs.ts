@@ -14,7 +14,7 @@
  */
 import { currentApprovalsAsk, currentOutwardLanguage, currentRealUseWatch, currentReplyLanguage, refreshReplyLanguage } from './reply-language-context.js'
 import { currentUserProfile, refreshUserProfile, type UserProfile } from './user-profile-context.js'
-import { askThreadsNow, setThreadsForEveryTask, setThreadsModes, threadsForEveryTask, threadsModesOn } from '../org/keeps-threads.js'
+import { askThreadsNow, setThreadsForEveryTask, setThreadsModes, setThreadsOn, threadsForEveryTask, threadsModesOn, threadsOnNow } from '../org/keeps-threads.js'
 import { setThreadsKept, threadsKeptNow } from '../org/threads-kept.js'
 import { replyTagNow, setReplyTag } from '../org/reply-card-switch.js'
 import { replyIsCardNow, setReplyIsCard } from '../org/reply-is-card-switch.js'
@@ -45,10 +45,12 @@ import { promptRollback } from './prompt-blocks.js'
 /** The switches, from one read of the config. A fallback config (the file unreadable) is no reading of them. */
 async function readSwitches(): Promise<void> {
   try {
-    const [{ getConfig, isFallbackConfig }, { experimentalEnabled }] = await Promise.all([import('../config-manager.js'), import('../experimental.js')])
+    const [{ getConfig, isFallbackConfig, readsSwitches }, { experimentalEnabled }] = await Promise.all([import('../config-manager.js'), import('../experimental.js')])
     const config = await getConfig()
-    if (isFallbackConfig(config)) return
     const flags = config.experimental
+    // Threads as a whole (keeps-threads.ts): an install with no config.yaml yet reads it too, at its default.
+    if (readsSwitches(config)) setThreadsOn(experimentalEnabled(flags, 'threads'))
+    if (isFallbackConfig(config)) return
     setThreadsForEveryTask(experimentalEnabled(flags, 'task_threads'))
     setThreadsModes(experimentalEnabled(flags, 'threads_modes'))
     setThreadsKept(experimentalEnabled(flags, 'threads_kept_by_walnut'))
@@ -121,7 +123,7 @@ export function promptInputsKey(): string {
   let id = profileIds.get(profile)
   if (id === undefined) profileIds.set(profile, id = ++profileSeq)
   const flags = [
-    threadsForEveryTask(), threadsModesOn(), askThreadsNow(), threadsKeptNow(), replyTagNow(), replyIsCardNow(), briefOffNow(),
+    threadsOnNow(), threadsForEveryTask(), threadsModesOn(), askThreadsNow(), threadsKeptNow(), replyTagNow(), replyIsCardNow(), briefOffNow(),
     eachQuestionNow(), oneMatterNow(), settleNow(), threadsLayersNow(), currentApprovalsAsk(), currentRealUseWatch(),
     promptRollback(), ownReadbackEnabled(), cardStreamNow(), replySaidNow(), threadsRequestsNow(), nodeClosesNow(), pureLeaderNow(), followUpJoinsNow(), cardFullNow(),
   ].map((on) => (on ? 1 : 0)).join('')

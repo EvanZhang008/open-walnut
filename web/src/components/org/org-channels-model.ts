@@ -24,6 +24,7 @@ import type { Task } from '@open-walnut/core';
 import type { OrgCounts, OrgProjectNode, OrgTaskNode, OrgTree } from '@open-walnut/org-tree';
 import { CEO_LABEL, VP_LABEL, newsItem, newsLine, newsSubject, orgDisplayTitle, projectKey, teamNews, userStateOf, type TeamNewsTask } from '@open-walnut/org-tree';
 import { threadCountLabel, threadLine, type ThreadCounts } from '@open-walnut/thread-view';
+import { threadsOnNow } from '@open-walnut/keeps-threads';
 import { readAskForm, type AskForm } from './org-ask-form';
 import {
   NEEDS_CATEGORY_LABELS, USER_STATE_LABELS, checkedLine, needsLineOf, shownState, stateCountLabel, storedUserState,
@@ -274,7 +275,7 @@ function latestOf(nodes: readonly OrgTaskNode[], byId: ReadonlyMap<string, Task>
   return { text: newsLine(top), at: top.at, ...(task ? { task } : {}) };
 }
 
-function projectRow(p: OrgProjectNode, byId: ReadonlyMap<string, Task>, probe: AlertProbe): ChannelRow {
+function projectRow(p: OrgProjectNode, byId: ReadonlyMap<string, Task>, probe: AlertProbe, threadsOn: boolean): ChannelRow {
   const nodes = flattenNodes(p.teams);
   // A VP leading several projects waits on the user once, on its own project's row.
   const ids = [...(p.lead && !p.vp ? [p.lead.id] : []), ...nodes.map((n) => n.id)];
@@ -285,7 +286,8 @@ function projectRow(p: OrgProjectNode, byId: ReadonlyMap<string, Task>, probe: A
   // A VP's own Threads, on its own project's row (one leading several waits on him once).
   // One the user turned Threads off for (threads_modes: only that sets a lead's threads_on false) reads
   // like any row: its teams' asks give its dot, as no threads of its own are kept.
-  const keepsThreads = !!p.lead && !p.vp && lead?.threads_on !== false;
+  // The same while Threads are off as a whole (the experiment threads): no row keeps any.
+  const keepsThreads = threadsOn && !!p.lead && !p.vp && lead?.threads_on !== false;
   const threads = lead && keepsThreads ? threadsOf(lead) : undefined;
   const latest = latestOf(nodes, byId, alerts, threads, lead);
   return {
@@ -405,12 +407,13 @@ export function vpCount(rows: readonly ChannelRow[]): number {
   return rows.filter((row) => row.kind === 'project').length;
 }
 
-export function buildChannels(tree: OrgTree, tasks: readonly Task[], probe: AlertProbe, areaNames: Readonly<Record<string, string>> = {}): OrgChannels {
+/** `threadsOn`: Threads as a whole (the experiment threads, useThreadsOn); off, every row reads by its tasks' asks alone. */
+export function buildChannels(tree: OrgTree, tasks: readonly Task[], probe: AlertProbe, areaNames: Readonly<Record<string, string>> = {}, threadsOn = threadsOnNow()): OrgChannels {
   const byId = new Map(tasks.map((t) => [t.id, t] as const));
-  const projects = sortChannels(tree.projects.map((p) => projectRow(p, byId, probe)));
+  const projects = sortChannels(tree.projects.map((p) => projectRow(p, byId, probe, threadsOn)));
   const rows = sortChannels(vpNodes(tree.projects).map(({ node, led }) => {
-    const row = projectRow(node, byId, probe);
-    return led.length ? { ...row, led: sortChannels(led.map((p) => projectRow(p, byId, probe))) } : row;
+    const row = projectRow(node, byId, probe, threadsOn);
+    return led.length ? { ...row, led: sortChannels(led.map((p) => projectRow(p, byId, probe, threadsOn))) } : row;
   }));
   const mainTask = tree.main ? byId.get(tree.main.id) : undefined;
   const mainAlerts = collectAlerts(tree.main ? [tree.main.id] : [], byId, probe);
@@ -419,10 +422,12 @@ export function buildChannels(tree: OrgTree, tasks: readonly Task[], probe: Aler
   // counted as threads on its row, never as a Needs you here.
   const needYou = rows.reduce((n, r) => n + askCount(r.alerts), 0);
   const working = tree.counts.running;
-  const mainThreads = threadsOf(mainTask);
+  const mainThreads = threadsOn ? threadsOf(mainTask) : undefined;
+  // What its own task and its teams ask him.
+  const asks = askCount(mainAlerts) + needYou;
   // Its own Threads lead the line, 0 included; the teams' asks are in its Tasks, never a Needs you here.
   const vps = vpCount(rows);
-  const summary = [threadCountLabel(mainThreads?.shown ?? 0), `${vps} ${vps === 1 ? VP_LABEL : `${VP_LABEL}s`}`];
+  const summary = [...(threadsOn ? [threadCountLabel(mainThreads?.shown ?? 0)] : []), `${vps} ${vps === 1 ? VP_LABEL : `${VP_LABEL}s`}`];
   if (working) summary.push(stateCountLabel('working', working));
   const main: ChannelRow = {
     key: MAIN_KEY,
@@ -434,12 +439,12 @@ export function buildChannels(tree: OrgTree, tasks: readonly Task[], probe: Aler
     contactTitle: CEO_LABEL,
     isLead: false,
     counts: tree.counts,
-    // Main's own state: its threads, else whether any lead works.
-    state: mainThreads?.shown ? 'alert' : working ? 'working' : 'quiet',
+    // Main's own state: its threads (with Threads off, what its teams ask him), else whether any lead works.
+    state: (threadsOn ? mainThreads?.shown : asks) ? 'alert' : working ? 'working' : 'quiet',
     alerts: mainAlerts,
-    needs: (mainThreads?.needs ?? 0) + askCount(mainAlerts) + needYou,
+    needs: (mainThreads?.needs ?? 0) + asks,
     ...(mainThreads ? { threads: mainThreads } : {}),
-    threadsBadge: mainThreads?.shown ?? 0,
+    ...(threadsOn ? { threadsBadge: mainThreads?.shown ?? 0 } : {}),
     // Its threads name the newest one, then the rest of the line (summary[0] is their count).
     ...(mainThreads?.shown && mainThreads.titleWatched ? { latestWatched: true } : {}),
     latest: mainThreads?.shown ? [threadLine(mainThreads), ...summary.slice(1)].join(' · ') : summary.join(' · '),

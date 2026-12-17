@@ -24,7 +24,7 @@ import { readFailureLevel } from '../hosts/remote-read-error.js';
 import { letterAnswerMissing, verifiedSource, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadTextSource } from './threads-model.js';
 import { isQuietTurn } from '../sessions/quiet-turn.js';
 import { intermediateResult, type ResultOutliving } from '../sessions/outliving-work.js';
-import { keepsThreads } from './keeps-threads.js';
+import { keepsThreads, threadsOnNow } from './keeps-threads.js';
 import { setAwakeTimeout } from '../../lib/awake-deadline.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
 import { answersFromRows, norm, ROW_AFTER_MS, ROW_BEFORE_MS, turnsOver, type AnswerRow } from './thread-answer-rows.js';
@@ -535,6 +535,8 @@ async function answersForSession(sessionId: string, taskId: string | undefined, 
 }
 
 async function sweepAll(): Promise<void> {
+  // Threads off as a whole (the experiment threads): what is kept stays exactly as it is, closed ones past their week included.
+  if (!threadsOnNow()) return;
   try {
     const store = await import('./threads-store.js');
     const dropped = await store.sweepClosedThreads();

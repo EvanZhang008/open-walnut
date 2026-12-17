@@ -39,8 +39,25 @@ let threadsModes = false;
 export function setThreadsModes(on: boolean): void { if (on !== threadsModes) switchesMoved(); threadsModes = on; }
 export function threadsModesOn(): boolean { return threadsModes; }
 
-export function keepsThreads(task: ThreadKeeper | null | undefined, forEveryTask = everyTask, modes = threadsModes): boolean {
-  if (!task) return false;
+/**
+ * The experiment threads (experimental.ts; 2026-12-16, the user: "the thread thing should be disable
+ * for public customer, I think it is not ready"): Threads as a whole. Off, nobody keeps them: a task
+ * reads as one with no Threads, and Main and every lead as one whose Threads he turned off (the
+ * threads_modes path: its teams' threads go past it, its Brief and its away flow stay). Nothing on
+ * disk is touched, so turning it on brings every thread back. Set from the config with the switches
+ * above; before the first reading it is on, as every Walnut before the switch was.
+ */
+let threadsOn = true;
+export function setThreadsOn(on: boolean): void { if (on !== threadsOn) switchesMoved(); threadsOn = on; }
+export function threadsOnNow(): boolean { return threadsOn; }
+
+/** Main or a lead: a node that keeps Threads whenever they are on for it, whatever its switches say now. */
+export function threadsLeader(task: Pick<ThreadKeeper, 'org_role'> | null | undefined): boolean {
+  return task?.org_role === 'main' || task?.org_role === 'lead';
+}
+
+export function keepsThreads(task: ThreadKeeper | null | undefined, forEveryTask = everyTask, modes = threadsModes, on = threadsOn): boolean {
+  if (!task || !on) return false;
   // Under threads_modes the user can turn a leader's off too (2026-11-30, the design he agreed:
   // "leader 也能关"); before it a leader's threads_on is never read.
   if (task.org_role === 'main' || task.org_role === 'lead') return !(modes && task.threads_on === false);
@@ -53,7 +70,7 @@ export function keepsThreads(task: ThreadKeeper | null | undefined, forEveryTask
  * task but a router; Main's and a lead's too, since threads_modes can turn theirs off or to Only.
  */
 export function threadsSwitchable(task: ThreadKeeper | null | undefined): boolean {
-  return !!task && (!task.org_role || keepsThreads({ org_role: task.org_role }, false, false));
+  return !!task && (!task.org_role || threadsLeader(task));
 }
 
 /** Does this task keep Threads only (no chat of its own for him)? Only one that keeps Threads, under threads_modes. */
@@ -67,7 +84,7 @@ export function threadsOnlyFor(task: ThreadKeeper | null | undefined, modes = th
  * Threads turned off (threads_modes: only its own threads stop, its away flow stays; review 2026-11-30).
  */
 export function hearsAway(task: ThreadKeeper | null | undefined, forEveryTask = everyTask): boolean {
-  return keepsThreads(task, forEveryTask, false);
+  return threadsLeader(task) || keepsThreads(task, forEveryTask);
 }
 
 /**
@@ -92,5 +109,5 @@ export function holdsAskThreads(task: ThreadKeeper | null | undefined, on = askT
 
 /** Main or a lead whose Threads the user turned off (threads_modes): its kept threads hold no subject open for its teams. */
 export function leaderThreadsOff(task: ThreadKeeper | null | undefined, modes = threadsModes): boolean {
-  return !!task?.org_role && !keepsThreads(task, everyTask, modes) && keepsThreads(task, everyTask, false);
+  return threadsLeader(task) && !keepsThreads(task, everyTask, modes);
 }

@@ -109,6 +109,8 @@ export const ROW_TARGETS: Readonly<Record<string, { paneId: string; elementId: s
   'session-reply-language': { paneId: 'sessions', elementId: 'settings-reply-language' },
   // Walnut Health's error log, reached from the bell's Errors view (HealthErrorsLink).
   'walnut-health-errors': { paneId: 'walnut-health', elementId: 'walnut-health-errors' },
+  // The switch of Threads as a whole, reached from "Threads are off" (ThreadsOffNote, a session's Threads row).
+  'experimental-threads': { paneId: 'experimental', elementId: 'experimental-threads' },
 }
 
 /**

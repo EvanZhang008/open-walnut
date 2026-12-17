@@ -15,6 +15,7 @@
  */
 import { DELEGATE_WORDS_HAND_ON } from '../delegate-words.js';
 import { THREADS_UPKEEP_RULE } from './thread-upkeep.js';
+import { threadsOnNow } from './keeps-threads.js';
 
 export type CoreInstructionRole = 'main' | 'lead';
 
@@ -171,17 +172,25 @@ export const DEFAULT_ORG_INSTRUCTIONS: Readonly<Record<CoreInstructionRole, stri
   ].join('\n'),
 };
 
-/** The role's default, or '' for a task with no org role. */
-export function defaultOrgInstructions(role: string | undefined): string {
-  return role === 'main' || role === 'lead' ? DEFAULT_ORG_INSTRUCTIONS[role] : '';
+/**
+ * The role's default, or '' for a task with no org role. With Threads off as a whole (the experiment
+ * threads, keeps-threads.ts) it holds no rule about keeping them: the role has none to keep.
+ */
+export function defaultOrgInstructions(role: string | undefined, threads = threadsOnNow()): string {
+  if (role !== 'main' && role !== 'lead') return '';
+  const def = DEFAULT_ORG_INSTRUCTIONS[role];
+  return threads ? def : def.split('\n').filter((line) => line !== THREADS_UPKEEP_RULE).join('\n');
 }
 
 const norm = (text: string) => text.replace(/\s+/g, ' ').trim();
 
-/** Words that are the role's default as it reads now (whitespace aside): no words of the user's. */
+/**
+ * Words that are the role's default (whitespace aside): no words of the user's. Either reading of
+ * it, with Threads on or off, so words saved while they were on stay the default once they are off.
+ */
 export function isDefaultOrgInstructions(role: string | undefined, text: string): boolean {
-  const def = defaultOrgInstructions(role);
-  return !!def && norm(text) === norm(def);
+  const said = norm(text);
+  return [true, false].some((threads) => { const def = defaultOrgInstructions(role, threads); return !!def && said === norm(def); });
 }
 
 /**

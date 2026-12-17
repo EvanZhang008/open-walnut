@@ -26,7 +26,7 @@ import { usePendingApprovals } from '@/components/approvals/ApprovalRow';
 import { approvalsForNode } from '@/components/approvals/approvals-store';
 import { readOrgPlace, writeOrgPlace } from './org-place';
 import { isBoolean, usePageViewOf } from '@/utils/view-memory';
-import { useExperimental } from '@/hooks/useExperimental';
+import { useExperimental, useThreadsOn } from '@/hooks/useExperimental';
 import { requestHeadCounts } from './request-view-model';
 import { oneOf } from '@/hooks/usePersistentState';
 import { useResizablePanel } from '@/hooks/useResizablePanel';
@@ -119,7 +119,7 @@ interface Props {
 }
 
 /** What the side bar of a node that keeps Threads holds, in words. */
-const railParts = (briefOff: boolean): string => (briefOff ? 'Tasks and Threads' : 'Tasks, Brief and Threads');
+const railParts = (briefOff: boolean, threads: boolean): string => (briefOff ? 'Tasks and Threads' : threads ? 'Tasks, Brief and Threads' : 'Tasks and Brief');
 
 /** The quote Quote puts in the chat: which task, and what it asks. */
 export const alertQuote = (a: OrgAlertView): string => `> ${a.title}: ${askWords(a)}\n\n`;
@@ -272,9 +272,12 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   // The user turned its Threads off, or to Threads only (experiment threads_modes, the + menu of its
   // chat): they leave the side bar, its own chat shows them instead when Only (SessionPanel).
   const threadsModes = useExperimental('threads_modes');
-  const threadsTab = keepsBrief && !(threadsModes && !!contact && threadsModeOf(contact, false, true) !== 'on');
+  // Threads are off as a whole (the experiment threads): no node shows or reads them, each keeps its Brief.
+  const threadsOn = useThreadsOn();
+  const threadsTab = keepsBrief && threadsOn && !(threadsModes && !!contact && threadsModeOf(contact, false, true) !== 'on');
   const topView: OrgTopView = !keepsBrief ? 'task'
-    : topPick === 'threads' && !threadsTab ? (briefOff ? 'task' : 'brief')
+    // Off as a whole, a node nobody picked a view for opens on its tasks (its Threads default has nowhere to go).
+    : topPick === 'threads' && !threadsTab ? (briefOff || !threadsOn ? 'task' : 'brief')
     : briefOff && topPick === 'brief' ? (threadsTab ? 'threads' : 'task') : topPick;
   /** All tasks or the Board (2026-11-12, the user: "under tasks, just show all taks, and then board").
    *  A node an older build left on Status or Team reads neither and opens on All tasks. */
@@ -354,7 +357,7 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   // Read whenever the node keeps them, so the Threads tab can say it has news (2026-11-02, the user:
   // "if this thread has something new, it should show").
   // Not while he has them off (threads_modes): the server refuses the read, and a refused read would stay on the tab once they are back on.
-  const threadsRead = keepsBrief && !(threadsModes && !!contact && threadsModeOf(contact, false, true) === 'off');
+  const threadsRead = keepsBrief && threadsOn && !(threadsModes && !!contact && threadsModeOf(contact, false, true) === 'off');
   const threadsId = threadsRead ? contact?.id ?? row.contactId : undefined;
   const threads = useOrgThreads(threadsId, threadsRead);
   const threadsNews = useMemo(() => (threads.threads ? newsAt(threads.threads, sharedAnswers(threads.threads)) : null), [threads.threads]);
@@ -561,8 +564,8 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
             className={`org-rail-toggle${railHidden ? '' : ' is-on'}`}
             data-testid="org-rail-toggle"
             aria-pressed={!railHidden}
-            aria-label={keepsBrief ? `Side bar: ${railParts(briefOff)}` : 'Side bar: Tasks'}
-            title={railHidden ? (keepsBrief ? `Show ${railParts(briefOff)}` : 'Show the tasks') : 'Hide the side bar'}
+            aria-label={keepsBrief ? `Side bar: ${railParts(briefOff, threadsTab)}` : 'Side bar: Tasks'}
+            title={railHidden ? (keepsBrief ? `Show ${railParts(briefOff, threadsTab)}` : 'Show the tasks') : 'Hide the side bar'}
             onClick={() => setRailHidden(!railHidden)}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" /></svg>

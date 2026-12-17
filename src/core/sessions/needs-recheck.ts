@@ -23,6 +23,7 @@ import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import { NEEDS_RECHECK_MS, agoWords } from '../user-status.js';
 import { ANSWERED_THERE_RECHECK } from '../answered-there.js';
+import { threadsOnNow } from '../org/keeps-threads.js';
 import { ACK_LINE_ONLY } from '../../lib/turn-end-marker.js';
 import { snoozeEndedMs } from '../snooze.js';
 import { itemSnoozeEndedMs } from '../action-needed.js';
@@ -58,13 +59,15 @@ export function nextRecheckCount(prev: NeedsRecheck | null | undefined, decision
 }
 
 /** The note the re-check brings into the session. */
-export function recheckBody(ask: string, checkedAt: string | undefined, nowMs: number, decisionId?: string): string {
+export function recheckBody(ask: string, checkedAt: string | undefined, nowMs: number, decisionId?: string, threads = threadsOnNow()): string {
   const at = Date.parse(checkedAt ?? '');
   return [
     `Your status asks the user: "${ask}"${decisionId ? ` (decision ${decisionId})` : ''}${Number.isFinite(at) ? `, last checked ${agoWords(nowMs - at)}` : ''}.`,
     'The user may have done it outside Walnut (a sign-in in a terminal, a tap on the phone, a review), and nothing told you. Check it now yourself: run the command, look for the file, read the letter, the review or the state it needed.',
     ANSWERED_THERE_RECHECK,
-    'Done: carry on with the work, and your report no longer asks it; if a letter of yours asked it, settle that letter (human_inbox_mark with "settled": one line saying why); if a thread of yours asked it, update that thread (thread_update: answered with one line saying they did it, or close it). '
+    'Done: carry on with the work, and your report no longer asks it; if a letter of yours asked it, settle that letter (human_inbox_mark with "settled": one line saying why)'
+      // Threads off as a whole (the experiment threads): no thread of its asked anything.
+      + `${threads ? '; if a thread of yours asked it, update that thread (thread_update: answered with one line saying they did it, or close it)' : ''}. `
       + `Still needed and nothing changed: ${ACK_LINE_ONLY}; your report still counts as checked now. `
       + 'If a script can tell when it is done, arm a trigger on it (trigger_create, wait:false, watches:"ask") so you hear the moment it is: each run of its check counts as this ask\'s check, and this re-check stays quiet while it keeps running.',
   ].join('\n');

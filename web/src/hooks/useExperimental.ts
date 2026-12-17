@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from 'react';
-import { experimentalEnabled, type ExperimentalFeatureId, type ExperimentalFlags } from '@open-walnut/core';
+import { experimentalEnabled, runExperimentIds, type ExperimentalFeatureId, type ExperimentalFlags } from '@open-walnut/core';
 import { fetchConfig, fetchFreshConfig } from '@/api/config';
 import { wsClient } from '@/api/ws';
 import { testRunLabel } from '@/api/test-run';
 import { keepEqual } from '@/utils/keep-equal';
+import { setThreadsOn, threadsOnNow } from '@open-walnut/keeps-threads';
 
 /**
  * Whether an experiment (src/core/experimental.ts) is on, for a view to read.
@@ -30,6 +31,10 @@ import { keepEqual } from '@/utils/keep-equal';
  */
 
 let cached: ExperimentalFlags | null = null;
+/** Does this page know whether Threads are on: a config answered, or a visit kept it (a test run's default counts). */
+let threadsKnown = false;
+/** How many times Threads as a whole moved on this page: what was read while they were off is read anew after a move (ThreadsOffNote). */
+let threadsMoves = 0;
 /** config.yaml `experimental_on` as last read (experimentOnAt); before the first answer, as last kept (lastRead). */
 let onAt: Record<string, string> | null = null;
 let inflight: Promise<void> | null = null;
@@ -50,13 +55,21 @@ let kept: { flags: ExperimentalFlags; on: Record<string, string> } | null = null
 function lastRead(): { flags: ExperimentalFlags; on: Record<string, string> } {
   if (kept) return kept;
   kept = { flags: {}, on: {} };
+  // Nothing kept from a visit and no answer yet: Threads read off, as every experiment does until the
+  // config answers (a new install must never draw them first). The test runs' own default aside.
+  const run = runExperimentIds();
+  noteThreads(Object.fromEntries(run.map((id) => [id, true])));
+  if (run.length) threadsKnown = true;
   if (testRunLabel()) return kept;
   try {
-    const v = JSON.parse(localStorage.getItem(LAST_KEY) ?? '{}') as Record<string, unknown> | null;
+    const raw = localStorage.getItem(LAST_KEY);
+    const v = JSON.parse(raw ?? '{}') as Record<string, unknown> | null;
     if (!v || typeof v !== 'object') return kept;
     const { [ON_AT_KEY]: on, ...flags } = v;
     const moments = on && typeof on === 'object' ? Object.fromEntries(Object.entries(on).filter(([, x]) => typeof x === 'string')) as Record<string, string> : {};
     kept = { flags: flags as ExperimentalFlags, on: moments };
+    // What the page knew at its last visit, Threads as a whole included (noteThreads): no flash of them on a reload.
+    if (raw !== null) { noteThreads(kept.flags); threadsKnown = true; }
   } catch { /* a broken entry: nothing kept */ }
   return kept;
 }
@@ -71,11 +84,34 @@ function moments(): Record<string, string> {
   return onAt ?? lastRead().on;
 }
 
+/**
+ * Threads as a whole (the experiment `threads`), told to the page's copy of the rule every view asks
+ * (src/core/org/keeps-threads.ts keepsThreads), so no view keeps Threads while they are off. Before
+ * a config answered they read as the last visit kept them, and off where no visit was kept (lastRead).
+ */
+function noteThreads(flags: ExperimentalFlags): boolean {
+  const was = threadsOnNow();
+  setThreadsOn(experimentalEnabled(flags, 'threads'));
+  if (was === threadsOnNow()) return false;
+  threadsMoves += 1;
+  return true;
+}
+export function threadsMovesNow(): number { return threadsMoves; }
+/** Threads as a whole as this page knows them, the last visit read first. */
+function threadsOnRead(): boolean {
+  if (!cached) lastRead();
+  return threadsOnNow();
+}
+
 function publish(v: ExperimentalFlags, onMoved = false) {
   // A moment the server recorded (experimentOnAt) that moved is a change too: a new copy of the flags.
   const kept = keepEqual(current(), v);
   const next = onMoved && kept === current() ? { ...kept } : kept;
-  const changed = next !== current();
+  // A first answer equal to nothing kept still moves Threads from unknown (on) to off: a change too.
+  // The first answer is news too where it only confirms off: a view that waited for it may now act.
+  const firstKnown = !threadsKnown;
+  threadsKnown = true;
+  const changed = noteThreads(next) || next !== current() || firstKnown;
   cached = next;
   if (!testRunLabel()) {
     try { localStorage.setItem(LAST_KEY, JSON.stringify({ ...next, [ON_AT_KEY]: moments() })); } catch { /* private mode */ }
@@ -141,6 +177,20 @@ function subscribe(listener: () => void): () => void {
 /** Every experiment's switch, for a view that gates on several (Settings' pane gates). */
 export function useExperimentalFlags(): ExperimentalFlags {
   return useSyncExternalStore(subscribe, current, current);
+}
+
+/** Whether Threads are on as a whole, for a view that draws them (the rule itself: keepsThreads). */
+/**
+ * Whether this page knows yet if Threads are on. A view that undoes something of the user's because
+ * Threads are off (closing a kept Threads view) waits for it, so a first load never does it by mistake.
+ */
+export function useThreadsKnown(): boolean {
+  const known = () => { if (!cached) lastRead(); return threadsKnown; };
+  return useSyncExternalStore(subscribe, known, known);
+}
+
+export function useThreadsOn(): boolean {
+  return useSyncExternalStore(subscribe, threadsOnRead, threadsOnRead);
 }
 
 export function useExperimental(id: ExperimentalFeatureId): boolean {

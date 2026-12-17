@@ -99,9 +99,9 @@
 
 import { ownReadbackEnabled } from './own-readback-mark.js'
 import { AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS } from './agent-memory-limits.js'
-import { askThreadsNow, keepsThreads, threadsOnlyFor } from '../org/keeps-threads.js'
+import { askThreadsNow, keepsThreads, threadsOnNow, threadsOnlyFor } from '../org/keeps-threads.js'
 import { withNodeCloses } from '../org/thread-node-close.js'
-import { PROOF_IN_PLACE_RULE, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_OP_RULE_JOINS, SAID_AT, SAID_RULE, SAID_STATES, withCardRead, type ReplyRule } from '../org/thread-rules.js'
+import { PROOF_IN_PLACE_RULE, proofInPlaceRule, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_OP_RULE_JOINS, SAID_AT, SAID_RULE, SAID_STATES, withCardRead, type ReplyRule } from '../org/thread-rules.js'
 import { cardFullNow } from '../org/card-full-switch.js'
 import { followUpJoinsNow, threadsLayersNow } from '../org/thread-layers-switch.js'
 import { STATUS_QUESTION } from '../../lib/internal-lines.js'
@@ -234,15 +234,20 @@ export const LEAD_TRACKING_LINE =
  * VP"). Its first words are OWN_READBACK_MARK: a prompt holding them was spawned with the hook that
  * reads these back, so the compaction's open_items leaves MEMORY.md to it.
  */
-export const OWN_READBACK_LINE =
-  'At the start of every new conversation and after every compaction, Walnut reads back to you your own MEMORY.md, '
-  + 'the index of your skills and your recent work in your Threads (the newest thing you said in each over two days). '
+const ownReadbackWords = (threads: boolean): string =>
+  'At the start of every new conversation and after every compaction, Walnut reads back to you your own MEMORY.md'
+  + (threads ? ', the index of your skills and your recent work in your Threads (the newest thing you said in each over two days). '
+    : ' and the index of your skills. ')
   + 'A way of working you will follow again (the steps of a kind of work, the exact '
   + 'op keys) goes into a skill, not MEMORY.md, with agent_skill_write (scope "org" when every VP and the main agent should '
   + 'follow it), and you read one through with agent_skill_read before such work.\n\n'
+export const OWN_READBACK_LINE = ownReadbackWords(true)
 
-/** The line, only while the readback is on: the spawn adds the hook to a prompt holding it, and only then. */
-const ownReadbackLine = (): string => (ownReadbackEnabled() ? OWN_READBACK_LINE : '')
+/**
+ * The line, only while the readback is on: the spawn adds the hook to a prompt holding it, and only
+ * then. With Threads off as a whole (the experiment threads) it names none: there is no work in them to read back.
+ */
+const ownReadbackLine = (): string => (ownReadbackEnabled() ? ownReadbackWords(threadsOnNow()) : '')
 
 export const MAIN_FOLLOW_LINE = ORG_FOLLOW_LINE + 'What you learn goes into your tracking note below.\n\n'
 
@@ -337,12 +342,13 @@ export const THREADS_TAG_LINE = ORG_LINES.same.tagOn
 export const THREADS_TAG_OFF_LINE = ORG_LINES.same.tagOff
 
 /** What needs him while he is away goes to his inbox in one thread (org/user-away.ts, human-inbox/away-thread.ts). */
-const AWAY_LETTERS_RULE =
-  'When the user is away from your chat, Walnut says so on the message (a user-away note). What needs him then and is '
-  + 'on none of his threads (a decision only he can make, something to review) goes to his inbox with '
+const awayLettersRule = (threads: boolean): string =>
+  'When the user is away from your chat, Walnut says so on the message (a user-away note). What needs him then'
+  + `${threads ? ' and is on none of his threads' : ''} (a decision only he can make, something to review) goes to his inbox with `
   + 'human_inbox_send instead of waiting here, a decision as action_required with its options so one tap answers it. '
   + 'Walnut adds your letters of that absence to one thread and his phone buzzes once; anything else stays in this '
   + 'chat and is never a letter. '
+const AWAY_LETTERS_RULE = awayLettersRule(true)
 /**
  * A task the user turned Threads on for (Task.threads_on, org/keeps-threads.ts; 2026-11-18, the user:
  * "we should be able to enable the thread for a leader, default off"): the same rules, and only
@@ -502,10 +508,10 @@ export const MAIN_NEWS_ONCE_LINE =
  * 2026-11-04, the user: one place per update, so what is on one of his Threads stays there, away or
  * not (THREAD_ONE_PLACE_RULE).
  */
-const awayInboxLine = (onePlace: string): string =>
-  AWAY_LETTERS_RULE + onePlace + ' When he asks for a report at a time ("a report tomorrow morning"), schedule it with '
+const awayInboxLine = (onePlace: string, threads = true): string =>
+  (threads ? AWAY_LETTERS_RULE : awayLettersRule(false)) + onePlace + ' When he asks for a report at a time ("a report tomorrow morning"), schedule it with '
   + 'org_report at:<time>; Walnut sends it then: what needs him with the one-tap answers, what finished, what moved. '
-  + 'A letter of that absence never takes the proof out of the chat: ' + PROOF_IN_PLACE_RULE + '\n\n'
+  + 'A letter of that absence never takes the proof out of the chat: ' + (threads ? PROOF_IN_PLACE_RULE : proofInPlaceRule(false)) + '\n\n'
 export const AWAY_INBOX_LINE = awayInboxLine(THREAD_ONE_PLACE_RULE)
 /** The same with threads_kept_by_walnut on. */
 export const AWAY_INBOX_KEPT_LINE = awayInboxLine(THREAD_ONE_PLACE_KEPT_RULE)
@@ -598,8 +604,9 @@ export function orgRoleParts(task: OrgRoleTask): Array<[PromptBlockId, string]> 
     const block = replyTagNow() ? lines.tag : threadsKeptNow() ? lines.kept : lines.plain
     return [['org-role', reversioned(block, withSaid(withNodeCloses(withCardRead(withLayers(block, replyTagNow()), cardFullNow()))))]]
   }
-  // Only a task he turned off on purpose hears it; one that never had Threads pays nothing.
-  if (task.threads_on === false) return [['org-role', askThreadsNow() ? TASK_THREADS_OFF_ASK_LINE : TASK_THREADS_OFF_LINE]]
+  // Only a task he turned off on purpose hears it; one that never had Threads pays nothing, and
+  // with Threads off as a whole (the experiment threads) nobody has them to turn off.
+  if (task.threads_on === false && threadsOnNow()) return [['org-role', askThreadsNow() ? TASK_THREADS_OFF_ASK_LINE : TASK_THREADS_OFF_LINE]]
   return []
 }
 
@@ -635,10 +642,14 @@ export const ORG_THREADS_ONLY_LINE_REPLY = (() => {
 })()
 /** The away line of a leader with its Threads off: the one-place rule names its own threads, so it goes. */
 const AWAY_INBOX_OFF_LINE = awayInboxLine('His inbox is only for what needs him.')
+/** The same in a Walnut with Threads off as a whole (the experiment threads): no thread is named. */
+const AWAY_INBOX_NO_THREADS_LINE = awayInboxLine('His inbox is only for what needs him.', false)
 
 /** The away, Brief, Threads and walnut-about rules of Main and every lead, in that order. */
 const ORG_MANUALS = (task: OrgRoleTask): string => {
   const brief = briefOffNow() ? BRIEF_OFF_LINE : BRIEF_LINE
+  // Off as a whole (the experiment threads): nothing about Threads at all, as in a Walnut that never had them.
+  if (!threadsOnNow()) return AWAY_INBOX_NO_THREADS_LINE + brief + MESSAGE_ABOUT_LINE
   if (!keepsThreads(task)) return AWAY_INBOX_OFF_LINE + brief + ORG_THREADS_OFF_LINE + MESSAGE_ABOUT_LINE
   const reply = replyIsCardNow()
   const onlyLine = threadsOnlyFor(task) ? (reply ? ORG_THREADS_ONLY_LINE_REPLY : ORG_THREADS_ONLY_LINE) : ''
@@ -893,7 +904,7 @@ function orgInstructionsLine(task: InstructionTask): string {
     // The block ends at its blank line, so Walnut's rule after it stays a plain line of its own.
     return versionedBlock(`Your core instructions: ${whose} (${version}, set ${when}). They replace every earlier version `
       + 'and Walnut\'s default, and where any other part of these instructions says otherwise, they win.', version, text)
-      + `Walnut's rule for your role still holds: ${orgSelfWorkRule(task.org_role)} ${THREADS_UPKEEP_RULE}\n\n`
+      + `Walnut's rule for your role still holds: ${orgSelfWorkRule(task.org_role)}${threadsOnNow() ? ` ${THREADS_UPKEEP_RULE}` : ''}\n\n`
   }
   return versionedBlock(`Your core instructions: Walnut's default for your role, which still applies, then the instructions ${agent} wrote for your role `
     + `(${version}, set ${when}; your user may change them). The added ones add to the default and never override it: where they `

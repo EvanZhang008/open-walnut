@@ -89,6 +89,7 @@ describe('promptInputsKey reads what the prompt builder reads', () => {
     }
   });
   it('covers the switches the prompt reads through keepsThreads and threadsOnlyFor', () => {
+    expect(body).toContain('threadsOnNow()');
     expect(body).toContain('threadsForEveryTask()');
     expect(body).toContain('threadsModesOn()');
   });

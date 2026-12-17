@@ -40,7 +40,7 @@ import type { Task } from '../types.js';
 import { projectOrInbox, sameProject } from '../inbox-project.js';
 import { leadsAlso, orgDisplayTitle, pickLead, pickMain, successorOf } from './org-tree.js';
 import { isOpen, threadIdNow, type MoveEnd, type OrgThread, type ThreadMoveKind, type ThreadWriter } from './threads-model.js';
-import { keepsThreads } from './keeps-threads.js';
+import { keepsThreads, threadsOnNow } from './keeps-threads.js';
 import { oneIdNow } from './thread-one-id.js';
 import { holdsHanded } from './thread-one-id-view.js';
 import { marksOnly } from '../../lib/threads-change.js';
@@ -388,7 +388,8 @@ export function runThreadFollowPass(opts: { now?: number } = {}): Promise<number
 
 async function followPass(opts: { now?: number }): Promise<number> {
   const { isFollower } = await import('../server-role.js');
-  if (isFollower()) return 0;
+  // Threads off as a whole (the experiment threads): no thread moves, and none is read for it.
+  if (isFollower() || !threadsOnNow()) return 0;
   const store = await import('./threads-store.js');
   await store.prefetchThreadReads(await store.listThreadNodes());
   const { orgTaskView } = await import('./org-store.js');

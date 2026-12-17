@@ -18,7 +18,10 @@ export async function runMcp(options: McpCliOptions = {}): Promise<void> {
   // WALNUT_MCP_CORE=1 is how an ACP mount asks (src/providers/acp-worker/protocol.ts withCoreWalnutTools).
   const core = !!options.core || process.env.WALNUT_MCP_CORE === '1'
   const role = core ? undefined : await mountListingRole(process.env)
-  await serve({ readonly: !!options.readonly, apiBase: options.apiUrl, core, ...(role ? { role } : {}) })
+  // Threads off as a whole (the experiment threads, as the server that started this session read it): the role lists no thread op.
+  const { WALNUT_MCP_THREADS_ENV } = await import('../ops/op-groups.js')
+  const listing = role && process.env[WALNUT_MCP_THREADS_ENV] === 'off' ? { role, threads: false as const } : role
+  await serve({ readonly: !!options.readonly, apiBase: options.apiUrl, core, ...(listing ? { role: listing } : {}) })
 }
 
 /**

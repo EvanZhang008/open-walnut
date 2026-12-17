@@ -68,7 +68,6 @@ import { resolveThreadCaller, type ThreadCaller } from '../../core/org/thread-ca
 import { movedAway, replyUnread, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, threadIdNow, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
 import { mergedAway, mergedWords } from '../../core/org/thread-merged-record.js'
 import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
-import { threadsForEveryTask } from '../../core/org/keeps-threads.js'
 import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, type AckSkipped, splitThread } from '../../core/org/threads-store.js'
 import { nodeThreadsView } from '../../core/org/node-view.js'
 import { opTurn, writtenByTurn } from '../../core/org/turn-wrote.js'
@@ -90,7 +89,7 @@ import { followerName, isFollower } from '../../core/server-role.js'
 import { body, header, param, resolveTask, RouteError } from './board-v1.js'
 import { sendV1Error as sendError } from './v1-control-relay.js'
 import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js'
-import { keepsThreads } from '../../core/org/keeps-threads.js'
+import { keepsThreads, threadsForEveryTask, threadsLeader, threadsOnNow } from '../../core/org/keeps-threads.js'
 import { askThreadsOn, askThreadsServed, holdsAskThreadsOnly, isAskThread } from '../../core/org/ask-threads.js'
 import { carriedRows, elsewhereThread, poppedIndex, poppedOne, threadsPopUpOn } from '../../core/org/thread-popup.js'
 import { belowThreads } from '../../core/org/thread-below-list.js'
@@ -198,7 +197,11 @@ async function nodeOrAskTask(req: Request): Promise<{ task: Task; askOnly: boole
 function keeperOnly(task: Task): Task {
   // He turned them off for this task: say so, and what to do instead (session-context.ts TASK_THREADS_OFF_LINE).
   // A leader too, under threads_modes (keeps-threads.ts: one that keeps them with the switch unread); a router's threads_on is never his switch.
-  if (!keepsThreads(task) && task.threads_on === false && (!task.org_role || keepsThreads(task, undefined, false))) {
+  // Threads are off as a whole (the experiment threads, keeps-threads.ts): nobody keeps them, and no retry changes that.
+  if (!threadsOnNow()) {
+    throw new RouteError(409, 'threads_off', 'Threads are off in this Walnut (Settings, Experimental, Threads). Answer the user in the chat; nothing keeps threads until he turns them on, so do not retry.')
+  }
+  if (!keepsThreads(task) && task.threads_on === false && (!task.org_role || threadsLeader(task))) {
     throw new RouteError(409, 'threads_off', `Threads are off for "${task.title}": the user turned them off for it. Answer him in the chat; nothing here keeps threads until he turns them back on, so do not retry.`)
   }
   if (!keepsThreads(task)) {
@@ -339,9 +342,36 @@ orgThreadsV1Router.get('/thread-states', route(async (req, res) => {
   res.json({ on: true, states, ...(asked.length > ids.length ? { more: asked.length - ids.length } : {}) })
 }))
 
+/**
+ * GET /api/v1/threads-kept  { on, kept }
+ * Whether Threads are on as a whole (the experiment threads), and off, how many tasks have threads
+ * on disk. Off with some kept is a Walnut that had Threads before they became a switch: where it
+ * showed them, the page says they are off and where to turn them on (web ThreadsOffNote). One that
+ * never had a thread is told nothing.
+ */
+const THREADS_KEPT_DEADLINE_MS = 3_000
+orgThreadsV1Router.get('/threads-kept', route(async (_req, res) => {
+  const on = threadsOnNow()
+  if (on) { res.json({ on, kept: 0 }); return }
+  // A listing of the store, so under a deadline: a slow one answers none kept (the page then says nothing) and never holds a connection.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<number>((resolve) => { timer = setTimeout(() => resolve(0), THREADS_KEPT_DEADLINE_MS) })
+  const kept = await Promise.race([import('../../core/org/threads-store.js').then((s) => s.threadTaskIds()).then((ids) => ids.length, () => 0), late])
+  clearTimeout(timer)
+  res.json({ on, kept })
+}))
+
 orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   // `?known=`: the same bytes as the answer the client holds come back as `{ unchanged, digest }` (threads-known-digest.ts).
   answerUnchangedWhenKnown(req, res)
+  // Threads are off as a whole (the experiment threads): a person's own client that still shows a
+  // node's Threads (a phone app or a page from before the switch) reads none, never an error. A
+  // session is told they are off (keeperOnly's 409), so it stops asking.
+  if (!threadsOnNow() && callerSidOrOutside(req) === undefined) {
+    await resolveTask(param(req.params.id))
+    res.json({ threads: [], shown_count: threadCounts([], Date.now()).shown, closed_count: 0, off: true })
+    return
+  }
   const { task, askOnly } = await nodeOrAskTask(req)
   // Only the primary keeps Threads. A replica asked for them (the Mac out of reach, or its answer
   // too large to carry back) has none to give, and an empty list read as "no open threads" on the

@@ -18,7 +18,7 @@ import {
   type FileMessageInput, type OrgThread, type ThreadCloseHow, type ThreadDelivery, type ThreadsFile, type ThreadState, type ThreadVia, type ThreadWriter,
 } from './threads-model.js';
 import { exchangesOf, snoozedNow, watchedNow, summaryBehindHim, summaryOwed } from './thread-view.js';
-import { keepsThreads } from './keeps-threads.js';
+import { keepsThreads, threadsOnNow } from './keeps-threads.js';
 import { askThreadsOn, holdsAskThreadsOnly, isAskThread } from './ask-threads.js';
 import { asksHimNow } from './thread-summary-content.js';
 import { threadsKeptNow } from './threads-kept.js';
@@ -207,7 +207,8 @@ export async function prepareThreadCapture(input: {
   seen?: SeenRef[];
 }): Promise<ThreadCapture | null> {
   const task = input.task;
-  if (!task) return null;
+  // Off as a whole (the experiment threads): no message is filed, and his words switch no task's Threads.
+  if (!task || !threadsOnNow()) return null;
   // "别回 thread" turns this task's Threads off, "开回 thread" back on: only his own chat words,
   // only a task that is no Org node (Main's and a lead's Threads are the org's).
   const keeps = keepsThreads(task);

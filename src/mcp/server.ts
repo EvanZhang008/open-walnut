@@ -21,7 +21,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { registerWalnutTools, resolveApiBase } from './tools.js'
 import { walnutMcpInstructions } from './instructions.js'
-import type { ListingRole } from '../ops/op-groups.js'
+import type { ListingRole, ToolListing } from '../ops/op-groups.js'
 
 export interface McpOptions {
   /** Register only the read-only tools (for triage-style consumers). */
@@ -31,7 +31,7 @@ export interface McpOptions {
   /** List only the core tools, and tool_help / tool_call for every other one (CORE_TOOL_NAMES). */
   core?: boolean
   /** List only this role's tool groups (experiment mcp_tools_by_role, src/ops/op-groups.ts); `core` wins. */
-  role?: ListingRole
+  role?: ListingRole | ToolListing
 }
 
 /** Build a configured (but unconnected) MCP server — also the test entry point. */

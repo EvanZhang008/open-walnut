@@ -34,6 +34,7 @@ import { briefHintText, type BriefHintState } from '../sessions/brief-hint.js';
 import { threadHintText, threadsTidyText, type ThreadHintState, type ThreadsTidyState } from '../org/thread-capture.js';
 import { heldIdentity, threadsHeldDelta, threadsHeldText, type ThreadsHeldState } from '../org/threads-held.js';
 import { WALNUT_ONLY_KINDS } from './hint-origin.js';
+import { threadsOnNow } from '../org/keeps-threads.js';
 import { orgHandOnHint } from '../org/core-instructions.js';
 import { teamGuidanceChangeText, teamGuidanceIdentity, teamGuidanceText, type TeamGuidanceState } from '../org/reflection/team-guidance-hint.js';
 import { orgRulesIdentity, orgRulesText, type OrgRulesState } from '../org/org-rules-hint.js';
@@ -289,9 +290,10 @@ const BUILT_IN: readonly HintSpec[] = [
 ];
 
 /** What a node hears while the user is away from its chat (org/user-away.ts); the rules are in its prompt (AWAY_INBOX_LINE). */
-export function userAwayText(lastSeenAt: number | null): string {
+export function userAwayText(lastSeenAt: number | null, threads = threadsOnNow()): string {
   const when = lastSeenAt ? `since ${new Date(lastSeenAt).toISOString().slice(0, 16)}Z` : 'for a while';
-  return `the user has been away from this chat ${when}: what needs his decision or review and is on none of his threads, nor already your own Needs you ask, goes to his inbox (a decision as action_required).`;
+  // Threads off as a whole (the experiment threads): there is none to be on.
+  return `the user has been away from this chat ${when}: what needs his decision or review and is ${threads ? 'on none of his threads, nor' : 'not'} already your own Needs you ask, goes to his inbox (a decision as action_required).`;
 }
 
 /** What Main and a lead hear while the user is in a focus space (focus-spaces/active.ts). */

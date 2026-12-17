@@ -27,6 +27,7 @@ import type { OrgThreadsChangedEvent } from '../event-types.js';
 import { mergeOneReply, type OneReplyMerge } from './thread-one-reply.js';
 // Only the leader keeps Threads: every replica (the companion and a host replica alike) holds none.
 import { isFollower } from '../server-role.js';
+import { threadsOnNow } from './keeps-threads.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
   ackSeenFor, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
@@ -89,6 +90,16 @@ function emit(event: OrgThreadsChangedEvent): void {
 
 function leaderOnly(): void {
   if (isFollower()) throw new ThreadError('bad_input', 501, 'Threads are kept on the primary; this server holds no copy.');
+}
+
+/**
+ * Threads off as a whole (the experiment threads, keeps-threads.ts): what is kept stays exactly as
+ * it is, so no write lands, whoever asks (a sweep, a settle, a late turn end). The one door of every
+ * write (mutateThreads), so a new writer cannot forget it; tests/core/org/threads-off-store.test.ts.
+ */
+export const THREADS_OFF_WRITE = 'Threads are off in this Walnut (Settings, Experimental, Threads): what is kept stays as it is.';
+function onOnly(): void {
+  if (!threadsOnNow()) throw new ThreadError('bad_input', 409, THREADS_OFF_WRITE);
 }
 
 /**
@@ -240,6 +251,7 @@ interface WriteOpts {
 
 async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }, opts: WriteOpts = {}): Promise<R> {
   leaderOnly();
+  onOnly();
   // A write lands after the filings a send left pending on this node (thread-filings.ts).
   await filingsSettled(taskId);
   // threads_requests: every write numbers what is new and files the replies and his acts it made
@@ -1788,7 +1800,8 @@ function openAskThreadIn(file: ThreadsFile, ask: TaskAsk, taskId: string, at: st
 
 /** The primary's sweep: every node's closed threads past their week are deleted for good. */
 export async function sweepClosedThreads(now = Date.now()): Promise<number> {
-  if (isFollower()) return 0;
+  // Off as a whole: nothing is deleted, in either store.
+  if (isFollower() || !threadsOnNow()) return 0;
   const db = await useThreadsDb();
   let dropped = 0;
   const at = new Date(now).toISOString();

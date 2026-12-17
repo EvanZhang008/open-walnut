@@ -30,6 +30,7 @@ import { useKeepEqual } from '@/utils/keep-equal';
 import { ICON_LOCK } from '@/components/common/Icons';
 import { useNavigate } from 'react-router-dom';
 import { useSearchParamsNow } from '@/hooks/useSearchParamsNow';
+import { useThreadsOn } from '@/hooks/useExperimental';
 import type { Task } from '@open-walnut/core';
 import { slotTask, slotTaskIds, taskRowKey } from '@/components/org/org-task-tabs';
 import { buildOrgTree } from '@open-walnut/org-tree';
@@ -230,12 +231,14 @@ export function OrgPage() {
     [shownTasks],
   );
   const areaNames = useRouterAreaNames(routerAreaIds);
+  // Threads as a whole (the experiment threads): off, no row counts or badges them.
+  const threadsOn = useThreadsOn();
   // Every row that reads the same keeps its object (keep-equal.ts): one task's status write
   // changes its VP's row, and only that row, the node it shows and what reads them draw again.
   const channels = useKeepEqual(useMemo(
-    () => buildChannels(tree, shownTasks, answeredProbe, areaNames),
+    () => buildChannels(tree, shownTasks, answeredProbe, areaNames, threadsOn),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- alertSig stands for the status store
-    [tree, shownTasks, alertSig, areaNames],
+    [tree, shownTasks, alertSig, areaNames, threadsOn],
   ));
   // For callbacks that must stay stable across org updates (select: the row menu memo holds it).
   const channelsRef = useCommittedRef(channels);

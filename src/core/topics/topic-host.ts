@@ -9,7 +9,7 @@
  */
 import { log } from '../../logging/index.js';
 import { orgDisplayTitle } from '../org/org-tree.js';
-import { keepsThreads } from '../org/keeps-threads.js';
+import { keepsThreads, threadsOnNow } from '../org/keeps-threads.js';
 import type { Task } from '../types.js';
 import { memberTask } from './topic-delivery.js';
 import { mutateTopic } from './topics-store.js';
@@ -44,6 +44,8 @@ export async function openHostThread(topic: Pick<Topic, 'id' | 'title' | 'member
 export async function rehostThread(topic: Topic, host: TopicMember, by: TopicActor): Promise<Topic> {
   const task = await memberTask(host).catch(() => undefined);
   if (!task) return topic;
+  // Threads off as a whole (the experiment threads): the topic keeps the thread it names, for when they are on again.
+  if (!threadsOnNow()) return topic;
   let next: Topic['thread'];
   if (!keepsThreads(task)) {
     next = undefined;

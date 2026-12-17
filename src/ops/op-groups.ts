@@ -101,6 +101,8 @@ export const OP_GROUPS: readonly OpGroupDef[] = [
 
 /** A core op no group holds (the guard test keeps it empty); listed for every role, never hidden. */
 export const OTHER_GROUP = 'other'
+/** The group of the thread ops (thread_*): no listing holds it while Threads are off as a whole (ToolListing.threads). */
+export const THREADS_GROUP = 'threads'
 
 /** The group of every plugin op: `plugin:<plugin id>`. */
 export const PLUGIN_GROUP_PREFIX = 'plugin:'
@@ -184,16 +186,20 @@ export const ROLE_LISTINGS: Readonly<Record<ListingRole, { groups: readonly stri
   org: { groups: [...WORKER_GROUPS, 'threads', 'inbox', 'brief', 'org', 'task_admin', 'alarms'], ops: SIGN_IN_OPS, allPlugins: true },
 }
 
-/** What one session lists: its role, and the plugins its task uses (a worker lists only those plugins' ops). */
-export interface ToolListing { role: ListingRole; plugins?: readonly string[] }
+/**
+ * What one session lists: its role, and the plugins its task uses (a worker lists only those plugins' ops).
+ * `threads: false`: Threads are off as a whole (the experiment threads), so no role lists a thread op.
+ */
+export interface ToolListing { role: ListingRole; plugins?: readonly string[]; threads?: false }
 
 /** Whether a role (or a session's listing) lists the op. Listing only: an op it does not list still runs by name. */
 export function listedForRole(listing: ListingRole | ToolListing, name: string, owner: string = 'core'): boolean {
-  const { role, plugins = [] } = typeof listing === 'string' ? { role: listing } : listing
+  const { role, plugins = [], threads } = typeof listing === 'string' ? { role: listing, threads: undefined } : listing
   const spec = ROLE_LISTINGS[role]
   if (owner !== 'core') return spec.allPlugins || plugins.includes(owner)
-  if (spec.ops.includes(name)) return true
   const group = groupOfOp(name, owner)
+  if (threads === false && group === THREADS_GROUP) return false
+  if (spec.ops.includes(name)) return true
   return group === OTHER_GROUP || spec.groups.includes(group)
 }
 
@@ -204,6 +210,8 @@ export function listingRoleOf(value: unknown): ListingRole | undefined {
 
 /** The env var the hub's MCP mount reads its role from (core/sessions/profiles.ts walnutMcpProfile sets it). */
 export const WALNUT_MCP_ROLE_ENV = 'WALNUT_MCP_ROLE'
+/** Set to `off` beside the role while Threads are off as a whole (profiles.ts): the mount then lists no thread op. */
+export const WALNUT_MCP_THREADS_ENV = 'WALNUT_MCP_THREADS'
 
 /** The experiment that turns per-role listing on (core/experimental.ts). */
 export const ROLE_LISTING_EXPERIMENT = 'mcp_tools_by_role'

@@ -29,7 +29,8 @@ const AFTER_START_MS = 30_000;
  * nothing once a leader switch's stop began (homeWritesStopped), the next start does it.
  */
 export async function keepOldMergedIds(): Promise<{ tasks: number; added: number }> {
-  if (homeWritesStopped()) return { tasks: 0, added: 0 };
+  // Threads off as a whole (the experiment threads): what is kept is left as it is.
+  if (homeWritesStopped() || !(await import('./keeps-threads.js')).threadsOnNow()) return { tasks: 0, added: 0 };
   const store = await import('./threads-store.js');
   const joined = new Map<string, Array<{ id: string; into: string }>>();
   for (const node of await store.threadTaskIds()) {

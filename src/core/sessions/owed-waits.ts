@@ -180,8 +180,10 @@ export async function threadWaitItems(task: Pick<Task, 'id' | 'parent_task_id'>,
     const { threadAskText } = await import('../org/thread-task-ask.js');
     const byId = new Map((all ?? []).map((t) => [t.id, t] as const));
     const chain = await leadChain(task, async (id) => byId.get(id) ?? null);
-    const { keepsThreads } = await import('../org/keeps-threads.js');
+    const { keepsThreads, threadsOnNow } = await import('../org/keeps-threads.js');
     const { listTasksByIds } = await import('../task-manager.js');
+    // Off as a whole: no thread waits on him, a node whose task is gone included.
+    if (!threadsOnNow()) return out;
     for (const node of await threadTaskIds()) {
       if (node === task.id) continue;
       // Threads the user turned off (Task.threads_on) are on no screen: they hold nothing.
@@ -212,6 +214,8 @@ export async function quietSettledThreads(taskId: string, settled: readonly stri
   if (!settled.length) return 0;
   let n = 0;
   try {
+    // Threads off as a whole: nothing shows them, and nothing rewrites what is kept.
+    if (!(await import('../org/keeps-threads.js')).threadsOnNow()) return 0;
     const { threadTaskIds, readThreads, patchThread } = await import('../org/threads-store.js');
     const { threadAskText } = await import('../org/thread-task-ask.js');
     for (const node of await threadTaskIds()) {

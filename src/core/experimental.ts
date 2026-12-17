@@ -209,6 +209,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'threads',
+    name: 'Threads',
+    description: 'Threads file what you ask the CEO, a VP or a task one thread per subject, each with its own card beside the chat and on the Org page. They are still being built and change often. Off: nobody keeps Threads, the CEO and the VPs included; they keep their Brief and what needs you, and every other Threads experiment below stays off and hidden. Threads you already have stay on disk and come back when you turn this on. It reads as on where "Every experiment on" or any Threads experiment was already turned on.',
+    summary: 'Early preview: files what you ask as one thread per subject. Off, the threads you have are kept.',
+    default: false,
+  },
+  {
     id: 'task_threads',
     name: 'Threads for every task',
     description: 'Every task keeps Threads, not only the leads: what you ask a task is filed one thread per subject, and its session sees them. A task\'s rows also carry its lines: what it asks of you, does and waits on at once, each with its own state. Turn Threads off for one task in its menu.',
@@ -1181,7 +1188,69 @@ export function experimentSummary(feature: { description: string; summary?: stri
   return feature.summary ?? feature.description;
 }
 
+/**
+ * Threads as a whole (2026-12-16, the user: "the thread thing should be disable for public customer,
+ * I think it is not ready will creat so much confusing for people"): the experiment `threads`, off
+ * by default, and every other experiment of Threads needs it (needsThreads).
+ */
+export const THREADS_EXPERIMENT = 'threads';
+
+/**
+ * Experiments of Threads whose id does not say so: with the Brief off the user reads the Threads
+ * instead, and an acknowledged card is a thread's. tests/core/org/threads-off.test.ts fails on an
+ * experiment whose words speak of threads and that is neither here nor named there as a mention.
+ */
+const THREADS_EXPERIMENTS_BY_NAME_ONLY: ReadonlySet<string> = new Set(['brief_off', 'ack_means_known']);
+
+/**
+ * Is this an experiment of Threads, one that reads off while Threads are off? Every id that names
+ * a thread, so a new one is covered the day it is registered, and the few listed above.
+ */
+export function needsThreads(id: string): boolean {
+  return id !== THREADS_EXPERIMENT && (id.includes('thread') || THREADS_EXPERIMENTS_BY_NAME_ONLY.has(id));
+}
+
+const THREADS_EXPERIMENT_IDS: readonly string[] = EXPERIMENTAL_FEATURES.map((f) => f.id).filter(needsThreads);
+
+/**
+ * Experiments this run reads as on where nobody chose: WALNUT_EXPERIMENTS_ON, ids separated by
+ * commas. Only the test runs set it (vitest.config.ts, tests/e2e/browser/test-server.ts): their
+ * fixtures stand for a Walnut with Threads on, as every Walnut was before Threads became a switch.
+ * A person's own choice always wins, and a browser has no such variable: none there.
+ */
+export function runExperimentIds(): string[] {
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+  return (env?.WALNUT_EXPERIMENTS_ON ?? '').split(',').map((id) => id.trim()).filter(Boolean);
+}
+
+/**
+ * `threadsExperimentOn` per flags object: every card and row asks about its switches on every draw
+ * (FEATURE_BY_ID above), and an unset `threads` is a look at each Threads experiment. A flags object
+ * is a value: every writer makes a new one (a settings write, a config read).
+ */
+const threadsOnBy = new WeakMap<ExperimentalFlags, boolean>();
+
+/**
+ * Whether Threads are on. The user's own choice of `threads` wins. Never chosen, they are on for a
+ * config that already chose Threads before this switch existed: "Every experiment on", or any
+ * Threads experiment turned on by hand. Anyone else's are off.
+ */
+export function threadsExperimentOn(flags: ExperimentalFlags | undefined): boolean {
+  if (!flags) return false;
+  const own = flags[THREADS_EXPERIMENT];
+  if (typeof own === 'boolean') return own;
+  if (everyExperimentOn(flags)) return true;
+  let on = threadsOnBy.get(flags);
+  if (on === undefined) {
+    on = THREADS_EXPERIMENT_IDS.some((id) => flags[id] === true);
+    threadsOnBy.set(flags, on);
+  }
+  return on;
+}
+
 export function experimentalEnabled(flags: ExperimentalFlags | undefined, id: ExperimentalFeatureId): boolean {
+  if (id === THREADS_EXPERIMENT) return threadsExperimentOn(flags);
+  if (needsThreads(id) && !threadsExperimentOn(flags)) return false;
   const feature = FEATURE_BY_ID.get(id)!;
   if (typeof flags?.[id] === 'boolean') return flags[id];
   return (everyExperimentOn(flags) && !ownSwitchOnly(feature)) || feature.default;

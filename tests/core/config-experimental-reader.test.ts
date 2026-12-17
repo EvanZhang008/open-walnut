@@ -20,7 +20,11 @@ import { WALNUT_HOME, CONFIG_FILE } from '../../src/constants.js'
 import { experimentalConfig, getConfig, _configRepairIdleForTest, _resetWriteLockForTest, _setConfigTimingsForTest } from '../../src/core/config-manager.js'
 import { cloneYamlData, parseConfigMapping } from '../../src/core/config-file-io.js'
 
+// The reader as a person's install runs it: none of the test runs' defaults (vitest.config.ts WALNUT_EXPERIMENTS_ON).
+const runDefault = process.env.WALNUT_EXPERIMENTS_ON
+
 beforeEach(async () => {
+  delete process.env.WALNUT_EXPERIMENTS_ON
   _resetWriteLockForTest()
   _setConfigTimingsForTest({ quietMs: 100, settleMs: 50, readRetryMs: 20, lateWriteWatchMs: 100 })
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -28,6 +32,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  if (runDefault !== undefined) process.env.WALNUT_EXPERIMENTS_ON = runDefault
   await _configRepairIdleForTest()
   _setConfigTimingsForTest(null)
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })

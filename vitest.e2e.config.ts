@@ -17,7 +17,10 @@ export default defineConfig({
     // the same long title from several sessions into one server). Off here. Its own tests
     // (related-open-rank, api-v1-task-create-related*) turn it on, including a normal
     // lead-and-workers flow that must never be refused (api-v1-task-create-related).
-    env: { WALNUT_RELATED_CHECK: '0' },
+    // Threads on (the experiment `threads`, off by default since 2026-12-16): the fixtures stand for a
+    // Walnut that keeps Threads, as every Walnut did when they were written. A test of the default
+    // clears it (tests/core/org/threads-off.test.ts); a config's own `threads` always wins.
+    env: { WALNUT_RELATED_CHECK: '0', WALNUT_EXPERIMENTS_ON: 'threads' },
     // Same harness as vitest.config.ts: the exec guard, then runtime-dir-isolation
     // (it loads prod-server-guard). Without it every e2e server ran the real semantic
     // search lane: a fresh WALNUT_HOME downloads the ~600MB embedding model

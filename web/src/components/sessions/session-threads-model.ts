@@ -4,7 +4,7 @@
  * panel reads it without loading the pane.
  */
 import type { Task } from '@open-walnut/core';
-import { keepsThreads } from '@open-walnut/keeps-threads';
+import { keepsThreads, threadsOnNow } from '@open-walnut/keeps-threads';
 import { useSyncExternalStore } from 'react';
 import { apiPatch } from '@/api/client';
 import type { TaskStoreActions } from '@/contexts/TasksContext';
@@ -14,8 +14,17 @@ import { THREADS_ICON } from './SessionMenuRow';
 import type { ChatCardsView } from './chat-cards-mode';
 
 /** A session menu's Threads rows (the desktop Open group, the phone's rows): off, the row turns them on and opens them; on, it opens or closes them, and a second row turns them off.
- *  `only`: the task keeps Threads only (threadsModeOf): the first row shows or hides its chat instead. */
-export interface ThreadsMenu { on: boolean; onOpen: () => void; onTurnOff: () => void; only?: { chatShown: boolean; onShowChat: () => void } }
+ *  `only`: the task keeps Threads only (threadsModeOf): the first row shows or hides its chat instead.
+ *  `off`: Threads are off as a whole (the experiment threads) for a task he had them on for: the one row says so and opens Settings. */
+export interface ThreadsMenu { on: boolean; onOpen: () => void; onTurnOff: () => void; only?: { chatShown: boolean; onShowChat: () => void }; off?: true }
+
+/** Where the switch of Threads as a whole is: Settings, Experimental, scrolled to its row (settings-routing.ts ROW_TARGETS). */
+export const THREADS_SWITCH_PATH = '/settings#experimental-threads';
+
+/** The menu row's words: Threads, the turn-on, or that they are off as a whole. */
+export function threadsRowLabel(menu: Pick<ThreadsMenu, 'on' | 'off'>): string {
+  return menu.off ? 'Threads are off: open Settings' : menu.on ? 'Threads' : 'Turn on Threads';
+}
 
 /** The three Threads modes of the + menu's Threads row (experiment threads_modes; 2026-11-30, the user: "off ... on hybrid ... thread only mode"). */
 export type ThreadsMode = 'off' | 'on' | 'only';
@@ -77,9 +86,9 @@ export async function setTaskThreadsMode(taskId: string, mode: ThreadsMode, stor
   }
 }
 
-/** Does this task's session offer Threads in its menu? A leader (a task with a Board tab), one already on, or any task under the experiment task_threads; never Main or a lead, whose Threads are on the Org page. */
-export function threadsOffered(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined, leads: boolean, everyTask = false): boolean {
-  return !!task && !task.org_role && (leads || everyTask || task.threads_on === true);
+/** Does this task's session offer Threads in its menu? A leader (a task with a Board tab), one already on, or any task under the experiment task_threads; never Main or a lead, whose Threads are on the Org page, and no task while Threads are off as a whole (the experiment threads). */
+export function threadsOffered(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined, leads: boolean, everyTask = false, on = threadsOnNow()): boolean {
+  return on && !!task && !task.org_role && (leads || everyTask || task.threads_on === true);
 }
 
 /** Does the task keep Threads by the user's switch (Main and the leads keep theirs on the Org page)?

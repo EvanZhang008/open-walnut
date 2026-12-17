@@ -229,7 +229,7 @@ import { ReplyThreadContext, ReplyThreadsContext, type ReplyThreadHost } from '.
 import { ChatCardReplyRow } from './chat-card-reply-row';
 import { backingNode } from '@open-walnut/thread-groups';
 import { orgNodePath } from '@/apps/mail/mail-route-model';
-import { keepsThreads } from '@open-walnut/keeps-threads';
+import { keepsThreads, threadsLeader } from '@open-walnut/keeps-threads';
 import { dropSavedColumn } from '@/utils/layout-record';
 import { useTreeSplit } from '@/hooks/useTreeSplit';
 import { answeringPages, paneColumns, type NavRetarget } from '@/utils/tree-split-state';
@@ -241,7 +241,7 @@ import { TreeSplitLeft } from './TreeSplitLeft';
 import { SessionReaderPane } from './SessionReaderPane';
 import { SessionReaderContext } from './reader-split';
 import { useReaderSplit } from './useReaderSplit';
-import { experimentalOn, useExperimental } from '@/hooks/useExperimental';
+import { experimentalOn, useExperimental, useThreadsKnown, useThreadsOn } from '@/hooks/useExperimental';
 import { afterPaint } from '@/utils/after-paint';
 import { useVoiceConversation } from '@/hooks/useVoiceConversation';
 import { VoiceKeys, VoiceTalkButton, voiceNotice } from './VoiceConversationBar';
@@ -252,7 +252,7 @@ import { createTimelineShare } from './timeline-share';
 import { workspaceOf } from '@/components/workspaces/workspace-text';
 import { ShortcutHint } from '@/keyboard/ShortcutHint';
 import { usePureLeaderRow } from './use-pure-leader-row';
-import { setTaskThreads, setTaskThreadsMode, takeThreadsViewAsk, threadsKeptBy, threadsModeChoice, threadsModeOf, threadsOffered, threadsPickEffect, useThreadsViewAskTick, type ThreadsPick } from './session-threads-model';
+import { THREADS_SWITCH_PATH, setTaskThreads, setTaskThreadsMode, takeThreadsViewAsk, threadsKeptBy, threadsModeChoice, threadsModeOf, threadsOffered, threadsPickEffect, useThreadsViewAskTick, type ThreadsPick } from './session-threads-model';
 import { noteOnlySend } from './threads-only-sends';
 import type { PlusMenuChoice } from '@/components/chat/plus-menu-actions';
 import { orgThreadsNow } from '@/components/org/useOrgThreads';
@@ -934,7 +934,10 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // A leader's Threads (SessionThreadsPane): offered in the ⋮ menu, off until the user turns them
   // on there; once on, a Threads chip beside Board opens them (Task.threads_on).
   const threadsEveryTask = useExperimental('task_threads');
-  const threadsMenu = !inset && taskSlot === 'live' && threadsOffered(sessionTask, boardTab === 'shown', threadsEveryTask);
+  // Threads as a whole (the experiment threads): off, no menu offers them and nothing here keeps them.
+  const threadsAsWhole = useThreadsOn();
+  const threadsKnown = useThreadsKnown();
+  const threadsMenu = !inset && taskSlot === 'live' && threadsOffered(sessionTask, boardTab === 'shown', threadsEveryTask, threadsAsWhole);
   // What the task says, whether or not the header can show it yet (the view kept over a reload).
   const threadsKept = threadsKeptBy(sessionTask, threadsEveryTask);
   // Read while they are on, for the pane and the chip's count of threads with something for him.
@@ -947,7 +950,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // A click or a key marks the column read a frame after it is handled (markReadSoon).
   const leaveAtOnce = useExperimental('threads_leave_at_once');
   const readSoonRef = useRef(false);
-  const leaderNode = !!sessionTask?.org_role && keepsThreads(sessionTask, false, false);
+  const leaderNode = threadsLeader(sessionTask);
   const threadsChoice = threadsModes && !inset && taskSlot === 'live' && !!sessionTask && (!sessionTask.org_role || leaderNode);
   const threadsMode = threadsModeOf(sessionTask, threadsEveryTask, threadsModes);
   const threadsReadable = (threadsKept || (leaderNode && threadsModes && threadsMode === 'only')) && !threadsSaving;
@@ -1938,6 +1941,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const threadsMenuRows = threadsMenu || threadsOnly ? {
     on: threadsOn || threadsOnly, onOpen: () => void openThreads(), onTurnOff: () => void turnOffThreads(),
     ...(threadsOnly ? { only: { chatShown: onlyChatShown, onShowChat: () => showOnlyChat(!onlyChatShown) } } : {}),
+  // Threads are off as a whole for a task he had them on for: its row says so and opens the switch (never a silent loss).
+  } : !threadsAsWhole && !inset && taskSlot === 'live' && !sessionTask?.org_role && sessionTask?.threads_on === true ? {
+    on: false, off: true as const, onOpen: () => navigate(THREADS_SWITCH_PATH), onTurnOff: () => {},
   } : undefined;
   // The + menu's Threads row: picking keeps its flyout open, so he sees the page change under it.
   // One pick at a time: a second while the first saves is dropped.
@@ -2018,10 +2024,11 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   useEffect(() => {
     if (threadsOnly && activeView === 'threads') { toggleView('threads'); return; }
     if (threadsKept) { threadsOpening.current = false; return; }
-    if (activeView !== 'threads' || !sessionTask || threadsOpening.current) return;
+    // Not before the page knows whether Threads are on at all: a first load reads them off until its config answers.
+    if (activeView !== 'threads' || !sessionTask || threadsOpening.current || !threadsKnown) return;
     log.info('session-panel', 'threads view closed: threads are off', { sessionId, taskId: sessionTask.id });
     toggleView('threads');
-  }, [activeView, threadsKept, threadsOnly, sessionTask, toggleView, sessionId]);
+  }, [activeView, threadsKept, threadsOnly, sessionTask, toggleView, sessionId, threadsKnown]);
   // A Board view open for a task that does not lead (one restored from an earlier visit)
   // closes back to the chat instead of leaving a pane behind a tab that is gone. One the
   // user opened while the task led is held above (boardHeld) until they leave it.

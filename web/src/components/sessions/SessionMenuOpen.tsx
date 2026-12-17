@@ -26,7 +26,7 @@ import { useSessionServers } from '@/hooks/useSessionServers';
 import { openable, serversSummary } from './session-server-label';
 import { PanelCountRow, SessionViewItems, ViewsBadge, type SessionViewItemsProps } from './SessionKebabSection';
 import type { SessionSplitView } from './sessionSplitView';
-import type { ThreadsMenu } from './session-threads-model';
+import { threadsRowLabel, type ThreadsMenu } from './session-threads-model';
 import { PaneAppIcon, useSessionPaneApps } from './SessionPluginAppPane';
 
 const OPEN_ICON = (
@@ -160,7 +160,7 @@ export function SessionMenuOpen(p: SessionMenuOpenProps) {
             onClick={() => { close(); p.threads!.only!.onShowChat(); }} testId="session-menu-show-chat" />
         )}
         {p.threads && !p.threads.only && (
-          <Row icon={THREADS_ICON} label={p.threads.on ? 'Threads' : 'Turn on Threads'} active={views.activeView === 'threads'}
+          <Row icon={THREADS_ICON} label={threadsRowLabel(p.threads)} active={views.activeView === 'threads'}
             onClick={() => { close(); p.threads!.onOpen(); }} testId="session-menu-threads" />
         )}
         {p.threads?.on && (

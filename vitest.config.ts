@@ -84,7 +84,10 @@ export default defineConfig({
     // the same long title from several sessions into one server). Off here. Its own tests
     // (related-open-rank, api-v1-task-create-related*) turn it on, including a normal
     // lead-and-workers flow that must never be refused (api-v1-task-create-related).
-    env: { WALNUT_RELATED_CHECK: '0' },
+    // Threads on (the experiment `threads`, off by default since 2026-12-16): the fixtures stand for a
+    // Walnut that keeps Threads, as every Walnut did when they were written. A test of the default
+    // clears it (tests/core/org/threads-off.test.ts); a config's own `threads` always wins.
+    env: { WALNUT_RELATED_CHECK: '0', WALNUT_EXPERIMENTS_ON: 'threads' },
     // runtime-dir-isolation MUST be first: it redirects WALNUT_DAEMON_DIR (and
     // hence LOG_DIR / streams / images) away from the production /tmp/open-walnut
     // before any test module imports constants.ts and freezes those paths.
