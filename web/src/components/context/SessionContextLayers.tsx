@@ -37,10 +37,17 @@ import '@/styles/agent-memory.css';
 import '@/styles/session-context-layers.css';
 
 let openSid: string | null = null;
+/**
+ * The button of the menu whose row opened it, taken as it opens (the menu is still drawn then): the
+ * focus goes back there wherever that menu sits, a host's header too (the Org page draws the
+ * session's kebab in its own header, 2026-12-17 walk on the user's data: the focus was lost).
+ */
+let openFrom: HTMLElement | null = null;
 const listeners = new Set<() => void>();
 const notify = () => { for (const l of listeners) l(); };
 
 export function openSessionContextLayers(sessionId: string): void {
+  openFrom = document.querySelector<HTMLElement>('[aria-haspopup="menu"][aria-expanded="true"]');
   openSid = sessionId;
   notify();
 }
@@ -231,9 +238,13 @@ function Foot({ data }: { data: SessionContextLayers }) {
   );
 }
 
-/** The menu's button that opened it: the session panel's on a desktop, the top bar's on a phone (its row went with its menu). */
+/**
+ * The menu's button that opened it (openFrom); else the session panel's on a desktop, the top bar's on
+ * a phone (its row went with its menu).
+ */
 const openerOf = (sessionId: string) => (): HTMLElement | null =>
-  document.querySelector<HTMLElement>(`.session-panel[data-session-id="${CSS.escape(sessionId)}"] .session-panel-header .task-kebab-btn`)
+  (openFrom?.isConnected ? openFrom : null)
+    ?? document.querySelector<HTMLElement>(`.session-panel[data-session-id="${CSS.escape(sessionId)}"] .session-panel-header .task-kebab-btn`)
     ?? document.querySelector<HTMLElement>('.phone-topbar .task-kebab-btn');
 
 function LayersDialog({ sessionId }: { sessionId: string }) {

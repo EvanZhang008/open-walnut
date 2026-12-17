@@ -35,6 +35,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
 import { closeSessionKebab, kebabRow, openSessionKebab } from './session-kebab-helpers'
 import { openAllSections, openSection, taskSection, type OrgSectionTab } from './org-view-helpers'
+import { pinPageFlags } from './page-flags'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -635,4 +636,23 @@ test('Quote on an ask in the side bar puts it into the chat beside it', async ({
   await expect(composer).toHaveValue(new RegExp(`^> Side lease ${STAMP}: `), { timeout: 30_000 })
   await expect(composer).toBeFocused()
   await expect(detail.getByTestId('org-rail')).toBeVisible()
+})
+
+test('What it reads from the node\'s kebab: Escape gives the focus back to that kebab, in the node\'s header', async ({ page }) => {
+  // The Org page draws the chat's kebab in its own header, outside the session panel: the dialog took the
+  // focus back to nowhere (2026-12-17, a walk on the user's data). It goes back to the menu that opened it.
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, { session_context_layers: true })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await loadHome(page)
+  await openNode(page, LED)
+  await expect(page.getByTestId('org-detail').locator(`[data-testid="org-chat"] .session-panel[data-session-id="${ids.leadSid}"]`)).toBeVisible({ timeout: 30_000 })
+  const menu = await openKebab(page)
+  await openKebabGroup(menu, 'session-kebab-session')
+  await menu.getByTestId('session-kebab-context-layers').click()
+  const dialog = page.getByTestId('session-context-layers')
+  await expect(dialog.getByTestId('scl-start')).toBeVisible({ timeout: 30_000 })
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-testid="org-detail-chat-tools"] .task-kebab-btn'))).toBe(true)
 })
