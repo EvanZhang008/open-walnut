@@ -22,7 +22,9 @@ import { EXPERIMENTAL_FEATURES } from '../../src/core/experimental.js'
 import path from 'node:path'
 import { quotedStrings } from '../helpers/source-literals.js'
 
-interface Case { label: string; text: string; shown: string; off: string }
+/** `offDrawn`: what the screen draws with the switch off where it is not `off` (stripTurnMarker also takes a kept
+ * block's made-up wrapper tag out, kept-wrapper-cases.json). */
+interface Case { label: string; text: string; streaming?: boolean; shown: string; off: string; offDrawn?: string }
 const cases = JSON.parse(fs.readFileSync('tests/fixtures/internal-lines/list-hidden-cases.json', 'utf8')) as Case[]
 /** The Stop hook sends the reply back for a list line the hide takes out (threadListSendBack `list`). */
 const sendsList = (text: string) => threadListSendBack(text) === 'list'
@@ -37,14 +39,22 @@ describe('threads_list_hidden: the shapes of an agent\'s own thread list', () =>
     it(`off, today's rule: ${c.label}`, () => {
       expect(stripInternalLines(c.text, false, { listHidden: false })).toBe(c.off)
       expect(stripInternalLines(c.text)).toBe(c.off)
+      if (!c.streaming) expect(stripTurnMarker(c.text)).toBe(c.offDrawn ?? c.off)
     })
   }
+
+  it('a case names what the screen draws off only where it differs from today\'s strip', () => {
+    expect(cases.some((c) => c.offDrawn !== undefined)).toBe(true)
+    for (const c of cases) if (c.offDrawn !== undefined) expect(c.offDrawn).not.toBe(c.off)
+  })
 
   it('the phone runs the same cases, on and off', () => {
     const swift = fs.readFileSync('ios-native/WalnutTests/ThreadListHiddenCasesTests.swift', 'utf8')
     expect(swift).toContain('tests/fixtures/internal-lines/list-hidden-cases.json')
     expect(swift).toMatch(/listHidden: true\), c\.shown/u)
     expect(swift).toMatch(/listHidden: false\), c\.off/u)
+    // Where the phone draws a reply, it draws what the server's stripTurnMarker does.
+    expect(swift).toMatch(/TimelineTurnMarker\.strip\(c\.text, listHidden: false\), drawnOff\(c\)/u)
   })
 
   it('the phone\'s state words are the server\'s, in order (THREAD_STATE, STATE_WORDS)', () => {

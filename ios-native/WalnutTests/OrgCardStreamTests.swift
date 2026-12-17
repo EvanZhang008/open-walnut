@@ -500,9 +500,13 @@ final class OrgCardStreamTests: XCTestCase {
         }
     }
 
-    /// The about tag's streaming strip finds the last line end literally (review M8).
+    /// The about tag's streaming strip finds the last line end literally (review M8): the line
+    /// after it is not a start of the tag, so nothing is held. Its first line closes with `>`, so it
+    /// is no head of a tag over lines either (a head with no `>` since is held, as on the server); run
+    /// together, the same text is a start of the tag and is held.
     func testTheAboutTagStripFindsALineEndBeforeACombiningMark() {
-        let text = "<walnut-about is the tag.\n\u{301}ok"
+        let text = "<walnut-about is the tag>.\n\u{301}ok"
         XCTAssertEqual(Array(MessageAboutTag.strip(text, streaming: true).utf16), Array(text.utf16))
+        XCTAssertEqual(MessageAboutTag.strip("<walnut-about is the tag>.\u{301}ok", streaming: true), "")
     }
 }

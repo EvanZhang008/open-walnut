@@ -14,7 +14,12 @@ final class ThreadListHiddenCasesTests: XCTestCase {
         let streaming: Bool?
         let shown: String
         let off: String
+        /// What the screen draws with the switch off where it is not `off`: the timeline strip takes a
+        /// kept block's made-up wrapper tag out too (KeptBlockWrapperCasesTests), as the server's does.
+        let offDrawn: String?
     }
+
+    private func drawnOff(_ c: Case) -> String { c.offDrawn ?? c.off }
 
     private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent()
@@ -45,8 +50,8 @@ final class ThreadListHiddenCasesTests: XCTestCase {
         for c in try cases() where c.streaming != true {
             same(TimelineTurnMarker.strip(c.text, listHidden: true), c.shown, "on: \(c.label)")
             same(SessionOwedRows.words(c.text, listHidden: true).text, c.shown, "owed words on: \(c.label)")
-            same(TimelineTurnMarker.strip(c.text, listHidden: false), c.off, "off: \(c.label)")
-            same(SessionOwedRows.words(c.text, listHidden: false).text, c.off, "owed words off: \(c.label)")
+            same(TimelineTurnMarker.strip(c.text, listHidden: false), drawnOff(c), "off: \(c.label)")
+            same(SessionOwedRows.words(c.text, listHidden: false).text, drawnOff(c), "owed words off: \(c.label)")
         }
     }
 
@@ -90,7 +95,7 @@ final class ThreadListHiddenCasesTests: XCTestCase {
     func testTheProvisionalReplyTakesTheSwitch() throws {
         for c in try cases() where c.streaming != true {
             same(SessionConversationStore.provisionalReply(c.text, truncated: false, listHidden: true).text, c.shown, c.label)
-            same(SessionConversationStore.provisionalReply(c.text, truncated: false, listHidden: false).text, c.off, c.label)
+            same(SessionConversationStore.provisionalReply(c.text, truncated: false, listHidden: false).text, drawnOff(c), c.label)
         }
     }
 

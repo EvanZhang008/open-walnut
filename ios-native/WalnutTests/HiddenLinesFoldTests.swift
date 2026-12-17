@@ -115,9 +115,13 @@ final class HiddenLinesFoldTests: XCTestCase {
         XCTAssertEqual(foldIDs(rows).count, 1)
     }
 
-    /// While the reply streams, its hidden lines fold under it too, as the saved reply will show them.
+    /// While the reply streams, its hidden lines fold under it too, as the saved reply will show them,
+    /// once each is whole: its open last line is held back until it ends (the server's `liveHiddenLines`).
     func testAStreamingReplyFoldsItsHiddenLines() {
-        let text = "Working on it.\n\nFOR_USER_STATE: working"
+        let text = "Working on it.\n\nFOR_USER_STATE: working\n"
+        let unended = builder.liveRows(liveText: String(text.dropLast()), storeTruncated: false, activity: nil, width: 390,
+                                       tailRevision: 0, cachedHead: nil, showHiddenLines: true, listHidden: false)
+        XCTAssertEqual(foldIDs(unended.rows), [], "a hidden line still being written folds nowhere")
         let off = builder.liveRows(liveText: text, storeTruncated: false, activity: nil, width: 390,
                                    tailRevision: 0, cachedHead: nil, listHidden: false)
         XCTAssertEqual(foldIDs(off.rows), [])
