@@ -121,6 +121,11 @@ task once asked (`askOwner`) on a thread no longer in needs. Now both ask
   words (`user_words` without `close_why`, which never reads them), in at most 300 bytes (his words
   quoted shorter when they take more). A decision refusal names what holds it (state needs, its
   decision letter, its Board choice).
+  On a thread that is closed already (a closed thread still reads its last state) the same call
+  changes nothing and is no refusal: the thread keeps the close it has (2026-12-17: such a call
+  was refused `not_reacted`, with a hint that offered the call again). The call a refusal offers is
+  never the call that was refused (`src/ops/thread-corrected-call.ts`, one table; guard
+  `tests/ops/corrected-call-guard.test.ts`).
 - The Known and plain closes refuse a question of his by the same rule (`threads-model.ts`
   `checkClose`, `refuseOwedKnownClose`). What the card draws (a box that still says it waits) is
   still `cardView`'s. Guards: `tests/core/org/thread-owed-guard.test.ts` (every such refusal goes

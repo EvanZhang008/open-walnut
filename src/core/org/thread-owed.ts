@@ -96,7 +96,7 @@ export function owedQuestions(t: OwedThread): OwedQuestion[] {
 /** A refusal the rule makes, as threads-model.ts throws it (a ThreadError). */
 export interface OwedRefusal { code: 'no_answer' | 'not_reacted'; status: 409; message: string }
 
-/** The words of the decision refusal the op's corrected call reads (ops/org-threads.ts withCorrectedCall). */
+/** The words of the decision refusal the op's corrected call reads (ops/thread-corrected-call.ts CORRECTIONS). */
 export const HIS_DECISION_WORDS = 'waits on his decision';
 
 /** Every refusal the rule makes is at most this many bytes: the node reads each one. */

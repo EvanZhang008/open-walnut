@@ -13,7 +13,9 @@
  *      refused naming the message and the call that answers it, which then lets the close through;
  *   5. his question with only holding words, the summary written after it (one message, and six),
  *      reads 0 unanswered and closes with nothing written but the close; a summary from before his
- *      question still leaves it owed and refused.
+ *      question still leaves it owed and refused;
+ *   6. a thread hanging under another one closes the same way, however it was hung there, its parent
+ *      untouched; his decision and his unanswered question are refused under a parent too.
  *
  * What's real: server, bus, task store, threads store, the thread routes. Mocked: constants, the
  * daemon (MockDaemon), the CLI.
@@ -36,6 +38,8 @@ import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { nodeClosesNow } from '../../src/core/org/thread-node-close.js'
 import { threadGroupOf } from '../../src/core/org/thread-groups.js'
+import { threadsLayersNow } from '../../src/core/org/thread-layers.js'
+import { BRANCH_VIAS } from '../../src/core/org/thread-layers-view.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { executeOp } from '../../src/ops/index.js'
 import { threadRow } from '../../src/ops/org-answer-shapes.js'
@@ -237,4 +241,61 @@ describe('a node closes its own finished thread', () => {
     expect(JSON.stringify(refused.json)).toContain('tm-0e2e0d000021')
     expect((await stored(before.id)).closed).toBeUndefined()
   }, 60_000)
+
+  it('on: a thread hanging under another closes as a plain one does, however it was hung there', async () => {
+    // 2026-12-17: a node reported its finished close refused (not_reacted) on a sub-thread while the
+    // same call closed its plain threads. Not reproduced on any switch set, so the rule is held here:
+    // every way a thread hangs under a parent (BRANCH_VIAS, read from the source) takes the finished
+    // close through the op, the parent stays as it was, and what protects him is still refused.
+    await nodeCloses(true)
+    expect((await api('PUT', '/api/config', { experimental: { threads_layers: true, threads_branch_keeps_parent: true } })).status).toBe(200)
+    await vi.waitFor(() => { expect(threadsLayersNow()).toBe(true) }, { timeout: 30_000, interval: 100 })
+    const node = `task:${vp.taskId}` as const
+    const T = Date.now() - 4 * 86_400_000
+    const iso = (sec: number) => new Date(T + sec * 1000).toISOString()
+    const op = (args: Record<string, unknown>) => executeOp('thread_update', args, { apiBase: `http://127.0.0.1:${port}`, origin: '__local__', callerMode: 'session', callerSid: vp.sid })
+    const WHY = 'The canes are tied in.'
+    const who: Record<string, string> = { said: node, split: node, moved: 'human', walnut: 'agent' }
+    expect(Object.keys(who).sort()).toEqual([...BRANCH_VIAS].sort())
+    let n = 0
+    /** A parent still at work and a thread under it, answered with nothing owed; `sub` changes the thread under it. */
+    const pair = async (branch: Record<string, unknown>, sub: Record<string, unknown> = {}) => {
+      n += 1
+      const parent = { id: `th-0e2e0f0f0a${n.toString(16).padStart(2, '0')}`, title: `Orchard rows ${n}`, state: 'working', createdAt: iso(0), updatedAt: iso(30), by: node,
+        messages: [{ id: `tm-0e2e0f0a00${n.toString(16).padStart(2, '0')}`, at: iso(0), text: `Plan the orchard rows of bed ${n}.`, via: 'chat', answer: { at: iso(30), text: 'Drawing the rows now.', interim: true } }] }
+      const under = { id: `th-0e2e0f0f0b${n.toString(16).padStart(2, '0')}`, title: `Trellis canes ${n}`, state: 'answered', createdAt: iso(100), updatedAt: iso(300), by: node,
+        reply: 'Two more canes hold the trellis; they are tied in.', replyAt: iso(300), reply_by: node,
+        messages: [{ id: `tm-0e2e0f0b00${n.toString(16).padStart(2, '0')}`, at: iso(100), text: `How many canes does trellis ${n} need?`, via: 'chat', answer: { at: iso(120), text: 'Two more canes.' } }],
+        branchOf: { id: parent.id, at: iso(310), ...branch }, ...sub }
+      await writeThreadsFor(vp.taskId, (cur) => ({ file: { ...cur, threads: [...cur.threads, ...([parent, under] as unknown as OrgThread[])] }, out: null }))
+      return { parent: parent.id, under: under.id }
+    }
+    for (const via of BRANCH_VIAS) {
+      const made = await pair({ via, by: who[via] })
+      const out = await op({ id: made.under, close: 'acked', close_why: WHY })
+      expect(out.ok, `hung by ${via}: ${JSON.stringify(out)}`).toBe(true)
+      expect((await stored(made.under)).closed, via).toMatchObject({ how: 'acked', by: node, why: WHY })
+      const parent = await stored(made.parent)
+      expect({ closed: parent.closed, state: parent.state }, via).toEqual({ closed: undefined, state: 'working' })
+    }
+    // Hung there through the op itself, on a thread filed and answered through the routes.
+    const root = await api<{ thread: OrgThread }>('POST', `/tasks/${vp.taskId}/threads`, { text: 'Plan the whole herb bed by the south wall.' })
+    const sub = await answeredThread('Which mint goes at the edge of the herb bed?', 'Spearmint, in a sunk pot so it cannot spread.')
+    const hung = await op({ id: sub.id, branch_of: root.json.thread.id })
+    expect(hung.ok, JSON.stringify(hung)).toBe(true)
+    expect((await stored(sub.id)).branchOf?.id).toBe(root.json.thread.id)
+    const closed = await op({ id: sub.id, close: 'acked', close_why: 'The mint is potted.' })
+    expect(closed.ok, JSON.stringify(closed)).toBe(true)
+    expect((await stored(sub.id)).closed).toMatchObject({ how: 'acked', why: 'The mint is potted.' })
+    // What protects him holds under a parent too: his decision, and his question with no answer.
+    const needs = await pair({ via: 'said', by: node }, { state: 'needs', options: [{ id: 'o1', label: 'Canes' }, { id: 'o2', label: 'Netting' }] })
+    const waits = await op({ id: needs.under, close: 'dropped', close_why: WHY })
+    expect(waits.ok).toBe(false)
+    expect(String((waits as { message?: string }).message)).toContain('waits on his decision')
+    const owed = await pair({ via: 'said', by: node }, { replyAt: iso(50), messages: [{ id: 'tm-0e2e0f0c0001', at: iso(100), text: 'How many canes does the last trellis need?', via: 'chat' }] })
+    const unanswered = await op({ id: owed.under, close: 'acked', close_why: WHY })
+    expect(unanswered.ok).toBe(false)
+    expect(String((unanswered as { message?: string }).message)).toContain('no answer yet')
+    for (const id of [needs.under, owed.under]) expect((await stored(id)).closed, id).toBeUndefined()
+  }, 90_000)
 })

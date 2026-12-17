@@ -14,14 +14,14 @@ import { CONTENT_MAX_CHARS } from './answer.js'
 import type { OpCall } from './core.js'
 import { WORD_TO_USER_RULE, THREADS_OPTIONS_RULE, THREADS_MOVE_RULE } from '../core/org/thread-rules.js'
 import { ASK_OPTIONS_MAX } from '../core/user-status.js'
-import { READ_REFUSAL, THREAD_STATES, THREAD_TITLE_MAX } from '../core/org/threads-model-facts.js'
-import { FINISHED_DOOR, HIS_DECISION_WORDS, OTHER_NODE_WORDS } from '../core/org/thread-node-close.js'
+import { THREAD_STATES, THREAD_TITLE_MAX } from '../core/org/threads-model-facts.js'
 import { ACK_PLACES, PLACE_WHY_MAX } from '../core/org/thread-view.js'
 import { ACK_REPLIES_MAX } from '../core/org/thread-requests.js'
 import { type StandingThread } from '../core/org/thread-reply-standing.js'
 import { owedQuestions, type OwedThread } from '../core/org/thread-owed.js'
 import { USER_KINDS, USER_KIND_WHY_MIN } from '../core/org/user-kind.js'
-import { OwnRefusalError, badInput, reworded } from './own-refusal.js'
+import { OwnRefusalError, badInput } from './own-refusal.js'
+import { callArgs, withCorrectedCall } from './thread-corrected-call.js'
 
 /**
  * What a thread op says about Threads. The rules for keeping them (what a card holds, when an
@@ -115,55 +115,7 @@ function threadWriteReceipt(result: unknown, extra: Record<string, unknown> = {}
   }
 }
 
-/** A long value of the caller's own is named, not repeated, in a corrected call. */
-function callArgs(args: Record<string, unknown>, add: Record<string, unknown> = {}): string {
-  const out: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries({ ...args, ...add })) {
-    if (v === undefined) continue
-    out[k] = typeof v === 'string' && v.length > 120 ? `<your ${k} as before>` : v
-  }
-  return JSON.stringify(out)
-}
-
-const KIND_FIX = { user_kind: `<one of ${USER_KINDS.join(', ')}>`, user_kind_why: '<one line: what in this question makes it that kind>' }
-const OPTIONS_FIX = { options: [{ label: '<your pick>', recommended: true }, { label: '<the other choice>' }] }
-
-/**
- * A refusal of a thread write says the call that goes through: the caller's own arguments with
- * what was missing, or the keys the op takes. Thrown as a new error of the same kind with the same
- * fields (status, code, whether its answer was lost), so the executor reads it as before; the
- * caller's error object is left as it was.
- */
-export function withCorrectedCall(op: string, args: Record<string, unknown>, keys: readonly string[], err: unknown): never {
-  if (!(err instanceof Error)) throw err
-  const code = (err as { code?: unknown }).code
-  const status = (err as { status?: unknown }).status
-  const msg = err.message
-  const given = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined))
-  let fix = ''
-  if (code === 'user_kind' && /with user_kind \(one of/.test(msg)) fix = `${op} ${callArgs(given, KIND_FIX)}`
-  else if (code === 'needs_options' || (code === 'user_kind' && /Pass options|as options/.test(msg))) fix = `${op} ${callArgs(given, OPTIONS_FIX)}`
-  else if (code === 'user_kind' && /has no summary/.test(msg)) fix = `${op} ${callArgs(given, { reply: '<first what he decides and what you recommend, then the key points>' })}`
-  // An answered card with nothing for him to read (core/org/thread-answered-readable.ts): its words go with it.
-  else if ((code === 'bad_input' && /^reply is required with state answered/.test(msg)) || code === 'nothing_to_read') fix = `${op} ${callArgs(given, { reply: '<what he reads on the card: the result, readable on its own>' })}`
-  // A claim his words were read against offers no retry with user_words: the refusal says what closes it.
-  // threads_node_closes_finished: a finished thread's close needs no reaction of his, only its reason (core/org/thread-node-close.ts).
-  else if (code === 'not_reacted' && given.close && msg.includes(FINISHED_DOOR)) fix = `${op} ${callArgs(given, { close_why: '<one line: what finished it, or what changed>' })} if it is over, or ${op} ${callArgs(given, { user_words: '<his words asking to close it>' })}`
-  // A finished close refused for another node's thread offers no retry (that node closes it); one refused while it waits
-  // on his decision offers his words without close_why, which would take the same refused path again.
-  else if (code === 'not_reacted' && given.close_why !== undefined && msg.includes(OTHER_NODE_WORDS)) fix = ''
-  else if (code === 'not_reacted' && given.close && given.close_why !== undefined && msg.includes(HIS_DECISION_WORDS)) fix = `${op} ${callArgs(Object.fromEntries(Object.entries(given).filter(([k]) => k !== 'close_why')), { user_words: '<his words asking to close it, quoted from his latest message>' })}`
-  else if (code === 'not_reacted' && given.close && !msg.includes(READ_REFUSAL)) fix = `${op} ${callArgs(given, { user_words: '<his words asking to close it, quoted from his latest message>' })}`
-  else if (code === 'same_ask') fix = `${op} ${callArgs(given, { same_ask_reason: '<one line: why this is a different decision>' })}, or leave the ask to that task and keep this thread working`
-  else if (code === 'last_message' && typeof given.merge_into === 'string') fix = `thread_update {"id":"${String(given.id)}","merge_into":"${given.merge_into}"} (its only message moves with the whole thread)`
-  else if (code === 'watched_by_user') fix = `${op} ${callArgs(Object.fromEntries(Object.entries(given).filter(([k]) => !['watch', 'watch_at', 'close'].includes(k))))}`
-  const words = fix ? `${msg} The call that goes through: ${fix}`
-    : status === 400 && !msg.includes(' takes: ') ? `${msg} ${op} takes: ${keys.join(', ')}.` : ''
-  if (!words) throw err
-  throw reworded(err, words)
-}
-
-/** The keys of a thread op, for a refusal that names them. */
+/** The keys of a thread op, for a refusal that names them (thread-corrected-call.ts withCorrectedCall). */
 const keysOf = (input: Record<string, unknown>): string[] => Object.keys(input)
 
 const LIST_STATES = [...THREAD_STATES, 'open', 'closed'] as const

@@ -2458,7 +2458,17 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // The node closes its own finished thread with its reason, no reaction of his (thread-node-close.ts):
   // none of the reaction checks below, only its own refusals (his decision, his question, another node).
   // `nodeCloses`: the switch as the store read it for this write (threads-store.ts patchThread, which skipped the seen check on it).
-  const finished = !!patch.close && patch.close_why !== undefined && by !== 'human' && (opts.nodeCloses ?? nodeClosesNow()) && !cur.closed;
+  const finishedDoor = !!patch.close && patch.close_why !== undefined && by !== 'human' && (opts.nodeCloses ?? nodeClosesNow());
+  const finished = finishedDoor && !cur.closed;
+  // The same door on a thread that is closed already (the node's own earlier close, Walnut's settle):
+  // nothing is left to close, so it is no refusal and no second close, and the thread keeps the close
+  // it has. A closed thread still reads its last state (answered), so a node may well ask again
+  // (2026-12-17: a node's finished close of a thread it had dropped an hour before went down the
+  // reaction path below, was refused not_reacted, and the hint offered the very call it had sent).
+  const closedAlready = finishedDoor && !!cur.closed;
+  if (closedAlready && Object.keys(patch).every((k) => k === 'close' || k === 'close_why' || (patch as Record<string, unknown>)[k] === undefined)) {
+    return { file, thread: cur };
+  }
   if (finished) {
     const why = closeWhyOf(patch.close_why);
     if (typeof why !== 'string') throw new ThreadError(why.code, why.status, why.message);
@@ -2466,7 +2476,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     if (refused) throw new ThreadError(refused.code, refused.status, refused.message);
     next.closed = { how: patch.close!, at, by, why };
     delete next.snoozed;
-  } else if (patch.close && (!(cur.closed && cur.closed.how === patch.close) || by === 'human' && cur.closed.reacted)) {
+  } else if (patch.close && !closedAlready && (!(cur.closed && cur.closed.how === patch.close) || by === 'human' && cur.closed.reacted)) {
     // A thread the node opened that he never answered may be dropped by it: he was never asked yet.
     const ownUnseen = patch.close === 'dropped' && !!cur.opener && !cur.messages.length && by === cur.opener.by;
     // A close of what he acknowledged with its result, by a line or the node's own thread_update: his

@@ -43,7 +43,7 @@ export interface NodeCloseRefusal { code: 'bad_input' | 'not_reacted' | 'no_answ
 /** The field a node adds to close a finished thread, named in every refusal that sends it there. */
 export const CLOSE_WHY_FIELD = 'close_why';
 
-/** Words of the refusals below that the op's corrected call reads (ops/org-threads.ts withCorrectedCall). */
+/** Words of the refusals below that the op's corrected call reads (ops/thread-corrected-call.ts CORRECTIONS). */
 export const OTHER_NODE_WORDS = 'only that node closes it as finished';
 export { HIS_DECISION_WORDS } from './thread-owed.js';
 
