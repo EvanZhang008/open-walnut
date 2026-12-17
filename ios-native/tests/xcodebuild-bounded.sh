@@ -1,30 +1,39 @@
 #!/bin/bash
 # xcodebuild-bounded.sh: the one way the repo's scripts run xcodebuild to build or test on a Mac
-# a person may be using. Same arguments as xcodebuild. For build, build-for-testing, analyze,
-# test and test-without-building it runs xcodebuild
-#   - at nice 10 and utility QoS, so the person's own apps go first;
-#   - with -jobs at most XCB_BOUNDED_JOBS (default 4): a caller's larger -jobs is lowered, a
-#     missing one added;
-#   - for a test action with -parallel-testing-enabled NO and
+# a person may be using. Same arguments as xcodebuild. Every invocation but a query (-version,
+# -list, -showsdks, -showBuildSettings, -showdestinations, -help ...) is bounded; the action is the
+# first action word that is not a flag's value (-derivedDataPath build names a folder), and with
+# none it is build, as for xcodebuild itself (clean included). Bounded means
+#   - nice 10 and utility QoS, so the person's own apps go first;
+#   - -jobs at most XCB_BOUNDED_JOBS (default 4): a caller's larger -jobs is lowered, a missing one
+#     added;
+#   - for test and test-without-building, -parallel-testing-enabled NO and
 #     -maximum-concurrent-test-simulator-destinations 1: parallel testing clones the simulator, so
 #     one run would boot several (a caller's YES is replaced).
 # XCB_BOUNDED_FULL=1 or GITHUB_ACTIONS=true (a CI runner nobody sits at) keeps the full speed: no
-# nice, no -jobs bound; the one-simulator flags still apply. Any other action (-version, -list, -showsdks) passes
-# unchanged. Why: on 2026-12-16/17 every simulator test run on a shared 14-core Mac took its
-# 1-minute load from about 16 to 70 to 280, its simulator's boot and its build at half the cores
-# the largest parts. Ratchet: tests/scripts/xcodebuild-bounded-ratchet.test.ts.
+# nice, no -jobs bound; the one-simulator flags still apply. Why: on 2026-12-16/17 every simulator
+# test run on a shared 14-core Mac took its 1-minute load from about 16 to 70 to 280, its
+# simulator's boot and its build at half the cores the largest parts.
+# Ratchet: tests/scripts/xcodebuild-bounded-ratchet.test.ts.
 # XCB_BOUNDED_REAL names the xcodebuild to run (tests); default `xcodebuild` on PATH.
 real=${XCB_BOUNDED_REAL:-xcodebuild}
 max=${XCB_BOUNDED_JOBS:-4}; [[ "$max" =~ ^[1-9][0-9]*$ ]] || max=4
 full=; { [ "${XCB_BOUNDED_FULL:-}" = 1 ] || [ "${GITHUB_ACTIONS:-}" = true ]; } && full=1
-act=; test_act=
+# Flags that take a value (the next word); every other -flag takes none.
+VALUE_FLAGS=" -project -workspace -scheme -target -configuration -arch -sdk -destination -destination-timeout -derivedDataPath -resultBundlePath -resultBundleVersion -resultStreamPath -xctestrun -testPlan -only-testing -skip-testing -only-test-configuration -skip-test-configuration -jobs -parallel-testing-enabled -parallel-testing-worker-count -maximum-parallel-testing-workers -maximum-concurrent-test-device-destinations -maximum-concurrent-test-simulator-destinations -toolchain -xcconfig -archivePath -exportPath -exportOptionsPlist -clonedSourcePackagesDirPath -packageCachePath -test-timeouts-enabled -default-test-execution-time-allowance -maximum-test-execution-time-allowance -test-iterations -collect-test-diagnostics -enableCodeCoverage -enableAddressSanitizer -enableThreadSanitizer -enableUndefinedBehaviorSanitizer -testLanguage -testRegion -scmProvider -authenticationKeyPath -authenticationKeyID -authenticationKeyIssuerID -localizationPath -exportLanguage -defaultPackageRegistryURL -packageDependencySchemePolicy -packageFingerprintPolicy -packageSigningEntityPolicy "
+QUERY_FLAGS=" -version -list -showsdks -showBuildSettings -showdestinations -showTestPlans -help -usage -license -checkFirstLaunchStatus -runFirstLaunch -downloadPlatform -downloadAllPlatforms -importPlatform -exportLocalizations -importLocalizations -resolvePackageDependencies -find-executable -find-library -showComponent "
+ACTIONS=" build build-for-testing analyze archive test test-without-building docbuild installsrc install clean "
+act=; prev=
 for a in "$@"; do
-  case $a in
-    build|build-for-testing|analyze|archive) act=$a ;;
-    test|test-without-building) act=$a; test_act=1 ;;
-  esac
+  if [ -n "$prev" ]; then prev=; continue; fi
+  [ -n "$a" ] || continue
+  case " $QUERY_FLAGS " in *" $a "*) exec "$real" "$@" ;; esac
+  case " $VALUE_FLAGS " in *" $a "*) prev=$a; continue ;; esac
+  case $a in -*|*=*) continue ;; esac
+  case " $ACTIONS " in *" $a "*) [ -n "$act" ] || act=$a ;; esac
 done
-[ -n "$act" ] || exec "$real" "$@"
+act=${act:-build}
+test_act=; case $act in test|test-without-building) test_act=1 ;; esac
 out=(); jobs=; par=; dest=; skip=
 for a in "$@"; do
   if [ -n "$skip" ]; then
@@ -33,6 +42,7 @@ for a in "$@"; do
             out+=(-jobs "$jobs") ;;
       par) out+=(-parallel-testing-enabled NO); par=1 ;;
       dest) out+=(-maximum-concurrent-test-simulator-destinations 1); dest=1 ;;
+      *) out+=("$a") ;;
     esac
     skip=; continue
   fi
@@ -40,7 +50,7 @@ for a in "$@"; do
     -jobs) skip=jobs ;;
     -parallel-testing-enabled) skip=par ;;
     -maximum-concurrent-test-simulator-destinations) skip=dest ;;
-    *) out+=("$a") ;;
+    *) out+=("$a"); [ -n "$a" ] && case " $VALUE_FLAGS " in *" $a "*) skip=value ;; esac ;;
   esac
 done
 [ -n "$jobs" ] || [ -n "$full" ] || out+=(-jobs "$max")
