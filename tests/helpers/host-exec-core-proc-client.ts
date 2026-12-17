@@ -2,8 +2,9 @@
  * The test's side of tests/helpers/host-exec-core-proc.ts: starts that process (a host-exec core as
  * a process manager runs it), asks it one op at a time, and kills it as a crash would.
  */
+import fs from 'node:fs'
 import readline from 'node:readline'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const PROC = fileURLToPath(new URL('./host-exec-core-proc.ts', import.meta.url))
@@ -63,4 +64,23 @@ export async function startCoreProc(o: { stateDir: string; taskDirRoot: string; 
     }),
     kill: async () => { p.kill('SIGKILL'); await exited },
   }
+}
+
+/** The detached wrappers a helper process started, as it wrote them down (HOST_EXEC_PROC_SPAWN_LOG): each one's pid and its run's exit file. */
+export function wrappersIn(spawnLog: string): Array<{ pid: number; exitFile: string }> {
+  try { return fs.readFileSync(spawnLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { pid: number; exitFile: string }) } catch { return [] }
+}
+
+/**
+ * Whether a wrapper still runs: a process has its pid and its command line names the run's exit
+ * file. Never the pid alone: a pid is used again, and a run's exit file is its own. One that ended
+ * and was not reaped yet has no command line, and does not run.
+ */
+export function wrapperRuns(w: { pid: number; exitFile: string }): boolean {
+  try {
+    const line = process.platform === 'linux'
+      ? fs.readFileSync(`/proc/${w.pid}/cmdline`, 'utf8')
+      : execFileSync('ps', ['-ww', '-o', 'command=', '-p', String(w.pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    return line.includes(w.exitFile)
+  } catch { return false }
 }

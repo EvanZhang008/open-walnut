@@ -34,6 +34,21 @@ const WRAPPER = [
   'printf \'%s\\n\' "$s" > "$x.t" && mv -f "$x.t" "$x"',
 ].join('\n')
 
+/**
+ * In front of the wrapper of a run that must not start before the process manager that started it
+ * has it on record (a plugin script, host-script-detached.ts `release`): the wrapper waits for one
+ * line, `go`, on its stdin. The process manager writes it once the run's pid is on disk. When it
+ * closes the pipe without the word (it could not record the run), or is killed, the wrapper reads
+ * the end of the pipe and ends there: no command, no exit file, nothing ran. Past the word its
+ * stdin is /dev/null, as a wrapper started with no stdin has it, so the login profile and the
+ * command see what they always did. POSIX sh only: /bin/sh is dash on some hosts, bash 3.2 on a Mac.
+ */
+const GATE = [
+  'IFS= read -r go || exit 0',
+  '[ "$go" = go ] || exit 0',
+  'exec </dev/null',
+].join('\n')
+
 /** The marker a wrapper's command line carries (ps shows it), after `-c <script>`. */
 export const WRAPPER_NAME = 'walnut-detached'
 
@@ -42,9 +57,13 @@ export function exitFileOf(logFile: string): string {
   return `${logFile.replace(/\.log$/, '')}.exit`
 }
 
-/** The wrapper's command line: `/bin/sh -c <script> walnut-detached <exit file> <cmd> <args...>`. */
-export function wrapperArgv(cmd: string, args: string[], exitFile: string): { cmd: string; args: string[] } {
-  return { cmd: '/bin/sh', args: ['-c', WRAPPER, WRAPPER_NAME, exitFile, cmd, ...args] }
+/**
+ * The wrapper's command line: `/bin/sh -c <script> walnut-detached <exit file> <cmd> <args...>`.
+ * `gate`: it starts the command only once it read `go` on its stdin (GATE), which is then a pipe
+ * its starter holds.
+ */
+export function wrapperArgv(cmd: string, args: string[], exitFile: string, opts: { gate?: boolean } = {}): { cmd: string; args: string[] } {
+  return { cmd: '/bin/sh', args: ['-c', opts.gate ? `${GATE}\n${WRAPPER}` : WRAPPER, WRAPPER_NAME, exitFile, cmd, ...args] }
 }
 
 /** The status the wrapper wrote; null while it is not there (or not whole yet). */

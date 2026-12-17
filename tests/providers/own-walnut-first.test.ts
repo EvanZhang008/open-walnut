@@ -311,8 +311,9 @@ const SHELL_SITES: ShellSite[] = [
   { file: 'src/providers/host-mcp-core.ts', has: "['-l', '-c', execLineWithPathFirst(", side: 'own', screen: 'open', doc: 'a tool of an MCP server' },
   { file: 'src/providers/trigger-check-core.ts', has: "('/bin/sh', ['-c', spec.run]", side: 'own', screen: 'judged', judge: { file: 'src/core/routines/routines-core.ts', has: 'assertCheckLeavesScreenAlone(check.run)' } },
   { file: 'src/providers/workspace-core.ts', has: "['-l', '-c', line.command]", side: 'own', screen: 'open', doc: "a project's setup script" },
-  // Wrappers around a line planned above: a detached host_exec run, a session's spawn barrier and umask.
-  { file: 'src/providers/detached-run.ts', has: "args: ['-c', WRAPPER, WRAPPER_NAME, exitFile, cmd, ...args]", side: 'own', screen: 'wrapper' },
+  // Wrappers around a line planned above: a detached host_exec run or plugin script (the second behind
+  // its gate, which reads one word and runs no command), a session's spawn barrier and umask.
+  { file: 'src/providers/detached-run.ts', has: "args: ['-c', opts.gate ? `${GATE}\\n${WRAPPER}` : WRAPPER, WRAPPER_NAME, exitFile, cmd, ...args]", side: 'own', screen: 'wrapper' },
   { file: 'src/providers/daemon-spawn-barrier.ts', has: "('/bin/sh', ['-c', SCRIPT, 'walnut-start', executable, ...args]", side: 'own', screen: 'wrapper' },
   { file: 'src/providers/spawn-pool-worker.ts', has: "['/bin/sh', ['-c', 'umask '", side: 'own', screen: 'wrapper' },
   { file: 'src/providers/pty-stream-core.ts', has: "spawn([user.shell, '-c', command]", side: 'person' },

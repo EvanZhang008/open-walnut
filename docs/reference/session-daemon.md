@@ -868,7 +868,15 @@ the safer side or says it does not know:
   lost link and gets that run's result (`host-script-detached.ts`, `src/core/hosts/host-script.ts`).
   A run's files are never there half written (`writeWhole` in `detached-registry.ts`: a temp file, then
   a rename; the run's folder itself appears whole), so a daemon killed inside a write leaves a run the
-  next one reads back.
+  next one reads back. A script starts only once it can be found again: its wrapper waits on a pipe
+  for one word, said once its pid is in `meta.json` (`release` in `host-script-detached.ts`, `GATE` in
+  `detached-run.ts`). A daemon killed before that leaves a wrapper that reads the end of the pipe and
+  ends, and a folder with no pid, which the next daemon removes and, asked for the same id, starts
+  anew; it removes it only when the daemon that made it is gone for certain (its pid and start time),
+  and waits otherwise. A daemon killed once the pid is on disk and before the word leaves a script
+  that never ran, answered as never started (255). A folder made by a version older than the gate
+  (no `gated` in its `meta.json`) may hold a running script with no pid: it is never removed, and is
+  read as before.
 - **ACP workers** (`acp-survive-v1`): stdin is a FIFO, stdout and stderr are files, request ids never
   repeat and the read offset is saved (`acp-survive.ts`). A lost command is asked again with the same
   command id, which the worker answers once; when no daemon answers in time the caller gets

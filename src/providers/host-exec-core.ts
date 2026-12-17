@@ -116,7 +116,7 @@ export interface HostExecDeps {
   spawn: (cmd: string, args: string[], opts: SpawnOptions) => ChildProcess
   /** @internal OFF_LOOP_START_MS; tests give a shorter one. */
   offLoopStartMs?: number
-  /** @internal END_LINE_WAIT_MS; tests give a shorter one. */
+  /** @internal END_LINE_WAIT_MS, and a detached script's RECORD_WAIT_MS (host-script-detached.ts); tests give a shorter one. */
   endLineWaitMs?: number
   /** A warning for the daemon's log (default: none). */
   warn?: (message: string, fields?: Record<string, unknown>) => void
@@ -226,7 +226,7 @@ export function createHostExec(deps: HostExecDeps) {
   const processStart = deps.processStart ?? ((pid: number) => psStart(pid, deps.childProcess))
   const pidAlive = deps.pidAlive ?? ((pid: number) => { if (pid <= 1) return false; try { process.kill(pid, 0); return true } catch (err) { return (err as NodeJS.ErrnoException).code === 'EPERM' } })
   // Plugin scripts (exec.script): no job, no log (host-exec-script.ts); a detached one keeps its files (host-script-detached.ts).
-  const detachedScripts = createDetachedScripts({ spawn: deps.spawn, killGroup: deps.killGroup, root: path.join(deps.stateDir, 'host-script'), registryDir, processStart, pidAlive, now })
+  const detachedScripts = createDetachedScripts({ spawn: deps.spawn, killGroup: deps.killGroup, root: path.join(deps.stateDir, 'host-script'), registryDir, processStart, pidAlive, now, ...(deps.endLineWaitMs !== undefined ? { recordWaitMs: deps.endLineWaitMs } : {}) })
   void detachedScripts.adoptAll().then(() => detachedScripts.prune()).catch(() => {})
   const scripts = createScriptRunner({ spawn: deps.spawn, killGroup: deps.killGroup, shell: deps.shell, bash: bashPath, home: deps.home, env: deps.env, mac, detached: detachedScripts, ...(deps.pathFirst ? { pathFirst: deps.pathFirst } : {}) })
   // One watcher for every job here: one `ps` and at most one log read per look, whatever the number of jobs.
