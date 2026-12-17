@@ -200,6 +200,29 @@ export function chatLayerMemoryReport(): void {
   });
   await page.waitForTimeout(1500);
   await report(page, 'with working task links', out);
+  // The dot is masked by an animated image (working-pulse.css): does it breathe in this engine?
+  // Shots of one dot in view over a breath and more; one picture alone means it stands still.
+  // Linux WebKit and Chromium are judged in working-dots-idle.spec.ts; this is macOS's reading.
+  try {
+    const box = await page.evaluate(() => {
+      for (const a of Array.from(document.querySelectorAll('a.task-link[data-user-state="working"]'))) {
+        const r = a.getClientRects()[0];
+        if (r && r.top > 0 && r.bottom < innerHeight && document.elementFromPoint(r.left + 3, r.top + r.height / 2) === a) {
+          return { x: Math.floor(r.left) - 2, y: Math.floor(r.top), width: 24, height: Math.ceil(r.height) };
+        }
+      }
+      return null;
+    });
+    const pictures = new Set<string>();
+    for (let i = 0; box && i < 40; i++) {
+      pictures.add((await page.screenshot({ clip: box })).toString('base64'));
+      await page.waitForTimeout(60);
+    }
+    out['working link dot pictures'] = box ? pictures.size : 'no dot in view';
+    console.log(`[chat-layers] a working link's dot drew ${box ? pictures.size : 'no'} different pictures in 40 shots (1: it stands still)`);
+  } catch (e) {
+    console.log(`[chat-layers] a working link's dot was not read: ${String(e).slice(0, 160)}`);
+  }
   const file = path.join('test-results', 'chat-layer-memory.json');
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, JSON.stringify(out, null, 2));

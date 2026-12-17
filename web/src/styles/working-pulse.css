@@ -4,13 +4,30 @@
    Opacity only, so it composites; still under reduced motion. Guard:
    tests/web/working-pulse-guard.test.ts.
 
-   A task link's dot is the exception: it sits in the text of a message, and an opacity animation
-   there is a layer of its own in macOS WebKit that the message's code blocks then overlap. Each
+   A task link's dot is the exception: it sits in the text of a message. An opacity animation
+   there is a layer of its own in macOS WebKit that the message's code blocks then overlap: each
    time a cited task started or stopped working, the blocks after it were made into layers and
    dropped again (2026-12-02, 12 MB a change in the layer report, tests/e2e/browser/
-   chat-layer-memory.ts), memory the Mac app holds on to. So the dot breathes its own color
-   instead: the same look (its color at 55%, as opacity 0.55 drew it), repainted in 16 steps,
-   never a layer. */
+   chat-layer-memory.ts), memory the Mac app holds on to. And an animation of its color is the
+   page's main thread at work on every frame, the dot seen or not: its style, then the paint of
+   the chat around it.
+   So the dot keeps its color and is masked by an image that breathes (an animated PNG: full, down
+   to 55% in 16 steps a second, and back, as the keyframes drew it). An image's frames are the
+   engine's own: Chromium plays them on its compositor, and neither engine makes a style pass
+   for them. Read 2026-12-17 on a page of 25,000 nodes at rest, Chromium's main thread, medians of
+   three rounds: 372 ms of CPU a second with 20 dots under the color animation and 259 with 60,
+   against 24 and 16 under the mask (17 with no dots); 37 and 23 style passes a second against
+   none; 479 and 775 paint events against none. WebKit dispatched 153 to 230 animationiteration
+   events a second for 24 such dots, and none now. One image has one clock, so every dot breathes
+   on the same beat; WebKit steps an image once a paint, so on a page that paints under 16 times a
+   second the breath runs slow there.
+   The image is the dot's mask box image (no slices: the whole image, stretched over the dot), not
+   a mask layer: both engines clip a mask layer to the dot's round edge, so the edge is cut twice
+   and its rim drawn up to 44 of 255 lighter. The box image is not clipped: at each step compared
+   (16 of the 17 in Chromium, all 17 in WebKit) the dot is within 2 of 255 of the dot the
+   keyframes drew.
+   Guards: tests/web/working-pulse-guard.test.ts, tests/e2e/browser/working-dots-idle.spec.ts;
+   macOS WebKit's layers and the dot's breath there: tests/e2e/browser/chat-layer-memory.ts. */
 .task-working-pulse,
 .task-phase-icon-btn.task-circle-running,
 .task-quick-phase-btn.task-circle-running,
@@ -25,12 +42,8 @@
   50% { opacity: 0.55; }
 }
 a.task-link[data-user-state='working']::before {
-  /* Stepped: 8 repaints a second of an 8 px dot (tests/web/infinite-animation-composited.test.ts). */
-  animation: task-link-working-pulse 2s steps(16) infinite;
-}
-@keyframes task-link-working-pulse {
-  0%, 100% { background-color: var(--success); }
-  50% { background-color: color-mix(in srgb, var(--success) 55%, transparent); }
+  /* Printed by scripts/task-link-breath-apng.mjs: 32 frames, 63 and 62 ms in turn (2 s), white with the breath's alpha. */
+  -webkit-mask-box-image: url("data:image/png;base64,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") 0 stretch;
 }
 @media (prefers-reduced-motion: reduce) {
   .task-working-pulse,
@@ -39,8 +52,10 @@ a.task-link[data-user-state='working']::before {
   .ask-walnut-drawer-dot.task-circle-running,
   .org-state-dot.org-state-working,
   [data-running] > * > .session-taskbar-dot,
-  .session-taskbar-card[data-running] .session-taskbar-dot,
-  a.task-link[data-user-state='working']::before {
+  .session-taskbar-card[data-running] .session-taskbar-dot {
     animation: none;
+  }
+  a.task-link[data-user-state='working']::before {
+    -webkit-mask-box-image: none;
   }
 }
