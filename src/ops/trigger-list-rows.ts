@@ -13,6 +13,7 @@ import { triggerRunState, type TriggerRunState } from '../core/cron/trigger-run-
 import {
   checkErrorText, isTimeLimitError, limitUse, limitUseLine, limitWarning, runLimitSeconds, timeLimitSeconds,
 } from '../core/cron/trigger-time-limit.js'
+import { ackStreak } from '../core/routines/trigger-ack-streak.js'
 
 export const DEFAULT_LIMIT = 25
 /** A full row is about 100 times a compact one, so its page is shorter. */
@@ -24,7 +25,7 @@ const ERROR_MAX = 160
 type AuditEntry = Record<string, unknown> & {
   atMs?: number; outcome?: string; reason?: string; items?: number; error?: string
   retryPending?: boolean; coalesced?: number; delivery?: { status?: string }; durationMs?: number; killedAtLimit?: boolean
-  limitSeconds?: number
+  limitSeconds?: number; answer?: string
 }
 
 export type ListedJob = {
@@ -184,6 +185,16 @@ function headOf(job: ListedJob, extra: Record<string, unknown>, description: str
   }
 }
 
+/**
+ * `ackStreak`: how many of its newest fires each ended on the agent-ack line alone (trigger-answers.ts),
+ * with what that says, from 2 on: a lead reads a noisy trigger here before its next fire says so.
+ */
+function ackFields(job: ListedJob): Record<string, unknown> {
+  const n = ackStreak(job.state?.fireLog)
+  if (n < 2) return {}
+  return { ackStreak: n, ackStreakNote: `its last ${n} fires each ended on the agent-ack line alone: its check fires on things that need nothing (walnut-trigger skill, "Fire only on a finding")` }
+}
+
 /** One short row: facts only, the last check and the last fire as one line each. */
 export function compactRow(job: ListedJob, extra: Record<string, unknown> = {}): Record<string, unknown> {
   const target = targetOf(job)
@@ -200,6 +211,7 @@ export function compactRow(job: ListedJob, extra: Record<string, unknown> = {}):
     ...(!job.check && iso(job.state?.lastRunAtMs) ? { lastRunAt: iso(job.state?.lastRunAtMs) } : {}),
     ...(next ? { nextCheckAt: next } : {}),
     ...timeFields(job),
+    ...ackFields(job),
   }
 }
 
@@ -214,6 +226,7 @@ export function fullRow(job: ListedJob, extra: Record<string, unknown> = {}): Re
     // What the session is told when it runs: the words trigger_update's prompt changes.
     ...(typeof job.executor?.config?.prompt === 'string' ? { prompt: job.executor.config.prompt } : {}),
     ...timeFields(job),
+    ...ackFields(job),
     fires: job.state?.fireCount ?? 0,
     ...(job.state?.lastCheck ? { lastCheck: job.state.lastCheck } : {}),
     ...(typeof job.state?.nextRunAtMs === 'number'

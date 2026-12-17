@@ -114,6 +114,11 @@ export type TriggerAuditEntry = {
   delivery?: TriggerAuditDelivery;
   /** Fires only: the message the session actually received, clamped. */
   injected?: { chars: number; preview: string };
+  /**
+   * Fires only: how the turn that took the fire, and nothing else, ended (routines/trigger-answers.ts):
+   * `ack` on the agent-ack line alone, `words` with anything more. Absent: unknown (no such turn seen).
+   */
+  answer?: 'ack' | 'words';
   /** What the daemon repaired in what the check printed (an over-long id, a dropped item). */
   warnings?: string[];
   /** A run someone asked for (Run now), not one the schedule made. */

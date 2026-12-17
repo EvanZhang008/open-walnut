@@ -844,6 +844,9 @@ function computeMessageParts() {
   const said = `Hello! I processed your message: ${rawEcho ? message : effectiveMessage}${flags}`;
   // A tag switch moves on to an older question (`[Qn]`, the fixtures' old protocol).
   resultText = strictAsk && !tagSwitch ? askAnswerOf(strictAsk, said) : `${tagPart}${said}`;
+  // `MOCK_ACK_ONLY` anywhere in the words (tests/e2e/trigger-ack-streak-e2e.test.ts): the turn ends on the
+  // agent-ack line alone, as a session does with a trigger fire that needs nothing.
+  if (message.includes('MOCK_ACK_ONLY')) resultText = '<walnut-turn status="agent-ack"/>';
   // `SUGGEST_CARD_FIXTURE <taskId>` (action-cards-and-time.spec.ts): a `<suggest>` card offering a
   // real registry op on that task, the way a quick question in the Ask Walnut slot answers with one.
   // Flush left: an indented body line would read as a markdown code block to the card parser.

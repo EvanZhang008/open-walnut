@@ -5511,6 +5511,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     sweep.unref?.()
     // A turn that took the user's words never ends on the agent-ack line alone (src/core/sessions/ack-on-person.ts).
     void import('../core/sessions/ack-on-person.js').then((m) => m.startAckOnPersonWatch()).catch(() => {})
+    // How each trigger fire's own turn ended, so a trigger answered with the ack line alone again and again says so (src/core/routines/trigger-answers.ts).
+    void import('../core/routines/trigger-answers.js').then((m) => m.startTriggerAnswerWatch()).catch(() => {})
   }
 
   // -- Lane orphan recovery (answers stranded by a mid-turn server death) --

@@ -126,6 +126,12 @@ export class CronService {
     return await ops.recordRunOutcome(this.state, id, entry, ref);
   }
 
+  /** How the turn that took one fire ended (routines/trigger-answers.ts): set on that fire's row. */
+  async recordFireAnswer(id: string, fire: { epoch?: string; seq: number }, answer: 'ack' | 'words'): Promise<boolean> {
+    const { recordFireAnswer } = await import('./trigger-fire-answer.js');
+    return await recordFireAnswer(this.state, id, fire, answer);
+  }
+
   /** Boot repair of `session` routine targets (routines/target-repair.ts). */
   async applyTargetRepairs(repairs: Array<{ id: string; from: string; retarget?: string; disable?: string }>): Promise<string[]> {
     return await ops.applyTargetRepairs(this.state, repairs);

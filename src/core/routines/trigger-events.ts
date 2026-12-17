@@ -44,6 +44,7 @@ import { WALNUT_HOME } from '../../constants.js';
 import type { CronJob } from '../cron/types.js';
 import type { DeliverAt, DeliverResult } from '../cron/trigger-apply.js';
 import { buildScheduledMessage, buildTriggerMessage } from './trigger-envelope.js';
+import { ackStreakNote, noteFireRow } from './trigger-answers.js';
 import { findTriggerDaemon } from './trigger-daemon.js';
 import { promptOf } from './trigger-push.js';
 import { HOST_TRIGGER_ID_RE } from './host-trigger-id.js';
@@ -99,6 +100,17 @@ export function fireBudgetNoticeBody(cap: number, everyMs?: number, id = '<id>')
     + 'Nothing is dropped: each fire carries everything new since the last one, it just arrives later. '
     + `If this source is this busy, raise the trigger's maxFiresPerDay${suggest}: PATCH /routines/${id} `
     + 'with its whole check (trigger_list shows it) and the new maxFiresPerDay, through the api op.';
+}
+
+/**
+ * A trigger whose last fires each ended on the agent-ack line alone says so on its next one
+ * (trigger-answers.ts): the line goes after the envelope, outside its data block.
+ */
+function withAckStreakNote(job: CronJob, text: string): string {
+  const note = ackStreakNote(job.state?.fireLog, job.id, job.state?.fireCount ?? 0);
+  if (!note) return text;
+  log.cron.info('trigger fire carries the ack streak note', { jobId: job.id });
+  return `${text}\n\n${note}`;
 }
 
 async function resolveService() {
@@ -214,6 +226,7 @@ async function recordHostDelivery(host: string, group: TriggerFiredEvent[]): Pro
       deliveredAtMs: h.atMs,
     };
   }, { fromHost: await clockOwnerAlias(host, head) });
+  if (!h.started && !head.clock && h.messageId) noteFireRow(h.messageId, head.id, head.epoch, seqs);
   log.cron.info('trigger fire recorded: delivered on host', {
     host, jobId: head.id, epoch: head.epoch, seqs, sessionId: h.sessionId, messageId: h.messageId,
     ...(h.started ? { started: true, taskId: h.taskId } : {}),
@@ -465,7 +478,7 @@ function fireDelivery(host: string, head: TriggerFiredEvent) {
     // its scheduled envelope, any other executor its instructions, as from the timer.
     const message = head.clock
       ? (job.executor.type === 'session' ? scheduledText(job, fresh, at.startedAtMs) : promptOf(job))
-      : buildTriggerMessage(job, fresh, promptOf(job), { deliveredAtMs: at.startedAtMs });
+      : withAckStreakNote(job, buildTriggerMessage(job, fresh, promptOf(job), { deliveredAtMs: at.startedAtMs }));
     // The host may have started this slot itself and lost only its mark (a daemon
     // death between the journal and the mark): its run is here, adopted from the
     // journal, under the slot's derived id (routine-run-ids.ts). Record it, never a second.
@@ -484,6 +497,8 @@ function fireDelivery(host: string, head: TriggerFiredEvent) {
     }
     const { runExecutor } = await import('./registry.js');
     const messageId = fireMessageId(job.id, head.epoch, fresh.map((e) => e.seq));
+    // Its turn's answer lands on this fire's History row (trigger-answers.ts).
+    if (!head.clock) noteFireRow(messageId, job.id, head.epoch, fresh.map((e) => e.seq));
     // The same fires get the same id on every try: delivered before a restart lost the mark, the session keeps one.
     // With the leader switch's automatic takeover on (at.onceById), every executor keeps that id once, ever, so a fire
     // delivered again (a restart, a takeover, one another machine began and left no result for: at.inDoubt) never runs
