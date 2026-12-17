@@ -11745,6 +11745,7 @@ export class ClaudeCodeSession {
         if (!walnut) return
         mcpServers = { ...(profile?.mcpServers ?? {}), walnut }
       }
+      mcpServers = await this.withListingKey(mcpServers)
       const value = JSON.stringify({ mcpServers })
       const at = args.indexOf('--mcp-config')
       if (at >= 0) args[at + 1] = value
@@ -11755,6 +11756,24 @@ export class ClaudeCodeSession {
         sessionId: this.claudeSessionId, taskId: this.taskId, error: err instanceof Error ? err.message : String(err),
       })
     }
+  }
+
+  /**
+   * The host MCP server learns the name of its session's tool list (tool-listing-key.ts) in this
+   * spawn's args only, never the record's profile: a new session then starts with the host's last
+   * whole list of that name while the leader cannot answer yet, and never another session's list.
+   * Unread, the server starts with none, as before.
+   */
+  private async withListingKey(
+    mcpServers: Record<string, import('../core/types.js').SessionMcpServer>,
+  ): Promise<Record<string, import('../core/types.js').SessionMcpServer>> {
+    const walnut = mcpServers.walnut
+    const sid = this.claudeSessionId
+    const { isHostWalnutMount } = await sessionPort().launch.loadWalnutMcpMount()
+    if (!walnut || !sid || !isHostWalnutMount(walnut)) return mcpServers
+    const { toolListingKeyForSession, WALNUT_MCP_LISTING_ENV } = await import('../core/sessions/tool-listing-key.js')
+    const key = await toolListingKeyForSession(sid)
+    return key ? { ...mcpServers, walnut: { ...walnut, env: { ...(walnut.env ?? {}), [WALNUT_MCP_LISTING_ENV]: key } } } : mcpServers
   }
 
   /** The live mount of one process: the attempt in flight (shared by every writer), and how many ran. */

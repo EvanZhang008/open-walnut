@@ -1403,6 +1403,9 @@ async function runMcpServer(argv: string[]): Promise<number> {
     // while the hub was away or loading its plugins answers with, instead of none. Only a session's:
     // an external caller's sid is shared, or a trigger check's token, which is never kept on disk.
     ...(endpoint.external ? {} : { listCache: fileToolListCache(path.join(path.dirname(socketPath), 'mcp-tool-lists'), sid) }),
+    // The name of the session's list its spawner gave (core/sessions/tool-listing-key.ts): a new session
+    // starts with the host's last whole list of that name while the leader cannot answer.
+    ...(!endpoint.external && process.env.WALNUT_MCP_LISTING ? { listingKey: process.env.WALNUT_MCP_LISTING } : {}),
     // The session's one no-answer spool, shared with its CLI and its next processes (lib/no-answer-report.ts).
     ...(endpoint.external ? {} : { noAnswerSpool: noAnswerSpoolFile(socketPath, sid) }),
     // A call carries WALNUT_TEST_RUN the way `walnut tools call` does, so a test run through

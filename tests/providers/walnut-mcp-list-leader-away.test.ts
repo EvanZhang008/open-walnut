@@ -1,8 +1,9 @@
 /**
  * The class: a session's Walnut tools survive the leader being briefly away or slow (a cold start, a
  * restart, a deploy). A session that starts then is never left with no Walnut tool for a minute:
- * a new one starts with the host's last whole list (another session's), and one with nothing on its
- * host at all asks again within seconds, not at the slow pace.
+ * a new one starts with the host's last whole list of its own name (another session's of the same
+ * role, router and plugins, tool-listing-key.ts), never a list of another name, and one with nothing
+ * on its host asks again within seconds, not at the slow pace.
  *
  * 2026-12-17 07:03Z, the Mac's cold start (load 339): two sessions started on a dev box asked for
  * their list; the leader judged one 89 KB answer too slow for the link to that host ("cannot go up
@@ -21,12 +22,17 @@ import {
   createWalnutMcpHandler, fileToolListCache, MCP_LIST_RETRY_FIRST_MS, MCP_LIST_RETRY_MS,
 } from '../../src/providers/walnut-mcp-stdio.js'
 import type { GatewayResponse } from '../../src/providers/gateway-core.js'
+import { toolListingKey } from '../../src/core/sessions/tool-listing-key.js'
 
 const formatError = (e: { code: string; message: string }) => [`walnut: ${e.code}: ${e.message}`]
 const tool = (name: string) => ({ name, inputSchema: { type: 'object' } })
 const names = (reply: unknown) => ((reply as { result: { tools: Array<{ name: string }> } }).result.tools).map((t) => t.name)
 /** The leader's word when its answer cannot reach the host before the caller stops waiting (daemon-frame-cap.ts tooSlowGatewayReply). */
 const tooSlow: GatewayResponse = { ok: false, error: { code: 'bad_request', message: 'The answer is 87 KB, and the upload link from the leader to newbox runs at 13.7 KB/s: it was not sent.' } } as GatewayResponse
+
+/** Two listing names as the hub writes them (tool-listing-key.ts). */
+const WORKER_LIST = toolListingKey(undefined, { role: 'worker' })
+const ORG_LIST = toolListingKey(undefined, { role: 'org' })
 
 const dirs: string[] = []
 afterEach(() => {
@@ -42,7 +48,7 @@ describe("a session's Walnut tools while the leader is briefly away or slow", ()
     const whole = [tool('task_get'), tool('task_send'), tool('host_exec')]
     const earlier = createWalnutMcpHandler({
       formatError, notify: () => {}, listCache: fileToolListCache(dir, 'sess-earlier'),
-      request: async () => ({ ok: true, result: { ops: whole } }) as GatewayResponse,
+      request: async () => ({ ok: true, result: { ops: whole, listingKey: WORKER_LIST } }) as GatewayResponse,
     })
     expect(names(await earlier({ jsonrpc: '2.0', id: 1, method: 'tools/list' }))).toEqual(['task_get', 'task_send', 'host_exec'])
 
@@ -52,12 +58,12 @@ describe("a session's Walnut tools while the leader is briefly away or slow", ()
     let asks = 0
     let release: (() => void) | undefined
     const handle = createWalnutMcpHandler({
-      formatError, listRetryMs: 20, notify: (m) => told.push(m), listCache: fileToolListCache(dir, 'sess-new'),
+      formatError, listRetryMs: 20, notify: (m) => told.push(m), listCache: fileToolListCache(dir, 'sess-new'), listingKey: WORKER_LIST,
       request: (_op, args) => {
         if (args.report) { reports.push(args.report); return Promise.resolve({ ok: true, result: { recorded: true } } as GatewayResponse) }
         asks += 1
         if (asks === 1) return Promise.resolve(tooSlow)
-        return new Promise((resolve) => { release = () => resolve({ ok: true, result: { ops: [...whole, tool('trigger_list')] } } as GatewayResponse) })
+        return new Promise((resolve) => { release = () => resolve({ ok: true, result: { ops: [...whole, tool('trigger_list')], listingKey: WORKER_LIST } } as GatewayResponse) })
       },
     })
     // Answered at once, with the host's whole list: the turn starts with its Walnut tools.
@@ -72,13 +78,42 @@ describe("a session's Walnut tools while the leader is briefly away or slow", ()
     expect(reports).toEqual([])
   })
 
+  it('never a list of another name, nor any host list for a session its spawner did not name', async () => {
+    const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-mcp-host-key-')), 'lists')
+    dirs.push(path.dirname(dir))
+    // An org session on this host was given its whole list, org tools included.
+    const orgList = [tool('task_get'), tool('org_get'), tool('brief_write')]
+    const org = createWalnutMcpHandler({
+      formatError, notify: () => {}, listCache: fileToolListCache(dir, 'sess-org'),
+      request: async () => ({ ok: true, result: { ops: orgList, listingKey: ORG_LIST } }) as GatewayResponse,
+    })
+    await org({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+    // A list the hub named nothing (an older hub) is kept for its session only.
+    const older = createWalnutMcpHandler({
+      formatError, notify: () => {}, listCache: fileToolListCache(dir, 'sess-older'),
+      request: async () => ({ ok: true, result: { ops: [tool('task_get')] } }) as GatewayResponse,
+    })
+    await older({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+    // A new worker, a new session with no name, and one with a malformed name: the leader cannot answer yet.
+    for (const listingKey of [WORKER_LIST, undefined, '../sess-org']) {
+      const handle = createWalnutMcpHandler({
+        formatError, listRetryMs: 60_000, notify: () => {}, listCache: fileToolListCache(dir, `sess-${String(listingKey)}`),
+        ...(listingKey ? { listingKey } : {}),
+        request: async (_op, args) => (args.report ? { ok: true, result: { recorded: true } } : tooSlow) as GatewayResponse,
+      })
+      expect(names(await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' })), String(listingKey)).toEqual([])
+    }
+    // The org session's own name still finds its list.
+    expect(fileToolListCache(dir, 'sess-other').readHost?.(ORG_LIST)?.map((t) => t.name)).toEqual(['task_get', 'org_get', 'brief_write'])
+  })
+
   it('with nothing on the host, a list the leader could not give is asked for again within seconds, then twice as long each time', async () => {
     vi.useFakeTimers()
     const told: string[] = []
     const askedAt: number[] = []
     const t0 = Date.now()
     const handle = createWalnutMcpHandler({
-      formatError, notify: (m) => told.push(m), listCache: { read: () => null, write: () => {}, readHost: () => null },
+      formatError, notify: (m) => told.push(m), listingKey: WORKER_LIST, listCache: { read: () => null, write: () => {}, readHost: () => null },
       request: async (_op, args) => {
         if (args.report) return { ok: true, result: { recorded: true } } as GatewayResponse
         askedAt.push(Date.now() - t0)

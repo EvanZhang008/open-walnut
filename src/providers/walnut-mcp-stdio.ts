@@ -137,6 +137,8 @@ export interface WalnutMcpDeps {
   log?: (line: string) => void
   /** The last whole list this session was given, kept across its processes (fileToolListCache). */
   listCache?: ToolListCache
+  /** The name of this session's list, from its spawner (tool-listing-key.ts, env WALNUT_MCP_LISTING); none: no host list is read. */
+  listingKey?: string
   /** Overrides mcpListAnswerMs() (tests). */
   listAnswerMs?: number
   /** The wall clock the suspend watch reads, and its pace (tests); default Date.now and MCP_SUSPEND_*. */
@@ -157,19 +159,24 @@ export type ShortWhy = 'away' | 'slow' | 'partial' | 'short'
 /** Where a session's last whole tool list is kept, so a process started while the hub is away still lists it. */
 export interface ToolListCache {
   read(): McpTool[] | null
-  write(tools: McpTool[]): void
+  /** `key`: the list's name the hub gave it (tool-listing-key.ts), kept as the host's last list of that name too. */
+  write(tools: McpTool[], key?: string): void
   /**
-   * The last whole list any session on this host was given (another session's, maybe of another
-   * role): what a session with none of its own starts with, the hub's own list following.
+   * The host's last whole list of this name, whichever session of the host was given it: what a new
+   * session of the same name starts with, the hub's own list following. Only of the same name, so
+   * never a list of another role, router or plugin (tool-listing-key.ts says what makes one).
    */
-  readHost?(): McpTool[] | null
+  readHost?(key: string): McpTool[] | null
 }
+
+/** A listing key as the hub writes it (tool-listing-key.ts): anything else names no file. */
+const LISTING_KEY = /^[0-9a-f]{16}$/
 
 /** How long a session's kept list is kept after its last write. */
 const LIST_CACHE_KEEP_MS = 14 * 24 * 3600_000
 
-/** The ref of the host's last whole list (fileToolListCache readHost): swept as every ref is. */
-const HOST_LIST_REF = 'host-latest.ref'
+/** The refs of the host's last whole list of each name (fileToolListCache readHost): swept as every ref is. */
+const HOST_LIST_REF_PREFIX = 'host-'
 
 /** Files of the cache older than this are an unfinished write (`.tmp`) or a list no ref names any more. */
 const LIST_CACHE_STALE_MS = 3600_000
@@ -184,8 +191,8 @@ const hash16 = (text: string): string => createHash('sha256').update(text).diges
 export function fileToolListCache(dir: string, sid: string): ToolListCache {
   // The id is hashed: a file name never carries a caller's id as it is.
   const ref = path.join(dir, `${hash16(`session\n${sid}`)}.ref`)
-  // The host's last whole list, whichever session wrote it (readHost).
-  const hostRef = path.join(dir, HOST_LIST_REF)
+  // The host's last whole list of one name, whichever session wrote it (readHost).
+  const hostRef = (key: string) => path.join(dir, `${HOST_LIST_REF_PREFIX}${key}.ref`)
   // Tool descriptions are what the model is told: only a directory of this user's own, closed to others.
   const ownDir = (): boolean => {
     const st = fs.lstatSync(dir)
@@ -205,8 +212,8 @@ export function fileToolListCache(dir: string, sid: string): ToolListCache {
   }
   return {
     read: () => readRef(ref),
-    readHost: () => readRef(hostRef),
-    write(tools) {
+    readHost: (key) => (LISTING_KEY.test(key) ? readRef(hostRef(key)) : null),
+    write(tools, key) {
       try {
         const body = JSON.stringify(tools)
         const hash = hash16(body)
@@ -221,7 +228,7 @@ export function fileToolListCache(dir: string, sid: string): ToolListCache {
         // A list already there is touched, so no sweep takes it as one no ref names.
         if (fs.existsSync(list)) { const now = new Date(); fs.utimesSync(list, now, now) } else put(list, body)
         put(ref, hash)
-        put(hostRef, hash)
+        if (key && LISTING_KEY.test(key)) put(hostRef(key), hash)
         sweepToolListCache(dir, Date.now())
       } catch { /* a list not kept costs only the next cold start */ }
     },
@@ -325,7 +332,7 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
   /** Asks again so far after a short list: each waits twice the last (MCP_LIST_RETRY_FIRST_MS). */
   let retries = 0
   let spillSeq = 0
-  const fetchList = async (): Promise<{ tools: McpTool[]; full: boolean; partial: boolean; offline: boolean } | { error: string; away: boolean }> => {
+  const fetchList = async (): Promise<{ tools: McpTool[]; full: boolean; partial: boolean; offline: boolean; key?: string } | { error: string; away: boolean }> => {
     let resp: GatewayResponse
     try {
       // `listing: 'role'`: this server's instructions say how to reach a tool it does not list, so
@@ -345,7 +352,8 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     }
     // `partial`: read while the hub's plugins load (capability-router.ts), so their tools are missing.
     const partial = resp.result.partial === true
-    return { tools: rows.map(mcpToolOf), full: rows.length > 0 && rows.every((r) => r.inputSchema) && !partial, partial, offline: resp.result.offline === true }
+    const key = typeof resp.result.listingKey === 'string' ? resp.result.listingKey : undefined
+    return { tools: rows.map(mcpToolOf), full: rows.length > 0 && rows.every((r) => r.inputSchema) && !partial, partial, offline: resp.result.offline === true, ...(key ? { key } : {}) }
   }
   // The client was given fewer tools than its whole list (none, or a list without the plugins'
   // tools, and nothing kept to fill it): the session runs without them until the list changes.
@@ -377,10 +385,11 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     void deps.request('tools.list', { report: { short_list: { given: s.given, full, ms: Date.now() - s.at, why: s.why } } }, MCP_SHORT_REPORT_MS).catch(() => {})
   }
   /** A whole list arrived: it is the list from now on, and kept for this session's next process. */
-  const gotFull = (tools: McpTool[]) => {
+  const gotFull = (tools: McpTool[], key?: string) => {
     fullList = tools
-    // Whatever whole list this host's hub gave (a follower's may be smaller than the leader's) is kept.
-    deps.listCache?.write(tools)
+    // Whatever whole list this host's hub gave (a follower's may be smaller than the leader's) is kept,
+    // and as the host's last list of its name when the hub named it.
+    deps.listCache?.write(tools, key)
     tellShort(tools.length)
   }
   /**
@@ -406,7 +415,7 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
   const settle = (got: Awaited<ReturnType<typeof fetchList>>) => {
     if (fullList) return
     if (!('tools' in got) || !got.full) return scheduleRetry('tools' in got && got.partial)
-    gotFull(got.tools)
+    gotFull(got.tools, got.key)
     if (given === null || JSON.stringify(got.tools) !== JSON.stringify(given)) deps.notify?.('notifications/tools/list_changed')
   }
 
@@ -445,10 +454,12 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
    * notify), it waits for the hub.
    */
   const firstList = async (id: JsonRpcRequest['id']): Promise<JsonRpcReply> => {
-    // A new session has none of its own: the host's last whole list answers, as a kept one does
+    // A new session has none of its own: the host's last whole list of its own name (its spawner
+    // named it, listingKey) answers, as a kept one does; a session not named gets none
     // (2026-12-17 07:03Z: two new sessions on a dev box got none while the leader's answer could not
     // go up in time after its cold start, though other sessions there held the whole list).
-    const kept = deps.notify ? deps.listCache?.read() ?? deps.listCache?.readHost?.() : null
+    const named = deps.listingKey
+    const kept = deps.notify ? deps.listCache?.read() ?? (named ? deps.listCache?.readHost?.(named) : null) : null
     if (kept?.length) {
       void fetchList().then(settle).catch(() => scheduleRetry())
       return answerList(id, kept)
@@ -460,7 +471,7 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
       new Promise<null>((resolve) => { const t = setTimeout(() => resolve(null), listAnswerMs); t.unref?.() }),
     ])
     if (got && 'tools' in got && got.full) {
-      gotFull(got.tools)
+      gotFull(got.tools, got.key)
       return answerList(id, got.tools)
     }
     if (got) scheduleRetry('tools' in got && got.partial)

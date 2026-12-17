@@ -85,6 +85,16 @@ async function spawnMcpConfig(
   return { config: at >= 0 ? JSON.parse(args[at + 1]!) : null, session }
 }
 
+/**
+ * The host mount as spawned: hostWalnutMcpServer, and the name of the session's tool list in its env
+ * (core/sessions/tool-listing-key.ts), so a new session starts with the host's list of that name.
+ */
+function expectHostMount(walnut: unknown): void {
+  const { env, ...server } = walnut as { env?: Record<string, string> }
+  expect(server).toEqual(hostWalnutMcpServer())
+  expect(env).toEqual({ WALNUT_MCP_LISTING: expect.stringMatching(/^[0-9a-f]{16}$/) })
+}
+
 beforeAll(async () => { daemon = await createMockDaemon() })
 afterAll(async () => { await daemon.stop() })
 
@@ -110,7 +120,7 @@ afterEach(async () => {
 describe('a session created without the Walnut mount gets it at its next spawn', () => {
   it('a fresh spawn with no profile gets the host mount, and the record keeps no profile', async () => {
     const { config, session } = await spawnMcpConfig('t-fresh')
-    expect(config?.mcpServers.walnut).toEqual(hostWalnutMcpServer())
+    expectHostMount(config?.mcpServers.walnut)
     expect(session.requestedMcpServers).toContain('walnut')
     const { getSessionByClaudeId } = await import('../../src/core/session-tracker.js')
     const record = await getSessionByClaudeId(session.sessionId!)
@@ -120,13 +130,13 @@ describe('a session created without the Walnut mount gets it at its next spawn',
 
   it('a cold resume of a session with no profile (Main, a VP, an old lead) gets it', async () => {
     const { config, session } = await spawnMcpConfig('t-resume', { resume: '11111111-2222-4333-8444-555555555555' })
-    expect(config?.mcpServers.walnut).toEqual(hostWalnutMcpServer())
+    expectHostMount(config?.mcpServers.walnut)
     await session.gracefulStop(true).catch(() => {})
   })
 
   it('a fork gets it too', async () => {
     const { config, session } = await spawnMcpConfig('t-fork', { resume: '11111111-2222-4333-8444-666666666666', fork: true })
-    expect(config?.mcpServers.walnut).toEqual(hostWalnutMcpServer())
+    expectHostMount(config?.mcpServers.walnut)
     await session.gracefulStop(true).catch(() => {})
   })
 
@@ -185,6 +195,7 @@ describe('a RUNNING process without the mount gets it before its next turn, with
     try {
       const profile: SessionProfile = { mcpServers: { walnut: hostWalnutMcpServer() } }
       const { config, session } = await spawnMcpConfig('t-live-blocked', { profile, message: 'snapshot-clean-turn:one' })
+      // The profile's own mount goes as it is: no list name, so its server reads no host list.
       expect(config?.mcpServers.walnut).toEqual(hostWalnutMcpServer())
       await waitUntil(() => results >= 1, 15000, 'first result')
       const { getSessionByClaudeId } = await import('../../src/core/session-tracker.js')
