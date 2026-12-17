@@ -33,6 +33,7 @@ import { promisify } from 'node:util';
 import { accountInfo, knownAccount } from '../lib/account.js';
 import { log } from '../logging/index.js';
 import { clause } from '../utils/format.js';
+import { readBattery as readSharedBattery } from './battery.js';
 
 const execFileAsync = promisify(execFileCb);
 
@@ -270,11 +271,9 @@ export function decideKeepAwake(i: KeepAwakeInputs): { awake: boolean; reason: K
 // ── Poll internals ───────────────────────────────────────────────────────────
 
 async function readBattery(): Promise<BatteryStatus | null> {
-  const res = await execImpl('/usr/bin/pmset', ['-g', 'batt']);
-  if (!res.ok) return null;
-  const m = res.stdout.match(/(\d{1,3})%/);
-  if (!m) return null; // no battery lines — desktop Mac
-  return { pct: Number(m[1]), onAc: res.stdout.includes("'AC Power'") };
+  // The parse is battery.ts's, shared with the low battery letter; null on a desktop Mac.
+  const b = await readSharedBattery(execImpl);
+  return b ? { pct: b.pct, onAc: b.onAc } : null;
 }
 
 async function applyDisableSleep(desired: boolean, notify?: KeepAwakeNotify): Promise<boolean> {

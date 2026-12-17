@@ -213,3 +213,52 @@ describe('letter push', () => {
     expect(out.sent).toBeGreaterThan(0)
   })
 })
+
+describe('the one push that goes through quiet: the Mac about to stop on battery (THROUGH_QUIET)', () => {
+  it('a battery notification goes out while quiet holds every other push, time-sensitive, and nothing is kept for after quiet', async () => {
+    const { pushBatteryNotice } = await import('../../src/core/battery-alert.js')
+    await setQuiet({ source: 'plugin:walnut-rhythm', allowPermissions: true })
+    expect(await pushLetter({ letterId: 'l-action_required', subject: 'Subject', type: 'action_required', textPreview: 'preview', kind: 'new' })).toMatchObject({ reason: 'quiet mode is on' })
+    const out = await pushBatteryNotice({ title: 'Mac battery at 14%: plug it in', body: 'b', opKey: 'mac-battery-low:x', level: 'low', letterId: 'lt-1' })
+    expect(out.sent).toBeGreaterThan(0)
+    expect(sendApns).toHaveBeenCalledTimes(1)
+    const [, payload, opts] = sendApns.mock.calls[0] as unknown as [unknown, Record<string, unknown>, Record<string, unknown>]
+    expect(JSON.stringify(payload)).toContain('Mac battery at 14%')
+    expect((payload.aps as Record<string, unknown>)['interruption-level']).toBe('time-sensitive')
+    expect(payload.letterId).toBe('lt-1')
+    expect(opts).toMatchObject({ priority: 10, collapseId: 'mac-battery:mac-battery-low:x' })
+    // Only the held letter waits for after quiet, never the battery notification.
+    expect(heldPushes().items.map((i) => i.key)).toEqual(['letter:l-action_required'])
+  })
+
+  it('follows the phone\'s own settings: an app on screen now gets none; a server that may not send keeps nothing for later', async () => {
+    const { pushBatteryNotice } = await import('../../src/core/battery-alert.js')
+    await setQuiet({ source: 'user' })
+    getConfig.mockResolvedValue({
+      push_tokens: [{ token: 'c'.repeat(64), platform: 'ios', kind: 'apns', key_name: 'iPhone', registered_at: new Date().toISOString(), mode: 'when-inactive', active_at: Date.now() }],
+    })
+    expect(await pushBatteryNotice({ title: 't', body: 'b', opKey: 'k', level: 'low' })).toMatchObject({ sent: 0, settled: expect.stringMatching(/no device takes it/) })
+    expect(sendApns).not.toHaveBeenCalled()
+
+    getConfig.mockResolvedValue({ push_tokens: [{ token: 'd'.repeat(64), platform: 'ios', kind: 'apns', key_name: 'iPhone', registered_at: new Date().toISOString(), mode: 'always' }] })
+    const doors = await import('../../src/core/leader/switch/doors.js')
+    doors.setOutwardDoorChecker(() => { throw Object.assign(new Error('not the leader'), { name: 'PermitNotHeld' }) }, () => false)
+    try {
+      const out = await pushBatteryNotice({ title: 't', body: 'b', opKey: 'k', level: 'low' })
+      // Tried again at the next check, never released hours later after the doors open.
+      expect(out).toMatchObject({ sent: 0, failed: expect.stringMatching(/not the leader now/) })
+      expect(heldPushes().count).toBe(0)
+      expect(sendApns).not.toHaveBeenCalled()
+    } finally {
+      doors.setOutwardDoorChecker(null)
+    }
+  })
+
+  it('the same gate without `through` holds it, and an unknown `through` name lets nothing through', async () => {
+    const { holdPushForQuiet } = await import('../../src/core/push/quiet-hold.js')
+    await setQuiet({ source: 'user' })
+    expect(await holdPushForQuiet('t', { key: 'k1', title: 't' }, {}, { through: 'mac-battery' })).toBeNull()
+    expect(await holdPushForQuiet('t', { key: 'k2', title: 't' })).toBe('quiet mode is on')
+    expect(await holdPushForQuiet('t', { key: 'k3', title: 't' }, {}, { through: 'anything' as never })).toBe('quiet mode is on')
+  })
+})

@@ -576,7 +576,7 @@ export interface SendLetterOptions {
   opKey?: string;
   /** Sent while the user is away from the sender's chat (away-thread.ts). */
   awayThread?: AwayThreadMark;
-  /** No phone push for it (away-thread.ts: the absence already buzzed, still unread). */
+  /** No phone push for it (away-thread.ts: the absence already buzzed, still unread; battery-alert.ts: it notifies itself). */
   quiet?: boolean;
   /**
    * A session's send (letter-ops.ts): the sender's letter with the same subject inside the window

@@ -47,6 +47,7 @@ const PLAIN_READS: Record<string, number> = {
   'core/focus-spaces/store.ts': 1,
   'core/hosts/host-auth-alert.ts': 1,
   'core/hosts/local-network-alert.ts': 1,
+  'core/battery-alert.ts': 1,
   'core/hosts/ssh-cert-expiry-alert.ts': 1,
   'core/human-inbox/complete-archive.ts': 1,
   'core/human-inbox/item-ledger.ts': 1,

@@ -1,6 +1,6 @@
 /**
  * The rule for the letters a host alert archives itself (ssh-cert-expiry, host-sign-in,
- * local-network-blocked): still needed while an alert's episode holds the letter, settled once none
+ * local-network-blocked, mac-battery-low): still needed while an alert's episode holds the letter, settled once none
  * does. The alert archives its letter when its episode ends; this rule is what keeps that promise
  * when something opened the letter again afterwards, or the archive itself failed.
  *
@@ -16,7 +16,7 @@ import type { LetterRecord } from '../types.js';
 import type { StillNeededRule } from './kind.js';
 import type { ByLang } from './languages.js';
 
-export type LetterAlert = 'cert' | 'hostAuth' | 'localNetwork';
+export type LetterAlert = 'cert' | 'hostAuth' | 'localNetwork' | 'battery';
 
 interface HoldsLetters { holdsLetter: (ref: { id: string; op?: string }) => Promise<boolean> }
 
@@ -33,6 +33,7 @@ async function runningAlert(name: LetterAlert): Promise<HoldsLetters | null> {
     case 'cert': return (await import('../../hosts/ssh-cert-expiry-alert.js')).runningCertExpiryAlert();
     case 'hostAuth': return (await import('../../hosts/host-auth-alert.js')).runningHostAuthAlert();
     case 'localNetwork': return (await import('../../hosts/local-network-alert.js')).runningLocalNetworkAlert();
+    case 'battery': return (await import('../../battery-alert.js')).runningBatteryAlert();
   }
 }
 

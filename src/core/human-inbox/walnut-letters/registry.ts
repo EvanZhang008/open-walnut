@@ -22,6 +22,7 @@ import { OFFLINE_CONFLICT } from './offline-conflict.js';
 import { LOCAL_NETWORK_BLOCKED } from './local-network-blocked.js';
 import { SSH_CERT_EXPIRY } from './ssh-cert-expiry.js';
 import { LEADER_TAKEOVER } from './leader-takeover.js';
+import { MAC_BATTERY_LOW } from './mac-battery-low.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const WALNUT_LETTER_KINDS: readonly WalnutLetterKind<any>[] = [
@@ -37,6 +38,7 @@ export const WALNUT_LETTER_KINDS: readonly WalnutLetterKind<any>[] = [
   LOCAL_NETWORK_BLOCKED,
   SSH_CERT_EXPIRY,
   LEADER_TAKEOVER,
+  MAC_BATTERY_LOW,
 ];
 
 /** Send sites whose words are not Walnut's own, each with why (repo-relative path -> reason). */

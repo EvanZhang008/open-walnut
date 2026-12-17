@@ -1,0 +1,61 @@
+/**
+ * This Mac's battery, read from `pmset -g batt`: the one reader Keep-Awake (keep-awake.ts) and the
+ * low battery letter (battery-alert.ts) share.
+ *
+ * What pmset prints, one battery line after the power source:
+ *
+ *   Now drawing from 'Battery Power'
+ *    -InternalBattery-0 (id=1234567)	14%; discharging; 0:31 remaining present: true
+ *
+ *   Now drawing from 'AC Power'
+ *    -InternalBattery-0 (id=1234567)	100%; charged; 0:00 remaining present: true
+ *
+ * The state word is discharging, charging, charged, finishing charge or "AC attached; not
+ * charging"; the estimate is `H:MM remaining` or `(no estimate)` while macOS still measures. A
+ * desktop Mac prints the source line and no battery line.
+ */
+import { execFile as execFileCb } from '../lib/spawn-off-thread.js'
+import { promisify } from 'node:util'
+
+const execFileAsync = promisify(execFileCb)
+
+export interface BatteryReading {
+  /** Charge, 0 to 100. */
+  pct: number
+  /** Drawing from AC power (charging or not). */
+  onAc: boolean
+  /** macOS's estimate of the minutes left on battery; null when it has none (or on AC). */
+  remainingMin: number | null
+}
+
+/** One `pmset -g batt` output read; null when it names no battery (a desktop Mac) or is not pmset's. */
+export function parsePmsetBatt(stdout: string): BatteryReading | null {
+  const line = stdout.split('\n').find((l) => /\d{1,3}%;/.test(l))
+  if (!line) return null
+  const pct = Number(line.match(/(\d{1,3})%;/)![1])
+  if (!Number.isFinite(pct) || pct < 0 || pct > 100) return null
+  // The source line is the authority; a battery line saying "AC attached" counts as AC too.
+  const onAc = /'AC Power'/.test(stdout) || /AC attached/i.test(line)
+  const est = line.match(/(\d{1,2}):(\d{2}) remaining/)
+  const minutes = est ? Number(est[1]) * 60 + Number(est[2]) : null
+  // "0:00 remaining" is what pmset prints on AC and, for a moment after unplugging, before it has an
+  // estimate: never a real "nothing left" reading (the Mac sleeps at about 1% with minutes on it).
+  return { pct, onAc, remainingMin: !onAc && minutes ? minutes : null }
+}
+
+export type PmsetExec = (cmd: string, args: string[]) => Promise<{ ok: boolean; stdout: string }>
+
+const defaultExec: PmsetExec = async (cmd, args) => {
+  try {
+    const { stdout } = await execFileAsync(cmd, args, { timeout: 15_000 })
+    return { ok: true, stdout: String(stdout) }
+  } catch {
+    return { ok: false, stdout: '' }
+  }
+}
+
+/** Read the battery now; null on a Mac with none, off macOS, or when pmset fails. */
+export async function readBattery(exec: PmsetExec = defaultExec): Promise<BatteryReading | null> {
+  const res = await exec('/usr/bin/pmset', ['-g', 'batt'])
+  return res.ok ? parsePmsetBatt(res.stdout) : null
+}

@@ -298,11 +298,7 @@ export async function startLocalNetworkAlert(opts: {
   if (platform !== 'darwin') return () => {}
   let isolated = opts.isolated
   if (isolated === undefined) {
-    const [{ semanticLaneDecision }, { IS_EPHEMERAL }] = await Promise.all([
-      import('../search/semantic-default.js'), import('../../constants.js'),
-    ])
-    // The semantic lane's "is this a real install" test, without its own opt-in flag (net-mac.ts does the same).
-    isolated = !semanticLaneDecision({ env: { ...process.env, WALNUT_SEARCH_V2_SEMANTIC: undefined }, isEphemeral: IS_EPHEMERAL, walnutHome: WALNUT_HOME }).on
+    isolated = !(await (await import('../search/semantic-default.js')).isRealInstall())
   }
   const off = localNetworkAlertOff({ platform, enabled: opts.enabled !== false, env: process.env, isolated })
   if (off) {

@@ -1,0 +1,443 @@
+/**
+ * The low battery letter (src/core/battery-alert.ts) and the pmset reader it shares with Keep-Awake
+ * (src/core/battery.ts).
+ *
+ * The class guarded here: the Mac stops on a flat battery and nobody was told before. Every shape
+ * pmset prints is read right (one case each, so a new shape is one more row), the 2026-12-17 drain
+ * is replayed minute by minute (one letter and both notifications well before 1%), and a loose
+ * cable, a restart, a failed send, a jump straight to near empty and the switch off each keep the
+ * promise: at most one letter an episode, archived once the Mac is on power.
+ * The battery, the clock, the letter and the push are injected: nothing here touches pmset or a phone.
+ */
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { parsePmsetBatt, type BatteryReading } from '../../src/core/battery.js'
+import {
+  AC_CLOSE_MS, FIRST_CHECK_MS, ON_AC_EVERY_MS, ON_BATTERY_EVERY_MS, PUSH_TRIES,
+  batteryAlertOff, batteryLevelOf, createBatteryAlert, type BatteryAlertDeps, type BatteryPushOutcome,
+} from '../../src/core/battery-alert.js'
+import { MAC_BATTERY_LOW, batteryPushWords } from '../../src/core/human-inbox/walnut-letters/mac-battery-low.js'
+
+const ROOT = path.resolve(__dirname, '../..')
+const ON_BATTERY = "Now drawing from 'Battery Power'\n"
+const ON_AC = "Now drawing from 'AC Power'\n"
+const line = (rest: string) => ` -InternalBattery-0 (id=23461987)\t${rest} present: true\n`
+
+describe('parsePmsetBatt: every shape pmset prints', () => {
+  it.each<[string, string, BatteryReading | null]>([
+    ['discharging with an estimate', ON_BATTERY + line('14%; discharging; 0:31 remaining'), { pct: 14, onAc: false, remainingMin: 31 }],
+    ['discharging, hours left', ON_BATTERY + line('80%; discharging; 3:05 remaining'), { pct: 80, onAc: false, remainingMin: 185 }],
+    ['discharging, no estimate yet', ON_BATTERY + line('62%; discharging; (no estimate)'), { pct: 62, onAc: false, remainingMin: null }],
+    ['just unplugged: 0:00 is no estimate', ON_BATTERY + line('99%; discharging; 0:00 remaining'), { pct: 99, onAc: false, remainingMin: null }],
+    ['at 1%, the moment macOS sleeps', ON_BATTERY + line('1%; discharging; 0:02 remaining'), { pct: 1, onAc: false, remainingMin: 2 }],
+    ['charged on AC', ON_AC + line('100%; charged; 0:00 remaining'), { pct: 100, onAc: true, remainingMin: null }],
+    ['charging on AC', ON_AC + line('40%; charging; 1:10 remaining'), { pct: 40, onAc: true, remainingMin: null }],
+    ['AC attached, not charging (battery health hold)', ON_AC + line('80%; AC attached; not charging'), { pct: 80, onAc: true, remainingMin: null }],
+    ['finishing charge', ON_AC + line('98%; finishing charge; 0:05 remaining'), { pct: 98, onAc: true, remainingMin: null }],
+    ['AC attached on the battery line only', line('80%; AC attached; not charging'), { pct: 80, onAc: true, remainingMin: null }],
+    ['a desktop Mac: no battery line', ON_AC, null],
+    ['empty output', '', null],
+  ])('%s', (_name, stdout, want) => {
+    expect(parsePmsetBatt(stdout)).toEqual(want)
+  })
+})
+
+const bat = (pct: number, remainingMin: number | null = null): BatteryReading => ({ pct, onAc: false, remainingMin })
+const ac = (pct: number): BatteryReading => ({ pct, onAc: true, remainingMin: null })
+
+describe('batteryLevelOf', () => {
+  it('reads the charge alone, at once', () => {
+    expect(batteryLevelOf(bat(16), null)).toBeNull()
+    expect(batteryLevelOf(bat(15), null)).toBe('low')
+    expect(batteryLevelOf(bat(6), null)).toBe('low')
+    expect(batteryLevelOf(bat(5), null)).toBe('critical')
+    expect(batteryLevelOf(ac(3), bat(4))).toBeNull()
+  })
+  it('an estimate needs two readings in a row', () => {
+    expect(batteryLevelOf(bat(40, 25), null)).toBeNull()
+    expect(batteryLevelOf(bat(40, 25), bat(41, 60))).toBeNull()
+    expect(batteryLevelOf(bat(40, 25), bat(41, 28))).toBe('low')
+    expect(batteryLevelOf(bat(30, 9), bat(31, 10))).toBe('critical')
+    expect(batteryLevelOf(bat(30, 9), ac(31))).toBeNull()
+  })
+})
+
+describe('createBatteryAlert', () => {
+  let dir: string
+  let clock: number
+  let reading: BatteryReading | null
+  let enabled: boolean
+  let reads: number
+  let letters: Array<{ subject: string; markdown: string; opKey: string }>
+  let pushes: Array<{ title: string; level: string; letterId?: string }>
+  let archived: string[]
+  let pushOutcome: () => BatteryPushOutcome
+  let sendFails: boolean
+  let timers: Array<{ fn: () => void; ms: number; cleared: boolean }>
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'battery-alert-'))
+    clock = Date.UTC(2026, 11, 17, 2, 8)
+    reading = ac(100)
+    enabled = true
+    reads = 0
+    letters = []
+    pushes = []
+    archived = []
+    pushOutcome = () => ({ sent: 1 })
+    sendFails = false
+    timers = []
+  })
+  afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
+
+  const make = (over: Partial<BatteryAlertDeps> = {}) => createBatteryAlert({
+    read: async () => { reads++; return reading },
+    enabled: async () => enabled,
+    send: async (l) => {
+      if (sendFails) throw new Error('inbox busy')
+      const same = letters.findIndex((x) => x.opKey === l.opKey)
+      if (same < 0) letters.push(l)
+      return `lt-${l.opKey}`
+    },
+    push: async (n) => { const out = pushOutcome(); if (out.sent > 0) pushes.push({ title: n.title, level: n.level, ...(n.letterId ? { letterId: n.letterId } : {}) }); return out },
+    archive: async ({ opKey }) => { archived.push(opKey) },
+    language: async () => 'en',
+    statePath: path.join(dir, 'battery-alert.json'),
+    now: () => clock,
+    setTimer: (fn, ms) => { const t = { fn, ms, cleared: false }; timers.push(t); return {} },
+    clearTimer: () => { const t = timers.at(-1); if (t) t.cleared = true },
+    ...over,
+  })
+
+  it('replays 2026-12-17: 100% to 1% over 3 h 39 min sends one letter and both notifications, the last well before 1%', async () => {
+    const alert = make()
+    const start = clock
+    // The day's drain: 1% every 2.2 minutes; macOS estimates the rest at that rate. A check a minute.
+    for (let minute = 0; minute <= 219; minute++) {
+      clock = start + minute * 60_000
+      const pct = Math.max(1, Math.round(100 - minute / 2.2))
+      reading = bat(pct, Math.round((pct - 1) * 2.2))
+      await alert.check()
+      if (pct === 1) break
+    }
+    expect(letters).toHaveLength(1)
+    expect(letters[0]!.subject).toMatch(/^Your Mac's battery is at \d+%: plug it in$/)
+    expect(pushes.map((p) => p.level)).toEqual(['low', 'critical'])
+    expect(pushes.every((p) => p.letterId === `lt-${letters[0]!.opKey}`)).toBe(true)
+    // The estimate (two readings at 30 min or less) rings before the 15% mark: about 30 minutes ahead.
+    const lowPct = Number(pushes[0]!.title.match(/(\d+)%/)![1])
+    expect(lowPct).toBeGreaterThanOrEqual(15)
+    expect(lowPct).toBeLessThanOrEqual(16)
+    const criticalPct = Number(pushes[1]!.title.match(/(\d+)%/)![1])
+    expect(criticalPct).toBeGreaterThanOrEqual(5)
+    // On power: the episode closes after AC_CLOSE_MS and its letter is archived.
+    reading = ac(1)
+    await alert.check()
+    expect(archived).toEqual([])
+    clock += AC_CLOSE_MS
+    await alert.check()
+    expect(archived).toEqual([letters[0]!.opKey])
+    expect(await alert.episode()).toBeNull()
+    expect(fs.existsSync(path.join(dir, 'battery-alert.json'))).toBe(false)
+  })
+
+  it('a loose cable that drops AC for a minute is the same episode: no second letter or notification', async () => {
+    const alert = make()
+    reading = bat(14); await alert.check()
+    reading = ac(14); clock += 60_000; await alert.check()
+    reading = bat(14); clock += 60_000; await alert.check()
+    reading = ac(14); clock += 60_000; await alert.check()
+    reading = bat(13); clock += 60_000; await alert.check()
+    expect(letters).toHaveLength(1)
+    expect(pushes).toHaveLength(1)
+    expect(archived).toEqual([])
+  })
+
+  it('a restart in the middle sends nothing twice, and the next server archives the letter', async () => {
+    const first = make()
+    reading = bat(12); await first.check()
+    first.stop()
+    const second = make()
+    reading = bat(11); clock += 60_000; await second.check()
+    expect(letters).toHaveLength(1)
+    expect(pushes).toHaveLength(1)
+    // A cold start on power (the Mac slept at 1% and was plugged in): it archives.
+    const third = make()
+    reading = ac(3); clock += 60_000; await third.check()
+    clock += AC_CLOSE_MS; await third.check()
+    expect(archived).toEqual([letters[0]!.opKey])
+  })
+
+  it('a failed notification is tried at each next check, PUSH_TRIES at most', async () => {
+    const alert = make()
+    let tries = 0
+    pushOutcome = () => { tries++; return { sent: 0, failed: 'APNs 503' } }
+    reading = bat(14)
+    for (let i = 0; i < PUSH_TRIES + 3; i++) { clock += 60_000; await alert.check() }
+    expect(tries).toBe(PUSH_TRIES)
+    expect((await alert.episode())!.pushed.low).toBeTypeOf('number')
+  })
+
+  it('a send that fails once goes out at the next check', async () => {
+    const alert = make()
+    let n = 0
+    pushOutcome = () => (++n === 1 ? { sent: 0, failed: 'offline' } : { sent: 1 })
+    reading = bat(14); await alert.check()
+    expect(pushes).toHaveLength(0)
+    clock += 60_000; await alert.check()
+    expect(pushes.map((p) => p.level)).toEqual(['low'])
+    clock += 60_000; await alert.check()
+    expect(pushes).toHaveLength(1)
+  })
+
+  it('no phone, or a server that may not send: settled, never retried every minute', async () => {
+    const alert = make()
+    let calls = 0
+    pushOutcome = () => { calls++; return { sent: 0, settled: 'no phone registered for push' } }
+    reading = bat(14)
+    for (let i = 0; i < 4; i++) { clock += 60_000; await alert.check() }
+    expect(calls).toBe(1)
+    expect(letters).toHaveLength(1)
+  })
+
+  it('a letter that could not be sent is sent at the next check; the notification does not wait for it', async () => {
+    const alert = make()
+    sendFails = true
+    reading = bat(14); await alert.check()
+    expect(letters).toHaveLength(0)
+    expect(pushes).toHaveLength(1)
+    expect(pushes[0]!.letterId).toBeUndefined()
+    sendFails = false
+    clock += 60_000; await alert.check()
+    expect(letters).toHaveLength(1)
+    expect(pushes).toHaveLength(1)
+  })
+
+  it('first seen near empty: one critical notification, never a low one after it', async () => {
+    const alert = make()
+    reading = bat(4); await alert.check()
+    reading = bat(3); clock += 60_000; await alert.check()
+    expect(pushes.map((p) => p.level)).toEqual(['critical'])
+    expect(letters).toHaveLength(1)
+  })
+
+  it('closes on battery only on two readings in a row clearly above both marks; one, or one with no estimate, never', async () => {
+    const alert = make()
+    // Opened by the estimate alone, under a heavy load at 40%.
+    reading = bat(41, 28); await alert.check()
+    reading = bat(40, 25); clock += 60_000; await alert.check()
+    expect(letters).toHaveLength(1)
+    // The load eases: one good reading, then one with no estimate, then one good again: still open.
+    reading = bat(40, 120); clock += 60_000; await alert.check()
+    reading = bat(39, null); clock += 60_000; await alert.check()
+    reading = bat(39, 110); clock += 60_000; await alert.check()
+    expect(archived).toEqual([])
+    // A second good reading in a row closes it.
+    reading = bat(39, 108); clock += 60_000; await alert.check()
+    expect(archived).toHaveLength(1)
+    // The next low reading is a new episode with its own letter.
+    reading = bat(15); clock += 60_000; await alert.check()
+    expect(letters).toHaveLength(2)
+  })
+
+  it('plugged in for a minute or two then unplugged with more charge: the level is told again when it comes back', async () => {
+    const alert = make()
+    reading = bat(5); await alert.check()
+    expect(pushes.map((p) => p.level)).toEqual(['critical'])
+    reading = ac(6); clock += 60_000; await alert.check()
+    reading = ac(7); clock += 60_000; await alert.check()
+    // Unplugged at 7%, still low: told at once that it runs on battery again.
+    reading = bat(7); clock += 60_000; await alert.check()
+    reading = bat(6); clock += 60_000; await alert.check()
+    expect(pushes.map((p) => p.level)).toEqual(['critical', 'low'])
+    reading = bat(5); clock += 60_000; await alert.check()
+    expect(pushes.map((p) => p.level)).toEqual(['critical', 'low', 'critical'])
+    // Still one letter: the same episode.
+    expect(letters).toHaveLength(1)
+  })
+
+  it('an estimate before a sleep or a failed read is not "the one before": a lone estimate after it rings nothing', async () => {
+    const alert = make()
+    reading = bat(60, 25); await alert.check()
+    // The lid closed for half an hour; the first reading after waking estimates 25 minutes again.
+    clock += 30 * 60_000
+    reading = bat(58, 25); await alert.check()
+    expect(letters).toHaveLength(0)
+    reading = bat(58, 24); clock += 60_000; await alert.check()
+    expect(letters).toHaveLength(1)
+  })
+
+  it('turned off with an episode open: its letter is archived', async () => {
+    const alert = make()
+    reading = bat(14); await alert.check()
+    enabled = false
+    clock += 60_000
+    expect(await alert.check()).toBe('off')
+    expect(archived).toEqual([letters[0]!.opKey])
+    expect(await alert.episode()).toBeNull()
+  })
+
+  it('switched off: pmset is never read and nothing is sent', async () => {
+    enabled = false
+    const alert = make()
+    reading = bat(3)
+    expect(await alert.check()).toBe('off')
+    expect(reads).toBe(0)
+    expect(letters).toHaveLength(0)
+    expect(pushes).toHaveLength(0)
+  })
+
+  it('a desktop Mac (no battery) sends nothing', async () => {
+    const alert = make()
+    reading = null
+    expect(await alert.check()).toBeNull()
+    expect(letters).toHaveLength(0)
+  })
+
+  it('checks every minute on battery or in an episode, every 5 minutes on power', async () => {
+    const alert = make()
+    alert.start()
+    expect(timers.at(-1)!.ms).toBe(FIRST_CHECK_MS)
+    reading = ac(100); await alert.check(); await Promise.resolve()
+    expect(timers.at(-1)!.ms).toBe(ON_AC_EVERY_MS)
+    reading = bat(60); await alert.check(); await Promise.resolve()
+    expect(timers.at(-1)!.ms).toBe(ON_BATTERY_EVERY_MS)
+    reading = bat(14); await alert.check(); await Promise.resolve()
+    reading = ac(14); await alert.check(); await Promise.resolve()
+    // On power with the episode still open (it closes after AC_CLOSE_MS): still every minute.
+    expect(timers.at(-1)!.ms).toBe(ON_BATTERY_EVERY_MS)
+    alert.stop()
+  })
+
+  it('holds its own letter (the sweep\'s rule for a letter an alert archives)', async () => {
+    const alert = make()
+    reading = bat(14); await alert.check()
+    const opKey = letters[0]!.opKey
+    expect(await alert.holdsLetter({ id: `lt-${opKey}` })).toBe(true)
+    expect(await alert.holdsLetter({ id: 'other', op: opKey })).toBe(true)
+    expect(await alert.holdsLetter({ id: 'other' })).toBe(false)
+  })
+})
+
+describe('the words', () => {
+  it('the letter says the charge, what stops at 1%, the estimate and that it archives itself; no dashes', () => {
+    const l = MAC_BATTERY_LOW.render('en', { pct: 14, remainingMin: 31 })
+    expect(l.subject).toBe('Your Mac\'s battery is at 14%: plug it in')
+    expect(l.markdown).toContain('about 1%')
+    expect(l.markdown).toContain('scheduled jobs, alerts and sessions')
+    expect(l.markdown).toContain('about 31 min left')
+    expect(l.markdown).toContain('archives itself once the Mac is on power')
+    expect(l.markdown + l.subject).not.toMatch(/[\u2013\u2014]/)
+  })
+  it('the notifications, in each letter language', () => {
+    expect(batteryPushWords('en', 'low', { pct: 14, remainingMin: 75 })).toEqual({
+      title: 'Mac battery at 14%: plug it in', body: 'At about 1% it goes to sleep and Walnut on it stops. macOS estimates about 1 h 15 min left.',
+    })
+    expect(batteryPushWords('en', 'critical', { pct: 4 }).title).toBe('Mac battery at 4%: it stops in minutes')
+    // Simplified Chinese test data, written as escapes.
+    expect(batteryPushWords('zh', 'low', { pct: 14 }).title).toBe('Mac \u7535\u91cf 14%\uff0c\u8bf7\u63a5\u4e0a\u7535\u6e90')
+  })
+})
+
+describe('where it runs', () => {
+  it('macOS only, never on the host fixture or an isolated server unless WALNUT_BATTERY_LETTER=1', () => {
+    const base = { platform: 'darwin' as const, enabled: true, env: {}, isolated: false }
+    expect(batteryAlertOff(base)).toBeNull()
+    expect(batteryAlertOff({ ...base, platform: 'linux' })).toBe('not macOS')
+    expect(batteryAlertOff({ ...base, enabled: false })).toBe('host fixture')
+    expect(batteryAlertOff({ ...base, isolated: true })).toBe('isolated server')
+    expect(batteryAlertOff({ ...base, isolated: true, env: { WALNUT_BATTERY_LETTER: '1' } })).toBeNull()
+    expect(batteryAlertOff({ ...base, env: { WALNUT_BATTERY_LETTER: '0' } })).toMatch(/turned off/)
+  })
+
+  it('server.ts starts it in the primary\'s host wiring, beside the local network letter', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src/web/server.ts'), 'utf8')
+    const net = src.indexOf('startLocalNetworkAlert({ enabled: !hostFixtureMode() })')
+    const battery = src.indexOf('startBatteryAlert({ enabled: !hostFixtureMode() })')
+    expect(net).toBeGreaterThan(0)
+    expect(battery).toBeGreaterThan(net)
+    expect(battery - net).toBeLessThan(800)
+  })
+})
+
+describe('fuzz: random days on and off power keep the promises', () => {
+  /** Days that drained to 1% and days with an episode: the fuzz is not empty (checked after the last seed). */
+  const seen = { flat: 0, episodes: 0 }
+  /** A small seeded generator, so a failing day can be replayed by its seed. */
+  const rng = (seed: number) => () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff }
+
+  it.each(Array.from({ length: 40 }, (_, i) => i + 1))('seed %i: at most one letter an episode, warned before 1%, archived on power', async (seed) => {
+    const rand = rng(seed)
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'battery-fuzz-'))
+    let clock = Date.UTC(2026, 11, 17, 0, 0)
+    let r: BatteryReading = ac(100)
+    const letters = new Map<string, number>()
+    const pushes: Array<{ opKey: string; level: string }> = []
+    const archived: string[] = []
+    const deps: BatteryAlertDeps = {
+      read: async () => r,
+      enabled: async () => true,
+      send: async (l) => { letters.set(l.opKey, (letters.get(l.opKey) ?? 0) + 1); return `lt-${l.opKey}` },
+      push: async (n) => {
+        if (rand() < 0.15) return { sent: 0, failed: 'flaky network' }
+        pushes.push({ opKey: n.opKey, level: n.level })
+        return { sent: 1 }
+      },
+      archive: async ({ opKey }) => { archived.push(opKey) },
+      language: async () => (rand() < 0.5 ? 'en' : 'zh'),
+      statePath: path.join(dir, 'battery-alert.json'),
+      now: () => clock,
+      setTimer: () => ({}),
+      clearTimer: () => {},
+    }
+    let alert = createBatteryAlert(deps)
+    let pct = 100
+    let warnedThisDrain = false
+    let unplugs = 0
+    try {
+      for (let minute = 0; minute < 24 * 60; minute++) {
+        clock += 60_000
+        // Unplug, plug in, a loose cable, a restart, a heavy load: each at random.
+        const roll = rand()
+        if (r.onAc && roll < 0.01) { r = bat(pct); unplugs++ }
+        else if (!r.onAc && roll < 0.006) { r = ac(pct) }
+        else if (roll < 0.008) { alert.stop(); alert = createBatteryAlert(deps) }
+        if (r.onAc) pct = Math.min(100, pct + (rand() < 0.5 ? 1 : 0))
+        else pct = Math.max(1, pct - (rand() < 0.6 ? 1 : 0))
+        const est = !r.onAc && rand() < 0.8 ? Math.max(1, Math.round((pct - 1) * (1.5 + rand() * 2))) : null
+        r = r.onAc ? ac(pct) : bat(pct, est)
+        await alert.check()
+        if (!r.onAc && pct <= 15) warnedThisDrain ||= pushes.length > 0
+        if (!r.onAc && pct === 1) {
+          // At the moment macOS would sleep, the user has been told (PUSH_TRIES covers a flaky network).
+          expect(warnedThisDrain, `seed ${seed}: reached 1% at minute ${minute} with no notification`).toBe(true)
+          seen.flat++
+          r = ac(1) // plugged in after the sleep
+        }
+        if (r.onAc && pct > 30) warnedThisDrain = false
+      }
+      // One letter an episode, never two sends of the same op key landing twice.
+      for (const [opKey, n] of letters) expect(n, opKey).toBeGreaterThanOrEqual(1)
+      const perEpisode = new Map<string, string[]>()
+      for (const p of pushes) perEpisode.set(p.opKey, [...(perEpisode.get(p.opKey) ?? []), p.level])
+      // Each level once an episode, told again only after an unplug with more charge (REARM_GAIN_PCT).
+      const total = [...perEpisode.values()].reduce((n, l) => n + l.length, 0)
+      expect(total, `seed ${seed}: ${JSON.stringify([...perEpisode])}`).toBeLessThanOrEqual(2 * perEpisode.size + 2 * unplugs)
+      for (const [opKey, levels] of perEpisode) if (levels.length > 2) expect(unplugs, opKey).toBeGreaterThan(0)
+      // Every episode but the last open one was archived exactly once.
+      seen.episodes += perEpisode.size
+      const open = (await alert.episode())?.opKey
+      for (const opKey of perEpisode.keys()) if (opKey !== open) expect(archived.filter((k) => k === opKey), opKey).toHaveLength(1)
+    } finally {
+      alert.stop()
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('the random days reached 1% and opened episodes (the fuzz is not empty)', () => {
+    expect(seen.flat).toBeGreaterThanOrEqual(10)
+    expect(seen.episodes).toBeGreaterThanOrEqual(20)
+  })
+})

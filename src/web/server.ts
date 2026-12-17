@@ -6099,6 +6099,12 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     const offLocalNetworkAlert = await startLocalNetworkAlert({ enabled: !hostFixtureMode() })
     const offBeforeLocalNetwork = unsubscribeHostPhase
     unsubscribeHostPhase = () => { offBeforeLocalNetwork?.(); offLocalNetworkAlert() }
+    // This Mac running low on battery: ONE letter and a phone notification before macOS puts it to
+    // sleep and Walnut stops with it (battery-alert.ts; experiment mac_battery_alert).
+    const { startBatteryAlert } = await import('../core/battery-alert.js')
+    const offBatteryAlert = await startBatteryAlert({ enabled: !hostFixtureMode() })
+    const offBeforeBattery = unsubscribeHostPhase
+    unsubscribeHostPhase = () => { offBeforeBattery?.(); offBatteryAlert() }
     // A found host that cannot be added or cannot connect is ONE Notifications entry, never a
     // block on Home; one that is not Linux is marked and never dialled again (found-host-alert.ts).
     const { startFoundHostAlert } = await import('../core/hosts/found-host-alert.js')

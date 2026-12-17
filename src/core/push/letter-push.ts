@@ -106,7 +106,8 @@ function pushTail(letter: LetterPushInput): Omit<PushContent, 'title' | 'body'> 
 }
 
 /** Read the per-device push state that config carries alongside each token. */
-function deviceState(entry: PushTokenEntry): DevicePushState {
+/** A phone row as the device policy reads it (letter-push-policy.ts), for every sender that follows it. */
+export function deviceState(entry: PushTokenEntry): DevicePushState {
   return {
     ...(entry.key_name ? { name: entry.key_name } : {}),
     mode: parseMode(entry.mode),
@@ -312,9 +313,10 @@ export function initLetterPush(): void {
     if (event.name !== EventNames.HUMAN_INBOX_LETTER) return
     try {
       const data = eventData<typeof EventNames.HUMAN_INBOX_LETTER>(event)
-      // The user's away thread already buzzed and is still unread: one buzz per absence (away-thread.ts).
+      // Sent with no push of its own: the user's away thread already buzzed and is still unread (one
+      // buzz per absence, away-thread.ts), or its sender notifies the phone itself (battery-alert.ts).
       if (data.quiet) {
-        log.notif.info('letter push', { letterId: data.letterId, kind: data.kind, outcome: 'quiet', reason: 'away thread unread' })
+        log.notif.info('letter push', { letterId: data.letterId, kind: data.kind, outcome: 'quiet', reason: 'sent without a push of its own (an unread away thread, or its sender notifies itself)' })
         return
       }
       // Envelope only. `textPreview` is capped at 300 chars at write time; the

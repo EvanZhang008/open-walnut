@@ -154,6 +154,7 @@ const PUSH_SENDERS: Record<string, string> = {
   'core/push-notification.ts': 'a routine receipt or a session result while no window is open',
   'core/push/quiet-hold.ts': 'the one reminder after quiet itself',
   'core/push/push-test.ts': 'the test push the person or an agent asked for (nothing is kept for after quiet)',
+  'core/battery-alert.ts': 'the Mac about to stop on a flat battery (through quiet: THROUGH_QUIET)',
 }
 
 describe('every push to the phone goes through the one quiet gate', () => {
@@ -211,5 +212,27 @@ describe('the store keeps the person\'s errors through a Walnut Health storm', (
     expect(rec?.occurrences).toBe(2)
     expect(rec?.needsYou).toBeUndefined()
     expect(audienceOf(rec!)).toBe('health')
+  })
+})
+
+/**
+ * The pushes that go through quiet (push/quiet-hold.ts THROUGH_QUIET): a closed list, each a
+ * decision. A new name there, or a sender passing `through:` that is not listed here, fails.
+ */
+const THROUGH_QUIET_SENDERS: Record<string, string[]> = {
+  'core/battery-alert.ts': ['mac-battery'],
+}
+
+describe('a push goes through quiet only by a listed decision', () => {
+  it('THROUGH_QUIET names exactly the reviewed reasons, and each sender passes only its own', async () => {
+    const { THROUGH_QUIET } = await import('../../../src/core/push/quiet-hold.js')
+    expect(Object.keys(THROUGH_QUIET).sort()).toEqual([...new Set(Object.values(THROUGH_QUIET_SENDERS).flat())].sort())
+    const used: Record<string, string[]> = {}
+    for (const { rel, text } of FILES) {
+      if (rel === 'core/push/quiet-hold.ts') continue
+      const names = [...code(text).matchAll(/\bthrough:\s*'([^']+)'/g)].map((m) => m[1]!)
+      if (names.length) used[rel] = [...new Set(names)].sort()
+    }
+    expect(used).toEqual(THROUGH_QUIET_SENDERS)
   })
 })

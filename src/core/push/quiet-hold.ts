@@ -5,7 +5,8 @@
  * that skips it or reads quiet itself.
  *
  * While quiet holds (a focus block, macOS Focus mirrored by Rhythm, the person's own toggle)
- * NO push goes out, asks included: what needs the person waits in the inbox, the bell and its
+ * NO push goes out, asks included, except the few THROUGH_QUIET names (a push worth nothing once
+ * quiet ends: the Mac about to stop on a flat battery): what needs the person waits in the inbox, the bell and its
  * thread. When quiet ends, ONE push says what still waits (the item itself when it is one),
  * never one per item, and never for what was answered meanwhile (2026-11-17, the user: "why it
  * even send me notification even I am in focus mode"). What is held is kept on disk
@@ -31,6 +32,18 @@ export interface HeldPush {
   /** Held because this server could not send (no write permission), not for quiet. */
   doors?: true
 }
+
+/**
+ * The pushes quiet does not hold, each with why: a closed list, every entry a decision
+ * (tests/core/notifications/notice-audience.test.ts holds every `through:` to it). Only a push that
+ * is worth nothing once quiet ends belongs here. The doors still hold it, and the phone's own Focus
+ * still decides whether it rings (it goes out time-sensitive).
+ */
+export const THROUGH_QUIET = {
+  'mac-battery': 'the Mac is about to stop on a flat battery: held for after quiet, it would come once the Mac had stopped, and a stopped Mac sends nothing (2026-12-17: 3.5 hours on battery to a 75 minute stop, under a Do Not Disturb that had held every push for 5 days)',
+} as const
+
+export type ThroughQuiet = keyof typeof THROUGH_QUIET
 
 /** The reasons a sender reports for a held push. */
 export const QUIET_HELD = 'quiet mode is on'
@@ -216,11 +229,13 @@ export async function pushHeldNow(about: { taskId?: string | null } = {}): Promi
  * companion the quiet it judges by is the Mac's as well as its own (pushQuiet).
  */
 export async function holdPushForQuiet(
-  channel: string, item: HeldPush, about: { taskId?: string | null } = {}, opts: { remember?: false } = {},
+  channel: string, item: HeldPush, about: { taskId?: string | null } = {}, opts: { remember?: false; through?: ThroughQuiet } = {},
 ): Promise<string | null> {
   const remember = opts.remember !== false && !isFollower()
   const quiet = await pushQuiet()
-  if (!quiet.active) {
+  const through = !!opts.through && Object.hasOwn(THROUGH_QUIET, opts.through)
+  if (quiet.active && through) log.notif.info('push: goes through quiet', { channel, through: opts.through, holds: quiet.holds.map((h) => h.source) })
+  if (!quiet.active || through) {
     if (!doorsClosed()) return null
     if (!remember) return DOORS_HELD
     await keep({ ...item, doors: true })

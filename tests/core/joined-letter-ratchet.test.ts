@@ -22,6 +22,7 @@ const WRITERS: Record<string, 'reads joined' | string> = {
   'src/core/hosts/host-auth-alert.ts': 'Walnut\'s sign-in alert holds the letter it lands in on purpose (alert-held.ts lends) and archives it once the sign-in works, which settles every ask in it',
   'src/core/hosts/ssh-cert-expiry-alert.ts': 'Walnut\'s certificate alert joins only the same certificate ask (crossKind false) and holds that letter on purpose, as above',
   'src/core/hosts/local-network-alert.ts': 'Walnut\'s local network letter asks no sign-in, so it joins nothing',
+  'src/core/battery-alert.ts': 'Walnut\'s low battery letter asks no sign-in, so it joins nothing',
   'src/core/hosts/host-exec-grant.ts': 'Walnut\'s host grant ask asks no sign-in, so it joins nothing',
   'src/core/router/service.ts': 'a router\'s letter of one mail item under its op key, never a sign-in ask',
   'src/core/router/account-intake.ts': 'Walnut\'s mail-no-router letter, never a sign-in ask',

@@ -1166,6 +1166,13 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'The Walnut Mac app carries the Walnut browser extension for Safari: passwords from your vault, the quick question about a page, and Walnut agents, as in Chrome and Firefox (Safari has no side panel: the toolbar popup is the same page). With this on, Settings, Browser extension offers Safari beside Chrome and Firefox with its steps (open the Walnut app once, then turn Walnut on in Safari\'s Settings, Extensions), and the connect page shows them in Safari. Off: Safari is not offered there, as before; the extension stays in the app, off until you turn it on in Safari.',
     default: false,
   },
+  {
+    id: 'mac_battery_alert',
+    name: 'Tell me before my Mac runs out of battery',
+    summary: 'A letter and a phone notification when the Mac on battery gets low, before it goes to sleep.',
+    description: 'While the Mac runs on battery, Walnut reads its charge every minute. At 15% (or when macOS estimates 30 minutes or less, twice in a row) you get one letter and a phone notification saying to plug it in, and a second notification at 5% (or 10 minutes). macOS puts the Mac to sleep at about 1%, and Walnut on it stops there: its scheduled jobs, alerts and sessions wait until it is back. This notification goes out while quiet holds the others, since after quiet it would come too late, and it is marked time-sensitive, so your phone\'s Focus settings decide whether it rings. The letter archives itself once the Mac is on power. Off: nothing is read or sent, as before.',
+    default: false,
+  },
 ] as const;
 
 /**

@@ -12,11 +12,10 @@ import path from 'node:path'
 export async function vaultDir(): Promise<string> {
   const override = process.env.WALNUT_VAULT_DIR
   if (override && path.isAbsolute(override)) return path.resolve(override)
-  const [{ semanticLaneDecision }, { IS_EPHEMERAL, WALNUT_HOME }] = await Promise.all([
+  const [{ isRealInstall }, { WALNUT_HOME }] = await Promise.all([
     import('../search/semantic-default.js'), import('../../constants.js'),
   ])
-  const real = semanticLaneDecision({ env: { ...process.env, WALNUT_SEARCH_V2_SEMANTIC: undefined }, isEphemeral: IS_EPHEMERAL, walnutHome: WALNUT_HOME }).on
-  if (!real) return path.join(WALNUT_HOME, 'vault')
+  if (!(await isRealInstall())) return path.join(WALNUT_HOME, 'vault')
   const xdg = process.env.XDG_STATE_HOME
   const state = xdg && path.isAbsolute(xdg) ? xdg : path.join(os.homedir(), '.local', 'state')
   return path.join(state, 'open-walnut', 'vault')

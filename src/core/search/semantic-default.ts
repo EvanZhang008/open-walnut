@@ -140,3 +140,14 @@ export function semanticLaneDecision(inputs: SemanticLaneInputs): SemanticLaneDe
   }
   return { on: true, reason: 'default' };
 }
+
+/**
+ * Is this server the user's real Walnut, not a test run, an ephemeral child or a throwaway data
+ * home (a temp or task dir, a fake HOME)? The semantic lane's own test without its switch: the one
+ * answer every "only on the real install" check asks (a letter to the user, fleet secrets, the
+ * vault's place, the companion link, the Mac's alerts).
+ */
+export async function isRealInstall(): Promise<boolean> {
+  const { IS_EPHEMERAL, WALNUT_HOME } = await import('../../constants.js');
+  return semanticLaneDecision({ env: { ...process.env, WALNUT_SEARCH_V2_SEMANTIC: undefined }, isEphemeral: IS_EPHEMERAL, walnutHome: WALNUT_HOME }).on;
+}

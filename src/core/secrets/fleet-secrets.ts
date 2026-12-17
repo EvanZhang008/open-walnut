@@ -90,10 +90,7 @@ export async function fleetSecretsActive(): Promise<boolean> {
   const flag = process.env.WALNUT_FLEET_SECRETS
   if (flag === '1') return true
   if (flag === '0') return false
-  const [{ semanticLaneDecision }, { IS_EPHEMERAL, WALNUT_HOME }] = await Promise.all([
-    import('../search/semantic-default.js'), import('../../constants.js'),
-  ])
-  return semanticLaneDecision({ env: { ...process.env, WALNUT_SEARCH_V2_SEMANTIC: undefined }, isEphemeral: IS_EPHEMERAL, walnutHome: WALNUT_HOME }).on
+  return (await import('../search/semantic-default.js')).isRealInstall()
 }
 
 let store: SecretStore | null = null

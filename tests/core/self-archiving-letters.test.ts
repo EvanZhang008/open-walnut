@@ -166,3 +166,27 @@ describe('the sweep settles one open again by another path', () => {
     expect(settled).not.toContain(netHeld)
   })
 })
+
+describe('the low battery letter archives itself too', () => {
+  it('settles a battery letter whose episode ended, keeps the held one, and keeps both while the alert does not run here', async () => {
+    const { createBatteryAlert } = await import('../../src/core/battery-alert.js')
+    const { MAC_BATTERY_LOW } = await import('../../src/core/human-inbox/walnut-letters/mac-battery-low.js')
+    const subject = MAC_BATTERY_LOW.render('en', MAC_BATTERY_LOW.samples[0]!).subject
+    const send = async (op: string) => (await sendLetterOnce({ subject, markdown: 'body', type: 'review', sender: walnut }, { opKey: op })).letter.id
+    const over = await send('mac-battery-low:over')
+    const held = await send('mac-battery-low:held')
+    const statePath = path.join(LOCAL, 'battery.json')
+    await fs.writeFile(statePath, JSON.stringify({ version: 1, episode: { opKey: 'mac-battery-low:held', openedAt: 1, pushed: {}, pushedPct: {}, tries: {} } }))
+    const battery = createBatteryAlert({
+      read: async () => null, enabled: async () => true, send: async () => 'never', push: async () => ({ sent: 0 }), archive: async () => {},
+      statePath, setTimer: () => ({ unref: () => {} }), clearTimer: () => {},
+    })
+    // Not running here: both kept.
+    setLetterAlertsForTest({ ...live, battery: null } as never)
+    expect((await settleUnneededWalnutLetters()).map((s) => s.id)).not.toEqual(expect.arrayContaining([over]))
+    setLetterAlertsForTest({ ...live, battery } as never)
+    const settled = (await settleUnneededWalnutLetters()).map((s) => s.id)
+    expect(settled).toContain(over)
+    expect(settled).not.toContain(held)
+  })
+})
