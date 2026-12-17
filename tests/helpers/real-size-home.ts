@@ -280,6 +280,273 @@ export async function fillThreads(): Promise<{ big: string; threadId: string }> 
 }
 
 /**
+ * The Threads database of the server whose first read of every node held its loop (2026-12-17, the
+ * Mac: 250 to 701 ms at each of 12 starts). Only counts were read from it; every word here is made
+ * up from the seeded generator. The counts: 227 nodes hold 1,904 thread rows and 2,287 message rows,
+ * 13.1 M chars (19.7 MB) of JSON; 26 more nodes hold none; one node holds 320 threads and 487
+ * messages (3.7 MB), five hold 41% of the text and half the nodes hold one thread; about a quarter
+ * of the chars are CJK; 555 message rows are a reference to an earlier reply of their thread
+ * (thread-answer-refs.ts); two threads in three are closed within their week (a start reads every row).
+ * `big.chars`: that node's 3,686,914 bytes at the file's 1.505 bytes a char.
+ */
+export const MEASURED_THREADS = {
+  nodes: 227, bareNodes: 26, threads: 1_904, messages: 2_287, refs: 555, chars: 13_062_577,
+  big: { threads: 320, messages: 487, chars: 2_450_000 },
+} as const
+
+export interface MeasuredThreads {
+  /** Every node with rows, in the order SQLite reads them (by name). */
+  nodes: string[]
+  /** The node of 320 threads; the node of the median size; a node of one thread and no message; the last node by name. */
+  big: string
+  median: string
+  small: string
+  last: string
+  /** Nodes with a row in thread_nodes and no thread. */
+  bare: string[]
+  threads: number
+  messages: number
+  /** Message rows stored as a reference, as counted in the file. */
+  refs: number
+  /** The chars of every row's JSON, as stored; the big node's; the median node's. */
+  chars: number
+  bigChars: number
+  medianChars: number
+  /** The node whose rows hold the shapes a load fixes (a pin from before the watch, an engine's error line as an answer, an opening tag, a box id naming nothing, a reference to no reply). */
+  legacy: string
+}
+
+/** A skewed size around `median` with its own spread. */
+function spread(r: () => number, median: number, sigma: number): number {
+  const z = Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(2 * Math.PI * r())
+  return Math.max(0, Math.round(median * Math.exp(z * sigma)))
+}
+
+/** Made-up text with CJK words in it: about `cjk` of its chars are 3 bytes in UTF-8. */
+function mixedText(r: () => number, chars: number, cjk: number): string {
+  let out = ''
+  while (out.length < chars) {
+    out += r() < cjk * 1.9 ? CJK_WORDS[Math.floor(r() * CJK_WORDS.length)] + (r() < 0.5 ? '' : ' ') : WORDS[Math.floor(r() * WORDS.length)] + (r() < 0.1 ? '.\n' : ' ')
+  }
+  return out.slice(0, chars)
+}
+
+/**
+ * The shapes a load fixes, put into `node`'s rows as an older build left them (no writer stores
+ * them any more): a pin (the watch's older name), an opening tag at the head of the node's words,
+ * an engine's error line kept as his answer, a box id that names nothing on its thread, and a
+ * reference to no reply. Five rows change. The node needs two open threads and three threads with a message.
+ * `at`: the time the shapes carry (an hour ago).
+ */
+export async function putLegacyThreadShapes(node: string, at = new Date(Date.now() - 3_600_000).toISOString()): Promise<void> {
+  const db = await import('../../src/core/org/threads-db.js')
+  const { cardOpenLine } = await import('../../src/lib/card-tag.js')
+  const h = db.threadsDb()
+  const rowsOf = h.prepare('SELECT id, body FROM threads WHERE node = ? ORDER BY pos').all(node) as Array<{ id: string; body: string }>
+  const setBody = h.prepare('UPDATE threads SET body = ? WHERE node = ? AND id = ?')
+  const firstMsg = h.prepare('SELECT seq, body FROM thread_messages WHERE node = ? AND thread_id = ? ORDER BY seq LIMIT 1')
+  const setMsg = h.prepare('UPDATE thread_messages SET body = ? WHERE node = ? AND thread_id = ? AND seq = ?')
+  const open = rowsOf.map((row) => ({ ...row, t: JSON.parse(row.body) as Record<string, unknown> })).filter((x) => !x.t.closed)
+  const holding = rowsOf.filter((row) => firstMsg.get(node, row.id))
+  if (open.length < 2 || holding.length < 3) throw new Error(`putLegacyThreadShapes: ${node} holds too few open threads or messages`)
+  h.transaction(() => {
+    const { watched: _watch, ...pinned } = open[0]!.t
+    setBody.run(JSON.stringify({ ...pinned, pinned: { at, by: 'human' } }), node, open[0]!.id)
+    const tag = cardOpenLine(open[1]!.id)
+    setBody.run(JSON.stringify({ ...open[1]!.t, reply: `${tag}The orchard gate is fixed.`, replyAt: at, latest: `${tag} The gate holds.` }), node, open[1]!.id)
+    const patch = (threadId: string, change: (m: Record<string, unknown>) => Record<string, unknown>) => {
+      const row = firstMsg.get(node, threadId) as { seq: number; body: string }
+      setMsg.run(JSON.stringify(change(JSON.parse(row.body) as Record<string, unknown>)), node, threadId, row.seq)
+    }
+    patch(holding[0]!.id, (m) => ({ ...m, answer: { text: 'Claude Code: Request timed out', at } }))
+    patch(holding[1]!.id, (m) => ({ ...m, re: 'tm-gone-from-here' }))
+    patch(holding[2]!.id, (m) => ({ ...m, answer: { same: 'tm-gone-from-here' } }))
+  })()
+}
+
+/** What putLegacyThreadShapes leaves in a row (the five rows match), and what no thread read back holds of it. */
+export const LEGACY_SHAPE_STORED = /"pinned":|"text":"Claude Code: Request timed out"|walnut-card|"re":"tm-gone-from-here"|"same":"tm-gone-from-here"/
+export const LEGACY_SHAPE_READ = /"pinned":|Claude Code: Request timed out|walnut-card|"re":"tm-gone-from-here"|"same":/
+
+export async function fillMeasuredThreads(): Promise<MeasuredThreads> {
+  const db = await import('../../src/core/org/threads-db.js')
+  const model = await import('../../src/core/org/threads-model.js')
+  const { storedMessages } = await import('../../src/core/org/thread-answer-refs.js')
+  const now = Date.now()
+  const iso = (msAgo: number) => new Date(now - Math.round(msAgo)).toISOString()
+  const M = MEASURED_THREADS
+
+  // Threads per node, smallest first: half the nodes hold one, the largest five 92 to 320.
+  const perNode: number[] = []
+  for (let i = 0; i < M.nodes; i++) {
+    if (i < 114) perNode.push(1)
+    else if (i < 204) perNode.push(2 + Math.floor(((i - 114) ** 2 * 13) / 89 ** 2))
+    else if (i < 222) perNode.push(16 + Math.round((i - 204) * 1.44))
+    else perNode.push([92, 94, 96, 110, M.big.threads][i - 222]!)
+  }
+  perNode[221]! += M.threads - perNode.reduce((n, c) => n + c, 0)
+  if (!(perNode[221]! >= perNode[220]! && perNode[221]! <= 92)) throw new Error(`fillMeasuredThreads: the spread of threads per node no longer adds up (${perNode[221]})`)
+  // Names in an order of their own, so the big node is not the first or the last SQLite reads.
+  const order = Array.from({ length: M.nodes }, (_, i) => i).sort((a, b) => ((a * 7919) % M.nodes) - ((b * 7919) % M.nodes))
+  const nameOf = (i: number) => `mt-${String(order.indexOf(i)).padStart(3, '0')}-${(i * 2654435761 >>> 0).toString(16).padStart(8, '0').slice(0, 4)}`
+
+  /**
+   * Every node's threads. The plan (how many messages, which fields, each text's size) comes from
+   * one stream and the words from another, so `scale` (the text of the big node, and of the rest)
+   * moves the sizes and nothing else.
+   */
+  const build = (scale: { rest: number; big: number }) => {
+    const r = rng(17)
+    const w = rng(23)
+    // Messages per thread: three threads in ten hold any, most two, a few dozens; none on most one-thread nodes.
+    const msgs: number[][] = perNode.map((threads, i) => {
+      const holding = threads === 1 ? (i % 4 === 0 ? 1 : 0) : Math.max(1, Math.round(threads * 0.3))
+      const every = holding ? Math.max(1, Math.floor(threads / holding)) : 0
+      return Array.from({ length: threads }, (_, t) => (holding && t % every === 0 && t / every < holding ? Math.max(1, Math.min(51, spread(r, 2, 1.2))) : 0))
+    })
+    // To the counts exactly: the big node's, then everyone else's.
+    const settle = (rows: number[][], want: number) => {
+      const total = () => rows.reduce((n, row) => n + row.reduce((a, b) => a + b, 0), 0)
+      for (let guard = 0, at = 0; total() !== want && guard < 1_000_000; guard++, at++) {
+        const row = rows[at % rows.length]!
+        const held = row.map((n, k) => (n > 0 ? k : -1)).filter((k) => k >= 0)
+        if (!held.length) continue
+        const k = held[Math.floor(at / rows.length) % held.length]!
+        if (total() < want && row[k]! < 51) row[k]! += 1
+        else if (total() > want && row[k]! > 1) row[k]! -= 1
+      }
+      if (total() !== want) throw new Error(`fillMeasuredThreads: ${total()} messages, wanted ${want}`)
+    }
+    settle([msgs[M.nodes - 1]!], M.big.messages)
+    settle(msgs.slice(0, M.nodes - 1), M.messages - M.big.messages)
+
+    const reply = (name: string, at: string, chars: number, kind: 'working' | 'update' | 'answer' | 'ask', from: 'answer' | 'summary' | 'opener', cjk: number) => ({
+      name, at, filedAt: at, kind, text: mixedText(w, chars, cjk), from, sid: `sess-${Math.floor(w() * 1e9).toString(36)}`,
+      ...(w() < 0.5 ? { acted: { at, how: 'ack' as const } } : {}),
+    })
+    /** Replies of about `chars` in all, each around 1,000 chars, at most 40. */
+    const replies = (round: string, at: string, chars: number, from: 'answer' | 'opener', cjk: number) => {
+      const n = Math.max(1, Math.min(40, Math.round(chars / 1000)))
+      return Array.from({ length: n }, (_, k) => reply(`${round}${k + 1}`, at, Math.max(40, Math.round(chars / n) - 150), k === n - 1 ? 'answer' : k % 2 ? 'update' : 'working', from, cjk))
+    }
+
+    let refsLeft: number = M.refs
+    let tno = 0
+    let req = 0
+    const files = perNode.map((threads, i) => {
+      const node = nameOf(i)
+      // The largest five hold 41% of the text: their rows are heavier (the big node's messages most of all).
+      const heavy = (i === M.nodes - 1 ? 1.75 * scale.big : i >= 222 ? 1.7 * scale.rest : scale.rest)
+      const body = (i >= 222 ? 1.15 : 1) * (i === M.nodes - 1 ? scale.big : scale.rest)
+      return {
+        node,
+        file: model.normalizeThreads({
+          version: 1, taskId: node,
+          threads: Array.from({ length: threads }, (_, t) => {
+            const id = `th-${i.toString(16).padStart(3, '0')}${t.toString(16).padStart(5, '0')}`
+            const age = (threads - t) * 3_600_000 + r() * 3_600_000
+            const closed = r() < 0.69
+            const state = (closed ? 'answered' : (['new', 'new', 'pending', 'pending', 'working', 'needs', 'answered'] as const)[Math.floor(r() * 7)]!)
+            const bodyChars = Math.round(spread(r, 1_180, 1.2) * body)
+            const hasOpener = r() < 0.495
+            const hasReply = r() < 0.62
+            const numbered = r() < 0.68
+            const count = msgs[i]![t]!
+            const round = (k: number) => String.fromCharCode(65 + (k % 26))
+            let lastAnswer: unknown
+            const messages = Array.from({ length: count }, (_, j) => {
+              const at = iso(age - j * 60_000)
+              const chars = Math.round(spread(r, 1_650, 0.95) * heavy)
+              const head = r() < 0.72
+              const n = ++req
+              const m: Record<string, unknown> = {
+                id: `tm-${i.toString(16)}-${t.toString(16)}-${j}`, at, text: mixedText(w, Math.max(8, spread(r, 90, 0.9)), 0.29), via: j % 3 ? 'web' : 'chat',
+                sid: `sess-${(i * 31 + t).toString(36)}`, key: `qm-${n.toString(36)}`,
+                ...(numbered ? { req: n, ...(r() < 0.13 ? { reqNode: nameOf((i + 1) % M.nodes) } : {}), ...(head ? { round: round(j) } : { reactsTo: { req: Math.max(1, n - 1) } }) } : {}),
+                ...(r() < 0.09 ? { images: [`/tmp/made-up/${n}.png`] } : {}),
+              }
+              // A reply already under an earlier message of the thread is stored once (thread-answer-refs.ts).
+              if (j > 0 && lastAnswer && refsLeft > 0 && r() < 0.42) { m.answer = structuredClone(lastAnswer); refsLeft-- }
+              else if (r() < 0.93) { m.answer = { text: mixedText(w, Math.max(30, Math.round(chars * 0.33)), 0.29), at, sid: m.sid, filedAt: at }; lastAnswer = m.answer; if (numbered) m.answerFiled = `${at}:${(m.answer as { text: string }).text.length}` }
+              if (numbered && head) m.replies = replies(round(j), at, Math.max(200, Math.round(chars * 0.62)), 'answer', 0.29)
+              return m
+            })
+            return {
+              id, title: mixedText(w, 20 + Math.floor(r() * 40), 0.21).replace(/\n/g, ' '), titled: true, state, tasks: [node], by: 'agent',
+              createdAt: iso(age + 86_400_000), updatedAt: iso(age),
+              ...(numbered ? { tno: ++tno } : {}),
+              ...(hasReply ? { reply: mixedText(w, Math.max(40, Math.round(bodyChars * 0.3)), 0.21), replyAt: iso(age), reply_by: 'agent' } : {}),
+              ...(hasReply && r() < 0.25 ? { replyWhole: mixedText(w, Math.max(60, Math.round(bodyChars * 0.3)), 0.21) } : {}),
+              ...(hasOpener || !count ? {
+                opener: {
+                  text: mixedText(w, Math.max(30, Math.round(bodyChars * 0.2)), 0.21), at: iso(age + 86_400_000), from: 'node', by: 'agent',
+                  ...(numbered ? { req: ++req, round: 'A', replies: replies('A', iso(age), Math.max(200, Math.round(bodyChars * 1.25)), 'opener', 0.21) } : {}),
+                },
+              } : {}),
+              ...(state === 'needs' ? { needsAt: iso(age), askId: `ask-${id.slice(3)}` } : {}),
+              ...(closed ? { closed: { how: 'acked', at: iso(Math.min(age, 6 * 86_400_000) * r()), by: 'human' }, reactedAt: iso(age) } : {}),
+              ...(r() < 0.3 ? { watched: { at: iso(age), by: 'human' } } : {}),
+              lineReplyAt: iso(age), ackedResult: closed,
+              messages,
+            }
+          }),
+        }, node),
+      }
+    })
+    if (refsLeft !== 0) throw new Error(`fillMeasuredThreads: ${M.refs - refsLeft} references made, wanted ${M.refs}`)
+    return files
+  }
+
+  /** A node's chars as its rows hold them (threads-db.ts writeNode): each thread without its messages, each message with a repeated reply as a reference. */
+  const storedChars = (file: { threads: Array<{ messages: unknown[] }> }): number => file.threads.reduce((n, t) => n + JSON.stringify({ ...t, messages: [] }).length
+    + storedMessages(t.messages as Parameters<typeof storedMessages>[0]).reduce((a, m) => a + JSON.stringify(m).length, 0), 0)
+  // The text brought to the measured chars, the big node's and the rest's. The plan does not move with the scale, so a build or two settles it.
+  let scale = { rest: 1, big: 1 }
+  let files = build(scale)
+  for (let tries = 0; tries < 5; tries++) {
+    const big = storedChars(files[M.nodes - 1]!.file)
+    const rest = files.slice(0, -1).reduce((n, f) => n + storedChars(f.file), 0)
+    if (Math.abs(big / M.big.chars - 1) < 0.005 && Math.abs(rest / (M.chars - M.big.chars) - 1) < 0.005) break
+    scale = { rest: scale.rest * (M.chars - M.big.chars) / rest, big: scale.big * M.big.chars / big }
+    files = build(scale)
+  }
+
+  // Written as the one-time move writes them (replaceNode), the move marked done: a start reads them as a home that runs on the database.
+  const h = db.threadsDb()
+  const noFile = { hash: null, mtime: null, size: null }
+  const bare = Array.from({ length: M.bareNodes }, (_, k) => `mt-bare-${String(k).padStart(2, '0')}`)
+  h.transaction(() => {
+    for (const f of files) db.replaceNode(f.node, f.file, noFile)
+    for (const node of bare) db.setJsonMark(node, noFile)
+    db.setMeta('imported_at', new Date(now).toISOString())
+  })()
+
+  // Counted before the next step, which leaves one reference more (to no reply).
+  const refs = (h.prepare(`SELECT count(*) AS n FROM thread_messages WHERE json_type(body, '$.answer.same') = 'text'`).get() as { n: number }).n
+  // The shapes a load fixes, in the rows of a node of some 30 threads.
+  const legacy = nameOf(215)
+  await putLegacyThreadShapes(legacy)
+
+  const one = (sql: string, ...args: unknown[]) => h.prepare(sql).get(...args) as { n: number; chars: number }
+  const all = one('SELECT (SELECT count(*) FROM threads) + 0 AS n, (SELECT sum(length(body)) FROM threads) + (SELECT sum(length(body)) FROM thread_messages) AS chars')
+  const nodes = files.map((f) => f.node).sort()
+  const big = nameOf(M.nodes - 1)
+  const sizes = h.prepare(`SELECT node, sum(n) AS chars FROM (SELECT node, length(body) AS n FROM threads UNION ALL SELECT node, length(body) AS n FROM thread_messages) GROUP BY node ORDER BY chars, node`)
+    .all() as Array<{ node: string; chars: number }>
+  const median = sizes[Math.floor(sizes.length / 2)]!
+  return {
+    nodes, big, median: median.node, small: nameOf(1), last: nodes[nodes.length - 1]!, bare,
+    threads: all.n,
+    messages: (h.prepare('SELECT count(*) AS n FROM thread_messages').get() as { n: number }).n,
+    refs,
+    chars: all.chars,
+    bigChars: one('SELECT 0 AS n, (SELECT sum(length(body)) FROM threads WHERE node = ?) + (SELECT sum(length(body)) FROM thread_messages WHERE node = ?) AS chars', big, big).chars,
+    medianChars: median.chars,
+    legacy,
+  }
+}
+
+/**
  * The applied-ops ledger: `rows` rows over the last 30 days (the user's: 457,000, a few hundred past
  * the cutoff when a server starts), with `due` of them past it.
  */

@@ -108,6 +108,7 @@ import { isClaudeCliInstalled } from '../core/claude-cli-detect.js'
 import { subagentRunner } from '../providers/subagent-runner.js'
 import { enterTaskStoreServerMode, getTask, listTasks, prewarmTaskStore, startTaskStoreLoad } from '../core/task-manager.js'
 import { enterSessionStoreServerMode } from '../core/session-tracker.js'
+import { armThreadsBootRead } from '../core/org/threads-boot-arm.js'
 import { noteFrozenWriteError } from '../core/task-cache-rows.js'
 import { SyncRetrySchedule } from '../core/sync-retry-schedule.js'
 import { retryUnsyncedCreates, cardedCreatesOf, seedCardedCreates } from '../core/sync-create-retry.js'
@@ -1538,6 +1539,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   enterTaskStoreServerMode()
   // The session store's full loads read their rows off the loop thread too (session-tracker.ts).
   enterSessionStoreServerMode()
+  // The Threads store's first read of every node too (org/threads-sync.ts, the boot read).
+  armThreadsBootRead()
   // A trial start is known from here: no dial from its first line on, whatever the permit answers
   // below (setBootMode closes it again). A switch's trial or commit start (set only by `walnut leader
   // switch`) is always checked: boot.ts refuses it without the permit. The one read of WALNUT_LEADER_TRIAL.

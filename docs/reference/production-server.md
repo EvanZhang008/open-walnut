@@ -487,6 +487,47 @@ loop again (`tests/core/task-store-boot-load-off.test.ts`). A host server gets o
 the leader lists for it (`hostServerEnvOf`, `src/core/host-server/replica-run.ts`); this switch is
 not among them.
 
+**A server's first read of every Threads node reads its rows on a worker thread too**
+(`src/core/org/threads-sync.ts`, the boot read). The Threads database's store keeps a loaded node in
+memory only, so a start finds nothing kept, and the first pass over every node (the thread follow
+pass and the like) loaded each node in place; the pass sends every node's file check at once, so
+nothing it waits for between two nodes gave the loop a turn, and all the loads were one hold. On the
+Mac on 2026-12-17: one stall of 250 to 701 ms at each of 12 starts (227 nodes, 13 M chars of JSON,
+one node 3.7 MB of it, single statements of 23 to 198 ms). `startServer` arms the boot read at its
+start (`src/core/org/threads-boot-arm.ts`), and the first read, write or file write-back of a node
+starts it: a worker reads every node's rows from one snapshot, 200 rows a message
+(`threads-db.ts` `readEveryNodeOffThread`), and the loop decodes them a thread at a time in 8 ms
+slices with the load's own decode (`loadNode`), each node put in the cache as a load in place leaves
+it. A read, a write or a file write-back waits for its own node only, and a node somebody waits for
+is decoded before the rest, so that wait is the worker's read and the node's own decode, however
+many nodes there are. A node whose rows or cache entry change in this server while the read runs (a
+write, a file changed outside taken in, the sweep's delete) is never put in the cache from the
+snapshot: it loads in place, as before. One thing a start does differently: a write that is a node's
+first use after the start, with nothing having read the node, is made from the cache, as a write
+after a read always was. It stores the threads it changes; a write that loads the node itself also
+stores again every thread that reads otherwise than its rows hold it (an older shape the load
+fixes), and that no longer happens at such a write. Both read back the same, field by field
+(`tests/core/org/threads-boot-read.test.ts`, "a write that is a node's first use at a start"). A
+failed read (a worker that does not start, a busy or
+missing file, lost rows, no answer in 5 s), a reopened database and a stopping server end it, and
+every node not yet in the cache loads in place; a failed one says so once, with how long it waited
+(`org threads: the read of every node off the loop thread failed; each node loads in place on the
+loop`). A read that ran to its end logs `org threads: every node read off the loop thread` with its
+nodes, the read's and the decode's time and the longest slice. Measured on a made-up database of
+that size on clouddev at load 63 to 97 (`tests/core/org/threads-boot-read-budget.test.ts`, five
+restarts each way, turn about, in two runs): the first pass's longest hold of the loop went from 545
+to 621 ms of loop CPU to 10 to 30 ms; the whole read takes 0.44 to 0.66 s, and a read asked for as
+the server starts waits 0.27 to 0.40 s for the biggest node and 0.20 to 0.34 s for a small one, of
+which 0.19 to 0.33 s is the worker's read of every row. `tests/core/org/threads-boot-read.test.ts`
+holds the waits and each change during the read, and `tests/core/org/threads-boot-read-fuzz.test.ts`
+runs 200 seeded mixes of them (reads, writes, the sweep, files changed outside, cache entries let
+go, passes and a stop, the worker's answer let go or failed at a drawn step), each beside the same
+changes with every node loaded in place. Only the start's read is
+moved: a node whose cache entry goes later (a closed thread in it passes its week, its file changed
+outside, the sweep deleted from it, the cache is over its bound) loads in place again, the biggest
+node in one hold. With `WALNUT_THREADS_BOOT_READ_OFF_LOOP=0` every node loads in place on the loop
+(`tests/core/org/threads-boot-read-off.test.ts`).
+
 ## What a deploy runs: the compiled file, and nothing else
 
 **What a deploy runs: the compiled file, and nothing else.** After `bun run web:build` (the dist: the

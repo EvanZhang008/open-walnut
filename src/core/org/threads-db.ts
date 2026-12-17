@@ -7,7 +7,8 @@
  * (`thread_messages`, in order by `seq`), one row per node (`thread_nodes`: what its JSON file held
  * when this store last read or wrote it, and whether a change still waits to go out to it), and
  * `meta` (the import mark). Every call touches one node's rows; only the one-time import
- * (threads-backend.ts) runs over every node, once.
+ * (threads-backend.ts) runs over every node, once, and a server's first read of every node
+ * (readEveryNodeOffThread), on a worker thread.
  *
  * A read leaves out a closed thread past its week (CLOSED_KEEP_MS): the sweep deletes it for good,
  * and until then it is never loaded, so the closed threads kept for a week cost an open-thread read
@@ -17,6 +18,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import Database, { type Database as DatabaseType } from '../../lib/sqlite.js'
 import { reopenIfWiped } from '../../lib/sqlite-wiped.js'
+import { readOffThread } from '../../lib/sqlite-read-worker.js'
 import { WALNUT_HOME } from '../../constants.js'
 import { withoutOpeningTagsIn } from './thread-open-tags.js'
 import { withLiveRe } from './thread-box-follow-up.js'
@@ -197,26 +199,74 @@ export const positionsOf = (snap: NodeSnapshot): number[] => snap.file.threads.m
 
 const keepFrom = (all: boolean): number => (all ? Number.MIN_SAFE_INTEGER : Date.now() - CLOSED_KEEP_MS)
 
-/**
- * A node's threads in their order, as the JSON file held them. `all`: the closed ones past their
- * week too (the import's check reads everything it wrote).
- */
-export function loadNode(node: string, opts: { all?: boolean } = {}): NodeSnapshot {
+/** A thread's row as a load reads it. */
+export interface ThreadRow { id: string; pos: number; body: string }
+/** The rows a load decodes: a node's thread rows in their order, and each thread's message rows in theirs. */
+export interface NodeRows { heads: readonly ThreadRow[]; byThread: ReadonlyMap<string, string[]> }
+
+/** The node's rows read here, on the calling thread. */
+function readNodeRows(node: string, from: number): NodeRows {
   const h = threadsDb()
-  const from = keepFrom(!!opts.all)
   const heads = h.prepare(`SELECT id, pos, body FROM threads WHERE node = ? AND (closed = 0 OR closed_at IS NULL OR closed_at >= ?) ORDER BY pos`)
-    .all(node, from) as Array<{ id: string; pos: number; body: string }>
-  const rows = new Map<string, Loaded>()
-  if (!heads.length) return { file: { version: 1, taskId: node, threads: [] }, rows }
+    .all(node, from) as ThreadRow[]
+  const byThread = new Map<string, string[]>()
+  if (!heads.length) return { heads, byThread }
   const msgs = h.prepare(`SELECT m.thread_id AS tid, m.body AS body FROM thread_messages m
     JOIN threads t ON t.node = m.node AND t.id = m.thread_id
     WHERE m.node = ? AND (t.closed = 0 OR t.closed_at IS NULL OR t.closed_at >= ?) ORDER BY m.thread_id, m.seq`)
     .all(node, from) as Array<{ tid: string; body: string }>
-  const byThread = new Map<string, string[]>()
   for (const m of msgs) {
     const list = byThread.get(m.tid)
     if (list) list.push(m.body); else byThread.set(m.tid, [m.body])
   }
+  return { heads, byThread }
+}
+
+/** Rows per message from the worker of readEveryNodeOffThread: about 1 MB of a heavy store, a few ms for the loop to take. */
+export const NODE_ROWS_PER_MESSAGE = 200
+
+/**
+ * The rows of every node, as readNodeRows reads one node's (the same two statements without the
+ * node, so in node order), read on a worker thread from one snapshot of the file
+ * (sqlite-read-worker.ts): a server's first read of every node (threads-sync.ts, the boot read).
+ * On the Mac's server of 2026-12-17 that is 1,904 thread rows and 2,287 message rows, 19.7 MB of
+ * JSON in 227 nodes, one node 3.7 MB of it: read node by node on the loop it held it 250 to 701 ms
+ * at each of 12 starts, single statements 23 to 198 ms. A node with no thread row is not in the answer.
+ */
+export async function readEveryNodeOffThread(deadlineMs: number): Promise<Map<string, NodeRows>> {
+  const from = keepFrom(false)
+  const read = await readOffThread(threadsDb(), [
+    { sql: 'SELECT node, id, pos, body FROM threads WHERE (closed = 0 OR closed_at IS NULL OR closed_at >= ?) ORDER BY node, pos', args: [from] },
+    { sql: `SELECT m.node AS node, m.thread_id AS tid, m.body AS body FROM thread_messages m
+      JOIN threads t ON t.node = m.node AND t.id = m.thread_id
+      WHERE (t.closed = 0 OR t.closed_at IS NULL OR t.closed_at >= ?) ORDER BY m.node, m.thread_id, m.seq`, args: [from] },
+  ], { deadlineMs, chunkRows: NODE_ROWS_PER_MESSAGE })
+  const heads = read[0] as Array<{ node: string; id: string; pos: number; body: string }>
+  const msgs = read[1] as Array<{ node: string; tid: string; body: string }>
+  const nodes = new Map<string, { heads: ThreadRow[]; byThread: Map<string, string[]> }>()
+  for (const r of heads) {
+    const n = nodes.get(r.node)
+    if (n) n.heads.push(r); else nodes.set(r.node, { heads: [r], byThread: new Map() })
+  }
+  for (const m of msgs) {
+    const byThread = nodes.get(m.node)?.byThread
+    if (!byThread) continue
+    const list = byThread.get(m.tid)
+    if (list) list.push(m.body); else byThread.set(m.tid, [m.body])
+  }
+  return nodes
+}
+
+/**
+ * A node's threads in their order, as the JSON file held them. `all`: the closed ones past their
+ * week too (the import's check reads everything it wrote). `rows`: the node's rows read already
+ * (readEveryNodeOffThread), or some of its threads' (each thread is decoded by itself, so the boot
+ * read decodes a node a thread at a time); nothing is read here then.
+ */
+export function loadNode(node: string, opts: { all?: boolean; rows?: NodeRows } = {}): NodeSnapshot {
+  const { heads, byThread } = opts.rows ?? readNodeRows(node, keepFrom(!!opts.all))
+  const rows = new Map<string, Loaded>()
+  if (!heads.length) return { file: { version: 1, taskId: node, threads: [] }, rows }
   const threads: OrgThread[] = []
   for (const r of heads) {
     // A pin stored before it became a watch reads as one; the node's next write stores it so.

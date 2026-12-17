@@ -24,7 +24,9 @@ import { WALNUT_HOME } from '../../constants.js'
 import { log } from '../../logging/index.js'
 import { withFileLock } from '../../utils/file-lock.js'
 import { writeTextFile } from '../../utils/fs.js'
-import { dbNodes, dirtyNodes, dropExpired, loadNode, markDirty, nodeRow, replaceNode, setJsonMark, snapshotOf, threadsDb, threadsDbGeneration, positionsOf, unchangedText, writeNode, type NodeSnapshot } from './threads-db.js'
+import { dbNodes, dirtyNodes, dropExpired, loadNode, markDirty, nodeRow, readEveryNodeOffThread, replaceNode, setJsonMark, snapshotOf, threadsDb, threadsDbGeneration, positionsOf, unchangedText, writeNode, type NodeRows, type NodeSnapshot } from './threads-db.js'
+import { BOOT_DECODE_SLICE_MS, yieldLoopTurn, yieldPastTimersAndIo } from '../task-store-load.js'
+import { disarmThreadsBootRead, threadsBootReadArmed } from './threads-boot-arm.js'
 import { mergeThreadsConflict } from './threads-merge.js'
 import { CLOSED_KEEP_MS, closedSinceMs, normalizeThreads, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js'
 import { registerMemoryHolder, OBJECT_BYTES, jsonCellCount } from '../observability/memory-ledger.js'
@@ -92,6 +94,8 @@ let changesEpoch = 0
 
 function forget(): void {
   changesEpoch++
+  // Its rows are the old file's: nothing of them is put in the cache, and whoever waits goes on.
+  endBootRead()
   ownMoves.clear()
   for (const t of timers.values()) clearTimeout(t)
   timers.clear(); lastAt.clear(); chains.clear(); writing.clear(); changes.clear(); inflight.clear(); cache.clear(); cacheChars = 0
@@ -113,6 +117,10 @@ export function _forgetThreadsSyncForTesting(): void {
   forget()
   stateGen = -1
   stopping = false
+  disarmThreadsBootRead()
+  bootSliceMs = BOOT_DECODE_SLICE_MS
+  bootSliceGate = undefined
+  Object.assign(loadStats, { inPlace: 0, bootReads: 0, seeded: 0, left: 0, failed: 0, decoded: 0, order: [] })
 }
 
 function changed(node: string): void {
@@ -286,6 +294,10 @@ async function exportNow(node: string): Promise<void> {
   if (gen !== stateGen) return
   lastAt.set(node, Date.now())
   if (!nodeRow(node)?.dirty) return
+  // The node's turn in a boot read under way first: storedNow below would load its rows in place.
+  // Not while the server stops: its last writes wait for nothing.
+  const boot = stopping ? undefined : bootReadOf(node)
+  if (boot) await boot
   // A file changed outside wins over what waits here.
   await syncFromJson(node)
   if (!nodeRow(node)?.dirty) return
@@ -339,12 +351,246 @@ export async function flushThreadsExports(): Promise<void> {
  */
 export async function stopThreadsExports(): Promise<void> {
   stopping = true
+  // A boot read under way is given up: the last writes and their files wait for nothing.
+  endBootRead()
   await flushThreadsExports()
 }
 
 /** A server starts in this process (a test's restart): writes go back to waiting their turn. */
 export function noteThreadsRunning(): void {
   stopping = false
+}
+
+// ── The boot read: a server's first read of every node, its rows read on a worker thread ──
+//
+// The cache below is memory only, so a start finds it empty, and the first pass over every node (the
+// thread follow pass, the choice and letter thread syncs, the reply sweep, the thread index sync)
+// loaded every node in place: the pass sends every node's file check at once (dbPrefetchFileChecks),
+// so nothing it awaits between two nodes gives the loop a turn, and all the loads were one hold.
+// 2026-12-17, the Mac's server: 250 to 701 ms at each of 12 starts (5,664 ms in all), the heaviest
+// stack of a start's first ten minutes; 227 nodes, 13 M chars of JSON, one node 3.7 MB of it, single
+// statements of 23 to 198 ms, so a turn between nodes would not have been enough.
+//
+// A server's start arms it (threads-boot-arm.ts, at startServer's top); the first read, write or
+// export of a node after that starts it. The rows of every node are read on a worker thread from one snapshot
+// (threads-db.ts readEveryNodeOffThread) and decoded here a thread at a time, in slices, by
+// loadNode itself; each node is then put in the cache exactly as a read's load in place leaves it
+// (its texts, its places, the readers' view), so every read and write after it runs as before.
+//
+// Before a node's turn: its read, write or export waits for that node only (bootReadOf), and a
+// node somebody waits for is decoded before the rest, so a reader's wait is the worker's read and
+// its own node, however many nodes there are. What keeps it right is not the wait: from the
+// moment the read starts, every change of a node's rows or cache entry here (a write, a file
+// changed outside taken in, the sweep's delete, a load in place: keepCache, dropCache) notes the
+// node, and a noted node is never put in the cache from the snapshot. A node is whole in the
+// cache or not there, and then it loads in place, as before.
+//
+// A read that fails (a worker that does not start, a busy or missing file, lost rows, no answer in
+// THREADS_BOOT_READ_DEADLINE_MS), a reopened database and a stopping server end it: whoever waits
+// goes on, and each node not yet in the cache loads in place.
+
+/** WALNUT_THREADS_BOOT_READ_OFF_LOOP=0: every node loads in place on the loop, as before (an instant revert). */
+const BOOT_READ_OFF_LOOP = process.env.WALNUT_THREADS_BOOT_READ_OFF_LOOP !== '0'
+/** A worker that has not answered by then is given up: every read and write of a start waits at most this long for it, once. */
+export const THREADS_BOOT_READ_DEADLINE_MS = 5_000
+/** A slice of the decode (the task store's: 8 ms, half the turns of a busy start). */
+let bootSliceMs = BOOT_DECODE_SLICE_MS
+
+/** A node the boot read still has to decode: its rows, how far it is in them, and what they decoded to. */
+interface BootNode { node: string; rows: NodeRows; at: number; threads: OrgThread[]; pos: number[]; texts: string[]; cells: number }
+
+interface BootRead {
+  /** The nodes still to decode, in node order; null until the worker answered. */
+  pending: Map<string, BootNode> | null
+  /** The nodes whose rows or cache entry changed here since the read began: left alone. */
+  changed: Set<string>
+  /** Who waits for which node. */
+  waiters: Map<string, Array<() => void>>
+  /** The nodes waited for, first asked first: decoded before the rest. */
+  wanted: string[]
+  /** Ends when the read is over, however it ended. */
+  done: Promise<void>
+}
+
+/** The boot read under way. */
+let bootRead: BootRead | null = null
+/** For tests: loads in place (current), and what the boot reads did (`order`: the nodes of the last one as they went into the cache). */
+const loadStats = { inPlace: 0, bootReads: 0, seeded: 0, left: 0, failed: 0, decoded: 0, order: [] as string[] }
+export const _threadsLoadStatsForTesting = (): Readonly<typeof loadStats> => ({ ...loadStats, order: [...loadStats.order] })
+/** For tests: awaited before each slice of the decode, so a test holds the read between two threads. */
+let bootSliceGate: (() => Promise<void>) | undefined
+/** For tests: the decode's slice in ms (0: a turn of the loop after every thread; undefined: the default), and a gate before each slice. */
+export function _setThreadsBootReadSliceForTesting(ms?: number, gate?: () => Promise<void>): void {
+  bootSliceMs = ms ?? BOOT_DECODE_SLICE_MS
+  bootSliceGate = gate
+}
+/** For tests: the boot read under way, to wait for its end (null when none). */
+export const _threadsBootReadInFlightForTesting = (): Promise<void> | null => bootRead?.done ?? null
+
+function startBootRead(): void {
+  disarmThreadsBootRead()
+  // The file as it is open now (a new open forgets, which would end a read started before it).
+  try { fresh() } catch { return }
+  const read: BootRead = { pending: null, changed: new Set(), waiters: new Map(), wanted: [], done: Promise.resolve() }
+  bootRead = read
+  loadStats.bootReads++
+  loadStats.order = []
+  read.done = runBootRead(read)
+    .catch((err) => log.task.warn('org threads: the read of every node off the loop thread stopped; each node left loads in place', { error: err instanceof Error ? err.message : String(err) }))
+    .finally(() => endBootRead(read))
+}
+
+/** The boot read is over, however it ended: whoever waits goes on (a node not in the cache loads in place). */
+function endBootRead(read: BootRead | null = bootRead): void {
+  if (!read) return
+  if (bootRead === read) bootRead = null
+  read.pending?.clear()
+  for (const node of [...read.waiters.keys()]) settleBootWaiters(read, node)
+}
+
+function settleBootWaiters(read: BootRead, node: string): void {
+  const list = read.waiters.get(node)
+  if (!list) return
+  read.waiters.delete(node)
+  for (const resolve of list) resolve()
+}
+
+/**
+ * `node`'s rows or its cache entry changed here (keepCache, dropCache): a boot read under way
+ * leaves the node alone, its snapshot may be the older, and nobody waits for it there.
+ */
+function noteNodeChanged(node: string): void {
+  const read = bootRead
+  if (!read) return
+  read.changed.add(node)
+  if (read.pending?.delete(node)) loadStats.left++
+  settleBootWaiters(read, node)
+}
+
+/**
+ * What a read, a write or an export of `node` waits for before it looks at the cache: the node's
+ * turn in the boot read (started here when a server's start armed it). Nothing (undefined) when there is no
+ * boot read, or the node is in the cache, changed since the read began, or has no row in it.
+ */
+function bootReadOf(node: string): Promise<void> | undefined {
+  if (bootRead) {
+    // A database opened again since the read began ends it here (forget): nobody waits for the old file's rows.
+    fresh()
+  } else if (BOOT_READ_OFF_LOOP && !stopping && threadsBootReadArmed()) {
+    startBootRead()
+  }
+  const read = bootRead
+  if (!read) return undefined
+  if (cache.has(node) || read.changed.has(node) || (read.pending && !read.pending.has(node))) return undefined
+  return new Promise<void>((resolve) => {
+    const list = read.waiters.get(node)
+    if (list) { list.push(resolve); return }
+    read.waiters.set(node, [resolve])
+    read.wanted.push(node)
+  })
+}
+
+/** The node to decode next: the first one waited for that is still to decode, else the next in node order. */
+function nextBootNode(read: BootRead): BootNode | undefined {
+  const pending = read.pending!
+  while (read.wanted.length) {
+    const n = pending.get(read.wanted[0]!)
+    if (n) return n
+    read.wanted.shift()
+  }
+  return pending.values().next().value
+}
+
+async function runBootRead(read: BootRead): Promise<void> {
+  const startedAt = performance.now()
+  const live = (): boolean => bootRead === read
+  let rows: Map<string, NodeRows>
+  try {
+    rows = await readEveryNodeOffThread(THREADS_BOOT_READ_DEADLINE_MS)
+  } catch (err) {
+    loadStats.failed++
+    if (live()) {
+      log.task.warn('org threads: the read of every node off the loop thread failed; each node loads in place on the loop', {
+        error: err instanceof Error ? err.message : String(err), waitedMs: Math.round(performance.now() - startedAt), waiting: read.waiters.size,
+      })
+    }
+    return
+  }
+  if (!live()) return
+  const readMs = Math.round(performance.now() - startedAt)
+  const leftBefore = loadStats.left
+  const pending = new Map<string, BootNode>()
+  for (const [node, r] of rows) {
+    // Loaded in place before the read began, or changed since: what the cache holds is the newer.
+    if (cache.has(node) || read.changed.has(node)) { loadStats.left++; continue }
+    pending.set(node, { node, rows: r, at: 0, threads: [], pos: [], texts: [], cells: 0 })
+  }
+  read.pending = pending
+  // A node the rows hold nothing of has nothing to wait for here.
+  for (const node of [...read.waiters.keys()]) if (!pending.has(node)) settleBootWaiters(read, node)
+  const meter = { seeded: 0, threads: 0, unread: 0, slices: 0, longestSliceMs: 0 }
+  let sliceAt = -Infinity
+  const endSlice = (): void => { if (meter.slices > 0) meter.longestSliceMs = Math.max(meter.longestSliceMs, performance.now() - sliceAt) }
+  while (nextBootNode(read)) {
+    if (performance.now() - sliceAt >= bootSliceMs) {
+      endSlice()
+      // The first slice only after the loop's timers and I/O: the turn that brought the rows is a turn's work already.
+      await (meter.slices === 0 ? yieldPastTimersAndIo() : yieldLoopTurn())
+      if (bootSliceGate) await bootSliceGate()
+      if (!live()) return
+      meter.slices++
+      sliceAt = performance.now()
+    }
+    // Picked after the yield: a node asked for meanwhile goes first, and one changed meanwhile is gone.
+    const next = nextBootNode(read)
+    if (!next) break
+    const row = next.rows.heads[next.at]!
+    let thread: OrgThread
+    let text: string
+    try {
+      // One thread, by the load's own decode (threads-db.ts loadNode), and its text as keepCache makes it.
+      thread = loadNode(next.node, { rows: { heads: [row], byThread: next.rows.byThread } }).file.threads[0]!
+      text = JSON.stringify(thread)
+    } catch {
+      // A row that does not parse: the node is left to its reader's load in place, which says so.
+      pending.delete(next.node)
+      meter.unread++
+      loadStats.left++
+      settleBootWaiters(read, next.node)
+      continue
+    }
+    next.threads.push(thread)
+    next.pos.push(row.pos)
+    next.texts.push(text)
+    next.cells += jsonCellCount(text)
+    next.at++
+    meter.threads++
+    loadStats.decoded++
+    if (next.at < next.rows.heads.length) continue
+    // Its last thread and its place in the cache in one step: nothing ran since the node was picked.
+    pending.delete(next.node)
+    seedNode(next)
+    meter.seeded++
+    settleBootWaiters(read, next.node)
+  }
+  endSlice()
+  const ms = Math.round(performance.now() - startedAt)
+  log.task.info('org threads: every node read off the loop thread', {
+    nodes: rows.size, seeded: meter.seeded, left: loadStats.left - leftBefore, unread: meter.unread, threads: meter.threads,
+    readMs, decodeMs: ms - readMs, slices: meter.slices, longestSliceMs: Math.round(meter.longestSliceMs),
+  })
+}
+
+/** A node the boot read decoded, put in the cache as a read's load in place leaves it (current, then sharedView). */
+function seedNode(n: BootNode): void {
+  const view: ThreadsFile = { version: 1, taskId: n.node, threads: n.threads }
+  putCache(n.node, view, n.pos, n.texts)
+  viewParses++
+  freezeReadForTests(view)
+  const kept = cache.get(n.node)
+  if (kept) { kept.view = view; kept.viewAt = Date.now(); kept.viewCells = n.cells; armViewSweep() }
+  loadStats.seeded++
+  loadStats.order.push(n.node)
 }
 
 /** A node's write that still waits is done now (a JSON read right after the experiment went off). */
@@ -398,28 +644,41 @@ registerMemoryHolder({
   },
 })
 
+/** The node's entry goes: its rows changed, or what is kept of them no longer holds. A boot read under way leaves the node alone (noteNodeChanged). */
 function dropCache(node: string): void {
+  noteNodeChanged(node)
+  dropEntry(node)
+}
+
+function dropEntry(node: string): void {
   const c = cache.get(node)
   if (!c) return
   cacheChars -= c.chars
   cache.delete(node)
 }
 
-/** `texts`: each thread's JSON, when the caller has it already. */
+/** The node as loaded or written here, kept. `texts`: each thread's JSON, when the caller has it already. A boot read under way leaves the node alone (noteNodeChanged). */
 function keepCache(node: string, file: ThreadsFile, pos: number[], texts = file.threads.map((t) => JSON.stringify(t))): void {
+  noteNodeChanged(node)
+  putCache(node, file, pos, texts)
+}
+
+/** The entry itself: keepCache's, and the boot read's for a node nothing changed since its snapshot (seedNode). */
+function putCache(node: string, file: ThreadsFile, pos: number[], texts: string[]): void {
   let until = Infinity
   // A kept closed thread (closedKept) is read past its week, so it never expires the entry.
   for (const t of file.threads) {
     const at = closedSinceMs(t)
     if (at !== null) until = Math.min(until, at + CLOSED_KEEP_MS)
   }
-  dropCache(node)
+  dropEntry(node)
   const chars = texts.reduce((n, t) => n + t.length, 0)
   cache.set(node, { texts, pos, until, chars })
   cacheChars += chars
   for (const old of cache.keys()) {
     if (cacheChars <= CACHE_CHARS || old === node) break
-    dropCache(old)
+    // Over the bound: the node used longest ago goes (it loads in place when read again).
+    dropEntry(old)
   }
 }
 
@@ -447,6 +706,7 @@ function current(node: string): NodeSnapshot {
   const hit = cached(node)
   if (hit) return hit
   const snap = loadNode(node)
+  loadStats.inPlace++
   keepCache(node, snap.file, positionsOf(snap))
   return snap
 }
@@ -491,6 +751,13 @@ function armViewSweep(): void {
 
 /** For tests: how many times a node's threads were parsed for its readers (each change of a node at most once). */
 export const _threadViewParsesForTesting = (): number => viewParses
+/** For tests: what the cache keeps of a node (each thread's text, its place, when the entry ends, the readers' view), with no read of it. */
+export const _threadsCacheEntryForTesting = (node: string): { texts: readonly string[]; pos: readonly number[]; until: number; view?: ThreadsFile } | undefined => {
+  const c = cache.get(node)
+  return c && { texts: c.texts, pos: c.pos, until: c.until, ...(c.view ? { view: c.view } : {}) }
+}
+/** For tests: the node's cache entry let go, as when a closed thread in it passes its week (liveEntry): its next use loads it in place. */
+export const _dropThreadsCacheForTesting = (node: string): void => dropCache(node)
 
 /**
  * The node's threads, shared by every reader until the node changes: read only. A caller that
@@ -506,6 +773,9 @@ export async function dbThreadsVersion(node: string): Promise<string> {
 }
 
 export async function dbReadThreads(node: string): Promise<ThreadsFile> {
+  // The node's turn in a boot read under way first: the view is then in the cache, not loaded here.
+  const boot = bootReadOf(node)
+  if (boot) await boot
   await syncFromJson(node, { recentOk: true, read: true })
   return sharedView(node)
 }
@@ -543,6 +813,13 @@ export async function dbMutateThreads(node: string, step: (cur: ThreadsFile) => 
 
 /** false: the experiment went off before the write began; nothing was written (the caller writes the file). */
 async function mutateNow(node: string, step: (cur: ThreadsFile) => ThreadsFile, stillOn: () => boolean): Promise<boolean> {
+  // The node's turn in a boot read under way first: the step then gets the node from the cache, whole
+  // (a node the read left, or one it never held, is loaded in the transaction below, as before).
+  // So a write that is a node's first use after a start runs as a write after a read: it stores the
+  // threads it changes, and not, as a write that loads the node itself does, every thread whose rows
+  // hold an older shape the load fixes. Both read back the same (threads-boot-read.test.ts).
+  const boot = bootReadOf(node)
+  if (boot) await boot
   await syncFromJson(node)
   // Checked with nothing awaited before the write: a write that began after the experiment went off
   // goes to the file instead, behind the flush of what waits here.

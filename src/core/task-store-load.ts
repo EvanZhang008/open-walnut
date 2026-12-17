@@ -181,7 +181,7 @@ export const yieldLoopTurn = yieldTurn;
  * phase, before any timer or request; one set from that immediate waits for the next iteration's.
  * The yields between slices need only one: each is set from an immediate already.
  */
-const yieldPastTimersAndIo = (): Promise<void> => new Promise<void>((resolve) => { realSetImmediate(() => { realSetImmediate(resolve); }); });
+export const yieldPastTimersAndIo = (): Promise<void> => new Promise<void>((resolve) => { realSetImmediate(() => { realSetImmediate(resolve); }); });
 
 /**
  * The boot load's slice of decoding (task-manager.ts loadOffThread, a leader's and a follower's):
