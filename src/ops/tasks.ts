@@ -1169,10 +1169,12 @@ defineOp({
     hook: z.enum(['startup', 'compact']).optional().describe(
       'Set by Walnut\'s own SessionStart hook for Main and the VPs: what you keep across conversations (your MEMORY.md, '
       + 'your skills\' index, your recent work in your Threads) in the JSON shape the hook prints'),
+    part: z.enum(['his_words']).optional().describe(
+      'With hook, set by the same hook: the user\'s words Walnut moved out of your MEMORY.md for room, read back on their own'),
   },
   handler: async (args, call, caller) => {
     if (args.hook) {
-      const out = await call('GET', `/me/own-readback?hook=${args.hook}`) as { text?: string } | undefined
+      const out = await call('GET', `/me/own-readback?hook=${args.hook}${args.part === 'his_words' ? '&part=his_words' : ''}`) as { text?: string } | undefined
       const text = typeof out?.text === 'string' ? out.text : ''
       return text ? { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } } : {}
     }

@@ -36,7 +36,7 @@
 import type { Task } from '../types.js';
 import { cutEnd } from '../text-cut.js';
 import { orgDisplayTitle } from '../org/org-tree.js';
-import { codeLines, guardOf, keepGuarded, KEPT_HEADING, writerName } from './agent-memory-keep.js';
+import { codeLines, DROPPED_LISTED_MAX, guardOf, keepGuarded, KEPT_HEADING, shownItem, writerName } from './agent-memory-keep.js';
 import {
   AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_ROOM as ROOM, AGENT_MEMORY_SOFT_CHARS, FROM_THE_USER_FILE, LEFT_OUT_FILE,
   LEFT_OUT_POINTER, MOVED_POINTER, isWalnutMemoryLine as isPointer, withoutWalnutLines, withWalnutLines,
@@ -67,7 +67,7 @@ export interface AgentMemory {
    * What the owner's last whole rewrite left out (agent-memory-keep.ts): said once in the next ask. `left`:
    * how many of the file's lines it left out, kept word for word in LEFT_OUT_FILE.
    */
-  dropped?: { at: string; items: string[]; kept: number; left?: number };
+  dropped?: { at: string; items: string[]; kept: number; left?: number; trimmed?: number };
   /** Kept lines Walnut moved to FROM_THE_USER_FILE (moveOverflow): the last move and how many lines in all. */
   moved?: { at: string; lines: number };
 }
@@ -219,7 +219,7 @@ export function moveOverflow(text: string, pinned = 0): { text: string; moved: s
  * back), the kept lines moved out, and `leftOut`: every line of the file it held that is in neither the new
  * text nor `moved`, whole and in order, for LEFT_OUT_FILE.
  */
-export interface AgentMemoryFit { text: string; kept: string[]; dropped: string[]; moved: string[]; leftOut: string[] }
+export interface AgentMemoryFit { text: string; kept: string[]; dropped: string[]; moved: string[]; leftOut: string[]; trimmed?: string[] }
 
 const lineSet = (text: string): Set<string> => new Set(text.split('\n').map((l) => l.trim()).filter(Boolean));
 
@@ -229,10 +229,12 @@ const lineSet = (text: string): Set<string> => new Set(text.split('\n').map((l) 
  * left out go back (keepGuarded, unless `confirmDrop`). It lands when the writer's own text fits its
  * room (agent-memory-room.ts fits, the rule a host's offline copy decides by too), kept lines past
  * their room moving out (moveOverflow); a replace also lands when it leaves the file shorter than it
- * was (an older Walnut's long file comes under step by step). Anything else is refused whole.
+ * was (an older Walnut's long file comes under step by step). With `trim` (the turn-end answer, which has no
+ * second try) a replace past its room lands with its last own lines moved out (trimOwnTail). Anything else is
+ * refused whole.
  */
 export function fitAgentMemory(
-  current: string, content: string, mode: 'replace' | 'append', nowIso: string, opts: { tag?: string; confirmDrop?: boolean } = {},
+  current: string, content: string, mode: 'replace' | 'append', nowIso: string, opts: { tag?: string; confirmDrop?: boolean; trim?: boolean } = {},
 ): AgentMemoryFit {
   const before = current.trim();
   const entry = mode === 'append' ? agentMemoryEntry(content, nowIso, opts.tag) : '';
@@ -242,6 +244,7 @@ export function fitAgentMemory(
   let kept: string[] = [];
   let dropped: string[] = [];
   let leftOut: string[] = [];
+  let trimmed: string[] = [];
   if (mode === 'replace' && before) {
     // Walnut's own lines are no sentence of the writer's: never weighed as left out (they come back below).
     const k = keepGuarded(before.split('\n').filter((l) => !isPointer(l.trim())).join('\n'), text, opts.confirmDrop === true);
@@ -256,6 +259,21 @@ export function fitAgentMemory(
     leftOut = before.split('\n').filter((l) => l.trim() && !now.has(l.trim()) && !isPointer(l));
     text = withWalnutLines(text, leftOut.length || had.has(LEFT_OUT_POINTER) ? [LEFT_OUT_POINTER] : []);
   }
+  // A replace that leaves the file shorter lands as it is (below): only one that does not is trimmed.
+  if (mode === 'replace' && opts.trim && agentMemorySizes(moveOverflow(text).text).chars >= agentMemorySizes(before).chars) {
+    // A turn-end rewrite past its room lands with its last own lines moved out (trimOwnTail), each kept word for word
+    // in LEFT_OUT_FILE and named in the next ask, instead of the whole answer being refused.
+    const t = trimOwnTail(text);
+    if (t.trimmed.length) {
+      text = withWalnutLines(t.text, [LEFT_OUT_POINTER]);
+      // The file's lines the text no longer holds, then the answer's own new lines it took.
+      const now = lineSet(text);
+      const had = lineSet(before);
+      leftOut = [...before.split('\n').filter((l) => l.trim() && !now.has(l.trim()) && !isPointer(l)), ...t.trimmed.filter((l) => !had.has(l.trim()))];
+      dropped = [...t.trimmed.map((l) => shownItem(l.trim().replace(/^[-*]\s+/, ''))), ...dropped].slice(0, DROPPED_LISTED_MAX);
+      trimmed = t.trimmed;
+    }
+  }
   // An entry's lines are its own; a repeat of a Walnut line it carried is gone, so they are counted from the text.
   const pinned = mode === 'append' ? text.split('\n').length - (base ? base.split('\n').length : 0) : 0;
   const size = agentMemorySizes(text, pinned);
@@ -268,7 +286,35 @@ export function fitAgentMemory(
   if (!shorter && (!ROOM.fits(size.own, size.kept) || after > AGENT_MEMORY_MAX_CHARS)) {
     throw new AgentMemoryTooLongError(size.own, size.kept, was);
   }
-  return { text: m.text, kept, dropped, moved: m.moved, leftOut };
+  return { text: m.text, kept, dropped, moved: m.moved, leftOut, ...(trimmed.length ? { trimmed } : {}) };
+}
+
+/** The most trimOwnTail takes (2026-12-17: one lead's rewrites were 6,297 to 6,452 characters against a room of 5,626 with 374 kept). */
+export const TRIM_MAX_CHARS = 1_500;
+
+/**
+ * `text` with its writer's own lines taken from its end, one by one, until its own text fits its room
+ * (agent-memory-room.ts fits): never a kept line, a heading, a code line or one of Walnut's own lines.
+ * 2026-12-17 audit: 18 turn-end rewrites in a day came out a few hundred characters past their room (a
+ * model does not count characters), and each refusal kept the file as it was, every change of that
+ * turn lost to it. At most TRIM_MAX_CHARS go. `trimmed`: the lines taken, in their order. Pure.
+ */
+export function trimOwnTail(text: string): { text: string; trimmed: string[] } {
+  const lines = text.split('\n');
+  const kept = keptMask(lines);
+  const code = codeLines(lines);
+  const out = new Set<number>();
+  let taken = 0;
+  const fitsNow = () => { const z = agentMemorySizes(lines.filter((_, i) => !out.has(i)).join('\n')); return ROOM.fits(z.own, z.kept); };
+  for (let i = lines.length - 1; i >= 0 && !fitsNow() && taken <= TRIM_MAX_CHARS; i--) {
+    const l = lines[i]!;
+    if (!l.trim() || kept[i] || code[i] || isPointer(l) || /^\s*#/.test(l)) continue;
+    out.add(i);
+    taken += l.length + 1;
+  }
+  // Only a few lines past the room: an answer far past it (or one long line) is refused whole, as before.
+  if (!out.size || taken > TRIM_MAX_CHARS || !fitsNow()) return { text, trimmed: [] };
+  return { text: lines.filter((_, i) => !out.has(i)).join('\n').trim(), trimmed: lines.filter((_, i) => out.has(i)) };
 }
 
 /**
@@ -282,7 +328,7 @@ export function hasDroppedRecord(d: AgentMemory['dropped'] | undefined): d is No
 
 /** The left-out record a replace leaves for the next ask (AgentMemory.dropped), or undefined when it left nothing out. */
 export function droppedRecord(f: AgentMemoryFit, nowIso: string): AgentMemory['dropped'] {
-  const d = { at: nowIso, items: f.dropped, kept: f.kept.length, ...(f.leftOut.length ? { left: f.leftOut.length } : {}) };
+  const d = { at: nowIso, items: f.dropped, kept: f.kept.length, ...(f.leftOut.length ? { left: f.leftOut.length } : {}), ...(f.trimmed?.length ? { trimmed: f.trimmed.length } : {}) };
   return hasDroppedRecord(d) ? d : undefined;
 }
 
@@ -331,7 +377,7 @@ export function applyAgentMemoryAnswer(
   try {
     // The owner's own answer: an entry keeps the record of another's write, a whole rewrite clears it.
     // A whole rewrite keeps the lines another session or the user wrote, and his words; what else left is said once.
-    const f = fitAgentMemory(current?.text ?? '', ask.content, ask.mode, nowIso);
+    const f = fitAgentMemory(current?.text ?? '', ask.content, ask.mode, nowIso, { trim: true });
     const dropped = ask.mode === 'replace' ? droppedRecord(f, nowIso) : undefined;
     return {
       memory: {
@@ -423,6 +469,10 @@ function overNote(text: string): string {
 /** What the last rewrite left out, said once: '' when nothing. */
 export function droppedNote(d: AgentMemory['dropped']): string {
   if (!hasDroppedRecord(d)) return '';
+  // Lines Walnut took for room come first in items: said apart, so the writer knows it did not drop them itself.
+  const trimmed = d.trimmed
+    ? `\nYour last rewrite (${d.at}) was past its room: Walnut wrote it with its last ${d.trimmed} line${d.trimmed === 1 ? '' : 's'} of your own text taken out (the first listed below). To keep one, make room (merge, drop what is done) and put it back.`
+    : '';
   const items = d.items.length
     ? `\nYour last rewrite (${d.at}) left out these sentences. Any still valid (a rule someone gave you, a correction, his words) goes back now, with append:\n${d.items.map((x) => `- ${x}`).join('\n')}`
     : '';
@@ -434,7 +484,7 @@ export function droppedNote(d: AgentMemory['dropped']): string {
     ? `\nThe ${d.left} line${d.left === 1 ? '' : 's'} it left out ${d.left === 1 ? 'is' : 'are'} kept word for word in ${LEFT_OUT_FILE} (agent_memory_read {"file":"${LEFT_OUT_FILE}"}); `
       + 'a standing rule among them belongs in ORG rules (org_rule_write) or a note of your own (agent_memory_write file).'
     : '';
-  return `${items}${kept}${left}`;
+  return `${trimmed}${items}${kept}${left}`;
 }
 
 /** Where a write moved kept lines, as the readback and the next ask say it. */

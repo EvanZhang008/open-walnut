@@ -18,6 +18,9 @@ describe('ownReadbackHooks', () => {
       expect(groups.map((g) => g.matcher)).toEqual(['startup', 'compact'])
       expect(groups[0]!.hooks[0]!.command).toBe(`walnut tools call agent_memory_read '{"hook":"startup"}' 2>/dev/null || true`)
       expect(groups[1]!.hooks[0]!.command).toContain('{"hook":"compact"}')
+      // The user's words moved out of MEMORY.md: a command of their own in each, so each has a hook's whole room.
+      expect(groups[0]!.hooks[1]!.command).toBe(`walnut tools call agent_memory_read '{"hook":"startup","part":"his_words"}' 2>/dev/null || true`)
+      expect(groups[1]!.hooks[1]!.command).toContain('{"hook":"compact","part":"his_words"}')
     }
     expect(ownReadbackHooks(undefined, OWN_READBACK_LINE, {})).toBeNull()
     expect(ownReadbackHooks('lead', OWN_READBACK_LINE, { WALNUT_OWN_READBACK: '0' })).toBeNull()

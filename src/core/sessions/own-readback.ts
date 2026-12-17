@@ -22,6 +22,7 @@ import { screenDocumentForPrompt } from '../memory-safety.js';
 import { agentMemoryAfterCompaction } from './agent-memory.js';
 import { readNodeMemory } from '../artifacts/node-memory.js';
 import { HOOK_CONTEXT_MAX } from './open-items.js';
+import { FROM_THE_USER_FILE } from './agent-memory-limits.js';
 
 import { OWN_READBACK_MARK, ownReadbackEnabled } from './own-readback-mark.js';
 
@@ -64,6 +65,30 @@ export async function ownReadbackText(task: Task, hook: OwnReadbackHook, now = D
     : 'Walnut reads back what you keep across conversations, after this compaction:';
   const text = [head, ...parts].join('\n\n');
   return fitOwn(text, threadsOnNow());
+}
+
+/**
+ * The user's words Walnut moved out of MEMORY.md for room (FROM_THE_USER_FILE, agent-memory.ts moveOverflow),
+ * read back in a hook of its own (own-readback-hook.ts), so a new or compacted conversation holds them as it
+ * holds the file: they are his rules, and the start read only MEMORY.md (2026-12-17 audit: the Walnut VP had
+ * 6 KB of them there, read by nothing). Past what a hook may add, the newest stay (the file's end) and the
+ * line says where the earlier ones are. '' when there are none.
+ */
+export async function ownWordsReadbackText(task: Task, hook: OwnReadbackHook): Promise<string> {
+  if (task.phase === 'COMPLETE' || !ownReadbackEnabled()) return '';
+  const { readMemoryFile } = await import('./memory-folder.js');
+  const file = await readMemoryFile(task.id, FROM_THE_USER_FILE).catch(() => null);
+  const words = file && !file.shared ? file.text.trim() : '';
+  if (!words) return '';
+  const head = `The user's own words and the lines another session wrote that Walnut moved out of your MEMORY.md for room (${FROM_THE_USER_FILE} in your memory folder), word for word, read back ${hook === 'startup' ? 'at the start of this new conversation' : 'after this compaction'}: they hold as his rules do.`;
+  const body = screenDocumentForPrompt(words, FROM_THE_USER_FILE);
+  const text = `${head}\n\n${body}`;
+  if (text.length <= HOOK_CONTEXT_MAX) return text;
+  const lead = `${head}\n(The earliest are cut here: agent_memory_read {"file":"${FROM_THE_USER_FILE}"} reads them all.)\n\n`;
+  const room = HOOK_CONTEXT_MAX - lead.length;
+  const tail = body.slice(body.length - room);
+  const start = tail.indexOf('\n');
+  return `${lead}${start >= 0 && start < room / 2 ? tail.slice(start + 1) : tail}`;
 }
 
 /** Within what a hook may add, cut at a line end, saying where the rest is. */

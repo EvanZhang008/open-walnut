@@ -37,7 +37,7 @@ import type { Task } from '../../../src/core/types.js'
 import {
   AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS, AgentMemoryTooLongError, agentMemoryAfterCompaction,
   agentMemoryPrompt, agentMemorySizes, agentMemoryWriterName, agentMemoryWriterNote, applyAgentMemoryAnswer, fitAgentMemory, keepsAgentMemory,
-  LEFT_OUT_FILE, LEFT_OUT_POINTER, readAgentMemoryField, splitAgentMemory,
+  LEFT_OUT_FILE, LEFT_OUT_POINTER, readAgentMemoryField, splitAgentMemory, TRIM_MAX_CHARS,
 } from '../../../src/core/sessions/agent-memory.js'
 import { taskView } from '../../../src/ops/task-execution.js'
 import { agentMemoryV1Router } from '../../../src/web/routes/agent-memory-v1.js'
@@ -422,6 +422,44 @@ describe('the MEMORY.md route and the task lists', () => {
   })
 
   // 2026-12-14: one lead's 9 refused turn-end rewrites in a day each held that turn's news, on no disk but a stream.
+  // 2026-12-17 audit: 18 turn-end rewrites in a day came out a few hundred characters past their room and were
+  // refused whole, the turn's every change with them. A turn-end answer a little past its room lands, its last own
+  // lines moved word for word to left-out.md and named in the next ask; a tool write is still refused (it can retry).
+  it('a turn-end rewrite a little past its room lands with its last own lines in left-out.md, named in the next ask', async () => {
+    const saved = await fs.readFile(memoryCopyOf(lead.id), 'utf-8')
+    await freshMemory(lead.id, '# Garden\n- the lagoon survey is half done')
+    const body = Array.from({ length: 60 }, (_, i) => `- bed ${i}: the acme crew turned it on day ${i}, logged its temperature and moisture in the weekly sheet.`)
+    const words = '- Paint (12-03): "keep the blue paint on the north gate"'
+    const answer = ['# Garden', words, ...body].join('\n')
+    const own = agentMemorySizes(answer).own
+    expect(own).toBeGreaterThan(AGENT_MEMORY_MAX_CHARS - agentMemorySizes(answer).kept)
+    expect(own - (AGENT_MEMORY_MAX_CHARS - agentMemorySizes(answer).kept)).toBeLessThan(TRIM_MAX_CHARS)
+    // The tool's write is refused whole, as before.
+    expect(() => fitAgentMemory('# Garden', answer, 'replace', NOW)).toThrow(AgentMemoryTooLongError)
+    let outcome = ''
+    const later = '2026-10-28T10:00:00.000Z'
+    await changeNodeMemory(lead.id, (current) => { const r = applyAgentMemoryAnswer(current, { mode: 'replace', content: answer }, current?.at, later); outcome = r.outcome; return r.memory })
+    expect(outcome).toBe('written')
+    const after = (await readNodeMemory(lead.id))!
+    const sizes = agentMemorySizes(after.text)
+    expect(sizes.chars).toBeLessThanOrEqual(AGENT_MEMORY_MAX_CHARS)
+    // His words and the head stay; the last lines went, in order, word for word to left-out.md.
+    expect(after.text).toContain(words)
+    expect(after.text).toContain(body[0]!)
+    expect(after.text).not.toContain(body[59]!)
+    const gone = body.filter((l) => !after.text.includes(l))
+    expect(gone.length).toBeGreaterThan(0)
+    expect(body.slice(body.length - gone.length)).toEqual(gone)
+    const kept = await fs.readFile(path.join(notesDirOf(lead.id), LEFT_OUT_FILE), 'utf-8')
+    expect(kept).toContain(gone.join('\n'))
+    expect(after.dropped).toMatchObject({ at: later, trimmed: gone.length })
+    // The next ask says Walnut took them for room, and names the first.
+    const ask = agentMemoryPrompt(after, 'Garden lead')
+    expect(ask).toContain(`was past its room: Walnut wrote it with its last ${gone.length} lines of your own text taken out`)
+    expect(ask).toContain(gone[0]!.replace(/^- /, ''))
+    await fs.writeFile(memoryCopyOf(lead.id), saved)
+  })
+
   it('a refused turn-end rewrite keeps the file as it was and its new lines word for word in left-out.md', async () => {
     // The tests after it read on from the file the one before left: it is put back as it was at the end.
     const saved = await fs.readFile(memoryCopyOf(lead.id), 'utf-8')

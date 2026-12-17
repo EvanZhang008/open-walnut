@@ -103,6 +103,25 @@ describe('own readback', () => {
     expect(ctxOf(await op('open_items', { hook: 'compact' }, vp.sid))).not.toContain('- switched memory line')
   })
 
+  it('the user\'s words moved out of MEMORY.md come back at a new conversation and a compaction, in their own hook part', async () => {
+    const vp = await seedNode('Moved words VP', 'lead', OWN_READBACK_LINE)
+    const words = ['- Paint (03-12): "keep the blue paint on the north gate"', '- Beds (04-02): "never water the roses at noon"']
+    await changeNodeMemory(vp.id, () => ({ text: '- the overview line', at: new Date().toISOString(), move_out: words }))
+    const startup = ctxOf(await op('agent_memory_read', { hook: 'startup', part: 'his_words' }, vp.sid))
+    expect(startup).toContain('from-the-user.md')
+    expect(startup).toContain('at the start of this new conversation')
+    for (const w of words) expect(startup).toContain(w)
+    // The main readback is unchanged: its words are not read twice in it.
+    const main = ctxOf(await op('agent_memory_read', { hook: 'startup' }, vp.sid))
+    expect(main).toContain('- the overview line')
+    expect(main).not.toContain('never water the roses at noon')
+    expect(ctxOf(await op('agent_memory_read', { hook: 'compact', part: 'his_words' }, vp.sid))).toContain('after this compaction')
+    // A node with none moved gets nothing from the part.
+    const other = await seedNode('No moved words VP', 'lead', OWN_READBACK_LINE)
+    await changeNodeMemory(other.id, () => ({ text: '- only an overview', at: new Date().toISOString() }))
+    expect((await op('agent_memory_read', { hook: 'startup', part: 'his_words' }, other.sid)).result).toEqual({})
+  })
+
   it('nothing kept, or no task: the hook injects nothing', async () => {
     const empty = await seedNode('Empty VP', 'lead', OWN_READBACK_LINE)
     // The org's skills still show to a node: remove the one an earlier test made.

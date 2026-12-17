@@ -103,6 +103,29 @@ describe('a rewrite of MEMORY.md', () => {
     expect(rewriteLeft(`${other}\n${RULE}`, '# empty').guarded).toEqual([other])
   })
 
+  // 2026-12-17 audit: a VP's rewrite let 13 lines of the user's words go, each written as a quote with no
+  // "he said". Every way a node writes a quote down is his words; a quoted word inside a sentence is not.
+  it.each([
+    ['a label, a date and a colon before it', '- Paint (03-12): "keep the blue paint on the north gate"'],
+    ['a label and a colon', '- Fence: "the fence can wait until spring"; "call the second supplier"'],
+    ['a date and a colon', '- 04-16: "why are the beans not in yet"'],
+    ['curly quotes', '- Compost (04-12): \u201cturn the bins every third day\u201d'],
+    ['corner brackets in Chinese', '- \u6211\u8bf4\uff1a\u300c\u4e0d\u8981\u95ee\u6211\u4e86\u300d'],
+    ['a line that opens with a quote', '- "the south bed gets the beans this year"'],
+    ['a quote in brackets after its words', '- Shed: the old mower is idle ("lend it to the neighbours"); sent on'],
+    ['a full-width colon', '- \u6d4b\u8bd5\uff1a"only on the dev host"'],
+  ])('a quote written as %s is his words', (_how, line) => {
+    expect(guardOf(line)).toBe('his_words')
+  })
+
+  it.each([
+    ['a quoted word in a sentence', '  - Queues: an HTTP 200 with a "Rate exceeded" body is a throttled read.'],
+    ['a short quoted token after a colon', '- Error: "x"'],
+    ['no quote at all', '- The south bed is planted; beans since April.'],
+  ])('%s is not his words', (_how, line) => {
+    expect(guardOf(line)).toBeNull()
+  })
+
   it('a guarded line rewritten without its mark is still guarded; one kept with its mark is not', () => {
     const other = '- 2026-11-29 (by the Walnut VP): One audit is one message: the final report.'
     expect(rewriteLeft(other, '- One audit is one message: the final report.').guarded).toEqual([other])

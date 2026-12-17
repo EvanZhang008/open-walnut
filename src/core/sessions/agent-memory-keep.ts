@@ -40,10 +40,21 @@ const TAG_PREFIX_RE = /^(?:[-*]\s+)?\d{4}-\d{2}-\d{2} \(by [^()\n]{1,90}\):\s*/;
 // words", "he said", "he asked".
 const HIS_WORDS_RE = /\b(?:his|her|their|(?:the )?user's) (?:own |exact )?words\b|\bin his words\b|\b(?:the user|he|she) (?:said|says|wrote|asked|told)\b|\b(?:the user|he|she)\b[^"\u201c\n]{0,24}:\s*["\u201c\u300c]|\u539f\u8bdd|\u4ed6\u8bf4|\u4ed6\u95ee/i;
 
+// A line that quotes someone, the way a node writes the user's words down without saying "he said"
+// (2026-12-17 audit: a VP's rewrite let 13 such lines go, shaped like `- Paint (03-12): "keep the blue
+// gate"` or `- "talk to the subtasks"`): a label and a colon before a quote, a line that opens with one,
+// or a quote in brackets after its words. Four characters at least inside, so a quoted word ("a "Rate
+// exceeded" body") is no quote of anyone's.
+const QUOTE_OPEN = '"\\u201c\\u300c'
+const QUOTED = `[${QUOTE_OPEN}][^"\\u201d\\u300d\\n]{4,}`
+const QUOTE_LINE_RE = new RegExp(
+  `^\\s*(?:[-*]\\s+)?(?:[^${QUOTE_OPEN}\\n]{0,60}[:\\uff1a]\\s*)?${QUOTED}|\\(${QUOTED}["\\u201d\\u300d]\\)`,
+)
+
 /** Why a line never leaves silently: another writer's, or the user's own words; null for any other. */
 export function guardOf(line: string): 'another' | 'his_words' | null {
   if (TAG_RE.test(line.trim())) return 'another';
-  if (HIS_WORDS_RE.test(line)) return 'his_words';
+  if (HIS_WORDS_RE.test(line) || QUOTE_LINE_RE.test(line)) return 'his_words';
   return null;
 }
 

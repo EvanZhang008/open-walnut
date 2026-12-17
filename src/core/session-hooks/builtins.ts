@@ -1337,14 +1337,19 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
         const [{ changeNodeMemory }, { getTask }] = await Promise.all([import('../artifacts/node-memory.js'), import('../task-manager.js')]);
         const now = new Date().toISOString();
         let outcome = '';
+        let trimmed = 0;
         // A completed task's MEMORY.md is kept as it was.
         await changeNodeMemory(taskId, (current) => {
           const next = applyAgentMemoryAnswer(current, memoryAsk, memory!.current?.at, now);
           outcome = next.outcome;
+          trimmed = next.memory?.dropped?.at === now ? next.memory.dropped.trimmed ?? 0 : 0;
           return next.memory ?? null;
         }, { shouldWrite: async () => (await getTask(taskId)).phase !== 'COMPLETE' });
         if (outcome && outcome !== 'written') {
           log.session.warn('turn-complete-summary: own MEMORY.md not written', { sessionId: p.sessionId, taskId, mode: memoryAsk.mode, outcome, chars: memoryAsk.content.length });
+        } else if (trimmed) {
+          // Written past its room, its last own lines moved to left-out.md (agent-memory.ts trimOwnTail): counted, not a failure.
+          log.session.info('turn-complete-summary: own MEMORY.md written with its last lines moved out for room', { sessionId: p.sessionId, taskId, trimmed, chars: memoryAsk.content.length });
         }
       } catch (err) {
         log.session.warn('turn-complete-summary: own MEMORY.md write failed', {

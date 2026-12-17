@@ -6,7 +6,7 @@
  *   GET    /api/v1/tasks/:id/agent-skills/:name    { task_id, scope, skill } (its own first, then the org's)
  *   PUT    /api/v1/tasks/:id/agent-skills/:name    { description?, content? | edits?, scope?: 'own' | 'org' }
  *   DELETE /api/v1/tasks/:id/agent-skills/:name?scope=own|org
- *   GET    /api/v1/me/own-readback?hook=startup|compact   { text } for the calling session's task
+ *   GET    /api/v1/me/own-readback?hook=startup|compact[&part=his_words]   { text } for the calling session's task
  *
  * As with MEMORY.md, anyone may read and write them: the task's own session, a person (no caller
  * header), another task's session; a write by anyone but the scope's own task records who made it,
@@ -128,8 +128,10 @@ agentSkillsV1Router.get('/me/own-readback', route(async (req, res) => {
   const taskId = caller?.kind === 'session' ? caller.record.taskId : undefined
   const task = taskId ? await getTask(taskId).catch(() => undefined) : undefined
   if (!task) { res.json({ text: '' }); return }
-  const { ownReadbackText } = await import('../../core/sessions/own-readback.js')
-  const text = await ownReadbackText(task, hook).catch(() => '')
-  if (text) log.session.info('own readback stated', { sessionId: sid, taskId: task.id, hook, chars: text.length })
-  res.json({ task_id: task.id, hook, text })
+  const { ownReadbackText, ownWordsReadbackText } = await import('../../core/sessions/own-readback.js')
+  // part=his_words: the user's words moved out of MEMORY.md, in a hook of their own (own-readback-hook.ts).
+  const words = req.query.part === 'his_words'
+  const text = await (words ? ownWordsReadbackText(task, hook) : ownReadbackText(task, hook)).catch(() => '')
+  if (text) log.session.info('own readback stated', { sessionId: sid, taskId: task.id, hook, ...(words ? { part: 'his_words' } : {}), chars: text.length })
+  res.json({ task_id: task.id, hook, ...(words ? { part: 'his_words' } : {}), text })
 }))

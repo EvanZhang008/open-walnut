@@ -85,10 +85,11 @@ function value(raw: string): string {
 function droppedOf(raw: string | undefined): StoredMemory['dropped'] {
   if (!raw) return undefined;
   try {
-    const d = JSON.parse(raw) as { at?: unknown; items?: unknown; kept?: unknown; left?: unknown };
+    const d = JSON.parse(raw) as { at?: unknown; items?: unknown; kept?: unknown; left?: unknown; trimmed?: unknown };
     if (typeof d.at !== 'string' || !Array.isArray(d.items)) return undefined;
     const left = Number.isInteger(d.left) && (d.left as number) > 0 ? { left: d.left as number } : {};
-    return { at: d.at, items: d.items.filter((x): x is string => typeof x === 'string').slice(0, 20), kept: Number.isInteger(d.kept) ? d.kept as number : 0, ...left };
+    const trimmed = Number.isInteger(d.trimmed) && (d.trimmed as number) > 0 ? { trimmed: d.trimmed as number } : {};
+    return { at: d.at, items: d.items.filter((x): x is string => typeof x === 'string').slice(0, 20), kept: Number.isInteger(d.kept) ? d.kept as number : 0, ...left, ...trimmed };
   } catch { return undefined; }
 }
 
