@@ -268,8 +268,9 @@ async function aroundHolds(hit: Kept, around: readonly Task[], list: { id: numbe
   stats.rowsChecked += now.length;
   if (now.length !== around.length) return false;
   for (let i = 0; i < now.length; i++) if (now[i]!.task !== around[i]) return false;
-  // The same rows on both shapes: a later list of either is checked at its places.
-  hit.aroundShapes = [shape, list.shape, ...(hit.aroundShapes ?? []).filter((s) => s !== shape && s !== list.shape)].slice(0, AROUND_SHAPES_KEPT);
+  // The same rows on both shapes: a later list of either is checked at its places. Not when the read
+  // gave the list a shape of its own (task-tree-index.ts writableShape: rows changed in place).
+  if (treeShapeIdOf(all) === shape) hit.aroundShapes = [shape, list.shape, ...(hit.aroundShapes ?? []).filter((s) => s !== shape && s !== list.shape)].slice(0, AROUND_SHAPES_KEPT);
   return true;
 }
 

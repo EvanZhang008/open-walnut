@@ -141,24 +141,31 @@ describe('a kept Threads view holds no task list', () => {
     expect(nodeViewStats().aroundTreeMs).toBeGreaterThanOrEqual(c1.aroundTreeMs)
   })
 
-  it("a view read on the store's list and on a list filtered from it, in turns, reads the tree again once, not at every turn", async () => {
+  it("a view read on the store's list and on a list filtered from it, in turns, reads the tree again once, not at every turn, and still sees a row around it change", async () => {
     // The store's list and orgTaskView's list without test-run tasks have two tree shapes and take
     // turns: each turn read the whole tree around the node again (2026-12-17 on the Mac: 61 such
     // reads in ten minutes with no tree shape built). Same rows on both: checked at their places.
     _forgetNodeViewsForTesting()
-    const store = await taskStoreSnapshot()
-    const filtered = store.filter((t) => t.id !== 'far-0')
-    const first = await nodeThreadsView('vp-grove', { tasks: store })
+    const TURNS = 6
+    const listOf = async (turn: number) => {
+      const now = await taskStoreSnapshot()
+      return turn % 2 === 0 ? now.filter((t) => t.id !== 'far-0') : now
+    }
+    const first = await nodeThreadsView('vp-grove', { tasks: await listOf(1) })
     const s0 = nodeViewStats()
-    for (let turn = 0; turn < 6; turn++) {
+    for (let turn = 0; turn < TURNS; turn++) {
       // A new list of each kind every turn, as each task write gives.
       await updateTaskRaw('far-plot', { title: `A plot for turn ${turn}` } as never)
-      const now = await taskStoreSnapshot()
-      const list = turn % 2 === 0 ? now.filter((t) => t.id !== 'far-0') : now
-      expect(await nodeThreadsView('vp-grove', { tasks: list }), `turn ${turn}: the kept view`).toBe(first)
+      expect(await nodeThreadsView('vp-grove', { tasks: await listOf(turn) }), `turn ${turn}: the kept view`).toBe(first)
     }
     expect(nodeViewStats().computed - s0.computed, 'views computed').toBe(0)
-    expect(nodeViewStats().aroundTree - s0.aroundTree, 'trees read again: once per new pair of shapes').toBeLessThanOrEqual(1)
-    expect(filtered.length).toBe(store.length - 1)
+    expect(nodeViewStats().aroundTree - s0.aroundTree, 'trees read again: once, for the new pair of shapes').toBe(1)
+    expect(nodeViewStats().aroundPlace - s0.aroundPlace, 'the other turns: checked at their places').toBe(TURNS - 1)
+
+    // A row around it changes (the tree keeps its shape) and the next read is on the other kind of list: computed again.
+    await updateTaskRaw('grove-a', { user_status: needs('Prune the pears next week?') } as never)
+    const s1 = nodeViewStats()
+    expect(await nodeThreadsView('vp-grove', { tasks: await listOf(TURNS) }), 'a view of the changed row').not.toBe(first)
+    expect(nodeViewStats().computed - s1.computed, 'views computed after a row around it changed').toBe(1)
   })
 })
