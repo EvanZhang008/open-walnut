@@ -232,7 +232,7 @@ export async function markTurnLines(taskId: string, ids: readonly string[], clos
       // The change event names the session, so its open chat reads its rows again (turnMarkedBy).
       if (r.marked.length) noteTurnMarked();
       return { file: r.file, out: r.marked, ...(r.marked.length ? { changed: { kind: THREADS_MARKED, threadId: r.marked[0]! } } : {}) };
-    }, { marksOnly: true });
+    }, { marksOnly: true, keepsChatOnly: true });
   } catch (err) {
     log.task.warn('reply card lines: the turn\'s lines were not listed on its reply', { taskId, sessionId: turn.sid, threads: [...ids], error: err instanceof Error ? err.message : String(err) });
     return [];

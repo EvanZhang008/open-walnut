@@ -449,7 +449,10 @@ export function threadHintText(s: ThreadHintState): string {
     text = `filed as new thread ${s.threadId}${nNew}, a sub-thread he branched out of ${s.branchedOut.id} ${q(s.branchedOut.title)}: keep it apart.${s.box ? boxWords(s.box) : ''}`;
   } else if (s.created && s.card && s.chatNote) {
     // threads_chat_first: his message is chat until a line takes it; the id is an offer, never a placement ask (thread-chat-first.ts).
-    return `his message${nNew} is chat until a thread takes it; ${s.threadId} if you open one for it.`;
+    text = `his message${nNew} is chat until a thread takes it; ${s.threadId} if you open one for it.`;
+    // A decision waiting on him: his words may answer it, and only the node's line there says so.
+    const waits = s.open.find((t) => t.state === 'needs');
+    if (waits) text += ` ${waits.id} waits on him: if this answers it, say so there.`;
   } else if (s.created) {
     // threads_one_matter: the new thread is his message's for now; the reply that answers it judges its subject (thread-one-matter.ts).
     const one = !!s.card && oneMatterNow();
@@ -472,8 +475,8 @@ export function threadHintText(s: ThreadHintState): string {
     if (s.related?.length) text += relatedThreadsText(s.related, s.threadId, new Set(s.open.map((t) => t.id)), s.question && !oneMatterNow() ? 'own' : s.card ? 'line' : 'op');
   } else text = `filed under thread ${s.threadId} ${q(s.title)}${n}.`;
   if (s.closed.length) text += ` Closed since: ${s.closed.map((t) => `${t.id}${t.by === 'human' ? ' (by him)' : ''}`).join(', ')}.`;
-  // threads_reply_tag: the line his reply ends with, its thread filled in (the rule is in the prompt).
-  if (s.card) text += cardLineWords(s);
+  // threads_reply_tag: the line his reply ends with, its thread filled in (the rule is in the prompt); none for a chat-only note.
+  if (s.card && !(s.created && s.chatNote)) text += cardLineWords(s);
   return text;
 }
 

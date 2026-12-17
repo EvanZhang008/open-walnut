@@ -1074,7 +1074,8 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.tno !== undefined && !validTno(next.tno)) delete next.tno;
   if (next.splitOut !== undefined && !isStr(next.splitOut)) delete next.splitOut;
   if (next.forNow !== undefined && !isStr(next.forNow)) delete next.forNow;
-  if (next.chatOnly !== undefined && !isStr(next.chatOnly)) delete next.chatOnly;
+  // The chat-only mark rides on forNow: without it, it goes too.
+  if (next.chatOnly !== undefined && (!isStr(next.chatOnly) || next.forNow === undefined)) delete next.chatOnly;
   if (next.apart !== undefined && !(next.apart && typeof next.apart === 'object' && isStr(next.apart.reason) && Array.isArray(next.apart.from))) delete next.apart;
   // A record's `why` that is no short string, or a `msg` that is no string, is dropped (review r27 m5: reply-thread.ts apartOutTo reads them).
   if (next.apartOut !== undefined) { const o = Array.isArray(next.apartOut) ? next.apartOut.filter((e) => e && typeof e === 'object' && isStr(e.to) && isStr(e.title) && isStr(e.sid) && isStr(e.at)).map((e) => (e.why === undefined || (isStr(e.why) && e.why.length <= 300) ? e : (({ why: _w, ...rest }) => rest)(e))).map((e) => (e.msg === undefined || isStr(e.msg) ? e : (({ msg: _m, ...rest }) => rest)(e))) : []; if (o.length) next.apartOut = o; else delete next.apartOut; }

@@ -4,7 +4,8 @@
  *
  *   (a) his compost question; the reply opens it with a line on the id the note offered: one thread "Compost".
  *   (b) "also fix the tomato label" and "and the acme order" in one turn; the reply writes one Compost
- *       line: both go on Compost, it still reads answered, still one card in GET /api/v1/tasks/:id/threads.
+ *       line: both go on Compost as his open requests (no line named them: the card is the node's turn
+ *       again), still one card in GET /api/v1/tasks/:id/threads, and the next message names them once.
  *   (c) "thanks, how is the weather"; the reply writes no line: no new thread in the list, the session's
  *       next message carries the reminder once, and the lead's unanswered-message record holds it.
  *
@@ -70,7 +71,7 @@ describe('his chat message is chat until the agent tracks it', () => {
     expect((await listed()).map((c) => c.id)).toEqual([compost])
   }, 60_000)
 
-  it('(b) two messages in one turn and one Compost line: both on Compost, still answered, still one card', async () => {
+  it('(b) two messages in one turn and one Compost line: both on Compost as his open requests, still one card', async () => {
     await say('also fix the tomato label')
     await say('and the acme order')
     const rows = await cliTakesAndAnswers()
@@ -81,7 +82,8 @@ describe('his chat message is chat until the agent tracks it', () => {
     await vi.waitFor(async () => expect((await thread(fresh[1]!))?.mergedInto?.id).toBe(compost), { timeout: 20_000, interval: 100 })
     const c = (await thread(compost))!
     expect(c.messages.map((m) => m.text)).toEqual(['How often should I turn the compost heap?', 'also fix the tomato label', 'and the acme order'])
-    expect(c.state).toBe('answered')
+    // Joined with no reply turn (review F4): his words read as his open request, never as answered by a line that did not name them.
+    expect(c.state).toBe('working')
     expect((await listed()).map((x) => x.id)).toEqual([compost])
   }, 60_000)
 
@@ -89,6 +91,8 @@ describe('his chat message is chat until the agent tracks it', () => {
     const r = await asks('thanks, how is the weather')
     const p = r.id
     expect(p).not.toBe(compost)
+    // (b)'s end named where his two messages went, once, on this next message.
+    expect(r.rows[0]!.message).toContain(`Put on ${compost}: "also fix the tomato label"; "and the acme order".`)
     await questionAfter(await turnEnds(r.rows, 'Sunny all week.'))
     await vi.waitFor(async () => expect(await thread(p)).toBeUndefined(), { timeout: 20_000, interval: 100 })
     expect((await listed()).map((x) => x.id)).toEqual([compost])

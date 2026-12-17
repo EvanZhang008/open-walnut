@@ -129,7 +129,7 @@ export const ONE_MATTER_OP_RULE_JOINS = oneMatterRule('thread_update merge_into'
  * (tests/core/org/thread-one-tag-size.test.ts).
  */
 export const AGENT_FILES_TAG_RULE = 'His messages are chat; a note gives each its number and the id a thread for it would take. '
-  + 'Decide once per reply if it is worth tracking: the one thread your reply writes takes his messages of this turn; '
+  + 'Decide once per reply whether his messages are worth tracking: when your lines write one thread (any line), it takes his messages of this turn; '
   + 'a new matter: a line on the offered id with title=; with lines for several threads, put a message on one by '
   + 'merge= on its offered id; no line: it stays chat. Never a thread per message; time decides nothing; never his words on a '
   + 'thread waiting on his decision';

@@ -15,7 +15,7 @@ import { log } from '../../logging/index.js';
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
 import type { Task } from '../types.js';
 import { keepsThreads } from '../org/keeps-threads.js';
-import { chatFirstNow } from '../org/thread-agent-files-switch.js';
+import { chatFirstInForce } from '../org/thread-one-matter.js';
 import { orgEnabledCached } from '../org/org-enabled.js';
 import { requeueTaskSearch } from '../search/task-requeue.js';
 import {
@@ -93,10 +93,10 @@ async function mutate(taskId: string, fn: (cur: UserAsksFile) => UserAsksFile): 
   return out;
 }
 
-/** A task whose chat Walnut files the user's messages for: Main and a lead only with threads_chat_first on (see the header). */
+/** A task whose chat Walnut files the user's messages for: Main and a lead only where threads_chat_first acts (see the header; thread-one-matter.ts chatFirstInForce). */
 export function filesUserAsks(task: Pick<Task, 'org_role' | 'plugin_only'> | null | undefined): boolean {
   if (!task || task.plugin_only) return false;
-  return (task.org_role !== 'main' && task.org_role !== 'lead') || chatFirstNow();
+  return (task.org_role !== 'main' && task.org_role !== 'lead') || chatFirstInForce();
 }
 
 export interface UserAskCapture {

@@ -63,6 +63,7 @@ import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popu
 import { replyTagNow } from './reply-card-switch.js';
 import { eachQuestionOn, type ReplyTurn } from './thread-question.js';
 import { chatFirstOn } from './thread-agent-files-switch.js';
+import { chatOnlyAfterWrite } from './thread-chat-only-write.js';
 import { readReplyIsCardOwn, replyIsCardNow } from './reply-is-card-switch.js';
 import { choiceReadsOn } from './choice-reads-switch.js';
 import { liveLetter } from './letter-thread-model.js';
@@ -247,6 +248,12 @@ interface WriteOpts {
    * thread's identity is told as its own event (thread-identity-change.ts): a chat's lines follow it.
    */
   identityTold?: boolean | (() => boolean);
+  /**
+   * threads_chat_first: the write is his own message's filing or Walnut's own bookkeeping, so a chat-only
+   * thread it changes keeps its mark. Any other write that changes one takes the mark off
+   * (thread-chat-only-write.ts; every write that sets this: tests/core/org/chat-only-write-guard.test.ts).
+   */
+  keepsChatOnly?: true;
 }
 
 async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }, opts: WriteOpts = {}): Promise<R> {
@@ -290,6 +297,12 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // it (thread-latest-write.ts latestFollowsState): run on what every mutation made, the wrappers' too.
   const made = mutate;
   mutate = (cur) => { const r = made(cur); return { ...r, file: latestFollowsState(cur, r.file) }; };
+  // threads_chat_first: a chat-only thread this write changed is a card from now on, unless the write is
+  // his message's filing or Walnut's bookkeeping (thread-chat-only-write.ts), so no turn end removes it.
+  if (!opts.keepsChatOnly) {
+    const followed = mutate;
+    mutate = (cur) => { const r = followed(cur); return { ...r, file: chatOnlyAfterWrite(cur, r.file) }; };
+  }
   // A code or a password never stays in a title, whoever wrote it (threads-model.ts credentialFreeTitle).
   const latestKept = mutate;
   const titleLang = await letterLang();
@@ -457,7 +470,7 @@ type WrittenFor = { kind: 'opened' | 'updated' | 'merged' | typeof THREADS_MARKE
  * thread that holds a decision letter): `mutate` under the lock, then one change event when it says
  * which thread changed.
  */
-export async function writeThreadsFor<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R; changed?: WrittenFor }, opts: { marksOnly?: true } = {}): Promise<R> {
+export async function writeThreadsFor<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R; changed?: WrittenFor }, opts: { marksOnly?: true; keepsChatOnly?: true } = {}): Promise<R> {
   let changed: WrittenFor | undefined;
   // `marksOnly`: told quietly (THREADS_MARKED) when the write changed nothing but marks, as any update when it changed more (WriteOpts.marksOnly).
   const marks = opts.marksOnly ? { moved: false } : undefined;
@@ -465,7 +478,7 @@ export async function writeThreadsFor<R>(taskId: string, mutate: (cur: ThreadsFi
     const r = mutate(cur);
     changed = r.changed;
     return r;
-  }, { ...(marks ? { marksOnly: marks } : {}), identityTold: () => changed?.kind === 'merged' });
+  }, { ...(marks ? { marksOnly: marks } : {}), ...(opts.keepsChatOnly ? { keepsChatOnly: true as const } : {}), identityTold: () => changed?.kind === 'merged' });
   if (changed) emit({ taskId, ...(changed.kind === THREADS_MARKED && (!marks || marks.moved) ? { ...changed, kind: 'updated' as const } : changed) });
   return out;
 }
@@ -476,7 +489,7 @@ export async function markNeedsBuzzed(taskId: string, threadId: string, at: stri
   await mutateThreads(taskId, (cur) => ({
     file: { ...cur, threads: cur.threads.map((t) => (t.id === threadId ? { ...t, needsBuzzedAt: at } : t)) },
     out: undefined,
-  }));
+  }), { keepsChatOnly: true });
 }
 
 /**
@@ -556,7 +569,7 @@ export async function takeHandQuoted(taskId: string, pick: (t: OrgThread, m: Han
  */
 export async function markAskRead(taskId: string, threadId: string, mark: AskReadMark): Promise<void> {
   if (isFollower()) return;
-  await mutateThreads(taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === threadId && askReadSig(t) === mark.sig ? { ...t, askRead: mark } : t)) }, out: undefined }));
+  await mutateThreads(taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === threadId && askReadSig(t) === mark.sig ? { ...t, askRead: mark } : t)) }, out: undefined }), { keepsChatOnly: true });
 }
 
 /** The version of a thread's card a read is kept for: its own words (title, question, summary, buttons), never the rows drawn beside them. Pure. */
@@ -566,7 +579,7 @@ export function askReadSig(t: OrgThread): string { return wholeSig(threadFace(t)
 export async function markFullTold(taskId: string, threadId: string, mark: NonNullable<OrgThread['fullTold']>): Promise<void> {
   if (isFollower()) return;
   // Under the lock, merged with what the card holds: a telling that lands late never lowers the count.
-  await mutateThreads(taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === threadId ? { ...t, fullTold: mergeFullTold(t.fullTold, mark) } : t)) }, out: undefined }));
+  await mutateThreads(taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === threadId ? { ...t, fullTold: mergeFullTold(t.fullTold, mark) } : t)) }, out: undefined }), { keepsChatOnly: true });
 }
 
 /**
@@ -590,7 +603,7 @@ export async function setRequestReadable(taskId: string, threadId: string, req: 
     };
     // Where the request lives now (requestWords follows one that moved since the version was started).
     return { file: { ...cur, threads: cur.threads.map((t) => (t.id === words.threadId ? { ...t, messages: t.messages.map(put) } : t)) }, out: true };
-  }, { heard: false });
+  }, { heard: false, keepsChatOnly: true });
 }
 
 /** Where a thread lives now: follows a moved thread's movedTo (a few hops at most) from `taskId`. */
@@ -640,7 +653,8 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
     answeredAsk = was?.state === 'needs';
     // His own answer to a decision settles every other card that certainly asks it; no one else's (one-decision-answered.ts).
     return { file: fileAfterHisMessage(input, r, was, standing), out: r };
-  }, { heard: !input.writer ? true : input.writer === 'human' ? 'posted' : false });
+    // His message's own filing: a chat-only thread it opens or adds to keeps its mark (thread-chat-only-write.ts).
+  }, { heard: !input.writer ? true : input.writer === 'human' ? 'posted' : false, keepsChatOnly: true });
   // Its answer is read in the chat of the node holding it (thread-answers.ts), never this node's.
   if (movedTo) { const { sid: _sid, filedLate, ...rest } = input; return fileThreadMessage(movedTo, { ...rest, ...(filedLate ? { filedLate: {} } : {}), ...(mergedThere ? { threadId: mergedThere } : {}), lang }, hops + 1); }
   if (!res) throw new ThreadError('bad_input', 500, 'The message was not filed.');
@@ -1571,7 +1585,7 @@ export async function updateReplyDeliveries(taskId: string, step: (t: OrgThread,
       return thread;
     });
     return { file: out.length ? { ...cur, threads } : cur, out };
-  });
+  }, { keepsChatOnly: true });
   if (changed.length) emit({ taskId, kind: 'updated', ...(new Set(changed.map((c) => c.thread.id)).size === 1 ? { threadId: changed[0].thread.id } : {}) });
   return changed;
 }
@@ -1589,7 +1603,7 @@ export async function updateReplyDeliveries(taskId: string, step: (t: OrgThread,
 export async function noteSentToSession(taskId: string, ids: readonly string[], sid: string): Promise<void> {
   if (isFollower() || !ids.length || !sid) return;
   const want = new Set(ids);
-  await mutateThreads(taskId, (cur) => ({ file: sentToSession(cur, want, sid), out: null }), { heard: false });
+  await mutateThreads(taskId, (cur) => ({ file: sentToSession(cur, want, sid), out: null }), { heard: false, keepsChatOnly: true });
 }
 
 /** Whether any of this task's threads holds a reply not yet in its session. */
@@ -1600,13 +1614,13 @@ export async function hasOpenDeliveries(taskId: string): Promise<boolean> {
 /** The node was told these threads closed. Quiet: nothing the user sees changed. */
 export async function noteClosesTold(taskId: string, ids: readonly string[]): Promise<void> {
   if (!ids.length || isFollower()) return;
-  await mutateThreads(taskId, (cur) => ({ file: markClosesTold(cur, ids), out: undefined }));
+  await mutateThreads(taskId, (cur) => ({ file: markClosesTold(cur, ids), out: undefined }), { keepsChatOnly: true });
 }
 
 /** Walnut woke the node about these threads (thread-recheck.ts): the card's line names when. */
 export async function noteThreadsRechecked(taskId: string, marks: ReadonlyMap<string, ThreadRecheck>): Promise<void> {
   if (!marks.size || isFollower()) return;
-  await mutateThreads(taskId, (cur) => ({ file: markRechecked(cur, marks), out: undefined }));
+  await mutateThreads(taskId, (cur) => ({ file: markRechecked(cur, marks), out: undefined }), { keepsChatOnly: true });
   emit({ taskId, kind: 'updated', ...(marks.size === 1 ? { threadId: [...marks.keys()][0] } : {}) });
 }
 
@@ -1642,7 +1656,7 @@ export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<stri
     const one = mergeOneReply(r.file, now, cur);
     joined = one.merged;
     return { file: one.file, out: r.changed };
-  }, said ? { said, ...(saidOut ? { saidOut } : {}) } : {});
+  }, { keepsChatOnly: true, ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) });
   saidOneReply(taskId, joined, 'answers');
   // An answer that went under none of the messages it was given for, and why (ids only): the next such case is seen.
   if (skipped.length) log.task.info('org threads: answers not filed', { taskId, skipped: skipped.slice(0, 40) });

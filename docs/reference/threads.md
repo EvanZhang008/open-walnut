@@ -2282,11 +2282,12 @@ counted six placement asks for seven of his messages. With the switch on:
 | Part | What happens | Where | Tests |
 |---|---|---|---|
 | Filing | As before, a provisional thread (`forNow`), also marked `chatOnly` | `thread-one-matter.ts` `forNowMark` | `tests/core/org/thread-agent-files-place.test.ts` |
-| Note on his message | `his message (#n) is chat until a thread takes it; th-x if you open one for it.` No open list, no line asked | `thread-capture.ts` `threadHintText` | same |
+| Note on his message | `his message (#n) is chat until a thread takes it; th-x if you open one for it.` No open list, no line asked; a decision waiting on him and the threads closed since are still named | `thread-capture.ts` `threadHintText` | same |
 | Prompt | `AGENT_FILES_TAG_RULE` stands in for the one-matter card rule, smaller; off, byte for byte as before | `thread-rules.ts`, `session-context.ts` `withAgentFiles` | same, `thread-one-tag-size.test.ts` |
-| Stop check, judge | No hold and no judge for a chat-only thread | `thread-for-now.ts` `forNowAtStop`, `settleForNow` | `tests/core/org/thread-for-now-agent-files.test.ts` |
-| Turn end | A line naming it opens it; else the one thread the turn's lines write takes it (a merge with the reply's turn); else it is removed and the next message says once which messages it left (at most 4) | `thread-chat-first.ts` `placeTurn` | same, `tests/e2e/thread-agent-files-chat.test.ts` |
-| Unanswered record | Main and every lead keep his unanswered messages too (`user-asks`), so status and open items list what they owe | `sessions/user-asks.ts` `filesUserAsks` | `thread-agent-files-place.test.ts`, the e2e |
+| Stop check, judge | No hold and no judge for any thread his chat opened | `thread-for-now.ts` `forNowAtStop`, `settleForNow` | `tests/core/org/thread-for-now-agent-files.test.ts` |
+| Any other write | A write that changes a chat-only thread (the node's `thread_update`, a line, a merge into it, a split, a decision, tasks, a title) takes `chatOnly` off: it is a card from then on. Only his message's filing and Walnut's bookkeeping keep it | `thread-chat-only-write.ts`, run in `threads-store.ts` `mutateThreads` | `tests/core/org/chat-only-write-guard.test.ts` |
+| Turn end | A line naming it opens it; else the one thread the turn's lines write takes it (a merge with no reply turn, so his words read as his open request there; a merge line the store already made counts); else it is removed. The next message says once where his messages went (at most 4 each, 40 characters each). A message still queued, and every message of an end with no reply words (cut off, failed, settled only), keeps its mark for the next end | `thread-chat-first.ts` `placeTurn`, `placementLines` | same, `tests/e2e/thread-agent-files-chat.test.ts` |
+| Unanswered record | Main and every lead keep his unanswered messages too (`user-asks`), exactly where the mark is set, so status and open items list what they owe | `sessions/user-asks.ts` `filesUserAsks`, `thread-one-matter.ts` `chatFirstInForce` | `thread-agent-files-place.test.ts`, the e2e |
 
 Only a thread with the `chatOnly` mark is ever removed, and only one still holding only his chat
 words: one he followed up on, one the node wrote on, or one another thread joined is kept as a card,

@@ -13,7 +13,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, mergeThreads, normalizeThreads, SAME_CONVERSATION_MS, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { agentFilesNow, holdsHisWords, reactionHomeClear, setAgentFilesForTest } from '../../../src/core/org/thread-agent-files.js'
+import { agentFilesNow, holdsHisWords, reactionHomeClear, setAgentFiles } from '../../../src/core/org/thread-agent-files.js'
 import { setEachQuestion } from '../../../src/core/org/thread-question.js'
 import { setJoinLater, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { joinsDue, mutateOrMark, type HeldRefusal } from '../../../src/core/org/thread-join-due.js'
@@ -30,14 +30,14 @@ const find = (f: ThreadsFile, id: string) => f.threads.find((t) => t.id === id)!
 const COMPOST = 'which compost suits the balcony tomatoes?'
 const TOMATO = 'also fix the tomato label'
 
-afterEach(() => { setAgentFilesForTest(false); setEachQuestion(false); setOneMatter(false); setJoinLater(false) })
+afterEach(() => { setAgentFiles(false); setEachQuestion(false); setOneMatter(false); setJoinLater(false) })
 
 describe('the switch', () => {
   it('is off until set, and every reader follows it', () => {
     expect(agentFilesNow()).toBe(false)
     const his = { messages: [{ id: 'tm-1', at: at(0), text: 'x', via: 'chat' as const }] }
     expect(holdsHisWords(his)).toBe(false)
-    setAgentFilesForTest(true)
+    setAgentFiles(true)
     expect(holdsHisWords(his)).toBe(true)
     expect(holdsHisWords({ messages: [] })).toBe(false)
     expect(holdsHisWords({ messages: [], opened: { by: 'him' } as OrgThread['opened'] })).toBe(true)
@@ -53,7 +53,7 @@ describe('no timing join: a remark a minute after his question', () => {
   }
 
   it('on: the remark gets its own thread, marked for the agent to place', () => {
-    setAgentFilesForTest(true)
+    setAgentFiles(true)
     const { q, r } = walk()
     expect(r.created).toBe(true)
     expect(r.joined).toBeUndefined()
@@ -70,7 +70,7 @@ describe('no timing join: a remark a minute after his question', () => {
   })
 
   it('on: his Follow up on a card still goes to that card', () => {
-    setAgentFilesForTest(true)
+    setAgentFiles(true)
     const { q } = walk()
     const fu = fileMessage(q.file, { text: TOMATO, via: 'follow-up', threadId: q.thread.id, at: at(60) })
     expect(fu.thread.id).toBe(q.thread.id)
@@ -100,7 +100,7 @@ describe('a bare reaction joins only the one answer he has not reacted to', () =
   }
 
   it('on, two answers he has read neither of: "ok, thanks" is not joined to the newest; it is his own message for the agent', () => {
-    setAgentFilesForTest(true)
+    setAgentFiles(true)
     const { f, compost, basil } = twoCards(true)
     expect(reactionHomeClear(f, at(15 * 60), find(f, basil), DAY)).toBe(false)
     const ok = chat(f, 'ok, thanks', 15 * 60)
@@ -118,7 +118,7 @@ describe('a bare reaction joins only the one answer he has not reacted to', () =
   })
 
   it('on, one unreacted answer: joined to it, as today', () => {
-    setAgentFilesForTest(true)
+    setAgentFiles(true)
     const { f, compost } = twoCards(false, false)
     const ok = chat(f, 'ok, thanks', 15 * 60)
     expect(ok.joined).toBe('reaction')
@@ -137,7 +137,7 @@ describe('a bare reaction joins only the one answer he has not reacted to', () =
   })
 
   it('on, two answers but he reacted on one since: joined to the other', () => {
-    setAgentFilesForTest(true)
+    setAgentFiles(true)
     const { f, compost, basil } = twoCards(true)
     // His word on the compost card since its answer: that answer is no longer unreacted.
     const read = fileMessage(f, { text: 'got it', via: 'follow-up', threadId: compost, at: at(13 * 60) }).file
@@ -199,7 +199,7 @@ describe('a remembered join the node did not ask is given up', () => {
   }
 
   it('on, a mark from before this release (no turn, not asked): dropped with its reason, his thread stays its own', () => {
-    setAgentFilesForTest(true)
+    setAgentFiles(true)
     const d = due(false, { old: true })
     expect(d.made).toEqual([])
     expect(d.dropped).toEqual([expect.objectContaining({ from: HIS, into: DEC, reason: 'no_turn' })])
@@ -218,7 +218,7 @@ describe('a remembered join the node did not ask is given up', () => {
   })
 
   it('on, with its turn: made (today)', () => {
-    setAgentFilesForTest(true)
+    setAgentFiles(true)
     expect(due(true).made).toEqual([expect.objectContaining({ from: HIS, into: DEC })])
   })
 
@@ -246,7 +246,7 @@ describe('Walnut never places a thread of his under a parent on its own read', (
   const file = (threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: TASK, threads })
 
   it('on: the file read places a new thread of his nowhere; a node-only thread still goes under the open one', () => {
-    setAgentFilesForTest(true)
+    setAgentFiles(true)
     const beds = hisThread('Plan the raised beds')
     const soil = hisThread('Soil for the beds')
     const order = nodeThread('Order the soil delivery')
@@ -263,7 +263,7 @@ describe('Walnut never places a thread of his under a parent on its own read', (
   })
 
   it('on: the group read makes no named parent of his threads; the node\'s own still group', () => {
-    setAgentFilesForTest(true)
+    setAgentFiles(true)
     const a = hisThread('Prune the roses')
     const b = hisThread('Feed the roses')
     const c = nodeThread('Rose feed order')

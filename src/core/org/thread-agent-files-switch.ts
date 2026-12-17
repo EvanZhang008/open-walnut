@@ -14,17 +14,14 @@ const chatFlag = experimentCache('threads_chat_first');
 export const agentFilesNow = (): boolean => flag.now();
 /** The switch, read from the config now. */
 export const agentFilesOn = (): Promise<boolean> => flag.on();
-/** Test seam: set the switch as if read. */
-export const setAgentFilesForTest = (on: boolean): void => flag.set(on);
 
 /** threads_chat_first as last read: in force only with threads_agent_files on too. Sync. */
 export const chatFirstNow = (): boolean => chatFlag.now() && flag.now();
 /** Both switches read from the config now; answers chatFirstNow. */
 export const chatFirstOn = async (): Promise<boolean> => { await Promise.all([flag.on(), chatFlag.on()]); return chatFirstNow(); };
-/** Test seam: set threads_chat_first as if read (threads_agent_files is set apart, setAgentFilesForTest). */
-export const setChatFirstForTest = (on: boolean): void => chatFlag.set(on);
-/** Each switch as the config reads it (session prompt-inputs.ts readSwitches). */
+/** Each switch as the config reads it (session prompt-inputs.ts readSwitches), and as a test sets it: one setter per switch. */
 export const setAgentFiles = (on: boolean): void => flag.set(on);
+/** threads_chat_first's own; threads_agent_files is set apart (setAgentFiles). */
 export const setChatFirst = (on: boolean): void => chatFlag.set(on);
 
 /**

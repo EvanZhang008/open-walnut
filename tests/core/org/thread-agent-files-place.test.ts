@@ -12,8 +12,8 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, type OrgThread } from '../../../src/core/org/threads-model.js'
-import { chatFirstNow, owesNoLine, setAgentFilesForTest, setChatFirstForTest } from '../../../src/core/org/thread-agent-files.js'
-import { chatLeftLine, placeTurn } from '../../../src/core/org/thread-chat-first.js'
+import { chatFirstNow, owesNoLine, setAgentFiles, setChatFirst } from '../../../src/core/org/thread-agent-files.js'
+import { chatLeftLine, placementLines, placeTurn } from '../../../src/core/org/thread-chat-first.js'
 import { forNowMark, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
@@ -24,7 +24,7 @@ import { filesUserAsks } from '../../../src/core/sessions/user-asks.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
 
 const AT = '2026-12-16T09:00:00.000Z'
-const both = (on: boolean) => { setAgentFilesForTest(on); setChatFirstForTest(on) }
+const both = (on: boolean) => { setAgentFiles(on); setChatFirst(on) }
 afterEach(() => { both(false); setOneMatter(false); setReplyTag(false); setThreadsLayers(false); setFollowUpJoins(false) })
 
 const thread = (id: string, more: Partial<OrgThread> = {}): OrgThread => ({ id, title: id, state: 'answered', messages: [], createdAt: AT, updatedAt: AT, by: 'task:garden', ...more })
@@ -34,10 +34,10 @@ describe('forNowMark: chat only with both switches on', () => {
   it('marks a new thread of his chat words chat only with one matter, card lines, agent files and chat first on', () => {
     setOneMatter(true); setReplyTag(true)
     expect(forNowMark({ via: 'chat' }, AT)).toEqual({ forNow: AT })
-    setChatFirstForTest(true)
+    setChatFirst(true)
     expect(chatFirstNow(), 'threads_chat_first alone is not in force').toBe(false)
     expect(forNowMark({ via: 'chat' }, AT)).toEqual({ forNow: AT })
-    setAgentFilesForTest(true)
+    setAgentFiles(true)
     expect(forNowMark({ via: 'chat' }, AT)).toEqual({ forNow: AT, chatOnly: AT })
     // His Follow up names its thread, and a letter is no chat: never marked.
     expect(forNowMark({ via: 'chat', threadId: 'th-compost' }, AT)).toEqual({})
@@ -106,6 +106,26 @@ describe('chatLeftLine: the reminder', () => {
     // Without a number (threads_requests off): the words alone; unicode kept.
     expect(chatLeftLine([{ text: 'tomate à la ferme' }])).toContain('"tomate à la ferme"')
   })
+
+  it('names the messages a join put on a thread too, each part with the same caps (review F4)', () => {
+    expect(chatLeftLine([], new Map([['th-compost', [{ req: 12, text: 'also book the dentist for Friday' }]]]))).toBe('- Put on th-compost: #12 "also book the dentist for Friday".')
+    const both = chatLeftLine([{ req: 14, text: 'thanks' }], new Map([['th-compost', [{ req: 12, text: 'and the acme order' }, { req: 13, text: 'x'.repeat(60) }]]]))
+    expect(both).toBe(`- Put on th-compost: #12 "and the acme order"; #13 "${'x'.repeat(39)}\u2026". On no thread, kept as chat: #14 "thanks". To track one: thread_file with his words.`)
+    const many = chatLeftLine([], new Map([['th-compost', [1, 2, 3, 4, 5].map((n) => ({ req: n, text: `acme ${n}` }))]]))
+    expect(many.match(/#\d+ "/g)).toHaveLength(4)
+    expect(many).toContain(' and 1 more.')
+  })
+})
+
+describe('placementLines: the turn\'s lines as the placement reads them (review F2)', () => {
+  it('a merge the store already made still writes its target; one not made yet stays a merge; an id merged away names where it went', () => {
+    const file = { threads: [thread('th-compost', { was: ['th-p1'] }), thread('th-p1', { state: 'new', closed: { at: AT, by: 'task:garden', how: 'acked' }, mergedInto: { id: 'th-compost', title: 'th-compost', at: AT, by: 'task:garden' } }), thread('th-p2', { state: 'new' })] }
+    const lines = placementLines(file, [{ cards: [{ thread: 'th-p1', merge: 'th-compost' }] }, { cards: [{ thread: 'th-p2', merge: 'th-acme' }] }])
+    expect(lines).toEqual([{ thread: 'th-compost', named: 'th-p1' }, { thread: 'th-p2', merge: 'th-acme' }])
+    // With the first alone, the turn's one thread is compost: an unplaced message joins it.
+    const p3 = thread('th-p3', { state: 'new' })
+    expect(Object.fromEntries(placeTurn([...file.threads, p3], placementLines(file, [{ cards: [{ thread: 'th-p1', merge: 'th-compost' }] }]), [p3]))).toEqual({ 'th-p3': { how: 'join', into: 'th-compost' } })
+  })
 })
 
 describe('the note on his message', () => {
@@ -117,6 +137,12 @@ describe('the note on his message', () => {
     expect(text).toBe('his message (#12) is chat until a thread takes it; th-p1 if you open one for it.')
     expect(text).not.toContain('End with')
     expect(text).not.toContain('Open:')
+  })
+
+  it('a chat-only note still names a decision waiting on him and the threads closed since (review F6)', () => {
+    setOneMatter(true)
+    const text = threadHintText({ ...base, chatNote: true, open: [...base.open, { id: 'th-venue', title: 'Venue', state: 'needs' }], closed: [{ id: 'th-old', title: 'Old', how: 'acked', by: 'human' }] } as ThreadHintState)
+    expect(text).toBe('his message (#12) is chat until a thread takes it; th-p1 if you open one for it. th-venue waits on him: if this answers it, say so there. Closed since: th-old (by him).')
   })
 
   it('off (no chat-only mark): the words of before, byte for byte', () => {
@@ -152,7 +178,7 @@ describe('the prompt: the one-matter card rule gives way', () => {
 
   it('off, or threads_agent_files off: byte for byte the text of part 1', () => {
     for (const v of variants()) expect(withAgentFiles(v)).toBe(v)
-    setChatFirstForTest(true)
+    setChatFirst(true)
     for (const v of variants()) expect(withAgentFiles(v), 'chat first alone is not in force').toBe(v)
   })
 
@@ -172,10 +198,13 @@ describe('the prompt: the one-matter card rule gives way', () => {
 })
 
 describe('filesUserAsks: Main and a lead keep his unanswered messages only with the switch on', () => {
-  it('main and lead only with both switches on; other tasks always; a plugin task never', () => {
+  it('main and lead only where the chat-only mark is set (both switches, one matter, card lines); other tasks always; a plugin task never', () => {
     for (const role of ['main', 'lead'] as const) expect(filesUserAsks({ org_role: role })).toBe(false)
     expect(filesUserAsks({})).toBe(true)
     both(true)
+    // Review F7: the same condition as forNowMark's, so a node whose messages each still get a card keeps no second record.
+    for (const role of ['main', 'lead'] as const) expect(filesUserAsks({ org_role: role })).toBe(false)
+    setOneMatter(true); setReplyTag(true)
     for (const role of ['main', 'lead'] as const) expect(filesUserAsks({ org_role: role })).toBe(true)
     expect(filesUserAsks({ plugin_only: true })).toBe(false)
     expect(filesUserAsks(null)).toBe(false)

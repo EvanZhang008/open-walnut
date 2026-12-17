@@ -93,7 +93,8 @@ export async function settleEntries(store: Store, node: string, diffs: ReadonlyM
         return slot.put(t, d.to);
       });
       return { file: changed ? { ...cur, threads } : cur, out: null, ...(changed ? { changed: { kind: 'swept' as const } } : {}) };
-    });
+      // Entry stamps are Walnut's bookkeeping: a chat-only thread keeps its mark (thread-chat-only-write.ts).
+    }, { keepsChatOnly: true });
     return true;
   } catch {
     return false;

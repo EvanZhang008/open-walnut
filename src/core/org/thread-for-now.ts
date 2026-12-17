@@ -154,10 +154,10 @@ export function forNowAtStop(file: Pick<ThreadsFile, 'threads'>, cards: readonly
   if (!oneMatterNow()) return [];
   const layers = underNow();
   const out: ForNowHold[] = [];
-  // threads_chat_first: a chat-only thread is the node's to open or leave as chat, never held for (thread-chat-first.ts).
-  const chatFirst = chatFirstNow();
+  // threads_chat_first: no thread his chat opened is held for. A chat-only one is the node's to open or
+  // leave as chat; one a write made a card (thread-chat-only-write.ts) is the node's already (thread-chat-first.ts).
+  if (chatFirstNow()) return [];
   for (const t of forNowOfTurn(file.threads, sid, after)) {
-    if (chatFirst && t.chatOnly) continue;
     const join = joinCandidates(file.threads, t);
     const candidates = layers ? [...new Map([...join, ...branchCandidates(file.threads, t)].map((x) => [x.id, x] as const)).values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) : join;
     if (!candidates.length) continue;
@@ -278,7 +278,8 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
     // Every message of the turn, oldest first: the reply a Stop check held, then its answer. Each message's
     // lines name their threads as they are now (a merged id names the thread it is under), message by
     // message: one list over the whole turn would keep only the last line per thread and lose an earlier reason.
-    const now = turnLinesNow(file, turnReplyTexts(input, true).map((text) => readCardTags(text, cardReadNow(false)))).flatMap((r) => r.cards);
+    const reads = turnReplyTexts(input, true).map((text) => readCardTags(text, cardReadNow(false)));
+    const now = turnLinesNow(file, reads).flatMap((r) => r.cards);
     const row = (provisional: string, more: Record<string, unknown>) => log.task.info('one matter: placed', { taskId: input.taskId, provisional, stopRan: input.stopRan, ...more });
     // The node's apart on a thread Walnut placed under a parent once its mark had gone takes that placement off too,
     // and its apart on a thread Walnut proposed joining another is recorded; a line that places a proposed thread answers it.
@@ -308,13 +309,16 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
       else if (chatFirst && t.chatOnly) chatTurn.push(t);
       else if (!markedInTurn(t, input.after)) { clear.push(t.id); row(t.id, { by: 'none', how: 'stale', kept: t.id }); }
       else if (unreadByTurn(t, input.turn)) keepMark(input, t.id, 'unread');
+      // threads_chat_first: no judge; a thread a write of the node's made a card (thread-chat-only-write.ts), or one filed before the switch, is a card: its mark goes.
+      else if (chatFirst) { clear.push(t.id); row(t.id, { by: 'none', how: 'card', kept: t.id }); }
       else if (!candidates.length) { clear.push(t.id); row(t.id, { by: 'none', how: 'no_candidates', kept: t.id }); }
       else if (!input.judge) { clear.push(t.id); row(t.id, { by: 'none', how: 'interrupted', kept: t.id }); }
       else judged.push(owned(input.taskId, { t, candidates, sig: readSignature(t) }));
     }
     try {
       if (clear.length) await writeMarks(input.taskId, clear, apart);
-      if (chatTurn.length) await (await import('./thread-chat-first.js')).settleChatFirst(input, file.threads, now, chatTurn, (ids) => writeMarks(input.taskId, ids, new Map()));
+      // Its placement reads the turn's lines with the merges the store already made in them (thread-chat-first.ts placementLines).
+      if (chatTurn.length) await (await import('./thread-chat-first.js')).settleChatFirst(input, file.threads, reads, chatTurn, (ids) => writeMarks(input.taskId, ids, new Map()));
     } finally {
       // The judge's reads go on beside the next writes: the card queue never waits for a model.
       if (judged.length) void joinJudged(input, judged);

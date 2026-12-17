@@ -105,8 +105,15 @@ export function fileRefusal(into: Pick<OrgThread, 'id' | 'state' | 'options' | '
 export function forNowMark(input: { via: string; threadId?: string }, at: string): { forNow?: string; chatOnly?: string } {
   // Only where a reply's card lines place it (threads_reply_tag): with none, nothing would.
   if (!(oneMatterNow() && replyTagNow() && input.via === 'chat' && !input.threadId)) return {};
-  return chatFirstNow() ? { forNow: at, chatOnly: at } : { forNow: at };
+  return chatFirstInForce() ? { forNow: at, chatOnly: at } : { forNow: at };
 }
+
+/**
+ * threads_chat_first as it acts: with threads_one_matter and threads_reply_tag on too, the switches
+ * under which forNowMark marks his chat message chat only. Its other readers (sessions/user-asks.ts for
+ * Main and a lead) ask this, so they act exactly where the mark is set. Pure but for the switches.
+ */
+export const chatFirstInForce = (): boolean => oneMatterNow() && replyTagNow() && chatFirstNow();
 
 /** A pair the node placed apart (either side's `apart.from` names the other, thread-for-now.ts): no duplicate check flags it. Pure. */
 export function keptApartPair(a: Pick<OrgThread, 'id' | 'apart'>, b: Pick<OrgThread, 'id' | 'apart'>): boolean {

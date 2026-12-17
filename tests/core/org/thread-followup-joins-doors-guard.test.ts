@@ -337,7 +337,7 @@ describe('his chat message is chat until the node tracks it (threads_chat_first)
       if (n) found[rel(f)] = n
     }
     expect(found, 'a new place that marks a thread chat only: only forNowMark does').toEqual({ 'src/core/org/thread-one-matter.ts': 1 })
-    expect(read('src/core/org/thread-one-matter.ts')).toMatch(/export function forNowMark\([\s\S]{0,500}return chatFirstNow\(\) \? \{ forNow: at, chatOnly: at \} : \{ forNow: at \};/)
+    expect(read('src/core/org/thread-one-matter.ts')).toMatch(/export function forNowMark\([\s\S]{0,500}return chatFirstInForce\(\) \? \{ forNow: at, chatOnly: at \} : \{ forNow: at \};/)
   })
 
   it('only thread-chat-first.ts removes a thread, and only one still chat only as read', () => {
@@ -352,7 +352,9 @@ describe('his chat message is chat until the node tracks it (threads_chat_first)
     expect(forNow).toMatch(/const chatFirst = chatFirstNow\(\);\n\s*const chatTurn: OrgThread\[\] = \[\];/)
     // Its merge is made only on placeTurn's join, the turn's own lines.
     expect(chat.match(/\bjoinTurn\(/g)).toHaveLength(2)
-    expect(chat).toMatch(/const places = placeTurn\(threads, lines, marked\);/)
+    expect(chat).toMatch(/const places = placeTurn\(threads, placementLines\(\{ threads: \[\.\.\.threads\] \}, reads\), marked\);/)
+    // A turn end with no reply words places and removes nothing (thread-chat-first.ts hadWords).
+    expect(chat).toMatch(/if \(!hadWords\(input\)\) \{ for \(const t of marked\) row\(t\.id, \{ by: 'none', how: 'next_end', kept: t\.id \}\); return; \}/)
     expect(chat).toMatch(/else if \(place\.how === 'join' && await joinTurn\(input, t, place\.into\)\)/)
     // The pure rule reads only the turn's lines: no clock, no reading of his words.
     const place = chat.slice(chat.indexOf('export function placeTurn('), chat.indexOf('\n}\n', chat.indexOf('export function placeTurn(')))
@@ -361,7 +363,7 @@ describe('his chat message is chat until the node tracks it (threads_chat_first)
 
   it('behaviour: no chat message of his goes into an existing thread at filing', async () => {
     const { emptyThreads, fileMessage, SAME_CONVERSATION_MS } = await import('../../../src/core/org/threads-model.js')
-    const { setAgentFilesForTest, setChatFirstForTest } = await import('../../../src/core/org/thread-agent-files.js')
+    const { setAgentFiles, setChatFirst } = await import('../../../src/core/org/thread-agent-files.js')
     const { setOneMatter } = await import('../../../src/core/org/thread-one-matter.js')
     const { setReplyTag } = await import('../../../src/core/org/reply-card-switch.js')
     const { setEachQuestion } = await import('../../../src/core/org/thread-question.js')
@@ -383,7 +385,7 @@ describe('his chat message is chat until the node tracks it (threads_chat_first)
     }
     const subjects = ['compost', 'tomato label', 'acme order', 'the weather', 'tomate \u00e0 la ferme', 'compost bin lid']
     const forms = [(x: string) => `also ${x}`, (x: string) => `and the ${x}?`, (x: string) => `what about ${x}`, (x: string) => `${x}, please check it again tomorrow morning before the rain`, (x: string) => `#2 ${x}`, (x: string) => `${x}`.toUpperCase()]
-    const setAll = (on: boolean) => { setOneMatter(on); setReplyTag(on); setAgentFilesForTest(on); setChatFirstForTest(on); setEachQuestion(on); setMatterHome(on) }
+    const setAll = (on: boolean) => { setOneMatter(on); setReplyTag(on); setAgentFiles(on); setChatFirst(on); setEachQuestion(on); setMatterHome(on) }
     setAll(true)
     try {
       const misfiled: string[] = []

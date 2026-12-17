@@ -3,7 +3,10 @@
  * thread-for-now.ts settleForNow), on a real threads store: his chat-only thread is opened by a line
  * naming it, joins the one thread the turn writes, or is removed as chat with one reminder; a join
  * onto a thread waiting on his decision leaves it as chat and no remembered join; a message the turn
- * never read keeps its mark; with the switch off, the marks left go and the threads stay as cards.
+ * never read keeps its mark, and so does every message of an end with no reply words; a write of the
+ * node's on a chat-only thread (thread_update) makes it a card the end keeps; a merge line the store
+ * already made still names the turn's one thread; with the switch off, the marks left go and the
+ * threads stay as cards.
  * Made-up garden data (compost, tomato, acme).
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -16,11 +19,12 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { emptyThreads, fileMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
+import { mergeThread, patchThread, readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
+import { owedMessage } from '../../../src/core/org/reply-card-stop.js'
 import { setJoinLater, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { forNowAtStop, settleForNow } from '../../../src/core/org/thread-for-now.js'
-import { setAgentFilesForTest, setChatFirstForTest } from '../../../src/core/org/thread-agent-files.js'
+import { setAgentFiles, setChatFirst } from '../../../src/core/org/thread-agent-files.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import { clearRiding, pendingRiding } from '../../../src/core/sessions/status-riding.js'
 import { log } from '../../../src/logging/index.js'
@@ -60,14 +64,14 @@ const riding = (): string => { const p = pendingRiding(SID); p?.markTold(); retu
 let judged = 0
 beforeAll(async () => {
   closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true })
-  setOneMatter(true); setReplyTag(true); setAgentFilesForTest(true); setChatFirstForTest(true); setJoinLater(true)
+  setOneMatter(true); setReplyTag(true); setAgentFiles(true); setChatFirst(true); setJoinLater(true)
   // No judge runs with the switch on: any call is counted, and answers nothing.
   setAuditReadOverride('join', async () => { judged += 1; return '' })
   vi.spyOn(log.task, 'info')
 })
-afterEach(() => { vi.mocked(log.task.info).mockClear(); setChatFirstForTest(true); setAgentFilesForTest(true); riding() })
+afterEach(() => { vi.mocked(log.task.info).mockClear(); setChatFirst(true); setAgentFiles(true); riding() })
 afterAll(async () => {
-  setOneMatter(false); setReplyTag(false); setAgentFilesForTest(false); setChatFirstForTest(false); setJoinLater(false); setAuditReadOverride('join', null); clearRiding()
+  setOneMatter(false); setReplyTag(false); setAgentFiles(false); setChatFirst(false); setJoinLater(false); setAuditReadOverride('join', null); clearRiding()
   vi.restoreAllMocks(); _resetThreadsBackendForTesting(undefined); closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
@@ -87,15 +91,31 @@ describe('the turn end places his chat-only messages by the turn\'s lines alone'
     expect(judged).toBe(0)
   })
 
-  it('one line for the compost thread: both messages of the turn join it, nothing removed, no reminder', async () => {
+  it('one line for the compost thread: both messages of the turn join it as his open requests, named once in the reminder', async () => {
     const { taskId, compost, fresh } = await node([['also fix the tomato label', 40], ['and the acme order', 41]])
     await end(taskId, `Done, both.\n\n<walnut-card thread="${compost}" state="answered" summary="Label fixed; acme order placed."/>`)
     const file = await readThreads(taskId)
     for (const id of fresh) expect(file.threads.find((t) => t.id === id)?.mergedInto?.id, id).toBe(compost)
     const c = file.threads.find((t) => t.id === compost)!
     expect(c.messages.map((m) => m.text)).toEqual(['Which compost suits the tomato beds?', 'also fix the tomato label', 'and the acme order'])
-    expect(c.state, 'his words from the merging reply\'s own turn read answered').toBe('answered')
-    expect(riding()).toBe('')
+    // No line named them: they join with no reply turn, so they read as his open request there (review F4).
+    expect(c.state, 'his words joined with no reply turn: the node\'s turn again').toBe('working')
+    const line = riding()
+    expect(line).toContain(`- Put on ${compost}: "also fix the tomato label"; "and the acme order".`)
+    expect(riding(), 'once').toBe('')
+    // The normal case owes no line for them: the reply that ended read them, and its line on compost came after (reply-card-stop.ts owedMessage).
+    expect(owedMessage(c, SID, Date.parse(at(52)), turn.upTo)).toBeNull()
+    expect(forNowAtStop(file, [], SID, turn.upTo)).toEqual([])
+  })
+
+  it('a merge line the store already made: the turn\'s one thread still takes his other message (review F2)', async () => {
+    const { taskId, compost, fresh: [p1, p2] } = await node([['the compost lid is loose', 40], ['and the tomato stakes', 41]])
+    // The reply's line merged p1 into compost before the end settles (reply-card.ts applyReplyCards, then settleForNow).
+    await mergeThread(taskId, p1!, compost, `task:${taskId}`)
+    await end(taskId, `Same matter.\n\n<walnut-card thread="${p1}" merge="${compost}"/>`)
+    const file = await readThreads(taskId)
+    expect(file.threads.find((t) => t.id === p2)?.mergedInto?.id, 'joined, not removed as chat').toBe(compost)
+    expect(riding()).toContain(`- Put on ${compost}: "and the tomato stakes".`)
   })
 
   it('a line on the offered id opens it: a card, its marks gone', async () => {
@@ -122,24 +142,66 @@ describe('the turn end places his chat-only messages by the turn\'s lines alone'
     expect(file.threads.find((t) => t.id === decision)!.messages).toHaveLength(1)
   })
 
-  it('a message the turn never read keeps its mark; an end cut off leaves it as chat', async () => {
+  it('a message the turn never read keeps its mark; an end cut off or with no words keeps it too; the next end with words places it', async () => {
     const { taskId, fresh: [p] } = await node([['the tomato stakes too', 55]])
     await end(taskId, 'Sunny all week.')
     expect((await threadOf(taskId, p!))?.chatOnly).toBe(at(55))
     expect(rows(taskId)).toEqual([expect.objectContaining({ provisional: p, how: 'unread' })])
-    await end(taskId, undefined, { judge: false, turn: { sid: SID, after: at(50), upTo: at(60) }, after: at(50) })
+    const next = { turn: { sid: SID, after: at(50), upTo: at(60) }, after: at(50) }
+    // Cut off, failed or settled only (judge false), and an end with no reply words: nothing said of it yet (review F5).
+    await end(taskId, undefined, { judge: false, ...next })
+    await end(taskId, '  ', next)
+    expect((await threadOf(taskId, p!))?.chatOnly).toBe(at(55))
+    expect(rows(taskId).slice(1)).toEqual([expect.objectContaining({ provisional: p, how: 'next_end' }), expect.objectContaining({ provisional: p, how: 'next_end' })])
+    expect(riding()).toBe('')
+    await end(taskId, 'Stakes ordered.', next)
     expect(await threadOf(taskId, p!)).toBeUndefined()
+  })
+
+  it('a message still queued keeps its mark, whenever the mark was set (review F3)', async () => {
+    const { taskId, fresh: [p] } = await node([['the acme hose too', 40]])
+    const id = (await threadOf(taskId, p!))!.messages[0]!.id
+    // A later end of the turn, past the mark, with his message still in the session's queue.
+    await end(taskId, 'Working on it.', { after: at(45), turn: { ...turn, after: at(45), queued: [id] } })
+    expect((await threadOf(taskId, p!))?.chatOnly).toBe(at(40))
+    expect(rows(taskId)).toEqual([expect.objectContaining({ provisional: p, how: 'unread' })])
+  })
+
+  it('the node\'s thread_update on a chat-only thread makes it a card: the end keeps it, with no judge (review F1)', async () => {
+    const { taskId, fresh: [p] } = await node([['pick a venue for the acme offsite', 40]])
+    await patchThread(taskId, p!, { title: 'Offsite venue', state: 'working', add_tasks: ['task-acme-helper'] }, `task:${taskId}`)
+    const patched = (await threadOf(taskId, p!))!
+    expect(patched.chatOnly, 'the write took the chat-only mark off').toBeUndefined()
+    expect(patched.forNow, 'forNow goes by the end\'s own rules').toBe(at(40))
+    await end(taskId, 'On it.')
+    const t = await threadOf(taskId, p!)
+    expect(t, 'never removed').toBeDefined()
+    expect(t!.forNow).toBeUndefined()
+    expect(t!.tasks).toContain('task-acme-helper')
+    expect(rows(taskId)).toEqual([expect.objectContaining({ provisional: p, how: 'card' })])
+    expect(riding()).toBe('')
+    expect(judged).toBe(0)
   })
 
   it('a thread that gained the node\'s own summary meanwhile is kept as a card, its marks gone', async () => {
     const { taskId, fresh: [p] } = await node([['how deep is the tomato bed?', 40]], (f) => f)
-    await writeThreadsFor(taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === p ? { ...t, reply: 'Thirty centimetres.', replyAt: at(45) } : t)) }, out: undefined }))
+    const summary = (cur: ThreadsFile) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === p ? { ...t, reply: 'Thirty centimetres.', replyAt: at(45) } : t)) }, out: undefined })
+    // Any write that changes it takes the chat-only mark off at once (thread-chat-only-write.ts): the end keeps it as a card.
+    await writeThreadsFor(taskId, summary)
+    expect((await threadOf(taskId, p!))!.chatOnly).toBeUndefined()
     await end(taskId, 'Thirty centimetres.')
-    const t = await threadOf(taskId, p!)
+    expect((await threadOf(taskId, p!))!.forNow).toBeUndefined()
+    expect(rows(taskId)).toEqual([expect.objectContaining({ provisional: p, how: 'card' })])
+    // The second check (stillChat): a change the write path let keep the mark is still seen by the removal's own locked read.
+    vi.mocked(log.task.info).mockClear()
+    const { taskId: t2, fresh: [q] } = await node([['how deep is the tomato bed?', 40]], (f) => f)
+    await writeThreadsFor(t2, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === q ? { ...t, reply: 'Thirty centimetres.', replyAt: at(45) } : t)) }, out: undefined }), { keepsChatOnly: true })
+    await end(t2, 'Thirty centimetres.')
+    const t = await threadOf(t2, q!)
     expect(t).toBeDefined()
     expect(t!.forNow).toBeUndefined()
     expect(t!.chatOnly).toBeUndefined()
-    expect(rows(taskId)).toEqual([expect.objectContaining({ provisional: p, how: 'own' })])
+    expect(rows(t2)).toEqual([expect.objectContaining({ provisional: q, how: 'own' })])
   })
 
   it('the Stop check holds nothing for a chat-only thread', async () => {
@@ -151,7 +213,7 @@ describe('the turn end places his chat-only messages by the turn\'s lines alone'
 describe('switched off with chat-only marks left', () => {
   it('threads_chat_first off: the marks go at the end and the thread stays a card', async () => {
     const { taskId, fresh: [p] } = await node([['when is the acme delivery?', 40]])
-    setChatFirstForTest(false)
+    setChatFirst(false)
     await end(taskId, 'Thursday.', { judge: false })
     const t = await threadOf(taskId, p!)
     expect(t).toBeDefined()

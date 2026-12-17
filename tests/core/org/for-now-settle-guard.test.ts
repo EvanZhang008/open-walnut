@@ -72,7 +72,7 @@ const KEPT: Record<string, { why: string; offBy: string }> = {
  * Its settle's own branches are checked by tests/core/org/thread-for-now-agent-files.test.ts.
  */
 const HANDED: Record<string, string> = {
-  chatTurn: 'threads_chat_first: a chat-only thread goes to thread-chat-first.ts settleChatFirst in the same end, which opens it (marks off), joins it, removes it as chat, keeps it as a card (marks off) or keeps its mark as unread, one row each',
+  chatTurn: 'threads_chat_first: a chat-only thread goes to thread-chat-first.ts settleChatFirst in the same end, which opens it (marks off), joins it, removes it as chat, keeps it as a card (marks off), or keeps its mark as unread or for the next end with reply words, one row each',
 }
 
 describe('every way a turn end reaches or skips the settle of the threads his messages opened', () => {
@@ -136,7 +136,7 @@ describe('every way a turn end reaches or skips the settle of the threads his me
   it('in settleForNow each branch for a marked thread takes the mark off with its row, hands it to the judge, or keeps it for a listed reason', () => {
     expect(branchFaults(FOR_NOW)).toEqual([])
     // Each list a branch hands to is settled in the same end, in the try after the marks are written.
-    for (const list of Object.keys(HANDED)) expect(fnBody(FOR_NOW, 'settleForNow')).toMatch(new RegExp(`if \\(${list}\\.length\\) await \\(await import\\('\\./thread-chat-first\\.js'\\)\\)\\.settleChatFirst\\(input, file\\.threads, now, ${list}, `))
+    for (const list of Object.keys(HANDED)) expect(fnBody(FOR_NOW, 'settleForNow')).toMatch(new RegExp(`if \\(${list}\\.length\\) await \\(await import\\('\\./thread-chat-first\\.js'\\)\\)\\.settleChatFirst\\(input, file\\.threads, reads, ${list}, `))
     // The ways a mark is kept are the source's own (type KeptHow), each listed with its reason.
     const how = /type KeptHow = ([^;]+);/.exec(FOR_NOW)?.[1]
     expect(how, 'no type KeptHow').toBeDefined()
