@@ -30,6 +30,9 @@ function wheelsSeen(page: Page): Promise<number> {
   })
 }
 
+/** How long a box short of the whole way must stand still before the rest is taken as not coming. */
+const WHEEL_LATE_MS = 5_000
+
 /** How a turn of the wheel over a box went: it moved the box the wheel's way, the box had no room
  *  that way, or it had room and did not move in the time given. */
 export type WheelLanding = 'moved' | 'no-room' | 'stuck'
@@ -46,8 +49,8 @@ export type WheelLanding = 'moved' | 'no-room' | 'stuck'
  * scroll had not come yet. tests/web/wheel-before-place-read-guard.test.ts keeps the specs that
  * read a reader's place on this.
  *
- * Done once the box went the whole way the wheel asked (or to its end) and stopped there, or stood
- * still for 1.5 s short of it (the page moved the box too: a hold, a window step). 'stuck' when it
+ * Done once the box went the whole way the wheel asked (or to its end), or stood still for
+ * WHEEL_LATE_MS short of it (the page moved the box too: a hold, a window step). 'stuck' when it
  * never moved the wheel's way, or moved and was put back.
  */
 export async function wheelLanded(page: Page, box: Locator, dy: number, opts: { step?: number; timeoutMs?: number } = {}): Promise<WheelLanding> {
@@ -71,15 +74,18 @@ export async function wheelLanded(page: Page, box: Locator, dy: number, opts: { 
   const goes = Math.min(Math.abs(dy), from.room)
   const moved = () => box.evaluate((el, [top, by]) => (el.scrollTop - top) * Math.sign(by), [from.top, dy] as const)
   if (!await expect.poll(moved, { timeout: opts.timeoutMs ?? 15_000 }).toBeGreaterThan(0).then(() => true, () => false)) return 'stuck'
-  // The scroll comes in parts (WebKit animates it), whose frames a busy page draws far apart.
+  // The scroll comes in parts, one per step and WebKit animates each, and a step's part can come
+  // seconds after the one before it (1.7 s after its wheel event while the box stood still for 1.2 s,
+  // 2026-12-17 trace on trunk): a still box says nothing until the whole way came. Short of it, only
+  // a box still for WHEEL_LATE_MS (the time the reading place still counts a wheel's late scroll as
+  // his, wheel-owed.ts WHEEL_OWED_MS) is one the page itself stopped (a hold, a window step).
   let last = NaN
-  let still = 0
+  let since = Date.now()
   await expect.poll(async () => {
     const now = await moved()
-    still = now === last ? still + 1 : 0
-    last = now
-    return (still >= 1 && now >= goes - 1) || still >= 15
-  }, { timeout: 30_000, intervals: [100], message: 'the wheel\'s scroll stopped' }).toBe(true)
+    if (now !== last) { last = now; since = Date.now(); return false }
+    return now >= goes - 1 || Date.now() - since >= WHEEL_LATE_MS
+  }, { timeout: 60_000, intervals: [100], message: 'the wheel\'s scroll stopped' }).toBe(true)
   // Moved, then put back (a jump to the end that chased past his scroll): his scroll did not hold.
   return (await moved()) > 0 ? 'moved' : 'stuck'
 }

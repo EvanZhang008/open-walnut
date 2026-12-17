@@ -92,4 +92,14 @@ describe('a reader\'s place is read only after the page saw his wheel', () => {
   it('no spec that reads a reader\'s place turns the wheel with page.mouse.wheel', () => {
     expect(offenders, 'use wheelOver or wheelLanded from ./wheel-seen').toEqual([]);
   });
+
+  it('the wheel helper waits for the whole way, and takes a still box short of it as stopped only as late as a wheel\'s scroll still comes', () => {
+    const seen = readFileSync(join(SPECS, SEEN_HELPER), 'utf-8');
+    const owed = readFileSync(join(__dirname, '../../web/src/components/sessions/wheel-owed.ts'), 'utf-8');
+    const ms = (src: string, name: string) => Number(src.match(new RegExp(`const ${name} = ([\\d_]+)`))?.[1].replace(/_/g, ''));
+    // A step's scroll came 1.7 s after its wheel event while the box stood still for 1.2 s (2026-12-17):
+    // a short still window read the place before the last step landed.
+    expect(ms(seen, 'WHEEL_LATE_MS')).toBeGreaterThanOrEqual(ms(owed, 'WHEEL_OWED_MS'));
+    expect(seen).toMatch(/return now >= goes - 1 \|\| Date\.now\(\) - since >= WHEEL_LATE_MS/);
+  });
 });
