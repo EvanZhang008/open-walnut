@@ -152,3 +152,28 @@ describe('no tree read is handed a fresh copy of the board', () => {
     expect(bad, 'a tree read built its own copy of the task list: pass the list (allOpen for finished tasks)').toEqual([])
   })
 })
+
+describe('teammates come first made first, by a rank worked out once per shape', () => {
+  // 2026-12-17 on the Mac: each read sorted a big project's teammates by their text (created_at, then
+  // id), and the sort held the loop at every start. The rank is worked out once per tree shape; the
+  // order is still created_at (a task with none last), then id.
+  it('orders by created_at, then id, with no time last, on its own list and on a later list of the same shape', () => {
+    const rows: Task[] = [
+      t('lead-pine', { org_role: 'lead', project: 'Pine' }),
+      t('me', { project: 'Pine', created_at: '2026-11-05T00:00:00Z' }),
+      t('b-later', { project: 'Pine', created_at: '2026-11-09T00:00:00Z' }),
+      t('a-tie', { project: 'Pine', created_at: '2026-11-03T00:00:00Z' }),
+      t('c-tie', { project: 'Pine', created_at: '2026-11-03T00:00:00Z' }),
+      t('no-time', { project: 'Pine', created_at: '' }),
+      t('earliest', { project: 'Pine', created_at: '2026-11-01T00:00:00Z' }),
+    ]
+    const team = (list: readonly Task[]) => treeAround('me', list).filter((r) => r.relation === 'team').map((r) => r.task.id)
+    const want = ['earliest', 'a-tie', 'c-tie', 'b-later', 'no-time']
+    expect(team(rows)).toEqual(want)
+    // A new list of the same rows (the shape is kept): the same order from the rank built on the first.
+    expect(team([...rows])).toEqual(want)
+    // Above and below it are no teammates of it.
+    const nested: Task[] = [...rows, t('my-kid', { project: 'Pine', parent_task_id: 'me', created_at: '2026-10-01T00:00:00Z' })]
+    expect(team(nested)).toEqual(want)
+  })
+})

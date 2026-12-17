@@ -295,6 +295,16 @@ function ancestorsOf(task: Task, byId: TasksById): Set<string> {
   return out;
 }
 
+/** Whether `id` is in its leader chain: ancestorsOf(task, byId).has(id) with no set made (it runs for every member a teammates read meets). */
+function hasAncestor(task: Task, id: string, byId: TasksById): boolean {
+  let cur = task.parent_task_id ? byId.get(task.parent_task_id) : undefined;
+  for (let hops = 0; cur && hops < MAX_HOPS && cur.id !== task.id; hops++) {
+    if (cur.id === id) return true;
+    cur = cur.parent_task_id ? byId.get(cur.parent_task_id) : undefined;
+  }
+  return false;
+}
+
 /**
  * Every task's teammates beside it: in one of its teams, never itself, a task above it or one
  * below it (those are its leader chain and its subtasks, which fold by depth). `only` keeps the
@@ -316,6 +326,7 @@ function buildTeammates(rows: readonly Task[], only: (t: Task) => boolean, isOpe
   const keysOf = new Map<string, string[]>();
   const keys = (t: Task, byId: TasksById) => keysOf.get(t.id) ?? keysOf.set(t.id, teamKeysOf(t, byId, leads, isOpen)).get(t.id)!;
   const byKey = membersByKey(rows, pos, (t) => member(t, isOpen) && only(t), keys);
+  const rank = firstMadeRank(rows);
   return (task, now) => {
     if (!member(task, isOpen)) return [];
     const byId = rowsById(pos, now);
@@ -324,15 +335,26 @@ function buildTeammates(rows: readonly Task[], only: (t: Task) => boolean, isOpe
     for (const k of keys(task, byId)) {
       for (const i of byKey.get(k) ?? []) {
         const t = now[i]!;
-        if (t.id === task.id || above.has(t.id) || seen.has(t.id) || ancestorsOf(t, byId).has(task.id)) continue;
+        if (t.id === task.id || above.has(t.id) || seen.has(t.id) || hasAncestor(t, task.id, byId)) continue;
         if (!sameTaskArea(task, t)) continue;
         seen.set(t.id, i);
       }
     }
-    // The first made first (one with no time last), as same-ask.ts ranks them.
-    const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
-    return [...seen.values()].sort((a, b) => cmp(now[a]!.created_at || '\uffff', now[b]!.created_at || '\uffff') || cmp(now[a]!.id, now[b]!.id));
+    // The first made first (one with no time last), as same-ask.ts ranks them: by each row's place in
+    // that order, worked out once per shape (created_at and id are tree fields, the same on every list
+    // of it). 2026-12-17 on the Mac: the sort by text at every read held the loop at each start
+    // (computeNodeView > treeAround > treeAroundAt > sort, 9 holds of 250 ms or more, 3.3 s in all).
+    return [...seen.values()].sort((a, b) => rank[a]! - rank[b]!);
   };
+}
+
+/** Each row's place in the first-made-first order (created_at, a row with none last, then id). Keeps no row. */
+function firstMadeRank(rows: readonly Task[]): Int32Array {
+  const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
+  const order = rows.map((_, i) => i).sort((a, b) => cmp(rows[a]!.created_at || '\uffff', rows[b]!.created_at || '\uffff') || cmp(rows[a]!.id, rows[b]!.id));
+  const rank = new Int32Array(rows.length);
+  order.forEach((at, place) => { rank[at] = place; });
+  return rank;
 }
 
 /** The positions of the members in each team key. Its own function, so the read above captures no `rows`. */
