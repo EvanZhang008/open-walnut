@@ -62,7 +62,8 @@ const MOUNTS: Record<string, { draws: boolean; why: string }> = {
   [`${ORG}/PoppedThreadCard.tsx`]: { draws: true, why: 'a thread of a task below, never compact' },
   [`${ORG}/thread-card-decision.tsx`]: { draws: false, why: 'the decision body of a card waiting on his decision: its choices answer it, the card draws no button there' },
 }
-const mounting = walk('web/src').filter((f) => /<ThreadCardBoxes\b/.test(code(f)))
+// The boxes' doors: ThreadCardBoxes, and CardDecisionBoxes that every boxed node card draws them through.
+const mounting = walk('web/src').filter((f) => /<(ThreadCardBoxes|CardDecisionBoxes)\b/.test(code(f)))
 
 describe('the card button of a card drawn as boxes', () => {
   it('every file that mounts the boxes is classed, and none is left over', () => {

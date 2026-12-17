@@ -48,8 +48,7 @@ const CARD: Record<string, Kind> = {
   'org-thread-held-ask': as('banner'),
   KnownBlock: as('banner'),
   ThreadYouAsked: never('drawn only off the boxed card (!boxed)'),
-  ThreadCardBoxes: as('plain'),
-  // A card waiting on his decision draws its boxes through it (thread-card-decision.tsx): the same ground, the decision one box in it.
+  // Every boxed card draws its boxes through it (thread-card-decision.tsx), with its decision or without: the boxes' ground, a decision one box in it.
   CardDecisionBoxes: as('plain'),
   ThreadReplyBody: never('the card without boxes: the boxed card draws ThreadCardBoxes instead'),
   'org-thread-reply': never('the card without boxes: its summary or Walnut\'s own line'),
@@ -98,7 +97,7 @@ describe('every row of the compact boxed card is measured as a seeded card, or n
 
   it('reads the rows from the source', () => {
     expect(card).toContain('org-thread-head')
-    expect(card).toContain('ThreadCardBoxes')
+    expect(card).toContain('CardDecisionBoxes')
     expect(card).toContain('TaskChips')
     expect(ground).toContain('org-thread-earlier-answers')
   })

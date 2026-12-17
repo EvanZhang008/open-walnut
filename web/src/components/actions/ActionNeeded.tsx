@@ -132,16 +132,15 @@ function showPromptBelow(from: HTMLElement | null): boolean {
 
 const settled: AnswerSettle = () => {};
 
-/** One thing a task asks of the user, as the one ask card (AskCard.tsx): what it asks, a line of
- *  why, the box to type in and its buttons, Snooze last. `onAnswer` marks it answered the moment an
- *  answer goes (the block's own pages); alone it waits for the status to drop it. */
-/** An ask card's parts, for a place that draws them in its own frame (a thread card's decision box: org/thread-decision-box.tsx). */
+/** An ask card's parts, for a place that draws them in its own frame (a thread card's decision box: org/thread-card-decision.tsx). */
 export interface AskCardParts {
   question?: ReactNode; detail?: ReactNode; status: ReactNode; controls: ReactNode; tools?: ReactNode;
   data: Record<`data-${string}`, string | undefined>;
+  /** Snoozed now (its page greys out with its time and an Unsnooze). */
+  snoozed: boolean;
 }
 
-export const AskCard = memo(function AskCard({ task, item, onAnswer = () => settled, failure, below, threadId, questionAbove, background, answered, pager, tools, onClose, closeLabel, closeTestId, parts }: {
+export interface AskCardProps {
   task: Task; item: ActionItem; onAnswer?: (id: string, said?: string) => AnswerSettle; failure?: AnswerFailure;
   /** Answered from here: its words stay, its answer is the line that says what was said. */
   answered?: AnsweredAsk;
@@ -164,30 +163,44 @@ export const AskCard = memo(function AskCard({ task, item, onAnswer = () => sett
    * the ask: org/thread-decision-words.ts). `null`: the card says it elsewhere, so none here.
    */
   background?: string | null;
-  /** Its parts drawn by the place it is on (a thread card's decision box, its tools in the card's foot), in place of its own frame. */
-  parts?: (p: AskCardParts) => ReactNode;
-}) {
+}
+
+/**
+ * The parts of an ask card and the state they keep (its snooze, its note, its approval's words), for
+ * AskCard and for a place that draws them in its own frame. `null` asks nothing: the hooks still run
+ * and nothing is drawn, so a place that holds an ask only at times (a thread card: org/thread-card-decision.tsx)
+ * draws the same tree with it and without it (2026-12-17: the card drew its boxes inside AskCard while
+ * the task's ask was in and beside it once the ask was a step behind, so a change of the task's state
+ * mounted every box field anew and the field he typed in lost his focus).
+ */
+export function useAskCardParts(props: AskCardProps | null): AskCardParts | null {
   // A snooze written here reads at once, until the server's value moves (here, or from another
   // place showing the same item): then the server's wins.
   const [snoozing, setSnoozing] = useState<{ until: string | null; from: string | null } | null>(null);
   const [note, setNote] = useState('');
   // Its card is not in the chat: the strip answers it after all (one answer still, the card's twin).
   const [answerHere, setAnswerHere] = useState(false);
-  const server = item.snoozedUntil ?? null;
+  // An answered page keeps the words it showed once the store lets its approval go.
+  const [seen, setSeen] = useState<{ id: string; a: Approval } | null>(null);
+  const on = !!props;
+  // Nothing asked here now: what was kept for the last ask goes, so the next one starts clean.
+  useEffect(() => { if (!on) { setSnoozing(null); setNote(''); setAnswerHere(false); setSeen(null); } }, [on]);
+  const server = props?.item.snoozedUntil ?? null;
   // Once the server's value moved, it holds from then on (a later move back, an unsnooze made in
   // another place, must not bring this place's own write back).
   useEffect(() => { setSnoozing((s) => (s && s.from !== server ? null : s)); }, [server]);
   const own = snoozing && snoozing.from === server ? snoozing.until : server;
   // On the minute clock: a snooze ends by itself, with no new read of the item.
-  const until = useMinuteValue((now) => (own && Date.parse(own) > now ? own : null));
-  const label = ACTION_KIND_LABELS[item.kind];
+  const until = useMinuteValue((now) => (own && Date.parse(own) > now ? own : null), on);
   // An approval says what its dialog leads with, whole, beside its Approve (2026-11-14, the user:
   // "summayr一直都显示不需要点detail"): Walnut's summary, from the store's live copy, the moment it is written.
   const approvals = useApprovals();
-  const live = item.kind === 'approval' ? approvals.items.get(item.id) ?? approvals.done[item.id] : undefined;
-  // An answered page keeps the words it showed once the store lets its approval go.
-  const [seen, setSeen] = useState<{ id: string; a: Approval } | null>(null);
-  useEffect(() => { if (live) setSeen((s) => (s?.a === live ? s : { id: item.id, a: live })); }, [live, item.id]);
+  const live = props?.item.kind === 'approval' ? approvals.items.get(props.item.id) ?? approvals.done[props.item.id] : undefined;
+  const itemId = props?.item.id;
+  useEffect(() => { if (live && itemId) setSeen((s) => (s?.a === live ? s : { id: itemId, a: live })); }, [live, itemId]);
+  if (!props) return null;
+  const { task, item, onAnswer = () => settled, failure, below, threadId, questionAbove, background, answered, pager, tools } = props;
+  const label = ACTION_KIND_LABELS[item.kind];
   const words = item.kind === 'approval'
     ? approvalAskWords(live ?? (seen?.id === item.id ? seen.a : undefined), item)
     : { question: item.summary, detail: background === undefined ? item.detail : background ?? undefined };
@@ -242,12 +255,21 @@ export const AskCard = memo(function AskCard({ task, item, onAnswer = () => sett
     </>,
     controls: answer,
     tools: snooze || pager || tools ? <>{tools}{pager}{snooze}</> : undefined,
+    snoozed: !!until,
   };
-  if (parts) return parts(p);
+  return p;
+}
+
+/** One thing a task asks of the user, as the one ask card (AskCard.tsx): what it asks, a line of
+ *  why, the box to type in and its buttons, Snooze last. `onAnswer` marks it answered the moment an
+ *  answer goes (the block's own pages); alone it waits for the status to drop it. */
+export const AskCard = memo(function AskCard(props: AskCardProps) {
+  const p = useAskCardParts(props)!;
+  const { answered, onClose, closeLabel, closeTestId } = props;
   return (
     <AskCardFrame
       testId="action-item"
-      className={`action-needed-item${answered ? ' is-answered' : until ? ' is-snoozed' : ''}`}
+      className={`action-needed-item${answered ? ' is-answered' : p.snoozed ? ' is-snoozed' : ''}`}
       data={p.data} question={p.question} detail={p.detail} status={p.status} answer={p.controls} tools={p.tools}
       {...(onClose ? { onClose, closeLabel, closeTestId } : {})}
     />

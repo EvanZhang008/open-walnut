@@ -202,8 +202,6 @@ export function fieldAfterWords<F>(live: readonly F[], keyOf: (f: F) => string, 
 /** A box of a card, by its key (thread-card-boxes.tsx CardBoxRow `data-entry`). */
 const BOX_ROW = '[data-testid="org-thread-entry"]';
 const keyOf = (el: Element) => el.closest<HTMLElement>(BOX_ROW)?.dataset.entry ?? '';
-/** The group a card stands in on a list by state (OrgThreadsByState), null on a list without groups. */
-const groupOf = (card: Element) => card.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group ?? null;
 /** His words in a card's boxes, by message id (thread-card-boxes.tsx Question bubbles). */
 const SAID = '[data-testid="org-thread-bubble"][data-message-id]';
 const saidIn = (el: Element): string[] => Array.from(el.querySelectorAll<HTMLElement>(SAID)).map((b) => b.dataset.messageId ?? '');
@@ -258,12 +256,7 @@ export function boxPressOf(threadId: string, key?: string): BoxPress | null {
  * focus, for KEEP_FIELD_MS, and while the field it placed is his words' box drawn before the server
  * filed them, till the record takes its place (RECORD_WAIT_MS at most). Once a field is placed and
  * still drawn, his focus anywhere else ends it, at once (his Tab, Escape or click): nothing is pulled
- * back (review rz M1). Past that time, while the focus is still in the field placed, that box's field
- * drawn anew in the same card and group takes it back, with no time cap (2026-12-17, a busy host:
- * the task's status changed later, the card drew its boxes under another parent, kind "held" to
- * "behind" in thread-card-decision.tsx, and the field came back without the focus); never once the
- * card left its group (OrgThreadsByState keepFocusHome gives it the group's head) or its box went.
- * Never scrolls.
+ * back (review rz M1). Never scrolls.
  */
 export function focusAfterWords(threadId: string, press?: BoxPress | null): void {
   if (typeof document === 'undefined' || typeof requestAnimationFrame === 'undefined' || typeof MutationObserver === 'undefined') return;
@@ -277,11 +270,6 @@ export function focusAfterWords(threadId: string, press?: BoxPress | null): void
   let mine: HTMLElement | null = null;
   // The placed field is in the box his words were drawn in before the server filed them (heardOn): its record comes with the next read.
   let mineDrawn = false;
-  // The placed field's box and the group its card stands in: past KEEP_FIELD_MS only that box,
-  // drawn anew in that place, takes the focus back (`held`).
-  let mineKey = '';
-  let home: string | null = null;
-  let held = false;
   // Where the focus may be while this still places it. With the field placed here still drawn: only
   // there (he moved it: a group head, another card, the page). Before that, or once the record took
   // its place: nowhere, a group's head or this card's own (OrgThreadsByState keepFocusHome took it
@@ -297,38 +285,23 @@ export function focusAfterWords(threadId: string, press?: BoxPress | null): void
     if (!ours(active)) { stop(); return; }
     const card = cardNow();
     const live = Array.from(card?.querySelectorAll<HTMLElement>(BOX_FIELDS) ?? []).filter((f) => !f.closest('[data-ack-stay-box], [data-ack-stay], [inert]'));
-    if (held) {
-      if (mine?.isConnected) return;
-      const again = card && groupOf(card) === home ? live.find((f) => keyOf(f) === mineKey) : undefined;
-      if (!again) { stop(); return; }
-      again.focus({ preventScroll: true });
-      mine = again;
-      return;
-    }
     const joined = (f: HTMLElement) => { const box = f.closest<HTMLElement>(BOX_ROW); return !!box && saidIn(box).some((id) => !said.has(id)); };
     const target = fieldAfterWords(live, keyOf, before, typedKey, joined);
     if (target) {
       if (active !== target) target.focus({ preventScroll: true });
       mine = target;
-      mineKey = keyOf(target);
-      home = card ? groupOf(card) : null;
-      mineDrawn = isLocalWords({ id: mineKey });
+      mineDrawn = isLocalWords({ id: keyOf(target) });
     // No field takes it: off a key a second Enter would press, never off the card's head, the list's home for it.
     } else if (active instanceof HTMLElement && active !== document.body && card?.contains(active) && !ownHead(active)) active.blur();
   };
   const observer = new MutationObserver(() => { if (!stopped && !frame) frame = requestAnimationFrame(place); });
   const begun = Date.now();
   // A read on a busy page can bring the record later than KEEP_FIELD_MS (2026-12-13, round z: the focus left on the card's head).
-  const expire = () => {
-    if (stopped) return;
-    if (mineDrawn && Date.now() - begun < RECORD_WAIT_MS) timer = setTimeout(expire, KEEP_FIELD_MS);
-    else if (mine?.isConnected && document.activeElement === mine) held = true;
-    else stop();
-  };
+  const expire = () => { if (stopped) return; if (mineDrawn && Date.now() - begun < RECORD_WAIT_MS) timer = setTimeout(expire, KEEP_FIELD_MS); else stop(); };
   let timer = setTimeout(expire, KEEP_FIELD_MS);
-  // The focus leaving the placed field while it is still drawn is his move (Tab, Escape, a click):
-  // it ends the follow before a later re-draw could pull it back. Read after the event, so a field
-  // taken off the page (a re-draw) is not his move, and a window gone to the back keeps it.
+  // The focus leaving the placed field while it is still drawn is his move (Tab, Escape, a click): it
+  // ends this at once, so a re-draw before the next frame cannot pull it back (no mutation tells of a
+  // move alone). Read after the event: a field taken off the page (a re-draw) is not his move.
   const left = (e: Event) => {
     if (e.target === mine) queueMicrotask(() => { if (!stopped && mine?.isConnected && document.activeElement !== mine) stop(); });
   };

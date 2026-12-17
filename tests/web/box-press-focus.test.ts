@@ -262,10 +262,11 @@ describe('his focus moved after the field was placed: never taken back', () => {
 // 2026-12-17, thread-decision-card.spec.ts Y on a busy host: after his Follow up the focus went into his
 // new box's field, and a few seconds later the task's status changed: the card drew its boxes under
 // another parent (thread-card-decision.tsx, kind "held" to "behind"), every box field was mounted anew,
-// and the follow had ended at 3 s, so the list put the focus on the group's head. Past 3 s the field he
-// still holds is followed through a re-draw in place; never a card gone to another group, never after
-// his own Tab, Escape or click, never a copy card's field.
-describe('past the field\'s 3 s: a re-draw of his card in place keeps the focus in his box', () => {
+// and the follow had ended at 3 s. The re-mount itself is gone (every kind draws its boxes in one tree:
+// tests/web/decision-kind-keeps-boxes.test.ts), so the field keeps its focus with no follow. These are
+// the cases the follow must still leave alone past its 3 s: a card gone to another group, his own
+// Escape or click, a copy card's field.
+describe('past the field\'s 3 s, or after his own move: nothing takes the focus back', () => {
   const NEW = 'tm-beans00002'
   /** A list by state: its groups, each with its head; cards drawn into a group, re-drawn in place. */
   function grouped() {
@@ -321,27 +322,6 @@ describe('past the field\'s 3 s: a re-draw of his card in place keeps the focus 
     return mine
   }
 
-  it('the status changing 4 s and 40 s on: his box\'s field drawn anew in the same card takes the focus back', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
-    try {
-      const c = grouped()
-      const needsHead = c.head('needs')
-      // A copy of the card in Watching first in the page, the same boxes: never the one followed.
-      const copy = c.draw('watching', ['tm-beans00001', NEW], true)
-      const card = c.draw('needs', ['tm-beans00001'])
-      await followedUp(c, card)
-      for (const wait of [4_000, 36_000]) {
-        vi.advanceTimersByTime(wait)
-        c.redraw(card, ['tm-beans00001', NEW])
-        // The list's keepFocusHome put the focus on the group's head first (a typing field's card).
-        active = needsHead
-        await frames()
-        expect(active, `${wait} ms on: his box's field drawn anew`).toBe(c.field(card, NEW))
-        expect(active).not.toBe(c.field(copy, NEW))
-      }
-      c.list.remove()
-    } finally { vi.useRealTimers() }
-  })
   it('the card moving to another group: the focus stays on the head of the group it left (2026-11-25 rule)', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     try {

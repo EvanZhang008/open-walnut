@@ -73,7 +73,8 @@ function behindSwitch(src: string, at: number): boolean {
     // Out of the JSX: a statement block (the component's body) holds no branch of its.
     if (/;|\breturn\b/.test(lead)) return false
     if (/^\{[^?|]*!boxed\s*&&/.test(lead)) return true
-    if (/^\{\s*boxed(?:\s*&&\s*\w+)?\s*\?/.test(lead) && /<ThreadCardBoxes\b[\s\S]*:\s*[\s\S]*$/.test(expr)) return true
+    // The boxes' doors: ThreadCardBoxes, or CardDecisionBoxes that the node's card draws them through.
+    if (/^\{\s*boxed(?:\s*&&\s*\w+)?\s*\?/.test(lead) && /<(?:ThreadCardBoxes|CardDecisionBoxes)\b[\s\S]*:\s*[\s\S]*$/.test(expr)) return true
   }
   return false
 }
@@ -93,7 +94,7 @@ describe('with threads_card_boxes on, no card draws the old numbered rows', () =
     for (const f of CARD_KINDS) {
       const src = sources.get(f)!
       expect(src, f).toMatch(/useExperimental\('threads_card_boxes'\)/)
-      expect(src, f).toMatch(/<ThreadCardBoxes\b/)
+      expect(src, f).toMatch(/<(ThreadCardBoxes|CardDecisionBoxes)\b/)
       for (const m of src.matchAll(MOUNT)) expect(behindSwitch(src, m.index!), `${f}: <${m[1]}> is drawn with the switch on`).toBe(true)
     }
   })

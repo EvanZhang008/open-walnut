@@ -102,7 +102,7 @@ import { MergedThreadRow } from './MergedThreadRow';
 import { Answer, CardWords } from './thread-card-text';
 import { AskedIn, FollowUp, NeedsAnswer, ThreadTools, type OnFollowUp } from './thread-card-answer';
 import { CardDecisionBoxes, type DecisionKind } from './thread-card-decision';
-import { CardBoxFootAck, ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
+import { CardBoxFootAck, useCardBoxes } from './thread-card-boxes';
 import { cardAckKept, inputBoxes, storedOfHeld } from './thread-card-boxes-model';
 import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { heldDecisionOf } from './thread-decision-words';
@@ -466,10 +466,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {known && !deciding && <KnownBlock t={t} tasks={tasks} name={name} />}
       {!boxed && youAsked && <ThreadYouAsked ask={youAsked} t={t} now={now} onOpen={(id) => { setOpenAt(id); setOpen(true); }} />}
       {boxed ? (
-        // Its follow-ups as boxes (boxes above).
-        decisionKind
-          ? <CardDecisionBoxes kind={decisionKind} t={t} owner={owner} boxes={boxes} {...(heldItem ? { heldItem } : {})} heldWords={heldWords} leave={leave} onFollowUp={onFollowUp} state={state} {...(askSlot ? { askSlot } : {})} box={boxProps} threadTools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} snooze={false} />} />
-          : <ThreadCardBoxes {...boxProps} boxes={boxes} />
+        // Its follow-ups as boxes (boxes above), with its decision or without, in one tree so each box and its field stay as its kind changes.
+        <CardDecisionBoxes kind={decisionKind} t={t} owner={owner} boxes={boxes} {...(heldItem ? { heldItem } : {})} heldWords={heldWords} leave={leave} onFollowUp={onFollowUp} state={state} {...(askSlot ? { askSlot } : {})} box={boxProps} threadTools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} snooze={false} />} />
       ) : replyCard && (drawn || (bodyDesc && !asked && !held && !known)) ? (
         // The body every card draws the same (thread-reply-body.tsx): its entries (the live words the newest), or its description.
         <ThreadReplyBody t={t} entries={entries} holding={holding} desc={bodyDesc} name={name} now={now} state={state} leave={leave} ackEach={entryAcks(t, { entries: entries.length, holding: holding.length, needs })} cardAck={cardAck} decision={needs} tasks={tasks} {...(compact ? { compact } : {})} />

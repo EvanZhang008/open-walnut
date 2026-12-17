@@ -14,6 +14,9 @@
  *   letter  a decision letter: its question unless the title says it, the letter's buttons and field
  *   choice  a Board choice: its question unless the title says it, the choice's buttons and field
  *
+ * A boxed card that asks no decision (kind null) draws its boxes alone, through the same door: every
+ * kind draws the boxes at one place in one tree, so a change of kind keeps each box and its field.
+ *
  * A box with neither question nor description takes the card's summary as its words (C4,
  * boxesWithDecision); words that only repeat the title or the decision's question are no box and no
  * description, on every kind (P8, repeatsTitle). Every kind but `held` has its tools in the card's own foot (NeedsAnswer).
@@ -23,7 +26,7 @@ import type { ActionItem } from '@open-walnut/user-status';
 import type { Task } from '@open-walnut/core';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { AgentText } from '@/components/common/AgentText';
-import { AskCard, type AskCardParts } from '@/components/actions/ActionNeeded';
+import { useAskCardParts } from '@/components/actions/ActionNeeded';
 import type { AnswerSettle } from './OrgInlineAnswer';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
@@ -44,7 +47,8 @@ export type DecisionKind = typeof DECISION_KINDS[number];
 type BoxesProps = Omit<Parameters<typeof ThreadCardBoxes>[0], 'decision' | 'boxes'>;
 
 export function CardDecisionBoxes({ kind, t, owner, boxes, heldItem, heldWords, leave, onFollowUp, state, askSlot, box, threadTools }: {
-  kind: DecisionKind; t: OrgThread; owner: Task | undefined; boxes: CardBoxes<OrgThreadMessage>;
+  /** Its decision body kind; null: a boxed card that asks no decision, its boxes alone. */
+  kind: DecisionKind | null; t: OrgThread; owner: Task | undefined; boxes: CardBoxes<OrgThreadMessage>;
   /** The held ask's item (kind `held`). */
   heldItem?: ActionItem;
   /** The held decision's words (kinds `held` and `behind`). */
@@ -63,11 +67,23 @@ export function CardDecisionBoxes({ kind, t, owner, boxes, heldItem, heldWords, 
   // The decision box never says nothing of what it decides (C4): with no question and no words, the summary.
   // What the card already says: its title and the decision's question (P8).
   const said = { title: t.title, question: t.heldAsk?.ask ?? t.ask };
-  const draw = (drawn: DecisionParts, foot?: ReactNode) => {
-    const { description, ...rest } = drawn;
-    const parts: DecisionParts = description && !repeatsTitle(description, said) ? { ...rest, description } : rest;
+  const held = t.heldAsk;
+  // The held ask's own parts (its question, answer row, status and Snooze), from its ask card's
+  // state, held here for every kind: the boxes are drawn by the one draw() below whatever the kind,
+  // so a change of the task's state (its ask in, a step behind, answered) keeps every box and its
+  // field, his focus and his words in it (2026-12-17: the held kind drew them inside AskCard, the
+  // others beside it, and each flip mounted every box field anew).
+  const ask = useAskCardParts(kind === 'held' && heldItem && owner && held ? {
+    task: owner, item: heldItem, threadId: t.id, background: null,
+    onAnswer: (id, said) => { const gone = leave.answer(said); const settle = askSlot?.onAnswer?.(id, said); return (f) => { gone(f); settle?.(f); }; },
+    ...(heldWords?.questionInTitle ? { questionAbove: true } : {}), ...(askSlot?.tools ? { tools: askSlot.tools } : {}),
+  } : null);
+  // The one door to the boxes, for every kind: the decision's parts when it asks one, the foot after them.
+  const trimmed = ({ description, ...rest }: DecisionParts): DecisionParts => (description && !repeatsTitle(description, said) ? { ...rest, description } : rest);
+  const draw = (drawn?: DecisionParts, foot?: ReactNode) => {
+    const parts = drawn && trimmed(drawn);
     return (<>
-      <ThreadCardBoxes {...box} boxes={boxesWithDecision(boxes, parts, said)} decision={parts} />
+      <ThreadCardBoxes {...box} boxes={parts ? boxesWithDecision(boxes, parts, said) : boxes} {...(parts ? { decision: parts } : {})} />
       {foot}
     </>);
   };
@@ -75,15 +91,10 @@ export function CardDecisionBoxes({ kind, t, owner, boxes, heldItem, heldWords, 
   // The thread's own question, where its title does not say it.
   const asked = ownQuestionOf(t);
   const ownQuestion = asked ? words(asked) : undefined;
-  const held = t.heldAsk;
-  if (kind === 'held' && heldItem && owner && held) {
-    return (
-      <AskCard task={owner} item={heldItem} threadId={t.id} onAnswer={(id, said) => { const gone = leave.answer(said); const settle = askSlot?.onAnswer?.(id, said); return (f) => { gone(f); settle?.(f); }; }}
-        {...(heldWords?.questionInTitle ? { questionAbove: true } : {})} background={null} {...(askSlot?.tools ? { tools: askSlot.tools } : {})}
-        parts={(p: AskCardParts) => draw(
-          { question: p.question, ...(heldDesc ? { description: heldDesc } : {}), controls: p.controls, status: p.status, data: { ...p.data, 'data-ask-id': held.id } },
-          p.tools || threadTools ? <div className="ask-card-answer org-thread-actions org-thread-held-foot" data-testid="org-thread-held-foot"><span className="ask-card-tools">{p.tools}{threadTools}</span></div> : null,
-        )} />
+  if (ask && held) {
+    return draw(
+      { question: ask.question, ...(heldDesc ? { description: heldDesc } : {}), controls: ask.controls, status: ask.status, data: { ...ask.data, 'data-ask-id': held.id } },
+      ask.tools || threadTools ? <div className="ask-card-answer org-thread-actions org-thread-held-foot" data-testid="org-thread-held-foot"><span className="ask-card-tools">{ask.tools}{threadTools}</span></div> : null,
     );
   }
   if (kind === 'behind' && held) {
@@ -91,6 +102,7 @@ export function CardDecisionBoxes({ kind, t, owner, boxes, heldItem, heldWords, 
   }
   if (kind === 'letter') return draw({ question: ownQuestion, controls: <ThreadLetterAnswer t={t} leave={leave} /> });
   if (kind === 'choice') return draw({ question: ownQuestion, controls: <ThreadChoiceAnswer t={t} leave={leave} /> });
+  if (!kind) return draw();
   // His choice held greyed: the stay's word stands where the decision's field was (stay-said.tsx HeldField).
   return draw({ question: ownQuestion, controls: choices, stayInField: true });
 }

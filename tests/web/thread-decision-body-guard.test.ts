@@ -190,22 +190,27 @@ describe('every decision is one box: its question, description, choices and own 
     const kinds = decision.match(/export const DECISION_KINDS = \[([^\]]*)\]/)?.[1]?.match(/'(\w+)'/g)?.map((x) => x.slice(1, -1)) ?? []
     expect(kinds.sort()).toEqual(['behind', 'choice', 'held', 'letter', 'needs'])
     const body = fnBody(decision, 'CardDecisionBoxes')
-    // Each kind but the last (`needs`) has its own branch; every one of them ends in draw(), the one
-    // door to the boxes with the decision's parts (the held one through its ask card's parts).
-    const branches = [...body.matchAll(/if \(kind === '(\w+)'/g)].map((m) => m[1]!)
+    // Each kind but the last (`needs`) has its own branch (held's is its ask card's parts); every one
+    // of them ends in draw(), the one door to the boxes with the decision's parts, and so does a card
+    // with no decision: one tree whatever the kind, so a change of kind mounts no box anew (2026-12-17).
+    const branches = [...body.matchAll(/(?:if \(|useAskCardParts\()kind === '(\w+)'/g)].map((m) => m[1]!)
     expect([...branches, 'needs'].sort()).toEqual(kinds)
-    expect(body.match(/return draw\(/g)?.length, 'every branch but held returns draw()').toBe(kinds.length - 1)
-    expect(body).toMatch(/parts=\{\(p: AskCardParts\) => draw\(/)
+    expect(body.match(/return draw\(/g)?.length, 'every branch, held and no decision among them, returns draw()').toBe(kinds.length + 1)
+    expect(body).toMatch(/const ask = useAskCardParts\(kind === 'held' /)
+    expect(body).toMatch(/if \(ask && held\) \{\s*return draw\(/)
+    expect(body).toMatch(/if \(!kind\) return draw\(\);/)
+    expect(body, 'no ask card around the boxes: its parts only').not.toMatch(/<AskCard\b/)
     // draw() is the one ThreadCardBoxes there, and passes the decision its parts.
-    expect([...body.matchAll(/<ThreadCardBoxes [^>]*>/g)].map((m) => m[0])).toEqual([expect.stringMatching(/decision=\{parts\}/)])
+    expect([...body.matchAll(/<ThreadCardBoxes [^>]*>/g)].map((m) => m[0])).toEqual([expect.stringMatching(/\{\.\.\.\(parts \? \{ decision: parts \} : \{\}\)\}/)])
     // The boxes draw every decision row through DecisionRow, and it draws the one DecisionBox.
     const boxesSrc = read(`${ORG_DIR}/thread-card-boxes.tsx`)
     expect(fnBody(boxesSrc, 'BoxesGround')).toMatch(/b\.kind === 'decision'\s*\?\s*<DecisionRow /)
     expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/return <DecisionBox /)
     // The words the box says, or the summary when its parts say nothing (C4): the model decides (boxesWithDecision).
-    expect(body).toMatch(/boxes=\{boxesWithDecision\(boxes, parts, said\)\}/)
+    expect(body).toMatch(/boxes=\{parts \? boxesWithDecision\(boxes, parts, said\) : boxes\}/)
     // The node's card: a boxed decision card draws CardDecisionBoxes; its own foot holds the tools alone.
-    expect(raw).toMatch(/decisionKind\s*\? <CardDecisionBoxes /)
+    expect(raw).toMatch(/<CardDecisionBoxes kind=\{decisionKind\} /)
+    expect(raw, 'a boxed card draws its boxes through CardDecisionBoxes alone, with a decision or without').not.toMatch(/<ThreadCardBoxes\b/)
     expect(raw).toMatch(/<NeedsAnswer [^>]*options=\{!boxed\} field=\{!boxed\}/)
   })
   it('every decision body kind keeps the foot of every card: Snooze, Watch and the menu (review P3)', () => {
@@ -237,7 +242,7 @@ describe('every decision is one box: its question, description, choices and own 
     // Held: the card hands its decision the thread's tools without their Snooze, and the held foot
     // draws them after the ask's own tools.
     expect([...raw.matchAll(/threadTools=\{<ThreadTools ([^>]*)\/>\}/g)].map((m) => m[1]!.trim())).toEqual(['t={t} snoozed={snoozed} state={state} watched={watched} snooze={false}'])
-    expect(decision).toMatch(/data-testid="org-thread-held-foot"><span className="ask-card-tools">\{p\.tools\}\{threadTools\}<\/span>/)
+    expect(decision).toMatch(/data-testid="org-thread-held-foot"><span className="ask-card-tools">\{ask\.tools\}\{threadTools\}<\/span>/)
   })
   it('every decision body kind draws its answer as the others do: options one per row, its field on its own row (review P6)', () => {
     // 2026-12-08: a Board choice's wrapper was not flattened into the answer row, so its options sat
@@ -282,17 +287,18 @@ describe('every decision is one box: its question, description, choices and own 
     const body = fnBody(decision, 'CardDecisionBoxes')
     expect(body).toMatch(/const said = \{ title: t\.title, question: t\.heldAsk\?\.ask \?\? t\.ask \};/)
     // The one door every kind is drawn through (draw(), asserted above): its description and its boxes.
-    const draw = body.slice(body.indexOf('const draw = '), body.indexOf('const choices = '))
+    const draw = body.slice(body.indexOf('const trimmed = '), body.indexOf('const choices = '))
     expect(draw).toMatch(/description && !repeatsTitle\(description, said\)/)
-    expect(draw).toMatch(/boxes=\{boxesWithDecision\(boxes, parts, said\)\}/)
+    expect(draw).toMatch(/const parts = drawn && trimmed\(drawn\);/)
+    expect(draw).toMatch(/boxes=\{parts \? boxesWithDecision\(boxes, parts, said\) : boxes\}/)
   })
   it('every surface that draws a card\'s boxes is found from the source and gives its decision its parts', () => {
     const SURFACES: Record<string, string> = {
-      [CARD]: 'the node\'s own cards: CardDecisionBoxes for a decision, ThreadCardBoxes without one',
+      [CARD]: 'the node\'s own cards: CardDecisionBoxes, with a decision or without one (one tree, 2026-12-17)',
       [POPPED]: 'a thread of a task below: ThreadCardBoxes with its decision\'s parts when it waits on him',
       [DECISION]: 'the decision body kinds of the node\'s card, each through draw()',
     }
-    const drawers = webFiles().filter((f) => read(f).includes('<ThreadCardBoxes') && /<ThreadCardBoxes\b/.test(codeAlone(read(f))))
+    const drawers = webFiles().filter((f) => /<(ThreadCardBoxes|CardDecisionBoxes)\b/.test(codeAlone(read(f))))
     expect(drawers.sort()).toEqual(Object.keys(SURFACES).sort())
     expect(read(POPPED)).toMatch(/<ThreadCardBoxes [^>]*\{\.\.\.\(decision \? \{ decision \} : \{\}\)\}/)
     // A decision asked in this list (thread-view.ts decidesHere: needs, and a row that may be listed for `his`).

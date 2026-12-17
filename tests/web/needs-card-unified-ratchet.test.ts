@@ -44,7 +44,9 @@ const read = (rel: string): string => strip(readFileSync(join(ROOT, rel), 'utf8'
 const ANSWER_PARTS = /<(OrgInlineAnswer|KanbanCardPrompt|AskOptions|ThreadOptions|ThreadLetterAnswer|ThreadChoiceAnswer|ApprovalReply|PermissionRequestCard|PermissionAnswerButtons|PermissionAnswerForm)\b/;
 /** The one card. */
 /** The one card (OneCardFrame: the same card behind threads_one_card, core/org/one-card.ts). */
-const THE_CARD = /<(AskCardFrame|AskCard|OneCardFrame)\b/;
+// useAskCardParts: the ask card's own parts and state, drawn by a thread card's one decision box
+// (thread-card-decision.tsx), the same tree with the ask and without it (2026-12-17).
+const THE_CARD = /<(AskCardFrame|AskCard|OneCardFrame)\b|\buseAskCardParts\(/;
 
 /** Not a card of the Needs you set, each with why. Only shrinks. */
 const NOT_A_CARD: Record<string, string> = {
