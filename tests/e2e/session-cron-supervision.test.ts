@@ -175,8 +175,22 @@ it('real server and daemon persist toggle and stop across daemon restart', async
     throw new Error(JSON.stringify({ metadata: await connection!.send('cron.metadata', {}), status: await connection!.send('status', { sid: SID }), registry: JSON.parse(await fs.readFile(path.join(state, 'sessions.json'), 'utf8')) }), { cause: error })
   }
   expect((await connection!.send('status', { sid: SID })).pid).toBe(started.pid)
-  // Re-adopted from an unstamped stream: the job is still listed, its creation
-  // time honestly unknown rather than borrowed from the process start.
+  // Re-adopted with the cursor its stop kept (the registry's cronMetadataCursor): the job is still
+  // listed with the creation time the process manager before it saw live, never a later one.
+  await expect.poll(async () => (await readMetadata())?.jobs?.[0]?.createdAt, { timeout: 10_000, interval: 250 }).toBe(liveJobs[0].createdAt)
+  expect((await readMetadata()).jobs).toEqual([expect.objectContaining({ id: '1234abcd', cron: '* * * * *', prompt: 'Example', createdAt: liveJobs[0].createdAt })])
+  // Re-adopted with no kept cursor (a process manager that ended without its stop, or one of a
+  // build that kept none): the unstamped stream is read from its start, the job is still listed,
+  // its creation time honestly unknown rather than borrowed from the process start.
+  await shutdownDaemon()
+  const kept = JSON.parse(await fs.readFile(path.join(state, 'sessions.json'), 'utf8'))
+  expect(kept.sessions[SID].cronMetadataCursor).toMatchObject({ offset: expect.any(Number) })
+  delete kept.sessions[SID].cronMetadataCursor
+  await fs.writeFile(path.join(state, 'sessions.json'), JSON.stringify(kept))
+  await boot()
+  await expect.poll(async () => (await readMetadata())?.presence, { timeout: 10_000, interval: 250 }).toBe('active')
+  expect((await connection!.send('status', { sid: SID })).pid).toBe(started.pid)
+  await expect.poll(async () => (await readMetadata())?.jobs?.[0]?.createdAt, { timeout: 10_000, interval: 250 }).toBe(null)
   expect((await readMetadata()).jobs).toEqual([expect.objectContaining({ id: '1234abcd', cron: '* * * * *', prompt: 'Example', createdAt: null })])
   const renamedSid = '10000000-0000-4000-8000-000000000304'
   try {
