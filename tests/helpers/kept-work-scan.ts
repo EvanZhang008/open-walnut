@@ -27,8 +27,81 @@ function balanced(src: string, open: number): string {
 }
 
 const RECORD_WRITE = /(?<![\w.$])(?:[\w$]+(?:\(\))?\.)*(?:updateSessionRecord\w*|createSessionRecord)\(/g
-/** Held: awaited, returned, an arrow's value, or a value or argument of something else. */
-const HELD_WRITE = /(?:\bawait|\breturn|=>|[(,=?:]|&&|\|\|)\s*$/
+
+/** The index of the `(` or `[` that `close` (a `)` or `]`) ends. */
+function openOf(src: string, close: number): number {
+  let depth = 0
+  for (let i = close; i >= 0; i--) {
+    if (src[i] === ')' || src[i] === ']') depth++
+    else if ((src[i] === '(' || src[i] === '[') && --depth === 0) return i
+  }
+  return 0
+}
+
+/** The unclosed `(`, `[` or `{` the text at `at` sits in, or -1. */
+function enclosingOpen(src: string, at: number): number {
+  let depth = 0
+  for (let i = at - 1; i >= 0; i--) {
+    const c = src[i]
+    if (c === ')' || c === ']' || c === '}') depth++
+    else if (c === '(' || c === '[' || c === '{') { if (depth === 0) return i; depth-- }
+  }
+  return -1
+}
+
+/** Where the expression chain that ends at `end` starts: `a.b().then` from the end of `then`. */
+function chainStart(src: string, end: number): number {
+  let i = end
+  for (;;) {
+    while (i > 0 && /[\w$]/.test(src[i - 1]!)) i--
+    let j = i
+    while (j > 0 && /\s/.test(src[j - 1]!)) j--
+    if (j === 0 || src[j - 1] !== '.') return i
+    i = j - 1
+    while (i > 0 && /\s/.test(src[i - 1]!)) i--
+    while (i > 0 && (src[i - 1] === ')' || src[i - 1] === ']')) i = openOf(src, i - 1)
+  }
+}
+
+/** Where the arrow whose `=>` is at `arrow` starts: its parameters, and `async` before them. */
+function arrowStart(src: string, arrow: number): number {
+  let i = arrow
+  while (i > 0 && /\s/.test(src[i - 1]!)) i--
+  if (src[i - 1] === ')') i = openOf(src, i - 1)
+  else while (i > 0 && /[\w$]/.test(src[i - 1]!)) i--
+  const async = /\basync\s*$/.exec(src.slice(Math.max(0, i - 20), i))
+  return async ? i - async[0].length : i
+}
+
+/** What holds the work handed to it: a keep (src/lib/kept-work.ts), the tracker's queue, an armed start. */
+const KEEPS = /(?:^|[^\w$.])(?:keepStoreWork|keepRunning|trackerLater|armKept)$|\.run$/
+/** What drops the work handed to it: it runs later, and nobody holds what it returns. */
+const TIMERS = /(?:^|[^\w$.])(?:setTimeout|setInterval|setImmediate|queueMicrotask|setAwakeTimeout)$/
+
+/**
+ * Whether the expression at `at` is held: awaited, returned, kept, a value someone holds (a field,
+ * a variable, an object's or an array's), or an argument or an arrow's value whose own call is held
+ * that way. An arrow passed to a timer, or a chain dropped as a statement (`x.then(() => w())
+ * .catch(() => {})`, `Promise.resolve(w())`), is not.
+ */
+function heldAt(src: string, at: number, depth = 0): boolean {
+  if (depth > 16) return true
+  const before = src.slice(Math.max(0, at - 200), at)
+  if (/\bvoid\s*$/.test(before)) return false
+  const arrow = /=>\s*$/.exec(before)
+  if (arrow) return heldAt(src, arrowStart(src, at - before.length + arrow.index), depth + 1)
+  if (/(?:\bawait|\breturn|[=?:]|&&|\|\|)\s*$/.test(before)) return true
+  if (!/[(,]\s*$/.test(before)) return false
+  const open = enclosingOpen(src, at)
+  if (open < 0) return false
+  if (src[open] !== '(') return true
+  const callee = src.slice(0, open).trimEnd()
+  // A group, `if (...)` and the like: as held as the group is.
+  if (!/[\w$)\]]$/.test(callee) || /\b(?:if|while|for|switch|return|await|typeof|catch)$/.test(callee)) return heldAt(src, open, depth + 1)
+  if (TIMERS.test(callee)) return false
+  if (KEEPS.test(callee)) return true
+  return heldAt(src, chainStart(src, callee.length), depth + 1)
+}
 const TRACKER_LOAD = /(?:records\.loadTracker\(\)|import\(\s*['"][^'"]*session-tracker\.js['"]\s*\))\s*\.then\(/g
 /** Held: awaited, returned, kept, or a value (a field, an argument) someone else holds. */
 const HELD_LOAD = /(?:\bawait|\breturn|keepStoreWork\(|[=(,])\s*$/
@@ -45,7 +118,7 @@ export function bareRecordWrites(source: string): string[] {
     const before = src.slice(Math.max(0, m.index! - 200), m.index!)
     // Its declaration (a function, or an async method), not a call.
     if (/\b(?:function|async)\s*$/.test(before)) continue
-    if (/\bvoid\s*$/.test(before) || !HELD_WRITE.test(before)) out.push(`line ${lineOf(src, m.index!)}: ${m[0]}`)
+    if (!heldAt(src, m.index!)) out.push(`line ${lineOf(src, m.index!)}: ${m[0]}`)
   }
   for (const m of src.matchAll(TRACKER_LOAD)) {
     const before = src.slice(Math.max(0, m.index! - 200), m.index!).replace(/(?:sessionPort\(\)|[\w$]+)\.$/, '')
@@ -78,7 +151,47 @@ export function bareSessionStoreWork(source: string): string[] {
     if (!/\.run\(/.test(balanced(src, m.index! + m[0].length - 1))) out.push(`line ${lineOf(src, m.index!)}: sessionReady.then`)
   }
   for (const m of src.matchAll(ASYNC_IIFE)) {
-    if (STORE_TOUCH.test(balanced(src, m.index! + m[0].length - 1))) out.push(`line ${lineOf(src, m.index!)}: an async IIFE`)
+    if (STORE_TOUCH.test(unkeptPart(balanced(src, m.index! + m[0].length - 1)))) out.push(`line ${lineOf(src, m.index!)}: an async IIFE`)
+  }
+  // A call of this file's own method that touches a store, dropped or `void`ed (2026-12-17: the
+  // result handler's persistSessionRecord, every turn end).
+  const touching = storeTouchingMethods(src)
+  for (const m of src.matchAll(/\bthis\.([\w$]+)\(/g)) {
+    if (!touching.has(m[1]!) || heldAt(src, m.index!)) continue
+    out.push(`line ${lineOf(src, m.index!)}: this.${m[1]}(`)
+  }
+  return out
+}
+
+/** A session record write. */
+const STORE_WRITE = /\b(?:updateSessionRecord\w*|createSessionRecord)\(/
+/**
+ * A wait on a host or a process (a daemon command, a delivery): a method that waits so between its
+ * store steps keeps its reads itself, never whole (a test's end would wait as long as the host
+ * takes: 2026-12-17, a kept recovery ran 8 s past one).
+ */
+const HOST_WAIT = /\bthis\.(?:send|rpc)\(|\bthis\.processNext\(|\.flush\(hostKey/
+
+/** `body` with each `keepStoreWork(...)` in it blanked: what it keeps is held. */
+function unkeptPart(body: string): string {
+  let out = body
+  for (let at = out.search(/\bkeepStoreWork\(/); at >= 0; at = out.search(/\bkeepStoreWork\(/)) {
+    const open = at + 'keepStoreWork'.length
+    const kept = balanced(out, open)
+    out = out.slice(0, at) + ' '.repeat('keepStoreWork'.length + kept.length) + out.slice(open + kept.length)
+  }
+  return out
+}
+
+/** The async methods declared in `src` whose own body writes the session store outside a keep, and waits on no host. */
+function storeTouchingMethods(src: string): Set<string> {
+  const out = new Set<string>()
+  for (const m of src.matchAll(/^[ \t]*(?:(?:private|protected|public|static)\s+)*async\s+([\w$]+)\s*\(/gm)) {
+    const params = balanced(src, m.index! + m[0].length - 1)
+    const brace = src.indexOf('{', m.index! + m[0].length - 1 + params.length)
+    if (brace < 0) continue
+    const body = unkeptPart(balanced(src, brace))
+    if (STORE_WRITE.test(body) && !HOST_WAIT.test(body)) out.add(m[1]!)
   }
   return out
 }

@@ -91,8 +91,8 @@ export async function recheckUndeliveredHosts(hosts: string[]): Promise<void> {
   try {
     const { ownerConnection } = await import('./owner-stop.js');
     for (const h of hosts) {
-      // Kept (src/lib/kept-work.ts): the flush reads the session store, and nobody awaits it.
-      if ((await ownerConnection(h).catch(() => null))?.connected) void keepStoreWork(flushTaskCompleteStops(h)).catch(() => {});
+      // Nobody awaits it: the flush keeps its read of the store itself, as each stop waits on the host.
+      if ((await ownerConnection(h).catch(() => null))?.connected) void flushTaskCompleteStops(h).catch(() => {});
     }
   } catch { /* the host's next connect flushes them */ }
 }
@@ -150,7 +150,8 @@ export async function flushTaskCompleteStops(hostKey: string): Promise<number> {
   const { listTaskCompleteStops, completeTaskSessions } = await import('../session-tracker.js');
   const { judgedHereRecords } = await import('./judge-of.js');
   let sent = 0;
-  for (const rec of judgedHereRecords(await listTaskCompleteStops({ state: 'undelivered', host: hostKey }))) {
+  // Kept (src/lib/kept-work.ts): no caller awaits a flush. Only the read: each stop waits on the host.
+  for (const rec of judgedHereRecords(await keepStoreWork(listTaskCompleteStops({ state: 'undelivered', host: hostKey })))) {
     const sid = rec.claudeSessionId;
     try {
       if (!await taskStillComplete(rec)) { await clearTaskCompleteStop(sid, 'undelivered'); continue; }

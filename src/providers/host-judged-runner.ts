@@ -15,6 +15,7 @@
  * method, after one memoized check (judge-of.ts).
  */
 import fsp from 'node:fs/promises'
+import { KEPT_WORK_ORIGIN } from '../lib/kept-work.js'
 import { log } from '../logging/index.js'
 import { EventNames, type BusEvent } from '../core/event-bus.js'
 import { hostServiceKeyOf, judgeOfStart, judgingHostOf, noteHostJudged } from '../core/sessions/judge-of.js'
@@ -142,15 +143,35 @@ export class HostStartOutcomeUnknown extends Error {
 }
 
 /** A start's work that runs on after its answer (its hints' commit, the task's link): kept, so a test awaits it. */
-const detached = new Set<Promise<unknown>>()
+const detached = new Map<Promise<unknown>, string>()
 function detach(p: Promise<unknown>): void {
   const kept = p.catch(() => {}).finally(() => detached.delete(kept))
-  detached.add(kept)
+  // Named by the test that set it off (tests/setup/kept-work-end.ts), for a wait that gives up.
+  const origin = (globalThis as { [k: symbol]: unknown })[KEPT_WORK_ORIGIN]
+  detached.set(kept, typeof origin === 'string' ? origin : 'unknown')
 }
-/** Tests: every start's work after its answer has ended; true when there was any to wait for. */
-export async function hostStartWorkIdle(): Promise<boolean> {
+/**
+ * Tests: every start's work after its answer has ended; true when there was any to wait for. One
+ * still running after `maxMs` on `clock` fails the wait, naming the tests that set it off.
+ */
+export async function hostStartWorkIdle(
+  maxMs = Infinity,
+  clock: { now(): number; sleep(ms: number): Promise<void> } = { now: Date.now, sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)) },
+): Promise<boolean> {
   let had = false
-  while (detached.size > 0) { had = true; await Promise.all([...detached]) }
+  const until = clock.now() + maxMs
+  while (detached.size > 0) {
+    had = true
+    const left = until - clock.now()
+    if (left <= 0) {
+      const count = detached.size
+      const from = [...new Set(detached.values())]
+      // Forgotten here, so the next test's end does not wait on them again and fail too.
+      detached.clear()
+      throw new Error(`a start's work after its answer still ran ${maxMs} ms on: x${count} (set off by ${from.join(' | ')})`)
+    }
+    await Promise.race([Promise.all([...detached.keys()]), clock.sleep(Math.min(left, 50))])
+  }
   return had
 }
 

@@ -24,7 +24,7 @@ export async function settleBackgroundWork(maxMs = SETTLE_MAX_MS): Promise<void>
   const left = (): number => Math.max(1, until - realClock.now())
   for (;;) {
     const sends = await _settleHostJudgedSendForTesting(Math.min(5_000, left()), realClock)
-    const starts = await hostStartWorkIdle()
+    const starts = await hostStartWorkIdle(left(), realClock)
     const kept = !keptWorkIdle()
     await endKeptWork(Math.min(RUNNING_MAX_MS, left()))
     if (!sends && !starts && !kept) return

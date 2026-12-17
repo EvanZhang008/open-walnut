@@ -122,6 +122,26 @@ function storeCopiesIn(file: string, text: string): number {
   return n;
 }
 
+/**
+ * The body of the method `signature` starts, by its balanced braces (its parameters' parentheses
+ * first): a fixed window broke when a comment grew the body (2026-12-17).
+ */
+function methodBody(src: string, signature: string): string {
+  const at = src.indexOf(signature);
+  expect(at, `${signature} not found`).toBeGreaterThanOrEqual(0);
+  let i = at + signature.length - 1;
+  for (let depth = 0; i < src.length; i++) {
+    if (src[i] === '(') depth++;
+    else if (src[i] === ')' && --depth === 0) break;
+  }
+  const open = src.indexOf('{', i);
+  for (let depth = 0, j = open; j < src.length; j++) {
+    if (src[j] === '{') depth++;
+    else if (src[j] === '}' && --depth === 0) return src.slice(open, j + 1);
+  }
+  throw new Error(`${signature}: its body does not close`);
+}
+
 describe('ratchet: whole copies of the session store in src', () => {
   it('copies only where the list says, and never more often', () => {
     const counts: Record<string, number> = {};
@@ -154,12 +174,12 @@ describe('ratchet: whole copies of the session store in src', () => {
 
   it('the reconnect recovery and the side-thread sweep take only their rows', () => {
     const conn = fs.readFileSync(path.join(SRC, 'providers/daemon-connection.ts'), 'utf8');
-    const recover = conn.slice(conn.indexOf('private async recoverDisconnectedSessions('));
-    expect(recover.slice(0, 1500)).toMatch(/listSessionsWhere\(/);
-    expect(recover.slice(0, 1500)).not.toMatch(/\blistSessions\(\)/);
+    const recover = methodBody(conn, 'private async recoverDisconnectedSessions(');
+    expect(recover).toMatch(/listSessionsWhere\(/);
+    expect(recover).not.toMatch(/\blistSessions\(\)/);
     const threads = fs.readFileSync(path.join(SRC, 'core/sessions/side-thread-manager.ts'), 'utf8');
-    const body = threads.slice(threads.indexOf('private async threadRecords('));
-    expect(body.slice(0, 800)).toMatch(/listSessionsWhere\(/);
-    expect(body.slice(0, 800)).not.toMatch(/\blistSessions\(\)/);
+    const body = methodBody(threads, 'private async threadRecords(');
+    expect(body).toMatch(/listSessionsWhere\(/);
+    expect(body).not.toMatch(/\blistSessions\(\)/);
   });
 });

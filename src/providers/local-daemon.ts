@@ -1555,8 +1555,8 @@ export class LocalDaemon {
     const id = hello.instanceId
     if (this._sessionChecked.has(id) || this._sessionReplacements >= 2) return
     this._sessionChecked.add(id)
-    // Kept (src/lib/kept-work.ts): it reads the session store, and nobody awaits it.
-    void keepStoreWork((async () => {
+    // Not kept whole: it waits on the daemon's probes; its read of the session store is kept (src/lib/kept-work.ts).
+    void (async () => {
       const { checkLoginSession, loginSessionSeen, confirmedProblems, LOGIN_SESSION_PROBE_SCRIPT } = await import('../core/login-session.js')
       await checkLoginSession()
       // This server's own session must work, or a new daemon would be no better.
@@ -1571,9 +1571,9 @@ export class LocalDaemon {
       }
       const problems = (await confirmedProblems(probe, uid)).filter((p) => p !== 'cwd_gone')
       if (!problems.length || this._instanceId !== id) return
-      const { listNonTerminalSessions } = await import('../core/session-tracker.js')
       const { markEndedSessionClis } = await import('../core/sessions/ended-session-clis.js')
-      const live = (await listNonTerminalSessions().catch(() => [])).filter((r) => cliHostOf(r) === '__local__')
+      const live = (await keepStoreWork(import('../core/session-tracker.js').then((t) => t.listNonTerminalSessions())).catch(() => []))
+        .filter((r) => cliHostOf(r) === '__local__')
       const marked = markEndedSessionClis(live)
       this._sessionEnded.add(id)
       this._sessionReplacements++
@@ -1582,7 +1582,7 @@ export class LocalDaemon {
       })
       await this._ensureInFlight?.catch(() => {})
       await this.ensureRunning()
-    })()).catch((err: unknown) => {
+    })().catch((err: unknown) => {
       log.session.warn('local daemon login-session check failed', { error: err instanceof Error ? err.message : String(err) })
     })
   }

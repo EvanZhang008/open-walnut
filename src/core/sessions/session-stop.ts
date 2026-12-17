@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { keepStoreWork } from '../../lib/kept-work.js'
 import type { SessionRecord } from '../types.js'
 import { describeStopRefusal, STOP_NOT_SENT_NO_OWNERSHIP_CHECK, stopProvenance } from './stop-provenance.js'
 import { HOST_LOST_STOP_MAX_MS, hostLostFenceText, hostLostStopError, isHostLostStopError, type HostReach } from './host-lost.js'
@@ -206,7 +207,8 @@ export class SessionStopCoordinator {
   }
 
   async flush(host: string, connection?: SessionStopConnection): Promise<void> {
-    for (const record of await this.deps.pending(host)) {
+    // Kept (src/lib/kept-work.ts): nobody awaits a host's connect; only the read, as each delivery waits on the host.
+    for (const record of await keepStoreWork(this.deps.pending(host))) {
       await this.serial(record.claudeSessionId, async () => {
         const current = await this.deps.get(record.claudeSessionId)
         if (current?.stopRequest?.state !== 'pending') return

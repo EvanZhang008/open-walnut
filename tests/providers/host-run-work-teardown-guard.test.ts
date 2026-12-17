@@ -99,7 +99,7 @@ describe('a host-run session\'s work ends before the store goes', () => {
     expect(body.indexOf('await settleBackgroundWork()')).toBeLessThan(body.indexOf('fs.rm(WALNUT_HOME'))
     const helper = fs.readFileSync(path.join(process.cwd(), 'tests/helpers/background-work.ts'), 'utf8')
     expect(helper).toMatch(/await _settleHostJudgedSendForTesting\(/)
-    expect(helper).toMatch(/await hostStartWorkIdle\(\)/)
+    expect(helper).toMatch(/await hostStartWorkIdle\(left\(\), realClock\)/)
     expect(helper).toMatch(/await endKeptWork\(/)
   })
 
@@ -187,6 +187,16 @@ describe('a host-run session\'s work ends before the store goes', () => {
     expect(bareRecordWrites("for (const id of due) {\n  updateSessionRecord(id, patch).catch(() => {})\n}")).toHaveLength(1)
     expect(bareRecordWrites("void import('../core/session-tracker.js').then(async ({ updateSessionRecord }) => { await updateSessionRecord(a, b) })")).toHaveLength(1)
     expect(bareRecordWrites("void sessionPort().records.loadTracker().then(({ getSessionByClaudeId }) => getSessionByClaudeId(a))")).toHaveLength(1)
+    // An arrow is held only when the arrow is (2026-12-17 review): a timer's, or a chain dropped as a statement, is not.
+    expect(bareRecordWrites('setTimeout(() => updateSessionRecord(a, b), 10)')).toHaveLength(1)
+    expect(bareRecordWrites('x.then(() => updateSessionRecord(a, b)).catch(() => {})')).toHaveLength(1)
+    expect(bareRecordWrites('Promise.resolve(updateSessionRecord(a, b))')).toHaveLength(1)
+    expect(bareRecordWrites([
+      'await x.then(() => updateSessionRecord(a, b))',
+      'return Promise.resolve(updateSessionRecord(a, b))',
+      'trackerLater((t) => t.updateSessionRecord(a, b))',
+      'armKept(storeWork(), 10, () => updateSessionRecord(a, b))',
+    ].join('\n'))).toEqual([])
     // Held: awaited, returned, kept, a declaration, a load that only subscribes.
     expect(bareRecordWrites([
       'export async function updateSessionRecord(id: string) {}',
@@ -203,6 +213,21 @@ describe('a host-run session\'s work ends before the store goes', () => {
     // Work that loads a store's module by path (a check of the local daemon, a recovery).
     expect(bareSessionStoreWork("void (async () => {\n  const { listNonTerminalSessions } = await import('../core/session-tracker.js')\n})()")).toHaveLength(1)
     expect(bareSessionStoreWork("void keepStoreWork((async () => {\n  const { listNonTerminalSessions } = await import('../core/session-tracker.js')\n})())")).toEqual([])
+    // A method of the file's own that writes the session store, dropped or void (2026-12-17: the result
+    // handler's persistSessionRecord, every turn end); one that keeps its write, or waits on a host
+    // between its steps and keeps its reads itself, is not.
+    const owner = 'class S {\n  private async persist(id) {\n    const t = await load()\n    await t.createSessionRecord(id)\n  }\n'
+    expect(bareSessionStoreWork(`${owner}  end() { this.persist(a).catch(() => {}) }\n}`)).toHaveLength(1)
+    expect(bareSessionStoreWork(`${owner}  end() { void this.persist(a) }\n}`)).toHaveLength(1)
+    expect(bareSessionStoreWork(`${owner}  end() { setTimeout(() => this.persist(a), 10) }\n}`)).toHaveLength(1)
+    expect(bareSessionStoreWork([
+      `${owner}  async end() { await this.persist(a) }`,
+      '  more() { void keepStoreWork(this.persist(a)) }',
+      '  private async kept(id) { await keepStoreWork(write(id).then(() => updateSessionRecord(id, p))) }',
+      "  private async probe(id) { await this.send('status'); await updateSessionRecord(id, p) }",
+      '  other() { this.kept(a); void this.probe(a) }',
+      '}',
+    ].join('\n'))).toEqual([])
     expect(bareSessionStoreWork([
       'void keepStoreWork(sessionPort().tasks.loadPhase().then(({ applySessionPhase }) => applySessionPhase(t))).catch(() => {})',
       'this._row = sessionPort().messages.loadMessageQueue().then((q) => q.enqueueMessage(a))',
@@ -234,15 +259,18 @@ describe('a host-run session\'s work ends before the store goes', () => {
     expect(session).toMatch(/return keepStoreWork\(sessionPort\(\)\.records\.loadTracker\(\)\.then\(work\)\)/)
     expect(fs.readFileSync(path.join(process.cwd(), 'src/lib/kept-work.ts'), 'utf8')).toMatch(/return keepRunning\(storeWork\(\), work\)/)
     // A daemon link's work once it is up (2026-12-16: each opened a store tests later in
-    // claude-code-session.test.ts): its recovery keeps its read of the store (its probes wait on the
-    // host and are not kept: 2026-12-17 a whole kept recovery ran past a test's end by 8 s), and the
-    // redelivery is kept where it starts.
+    // claude-code-session.test.ts) waits on the host between its store steps, so each keeps its reads
+    // and is not kept whole (2026-12-17: a whole kept recovery ran past a test's end by 8 s): the
+    // recovery, the redelivery and the stops it flushes, the push of the host's slice.
     const link = fs.readFileSync(path.join(process.cwd(), 'src/providers/daemon-connection.ts'), 'utf8')
+    const src = (rel: string) => fs.readFileSync(path.join(process.cwd(), rel), 'utf8')
     expect(link).toMatch(/const sessions = judgedHereRecords\(await keepStoreWork\(listSessionsWhere\(/)
-    expect(session).toMatch(/keepStoreWork\(this\.redeliverPendingForHost\(hostKey, connection\)\)/)
-    // The push's read of the stores is kept; its send waits on the daemon and is not.
+    expect(session).toMatch(/const pendingSessions = await keepStoreWork\(getAllSessionsWithPending\(\)\)/)
+    expect(src('src/core/sessions/session-stop.ts')).toMatch(/for \(const record of await keepStoreWork\(this\.deps\.pending\(host\)\)\)/)
+    expect(src('src/core/sessions/task-complete-stop.ts')).toMatch(/judgedHereRecords\(await keepStoreWork\(listTaskCompleteStops\(\{ state: 'undelivered', host: hostKey \}\)\)\)/)
+    expect(src('src/providers/local-daemon.ts')).toMatch(/await keepStoreWork\(import\('\.\.\/core\/session-tracker\.js'\)\.then\(\(t\) => t\.listNonTerminalSessions\(\)\)\)/)
     expect(link).toMatch(/const slice = await keepStoreWork\(buildChangedHostSlice\(/)
-    expect(session).not.toMatch(/(?<!keepStoreWork\()this\.redeliverPendingForHost\(/)
+    expect(session).not.toMatch(/keepStoreWork\(this\.redeliverPendingForHost\(/)
     // A callback's read or write is what the kept promise waits for: returned, awaited, or its arrow's value.
     expect(unheldTrackerLaterCalls(session), 'return the write from the callback (await it in an async one)').toEqual([])
     const files = [...testFiles(process.cwd())].filter(([, text]) => removesInTeardown(text))

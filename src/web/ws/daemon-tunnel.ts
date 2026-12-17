@@ -194,6 +194,8 @@ export async function handleDaemonTunnelUpgrade(
   socket.once('close', () => { upgradesOnTheWay.delete(socket) })
   try {
     const cred = await deps.verify()
+    // A drop of every tunnel (closeAllDaemonTunnels) destroys an upgrade still on its way: it stops at its next step.
+    if (socket.destroyed) return
     if (request.headers[TUNNEL_PROBE_HEADER]) {
       // Credential check only: nothing else is said, nothing is started.
       if (cred?.kind === 'machine') {
@@ -202,7 +204,9 @@ export async function handleDaemonTunnelUpgrade(
       } else refuse(socket, cred ? { ok: false, status: 403, refusal: 'not_primary', message: 'not a machine credential' } : { ok: false, status: 401, refusal: 'unauthorized', message: 'a machine credential is required' })
       return
     }
-    const admission = tunnelAdmission(cred, cred?.kind === 'machine' ? await execEnabled() : true)
+    const enabled = cred?.kind === 'machine' ? await execEnabled() : true
+    if (socket.destroyed) return
+    const admission = tunnelAdmission(cred, enabled)
     if (!admission.ok || !cred) {
       if (!admission.ok) {
         log.ws.warn('daemon tunnel refused', { refusal: admission.refusal, name: cred?.name, kind: cred?.kind })
@@ -216,6 +220,7 @@ export async function handleDaemonTunnelUpgrade(
     let daemon: WebSocket
     try {
       const url = await withDeadline(ensureDaemon(cred), deps.daemonStartDeadlineMs ?? DAEMON_START_DEADLINE_MS, 'starting the session runtime')
+      if (socket.destroyed) return
       daemon = await openLoopback(url)
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)

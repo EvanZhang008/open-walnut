@@ -4363,11 +4363,11 @@ export class ClaudeCodeSession {
       // Never written for a start that did not reach its host: the record needs what the
       // next start of this session reads from it (model, prompt, profile).
       if (startRecovering && this.claudeSessionId) {
-        void this.persistSessionRecord(this.claudeSessionId, resolvedCwd).then(markNotSent).catch((recErr) => log.session.warn('start recovery: persisting the launch settings failed', {
+        void keepStoreWork(this.persistSessionRecord(this.claudeSessionId, resolvedCwd).then(markNotSent)).catch((recErr) => log.session.warn('start recovery: persisting the launch settings failed', {
           sessionId: this.claudeSessionId, error: recErr instanceof Error ? recErr.message : String(recErr),
         }))
       } else if (notSentSid) {
-        void markNotSent().catch((recErr) => log.session.warn('start not sent: marking the session as never run failed', {
+        void keepStoreWork(markNotSent()).catch((recErr) => log.session.warn('start not sent: marking the session as never run failed', {
           sessionId: notSentSid, error: recErr instanceof Error ? recErr.message : String(recErr),
         }))
       }
@@ -11470,7 +11470,7 @@ export class ClaudeCodeSession {
       }, ['main-ai'], { source: 'session-runner' })
       // The person reads the answer on the settled card and on the call's row (session record, by tool_use_id).
       const decisionLine = permissionDecisionLine(request.tool_name ?? 'tool', allow, updatedPermissions, denyMessage, updatedInputPatch?.answers, request.input)
-      if (sid && request.tool_use_id) void this.recordPermissionDecision(sid, request.tool_use_id, decisionLine)
+      if (sid && request.tool_use_id) void keepStoreWork(this.recordPermissionDecision(sid, request.tool_use_id, decisionLine))
       finish(ok && sameOwner())
       onSettled?.(true)
     }
@@ -13323,35 +13323,38 @@ export class ClaudeCodeSession {
     /** The status a NEW record starts in, when it is not the spawn's own (a refused start: stopped). */
     initial?: { status: SessionRecord['process_status']; reason: StatusReason },
   ): Promise<void> {
-    const { createSessionRecord } = await sessionPort().records.loadTracker()
-    await createSessionRecord(claudeSessionId, this.taskId, this.project, cwd, {
-      ...(this._modeWasNamed ? { modeChosen: true } : {}),
-      pid: this.pid ?? undefined,
-      outputFile: this._outputFile ?? undefined,
-      title: this.pendingTitle,
-      description: this.pendingDescription,
-      mode: this._mode,
-      planFile: this.planFile ?? undefined,
-      planCompleted: this.planCompleted ? true : undefined,
-      host: this._host ?? undefined,
-      fromPlanSessionId: this.fromPlanSessionId,
-      forkedFromSessionId: this.forkedFromSessionId,
-      cliModel: this._cliModel,
-      effort: this._effort,
-      subagentModel: this._subagentModel,
-      profile: this._profile,
-      lane: this._lane,
-      // Born with the prompt it runs: the runner's own write of it fails until the
-      // record exists and retries 10s later, and a message inside that window read
-      // the place from the record's project instead (a false "moved" notice). Only
-      // a new record takes it (createSessionRecord); the 64KB cap matches the runner's.
-      ...(this._spawnAppendPrompt && Buffer.byteLength(this._spawnAppendPrompt, 'utf8') <= 65536
-        ? { appliedAppendSystemPrompt: this._spawnAppendPrompt } : {}),
-      // Init-only spawn persists while parked ('idle' — no first turn). All
-      // other callers persist mid-turn, where the default 'running' is right.
-      initialProcessStatus: initial?.status ?? (this._processStatus === 'idle' ? 'idle' : undefined),
-      ...(initial ? { initialStatusReason: initial.reason } : {}),
-    })
+    // Kept (src/lib/kept-work.ts): four of its callers drop it (the result handler at every turn end).
+    await keepStoreWork((async () => {
+      const { createSessionRecord } = await sessionPort().records.loadTracker()
+      await createSessionRecord(claudeSessionId, this.taskId, this.project, cwd, {
+        ...(this._modeWasNamed ? { modeChosen: true } : {}),
+        pid: this.pid ?? undefined,
+        outputFile: this._outputFile ?? undefined,
+        title: this.pendingTitle,
+        description: this.pendingDescription,
+        mode: this._mode,
+        planFile: this.planFile ?? undefined,
+        planCompleted: this.planCompleted ? true : undefined,
+        host: this._host ?? undefined,
+        fromPlanSessionId: this.fromPlanSessionId,
+        forkedFromSessionId: this.forkedFromSessionId,
+        cliModel: this._cliModel,
+        effort: this._effort,
+        subagentModel: this._subagentModel,
+        profile: this._profile,
+        lane: this._lane,
+        // Born with the prompt it runs: the runner's own write of it fails until the
+        // record exists and retries 10s later, and a message inside that window read
+        // the place from the record's project instead (a false "moved" notice). Only
+        // a new record takes it (createSessionRecord); the 64KB cap matches the runner's.
+        ...(this._spawnAppendPrompt && Buffer.byteLength(this._spawnAppendPrompt, 'utf8') <= 65536
+          ? { appliedAppendSystemPrompt: this._spawnAppendPrompt } : {}),
+        // Init-only spawn persists while parked ('idle' — no first turn). All
+        // other callers persist mid-turn, where the default 'running' is right.
+        initialProcessStatus: initial?.status ?? (this._processStatus === 'idle' ? 'idle' : undefined),
+        ...(initial ? { initialStatusReason: initial.reason } : {}),
+      })
+    })())
   }
 }
 
@@ -14075,8 +14078,8 @@ export class SessionRunner {
         this.sendLinkHeld(hostKey)
         // A host that connects may run a new build (a deploy, an update): servers of the old one move to it.
         this.staleBuildSweep?.soon(STALE_BUILD_AFTER_CONNECT_MS, `host ${hostKey} connected`)
-        // Kept (src/lib/kept-work.ts): the stops and the queue it drains are store work nobody awaits.
-        keepStoreWork(this.redeliverPendingForHost(hostKey, connection)).catch((err) => {
+        // Not kept whole: it waits on the host between its store steps (src/lib/kept-work.ts keeps its reads).
+        this.redeliverPendingForHost(hostKey, connection).catch((err) => {
           log.session.warn('reconnect redelivery failed', { hostKey, error: err instanceof Error ? err.message : String(err) })
         })
       })
@@ -14170,7 +14173,7 @@ export class SessionRunner {
           // Null (the switch off for its host, or no ACP row): as before.
           const acpResumeHost = acpResumeHostOf(sendData.sessionId)
           if (acpResumeHost && await this.acpResumesOnHost(sendData.sessionId, acpResumeHost, sendSource)) {
-            void this.syncPhaseAfterSend(sendData.sessionId, sendSource, endsWait)
+            void keepStoreWork(this.syncPhaseAfterSend(sendData.sessionId, sendSource, endsWait))
             break
           }
           let acpSession = this.findAcpSession(sendData.sessionId)
@@ -14197,7 +14200,7 @@ export class SessionRunner {
             }
             const providerSessionId = acpSession.sessionId ?? sendData.sessionId
             await this.drainAcpQueue(acpSession, providerSessionId, { asked: true })
-            void this.syncPhaseAfterSend(providerSessionId, sendSource, endsWait)
+            void keepStoreWork(this.syncPhaseAfterSend(providerSessionId, sendSource, endsWait))
           } else if (this.sdkSessionMap.has(sendData.sessionId)) {
             // Route to SDK if this session is tracked as an SDK session
             await this.handleSendSdk(sendData.sessionId, sendData.message, sendData.mode as SessionMode | undefined, sendData.interrupt, sendSource, endsWait)
@@ -16431,24 +16434,21 @@ export class SessionRunner {
       const promptToStore = appendSystemPrompt
       const sidToStore = data.preassignedSessionId
       const spansToStore = promptSpans
-      void keepStoreWork((async () => {
+      const store = () => keepStoreWork((async () => {
         const { updateSessionRecord } = await sessionPort().records.loadTracker()
         const { promptLayersRecord } = await import('../core/sessions/prompt-layers.js')
         const layers = promptLayersRecord(promptToStore, spansToStore)
-        const patch = { appliedAppendSystemPrompt: promptToStore, ...(layers ? { appliedPromptLayers: layers } : {}) }
-        try {
-          await updateSessionRecord(sidToStore, patch)
-        } catch {
-          // Not all start paths pre-seed the record (task_start emits with only a
-          // preassigned id; the row is first written from the CLI's init line).
-          // Wait for the spawn to land, then retry once — without this, every
-          // task-started parent silently loses the cache-prefix inheritance.
-          await new Promise((r) => setTimeout(r, 10_000))
-          await updateSessionRecord(sidToStore, patch)
-        }
-      })()).catch((err) => log.session.warn('applied-system-prompt persist failed — side threads of this session will miss the cache prefix', {
-        sessionId: sidToStore, error: err instanceof Error ? err.message : String(err),
-      }))
+        await updateSessionRecord(sidToStore, { appliedAppendSystemPrompt: promptToStore, ...(layers ? { appliedPromptLayers: layers } : {}) })
+      })())
+      // Not all start paths pre-seed the record (task_start emits with only a preassigned id; the
+      // row is first written from the CLI's init line): one retry once the spawn landed, or every
+      // task-started parent silently loses the cache-prefix inheritance. Armed (armKept), as the
+      // hooks version's is: a test's end cancels the retry still to come, and never waits 10 s for it.
+      void store()
+        .catch(() => new Promise<unknown>((resolve, reject) => { armKept(storeWork(), 10_000, () => store().then(resolve, reject)) }))
+        .catch((err) => log.session.warn('applied-system-prompt persist failed — side threads of this session will miss the cache prefix', {
+          sessionId: sidToStore, error: err instanceof Error ? err.message : String(err),
+        }))
     }
 
     // Resolve SSH host config from config
@@ -17029,7 +17029,7 @@ export class SessionRunner {
     // Walnut's own try again of a row already sent (core/sessions/delivery-retry.ts) is no new
     // input: the task's phase and its error line were set by the send itself, and a try every
     // hour must not flip them back and forth.
-    if (source !== 'delivery-retry') void this.syncPhaseAfterSend(sessionId, source, data.endsWait === true)
+    if (source !== 'delivery-retry') void keepStoreWork(this.syncPhaseAfterSend(sessionId, source, data.endsWait === true))
   }
 
   /** Fire-and-forget phase/status bookkeeping after a send. Never blocks delivery.
@@ -18322,15 +18322,16 @@ export class SessionRunner {
     await sessionStops.flush(hostKey, connection)
     // A completed task's stop this host could not receive while it was away (task-complete-stop.ts).
     // Not awaited: each stop can take seconds, and the queued messages below must not wait on them.
-    void keepStoreWork(import('../core/sessions/task-complete-stop.js').then((m) => m.flushTaskCompleteStops(hostKey))).catch((err: unknown) => {
+    void import('../core/sessions/task-complete-stop.js').then((m) => m.flushTaskCompleteStops(hostKey)).catch((err: unknown) => {
       log.session.warn('task complete stop: the flush for a host that came back threw', { host: hostKey, error: err instanceof Error ? err.message : String(err) })
     })
     // A session its host judges is the session channel's (recoverCancelledJudgedBy): this daemon link
     // comes up before the host's server link, so its call would not leave.
     const { getSessionByClaudeId: cancelledRecord } = await sessionPort().records.loadTracker()
     await this.recoverCancelledOf(async (sid) => recoversCancelled(sid) && cliHostOf(await cancelledRecord(sid)) === hostKey, 'daemon-connected')
-    await parkStalePending().catch(() => [])
-    const pendingSessions = await getAllSessionsWithPending()
+    // Kept (src/lib/kept-work.ts): the queue's reads and writes; the deliveries below wait on the host.
+    await keepStoreWork(parkStalePending()).catch(() => [])
+    const pendingSessions = await keepStoreWork(getAllSessionsWithPending())
     if (pendingSessions.length === 0) return
 
     const {
