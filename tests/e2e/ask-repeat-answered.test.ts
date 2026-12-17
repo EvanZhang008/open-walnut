@@ -439,7 +439,13 @@ describe('another team asks the decision he answered', () => {
       expect(moved.text).toContain('your own Needs you asks this decision already')
       // Other choices are another decision by this rule, and a write that says how it differs goes through.
       const others = await call('PATCH', `/api/v1/tasks/${w.id}/threads/${free}`, { state: 'needs', ask: reworded, reply: REPLY, options: [{ label: 'Greenhouse' }, { label: 'Polytunnel' }], ...KIND }, w.sid)
-      expect(others.text).not.toContain('your own Needs you asks this decision already')
+      expect(others.status, others.text).toBe(200)
+      // That card, waiting on him now, reworded by its author into the task's own ask (the same choices): refused too.
+      const back = await call('PATCH', `/api/v1/tasks/${w.id}/threads/${free}`, { ask: reworded, options: beds, decision: 'same' }, w.sid)
+      expect(back.status, back.text).toBe(409)
+      expect(back.text).toContain('your own Needs you asks this decision already')
+      // A write that says its decision is a new one has said how it stands, as a card line does (decision="new" is never braked).
+      expect((await call('PATCH', `/api/v1/tasks/${w.id}/threads/${free}`, { ask: reworded, options: beds, decision: 'new' }, w.sid)).text).not.toContain('your own Needs you asks this decision already')
       expect((await make('The second tomato bed', reworded, { same_ask_reason: 'This card is about the second bed, by the shed, another bed.' })).text).not.toContain('your own Needs you asks this decision already')
       // Word for word, the card is that decision: not refused by this rule (the two are one place).
       expect((await make('Tomato bed choice', ask)).text).not.toContain('your own Needs you asks this decision already')
@@ -447,6 +453,21 @@ describe('another team asks the decision he answered', () => {
       const other = await taskWithSession('Tomato feed', 'Tomatoes', w.id)
       const theirs = await card2(other, await openCard(other, 'Tomato beds'), reworded, beds)
       expect(theirs.text).not.toContain('your own Needs you asks this decision already')
+      // The other order: a card of its own asks first, then its report is set asking that decision in other words.
+      const s = await taskWithSession('Squash planting', 'Squash', await teamOf('Squash'))
+      const squash = 'Raised bed or planting straight in the ground for the squash?'
+      const squashAgain = 'Pick where the squash go: in a raised bed, or planted straight in the ground?'
+      const up = await call('POST', `/api/v1/tasks/${s.id}/threads/open`, { title: 'Where the squash go', text: 'The squash seedlings have four true leaves.', from: 'task', state: 'needs', reply: `${squash} ${REPLY}`, options: beds, ...KIND }, s.sid)
+      expect(up.status, up.text).toBe(201)
+      const set = (more: Record<string, unknown> = {}) => call('PUT', `/api/v1/tasks/${s.id}/report`, { state: 'needs', ask: squashAgain, ask_more: REPLY, ask_kind: 'single', ask_options: beds, ...KIND, ...more }, s.sid)
+      const held = await set()
+      expect(held.status, held.text).toBe(409)
+      expect(held.text).toContain('asks him this decision already, in other words with the same choices')
+      expect(held.text).toContain('leave the ask out of your report')
+      expect((await set()).status).toBe(409)
+      expect((await set({ same_ask_reason: 'This is the second squash bed by the shed, another bed.' })).status).toBe(200)
+      // The ask it shows now, written again, is not held back again.
+      expect((await set()).text).not.toContain('asks him this decision already')
     } finally {
       await setSwitches({ threads_reply_tag: false })
       await vi.waitFor(async () => expect(await replyTagOn()).toBe(false), { timeout: 5000 })

@@ -755,17 +755,27 @@ async function refuseSameAskThread(
 ): Promise<void> {
   if (by === 'human') return;
   const { refuseSameAsk } = await import('../same-ask-tree.js');
-  const { SameAskError, sameAskReasonOf } = await import('../same-ask.js');
-  // Its own session's card for the decision its Needs you already asks, in other words: two places for one decision.
-  if (own && by === `task:${taskId}` && !sameAskReasonOf(input)) {
-    const refusal = await (await import('./ask-alike.js')).ownAlikeCardRefusal(taskId, own.card, own.on);
-    if (refusal) throw new ThreadError('same_ask', 409, refusal);
-  }
+  const { SameAskError } = await import('../same-ask.js');
+  if (own) await refuseOwnAlikeCard(taskId, by, input, own.card, own.on);
   // The meaning check reads the whole card: its title, its question and its summary (same-ask-meaning.ts).
   const words = [...new Set(card.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim()))].join('\n');
   await refuseSameAsk(taskId, text, 'thread', input, [], null, words || undefined).catch((err) => {
     throw err instanceof SameAskError ? new ThreadError('same_ask', 409, err.message) : err;
   });
+}
+
+/**
+ * Its own session's card for the decision its Needs you already asks, in other words with the same
+ * choices: two places for one decision (ask-alike.ts ownAlikeCardRefusal), 409 `same_ask` unless
+ * same_ask_reason says how it differs or the write says decision "new". `card`: the card as the write would leave it; `on`: as it is now.
+ */
+async function refuseOwnAlikeCard(taskId: string, by: ThreadWriter, input: { same_ask_reason?: unknown; decision?: unknown }, card: OrgThread, on?: OrgThread): Promise<void> {
+  // decision "new": the write says it is another decision, as a card line saying so is never braked (ask-alike.ts).
+  if (by !== `task:${taskId}` || input.decision === 'new') return;
+  const { sameAskReasonOf } = await import('../same-ask.js');
+  if (sameAskReasonOf(input)) return;
+  const refusal = await (await import('./ask-alike.js')).ownAlikeCardRefusal(taskId, card, on);
+  if (refusal) throw new ThreadError('same_ask', 409, refusal);
 }
 
 /**
@@ -1025,9 +1035,12 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       // The card it makes, read by meaning (card-whole.ts).
       judged = await refuseNotWhole(taskId, dry, door);
       replaced = await (await import('./thread-supersede.js')).refuseOtherOpenAsks(taskId, by, rest, id);
-    } else if (cur && door.author && patchRewordsAsk(cur, rest) && await cardWholeOn()) {
-      // A question already waiting on him, reworded by its author: the card he reads after this write, read the same way.
-      judged = await refuseNotWhole(taskId, updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { author: true }).thread, door);
+    } else if (cur && door.author && patchRewordsAsk(cur, rest)) {
+      // A question already waiting on him, reworded by its author: the card he reads after this write, read the
+      // same way; and never reworded into the decision its own Needs you asks (two places for one decision).
+      const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { author: true }).thread;
+      await refuseOwnAlikeCard(taskId, by, rest, dry, cur);
+      if (await cardWholeOn()) judged = await refuseNotWhole(taskId, dry, door);
     }
     // The asks it names beyond its own, while this thread waits on him after the write (handed to him
     // now, or already there): stepped aside on their own node, or refused by name (thread-supersede.ts).

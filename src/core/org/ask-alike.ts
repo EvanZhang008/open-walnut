@@ -17,7 +17,8 @@
  *    refused at the door (ownAlikeCardRefusal: a 2026-12-16 walk with real sessions, told once, saw
  *    neither write the line that joins them, and he read the decision in two places) until the card
  *    says the ask word for word (one place, thread-report-ask.ts ownCardAsks) or the write says how
- *    its decision differs (same_ask_reason).
+ *    its decision differs (same_ask_reason); a card already in needs reworded into it, and a report
+ *    set by an op whose ask is alike a card's decision (ownAlikeReportRefusal), are refused the same way.
  * Never braked: other choices, a line asking its card's own decision again (asksItsOwnAgain, the
  * test cardDecision keeps that card's id by), a line saying decision="new" or naming an id, and the
  * same question with the same choices word for word (after case and spaces), which IS the same
@@ -33,6 +34,8 @@
  */
 import type { OrgThread } from './threads-model.js';
 import { isDecisionId, readDeclared, sameOwnDecision, type AskMemory, type DecisionWords } from '../ask-decision.js';
+import { SAME_ASK_REASON_MIN, askKey } from '../same-ask.js';
+import type { StatusReport } from '../user-status.js';
 import { threadAskText } from './thread-task-ask.js';
 import { holdsDecisionId } from './ask-id-words.js';
 import { log } from '../../logging/index.js';
@@ -198,8 +201,36 @@ export async function ownAlikeCardRefusal(taskId: string, card: OrgThread, on?: 
     log.task.info('own card: alike the task\'s open ask, with no id joining them: refused at the door', { taskId, askId: r.ask_id });
     const w = (r.ask ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
     return `Not handed to the user: your own Needs you asks this decision already, in other words with the same choices ("${w}"), so he would read it in two places. `
-      + 'If the card is that decision, give it that question and those choices word for word: the two become one place. '
-      + 'If it is another decision, send it again with same_ask_reason: one line (at least 10 characters) saying how it differs.';
+      + 'If the card is that decision, give it that question and those choices word for word, the choices in the same order: the two become one place. '
+      + `If it is another decision, send it again with same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying how it differs.`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The other order at an op door (sessions/report-set.ts, the task's own session setting its report):
+ * the refusal when the report's ask is, in other words with the same choices and no id joining them,
+ * the decision a card of the task already asks him (card-decision.ts alikeNeedsThread), else null.
+ * Never for an ask that names a decision (`said`: an id, or `new`), nor the ask the task already shows
+ * written again (`prev`); a card that holds the report's own decision id is that ask's place. The turn-end status answer cannot be refused: it is told once (tellAlikeAfterAnswer).
+ * Never throws.
+ */
+export async function ownAlikeReportRefusal(taskId: string, report: StatusReport, said?: unknown, prev?: Pick<StatusReport, 'state' | 'ask'> | null): Promise<string | null> {
+  try {
+    const [{ asksOnceOn }, { replyTagOn }, store, cards] = await Promise.all([
+      import('../ask-repeat.js'), import('./reply-card-switch.js'), import('./threads-store.js'), import('./card-decision.js'),
+    ]);
+    if (!cards.asksOwn(report) || !(await asksOnceOn()) || !(await replyTagOn())) return null;
+    const declared = readDeclared(typeof said === 'string' ? said : undefined, undefined);
+    if (declared.isNew || declared.id || (prev?.state === 'needs' && askKey(prev.ask) === askKey(report.ask))) return null;
+    const alike = cards.alikeNeedsThread((await store.readThreads(taskId)).threads, cards.reportWords(report, report.ask_id));
+    if (!alike) return null;
+    log.task.info('own report: its ask is alike the decision a card of the task asks, with no id joining them: refused at the door', { taskId, threadId: alike.id });
+    const w = (threadAskText(alike) ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    return `Not set: your card on ${alike.id} asks him this decision already, in other words with the same choices ("${w}"), so he would read it in two places. `
+      + 'If it is that decision, leave the ask out of your report: the card asks him. '
+      + `If it is another decision, send it again with same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying how it differs.`;
   } catch {
     return null;
   }

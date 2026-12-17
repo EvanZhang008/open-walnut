@@ -293,6 +293,11 @@ async function saveTaskReport(
     // A reason given for asking it anyway is the session saying it is another decision: the fold keeps it apart too.
     const { sameAskReasonOf } = await import('../same-ask.js');
     if (sameAskReasonOf(raw as Record<string, unknown>)) report = { ...report, ask_distinct: true };
+    // Its own session asking, in other words, the decision a card of its own already asks him (org/ask-alike.ts).
+    else if (by === 'self') {
+      const refusal = await (await import('../org/ask-alike.js')).ownAlikeReportRefusal(task.id, report, (raw as Record<string, unknown>).ask_id, task.status_report);
+      if (refusal) throw new ReportChangeError(refusal, 'same_ask', 409);
+    }
   }
   // The read its card got at the door, kept with the ask (org/ask-read-mark.ts); none: owed one, read soon (org/card-owed.ts).
   if (read?.mark && report.state === 'needs') report = { ...report, ask_read: read.mark };
