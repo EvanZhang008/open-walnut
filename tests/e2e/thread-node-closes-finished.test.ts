@@ -287,6 +287,23 @@ describe('a node closes its own finished thread', () => {
     const closed = await op({ id: sub.id, close: 'acked', close_why: 'The mint is potted.' })
     expect(closed.ok, JSON.stringify(closed)).toBe(true)
     expect((await stored(sub.id)).closed).toMatchObject({ how: 'acked', why: 'The mint is potted.' })
+    expect(JSON.stringify(closed)).not.toContain('was closed already')
+    // The reported call, as it turned out (read by shape on the record): the thread was closed already,
+    // another way, and still read answered. Closing it again refuses nothing and writes nothing; the
+    // receipt says it was closed already, by whom and how, and that this reason was not kept.
+    const again = await op({ id: sub.id, close: 'dropped', close_why: 'No longer needed.' })
+    expect(again.ok, JSON.stringify(again)).toBe(true)
+    expect(JSON.stringify(again)).toContain(`was closed already (acked, by ${node}`)
+    expect(JSON.stringify(again)).toContain('this call closed nothing and its close_why was not kept')
+    expect((await stored(sub.id)).closed).toMatchObject({ how: 'acked', why: 'The mint is potted.' })
+    // Words sent beside such a close go by the rules of a closed thread: on one he closed himself, refused.
+    const his = await answeredThread('Is the mint watered?', 'Watered this morning.')
+    expect((await api('PATCH', `/tasks/${vp.taskId}/threads/${his.id}`, { close: 'acked' })).status).toBe(200)
+    const onHis = await op({ id: his.id, close: 'acked', close_why: 'The mint is watered.', reply: 'The mint was watered this morning and again at dusk.' })
+    expect(onHis.ok).toBe(false)
+    expect(String((onHis as { message?: string }).message)).toContain('the user closed it himself')
+    expect((await stored(his.id)).closed).toMatchObject({ how: 'acked', by: 'human' })
+    expect((await stored(his.id)).reply).not.toContain('at dusk')
     // What protects him holds under a parent too: his decision, and his question with no answer.
     const needs = await pair({ via: 'said', by: node }, { state: 'needs', options: [{ id: 'o1', label: 'Canes' }, { id: 'o2', label: 'Netting' }] })
     const waits = await op({ id: needs.under, close: 'dropped', close_why: WHY })

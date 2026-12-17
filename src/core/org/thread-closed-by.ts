@@ -74,6 +74,18 @@ export function opensForLine(t: Closable, now: number): boolean {
   return settledByWalnut(t) && now - Date.parse(t.closed!.at) < REOPEN_WINDOW_MS;
 }
 
+/**
+ * A close a later write of the node's would undo: one made for him by a reaction of his elsewhere
+ * (`reacted`: real news on it opens it, threads-model.ts updateThread), or Walnut's settle inside
+ * REOPEN_WINDOW_MS (a line with something for him opens it). A node's finished close of such a
+ * thread replaces that close with its own and its reason, so the card stays closed; every other
+ * close (his, a node's own, Walnut's past the window, one moved or merged away) stands as it is. Pure.
+ */
+export function closeStillOpens(t: Closable, now: number): boolean {
+  if (!t.closed || t.movedTo || t.mergedInto) return false;
+  return (closedBy(t) === 'session' && !!t.closed.reacted) || opensForLine(t, now);
+}
+
 /** He closed it himself, or its close rests on his word: no session writes on it. Pure. */
 export const closedByHim = (t: Closable): boolean => closedBy(t) === 'him';
 

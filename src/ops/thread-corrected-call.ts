@@ -44,6 +44,8 @@ export interface Correction {
   offers: readonly Offer[]
   /** The refusal's words for this call, where its own words would send the caller to a field it already gave: what really blocks it. Default: the words as they are. */
   said?: (r: RefusedCall) => string
+  /** Words after "the same call again is refused the same way", when nothing is offered: what the caller does instead. */
+  instead?: string
 }
 
 /** A long value of the caller's own is named, not repeated, in a corrected call. */
@@ -63,12 +65,17 @@ const HIS_CLOSE_WORDS = '<his words asking to close it, quoted from his latest m
 /**
  * The reaction refusal ends with the finished close's door (thread-node-close.ts FINISHED_DOOR): a call
  * that already gave close_why is not sent there again. Such a close was held to his reaction all the
- * same, which the model does only for a thread that is closed already, another way (threads-model.ts
- * updateThread: the finished close is for an open thread), so the words say that in the door's place.
+ * same: the finished close was not on for this write (the model reads a close with close_why as that
+ * close whenever it is, threads-model.ts updateThread), so the words say that in the door's place.
  */
 function finishedDoorSaid(r: RefusedCall): string {
   if (!carries(r.given, CLOSE_WHY_FIELD)) return r.msg
-  return `${r.msg.split(FINISHED_DOOR).join('').trim()} Your ${CLOSE_WHY_FIELD} did not open the finished close: that close takes an open thread of your own, and this one reads as closed another way already (thread_get {"id":"${String(r.given.id ?? '<id>')}"} shows how).`
+  return `${r.msg.split(FINISHED_DOOR).join('').trim()} Your ${CLOSE_WHY_FIELD} was not read as a finished close on this write (thread_get {"id":"${String(r.given.id ?? '<id>')}"} shows where the thread stands).`
+}
+
+/** His watch refuses a place in Closed as it refuses a close (threads-store.ts patchThread): said, as the call names no close. */
+function watchedSaid(r: RefusedCall): string {
+  return r.given.place === 'closed' && !r.given.close ? `${r.msg} A place in Closed is a close: it stays where it is until he stops watching it.` : r.msg
 }
 
 /**
@@ -110,6 +117,7 @@ export const CORRECTIONS: readonly Correction[] = [
     name: 'same_ask',
     when: (r) => r.code === 'same_ask',
     offers: [{ add: { same_ask_reason: '<one line: why this is a different decision>' }, then: ', or leave the ask to that task and keep this thread working' }],
+    instead: 'Leave the ask to that task and keep this thread working.',
   },
   // A split of a thread's only message into another thread: the merge moves the whole thread.
   {
@@ -117,7 +125,7 @@ export const CORRECTIONS: readonly Correction[] = [
     when: (r) => r.code === 'last_message' && typeof r.given.merge_into === 'string',
     offers: [{ op: 'thread_update', keep: ['id', 'merge_into'], then: ' (its only message moves with the whole thread)' }],
   },
-  { name: 'watched', when: (r) => r.code === 'watched_by_user', offers: [{ drop: ['watch', 'watch_at', 'close'] }] },
+  { name: 'watched', when: (r) => r.code === 'watched_by_user', offers: [{ drop: ['watch', 'watch_at', 'close'] }], said: watchedSaid },
 ]
 
 /** The call carries field `k`: given, and not empty (an empty text or list is what a refusal asks to fill). Pure. */
@@ -172,7 +180,7 @@ export function withCorrectedCall(op: string, args: Record<string, unknown>, key
   const same = !!row && row.offers.length > 0 && !calls.length
   const carried = same ? carriedOf(r, row) : []
   const words = calls.length ? `${said} The call that goes through: ${calls.join(', or ')}`
-    : same ? `${said} ${carried.length ? `Your call already carries ${carried.join(', ')}: the` : 'The'} same call again is refused the same way.`
+    : same ? `${said} ${carried.length ? `Your call already carries ${carried.join(', ')}: the` : 'The'} same call again is refused the same way.${row.instead ? ` ${row.instead}` : ''}`
       : status === 400 && !msg.includes(' takes: ') ? `${msg} ${op} takes: ${keys.join(', ')}.` : ''
   if (!words) throw err
   throw reworded(err, words)

@@ -21,6 +21,7 @@ import { type StandingThread } from '../core/org/thread-reply-standing.js'
 import { owedQuestions, type OwedThread } from '../core/org/thread-owed.js'
 import { USER_KINDS, USER_KIND_WHY_MIN } from '../core/org/user-kind.js'
 import { OwnRefusalError, badInput } from './own-refusal.js'
+import { CLOSE_WHY_FIELD, closeWhyOf } from '../core/org/thread-node-close.js'
 import { callArgs, withCorrectedCall } from './thread-corrected-call.js'
 
 /**
@@ -72,7 +73,7 @@ const OPTIONS_WHY = 'With needs: the choices, your pick first; [] takes them off
 
 const TASK_ARG = z.string().min(1).optional().describe('Main, a lead or a task with Threads on (id or unique prefix); default: your own task')
 
-interface ThreadView extends Omit<Partial<StandingThread>, 'messages'> { id: string; title: string; titled?: boolean; state: string; closed?: { how: string } | null; messages?: unknown[]; snoozed?: { until: string }; watched?: { by: string }; askedIn?: { task: string; title: string }; ackPlaced?: { to: string } }
+interface ThreadView extends Omit<Partial<StandingThread>, 'messages'> { id: string; title: string; titled?: boolean; state: string; closed?: { how: string; by?: string; at?: string; why?: string } | null; messages?: unknown[]; snoozed?: { until: string }; watched?: { by: string }; askedIn?: { task: string; title: string }; ackPlaced?: { to: string } }
 
 /**
  * The asking arguments of thread_update and thread_create, each cut to what it means and its
@@ -278,7 +279,7 @@ defineOp({
 /** `card_note` / `card_whole`: the read of an answered card this call put in his sight (core/org/card-full.ts, threads_card_full). */
 type CardRead = { card_note?: string; card_whole?: true }
 /** `title_kept`: the title was not written, the thread's subject was taken already (threads_reply_is_card; core/org/thread-latest-write.ts). */
-type PatchAnswer = { thread: ThreadView; merged?: string; merged_on?: { task: string; title: string }; title_kept?: string; skipped?: Array<{ id: string; code: string }> } & CardRead
+type PatchAnswer = { thread: ThreadView; merged?: string; merged_on?: { task: string; title: string }; title_kept?: string; closed_already?: true; skipped?: Array<{ id: string; code: string }> } & CardRead
 
 /** What an acknowledge named that was not read, said in the answer (never a write that read nothing with no word). */
 const skippedNote = (body: PatchAnswer): string | null => (body.skipped?.length ? `Not read: ${body.skipped.map((s) => `${s.id} (${s.code === 'thread_changed' ? 'filed anew since it was drawn: read the thread again' : s.code === 'he_has_it' ? 'holding words with real words: only his own Acknowledge or reply on his card reads them' : s.code})`).join(', ')}.` : null)
@@ -380,11 +381,16 @@ defineOp({
         body = { ...body, thread: flagged.thread }
       }
     } catch (err) { withCorrectedCall('thread_update', args as Record<string, unknown>, keysOf(UPDATE_INPUT), err) }
+    // A finished close of a thread that was closed already closed nothing (core/org/threads-model.ts
+    // updateThread): the close it had stands and this reason was not kept, and the receipt says so.
+    const why = patch.close && typeof patch.close_why === 'string' ? closeWhyOf(patch.close_why) : null
+    const was = typeof why === 'string' && body.thread?.closed && body.thread.closed.why !== why ? body.thread.closed : null
+    if (was) body = { ...body, closed_already: true }
     const long = [skippedNote(body), body.title_kept, cardNext(body, await summaryLengthHint(typeof patch.reply === 'string' ? patch.reply : undefined))].filter(Boolean).join(' ') || null
     return withOutcome(
       body,
       body.merged ? `Thread ${body.merged} is now under ${body.thread.id} "${body.thread.title}"${body.merged_on ? ` on ${body.merged_on.title}'s Threads (${body.merged_on.task}; yours closed as moved)` : ''} (${body.thread.messages?.length ?? 0} messages).`
-        : `${typeof patch.answer_off === 'string' ? `The answer under ${patch.answer_off} is off and never goes back; its question waits for your answer. ` : ''}Thread ${body.thread.id} "${body.thread.title}": ${body.thread.closed ? `closed (${body.thread.closed.how})` : body.thread.state}${body.thread.snoozed && !body.thread.closed && Date.parse(body.thread.snoozed.until) > Date.now() ? `, snoozed until ${body.thread.snoozed.until}` : ''}${body.thread.watched && !body.thread.closed ? `, watched${body.thread.watched.by === 'human' ? ' by the user' : ''}` : ''}${body.thread.askedIn ? `, its decision asked in ${body.thread.askedIn.title} (${body.thread.askedIn.task})` : ''}${body.thread.ackPlaced && !body.thread.closed ? `, placed in ${body.thread.ackPlaced.to}` : ''}.`,
+        : `${typeof patch.answer_off === 'string' ? `The answer under ${patch.answer_off} is off and never goes back; its question waits for your answer. ` : ''}Thread ${body.thread.id} "${body.thread.title}": ${was ? `was closed already (${[was.how, was.by ? `by ${was.by === 'human' ? 'the user' : was.by === 'agent' ? 'Walnut' : was.by}` : '', was.at ?? ''].filter(Boolean).join(', ')}); this call closed nothing and its ${CLOSE_WHY_FIELD} was not kept` : body.thread.closed ? `closed (${body.thread.closed.how})` : body.thread.state}${body.thread.snoozed && !body.thread.closed && Date.parse(body.thread.snoozed.until) > Date.now() ? `, snoozed until ${body.thread.snoozed.until}` : ''}${body.thread.watched && !body.thread.closed ? `, watched${body.thread.watched.by === 'human' ? ' by the user' : ''}` : ''}${body.thread.askedIn ? `, its decision asked in ${body.thread.askedIn.title} (${body.thread.askedIn.task})` : ''}${body.thread.ackPlaced && !body.thread.closed ? `, placed in ${body.thread.ackPlaced.to}` : ''}.`,
       long ?? 'No further action is required.',
     )
   },
@@ -392,7 +398,7 @@ defineOp({
     kind: 'receipt', whole: READ_WHOLE,
     shape: ({ result, args }) => threadWriteReceipt(result, {
       // A title Walnut kept from being written (title_kept) is no change (2026-12-15: the receipt listed it).
-      changed: Object.keys(args).filter((k) => k !== 'id' && k !== 'task' && args[k] !== undefined && !(k === 'title' && objOf(result).title_kept)),
+      changed: Object.keys(args).filter((k) => k !== 'id' && k !== 'task' && args[k] !== undefined && !(k === 'title' && objOf(result).title_kept) && !((k === 'close' || k === CLOSE_WHY_FIELD) && objOf(result).closed_already)),
       ...(objOf(result).merged ? { merged: objOf(result).merged } : {}),
       ...(objOf(result).merged_on ? { merged_on: objOf(result).merged_on } : {}),
     }),

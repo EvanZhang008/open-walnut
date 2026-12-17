@@ -22,7 +22,8 @@ import { USER_KINDS } from '../../src/core/org/user-kind.js'
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const GOES = 'The call that goes through: '
 /** What the words say when nothing is left to offer (with or without the fields the call already carries). */
-const SAME_AGAIN = /[Tt]he same call again is refused the same way\.$/
+// A row may add what the caller does instead (same_ask: leave the ask to the task that holds it).
+const SAME_AGAIN = /[Tt]he same call again is refused the same way\.( Leave the ask to that task and keep this thread working\.)?$/
 const ID = 'th-0c0c0c'
 
 interface Refusal { op: string; code: string; status: number; message: string; args: Record<string, unknown> }
@@ -175,6 +176,16 @@ describe('the call a thread refusal offers is never the refused call', () => {
     const { said, offered } = checkSaid(c, { id: ID, place: 'closed', place_why: 'The peas are sown.' })
     expect(offered).toBe(0)
     expect(said).toMatch(SAME_AGAIN)
+    // The call names no close, so the words say which of its fields is one.
+    expect(said).toContain('A place in Closed is a close')
+    expect(checkSaid(c, { id: ID, close: 'acked' }).said).not.toContain('A place in Closed')
+  })
+
+  it('same_ask with its reason given: no call is offered, and the other way out is still said', () => {
+    const c = CORRECTIONS.find((x) => x.name === 'same_ask')!
+    const { said, offered } = checkSaid(c, callWith(c, addsOf(c)))
+    expect(offered).toBe(0)
+    expect(said).toContain('Leave the ask to that task and keep this thread working.')
   })
 
   it('the reported call: close and close_why refused through the reaction path is not sent back as it was', () => {

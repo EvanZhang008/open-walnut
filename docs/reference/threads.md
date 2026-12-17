@@ -122,8 +122,14 @@ task once asked (`askOwner`) on a thread no longer in needs. Now both ask
   quoted shorter when they take more). A decision refusal names what holds it (state needs, its
   decision letter, its Board choice).
   On a thread that is closed already (a closed thread still reads its last state) the same call
-  changes nothing and is no refusal: the thread keeps the close it has (2026-12-17: such a call
-  was refused `not_reacted`, with a hint that offered the call again). The call a refusal offers is
+  closes nothing and is no refusal: the thread keeps the close it has, and the receipt says it was
+  closed already (2026-12-17: such a call was refused `not_reacted`, with a hint that offered the
+  call again). What else the call carries is read as a call with no close, so it meets every rule
+  of a write on a closed thread: nothing is written on a thread he closed, one Walnut settled over
+  a day ago, or one that moved away (guard `tests/core/org/thread-closed-close-guard.test.ts`,
+  every closer by every card field). Only a close the node's next write would undo (Walnut's
+  settle inside its day, a close made for him by a reaction of his elsewhere:
+  `thread-closed-by.ts closeStillOpens`) is replaced by the node's close with its reason. The call a refusal offers is
   never the call that was refused (`src/ops/thread-corrected-call.ts`, one table; guard
   `tests/ops/corrected-call-guard.test.ts`).
 - The Known and plain closes refuse a question of his by the same rule (`threads-model.ts`
