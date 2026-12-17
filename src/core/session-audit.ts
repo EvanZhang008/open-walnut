@@ -37,10 +37,11 @@ export interface SessionAuditEvent {
   }
 }
 
-/** Append one audit line. Fire-and-forget safe — never throws. */
-export function auditSessionRecord(event: SessionAuditEvent): void {
+/** Append one audit line. Its append's promise never rejects (a failure is logged); a line that
+ * cannot be serialized throws before any promise, so call it where a throw is caught. */
+export function auditSessionRecord(event: SessionAuditEvent): Promise<void> {
   const line = JSON.stringify({ at: new Date().toISOString(), ...event }) + '\n'
-  fsp.appendFile(AUDIT_FILE, line, 'utf-8').catch((err) => {
+  return fsp.appendFile(AUDIT_FILE, line, 'utf-8').catch((err) => {
     log.session.warn('session audit append failed', {
       op: event.op, sessionId: event.sessionId,
       error: err instanceof Error ? err.message : String(err),

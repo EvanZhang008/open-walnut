@@ -72,6 +72,7 @@ import { holdRefusedSessions, noteRefusedSessions } from './session-channel/refu
 import { _resetRowsSnapshotForTesting, noteSnapshotApplied, orphanedRow, planSnapshot, snapshotIsStale } from './session-channel/rows-snapshot.js';
 import { hasOwnRowListener, noteSessionRowWritten } from './session-channel/row-hook.js';
 import { prepared } from '../lib/sqlite-prepared.js';
+import { inFlightSettled, trackInFlight } from '../utils/in-flight.js';
 import { clearWholeRecords, forgetWholeRecords, heldWholeRecord, holdWholeRecord, wholeRecordStats, _resetWholeRecordsForTesting } from './session-whole-records.js';
 import { OrgError } from './org/org-store.js';
 import { hasUnstoredRows, unstoredSessions } from './unstored-rows.js';
@@ -3519,7 +3520,7 @@ export async function renameSessionId(
       // Durable audit (inc-2026-08-10): the old ID stops resolving from this
       // moment — any deep link / queued message still holding it will 404.
       // Runtime logs rotate; this file is the permanent record of the rename.
-      import('./session-audit.js').then(({ auditSessionRecord }) => auditSessionRecord({
+      void trackInFlight(auditsInFlight, import('./session-audit.js').then(({ auditSessionRecord }) => auditSessionRecord({
         op: 'rename',
         sessionId: oldClaudeSessionId,
         renamedTo: newClaudeSessionId,
@@ -3531,11 +3532,16 @@ export async function renameSessionId(
           process_status: session.process_status,
           startedAt: session.startedAt,
         },
-      })).catch(() => { /* audit is best-effort */ });
+      })).catch(() => { /* audit is best-effort */ }));
       return session;
     });
   });
 }
+
+/** The audit lines nobody awaits (a rename's, a delete's), each until it is on disk or failed. */
+const auditsInFlight = new Set<Promise<unknown>>();
+/** Tests: every audit line asked for so far is on disk (or failed, said in the log). */
+export function _auditsSettledForTesting(): Promise<void> { return inFlightSettled(auditsInFlight); }
 
 const ACP_IDENTITY_REPLACEMENT_PREFIX = 'acp_identity_replaced:';
 
@@ -4302,12 +4308,10 @@ export async function deleteSessionRecords(ids: Set<string>, reason = 'unspecifi
     return removed;
   });
   if (removedIds.length > 0) {
-    import('./session-audit.js').then(({ auditSessionRecord }) => {
-      for (const snap of removedSnapshots) {
-        const { sessionId, ...record } = snap;
-        auditSessionRecord({ op: 'delete', sessionId, reason, record });
-      }
-    }).catch(() => { /* audit is best-effort */ });
+    void trackInFlight(auditsInFlight, import('./session-audit.js').then(({ auditSessionRecord }) => Promise.all(removedSnapshots.map((snap) => {
+      const { sessionId, ...record } = snap;
+      return auditSessionRecord({ op: 'delete', sessionId, reason, record });
+    }))).catch(() => { /* audit is best-effort */ }));
     bus.emit(
       EventNames.SESSION_DELETED,
       { sessionIds: removedIds },
