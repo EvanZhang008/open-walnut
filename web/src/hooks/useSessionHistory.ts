@@ -6,7 +6,7 @@ import { hasReadableOpenRows, rowsChange, noteSessionOpenSource, sessionOpenCurr
 import { takeSessionOpenHistory } from '@/api/session-open-prime';
 import { log } from '@/utils/log';
 import { keepEqual } from '@/utils/keep-equal';
-import { useLeanCallback } from './useLeanCallback';
+import { useHeldState } from './held-state';
 import type { SessionHistoryMessage } from '@/types/session';
 import {
   trackSession,
@@ -193,17 +193,18 @@ function keepHeldStart(sessionId: string, bound: HeldFileStart | null): void {
  * its first-screen read twice and its full history landed late).
  */
 export function useSessionHistory(sessionId: string | null, version = 0, enabled: ShownSource = true, linesAsk?: { current: RowLinesAsk }): UseSessionHistoryReturn {
-  const [messages, setHeldMessages] = useState<SessionHistoryMessage[]>([]);
+  // What a read's answer writes and the next read builds on (the rows, the fork boundary, the
+  // window flag, the open's full read pending) is held state: its ref is written by its setter,
+  // never mirrored at render (held-state.ts, the 2026-12-17 delta that named the cursor after rows
+  // its anchor had not seen yet).
   // Every read parses its rows anew, so a read that changed nothing (the cache's check against the
   // server, a refresh) handed every row a new object and the whole chat drew again: 2026-12-09, on
   // Home to /org the node's chat drew all its rows a second time when the check of the cached copy
   // came back the same. Rows equal to the ones held keep their objects, and an answer equal to what
   // is held keeps the array itself, so nothing draws (keep-equal.ts).
-  const setMessages = useLeanCallback((next: SessionHistoryMessage[]) => setHeldMessages((held) => keepEqual(held, next)), []);
+  const [messages, messagesRef, setMessages] = useHeldState<SessionHistoryMessage[]>([], keepEqual);
   const [loading, setLoading] = useState(false);
-  const [phase2Pending, setPhase2Pending] = useState(false);
-  const phase2PendingRef = useRef(false);
-  phase2PendingRef.current = phase2Pending;
+  const [phase2Pending, phase2PendingRef, setPhase2Pending] = useHeldState(false);
   const [olderLoading, setOlderLoading] = useState(false);
   /** "Load earlier turns" clicked while the open's full read was still on its way. */
   const olderQueuedRef = useRef(false);
@@ -221,9 +222,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   const [staleBanner, setStaleBanner] = useState<string | null>(null);
   const staleSinceRef = useRef(0);
   const [loadingFrom, setLoadingFrom] = useState<string | null>(null);
-  const [forkBoundaryIndex, setForkBoundaryIndex] = useState<number | undefined>(undefined);
-  const forkBoundaryRef = useRef<number | undefined>(undefined);
-  forkBoundaryRef.current = forkBoundaryIndex;
+  const [forkBoundaryIndex, forkBoundaryRef, setForkBoundaryIndex] = useHeldState<number | undefined>(undefined);
 
   // Cursor = combined-message count the client has synced to. Advances on every
   // successful full/delta fetch; reset on session switch. Held in a ref so a
@@ -234,22 +233,18 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   const cursorKnownRef = useRef(false);
   /** The cursor a read answered or a kept copy carried. Every answer site goes through here. */
   const adoptCursor = (at: number) => { cursorRef.current = at; cursorKnownRef.current = true; };
-  // messages[] mirror so the delta-append updater has the current base without a
-  // stale closure (version-effect reads it synchronously).
-  const messagesRef = useRef<SessionHistoryMessage[]>([]);
   // `enabled` as the page shows it, read by the load when it decides (not one of its deps).
   const shownSignal = useShownSignal(enabled);
   /** The read the load held back while not shown; run once it is (the effect after the load). */
   const heldReadRef = useRef<(() => void) | null>(null);
   /** A held delta is the load run again, once shown: its first screen is already in. */
   const [heldDeltaRun, setHeldDeltaRun] = useState(0);
-  messagesRef.current = messages;
   // Lazy tail load: how many messages exist BEFORE messages[0] at the source
   // (`?tail=` slice). cursor space includes them; planDeltaMerge gets this as
   // baseOffset so its length guard still adds up.
   const baseOffsetRef = useRef(0);
   const [olderHidden, setOlderHidden] = useState(0);
-  const [olderWindowed, setOlderWindowed] = useState(false);
+  const [olderWindowed, olderWindowedRef, setOlderWindowed] = useHeldState(false);
   const [olderUnavailable, setOlderUnavailable] = useState(false);
   const [olderUnavailableWhy, setOlderUnavailableWhy] = useState<string | null>(null);
   const [olderPageSeq, setOlderPageSeq] = useState(0);
@@ -286,10 +281,8 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   // 425, refetch 400 → 25 rows vanish above the reader, scrollHeight collapses
   // by thousands of px) and it undoes a "Load earlier" full load outright. Ask
   // for at least what we hold; the initial load, which holds nothing, keeps the
-  // plain lazy tail. `held` is passed per call site and never read from
-  // messagesRef inside here: the cache-adopt and Phase-2 paths build their
-  // request in the SAME tick as their setMessages(), so the ref still mirrors
-  // the previous (usually empty) array and would quietly ask for 400 again.
+  // plain lazy tail. `held` is passed per call site: the rows its own request
+  // replaces.
   const refreshTail = (held: number) => Math.max(HISTORY_TAIL_LIMIT, held);
 
   // Adopt a full (possibly tail-sliced) payload's offset bookkeeping.
@@ -720,7 +713,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       const endP1 = perf.start(`session:streams:${sid}`);
       // What Phase 1 put on screen — Phase 2 must not ask for a shorter window
       // than that (it would re-window the array under the reader). Tracked in a
-      // local because messagesRef has not committed yet when Phase 2 is built.
+      // local: the count this open's Phase 1 drew.
       let p1Count = 0;
       // Phase 1's rows themselves, for the same reason: a copy that lacks the newest of them is
       // older than the screen (cacheBehindScreen).
@@ -1051,10 +1044,8 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   // The one deliberately unbounded fetch — user-initiated, so pinning a browser
   // connection for it is the user's explicit choice, not a background tax.
   const loadingFullRef = useRef(false);
-  // olderWindowedRef mirrors the state for the guard below (a windowed payload
+  // olderWindowedRef holds the state for the guard below (a windowed payload
   // has baseOffset 0 — the count is unknown — yet older messages DO exist).
-  const olderWindowedRef = useRef(false);
-  olderWindowedRef.current = olderWindowed;
   const loadFullHistory = useCallback(() => {
     if (!sessionId || loadingFullRef.current) return;
     // The open's full read first: what it brings decides where "older" starts. The click is
@@ -1183,7 +1174,6 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           ...(filled.gap ? [filled.gap] : []),
         ]);
         cursorRef.current += filled.inserted;
-        messagesRef.current = filled.messages;
         setMessages(filled.messages);
         setGaps(nextGaps);
         setHistoryCache(sid0, {
