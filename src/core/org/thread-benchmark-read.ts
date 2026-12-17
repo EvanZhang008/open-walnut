@@ -11,8 +11,8 @@
  * answer is read line by line and anything else is dropped. What is kept of it: counts, the thread
  * and message ids it named and its reason for each, cut short. A reason is the model's own sentence
  * and may retell his words; the benchmark's file is in his own Walnut home. A day whose input reads
- * as when it was last read is not read again (inputSig), an answer nothing could be read from
- * included (`failed`). Pure.
+ * as when it was last read is not read again (inputSig); an answer nothing could be read from
+ * (`failed`) is asked again six hours later (thread-benchmark.ts). Pure.
  */
 import crypto from 'node:crypto';
 import type { OrgThread } from './threads-model.js';

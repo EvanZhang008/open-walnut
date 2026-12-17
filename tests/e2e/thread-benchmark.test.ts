@@ -26,7 +26,7 @@ import { createSessionRecord } from '../../src/core/session-tracker.js'
 import { executeOp } from '../../src/ops/index.js'
 import { fileThreadMessage, readThreads } from '../../src/core/org/threads-store.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
-import { BENCH_EVERY_MS, resetThreadBenchmarkForTests, runBenchmarkPass, setBenchReadOverride, startThreadBenchmark, threadBenchmarkClockRuns } from '../../src/core/org/thread-benchmark.js'
+import { BENCH_EVERY_MS, benchNode, resetThreadBenchmarkForTests, runBenchmarkPass, setBenchReadOverride, startThreadBenchmark, threadBenchmarkClockRuns } from '../../src/core/org/thread-benchmark.js'
 import { benchFilePath, readBench, type BenchRow } from '../../src/core/org/thread-benchmark-store.js'
 import { addCounts, zeroCounts, type BenchCounts } from '../../src/core/org/thread-benchmark-rules.js'
 
@@ -177,6 +177,34 @@ describe('the Threads benchmark', () => {
     expect(back.json.calls).toBeGreaterThanOrEqual(1)
     expect(back.json.rows[0].row.read?.stale).toBeUndefined()
     expect(back.json.rows[0].row.read?.same).toBe(1)
+  })
+
+  it('keeps an answer it could not read, an empty one too, as failed, and asks again only after six hours', async () => {
+    const answers = async (input: string) => { reads.push(input); return 'T1: OK\nT2: SAME T1 - both about the ferry timetable\nT3: OK' }
+    let asked = 0
+    // The model spent its whole cap thinking: an empty text reads as nothing.
+    setBenchReadOverride(async () => { asked++; return '  \n' })
+    await fileThreadMessage(lead, { text: 'the gangway rail is loose', via: 'chat', at: new Date().toISOString() })
+    const empty = await benchNode(lead)
+    expect(empty.rows[0].row.read).toMatchObject({ failed: true, threads: 0 })
+    // A day that lacks its read is not final yet.
+    expect(empty.rows[0].row.final).toBeUndefined()
+    expect(asked).toBe(1)
+    // Not asked again at the next run, nor a minute short of six hours on, whatever the model would say.
+    setBenchReadOverride(async () => { asked++; return 'I would rather not say.' })
+    await benchNode(lead)
+    expect((await benchNode(lead, { now: Date.now() + BENCH_EVERY_MS - 60_000, write: false })).calls).toBe(0)
+    expect(asked).toBe(1)
+    // Six hours on with no answer at all: asked once, still failed.
+    setBenchReadOverride(async () => { asked++; throw new Error('the model is away') })
+    const away = await benchNode(lead, { now: Date.now() + BENCH_EVERY_MS + 60_000, write: false })
+    expect(asked).toBe(2)
+    expect(away.rows.some((r) => r.row.read?.failed)).toBe(true)
+    // Six hours on with an answer: read, and it counts again.
+    setBenchReadOverride(answers)
+    const later = await benchNode(lead, { now: Date.now() + BENCH_EVERY_MS + 60_000, write: false })
+    expect(later.calls).toBeGreaterThanOrEqual(1)
+    expect(later.rows.find((r) => r.row.read && !r.row.read.failed)?.row.read?.same).toBe(1)
   })
 
   it('is counted by the clock only when its six hours are up, and the clock stops with its handle', async () => {

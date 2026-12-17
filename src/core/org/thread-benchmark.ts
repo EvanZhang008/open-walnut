@@ -49,6 +49,14 @@ export const SETTLE_MS = 6 * HOUR;
 export const BACKFILL_DAYS = 7;
 /** A completed task is still counted this long after it last changed (its last day gets its final row). */
 const COMPLETE_KEPT_MS = 2 * DAY_MS;
+/**
+ * The day's read asks for more than the thread check's reads (thread-audit-call.ts: 2048 tokens,
+ * 30 s): the model thinks before it answers, over up to forty threads against each other, and its
+ * thinking and its lines share one cap (2026-12-17, the first run on real days: a day of one thread
+ * was read, two days of forty came back with no line to read).
+ */
+const READ_MAX_TOKENS = 8192;
+const READ_DIRECT_MS = 90_000;
 /** The usage source of the benchmark's model calls (usage/types.ts). */
 export const THREAD_BENCHMARK_SOURCE = 'thread-benchmark';
 
@@ -190,17 +198,25 @@ async function countNode(taskId: string, opts: BenchOpts): Promise<BenchResult> 
       const sig = inputSig(input);
       // A read of other threads than the day holds now no longer counts: a thread it called a repeat may be merged since, and would count twice.
       const { stale: _was, ...held } = prev?.read ?? {} as Partial<KeptRead>;
-      let read: KeptRead | undefined = prev?.read && held.sig === sig ? held as KeptRead : undefined;
+      // An answer nothing was read from is asked again once BENCH_EVERY_MS passed (the clock's next count), never at every run.
+      const retry = !!held.failed && now - Date.parse(held.at ?? '') >= BENCH_EVERY_MS;
+      let read: KeptRead | undefined = prev?.read && held.sig === sig && !retry ? held as KeptRead : undefined;
       const wanted = !backfilled && worthRead(input);
       if (wanted && !read) {
-        const r = await auditRead('bench', { system: BENCH_READ_SYSTEM, input: readPrompt(input, newMarker()), taskId, source: THREAD_BENCHMARK_SOURCE });
+        const r = await auditRead('bench', { system: BENCH_READ_SYSTEM, input: readPrompt(input, newMarker()), taskId, source: THREAD_BENCHMARK_SOURCE, maxTokens: READ_MAX_TOKENS, directMs: READ_DIRECT_MS });
         if (r.called) calls++;
-        // No answer (no model, a failed call): asked again at the next count. An answer nothing reads from: kept as failed, not asked again for this input.
-        if (r.text !== null) read = { ...(readAnswer(r.text, input) ?? { threads: 0, same: 0, sameNew: 0, several: 0, upsetRead: 0, upset: 0, upsetThreads: 0, notes: [], failed: true }), at, sig };
+        // An answer nothing reads from, an empty one too (the cap went to its thinking): kept as failed, asked again after BENCH_EVERY_MS.
+        const got = r.text?.trim() ? readAnswer(r.text, input) : null;
+        if (r.text !== null) read = { ...(got ?? { threads: 0, same: 0, sameNew: 0, several: 0, upsetRead: 0, upset: 0, upsetThreads: 0, notes: [], failed: true }), at, sig };
+        // No answer at all (no model, a call that failed or timed out) where the last one failed: the wait starts again, the day is not asked at every run.
+        else if (held.failed) read = { ...(held as KeptRead), at, sig };
+        // Counts only: what was asked, how long the answer is, how much of it read.
+        log.task.info('thread benchmark: read', { taskId, date, threads: input.threads.length, upset: input.upset.length, called: r.called, ms: r.ms, ...(r.miss ? { miss: r.miss } : {}), chars: r.text?.length ?? null, read: got ? got.threads + got.upsetRead : 0 });
       }
       // No new answer: the older read stays to be seen, marked stale (thread-benchmark-store.ts readOf leaves it out).
-      const missing = wanted && !read;
       if (!read && prev?.read && !prev.read.failed) read = { ...prev.read, stale: true };
+      // The day still lacks the read it wants: none, one of other threads, or one nothing was read from.
+      const missing = wanted && (!read || !!read.failed || !!read.stale);
       // Final once the day's late merges had time to land; a day still missing its read waits one SETTLE_MS more for it.
       const final = now >= dayWindow(date).to + (missing ? 2 : 1) * SETTLE_MS;
       const found = audit.days[date]?.[taskId]?.found;

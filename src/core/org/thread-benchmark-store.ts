@@ -25,8 +25,8 @@ export const DAYS_KEPT = 90;
 
 /**
  * The model's read of a day as kept: when, on which input (sig), and what it said. `failed`: it
- * answered and nothing of the answer could be read; kept so the same input is not asked again, and
- * it adds nothing to the verdict or the totals. `stale`: the day's threads changed since and no new
+ * answered and nothing of the answer could be read (an empty answer too); kept so the same input is
+ * not asked again before six hours passed, and it adds nothing to the verdict or the totals. `stale`: the day's threads changed since and no new
  * answer came (no model, a failed call); kept to be seen, asked again at the next count, and it adds
  * nothing either (a thread it called a repeat may be merged since, and would count twice).
  */
