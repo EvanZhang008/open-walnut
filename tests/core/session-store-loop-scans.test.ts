@@ -1,8 +1,9 @@
 /**
  * No statement of the session store's readers reads every row of the sessions table on the loop
- * thread, but the ones BASELINE names with their reason. The readers: the session tracker
- * (src/core/session-tracker.ts), every module of src/core/sessions/ and the router's history write
- * that holds such a statement (FILES).
+ * thread, but the ones BASELINE names with their reason. The readers (FILES): the session tracker
+ * (src/core/session-tracker.ts), every module of src/core/sessions/ that holds such a statement, and
+ * the other files of src/ that do, but those NOT_JUDGED names with a reason. A file of src/ with a
+ * statement on the table that is in neither fails, so a new reader anywhere is judged or named.
  *
  * Every route waits while such a read runs, and it reads the whole table whatever it keeps: on the
  * Mac (8.3k rows, about 130 MB) the folder read of the workspace checks (getSessionsInFolder, a LIKE
@@ -19,9 +20,10 @@
  * A new whole-table read on the loop fails here. The fix is an index the read can seek, a covering
  * read, or the read on a worker (src/lib/sqlite-read-worker.ts; session-db.ts readSessionRowsOffLoop),
  * never a BASELINE entry. BASELINE may only shrink: an entry whose function reads no whole table on
- * the loop any more fails too. Not judged here: session-db.ts itself (the store's own load, copy and
+ * the loop any more fails too. session-db.ts is named, not judged (the store's own load, copy and
  * prompt maintenance, held to the clock by tests/core/loop-sqlite-budget.test.ts and the boot budget
- * tests).
+ * tests): its functions that hold such a statement are pinned by name (SESSION_DB_STATEMENTS), so a
+ * new one there fails until it is judged or named too.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -38,13 +40,64 @@ import * as engineSwitchMarker from '../../src/core/sessions/engine-switch-marke
 import { buildLateIndexesNow } from '../../src/lib/sqlite-late-index.js'
 import { _resetSessionTrackerForTesting, createSessionRecord } from '../../src/core/session-tracker.js'
 
-const FROM_SESSIONS = /\b(?:FROM|JOIN)\s+sessions\b/i
+/** SQL's keywords in capitals, as the code writes them: a log line's "compiled from sessions" is no statement. */
+const FROM_SESSIONS = /\b(?:FROM|JOIN)\s+sessions\b/
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const SESSIONS_DIR = path.join(ROOT, 'src/core/sessions')
-/** The files judged: the tracker, the router's history write, and each module of src/core/sessions/ that reads the table. */
-const FILES = ['src/core/session-tracker.ts', 'src/core/router/history-write.ts',
-  ...fs.readdirSync(SESSIONS_DIR).filter((f) => f.endsWith('.ts')).sort().map((f) => `src/core/sessions/${f}`)]
-  .filter((f) => FROM_SESSIONS.test(fs.readFileSync(path.join(ROOT, f), 'utf8')))
+/** The files judged: those named here, and each module of src/core/sessions/ that reads the table. */
+const FILES = ['src/core/session-tracker.ts', 'src/core/router/history-write.ts', 'src/core/task-manager.ts',
+  'src/core/session-db-migration.ts', 'src/core/session-prompts.ts',
+  ...fs.readdirSync(SESSIONS_DIR).filter((f) => f.endsWith('.ts')).sort().map((f) => `src/core/sessions/${f}`)
+    .filter((f) => FROM_SESSIONS.test(fs.readFileSync(path.join(ROOT, f), 'utf8')))]
+
+/** Files of src/ with a statement on the sessions table that are not judged, each with its reason. */
+const NOT_JUDGED: Record<string, string> = {
+  'src/core/session-db.ts': 'the store itself: its load, copy and prompt maintenance, held to the clock by the loop budget tests; its functions with such a statement are pinned (SESSION_DB_STATEMENTS)',
+  'src/hooks/on-stop.ts': 'the stop hook, a process of its own: no server loop waits on it',
+  'src/core/leader/switch/session-hosts.ts': 'the leader switch\'s move of the rows to their new homes, once, a step the user starts; its SQL is built from helpers',
+}
+
+/**
+ * session-db.ts's top-level declarations that hold a statement on the sessions table. A new one
+ * fails here: judge its file's reads the way FILES are, or name it with what it does and why it may
+ * run where it runs.
+ */
+const SESSION_DB_STATEMENTS = [
+  'applyCompanionSessionCopy', 'applyCopyIn', 'claimStartingRow', 'columnsThatDiffer', 'companionSessionCopyIds', 'fillTextRefsBatch',
+  'handOwnRowBack', 'hostJudgedRuntimesInStore', 'JUDGED_HOST_LATE_INDEX', 'loadCopyRows', 'orphanPromptSessionIdsOffLoop',
+  'ownRowsTheLeaderDisowns', 'ownRowWriter', 'ownSessionIdsSql', 'PAYLOAD_LATE_INDEXES', 'plainRowsSql', 'promptBatch',
+  'refreshPromptStubsIn', 'sessionCacheRows', 'sessionCacheRowsSql', 'sessionCopyKeysOffLoop', 'sessionIdentitiesInStore',
+  'sessionIdsInStore', 'sessionJudgeInStore', 'sessionTaskAndEngineInStore', 'shadowCheck', 'STATUS_BACKFILL_LATE_INDEX',
+  'statusBackfillNeeded', 'statusSnapshotRows', 'storedPromptState', 'sweepSessionPromptsOf', 'textRefsRowidsOffLoop', 'TEXT_ROWS_LATE_INDEX',
+]
+
+/** Every .ts file under `dir` (relative to ROOT), sorted. */
+function tsFilesUnder(dir: string): string[] {
+  const out: string[] = []
+  for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+    const rel = `${dir}/${e.name}`
+    if (e.isDirectory()) out.push(...tsFilesUnder(rel))
+    else if (/\.tsx?$/.test(e.name)) out.push(rel)
+  }
+  return out.sort()
+}
+
+/** The top-level declarations of `src` that hold a string or template literal naming the sessions table in FROM or JOIN. */
+function declarationsWithStatements(src: string): string[] {
+  if (!FROM_SESSIONS.test(src)) return []
+  const fns = topLevelOf(src)
+  const names = new Set<string>()
+  for (const lit of literalsOf(src)) {
+    if (!FROM_SESSIONS.test(lit.parts.map((p) => (typeof p === 'string' ? p : '${}')).join(''))) continue
+    names.add([...fns].reverse().find((f) => f.start <= lit.start)?.name ?? '(top of the file)')
+  }
+  return [...names].sort()
+}
+
+/** Of `files` (path and text), those with a statement on the sessions table that FILES does not judge and NOT_JUDGED does not name. */
+function unlisted(files: ReadonlyArray<{ file: string; src: string }>): string[] {
+  return files.filter((f) => !FILES.includes(f.file) && !(f.file in NOT_JUDGED) && declarationsWithStatements(f.src).length > 0).map((f) => f.file)
+}
 
 /**
  * Whole-table reads still on the loop, by `<file> <function>`: why each one may stay. DO NOT add one
@@ -58,6 +111,8 @@ const BASELINE: Record<string, string> = {
   // has not mapped yet (then held, or 10 s for one with no session). The fix needs an index on the
   // runtime id or an async caller lookup.
   'src/core/sessions/acp-caller-sid.ts recordOfRuntime': 'an ACP session\'s caller id seen for the first time (acp-caller-sid.ts caches each answer)',
+  // Found when this file was first judged (2026-12-17): a count over every payload.
+  'src/core/session-prompts.ts SPLIT_PROMPT_ROWS_SQL': 'the rollback check and the leader switch\'s candidate check (source-job.ts splitPromptRowsIn), once a check, on a read-only connection of their own',
 }
 
 /** Calls that hand SQL to a worker thread: a literal in a function that makes one runs there. */
@@ -279,7 +334,9 @@ beforeAll(async () => {
       let sql: string
       let plan: string
       try {
-        sql = render(src, lits, fns, fn, lit).replace(/\s+/g, ' ').trim()
+        // An exported constant that is the statement itself: its value, as the module built it.
+        const exported = constLiteral(src, lits, fn.name, fn.start, fn.end) === lit ? IMPORTED[fn.name] : undefined
+        sql = (exported ?? render(src, lits, fns, fn, lit)).replace(/\s+/g, ' ').trim()
         plan = planOf(sql)
       } catch (err) {
         // A read on a worker is not judged: its plan is only reported, when it can be built.
@@ -317,6 +374,28 @@ describe('the session store readers\' statements on the sessions table', () => {
     expect(unnamed, 'whole-table reads of sessions on the loop thread').toEqual([])
     const left = Object.keys(BASELINE).filter((k) => !onLoop.some((j) => key(j) === k))
     expect(left, 'BASELINE names a function that reads no whole table on the loop any more: remove it').toEqual([])
+  })
+
+  it('judges every file of src/ with a statement on the table, or names it', () => {
+    const files = tsFilesUnder('src').map((file) => ({ file, src: fs.readFileSync(path.join(ROOT, file), 'utf8') }))
+    expect(unlisted(files), 'files of src/ with a statement on the sessions table: add each to FILES, or to NOT_JUDGED with its reason').toEqual([])
+    const withStatements = new Set(files.filter((f) => declarationsWithStatements(f.src).length > 0).map((f) => f.file))
+    expect(FILES.filter((f) => !withStatements.has(f)), 'FILES names a file with no statement on the table').toEqual([])
+    expect(Object.keys(NOT_JUDGED).filter((f) => !withStatements.has(f)), 'NOT_JUDGED names a file with no statement on the table: remove it').toEqual([])
+    const sessionDbSrc = files.find((f) => f.file === 'src/core/session-db.ts')!.src
+    expect(declarationsWithStatements(sessionDbSrc), 'session-db.ts declarations with a statement on the sessions table (SESSION_DB_STATEMENTS)').toEqual([...SESSION_DB_STATEMENTS].sort())
+  })
+
+  it('fails on what it must see come back: a new file with such a statement, a new one in session-db.ts', () => {
+    const probe = { file: 'src/core/workspaces/zz-probe.ts', src: "export function probe() { return getDb()!.prepare(\"SELECT * FROM sessions WHERE cwd LIKE ?\").all('%/x') }" }
+    const join = { file: 'src/web/routes/zz-probe.ts', src: "export const probe = () => db.prepare('SELECT t.id FROM tasks t JOIN sessions s ON s.task_id = t.id').all()" }
+    const comment = { file: 'src/web/routes/zz-comment.ts', src: '// SELECT * FROM sessions in a comment is no statement\nexport const x = 1' }
+    const prose = { file: 'src/web/routes/zz-prose.ts', src: "log.info('compiled from sessions', { n })" }
+    expect(unlisted([probe, join, comment, prose])).toEqual([probe.file, join.file])
+    const sessionDbSrc = fs.readFileSync(path.join(ROOT, 'src/core/session-db.ts'), 'utf8')
+    const grown = `${sessionDbSrc}\nexport function zzProbe(): unknown { return getDb()!.prepare('SELECT cwd FROM sessions').all() }\n`
+    expect(declarationsWithStatements(grown)).not.toEqual([...SESSION_DB_STATEMENTS].sort())
+    expect(declarationsWithStatements(grown)).toContain('zzProbe')
   })
 
   it('judges what it would see come back: the folder read\'s LIKE, prepared on the loop, reads the whole table', () => {
