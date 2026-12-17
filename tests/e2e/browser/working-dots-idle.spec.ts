@@ -1,33 +1,53 @@
 /**
- * A cited task's working dot breathes without the page's main thread, and nothing else that moves
- * without end runs on it either. Judged by work done (style, layout and paint passes), not by time.
+ * A cited task's working dot breathes with no animation on it, and nothing else that moves without
+ * end on the working Home animates what the compositor cannot run alone. Judged by work done (the
+ * animations that run, style, layout and paint passes, style invalidations), not by time.
  *
- * The old rule (an endless animation of the dot's background color, 2 s in 32 steps), on a page
- * of 25,000 nodes at rest, 2026-12-17, medians of three rounds: Chromium's main thread used 259 ms
- * of CPU a second with 60 such dots and 372 ms with 20 (127 ms with one, 2026-12-16), against 16
- * and 24 ms with the dots masked by an image that breathes (working-pulse.css) and 17 ms with no
- * dots. Every main frame styled each dot again and painted the chat around it, the dot in view or
- * not: on this spec's page, 18 to 23 style passes a second with 24 dots against 8 to 12 without,
- * 277 to 308 paint events against 34 to 110.
+ * The dot is masked by an animated PNG (working-pulse.css). What that costs, by engine:
+ *   Chromium plays an image's frames on its compositor. The old rule (an endless animation of the
+ *     dot's background color, 2 s in 32 steps), on a page of 25,000 nodes at rest, 2026-12-17,
+ *     medians of three rounds: the main thread used 259 ms of CPU a second with 60 such dots and
+ *     372 ms with 20 (127 ms with one, 2026-12-16), against 16 and 24 ms with the image. With no
+ *     dots it read 17 ms in the old build's rounds and 49 in the image's (one of its three rounds
+ *     held a spike of script). Every main frame styled each dot again and painted the chat around
+ *     it, the dot in view or not: on this spec's page, 18 to 23 style passes a second with 24 dots
+ *     against 8 to 12 without, 277 to 308 paint events against 34 to 110.
+ *   WebKit steps an image's frames on its main thread, one a paint, and paints each. No gain was
+ *     measured there: 20 dots in view cost its main thread 26 ms a second under the old rule and 22
+ *     under the image, a difference a run of 10 rounds could not tell from none (Playwright's
+ *     WebKit on Linux, 2026-12-17). The style pass the old rule made (1 a second) and the
+ *     animationiteration dispatches the inspector recorded (176 a second for 20 dots) are gone;
+ *     the paints stay. macOS WebKit was not measured.
  *
  * The page is the working heavy Home (heavy-working-home.ts): four long chats mid-turn. The dots are
  * task links put into the chats' messages the way a reply cites a task, marked working as the app's
  * stamper marks one (web/src/utils/task-pill-status.ts), so the product's rule draws them. They
  * carry no task id, so the stamper leaves them be: the fixture's own tasks can turn unread while a
  * slow page opens, and a link to one is then stamped red, not working (WebKit, 2026-12-16).
- * Three things are held:
- *   1. With the dots in the messages, in view or out of it, the main thread styles, lays out and
- *      paints no more often than without them (`allowed` below: the measured bound). Chromium's
- *      passes are read from its trace, WebKit's from its inspector timeline (a dot in view is an
- *      image frame WebKit paints: its paints are logged, its style and layout judged; its style
- *      time and the events it dispatches are logged beside them). WebKit makes few passes a second
- *      on this page whatever runs, so the old rule is red there by 3, not by 1.
- *   2. The dot still breathes (its pixels change through a cycle), and holds still under reduced
- *      motion: a rule that stopped the motion would pass 1 and fail here.
- *   3. No animation without end on the page animates a property the compositor cannot run alone
- *      (the runtime twin of tests/web/infinite-animation-composited.test.ts: it also sees one a
- *      script starts). A new endless animation of color, size or shadow fails here by name.
- * Both engines (WebKit: PW_WEBKIT=1 ... --project webkit).
+ * What the first test holds, and in which engine:
+ *   1. No animation runs on a working dot, a script's or a composited one included (both engines).
+ *      This is what the old rule fails in WebKit, whose pass counts do not tell it from the image.
+ *   2. With the dots in the messages, in view or out of it, and once they are gone again, the main
+ *      thread styles and lays out no more often than before any dot was on the page (`allowed`
+ *      below: the measured bound), in both engines. Paints are judged in Chromium in and out of
+ *      view; in WebKit out of view only: a dot in view is an image frame WebKit paints on its main
+ *      thread (logged, not judged, so nothing here bounds what the image costs WebKit). Chromium's
+ *      passes are read from its trace, WebKit's from its inspector timeline, and every window has
+ *      to hold the page's own passes: a record of nothing judges nothing.
+ *   3. In Chromium, no animation makes a style stale because of the dots (the trace's invalidation
+ *      tracking): none with the image, every dot on every main frame with the old rule, whatever
+ *      the machine's load.
+ *   4. The dot still breathes (its pixels change through a cycle), and holds still under reduced
+ *      motion: a rule that stopped the motion would pass the rest and fail here. In WebKit each
+ *      shot paints the page and so steps the image: there this shows that the image plays, not
+ *      that it keeps its pace on a page that paints rarely (it does not: working-pulse.css).
+ * The second test: no animation without end on the page animates a property the compositor cannot
+ * run alone (the runtime twin of tests/web/infinite-animation-composited.test.ts: it also sees one
+ * a script starts). A new endless animation of color, size or shadow fails here by name, as the
+ * old rule's does, in both engines.
+ * Not held here: layers (tests/e2e/browser/chat-layer-memory.ts reads them in macOS WebKit), and
+ * what an endless animation the compositor can run costs.
+ * CI runs this in Chromium. WebKit: PW_WEBKIT=1 ... --project webkit.
  */
 import { createHash } from 'node:crypto'
 import { test, expect, type Page } from '@playwright/test'
@@ -54,30 +74,43 @@ const DOT = 'a.task-link[data-idle-dot]'
 /** What an animation may change and still run on the compositor alone. */
 const COMPOSITED = ['opacity', 'transform', 'translate', 'rotate', 'scale']
 
-/** WebKit's reading also carries its style time a second and the events it dispatched a second, by type: logged, not judged. */
-interface Passes { style: number; layout: number; paint: number; styleMs?: number; events?: Record<string, number> }
+/**
+ * A window's reading. Chromium's also carries `restyles`: how often a second an animation made an
+ * element's style stale (its trace's invalidation tracking). WebKit's also carries its style time a
+ * second and the event dispatches its inspector recorded a second, by type: logged, not judged.
+ */
+interface Passes { style: number; layout: number; paint: number; restyles?: number; styleMs?: number; events?: Record<string, number> }
 
-/** Chromium's style, layout and paint passes a second on the page's main thread, from its trace. */
+/**
+ * Chromium's style, layout and paint passes a second on the page's main thread, from its trace, and
+ * the style invalidations an animation caused. That last count does not move with the machine's
+ * load: the old color animation made each dot's style stale on every main frame (4,320 times in
+ * 3.2 s for 60 dots, 2026-12-17) and an image that plays itself never does (0).
+ */
 async function chromiumPasses(page: Page, ms: number): Promise<Passes> {
   const browser = page.context().browser()!
-  await browser.startTracing(page, { categories: ['-*', 'devtools.timeline'] })
+  await browser.startTracing(page, { categories: ['-*', 'devtools.timeline', 'disabled-by-default-devtools.timeline.invalidationTracking'] })
   const t0 = Date.now()
   await page.waitForTimeout(ms)
   const wall = Date.now() - t0
-  const { traceEvents } = JSON.parse((await browser.stopTracing()).toString('utf8')) as { traceEvents: Array<{ ph: string; name: string; pid: number; tid: number; args?: { name?: string } }> }
+  const { traceEvents } = JSON.parse((await browser.stopTracing()).toString('utf8')) as { traceEvents: Array<{ ph: string; name: string; pid: number; tid: number; args?: { name?: string; data?: { reason?: string } } }> }
   const mains = new Set(traceEvents.filter((e) => e.ph === 'M' && e.name === 'thread_name' && e.args?.name === 'CrRendererMain').map((e) => `${e.pid}:${e.tid}`))
   const byThread = new Map<string, Record<string, number>>()
   for (const e of traceEvents) {
     const thread = `${e.pid}:${e.tid}`
-    if (e.ph !== 'X' || !mains.has(thread) || !['UpdateLayoutTree', 'Layout', 'Paint'].includes(e.name)) continue
+    if (!mains.has(thread)) continue
+    const pass = e.ph === 'X' && ['UpdateLayoutTree', 'Layout', 'Paint'].includes(e.name)
+    const restyle = e.name === 'StyleRecalcInvalidationTracking' && e.args?.data?.reason === 'Animation'
+    if (!pass && !restyle) continue
     const n = byThread.get(thread) ?? {}
-    n[e.name] = (n[e.name] ?? 0) + 1
+    const key = pass ? e.name : 'restyles'
+    n[key] = (n[key] ?? 0) + 1
     byThread.set(thread, n)
   }
   // The page's renderer is the one that drew: a spare one draws nothing.
   const n = [...byThread.values()].sort((a, b) => (b.UpdateLayoutTree ?? 0) + (b.Paint ?? 0) - (a.UpdateLayoutTree ?? 0) - (a.Paint ?? 0))[0] ?? {}
   const perS = (k: string) => Math.round((n[k] ?? 0) / wall * 1000 * 10) / 10
-  return { style: perS('UpdateLayoutTree'), layout: perS('Layout'), paint: perS('Paint') }
+  return { style: perS('UpdateLayoutTree'), layout: perS('Layout'), paint: perS('Paint'), restyles: perS('restyles') }
 }
 
 interface TimelineRecord { type: string; startTime?: number; endTime?: number; data?: { type?: string }; children?: TimelineRecord[] }
@@ -154,9 +187,10 @@ async function citeWorkingTasks(page: Page, where: 'in view' | 'out of view', n:
     return made
   }, { inView: where === 'in view', n })
   expect(placed, `task links cited ${where}`).toBe(n)
-  // The stamper's frame has passed: each link is still marked working.
-  await page.waitForTimeout(500)
-  await expect(page.locator(`${DOT}[data-user-state="working"]`), 'each cited link stays marked working').toHaveCount(n)
+  // The stamper works in the frame after a change to the page (task-pill-status.ts: an observer, then
+  // one animation frame). Two frames asked for after the links went in end after that one.
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+  await expect(page.locator(`${DOT}[data-user-state="working"]`), 'each cited link is still marked working once the stamper has passed').toHaveCount(n)
 }
 
 const uncite = (page: Page) => page.evaluate((sel) => {
@@ -181,7 +215,7 @@ async function picturesOfOneDot(page: Page): Promise<number> {
     for (const a of document.querySelectorAll(sel)) {
       const r = a.getClientRects()[0]
       // On show: nothing lies over the dot (a header or a composer over the chat's edge).
-      if (r && document.elementFromPoint(r.left + 3, r.top + r.height / 2) === a) return { x: Math.floor(r.left) - 2, y: Math.floor(r.top), width: 24, height: Math.ceil(r.height) }
+      if (r && document.elementFromPoint(r.left + 3, r.top + r.height / 2) === a) return { x: Math.max(0, Math.floor(r.left) - 2), y: Math.max(0, Math.floor(r.top)), width: 24, height: Math.ceil(r.height) }
     }
     return null
   }, DOT)
@@ -196,7 +230,7 @@ async function picturesOfOneDot(page: Page): Promise<number> {
   return seen.size
 }
 
-test('working task link dots cost the main thread no style, layout or paint at rest, and still breathe', async ({ page, browserName }) => {
+test('working task link dots run no animation and add no style or layout pass to a page at rest (in Chromium no paint either), and still breathe', async ({ page, browserName }) => {
   await serveProductionBundle(page)
   await openWorkingHome(page, { everyExperiment: true })
   await holdServerEvents(page, true)
@@ -225,19 +259,33 @@ test('working task link dots cost the main thread no style, layout or paint at r
   test.info().annotations.push({ type: 'working-dots-idle', description: JSON.stringify(seen) })
 
   expect(seen.nodes, 'the page is at the user\'s weight').toBeGreaterThan(14_000)
+  // No animation runs on the dots at all, a script's or an opacity one included: this is what turns
+  // red on the old rule in WebKit, whose pass counts do not tell the old rule from the image.
+  expect(dotAnimations, `no animation runs on a working dot: ${JSON.stringify(seen)}`).toEqual([])
   expect(moving, `the dot breathes: its picture changes through a cycle: ${JSON.stringify(seen)}`).toBeGreaterThanOrEqual(4)
   expect(reduced, `the dot holds still under reduced motion: ${JSON.stringify(seen)}`).toBe(1)
-  // The reading sees the page's own passes (each column's clock redraws every second): a reading of nothing judges nothing.
-  const read = !!without && !!outOfView && !!inView && !!withoutAgain && without.style + without.layout + without.paint > 0
-  expect(read, `the engine's own record shows the page's passes in each window: ${JSON.stringify(seen)}`).toBe(true)
+  // Every window was read: the page's own passes show in each (each column's clock redraws every
+  // second), so a window of 0, 0, 0 is a record that held nothing, and it judges nothing.
+  const windows = { without, outOfView, inView, withoutAgain }
+  for (const [name, w] of Object.entries(windows)) {
+    expect(!!w && w.style + w.layout + w.paint > 0, `the engine's own record shows the page's passes in the window "${name}": ${JSON.stringify(seen)}`).toBe(true)
+  }
   if (!without || !outOfView || !inView || !withoutAgain) return
-  // The page's own passes without the dots: the higher of the two windows around the dotted ones.
-  const base: Passes = { style: Math.max(without.style, withoutAgain.style), layout: Math.max(without.layout, withoutAgain.layout), paint: Math.max(without.paint, withoutAgain.paint) }
   for (const k of ['style', 'layout', 'paint'] as const) {
-    expect(outOfView[k], `${k} passes a second with ${DOTS} working dots out of view, against ${base[k]} without them: ${JSON.stringify(seen)}`).toBeLessThanOrEqual(allowed(k, base[k]))
-    // WebKit draws an image's frames on its main thread: a dot in view is a paint there, never a style or a layout.
+    // Against the page before any dot was on it. The window after the dots are gone is judged too:
+    // work the dots started and left running would lift it, and must not lift the bound with it.
+    const most = allowed(k, without[k])
+    expect(outOfView[k], `${k} passes a second with ${DOTS} working dots out of view, against ${without[k]} before them: ${JSON.stringify(seen)}`).toBeLessThanOrEqual(most)
+    expect(withoutAgain[k], `${k} passes a second once the dots are gone again, against ${without[k]} before them: ${JSON.stringify(seen)}`).toBeLessThanOrEqual(most)
+    // WebKit steps an image's frames on its main thread, one a paint: a dot in view is a paint there (logged), never a style or a layout.
     if (k === 'paint' && browserName !== 'chromium') continue
-    expect(inView[k], `${k} passes a second with ${DOTS} working dots in view, against ${base[k]} without them: ${JSON.stringify(seen)}`).toBeLessThanOrEqual(allowed(k, base[k]))
+    expect(inView[k], `${k} passes a second with ${DOTS} working dots in view, against ${without[k]} before them: ${JSON.stringify(seen)}`).toBeLessThanOrEqual(most)
+  }
+  if (browserName === 'chromium') {
+    // The sharp one: an animation never makes a style stale because of the dots (1 a second over the page's own, for a transition of the page's that falls in a window).
+    for (const [name, w] of [['out of view', outOfView], ['in view', inView], ['gone again', withoutAgain]] as const) {
+      expect(w.restyles, `style invalidations by an animation, a second, with the dots ${name}, against ${without.restyles} before them: ${JSON.stringify(seen)}`).toBeLessThanOrEqual((without.restyles ?? 0) + 1)
+    }
   }
 })
 
@@ -262,5 +310,5 @@ test('no animation without end on the working heavy Home animates what the compo
   // The case has members: the working lines move (at-rest-main-thread.spec.ts names the same three).
   for (const name of ['session-working-scan', 'pulse-dot', 'task-working-pulse']) expect(endless[name]?.n ?? 0, `${name} runs: ${JSON.stringify(endless)}`).toBeGreaterThan(0)
   const onMainThread = Object.entries(endless).filter(([, a]) => a.props.some((p) => !COMPOSITED.includes(p))).map(([name, a]) => `${name} x${a.n}: ${a.props.join(', ')}`)
-  expect(onMainThread, 'an endless animation of a property the compositor cannot run works the main thread on every frame: animate opacity or transform, or draw the motion as an image').toEqual([])
+  expect(onMainThread, 'an animation without end of a property the compositor cannot run alone works the main thread on every frame. Before adding one, measure what it costs this page at rest in both engines (the test above shows how): a composited one restyles its box on every main frame too').toEqual([])
 })

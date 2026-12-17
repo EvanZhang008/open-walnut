@@ -208,7 +208,7 @@ export function chatLayerMemoryReport(): void {
       for (const a of Array.from(document.querySelectorAll('a.task-link[data-user-state="working"]'))) {
         const r = a.getClientRects()[0];
         if (r && r.top > 0 && r.bottom < innerHeight && document.elementFromPoint(r.left + 3, r.top + r.height / 2) === a) {
-          return { x: Math.floor(r.left) - 2, y: Math.floor(r.top), width: 24, height: Math.ceil(r.height) };
+          return { x: Math.max(0, Math.floor(r.left) - 2), y: Math.floor(r.top), width: 24, height: Math.ceil(r.height) };
         }
       }
       return null;

@@ -10,7 +10,9 @@
 // with that alpha), so the dot keeps the color its stylesheet gives it. Run it again only when the
 // breath itself changes, and paste what it prints over the value in working-pulse.css:
 //   bun scripts/task-link-breath-apng.mjs
-// tests/web/working-pulse-guard.test.ts reads the value back, frame by frame.
+// tests/web/working-pulse-guard.test.ts reads the value back, frame by frame and byte by byte.
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import zlib from 'node:zlib'
 
 export const BREATH = { steps: 16, low: 0.55, periodMs: 2000, size: 4 }
@@ -54,4 +56,5 @@ export function breathApng(breath = BREATH) {
   return Buffer.concat(parts)
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) process.stdout.write(`data:image/png;base64,${breathApng().toString('base64')}\n`)
+// Run as a script (not imported by the test), wherever the repo lies: a path with a space in it prints too.
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) process.stdout.write(`data:image/png;base64,${breathApng().toString('base64')}\n`)
