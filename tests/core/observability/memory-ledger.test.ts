@@ -420,35 +420,50 @@ describe('watchMemoryBurst', () => {
     } finally { warn.mockRestore(); }
   });
 
-  it.runIf(!!process.versions.bun)('a walk put off for a person who never stops waiting walks once BURST_HEAP_WALK_MAX_DEFER_MS has passed', async () => {
-    // 2026-12-16 05:58Z to 08:07Z on the Mac: every burst's walk was skipped for the app's polls while the live heap grew 1.9 to 4.8 GB.
-    const { noteAppRequest } = await import('../../../src/core/background-turns.js');
+  it.runIf(!!process.versions.bun)('a walk put off for the person is taken at a later check nobody waits on, and dropped after BURST_HEAP_WALK_MAX_DEFER_MS', async () => {
+    // 2026-12-16 05:58Z to 08:07Z on the Mac: every burst's walk was skipped for the app's polls while the live heap
+    // grew 1.9 to 4.8 GB; walking anyway once the wait ran out held the loop for the person twice, 691 ms in all.
+    const { noteAppRequest, __resetBackgroundTurnsForTest } = await import('../../../src/core/background-turns.js');
     const { __resetSleepLedgerForTest } = await import('../../../src/lib/sleep-ledger.js');
     const { BURST_HEAP_WALK_MAX_DEFER_MS } = await import('../../../src/core/observability/memory-ledger.js');
     let wall = Date.UTC(2026, 11, 16, 6, 0, 0);
     let mono = 0;
+    // Earlier tests note app requests on the real clock, later than this fake one: forget them.
+    __resetBackgroundTurnsForTest();
     __resetSleepLedgerForTest({ now: () => wall, monoNow: () => mono });
-    const at = (ms: number) => { wall += ms; mono += ms; noteAppRequest(); return wall; };
+    const pass = (ms: number) => { wall += ms; mono += ms; return wall; };
     const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => {});
-    const line = () => warn.mock.calls.find((c) => c[0] === 'memory burst')?.[1] as Record<string, unknown>;
+    const lines = (m: string) => warn.mock.calls.filter((c) => c[0] === m).map((c) => c[1] as Record<string, unknown>);
     try {
-      await watchMemoryBurst(at(0), 2000);
-      expect(await watchMemoryBurst(at(30_000), BURST_HEAP_WALK_MB)).toBe(true);
-      expect(line().heapSkipped).toBe('person');
+      await watchMemoryBurst(pass(0), 2000);
+      let end = noteAppRequest();
+      expect(await watchMemoryBurst(pass(30_000), BURST_HEAP_WALK_MB)).toBe(true);
+      expect(lines('memory burst')[0]!.heapSkipped).toBe('person');
+      // A check while the person still waits: no walk.
+      await watchMemoryBurst(pass(2_000), BURST_HEAP_WALK_MB);
+      expect(lines('memory burst heap')).toHaveLength(0);
+      // The request ends and its tail passes: the next check walks, once, beside no person.
+      end();
+      await watchMemoryBurst(pass(5_000), BURST_HEAP_WALK_MB);
+      const walked = lines('memory burst heap');
+      expect(walked).toHaveLength(1);
+      expect(walked[0]).toHaveProperty('heap');
+      await watchMemoryBurst(pass(5_000), BURST_HEAP_WALK_MB);
+      expect(lines('memory burst heap')).toHaveLength(1);
+      // A person who never stops waiting: the put-off walk is dropped, never forced.
       warn.mockClear();
-      // The next burst inside the defer limit is still put off.
-      await watchMemoryBurst(at(BURST_EVERY_MS), 2000);
-      expect(await watchMemoryBurst(at(30_000), BURST_HEAP_WALK_MB)).toBe(true);
-      expect(line().heapSkipped).toBe('person');
-      warn.mockClear();
-      // Past the limit, with the person still waiting: it walks.
-      await watchMemoryBurst(at(BURST_HEAP_WALK_MAX_DEFER_MS), 2000);
-      expect(await watchMemoryBurst(at(30_000), BURST_HEAP_WALK_MB)).toBe(true);
-      expect(line()).toHaveProperty('heap');
-      expect(line()).not.toHaveProperty('heapSkipped');
+      await watchMemoryBurst(pass(2 * 60 * 60_000), 2000);
+      end = noteAppRequest();
+      expect(await watchMemoryBurst(pass(30_000), BURST_HEAP_WALK_MB * 2)).toBe(true);
+      expect(lines('memory burst')[0]!.heapSkipped).toBe('person');
+      for (let t = 0; t < BURST_HEAP_WALK_MAX_DEFER_MS + 60_000; t += 30_000) { noteAppRequest(); await watchMemoryBurst(pass(30_000), BURST_HEAP_WALK_MB * 2); }
+      end();
+      await watchMemoryBurst(pass(5_000), BURST_HEAP_WALK_MB * 2);
+      expect(lines('memory burst heap')).toHaveLength(0);
     } finally {
       warn.mockRestore();
       __resetSleepLedgerForTest(null);
+      __resetBackgroundTurnsForTest();
     }
   });
 

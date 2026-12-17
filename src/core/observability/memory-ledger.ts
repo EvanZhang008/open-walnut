@@ -294,9 +294,12 @@ export const BURST_EVERY_MS = 15 * 60_000;
 export const BURST_HEAP_WALK_MB = 3072;
 export const BURST_HEAP_WALK_EVERY_MS = 60 * 60_000;
 /**
- * A due walk waits for the person at most this long, then walks anyway: 2026-12-16 05:58Z to 08:07Z
- * on the Mac the app's polls kept a request in flight at every burst, all eight walks were skipped,
- * and the live heap grew 1.9 to 4.8 GB with no line saying what it held.
+ * A walk a burst put off for the person is taken at a later check of this hook when nobody waits on
+ * the loop, for at most this long (then dropped; the next burst asks again). 2026-12-16 05:58Z to
+ * 08:07Z on the Mac every burst fell while the app's polls had a request in flight, all eight walks
+ * were skipped, and the live heap grew 1.9 to 4.8 GB with no line saying what it held; walking anyway
+ * once the wait ran out then held the loop twice for the person, 691 ms in all (12-16 23:19Z to 12-17
+ * 01:51Z). The checks come every few seconds, and the polls leave quiet gaps between them.
  */
 export const BURST_HEAP_WALK_MAX_DEFER_MS = 30 * 60_000;
 
@@ -319,11 +322,44 @@ let lastBurstAt = -Infinity;
 let lastBurstRssMb = Infinity;
 let lastBurstHeapWalkAt = -Infinity;
 let lastBurstHeapWalkRssMb = Infinity;
-/** When a due walk was first put off for the person (-Infinity: none put off). */
-let burstHeapWalkDeferredSince = -Infinity;
+/** A walk put off for the person, taken in a quiet moment (see BURST_HEAP_WALK_MAX_DEFER_MS). */
+let pendingHeapWalk: { since: number; rssMb: number } | null = null;
+
+/** One walk of the heap by type (it holds the loop for every object on it). Its callers ask
+ * personWaitsOn first: a walk never runs while a person waits on the loop. */
+function walkHeap(j: NonNullable<Awaited<ReturnType<typeof loadJsc>>>, now: number, rssMb: number): { liveMb?: number; extraMb?: number; objects: number; topTypes: Array<[string, number]> } {
+  lastBurstHeapWalkAt = now;
+  lastBurstHeapWalkRssMb = rssMb;
+  lastHeapWalkAt = now;
+  const h = j.heapStats();
+  return {
+    liveMb: mb(h.heapSize), extraMb: mb(h.extraMemorySize), objects: h.objectCount,
+    topTypes: Object.entries(h.objectTypeCounts).sort((a, b) => b[1] - a[1]).slice(0, 12),
+  };
+}
+
+/** The walk a burst put off for the person, at a check nobody waits on the loop; dropped after BURST_HEAP_WALK_MAX_DEFER_MS. */
+async function takePendingHeapWalk(now: number, rssMb: number): Promise<void> {
+  const p = pendingHeapWalk;
+  if (!p) return;
+  if (now - p.since >= BURST_HEAP_WALK_MAX_DEFER_MS) { pendingHeapWalk = null; return; }
+  if (personWaitsOn(now)) return;
+  const j = await loadJsc();
+  if (!j) { pendingHeapWalk = null; return; }
+  pendingHeapWalk = null;
+  const heap = walkHeap(j, now, rssMb);
+  log.obs.warn('memory burst heap', { burstAt: new Date(p.since).toISOString(), burstRssMb: p.rssMb, readingMb: rssMb, waitedMs: now - p.since, heap });
+}
 
 /** Health-tick hook (every 30 s): log what was in flight when the footprint jumped. */
 export async function watchMemoryBurst(now = Date.now(), rssMb = memoryReadingMb()): Promise<boolean> {
+  const burst = await checkMemoryBurst(now, rssMb);
+  // After the check: a burst that walks itself takes the put-off walk on its own line.
+  if (pendingHeapWalk) await takePendingHeapWalk(now, rssMb);
+  return burst;
+}
+
+async function checkMemoryBurst(now: number, rssMb: number): Promise<boolean> {
   while (recentRss.length > 0 && now - recentRss[0]!.at > BURST_WINDOW_MS) recentRss.shift();
   const low = recentRss.reduce((m, r) => Math.min(m, r.rssMb), rssMb);
   recentRss.push({ at: now, rssMb });
@@ -347,21 +383,12 @@ export async function watchMemoryBurst(now = Date.now(), rssMb = memoryReadingMb
     && (now - lastBurstHeapWalkAt >= BURST_HEAP_WALK_EVERY_MS || rssMb >= lastBurstHeapWalkRssMb * 2);
   // A walk holds the loop (2026-12-15 14:23:42Z on the Mac: 279 ms at 3.4 GB, while the person
   // used Walnut): never while a person waits on it; the next burst walks instead.
-  // Put off for at most BURST_HEAP_WALK_MAX_DEFER_MS: a census a person never stops waiting long
-  // enough for is no census at all.
-  const waits = walkDue ? personWaitsOn(now) : null;
-  if (waits && burstHeapWalkDeferredSince === -Infinity) burstHeapWalkDeferredSince = now;
-  const heapSkipped = waits && now - burstHeapWalkDeferredSince < BURST_HEAP_WALK_MAX_DEFER_MS ? waits : null;
+  // A skipped walk is taken later, at the first check nobody waits on the loop (takePendingHeapWalk).
+  const heapSkipped = walkDue ? personWaitsOn(now) : null;
+  if (heapSkipped && !pendingHeapWalk) pendingHeapWalk = { since: now, rssMb };
   if (j && walkDue && !heapSkipped) {
-    burstHeapWalkDeferredSince = -Infinity;
-    lastBurstHeapWalkAt = now;
-    lastBurstHeapWalkRssMb = rssMb;
-    lastHeapWalkAt = now;
-    const h = j.heapStats();
-    heap = {
-      liveMb: mb(h.heapSize), extraMb: mb(h.extraMemorySize), objects: h.objectCount,
-      topTypes: Object.entries(h.objectTypeCounts).sort((a, b) => b[1] - a[1]).slice(0, 12),
-    };
+    pendingHeapWalk = null;
+    heap = walkHeap(j, now, rssMb);
   }
   log.obs.warn('memory burst', {
     // lowMb, riseMb and readingMb are the footprint where it can be read (memoryReadingMb).
@@ -497,7 +524,7 @@ export function _resetMemoryLedgerForTesting(): void {
   lastBurstRssMb = Infinity;
   lastBurstHeapWalkAt = -Infinity;
   lastBurstHeapWalkRssMb = Infinity;
-  burstHeapWalkDeferredSince = -Infinity;
+  pendingHeapWalk = null;
   lastBurstFootprintAt = -Infinity;
   _resetGcNudgeForTesting();
   recentRss.length = 0;
