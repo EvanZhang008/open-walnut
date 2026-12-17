@@ -219,8 +219,10 @@ async function readOne(door: WholeDoor, ref: string, now: number, pass?: OwedPas
 /** What the writer of a card already up reads: the door's own words for its gap, and what to do with the same ask. Pure. */
 export function owedNote(door: WholeDoor, card: Pick<OwedCard, 'face' | 'rewrite'>, missing: string, full: boolean): string {
   const title = (card.face.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
-  return `Your card${title ? ` "${title}"` : ''} is up for the user, but the check of what it refers to had no answer when it went, and read now: ${notWholeGap(door, missing, full)}. `
-    + `${notWholePathLine(full)} ${card.rewrite} Then ${ACK_LINE_ONLY}.`;
+  // A card already up: its first post is not its writer's to change, so only posts it draws are named.
+  const places = card.face.posts?.length ? { posts: true } : {};
+  return `Your card${title ? ` "${title}"` : ''} is up for the user, but the check of what it refers to had no answer when it went, and read now: ${notWholeGap(door, missing, full, places)}. `
+    + `${notWholePathLine(full, door, places)} ${card.rewrite} Then ${ACK_LINE_ONLY}.`;
 }
 
 /**

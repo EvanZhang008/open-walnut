@@ -66,7 +66,7 @@ describe('every door of a card that asks him can read its stored card again and 
 
   it('the owed read tells the writer in the door\'s own words, and the clocks call it', () => {
     const owed = read('core/org/card-owed.ts')
-    expect(owed).toMatch(/notWholeGap\(door, missing, full\)/)
+    expect(owed).toMatch(/notWholeGap\(door, missing, full, places\)/)
     // After the turn the writer runs (thread-audit-tell.ts sends its notes so).
     expect(owed).toMatch(/sendMessageToSession\([\s\S]{0,600}?afterTurn: true/)
     // The needs re-check's clock starts the pass and never waits on it.

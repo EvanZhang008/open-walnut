@@ -3,8 +3,9 @@
  * for one that tells him a result. Text only, pure; card-full.ts re-exports them. What a result card asks him is a read
  * of its own (card-ask.ts), never a line of these.
  */
-import { WHOLE_RULE_LINES } from './card-whole.js';
+import { POSTS_LABEL, WHOLE_RULE_LINES } from './card-whole.js';
 import { PARENT_LABEL } from './thread-card-words.js';
+import { THREAD_REPLY_MAX } from './thread-answer-max.js';
 /**
  * The gaps a card leaves for a reader who never saw the chat. Measured 2026-12-01 on the fast model:
  *   - the invented set (tests/helpers/card-full-cases.ts: 27 cards, 10 runs each): 5 wrong verdicts of
@@ -112,12 +113,25 @@ const ALIAS_IS_NAME = 'A first name or a work alias (a login-like name written w
  */
 const PLACED = `${BY_NAME}; a side fact given by a link he can open, an id beside its link included: the link places it, and no account of its content is owed unless he decides on it`;
 
+/**
+ * 2026-12-17: what a card that asks him can hold must be enough for what the rules ask. A text he approves that is
+ * longer than the summary holds (2,000 characters) stands whole in the card's first post (card-face.ts postsOnCard),
+ * or, past every room the card has, by its path with the card saying it is too long to show and how long (the
+ * writer reads the same rule in card-whole-words.ts TOO_LONG_LINE): a 3,000-character reply was refused twice,
+ * then told again, for a summary it could never fit in. The length must be past the smallest room (the summary's
+ * and ask_more's 2,000), so a short text never goes by its path alone. No server check reads the file (it may be
+ * on another host): the stated length is the writer's word.
+ */
+const POSTS_LINE = `"${POSTS_LABEL.replace(/:$/, '')}" are on the card as well: words written out there are on it.`;
+const TOO_LONG = `Only past what the card's own words can hold: a text the card says is too long to show on it, giving its length in characters, over ${THREAD_REPLY_MAX.toLocaleString('en-US')}, and its absolute path or link, is on the card; a shorter one is this gap.`;
+
 /** a) A card that asks him: today's rule with these gaps, and what he sends on the card in full. */
 export const FULL_ASK_RULES = [
   ...WHOLE_RULE_LINES.slice(0, WHOLE_RULE_LINES.indexOf(neverAGapLine())),
   PARTS_LINE,
+  POSTS_LINE,
   'Also a gap: a short text he is asked to approve, send, post or sign (a message, a reply, a description, a draft) whose words',
-  'are not on the card in full: its path or link alone is not the text. A long document he approves or reads (a plan, a design,',
+  `are not on the card in full: its path or link alone is not the text. ${TOO_LONG} A long document he approves or reads (a plan, a design,`,
   'a guide, a report) by its path or link is not this gap; nor are words inside the text he sends, which speak to its own readers.',
   'Also a gap: a person the decision turns on (whom he is asked to tag, message, assign or pick) named only by a raw id ("<@U12345>",',
   `a gap even beside a role) or by an "@handle" the card says nothing else about. ${ALIAS_IS_NAME}`,

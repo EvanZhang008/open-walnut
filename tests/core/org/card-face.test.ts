@@ -13,7 +13,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-card-face
 import { WALNUT_HOME } from '../../../src/constants.js'
 import '../../../src/core/config-manager.js'
 import { answeredFace, FULL_ANSWERED_RULES, FULL_ASK_RULES, readAnswered } from '../../../src/core/org/card-full.js'
-import { clearWholeVerdicts, cardFaceText, threadFace, WHOLE_RULES, wholeSig } from '../../../src/core/org/card-whole.js'
+import { clearWholeVerdicts, cardFaceText, FACE_MAX, threadFace, WHOLE_RULES, wholeSig } from '../../../src/core/org/card-whole.js'
 import { askFaceFor, askFaceIn, faceFlags, faceFlagsNow, ROWS_MAX, ROW_CHARS_MAX } from '../../../src/core/org/card-face.js'
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
@@ -220,7 +220,7 @@ describe('the card\'s own words never lose to the extras', () => {
       { hisRows: rows, partOf: 'Orchard irrigation project', asksAgainAbout: 'Pump quotes', movedFrom: 'Cellar team: stock moved' },
     )
     const text = cardFaceText(face)
-    expect(text.length).toBeLessThanOrEqual(6_000)
+    expect(text.length).toBeLessThanOrEqual(FACE_MAX)
     expect(text).toContain('- [Build AB] the 2 inch pump')
     expect(text).toContain('- [Build CD] the 3 inch pump')
     expect(text.indexOf('Buttons:')).toBeLessThan(text.indexOf(`${PARENT_LABEL}:`))

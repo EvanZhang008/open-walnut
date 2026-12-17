@@ -38,6 +38,12 @@ import { experimentCache } from '../experimental-cache.js';
 import { choiceShapes, type ChoiceShape } from './ask-clarity.js';
 import { auditRead, newMarker, type AuditMiss } from './thread-audit-call.js';
 import type { AskReadMark } from './ask-read-mark.js';
+import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
+import type { Described } from './thread-reply-view.js';
+import { descriptionNow } from './reply-is-card-switch.js';
+import { LET_THROUGH_AFTER, notWholeRefusal, type CardPlaces } from './card-whole-words.js';
+// The door's words live apart (card-whole-words.ts); every caller still imports them from here.
+export * from './card-whole-words.js';
 
 /** What one card shows him, part by part: nothing else is read. */
 export interface CardFace {
@@ -48,6 +54,13 @@ export interface CardFace {
   summary?: string;
   /** Its buttons, each with the line under it. */
   buttons?: readonly ChoiceShape[];
+  /**
+   * The node's own posts the card draws whole beside its summary (card-face.ts postsOnCard: its first
+   * post and answers he has not read, while threads_reply_is_card draws them): a long text he approves
+   * stands there when the summary cannot hold it (2026-12-17: a 3,000-character reply he was asked to
+   * approve was refused twice for not being in a summary of at most 2,000).
+   */
+  posts?: readonly string[];
   /** Older words the card still shows, written before the summary (card-full.ts answeredFace: the note it replaced, earlier answers): read as such. */
   earlier?: string;
   /**
@@ -72,8 +85,13 @@ export function withExtras(face: CardFace, extras: FaceExtras = {}): CardFace {
   };
 }
 
-/** At most this much of the card is read (a card shows far less). */
-const FACE_MAX = 6_000;
+/**
+ * At most this much of the card is read: room for the longest words a card draws whole, a reply's part and a
+ * first post (THREAD_ANSWER_MAX each), and its other parts, so a text written out on the card is never cut
+ * before the model reads it (a cut text reads as one not written in full). A face this long is rare (a card
+ * that holds a long text he approves). Guard: tests/core/org/card-room-guard.test.ts.
+ */
+export const FACE_MAX = 2 * THREAD_ANSWER_MAX + 8_000;
 /** The call's budget on a direct API, and its hard cap on every channel: a write waits on it (measured 2026-11-30: median 2.9 s, 9 in 10 under 4.6 s). */
 export const WHOLE_DIRECT_MS = 7_000;
 import { WHOLE_CAP_MS } from './reply-card-wait.js';
@@ -102,18 +120,29 @@ export function cardFaceText(face: CardFace): string {
   if (one(face.movedFrom)) parts.push(`Moved here from: ${one(face.movedFrom)}`);
   const rows = (face.hisRows ?? []).map(one).filter(Boolean);
   if (rows.length) parts.push(`His messages (rows on the card):\n${rows.map((r) => `- ${r}`).join('\n')}`);
+  // Last: a cut past FACE_MAX takes a post's tail, never a part that places what the card's words lean on.
+  const posts = (face.posts ?? []).map((p) => p.trim()).filter(Boolean);
+  if (posts.length) parts.push(`${POSTS_LABEL}\n${posts.join('\n\n')}`);
   return parts.join('\n').slice(0, FACE_MAX);
 }
+
+/** The label of the posts part (cardFaceText); the rules name it (card-full-rules.ts PARTS_LINE). */
+export const POSTS_LABEL = 'Posts drawn in full on the card (the assistant\'s own):';
 
 /**
  * A thread's card as he reads it (threads-model.ts threadCardShown, part by part): its title, its
  * question, its summary (with none, the first line of its first post) and its choices, and (card-face.ts,
- * while threads_card_full is on) the parts the card draws beside them. Pure.
+ * while threads_card_full is on) the parts the card draws beside them. The summary is the one the card
+ * draws: while threads_reply_is_card is in force a reply's part kept whole beside its bounded head
+ * (reply-is-card-switch.ts descriptionNow), never the head alone, which reads as a text cut short; off,
+ * the head the card draws. Pure but for the switch.
  */
-export function threadFace(t: { title: string; ask?: string; reply?: string; opener?: { text: string }; options?: unknown }, extras?: FaceExtras): CardFace {
+export function threadFace(t: Described & { title: string; ask?: string; opener?: { text: string }; options?: unknown }, extras?: FaceExtras & Pick<CardFace, 'posts'>): CardFace {
   const opener = t.opener?.text ?? '';
-  const summary = t.reply?.trim() ? t.reply : opener.trim().split('\n').find((l) => l.trim()) ?? '';
-  return withExtras({ title: t.title, ...(t.ask ? { question: t.ask } : {}), summary, buttons: choiceShapes(t.options) }, extras);
+  const reply = descriptionNow(t);
+  const summary = reply?.trim() ? reply : opener.trim().split('\n').find((l) => l.trim()) ?? '';
+  const posts = extras?.posts?.filter((p) => p.trim()) ?? [];
+  return withExtras({ title: t.title, ...(t.ask ? { question: t.ask } : {}), summary, buttons: choiceShapes(t.options), ...(posts.length ? { posts } : {}) }, extras);
 }
 
 /** An HTML body as he reads it: its text. Bounded tags, never `[^>]*` over a long line. Pure. */
@@ -198,8 +227,7 @@ const inflight = new Map<string, Promise<WholeJudgement>>();
 const refused = new Map<string, { count: number; at: number; reasons: string[]; reasonsSig?: string }>();
 const CACHE_MAX = 300;
 export const WHOLE_CACHE_MS = 24 * 3_600_000;
-/** Refusals of one card in a row after which its next hand-ins go as written. */
-export const LET_THROUGH_AFTER = 2;
+
 /** How long refusals of one card count as one row, and how long it then goes as written. */
 export const REFUSED_ROW_MS = 30 * 60_000;
 const REASONS_KEPT = 3;
@@ -329,57 +357,9 @@ export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.
   try { return await read; } finally { if (inflight.get(flight) === read) inflight.delete(flight); }
 }
 
-/** Where each door's writer puts the content, and how its refusal opens. */
+
+/** The doors a card that asks him comes through (card-whole-words.ts has each one's words). */
 export type WholeDoor = 'thread' | 'report' | 'letter' | 'choice';
-const DOOR: Record<WholeDoor, { lead: string; into: string; shows: string }> = {
-  thread: { lead: 'Not handed to the user', into: 'the summary (reply)', shows: 'its title, question, summary and buttons' },
-  report: { lead: 'Not put on the user', into: 'ask_more', shows: 'its task\'s title, the ask, ask_more and the buttons' },
-  letter: { lead: 'Not sent to the user', into: 'the letter\'s body', shows: 'its subject, body and buttons' },
-  choice: { lead: 'Not added', into: 'the choice\'s title or its options', shows: 'its title and options' },
-};
-
-/**
- * The refusal for a card that refers to `missing`, which is not on it. It says which refusal in a
- * row this is and when the card goes as written, so a writer whose card is right is never left
- * guessing how often to send it. Pure.
- */
-export function notWholeRefusal(door: WholeDoor, missing: string, refusals = 1, full = false): string {
-  const d = DOOR[door];
-  const next = refusalCountLine(refusals);
-  return `${d.lead}: ${notWholeGap(door, missing, full)}, and send it again. `
-    + (full
-      ? `${PATH_FULL} ${next}`
-      : `A file or page named by its absolute path or link is on the card. If everything it names is on it, hand it in again as it is. ${next}`);
-}
-
-/** A door's own words: how its refusal opens, where its writer puts the content, and what its card shows. */
-export function doorWords(door: WholeDoor): { lead: string; into: string; shows: string } { return DOOR[door]; }
-
-/** Which refusal in the card's row this is, and when its hand-ins go as written (every read's refusal ends with it). Pure. */
-export function refusalCountLine(refusals: number): string {
-  return Math.max(0, LET_THROUGH_AFTER - refusals)
-    ? `This is refusal ${refusals} of ${LET_THROUGH_AFTER} for this card: after refusal ${LET_THROUGH_AFTER} its next hand-in goes as written, reworded or not.`
-    : `This is refusal ${refusals} of ${LET_THROUGH_AFTER} for this card: its next hand-in goes as written, reworded or not.`;
-}
-
-/** threads_card_full (card-full.ts FULL_ASK_RULES): a path never stands for the text he sends. */
-const PATH_FULL = 'A long document or evidence named by its absolute path or link is on the card; a short text he is asked to send, approve, '
-  + 'post or sign is on it only when its words are written out in full.';
-
-/**
- * The door's own words for a card's gap: what is missing, what he sees, and where its writer puts
- * the content (notWholeRefusal; card-owed.ts tells them to the writer of a card already up). Pure.
- */
-export function notWholeGap(door: WholeDoor, missing: string, full = false): string {
-  const d = DOOR[door];
-  const gap = full ? `read alone, the card leaves unsaid: ${missing.replace(/[.\s]+$/, '')}` : `the card refers to ${missing.replace(/[.\s]+$/, '')}, which is not written on it`;
-  return `${gap}. He sees only this card (${d.shows}); the opener, your chat and other cards are not on it. Write that content into ${d.into}, each item on its own line`;
-}
-
-/** What a path on the card stands for, under the rules it was read with (notWholeRefusal's own line). Pure. */
-export function notWholePathLine(full: boolean): string {
-  return full ? PATH_FULL : 'A file or page named by its absolute path or link is on the card.';
-}
 
 /** Why a card went through with no verdict that leaves it owed a read (card-owed.ts): the model gave no answer it could use. */
 export type OwedWhy = 'timeout' | 'no_time' | 'failed' | 'unreadable';
@@ -397,9 +377,10 @@ export interface DoorRead { refusal: string | null; mark?: AskReadMark; owed?: O
  * else null (the experiment off, whole, no answer, or the card refused LET_THROUGH_AFTER times in a
  * row already: the write goes as before), with the mark the write keeps on the card, or why it is
  * owed a read. `ref`: what the card is on (its thread, its task, its sender, its choice), which with
- * the door is the card (cardKey): its refusals count in a row whatever its words. Never throws.
+ * the door is the card (cardKey): its refusals count in a row whatever its words. `opening`: a thread
+ * this write opens (thread_create), whose first post its refusal may name. Never throws.
  */
-export async function cardNotWholeRefusal(face: CardFace, door: WholeDoor, taskId: string, ref: string): Promise<DoorRead> {
+export async function cardNotWholeRefusal(face: CardFace, door: WholeDoor, taskId: string, ref: string, opts: Pick<CardPlaces, 'opening'> = {}): Promise<DoorRead> {
   if (!(await cardWholeOn())) return { refusal: null };
   const now = Date.now();
   const at = new Date(now).toISOString();
@@ -423,7 +404,7 @@ export async function cardNotWholeRefusal(face: CardFace, door: WholeDoor, taskI
     log.task.info('card whole: judged', { taskId, ref, door, verdict: j.verdict, called: j.called, ms: j.ms, ...(j.confirm ? { confirm: j.confirm } : {}), ...(j.label ? { label: j.label } : {}), ...(j.verdict === 'missing' ? { missing: j.missing, refusals: j.refusals ?? rowOf(key, now).count } : {}) });
   }
   if (reasons && j.verdict !== 'whole') rs!.reasonsUnused(reasons);
-  if (j.verdict === 'missing') return { refusal: notWholeRefusal(door, j.missing!, j.refusals ?? rowOf(key, now).count, !!rules) };
+  if (j.verdict === 'missing') return { refusal: notWholeRefusal(door, j.missing!, j.refusals ?? rowOf(key, now).count, !!rules, placesOf(face, opts)) };
   // The mark is for the card's words; it says when the stricter rules read them (ask-read-mark.ts `full`).
   if (j.verdict === 'whole') {
     const r = reasons ? await rs!.reasonsAtDoor(reasons, now) : null;
@@ -440,6 +421,11 @@ export async function cardNotWholeRefusal(face: CardFace, door: WholeDoor, taskI
     return { refusal: null, owed: why as OwedWhy };
   }
   return { refusal: null, mark: { sig: wholeSig(face), at, verdict: why === 'through' ? 'through' : 'unread' } };
+}
+
+/** The places a refusal may name (card-whole-words.ts CardPlaces): a first post only on a thread this write opens, posts only where the card draws them. Pure. */
+function placesOf(face: CardFace, opts: Pick<CardPlaces, 'opening'>): CardPlaces {
+  return { ...(opts.opening ? { opening: true } : {}), ...(face.posts?.length ? { posts: true } : {}) };
 }
 
 /**

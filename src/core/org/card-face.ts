@@ -146,9 +146,34 @@ export async function relatedTitles(taskId: string, t: OrgThread): Promise<Relat
 export function askFaceIn(all: readonly OrgThread[], t: OrgThread, flags: FaceFlags): CardFace {
   if (!flags.full) return threadFace(t);
   // A card that shows a task's own ask draws none of his rows (OrgThreads.tsx: `held`).
-  const rows = replyIsCardNow() && !t.reportAsk ? hisRowsOnCard(t, cardView(t, undefined, { reply: true })) : [];
-  return threadFace(t, { ...relatedOf(all, t, flags.layered, flags.auto), ...(rows.length ? { hisRows: rows } : {}) });
+  const card = replyIsCardNow() && !t.reportAsk ? cardView(t, undefined, { reply: true }) : null;
+  const rows = card ? hisRowsOnCard(t, card) : [];
+  const posts = card ? postsOnCard(t, card) : [];
+  return threadFace(t, { ...relatedOf(all, t, flags.layered, flags.auto), ...(rows.length ? { hisRows: rows } : {}), ...(posts.length ? { posts } : {}) });
 }
+
+/**
+ * The node's own words a card that asks him draws whole beside its summary (2026-12-17: a text he approves,
+ * too long for the summary's 2,000 characters, stood whole in the thread's first post and was refused for
+ * not being on the card): its first post while he has not read it, as the web card draws it (OrgThreads.tsx
+ * cardDrawn: an `opener` entry of cardEntriesOf, while threads_reply_is_card is in force), whole, unless it
+ * is the summary itself. Its gates are the web's, read the safe way: none on a card asked in a task or held
+ * from one, where cardDrawn draws no entry; the third, a card he acknowledged at work (knownHere), is a
+ * pending card, which no door reads (it reads a card waiting on him). Only the first post: an answer
+ * entry may be one reply shared with another thread, which the card leaves out by a set this read does not
+ * have (thread-view.ts sharedAnswers), so it is never counted as on the card. A stored thread has none of
+ * the view's gates (thread-task-ask.ts and thread-report-ask.ts add them to a list's rows; a card asked in
+ * a task is pending, and one holding a task's ask carries `reportAsk`, which askFaceIn reads). Pure.
+ */
+export function postsOnCard(t: OrgThread & ViewGates, card: CardView<ThreadMessage>): string[] {
+  if (t.askedIn || t.heldAsk) return [];
+  const summary = flat(threadFace(t).summary);
+  return (card.entries ?? []).filter((e) => e.kind === 'opener')
+    .map((e) => e.text.trim()).filter((text) => text && flat(text) !== summary);
+}
+
+/** The gates the web card reads that only a view of the thread carries (OrgThreads.tsx `asked`, `held`). */
+type ViewGates = { askedIn?: unknown; heldAsk?: unknown };
 
 /** The same, the node's threads read here. Never throws. */
 export async function askFaceFor(taskId: string, t: OrgThread): Promise<CardFace> {

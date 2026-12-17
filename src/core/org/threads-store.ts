@@ -726,7 +726,7 @@ async function refuseNotWhole(taskId: string, t: OrgThread, door: ThreadDoor, ma
   if (!door.author || !(await cardWholeOn())) return undefined;
   const face = await askFaceFor(taskId, t);
   // A thread being made gets a new id at every try: its card is "the thread this node is making" (card-whole.ts cardKey).
-  const read = await cardNotWholeRefusal(face, 'thread', taskId, made ? `new:${taskId}` : t.id);
+  const read = await cardNotWholeRefusal(face, 'thread', taskId, made ? `new:${taskId}` : t.id, made ? { opening: true } : {});
   if (read.refusal) throw new ThreadError('not_on_card', 409, read.refusal);
   return { sig: wholeSig(face), read };
 }

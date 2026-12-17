@@ -120,7 +120,8 @@ describe('the rules', () => {
     // the ask rules 5,880 once a name places a person and a link a side fact there too (2026-12-04).
     // 5,969 and 4,307 once a work alias is a name and a set settled whole owes no list of its members (2026-12-04).
     // 6,275 and 4,613 once a generic word beside an id says nothing of what it changes (2026-12-06, round 13).
-    expect(Buffer.byteLength(FULL_ASK_RULES)).toBeLessThanOrEqual(6_275)
+    // 6,610 once the card's first post is on it and a text past every room goes by its path and length (2026-12-17).
+    expect(Buffer.byteLength(FULL_ASK_RULES)).toBeLessThanOrEqual(6_610)
     expect(Buffer.byteLength(FULL_ANSWERED_RULES)).toBeLessThanOrEqual(4_613)
   })
 
