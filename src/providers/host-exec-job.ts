@@ -112,7 +112,18 @@ export interface Job {
   id: string
   pid: number | null
   startedAt: number
+  /**
+   * When it ended, else null: it reads ended from here. Set in one place for a run a process
+   * manager follows (host-exec-core.ts endJob), only once its end line is in the audit, so no
+   * answer says a run ended while a second process manager would still read it from the audit as
+   * ended with its process manager (`daemonEnded`).
+   */
   endedAt: number | null
+  /**
+   * How it ended is decided and its end line is on its way to the audit (endJob): it still reads
+   * running, and nothing changes how it ended from here (a stop, an update, a rollback, a dialog).
+   */
+  ending?: true
   /** When its shell exited (the job ends once what it left is settled), else null. */
   shellExitedAt: number | null
   exitCode: number | null

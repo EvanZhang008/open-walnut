@@ -54,6 +54,7 @@ import { createDetachedScripts } from './host-script-detached.js'
 import { detachedChild, exitFileOf, removeExitFile, wrapperArgv } from './detached-run.js'
 import { ROLLBACK_NOTE, processStart as psStart, settleAdoption, type DetachedKind } from './detached-registry.js'
 import { offLoopStart, type ChildProcessUse, type OffLoopChild, type OffLoopOutcome, type OffLoopSpawnOptions } from './daemon-child-spawn.js'
+import { setAwakeTimeout } from '../lib/awake-deadline.js'
 
 export type { JobView, RunReply, RunRequest } from './host-exec-job.js'
 
@@ -73,6 +74,14 @@ const KILL_GRACE_MS = 3_000
  * progress since: spawn-pool.ts startOverdue); one it began or made goes on as usual.
  */
 export const OFF_LOOP_START_MS = 10_000
+/**
+ * How long a run's end waits for its end line to be in the audit before the run reads ended anyway
+ * (endJob), counted awake. The append is one small write off the event loop (248 ms on a loaded
+ * host, 2026-12-14); past this the file pool is not answering (a mount that hangs holds its
+ * threads), and a run that ended must not read running for good. It then ends in memory with a
+ * warning, as it did before the end waited for its line.
+ */
+export const END_LINE_WAIT_MS = 10_000
 const KEEP_FINISHED_MS = 60 * 60_000
 /**
  * A finished job read by its id is answered this long after it ended, from the audit and its log
@@ -107,6 +116,8 @@ export interface HostExecDeps {
   spawn: (cmd: string, args: string[], opts: SpawnOptions) => ChildProcess
   /** @internal OFF_LOOP_START_MS; tests give a shorter one. */
   offLoopStartMs?: number
+  /** @internal END_LINE_WAIT_MS; tests give a shorter one. */
+  endLineWaitMs?: number
   /** A warning for the daemon's log (default: none). */
   warn?: (message: string, fields?: Record<string, unknown>) => void
   /** Signal a whole process group (the twin's own, signal-checked helper); 0 only asks whether it has a member. */
@@ -233,17 +244,21 @@ export function createHostExec(deps: HostExecDeps) {
   const auditFile = path.join(deps.stateDir, 'host-exec-audit.jsonl')
   // The audit's lines are appended one after another, in the order they were asked for, off the
   // event loop (2026-12-14: appendFileSync here held the server's loop 248 ms in a run's start).
-  // Each resolves once its line is written; a run's start line is awaited before its spawn.
-  let audited: Promise<void> = Promise.resolve()
-  function audit(line: Record<string, unknown>): Promise<void> {
+  // Each resolves once its line is written: with null, or with the error when it could not be
+  // (never rejects: the audit never fails a run). A run's start line is awaited before its spawn,
+  // and its end line before the run reads ended (endJob).
+  let audited: Promise<unknown> = Promise.resolve()
+  function audit(line: Record<string, unknown>): Promise<Error | null> {
     const text = JSON.stringify({ at: new Date(now()).toISOString(), ...line }) + '\n'
-    audited = audited.then(async () => {
+    const written = audited.then(async (): Promise<Error | null> => {
       try {
         await fsp.mkdir(deps.stateDir, { recursive: true, mode: 0o700 })
         await fsp.appendFile(auditFile, text, { mode: 0o600 })
-      } catch { /* the audit never fails a run */ }
+        return null
+      } catch (err) { return err instanceof Error ? err : new Error(String(err)) }
     })
-    return audited
+    audited = written
+    return written
   }
   // The jobs an earlier daemon here ran, read back from the audit (host-exec-recall.ts): a daemon
   // update never turns a finished run into "no job".
@@ -289,9 +304,15 @@ export function createHostExec(deps: HostExecDeps) {
    * (ratchet: tests/providers/host-exec-live-bytes.test.ts).
    */
   async function view(j: Job): Promise<JobView> {
-    if (j.detached && j.endedAt === null) j.bytes = Math.max(j.bytes, await logSize(j.logFile))
+    if (j.detached && !over(j)) j.bytes = Math.max(j.bytes, await logSize(j.logFile))
     return jobView(j, now())
   }
+  /**
+   * How the run ended is decided: it ended, or its end line is on its way to the audit (endJob).
+   * From here a stop, an update's or a rollback's end and a dialog watch leave it as it is, so what
+   * its end line says is what it reads once it ended.
+   */
+  const over = (j: Job): boolean => j.endedAt !== null || j.ending === true
   /** The group's `ps` at a run's end (host-exec-group.ts) reads only its output: started off the loop where the runtime can. */
   const psOffLoop = (cmd: string, args: string[], opts: SpawnOptions): ChildProcess => {
     const options: OffLoopSpawnOptions = { ...opts, offLoop: true }
@@ -300,7 +321,7 @@ export function createHostExec(deps: HostExecDeps) {
 
   /** `daemon`: this daemon is going (endForUpdate); `atOnce` sends SIGKILL at once (a run that only waits). */
   function stop(j: Job, why: 'timeout' | 'asked' | 'blocked' | 'daemon', atOnce = false): void {
-    if (j.endedAt !== null || j.pid === null) return
+    if (over(j) || j.pid === null) return
     // Its shell already exited by itself: the run ended, so this only stops what it left, at once.
     if (j.shellExitedAt !== null) { j.stopLeft?.(); return }
     if (why === 'timeout') j.timedOut = true
@@ -313,7 +334,7 @@ export function createHostExec(deps: HostExecDeps) {
     // The fallback below dies with a daemon that exits first: one that must end now gets SIGKILL.
     if (atOnce) { try { deps.killGroup(pid, 'SIGKILL') } catch { /* gone */ } return }
     try { deps.killGroup(pid, 'SIGTERM') } catch { /* already gone */ }
-    const hard = setTimeout(() => { if (j.endedAt === null) { try { deps.killGroup(pid, 'SIGKILL') } catch { /* gone */ } } }, KILL_GRACE_MS)
+    const hard = setTimeout(() => { if (!over(j)) { try { deps.killGroup(pid, 'SIGKILL') } catch { /* gone */ } } }, KILL_GRACE_MS)
     hard.unref?.()
   }
 
@@ -597,28 +618,16 @@ export function createHostExec(deps: HostExecDeps) {
       job.stopLeft = () => watch.stopLeft()
       /**
        * The run's end: every byte of its output is in the log first (written off the event loop),
-       * then it reads ended, its end line goes to the audit, and its waiters wake.
+       * then its end line goes to the audit, and only then it reads ended and its waiters wake (endJob).
        */
-      async function endOf({ code, signal, error, leftBehind, leftCommands, outputCut }: ShellEnd): Promise<void> {
+      async function endOf(end: ShellEnd): Promise<void> {
         const settled = () => { if (job.timer) { clearTimeout(job.timer); job.timer = null } job.unwatch?.(); job.unwatch = null }
         settled()
         if (log) { await log.written(); await closeFd(log.fd) }
         const size = job.detached ? await logSize(job.logFile) : null
         // A deadline or a dialog watch armed while the output was still being written goes too.
         settled()
-        job.endedAt = now()
-        job.exitCode = code
-        job.signal = signal
-        job.leftBehind = leftBehind
-        job.outputCut = outputCut
-        if (leftCommands) job.leftCommands = leftCommands
-        if (size !== null) job.bytes = size
-        // On disk before the run answers, as when it was written in this turn: a later daemon reads it.
-        await audit({ event: 'end', jobId: id, ...who, exitCode: code, signal, timedOut: job.timedOut, killed: job.killed, ...(job.blocked ? { blocked: job.blocked.reason } : {}), ms: job.endedAt - job.startedAt, bytes: job.bytes, ...(leftBehind ? { leftBehind: leftCommands ?? true } : {}), ...(outputCut ? { outputCut } : {}), ...(error ? { error } : {}), ...(job.endedBy ? { endedBy: job.endedBy } : {}) })
-        // Its end is in the audit now: its registry entry has done its work. The exit file stays while the
-        // job is kept (another daemon following it too reads the same status, never "killed"); prune removes it.
-        if (job.detached) adopter.ended(id)
-        for (const w of job.waiters.splice(0)) w()
+        await endJob(job, who, end, size)
         resolve()
       }
     })
@@ -630,13 +639,69 @@ export function createHostExec(deps: HostExecDeps) {
     // A run that sits at a dialog nobody here asked for is stopped, and says so.
     if (watcher && !allowPrompts && job.pid !== null && job.endedAt === null) {
       job.unwatch = watcher.watch({ pgid: job.pid, startedAt: job.startedAt }, (blocked) => {
-        if (job.endedAt !== null) return
+        if (over(job)) return
         job.blocked = blocked
         void audit({ event: 'blocked', jobId: id, ...who, ...blocked })
         stop(job, 'blocked')
       })
     }
     return finished
+  }
+
+  /**
+   * The one place a run this process manager follows comes to read ended (follow's end, whichever
+   * way its shell ended and whichever process manager started it). Its end line goes to the audit
+   * first, and the run reads ended (`endedAt`, its exit, the counts, its waiters) only once that
+   * line is appended.
+   *
+   * 2026-12-16: it read ended first and its line was appended after. Another process manager that
+   * read the audit in between found a start line with no end line, which reads as a run that ended
+   * with its process manager (`daemonEnded`, host-exec-recall.ts), not as it ended (its exit code,
+   * its deadline, a host_exec_stop): two answers for one run. Now no answer says ended before the
+   * line that tells how is on disk, and a run whose process manager dies before that was never
+   * answered as ended by it.
+   *
+   * How it ended is decided here, in one turn (`ending`): the line says what the run reads once it
+   * ended, since nothing changes it meanwhile (`over`). The lines that tell how a missing end reads
+   * (`ended-by-update`, `blocked`) were asked for before this one, and the audit keeps their order.
+   *
+   * The append is never the run's fate. It failed (a full disk): the run ends as it ended, with a
+   * warning, and another process manager can only read it as ended with this one. It does not come
+   * back within END_LINE_WAIT_MS awake (the file pool is not answering): the same, the line still
+   * on its way. Class guard: tests/providers/host-exec-end-line.test.ts.
+   */
+  async function endJob(job: Job, who: { task: string | null; host: string | null }, end: ShellEnd, size: number | null): Promise<void> {
+    job.ending = true
+    const endedAt = now()
+    if (size !== null) job.bytes = size
+    const line = {
+      event: 'end', jobId: job.id, ...who, exitCode: end.code, signal: end.signal, timedOut: job.timedOut, killed: job.killed,
+      ...(job.blocked ? { blocked: job.blocked.reason } : {}), ms: endedAt - job.startedAt, bytes: job.bytes,
+      ...(end.leftBehind ? { leftBehind: end.leftCommands ?? true } : {}), ...(end.outputCut ? { outputCut: true } : {}),
+      ...(end.error ? { error: end.error } : {}), ...(job.endedBy ? { endedBy: job.endedBy } : {}),
+    }
+    const failed = await endLineWritten(audit(line))
+    if (failed) {
+      try { deps.warn?.("a host_exec run's end line is not in the audit: another process manager here would read the run as ended with this one, not as it ended", { jobId: job.id, why: failed === 'late' ? `not appended within ${deps.endLineWaitMs ?? END_LINE_WAIT_MS} ms` : failed.message }) } catch { /* the logger's own */ }
+    }
+    job.endedAt = endedAt
+    job.exitCode = end.code
+    job.signal = end.signal
+    job.leftBehind = end.leftBehind
+    job.outputCut = end.outputCut
+    if (end.leftCommands) job.leftCommands = end.leftCommands
+    // Its end is in the audit now: its registry entry has done its work. The exit file stays while the
+    // job is kept (another daemon following it too reads the same status, never "killed"); prune removes it.
+    if (job.detached) adopter.ended(job.id)
+    for (const w of job.waiters.splice(0)) w()
+  }
+
+  /** The end line's append: null once it is written, its error when it could not be, 'late' past END_LINE_WAIT_MS awake. */
+  function endLineWritten(written: Promise<Error | null>): Promise<Error | 'late' | null> {
+    return new Promise((resolve) => {
+      const t = setAwakeTimeout(() => resolve('late'), deps.endLineWaitMs ?? END_LINE_WAIT_MS).unref()
+      void written.then((failed) => { t.clear(); resolve(failed) })
+    })
   }
 
   async function logSize(file: string): Promise<number> {
@@ -755,7 +820,7 @@ export function createHostExec(deps: HostExecDeps) {
   function endOneForUpdate(j: Job, note: string, only?: 'resumable'): boolean {
     // Ended, asked to stop, or noted already (a forced update, then the stop): one line per run.
     // A detached run outlives this daemon and the next one follows it (endForRollback ends it).
-    if (j.endedAt !== null || j.killed || j.noted || j.detached || (only === 'resumable' && !j.resumable)) return false
+    if (over(j) || j.killed || j.noted || j.detached || (only === 'resumable' && !j.resumable)) return false
     j.noted = true
     try { fs.appendFileSync(j.logFile, `\n[walnut] ${note}\n`) } catch { /* the log is gone */ }
     void audit({ event: 'ended-by-update', jobId: j.id, taskId: j.taskId })
@@ -783,7 +848,7 @@ export function createHostExec(deps: HostExecDeps) {
 
   /** endForRollback's end of one running detached job; false for one it leaves. */
   function endOneForRollback(j: Job): boolean {
-    if (j.endedAt !== null || !j.detached || j.endedBy === 'rollback') return false
+    if (over(j) || !j.detached || j.endedBy === 'rollback') return false
     j.endedBy = 'rollback'
     try { fs.appendFileSync(j.logFile, `\n[walnut] ${ROLLBACK_NOTE}\n`) } catch { /* the log is gone */ }
     void audit({ event: 'ended-by-update', jobId: j.id, taskId: j.taskId, reason: 'rollback' })

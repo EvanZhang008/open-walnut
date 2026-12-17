@@ -28,8 +28,8 @@ export interface AdoptDeps {
   jobs: Map<string, Job>
   /** Runs still starting (or being adopted): reads and stops of them wait. */
   starting: Map<string, Promise<void>>
-  /** Resolves once the line is written. */
-  audit: (line: Line) => Promise<void>
+  /** Resolves once the line is written (or could not be: never rejects). */
+  audit: (line: Line) => Promise<unknown>
   /** `log` is null: an adopted run writes its own log. */
   follow: (job: Job, child: ChildProcess, who: { task: string | null; host: string | null }, endGroup: boolean, line: string, log: null, allowPrompts: boolean) => Promise<void>
   stop: (j: Job, why: StopWhy) => void
@@ -219,7 +219,7 @@ export function createAdopter(d: AdoptDeps) {
     regs.set(job.id, entry)
     put(entry)
     void Promise.all([d.processStart(job.pid), selfStarted]).then(([lstart]) => {
-      if (!lstart || job.endedAt !== null || regs.get(job.id) !== entry) return
+      if (!lstart || job.endedAt !== null || job.ending || regs.get(job.id) !== entry) return
       if (selfStart) entry.ownerStart = selfStart
       // The start a later daemon checks before it adopts or signals this pid (host-exec-recall.ts `listed`).
       void d.audit({ event: 'listed', jobId: job.id, pid: job.pid, lstart })
