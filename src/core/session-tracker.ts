@@ -2045,24 +2045,29 @@ export async function resolveSessionByIdOrPrefix(idOrPrefix: string): Promise<Se
     /^[0-9a-f-]+$/i.test(idOrPrefix);
   if (!looksLikePrefix) return { status: 'not-found' };
 
-  const db = getDb();
-  if (!db) return { status: 'not-found' };
+  if (!getDb()) return { status: 'not-found' };
   // LIMIT 2 — we only need to know "exactly one" vs "more than one".
   // LIKE folds case, so it seeks no range of the key's index: the ids are read on a worker (the
   // key's whole index; SELECT * on the loop read every row of the table for a prefix that matched
-  // none or one, 20 MB a call on a store of the user's size). The one row it names is read here.
+  // none or one, 20 MB a call on a store of the user's size). A request waits on it, so the worker
+  // has PREFIX_READ_DEADLINE_MS; past it the same covering read runs here (1 ms warm, about 110 ms
+  // cold). The one row it names is then read as it is now, on the store's handle as it is now.
   const ids = await readSessionRowsOffLoop(
     'SELECT claude_session_id FROM sessions WHERE claude_session_id LIKE ? ESCAPE \'\\\' LIMIT 2',
     [`${idOrPrefix}%`],
+    { deadlineMs: PREFIX_READ_DEADLINE_MS },
   );
 
   if (ids.length === 0) return { status: 'not-found' };
   if (ids.length > 1) return { status: 'ambiguous' };
-  const row = db.prepare('SELECT * FROM sessions WHERE claude_session_id = ?').get(ids[0]!.claude_session_id) as Record<string, any> | undefined;
+  const session = getSessionByClaudeIdSync(ids[0]!.claude_session_id);
   // Removed since the worker read it: no session by that prefix now.
-  if (!row) return { status: 'not-found' };
-  return { status: 'found', session: rowToSession(row), resolvedByPrefix: true };
+  if (!session) return { status: 'not-found' };
+  return { status: 'found', session, resolvedByPrefix: true };
 }
+
+/** How long the id prefix read of GET /api/sessions/:id waits for its worker (a cold read took 119 ms). */
+export const PREFIX_READ_DEADLINE_MS = 2_000;
 
 /** Bounded callers can hydrate full status snapshots without loading history rows. */
 export async function getSessionStatusSnapshots(
@@ -2102,20 +2107,28 @@ export async function getSessionsForTask(taskId: string): Promise<SessionRecord[
  * last two path parts, so a host's other spelling of the same path (/local/home vs
  * /home) still matches.
  *
- * Read on a worker thread: a LIKE that starts with a wildcard can use no index, so it reads
- * every row of the table, whatever it finds. On the loop it was 11 of the Mac's 38 loop stalls
- * in 2.5 hours (3.7 s, 2026-12-17); on a store of his size, 20 MB read a call, 1.8 s with the
- * file out of the OS cache, the decode of its few rows under 2 ms. Only that decode runs here.
+ * The ids are found on a worker thread: a LIKE that starts with a wildcard can use no index, so it
+ * reads every row of the table, whatever it finds. On the loop it was 11 of the Mac's 38 loop
+ * stalls in 2.5 hours (3.7 s, 2026-12-17); on a store of his size, 20 MB read a call, 1.8 s with
+ * the file out of the OS cache. The scan reads one snapshot and takes that long, and a record of
+ * it may have changed meanwhile (a session resumed in the folder turns running), while the caller
+ * decides a teardown on what it answers. So each id it found is read again here, by its key: every
+ * record handed back, its prompt texts included, is the row as it is now, and one deleted meanwhile
+ * is left out (a few rows, under 2 ms).
  */
 export async function getSessionsInFolder(dir: string): Promise<SessionRecord[]> {
   await ensureSessionInit();
-  const db = getDb();
   const tail = dir.replace(/\/+$/, '').split('/').filter(Boolean).slice(-2).join('/');
-  if (!db || !tail.includes('/')) return [];
+  if (!getDb() || !tail.includes('/')) return [];
   const esc = (v: string) => v.replace(/[\\%_]/g, (c) => `\\${c}`);
-  const rows = await readSessionRowsOffLoop("SELECT * FROM sessions WHERE cwd LIKE ? ESCAPE '\\' OR cwd LIKE ? ESCAPE '\\'",
+  const ids = await readSessionRowsOffLoop("SELECT claude_session_id FROM sessions WHERE cwd LIKE ? ESCAPE '\\' OR cwd LIKE ? ESCAPE '\\'",
     [`%/${esc(tail)}`, `%/${esc(tail)}/%`]);
-  return rows.map(rowToSession);
+  const out: SessionRecord[] = [];
+  for (const { claude_session_id: id } of ids) {
+    const now = getSessionByClaudeIdSync(id);
+    if (now) out.push(now);
+  }
+  return out;
 }
 
 export function getSessionsForTaskSync(taskId: string): SessionRecord[] {

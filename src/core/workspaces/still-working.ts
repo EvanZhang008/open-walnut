@@ -95,7 +95,11 @@ export const realStillWorkingIo: StillWorkingIo = {
   async sessions(taskId, root) {
     const { getSessionsForTask, getSessionsInFolder } = await import('../session-tracker.js')
     const found = new Map<string, SessionRecord>()
-    for (const s of [...await getSessionsForTask(taskId), ...(root ? await getSessionsInFolder(root) : [])]) found.set(s.claudeSessionId, s)
+    // The folder first: its scan takes a while on a worker, and the task's own records, read after
+    // it, are the newest of the two and win.
+    const inFolder = root ? await getSessionsInFolder(root) : []
+    for (const s of await getSessionsForTask(taskId)) found.set(s.claudeSessionId, s)
+    for (const s of inFolder) if (!found.has(s.claudeSessionId)) found.set(s.claudeSessionId, s)
     return [...found.values()]
   },
   async probe(host, sessionId) {
