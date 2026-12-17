@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { log } from '@/utils/log';
 import { DICTATION_AUDIO_CONSTRAINTS } from '@/utils/mic-constraints';
+import { openCapture } from '@/utils/capture-open';
 import { acquireMediaHold, type MediaHoldHandle } from '@/api/media-hold';
 import {
   MAX_CLIP_MS, STILL_EVERY_MS, extensionFor, pickRecorderType, pickStills, signatureDiff, stillName,
@@ -99,7 +100,8 @@ export function useClipRecorder(onLimit: () => void): ClipRecorder {
     try {
       if (opts.sound) {
         try {
-          mic = await navigator.mediaDevices.getUserMedia({ audio: DICTATION_AUDIO_CONSTRAINTS });
+          // After the frame that shows the recording starting, and never for a panel closed by then (capture-open.ts).
+          mic = await openCapture({ audio: DICTATION_AUDIO_CONSTRAINTS }, () => !attempt.cancelled && alive.current);
         } catch (err) {
           log.warn('camera', 'microphone not allowed for the recording', { name: (err as { name?: string })?.name ?? '' });
           setSoundNote('No sound: the microphone was not allowed');

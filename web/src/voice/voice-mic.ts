@@ -14,6 +14,7 @@
 
 import { acquireMediaHold, type MediaHoldHandle } from '@/api/media-hold';
 import { DICTATION_AUDIO_CONSTRAINTS } from '@/utils/mic-constraints';
+import { openCapture } from '@/utils/capture-open';
 import { byteFrameRms, initialMicHealth, micHealthTick, micHealthTrackEnded, SAMPLE_INTERVAL_MS, type MicHealthState } from '@/utils/mic-health';
 import { floatRms } from './voice-activity';
 
@@ -76,7 +77,8 @@ export class VoiceMic {
     // Asked at once, so the music is already off when the first words come.
     const hold = acquireMediaHold('voice-conversation');
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: DICTATION_AUDIO_CONSTRAINTS });
+      // After the frame that shows the conversation opening (capture-open.ts).
+      const stream = await openCapture({ audio: DICTATION_AUDIO_CONSTRAINTS });
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 1024;

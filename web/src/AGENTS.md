@@ -124,6 +124,15 @@ show inline after the open ones, other completed hits that show the query fold i
   Esc cancels, an error sends nothing. Spread `dictationWaitProps(gate)` on the button and keep it
   pressable while `gate.micBusy || gate.waiting`. `tests/web/send-waits-for-dictation-ratchet.test.ts`
   fails on a new mic whose send skips it.
+- **A press that opens a microphone or a camera draws first** (`utils/capture-open.ts`). The Mac
+  app's WKWebView draws no frame while it opens the device (2026-12-17: the mic press's first frame
+  came only once `getUserMedia` had answered, past its 100 ms budget), so
+  set the "starting" look, then call `openCapture(constraints, wanted)`: it asks the browser once
+  that look is drawn (a frame, then a task: the click budget's own "drawn"), from a frame callback
+  so the press's user gesture is still with it, and never when `wanted()` says the press was taken
+  back. Nothing else
+  in `web/src` calls `getUserMedia`; a store plugin, which cannot import it, waits the same way in
+  its one listed file (`tests/web/capture-open.test.ts`; `tests/e2e/browser/mic-press-first-frame*.spec.ts`).
 - Optimistic bubble dedup is two-tier (`optimistic-dedup.ts`): non-committed messages only dedup
   against history since the turn watermark; committed against all. Id-first
   (`walnutMessageId`), then count-based multiset text matching.

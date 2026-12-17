@@ -7,13 +7,15 @@
  * Home, with no button left to stop it, for 13 hours: the mic open, every reload held off, and its
  * audio growing in the page until WebKit recycled the process at 9.5 GB of JS memory.
  *
- * The class: a file under web/src that calls getUserMedia(. The members are found in the source, so
+ * The class: a file under web/src that opens a capture (openCapture(, web/src/utils/capture-open.ts,
+ * the one caller of getUserMedia; found by capture-open-scan.ts). The members are found in the source, so
  * a NEW capture fails here until it is listed with the teardown that ends it (in its own file, or in
  * the hook that owns it). tests/web/stt-take-ends-with-its-box.test.ts runs the dictation's.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { captureOpeners } from './capture-open-scan'
 
 const ROOT = path.resolve(__dirname, '../..')
 
@@ -37,24 +39,11 @@ const OWNERS: Record<string, { owner: string; teardown: RegExp }> = {
   },
 }
 
-function walk(dir: string, out: string[] = []): string[] {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === 'dist') continue
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) walk(full, out)
-    else if (/\.(ts|tsx)$/.test(entry.name)) out.push(full)
-  }
-  return out
-}
-
 describe('every capture ends with its owner', () => {
-  const found = walk(path.join(ROOT, 'web/src'))
-    .filter((file) => /getUserMedia\(/.test(fs.readFileSync(file, 'utf8')))
-    .map((file) => path.relative(ROOT, file).split(path.sep).join('/'))
-    .sort()
+  const found = captureOpeners()
 
   it('lists every file that opens a capture', () => {
-    expect(found, 'a new getUserMedia( caller: list it in OWNERS with the unmount teardown that ends it').toEqual(Object.keys(OWNERS).sort())
+    expect(found, 'a new openCapture( caller: list it in OWNERS with the unmount teardown that ends it').toEqual(Object.keys(OWNERS).sort())
   })
 
   it.each(Object.entries(OWNERS))('%s ends when its owner goes away', (_capture, { owner, teardown }) => {

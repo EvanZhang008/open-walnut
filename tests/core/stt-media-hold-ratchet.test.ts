@@ -3,7 +3,8 @@
  *
  * The class: a place that starts dictation recording. The members are found in the
  * source, so a NEW way to dictate that forgets the hold fails here:
- *   - the web: every file under web/src that calls getUserMedia(...) for audio;
+ *   - the web: every file under web/src that opens a capture for audio (openCapture({ audio ... }),
+ *     web/src/utils/capture-open.ts, the one caller of getUserMedia; found by tests/web/capture-open-scan.ts);
  *   - the Mac app: every desktop/*.swift file that makes an AVAudioRecorder;
  *   - the server: every route file that calls startMicRecording().
  * Each must reach the media hold (acquireMediaHold / /api/stt/media-hold / mediaHold()).
@@ -12,6 +13,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { captureCalls } from '../web/capture-open-scan'
 
 const ROOT = path.resolve(__dirname, '../..')
 
@@ -38,7 +40,7 @@ const HOLDS = /acquireMediaHold\(|\/api\/stt\/media-hold|mediaHold\(\)\.hold\(/
 
 describe('every voice input holds the music off', () => {
   const found = [
-    ...members('web/src', /\.(ts|tsx)$/, /getUserMedia\(\s*\{\s*audio/),
+    ...new Set(captureCalls().filter((c) => c.fn === 'openCapture' && /^\{\s*audio\b/.test(c.firstArg)).map((c) => c.file)),
     ...members('desktop', /\.swift$/, /AVAudioRecorder\(/),
     ...members('src/web/routes', /\.ts$/, /startMicRecording\(\)/),
   ]

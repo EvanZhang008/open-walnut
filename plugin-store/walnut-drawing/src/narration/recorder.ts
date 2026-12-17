@@ -294,11 +294,62 @@ export class NarrationRecorder {
   }
 }
 
-/** The real microphone through a silent Web Audio graph. */
+/**
+ * `fn` in the first frame callback after the frame about to be drawn has been drawn (a frame, then
+ * a task); from a timer when no frame comes for 250 ms; at once on a hidden page, which draws none.
+ * The Mac app draws no frame while it opens a microphone (2026-12-17: a dictation start of the
+ * page missed its first frame that way), so the "Starting…" the press asked for is drawn before the
+ * microphone is asked for. `fn` runs inside a frame callback or a timer, never in the task: WebKit
+ * hands the press's user gesture on to those. The page's own opener is
+ * web/src/utils/capture-open.ts, which a plugin cannot import; tests/web/capture-open.test.ts holds
+ * both to the same order.
+ */
+function afterDrawn(fn: () => void): void {
+  if (typeof requestAnimationFrame !== 'function' || typeof document === 'undefined' || document.visibilityState === 'hidden') { fn(); return }
+  let done = false
+  let sawFrame = false
+  let drawn = false
+  const once = () => { if (!done) { done = true; fn() } }
+  const frame = () => {
+    if (done) return
+    if (!sawFrame) {
+      sawFrame = true
+      // A task posted from a frame's callback runs once that frame is drawn.
+      if (typeof MessageChannel === 'undefined') setTimeout(() => { drawn = true }, 0)
+      else {
+        const channel = new MessageChannel()
+        channel.port1.onmessage = () => { drawn = true; channel.port1.close() }
+        channel.port2.postMessage(0)
+      }
+    }
+    if (drawn) once()
+    else requestAnimationFrame(frame)
+  }
+  requestAnimationFrame(frame)
+  // No frame at all: asked. A frame that has started and is not drawn yet (a slow redraw): after it,
+  // and a second after the press whatever happened (a stuck page must not keep the mic shut for good).
+  let waitedMs = 250
+  const soon = () => {
+    if (done) return
+    if (sawFrame && !drawn && waitedMs < 1000) { waitedMs += 16; setTimeout(soon, 16) }
+    else once()
+  }
+  setTimeout(soon, 250)
+}
+
+/** The real microphone through a silent Web Audio graph, asked for once the press's look is drawn. */
 export async function openBrowserMic(onSamples: (samples: Float32Array, sampleRate: number) => void): Promise<() => void> {
   // As Walnut's own dictation asks (web/src/utils/mic-constraints.ts): no echo cancellation, which in
   // WebKit routes the mic through a voice unit that fails with Bluetooth headphones; nothing plays back.
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: { ideal: 1 }, echoCancellation: false } })
+  const stream = await new Promise<MediaStream>((resolve, reject) => {
+    afterDrawn(() => {
+      try {
+        navigator.mediaDevices.getUserMedia({ audio: { channelCount: { ideal: 1 }, echoCancellation: false } }).then(resolve, reject)
+      } catch (err) {
+        reject(err)
+      }
+    })
+  })
   const Ctx = globalThis.AudioContext ?? (globalThis as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
   if (!Ctx) {
     for (const t of stream.getTracks()) t.stop()

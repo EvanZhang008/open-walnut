@@ -75,6 +75,16 @@ export interface SyntheticMicOptions {
   openDelayMs?: number
   /** Refuse instead, with this DOMException name (e.g. 'NotAllowedError'): one override in every engine. */
   refuse?: string
+  /**
+   * Hold the page's thread this long while the device opens, then answer: what the Mac app's
+   * WKWebView does to the page (2026-12-17: no frame from just after the call until the answer).
+   * An imitation of the effect, not of WebKit's own code.
+   */
+  holdMs?: number
+  /** Start that hold in a task this long after the call instead of inside it (the call returns at once). */
+  holdStartMs?: number
+  /** Answer a stream with no track and make no AudioContext: for a spec about the press, in an engine whose recorder is a stand-in. */
+  bare?: boolean
 }
 
 /**
@@ -84,15 +94,29 @@ export interface SyntheticMicOptions {
  * AudioContext only with the voice-test agent, webkit-recorder.ts). Patched on the prototype as
  * well as the instance: WebKit kept answering with the native method after an instance-only patch.
  * The page gets `__micGain(g)` (set the level now), `__syntheticMicGain` (the newest stream's
- * gain node), `__micStreams` (every stream handed out) and `__syntheticMic`; it logs
- * `[synthetic-mic]` lines a spec can print when a recording never starts.
+ * gain node), `__micStreams` (every stream handed out), `__micAsked` (when each call came, on the
+ * page's clock) and `__syntheticMic`; a spec changes how the next call opens by setting
+ * `__micOpen` (the options above, replacing the ones given here); it logs `[synthetic-mic]`
+ * lines a spec can print when a recording never starts.
  */
 export async function useSyntheticMic(page: Page, opts: SyntheticMicOptions = {}): Promise<void> {
-  await page.addInitScript((o: SyntheticMicOptions) => {
+  await page.addInitScript((given: SyntheticMicOptions) => {
+    const hold = (ms: number) => { const until = performance.now() + ms; while (performance.now() < until) { /* the page's thread is held */ } }
     const fake = async (): Promise<MediaStream> => {
+      const win = window as unknown as { __micAsked?: number[]; __micOpen?: SyntheticMicOptions; __micStreams?: MediaStream[] }
+      // `bare` is the engine's, not the call's: an override keeps it.
+      const o = win.__micOpen ? { bare: given.bare, ...win.__micOpen } : given
+      win.__micAsked = [...(win.__micAsked ?? []), performance.now()]
       console.log('[synthetic-mic] getUserMedia called')
+      if (o.holdMs && !o.holdStartMs) hold(o.holdMs)
       if (o.refuse) throw new DOMException('denied', o.refuse)
+      if (o.holdMs && o.holdStartMs) { await new Promise((r) => setTimeout(r, o.holdStartMs)); hold(o.holdMs) }
       if (o.openDelayMs) await new Promise((r) => setTimeout(r, o.openDelayMs))
+      if (o.bare) {
+        const stream = new MediaStream()
+        win.__micStreams = [...(win.__micStreams ?? []), stream]
+        return stream
+      }
       const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
       const ctx = new Ctx()
       // Never hang the recorder on a context that will not resume.

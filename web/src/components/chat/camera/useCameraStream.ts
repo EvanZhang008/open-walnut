@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { log } from '@/utils/log';
+import { openCapture } from '@/utils/capture-open';
 import { IDLE_OFF_MS, cameraErrorKind, cameraVideoConstraints } from './camera-model';
 import { stopStream } from './camera-frames';
 
@@ -81,8 +82,9 @@ export function useCameraStream(active: boolean, opts: { busy: boolean; onIdle: 
     let cancelled = false;
     setState('starting');
     lastTouch.current = Date.now();
-    navigator.mediaDevices.getUserMedia(cameraVideoConstraints(facing)).then((s) => {
-      if (cancelled) { stopStream(s); return; }
+    // After the frame that shows the panel starting, and never for a panel closed by then (capture-open.ts).
+    openCapture(cameraVideoConstraints(facing), () => !cancelled).then((s) => {
+      if (!s || cancelled) { stopStream(s); return; }
       streamRef.current = s;
       setStream(s);
       setState('live');

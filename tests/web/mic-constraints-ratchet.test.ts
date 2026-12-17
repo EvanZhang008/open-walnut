@@ -10,41 +10,25 @@
  * user's Mac app logged "Unable to build a valid aggregate after 10 tries" at
  * the recordings that lost seconds of audio; a test copy of the Mac app with
  * AirPods as input stalled mid-recording when another app started playing,
- * and stopped stalling with echo cancellation off. A new getUserMedia call
- * that leaves it on brings the stall back, so this test lists every call.
+ * and stopped stalling with echo cancellation off. A new capture that leaves
+ * it on brings the stall back, so this test lists every call that opens one
+ * (openCapture, web/src/utils/capture-open.ts; found by capture-open-scan.ts).
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
 import { DICTATION_AUDIO_CONSTRAINTS } from '../../web/src/utils/mic-constraints.js';
 import { cameraVideoConstraints } from '../../web/src/components/chat/camera/camera-model.js';
-
-const ROOT = join(__dirname, '../../web/src');
-
-function sources(dir: string): string[] {
-  const out: string[] = [];
-  for (const name of readdirSync(dir)) {
-    const p = join(dir, name);
-    if (statSync(p).isDirectory()) out.push(...sources(p));
-    else if (/\.(ts|tsx|js|jsx|mjs)$/.test(name) && !/\.test\./.test(name)) out.push(p);
-  }
-  return out;
-}
+import { captureCalls } from './capture-open-scan';
 
 describe('mic constraints', () => {
   it('keep echo cancellation off', () => {
     expect(DICTATION_AUDIO_CONSTRAINTS.echoCancellation).toBe(false);
   });
 
-  it('every getUserMedia call passes DICTATION_AUDIO_CONSTRAINTS as its audio', () => {
-    const calls: Array<{ file: string; call: string }> = [];
-    for (const p of sources(ROOT)) {
-      const text = readFileSync(p, 'utf8');
-      for (const m of text.matchAll(/getUserMedia\s*(?:\?\.)?\(([^)]*)\)/g)) calls.push({ file: relative(ROOT, p), call: m[1] });
-    }
+  it('every capture the page opens passes DICTATION_AUDIO_CONSTRAINTS as its audio', () => {
+    const calls = captureCalls().filter((c) => c.fn === 'openCapture');
     expect(calls.length).toBeGreaterThan(0);
     // The chat camera's picture is the one other call, and it opens no mic (its sound is asked for as dictation is).
-    for (const c of calls) expect(c.call, c.file).toMatch(/^\s*(?:\{\s*audio:\s*DICTATION_AUDIO_CONSTRAINTS\s*,?\s*\}|cameraVideoConstraints\(\w+)\s*$/);
+    for (const c of calls) expect(c.firstArg, `${c.file}:${c.line}`).toMatch(/^(?:\{\s*audio:\s*DICTATION_AUDIO_CONSTRAINTS\s*,?\s*\}|cameraVideoConstraints\(\w+\))$/);
   });
 
   it('the chat camera\'s picture asks for no sound', () => {

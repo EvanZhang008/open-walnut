@@ -26,3 +26,51 @@ export const ENGINE_CHECK = 'really runs in WebKit'
 /** Added after Safari's agent; a spec pins `devices['Desktop Safari'].userAgent + VOICE_TEST_UA_MARK`. */
 export const VOICE_TEST_UA_MARK = ' WalnutVoiceTest'
 export const VOICE_TEST_USER_AGENT = `${devices['Desktop Safari'].userAgent}${VOICE_TEST_UA_MARK}`
+
+/**
+ * A stand-in MediaRecorder for an engine that has none (Playwright's Linux WebKit), so the mic
+ * button is on the page and a press starts a take there. Only for a spec about the press and the
+ * start (what is drawn, when the microphone is asked for): the take it records holds no sound, so
+ * nothing about a recording is judged on it. An engine with its own recorder keeps its own.
+ * The page says which it has in `__standInRecorder`.
+ */
+export async function useStandInRecorder(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const win = window as unknown as { MediaRecorder?: unknown; __standInRecorder?: boolean }
+    if (typeof win.MediaRecorder !== 'undefined') return
+    type Handler = ((e: Event) => void) | null
+    class StandInRecorder extends EventTarget {
+      static isTypeSupported(): boolean { return true }
+      state: 'inactive' | 'recording' = 'inactive'
+      mimeType = 'audio/webm;codecs=opus'
+      ondataavailable: Handler = null
+      onstop: Handler = null
+      onerror: Handler = null
+      private timer: number | undefined
+      constructor(readonly stream: MediaStream, options?: { mimeType?: string }) {
+        super()
+        if (options?.mimeType) this.mimeType = options.mimeType
+      }
+      private emit(type: 'dataavailable' | 'stop', init: Record<string, unknown> = {}): void {
+        const e = Object.assign(new Event(type), init)
+        this[`on${type}`]?.(e)
+        this.dispatchEvent(e)
+      }
+      private part(): void { this.emit('dataavailable', { data: new Blob([new Uint8Array(256)], { type: this.mimeType }) }) }
+      start(timeslice?: number): void {
+        this.state = 'recording'
+        if (timeslice) this.timer = window.setInterval(() => this.part(), timeslice)
+      }
+      requestData(): void { if (this.state === 'recording') this.part() }
+      stop(): void {
+        if (this.state === 'inactive') return
+        window.clearInterval(this.timer)
+        this.state = 'inactive'
+        // As an engine does: the last part, then the stop event, after the call returns.
+        window.setTimeout(() => { this.part(); this.emit('stop') }, 0)
+      }
+    }
+    win.MediaRecorder = StandInRecorder
+    win.__standInRecorder = true
+  })
+}

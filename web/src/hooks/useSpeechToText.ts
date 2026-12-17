@@ -20,6 +20,7 @@ import { PcmCapture, type PcmSource } from '@/utils/pcm-stream';
 import { RecorderPcm, browserDecoder } from '@/utils/recorder-pcm';
 import { captureSeconds, describeShortSeconds, type CaptureSample } from '@/utils/capture-timeline';
 import { DICTATION_AUDIO_CONSTRAINTS } from '@/utils/mic-constraints';
+import { openCapture } from '@/utils/capture-open';
 import { initialMicHealth, micHealthTick, micHealthTrackEnded, byteFrameRms, classifyTake, TAKE_ERRORS, DEAD_STREAM_RMS, SAMPLE_INTERVAL_MS, type MicHealthState } from '@/utils/mic-health';
 import { log } from '@/utils/log';
 import { acquireMediaHold, type MediaHoldHandle } from '@/api/media-hold';
@@ -414,20 +415,27 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
       // Music off before the mic opens, so it is not under the first words.
       mediaHoldRef.current?.release();
       mediaHoldRef.current = acquireMediaHold('mic');
-      let stream: MediaStream;
+      // The starting look above is drawn first: the mic is asked for once that frame has left
+      // the page, and not at all when the press was taken back by then (capture-open.ts).
+      let askedAt = clickAt;
+      let stream: MediaStream | null;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: DICTATION_AUDIO_CONSTRAINTS });
+        stream = await openCapture({ audio: DICTATION_AUDIO_CONSTRAINTS }, () => {
+          askedAt = performance.now();
+          return !cancelOpenRef.current && isMountedRef.current;
+        });
       } finally {
         openingRef.current = false;
       }
-      if (cancelOpenRef.current || !isMountedRef.current) {
+      if (!stream || cancelOpenRef.current || !isMountedRef.current) {
         cancelOpenRef.current = false;
-        for (const track of stream.getTracks()) track.stop();
+        for (const track of stream?.getTracks() ?? []) track.stop();
         mediaHoldRef.current?.release();
         mediaHoldRef.current = null;
         setMicOpening(false);
         return;
       }
+      const askedMs = Math.round(askedAt - clickAt);
       const openedMs = Math.round(performance.now() - clickAt);
       streamRef.current = stream;
 
@@ -517,6 +525,8 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
               // the first sample are not in the recording.
               const settings = stream.getAudioTracks()[0]?.getSettings();
               log.info('stt', `mic delivered sound ${Math.round(performance.now() - clickAt)}ms after the click (opened in ${openedMs}ms)`, {
+                // When the mic was asked for, from the click: after the frame that drew the starting look.
+                askedMs,
                 device: stream.getAudioTracks()[0]?.label ?? null,
                 echoCancellation: settings?.echoCancellation ?? null,
                 sampleRate: settings?.sampleRate ?? null,
