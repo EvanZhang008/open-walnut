@@ -552,6 +552,9 @@ test('a full screen sheet lies beside the side bar, and a narrow window keeps it
   await expect(full).toBeVisible()
   await full.click()
   await expect(page.locator('.open-walnut-fullscreen')).toBeVisible()
+  // The sheet covers the side bar until its rail icon brings it out beside it (2026-12-17).
+  await agendaToggle(page).click()
+  await expect(agendaToggle(page)).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(gap, 'the full screen area starts at the side bar\'s right edge').toBe(0)
   const hit = await page.evaluate(() => {
     const side = document.querySelector('[data-testid="page-side-bar"]')!.getBoundingClientRect()

@@ -32,7 +32,10 @@ import { setUpdateNoticeDock, setUpdateNoticeDockHandlers } from '@/components/c
 import { useLendAppUpdateToasts } from './useAppUpdateActions';
 import { useRailPeek } from './useRailPeek';
 import { RailItemPill } from './RailItemPill';
-import { sideBarPageOf, toggleSideBarPane, usePageSideBar } from './page-side-bar';
+import { besideFits, sideBarPageOf, toggleSideBarPane, usePageSideBar } from './page-side-bar';
+import { FULLSCREEN_SHEETS } from './fullscreen-area';
+import { besidePanes, fullScreenShown, hideBeside, showBeside, useFullScreenSideBars } from './full-screen-side-bars';
+
 import { ContextMenu, useContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu';
 import { openAppWindow } from '@/popout/openPopout';
 import { buildSidebarAppMenu } from './sidebar-app-menu';
@@ -48,6 +51,16 @@ import '@/styles/pick-and-nav.css';
 import { PhoneNotificationBell } from './PhoneNotificationBell';
 import { ICON_CLOSE, ICON_SNOOZE } from '@/components/common/Icons';
 import { orgPlaceHref } from '@/components/org/org-place';
+
+/**
+ * The Agenda's pane promoted to its own full screen, or the Scratchpad's own full screen sheet,
+ * by the classes their files draw them with (FULLSCREEN_SHEETS, kept true by its own guard).
+ */
+function sideBarIsTheSheet(pane: 'agenda' | 'scratchpad'): boolean {
+  return pane === 'agenda'
+    ? !!document.querySelector(`.side-bar-pane-agenda${FULLSCREEN_SHEETS['hooks/useFullscreen.tsx']}`)
+    : !!document.querySelector(FULLSCREEN_SHEETS['components/notes/GlobalNotesPopup.tsx']);
+}
 
 // Twins of MainPage's keys: localStorage, so the toggles read the same state the
 // page restores after a relaunch (sessionStorage dies with the Mac app's web view).
@@ -215,10 +228,29 @@ export function Sidebar({
   const sideBar = usePageSideBar(sideBarPage);
   const agendaOpen = sideBarPage === null ? calendarPanelVisible : sideBar.view.agenda;
   const scratchpadOpen = sideBarPage === null ? scratchpadVisible : sideBar.view.scratchpad;
+  // A full screen sheet covers the side bars; a click on one's icon then brings it out beside the
+  // sheet (opening it if it was shut), and another puts it back (2026-12-17, the user: "default
+  // don't show anything, but if user click one more time for the side bar icon of that, show it").
+  // The icon reads pressed only while its side bar is on screen.
+  const fullScreen = useFullScreenSideBars();
+  const shownNow = (pane: 'agenda' | 'scratchpad', open: boolean) =>
+    open && (!fullScreen.inUse || fullScreen.beside.has(pane) || sideBarIsTheSheet(pane));
+  const agendaShown = shownNow('agenda', agendaOpen);
+  const scratchpadShown = shownNow('scratchpad', scratchpadOpen);
   // Where the tap happens is the URL, as for the Home toggles below: right after a rail link
   // to a slow page the drawn route can still be the old one.
   const sideBarToggle = (event: string, pane: 'agenda' | 'scratchpad') => () => {
     const here = sideBarPageOf(window.location.pathname);
+    const open = pane === 'agenda' ? agendaOpen : scratchpadOpen;
+    // The side bar that is itself the full screen sheet keeps its plain toggle.
+    if (fullScreenShown() && !sideBarIsTheSheet(pane)) {
+      if (open && besidePanes().has(pane)) { hideBeside(pane); return; }
+      showBeside(pane);
+      // A window too narrow to keep the sheet beside it covers it after all (pageAreaLeft): put
+      // it back once laid out, so its icon does not read as shown.
+      requestAnimationFrame(() => { if (!besideFits()) hideBeside(pane); });
+      if (open) return;
+    }
     if (here === null) window.dispatchEvent(new CustomEvent(event));
     else toggleSideBarPane(here, pane);
   };
@@ -271,7 +303,7 @@ export function Sidebar({
       <button
         className="sidebar-link wn-nav-item sidebar-panel-toggle"
         onClick={handleToggleCalendarPanel}
-        aria-pressed={agendaOpen}
+        aria-pressed={agendaShown}
         data-testid="sidebar-toggle-calendar"
       >
         <AgendaIcon />
@@ -282,7 +314,7 @@ export function Sidebar({
       <button
         className="sidebar-link wn-nav-item sidebar-panel-toggle"
         onClick={handleToggleScratchpad}
-        aria-pressed={scratchpadOpen}
+        aria-pressed={scratchpadShown}
         data-testid="sidebar-toggle-scratchpad"
       >
         <ScratchpadIcon />

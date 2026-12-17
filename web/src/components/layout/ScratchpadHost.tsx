@@ -20,6 +20,8 @@ import { isPhoneLayout, usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { homePanelOpen } from '@/pages/home-panel-live';
 import { setUnsavedWorkScratchpadOpener } from '@/utils/unsaved-work';
 import { setSideBarPane, sideBarPageOf } from './page-side-bar';
+import { showBeside } from './full-screen-side-bars';
+import { FULLSCREEN_SHEETS } from './fullscreen-area';
 import type { Task } from '@open-walnut/core';
 
 /** What the column holding the scratchpad hands it: its close and the tasks its /task search offers. */
@@ -99,6 +101,9 @@ export function ScratchpadHost() {
   useEffect(() => {
     setUnsavedWorkScratchpadOpener(() => {
       if (isPhoneLayout()) { setSheet(true); return; }
+      // Under a full screen sheet it comes out beside it, as its rail icon brings it out (unless
+      // the Scratchpad's own full screen sheet holds the editor already).
+      if (!document.querySelector(FULLSCREEN_SHEETS['components/notes/GlobalNotesPopup.tsx'])) showBeside('scratchpad');
       const page = sideBarPageOf(window.location.pathname);
       if (page !== null) setSideBarPane(page, 'scratchpad', true);
       else if (homePanelOpen('scratchpad') !== true) window.dispatchEvent(new CustomEvent('sidebar:toggle-scratchpad'));

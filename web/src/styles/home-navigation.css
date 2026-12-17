@@ -423,6 +423,17 @@
 .home-companion-scratchpad .global-notes-header { justify-content: flex-start; padding: 8px 10px; border-bottom: 1px solid var(--border); }
 /* Its label is the pane title (.global-notes-label.pane-title: GlobalNotesSection, page-head.css). */
 .home-companion-scratchpad .global-notes-body { padding: 8px 14px; }
+/* A full screen sheet covers the task panel and the side bars; a side bar the user brought out
+   beside it with its rail icon (full-screen-side-bars.ts) shows alone at the page's left edge, over
+   Home's task panel, and the sheet's area starts at its right edge (pageAreaLeft). The others wait
+   out of view meanwhile. */
+.home-companion[data-beside], .page-side-bar[data-beside] { box-shadow: none; }
+.home-companion[data-beside] { position: absolute; top: 0; left: 0; bottom: 0; z-index: 46; max-width: 100%; }
+:is(.home-companion, .page-side-bar)[data-beside] > .side-bar-pane:not([data-beside]):not(.open-walnut-fullscreen) { display: none; }
+/* That z-index makes Home's column a layer of its own: the Agenda full screen inside it, beside a
+   Scratchpad brought out, would stay under the window's backdrop (9000), and every click on it would
+   only leave full screen. */
+.home-companion[data-beside]:has(> .side-bar-pane.open-walnut-fullscreen) { z-index: calc(var(--z-sheet) + 1); }
 /* A narrow window overlays the column from the task panel's right edge (the panel's width
    rides in as --home-companion-left, a % of .main-page like the panel's own width). */
 @media (max-width: 1100px) {
@@ -432,8 +443,9 @@
   /* Its z-index makes it a layer of its own: a side bar full screen inside it would stay under the
      window's backdrop (9000) and every click on it would only leave full screen. */
   .home-companion:has(> .side-bar-pane.open-walnut-fullscreen) { z-index: calc(var(--z-sheet) + 1); }
-  /* The other side bar in that layer would show, undimmed, in the sheet's gutters: it waits out of view. */
-  .home-companion:has(> .side-bar-pane.open-walnut-fullscreen) > .side-bar-pane:not(.open-walnut-fullscreen) { display: none; }
+  /* The other side bar in that layer would show, undimmed, in the sheet's gutters: it waits out of
+     view, unless the user brought it out beside the sheet. */
+  .home-companion:has(> .side-bar-pane.open-walnut-fullscreen) > .side-bar-pane:not(.open-walnut-fullscreen):not([data-beside]) { display: none; }
 }
 /* A phone stacks the task panel above the rest, so the overlay starts at the left edge. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {

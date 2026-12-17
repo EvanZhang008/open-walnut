@@ -155,7 +155,7 @@ export function useFullscreen(options: UseFullscreenOptions = {}) {
   // The sheet's rules read --fullscreen-left, written only while a sheet asks for it, on the sheet
   // and its backdrop once they are drawn; the backdrop comes back with the page (away), so that
   // writes it again.
-  useFullscreenArea(shownFullscreen && options.drawn !== false, away);
+  useFullscreenArea(shownFullscreen && options.drawn !== false, away, !away);
   const leave = useCallback(() => { if (tab) releaseFullscreen(id, place); else setOwnFlag(false); }, [tab, id, place]);
 
   // Timed: "I click outside to get out and it takes like 3 seconds" was reported

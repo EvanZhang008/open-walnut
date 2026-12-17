@@ -16,6 +16,7 @@
  */
 import { useCallback } from 'react';
 import { insideAwayHome } from '@/utils/home-away';
+import { besidePanes } from './full-screen-side-bars';
 import { shownText, storedView, usePageViewOf, viewKey, writeView } from '@/utils/view-memory';
 
 export interface PageSideBarView {
@@ -48,37 +49,49 @@ export const SIDE_BAR_LAYOUT_EVENT = 'page-side-bar:layout';
 
 /**
  * Every column that draws the Agenda and the Scratchpad (each `CompanionColumn`, by its testId): the
- * side bar beside a page and Home's own column. A full screen sheet lies beside whichever shows, so
- * it stays usable like the rail (2026-12-14, the user, of a full screen chat over Home's Scratchpad:
- * "scratch pad should be there even if it is full screen"). tests/web/page-side-bar.test.ts fails on
- * a CompanionColumn whose testId is missing here.
+ * side bar beside a page and Home's own column. tests/web/page-side-bar.test.ts fails on a
+ * CompanionColumn whose testId is missing here.
  */
 export const SIDE_BAR_COLUMNS = ['page-side-bar', 'home-companion'] as const;
 /** The least room a full screen sheet keeps beside the side bars (its gutters included). */
 export const FULLSCREEN_AREA_MIN = 400;
 const SIDE_BAR_COLUMN_SELECTOR = SIDE_BAR_COLUMNS.map((id) => `[data-testid="${id}"]`).join(', ');
 
+/** The right edge of the side bar panes brought out beside a full screen sheet, or null for none. */
+function besideEdge(): number | null {
+  if (besidePanes().size === 0) return null;
+  let edge: number | null = null;
+  for (const bar of document.querySelectorAll(SIDE_BAR_COLUMN_SELECTOR)) {
+    if (bar.getClientRects().length === 0 || insideAwayHome(bar)) continue;
+    // CompanionColumn marks each pane it lays out beside the sheet (never the Agenda's pane that
+    // is the sheet itself), so a new kind of pane needs no list here.
+    for (const pane of bar.querySelectorAll(':scope > .side-bar-pane[data-beside]')) {
+      if (pane.getClientRects().length === 0) continue;
+      edge = Math.max(edge ?? 0, pane.getBoundingClientRect().right);
+    }
+  }
+  return edge;
+}
+
 /**
  * Where a full screen sheet's area starts (--fullscreen-left): the shell's page column (`main`,
- * 0 on a phone, whatever its safe-area padding), or the right edge of the last side bar pane on
- * screen (SIDE_BAR_COLUMNS), beside the page. The Agenda's pane in full screen is the sheet itself
- * and does not count; the Scratchpad's pane stays beside its sheet, as every pane does. Home's
- * column while Home is away is not on screen.
+ * 0 on a phone, whatever its safe-area padding), so by default a sheet covers the task panel and
+ * the side bars; or the right edge of the side bar panes the user brought out beside it with
+ * their rail icons (full-screen-side-bars.ts, 2026-12-17). With less than FULLSCREEN_AREA_MIN
+ * left beside them (a narrow window) the sheet covers them after all, rather than shrink to a
+ * sliver; the rail then puts back the one it just brought out (besideFits).
  */
 export function pageAreaLeft(main: Element): number {
   const pageLeft = main.getBoundingClientRect().left;
-  let left = pageLeft;
-  for (const bar of document.querySelectorAll(SIDE_BAR_COLUMN_SELECTOR)) {
-    if (bar.getClientRects().length === 0 || insideAwayHome(bar)) continue;
-    for (const pane of bar.querySelectorAll(':scope > .side-bar-pane')) {
-      if (pane.getClientRects().length === 0 || pane.classList.contains('open-walnut-fullscreen')) continue;
-      left = Math.max(left, pane.getBoundingClientRect().right);
-    }
-  }
-  // A narrow window (Home's column lies over the page under 1100px) can leave no room beside the
-  // side bars: the sheet then covers them as before, rather than shrink to a sliver.
-  if (window.innerWidth - left < FULLSCREEN_AREA_MIN) left = pageLeft;
+  const edge = besideEdge();
+  const left = edge !== null && window.innerWidth - edge >= FULLSCREEN_AREA_MIN ? Math.max(pageLeft, edge) : pageLeft;
   return Math.max(0, Math.round(left));
+}
+
+/** The side bars brought out beside a full screen sheet leave it room (none brought out fits). */
+export function besideFits(): boolean {
+  const edge = besideEdge();
+  return edge === null || window.innerWidth - edge >= FULLSCREEN_AREA_MIN;
 }
 
 /**

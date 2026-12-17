@@ -39,10 +39,18 @@ export interface FullscreenArea {
   bind(read: () => number, settle?: () => void): () => void;
   /** The page area moved (sidebar, side bar, window). Free unless a sheet is on screen. */
   moved(): void;
-  /** A sheet is on screen: write the edge now and keep it current. Returns the release. */
-  retain(): () => void;
-  /** A sheet that reads the edge is on screen. */
+  /**
+   * A sheet is drawn: write the edge now and keep it current. Returns the release. `onScreen`
+   * false is a sheet kept drawn but hidden while its page is away (useFullscreen's
+   * keepAcrossRoutes): it still reads the edge, but nothing on screen is full screen.
+   */
+  retain(onScreen?: boolean): () => void;
+  /** A sheet that reads the edge is drawn. */
   inUse(): boolean;
+  /** A sheet is full screen on screen now (not only drawn behind an away page). */
+  onScreen(): boolean;
+  /** Called each time onScreen() changes (the first sheet came, the last one left). Returns the unsubscribe. */
+  subscribe(listener: () => void): () => void;
 }
 
 /**
@@ -53,7 +61,10 @@ export function createFullscreenArea(write: (value: string) => void): Fullscreen
   let read: (() => number) | null = null;
   let settle: (() => void) | undefined;
   let readers = 0;
+  let shown = 0;
   let written: string | null = null;
+  const listeners = new Set<() => void>();
+  const changed = (): void => { for (const listener of [...listeners]) listener(); };
   const publish = (always: boolean): void => {
     if (!read) return;
     settle?.();
@@ -70,17 +81,24 @@ export function createFullscreenArea(write: (value: string) => void): Fullscreen
       return () => { if (read === next) { read = null; settle = undefined; } };
     },
     moved() { if (readers > 0) publish(false); },
-    retain() {
+    retain(onScreen = true) {
       readers += 1;
       publish(true);
+      if (onScreen && ++shown === 1) changed();
       let released = false;
       return () => {
         if (released) return;
         released = true;
         readers -= 1;
+        if (onScreen && --shown === 0) changed();
       };
     },
     inUse: () => readers > 0,
+    onScreen: () => shown > 0,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
   };
 }
 
@@ -119,8 +137,9 @@ export const FULLSCREEN_SHEET_SELECTOR = Object.values(FULLSCREEN_SHEETS).join('
 /**
  * Call from every component whose full screen rule reads `--fullscreen-left`. `boxes` changes
  * when the reading boxes it draws change while it stays active (a backdrop that comes back with
- * its page), so the new ones are written too.
+ * its page), so the new ones are written too. `onScreen` false: drawn but hidden behind an away
+ * page, so the side bars beside it (full-screen-side-bars.ts) are not covered.
  */
-export function useFullscreenArea(active: boolean, boxes?: unknown): void {
-  useLayoutEffect(() => (active ? fullscreenArea.retain() : undefined), [active, boxes]);
+export function useFullscreenArea(active: boolean, boxes?: unknown, onScreen = true): void {
+  useLayoutEffect(() => (active ? fullscreenArea.retain(onScreen) : undefined), [active, boxes, onScreen]);
 }

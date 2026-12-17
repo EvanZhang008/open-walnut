@@ -4,6 +4,7 @@ import { CalendarSidePanel } from '@/components/calendar/CalendarSidePanel';
 import { useDragGesture } from '@/hooks/useDragGesture';
 import { useFullscreen, yieldFullscreen } from '@/hooks/useFullscreen';
 import { useScratchpadSlot } from './ScratchpadHost';
+import { useFullScreenSideBars } from './full-screen-side-bars';
 import { SIDE_BAR_LAYOUT_EVENT, SIDE_BAR_WIDTH_MIN, paneWidth, sideBarWidth, usePageSideBar, type SideBarPane } from './page-side-bar';
 import type { Task } from '@open-walnut/core';
 
@@ -77,9 +78,15 @@ export function CompanionColumn({ calendarOpen, scratchpadOpen, onCloseCalendar,
   const toggleAgendaFull = agendaFull ? exitAgendaFull : () => { yieldFullscreen('agenda-fullscreen'); enterAgendaFull(); };
   const agendaWidth = paneWidth(view, 'agenda', windowWidth, paired);
   const scratchpadWidth = paneWidth(view, 'scratchpad', windowWidth, paired);
-  // The full screen area starts beside the side bars (AppShell): tell it when they moved. A drag
-  // in progress tells it too (PaneShell).
-  useLayoutEffect(() => { window.dispatchEvent(new Event(SIDE_BAR_LAYOUT_EVENT)); }, [calendarOpen, scratchpadOpen, agendaWidth, scratchpadWidth, agendaFull]);
+  // A full screen sheet covers the side bars unless the user brought one out beside it with its
+  // rail icon (full-screen-side-bars.ts): only those show then, at the page's left edge.
+  const { beside } = useFullScreenSideBars();
+  const agendaBeside = calendarOpen && !agendaFull && beside.has('agenda');
+  const scratchpadBeside = scratchpadOpen && beside.has('scratchpad');
+  const besideAny = agendaBeside || scratchpadBeside;
+  // The full screen area starts beside the panes shown there (AppShell): tell it when they moved. A
+  // drag in progress tells it too (PaneShell).
+  useLayoutEffect(() => { window.dispatchEvent(new Event(SIDE_BAR_LAYOUT_EVENT)); }, [calendarOpen, scratchpadOpen, agendaWidth, scratchpadWidth, agendaFull, agendaBeside, scratchpadBeside]);
   // Opening a pane takes the focus there: the agenda's close button, the scratchpad's editor
   // (opening it is a request to write in it; a reload that restores it open is not). A pane that
   // shows because the side bar moved to another page that keeps it open is no open: that page's
@@ -110,12 +117,13 @@ export function CompanionColumn({ calendarOpen, scratchpadOpen, onCloseCalendar,
       className={`${className}${calendarOpen ? ` ${className}-calendar` : ''}${scratchpadOpen ? ` ${className}-has-scratchpad` : ''}`}
       data-testid={testId}
       data-active={active}
+      data-beside={besideAny ? '' : undefined}
       style={{ ...(open ? {} : { display: 'none' }), ...style }}
       inert={!open}
     >
       {agendaSheet.FullscreenBackdrop}
       {visitedCalendar.current && (
-        <PaneShell pane="agenda" open={calendarOpen} width={agendaWidth} paired={paired} onWidth={setWidth} testId={`${testId}-calendar`} sheetClass={agendaSheet.fullscreenClass}>
+        <PaneShell pane="agenda" open={calendarOpen} beside={agendaBeside} width={agendaWidth} paired={paired} onWidth={setWidth} testId={`${testId}-calendar`} sheetClass={agendaSheet.fullscreenClass}>
           <div
             className="home-companion-body home-companion-body-calendar"
             data-testid={`${testId}-calendar`}
@@ -133,7 +141,7 @@ export function CompanionColumn({ calendarOpen, scratchpadOpen, onCloseCalendar,
         </PaneShell>
       )}
       {visitedScratchpad.current && (
-        <PaneShell pane="scratchpad" open={scratchpadOpen} width={scratchpadWidth} paired={paired} onWidth={setWidth} testId={`${testId}-scratchpad`}>
+        <PaneShell pane="scratchpad" open={scratchpadOpen} beside={scratchpadBeside} width={scratchpadWidth} paired={paired} onWidth={setWidth} testId={`${testId}-scratchpad`}>
           <ScratchpadPane open={scratchpadOpen} onClose={onCloseScratchpad} tasks={tasks} focusedTaskId={focusedTaskId} testId={`${testId}-scratchpad`} />
         </PaneShell>
       )}
@@ -180,8 +188,10 @@ const PANE_LABEL: Record<SideBarPane, string> = { agenda: 'Resize agenda', scrat
  * widens only this side bar (the width shows on the element while it runs) and is kept once, when
  * it ends; the arrow keys widen and narrow it 16px a press.
  */
-function PaneShell({ pane, open, width, paired, onWidth, testId, sheetClass = '', children }: {
+function PaneShell({ pane, open, beside, width, paired, onWidth, testId, sheetClass = '', children }: {
   pane: SideBarPane;
+  /** Shown beside a full screen sheet (full-screen-side-bars.ts). */
+  beside: boolean;
   /** useFullscreen's class while the pane is full screen (leading space included), else empty. */
   sheetClass?: string;
   open: boolean;
@@ -214,6 +224,7 @@ function PaneShell({ pane, open, width, paired, onWidth, testId, sheetClass = ''
   return (
     <div
       className={`side-bar-pane side-bar-pane-${pane}${sheetClass}`}
+      data-beside={beside ? '' : undefined}
       data-testid={`${testId}-bar`}
       style={{ '--side-bar-pane-width': `${shown}px`, ...(open ? {} : { display: 'none' }) } as CSSProperties}
     >

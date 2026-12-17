@@ -448,11 +448,14 @@ show inline after the open ones, other completed hits that show the query fold i
   `open-walnut-home-*-visible` flags); every other page gets `PageSideBar` on its left edge inside
   `.main-content-row` (AppShell), the same `CompanionColumn`. What is open and the width are kept per
   page in view memory (`page-side-bar.ts`, `side-bar.view` per `sideBarPageOf`), it is a column at
-  every width (a narrow window shrinks it first, the page keeps half the row; never laid over the page), and `--fullscreen-left` (written while a sheet is full screen) is the right edge of the last
-  side bar pane on screen, Home's column included (`pageAreaLeft`, `SIDE_BAR_COLUMNS`; 2026-12-14, the user: "scratch pad
-  should be there even if it is full screen"), so a full screen sheet lies beside it and it stays usable like the rail.
-  On Home the column sits right of the task panel, so the panel stays beside the sheet too; with less than
-  `FULLSCREEN_AREA_MIN` left beside them (a narrow window) the sheet covers them instead. The
+  every width (a narrow window shrinks it first, the page keeps half the row; never laid over the page), and `--fullscreen-left` (written while a sheet is full screen) is the page's left edge by default: a full screen sheet covers the task panel and the side bars
+  (2026-12-17, the user: "default don't show anything, but if user click one more time for the side bar icon of that, show
+  it"). A click on a side bar's rail icon while a sheet shows brings that side bar out beside it, at the page's left edge
+  (over Home's task panel), and another click puts it back (`full-screen-side-bars.ts`); the edge is then the right edge
+  of the panes brought out (`[data-beside]`) in any column of `SIDE_BAR_COLUMNS` (`pageAreaLeft`). Once no sheet is
+  full screen on screen (closed, or kept behind an away Home: `retain(onScreen)`), the next one starts covered again.
+  With less than `FULLSCREEN_AREA_MIN` left beside them (a narrow window) the sheet covers them instead, and the icon
+  puts back the one it could not fit (`besideFits`). The
   window has ONE scratchpad editor (`ScratchpadHost`, one `useGlobalNotes`), moved as a DOM box into the
   slot of the column that shows it: two editors meant two savers, and a line typed on Home whose save
   was in flight was lost to the other's 409 reload. No phone: neither pane mounts there.
