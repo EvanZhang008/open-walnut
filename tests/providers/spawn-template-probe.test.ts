@@ -7,7 +7,9 @@
  *   - not held, or the probe fails: the template goes, naming its hash for the next probe;
  *   - an older daemon (no push-probe-v1) is never asked, and still gets the template;
  *   - a launch-mode read that failed or ran slow (degraded) builds from the last real read, so
- *     the hash does not flip with the link's speed (each flip sent the template again).
+ *     the hash does not flip with the link's speed (each flip sent the template again);
+ *   - a daemon from before hook files gets neither a probe nor a template (src/providers/spawn-template.ts,
+ *     src/providers/hook-files.ts: a session's hooks no longer fit its one settings string).
  */
 import { describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -19,7 +21,7 @@ vi.mock('../../src/providers/claude-launch-mode.js', () => ({ resolveClaudeLaunc
 
 const { pushHostSpawnTemplate, pushRoutineSpawnTemplate, _resetLaunchChoicesForTesting } = await import('../../src/providers/spawn-template.js')
 
-const BASE_CAPS = ['replica-start-v1', 'clock-host-start-v1', 'implicit-mode-v1']
+const BASE_CAPS = ['replica-start-v1', 'clock-host-start-v1', 'implicit-mode-v1', 'hook-files-v1']
 
 function daemon(caps: string[], answer: (params: Record<string, unknown>) => Record<string, unknown> | Error) {
   const sent: Array<Record<string, unknown>> = []
@@ -69,6 +71,13 @@ describe('the spawn templates are asked about before they are sent', () => {
     expect(older.sent).toHaveLength(1)
     expect(older.sent[0].probe).toBeUndefined()
     expect(older.sent[0].template).toBeTruthy()
+  })
+
+  it('a daemon from before hook files is sent nothing, probe or template, for an ask or a routine', async () => {
+    const old = daemon(['replica-start-v1', 'clock-host-start-v1', 'implicit-mode-v1', 'push-probe-v1'], () => ({ ok: true, held: false }))
+    expect(await pushHostSpawnTemplate(old.host, { ...o, cwd: '/fixture/marina-replica' })).toBe(false)
+    expect(await pushRoutineSpawnTemplate(old.host, o)).toBeNull()
+    expect(old.sent).toEqual([])
   })
 
   it('a degraded launch-mode read builds from the last real read: no flip, nothing sent; another change still goes', async () => {
