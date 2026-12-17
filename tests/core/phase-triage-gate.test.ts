@@ -19,6 +19,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { settleBackgroundWork } from '../helpers/background-work.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants())
 
@@ -64,6 +65,8 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  // A reopen's follow-ups read the sessions store; they end before it goes.
+  await settleBackgroundWork()
   vi.restoreAllMocks()
   closeDb()
   _resetSessionTrackerForTesting()

@@ -19,7 +19,7 @@ export function noteStoreOpenFailure(store: string, file: string, err: unknown):
   book.seq += 1
   // Drop the Error line and this function's own frame.
   const stack = (new Error().stack ?? '').split('\n').slice(2, 14).map((l) => l.trim()).join('\n')
-  book.recent.push({ seq: book.seq, store, file, error: String(err), at: Date.now(), stack })
+  book.recent.push({ seq: book.seq, store, file, error: String(err), at: performance.now(), stack })
   if (book.recent.length > KEEP) book.recent.shift()
 }
 
@@ -43,6 +43,6 @@ export function noteStoreWorkStart(store: string): void {
   if (typeof origin !== 'string') return
   const list = ((g[STARTS] as StoreWorkStart[] | undefined) ?? (g[STARTS] = [])) as StoreWorkStart[]
   const stack = (new Error().stack ?? '').split('\n').slice(2, 12).map((l) => l.trim()).join('\n')
-  list.push({ store, origin, at: Date.now(), stack })
+  list.push({ store, origin, at: performance.now(), stack })
   if (list.length > KEEP_STARTS) list.splice(0, list.length - KEEP_STARTS)
 }

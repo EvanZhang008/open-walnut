@@ -92,6 +92,7 @@ import {
   type ProjectWriteResolution,
 } from './project-tombstones.js';
 import { inFlightSettled, trackInFlight } from '../utils/in-flight.js';
+import { keepStoreWork } from '../lib/kept-work.js';
 
 // CJK detection regex — used only for log enrichment so that "plugin not loaded"
 // warnings flag the cases that an external sync plugin's validateContent would
@@ -3154,7 +3155,8 @@ function emitPhaseChanged(task: Task, oldPhase: TaskPhase, source: string, actor
   if (task.phase === oldPhase) return;
   // Reopened: a host that waits to stop the task's session at its turn's end is told to keep it.
   if (oldPhase === 'COMPLETE') {
-    trackFollowUp(import('./sessions/host-judged-complete.js').then((m) => m.cancelHostCompletionStops(task)).catch(() => {}));
+    // Kept from its start (its module load included): it reads the sessions store, and nobody awaits it.
+    trackFollowUp(keepStoreWork(import('./sessions/host-judged-complete.js').then((m) => m.cancelHostCompletionStops(task))).catch(() => {}));
   }
   bus.emit(EventNames.TASK_PHASE_CHANGED, {
     task,
