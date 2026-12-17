@@ -38,6 +38,7 @@ import {
   noticeToldGeneration,
 } from './instruction-notice-flight.js';
 import { log } from '../../logging/index.js';
+import { migrationNotesDue, migrationNotesText } from './migration-notes.js';
 import { restatementKey, splitAtLines } from './instruction-hook-parts.js';
 import { goneKnownHere, goneKnownKey } from './block-sources.js';
 import { FACT_INLINE_CAP } from '../session-channel/fact-log.js';
@@ -98,7 +99,9 @@ function planFor(record: NoticeRecord, task: InstructionTask, ignoreTold: boolea
   const switched = due.blocks.some((c) => c.whole && c.block.id.split('#')[0] === 'task-threads');
   // The user's own words wait a short gap only (instruction-held.ts USER_WORDS_GAP_MS).
   const gapMs = noticeGapFor(changedIds(due));
-  return { found: { due, views, texts }, lastAt, skipsGap: restores || switched, gapMs };
+  // What a change of the Threads rules means for its existing threads, once per prompt and boundary (migration-notes.ts).
+  const notes = migrationNotesDue(prompt, due, () => (ignoreTold ? undefined : heldNoted(record)?.notes));
+  return { found: { due, views, texts, ...(notes.length ? { notes } : {}) }, lastAt, skipsGap: restores || switched, gapMs };
 }
 
 /** The plan's notice if the gap since the last one is over at `now` (or `ignoreTold`: the caller restates it whatever was said before). */
@@ -159,8 +162,9 @@ function noticeIntro(part?: { i: number; n: number }): string {
 
 const wrapNotice = (body: string) => kit.buildWalnutMessage({ kind: 'notification', attrs: NOTICE_ATTRS, body });
 
-function render(due: Due): string {
-  return wrapNotice(noticeIntro() + renderDue(due));
+/** The notice: its opening, the migration notes due (none: the notice as before them), then the rules that changed. */
+function render(found: Found): string {
+  return wrapNotice(noticeIntro() + migrationNotesText(found.notes) + renderDue(found.due));
 }
 
 /**
@@ -171,7 +175,7 @@ function render(due: Due): string {
 export function instructionRestatementParts(record: NoticeRecord, task: InstructionTask, room: number): { parts: string[]; key: string } | null {
   const found = dueFor(record, task, true);
   if (!found) return null;
-  const body = renderDue(found.due);
+  const body = migrationNotesText(found.notes) + renderDue(found.due);
   // The wrapper escapes text inside (a `<walnut-message` grows by a few characters), so a part is
   // measured after wrapping and the split made tighter until every one fits.
   let space = room - wrapNotice(noticeIntro({ i: 99, n: 99 })).length;
@@ -198,7 +202,7 @@ const changedIds = (due: Due) => [...due.blocks.map((c) => c.block.id), ...due.g
  * Worked out in two steps: everything that reads the record and the instructions (NotedParts), and the
  * record itself at a time (`at`: when it was told).
  */
-interface NotedParts { lines: string[]; texts: string[]; promptHash: string; compactUuid?: string; views: Found['views']; due: Due }
+interface NotedParts { lines: string[]; texts: string[]; notes: string[]; promptHash: string; compactUuid?: string; views: Found['views']; due: Due }
 
 function notedPartsOf(record: NoticeRecord, found: Found, byHook: boolean): NotedParts {
   const base = !byHook ? heldNoted(record)?.lines ?? [] : [];
@@ -207,14 +211,15 @@ function notedPartsOf(record: NoticeRecord, found: Found, byHook: boolean): Note
   // again should it come back (a deploy rolled back), and it never reads as a line the record cannot name.
   const gone = new Set(dropped.map(hash));
   const lines = [...new Set([...base, ...found.due.plain.map((c) => hash(c.line))])].filter((h) => !gone.has(h));
-  return { lines, texts, promptHash: hash(record.appliedAppendSystemPrompt ?? ''), ...(record.lastCompactUuid ? { compactUuid: record.lastCompactUuid } : {}), views: found.views, due: found.due };
+  const notes = [...new Set([...(!byHook ? heldNoted(record)?.notes ?? [] : []), ...(found.notes ?? [])])];
+  return { lines, texts, notes, promptHash: hash(record.appliedAppendSystemPrompt ?? ''), ...(record.lastCompactUuid ? { compactUuid: record.lastCompactUuid } : {}), views: found.views, due: found.due };
 }
 
 function notedFrom(parts: NotedParts, at: string, extra?: Partial<Noted>): Noted {
   const blocks = viewsAfter(parts.views, parts.due, at);
   return { version: hash(JSON.stringify([parts.lines, blocks])), promptHash: parts.promptHash,
     ...(parts.compactUuid ? { compactUuid: parts.compactUuid } : {}), lines: parts.lines, blocks,
-    ...(parts.texts.length ? { texts: parts.texts } : {}), toldAt: at, ...extra };
+    ...(parts.texts.length ? { texts: parts.texts } : {}), ...(parts.notes.length ? { notes: parts.notes } : {}), toldAt: at, ...extra };
 }
 
 const notedOf = (record: NoticeRecord, found: Found, extra?: Partial<Noted>, at = new Date().toISOString()): Noted =>
@@ -223,7 +228,7 @@ const notedOf = (record: NoticeRecord, found: Found, extra?: Partial<Noted>, at 
 /** The notice a session should get, or null. `ignoreTold`: the caller restates it whatever was said before. */
 export function instructionNoticeFor(record: NoticeRecord, task: InstructionTask, opts?: { ignoreTold?: boolean }): string | null {
   const found = dueFor(record, task, opts?.ignoreTold);
-  return found ? render(found.due) : null;
+  return found ? render(found) : null;
 }
 
 /**
@@ -370,7 +375,8 @@ export function toldOnto(record: NoticeRecord, told: Told): Noted | null {
     for (const id of changed) if (noted.blocks?.[id]) blocks[id] = noted.blocks[id];
     const gone = new Set(told.replaced ?? []);
     const texts = capTexts([...new Set([...(noted.texts ?? []), ...(cur.texts ?? [])])].filter((t) => !gone.has(t)));
-    return { ...cur, version: hash(JSON.stringify([lines, blocks])), lines, blocks, ...(texts.length ? { texts } : {}),
+    const notes = [...new Set([...(cur.notes ?? []), ...(noted.notes ?? [])])];
+    return { ...cur, version: hash(JSON.stringify([lines, blocks])), lines, blocks, ...(texts.length ? { texts } : {}), ...(notes.length ? { notes } : {}),
       ...(noted.toldAt ? { toldAt: noted.toldAt } : {}) };
   }
   return sameBase(noted, record) ? noted : null;
@@ -417,7 +423,7 @@ async function lookup(sessionId: string, now = Date.now(), ownLine = false): Pro
   if (!task) return null;
   await readInputs();
   const found = dueFor(record, task, false, now);
-  return found ? { record, text: render(found.due), told: { noted: notedOf(record, found), changed: changedIds(found.due), replaced: replacedOf(found) } } : null;
+  return found ? { record, text: render(found), told: { noted: notedOf(record, found), changed: changedIds(found.due), replaced: replacedOf(found) } } : null;
 }
 
 /** The notice the next frozen line into this session should carry, or null. Never throws. */
@@ -477,7 +483,7 @@ export async function noticeStillDue(sessionId: string, notice: string, prompt: 
     if (!task) return true;
     await readInputs();
     const found = dueFor({ ...record, appliedAppendSystemPrompt: prompt }, task);
-    return !!found && render(found.due) === notice;
+    return !!found && render(found) === notice;
   } catch {
     return true;
   }
@@ -587,7 +593,7 @@ export function instructionNoticeForHost(
   const found = pastGap(entry.plan, now);
   if (!found) return null;
   if (!entry.notice) {
-    const policy = render(found.due);
+    const policy = render(found);
     const due = hash(JSON.stringify([hash(record.appliedAppendSystemPrompt ?? ''), record.lastCompactUuid ?? '', policy]));
     // Only what the told record needs, never the session row (its spawn prompt) or the whole diff.
     const parts = notedPartsOf(record, found, false);

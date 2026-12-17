@@ -85,7 +85,8 @@ export function heldNoted(record: NoticeRecord): Noted | undefined {
   // A told-gone mark stands against a newer copy's view that did not answer it (instruction-diff.ts mergeBlockViews).
   const blocks = [...rest.reverse(), top].reduce<NonNullable<Noted['blocks']>>((acc, n) => mergeBlockViews(acc, n.blocks ?? {}), {});
   // The wordings held in full stay the newer one's: an older copy may still hold one it replaced.
-  return { ...top, lines, blocks };
+  const notes = [...new Set([...(top.notes ?? []), ...rest.flatMap((n) => n.notes ?? [])])];
+  return { ...top, lines, blocks, ...(notes.length ? { notes } : {}) };
 }
 
 /** What the session holds beyond its prompt: told plain lines and block versions (none when `ignoreTold`). */
@@ -120,7 +121,8 @@ function heldBeyondPrompt(record: NoticeRecord, current: Parsed, prompt: Parsed,
   return { told, views, texts };
 }
 
-export type Found = { due: Due; views: Record<string, BlockView>; texts: string[] };
+/** `notes`: the migration notes due with it (migration-notes.ts ids), told ahead of its rules. */
+export type Found = { due: Due; views: Record<string, BlockView>; texts: string[]; notes?: readonly string[] };
 
 type HeldAndDue = { views: Record<string, BlockView>; texts: string[]; found: Due | null };
 /**
