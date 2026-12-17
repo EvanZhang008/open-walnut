@@ -2222,7 +2222,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // down. Any other close stands: nothing is left to close, so the call is read as if it named no close
   // at all, and what else it carries meets every rule of a write on a closed thread (he closed it, Walnut
   // settled it over a day ago, it moved or was merged away). Nothing else in it: nothing is written.
-  if (!!patch.close && patch.close_why !== undefined && by !== 'human' && cur.closed && (opts.nodeCloses ?? nodeClosesNow())) {
+  // The finished close is asked for: close with close_why by a node, while its switch is on. Off, close_why means nothing.
+  const finishedAsked = !!patch.close && patch.close_why !== undefined && by !== 'human' && (opts.nodeCloses ?? nodeClosesNow());
+  if (finishedAsked && cur.closed) {
     const why = closeWhyOf(patch.close_why);
     if (typeof why !== 'string') throw new ThreadError(why.code, why.status, why.message);
     if (!closeStillOpens(cur, Date.parse(at))) {
@@ -2234,7 +2236,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // A node's close that closes nothing (the thread is closed that way already) frees no write from the
   // rules of a thread he closed or Walnut settled over a day ago (review of 2026-12-17: the same words
   // with no close were refused, with it they were written on his closed card).
-  const closesNothing = by !== 'human' && !!patch.close && cur.closed?.how === patch.close && patch.close_why === undefined;
+  const closesNothing = by !== 'human' && !!patch.close && cur.closed?.how === patch.close && !finishedAsked;
   // A thread Walnut closed by itself (thread-closed-by.ts): a card line comes reopened by its own rule
   // (status-thread-line.ts lineOutcome); a thread_update meets the same rule there (settledUpdate): news
   // within the day opens it, a state alone or a short progress update is its latest line only, the
@@ -2243,7 +2245,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // A session's own write (by task, or `author`: its door's, threads-store.ts ThreadDoor, which a session Walnut
   // cannot place writes as 'agent' too): Walnut's own writes ('agent', no door) on its closed threads stay as they were.
   if (by !== 'human' && (by !== 'agent' || opts.author) && !opts.line) {
-    const settled = settledUpdate(cur, closesNothing ? { ...patch, close: undefined } : patch, Date.parse(at));
+    const { close: _same, ...noClose } = patch;
+    const settled = settledUpdate(cur, closesNothing ? noClose : patch, Date.parse(at));
     if (settled && 'refused' in settled) throw new ThreadError('thread_closed', 409, `Thread ${id} ${settled.refused}`);
     // Within the day such a write is as it was: its words on the card, the close kept.
     if (settled && !closesNothing) {
@@ -2271,7 +2274,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // is refused (2026-12-11: the line was refused while the op changed his closed card's words, and
   // `reopen` went past the check). A node's news about it is a new thread.
   const writesCard = patch.state !== undefined || isStr(patch.reply) || isStr(patch.latest) || patch.ask !== undefined || patch.options !== undefined;
-  if (by !== 'human' && (patch.reopen || ((!patch.close || closesNothing) && writesCard)) && closedByHim(cur)) {
+  // Whatever close the call names: one of another kind would put the node's close in the place of his, with its words on his card.
+  if (by !== 'human' && (patch.reopen || writesCard) && closedByHim(cur)) {
     throw new ThreadError('thread_closed', 409, `Thread ${id} is closed: the user closed it himself, so it stays closed and nothing more is written on it. Something new about it is a new thread (thread_create); his own Follow up on it opens it again.`);
   }
   // A thread merged into another lives on there: its words would be on no card (thread-closed-by.ts `gone`).
@@ -2481,7 +2485,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // none of the reaction checks below, only its own refusals (his decision, his question, another node).
   // `nodeCloses`: the switch as the store read it for this write (threads-store.ts patchThread, which skipped the seen check on it).
   // On a thread closed already this is the close it replaces (the top of this function): any other was read as no close.
-  const finished = !!patch.close && patch.close_why !== undefined && by !== 'human' && (opts.nodeCloses ?? nodeClosesNow());
+  const finished = !!patch.close && finishedAsked;
   if (finished) {
     const why = closeWhyOf(patch.close_why);
     if (typeof why !== 'string') throw new ThreadError(why.code, why.status, why.message);

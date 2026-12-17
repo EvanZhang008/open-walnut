@@ -21,7 +21,7 @@ import { type StandingThread } from '../core/org/thread-reply-standing.js'
 import { owedQuestions, type OwedThread } from '../core/org/thread-owed.js'
 import { USER_KINDS, USER_KIND_WHY_MIN } from '../core/org/user-kind.js'
 import { OwnRefusalError, badInput } from './own-refusal.js'
-import { CLOSE_WHY_FIELD, closeWhyOf } from '../core/org/thread-node-close.js'
+import { CLOSE_WHY_FIELD, closeWhyOf, nodeClosesOn } from '../core/org/thread-node-close.js'
 import { callArgs, withCorrectedCall } from './thread-corrected-call.js'
 
 /**
@@ -383,7 +383,9 @@ defineOp({
     } catch (err) { withCorrectedCall('thread_update', args as Record<string, unknown>, keysOf(UPDATE_INPUT), err) }
     // A finished close of a thread that was closed already closed nothing (core/org/threads-model.ts
     // updateThread): the close it had stands and this reason was not kept, and the receipt says so.
-    const why = patch.close && typeof patch.close_why === 'string' ? closeWhyOf(patch.close_why) : null
+    // Told by the reason: with the finished close on, a close that went through stores this call's reason, so
+    // another reason on the card is the close it had. Off, close_why is not read and a close stores none: nothing is said.
+    const why = patch.close && typeof patch.close_why === 'string' && await nodeClosesOn().catch(() => false) ? closeWhyOf(patch.close_why) : null
     const was = typeof why === 'string' && body.thread?.closed && body.thread.closed.why !== why ? body.thread.closed : null
     if (was) body = { ...body, closed_already: true }
     const long = [skippedNote(body), body.title_kept, cardNext(body, await summaryLengthHint(typeof patch.reply === 'string' ? patch.reply : undefined))].filter(Boolean).join(' ') || null
@@ -398,7 +400,7 @@ defineOp({
     kind: 'receipt', whole: READ_WHOLE,
     shape: ({ result, args }) => threadWriteReceipt(result, {
       // A title Walnut kept from being written (title_kept) is no change (2026-12-15: the receipt listed it).
-      changed: Object.keys(args).filter((k) => k !== 'id' && k !== 'task' && args[k] !== undefined && !(k === 'title' && objOf(result).title_kept) && !((k === 'close' || k === CLOSE_WHY_FIELD) && objOf(result).closed_already)),
+      changed: Object.keys(args).filter((k) => k !== 'id' && k !== 'task' && args[k] !== undefined && !(k === 'title' && objOf(result).title_kept) && !((k === 'close' || k === CLOSE_WHY_FIELD || k === 'user_words') && objOf(result).closed_already)),
       ...(objOf(result).merged ? { merged: objOf(result).merged } : {}),
       ...(objOf(result).merged_on ? { merged_on: objOf(result).merged_on } : {}),
     }),

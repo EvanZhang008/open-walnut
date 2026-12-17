@@ -128,15 +128,39 @@ describe('class guard: a close of a thread that is closed already frees no write
       if (!('refused' in alone) || alone.refused !== 'thread_closed') continue
       const how = c.thread.closed!.how
       expect(outcome(base(c.thread), { ...FIELDS[field]!, close: how }), `${c.name}: ${field} with close ${how}, door ${door}`).toEqual(alone)
+      // With close_why too: off, it means nothing; on, the call is read as one with no close.
+      expect(outcome(base(c.thread), { ...FIELDS[field]!, close: how, close_why: WHY }), `${c.name}: ${field} with close ${how} and close_why, door ${door}`).toEqual(alone)
     }
   })
 
-  it('what he closed and what Walnut settled over a day ago take no card field at all, with a close or without', () => {
-    setNodeCloses(true)
-    for (const c of hard.filter((x) => x.kind === 'him' || x.kind === 'walnut')) {
-      for (const field of Object.keys(CARD_FIELDS)) {
-        for (const patch of [CARD_FIELDS[field]!, { ...CARD_FIELDS[field]!, close: 'acked' as const, close_why: WHY }, { ...CARD_FIELDS[field]!, close: c.thread.closed!.how }]) {
-          expect(outcome(base(c.thread), patch), `${c.name}: ${JSON.stringify(Object.keys(patch))}`).toEqual({ refused: 'thread_closed' })
+  it('what he closed and what Walnut settled over a day ago take no card field at all, with a close or without, the switch on or off', () => {
+    // Review round 2 (2026-12-17): with the switch off, close_why means nothing, yet a call that carried it was
+    // read as a real close and its words were written on a card he had closed.
+    for (const door of [true, false]) {
+      setNodeCloses(door)
+      for (const c of hard.filter((x) => x.kind === 'him' || x.kind === 'walnut')) {
+        const same = c.thread.closed!.how
+        for (const field of Object.keys(CARD_FIELDS)) {
+          const f = CARD_FIELDS[field]!
+          for (const patch of [f, { ...f, close: same }, { ...f, close: same, close_why: WHY }]) {
+            expect(outcome(base(c.thread), patch), `${c.name}, door ${door}: ${JSON.stringify(Object.keys(patch))}`).toEqual({ refused: 'thread_closed' })
+          }
+        }
+      }
+    }
+  })
+
+  it('a card he closed takes no card field beside a close of another kind either, his words quoted or not', () => {
+    // A close of another kind is a real close: with his words quoted it would put the node's close in the place of his.
+    for (const door of [true, false]) {
+      setNodeCloses(door)
+      for (const c of hard.filter((x) => x.kind === 'him')) {
+        const other = c.thread.closed!.how === 'acked' ? 'dropped' as const : 'acked' as const
+        for (const field of Object.keys(CARD_FIELDS)) {
+          const f = CARD_FIELDS[field]!
+          for (const patch of [{ ...f, close: other }, { ...f, close: other, user_words: 'Where should the rosemary go?' }, { ...f, close: other, close_why: WHY }, { ...f, close: other, close_why: WHY, user_words: 'Where should the rosemary go?' }]) {
+            expect(outcome(base(c.thread), patch), `${c.name}, door ${door}: ${JSON.stringify(Object.keys(patch))}`).toEqual({ refused: 'thread_closed' })
+          }
         }
       }
     }
