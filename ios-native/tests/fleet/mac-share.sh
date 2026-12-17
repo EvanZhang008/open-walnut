@@ -186,3 +186,60 @@ fleet_cpu_busy() {
     if (i != "" && i + 0 < mi + 0) printf "only %d%% of the CPU is idle (%.1f of %d cores), under %s%%\n", i, i * c / 100, c, mi
   }'
 }
+
+# The reasons a person's Mac sends a fleet run away busy (exit 75), in one place: a run asks them
+# before it takes anything (remote-run.sh) and so does a check that waits for a Mac to be free
+# (remote-run.sh --can-start, mac-free-check.sh), so the two never disagree. 2026-12-17: a trigger
+# that read only the load and memory said "a Mac can take the iOS tests now" 23 times in 12 hours,
+# and the run it started was refused each time (a deploy building, the lane's queue, memory).
+# A new reason goes here, never only in the run (tests/scripts/ios-fleet-test.test.ts holds it).
+
+# fleet_held_why [HOLD_DIR]: why no run starts here at all now, nothing when none: a hold
+# (~/.config/walnut/hold, or HOLD beside the lent queue; its first line says why), or the quiet
+# night from 22:00 to 08:00 Pacific (night-quiet, or NIGHT-QUIET there). FLEET_TEST_PACIFIC_HOUR
+# stands for the clock in tests.
+fleet_held_why() {
+  local hf
+  for hf in "$HOME/.config/walnut/hold" ${1:+"$1/HOLD"}; do
+    [ -f "$hf" ] && { echo "this Mac is on hold ($(head -1 "$hf" 2>/dev/null)); try another Mac"; return 0; }
+  done
+  if [ -f "$HOME/.config/walnut/night-quiet" ] || { [ -n "${1:-}" ] && [ -f "$1/NIGHT-QUIET" ]; }; then
+    case ${FLEET_TEST_PACIFIC_HOUR:-$(TZ=America/Los_Angeles date +%H)} in
+      22|23|00|01|02|03|04|05|06|07) echo "this Mac runs nothing from 22:00 to 08:00 Pacific; try another Mac or later" ;;
+    esac
+  fi
+  return 0
+}
+
+# fleet_busy_why MIN_IDLE MAX_LOAD LOAD CPUS [LOAD_NOTE] [LOCK_DIR]: why the Mac is too busy for a
+# run now, nothing when it has room: the load line, memory and free CPU (fleet_cpu_busy; LOAD is
+# our own share, LOAD_NOTE how it was counted), Simulator open (a device booted now would open
+# its window), a production deploy building, a call, and with LOCK_DIR another live fleet run
+# holding this Mac's test simulator (a run takes that lock itself, so it passes none).
+fleet_busy_why() {
+  local why owner
+  why=$(fleet_cpu_busy "$(fleet_idle_pct 5)" "$3" "$4" "$1" "$2" "$(fleet_mem)")
+  [ -z "$why" ] || { echo "$why${5:+ ($5)}; try another Mac or later"; return 0; }
+  if pgrep -x Simulator >/dev/null 2>&1; then echo "Simulator is open on this Mac; try another Mac or later"; return 0; fi
+  why=$(fleet_deploy_now)
+  [ -z "$why" ] || { echo "a Walnut production deploy of $why is building on this Mac; try another Mac or later"; return 0; }
+  why=$(fleet_call_now)
+  [ -z "$why" ] || { echo "a call is on this Mac ($why); try another Mac or later"; return 0; }
+  if [ -n "${6:-}" ] && [ -d "$6" ]; then
+    owner=$(cat "$6/pid" 2>/dev/null || true)
+    case $owner in ''|*[!0-9]*|0|1) ;; *) kill -0 "$owner" 2>/dev/null && echo "another fleet iOS run (pid $owner) is using this Mac's test simulator" ;; esac
+  fi
+  return 0
+}
+
+# fleet_lane_may <name>: asks the lent lane's queue (fleet_lent_lane) whether <name> may take the
+# lane now, with its `may`, the question its lease asks first; takes nothing. Prints the queue's
+# line; returns 0 only on MAY.
+fleet_lane_may() {
+  local out rc=0
+  out=$(SIM_LANE="$FLEET_LENT_LANE" bash "$FLEET_LENT_QUEUE" may "$(fleet_queue_name "$1")" 2>/dev/null </dev/null) || rc=$?
+  out=$(printf '%s\n' "$out" | tail -n 1)
+  printf '%s\n' "${out:-the queue said nothing (exit $rc)}"
+  [ "$rc" = 0 ] && case $out in MAY*) return 0 ;; esac
+  return 1
+}

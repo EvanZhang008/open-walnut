@@ -4,7 +4,16 @@
 # <run-dir>/src), runs this through host_exec, and fetches <run-dir>/out.tgz back.
 #
 #   remote-run.sh <run-dir> <unit|ui|build|run> [--video] [--keep-xcresult] [--stub] [--min-idle P] [--max-load N] [--udid U] [--runner] [-- ARGS...]
+#   remote-run.sh --can-start [--min-idle P] [--max-load N] [--queue-name NAME]
 #
+# --can-start asks only whether a run would start on this Mac now: it goes through the same
+# refusals a run meets before it builds (the tools, a hold or the night, load, memory, free CPU,
+# Simulator open, a deploy, a call, disk room, another fleet run, and the lent lane's queue, asked
+# with `may` under NAME), takes nothing (no queue place, lock or lease) and prints one last line,
+# `CAN_START ready` (exit 0) or `CAN_START <busy|missing|failed|no-room> <why>` (the exit a run
+# would give). A trigger that waits for a Mac asks this, never a copy of part of it
+# (mac-free-check.sh; 2026-12-17: a check that read only load and memory fired 23 times in 12 hours
+# while each run it started was refused busy by a deploy, the lane's queue or memory).
 #   unit   xcodebuild test -only-testing:WalnutTests ARGS
 #   ui     tests/ui/run-ui-tests.sh ARGS (the pairing-aware XCUITest runner); with --stub, paired
 #          to tests/ui/mid-turn-stub-server.mjs (tests/ui/with-ui-stub.sh, its log out/stub.log);
@@ -38,7 +47,10 @@
 # The last line of output is `FLEET_RESULT {json}` for the caller to read.
 set -uo pipefail
 
-RUN_DIR=${1:?run dir}; MODE=${2:?mode}; shift 2
+CAN_START=0; QUEUE_NAME=can-start
+if [ "${1:-}" = --can-start ]; then CAN_START=1; RUN_DIR=""; MODE=can-start; shift
+else RUN_DIR=${1:?run dir}; MODE=${2:?mode}; shift 2
+fi
 VIDEO=0; KEEP_XCRESULT=0; STUB=0; MIN_IDLE=25; MAX_LOAD=2; ASKED_UDID=""; AUDIO_WHY=""; RUNNER=0
 while [ $# -gt 0 ]; do
   case $1 in
@@ -50,6 +62,7 @@ while [ $# -gt 0 ]; do
     --max-load) MAX_LOAD=$2; shift ;;
     --min-idle) MIN_IDLE=$2; shift ;;
     --audio) AUDIO_WHY=$2; shift ;;
+    --queue-name) QUEUE_NAME=$2; shift ;;
     --) shift; break ;;
     *) echo "remote-run: unknown option $1" >&2; exit 64 ;;
   esac
@@ -66,8 +79,9 @@ OUT="$RUN_DIR/out"
 # One DerivedData per task (next to the runs), so a second run builds incrementally.
 DERIVED="$(dirname "$RUN_DIR")/DerivedData"
 LOCK_DIR="$HOME/Library/Caches/walnut-fleet/sim.lock"
+LAST_BUSY="$HOME/Library/Caches/walnut-fleet/last-busy"   # when a run was last sent away busy (refuse)
 SIM_FILE="$HOME/Library/Caches/walnut-fleet/simulator-udid"   # the UDID of the one it made
-mkdir -p "$OUT"
+[ "$CAN_START" = 1 ] || mkdir -p "$OUT"
 # In UTC, so runs on Macs in other time zones (and the caller) read the same clock.
 T0=$(date +%s); RUN_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
@@ -104,7 +118,15 @@ result() { # $1 = exit status, $2 = word
 # the queue then: the lease's acquire takes its name off).
 KEEP_PLACE=""
 place_gone() { [ -n "$KEEP_PLACE" ] || ! type fleet_leave_place >/dev/null 2>&1 || fleet_leave_place "$RUN_DIR"; return 0; }
-refuse() { echo "remote-run: $2" >&2; [ "$3" != busy ] || KEEP_PLACE=1; place_gone; result "$1" "$3"; exit "$1"; }
+refuse() {
+  # --can-start took nothing, so it gives nothing back: it only says what a run would meet.
+  if [ "$CAN_START" = 1 ]; then printf 'CAN_START %s %s\n' "$3" "$2"; exit "$1"; fi
+  echo "remote-run: $2" >&2
+  # A run sent away busy says when, so a trigger that told a session this Mac was free fires again
+  # once it is free again (mac-free-check.sh), even when no check in between saw it busy.
+  [ "$3" != busy ] || { KEEP_PLACE=1; mkdir -p "$(dirname "$LAST_BUSY")" && date +%s > "$LAST_BUSY"; } 2>/dev/null
+  place_gone; result "$1" "$3"; exit "$1"
+}
 
 # A tool the run needs. Never `xcrun` on a Mac without Xcode: that opens an install dialog.
 DEV=$(/usr/bin/xcode-select -p 2>/dev/null || true)
@@ -136,19 +158,14 @@ if [ "$RUNNER" = 0 ]; then
   # FLEET_TEST_PACIFIC_HOUR stands for the clock in tests. Before the queue place below: a hold or the
   # night is no turn to wait in line for, and a run kept queued through it would hold the lane's head.
   HOLD_DIR=${FLEET_LENT_QUEUE:+$(dirname "$FLEET_LENT_QUEUE")}
-  for hf in "$HOME/.config/walnut/hold" ${HOLD_DIR:+"$HOLD_DIR/HOLD"}; do
-    [ -f "$hf" ] && refuse 75 "BUSY: this Mac is on hold ($(head -1 "$hf" 2>/dev/null)); try another Mac" busy
-  done
-  if [ -f "$HOME/.config/walnut/night-quiet" ] || { [ -n "$HOLD_DIR" ] && [ -f "$HOLD_DIR/NIGHT-QUIET" ]; }; then
-    case ${FLEET_TEST_PACIFIC_HOUR:-$(TZ=America/Los_Angeles date +%H)} in
-      22|23|00|01|02|03|04|05|06|07) refuse 75 "BUSY: this Mac runs nothing from 22:00 to 08:00 Pacific; try another Mac or later" busy ;;
-    esac
-  fi
+  WHY=$(fleet_held_why "$HOLD_DIR")
+  [ -z "$WHY" ] || refuse 75 "BUSY: $WHY" busy
   # A run that will ask the owner's queue for its lane keeps a place in that queue before the
   # checks that only make it wait (load, memory, a call, a deploy, another run), so every try until
   # its turn is one the queue sees (mac-share.sh fleet_keep_place); the caller takes the place back
   # when the run gives up or runs elsewhere. From the join on, a stop gives the place back too.
-  if [ -z "$ASKED_UDID" ] && [ -n "$FLEET_LENT_LANE" ]; then
+  # --can-start keeps none: it asks the queue with `may` below instead.
+  if [ "$CAN_START" = 0 ] && [ -z "$ASKED_UDID" ] && [ -n "$FLEET_LENT_LANE" ]; then
     trap place_gone EXIT
     trap 'exit 143' HUP INT TERM
     fleet_keep_place "$(basename "$RUN_DIR")" "$RUN_DIR"; PLACE=$FLEET_PLACE
@@ -161,25 +178,26 @@ if [ "$RUNNER" = 0 ]; then
     . "$(dirname "$SIM_LIB")/own-load.sh"
     own_load "$LOAD1" "$CPUS" "$MAX_LOAD"; LOAD1=$OWN_LOAD
   fi
-  WHY=$(fleet_cpu_busy "$(fleet_idle_pct 5)" "$LOAD1" "$CPUS" "$MIN_IDLE" "$MAX_LOAD" "$(fleet_mem)")
-  [ -z "$WHY" ] || refuse 75 "BUSY: $WHY${OWN_LOAD_NOTE:+ ($OWN_LOAD_NOTE)}; try another Mac or later" busy
-  # Simulator open = someone uses simulators here, and a device booted now would open its window.
-  if pgrep -x Simulator >/dev/null 2>&1; then
-    refuse 75 "BUSY: Simulator is open on this Mac; try another Mac or later" busy
-  fi
-  # A production deploy builds here now: a build and a booting simulator beside it starve both.
-  DEPLOY=$(fleet_deploy_now)
-  [ -z "$DEPLOY" ] || refuse 75 "BUSY: a Walnut production deploy of $DEPLOY is building on this Mac; try another Mac or later" busy
-  # Its person is on a call: a build and a booting simulator would compete with it.
-  CALL=$(fleet_call_now)
-  [ -z "$CALL" ] || refuse 75 "BUSY: a call is on this Mac ($CALL); try another Mac or later" busy
+  # Every other reason a person's Mac sends a run away busy, in one place (mac-share.sh), so
+  # --can-start meets exactly what a run meets. --can-start also asks about the simulator lock,
+  # which a run takes below.
+  WHY=$(fleet_busy_why "$MIN_IDLE" "$MAX_LOAD" "$LOAD1" "$CPUS" "$OWN_LOAD_NOTE" "$([ "$CAN_START" = 1 ] && echo "$LOCK_DIR")")
+  [ -z "$WHY" ] || refuse 75 "BUSY: $WHY" busy
 fi
 export SIM_TEST_AUDIO=${AUDIO_WHY:-}
 # The caller judged the run by what it does (scripts/lib/ios-run-audio.py). With no reason it is no
 # audio run, and the lent queue must not guess again from the words of the task.
 [ -n "$AUDIO_WHY" ] || export SIM_TEST_NOT_AUDIO="judged by the tests it runs (ios-fleet-test.sh)"
-FREE_KB=$(df -k "$RUN_DIR" | awk 'NR == 2 {print $4}')
+FREE_KB=$(df -k "${RUN_DIR:-$HOME}" | awk 'NR == 2 {print $4}')
 [ "${FREE_KB:-0}" -ge $((6 * 1024 * 1024)) ] || refuse 70 "only $((FREE_KB / 1024 / 1024)) GB free on this Mac, the build needs 6" no-room
+# --can-start ends here, after the one thing left a run would be refused for: the lent lane's queue.
+if [ "$CAN_START" = 1 ]; then
+  if [ -z "$ASKED_UDID" ] && [ -n "$FLEET_LENT_LANE" ]; then
+    MAY=$(fleet_lane_may "$QUEUE_NAME") || refuse 75 "BUSY: this Mac's simulator queue lends nothing on lane $FLEET_LENT_LANE now ($MAY); try another Mac or later" busy
+  fi
+  echo "CAN_START ready"
+  exit 0
+fi
 
 # One fleet run per Mac drives the test simulator; a lock left by a dead run is taken over.
 mkdir -p "$(dirname "$LOCK_DIR")"

@@ -119,6 +119,13 @@ end; while the queue lends nothing (someone holds the lane or is next, or the
 queue says the Mac must wait), the Mac counts as busy and the run tries the next
 Mac or waits its turn.
 
+To wait for a Mac from a Walnut trigger, ask the run's own refusals instead of
+reading the load yourself: `remote-run.sh --can-start` goes through every refusal
+a run meets before it builds, takes nothing, and ends on `CAN_START ready` (exit 0)
+or `CAN_START busy <why>` (exit 75). `tests/fleet/mac-free-check.sh` is the whole
+trigger check (run it on that Mac with `bash <checkout>/ios-native/tests/fleet/mac-free-check.sh`):
+it fires once when a run would start and stays quiet while one would be refused.
+
 ### When no Mac takes the run: a GitHub macOS runner
 
 When the Macs keep refusing a run (each busy, its simulator queue full, its memory tight)

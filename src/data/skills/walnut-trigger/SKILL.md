@@ -23,6 +23,49 @@ a session (the same conversation, resumed if it has gone quiet; a new session on
 the same task only if none can be resumed). You write the script, test it, arm it.
 Nothing polls inside your session.
 
+## Fire only on a finding: the judging goes in the check
+
+Every fire wakes a session and adds to its context, so a fire the session answers
+with only the agent-ack line is pure cost. Whatever the session would run to
+decide "is anything wrong?" is part of the check, not of the prompt:
+
+- **Run the analysis in the check.** If the prompt would tell the session to run a
+  read-only script and compare its numbers with a line, run that script in the
+  check and fire only on the rows over the line. Put the numbers in each item's
+  title and in `input`, so the session acts on them and never measures again.
+  2026-12-17: a check listed each newly deployed cell; 18 of its 21 fires ran the
+  same analysis script in the session, found every cell under 60% and restart-free,
+  and ended on the ack line (149 KB of context). The check now runs that script and
+  fires only for a cell above 60% or with a restart.
+- **Waiting for room? Ask the gate that will refuse.** A check that fires when a
+  machine, a lane or a queue "has room" asks the same question the work asks when
+  it starts (its dry run, e.g. the iOS fleet's `remote-run.sh --can-start`, or
+  `ios-native/tests/fleet/mac-free-check.sh` as the whole check), never a part of it copied into the
+  script. 2026-12-17: a check that read only the load and memory fired "A Mac can
+  take the iOS tests now" 23 times while each run it started was refused busy (a
+  deploy building, the lane's queue, memory).
+- **The item id is what changed, never the clock.** An id like
+  `calm-<hour>-<quarter>` is new every 15 minutes, so the trigger fires every 15
+  minutes while the state stands. Use the state itself (`<cell>:over60`, the
+  time the spell began) so an unchanged state is quiet.
+- Leave to the session only what a script cannot judge: a person's words (a
+  review comment, a reply), a change of plan. The example below runs the analysis
+  and fires on its findings.
+
+```python
+#!/usr/bin/env python3
+# Runs the read-only analysis the session would run; fires only for rows over the line.
+import json, subprocess, sys
+json.load(sys.stdin)  # {"state":...}; this check needs no cursor
+rows = json.loads(subprocess.run(["/usr/bin/python3", "/abs/path/analyze.py", "--json"],
+                                 capture_output=True, text=True, timeout=100, check=True).stdout)
+bad = [r for r in rows if r["heavy_zone_pct"] > 60 or r["restarts"] > 0]
+items = [{"id": f'{r["cell"]}:{r["heavy_zone_pct"] > 60}:{r["restarts"]}',
+          "title": f'{r["cell"]}: heavier zone {r["heavy_zone_pct"]}%, {r["restarts"]} restarts'} for r in bad]
+print(f"{len(rows)} rows read, {len(bad)} over the line")
+print(json.dumps({"fire": bool(items), "items": items, "input": "\n".join(i["title"] for i in items)}))
+```
+
 ## A pull request linked to the task needs no trigger
 
 Walnut watches every GitHub pull request the task links (a `pr:` link tag; a
@@ -502,7 +545,9 @@ task with them.
   only when the event needs them (a decision, a blocker) or they asked to hear
   about it.
 - Every fire is also a check on the trigger. Did it fire for the right reason
-  (a false fire means the check is too loose)? Will it catch what comes next (a
+  (a false fire means the check is too loose; a fire you can answer with only
+  the ack line is one: move what you ran to judge it into the check, "Fire only
+  on a finding" above, with `trigger_update`)? Will it catch what comes next (a
   reviewer who answers in another place, a second stage)? Fix it before you
   park again, and give the new park its own short `wait_until`.
 - When the work it watched is done, `trigger_delete` it, so it stops firing.

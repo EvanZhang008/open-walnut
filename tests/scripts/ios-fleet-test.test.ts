@@ -1061,17 +1061,21 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
     expect(src.slice(keep - 2, keep).map((l) => l.trim())).toEqual(['trap place_gone EXIT', "trap 'exit 143' HUP INT TERM"])
     // A hold or the night is no turn to wait in line for: refused before the join, so a run kept
     // queued through it never holds the lane's head (a review found it, 2026-12-04).
-    const noTurn = (l: string) => /on hold|runs nothing from 22:00/.test(l)
+    // The hold and the night are mac-share.sh fleet_held_why; the run refuses on its answer.
+    const held = src.findIndex((l) => l.includes('WHY=$(fleet_held_why '))
+    const noTurn = (i: number) => i === held + 1
     const busy = src.map((l, i) => (/refuse 75 /.test(l) ? i : -1)).filter((i) => i >= 0)
-    expect(busy.filter((i) => noTurn(src[i]))).toHaveLength(2)
+    expect(busy.filter(noTurn)).toHaveLength(1)
     for (const i of busy) {
-      if (noTurn(src[i])) expect(i, src[i]).toBeLessThan(keep)
+      if (noTurn(i)) expect(i, src[i]).toBeLessThan(keep)
       else expect(i, src[i]).toBeGreaterThan(keep)
     }
-    expect(busy.filter((i) => !noTurn(src[i])).length).toBeGreaterThan(4)
+    expect(busy.filter((i) => !noTurn(i)).length).toBeGreaterThan(4)
     expect(src.findIndex((l) => l.includes('fleet_take_lent '))).toBeGreaterThan(keep)
     // Only a busy refusal keeps it; every other end (a refusal, a finished or stopped run) gives it back.
-    expect(src.find((l) => l.startsWith('refuse()'))).toContain('[ "$3" != busy ] || KEEP_PLACE=1; place_gone')
+    const refuse = src.slice(src.findIndex((l) => l.startsWith('refuse()')), src.findIndex((l) => l.startsWith('refuse()')) + 9).join('\n')
+    expect(refuse).toContain('[ "$3" != busy ] || { KEEP_PLACE=1;')
+    expect(refuse).toMatch(/\n  place_gone; result "\$1" "\$3"; exit "\$1"\n\}/)
     expect(src[src.findIndex((l) => l.startsWith('finish()')) + 1].trim()).toBe('place_gone')
   })
 
@@ -1228,16 +1232,21 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
     // Every refusal that keeps a person's Mac theirs is skipped only on a CI runner nobody sits at
     // (--runner, .github/workflows/ios-fleet.yml), and all of them are in that one block.
     const block = src.slice(src.indexOf('if [ "$RUNNER" = 0 ]; then\n'), src.indexOf('\nfi\nexport SIM_TEST_AUDIO='))
-    for (const s of ['fleet_lent_lane "$HOME', 'refuse 64 "this run touches voice', 'for hf in "$HOME/.config/walnut/hold"', 'NIGHT-QUIET',
-      'fleet_keep_place', 'WHY=$(fleet_cpu_busy', 'pgrep -x Simulator', 'DEPLOY=$(fleet_deploy_now)', 'CALL=$(fleet_call_now)']) expect(block, s).toContain(s)
+    for (const s of ['fleet_lent_lane "$HOME', 'refuse 64 "this run touches voice', 'WHY=$(fleet_held_why "$HOLD_DIR")',
+      'fleet_keep_place', 'WHY=$(fleet_busy_why "$MIN_IDLE" "$MAX_LOAD"']) expect(block, s).toContain(s)
+    // What those two ask: mac-share.sh, where --can-start asks it too.
+    const share = fs.readFileSync(SHARE, 'utf8')
+    const fn = (name: string) => share.slice(share.indexOf(`${name}() {`), share.indexOf('\n}\n', share.indexOf(`${name}() {`)))
+    for (const s of ['for hf in "$HOME/.config/walnut/hold"', 'NIGHT-QUIET']) expect(fn('fleet_held_why'), s).toContain(s)
+    for (const s of ['why=$(fleet_cpu_busy', 'pgrep -x Simulator', 'why=$(fleet_deploy_now)', 'why=$(fleet_call_now)']) expect(fn('fleet_busy_why'), s).toContain(s)
     expect(src.match(/RUNNER=1/g)?.length, 'only --runner sets it').toBe(1)
     expect(src).toContain('    --runner) RUNNER=1 ;;')
     expect(src).not.toMatch(/AUDIO_WHY[^\n]*no-audio|refuse 75 "BUSY: this run touches voice/)
     // A run judged no audio run says so to the lent queue, which must not guess from the task's words.
     expect(src).toContain('[ -n "$AUDIO_WHY" ] || export SIM_TEST_NOT_AUDIO=')
     // A Mac on hold, or in its quiet nights (2026-11-08, the user: a computer at home made sound at night).
-    expect(src).toContain('for hf in "$HOME/.config/walnut/hold" ${HOLD_DIR:+"$HOLD_DIR/HOLD"}; do')
-    expect(src).toContain('22|23|00|01|02|03|04|05|06|07) refuse 75 "BUSY: this Mac runs nothing from 22:00 to 08:00 Pacific')
+    expect(share).toContain('for hf in "$HOME/.config/walnut/hold" ${1:+"$1/HOLD"}; do')
+    expect(share).toContain('22|23|00|01|02|03|04|05|06|07) echo "this Mac runs nothing from 22:00 to 08:00 Pacific')
   })
 
   it('the Mac half keeps the load line, then memory, then free CPU (fleet_cpu_busy)', () => {
@@ -1256,9 +1265,11 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
     expect(sh('fleet_mem').status).toBe(0)
     // The Mac half reads it before it takes anything, with the load line of 2 by default.
     const src = fs.readFileSync(REMOTE, 'utf8')
-    expect(src).toContain('WHY=$(fleet_cpu_busy "$(fleet_idle_pct 5)" "$LOAD1" "$CPUS" "$MIN_IDLE" "$MAX_LOAD" "$(fleet_mem)")')
+    const share = fs.readFileSync(SHARE, 'utf8')
+    expect(share).toContain('why=$(fleet_cpu_busy "$(fleet_idle_pct 5)" "$3" "$4" "$1" "$2" "$(fleet_mem)")')
+    expect(src).toContain('WHY=$(fleet_busy_why "$MIN_IDLE" "$MAX_LOAD" "$LOAD1" "$CPUS" "$OWN_LOAD_NOTE"')
     expect(src).toContain('MIN_IDLE=25; MAX_LOAD=2;')
-    expect(src.indexOf('WHY=$(fleet_cpu_busy')).toBeLessThan(src.indexOf('CALL=$(fleet_call_now)'))
+    expect(share.indexOf('why=$(fleet_cpu_busy')).toBeLessThan(share.indexOf('why=$(fleet_call_now)'))
   })
 
   it('a production deploy building on the Mac makes it busy; a record its runner left does not', () => {
@@ -1281,18 +1292,18 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
     const dead = spawnSync('/bin/sh', ['-c', 'echo $$'], { encoding: 'utf8' }).stdout.trim()
     for (const p of [dead, '0', '1', '', 'x1']) expect(now(p), `pid ${p}`).toBe('[]')
     const src = fs.readFileSync(REMOTE, 'utf8')
-    expect(src).toContain('DEPLOY=$(fleet_deploy_now)')
-    expect(src.indexOf('DEPLOY=$(fleet_deploy_now)')).toBeLessThan(src.indexOf('simctl create'))
+    expect(fs.readFileSync(SHARE, 'utf8')).toContain('why=$(fleet_deploy_now)')
+    expect(src.indexOf('WHY=$(fleet_busy_why')).toBeLessThan(src.indexOf('simctl create'))
   })
 
   it('the Mac half asks before it takes a simulator, and never powers a lent one itself', () => {
     const src = fs.readFileSync(REMOTE, 'utf8')
     const at = (s: string) => src.indexOf(s)
-    expect(at('CALL=$(fleet_call_now)')).toBeGreaterThan(0)
+    expect(at('WHY=$(fleet_busy_why')).toBeGreaterThan(0)
     // The owner's file is read first (a run keeps its queue place before any BUSY check); the lease
     // is asked for only after every check.
     expect(at('fleet_lent_lane "$HOME/.config/walnut/fleet.env"')).toBeGreaterThan(0)
-    expect(at('elif [ -n "$FLEET_LENT_LANE" ]; then')).toBeGreaterThan(at('CALL=$(fleet_call_now)'))
+    expect(at('elif [ -n "$FLEET_LENT_LANE" ]; then')).toBeGreaterThan(at('WHY=$(fleet_busy_why'))
     expect(at('elif [ -n "$FLEET_LENT_LANE" ]; then')).toBeGreaterThan(at('fleet_lent_lane "$HOME'))
     expect(at('simctl create')).toBeGreaterThan(at('elif [ -n "$FLEET_LENT_LANE" ]; then'))
     expect(src).toContain('if [ -z "$LENT" ] && /usr/bin/xcrun simctl boot "$UDID"')

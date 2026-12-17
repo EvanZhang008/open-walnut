@@ -32,14 +32,16 @@ const READS_LOAD = /os\.loadavg\(|\bloadavg\(\)|vm\.loadavg|\/proc\/loadavg|\.lo
 const GATES: Record<string, RegExp> = {
   'tests/setup/cpu-idle.ts': /cpuTicks\(\)/,
   'tests/setup/large-run.sh': /idle_pct\)/,
-  'ios-native/tests/fleet/remote-run.sh': /fleet_cpu_busy "\$\(fleet_idle_pct/,
+  // Through mac-share.sh fleet_busy_why, which calls fleet_cpu_busy with fleet_idle_pct (below).
+  'ios-native/tests/fleet/remote-run.sh': /WHY=\$\(fleet_busy_why "\$MIN_IDLE" "\$MAX_LOAD"/,
 }
 
 /** Each gate's load line of 2 per core and its memory check (the pattern names how). */
 const LOAD_LINE_AND_MEMORY: Record<string, RegExp[]> = {
   'tests/setup/cpu-idle.ts': [/MAX_LOAD_PER_CORE = 2\n/, /const mem = c\.memory \? memoryTightWhy\(c\.memory\)/],
   'tests/setup/large-run.sh': [/\$\(cores\) \* 2 \)\)/, /elif \[\[ -n "\$\(mem_tight\)" \]\]/],
-  'ios-native/tests/fleet/remote-run.sh': [/MAX_LOAD=2;/, /"\$MAX_LOAD" "\$\(fleet_mem\)"\)/],
+  'ios-native/tests/fleet/remote-run.sh': [/MAX_LOAD=2;/, /WHY=\$\(fleet_busy_why "\$MIN_IDLE" "\$MAX_LOAD"/],
+  'ios-native/tests/fleet/mac-share.sh': [/why=\$\(fleet_cpu_busy "\$\(fleet_idle_pct 5\)" "\$3" "\$4" "\$1" "\$2" "\$\(fleet_mem\)"\)/],
   'scripts/ios-fleet-test.sh': [/MAX_LOAD=2;/],
   'tests/e2e/browser/pw-concurrency.ts': [/maxLoadPerCore: MAX_LOAD_PER_CORE,/, /memory: readMemorySync\(\)/],
   'tests/setup/test-gate.ts': [/: MAX_LOAD_PER_CORE,/, /memory = readMemorySync\(\)/],
