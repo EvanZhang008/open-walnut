@@ -81,9 +81,10 @@ enum SessionSinceRead {
     /// rows of that run the window does not hold, each of its rows at that timestamp
     /// standing for one of them, wherever it stands.
     static func cutOff(_ run: [ChatMessage], by window: [ChatMessage]) -> [ChatMessage] {
-        var free = window.map { Words($0) }
+        let listHidden = ServerClientSettings.shared.listHidden
+        var free = window.map { Words($0, listHidden: listHidden) }
         return run.filter { row in
-            let words = Words(row)
+            let words = Words(row, listHidden: listHidden)
             guard let j = free.firstIndex(where: { words.same($0) }) else { return true }
             free.remove(at: j)
             return false
@@ -116,13 +117,14 @@ enum SessionSinceRead {
     /// never taken: it carries one time in both builders, and a second "ok" is a second
     /// message.
     private static func broughtAgain(_ run: [ChatMessage], by answer: [ChatMessage]) -> Set<Int> {
+        let listHidden = ServerClientSettings.shared.listHidden
         var left: [(Int, Words)] = run.enumerated().compactMap { i, row in
-            row.isUser && row.kind == nil ? nil : (i, Words(row))
+            row.isUser && row.kind == nil ? nil : (i, Words(row, listHidden: listHidden))
         }
         var again: Set<Int> = []
         for row in answer {
             guard !left.isEmpty, !(row.isUser && row.kind == nil) else { break }
-            let words = Words(row)
+            let words = Words(row, listHidden: listHidden)
             guard let j = left.firstIndex(where: { $0.1.same(words) }) else { break }
             again.insert(left[j].0)
             left.remove(at: j)
@@ -132,7 +134,8 @@ enum SessionSinceRead {
 
     /// What a row reads as, worked out once: its role and kind; for a tool call or a
     /// line of reasoning its name and detail; for text the words as drawn
-    /// (`SessionOwedRows.words`: a replica's copy keeps the lines Walnut hides).
+    /// (`SessionOwedRows.words`: a replica's copy keeps the lines Walnut hides; `listHidden`: the
+    /// experiment threads_list_hidden as the phone reads it now, both rows compared under it).
     private struct Words {
         let role: String
         let kind: ChatMessage.Kind?
@@ -140,12 +143,12 @@ enum SessionSinceRead {
         let raw: String
         let drawn: String
 
-        init(_ row: ChatMessage) {
+        init(_ row: ChatMessage, listHidden: Bool) {
             role = row.role
             kind = row.kind
             detail = row.detail
             raw = row.text
-            drawn = row.kind == nil && !row.isUser ? SessionOwedRows.words(row.text).text : row.text
+            drawn = row.kind == nil && !row.isUser ? SessionOwedRows.words(row.text, listHidden: listHidden).text : row.text
         }
 
         /// Whether two rows are one row of the session. Text is the same when its drawn
