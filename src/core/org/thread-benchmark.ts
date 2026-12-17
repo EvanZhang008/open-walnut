@@ -177,7 +177,9 @@ async function countNode(taskId: string, opts: BenchOpts): Promise<BenchResult> 
     const { keepsThreads } = await import('./keeps-threads.js');
     if (!task || !keepsThreads(task)) return idle(taskId, 'no_task');
     const threads = (await (await import('./threads-store.js')).readThreads(taskId)).threads;
-    if (!threads.length) return idle(taskId, 'no_threads');
+    // His messages kept as chat (threads_chat_first) are on no thread: a node whose every message stayed chat is still counted.
+    const chat = await (await import('./thread-chat-kept.js')).readChatKept(taskId);
+    if (!threads.length && !chat.length) return idle(taskId, 'no_threads');
     const today = dayOf(now);
     const [file, audit] = await Promise.all([readBench(), (await import('./thread-audit-store.js')).readAudit()]);
     // Its first count, or one after days with none: the days before yesterday too, from what its threads still hold.
@@ -189,7 +191,7 @@ async function countNode(taskId: string, opts: BenchOpts): Promise<BenchResult> 
     for (const [i, date] of dates.entries()) {
       const prev = file.days[date]?.[taskId];
       if (prev?.final) continue;
-      const counts = dayCounts(threads, date);
+      const counts = dayCounts(threads, date, chat);
       if (emptyDay(counts) && !prev) continue;
       // A day before yesterday: what is still there, no model read.
       const backfilled = i >= 2;

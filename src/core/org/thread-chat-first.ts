@@ -13,7 +13,8 @@
  *    the state the node's line gave it, and the reminder tells the node where they went; a join the
  *    store refuses (his own question still waiting...) keeps it as a card, never chat;
  *  - else it is chat: the thread is removed (his words stay in the chat and, for Main and a lead too,
- *    in the unanswered-message record: sessions/user-asks.ts). A thread that gained anything since
+ *    in the unanswered-message record: sessions/user-asks.ts; the benchmark counts them by id and time,
+ *    thread-chat-kept.ts). A thread that gained anything since
  *    (his Follow up, the node's line or summary, another thread joined or hung under it) only loses its marks.
  * The session's next message says once where this end put his messages (chatLeftLine). A message the
  * turn never read, and every message of an end with no reply words (cut off, failed, settled only),
@@ -224,5 +225,11 @@ async function leaveAsChat(input: ForNowTurn, chat: readonly OrgThread[], row: (
   });
   for (const t of gone) row(t.id, { by: 'none', how: 'chat' });
   for (const id of kept) row(id, { by: 'none', how: 'own', kept: id });
+  // No thread holds them now: the Threads benchmark still counts them, by id and time (thread-chat-kept.ts).
+  if (gone.length) {
+    const { noteChatKept } = await import('./thread-chat-kept.js');
+    await noteChatKept(input.taskId, gone.flatMap((t) => t.messages.map((m) => ({ id: m.id, at: m.at }))))
+      .catch((err) => log.task.warn('one matter: his messages kept as chat were not kept for the benchmark', { taskId: input.taskId, error: err instanceof Error ? err.message : String(err) }));
+  }
   return gone;
 }

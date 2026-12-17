@@ -1493,8 +1493,8 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
 - Threads benchmark (additive, 2026-12-16, experiment `threads_benchmark`): `GET /api/v1/thread-benchmark[?days=N][&task=<id>]`
   answers `{ on, days: [{ date, totals, nodes: { [taskId]: row } }], totals }`, newest day first (N from 1 to 90,
   default 7), where row = `{ at, counts, open?, read?, audit?, complaints?, verdict, final?, backfilled? }`, counts =
-  `{ messages, opened, merged, mergedFast, mergeMsMedian?, kept, keptUntitled, keptOneMessage, nodeOpened, nodeMerged,
-  splits, closed: { himself, asked, his_word, walnut, node, reacted }, hisMerges, agentMerges, upsetWords }`, read =
+  `{ messages, chat, opened, merged, mergedFast, mergeMsMedian?, kept, keptUntitled, keptOneMessage, nodeOpened, nodeMerged,
+  splits, closed: { himself, asked, his_word, walnut, node, reacted }, hisMerges, agentMerges, upsetWords }` (`chat`, 2026-12-17: of `messages`, the ones kept as chat on no thread; a row written before it reads 0), read =
   `{ at, sig, threads, same, sameNew, several, upsetRead, upset, upsetThreads, notes, failed?, stale? }`, verdict one of `quiet`, `reasonable`, `too_many`, `too_few`, `mixed`, and
   totals = `{ counts, read, complaints, verdict }`. `POST /api/v1/thread-benchmark/run { task }` counts one node now and
   answers `{ taskId, ran, why?, rows: [{ date, row }], calls }` (`ran: false, why: "off"` with the experiment off; `202

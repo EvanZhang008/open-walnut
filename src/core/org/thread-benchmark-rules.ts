@@ -7,7 +7,8 @@
  * were merged into another within minutes.
  *
  * The hard numbers of a day:
- *   messages   his messages of the day on the node's threads;
+ *   messages   his messages of the day on the node's threads, and `chat` of them: the ones a turn
+ *              end kept as chat with threads_chat_first on, whose thread is gone (thread-chat-kept.ts);
  *   opened     the threads those messages opened, and what became of each: `merged` into another
  *              since (how fast: `mergedFast` within FAST_MERGE_MS, `mergeMsMedian`), or `kept` as a
  *              thread of its own (`keptUntitled`: its title still his first words; `keptOneMessage`);
@@ -29,6 +30,7 @@
  * while it is young and kept (thread-benchmark-store.ts). Pure.
  */
 import type { OrgThread, ThreadMessage } from './threads-model.js';
+import type { ChatKept } from './thread-chat-kept.js';
 import { openedOf } from './thread-merged-record.js';
 import { isFrustrated, parseCardAnswer } from './reflection/signals.js';
 import { wordsKey } from './thread-question.js';
@@ -92,6 +94,8 @@ export function closeClass(t: Closable, messageOf: MessageOf = messagesById([t])
 
 export interface BenchCounts {
   messages: number;
+  /** Of `messages`: his messages kept as chat, on no thread (threads_chat_first). A row written before it reads 0. */
+  chat: number;
   opened: number;
   merged: number;
   mergedFast: number;
@@ -113,7 +117,7 @@ export interface OpenNow { total: number; needs: number; answered: number; untit
 
 export const zeroClosed = (): Record<CloseClass, number> => Object.fromEntries(CLOSE_CLASSES.map((k) => [k, 0])) as Record<CloseClass, number>;
 export const zeroCounts = (): BenchCounts => ({
-  messages: 0, opened: 0, merged: 0, mergedFast: 0, kept: 0, keptUntitled: 0, keptOneMessage: 0, nodeOpened: 0, nodeMerged: 0, splits: 0, closed: zeroClosed(), hisMerges: 0, agentMerges: 0, upsetWords: 0,
+  messages: 0, chat: 0, opened: 0, merged: 0, mergedFast: 0, kept: 0, keptUntitled: 0, keptOneMessage: 0, nodeOpened: 0, nodeMerged: 0, splits: 0, closed: zeroClosed(), hisMerges: 0, agentMerges: 0, upsetWords: 0,
 });
 
 /** The UTC day `date` (YYYY-MM-DD) as [from, to) in ms. */
@@ -160,13 +164,25 @@ export function openedByHimIn(t: OrgThread, w: { from: number; to: number }): bo
   return !!how && how.via !== 'import' && how.by !== 'node';
 }
 
-/** The counts of one UTC day on one node's threads (open, closed and merged records alike). Pure. */
-export function dayCounts(threads: readonly OrgThread[], date: string): BenchCounts {
+/** His messages of the window kept as chat (`kept`, thread-chat-kept.ts): each id once, none still on a thread (that one counts there). Pure. */
+export function chatKeptIn(threads: readonly OrgThread[], kept: readonly ChatKept[], w: { from: number; to: number }): number {
+  const day = kept.filter((k) => inWindow(k.at, w));
+  if (!day.length) return 0;
+  const on = new Set(threads.flatMap((t) => t.messages.map((m) => m.id)));
+  return new Set(day.map((k) => k.id).filter((id) => !on.has(id))).size;
+}
+
+/**
+ * The counts of one UTC day on one node's threads (open, closed and merged records alike), and his
+ * messages of the day kept as chat (`kept`). Pure.
+ */
+export function dayCounts(threads: readonly OrgThread[], date: string, kept: readonly ChatKept[] = []): BenchCounts {
   const w = dayWindow(date);
   const out = zeroCounts();
   const mergeMs: number[] = [];
   const said = hisMessagesIn(threads, w);
-  out.messages = said.length;
+  out.chat = chatKeptIn(threads, kept, w);
+  out.messages = said.length + out.chat;
   out.upsetWords = said.filter(({ message }) => isFrustrated(saidOf(message))).length;
   const messageOf = messagesById(threads);
   for (const t of threads) {
@@ -226,7 +242,7 @@ export function addCounts(a: BenchCounts, b: BenchCounts): BenchCounts {
   for (const k of CLOSE_CLASSES) closed[k] = (a.closed?.[k] ?? 0) + (b.closed?.[k] ?? 0);
   const mid = Math.max(a.mergeMsMedian ?? -1, b.mergeMsMedian ?? -1);
   return {
-    messages: a.messages + b.messages, opened: a.opened + b.opened, merged: a.merged + b.merged, mergedFast: a.mergedFast + b.mergedFast,
+    messages: a.messages + b.messages, chat: (a.chat ?? 0) + (b.chat ?? 0), opened: a.opened + b.opened, merged: a.merged + b.merged, mergedFast: a.mergedFast + b.mergedFast,
     kept: a.kept + b.kept, keptUntitled: a.keptUntitled + b.keptUntitled, keptOneMessage: a.keptOneMessage + b.keptOneMessage,
     nodeOpened: a.nodeOpened + b.nodeOpened, nodeMerged: a.nodeMerged + b.nodeMerged, splits: a.splits + b.splits, closed,
     hisMerges: a.hisMerges + b.hisMerges, agentMerges: a.agentMerges + b.agentMerges, upsetWords: a.upsetWords + b.upsetWords,

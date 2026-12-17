@@ -63,7 +63,7 @@ function normalizeCounts(raw: unknown): BenchCounts {
   const r = obj(raw) ?? {};
   const closedRaw = obj(r.closed) ?? {};
   const out = zeroCounts();
-  for (const k of ['messages', 'opened', 'merged', 'mergedFast', 'kept', 'keptUntitled', 'keptOneMessage', 'nodeOpened', 'nodeMerged', 'splits', 'hisMerges', 'agentMerges', 'upsetWords'] as const) out[k] = num(r[k]);
+  for (const k of ['messages', 'chat', 'opened', 'merged', 'mergedFast', 'kept', 'keptUntitled', 'keptOneMessage', 'nodeOpened', 'nodeMerged', 'splits', 'hisMerges', 'agentMerges', 'upsetWords'] as const) out[k] = num(r[k]);
   for (const k of CLOSE_CLASSES) out.closed[k] = num(closedRaw[k]);
   if (typeof r.mergeMsMedian === 'number' && Number.isFinite(r.mergeMsMedian) && r.mergeMsMedian >= 0) out.mergeMsMedian = r.mergeMsMedian;
   return out;

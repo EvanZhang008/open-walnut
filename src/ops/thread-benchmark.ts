@@ -9,7 +9,7 @@ import { withOutcome } from './outcome.js'
 import { badInput } from './own-refusal.js'
 
 interface Counts {
-  messages?: number; opened?: number; merged?: number; mergedFast?: number; mergeMsMedian?: number; kept?: number; keptUntitled?: number
+  messages?: number; chat?: number; opened?: number; merged?: number; mergedFast?: number; mergeMsMedian?: number; kept?: number; keptUntitled?: number
   nodeOpened?: number; nodeMerged?: number; splits?: number; hisMerges?: number; agentMerges?: number; upsetWords?: number; closed?: Record<string, number>
 }
 interface Totals { counts?: Counts; read?: { threads?: number; same?: number; sameNew?: number; several?: number; upsetRead?: number; upset?: number; upsetThreads?: number; failed?: boolean }; complaints?: number; verdict?: string }
@@ -34,7 +34,8 @@ export function benchSentence(t: Totals, span = false): string {
   const read = t.read && !t.read.failed && (t.read.threads || t.read.upsetRead)
     ? ` The model read ${t.read.threads ?? 0} thread(s): ${t.read.same ?? 0} one too many (a repeat of another; ${t.read.sameNew ?? 0} of them opened that day), ${t.read.several ?? 0} hold several matters; of ${t.read.upsetRead ?? 0} such message(s) it read he is upset in ${t.read.upset ?? 0}, ${t.read.upsetThreads ?? 0} of them about the threads themselves.`
     : ' No model read.'
-  return `${VERDICT_WORDS[t.verdict ?? ''] ?? t.verdict ?? 'no verdict'}: his ${c.messages ?? 0} message(s) opened ${opened} thread(s); ${merged}${pct(merged, opened)} were merged into another${median}, `
+  const chat = c.chat ? ` (${c.chat} of them kept as chat, on no thread)` : ''
+  return `${VERDICT_WORDS[t.verdict ?? ''] ?? t.verdict ?? 'no verdict'}: his ${c.messages ?? 0} message(s)${chat} opened ${opened} thread(s); ${merged}${pct(merged, opened)} were merged into another${median}, `
     + `${c.kept ?? 0} stayed (${c.keptUntitled ?? 0} still untitled); agents and Walnut opened ${c.nodeOpened ?? 0} more (${c.nodeMerged ?? 0} merged away); ${c.splits ?? 0} split(s). `
     + `Closed: ${closed.himself ?? 0} by him in the list, ${closed.asked ?? 0} by an agent he asked, ${closed.his_word ?? 0} by an agent on his word otherwise, `
     + `${closed.walnut ?? 0} by Walnut as settled, ${closed.node ?? 0} by an agent on its own, ${closed.reacted ?? 0} by a reaction of his elsewhere. `
