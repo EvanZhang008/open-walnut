@@ -42,6 +42,25 @@ export interface PreviewShared {
   cut(): void;
 }
 
+/** How many names of each kind a preview carries: the rest is a number (`more`, `moreUnreached`). Few and short: a confirm says them all, above its buttons. */
+export const WHO_MAX = 5;
+/** A name is the task's title on one line, cut at this many characters. */
+export const WHO_TITLE_MAX = 60;
+
+/**
+ * Who a run of an action that asks agents would reach, as the preview read it: said in the confirm
+ * before he sends, never counted (the counts are the action's own). At most WHO_MAX names of each kind.
+ */
+export interface PreviewWho {
+  /** The agents a run would ask, by their task's title, with how many cards each. */
+  agents: Array<{ title: string; cards: number }>;
+  /** Agents past WHO_MAX. */
+  more?: number;
+  /** Tasks whose cards a run would not ask about, and why: no session, or one a person stopped. */
+  unreached: Array<{ title: string; cards: number; why: 'no_session' | 'stopped' }>;
+  moreUnreached?: number;
+}
+
 export interface OrganizeAction {
   /** Stable key: the route's `action`, the prompt's key in the config. */
   id: OrganizeActionId;
@@ -59,6 +78,8 @@ export interface OrganizeAction {
   counts: readonly string[];
   /** Cheap counts of what a run would touch: no model call, nothing changed, nothing sent. */
   preview(node: string, shared: PreviewShared): Promise<Record<string, number>>;
+  /** An action that asks agents: who a run would reach, by name, for its confirm. Read with the counts, from the same read. */
+  who?(node: string, shared: PreviewShared): Promise<PreviewWho>;
   /** Run it on one node. */
   run(node: string, input: OrganizeRunInput): Promise<unknown>;
 }

@@ -11,7 +11,8 @@
  *   (c) the same run id on two nodes is two presses;
  *   (d) a request that could not be handed over is not kept as asked: the result names it, the same
  *       run id tries only that row again, and once it went out it is never sent again.
- * And the preview leaves out what was asked, and counts the cards no agent takes.
+ * And the preview leaves out what was asked, counts the cards no agent takes, and names who a send
+ * would reach and whose cards it would leave out (the confirm says them before he sends).
  * After review round 2:
  *   O2  the record written before the send names each request `unsure`, and `sent` only once it was
  *       handed over: the same run id after a kill in the middle says `sent` for nothing it did not
@@ -81,7 +82,8 @@ import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { _resetAuditWritesForTesting, flushAuditWrites, readAudit } from '../../../src/core/org/thread-audit-store.js'
-import { resetStaleSentForTests, stalePreview, staleSend, StaleRunError } from '../../../src/core/org/organize/stale.action.js'
+import { resetStaleSentForTests, staleAction, stalePreview, staleSend, staleWho, whoTitle, StaleRunError } from '../../../src/core/org/organize/stale.action.js'
+import { WHO_MAX, WHO_TITLE_MAX } from '../../../src/core/org/organize/types.js'
 import { askedKey } from '../../../src/core/org/organize/stale-record.js'
 import { organizePreview } from '../../../src/core/org/organize/preview.js'
 
@@ -322,4 +324,66 @@ describe('the preview', () => {
     await send(LEAD, 'run-1')
     expect((await organizePreview(LEAD)).stale).toEqual({ agents: 0, cards: 0, unreached: 2 })
   }, 60_000)
+
+  it('names who a send would reach and whose cards it would leave out, with why, from the read its counts come from', async () => {
+    // Both agents run: both are named with their cards, nobody is left out.
+    expect((await organizePreview(LEAD)).who).toEqual({ stale: { agents: [{ title: 'Allotment VP', cards: 2 }, { title: 'Water system', cards: 2 }], unreached: [] } })
+    // The water task has no session: it is named as left out, with why, and is no agent of the request.
+    world.noSession.add(WATER)
+    const p = await organizePreview(LEAD)
+    expect(p.who).toEqual({ stale: { agents: [{ title: 'Allotment VP', cards: 2 }], unreached: [{ title: 'Water system', cards: 2, why: 'no_session' }] } })
+    expect(p.stale).toEqual({ agents: p.who!.stale!.agents.length, cards: 2, unreached: 2 })
+    // Asked within the hour: nobody is left to name as an agent, the task with no session still is.
+    await send(LEAD, 'run-1')
+    expect((await organizePreview(LEAD)).who).toEqual({ stale: { agents: [], unreached: [{ title: 'Water system', cards: 2, why: 'no_session' }] } })
+    // A node with no stale card at all names nobody: no `who` in its preview.
+    await seed(SHED, [])
+    expect((await organizePreview(SHED)).who).toBeUndefined()
+    expect(world.sends.length).toBe(1)
+  }, 60_000)
+
+  it('a preview cut short names nobody: never half the agents under counts of zero', async () => {
+    // The count takes longer than the preview has; the names alone would have been ready.
+    const slow = { ...staleAction, preview: async (...a: Parameters<typeof staleAction.preview>) => { await new Promise((r) => setTimeout(r, 200)); return staleAction.preview(...a) } }
+    const p = await organizePreview(LEAD, { ms: 20, actions: [slow] })
+    expect(p.partial).toBe(true)
+    expect(p.stale).toEqual({ agents: 0, cards: 0, unreached: 0 })
+    expect(p.who).toBeUndefined()
+  }, 60_000)
+
+  it('a task whose cards were asked within the hour and whose session then stopped is not named as not reached, in the preview or in the result', async () => {
+    await send(LEAD, 'run-1')
+    expect(sentTo(WATER).length).toBe(1)
+    // Its agent was asked; then its session went away.
+    world.noSession.add(WATER)
+    expect((await organizePreview(LEAD)).who).toBeUndefined()
+    const next = await send(LEAD, 'run-2')
+    expect(next).toMatchObject({ already: true, sent: [], unreached: [] })
+    // A card of its own that was never asked is still named, with only that card counted.
+    const hose = stale(WATER, 'Hose reel')
+    await seed(WATER, [drip, pump, hose])
+    expect((await organizePreview(LEAD)).who).toEqual({ stale: { agents: [], unreached: [{ title: 'Water system', cards: 1, why: 'no_session' }] } })
+    expect((await send(LEAD, 'run-3')).unreached).toEqual([{ task: WATER, title: 'Water system', cards: 1, why: 'no_session' }])
+    expect(world.sends.length).toBe(2)
+  }, 60_000)
+
+  it('a name is the title on one line, cut at WHO_TITLE_MAX characters', () => {
+    expect(whoTitle('  Water\n  system\t pump ')).toBe('Water system pump')
+    const long = whoTitle(`Greenhouse ${'heater '.repeat(20)}`)
+    expect(long.length).toBeLessThanOrEqual(WHO_TITLE_MAX)
+    expect(long.endsWith('…')).toBe(true)
+    expect(whoTitle('')).toBe('')
+    expect(staleWho({ rows: [{ task: 't', title: 'Bean\nrows', cards: [] }], unreached: [{ task: 'u', title: ' Compost   bin ', cards: 1, why: 'stopped' }] })).toEqual({ agents: [{ title: 'Bean rows', cards: 0 }], unreached: [{ title: 'Compost bin', cards: 1, why: 'stopped' }] })
+  })
+
+  it(`staleWho names at most ${WHO_MAX} of each kind and counts the rest`, () => {
+    const rows = Array.from({ length: WHO_MAX + 3 }, (_, i) => ({ task: `task-${i}`, title: `Plot ${i + 1}`, cards: [{ thread: `th-${hex(i + 1)}`, title: 'Bean rows' }] }))
+    const unreached = Array.from({ length: WHO_MAX + 1 }, (_, i) => ({ task: `task-u${i}`, title: `Bed ${i + 1}`, cards: 2, why: i % 2 ? 'stopped' as const : 'no_session' as const }))
+    const who = staleWho({ rows, unreached })
+    expect(who.agents).toEqual(rows.slice(0, WHO_MAX).map((r) => ({ title: r.title, cards: 1 })))
+    expect([who.more, who.moreUnreached]).toEqual([3, 1])
+    expect(who.unreached[1]).toEqual({ title: 'Bed 2', cards: 2, why: 'stopped' })
+    // Within the cap nothing is counted as more.
+    expect(staleWho({ rows: rows.slice(0, 2), unreached: [] })).toEqual({ agents: [{ title: 'Plot 1', cards: 1 }, { title: 'Plot 2', cards: 1 }], unreached: [] })
+  })
 })

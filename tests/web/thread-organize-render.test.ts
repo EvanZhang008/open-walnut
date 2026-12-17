@@ -126,7 +126,7 @@ const { createRoot } = await import('../../web/node_modules/react-dom/client.js'
 const { ApiError } = await import('../../web/src/api/api-error')
 const { NEVER_ALWAYS } = await import('../../src/core/org/organize/types')
 const { ThreadOrganizeMenu, MENU_UNREACHED_WORDS, MENU_BUSY_WORDS } = await import('../../web/src/components/org/ThreadOrganizeMenu')
-const { ThreadOrganizeRun, RunAllConfirm } = await import('../../web/src/components/org/ThreadOrganizeRun')
+const { ThreadOrganizeRun, RunAllConfirm, StaleConfirm } = await import('../../web/src/components/org/ThreadOrganizeRun')
 const { ThreadOrganizePrompt } = await import('../../web/src/components/org/ThreadOrganizePrompt')
 const { ThreadOutdated } = await import('../../web/src/components/org/ThreadOutdated')
 const { ThreadOrganize } = await import('../../web/src/components/org/ThreadOrganize')
@@ -564,6 +564,31 @@ describe('the confirm of "Run all four…"', () => {
     expect(send).toMatch(/cannot be taken back/i)
     expect(words(one(tid('thread-organize-confirm-undo')))).toMatch(/^Can be undone/)
     expect(words(one(tid('thread-organize-confirm')))).toContain('Nothing is marked seen')
+  })
+
+  it('names who the request goes to and whose cards it leaves out, under the send sentence; a server that names nobody draws neither line', async () => {
+    const who = { agents: [{ title: 'Garden lead', cards: 5 }, { title: 'Plot 2', cards: 2 }], more: 1, unreached: [{ title: 'Compost bin', cards: 2, why: 'no_session' }] }
+    await draw(createElement(RunAllConfirm, { actions: ACTIONS, preview: { ...MANY, who: { stale: who } } } as never))
+    expect(words(one(tid('thread-organize-confirm-to')))).toBe('Agents with stale cards now: Garden lead (5 cards), Plot 2 (2 cards), and 1 more.')
+    expect(words(one(tid('thread-organize-confirm-not-asked')))).toBe('Not asked: Compost bin (no session).')
+    // In the order he reads them: what goes out, to whom, who is left out.
+    const lines = all(`${tid('thread-organize-confirm')} > p`).map((p) => p.getAttribute('data-testid'))
+    expect(lines.slice(lines.indexOf('thread-organize-confirm-send'), lines.indexOf('thread-organize-confirm-send') + 3)).toEqual(['thread-organize-confirm-send', 'thread-organize-confirm-to', 'thread-organize-confirm-not-asked'])
+    await draw(createElement(RunAllConfirm, { actions: ACTIONS, preview: MANY } as never))
+    expect([one(tid('thread-organize-confirm-to')), one(tid('thread-organize-confirm-not-asked'))]).toEqual([null, null])
+  })
+
+  it('the one action that sends, pressed alone: the same names under its own sentence, and what a new run takes away', async () => {
+    const request = { agents: 1, cards: 2, who: { agents: [{ title: 'Garden lead', cards: 2 }], unreached: [{ title: 'Plot 3', cards: 1, why: 'stopped' }] } }
+    await draw(createElement(StaleConfirm, { request, replaces: 'Start a new run? The undo rows of the last one go.' } as never))
+    expect(all(`${tid('thread-organize-confirm-stale')} > p`).map(words)).toEqual([
+      'This sends the request to about 1 agent for 2 stale cards. Once sent it cannot be taken back. Nothing is closed and nothing is marked seen.',
+      'Agents with stale cards now: Garden lead (2 cards).',
+      'Not asked: Plot 3 (session stopped).',
+      'Start a new run? The undo rows of the last one go.',
+    ])
+    await draw(createElement(StaleConfirm, { request: { agents: 3, cards: 7 } } as never))
+    expect(all(`${tid('thread-organize-confirm-stale')} > p`).length).toBe(1)
   })
 
   it('with no agent to ask: the step says nothing to do and no send is promised', async () => {
@@ -1027,7 +1052,7 @@ describe('the run panel', () => {
     const { handle, el } = panelOf(runOf([START, ...ran('compact'), ...ran('close'), ...ran('merge'), began('stale'), { type: 'done', id: 'stale', result: stale as never }]))
     await remount(el)
     expect(stepWords('stale')).toBe('Request sent to 1 agent about 3 cards · cannot be taken back')
-    expect(all(tid('thread-organize-step-detail'), stepRow('stale')).map(words)).toEqual(['Could not reach: Compost bin'])
+    expect(all(tid('thread-organize-step-detail'), stepRow('stale')).map(words)).toEqual(['Could not reach: Compost bin (no session)', 'Start or resume their sessions, then run this step again.'])
     // The agents the send failed for, by name, with a Retry for them alone (the same request id again).
     const undelivered = one(tid('thread-organize-undelivered'), stepRow('stale'))!
     expect(words(one('span', undelivered))).toBe('Not delivered to: Seed trays')
@@ -1564,11 +1589,12 @@ describe('Organize at the top of a node\'s Threads', () => {
     await click(one(tid('thread-organize-key')))
     await click(one(`${tid('thread-organize-run')}[data-action="stale"]`))
     expect(page.confirm).toHaveBeenCalledTimes(1)
-    const asked = page.confirm.mock.calls[0]![0] as { title: string; message: string; confirmLabel: string }
-    // No count in the question: the message says about how many, as read when the menu opened.
+    const asked = page.confirm.mock.calls[0]![0] as { title: string; message: { type: unknown; props: { request: { agents: number; cards: number }; replaces?: string | null } }; confirmLabel: string }
+    // No count in the question: the message (StaleConfirm, whose words are its own test above) is given the request as read when the menu opened.
     expect(asked.title).toBe('Send the request to agents?')
-    expect(asked.message).toContain('the request to about 3 agents for 7 stale cards')
-    expect(asked.message).toContain('cannot be taken back')
+    expect(asked.message.type).toBe(StaleConfirm)
+    expect(asked.message.props.request).toEqual({ agents: 3, cards: 7 })
+    expect(asked.message.props.replaces).toBeFalsy()
     expect(asked.confirmLabel).toBe('Send')
     expect(page.runAction).not.toHaveBeenCalled()
     expect(one(tid('thread-organize-panel'))).toBeNull()
@@ -1856,9 +1882,10 @@ describe('Organize at the top of a node\'s Threads', () => {
     await click(one(tid('thread-organize-key')))
     await click(one(`${tid('thread-organize-run')}[data-action="stale"]`))
     expect(page.confirm).toHaveBeenCalledTimes(3)
-    const send = page.confirm.mock.calls[2]![0] as { title: string; message: string }
+    const send = page.confirm.mock.calls[2]![0] as { title: string; message: { type: unknown; props: { replaces?: string } } }
     expect(send.title).toBe('Send the request to agents?')
-    expect(send.message).toMatch(/cannot be taken back\. .*The undo rows of the last one go: 12 closes/)
+    expect(send.message.type).toBe(StaleConfirm)
+    expect(send.message.props.replaces).toMatch(/^The undo rows of the last one go: 12 closes/)
     expect(page.runAction).toHaveBeenCalledTimes(1)
     // A yes: the new run takes the place of the old result.
     await click(one(tid('thread-organize-key')))

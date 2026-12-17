@@ -42,6 +42,16 @@ export interface OrganizePreview {
   stale: { agents: number; cards: number; unreached?: number };
   /** A count was cut short by the preview's deadline: it answers what it had. */
   partial?: boolean;
+  /** Who a run of the action that asks agents would reach, by name (a server from before it names nobody). */
+  who?: { stale?: OrganizeWho };
+}
+
+/** The agents a request would go to and the tasks it would not reach, by their task's title; a few of each (the server's cap), the rest counted. */
+export interface OrganizeWho {
+  agents: Array<{ title: string; cards: number }>;
+  more?: number;
+  unreached: Array<{ title: string; cards: number; why: 'no_session' | 'stopped' }>;
+  moreUnreached?: number;
 }
 
 /** A thread a close step closed, or kept open, with its one line of why. `at` (a closed one): the close's time, which a Reopen names. */

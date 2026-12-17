@@ -4,7 +4,8 @@
  *
  *   a row            runs that action alone. Compact and Close run at once (each change can be
  *                    taken back); Merge runs and opens its proposals; the one that sends a request
- *                    to agents asks first, for that step only;
+ *                    to agents asks first, for that step only, naming the agents it goes to and
+ *                    the tasks it leaves out (ThreadOrganizeRun.tsx StaleConfirm);
  *   Run all four…    the confirm (ThreadOrganizeRun.tsx RunAllConfirm), then the run. With no
  *                    agent to ask, the confirm says no request will be sent and the run leaves the
  *                    step that sends out (thread-organize-model.ts runAllSteps); with the count of
@@ -32,8 +33,8 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { COMPACT_ID } from '../../../../src/core/org/thread-compact';
 import { ThreadOrganizeMenu, type OrganizeMenuData } from './ThreadOrganizeMenu';
 import { ThreadOrganizePrompt } from './ThreadOrganizePrompt';
-import { RunAllConfirm } from './ThreadOrganizeRun';
-import { CONFIRM_STALE_TITLE, ORGANIZE_WORDS, confirmStaleWords, requestOf, runAllSteps, runAllWords } from './thread-organize-model';
+import { RunAllConfirm, StaleConfirm } from './ThreadOrganizeRun';
+import { CONFIRM_STALE_TITLE, ORGANIZE_WORDS, requestOf, runAllSteps, runAllWords } from './thread-organize-model';
 import { REPLACE_TITLE, replaceWords } from './thread-organize-undo';
 import type { OrganizeRunHandle } from './useThreadOrganize';
 import '@/styles/thread-organize.css';
@@ -57,7 +58,7 @@ export function ThreadOrganizeKey({ node, handle }: { node: string; handle: Orga
     const request = requestOf(data.preview);
     // Only this action sends anything to an agent, and that cannot be taken back: it asks first.
     if (id === 'stale') {
-      const ok = await confirm({ title: CONFIRM_STALE_TITLE, message: gone ? `${confirmStaleWords(request)} ${gone}` : confirmStaleWords(request), confirmLabel: 'Send', cancelLabel: 'Cancel' });
+      const ok = await confirm({ title: CONFIRM_STALE_TITLE, message: <StaleConfirm request={request} replaces={gone} />, confirmLabel: 'Send', cancelLabel: 'Cancel' });
       toKey();
       if (!ok) return;
     } else if (gone) {

@@ -92,7 +92,7 @@ export interface ClosedItem extends CloseItem { at: string }
 export interface CloseResult {
   closed: ClosedItem[];
   kept: CloseItem[];
-  /** Threads the rule allows that this press neither closed nor kept: the model did not read them (or they changed meanwhile). The next press takes them. */
+  /** Threads the rule still allows, after this press's write, that it neither closed nor kept: the model did not read them. The next press takes them. Never one that closed or changed while the model read. */
   left: number;
   /** A model read the cards: some answer said CLOSE or KEEP of one. False with `unreadable` 0: no answer came back at all, and the rule alone closed them. */
   model: boolean;
@@ -204,7 +204,7 @@ export function readCloseRead(answer: string, n: number): Array<{ verdict: 'clos
  * called CLOSE. `model`: some answer said CLOSE or KEEP of a card. `unreadable`: the cards of the
  * reads whose answer, asked twice, held no line for any of them.
  */
-export interface CloseRead { model: boolean; kept: Map<string, string>; closes: Set<string>; unreadable: number }
+export interface CloseRead { model: boolean; kept: Map<string, string>; closes: Set<string>; unreadable: number; /** Which threads `unreadable` counts. */ unreadableIds: Set<string> }
 
 /**
  * The model's reads of the eligible threads, CLOSE_READ_MAX cards a read, at most CLOSE_READS_MAX
@@ -215,7 +215,7 @@ export interface CloseRead { model: boolean; kept: Map<string, string>; closes: 
  * sharedAnswers of the threads' file. Never throws.
  */
 export async function closeReads(node: string, eligible: readonly OrgThread[], prompt: string, shared: ReadonlySet<string>, now: number): Promise<CloseRead> {
-  const out: CloseRead = { model: false, kept: new Map(), closes: new Set(), unreadable: 0 };
+  const out: CloseRead = { model: false, kept: new Map(), closes: new Set(), unreadable: 0, unreadableIds: new Set() };
   for (let i = 0, reads = 0; i < eligible.length && reads < CLOSE_READS_MAX; i += CLOSE_READ_MAX, reads++) {
     const batch = eligible.slice(i, i + CLOSE_READ_MAX);
     const ask = () => auditRead('organize-close', { system: prompt, input: closeInput(batch, newMarker(), shared, now), taskId: node, capMs: CLOSE_READ_MS });
@@ -233,6 +233,7 @@ export async function closeReads(node: string, eligible: readonly OrgThread[], p
         // The answer's shape only, never its words: whether it named a verdict at all tells a format the reader misses from other words.
         log.task.info('organize: the close read answered twice with no line for any card, its cards are left', { taskId: node, cards: batch.length, chars: text.length, lines: text.split('\n').length, verdictWords: (text.match(/\b(CLOSE|KEEP)\b/gi) ?? []).length });
         out.unreadable += batch.length;
+        for (const t of batch) out.unreadableIds.add(t.id);
         continue;
       }
     }
@@ -291,17 +292,25 @@ export const closeAction: OrganizeAction = {
     const read = await closeReads(node, eligible, input.prompt, sharedAnswers(file.threads), now);
     const kept = eligible.filter((t) => read.kept.has(t.id)).map((t): CloseItem => ({ thread: t.id, title: t.title, why: read.kept.get(t.id)! }));
     const ids = closeIds(eligible, read);
-    const left = (closed: number): number => Math.max(0, eligible.length - kept.length - closed);
     // A leader switch's stop began: nothing more is written into its final batch.
-    if (!ids.size || homeWritesStopped()) return { ...none, kept, left: left(0), model: read.model, unreadable: read.unreadable };
+    if (!ids.size || homeWritesStopped()) return { ...none, kept, left: Math.max(0, eligible.length - kept.length), model: read.model, unreadable: read.unreadable };
+    const undecided = new Set(eligible.filter((t) => !read.kept.has(t.id)).map((t) => t.id));
     // What the rules read beside the file, read again: the model's reads took up to a minute, and a
     // task that started asking him meanwhile keeps its card open (the locked check reads this).
     const ctx = await closeContext(node, now);
     const done = await guardedWrite(node, ctx, (cur) => {
       const r = closeFile(cur, { ...ctx, by: input.by, ids });
-      return { file: r.file, out: { closed: r.closed, outdatedDropped: r.outdatedDropped }, ...(r.closed.length ? { changed: { kind: 'swept' as const } } : {}) };
+      // What the next press would still find of this one's threads, read on the file as written: never
+      // one that closed or changed while the model read (another press at the same moment, a new reply,
+      // a task back at work). 2026-12-17: of two presses at once the second closed nothing and said
+      // "79 threads left for the next run" of threads the first had just closed.
+      const shared = sharedAnswers(r.file.threads);
+      const still = r.file.threads.filter((t) => undecided.has(t.id) && closeStay(t, r.file, ctx, shared) === null);
+      // The same for the threads whose answer could not be read: only the ones still waiting are said.
+      const unreadable = still.filter((t) => read.unreadableIds.has(t.id)).length;
+      return { file: r.file, out: { closed: r.closed, outdatedDropped: r.outdatedDropped, left: still.length, unreadable }, ...(r.closed.length ? { changed: { kind: 'swept' as const } } : {}) };
     });
-    if (done.closed.length) log.task.info('organize: seen threads closed', { taskId: node, by: input.by, closed: done.closed.length, kept: kept.length, left: left(done.closed.length), model: read.model, threads: done.closed.map((c) => c.thread) });
-    return { closed: done.closed, kept, left: left(done.closed.length), model: read.model, unreadable: read.unreadable, outdatedDropped: done.outdatedDropped };
+    if (done.closed.length) log.task.info('organize: seen threads closed', { taskId: node, by: input.by, closed: done.closed.length, kept: kept.length, left: done.left, model: read.model, threads: done.closed.map((c) => c.thread) });
+    return { closed: done.closed, kept, left: done.left, model: read.model, unreadable: done.unreadable, outdatedDropped: done.outdatedDropped };
   },
 };

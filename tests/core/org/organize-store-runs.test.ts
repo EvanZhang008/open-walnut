@@ -5,7 +5,8 @@
  *   close      a close pressed by him is stored as a close by rule and gives no answer a known mark;
  *              past the model's reads, or in a read that failed, cards are LEFT, never closed unread
  *              by the model; with no model the rule alone closes and the result says so; an ask that
- *              appears while the model reads keeps its card open; a dropped Outdated flag is counted;
+ *              appears while the model reads keeps its card open; `left` is what the next press would
+ *              still find (never a thread another press closed meanwhile); a dropped Outdated flag is counted;
  *   merge      a proposal one of whose threads closed since is gone from the list and refused in
  *              words by Apply; an applied merge is listed for a split back, and gone after it;
  *   split back one write: a failure in the middle writes nothing, and a reply that arrives while
@@ -221,9 +222,45 @@ describe('close', () => {
     // The model was shown both (both were eligible when it read), and said CLOSE to both.
     expect(shown).toContain('Drip line pressure')
     expect(r.closed.map((c) => c.thread)).toEqual([hedge!.id])
-    expect(r.left).toBe(1)
+    // Its card is no longer one the rule lets close: the next press would not take it, so it is not said to be left.
+    expect(r.left).toBe(0)
     expect(await stored(drip!.id)).toEqual(drip)
   }, 60_000)
+
+  it('two presses at once: the one that finds its threads closed by the other closes nothing and says nothing is left', async () => {
+    const before = await seed([seen('Hedge trimming'), seen('Lawn mower blade'), seen('Gate latch'), thread('Pond liner', [q(80, 'Is the liner sound?', 'One small tear, patched today.', false)])])
+    const ids = before.threads.slice(0, 3).map((t) => t.id)
+    let other: CloseResult | undefined
+    let reads = 0
+    setAuditReadOverride('organize-close', async (input) => {
+      // While the first press's read is out, a second press (another window) reads and closes the same threads.
+      if (++reads === 1) other = await close()
+      return numbers(input).map((k) => `${k} CLOSE: finished`).join('\n')
+    })
+    const r = await close()
+    expect(other!.closed.map((c) => c.thread).sort()).toEqual([...ids].sort())
+    expect(other!.left).toBe(0)
+    // The first press meant to close the same three: none was its to close any more, and none waits for a next press.
+    expect(r).toEqual({ closed: [], kept: [], left: 0, model: true, unreadable: 0, outdatedDropped: 0 })
+    for (const id of ids) expect((await stored(id)).closed?.at).toBe(other!.closed.find((c) => c.thread === id)!.at)
+  }, 60_000)
+
+  it('threads whose answer could not be read and that he closed himself meanwhile are not said to be unread: only what still waits is counted', async () => {
+    const before = await seed(Array.from({ length: CLOSE_READ_MAX * CLOSE_READS_MAX + 5 }, (_, i) => seen(`Seed tray ${i + 1}`, {}, 60 + i)))
+    const idOf = new Map(before.threads.map((t) => [t.title, t.id] as const))
+    let reads = 0
+    setAuditReadOverride('organize-close', async (input) => {
+      reads++
+      // The first read's answer cannot be read, twice. While it is asked again he closes those cards himself.
+      if (reads === 2) for (const m of input.matchAll(/^\s*\d+\. Title: (Seed tray \d+) \|/gm)) await store.patchThread(NODE, idOf.get(m[1]!)!, { close: 'acked' }, 'human')
+      return reads <= 2 ? 'These all look fine to me.' : numbers(input).map((k) => `${k} CLOSE: finished`).join('\n')
+    })
+    const r = await close()
+    expect(reads).toBe(CLOSE_READS_MAX + 1)
+    // The two later reads closed theirs; the five past the last read wait; the unreadable twenty are closed, by him, so none is said.
+    expect([r.closed.length, r.left, r.unreadable, r.model]).toEqual([2 * CLOSE_READ_MAX, 5, 0, true])
+    expect((await store.readThreads(NODE)).threads.filter((t) => t.closed?.settled === 'organize').length).toBe(2 * CLOSE_READ_MAX)
+  }, 120_000)
 
   it('a close that takes an Outdated flag off says how many: a reopen does not bring it back', async () => {
     const flag = { outdated: { why: 'The hedge was taken out in autumn.', at: ago(10), by: `task:${NODE}` } }

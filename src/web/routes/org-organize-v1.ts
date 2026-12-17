@@ -5,7 +5,8 @@
  *   GET    /api/v1/org/organize/actions              -> { actions: [{ id, name, line, undo, never, prompt, default, overridden, at?, by? }] }
  *   PUT    /api/v1/org/organize/prompts/:id { text } -> { prompt }   (an empty text or the default restores the default)
  *   DELETE /api/v1/org/organize/prompts/:id          -> { prompt }   (reset to the default)
- *   GET    /api/v1/org/organize/preview?node=        -> { compact: { threads, replies }, close: { threads }, merge: { pairs }, stale: { agents, cards, unreached }, partial? }
+ *   GET    /api/v1/org/organize/preview?node=        -> { compact: { threads, replies }, close: { threads }, merge: { pairs }, stale: { agents, cards, unreached }, partial?,
+ *                                                        who?: { stale: { agents: [{ title, cards }], more?, unreached: [{ title, cards, why }], moreUnreached? } } }
  *   POST   /api/v1/org/organize/run { node, action, run? } -> { action, result }
  *   GET    /api/v1/org/organize/merges?node=         -> { proposals, merged: [{ from, into, title, intoTitle, at }] }
  *   POST   /api/v1/org/organize/merges/apply | skip | split-back { node, from, into }
@@ -128,7 +129,7 @@ orgOrganizeV1Router.delete('/org/organize/prompts/:id', route(async (req, res) =
 orgOrganizeV1Router.get('/org/organize/preview', route(async (req, res) => {
   const task = await nodeOf(req, req.query.node)
   await ready()
-  // Counts only: no model call, nothing written, nothing sent; one read shared, one deadline.
+  // Counts, and for the action that asks agents their names: no model call, nothing written, nothing sent; one read shared, one deadline.
   res.json(await organizePreview(task.id))
 }))
 

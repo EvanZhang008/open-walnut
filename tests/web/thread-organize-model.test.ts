@@ -27,9 +27,9 @@ import { describe, expect, it } from 'vitest'
 import type { OrganizeActionId, OrganizeActionRow, OrganizePreview, OrganizeResults } from '../../web/src/api/org-organize'
 import { EXPERIMENTAL_FEATURES } from '../../src/core/experimental'
 import {
-  APPLY_ALL_FROM, ASKED_BEFORE_WORDS, CLOSED_SHOWN, COMPACT_OFF_LINE, COMPACT_OFF_WORDS, COMPACT_SWITCH_NAME, NOTHING_WORDS, NO_AGENT_WORDS, PARTIAL_NOTE, SENT_ONCE_WORDS, UNCOUNTED_WORDS, applyAllWords, closeDone, closeSinceWords, compactDone,
+  APPLY_ALL_FROM, ASKED_BEFORE_WORDS, CLOSED_SHOWN, COMPACT_OFF_LINE, COMPACT_OFF_WORDS, COMPACT_SWITCH_NAME, NOTHING_WORDS, NO_AGENT_WORDS, PARTIAL_NOTE, SENT_ONCE_WORDS, UNCOUNTED_WORDS, UNREACHED_NOTE, UNREACHED_SHOWN, applyAllWords, closeDone, closeSinceWords, compactDone,
   confirmSendWords, confirmStaleWords, confirmSteps, countOf, eachChangeWords, emptyPromptWords, mayRequest, menuRows, mergeDone, mergesHeadWords, mergesRowWords, nothingAtAll, nothingWords, notDeliveredWords,
-  previewCount, previewWords, promptOwnerWords, proposalWords, requestOf, requestWords, runAllSteps, runAllWords, showAllWords, staleDone, stepDone, uncounted, undoAllNote,
+  previewCount, previewWords, promptOwnerWords, proposalWords, requestNotAskedWords, requestOf, requestToWords, requestWords, runAllSteps, runAllWords, showAllWords, staleDone, stepDone, uncounted, undoAllNote,
 } from '../../web/src/components/org/thread-organize-model'
 
 const AT = '2026-12-14T09:00:00.000Z'
@@ -376,16 +376,16 @@ describe('what a finished step did', () => {
     const failed = [{ task: 'task-seeds', title: 'Seed trays', error: 'the agent did not take it' }, { task: 'task-nameless', title: '', error: 'no session' }]
     expect(staleDone(stale({ agents: 1, cards: 5, sent: sentTo(1), unreached, failed }))).toEqual({
       words: 'Request sent to 1 agent about 2 cards · cannot be taken back', quiet: false,
-      details: ['Could not reach: Compost bin, an untitled task'],
+      details: ['Could not reach: Compost bin (no session), an untitled task (session stopped)', UNREACHED_NOTE],
     })
     expect(notDeliveredWords({ failed })).toBe('Not delivered to: Seed trays, an untitled task')
     expect(notDeliveredWords({ failed: [] })).toBeNull()
     // Nothing went out at all: quiet, and the names are still said.
-    expect(staleDone(stale({ cards: 3, unreached }))).toEqual({ words: 'No request sent', quiet: true, details: ['Could not reach: Compost bin, an untitled task'] })
+    expect(staleDone(stale({ cards: 3, unreached }))).toEqual({ words: 'No request sent', quiet: true, details: ['Could not reach: Compost bin (no session), an untitled task (session stopped)', UNREACHED_NOTE] })
     // Every send failed: said as that, never as "No request sent" with nothing to press.
     expect(staleDone(stale({ cards: 1, failed }))).toEqual({ words: 'Request not delivered', quiet: false, details: [] })
     // Said with an "already" answer too.
-    expect(staleDone(stale({ already: true, unreached })).details).toEqual(['Could not reach: Compost bin, an untitled task'])
+    expect(staleDone(stale({ already: true, unreached })).details).toEqual(['Could not reach: Compost bin (no session), an untitled task (session stopped)', UNREACHED_NOTE])
   })
 
   it('stepDone reads each action\'s answer with that action\'s words', () => {
@@ -475,6 +475,33 @@ describe('the confirm of a run', () => {
       expect(words).not.toMatch(/cannot be taken back/i)
       expect(words).not.toContain('last step')
     }
+  })
+
+  it('the confirm names who the request goes to and whose cards it leaves out, with why, as the server named them', () => {
+    const who = {
+      agents: [{ title: 'Garden lead', cards: 2 }, { title: '  ', cards: 1 }],
+      unreached: [{ title: 'Compost bin', cards: 2, why: 'no_session' as const }, { title: 'Plot 3', cards: 1, why: 'stopped' as const }],
+    }
+    const request = requestOf(preview({ stale: { agents: 2, cards: 3, unreached: 3 }, who: { stale: who } }))
+    expect(request).toEqual({ agents: 2, cards: 3, who })
+    expect(requestToWords(request)).toBe('Agents with stale cards now: Garden lead (2 cards), an untitled task (1 card).')
+    expect(requestNotAskedWords(request)).toBe('Not asked: Compost bin (no session), Plot 3 (session stopped).')
+    // Past the names the server gave, the rest is counted.
+    const many = { agents: 14, cards: 30, who: { ...who, more: 12, moreUnreached: 4 } }
+    expect(requestToWords(many)).toBe('Agents with stale cards now: Garden lead (2 cards), an untitled task (1 card), and 12 more.')
+    expect(requestNotAskedWords(many)).toBe('Not asked: Compost bin (no session), Plot 3 (session stopped), and 4 more.')
+    // Nobody to ask: no "To" line, the tasks left out are still named.
+    const none = requestOf(preview({ stale: { agents: 0, cards: 0, unreached: 2 }, who: { stale: { agents: [], unreached: who.unreached.slice(0, 1) } } }))
+    expect([requestToWords(none), requestNotAskedWords(none)]).toEqual([null, 'Not asked: Compost bin (no session).'])
+    // A server from before the names, and a count that was not finished: neither line, the counts as before.
+    for (const p of [requestOf(MANY), requestOf(preview({ partial: true }))]) expect([requestToWords(p), requestNotAskedWords(p)]).toEqual([null, null])
+    // A reason this page does not know is still said as not running, never as nothing.
+    expect(requestNotAskedWords({ agents: 0, cards: 0, who: { agents: [], unreached: [{ title: 'Plot 9', cards: 1, why: 'later' as never }] } })).toBe('Not asked: Plot 9 (not running).')
+  })
+
+  it(`a result names at most ${UNREACHED_SHOWN} tasks it could not reach, and counts the rest`, () => {
+    const unreached = Array.from({ length: UNREACHED_SHOWN + 3 }, (_, i) => ({ task: `task-${i}`, title: `Bed ${i + 1}`, cards: 1, why: 'no_session' as const }))
+    expect(staleDone(stale({ unreached })).details).toEqual([`Could not reach: ${unreached.slice(0, UNREACHED_SHOWN).map((u) => `${u.title} (no session)`).join(', ')}, and 3 more`, UNREACHED_NOTE])
   })
 
   it('confirmStaleWords: the one action that sends, pressed alone, says what goes out and that it stays out', () => {

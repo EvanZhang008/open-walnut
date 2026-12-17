@@ -74,7 +74,7 @@ import { removeTask, send } from './thread-reply-card-helpers'
 import { SEPARATE, STAMP, WHY, call } from './threads-hold-changes'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { PROD, boxesOf, cardSel, holdReads, openCard, openLead, preparePage, type View } from './thread-leave-stay-helpers'
-import { NONE_SEEN_WORDS, NO_AGENT_WORDS, OUTDATED_WORD, PARTIAL_NOTE, UNCOUNTED_WORDS, applyAllWords, eachChangeWords, previewWords, showAllWords } from '../../../web/src/components/org/thread-organize-model'
+import { NONE_SEEN_WORDS, NO_AGENT_WORDS, OUTDATED_WORD, PARTIAL_NOTE, UNCOUNTED_WORDS, applyAllWords, eachChangeWords, previewWords, showAllWords, requestOf, requestToWords } from '../../../web/src/components/org/thread-organize-model'
 import { COMPACT_AGAIN_WORDS, REPLACE_TITLE } from '../../../web/src/components/org/thread-organize-undo'
 import { CLEAR_ALL_WORD } from '../../../web/src/components/org/stay-words'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
@@ -756,6 +756,12 @@ test('a request not delivered to an agent: the agent is named with a Retry, whic
   await expect(ask).toBeVisible()
   await expect(ask).toContainText('the request to about 1 agent for')
   await expect(ask).toContainText('cannot be taken back')
+  // And it names the agent the request goes to, as the server's preview named it (the real one: only the run is made up).
+  const to = requestToWords(requestOf(await preview(request)))
+  expect(to).toMatch(new RegExp(`^Agents with stale cards now: .*${PROJECT}.* \\(\\d+ cards?\\)\\.$`))
+  await expect(ask.getByTestId('thread-organize-confirm-to')).toHaveText(to!)
+  await expect(ask.getByTestId('thread-organize-confirm-not-asked')).toHaveCount(0)
+  await still(page, ask.locator('.app-modal'), 'confirm-stale-named-1280-light')
   await ask.getByRole('button', { name: 'Send' }).click()
   await expect(panel(page)).toHaveAttribute('data-phase', 'done', { timeout: 60_000 })
   await expect(step(page, 'stale').getByTestId('thread-organize-step-words')).toHaveText('Request not delivered')
@@ -805,6 +811,7 @@ test('Run all four: the confirm, Stop after the first step, not sent, continue, 
   await expect(dialog.getByTestId('thread-organize-confirm-send')).toContainText('only at the last step')
   // The counts were read when the menu opened: said as "about", and who is asked is decided when the run gets there.
   await expect(dialog.getByTestId('thread-organize-confirm-send')).toContainText(`the request to about 1 agent for ${said.stale.cards} stale cards`)
+  await expect(dialog.getByTestId('thread-organize-confirm-to')).toHaveText(requestToWords(requestOf(said))!)
   await expect(dialog.getByTestId('thread-organize-confirm-undo')).toContainText('Can be undone')
   await still(page, dialog.locator('.app-modal'), 'confirm-1280-light')
   // Cancel and Escape close it with nothing run, the focus back on the key.

@@ -1388,8 +1388,11 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   restores the default; over 4,000 characters is `400 bad_prompt`), `DELETE` resets it; both answer
   `{ prompt: { text, default, overridden, at?, by? } }`.
   `GET /api/v1/org/organize/preview?node=` answers `{ compact: { threads, replies }, close:
-  { threads }, merge: { pairs }, stale: { agents, cards, unreached }, partial? }`: counts only, no
-  model call, nothing changed, nothing sent. `unreached` counts the stale cards no agent takes now;
+  { threads }, merge: { pairs }, stale: { agents, cards, unreached }, partial?, who? }`: counts, no
+  model call, nothing changed, nothing sent. `who: { stale: { agents: [{ title, cards }], more?,
+  unreached: [{ title, cards, why }], moreUnreached? } }` names who a send would reach and whose cards
+  it would leave out (`why`: `no_session` or `stopped`), at most 5 of each with the rest counted, for
+  the confirm; absent when there is nobody to name or the count was cut short. `unreached` counts the stale cards no agent takes now;
   a card asked within the hour is not counted. The preview answers by one deadline: `partial: true`
   when a count was cut short (that count is then zero or a lower bound).
   `POST /api/v1/org/organize/run { node, action, run? }` runs one action and answers `{ action,

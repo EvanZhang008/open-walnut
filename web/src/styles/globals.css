@@ -21072,6 +21072,9 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
+  /* A long message scrolls inside the dialog: it never pushes the dialog's buttons out of the window. */
+  max-height: max(96px, calc(100vh - 220px));
+  overflow-y: auto;
 }
 .app-modal-input {
   width: 100%;

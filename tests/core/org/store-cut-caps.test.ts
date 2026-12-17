@@ -59,6 +59,7 @@ const CALLS = FILES.filter(({ src }) => /import \{[^}]*\bclipTo\b[^}]*\} from '\
 
 /** Files under src/core/org that cut with the store's shape themselves, and why that is no store cut the replay misses. */
 const OWN_CUTS: Record<string, string> = {
+  'organize/stale.action.ts': 'a task\'s title as a name in the Organize preview\'s answer (whoTitle, WHO_TITLE_MAX): said in a confirm and never written on a thread, so no stored words carry this cut',
   'reply-earlier-of.ts': 'the earlier note cut at EARLIER_MAX from the flattened words, by code points: replayed by cutFormsOf on the flattened part',
   'threads-held.ts': 'a title or task name cut for a session hint about held threads: never stored on a card',
   'thread-related.ts': 'a related thread\'s title cut for a hint line: never a box\'s words',

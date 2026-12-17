@@ -47,6 +47,7 @@ import { setCompactAutoWaitsForTests } from '../../src/core/org/thread-compact-a
 import { organizeOn } from '../../src/core/org/organize/switch.js'
 import { CLOSE_WHY } from '../../src/core/org/organize/closed-words.js'
 import { clearStaleRecordsForTests, ORGANIZE_STALE_SOURCE, resetStaleSentForTests, STALE_PROMPT_DEFAULT } from '../../src/core/org/organize/stale.action.js'
+import { resumeLeaderClocks, stopLeaderClocks } from '../../src/lib/leader-clocks.js'
 import { ORGANIZE_ACTION_IDS } from '../../src/core/org/organize/types.js'
 
 let base = ''
@@ -199,6 +200,8 @@ describe('with the switch on', () => {
     expect(r.json.close.threads).toBeGreaterThanOrEqual(5)
     expect(r.json.merge.pairs).toBeGreaterThanOrEqual(2)
     expect(r.json.stale).toEqual({ agents: 2, cards: 3, unreached: 0 })
+    // Who a send would reach, by name, for the confirm: the node's own agent first, then the task below it.
+    expect(r.json.who).toEqual({ stale: { agents: [{ title: 'Allotment VP', cards: 2 }, { title: 'Water system', cards: 1 }], unreached: [] } })
     expect(r.json.partial).toBeUndefined()
     expect(await store.readThreads(lead)).toEqual(before)
     expect([...staleNotes(LEAD_SID), ...staleNotes(BELOW_SID)]).toEqual([])
@@ -496,6 +499,41 @@ describe('with the switch on', () => {
     await bothReached()
     await run('stale', { run: 'run-garden-4' })
     expect(staleNotes(LEAD_SID)[2]!.message).toContain(STALE_PROMPT_DEFAULT)
+  })
+
+  it('stale: a press while the server is stopping hands nothing over and names each agent, and the same press sends once the server takes it', async () => {
+    await clearStaleRecordsForTests()
+    await vi.waitFor(async () => {
+      expect((await api('GET', `/api/v1/org/organize/preview?node=${lead}`)).json.stale).toEqual({ agents: 2, cards: 3, unreached: 0 })
+    }, { timeout: 20_000, interval: 250 })
+    const [mine, theirs] = [staleNotes(LEAD_SID).length, staleNotes(BELOW_SID).length]
+    // A stop for a leader switch began (what a deploy's restart is): no request leaves this server.
+    stopLeaderClocks()
+    let failed: { status: number; json: Json }
+    try {
+      failed = await run('stale', { run: 'run-garden-stopping' })
+    } finally {
+      resumeLeaderClocks()
+    }
+    expect(failed.status).toBe(200)
+    // Nothing sent, each agent named as not delivered, with why (the page names them beside its Retry).
+    expect(failed.json.result).toMatchObject({ agents: 2, cards: 3, sent: [], unreached: [] })
+    expect((failed.json.result.failed as Json[]).map((f) => [f.task, f.title, f.error])).toEqual([[lead, 'Allotment VP', 'the server is stopping'], [below, 'Water system', 'the server is stopping']])
+    expect(failed.json.result.already).toBeUndefined()
+    expect([staleNotes(LEAD_SID).length, staleNotes(BELOW_SID).length]).toEqual([mine, theirs])
+    // Nothing was kept as asked: the preview still counts every card.
+    expect((await api('GET', `/api/v1/org/organize/preview?node=${lead}`)).json.stale).toEqual({ agents: 2, cards: 3, unreached: 0 })
+    // The same run id again (what the page's Retry sends). A press that handed nothing over kept no record, so
+    // this is its first send: each agent gets its one request. (A retry of only the rows that failed, after some
+    // went out, is tests/core/org/organize-stale-once.test.ts (d).)
+    const retried = await run('stale', { run: 'run-garden-stopping' })
+    expect(retried.json.result).toMatchObject({ agents: 2, cards: 3, failed: [], unreached: [] })
+    expect((retried.json.result.sent as Json[]).map((x) => [x.task, x.cards])).toEqual([[lead, 2], [below, 1]])
+    expect([staleNotes(LEAD_SID).length, staleNotes(BELOW_SID).length]).toEqual([mine + 1, theirs + 1])
+    // And once more: answered from its record, nothing sent twice.
+    const again = await run('stale', { run: 'run-garden-stopping' })
+    expect(again.json.result).toMatchObject({ already: true, failed: [] })
+    expect([staleNotes(LEAD_SID).length, staleNotes(BELOW_SID).length]).toEqual([mine + 1, theirs + 1])
   })
 
   it('a session caller runs an action like a person, and the write records it', async () => {

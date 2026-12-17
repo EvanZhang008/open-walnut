@@ -28,7 +28,7 @@ import { NoticeClose } from '@/components/common/NoticeClose';
 import { SpinnerGlyph } from '@/components/settings/settings-glyphs';
 import type { OrganizeActionRow, OrganizePreview } from '@/api/org-organize';
 import { jumpTo } from '@/hooks/scroll-jump';
-import { CONFIRM_SEEN_WORDS, CONFIRM_UNDO_WORDS, PARTIAL_NOTE, RESEND_NOTE, RESEND_WORDS, confirmSendWords, confirmSteps, requestOf, type MenuKnows } from './thread-organize-model';
+import { CONFIRM_SEEN_WORDS, CONFIRM_UNDO_WORDS, PARTIAL_NOTE, RESEND_NOTE, RESEND_WORDS, confirmSendWords, confirmStaleWords, confirmSteps, requestNotAskedWords, requestOf, requestToWords, type MenuKnows, type RequestCount } from './thread-organize-model';
 import { continueOf, endedWhole, runBusy, runHead, stepLine, stepName, type OrganizeRun, type RunStep } from './thread-organize-run';
 import { headRoomOf } from './thread-focus';
 import { readsMerges } from './thread-organize-undo';
@@ -58,7 +58,30 @@ export function RunAllConfirm({ actions, preview, knows, replaces }: { actions: 
       {/* A count the server could not finish is said as that, never as "nothing". */}
       {preview.partial && <p data-testid="thread-organize-confirm-partial">{PARTIAL_NOTE}</p>}
       <p className="org-organize-confirm-send" data-testid="thread-organize-confirm-send">{confirmSendWords(requestOf(preview))}</p>
+      <RequestWho request={requestOf(preview)} />
       <p>{CONFIRM_SEEN_WORDS}</p>
+      {replaces && <p data-testid="thread-organize-confirm-replaces">{replaces}</p>}
+    </div>
+  );
+}
+
+/** Who the request would go to and whose cards it leaves out, by name, under a confirm's words about the request. Nothing when the server names nobody. */
+function RequestWho({ request }: { request: RequestCount }) {
+  const [to, notAsked] = [requestToWords(request), requestNotAskedWords(request)];
+  return (
+    <>
+      {to && <p data-testid="thread-organize-confirm-to">{to}</p>}
+      {notAsked && <p data-testid="thread-organize-confirm-not-asked">{notAsked}</p>}
+    </>
+  );
+}
+
+/** What the confirm of the one action that sends says, pressed alone: the request, who it goes to by name, who it leaves out and why. */
+export function StaleConfirm({ request, replaces }: { request: RequestCount; replaces?: string | null }) {
+  return (
+    <div className="org-organize-confirm" data-testid="thread-organize-confirm-stale">
+      <p>{confirmStaleWords(request)}</p>
+      <RequestWho request={request} />
       {replaces && <p data-testid="thread-organize-confirm-replaces">{replaces}</p>}
     </div>
   );

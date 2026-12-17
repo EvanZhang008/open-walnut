@@ -15,7 +15,9 @@
  *              (thread-same-subject.ts treeOpenThreads), grouped by the task that owns them: its
  *              agent is the session a message to that task goes to (pickDeliverySession). A task
  *              with no session, or one a person stopped, gets nothing and is named as not reached;
- *   preview    the agents and cards a send would reach. It sends nothing;
+ *   preview    the agents and cards a send would reach, and who they are by name (`who`: the
+ *              confirm names them before he sends, with the tasks it would not reach and why). It
+ *              sends nothing;
  *   send       one Walnut notification per agent: the prompt in force, then each card's id and
  *              title, after the turn in progress (its own send source, ORGANIZE_STALE_SOURCE).
  *
@@ -53,7 +55,7 @@ import {
   askedByNode, askedKey, askedNow, runOf, STALE_KEEP_MS, validStale, withStaleRun,
   type StaleCard, type StalePreview, type StaleRecord, type StaleRow, type StaleSent, type StaleSentRow,
 } from './stale-record.js';
-import { NEVER_ALWAYS, type OrganizeAction } from './types.js';
+import { NEVER_ALWAYS, WHO_MAX, WHO_TITLE_MAX, type OrganizeAction, type PreviewShared, type PreviewWho } from './types.js';
 
 export type { StaleCard, StalePreview, StaleRow, StaleSent };
 
@@ -193,6 +195,31 @@ export async function stalePreview(node: string, now = Date.now()): Promise<Stal
   return previewOf(notAskedYet(targets, askedNow(records.values(), now)).targets);
 }
 
+/** A task's title as a name in a sentence: on one line, at most WHO_TITLE_MAX characters. Pure. */
+export function whoTitle(title: string): string {
+  const flat = title.replace(/\s+/g, ' ').trim();
+  return flat.length > WHO_TITLE_MAX ? `${flat.slice(0, WHO_TITLE_MAX - 1).trimEnd()}…` : flat;
+}
+
+/** Who a send would reach and who it would not, by name, at most WHO_MAX of each (the confirm names them). Pure. */
+export function staleWho(p: Pick<StalePreview, 'rows' | 'unreached'>): PreviewWho {
+  const [more, moreUnreached] = [p.rows.length - WHO_MAX, p.unreached.length - WHO_MAX];
+  return {
+    agents: p.rows.slice(0, WHO_MAX).map((r) => ({ title: whoTitle(r.title), cards: r.cards.length })),
+    ...(more > 0 ? { more } : {}),
+    unreached: p.unreached.slice(0, WHO_MAX).map((u) => ({ title: whoTitle(u.title), cards: u.cards, why: u.why })),
+    ...(moreUnreached > 0 ? { moreUnreached } : {}),
+  };
+}
+
+/** One read of the pile per preview: its counts and its names come from the same one. */
+const previews = new WeakMap<PreviewShared, Promise<StalePreview>>();
+function previewOnce(node: string, shared: PreviewShared): Promise<StalePreview> {
+  let p = previews.get(shared);
+  if (!p) previews.set(shared, p = stalePreview(node, shared.now));
+  return p;
+}
+
 /** The sends of this process, one after another: no press reads the record between another's read and its write. */
 let sending: Promise<unknown> = Promise.resolve();
 
@@ -241,7 +268,9 @@ async function sendNow(node: string, run: string, input: { by: string; prompt: s
   const all = await pile(node, now);
   const askedBy = askedByNode(records, now);
   const fresh = notAskedYet(all.filter((t) => t.session && (!retry || retry.has(t.row.task))), askedBy);
-  const unreached = previewOf(all).unreached;
+  // As the preview names them: a task whose cards were all asked within the hour is not "not reached" (its
+  // agent was asked, and a next press would leave those cards out), and one asked in part counts the rest.
+  const unreached = previewOf(notAskedYet(all, askedBy).targets).unreached;
   const by = fresh.before ? await askedByOf(fresh.left, askedBy) : [];
   const asked = fresh.before ? { askedBefore: fresh.before, ...(by.length ? { askedBy: by } : {}) } : {};
   if (!fresh.targets.length) {
@@ -324,9 +353,12 @@ export const staleAction: OrganizeAction = {
   undo: 'none',
   counts: ['agents', 'cards', 'unreached'],
   async preview(node, shared) {
-    const p = await stalePreview(node, shared.now);
+    const p = await previewOnce(node, shared);
     // `unreached`: stale cards no agent takes now (no session, or one a person stopped): a run would name them, not ask.
     return { agents: p.agents, cards: p.cards, unreached: p.unreached.reduce((n, u) => n + u.cards, 0) };
+  },
+  async who(node, shared) {
+    return staleWho(await previewOnce(node, shared));
   },
   async run(node, input) {
     const run = runIdOf(input.run);

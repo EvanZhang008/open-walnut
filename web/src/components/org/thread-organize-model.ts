@@ -12,7 +12,7 @@
  * step. An action with any count above 0 was counted (the one that cuts itself, the merge read,
  * answers what it had: at least that many).
  */
-import type { OrganizeActionId, OrganizeActionRow, OrganizeMergeList, OrganizePreview, OrganizeResults } from '@/api/org-organize';
+import type { OrganizeActionId, OrganizeActionRow, OrganizeMergeList, OrganizePreview, OrganizeResults, OrganizeWho } from '@/api/org-organize';
 
 export const ORGANIZE_WORDS = 'Organize';
 export const ORGANIZE_MENU_HEADING = 'Organize this view';
@@ -120,12 +120,41 @@ export function nothingAtAll(actions: readonly OrganizeActionRow[], preview: Org
   return actions.every((a) => previewCount(a.id, preview, knows) <= 0 && !uncounted(a.id, preview, knows));
 }
 
-/** The request as a run carries it from his press: the preview's counts, or `uncounted` when they were not finished. */
-export interface RequestCount { agents: number; cards: number; uncounted?: true }
+/** The request as a run carries it from his press: the preview's counts, or `uncounted` when they were not finished; `who`: the names the server gave. */
+export interface RequestCount { agents: number; cards: number; uncounted?: true; who?: OrganizeWho }
 
 /** The request the step that sends would make, as the preview counted it at his press. Pure. */
 export function requestOf(p: OrganizePreview): RequestCount {
-  return { agents: p.stale.agents, cards: p.stale.cards, ...(uncounted('stale', p) ? { uncounted: true as const } : {}) };
+  const who = p.who?.stale;
+  return { agents: p.stale.agents, cards: p.stale.cards, ...(uncounted('stale', p) ? { uncounted: true as const } : {}), ...(who ? { who } : {}) };
+}
+
+const titleOf = (title: string): string => title.trim() || 'an untitled task';
+/** Why a task's agent takes no request now, in the words of a list: "no session", "session stopped". */
+const WHY_WORDS: Record<'no_session' | 'stopped', string> = { no_session: 'no session', stopped: 'session stopped' };
+const andMore = (parts: string[], more: number | undefined): string => [...parts, ...((more ?? 0) > 0 ? [`and ${more} more`] : [])].join(', ');
+
+/**
+ * The agents with stale cards as the menu read them, by name, each with its cards: "Agents with stale cards now: Garden
+ * lead (2 cards), Plot 2 (1 card)". "Now": like the counts beside them, they were read when the menu
+ * opened, and the request goes to whoever is stale when it is sent (in a run of all, after the close
+ * step). Null: no agent to ask, or a server that names none. Pure.
+ */
+export function requestToWords(p: RequestCount): string | null {
+  const agents = p.who?.agents ?? [];
+  if (!agents.length) return null;
+  return `Agents with stale cards now: ${andMore(agents.map((a) => `${titleOf(a.title)} (${countOf(a.cards, 'card', 'cards')})`), p.who?.more)}.`;
+}
+
+/**
+ * The tasks whose stale cards the request leaves out, each with why: "Not asked: Compost bin (no
+ * session), Plot 3 (session stopped)". Nothing wakes them: a session he stopped stays stopped. Null:
+ * none. Pure.
+ */
+export function requestNotAskedWords(p: RequestCount): string | null {
+  const rows = p.who?.unreached ?? [];
+  if (!rows.length) return null;
+  return `Not asked: ${andMore(rows.map((u) => `${titleOf(u.title)} (${WHY_WORDS[u.why] ?? 'not running'})`), p.who?.moreUnreached)}.`;
 }
 
 /** A request may go out: an agent was counted, or the count was not finished (so none is ruled out). Pure. */
@@ -190,7 +219,14 @@ export function confirmStaleWords(p: RequestCount): string {
 /** What one finished step did, in numbers. `quiet`: it found nothing to do. `unfinished`: it ended with all its work left for another press, so it carries no check mark. */
 export interface StepDone { words: string; quiet: boolean; details: string[]; unfinished?: true }
 
-const names = (rows: ReadonlyArray<{ title: string }>): string => rows.map((r) => r.title.trim() || 'an untitled task').join(', ');
+const names = (rows: ReadonlyArray<{ title: string }>): string => rows.map((r) => titleOf(r.title)).join(', ');
+/** The tasks no agent took the request for, each with why: "Compost bin (no session), Plot 3 (session stopped)". */
+/** How many of them a result names before "and n more": a long list never pushes the panel's keys away. */
+export const UNREACHED_SHOWN = 5;
+const unreachedNames = (rows: OrganizeResults['stale']['unreached']): string =>
+  andMore(rows.slice(0, UNREACHED_SHOWN).map((u) => `${titleOf(u.title)} (${WHY_WORDS[u.why] ?? 'not running'})`), rows.length - UNREACHED_SHOWN);
+/** Under them: what brings their cards in. A Retry would not: it asks again only the agents a request failed to reach. */
+export const UNREACHED_NOTE = 'Start or resume their sessions, then run this step again.';
 
 /** What a compact step did: "Combined 9 replies into 3". Pure. */
 export function compactDone(r: OrganizeResults['compact']): StepDone {
@@ -253,14 +289,15 @@ function askedByWords(by: OrganizeResults['stale']['askedBy']): string {
 
 /**
  * What the stale step did, in the real numbers: who the request went to, about how many cards, and
- * who it could not reach, by name. Only the rows of THIS run are said as sent: a run whose cards
+ * who it could not reach, by name and why (no session, or one a person stopped: no Retry asks them,
+ * since nothing here starts a session or wakes one he stopped; the next press does once they run). Only the rows of THIS run are said as sent: a run whose cards
  * were all asked within the hour by another run (`already` with no row of its own) says that nothing
  * was sent. A request recorded as asked whose hand-over is not confirmed (`unsure`: the server
  * stopped in between) is said as that, never as sent. Pure.
  */
 export function staleDone(r: OrganizeResults['stale']): StepDone {
   const details: string[] = [];
-  if (r.unreached.length) details.push(`Could not reach: ${names(r.unreached)}`);
+  if (r.unreached.length) details.push(`Could not reach: ${unreachedNames(r.unreached)}`, UNREACHED_NOTE);
   if ((r.askedBefore ?? 0) > 0) details.push(`${countOf(r.askedBefore!, 'card', 'cards')} left out: asked within the hour${askedByWords(r.askedBy)}`);
   const unsure = r.unsure ?? [];
   if (unsure.length) details.push(`Asked, delivery not confirmed: ${names(unsure)}`);
