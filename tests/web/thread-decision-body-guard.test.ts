@@ -162,15 +162,20 @@ describe('a live box takes its own field in every open state', () => {
       'takesBoxInput(t)', // the server's rule: an open thread (below)
       '!!onFollowUp', // a list that takes no words (read only)
     ])
-    expect(termsOf(card, 'boxFields')).toEqual(['boxInput', 'inputBoxes(boxes).length > 0'])
-    // The box draws its field: given one, not behind Earlier, not the new words alone of a box held above
+    // The card hides its own field by the boxes' word on what they drew; before their first word, the same rule over the boxes built.
+    expect(termsOf(card, 'boxFields')).toEqual(['boxInput', '(boxesDrew ?? inputBoxes(boxes).length > 0)'])
+    // A box draws its field by the one rule (drawsBoxField): not behind Earlier, not the new words alone of a box held above
     // the box he pressed in (its picture draws the field: thread-box-held-above.ts newPartOf), a kind that takes one (BOX_INPUT).
+    const model = codeAlone(read(`${ORG_DIR}/thread-card-boxes-model.ts`))
+    expect(fnBody(model, 'drawsBoxField').match(/return ([^;]*);/)?.[1]?.split('&&').map((x) => x.trim())).toEqual(['!earlier', '!b.part', 'BOX_INPUT[b.kind] === true'])
+    expect(fnBody(model, 'inputBoxes')).toMatch(/return b\.open\.filter\(\(x\) => drawsBoxField\(x\)\);/)
+    // The ground applies it to the boxes as drawn, and the row draws the field it is given.
+    expect(boxes).toMatch(/const fieldBoxes = follow \? drawn\.filter\(\(b\) => drawsBoxField\(b\)\) : \[\];/)
     const draws = [...boxes.matchAll(/\{([^{}\n]*)&& <BoxField /g)].map((m) => m[1]!.split('&&').map((x) => x.trim()).filter(Boolean))
-    expect(draws).toEqual([['follow', '!earlier', '!b.part', 'BOX_INPUT[b.kind] === true']])
-    // The ground hands each row its field: given fields, a row not behind Earlier.
-    const hands = [...boxes.matchAll(/\(([^()\n]*) \? \{ follow: /g)].map((m) => m[1]!.split('&&').map((x) => x.trim()))
-    expect(hands).toEqual([['follow', 'fields.length', '!earlier']])
-    expect(fnBody(codeAlone(read(`${ORG_DIR}/thread-card-boxes-model.ts`)), 'inputBoxes')).toMatch(/return b\.open\.filter\(\(x\) => BOX_INPUT\[x\.kind\] === true\);/)
+    expect(draws).toEqual([['follow']])
+    // The ground hands each row (and the combined box) its field: given fields, a row not behind Earlier, one the rule gave a field.
+    const hands = [...boxes.matchAll(/\(([^?\n]*) \? \{ (?:follow|field): /g)].map((m) => m[1]!.split('&&').map((x) => x.trim()))
+    expect(hands).toEqual([['follow', '!earlier', 'fields.has(b.key)'], ['follow', '!earlier', 'fields.has(b.key)']])
   })
   it('no caller refuses a box by the card\'s state or its decision', () => {
     const code = codeAlone(read('src/core/org/thread-box-follow-up.ts'))

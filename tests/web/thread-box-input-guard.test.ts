@@ -97,13 +97,23 @@ describe('every kind of box says whether a live box of it draws its own field', 
     expect(kinds.filter((k) => BOX_INPUT[k as keyof typeof BOX_INPUT] === true).sort()).toEqual(['answer', 'holding', 'opener', 'update', 'waiting'])
   })
 
-  it('the box row draws the field by that table, never behind Earlier', () => {
+  it('the box row draws the field by that table, never behind Earlier', async () => {
+    const { drawsBoxField } = await import('../../web/src/components/org/thread-card-boxes-model')
+    // The one rule (drawsBoxField): by the table, never behind Earlier, never on the new words alone of a
+    // box held above the box he pressed in (its picture draws its field: thread-box-held-above.ts newPartOf).
+    for (const kind of Object.keys(BOX_INPUT) as Array<keyof typeof BOX_INPUT>) {
+      expect(drawsBoxField({ kind }), kind).toBe(BOX_INPUT[kind] === true)
+      expect(drawsBoxField({ kind }, true), `${kind} behind Earlier`).toBe(false)
+      expect(drawsBoxField({ kind, part: true }), `${kind}, new words held below`).toBe(false)
+    }
     const view = codeAlone(read('web/src/components/org/thread-card-boxes.tsx'))
     const row = view.slice(view.indexOf('function CardBoxRow'), view.indexOf('const NO_BOXES'))
-    // Never on the new words alone of a box held above the box he pressed in: its picture draws its field (thread-box-held-above.ts newPartOf).
-    expect(row).toMatch(/\{follow && !earlier && !b\.part && BOX_INPUT\[b\.kind\] === true && <BoxField /)
-    // Which boxes get it: the model's live boxes of a card waiting on no decision.
-    expect(view).toMatch(/const fields = follow \? inputBoxes\(\{ decision: boxes\.decision, open \}\) : \[\];/)
+    // The row draws the field it is given; only its ground gives it, by that rule over the boxes as drawn.
+    expect(row).toMatch(/\{follow && <BoxField /)
+    expect(view).toMatch(/const fieldBoxes = follow \? drawn\.filter\(\(b\) => drawsBoxField\(b\)\) : \[\];/)
+    expect(view.match(/follow && !earlier && fields\.has\(b\.key\)/g), 'the box row and the combined box: given a field by that rule alone').toHaveLength(2)
+    // The card is told whether any box drew one (OrgThreads.tsx keeps its own field exactly when none did).
+    expect(view).toMatch(/useLayoutEffect\(\(\) => \{ drew\?\.\(any\); \}, \[drew, any\]\);/)
   })
 })
 
@@ -181,7 +191,9 @@ describe('one rule draws box fields and keeps a box: the thread\'s own state', (
     // The card's box input (boxInput) asks the thread's own state; its box fields and the decision box's field build on it.
     const fields = /const boxInput = ([^;]+);/.exec(web)![1]!
     expect(fields).toMatch(/\btakesBoxInput\(t\)/)
-    expect(/const boxFields = ([^;]+);/.exec(web)![1]).toBe('boxInput && inputBoxes(boxes).length > 0')
+    // The boxes' word on what they drew decides; before their first word, the same rule over the boxes built.
+    expect(/const boxFields = ([^;]+);/.exec(web)![1]).toBe('boxInput && (boxesDrew ?? inputBoxes(boxes).length > 0)')
+    expect(web).toMatch(/\.\.\.\(boxInput \? \{ follow: \{ owner, onFollowUp: onFollowUp!, drew: setBoxesDrew \} \} : \{\}\)/)
     expect(fields, 'the card\'s own `needs` is how it draws a decision, not whether the thread waits on one').not.toMatch(/\bneeds\b|state\s*[!=]==/)
     const server = codeAlone(read('src/core/org/threads-model.ts'))
     const box = /const box = ([^?]+)\?/.exec(server)![1]!

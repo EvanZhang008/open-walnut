@@ -89,13 +89,23 @@ export const BOX_INPUT: Record<BoxKind, true | string> = {
 };
 
 /**
- * The live boxes that draw their own Follow up field, oldest first: the open ones (never one behind
- * Earlier), on a card that waits on his decision too (2026-12-07: he could not reply to the newest
- * answer where it was; the decision box itself draws none: BOX_INPUT). None: the card keeps its own
- * field. Pure.
+ * The ONE rule of whether a box, as drawn, draws its own Follow up field (threads_box_input): a live
+ * box (never one behind Earlier, never the new words of a box held above his press, `part`) of a kind
+ * that takes one (BOX_INPUT). The boxes apply it to the boxes they draw (thread-card-boxes.tsx) and tell
+ * the card whether any drew one, so the card keeps its own field exactly when none did (2026-12-17: a
+ * card counted a box the drawing left without a field, and drew no place to reply at all). Pure.
+ */
+export function drawsBoxField<M extends ViewMessage>(b: Pick<CardBox<M>, 'kind' | 'part'>, earlier = false): boolean {
+  return !earlier && !b.part && BOX_INPUT[b.kind] === true;
+}
+
+/**
+ * The live boxes that draw their own Follow up field, oldest first (drawsBoxField over `open`), on a
+ * card that waits on his decision too (2026-12-07: he could not reply to the newest answer where it
+ * was; the decision box itself draws none: BOX_INPUT). None: the card keeps its own field. Pure.
  */
 export function inputBoxes<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'decision' | 'open'>): CardBox<M>[] {
-  return b.open.filter((x) => BOX_INPUT[x.kind] === true);
+  return b.open.filter((x) => drawsBoxField(x));
 }
 
 /** The box the card's one field's words go into, once: the decision's own field on a card waiting on his decision (C3), else the newest input box. Pure. */

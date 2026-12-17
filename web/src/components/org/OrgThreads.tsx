@@ -370,11 +370,14 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Each live box its own Follow up field (threads_box_input): then the card draws none of its own.
   // By the thread's own state (takesBoxInput), the server's rule, never this card's drawing of it.
   const boxInput = useExperimental('threads_box_input') && boxed && takesBoxInput(t) && !!onFollowUp;
-  const boxFields = boxInput && inputBoxes(boxes).length > 0;
+  // Which boxes draw one is the boxes' own rule over what they draw (drawsBoxField); they tell the card
+  // whether any did, so it keeps its own field exactly when none did. Before their first word, the same rule over the boxes built.
+  const [boxesDrew, setBoxesDrew] = useState<boolean | null>(null);
+  const boxFields = boxInput && (boxesDrew ?? inputBoxes(boxes).length > 0);
   const onEntries = useMemo(() => new Set([...messagesOnEntries(entries), ...holding.flatMap((x) => x.messages.map((m) => m.id))]), [entries, holding]);
   // The boxes' own props, the decision's aside (thread-card-decision.tsx gives those).
   // `holds`: in a Threads list his press on its decision holds the boxes above the box he pressed in (thread-box-held-above.ts).
-  const boxProps = { t, name, now, state, leave, tasks, decides, description, ...(owner ? { node: owner.id } : {}), chatSid: owner ? resolveTaskSessionId(owner) : null, holds: inList, ...(compact ? { compact } : {}), ...(boxFields ? { follow: { owner, onFollowUp: onFollowUp! } } : {}) };
+  const boxProps = { t, name, now, state, leave, tasks, decides, description, ...(owner ? { node: owner.id } : {}), chatSid: owner ? resolveTaskSessionId(owner) : null, holds: inList, ...(compact ? { compact } : {}), ...(boxInput ? { follow: { owner, onFollowUp: onFollowUp!, drew: setBoxesDrew } } : {}) };
   const hisFirstAsk = replyCard ? firstAsk(t) : null;
   // His first message drawn in an entry needs no line pointing at it.
   const hisFirst = hisFirstAsk && !onEntries.has(hisFirstAsk.id) ? hisFirstAsk : null;
