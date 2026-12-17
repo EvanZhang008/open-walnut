@@ -40,7 +40,8 @@ export const COMPACT_TEXT_MAX = 4000;
 /** A token longer than this is read for no fact. */
 export const FACT_TOKEN_MAX = 512;
 
-const URL_RE = /https?:\/\/[^\s<>()[\]"'`]+/g;
+/** A link runs to white space, a bracket or quote, or a full-width mark of a sentence in Chinese or Japanese (none is in a link). */
+const URL_RE = /https?:\/\/[^\s<>()[\]"'`\u3001\u3002\uff01\uff08\uff09\uff0c\uff1a\uff1b\uff1f\u300c\u300d\u300a\u300b\u300e\u300f\u3010\u3011\u2014\u2026]+/g;
 /** A run of the characters a path is written with (and the colon of a line suffix). */
 const PIECE_RE = /[\w.@+~/:-]+/g;
 const PATH_OK = /^(?:~|\.{1,2})?\/?(?:[\w.@+-]+\/)+[\w.@+-]*$/;
@@ -52,6 +53,10 @@ const PATH_OK = /^(?:~|\.{1,2})?\/?(?:[\w.@+-]+\/)+[\w.@+-]*$/;
 const NUMBER_RE = /([#$€£¥]\s?)?(\d+(?:[.,:/-]\d+)*)(?:\s?(%|°\s?[CcFf]?)|([A-Za-zµ]+)|[ -]([A-Za-zµ]+)| ?((?:(?!\p{sc=Latin})\p{L})+))?/gu;
 /** A script written without spaces between words: what follows a number there is told by its first letter. */
 const NO_SPACES_RE = /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u;
+/** The general measure word of Chinese, written between a number and its noun or left out. */
+const GENERAL_MEASURE = '\u4e2a';
+/** "Month": after the measure word a span of months, else a month of the year. */
+const MONTH = '\u6708';
 /** A list marker at the start of a line ("1." "2)"): no number of the words it stands before. */
 const LIST_MARKER_RE = /^[ \t]*\d{1,2}[.)](?=[ \t]|$)/gm;
 
@@ -104,7 +109,11 @@ function pathOf(piece: string): { path: string; line: string } | null {
  */
 function otherUnit(run: string): string {
   const letters = [...run];
-  return NO_SPACES_RE.test(run) ? letters[0]! : letters.slice(0, UNIT_MAX).join('').toLowerCase();
+  if (!NO_SPACES_RE.test(run)) return letters.slice(0, UNIT_MAX).join('').toLowerCase();
+  // The general measure word before a noun is no unit of its own: "2\u4e2a\u665a\u4e0a" is the "2\u665a" a reply wrote.
+  if (letters[0] !== GENERAL_MEASURE || letters.length < 2) return letters[0]!;
+  // With "month" the measure word says a span ("3 months"), without it a month of the year.
+  return letters[1] === MONTH ? `${GENERAL_MEASURE}${MONTH}` : letters[1]!;
 }
 
 /** The unit of one number as compared, or '' for none. `other`: letters of a script other than Latin, onto it or after one space. */
@@ -124,36 +133,51 @@ function unitOf(sign: string | undefined, onto: string | undefined, after: strin
  * they write that must come from somewhere (the facts, and every number, a lone digit too). `gives`:
  * what words written from them may write (`wrote`, and a path with a line also as the path alone).
  */
-interface Scan { facts: Set<string>; wrote: Set<string>; gives: Set<string> }
+interface Scan { facts: Set<string>; wrote: Set<string>; gives: Set<string>; kinds: Map<string, FactKind> }
+
+/** What kind of thing a fact or a written number is: what a log line of a failed check names, never the words. */
+export type FactKind = 'link' | 'path' | 'number' | 'digit';
 
 /** `answer`: the words are a model's, so a list marker at the start of a line is no number of theirs. */
 function scan(text: string, answer = false): Scan {
   const facts = new Set<string>();
   const wrote = new Set<string>();
   const gives = new Set<string>();
-  const fact = (key: string): void => { facts.add(key); wrote.add(key); gives.add(key); };
+  const kinds = new Map<string, FactKind>();
+  const fact = (key: string, kind: FactKind): void => { facts.add(key); wrote.add(key); gives.add(key); kinds.set(key, kind); };
   const plain: string[] = [];
   for (const token of (answer ? text.replace(LIST_MARKER_RE, ' ') : text).split(/\s+/)) {
     if (!token || token.length > FACT_TOKEN_MAX) continue;
-    const rest = token.replace(URL_RE, (u) => { fact(noEnd(u).toLowerCase()); return ' '; });
+    const rest = token.replace(URL_RE, (u) => { fact(noEnd(u).toLowerCase(), 'link'); return ' '; });
     plain.push(rest.replace(PIECE_RE, (piece) => {
       const p = pathOf(piece);
       if (!p) return piece;
-      fact(`${p.path}${p.line}`);
+      fact(`${p.path}${p.line}`, 'path');
       gives.add(p.path);
       return ' ';
     }));
   }
-  for (const m of plain.join(' ').matchAll(NUMBER_RE)) {
+  const joined = plain.join(' ');
+  for (const m of joined.matchAll(NUMBER_RE)) {
     const before = m[1]?.trim();
-    const unit = unitOf(m[3], m[4], m[5], m[6]);
+    // Digits written onto Latin letters, or after one hyphen or underscore, are a piece of a name (a
+    // commit "3fa9c21b07", an id "th-58a1c3", a part "PX-220", a version "v2"): the letter is a part
+    // of the fact ("v2" is not "v3", even a lone digit), and a word of another script after it is the
+    // sentence's, never its unit; so is a number after `#` ("#482"). Without this the same id read
+    // "07" plus a Chinese word before that word, and "07" alone before a comma: a fact lost
+    // (2026-12-17 probe). A Latin unit after it still counts ("PX-220 mm").
+    const name = before ? undefined : /[A-Za-z][-_]?$/.exec(joined.slice(Math.max(0, m.index! - 2), m.index!))?.[0].toLowerCase();
+    const glued = before === '#' || name !== undefined;
+    const unit = glued ? unitOf(m[3], m[4], m[5], undefined) : unitOf(m[3], m[4], m[5], m[6]);
     const digits = m[2]!.replace(/\D/g, '').length;
-    const key = `${before && before !== '#' ? before : ''}${m[2]!}${unit}`;
+    const key = `${name ?? (before && before !== '#' ? before : '')}${m[2]!}${unit}`;
     wrote.add(key);
     gives.add(key);
-    if (unit || before || digits >= 2) facts.add(key);
+    const counts = !!(unit || before || name || digits >= 2);
+    if (counts) facts.add(key);
+    if (!kinds.has(key)) kinds.set(key, counts ? 'number' : 'digit');
   }
-  return { facts, wrote, gives };
+  return { facts, wrote, gives, kinds };
 }
 
 /**
@@ -166,20 +190,35 @@ export function factsOf(text: string): string[] {
 }
 
 /**
+ * Why the model's words were not taken (compactWords), or null when they are: `empty` (no words),
+ * `long` (over COMPACT_TEXT_MAX), `lost` (a fact of the NEWEST part is not in them), `made` (they
+ * write a link, path or number no part gave; `also`: other words they may write from, the thread's
+ * title). `kinds`: the kinds of the facts lost or made, and
+ * `count` how many, so a log line can say what failed without the words. Pure.
+ */
+export function compactWordsMiss(parts: ReadonlyArray<{ text: string }>, answer: string | null, also: readonly string[] = []): { why: 'empty' | 'long' | 'lost' | 'made'; kinds: FactKind[]; count: number } | null {
+  const newest = parts[parts.length - 1]?.text ?? '';
+  const said = answer?.trim() ?? '';
+  if (!said) return { why: 'empty', kinds: [], count: 0 };
+  if (said.length > COMPACT_TEXT_MAX) return { why: 'long', kinds: [], count: 0 };
+  const has = scan(said, true);
+  const kindsOf = (keys: string[], from: Scan): FactKind[] => [...new Set(keys.map((k) => from.kinds.get(k) ?? 'number'))].sort();
+  const want = scan(newest);
+  const lost = [...want.facts].filter((f) => !has.wrote.has(f));
+  if (lost.length) return { why: 'lost', kinds: kindsOf(lost, want), count: lost.length };
+  const given = new Set<string>();
+  for (const t of [...parts.map((p) => p.text), ...also]) for (const f of scan(t).gives) given.add(f);
+  const made = [...has.wrote].filter((f) => !given.has(f));
+  return made.length ? { why: 'made', kinds: kindsOf(made, has), count: made.length } : null;
+}
+
+/**
  * The checked words: the model's answer when it is not empty, at most COMPACT_TEXT_MAX, holds every
  * fact of the NEWEST part (what stands now is never lost) and writes no link, path or number that no
  * part gave, a lone digit too (nothing invented, nothing changed); else the fallback, the newest
  * part's own words, whole. With the fallback the fold still shows every part. Pure.
  */
-export function compactWords(parts: ReadonlyArray<{ text: string }>, answer: string | null): { text: string; model: boolean } {
-  const newest = parts[parts.length - 1]?.text ?? '';
-  const fallback = { text: newest, model: false };
-  const said = answer?.trim() ?? '';
-  if (!said || said.length > COMPACT_TEXT_MAX) return fallback;
-  const has = scan(said, true);
-  for (const f of scan(newest).facts) if (!has.wrote.has(f)) return fallback;
-  const given = new Set<string>();
-  for (const p of parts) for (const f of scan(p.text).gives) given.add(f);
-  for (const f of has.wrote) if (!given.has(f)) return fallback;
-  return { text: said, model: true };
+export function compactWords(parts: ReadonlyArray<{ text: string }>, answer: string | null, also: readonly string[] = []): { text: string; model: boolean } {
+  if (compactWordsMiss(parts, answer, also)) return { text: parts[parts.length - 1]?.text ?? '', model: false };
+  return { text: answer!.trim(), model: true };
 }
