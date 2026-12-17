@@ -178,6 +178,8 @@ export interface EngineDeps {
   now?: () => number
   /** The server's exit trace (shutdown cut-offs are read from it at boot). */
   exitTraceFile?: string | null
+  /** When the machine itself last started (ms): a boot after it with the boot before it earlier was a reboot of the machine, not of the server. Unset: never a reboot. */
+  machineBootAt?: () => number | null
   /** The last planned stop a stopping server recorded (core/planned-restart.ts): why the server before this boot stopped. */
   lastPlannedStop?: () => Promise<{ reason: string; pid: number; takenAt: number; build?: string } | null>
   /**

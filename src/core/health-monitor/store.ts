@@ -44,6 +44,8 @@ export interface ServerEvent {
   after?: string
   /** The build that planned stop was for (a deploy's next build), when its marker named one. */
   afterBuild?: string
+  /** The machine started between the boot before this one and this one (a reboot, a power loss): not the server's own restart. */
+  afterReboot?: boolean
 }
 
 export interface StateFile {

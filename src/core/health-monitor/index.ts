@@ -8,6 +8,7 @@
  * WALNUT_HEALTH_ACTIONS=1 turns actions on there, =0 turns them off anywhere.
  */
 
+import os from 'node:os'
 import path from 'node:path'
 import { IS_EPHEMERAL, WALNUT_HOME } from '../../constants.js'
 import { log } from '../../logging/index.js'
@@ -96,6 +97,8 @@ export async function startHealthMonitor(opts: StartOptions): Promise<HealthMoni
     build: await runningBuildKey(),
     exitTraceFile: opts.exitTraceFile,
     // The boot's one read (with the feature-node start's sweep of a marker nobody took).
+    // The machine's own start (the same reading as auto-recover-env.ts): a boot after it is a reboot.
+    machineBootAt: () => Date.now() - os.uptime() * 1000,
     lastPlannedStop: async () => (await (await import('../planned-restart.js')).plannedStopAtBoot(dataDir)).last,
     actsOn: () => actionsOn,
     // A period this Mac mostly slept through is not read: its dark-wake minutes are not the period.

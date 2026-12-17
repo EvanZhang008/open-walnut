@@ -51,6 +51,22 @@ export function bootOnSameBuild(events: readonly ServerEvent[], build: string | 
 }
 
 /**
+ * Whether the machine itself started between the boot before this one and now: the boot before it
+ * came earlier than the machine's own start (a restart, a shutdown, a power loss from a flat
+ * battery). Such a boot is the machine's, not a crash of the server, and is counted apart
+ * (2026-12-17: the Mac's battery ran flat overnight and it was restarted in the morning; both
+ * boots read as the server restarting on its own). A first boot has no boot before it.
+ */
+export function bootAfterReboot(events: readonly ServerEvent[], machineBootAt: number | null | undefined): boolean {
+  if (typeof machineBootAt !== 'number' || !Number.isFinite(machineBootAt)) return false
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]
+    if (e.kind === 'boot') return e.at < machineBootAt
+  }
+  return false
+}
+
+/**
  * Why the server before this boot stopped, when its planned restart said so: the last planned
  * stop counts only when the server that recorded it is the one the last boot started (or no
  * server took it: pid 0, a marker left after that server stopped), and it is from after that
@@ -90,6 +106,8 @@ function sameCommit(build: string | null | undefined, commit: string): boolean {
  */
 export function unplannedRestart(e: ServerEvent, events: readonly ServerEvent[] = [], now = Number.POSITIVE_INFINITY): boolean {
   if (e.kind !== 'boot' || e.sameBuild !== true) return false
+  // The machine restarted, not the server (bootAfterReboot): counted as server.machine_reboots_24h.
+  if (e.afterReboot === true) return false
   if ((sameBuildRestartReasons as readonly string[]).includes(e.after ?? '')) return false
   if (e.after === 'deploy' && e.afterBuild) {
     const until = e.at + DEPLOY_TAKES_MS

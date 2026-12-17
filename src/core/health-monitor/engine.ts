@@ -26,11 +26,11 @@ import { HealthStore, MEMORY_MINUTES, pruneLogHours, type LogHoursFile, type Sta
 import type { AlarmActionRecord, AlarmDef, AlarmInstanceState, AlarmOverride, AlarmState, EngineDeps, MinuteRow, RouteAlarmResult } from './types.js'
 import { fixBrief, recoveredNote, type BriefInput } from './brief.js'
 import { FixTasks } from './fix-tasks.js'
-import { bootOnSameBuild, plannedStopBefore, shutdownBailsSince, unplannedRestart } from './exit-trace.js'
+import { bootAfterReboot, bootOnSameBuild, plannedStopBefore, shutdownBailsSince, unplannedRestart } from './exit-trace.js'
 import { effectiveOverride, overrideHolds, ownerOf, patchOverride, type OverridePatch } from './overrides.js'
 
 export { effectiveOverride, overrideHolds } from './overrides.js'
-export { bootOnSameBuild, DEPLOY_TAKES_MS, plannedStopBefore, unplannedRestart } from './exit-trace.js'
+export { bootAfterReboot, bootOnSameBuild, DEPLOY_TAKES_MS, plannedStopBefore, unplannedRestart } from './exit-trace.js'
 
 export { FIX_TASKS_PER_DAY, HEALTH_ERRORS_FIX_TASKS_PER_DAY, INVESTIGATION_FIX_TASKS_PER_DAY, isInvestigation } from './fix-tasks.js'
 
@@ -101,9 +101,12 @@ export class HealthMonitor {
     const build = this.deps.build ?? null
     const after = plannedStopBefore(this.state.events, lastStop, now)
     const afterBuild = after && lastStop?.build ? lastStop.build : undefined
+    let machineBootAt: number | null = null
+    try { machineBootAt = this.deps.machineBootAt?.() ?? null } catch { /* unknown: judged as before */ }
+    const afterReboot = bootAfterReboot(this.state.events, machineBootAt)
     this.state.events.push({
       kind: 'boot', at: now, pid: this.deps.pid, build, sameBuild: bootOnSameBuild(this.state.events, build),
-      ...(after ? { after } : {}), ...(afterBuild ? { afterBuild } : {}),
+      ...(after ? { after } : {}), ...(afterBuild ? { afterBuild } : {}), ...(afterReboot ? { afterReboot } : {}),
     })
     await this.readShutdownBails()
     this.state.events = this.state.events.filter((e) => e.at > now - EVENTS_KEEP_MS)
@@ -189,6 +192,7 @@ export class HealthMonitor {
       ...(writtenMb === null ? {} : { [DISK_WRITTEN_DAY_METRIC]: Math.round((writtenMb / 1024) * 10) / 10 }),
       'server.restarts_24h': this.state.events.filter((e) => e.kind === 'boot' && e.at > day).length,
       'server.unplanned_restarts_24h': this.state.events.filter((e) => e.kind === 'boot' && e.at > day && unplannedRestart(e, this.state.events, now)).length,
+      'server.machine_reboots_24h': this.state.events.filter((e) => e.kind === 'boot' && e.at > day && e.afterReboot === true).length,
       'server.deploys_24h': this.state.events.filter((e) => e.kind === 'boot' && e.at > day && e.sameBuild !== true).length,
       'server.shutdown_bails_24h': this.state.events.filter((e) => e.kind === 'shutdown-bail' && e.at > day).length,
     }

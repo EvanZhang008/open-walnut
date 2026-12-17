@@ -11,7 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MinuteCollector } from '../../../src/core/health-monitor/collect.js'
-import { bootOnSameBuild, DEPLOY_TAKES_MS, plannedStopBefore, unplannedRestart, FIX_TASKS_PER_DAY, HealthMonitor, INVESTIGATION_FIX_TASKS_PER_DAY, isInvestigation, type FixTaskInput, type TellTaskInput } from '../../../src/core/health-monitor/engine.js'
+import { bootAfterReboot, bootOnSameBuild, DEPLOY_TAKES_MS, plannedStopBefore, unplannedRestart, FIX_TASKS_PER_DAY, HealthMonitor, INVESTIGATION_FIX_TASKS_PER_DAY, isInvestigation, type FixTaskInput, type TellTaskInput } from '../../../src/core/health-monitor/engine.js'
 import { BUILTIN_ALARMS, setCustomAlarms } from '../../../src/core/health-monitor/alarms.js'
 import { customAlarmDefs } from '../../../src/core/health-monitor/custom-metrics.js'
 import { DAY_MS, hourStart, logDef, signatureId } from '../../../src/core/health-monitor/log-alarms.js'
@@ -59,7 +59,7 @@ afterEach(async () => {
   await fs.rm(dir, { recursive: true, force: true })
 })
 
-async function harness(opts: { pid?: number; exitTrace?: string; now?: number; build?: string | null; lastPlannedStop?: { reason: string; pid: number; takenAt: number; build?: string } | null } = {}): Promise<Harness> {
+async function harness(opts: { pid?: number; exitTrace?: string; now?: number; build?: string | null; lastPlannedStop?: { reason: string; pid: number; takenAt: number; build?: string } | null; machineBootAt?: number } = {}): Promise<Harness> {
   const clock = { now: opts.now ?? START }
   const disk = { free: 200, usedPct: 40 }
   const GiB = 1024 ** 3
@@ -90,6 +90,7 @@ async function harness(opts: { pid?: number; exitTrace?: string; now?: number; b
     now: () => clock.now,
     exitTraceFile: opts.exitTrace ?? null,
     ...(opts.lastPlannedStop !== undefined ? { lastPlannedStop: async () => opts.lastPlannedStop ?? null } : {}),
+    ...(opts.machineBootAt !== undefined ? { machineBootAt: () => opts.machineBootAt ?? null } : {}),
     ...(opts.actsOn === false ? { actsOn: () => false } : {}),
     fixMode: async () => h.mode.v,
     autoFix: async (id, labels) => { h.autoFixes.push(id); h.autoFixLabels.push(labels); return { ok: true, detail: `${id} ran` } },
@@ -715,6 +716,46 @@ describe('health monitor engine', () => {
     expect(row.v['server.unplanned_restarts_24h']).toBe(2)
     expect(h.m.alarms['server.restarts'].state).toBe('ALARM')
     expect(h.fixes.map((f) => f.alarmId)).toContain('server.restarts')
+  })
+
+  // 2026-12-17: the Mac's battery ran flat overnight (power off, then a boot), and in the morning the
+  // Mac was restarted; both boots came back on the build that ran and read as two crashes.
+  it('a boot after the machine itself started again is a reboot, counted apart; a crash on the same machine run still counts', async () => {
+    let pid = 500
+    let now = START
+    let machineBootAt = START - 3_600_000
+    const reboot = async (build: string, machineRestarted = false) => {
+      if (machineRestarted) machineBootAt = now - 90_000
+      const h = await harness({ now, pid: ++pid, build, machineBootAt })
+      await minutes(h, 6)
+      h.m.stop(); await h.m.flushed(); harnesses = harnesses.filter((x) => x !== h)
+      now = h.clock.now + 60 * 60_000
+      return h
+    }
+    let h = await reboot('c1@t1')
+    h = await reboot('c1@t1', true)
+    h = await reboot('c1@t1', true)
+    let row = h.m.minuteRows[h.m.minuteRows.length - 1]
+    expect(row.v['server.machine_reboots_24h']).toBe(2)
+    expect(row.v['server.unplanned_restarts_24h']).toBe(0)
+    expect(h.m.alarms['server.restarts'].state).toBe('OK')
+    // The same machine run, the server comes back on its build twice: crashes, the alarm.
+    h = await reboot('c1@t1')
+    h = await reboot('c1@t1')
+    row = h.m.minuteRows[h.m.minuteRows.length - 1]
+    expect(row.v['server.machine_reboots_24h']).toBe(2)
+    expect(row.v['server.unplanned_restarts_24h']).toBe(2)
+    expect(h.m.alarms['server.restarts'].state).toBe('ALARM')
+  })
+
+  it('bootAfterReboot: only a boot before the machine\'s start makes this one a reboot; a first boot or an unknown start never', () => {
+    const boot = (pid: number, at: number) => ({ kind: 'boot' as const, at, pid })
+    expect(bootAfterReboot([boot(1, 1_000)], 5_000)).toBe(true)
+    expect(bootAfterReboot([boot(1, 9_000)], 5_000)).toBe(false)
+    expect(bootAfterReboot([], 5_000)).toBe(false)
+    expect(bootAfterReboot([boot(1, 1_000)], null)).toBe(false)
+    expect(bootAfterReboot([boot(1, 1_000), { kind: 'shutdown-bail', at: 9_000, pid: 1 }], 5_000)).toBe(true)
+    expect(unplannedRestart({ ...boot(2, 7_000), sameBuild: true, afterReboot: true })).toBe(false)
   })
 
   // 2026-11-20: two Mac app installs ended the session host a deploy's server ran under, the
