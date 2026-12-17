@@ -33,3 +33,21 @@ export function renderingEngine(ua: string = typeof navigator === 'undefined' ? 
   if (/Gecko\/\d/.test(ua) && /Firefox\//.test(ua)) return 'gecko';
   return undefined;
 }
+
+/** The root element's attribute that names the engine: a stylesheet reads it as `html[data-rendering-engine='blink']`. */
+export const ENGINE_ATTR = 'data-rendering-engine';
+
+/**
+ * Names the engine on the root element, before the app mounts, for the rules that differ by engine
+ * (working-pulse.css: a task link's working dot is masked by an image in Blink and animates its
+ * color everywhere else). Set once and before anything is drawn, so no element is drawn one way
+ * and then the other. A user agent that names no engine leaves the root unnamed, and such a rule
+ * does not apply: the page keeps what every engine runs.
+ */
+export function installEngineMark(
+  root: Pick<Element, 'setAttribute'> | undefined = typeof document === 'undefined' ? undefined : document.documentElement,
+  ua?: string,
+): void {
+  const engine = ua === undefined ? renderingEngine() : renderingEngine(ua);
+  if (root && engine) root.setAttribute(ENGINE_ATTR, engine);
+}

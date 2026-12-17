@@ -9,7 +9,8 @@ import path from 'node:path'
  * and WebKit repainted it about 90 times a second per visible line, in a Mac app page that reached
  * 2 GB (2026-11-09); a task link's working dot animated its color and Chromium's main thread spent
  * 259 to 372 ms of every second on it on a page at rest (2026-12-17). The ones below predate the
- * rule and sit on rare or short-lived surfaces. Remove a name once it is converted.
+ * rule and sit on rare or short-lived surfaces; the dot's is kept for the engines that are not
+ * Blink. Remove a name once it is converted.
  *
  * What this reads: the stylesheets of web/src. An endless animation is one that says `infinite`, or
  * a count of 100 runs or more, in its shorthand or in `animation-iteration-count` of the same rule,
@@ -25,12 +26,13 @@ const KNOWN_REPAINTING: Record<string, string> = {
 }
 
 /**
- * Allowed only inside a block the engines this app is measured in never run: the color animation a
- * task link's dot keeps where there is no mask box image (Firefox), web/src/styles/working-pulse.css.
+ * Kept for the engines that are not Blink: a task link's working dot animates its color in WebKit
+ * and Firefox, as it did (web/src/styles/working-pulse.css). In Blink, where that animation was
+ * measured, the dot is given a mask and the animation is turned off by the rule named here. The
+ * name is allowed only while that rule is in the stylesheet.
  */
-const FALLBACK_BLOCK = '@supports not (-webkit-mask-box-image: none)'
-const KNOWN_IN_FALLBACK: Record<string, string> = {
-  'task-link-working-pulse': 'a task link\'s working dot in an engine with no mask box image',
+const KNOWN_OUTSIDE_BLINK: Record<string, { why: string; offInBlink: string }> = {
+  'task-link-working-pulse': { why: 'a task link\'s working dot, in every engine but Blink', offInBlink: "html[data-rendering-engine='blink'] a.task-link[data-user-state='working']::before" },
 }
 
 const COMPOSITED = new Set(['transform', 'opacity', 'offset'])
@@ -102,37 +104,36 @@ function endlessAnimations(css: string): Endless {
   return { repainting, endless: [...endless].sort(), unread }
 }
 
-/** `css` without its fallback blocks, and those blocks alone. */
-function splitFallback(css: string): { main: string; fallback: string } {
-  let main = css.replace(/\/\*[\s\S]*?\*\//g, '')
-  let fallback = ''
-  for (let at = main.indexOf(FALLBACK_BLOCK); at >= 0; at = main.indexOf(FALLBACK_BLOCK)) {
-    let depth = 0
-    let end = -1
-    for (let i = main.indexOf('{', at); i < main.length; i++) {
-      if (main[i] === '{') depth++
-      else if (main[i] === '}' && --depth === 0) { end = i + 1; break }
-    }
-    if (end < 0) throw new Error('unbalanced braces')
-    fallback += main.slice(at, end) + '\n'
-    main = main.slice(0, at) + main.slice(end)
-  }
-  return { main, fallback }
+/** The declarations of the rule in `css` whose selector is exactly `selector`, outside any media query; none when there is no such rule. */
+function declarationsOf(css: string, selector: string): string[] {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '')
+  return [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].trim() === selector)
+    .flatMap((m) => m[2].replace(/url\((?:"[^"]*"|'[^']*'|[^)]*)\)/g, 'url()').split(';').map((d) => d.trim().replace(/\s*:\s*/, ': ')).filter(Boolean))
 }
 
 const ADVICE = 'an animation without end that animates anything but transform or opacity repaints every frame. Before adding one, measure what it costs a page at rest in both engines (tests/e2e/browser/working-dots-idle.spec.ts): a composited one is not free either'
 
 describe('infinite animations', () => {
   it('move only transform or opacity', () => {
-    const { main, fallback } = splitFallback(cssFiles(WEB).map((f) => fs.readFileSync(f, 'utf8')).join('\n'))
-    const read = endlessAnimations(main)
+    const css = cssFiles(WEB).map((f) => fs.readFileSync(f, 'utf8')).join('\n')
+    const read = endlessAnimations(css)
     expect(read.endless.length).toBeGreaterThan(20)
     expect(read.unread, 'write an endless animation so this test can read it: its name and its count in one rule, its custom property set in a stylesheet').toEqual([])
-    expect(read.repainting, ADVICE).toEqual(Object.keys(KNOWN_REPAINTING).sort())
-    // The fallback block holds the one animation it is for, and nothing else.
-    const kept = endlessAnimations(fallback)
-    expect(kept.unread).toEqual([])
-    expect(kept.endless, `only inside ${FALLBACK_BLOCK}`).toEqual(Object.keys(KNOWN_IN_FALLBACK).sort())
+    expect(read.repainting, ADVICE).toEqual([...Object.keys(KNOWN_REPAINTING), ...Object.keys(KNOWN_OUTSIDE_BLINK)].sort())
+    // The one kept for the other engines is turned off where it was measured to cost the main thread.
+    for (const [name, { offInBlink }] of Object.entries(KNOWN_OUTSIDE_BLINK)) {
+      expect(declarationsOf(css, offInBlink), `${name} is allowed only while Blink is told not to run it: ${offInBlink} { animation: none }`).toContain('animation: none')
+    }
+  })
+
+  it('the rule that turns an animation off for Blink is read where it is, and missed where it is not', () => {
+    const off = "html[data-rendering-engine='blink'] .dot"
+    expect(declarationsOf(`.dot { animation: glow 1s infinite; } ${off} { animation: none; mask: url("a;b") }`, off)).toEqual(['animation: none', 'mask: url()'])
+    expect(declarationsOf('.dot { animation: glow 1s infinite; }', off)).toEqual([])
+    // Under a media query alone it does not hold for every page.
+    expect(declarationsOf(`@media (min-width: 600px) { ${off} { animation: none; } }`, off)).toEqual([])
+    // A list that names another selector too is another rule.
+    expect(declarationsOf(`${off}, .other { animation: none; }`, off)).toEqual([])
   })
 
   // Each way of writing an endless animation that repaints is read as one (each of these is red in

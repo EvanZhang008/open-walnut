@@ -1,52 +1,55 @@
 /**
- * A cited task's working dot breathes with no animation on it, and nothing else that moves without
- * end on the working Home animates what the compositor cannot run alone. Judged by work done (the
- * animations that run, style, layout and paint passes, style invalidations), not by time.
+ * A cited task's working dot costs Blink's main thread nothing at rest, every other engine draws
+ * it as it did, and nothing else that moves without end on the working Home animates what the
+ * compositor cannot run alone. Judged by work done (the animations that run, style, layout and
+ * paint passes, style invalidations) and by the rule the dot computes to, not by time.
  *
- * The dot is masked by an animated PNG (working-pulse.css). What that costs, by engine:
- *   Chromium plays an image's frames on its compositor. The old rule (an endless animation of the
- *     dot's background color, 2 s in 32 steps), on a page of 25,000 nodes at rest, 2026-12-17,
- *     medians of three rounds: the main thread used 259 ms of CPU a second with 60 such dots and
- *     372 ms with 20 (127 ms with one, 2026-12-16), against 16 and 24 ms with the image. With no
- *     dots it read 17 ms in the old build's rounds and 49 in the image's (one of its three rounds
- *     held a spike of script). Every main frame styled each dot again and painted the chat around
- *     it, the dot in view or not: on this spec's page, 18 to 23 style passes a second with 24 dots
- *     against 8 to 12 without, 277 to 308 paint events against 34 to 110.
- *   WebKit steps an image's frames on its main thread, one a paint, and paints each. No gain was
- *     measured there: 20 dots in view cost its main thread 26 ms a second under the old rule and 22
- *     under the image, a difference a run of 10 rounds could not tell from none (Playwright's
- *     WebKit on Linux, 2026-12-17). The style pass the old rule made (1 a second) and the
- *     animationiteration dispatches the inspector recorded (176 a second for 20 dots) are gone;
- *     the paints stay. macOS WebKit was not measured.
+ * The dot's rule differs by engine (web/src/styles/working-pulse.css):
+ *   Blink: no animation; the dot is masked by an animated PNG, whose frames Blink plays on its
+ *     compositor. The rule it replaced there (an endless animation of the dot's background color,
+ *     2 s in 32 steps), on a page of 25,000 nodes at rest, 2026-12-17, medians of three rounds:
+ *     Chromium's main thread used 259 ms of CPU a second with 60 such dots and 372 ms with 20
+ *     (127 ms with one, 2026-12-16), against 16 and 24 ms with the image, and 17 with no dots.
+ *     Every main frame styled each dot again and painted the chat around it, the dot in view or
+ *     not: on this spec's page, 18 to 23 style passes a second with 24 dots against 8 to 12
+ *     without, 277 to 308 paint events against 34 to 110.
+ *   Every other engine (WebKit, Firefox): the color animation, unchanged. WebKit steps an image's
+ *     frames on its main thread, one a paint, and paints each: with 20 dots in view its main thread
+ *     spent 26 ms a second under the animation and 22 under the image, a difference a run of 10
+ *     rounds could not tell from none (Playwright's WebKit on Linux, 2026-12-17). And a mask makes
+ *     the dot a paint layer of its own, which macOS WebKit's composited layers were not read with
+ *     when this was written. So the mask is Blink's alone, by the engine's name on the root
+ *     element (web/src/utils/webkit-engine.ts, installEngineMark).
  *
  * The page is the working heavy Home (heavy-working-home.ts): four long chats mid-turn. The dots are
  * task links put into the chats' messages the way a reply cites a task, marked working as the app's
  * stamper marks one (web/src/utils/task-pill-status.ts), so the product's rule draws them. They
  * carry no task id, so the stamper leaves them be: the fixture's own tasks can turn unread while a
  * slow page opens, and a link to one is then stamped red, not working (WebKit, 2026-12-16).
- * What the first test holds, and in which engine:
- *   1. No animation runs on a working dot, a script's or a composited one included (both engines).
- *      This is what the old rule fails in WebKit, whose pass counts do not tell it from the image.
+ *
+ * The first test, in Blink (Chromium) only:
+ *   1. No animation runs on a working dot, a script's or a composited one included.
  *   2. With the dots in the messages, in view or out of it, and once they are gone again, the main
- *      thread styles and lays out no more often than before any dot was on the page (`allowed`
- *      below: the measured bound), in both engines. Paints are judged in Chromium in and out of
- *      view; in WebKit out of view only: a dot in view is an image frame WebKit paints on its main
- *      thread (logged, not judged, so nothing here bounds what the image costs WebKit). Chromium's
- *      passes are read from its trace, WebKit's from its inspector timeline, and every window has
- *      to hold the page's own passes: a record of nothing judges nothing.
- *   3. In Chromium, no animation makes a style stale because of the dots (the trace's invalidation
- *      tracking): none with the image, every dot on every main frame with the old rule, whatever
- *      the machine's load.
+ *      thread styles, lays out and paints no more often than before any dot was on the page
+ *      (`allowed` below: the measured bound). The passes are read from the trace, and every window
+ *      has to hold the page's own passes: a record of nothing judges nothing.
+ *   3. No animation makes a style stale because of the dots (the trace's invalidation tracking):
+ *      none with the image, every dot on every main frame with the old rule, whatever the
+ *      machine's load.
  *   4. The dot still breathes (its pixels change through a cycle), and holds still under reduced
- *      motion: a rule that stopped the motion would pass the rest and fail here. In WebKit each
- *      shot paints the page and so steps the image: there this shows that the image plays, not
- *      that it keeps its pace on a page that paints rarely (it does not: working-pulse.css).
- * The second test: no animation without end on the page animates a property the compositor cannot
- * run alone (the runtime twin of tests/web/infinite-animation-composited.test.ts: it also sees one
- * a script starts). A new endless animation of color, size or shadow fails here by name, as the
- * old rule's does, in both engines.
- * Not held here: layers (tests/e2e/browser/chat-layer-memory.ts reads them in macOS WebKit), and
- * what an endless animation the compositor can run costs.
+ *      motion: a rule that stopped the motion would pass the rest and fail here.
+ * The second test, in every engine: the dot computes to the rule its engine is given. In Blink the
+ * root is named blink, the dot has the mask and no animation. Anywhere else the root carries that
+ * engine's name and the dot computes to the color animation it always had, with no mask: a mask
+ * that leaks out of Blink (the engine's name dropped from the selector, a root named wrongly) fails
+ * here by name. Under reduced motion neither moves.
+ * The third test, in every engine: no animation without end on the page animates a property the
+ * compositor cannot run alone (the runtime twin of tests/web/infinite-animation-composited.test.ts:
+ * it also sees one a script starts), but the dot's own color outside Blink, which must be there. A
+ * new endless animation of color, size or shadow fails here by name, in both engines.
+ * Not held here: what the color animation costs WebKit (nothing here changes it), layers
+ * (tests/e2e/browser/chat-layer-memory.ts reads them in macOS WebKit), and what an endless
+ * animation the compositor can run costs.
  * CI runs this in Chromium. WebKit: PW_WEBKIT=1 ... --project webkit.
  */
 import { createHash } from 'node:crypto'
@@ -69,17 +72,13 @@ const WINDOW_MS = 5_000
  *     34 to 40 with the masked ones. The page's own count swings, so three times the count without,
  *     and 5: an animation that paints is caught by its styles first.
  */
-const allowed = (k: keyof Passes, without: number): number => (k === 'paint' ? without * 3 + 5 : without + 5)
+const allowed = (k: 'style' | 'layout' | 'paint', without: number): number => (k === 'paint' ? without * 3 + 5 : without + 5)
 const DOT = 'a.task-link[data-idle-dot]'
 /** What an animation may change and still run on the compositor alone. */
 const COMPOSITED = ['opacity', 'transform', 'translate', 'rotate', 'scale']
 
-/**
- * A window's reading. Chromium's also carries `restyles`: how often a second an animation made an
- * element's style stale (its trace's invalidation tracking). WebKit's also carries its style time a
- * second and the event dispatches its inspector recorded a second, by type: logged, not judged.
- */
-interface Passes { style: number; layout: number; paint: number; restyles?: number; styleMs?: number; events?: Record<string, number> }
+/** A window's reading in Chromium: passes a second, and `restyles`: how often a second an animation made an element's style stale (the trace's invalidation tracking). */
+interface Passes { style: number; layout: number; paint: number; restyles: number }
 
 /**
  * Chromium's style, layout and paint passes a second on the page's main thread, from its trace, and
@@ -112,45 +111,6 @@ async function chromiumPasses(page: Page, ms: number): Promise<Passes> {
   const perS = (k: string) => Math.round((n[k] ?? 0) / wall * 1000 * 10) / 10
   return { style: perS('UpdateLayoutTree'), layout: perS('Layout'), paint: perS('Paint'), restyles: perS('restyles') }
 }
-
-interface TimelineRecord { type: string; startTime?: number; endTime?: number; data?: { type?: string }; children?: TimelineRecord[] }
-interface Inspector { send(method: string, params?: unknown): Promise<unknown>; on(event: string, f: (p: { record: TimelineRecord }) => void): void; off(event: string, f: (p: { record: TimelineRecord }) => void): void }
-
-/** WebKit's passes a second from its inspector timeline (Playwright's own session, as chat-layer-memory.ts reads it), or null when it does not answer. */
-async function webkitPasses(page: Page, ms: number): Promise<Passes | null> {
-  try {
-    const session = (page as unknown as { _connection: { toImpl(x: unknown): { delegate: { _session: Inspector } } } })._connection.toImpl(page).delegate._session
-    const n: Record<string, number> = {}
-    const events: Record<string, number> = {}
-    let styleMs = 0
-    const walk = (r: TimelineRecord) => {
-      n[r.type] = (n[r.type] ?? 0) + 1
-      // With the old color animation WebKit dispatched 499 events a second for 60 dots, animationiteration by type (2026-12-16).
-      if (r.type === 'EventDispatch') events[String(r.data?.type)] = (events[String(r.data?.type)] ?? 0) + 1
-      if (r.type === 'RecalculateStyles' && r.startTime !== undefined && r.endTime !== undefined) styleMs += (r.endTime - r.startTime) * 1000
-      for (const c of r.children ?? []) walk(c)
-    }
-    const on = (p: { record: TimelineRecord }) => walk(p.record)
-    session.on('Timeline.eventRecorded', on)
-    await session.send('Timeline.enable')
-    await session.send('Timeline.start')
-    const t0 = Date.now()
-    await page.waitForTimeout(ms)
-    const wall = Date.now() - t0
-    await session.send('Timeline.stop')
-    // Left enabled, the next window's enable is refused and its passes go unread.
-    await session.send('Timeline.disable').catch(() => {})
-    session.off('Timeline.eventRecorded', on)
-    const aSecond = (v: number) => Math.round(v / wall * 1000 * 10) / 10
-    const perS = (k: string) => aSecond(n[k] ?? 0)
-    return { style: perS('RecalculateStyles'), layout: perS('Layout'), paint: perS('Paint'), styleMs: aSecond(styleMs), events: Object.fromEntries(Object.entries(events).map(([k, v]) => [k, aSecond(v)])) }
-  } catch (e) {
-    console.log(`[working-dots-idle] WebKit's timeline did not answer: ${String(e).slice(0, 300)}`)
-    return null
-  }
-}
-
-const passes = (page: Page, engine: string): Promise<Passes | null> => (engine === 'chromium' ? chromiumPasses(page, WINDOW_MS) : webkitPasses(page, WINDOW_MS))
 
 /**
  * Cites a working task in the chats' messages, `n` links in all, in paragraphs in view or out of
@@ -230,7 +190,63 @@ async function picturesOfOneDot(page: Page): Promise<number> {
   return seen.size
 }
 
-test('working task link dots run no animation and add no style or layout pass to a page at rest (in Chromium no paint either), and still breathe', async ({ page, browserName }) => {
+/** What a working dot's ::before computes to, as one line a dot. */
+interface DotRule { animation: string; duration: string; timing: string; count: string; boxImage: string }
+interface Drawn {
+  /** The engine's name on the root element (web/src/utils/webkit-engine.ts). */
+  engine: string | null
+  /** Each different rule the dots compute to, and how many dots compute to it. */
+  rules: Array<{ n: number; rule: DotRule }>
+  /** The animations that run on the dots, by name and state. */
+  running: string[]
+  /** The style rules that reach a dot's ::before, in the order the stylesheets hold them: a hash of each rule's text and its first words. */
+  matched: string[]
+}
+
+/** How the cited dots are drawn now: the root's engine name, what each ::before computes to, the animations on them and the rules that reach them. */
+const drawn = (page: Page): Promise<Drawn> => page.evaluate((sel) => {
+  const dots = [...document.querySelectorAll(sel)]
+  const byRule = new Map<string, number>()
+  for (const a of dots) {
+    const s = getComputedStyle(a, '::before')
+    // The box image's own property under either name; an engine with neither has no such mask.
+    const boxImage = ['-webkit-mask-box-image-source', 'mask-border-source'].map((k) => s.getPropertyValue(k)).find((v) => v) || 'none'
+    const rule = { animation: s.animationName, duration: s.animationDuration, timing: s.animationTimingFunction, count: s.animationIterationCount, boxImage: boxImage.slice(0, 27) }
+    const key = JSON.stringify(rule)
+    byRule.set(key, (byRule.get(key) ?? 0) + 1)
+  }
+  const hash = (text: string) => { let h = 5381; for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0; return h.toString(16) }
+  const matched: string[] = []
+  const first = dots[0]
+  const walk = (list: CSSRuleList) => {
+    for (const r of Array.from(list)) {
+      if (r instanceof CSSStyleRule) {
+        for (const one of r.selectorText.split(',')) {
+          const host = one.trim().match(/^(.*?)::?before$/)?.[1]
+          let reaches = false
+          try { reaches = !!host && !!first?.matches(host) } catch { /* a selector this engine does not read */ }
+          if (reaches) { matched.push(`${hash(r.cssText)} ${r.cssText.slice(0, 120)}`); break }
+        }
+      } else if (r instanceof CSSMediaRule) {
+        if (matchMedia(r.conditionText).matches) walk(r.cssRules)
+      } else if (r instanceof CSSSupportsRule) {
+        if (CSS.supports(r.conditionText)) walk(r.cssRules)
+      } else if ('cssRules' in r) {
+        walk((r as CSSGroupingRule).cssRules)
+      }
+    }
+  }
+  for (const sheet of Array.from(document.styleSheets)) { try { walk(sheet.cssRules) } catch { /* a stylesheet of another origin */ } }
+  return {
+    engine: document.documentElement.getAttribute('data-rendering-engine'),
+    rules: [...byRule].map(([rule, n]) => ({ n, rule: JSON.parse(rule) as DotRule })),
+    running: document.getAnimations().filter((a) => (a.effect as KeyframeEffect | null)?.target?.matches(sel)).map((a) => `${(a as CSSAnimation).animationName || 'script'} ${a.playState}`),
+    matched,
+  }
+}, DOT)
+
+test('in Blink, working task link dots run no animation and add no style, layout or paint pass to a page at rest, and still breathe', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Blink\'s rule: every other engine keeps the color animation it had, which the next test holds')
   await serveProductionBundle(page)
   await openWorkingHome(page, { everyExperiment: true })
   await holdServerEvents(page, true)
@@ -238,16 +254,16 @@ test('working task link dots run no animation and add no style or layout pass to
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.())
   const stilled = await stillOthers(page)
 
-  const without = await passes(page, browserName)
+  const without = await chromiumPasses(page, WINDOW_MS)
   await citeWorkingTasks(page, 'out of view', DOTS)
-  const outOfView = await passes(page, browserName)
+  const outOfView = await chromiumPasses(page, WINDOW_MS)
   await uncite(page)
   await citeWorkingTasks(page, 'in view', DOTS)
-  const inView = await passes(page, browserName)
-  const withoutAgain = await (async () => { await uncite(page); await page.waitForTimeout(500); return passes(page, browserName) })()
+  const inView = await chromiumPasses(page, WINDOW_MS)
+  const withoutAgain = await (async () => { await uncite(page); await page.waitForTimeout(500); return chromiumPasses(page, WINDOW_MS) })()
 
   await citeWorkingTasks(page, 'in view', DOTS)
-  const dotAnimations = await page.evaluate((sel) => document.getAnimations().filter((a) => (a.effect as KeyframeEffect | null)?.target?.matches(sel)).map((a) => `${(a as CSSAnimation).animationName || 'script'} ${a.playState}`), DOT)
+  const dotAnimations = (await drawn(page)).running
   const moving = await picturesOfOneDot(page)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.waitForTimeout(600)
@@ -259,8 +275,7 @@ test('working task link dots run no animation and add no style or layout pass to
   test.info().annotations.push({ type: 'working-dots-idle', description: JSON.stringify(seen) })
 
   expect(seen.nodes, 'the page is at the user\'s weight').toBeGreaterThan(14_000)
-  // No animation runs on the dots at all, a script's or an opacity one included: this is what turns
-  // red on the old rule in WebKit, whose pass counts do not tell the old rule from the image.
+  // No animation runs on the dots at all, a script's or an opacity one included.
   expect(dotAnimations, `no animation runs on a working dot: ${JSON.stringify(seen)}`).toEqual([])
   expect(moving, `the dot breathes: its picture changes through a cycle: ${JSON.stringify(seen)}`).toBeGreaterThanOrEqual(4)
   expect(reduced, `the dot holds still under reduced motion: ${JSON.stringify(seen)}`).toBe(1)
@@ -268,28 +283,52 @@ test('working task link dots run no animation and add no style or layout pass to
   // second), so a window of 0, 0, 0 is a record that held nothing, and it judges nothing.
   const windows = { without, outOfView, inView, withoutAgain }
   for (const [name, w] of Object.entries(windows)) {
-    expect(!!w && w.style + w.layout + w.paint > 0, `the engine's own record shows the page's passes in the window "${name}": ${JSON.stringify(seen)}`).toBe(true)
+    expect(w.style + w.layout + w.paint > 0, `the trace shows the page's passes in the window "${name}": ${JSON.stringify(seen)}`).toBe(true)
   }
-  if (!without || !outOfView || !inView || !withoutAgain) return
   for (const k of ['style', 'layout', 'paint'] as const) {
     // Against the page before any dot was on it. The window after the dots are gone is judged too:
     // work the dots started and left running would lift it, and must not lift the bound with it.
     const most = allowed(k, without[k])
     expect(outOfView[k], `${k} passes a second with ${DOTS} working dots out of view, against ${without[k]} before them: ${JSON.stringify(seen)}`).toBeLessThanOrEqual(most)
-    expect(withoutAgain[k], `${k} passes a second once the dots are gone again, against ${without[k]} before them: ${JSON.stringify(seen)}`).toBeLessThanOrEqual(most)
-    // WebKit steps an image's frames on its main thread, one a paint: a dot in view is a paint there (logged), never a style or a layout.
-    if (k === 'paint' && browserName !== 'chromium') continue
     expect(inView[k], `${k} passes a second with ${DOTS} working dots in view, against ${without[k]} before them: ${JSON.stringify(seen)}`).toBeLessThanOrEqual(most)
+    expect(withoutAgain[k], `${k} passes a second once the dots are gone again, against ${without[k]} before them: ${JSON.stringify(seen)}`).toBeLessThanOrEqual(most)
   }
-  if (browserName === 'chromium') {
-    // The sharp one: an animation never makes a style stale because of the dots (1 a second over the page's own, for a transition of the page's that falls in a window).
-    for (const [name, w] of [['out of view', outOfView], ['in view', inView], ['gone again', withoutAgain]] as const) {
-      expect(w.restyles, `style invalidations by an animation, a second, with the dots ${name}, against ${without.restyles} before them: ${JSON.stringify(seen)}`).toBeLessThanOrEqual((without.restyles ?? 0) + 1)
-    }
+  // The sharp one: an animation never makes a style stale because of the dots (1 a second over the page's own, for a transition of the page's that falls in a window).
+  for (const [name, w] of [['out of view', outOfView], ['in view', inView], ['gone again', withoutAgain]] as const) {
+    expect(w.restyles, `style invalidations by an animation, a second, with the dots ${name}, against ${without.restyles} before them: ${JSON.stringify(seen)}`).toBeLessThanOrEqual(without.restyles + 1)
   }
 })
 
-test('no animation without end on the working heavy Home animates what the compositor cannot run alone', async ({ page }) => {
+test('a working dot is drawn by the rule its engine is given: the mask in Blink, the color animation it had in every other engine', async ({ page, browserName }) => {
+  await serveProductionBundle(page)
+  await openWorkingHome(page, { everyExperiment: true })
+  await holdServerEvents(page, true)
+  await citeWorkingTasks(page, 'in view', DOTS)
+  const moving = await drawn(page)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const reduced = await drawn(page)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const seen = { browserName, dots: DOTS, moving, reduced }
+  console.log('[working-dots-idle] rule', JSON.stringify(seen))
+  test.info().annotations.push({ type: 'working-dots-rule', description: JSON.stringify(seen) })
+
+  const blink = browserName === 'chromium'
+  expect(moving.engine, `the root element names the engine that draws the page: ${JSON.stringify(seen)}`).toBe(blink ? 'blink' : browserName === 'webkit' ? 'webkit' : 'gecko')
+  // What every dot computes to, as "property value" lines; the image's address is cut to its first letters.
+  const lines = (d: Drawn) => d.rules.map(({ n, rule }) => `${n} dots: animation ${rule.animation} ${rule.duration} ${rule.timing.replace(/^steps\((\d+), end\)$/, 'steps($1)')} ${rule.count}; mask box image ${rule.boxImage}`)
+  if (blink) {
+    expect(lines(moving), `in Blink every dot has the mask and no animation: ${JSON.stringify(seen)}`).toEqual([`${DOTS} dots: animation none 0s ease 1; mask box image url("data:image/png;base64,`])
+    expect(moving.running, `in Blink no animation runs on a dot: ${JSON.stringify(seen)}`).toEqual([])
+  } else {
+    // The rule the dot had before Blink was given the mask, to the letter. A mask here is one that leaked out of Blink.
+    expect(lines(moving), `outside Blink every dot keeps the color animation it had, and no mask: ${JSON.stringify(seen)}`).toEqual([`${DOTS} dots: animation task-link-working-pulse 2s steps(16) infinite; mask box image none`])
+    expect(moving.running, `outside Blink the color animation runs on every dot: ${JSON.stringify(seen)}`).toEqual(Array.from({ length: DOTS }, () => 'task-link-working-pulse running'))
+  }
+  expect(lines(reduced), `under reduced motion no dot has an animation or a mask: ${JSON.stringify(seen)}`).toEqual([`${DOTS} dots: animation none 0s ease 1; mask box image none`])
+  expect(reduced.running, `under reduced motion no animation runs on a dot: ${JSON.stringify(seen)}`).toEqual([])
+})
+
+test('no animation without end on the working heavy Home animates what the compositor cannot run alone, but the working dot\'s own color outside Blink', async ({ page, browserName }) => {
   await serveProductionBundle(page)
   await openWorkingHome(page, { everyExperiment: true })
   await holdServerEvents(page, true)
@@ -305,10 +344,12 @@ test('no animation without end on the working heavy Home animates what the compo
     }
     return out
   })
-  console.log('[working-dots-idle] endless', JSON.stringify(endless))
+  console.log('[working-dots-idle] endless', JSON.stringify({ browserName, ...endless }))
   test.info().annotations.push({ type: 'endless-animations', description: JSON.stringify(endless) })
   // The case has members: the working lines move (at-rest-main-thread.spec.ts names the same three).
   for (const name of ['session-working-scan', 'pulse-dot', 'task-working-pulse']) expect(endless[name]?.n ?? 0, `${name} runs: ${JSON.stringify(endless)}`).toBeGreaterThan(0)
   const onMainThread = Object.entries(endless).filter(([, a]) => a.props.some((p) => !COMPOSITED.includes(p))).map(([name, a]) => `${name} x${a.n}: ${a.props.join(', ')}`)
-  expect(onMainThread, 'an animation without end of a property the compositor cannot run alone works the main thread on every frame. Before adding one, measure what it costs this page at rest in both engines (the test above shows how): a composited one restyles its box on every main frame too').toEqual([])
+  // Outside Blink the dot's color animation is the one such animation, and it is there: were it gone, the mask would have reached this engine.
+  const kept = browserName === 'chromium' ? [] : [`task-link-working-pulse x${DOTS}: backgroundColor`]
+  expect(onMainThread, 'an animation without end of a property the compositor cannot run alone works the main thread on every frame. Before adding one, measure what it costs this page at rest in both engines (the first test shows how): a composited one restyles its box on every main frame too').toEqual(kept)
 })

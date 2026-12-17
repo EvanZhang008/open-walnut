@@ -200,9 +200,9 @@ export function chatLayerMemoryReport(): void {
   });
   await page.waitForTimeout(1500);
   await report(page, 'with working task links', out);
-  // The dot is masked by an animated image (working-pulse.css): does it breathe in this engine?
-  // Shots of one dot in view over a breath and more; one picture alone means it stands still.
-  // Linux WebKit and Chromium are judged in working-dots-idle.spec.ts; this is macOS's reading.
+  // Does the dot breathe in this engine? In WebKit it animates its color; the mask is Blink's alone
+  // (working-pulse.css). Shots of one dot in view over a breath and more; one picture alone means it
+  // stands still. Linux WebKit and Chromium are judged in working-dots-idle.spec.ts; this is macOS's reading.
   try {
     const box = await page.evaluate(() => {
       for (const a of Array.from(document.querySelectorAll('a.task-link[data-user-state="working"]'))) {

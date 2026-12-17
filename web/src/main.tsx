@@ -36,6 +36,7 @@ import { installGlobalAutofillSuppression } from './utils/no-autofill';
 import { installEscapeBeepGuard } from './utils/escape-beep-guard';
 import { installMenuPressFocus } from './utils/menu-press-focus';
 import { installMotionMode } from './utils/motion';
+import { installEngineMark } from './utils/webkit-engine';
 import { installOverlayExit } from './utils/overlay-exit';
 import { installInlineOverlayFit } from './utils/inline-overlay-fit';
 import { silenceAutomatedAudio } from './utils/automation-silence';
@@ -283,6 +284,9 @@ function bootApp(start: BootStart): void {
   // How much the app moves (data-motion on <html>: Reduce Motion and automation make it
   // "reduced"), and the closing fade of every menu, popover and dialog (styles/motion.css).
   installMotionMode();
+  // Which engine draws the page (data-rendering-engine on <html>), for the rules that differ by engine
+  // (styles/working-pulse.css). Before the app mounts: no working dot is drawn one way, then the other.
+  installEngineMark();
   installOverlayExit();
   // A pop-up hung on its key by CSS (not portalled) is kept inside the window (inline-overlay-fit.ts).
   installInlineOverlayFit();

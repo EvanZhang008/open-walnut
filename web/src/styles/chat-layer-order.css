@@ -16,7 +16,7 @@
 
    The action strip goes with them: positioned, it is no "overlap" layer either. Its fade was one
    while it ran, so the strip comes and goes at once (globals.css), and a task
-   link's working dot breathes through a mask, not its opacity (working-pulse.css). The plain chat's own absolute strip and ⋮ beside the
+   link's working dot breathes its color, not its opacity (working-pulse.css). The plain chat's own absolute strip and ⋮ beside the
    person's bubble (session-plain-chat.css) outrank this rule and stay where they are.
    A session message's markdown body stays in the flow: positioned, it was one more overlap
    layer over the message's own, about 20 MB more for one long chat at 2560x1378 (the report's

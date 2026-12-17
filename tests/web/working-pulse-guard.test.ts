@@ -130,12 +130,9 @@ function withChunk(png: Buffer, type: string, n: number, edit: (data: Buffer) =>
   throw new Error(`no chunk ${type} #${n}`);
 }
 
-// The stylesheet's parts: what an engine without a mask box image runs instead (the fallback), what
-// reduced motion stops, and the rest.
-const SUPPORTS = '@supports not (-webkit-mask-box-image: none)';
-const FALLBACK = block(PULSE, PULSE.indexOf(SUPPORTS));
+// The stylesheet's parts: what reduced motion stops, and the rest.
 const media = PULSE.indexOf('@media (prefers-reduced-motion: reduce)');
-const MOTION = PULSE.slice(0, media).replace(FALLBACK, '');
+const MOTION = PULSE.slice(0, media);
 const REDUCED = block(PULSE, media);
 
 describe('a Working task glyph breathes', () => {
@@ -152,21 +149,22 @@ describe('a Working task glyph breathes', () => {
 
   // A task link's dot sits in a message's text. An opacity animation there is a macOS WebKit layer
   // that the message's code blocks overlap, made and dropped each time the task starts or stops
-  // working (2026-12-02, chat-layer-memory.ts); an animation of its color is the main thread at
-  // work for every step of every dot (2026-12-16, working-dots-idle.spec.ts). So no animation at
-  // all: the dot keeps its color and an image that breathes masks it, as its mask box image. A
-  // mask layer (mask, -webkit-mask) is clipped to the dot's round edge a second time in both
-  // engines and draws its rim lighter; the box image is not.
-  // A mask of either kind gives the dot a paint layer of its own (in WebKit a RenderLayer: a masked
-  // box "creates a group") and makes it a stacking context. That is not a composited layer. In
-  // Linux WebKit, on a long chat of code blocks and tables, no dot became one in five arrangements
-  // (in every message, right after code blocks and tables, in a table, with those boxes made
-  // layers, over a composited box), and the page kept and made the same layers as under the color
-  // animation (2026-12-17). macOS WebKit composites a scroller by itself and Linux WebKit does
-  // not: its layers are for tests/e2e/browser/chat-layer-memory.ts's report to read, not this test.
+  // working (2026-12-02, chat-layer-memory.ts), so the dot animates its color instead. In Blink
+  // that color animation is the main thread at work on every frame, for every dot (2026-12-16,
+  // working-dots-idle.spec.ts). So Blink, and only Blink, is given no animation: the dot keeps its
+  // color and an image that breathes masks it, as its mask box image (a mask layer, mask or
+  // -webkit-mask, is clipped to the dot's round edge a second time and draws its rim lighter; the
+  // box image is not).
+  // Every other engine keeps the rule it had, to the letter. WebKit gains nothing measurable from
+  // the mask, and a mask gives the dot a paint layer of its own (in WebKit a RenderLayer: a masked
+  // box "creates a group") and makes it a stacking context: what that does to the composited
+  // layers of macOS WebKit, the Mac app's engine, was not read when this was written. So the mask
+  // must not reach WebKit: it sits under html[data-rendering-engine='blink'] (web/src/utils/webkit-engine.ts
+  // names the engine on the root before the app mounts), and nowhere else.
   describe("a task link's dot", () => {
     const sel = "a.task-link[data-user-state='working']::before";
-    const rulesOf = (css: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').map((x) => x.trim()).includes(sel));
+    const BLINK = "html[data-rendering-engine='blink'] ";
+    const rulesOf = (css: string, selector = sel) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').map((x) => x.trim()).includes(selector));
     /** A rule's declarations as [property, value]; an image's address is left out (a data URI holds a ";"). */
     const declarations = (body: string): Array<[string, string]> => body.replace(/url\((?:"[^"]*"|'[^']*'|[^)]*)\)/g, 'url()').split(';').map((d) => d.trim()).filter(Boolean)
       .map((d) => [d.slice(0, d.indexOf(':')).trim(), d.slice(d.indexOf(':') + 1).trim()]);
@@ -177,38 +175,97 @@ describe('a Working task glyph breathes', () => {
     const moving = (body: string) => declarations(body).filter(([p, v]) => (MOVES.test(p) && v !== 'none') || (PICTURE.test(p) && /url\(/.test(v))).map(([p]) => p);
     /** A task link's ::before or ::after, however the selector is written. */
     const DOT = /(^|[^\w-])task-link(?![\w-]).*::?(before|after)\b/;
-
-    it('breathes by its mask box image alone: no animation, no transition, nothing else that moves it', () => {
-      expect(read('web/src/styles/globals.css')).toMatch(/a\.task-link\[data-user-state\]::before/);
-      const rules = rulesOf(MOTION);
-      expect(rules, 'the task link dot rule').toHaveLength(1);
-      expect(declarations(rules[0][2]).map(([p]) => p)).toEqual(['-webkit-mask-box-image']);
-      // This stylesheet's rules for the dot are the three this describe pins (the mask, the fallback, reduced motion).
-      expect(rulesOf(PULSE)).toHaveLength(3);
-      // And no other rule, here or in another stylesheet, moves a task link's ::before or ::after.
+    /**
+     * Every rule for a task link's ::before or ::after that moves it, makes it a layer or gives it a
+     * picture that could play, but the two that may: the color animation in its own rule in
+     * working-pulse.css, and a rule there whose every selector starts at the root's Blink name.
+     */
+    const strays = (sheets: Array<{ file: string; css: string }>): string[] => {
       const hits: string[] = [];
-      for (const file of cssFiles()) {
-        const css = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-        for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      for (const { file, css } of sheets) {
+        for (const m of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
           const selectors = m[1].split(',').map((x) => x.trim());
           if (!selectors.some((x) => DOT.test(x))) continue;
-          if (path.basename(file) === 'working-pulse.css' && selectors.length === 1 && selectors[0] === sel) continue;
           const what = moving(m[2]);
-          if (what.length) hits.push(`${path.relative(ROOT, file)}: ${m[1].trim()} { ${what.join(', ')} }`);
+          if (what.length === 0) continue;
+          const here = path.basename(file) === 'working-pulse.css';
+          if (here && selectors.length === 1 && selectors[0] === sel && what.join() === 'animation') continue;
+          if (here && selectors.every((x) => x === BLINK + sel)) continue;
+          hits.push(`${file}: ${m[1].trim()} { ${what.join(', ')} }`);
         }
       }
-      expect(hits, 'a task link dot moves only by the mask box image working-pulse.css gives it').toEqual([]);
+      return hits;
+    };
+
+    it('keeps, outside Blink, the rule it had: the animation of its color, to the letter', () => {
+      expect(read('web/src/styles/globals.css')).toMatch(/a\.task-link\[data-user-state\]::before/);
+      const rules = rulesOf(MOTION);
+      expect(rules, 'the rule every engine reads').toHaveLength(1);
+      expect(rules[0][1].trim(), 'a rule of its own').toBe(sel);
+      expect(declarations(rules[0][2])).toEqual([['animation', 'task-link-working-pulse 2s steps(16) infinite']]);
+      expect(PULSE.split('@keyframes task-link-working-pulse'), 'one set of keyframes').toHaveLength(2);
+      const frames = block(PULSE, PULSE.indexOf('@keyframes task-link-working-pulse'));
+      expect(frames.replace(/\s+/g, ' ')).toBe('@keyframes task-link-working-pulse { 0%, 100% { background-color: var(--success); } 50% { background-color: color-mix(in srgb, var(--success) 55%, transparent); } }');
+      // Still under reduced motion, in the list every working glyph is in.
+      const still = rulesOf(REDUCED);
+      expect(still).toHaveLength(1);
+      expect(declarations(still[0][2])).toEqual([['animation', 'none']]);
+      // No other stylesheet names the animation.
+      const named = cssFiles().filter((file) => path.basename(file) !== 'working-pulse.css' && /task-link-working-pulse/.test(fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')));
+      expect(named.map((file) => path.relative(ROOT, file))).toEqual([]);
     });
 
-    it('is masked by an image whose alpha is the breath: full, down to 55% in 16 steps over a second, and back, without end', () => {
-      const rule = rulesOf(MOTION)[0][2];
+    it('in Blink runs no animation and breathes by its mask box image alone', () => {
+      const rules = rulesOf(MOTION, BLINK + sel);
+      expect(rules, 'the Blink rule').toHaveLength(1);
+      expect(rules[0][1].trim(), 'a rule of its own').toBe(BLINK + sel);
+      expect(declarations(rules[0][2]).map(([p, v]) => (p === 'animation' ? `${p}: ${v}` : p))).toEqual(['animation: none', '-webkit-mask-box-image']);
+      // It comes after the rule it takes over and weighs more: it wins wherever it is loaded.
+      expect(MOTION.indexOf(BLINK + sel)).toBeGreaterThan(MOTION.indexOf(sel));
+      // Under reduced motion the mask goes too (the animation is none already), after the rule that set it.
+      const still = rulesOf(REDUCED, BLINK + sel);
+      expect(still).toHaveLength(1);
+      expect(declarations(still[0][2])).toEqual([['-webkit-mask-box-image', 'none']]);
+      expect(media).toBeGreaterThan(PULSE.indexOf(BLINK + sel));
+    });
+
+    it('the mask reaches no engine but Blink, and nothing else moves a task link\'s dot', () => {
+      const sheets = cssFiles().map((file) => ({ file: path.relative(ROOT, file), css: fs.readFileSync(file, 'utf8') }));
+      expect(strays(sheets), 'a task link dot moves only by the color animation working-pulse.css gives every engine and by the mask it gives Blink').toEqual([]);
+      // This stylesheet's rules for the dot are the four pinned here: the animation and Blink's mask, and each one's rule under reduced motion.
+      expect(rulesOf(PULSE)).toHaveLength(2);
+      expect(rulesOf(PULSE, BLINK + sel)).toHaveLength(2);
+      expect([...PULSE.matchAll(/-webkit-mask-box-image\s*:/g)], 'the mask is set in Blink\'s two rules alone').toHaveLength(2);
+    });
+
+    // Each of these, in a stylesheet, is a mask (or another thing that moves the dot) that reaches an
+    // engine other than Blink, or a rule no test pins: the scan above refuses every one.
+    const MASK = '-webkit-mask-box-image: url("data:image/png;base64,AAAA") 0 stretch;';
+    it.each<[string, string, string]>([
+      ['the mask with no engine named', 'web/src/styles/working-pulse.css', `${sel} { ${MASK} }`],
+      ['the mask for Blink and, in the same rule, for everyone', 'web/src/styles/working-pulse.css', `${BLINK}${sel}, ${sel} { ${MASK} }`],
+      ['the mask under WebKit\'s name', 'web/src/styles/working-pulse.css', `html[data-rendering-engine='webkit'] ${sel} { ${MASK} }`],
+      ['the mask under Blink\'s name in another stylesheet', 'web/src/styles/globals.css', `${BLINK}${sel} { ${MASK} }`],
+      ['a mask layer on the link\'s ::after', 'web/src/styles/globals.css', '.chat a.task-link::after { mask: url(x.png); }'],
+      ['an opacity animation on the dot (the 2026-12-02 rule)', 'web/src/styles/working-pulse.css', `${sel} { animation: task-working-pulse 2s ease-in-out infinite; opacity: 0.9; }`],
+      ['a second animation of the dot in another stylesheet', 'web/src/styles/globals.css', `.session-msg ${sel} { animation: other 1s infinite; }`],
+      ['a picture that could play as the dot\'s background', 'web/src/styles/globals.css', `${sel} { background-image: url(breath.png); }`],
+    ])('%s is refused', (_, file, css) => {
+      expect(strays([{ file, css }])).toHaveLength(1);
+    });
+    it('the two rules that may move the dot pass the same scan', () => {
+      expect(strays([{ file: 'web/src/styles/working-pulse.css', css: `${sel} { animation: task-link-working-pulse 2s steps(16) infinite; } ${BLINK}${sel} { animation: none; ${MASK} }` }])).toEqual([]);
+    });
+
+    it('is masked in Blink by an image whose alpha is the breath: full, down to 55% in 16 steps over a second, and back, without end', () => {
+      const rule = rulesOf(MOTION, BLINK + sel)[0][2];
       // No slices, stretched: the whole image is the middle piece, drawn over the whole dot.
       const uri = rule.match(/-webkit-mask-box-image:\s*url\("data:image\/png;base64,([A-Za-z0-9+/=]+)"\) 0 stretch;/);
       expect(uri, 'the image is in the stylesheet itself: no request, no frame without it').toBeTruthy();
       const bytes = Buffer.from(uri![1], 'base64');
       const image = readApng(bytes);
       expect(image.plays, 'plays without end').toBe(0);
-      // 32 steps, 2 s in all, as the keyframes' steps(16) drew each half. Each frame's time is a whole
+      // 32 steps, 2 s in all, as the keyframes' steps(16) draw each half. Each frame's time is a whole
       // number of milliseconds (63 and 62 in turn): Chromium reads a PNG frame's time in whole
       // milliseconds, so frames of 62.5 ms played as 62 and the breath took 1.984 s.
       const ms = image.frames.map((fr) => fr.ms);
@@ -244,31 +301,6 @@ describe('a Working task glyph breathes', () => {
       const bad = broken(png);
       expect(bad.equals(png), 'the image was changed').toBe(false);
       expect(() => readApng(bad)).toThrow();
-    });
-
-    // Firefox has no mask box image (neither -webkit-mask-box-image nor mask-border): with the mask
-    // alone its dot would stand still. There, and only there, the dot keeps the animation of its
-    // color that the other engines lost.
-    it('keeps the color animation only for an engine with no mask box image', () => {
-      expect(PULSE.split(SUPPORTS), 'one fallback block').toHaveLength(2);
-      const rules = rulesOf(FALLBACK);
-      expect(rules).toHaveLength(1);
-      expect(declarations(rules[0][2])).toEqual([['animation', 'task-link-working-pulse 2s steps(16) infinite']]);
-      const frames = block(FALLBACK, FALLBACK.indexOf('@keyframes task-link-working-pulse'));
-      expect(new Set([...frames.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]))).toEqual(new Set(['background-color']));
-      // Outside that block nothing names the animation, in this stylesheet or another.
-      expect(PULSE.replace(FALLBACK, '')).not.toMatch(/task-link-working-pulse/);
-      const named = cssFiles().filter((file) => path.basename(file) !== 'working-pulse.css' && /task-link-working-pulse/.test(fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')));
-      expect(named.map((file) => path.relative(ROOT, file))).toEqual([]);
-    });
-
-    it('holds still under reduced motion', () => {
-      const rules = rulesOf(REDUCED);
-      expect(rules).toHaveLength(1);
-      expect(declarations(rules[0][2])).toEqual([['-webkit-mask-box-image', 'none'], ['animation', 'none']]);
-      // After the mask and the fallback, at the same weight: it wins over both.
-      expect(media).toBeGreaterThan(PULSE.indexOf(SUPPORTS));
-      expect(PULSE.indexOf(SUPPORTS)).toBeGreaterThan(PULSE.indexOf(sel));
     });
   });
 
