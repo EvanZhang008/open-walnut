@@ -148,6 +148,7 @@ export const SLOW_TEST_FILES = [
   'tests/scripts/file-distribution.e2e.test.ts', // builds the real compiled file at two versions (minutes; cached by content), then install.sh, npm and self-update end to end
   'tests/scripts/test-baseline-shard-cut.test.ts', // ~5-15s: three real nested vitest runs, checking the gate's --shard cut
   'tests/lib/hybrid-search-embed-worker-process.test.ts', // ~5-15s: real node hosts and workers through tsx
+  'tests/lib/hybrid-search-diff-writes-walk-long.test.ts', // minutes: the diff writer's long random walk, three seeds of 3000 steps over 600 docs
   'tests/core/components/features.test.ts', // ~5-10s: packs the real component archives (gzip -9 of ~55 MB) and installs them
   'tests/providers/daemon-isolated-exit-reap-twins.test.ts', // ~15s: the daemon exits with live sessions; one case waits out the 5s SIGINT grace
   'tests/providers/daemon-link-liveness-twins-e2e.test.ts', // ~35s: the daemon, the bridge silence watchdog and the trusted-client keepalive on sub-second clocks
