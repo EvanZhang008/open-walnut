@@ -193,7 +193,19 @@ export function bundlePackageImports(code: string): string[] {
   return [...out]
 }
 
-export interface WarmResult { packages: number; failed: number; skipped: number }
+/** A package whose evaluation took this long or longer is named in the warm-up's result and log line. */
+export const SLOW_PACKAGE_MS = 100
+
+export interface WarmResult {
+  packages: number; failed: number; skipped: number
+  /**
+   * The packages that took SLOW_PACKAGE_MS or longer, slowest first (absent when none did): from
+   * the import's start to its end, so its file reads count too. Evaluating a package holds the
+   * loop for its whole module graph, and the stall record of such a hold names no file outside
+   * the bundle (2026-12-17: 14 holds, 4.3 s, in one day's starts on the Mac, their packages unknown).
+   */
+  slow?: Array<{ package: string; ms: number }>
+}
 
 /**
  * How long a warm-up may take. It runs before the plugin code deadline starts (the
@@ -234,13 +246,17 @@ export async function warmBundlePackages(
   const warmFile = entry.replace(/\.m?js$/, '') + '-warm.mjs'
   let failed = 0
   let done = 0
+  const slow: Array<{ package: string; ms: number }> = []
   try {
     await fsp.writeFile(warmFile, `export default [\n${list.map((s) => `  () => import(${JSON.stringify(s)}),`).join('\n')}\n]\n`)
     const loaders = (await import(warmFile)).default as Array<() => Promise<unknown>>
-    for (const load of loaders) {
+    for (const [i, load] of loaders.entries()) {
       await yieldTurn()
       if (now() >= until) break
-      try { await within(load(), until - now()) } catch { failed++ }
+      const from = now()
+      try { await within(load(), until - from) } catch { failed++ }
+      const ms = Math.round(now() - from)
+      if (ms >= SLOW_PACKAGE_MS) slow.push({ package: list[i]!, ms })
       done++
     }
   } catch (err) {
@@ -250,6 +266,8 @@ export async function warmBundlePackages(
   }
   const skipped = list.length - done
   if (skipped > 0) log.info('plugin bundles: warm-up ran out of time, the entry evaluates the rest', { entry: path.basename(entry), skipped, of: list.length })
+  slow.sort((a, b) => b.ms - a.ms)
+  if (slow.length > 0) log.info('plugin bundles: packages slow to evaluate', { entry: path.basename(entry), slow })
   await yieldTurn()
-  return { packages: list.length, failed, skipped }
+  return { packages: list.length, failed, skipped, ...(slow.length > 0 ? { slow } : {}) }
 }

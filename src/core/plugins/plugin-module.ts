@@ -13,6 +13,9 @@ import {
   pruneOrphanGenerations,
   skippedLinkPackage,
 } from './plugin-module-snapshot.js'
+import { createSubsystemLogger } from '../../logging/index.js'
+
+const log = createSubsystemLogger('plugin-loader')
 
 export interface PluginModuleFunctions {
   activate: ((api: any) => unknown | Promise<unknown>) | null
@@ -80,9 +83,23 @@ async function evaluate(
   pendingEvaluations.add(key)
   if (hooks.before) await hooks.before().catch(() => undefined)
   hooks.importing?.()
+  const from = performance.now()
   const work = import(url)
   void work.then(() => pendingEvaluations.delete(key), () => pendingEvaluations.delete(key))
+  // What the warm-up did not evaluate (a package the code takes with require(), the plugin's own
+  // modules) is evaluated here, in one hold of the loop: the line names the plugin it was for.
+  void work.then(() => noteSlowEvaluation(options.manifest.id, performance.now() - from), () => undefined)
   return options.deadline(work, options.manifest.id, 'module evaluation')
+}
+
+/** An entry whose evaluation took this long or longer is named in the log. */
+export const SLOW_ENTRY_MS = 100
+
+/** Logs a plugin whose entry took SLOW_ENTRY_MS or longer to evaluate; says whether it did. */
+export function noteSlowEvaluation(id: string, ms: number, write: (fields: { plugin: string; ms: number }) => void = (fields) => log.info('plugin entry slow to evaluate', fields)): boolean {
+  if (ms < SLOW_ENTRY_MS) return false
+  write({ plugin: id, ms: Math.round(ms) })
+  return true
 }
 
 /**
