@@ -25,7 +25,7 @@ import type { OrgThread } from './threads-model.js';
 import { sortedThreads } from './threads-model.js';
 import { freezeReadForTests } from './frozen-read.js';
 import { withReadScope } from '../read-scope.js';
-import { aroundRowReads, computeNodeView, personWroteAt, prefetchPointerReads, threadsForPointers, type NodeViewOf, type NodeViewOpts, type ViewInputs } from './node-view-compute.js';
+import { AROUND_ROW_FIELDS, aroundRowReads, computeNodeView, personWroteAt, prefetchPointerReads, threadsForPointers, type NodeViewOf, type NodeViewOpts, type ViewInputs } from './node-view-compute.js';
 import { clockFactsHold } from './view-clock.js';
 import { switchEpoch } from '../switch-epoch.js';
 import { sameTreeShape, taskByIdIn, treeShapeBuilds, treeShapeIdOf } from '../task-tree-index.js';
@@ -57,6 +57,8 @@ interface Kept {
   aroundShapes?: number[];
   /** aroundRowReads of each row of inputs.around, made at the first new row met among them. */
   aroundReads?: string[];
+  /** Why its last check of the rows around failed (the memory sample's aroundWhy); none: a member moved. */
+  aroundWhy?: string;
 }
 const AROUND_SHAPES_KEPT = 4;
 
@@ -115,6 +117,13 @@ const stats = { reads: 0, hits: 0, joined: 0, computed: 0, rowsChecked: 0, aroun
  * minutes); which input moved is what this says.
  */
 let misses: Record<string, number> = {};
+/**
+ * Of the `around` misses, why (aroundHolds): `members` (a row joined, left or moved place), `carried`
+ * (a new row of one a carried result names, handed out whole), or the first AROUND_ROW_FIELDS name
+ * whose value changed. 2026-12-17 after f9a622b83 the Mac still counted 1,390 to 2,145 around
+ * misses a ten minutes, cause not measured; this says which.
+ */
+let aroundWhy: Record<string, number> = {};
 let sampled = { aroundDiff: 0, aroundPlace: 0, aroundTree: 0, aroundTreeMs: 0, reads: 0, computed: 0, shapes: 0, taken: 0 };
 registerSampleNote('nodeViewAround', () => {
   const d = {
@@ -127,7 +136,9 @@ registerSampleNote('nodeViewAround', () => {
   // shapes: task-list tree shapes built (a task write that moved the tree makes the next list build one).
   const miss = Object.entries(misses).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k}:${n}`).join(',');
   misses = {};
-  return `reads=${d.reads} computed=${d.computed} diff=${d.diff} place=${d.place} tree=${d.tree}/${d.treeMs}ms shapes=${d.shapes} taken=${d.taken} miss=${miss || '-'}`;
+  const why = Object.entries(aroundWhy).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => `${k}:${n}`).join(',');
+  aroundWhy = {};
+  return `reads=${d.reads} computed=${d.computed} diff=${d.diff} place=${d.place} tree=${d.tree}/${d.treeMs}ms shapes=${d.shapes} taken=${d.taken} miss=${miss || '-'} aroundWhy=${why || '-'}`;
 });
 /** Tests: the task lists this file holds now (at most RECENT_LISTS, and the ones of computations running). */
 export function _nodeViewListsHeldForTesting(): number {
@@ -135,6 +146,8 @@ export function _nodeViewListsHeldForTesting(): number {
 }
 /** What the shared view did so far (the bench, the guard tests). */
 export function nodeViewStats(): Readonly<typeof stats> { return { ...stats }; }
+/** Tests: why the around misses since the last memory sample were (see `aroundWhy`). */
+export function _nodeViewAroundWhyForTesting(): Readonly<Record<string, number>> { return { ...aroundWhy }; }
 /** Tests: why reads found no kept view since the last memory sample (see `misses`). */
 export function _nodeViewMissesForTesting(): Readonly<Record<string, number>> { return { ...misses }; }
 /** Tests: forget every kept view. */
@@ -185,6 +198,7 @@ async function viewNow(taskId: string, opts: NodeViewOpts & { tasks?: readonly T
     return hit!.view;
   }
   misses[miss] = (misses[miss] ?? 0) + 1;
+  if (miss === 'around') { const why = hit!.aroundWhy ?? 'members'; aroundWhy[why] = (aroundWhy[why] ?? 0) + 1; }
   const epoch = switchEpoch();
   const running = computing.get(key);
   if (running && running.source === source && running.all === all && running.epoch === epoch) {
@@ -267,6 +281,10 @@ async function whyNotHeld(hit: Kept, taskId: string, source: readonly OrgThread[
  * around read again.
  */
 async function aroundHolds(hit: Kept, around: readonly Task[], list: { id: number; shape: number }, shape: number, taskId: string, all: readonly Task[]): Promise<boolean> {
+  hit.aroundWhy = undefined;
+  return aroundRowsHold(hit, around, list, shape, taskId, all);
+}
+async function aroundRowsHold(hit: Kept, around: readonly Task[], list: { id: number; shape: number }, shape: number, taskId: string, all: readonly Task[]): Promise<boolean> {
   const from = recent.find((r) => r.id === list.id)?.list;
   const changed = from ? changedRows(list.id, from, all) : null;
   if (changed) {
@@ -324,9 +342,21 @@ async function aroundHolds(hit: Kept, around: readonly Task[], list: { id: numbe
  */
 function sameReads(hit: Kept, at: number, now: Task): boolean {
   const around = hit.inputs.around!;
-  if (hit.view.carried.some((c) => c.task.id === now.id)) return false;
+  if (hit.view.carried.some((c) => c.task.id === now.id)) { hit.aroundWhy = 'carried'; return false; }
   const reads = hit.aroundReads ??= around.map(aroundRowReads);
-  return reads[at] === aroundRowReads(now);
+  const was = reads[at]!;
+  const is = aroundRowReads(now);
+  if (was === is) return true;
+  hit.aroundWhy = changedField(was, is);
+  return false;
+}
+
+/** The first AROUND_ROW_FIELDS name whose value differs between two aroundRowReads texts. */
+function changedField(was: string, is: string): string {
+  const a = JSON.parse(was) as unknown[];
+  const b = JSON.parse(is) as unknown[];
+  const i = a.findIndex((v, k) => JSON.stringify(v) !== JSON.stringify(b[k]));
+  return i < 0 ? 'members' : AROUND_ROW_FIELDS[i]!;
 }
 
 /** The new rows in their places: the kept view's inputs name them from now on (its reads are the same). */
