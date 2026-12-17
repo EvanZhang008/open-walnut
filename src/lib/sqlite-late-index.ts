@@ -33,6 +33,11 @@ export interface LateIndex {
    * store; tests/lib/sqlite-late-index-warm-ratchet.test.ts holds the wording.
    */
   warm: string
+  /**
+   * Older indexes this one takes the place of (a narrower definition under a new name): dropped
+   * once it is built, also when an older build that still asks for them built them again.
+   */
+  replaces?: readonly string[]
 }
 
 /** How long after the open the worker starts: past the start's own burst of work. */
@@ -74,6 +79,7 @@ try {
   for (const ix of workerData.indexes) {
     db.query(ix.warm).all()
     db.exec(ix.sql)
+    for (const old of ix.replaces || []) db.exec('DROP INDEX IF EXISTS "' + old + '"')
     done.push(ix.name)
   }
   // Closed before the answer, on which the parent ends this worker (tests/lib/sqlite-worker-close-before-answer-ratchet.test.ts).
@@ -125,11 +131,14 @@ export function ensureLateIndexes(
   const later: LateIndex[] = []
   for (const ix of indexes) {
     try {
-      if (hasIndex(db, ix.name)) continue
+      const stale = (ix.replaces ?? []).filter((old) => hasIndex(db, old))
+      if (hasIndex(db, ix.name) && stale.length === 0) continue
       const file = db.name
       const empty = !db.prepare(`SELECT 1 AS one FROM ${ix.table} LIMIT 1`).get()
-      if (empty || !file || file === ':memory:') db.exec(ix.sql)
-      else later.push(ix)
+      if (empty || !file || file === ':memory:') {
+        db.exec(ix.sql)
+        for (const old of stale) { db.exec(`DROP INDEX IF EXISTS "${old}"`); forgetIndex(db, old) }
+      } else later.push(ix)
     } catch { /* the next open asks again */ }
   }
   if (later.length === 0) return

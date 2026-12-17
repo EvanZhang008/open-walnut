@@ -37,6 +37,7 @@ import {
 } from './session-prompts.js';
 import { lookForHolders } from './blocking-calls.js';
 import { copyCallerCounter } from './observability/memory-ledger.js';
+import { paddedPayload, payloadText } from './session-payload-layout.js';
 
 /** SQLite file path. Sits next to the legacy sessions.json in WALNUT_HOME. */
 export const SESSION_DB_PATH = path.join(WALNUT_HOME, 'sessions.sqlite');
@@ -1568,7 +1569,8 @@ function encodeSessionRow(
     payload[key] = val;
     hasPayload = true;
   }
-  if (hasPayload) row.payload = JSON.stringify(payload);
+  // Largest values first (session-payload-layout.ts); putSessionRow adds the trailing spaces.
+  if (hasPayload) row.payload = payloadText(payload);
   else if ('payload' in session) row.payload = null; // explicit clear request
   // The stubs of the texts this payload holds, for the cache scan (none in release B's shape).
   row[PROMPT_TEXT_REFS_COLUMN] = textRefsColumnOf(shape === 'texts' ? prompts : kept, !!shaped.profile);
@@ -1722,7 +1724,8 @@ export function readSessionPrompts(handle: DatabaseType, sid: string): SessionPr
 }
 
 /** What the writes of this process cost since it started (the `memory sample` line's sessionStore note). */
-const writeStats = { writes: 0, writeMs: 0, writeMaxMs: 0, payloadBytesWritten: 0, promptRowsWritten: 0, shadowMismatches: 0, rowsSame: 0, rowsUpdated: 0 };
+// payloadResized: payload writes over a stored payload that changed its byte length (the row moves to new pages: session-payload-layout.ts).
+const writeStats = { writes: 0, writeMs: 0, writeMaxMs: 0, payloadBytesWritten: 0, promptRowsWritten: 0, shadowMismatches: 0, rowsSame: 0, rowsUpdated: 0, payloadResized: 0 };
 export function sessionRowWriteStats(): Readonly<typeof writeStats> { return { ...writeStats }; }
 export function _resetSessionRowWriteStatsForTesting(): void { for (const k of Object.keys(writeStats) as (keyof typeof writeStats)[]) writeStats[k] = 0; }
 
@@ -1795,8 +1798,14 @@ export function putSessionRow(
   const values = cols.map((c) => '@' + c).join(', ');
   // A row stored as this write would leave it is left alone; one that differs is updated in the
   // columns that differ; one not stored (or one this writer may not compare) takes the whole row.
-  const differ = opts.insert ? null : columnsThatDiffer(handle, cols, bound, session);
+  const compared = opts.insert ? null : columnsThatDiffer(handle, cols, bound, session);
+  const differ = compared?.differ ?? null;
   const same = differ?.length === 0;
+  // A payload this write stores keeps the stored one's byte length when it fits (session-payload-layout.ts).
+  if (typeof bound.payload === 'string' && (differ === null || differ.includes('payload'))) {
+    bound.payload = paddedPayload(bound.payload, compared?.payloadBytes ?? null);
+    if (compared?.payloadBytes != null && Buffer.byteLength(bound.payload as string, 'utf8') !== compared.payloadBytes) writeStats.payloadResized += 1;
+  }
   let updated = false;
   if (differ?.length) {
     // One statement per set of columns that differ, the least lately used let go (a Map keeps the order its keys were set in).
@@ -1837,7 +1846,7 @@ export function putSessionRow(
   if (ms > writeStats.writeMaxMs) writeStats.writeMaxMs = ms;
   if (updated) writeStats.rowsUpdated += 1;
   // The payload's bytes count only when the statement wrote it: an update of other columns leaves it where it is.
-  if (!same && (!updated || differ!.includes('payload'))) writeStats.payloadBytesWritten += typeof row.payload === 'string' ? Buffer.byteLength(row.payload, 'utf8') : 0;
+  if (!same && (!updated || differ!.includes('payload'))) writeStats.payloadBytesWritten += typeof bound.payload === 'string' ? Buffer.byteLength(bound.payload, 'utf8') : 0;
   return true;
 }
 
@@ -1870,21 +1879,34 @@ export function putSessionRow(
  * triggers run only when `task_id` or `archive_reason` is one of the columns written, which are
  * the two columns their rule reads (sessions/one-session-per-task.ts).
  */
-function columnsThatDiffer(handle: DatabaseType, cols: readonly string[], bound: Record<string, unknown>, session: SessionRecord): string[] | null {
+function columnsThatDiffer(
+  handle: DatabaseType, cols: readonly string[], bound: Record<string, unknown>, session: SessionRecord,
+): { differ: string[]; payloadBytes: number | null } | null {
   // The own-row guard would refuse another row's UPDATE: the whole row goes in, and its triggers say
   // no. A copy write (the guard aside) compares like any other writer.
   if (copyWriteDepth === 0 && ownRows?.guarded === handle && !(bound.host === ownRows.hostKey && session.judge === 'host')) return null;
   const key = cols.join(',');
   let sql = differSql.get(key);
   if (!sql) {
-    // `IS`: a NULL equals a NULL. The id by `=`, so the seek is the primary key's.
-    sql = `SELECT ${cols.filter((c) => c !== 'claude_session_id').map((c) => `${c} IS @${c} AS ${c}`).join(', ')} FROM sessions WHERE claude_session_id = @claude_session_id`;
+    // `IS`: a NULL equals a NULL. The id by `=`, so the seek is the primary key's. The payload is
+    // compared without its trailing spaces (session-payload-layout.ts), and its stored byte length
+    // comes along, for the padding of the text that replaces it.
+    const same = (c: string) => (c === 'payload' ? `rtrim(payload, ' ') IS @payload AS payload` : `${c} IS @${c} AS ${c}`);
+    sql = `SELECT ${cols.filter((c) => c !== 'claude_session_id').map(same).join(', ')},
+        CASE WHEN typeof(payload) = 'text' THEN length(CAST(payload AS BLOB)) END AS ${STORED_PAYLOAD_BYTES}
+      FROM sessions WHERE claude_session_id = @claude_session_id`;
     differSql.set(key, sql);
   }
   const equal = prepared(handle, sql).get(bound) as Record<string, unknown> | undefined;
   if (!equal) return null;
-  return Object.keys(equal).filter((c) => Number(equal[c]) !== 1);
+  const stored = equal[STORED_PAYLOAD_BYTES];
+  return {
+    differ: Object.keys(equal).filter((c) => c !== STORED_PAYLOAD_BYTES && Number(equal[c]) !== 1),
+    payloadBytes: typeof stored === 'number' || typeof stored === 'bigint' ? Number(stored) : null,
+  };
 }
+/** The name columnsThatDiffer gives the stored payload's byte length (no column of the table). */
+const STORED_PAYLOAD_BYTES = 'stored_payload_bytes__';
 /** columnsThatDiffer's statement text per column list (two at most: with the stubs column, and a fixture's table without it). */
 const differSql = new Map<string, string>();
 
@@ -2363,17 +2385,25 @@ export const PAYLOAD_LANE = "json_extract(payload, '$.lane')";
 export const PAYLOAD_STOP_REQUEST_STATE = "json_extract(payload, '$.stopRequest.state')";
 export const PAYLOAD_TASK_COMPLETE_STOP_STATE = "json_extract(payload, '$.taskCompleteStop.state')";
 
-/** The index of each payload field above (added 2026-11-25), built after the open
- *  (sqlite-late-index.ts). An older build keeps them up to date on its own writes and never reads them. */
+/**
+ * The index of each payload field above, built after the open (sqlite-late-index.ts): only the rows
+ * that have the field (every query of one names a value, `=` or a range, which says the field is
+ * there, so the planner still takes it). SQLite rewrites a row's entry in every index on the payload
+ * at each write of the payload, the same key or not: the first indexes (2026-11-25, every row with a
+ * valid payload, mostly NULL keys) cost three pages of every payload write for nothing (2026-12-17,
+ * session-payload-layout.ts says why that mattered). An older build keeps these up to date on its own
+ * writes, never reads them, and builds its own again, which the next open here drops.
+ */
 const PAYLOAD_LATE_INDEXES: LateIndex[] = ([
-  ['sessions_payload_lane', PAYLOAD_LANE],
-  ['sessions_payload_stop_request', PAYLOAD_STOP_REQUEST_STATE],
-  ['sessions_payload_task_complete_stop', PAYLOAD_TASK_COMPLETE_STOP_STATE],
-] as const).map(([name, expr]) => ({
+  ['sessions_payload_lane_set', PAYLOAD_LANE, 'sessions_payload_lane'],
+  ['sessions_payload_stop_request_set', PAYLOAD_STOP_REQUEST_STATE, 'sessions_payload_stop_request'],
+  ['sessions_payload_task_complete_stop_set', PAYLOAD_TASK_COMPLETE_STOP_STATE, 'sessions_payload_task_complete_stop'],
+] as const).map(([name, expr, old]) => ({
   name,
   table: 'sessions',
-  sql: `CREATE INDEX IF NOT EXISTS ${name} ON sessions(${expr}) WHERE json_valid(payload)`,
+  sql: `CREATE INDEX IF NOT EXISTS ${name} ON sessions(${expr}) WHERE json_valid(payload) AND ${expr} IS NOT NULL`,
   warm: 'SELECT max(length(payload)) FROM sessions NOT INDEXED',
+  replaces: [old],
 }));
 
 /**
