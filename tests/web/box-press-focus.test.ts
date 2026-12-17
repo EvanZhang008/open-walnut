@@ -258,3 +258,148 @@ describe('his focus moved after the field was placed: never taken back', () => {
     c.list.remove()
   })
 })
+
+// 2026-12-17, thread-decision-card.spec.ts Y on a busy host: after his Follow up the focus went into his
+// new box's field, and a few seconds later the task's status changed: the card drew its boxes under
+// another parent (thread-card-decision.tsx, kind "held" to "behind"), every box field was mounted anew,
+// and the follow had ended at 3 s, so the list put the focus on the group's head. Past 3 s the field he
+// still holds is followed through a re-draw in place; never a card gone to another group, never after
+// his own Tab, Escape or click, never a copy card's field.
+describe('past the field\'s 3 s: a re-draw of his card in place keeps the focus in his box', () => {
+  const NEW = 'tm-beans00002'
+  /** A list by state: its groups, each with its head; cards drawn into a group, re-drawn in place. */
+  function grouped() {
+    const list = document.createElement('div')
+    list.setAttribute('data-testid', 'org-threads')
+    list.innerHTML = ['watching', 'needs', 'done'].map((g) => `<section data-testid="org-thread-group" data-group="${g}"><h3 data-testid="org-thread-group-head" tabindex="-1"></h3><ul></ul></section>`).join('')
+    document.body.appendChild(list)
+    const focusable = (el: HTMLElement) => { el.focus = () => { active = el } }
+    const group = (g: string) => list.querySelector<HTMLElement>(`[data-group="${g}"]`)!
+    const head = (g: string) => { const h = group(g).querySelector<HTMLElement>('h3')!; focusable(h); return h }
+    const boxes = (keys: string[]) => {
+      const ol = document.createElement('ol')
+      ol.innerHTML = keys.map((k) => `<li data-testid="org-thread-entry" data-entry="${k}"><textarea data-testid="org-thread-box-follow-input"></textarea></li>`).join('')
+      ol.querySelectorAll<HTMLElement>('textarea').forEach(focusable)
+      return ol
+    }
+    const draw = (g: string, keys: string[], copy = false) => {
+      const li = document.createElement('li')
+      li.setAttribute('data-testid', 'org-thread')
+      li.setAttribute('data-thread-id', ID)
+      if (copy) li.setAttribute('data-copy', '')
+      li.innerHTML = '<button data-testid="org-thread-head"></button>'
+      li.appendChild(boxes(keys))
+      group(g).querySelector('ul')!.appendChild(li)
+      return li
+    }
+    const field = (card: Element, key: string) => card.querySelector<HTMLElement>(`[data-entry="${key}"] textarea`)!
+    /** The card's boxes drawn anew under it, as React does: the focused field goes (its focusout), then its new self. */
+    const redraw = (card: Element, keys: string[]) => {
+      const was = active
+      card.querySelector('ol')!.remove()
+      was?.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('focusout', { bubbles: true }))
+      card.appendChild(boxes(keys))
+    }
+    return { list, head, draw, field, redraw }
+  }
+  /** His own move of the focus off the field (Tab, Escape, a click): the browser's focusout on the field it left. */
+  const moveFocus = (to: HTMLElement | null) => {
+    const was = active
+    active = to
+    was?.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('focusout', { bubbles: true }))
+  }
+  /** His Follow up from the card's first box, the server's record of his new box in, the focus placed in its field. */
+  async function followedUp(c: ReturnType<typeof grouped>, card: HTMLElement) {
+    active = c.field(card, 'tm-beans00001')
+    const press = boxPressOf(ID)
+    card.querySelector('ol')!.insertAdjacentHTML('beforeend', `<li data-testid="org-thread-entry" data-entry="${NEW}"><textarea data-testid="org-thread-box-follow-input"></textarea></li>`)
+    const mine = c.field(card, NEW)
+    mine.focus = () => { active = mine }
+    focusAfterWords(ID, press)
+    await frames()
+    expect(active, 'the focus in his new box\'s field').toBe(mine)
+    return mine
+  }
+
+  it('the status changing 4 s and 40 s on: his box\'s field drawn anew in the same card takes the focus back', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      const c = grouped()
+      const needsHead = c.head('needs')
+      // A copy of the card in Watching first in the page, the same boxes: never the one followed.
+      const copy = c.draw('watching', ['tm-beans00001', NEW], true)
+      const card = c.draw('needs', ['tm-beans00001'])
+      await followedUp(c, card)
+      for (const wait of [4_000, 36_000]) {
+        vi.advanceTimersByTime(wait)
+        c.redraw(card, ['tm-beans00001', NEW])
+        // The list's keepFocusHome put the focus on the group's head first (a typing field's card).
+        active = needsHead
+        await frames()
+        expect(active, `${wait} ms on: his box's field drawn anew`).toBe(c.field(card, NEW))
+        expect(active).not.toBe(c.field(copy, NEW))
+      }
+      c.list.remove()
+    } finally { vi.useRealTimers() }
+  })
+  it('the card moving to another group: the focus stays on the head of the group it left (2026-11-25 rule)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      const c = grouped()
+      const needsHead = c.head('needs')
+      const card = c.draw('needs', ['tm-beans00001'])
+      const mine = await followedUp(c, card)
+      vi.advanceTimersByTime(4_000)
+      card.remove()
+      mine.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('focusout', { bubbles: true }))
+      const moved = c.draw('done', ['tm-beans00001', NEW])
+      active = needsHead
+      await frames()
+      expect(active, 'the head of the group the card left').toBe(needsHead)
+      expect(active).not.toBe(c.field(moved, NEW))
+      c.list.remove()
+    } finally { vi.useRealTimers() }
+  })
+  it('his Escape or a click elsewhere before the re-draw: the focus is not pulled back, in the 3 s and past them', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      for (const [by, wait] of [['escape', 4_000], ['click', 4_000], ['escape', 1_000]] as const) {
+        const c = grouped()
+        const card = c.draw('needs', ['tm-beans00001'])
+        await followedUp(c, card)
+        vi.advanceTimersByTime(wait)
+        const elsewhere = document.createElement('button')
+        elsewhere.focus = () => { active = elsewhere }
+        document.body.appendChild(elsewhere)
+        // Escape lets the field go to the page; a click puts the focus on what he clicked.
+        moveFocus(by === 'escape' ? null : elsewhere)
+        await frames()
+        c.redraw(card, ['tm-beans00001', NEW])
+        await frames()
+        expect(document.activeElement, `${by} at ${wait} ms: where he put it`).toBe(by === 'escape' ? document.body : elsewhere)
+        elsewhere.remove()
+        c.list.remove()
+      }
+    } finally { vi.useRealTimers() }
+  })
+  it('his card gone from the list, a copy with the same boxes in Watching: the copy\'s field never takes the focus', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      const c = grouped()
+      const needsHead = c.head('needs')
+      const copy = c.draw('watching', ['tm-beans00001', NEW], true)
+      const card = c.draw('needs', ['tm-beans00001'])
+      const mine = await followedUp(c, card)
+      vi.advanceTimersByTime(4_000)
+      // Moved to a group folded shut: drawn nowhere on the list.
+      card.remove()
+      mine.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('focusout', { bubbles: true }))
+      c.redraw(copy, ['tm-beans00001', NEW])
+      active = needsHead
+      await frames()
+      expect(active, 'the group head keeps it').toBe(needsHead)
+      expect(active).not.toBe(c.field(copy, NEW))
+      c.list.remove()
+    } finally { vi.useRealTimers() }
+  })
+})

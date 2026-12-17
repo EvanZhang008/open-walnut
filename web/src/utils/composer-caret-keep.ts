@@ -21,12 +21,6 @@
  * Only a caret code took away: a person who clicked, tapped, pressed Tab or Escape after typing
  * keeps their choice, and a remount after such a press (a Save that re-keys the composer) leaves
  * the caret where the person put it.
- *
- * 2026-12-17: a box that holds the caret when code removes it is the person's box too, typed in or
- * not (caretLeftOnUnmount). After a Follow up on a Threads card the page puts the caret in the new
- * box's field; a few seconds later the task's status changed, the card drew its boxes under another
- * parent, and the field, never typed in, came back without the caret (the list gave it to a group
- * head), so the next keys went there.
  */
 
 /** Keys within this long after typing in a box still belong to it. */
@@ -140,15 +134,6 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
     installed = false;
     onRestore = null;
   };
-}
-
-/**
- * A composer code is removing (its unmount, before React takes it off the page): holding the caret,
- * it is the box the person is in, so a box mounted under its draft key next takes the caret back
- * (caretBackOnMount), as for a box typed in a moment ago.
- */
-export function caretLeftOnUnmount(box: HTMLTextAreaElement | null, now = performance.now()): void {
-  if (box && box.isConnected && box.ownerDocument.activeElement === box) note(box, now);
 }
 
 /** A composer just mounted: take the caret back when it replaces the box the person typed in. */
