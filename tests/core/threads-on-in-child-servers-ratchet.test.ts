@@ -39,6 +39,7 @@ const SCRUBBED: Record<string, string> = {
 const INHERITS: Record<string, string> = {
   'tests/helpers/cloud-box-replica.ts': 'boxEnv spreads process.env',
   'tests/helpers/handover-servers.ts': 'each server\'s env spreads process.env',
+  'tests/helpers/prompt-memo-interleave.ts': 'the other writer\'s env spreads process.env (it starts no server)',
   'tests/helpers/service-holder.ts': 'the holder\'s env spreads process.env',
   'tests/e2e/browser/server-restart-upload-server.ts': 'childEnv starts as a copy of process.env',
 }

@@ -125,6 +125,7 @@ export function textRefsOf(column: unknown): { appliedAppendSystemPrompt?: Sessi
  */
 const PROMPT_HASH_KEEP_CHARS = 1024 * 1024;
 const PROMPT_HASH_KEPT = 3;
+let promptHashesKept = PROMPT_HASH_KEPT;
 const lastHashed: Array<{ text: string; sha: string }> = [];
 export function promptSha256(text: string): string {
   const at = lastHashed.findIndex((h) => h.text === text);
@@ -136,7 +137,7 @@ export function promptSha256(text: string): string {
   const sha = createHash('sha256').update(text, 'utf8').digest('hex');
   if (text.length > PROMPT_HASH_KEEP_CHARS) return sha;
   lastHashed.unshift({ text, sha });
-  if (lastHashed.length > PROMPT_HASH_KEPT) lastHashed.pop();
+  while (lastHashed.length > promptHashesKept) lastHashed.pop();
   return sha;
 }
 
@@ -145,6 +146,9 @@ export function forgetPromptHashes(): void { lastHashed.length = 0; }
 
 /** Forgets the kept hashes (a test starts with none). */
 export function _resetPromptHashesForTesting(): void { forgetPromptHashes(); }
+
+/** Tests: the memo on (three texts kept) or off (none kept: every call hashes its text). */
+export function _keepPromptHashesForTesting(on: boolean): void { promptHashesKept = on ? PROMPT_HASH_KEPT : 0; lastHashed.length = 0; }
 
 /**
  * The stub of one text; a persona's also says whether it is blank (isRouterAreaSession asks).
