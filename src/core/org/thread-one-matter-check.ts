@@ -234,6 +234,27 @@ export async function recordMadeCard(taskId: string, made: OrgThread, v: MatterV
 /** New subjects of one status answer checked at once, at most; the rest open as before. */
 const SUBJECTS_MAX = 3;
 
+const titleKey = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * The open card of the node a subject of this title was merged into before (the node's own
+ * merge_into, or Walnut's merge), following later merges of that card on its own Threads; null when
+ * no card of that title was merged, or where it went is closed, moved or on another task. Pure.
+ */
+export function mergedSubjectOf(title: string, threads: readonly OrgThread[]): OrgThread | null {
+  const key = titleKey(title);
+  if (!key) return null;
+  const byId = new Map(threads.map((t) => [t.id, t] as const));
+  for (let i = threads.length - 1; i >= 0; i--) {
+    const t = threads[i]!;
+    if (!t.mergedInto || t.mergedInto.task || titleKey(t.title) !== key) continue;
+    let cur = byId.get(t.mergedInto.id);
+    for (let hops = 0; cur?.mergedInto && !cur.mergedInto.task && hops < 8; hops++) cur = byId.get(cur.mergedInto.id);
+    if (cur && !cur.closed && !cur.movedTo && !cur.mergedInto) return cur;
+  }
+  return null;
+}
+
 /**
  * Entrance 1 for a status answer's new subjects (sessions/status-threads.ts applyThreadLines): with
  * the switch on, each `fresh` one (no title repeats an open thread) is checked like a card made by
@@ -241,17 +262,31 @@ const SUBJECTS_MAX = 3;
  * (review 2026-11-30: written onto the old card it replaced a result he had not read, and a done
  * line closed a card the node opened; on another task's card it opened nothing and only a log row
  * said so), so every subject still opens as given: `same` lists the ones read as an open card's
- * matter, which tellSameOpened records and tells the node once they are open. Never throws.
+ * matter, which tellSameOpened records and tells the node once they are open.
+ * One thing is no judgement of the model: a subject whose title was merged into an open card of the
+ * node before (mergedSubjectOf), said new again, opens no card (2026-12-17: one node's status answers
+ * opened the same merged subject three times in ten hours, each merged again by hand). It is that
+ * card's line (`own`, under the card's own title), and a `done` one writes nothing: it never closes
+ * the card it was merged into. Never throws.
  */
 export async function sortByMatter<T extends { title: string; progress?: string }>(taskId: string, sorted: { fresh: T[]; own: Array<{ item: T; id: string }>; elsewhere: Array<{ item: T; id: string; taskId: string }> }): Promise<typeof sorted & { same: Array<SameOpened<T>> }> {
   const none = { ...sorted, same: [] as Array<SameOpened<T>> };
   if (!sorted.fresh.length || !(await cardCheckOn())) return none;
   const tree = await treeOpenThreads(taskId).catch(() => null);
   if (!tree) return none;
-  const checked = sorted.fresh.slice(0, SUBJECTS_MAX);
+  const mine = tree.find((t) => t.task.id === taskId)?.threads ?? [];
+  const own = [...sorted.own];
+  const fresh: T[] = [];
+  for (const item of sorted.fresh) {
+    const into = mergedSubjectOf(item.title, mine);
+    if (!into) { fresh.push(item); continue; }
+    log.task.info('one matter: a new subject of a status answer was merged into an open card before, no card is made', { taskId, into: into.id, written: (item as { state?: string }).state !== 'done' });
+    if ((item as { state?: string }).state !== 'done') own.push({ item: { ...item, title: into.title }, id: into.id });
+  }
+  const checked = fresh.slice(0, SUBJECTS_MAX);
   const verdicts = await Promise.all(checked.map((item) => sameMatter(taskId, { title: item.title, ...(item.progress ? { reply: item.progress } : {}), state: 'answered' }, { tree })));
   const same = checked.flatMap((item, i) => { const v = verdicts[i]!; return v.kind === 'same' ? [{ item, verdict: v }] : []; });
-  return { ...sorted, same };
+  return { ...sorted, fresh, own, same };
 }
 
 /** A new subject opened as given that the check read as an open card's matter. */

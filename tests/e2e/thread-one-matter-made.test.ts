@@ -365,6 +365,42 @@ describe('one matter, one card', () => {
     expect(judged.some((j) => j.verdict === 'same' && j.by === 'made')).toBe(true)
   })
 
+  it('a subject the node merged into an open card, said new again by a status answer: no card is made, it is that card\'s line', async () => {
+    await setSwitches(true)
+    resetOneMatterForTests()
+    matterAnswer = async () => '1 SAME: one greenhouse vent motor'
+    const lead = await newLead()
+    // A card the node opened itself for the motor's replacement.
+    expect((await op(lead, 'thread_create', RESULT)).ok).toBe(true)
+    const vent = (await open(lead)).find((t) => t.title === 'Vent motor replaced')!.id
+    // The first time it opens as given and the node is told; the node merges it as told.
+    await applyThreadLines(lead.id, { threads_new: [{ title: 'Vent motor fitted', state: 'working', progress: 'Fitting the new vent motor today.' }] }, null, undefined, lead.sid)
+    const made = (await readThreads(lead.id)).threads.find((t) => t.title === 'Vent motor fitted')!
+    const merged = await op(lead, 'thread_update', { id: made.id, merge_into: vent })
+    expect(merged.ok, JSON.stringify(merged)).toBe(true)
+    expect((await readThreads(lead.id)).threads.find((t) => t.id === made.id)?.mergedInto?.id).toBe(vent)
+    const count = (await readThreads(lead.id)).threads.length
+    const read = reads.matter.length
+    // Its next status answers name the same subject as new again (in other letter case): no card, no model read, nothing told.
+    const changed = await applyThreadLines(lead.id, { threads_new: [{ title: 'vent motor  Fitted', state: 'working', progress: 'The new vent motor is being wired in.' }] }, null, undefined, lead.sid)
+    let after = (await readThreads(lead.id)).threads
+    expect(after).toHaveLength(count)
+    expect(after.filter((t) => !t.closed && /vent motor\s+fitted/i.test(t.title))).toEqual([])
+    // It went to that card as its line, under that card's own rules: a result he has not read is kept as it is.
+    expect(changed).toEqual([])
+    expect(after.find((t) => t.id === vent)).toMatchObject({ title: 'Vent motor replaced', reply: RESULT.reply, state: 'answered' })
+    expect(reads.matter.length).toBe(read)
+    // Said done, it writes nothing: the card it was merged into is never closed by it.
+    await applyThreadLines(lead.id, { threads_new: [{ title: 'Vent motor fitted', state: 'done', progress: 'Fitted.' }] }, null, undefined, lead.sid)
+    after = (await readThreads(lead.id)).threads
+    expect(after).toHaveLength(count)
+    expect(after.find((t) => t.id === vent)?.closed).toBeUndefined()
+    // Once that card is closed, the subject is new again: it opens as given.
+    expect((await op(lead, 'thread_update', { id: vent, close: true, close_why: 'The vents work again.' })).ok).toBe(true)
+    await applyThreadLines(lead.id, { threads_new: [{ title: 'Vent motor fitted', state: 'working', progress: 'A second motor is going in.' }] }, null, undefined, lead.sid)
+    expect((await readThreads(lead.id)).threads.filter((t) => !t.closed && t.title === 'Vent motor fitted')).toHaveLength(1)
+  })
+
   it('a status answer\'s new subject read as the matter of a card below the node opens here, and names that task', async () => {
     await setSwitches(true)
     resetOneMatterForTests()
