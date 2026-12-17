@@ -24,6 +24,7 @@
 
 :root {
   /* Layers, lowest first. Everything that floats takes one of these. */
+  --z-page-overlay: 45;    /* Home's side bar column laid over the task panel */
   --z-sheet: 9000;         /* a full-height sheet (Org chart, notes popup) */
   /* Dialogs and menus share ONE layer, so the one opened last (portalled later into <body>) is on
      top: a menu opened in a dialog sits over it, and a dialog opened over a menu left open (Usage &

@@ -428,7 +428,7 @@
    Home's task panel, and the sheet's area starts at its right edge (pageAreaLeft). The others wait
    out of view meanwhile. */
 .home-companion[data-beside], .page-side-bar[data-beside] { box-shadow: none; }
-.home-companion[data-beside] { position: absolute; top: 0; left: 0; bottom: 0; z-index: 46; max-width: 100%; }
+.home-companion[data-beside] { position: absolute; top: 0; left: 0; bottom: 0; z-index: var(--z-page-overlay); max-width: 100%; }
 :is(.home-companion, .page-side-bar)[data-beside] > .side-bar-pane:not([data-beside]):not(.open-walnut-fullscreen) { display: none; }
 /* That z-index makes Home's column a layer of its own: the Agenda full screen inside it, beside a
    Scratchpad brought out, would stay under the window's backdrop (9000), and every click on it would
@@ -437,7 +437,7 @@
 /* A narrow window overlays the column from the task panel's right edge (the panel's width
    rides in as --home-companion-left, a % of .main-page like the panel's own width). */
 @media (max-width: 1100px) {
-  .home-companion { position: absolute; top: 0; left: var(--home-companion-left, 0); bottom: 0; z-index: 45; box-shadow: 10px 0 36px rgb(0 0 0 / 10%); max-width: calc(100% - var(--home-companion-left, 0px)); }
+  .home-companion { position: absolute; top: 0; left: var(--home-companion-left, 0); bottom: 0; z-index: var(--z-page-overlay); box-shadow: 10px 0 36px rgb(0 0 0 / 10%); max-width: calc(100% - var(--home-companion-left, 0px)); }
   /* Two side bars over a narrow window share what is left of it rather than run past its edge. */
   .home-companion .side-bar-pane { flex-shrink: 1; }
   /* Its z-index makes it a layer of its own: a side bar full screen inside it would stay under the
