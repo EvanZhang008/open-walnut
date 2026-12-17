@@ -92,7 +92,13 @@ describe('realStillWorkingIo', () => {
     const { getDb, rowToSession } = await import('../../../src/core/session-db.js')
     const onLoop = (getDb()!.prepare("SELECT * FROM sessions WHERE cwd LIKE ? ESCAPE '\\' OR cwd LIKE ? ESCAPE '\\'")
       .all('%/open-walnut/threads-e7a5ea6a', '%/open-walnut/threads-e7a5ea6a/%') as Record<string, unknown>[]).map((r) => rowToSession(r))
-    const found = await getSessionsInFolder(ROOT)
+    // Read on the worker: the loop's connection never prepares the scan (its fallback would).
+    const loopDb = getDb()!
+    const prepare = loopDb.prepare.bind(loopDb)
+    const onLoopSql: string[] = []
+    const spy = vi.spyOn(loopDb, 'prepare').mockImplementation(((sql: string) => { onLoopSql.push(sql); return prepare(sql) }) as typeof loopDb.prepare)
+    const found = await getSessionsInFolder(ROOT).finally(() => spy.mockRestore())
+    expect(onLoopSql.filter((sql) => /cwd LIKE/.test(sql))).toEqual([])
     const byId = <T extends { claudeSessionId: string }>(xs: T[]) => [...xs].sort((a, b) => a.claudeSessionId.localeCompare(b.claudeSessionId))
     expect(byId(found).map((s) => s.claudeSessionId)).toEqual(['s-case', 's-local', 's-root', 's-sub'])
     expect(byId(found)).toEqual(byId(onLoop))

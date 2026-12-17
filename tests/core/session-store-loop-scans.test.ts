@@ -11,11 +11,10 @@
  * every SQL literal of FILES that reads FROM sessions (each one, whether a test drives its path or
  * not), builds it as its function does (the file's own constants, the stores' exported ones, RESOLVE
  * for the rest), and asks SQLite for its plan on the store's own schema with every index built. A
- * step that reads every row of the table (SCAN sessions, unless through a covering index, or an
- * index in order and bounded by LIMIT) is a whole-table read. A literal handed straight to
- * `.prepare(` or `prepared(handle, ` runs on the loop; a late index's `warm:` read, or one in a
- * function that hands its SQL to a read worker (READ_WORKER_CALLS), runs on a worker and is not
- * judged; any other is judged as on the loop.
+ * step that reads every row of the table (SCAN of the table or its alias, unless through a covering
+ * index, or an index read in order with no filter and no sort, bounded by LIMIT) is a whole-table
+ * read. A literal whose SQL goes to a read worker (siteOf) runs there and is only reported; any
+ * other is judged as on the loop.
  *
  * A new whole-table read on the loop fails here. The fix is an index the read can seek, a covering
  * read, or the read on a worker (src/lib/sqlite-read-worker.ts; session-db.ts readSessionRowsOffLoop),
@@ -39,7 +38,7 @@ import * as engineSwitchMarker from '../../src/core/sessions/engine-switch-marke
 import { buildLateIndexesNow } from '../../src/lib/sqlite-late-index.js'
 import { _resetSessionTrackerForTesting, createSessionRecord } from '../../src/core/session-tracker.js'
 
-const FROM_SESSIONS = /\bFROM\s+sessions\b/i
+const FROM_SESSIONS = /\b(?:FROM|JOIN)\s+sessions\b/i
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const SESSIONS_DIR = path.join(ROOT, 'src/core/sessions')
 /** The files judged: the tracker, the router's history write, and each module of src/core/sessions/ that reads the table. */
@@ -62,7 +61,24 @@ const BASELINE: Record<string, string> = {
 }
 
 /** Calls that hand SQL to a worker thread: a literal in a function that makes one runs there. */
-const READ_WORKER_CALLS = /\b(readSessionRowsOffLoop|readRepeatedSessionRowsOffLoop|readSessionQueriesOffLoop|readOffThread|readSessionRowsOffThread)\(/
+const READ_WORKER_NAMES = 'readSessionRowsOffLoop|readRepeatedSessionRowsOffLoop|readSessionQueriesOffLoop|readOffThread|readSessionRowsOffThread'
+const READ_WORKER_CALLS = new RegExp(`\\b(${READ_WORKER_NAMES})\\(`)
+
+/**
+ * Where a literal runs: on a worker when it is a late index's `warm:` read, an argument of a read
+ * worker call, a `sql:` of a query its function hands to one, or a const its function passes to
+ * one and never prepares; anywhere else on the loop.
+ */
+function siteOf(src: string, fn: Fn, lit: Literal): 'loop' | 'worker' {
+  const before = src.slice(Math.max(0, lit.start - 80), lit.start)
+  const body = src.slice(fn.start, fn.end)
+  if (/\bwarm:\s*$/.test(before)) return 'worker'
+  if (new RegExp(`\\b(${READ_WORKER_NAMES})\\(\\s*$`).test(before)) return 'worker'
+  if (/\bsql:\s*$/.test(before) && READ_WORKER_CALLS.test(body)) return 'worker'
+  const name = /\b(?:const|let)\s+(\w+)\s*=\s*$/.exec(before)?.[1]
+  if (name && new RegExp(`\\b(${READ_WORKER_NAMES})\\([^;]*\\b${name}\\b`).test(body) && !new RegExp(`prepare(?:d\\([^,]+,)?\\(?\\s*${name}\\b`).test(body)) return 'worker'
+  return 'loop'
+}
 
 /** Interpolations the files' constants do not answer, by `<function>: <expression>`: the SQL they stand for. */
 const RESOLVE: Record<string, string> = {
@@ -221,14 +237,24 @@ function planOf(sql: string): string {
   return rows.map((r) => r.detail).join(' | ')
 }
 
+/** The names the plan gives the sessions table in `sql`: the table and each alias it is given. */
+function tableNames(sql: string): string[] {
+  const names = new Set(['sessions'])
+  const keywords = /^(WHERE|INDEXED|NOT|ORDER|GROUP|LIMIT|JOIN|LEFT|INNER|CROSS|ON|UNION|AS|HAVING|WINDOW|USING)$/i
+  for (const m of sql.matchAll(/\b(?:FROM|JOIN)\s+sessions(?:\s+AS)?\s+(\w+)/gi)) if (!keywords.test(m[1]!)) names.add(m[1]!)
+  return [...names]
+}
+
 /** A plan step that reads every row of sessions. */
 function readsWholeTable(sql: string, plan: string): boolean {
+  const scan = new RegExp(`^SCAN (${tableNames(sql).join('|')})\\b`)
   return plan.split(' | ').some((step) => {
-    if (!/^SCAN sessions\b/.test(step)) return false
+    if (!scan.test(step)) return false
     if (/USING COVERING INDEX/.test(step)) return false
-    // An index read in its order, stopped by a LIMIT, reads as many rows as the limit; not when the
-    // rows are sorted after the read (a temp b-tree): then every row is read before the LIMIT.
-    if (/USING INDEX/.test(step) && /\bLIMIT\b/i.test(sql) && !/\bOFFSET\b/i.test(sql) && !/USE TEMP B-TREE FOR ORDER BY/.test(plan)) return false
+    // An index read in its order and stopped by a LIMIT reads as many rows as the limit, but only
+    // with nothing to filter (a WHERE can skip any number of rows before the LIMIT fills) and
+    // nothing to sort after the read (a temp b-tree reads every row first).
+    if (/USING INDEX/.test(step) && /\bLIMIT\b/i.test(sql) && !/\b(OFFSET|WHERE)\b/i.test(sql) && !/USE TEMP B-TREE FOR ORDER BY/.test(plan)) return false
     return true
   })
 }
@@ -248,9 +274,7 @@ beforeAll(async () => {
       if (!STATEMENT.test(raw) || !FROM_SESSIONS.test(raw)) continue
       const fn = [...fns].reverse().find((f) => f.start <= lit.start)
       if (!fn) throw new Error(`${file}: a statement before the file's first declaration`)
-      const before = src.slice(Math.max(0, lit.start - 80), lit.start)
-      const prepared = /\.prepare\(\s*$/.test(before) || /\bprepared\(\s*[\w.]+\s*,\s*$/.test(before)
-      const worker = /\bwarm:\s*$/.test(before) || (!prepared && READ_WORKER_CALLS.test(src.slice(fn.start, fn.end)))
+      const worker = siteOf(src, fn, lit) === 'worker'
       const line = src.slice(0, lit.start).split('\n').length
       let sql: string
       let plan: string
@@ -298,5 +322,29 @@ describe('the session store readers\' statements on the sessions table', () => {
   it('judges what it would see come back: the folder read\'s LIKE, prepared on the loop, reads the whole table', () => {
     const sql = "SELECT * FROM sessions WHERE cwd LIKE ? ESCAPE '\\' OR cwd LIKE ? ESCAPE '\\'"
     expect(readsWholeTable(sql, planOf(sql))).toBe(true)
+  })
+
+  it('judges the shapes a whole-table read may take: an alias, a filter in front of a LIMIT, a sort after the read', () => {
+    const judge = (sql: string) => readsWholeTable(sql, planOf(sql))
+    expect(judge("SELECT s.claude_session_id FROM sessions s WHERE s.cwd LIKE '%/x'")).toBe(true)
+    expect(judge("SELECT * FROM sessions WHERE cwd LIKE '%/x' ORDER BY last_active_at DESC LIMIT 2")).toBe(true)
+    expect(judge("SELECT * FROM sessions WHERE json_valid(payload) ORDER BY title LIMIT 1")).toBe(true)
+    // Bounded or seeking: the newest rows by their index, a key, an index's own column.
+    expect(judge('SELECT * FROM sessions ORDER BY last_active_at DESC LIMIT 10')).toBe(false)
+    expect(judge('SELECT * FROM sessions WHERE claude_session_id = ?')).toBe(false)
+    expect(judge("SELECT claude_session_id FROM sessions WHERE claude_session_id LIKE 'ab%'")).toBe(false)
+  })
+
+  it('tells a read on a worker from one on the loop by where its SQL goes', () => {
+    const src = [
+      "async function a() { return readSessionRowsOffLoop('SELECT * FROM sessions') }",
+      "async function b() { const sql = 'SELECT * FROM sessions'; return readOffThread(db, [{ sql }]) }",
+      "async function c() { const sql = 'SELECT * FROM sessions'; await readSessionRowsOffLoop('SELECT 1'); return db.prepare(sql).all() }",
+      "async function d() { await readSessionRowsOffLoop('SELECT 1'); return db.prepare('SELECT * FROM sessions').all() }",
+    ].join('\n')
+    const lits = literalsOf(src).filter((l) => FROM_SESSIONS.test(String(l.parts[0])))
+    const fns = topLevelOf(src)
+    const fnOf = (l: Literal) => [...fns].reverse().find((f) => f.start <= l.start)!
+    expect(lits.map((l) => `${fnOf(l).name} ${siteOf(src, fnOf(l), l)}`)).toEqual(['a worker', 'b worker', 'c loop', 'd loop'])
   })
 })
