@@ -12,11 +12,12 @@ import { z } from 'zod'
 import { defineOp } from './registry.js'
 import { withOutcome } from './outcome.js'
 import { ownTask } from './org-threads.js'
+import type { CompactSkip } from '../core/org/thread-compact-run.js'
 
 type Run = Record<string, unknown> & { compacted?: Array<{ thread: string; parts: number; model: boolean }>; skipped?: Array<{ thread: string; why: string }>; apart?: boolean }
 
 /** What a skip means for the node, in a few words. */
-const SKIP_WORDS: Record<string, string> = {
+const SKIP_WORDS: Record<CompactSkip | 'his' | 'none', string> = {
   his: 'he combined or undid them himself, so his choice stands',
   undone: 'he undid a combined reply of these himself, so they stay apart',
   none: 'there is nothing unread to combine any more',
@@ -26,7 +27,10 @@ const SKIP_WORDS: Record<string, string> = {
   changed: 'a reply came or was read meanwhile',
   later: 'the run was out of time',
   failed: 'the write failed',
+  no_thread: 'there is no such thread on this node',
+  asked: 'Walnut holds them for your answer',
 }
+const skipWords = (why: string | undefined): string => SKIP_WORDS[(why ?? 'none') as keyof typeof SKIP_WORDS] ?? why ?? SKIP_WORDS.none
 
 defineOp({
   name: 'thread_compact',
@@ -48,13 +52,15 @@ defineOp({
     const done = r.compacted?.find((c) => c.thread === args.thread) ?? r.compacted?.[0]
     const skip = r.skipped?.[0]
     if (args.keep === 'apart') {
-      return withOutcome(r, r.apart ? `Kept apart: each unread reply on ${args.thread} stays its own box.` : `Not changed: ${SKIP_WORDS[skip?.why ?? 'none'] ?? skip?.why}.`, 'No further action is required.')
+      return withOutcome(r, r.apart ? `Kept apart: each unread reply on ${args.thread} stays its own box.` : `Not changed: ${skipWords(skip?.why)}.`, 'No further action is required.')
     }
     if (done) {
-      const how = args.keep === 'latest' ? 'the newest reply' : done.model ? 'your combined reply' : 'the newest reply (your text dropped a number, path or link of the newest one)'
+      const how = args.keep === 'latest' ? 'the newest reply'
+        : !args.text ? 'a combined reply Walnut wrote'
+          : done.model ? 'your combined reply' : 'the newest reply (your text dropped a number, path or link of the newest one, or held one no reply gave)'
       return withOutcome(r, `${args.thread}: ${done.parts} replies now show as one, ${how}; the others are in its fold, nothing marked read.`, 'No further action is required.')
     }
-    return withOutcome(r, `Not changed: ${SKIP_WORDS[skip?.why ?? 'none'] ?? skip?.why}.`, skip?.why === 'later' ? 'Call it again.' : 'No further action is required.')
+    return withOutcome(r, `Not changed: ${skipWords(skip?.why)}.`, skip?.why === 'later' ? 'Call it again.' : 'No further action is required.')
   },
   tags: { readonly: false, remote: 'allow' },
 })

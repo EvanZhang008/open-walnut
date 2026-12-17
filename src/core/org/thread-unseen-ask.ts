@@ -27,6 +27,7 @@
 import { COMPACT_AUTO_MIN, compactPlan, partMark, type CompactPart, type CompactThread } from './thread-compact.js';
 import type { ThreadUnseenTold } from './threads-model.js';
 import { isOpen, type OwnedThread } from './thread-work-ended.js';
+import { cutEnd } from '../text-cut.js';
 
 /** The experiment's id (experimental.ts). */
 export const UNSEEN_ASK_ID = 'threads_compact_ask';
@@ -51,7 +52,7 @@ export const UNSEEN_OPENING_CHARS = 90;
 /** A reply's opening: its words on one line, cut at UNSEEN_OPENING_CHARS. Pure. */
 export function openingOf(text: string): string {
   const one = text.replace(/\s+/g, ' ').trim();
-  return one.length <= UNSEEN_OPENING_CHARS ? one : `${one.slice(0, UNSEEN_OPENING_CHARS - 3).trimEnd()}...`;
+  return one.length <= UNSEEN_OPENING_CHARS ? one : `${one.slice(0, cutEnd(one, UNSEEN_OPENING_CHARS - 1)).trimEnd()}\u2026`;
 }
 
 type AskThread = OwnedThread & CompactThread & { unseenTold?: ThreadUnseenTold };
