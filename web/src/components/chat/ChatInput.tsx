@@ -51,7 +51,7 @@ import { MAX_FILES, type UploadTarget } from '@/api/file-upload';
 import { withAttachmentText } from '@/components/common/composer-clip';
 import { isOfficeClipboardHtml } from '@/utils/html-to-markdown';
 import { useFocusRequest } from '@/utils/focus-when-shown';
-import { caretBackOnMount } from '@/utils/composer-caret-keep';
+import { caretBackOnMount, caretLeftOnUnmount } from '@/utils/composer-caret-keep';
 import { caretOnEdgeLine, noteSentPrompt, recallPrompts, stepRecall, type RecallPos } from './prompt-recall';
 import { composerDrawing, type DrawingPlace } from './drawing-place';
 import { MenuCaret, ToggleSwitch } from '@/components/controls';
@@ -806,8 +806,13 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   }), [applyText, attachments.clear, attachments.restore, flushDraft]);
 
   // A box mounted in place of the one the person was typing in takes the caret back
-  // (utils/composer-caret-keep.ts), so the keys after a re-mount are not typed onto the page.
-  useLayoutEffect(() => { caretBackOnMount(textareaRef.current); }, []);
+  // (utils/composer-caret-keep.ts), so the keys after a re-mount are not typed onto the page. Its
+  // unmount, while still on the page, says whether it held the caret (typed in or not).
+  useLayoutEffect(() => {
+    const box = textareaRef.current;
+    caretBackOnMount(box);
+    return () => caretLeftOnUnmount(box);
+  }, []);
 
   // Unmount: the pending save is written now, not dropped with its timer.
   useEffect(() => {
