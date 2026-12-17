@@ -62,6 +62,7 @@ import { test, expect, type Locator, type Page, type Request, type Route, type W
 import { closeSessionKebab, openSessionKebab } from './session-kebab-helpers'
 import { leadForPage, openSubtaskRow } from './board-view-helpers'
 import { taskRowFromSearch } from './home-search-open'
+import { AIM_PX, LADDER_PX, NARROWEST_PX, PLAN_LADDER_PX, PREFIX_FOLD_PX, TASKLESS_PX, WIDE_PX } from './session-header-hold-widths'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -276,24 +277,12 @@ async function checkFoldedRows(page: Page, panel: Locator, ready: boolean) {
   await expect(menu).toHaveCount(0)
 }
 
-/**
- * The narrowest column of the narrow ladder (280 to 420) where Files stays on the row while Fork,
- * Watch and Locate are drawn (waiting, or as spacers): the tests that aim at Files use it. Since the
- * header keys joined the button family (2026-11-22, wider keys) a 340 px row with Fork folds Files
- * into "...", which is intended; at 420 Fork, Changed and Files are on the row.
+/*
+ * The widths the columns open at (AIM_PX, the ladders, TASKLESS_PX, ...) and what each must hold on the
+ * row live in session-header-hold-widths.ts: which chips fit at a width depends on every fixed header key,
+ * and tests/web/session-header-hold-widths-guard.test.ts prices each claim there with the real fit
+ * (2026-12-17: Minimize became a fixed key and took the room Files had at 420 px).
  */
-const AIM_PX = 420
-/**
- * The narrow ladder's first rung: Home's column floor (HOME_COLUMN_MIN_PX in web/src/pages/columnSizing.ts,
- * 3e6f9d73df). Below about 272 px the row cannot hold what never leaves it (Fork as the top item, "...",
- * and the five fixed 28 px keys since 1fe4084c48: 244 px), so its chip box clips before any record lands.
- */
-const NARROWEST_PX = 280
-/**
- * A column where a session with no task has Files and Terminal on the row: with the 28 px window keys
- * (1fe4084c48) Changed, Files, Terminal and four keys need about 320 px of row, past a 340 px column's 312.
- */
-const TASKLESS_PX = 380
 
 /** Draw every session column at `px` wide from here on (the next column opens at that width). */
 async function clampColumns(page: Page, px: number) {
@@ -604,7 +593,8 @@ async function openSeededFromTaskRow(page: Page, seeded: { sid: string; taskId: 
 }
 
 /** The ids drawn on a row, in a log line. */
-const shown = (boxes: Record<string, Box>) => Object.keys(boxes).join(',')
+/** The row's items with their widths (id:w), so a reading says what each item took (session-header-hold-widths.ts). */
+const shown = (boxes: Record<string, Box>) => Object.entries(boxes).map(([id, b]) => `${id}:${b.w}`).join(',')
 
 /** A crop of the panel's two header rows. */
 async function shootHeader(page: Page, panel: Locator, name: string) {
@@ -823,9 +813,9 @@ test('a plan session: Plan is on the row from the first frame, after the chips e
 
 test('in a narrow column nothing moves into the "..." menu when the record lands, open after open', async ({ page }) => {
   test.setTimeout(120_000)
-  // The ladder starts at Home's column floor (NARROWEST_PX): with the 28 px window keys (1fe4084c48)
-  // a 260 px column's 232 px row cannot hold Fork, "..." and the five fixed keys, so it clips already.
-  for (const [i, width] of [NARROWEST_PX, 300, 340, 380, 420].entries()) {
+  // The ladder starts at Home's column floor (NARROWEST_PX), where the fixed keys and "..." still fit
+  // (session-header-hold-widths.ts says how narrow a row can go before Locate yields).
+  for (const [i, width] of LADDER_PX.entries()) {
     let reading = `${width}px: no reading`
     await clampColumns(page, width)
     const hold = await holdRecord(page, SESSION_ID)
@@ -867,7 +857,7 @@ test('in a narrow column nothing moves into the "..." menu when the record lands
 
 test('a plan session in a narrow column: the late Plan chip joins the "..." menu and moves nothing', async ({ page }) => {
   test.setTimeout(120_000)
-  for (const width of [300, 340, 420]) {
+  for (const width of PLAN_LADDER_PX) {
     let reading = `${width}px: no reading`
     await clampColumns(page, width)
     const hold = await holdRecord(page, PLAN_SESSION.id)
@@ -1094,7 +1084,7 @@ test('a prefix chat reference to a session already open folds into its column an
     } catch { /* the page is gone */ }
   })
   await page.setViewportSize({ width: 1900, height: 900 })
-  await clampColumns(page, 420)
+  await clampColumns(page, PREFIX_FOLD_PX)
   const host = await openFromTaskRow(page)
   const ref = host.locator(`a.session-link[data-session-id="${prefix}"]`).first()
   await expect(ref).toBeVisible({ timeout: 20_000 })
@@ -1148,7 +1138,7 @@ test('a prefix chat reference to a session already open folds into its column an
     await expectNoTaskControls(open, 'after Files')
     expect(moved(before, await rowBoxes(open)), 'nothing moved after Files').toEqual([])
   } finally {
-    console.log(`PREFIXFOLD ${test.info().project.name} 420px: ${reading}`)
+    console.log(`PREFIXFOLD ${test.info().project.name} ${PREFIX_FOLD_PX}px: ${reading}`)
     await hold.dispose()
   }
 
@@ -1163,8 +1153,8 @@ test('a prefix chat reference to a session already open folds into its column an
 
 test('a task deleted while its session is open: Fork and Board stop acting and keep their places', async ({ page }) => {
   test.setTimeout(150_000)
-  // AIM_PX is a narrow row (Files still on it); 760 px keeps both on the row, where each spacer must sit where its control was.
-  for (const px of [AIM_PX, 760]) {
+  // AIM_PX is a narrow row (Files still on it); WIDE_PX keeps both on the row, where each spacer must sit where its control was.
+  for (const px of [AIM_PX, WIDE_PX]) {
     const seeded = await seedTaskSession(page, `open ${px}`)
     // A lead's task, so Board is one of the task controls.
     const dropSubtask = await realSubtask(page, seeded.taskId)
@@ -1199,10 +1189,10 @@ test('a task deleted while its session is open: Fork and Board stop acting and k
       console.log(`DELETED ${test.info().project.name} ${px}px: ${shown(before)} -> ${shown(after)} moved ${JSON.stringify(moved(before, after))} files-frames ${JSON.stringify(seen)}`)
       expect(moved(before, after), `${px}px: nothing on the row moves`).toEqual([])
       expect(seen).toEqual([`${before.files!.x},${before.files!.y} w${before.files!.w} h${before.files!.h}`])
-      // At 760 px both were on the row: each spacer has its control's box (moved() compares them).
-      if (px === 760) expect(Object.keys(before), 'Fork and Board on the row').toEqual(expect.arrayContaining(['fork', 'board']))
+      // At WIDE_PX both were on the row: each spacer has its control's box (moved() compares them).
+      if (px === WIDE_PX) expect(Object.keys(before), 'Fork and Board on the row').toEqual(expect.arrayContaining(['fork', 'board']))
       await expectSpacers(page, panel, `task deleted, ${px}px`)
-      await shootHeader(page, panel, px === AIM_PX ? '10-task-deleted' : '10-task-deleted-760')
+      await shootHeader(page, panel, px === AIM_PX ? '10-task-deleted' : `10-task-deleted-${WIDE_PX}`)
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
       await expect(panel.locator('.session-header-tool[aria-pressed="true"]')).toHaveText(['Files'])
       // A click in the panel marks its task read: never the deleted one (until 2026-10-11 the panel kept
