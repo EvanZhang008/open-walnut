@@ -67,7 +67,10 @@ describe.each(DOORS)('a named hand-off between two sessions of one host tags the
   }
 
   beforeAll(async () => {
-    c = await startReplicaCluster({ twin, macConfigExtra: ['experimental:', `  host_call_entry: ${entry}`] })
+    // Threads on in the Mac's own config (the experiment `threads`, off by default): the cluster's servers start
+    // from an env of their own, so the test run's WALNUT_EXPERIMENTS_ON never reaches them; the follower
+    // reads it in its config copy. tests/core/threads-on-in-child-servers-ratchet.test.ts holds the class.
+    c = await startReplicaCluster({ twin, macConfigExtra: ['experimental:', '  threads: true', `  host_call_entry: ${entry}`] })
     process.stdout.write(`replica-cluster-thread-handoff-e2e: host_call_entry ${entry} cluster at ${c.base}\n`)
     hostCwd = fs.realpathSync(path.join(c.base, 'hh', 'work'))
     const meta = await c.mac('PUT', `/api/v1/projects/${encodeURIComponent('Acme')}/metadata`, { default_host: 'devbox', default_cwd: hostCwd })
