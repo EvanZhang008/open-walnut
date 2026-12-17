@@ -18,7 +18,7 @@ import { useContext } from 'react';
 import type { ThreadBadge } from './thread-badge';
 import { headWordOf } from './ack-stay';
 import { AckStayDrawnOfContext } from './useAckStay';
-import { useAckStays } from './ack-stay-store';
+import { useAckStaysFor } from './ack-stay-store';
 import { stateWordOf } from './stay-words';
 
 /**
@@ -27,7 +27,7 @@ import { stateWordOf } from './stay-words';
  * saying the same beside the dot). Every other state keeps its dot and word; a card keeps both always.
  */
 export function ThreadState({ badge, threadId, signal = false }: { badge: ThreadBadge; threadId?: string; signal?: boolean }) {
-  const stays = useAckStays();
+  const stays = useAckStaysFor(threadId ?? '');
   const drawnOf = useContext(AckStayDrawnOfContext);
   const chose = threadId === undefined || !stays.stays.has(threadId) ? undefined : headWordOf(stays, threadId, drawnOf?.(threadId));
   const known = badge.group === 'known';

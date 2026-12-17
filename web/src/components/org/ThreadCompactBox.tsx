@@ -38,7 +38,7 @@ import { clock } from './thread-card-text';
 import { combinedLabel, compactOwnKey, partAcked, partHead, partMessages, type CompactFold } from './thread-compact-model';
 import { HandedTo } from './thread-handed-to';
 import { useCardGreyed } from './useAckStay';
-import { useAckStays } from './ack-stay-store';
+import { useAckStaysFor } from './ack-stay-store';
 import type { CardLeave } from './useLeaveCard';
 import '@/styles/thread-compact.css';
 
@@ -59,7 +59,7 @@ export function ThreadCompactBox({ fold, t, name, now, leave, tasks, card, words
   // Opened for one look: a card drawn again starts with its replies folded.
   const [foldOpen, setFoldOpen] = useState(false);
   const newest = fold.parts[0]!;
-  const stays = useAckStays();
+  const stays = useAckStaysFor(t.id);
   const greyed = (a: { id: string; at: string }): boolean => boxGreyed(stays, t.id, a.id, a.at);
   // Its own key, only where the card's key does not read exactly its replies (compactOwnKey).
   const cardReads = ackAllNow(t, card.boxes, { compact: card.compact, decides: card.decides }, greyed)?.patch.ack_answers ?? null;

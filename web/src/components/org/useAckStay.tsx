@@ -44,7 +44,7 @@ import '@/styles/thread-ack-stay.css';
 /**
  * The greyed set the list's rows were drawn with (none outside a list), new in the commit of his press:
  * read only by what is drawn with those rows (a group's count, the lines of cards that left). A card's
- * own parts read the list's store (ack-stay-store.tsx useAckStays), the source of its data-ack-stay.
+ * own parts read the list's store (ack-stay-store.tsx useAckStaysFor, useAckStaysOf), the source of its data-ack-stay.
  */
 export const AckStayContext = createContext<AckStays>(NO_STAYS);
 

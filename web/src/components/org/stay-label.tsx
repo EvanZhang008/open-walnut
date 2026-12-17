@@ -9,7 +9,7 @@ import { ACK_WORD, CLEAR_ALL_WORD, FOLDED_WORD, FOLLOWED_WORD, NO_UNDO_WORDS, RE
 import { DECISION_BOX, boxFollowed, boxGreyed, cardGreyed, cardLabelBox, choseWordOf, foldHeld, pressFinal, snoozeHeld, undoOf, type AckStays } from './ack-stay';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import { AckReopenContext, AckUndoContext, useStayClear } from './useAckStay';
-import { useAckStays } from './ack-stay-store';
+import { useAckStaysFor } from './ack-stay-store';
 import type { StayClear } from './ack-stay-release';
 import { typedOf } from './stay-sent';
 import { nodeCloseWords } from './node-close-stay';
@@ -25,7 +25,7 @@ import { focusLabel, ownLabelIn } from './ack-stay-focus';
  * box whose Acknowledge greyed it (cardLabelBox): the card's label, with the card's Undo, stands there.
  */
 export function useBoxStay(threadId: string, ackId: string | undefined, at?: string): { attrs: Partial<typeof STAY_GREYED> & { 'data-ack-until'?: string }; label: ReactNode; on: boolean } {
-  const m = useAckStays();
+  const m = useAckStaysFor(threadId);
   const on = boxGreyed(m, threadId, ackId, at);
   // Read by his Follow up from its own field, not its Acknowledge: it says so.
   const word = choseWordOf(m, threadId, ackId) ?? (boxFollowed(m, threadId, ackId) ? FOLLOWED_WORD : ACK_WORD);
@@ -127,7 +127,7 @@ export function AckStayLabel({ m, threadId, writers }: { m: AckStays; threadId: 
 
 /** The stay label of a list's card, read from the store its data-ack-stay reads (ack-stay-store.tsx), so the two are drawn in one commit. */
 export function CardStayLabel({ threadId, writers }: { threadId: string; writers?: Writers }) {
-  return <AckStayLabel m={useAckStays()} threadId={threadId} {...(writers ? { writers } : {})} />;
+  return <AckStayLabel m={useAckStaysFor(threadId)} threadId={threadId} {...(writers ? { writers } : {})} />;
 }
 
 /** His Undo took the press greying `threadId` whole back and the card is live again (ack-stay-place.ts placeAfterUndo `undone`). Pure. */
@@ -147,7 +147,7 @@ export function UndoneWord() {
  * greyed whole (AckStayLabel) or only its decision box is (the box's label). Null while it is live.
  */
 export function DecisionStayLabel({ threadId }: { threadId: string }) {
-  const m = useAckStays();
+  const m = useAckStaysFor(threadId);
   const clear = useStayClear();
   if (cardGreyed(m, threadId)) return <AckStayLabel m={m} threadId={threadId} />;
   // His Undo of the whole card took: its one label says so, as AckStayLabel does (a decision's card draws no other).
@@ -297,7 +297,7 @@ function ClearKey({ clear }: { clear: StayClear }) {
  * (StayLabel `final`). Null for any other card.
  */
 export function CardStayTools({ threadId }: { threadId: string }) {
-  const m = useAckStays();
+  const m = useAckStaysFor(threadId);
   const clear = useStayClear();
   const undo = useContext(AckUndoContext);
   if (cardGreyed(m, threadId) && typedOf(m, threadId)) {
@@ -317,7 +317,7 @@ export function CardStayTools({ threadId }: { threadId: string }) {
  * beside the card's x (AskCardFrame `closeStay`, OrgThreads.tsx ThreadCard). Null for any other card.
  */
 export function FoldStayHead({ threadId }: { threadId: string }) {
-  const m = useAckStays();
+  const m = useAckStaysFor(threadId);
   const clear = useStayClear();
   const undo = useContext(AckUndoContext);
   if (!cardGreyed(m, threadId) || !foldHeld(m, threadId)) return null;

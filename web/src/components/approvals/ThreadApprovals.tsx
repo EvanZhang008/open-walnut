@@ -12,7 +12,7 @@
  */
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStayClear } from '@/components/org/useAckStay';
-import { useAckStays } from '@/components/org/ack-stay-store';
+import { useAckStaysFor } from '@/components/org/ack-stay-store';
 import { AtPressRoot, StayLabel } from '@/components/org/stay-label';
 import { STAY_GREYED } from '@/utils/stay-live';
 import { approvalBox, approvalsAnswered, approvalsGreyed, cardGreyed, choseWordOf, pressFinal } from '@/components/org/ack-stay';
@@ -52,7 +52,7 @@ export function ThreadApprovals({ t, all, tasks, state }: { t: OrgThread; all: r
   );
   // His answer greys the card (or that approval alone: useAckStay.tsx `approved`); either way the
   // approvals he answered are drawn as they stood at his press for the stay (2026-12-10 review M2).
-  const m = useAckStays();
+  const m = useAckStaysFor(t.id);
   const word = choseWordOf(m, t.id);
   // Greyed whole by another press after his answer here (his Follow up, his Acknowledge): what he
   // answered stays drawn as at his press, saying his answer (`answered`).
@@ -181,7 +181,7 @@ function ThreadApprovalList({ t, list, whole, boxed, answered }: { t: OrgThread;
  * the card's grey covers it and the card's label says what he answered.
  */
 function HeldApproval({ t, d, own, errors }: { t: OrgThread; d: Drawn; own: boolean; errors: ApprovalsState['errors'] }) {
-  const m = useAckStays();
+  const m = useAckStaysFor(t.id);
   const clear = useStayClear();
   const scope = `[data-approval-held="${d.a.id}"]`;
   // Its words as at his press, its failure as it is now (an "Approve, and stop asking me" whose switch

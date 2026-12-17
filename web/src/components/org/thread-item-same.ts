@@ -77,7 +77,7 @@ function sameOwner(a: Task | undefined, b: Task | undefined, _prev: ItemProps, n
 }
 
 const sameFold = (a: ItemProps['foldPlace'], b: ItemProps['foldPlace']): boolean =>
-  a === b || (!!a && !!b && a.triage === b.triage && a.approval === b.approval);
+  a === b || (!!a && !!b && a.triage === b.triage && a.approval === b.approval && a.stay === b.stay);
 
 /** Each prop's rule: a prop added to ThreadItem without one fails to compile here. */
 export const ITEM_PROPS: { [K in keyof Required<ItemProps>]: Same<K> } = {

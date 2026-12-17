@@ -671,8 +671,8 @@ function RequestViewEntry(props: Props & { watching: (onOpen: (id: string) => vo
   // Which threads the section holds is its stay keeper's: a card he pressed there stays there, greyed, for the stay.
   const old = useOldCards(state, owner?.id ?? name, tasks, now);
   const ids = useMemo(() => new Set(old.threads.map((t) => t.id)), [old.threads]);
-  // A card he pressed keeps the fold it had for the stay: an approval it showed answered never folds it to a line meanwhile.
-  const card: OldCard = (t, c) => <ThreadItem key={t.id} t={t} all={c.all} shared={c.shared} tasks={tasks} state={c.state} onFollowUp={onFollowUp} name={name} now={c.now} snoozed={false} owner={owner} foldPlace={{ triage: false, approval: old.waiting.has(t.id) || old.stay.greyed.stays.has(t.id) }} />;
+  // A card he pressed keeps the fold it had for the stay (`stay`, read by the card from its store): an approval it showed answered never folds it to a line meanwhile.
+  const card: OldCard = (t, c) => <ThreadItem key={t.id} t={t} all={c.all} shared={c.shared} tasks={tasks} state={c.state} onFollowUp={onFollowUp} name={name} now={c.now} snoozed={false} owner={owner} foldPlace={{ triage: false, approval: old.waiting.has(t.id), stay: true }} />;
   const oldCards = old.shown ? { ids, needs: old.needs, node: <RequestOldCards old={old} given={state} tasks={tasks} now={now} card={card} /> } : undefined;
   // Its thread headers and pages keep the cards' Move under... and Take out (the shared ThreadLayerMenu reads these).
   const layers = useThreadLayersValue(state.threads, state);
@@ -825,10 +825,11 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   }, hold.reading);
   const lifted = useMemo(() => liftedIds.flatMap((id) => (all ?? []).filter((t) => t.id === id)), [liftedIds, all]);
   // A card drawn in Pending triage keeps how it showed, and one an approval waits on is never folded away (thread-fold-default.ts),
-  // nor one his press holds in its stay (his answered approval no longer waits: the card would fold under his click).
+  // nor one his press holds in its stay (`stay`: his answered approval no longer waits, the card would fold under his click;
+  // the card reads its press from the store its data-ack-stay reads, never from this list's `greyed`).
   const cardsState = useCardsState(state);
   // `found`: drawn again over the list by its search (threads-found.tsx), outside the list: never focused, not `inList`.
-  const card = (t: OrgThread, copy?: WatchingCopy, found = false) => <ListThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={cardsState} onFollowUp={onFollowUp} name={name} now={clock} snoozed={snoozedIds.has(t.id)} owner={owner} focused={focused === t.id && !copy && !found} listed={listedIds.has(t.id)} foldPlace={{ triage: triageIds.has(t.id), approval: waiting.has(t.id) || greyed.stays.has(t.id) }} inList={!found} {...(copy ? { copy } : {})} />;
+  const card = (t: OrgThread, copy?: WatchingCopy, found = false) => <ListThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={cardsState} onFollowUp={onFollowUp} name={name} now={clock} snoozed={snoozedIds.has(t.id)} owner={owner} focused={focused === t.id && !copy && !found} listed={listedIds.has(t.id)} foldPlace={{ triage: triageIds.has(t.id), approval: waiting.has(t.id), stay: true }} inList={!found} {...(copy ? { copy } : {})} />;
   // Threads under a parent (threads_layers): what the card menu's Move under... reads. Every thread is its own card in its own list.
   const layers = useThreadLayersValue(all, state);
   // A folded group's dot: only a card the server shows him counts (thread-group-folds.ts serverShows).

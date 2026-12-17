@@ -64,7 +64,7 @@ import type { FoldPlace } from './thread-fold-default';
 import { latestLine } from './thread-reply-card-model';
 import { useLeaveCard } from './useLeaveCard';
 import { ackStayAttrs, useCardGreyed, useChoiceHeld, useHoldsPresses } from './useAckStay';
-import { useAckStays } from './ack-stay-store';
+import { useAckStaysFor } from './ack-stay-store';
 import { ThreadSweepFoot, sweepFrameAttrs } from './thread-sweep-frame';
 import { AckStayLabel, AtPressRoot, CardStayTools, FoldStayHead } from './stay-label';
 import { CARD_ROWS } from './leave-motion-names';
@@ -188,7 +188,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // A chat's thread link opens it only where cards start folded by their word (off: as before).
   const fold = useThreadFold(t, badge, foldable, { focused: focused && foldByState, place: foldPlace });
   // Greyed in place after his Acknowledge, in a list (threads_ack_stays, useAckStay.tsx).
-  const stays = useAckStays();
+  const stays = useAckStaysFor(t.id);
   // His choice on its decision held greyed: the card drawn as at his press, so no "Sent" line is added to it (ack-stay-draw.ts pictureOf).
   const choiceHeld = useChoiceHeld(t.id);
   // Greyed whole after his reply: its field keeps its height at the send, so nothing below it moves.

@@ -82,6 +82,14 @@ describe('each word a card shows starts open or folded', () => {
     expect(cardStartsFolded(badge('waiting'), {})).toBe(true)
   })
 
+  it('in a list that keeps a pressed card open for its stay, a card his press holds starts open; one it does not hold keeps its word', () => {
+    // `held` is read by the card from its list's store (thread-fold.tsx), never handed down by the list.
+    expect(cardStartsFolded(badge('working'), { stay: true }, true)).toBe(false)
+    expect(cardStartsFolded(badge('working'), { stay: true }, false)).toBe(true)
+    // A place that keeps no stay open: his press changes nothing of the fold's start.
+    expect(cardStartsFolded(badge('working'), {}, true)).toBe(true)
+  })
+
   it('every word threadBadge can give has a stated default (guard)', () => {
     // Every group, and every group a card drawn for him keeps (StandsGroup), read from the source.
     for (const g of THREAD_GROUPS) expect(CARD_STARTS[g], g).toMatch(/^(open|folded)$/)
@@ -483,6 +491,8 @@ describe('every kind of thread card folds through the one fold', () => {
   })
 
   it('the list tells each card where it is drawn (Pending triage, an approval waiting on it, a stay of his press holding it)', () => {
-    expect(read(`${ORG}/OrgThreads.tsx`)).toMatch(/foldPlace=\{\{ triage: triageIds\.has\(t\.id\), approval: waiting\.has\(t\.id\) \|\| greyed\.stays\.has\(t\.id\) \}\}/)
+    expect(read(`${ORG}/OrgThreads.tsx`)).toMatch(/foldPlace=\{\{ triage: triageIds\.has\(t\.id\), approval: waiting\.has\(t\.id\), stay: true \}\}/)
+    // Whether his press holds the card the card reads itself, from the store its data-ack-stay reads (tests/web/ack-stay-one-source.test.ts).
+    expect(read(`${ORG}/thread-fold.tsx`)).toMatch(/useAckStaysOf\(\(m\) => m\.stays\.has\(t\.id\)\)[\s\S]*cardStartsFolded\(badge, place, pressHeld\)/)
   })
 })

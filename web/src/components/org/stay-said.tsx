@@ -20,7 +20,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useChoiceHeld } from './useAckStay';
-import { useAckStays } from './ack-stay-store';
+import { useAckStaysFor } from './ack-stay-store';
 import { DecisionStayLabel, UndoneWord, undoneLive } from './stay-label';
 import { sentOf } from './stay-sent';
 import { SENT_WORD, SENDING_WORD, picturesWord } from './stay-words-sent';
@@ -79,7 +79,7 @@ function heldPlace(box: HTMLElement | null, at: FieldAtPress | null): { said: CS
 /** The decision's field, or, while the card is held by his choice, what he sent drawn in its box as he left it. */
 export function HeldField({ threadId, field }: { threadId: string; field: ReactNode }) {
   const held = useChoiceHeld(threadId);
-  const m = useAckStays();
+  const m = useAckStaysFor(threadId);
   const sent = sentOf(m, threadId);
   const box = useRef<HTMLDivElement>(null);
   const said = useRef<HTMLDivElement>(null);

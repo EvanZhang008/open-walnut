@@ -36,7 +36,7 @@ import { resolveTaskSessionId } from '@/utils/session-status';
 import { log } from '@/utils/log';
 import { openLetterFor } from './org-answer-shape';
 import { useHoldsPresses } from './useAckStay';
-import { useAckStays } from './ack-stay-store';
+import { useAckStaysFor } from './ack-stay-store';
 import { DECISION_BOX, boxGreyed, cardGreyed } from './ack-stay';
 import { pickedOf } from './stay-sent';
 import { decidesHere } from '@open-walnut/thread-view';
@@ -123,7 +123,7 @@ export function ThreadOptions({ thread, onAnswer }: {
   const sig = `${thread.id}:${options.map((o) => `${o.id}=${o.label}`).join('|')}`;
   const [busy, setBusy] = useState<string | null>(null);
   // Held greyed by his choice or reply (useAckStay.tsx): drawn, the option he clicked marked, none after typed words.
-  const stays = useAckStays();
+  const stays = useAckStaysFor(thread.id);
   const held = cardGreyed(stays, thread.id) || boxGreyed(stays, thread.id, DECISION_BOX);
   if (!options.length) return null;
   const recommended = options.find((o) => o.recommended)?.id;

@@ -47,9 +47,14 @@ export const CARD_STARTS: Readonly<Record<CardWord, 'open' | 'folded'>> = {
 
 /**
  * Where the list draws a card, beyond its word: in Pending triage (its group keeps the cards as they
- * were), or with an approval waiting on it (ThreadApprovals.tsx: such a card is never folded away).
+ * were), with an approval waiting on it (ThreadApprovals.tsx: such a card is never folded away), or in
+ * a list that keeps a card his press holds open for its stay (`stay`: his answered approval no longer
+ * waits, and the card would fold under his click). Whether his press holds this card the card reads
+ * itself, from its list's store (thread-fold.tsx useThreadFold), never from the list: a list's value
+ * is new one commit before the card's data-ack-stay (2026-12-17 review: a folded Working card he
+ * greyed opened and grew a commit before its grey; tests/web/ack-stay-one-source.test.ts).
  */
-export interface FoldPlace { triage?: boolean; approval?: boolean }
+export interface FoldPlace { triage?: boolean; approval?: boolean; stay?: boolean }
 
 /**
  * The groups where he must act: a card drawn there starts open whatever its word (threads_holding_ack in
@@ -59,9 +64,9 @@ export interface FoldPlace { triage?: boolean; approval?: boolean }
  */
 export const OPEN_GROUPS: readonly ThreadGroup[] = ['read', 'needs'];
 
-/** Whether a card with this word starts folded where it is drawn. Pure but for the switch. */
-export function cardStartsFolded(b: ThreadBadge, place: FoldPlace = {}): boolean {
-  if (place.triage || place.approval) return false;
+/** Whether a card with this word starts folded where it is drawn (`held`: his press holds it in its list's stay). Pure but for the switch. */
+export function cardStartsFolded(b: ThreadBadge, place: FoldPlace = {}, held = false): boolean {
+  if (place.triage || place.approval || (place.stay && held)) return false;
   if ((holdingAckRead() || ackEveryCard()) && OPEN_GROUPS.includes(b.group)) return false;
   return CARD_STARTS[cardWord(b)] === 'folded';
 }

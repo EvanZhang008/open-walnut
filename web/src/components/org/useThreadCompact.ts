@@ -32,7 +32,7 @@ import type { CardBox } from './thread-card-boxes-model';
 import { boxGreyed } from './ack-stay';
 import { COMPACT_FAILED_WORDS, NO_COMPACT_MENU, UNDO_COMPACT_FAILED_WORDS, UNDO_COMPACT_NOTHING_WORDS, UNDO_COMPACT_STALE_WORDS, compactFoldOf, compactMenuOf, compactRunWords, latchNext, type CompactFold, type CompactLatch, type CompactMenu } from './thread-compact-model';
 import { UNREACHED_WORDS, type WriteFailure } from './thread-write-failure';
-import { useAckStays } from './ack-stay-store';
+import { useAckStaysFor } from './ack-stay-store';
 import { ThreadCardId } from './useLeaveCard';
 
 /**
@@ -91,7 +91,7 @@ const NO_SHARED: ReadonlySet<string> = new Set();
 export function useThreadCompact(t: OrgThread, open: readonly Box[], x: { node?: string; ground: RefObject<Element | null> }): CompactFold<OrgThreadMessage> | null {
   const on = useExperimental(COMPACT_ID);
   const card = useContext(ThreadCardId);
-  const stays = useAckStays();
+  const stays = useAckStaysFor(t.id);
   const { node, ground } = x;
   // Nothing changes under his eyes (latchNext says why): kept for this drawing of the card, so a list
   // opened again draws what is stored. The latch is state, moved only by a drawing React kept: a

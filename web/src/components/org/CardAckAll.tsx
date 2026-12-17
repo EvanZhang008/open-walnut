@@ -15,7 +15,7 @@ import type { OrgThreadPatch } from '@/api/org-threads';
 import { boxGreyed } from './ack-stay';
 import { ackAllNow, boxesAckAll, ackRepliesLabel } from './thread-card-ack';
 import type { CardBoxes } from './thread-card-boxes-model';
-import { useAckStays } from './ack-stay-store';
+import { useAckStaysFor } from './ack-stay-store';
 import { LiveRoom } from './card-live-words';
 
 export function CardAckAll({ t, boxes, compact, decides, onAck }: {
@@ -27,7 +27,7 @@ export function CardAckAll({ t, boxes, compact, decides, onAck }: {
   decides?: boolean;
   onAck: (patch: OrgThreadPatch) => void;
 }) {
-  const m = useAckStays();
+  const m = useAckStaysFor(t.id);
   const opts = { compact, decides };
   // The card has the button: two or more boxes with their own Acknowledge, before his presses.
   if (!boxesAckAll(t, boxes, opts)) return null;

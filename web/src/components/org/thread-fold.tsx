@@ -100,7 +100,9 @@ export const forgetTurnHolds = (): void => turnHolds.clear();
 export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { focused = false, place, line = false, live = false, sid, latest = false, inList = false }: { focused?: boolean; place?: FoldPlace; line?: boolean; live?: boolean; sid?: string; latest?: boolean; inList?: boolean } = {}) {
   const byState = useExperimental('threads_fold_by_state');
   const group = byState ? foldGroupOf(badge) : badge.group;
-  const starts = byState ? !line && cardStartsFolded(badge, place) : undefined;
+  // His press holds it in its list's stay: read here from the store its data-ack-stay reads (FoldPlace `stay`).
+  const pressHeld = useAckStaysOf((m) => m.stays.has(t.id));
+  const starts = byState ? !line && cardStartsFolded(badge, place, pressHeld) : undefined;
   const sig = `${group}|${t.heldAsk?.id ?? ''}|${t.ask_id ?? ''}`;
   // threads_holding_ack in force: his fold holds for the words the card showed then (unreadNewsOf).
   const fold = useAskFold('org-thread', on ? t.id : '', sig, undefined, starts, holdingAckRead() ? unreadNewsOf(t) : undefined);
