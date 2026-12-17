@@ -168,9 +168,9 @@ const unread = async (n: Node) => {
 const notesTo = (sid: string) => sends.filter((s) => s.sid === sid && s.source === THREAD_RECHECK_SOURCE)
 /** The notes that ask about unread replies (a reply-clock line of the same reminder may come too, later). */
 const asksTo = (sid: string) => notesTo(sid).filter((s) => s.message.includes('replies he has not read'))
-/** The session answers the note, as it would through the api op. */
+/** The session answers the note with the op the note names (thread_compact), as its session calls it. */
 const answer = async (n: Node, body: Record<string, unknown>) => {
-  const out = await executeOp('api', { method: 'POST', path: '/api/v1/org/threads-compact/run', body: { node: n.taskId, thread: n.thread, ...body } }, { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: n.sid })
+  const out = await executeOp('thread_compact', { thread: n.thread, ...body }, { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: n.sid })
   expect(out.ok, out.ok ? '' : out.message).toBe(true)
   return out.result as Record<string, any>
 }
@@ -185,7 +185,9 @@ async function toldOnce(n: Node): Promise<string> {
   expect(note).toContain(UNSEEN_HEAD)
   expect(note).toContain(`- ${n.thread} `)
   expect(note).toContain(`: ${n.boxes} replies he has not read, the newest `)
-  expect(note).toContain(`Body: {"node":"${n.taskId}","thread":"${n.thread}","keep":"..."}`)
+  expect(note).toContain(`thread_compact {"thread":"${n.thread}","keep":"..."}`)
+  // How each reply opens, oldest first: the node judges by them whether they are one piece of work.
+  for (let k = 1; k <= n.boxes; k++) expect(note).toContain(`(${k}) "`)
   expect((await stored(n)).unseenTold).toMatchObject({ at: expect.any(String) })
   expect((await stored(n)).unseenTold?.pending).toBeUndefined()
   // A second pass: the same batch is told once.

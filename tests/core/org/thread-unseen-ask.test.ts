@@ -15,7 +15,7 @@ vi.mock('../../../src/core/org/thread-compact.js', async (orig) => ({
 
 import { markUnseenTold } from '../../../src/core/org/threads-model.js'
 import { noteNames } from '../../../src/core/org/thread-recheck.js'
-import { UNSEEN_ANSWER_MS, UNSEEN_UNTOLD_MS, askFallbackDue, askHolds, batchOf, unseenAskDue, unseenBatchOf, unseenLine, unseenToldMark } from '../../../src/core/org/thread-unseen-ask.js'
+import { UNSEEN_ANSWER_MS, UNSEEN_OPENINGS, UNSEEN_OPENING_CHARS, UNSEEN_UNTOLD_MS, askFallbackDue, openingOf, askHolds, batchOf, unseenAskDue, unseenBatchOf, unseenLine, unseenToldMark } from '../../../src/core/org/thread-unseen-ask.js'
 
 const NODE = 'task-orchard'
 const RETRY = 10 * 60_000
@@ -97,11 +97,21 @@ describe('when it is asked, held and combined', () => {
 })
 
 describe('the line', () => {
-  it('names the thread, the count, the age and the body of the call', () => {
+  it('names the thread, the count, the age, how each reply opens and the call', () => {
     batch(3)
     const b = unseenBatchOf(thread(), NODE, shared, T0)!
     expect(unseenLine({ id: 'th-00000000a001', title: 'Prune the pear trees' }, b, '5 minutes ago'))
-      .toBe('- th-00000000a001 "Prune the pear trees": 3 replies he has not read, the newest 5 minutes ago. Body: {"node":"task-orchard","thread":"th-00000000a001","keep":"..."}')
+      .toBe('- th-00000000a001 "Prune the pear trees": 3 replies he has not read, the newest 5 minutes ago: (1) "Reply 1 on the pear trees." (2) "Reply 2 on the pear trees." (3) "Reply 3 on the pear trees.". thread_compact {"thread":"th-00000000a001","keep":"..."}')
+  })
+
+  it('many replies: the newest UNSEEN_OPENINGS open, numbered as they stand, each on one line and cut', () => {
+    batch(9)
+    plan.parts[8] = { ...plan.parts[8]!, text: `Line one\n\nline two ${'x'.repeat(200)}` }
+    const line = unseenLine({ id: 'th-00000000a001', title: 'Prune the pear trees' }, unseenBatchOf(thread(), NODE, shared, T0)!, 'now')
+    expect(line).toContain(`9 replies he has not read, the newest now; the newest ${UNSEEN_OPENINGS}: (4) "Reply 4`)
+    expect(line).not.toContain('(3)')
+    expect(line).toContain('(9) "Line one line two xxx')
+    expect(openingOf(`a ${'y'.repeat(300)}`)).toHaveLength(UNSEEN_OPENING_CHARS)
   })
 })
 

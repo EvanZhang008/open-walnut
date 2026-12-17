@@ -3,7 +3,7 @@
  * a thread that holds UNSEEN_ASK_MIN or more replies he has not read is named to the node that wrote
  * them, once per batch, in the thread reminder's note (thread-recheck.ts NOTE_REASONS `unseen`). The
  * node knows best whether the newest reply says where it stands, so it decides how he reads them,
- * through the Compact route (web/routes/org-threads-compact-v1.ts `keep`):
+ * with the op thread_compact (ops/thread-compact.ts: the Compact route, web/routes/org-threads-compact-v1.ts `keep`):
  *
  *   latest     the newest reply's own words stand for the batch (a Compact record with those words);
  *   combined   one reply of its own words, checked as the small model's are (thread-compact-facts.ts);
@@ -37,8 +37,22 @@ export const UNSEEN_ANSWER_MS = 15 * 60_000;
 /** A batch the node could not be told about is held at most this long after its newest reply. */
 export const UNSEEN_UNTOLD_MS = 30 * 60_000;
 
-/** What the rule found on a thread: the batch, how many replies, when the newest came, the node to name in the call. */
-export interface UnseenBatch { batch: string; count: number; newestAt: string; node: string }
+/**
+ * What the rule found on a thread: the batch, how many replies, when the newest came, the node whose
+ * Threads hold it, and how each of the replies opens (oldest first, the newest UNSEEN_OPENINGS):
+ * the node judges by them whether they are steps of one piece of work or different things.
+ */
+export interface UnseenBatch { batch: string; count: number; newestAt: string; node: string; openings: string[] }
+
+/** How many replies' openings a line shows (the newest ones), and how long each opening is at most. */
+export const UNSEEN_OPENINGS = 6;
+export const UNSEEN_OPENING_CHARS = 90;
+
+/** A reply's opening: its words on one line, cut at UNSEEN_OPENING_CHARS. Pure. */
+export function openingOf(text: string): string {
+  const one = text.replace(/\s+/g, ' ').trim();
+  return one.length <= UNSEEN_OPENING_CHARS ? one : `${one.slice(0, UNSEEN_OPENING_CHARS - 3).trimEnd()}...`;
+}
 
 type AskThread = OwnedThread & CompactThread & { unseenTold?: ThreadUnseenTold };
 
@@ -51,7 +65,7 @@ export function unseenBatchOf(t: AskThread, node: string, shared: ReadonlySet<st
   const plan = compactPlan(t, shared, now, UNSEEN_ASK_MIN, false);
   if (plan.why || plan.parts.length < UNSEEN_ASK_MIN) return null;
   const newest = plan.parts[plan.parts.length - 1]!;
-  return { batch: batchOf(newest), count: plan.parts.length, newestAt: newest.at, node };
+  return { batch: batchOf(newest), count: plan.parts.length, newestAt: newest.at, node, openings: plan.parts.slice(-UNSEEN_OPENINGS).map((p) => openingOf(p.text)) };
 }
 
 const sinceMs = (iso: string | undefined, now: number): number => now - Date.parse(iso ?? '');
@@ -94,10 +108,22 @@ export function unseenToldMark(b: UnseenBatch, at: string, pending: boolean): Th
   return { batch: b.batch, at, ...(pending ? { pending: true } : {}) };
 }
 
-/** What the note's head line says once: how the node answers. */
-export const UNSEEN_HEAD = 'The threads listed first hold several replies he has not read. Decide how he reads each, with the api op POST /api/v1/org/threads-compact/run and the body its line gives, "keep" one of: "latest" when the newest reply says where it stands; "combined" with "text" (where it stands now, then what changed, every number, path and link of the newest kept) when the earlier ones hold what it lacks; "apart" when they are separate matters. Nothing is marked read; the earlier replies stay in a fold. With no answer in 15 minutes Walnut combines them itself.';
+/**
+ * What the note's head line says once: how the node answers. The call is thread_compact, a Walnut op
+ * whose permission Walnut answers itself (ops/thread-compact.ts); `latest` is named last and only for
+ * steps of one piece of work, since a node read it as the default (2026-12-17: four of four, three
+ * different things among them).
+ */
+export const UNSEEN_HEAD = 'The threads listed first hold several replies he has not read; each line shows how they open, oldest first. '
+  + 'Choose how he reads each with thread_compact and the arguments its line gives, "keep" one of: '
+  + '"apart" when they are about different things (the newest alone would hide the others); '
+  + '"combined" with "text" when they are one matter and the earlier ones hold what the newest lacks (where it stands now first, then what changed, every number, path and link of the newest kept); '
+  + '"latest" only when each earlier reply is an older step of the same work that the newest moved past. '
+  + 'Nothing is deleted or marked read; the earlier replies stay in a fold he can open or undo. With no answer in 15 minutes Walnut combines them itself.';
 
 /** One thread's line. Pure. */
 export function unseenLine(t: Pick<AskThread, 'id' | 'title'>, b: UnseenBatch, ago: string): string {
-  return `- ${t.id} ${JSON.stringify(t.title)}: ${b.count} replies he has not read, the newest ${ago}. Body: {"node":"${b.node}","thread":"${t.id}","keep":"..."}`;
+  const earlier = b.count - b.openings.length;
+  const opens = b.openings.map((o, i) => `(${earlier + i + 1}) ${JSON.stringify(o)}`).join(' ');
+  return `- ${t.id} ${JSON.stringify(t.title)}: ${b.count} replies he has not read, the newest ${ago}${earlier > 0 ? `; the newest ${b.openings.length}` : ''}: ${opens}. thread_compact {"thread":"${t.id}","keep":"..."}`;
 }

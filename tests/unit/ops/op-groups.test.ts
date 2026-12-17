@@ -69,7 +69,8 @@ describe('op groups', () => {
     // Counted from the table on 2026-11-26: 89, 96 and 126 of 200 core ops.
     expect(worker.length).toBeGreaterThanOrEqual(60)
     expect(worker.length).toBeLessThanOrEqual(92)
-    expect(org.length).toBeLessThanOrEqual(130)
+    // 131 since 2026-12-17: thread_compact, a node's answer to the unread-replies note (an op Walnut answers itself, never the generic api).
+    expect(org.length).toBeLessThanOrEqual(131)
     expect(worker.length * 2).toBeLessThan(all)
     for (const n of ['task_get', 'task_send', 'task_create', 'search', 'api', 'host_exec', 'host_mcp_call', 'host_http', 'trigger_create', 'subagent_run', 'board_post', 'note_read', 'agent_memory_write', 'thread_list', 'human_inbox_send', 'human_inbox_reply', 'human_inbox_mark', 'password_use', 'password_wait']) {
       expect(worker, n).toContain(n)
