@@ -554,7 +554,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/core/org/reply-card-stop.ts', 'readCardTurn', 'texts', 'the turn\'s whole messages so far as the stream gave them (peekTurnReplies), each holding a tag'],
     ['src/core/org/reply-card-earlier.ts', 'readCardTurn', 'messages', 'each whole message of the turn, as the stream gave it'],
     ['src/core/org/thread-answer-rows.ts', 'readCardTags', 'row.hidden', 'a transcript row\'s hidden lines, whole (an opening among them?)'],
-    ['src/core/org/thread-for-now.ts', 'readCardTags', 'text', 'each whole message of the turn, the reply last (a placing line in any of them)'],
+    ['src/core/org/thread-for-now.ts', 'readCardTurn', 'turnReplyTexts', 'each whole message of the turn, the reply last, read as the turn end\'s write reads them (a placing line in any of them, wherever it stands)'],
     ['src/lib/card-only-reply.ts', 'hasCardLine', 'text', 'the whole message (the parser\'s and the stream-convergence sentinel\'s card-only rule)'],
     ['src/core/org/reply-card-unread.ts', 'hasCardLine', 'text', 'each whole message of a turn end that reads no lines, the reply too (a line in any of them is told as not read)'],
     ['src/providers/claude-code-session.ts', 'hasCardLine', 'text', 'a withheld result\'s whole text (is its end said?)'],

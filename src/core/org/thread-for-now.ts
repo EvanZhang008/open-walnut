@@ -200,9 +200,10 @@ export const readSignature = (t: Pick<OrgThread, 'updatedAt' | 'state' | 'messag
  * `reply`, `replies`: the turn's words, its messages oldest first and the reply last (a Stop check's
  * hold is answered in a message after the one it held: 2026-12-09, production). `turn`: the turn the
  * end read (fenced: his lines still queued named), so a thread of his it never read is left for the
- * turn that does.
+ * turn that does. `held`: the lines the turn's Stop check held, which the end's write took and wrote
+ * (reply-card.ts applyReplyCards), read as the turn's oldest: words the end holds may lack them.
  */
-export interface ForNowTurn { taskId: string; sessionId: string; reply: string | undefined; replies?: readonly string[]; stopRan: boolean; after?: string; turn: ReplyTurn; judge: boolean }
+export interface ForNowTurn { taskId: string; sessionId: string; reply: string | undefined; replies?: readonly string[]; stopRan: boolean; after?: string; turn: ReplyTurn; judge: boolean; held?: readonly CardTag[] }
 
 /**
  * The line placing `id` apart, the newest of the turn's lines for it that gives a reason: a later
@@ -267,7 +268,7 @@ export function unreadByTurn(t: Pick<OrgThread, 'messages'>, turn: Pick<ReplyTur
  */
 export async function settleForNow(input: ForNowTurn): Promise<void> {
   try {
-    const [store, { readCardTags }, { turnLinesNow }, { turnReplyTexts }] = await Promise.all([import('./threads-store.js'), import('../../lib/card-tag.js'), import('./reply-card-decision.js'), import('../../lib/card-turn.js')]);
+    const [store, { turnLinesNow }, { readCardTurn, turnReplyTexts }, { replyIsCardNow }] = await Promise.all([import('./threads-store.js'), import('./reply-card-decision.js'), import('../../lib/card-turn.js'), import('./reply-is-card-switch.js')]);
     const file = await store.readThreads(input.taskId);
     // Switched off with marks still on: they go, so the line under his message is drawn again (web hidden-card-lines-model.ts filedRow).
     if (!oneMatterNow()) {
@@ -278,7 +279,10 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
     // Every message of the turn, oldest first: the reply a Stop check held, then its answer. Each message's
     // lines name their threads as they are now (a merged id names the thread it is under), message by
     // message: one list over the whole turn would keep only the last line per thread and lose an earlier reason.
-    const reads = turnReplyTexts(input, true).map((text) => readCardTags(text, cardReadNow(false)));
+    // Read as the turn end's write reads them (reply-card.ts applyReplyCards: with threads_reply_is_card a line counts
+    // wherever it stands, by pairs), and the Stop check's lines that write took (`held`) first: never fewer lines than
+    // the store wrote (2026-12-17 QA: a line with words after it was written, read here by the tail rule as none, and his follow-up was kept as chat).
+    const reads = [...(input.held?.length ? [{ cards: [...input.held] }] : []), ...readCardTurn(turnReplyTexts(input, true), cardReadNow(replyIsCardNow()))];
     const now = turnLinesNow(file, reads).flatMap((r) => r.cards);
     const row = (provisional: string, more: Record<string, unknown>) => log.task.info('one matter: placed', { taskId: input.taskId, provisional, stopRan: input.stopRan, ...more });
     // The node's apart on a thread Walnut placed under a parent once its mark had gone takes that placement off too,

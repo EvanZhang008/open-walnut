@@ -23,6 +23,7 @@ import { mergeThread, patchThread, readThreads, writeThreadsFor } from '../../..
 import { owedMessage } from '../../../src/core/org/reply-card-stop.js'
 import { setJoinLater, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
+import { replyIsCardNow, setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { forNowAtStop, settleForNow } from '../../../src/core/org/thread-for-now.js'
 import { setAgentFiles, setChatFirst } from '../../../src/core/org/thread-agent-files.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
@@ -125,6 +126,23 @@ describe('the turn end places his chat-only messages by the turn\'s lines alone'
       expect(rows(taskId)).toContainEqual(expect.objectContaining({ provisional: r.thread.id, chatFirst: true, how: 'turn', kept: compost }))
       expect(riding()).toContain(`- Put on ${compost}: "What if my heap is only one metre wide?".`)
     } finally { setEachQuestion(false) }
+  })
+
+  it('the turn\'s one line with words after it (threads_reply_is_card), or held by the Stop check alone: it joins, never chat (2026-12-17 QA, a real session)', async () => {
+    setReplyIsCard(true)
+    try {
+      expect(replyIsCardNow()).toBe(true)
+      // The store wrote this line wherever it stood (reply-card.ts applyReplyCards); the placement reads it the same way.
+      const { taskId, compost, fresh: [p] } = await node([['the heap is one metre wide', 40]])
+      await end(taskId, `A one metre heap is a good size.\n\n<walnut-card thread="${compost}" state="answered" latest="One metre is a good size."/>\n\nYou can still reach the middle with a fork.`)
+      expect((await threadOf(taskId, p!))?.mergedInto?.id, 'a line with words after it places it').toBe(compost)
+      expect(riding()).not.toContain('kept as chat')
+      // The Stop check's line the write took (`held`), the end's own words holding none: it places it too.
+      const second = await node([['it is mostly leaves', 40]])
+      await end(second.taskId, 'Add some greens and keep it damp.', { held: [{ thread: second.compost, state: 'answered' }] })
+      expect((await threadOf(second.taskId, second.fresh[0]!))?.mergedInto?.id, 'a held line places it').toBe(second.compost)
+      expect(rows(second.taskId)).toContainEqual(expect.objectContaining({ provisional: second.fresh[0], chatFirst: true, how: 'turn', kept: second.compost }))
+    } finally { setReplyIsCard(false) }
   })
 
   it('a join the store refuses keeps his message as a card, never chat: his question kept over a cut-off end', async () => {
