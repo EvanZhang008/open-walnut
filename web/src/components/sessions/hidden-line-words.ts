@@ -10,6 +10,8 @@
  * holds there. tests/web/hidden-line-words.test.ts keeps the list whole.
  */
 
+import type { SentBackKind } from '../../../../src/lib/hidden-from-chat';
+
 /** The writer every hidden line of Walnut's own names. */
 export const WALNUT_NAME = 'Walnut';
 
@@ -164,9 +166,47 @@ const WALNUT_ASIDE_WORDS: Record<string, string> = {
 };
 const RUNNER_LINE_WORDS = "Written by Walnut's session runner, not by {engine}: a note in its own copy of the session's output (the process it started, a timer it carries over, a retry).";
 
-/** The reply the turn-end language check sent back, opened: who hid it and why. */
-export const sentBackAbout = (engine: string): string =>
-  say("{engine} wrote this reply. Walnut sent it back because it was not in your language, and shows the rewrite in its place.", engine);
+/**
+ * A sent-back reply's fold, by why it was sent back (src/lib/hidden-from-chat.ts SENT_BACK_WORDS): the
+ * words after its name, and what it is, opened. 2026-12-16, the user asked "what is this" about a reply
+ * the readback check held, labelled "not in your language" (its draft was in Chinese). A Record over the
+ * kinds, so a new kind does not build without its words.
+ */
+const SENT_BACK_FOLD_WORDS: Record<SentBackKind, { after: string; why: string; about: string }> = {
+  language: {
+    after: 'not in your language',
+    why: 'for its language',
+    about: '{engine} wrote this reply. Walnut sent it back because it was not in your language, and shows the rewrite in its place.',
+  },
+  readback: {
+    after: 'unchecked claim',
+    why: 'by the readback check',
+    about: "{engine} wrote this reply. Walnut's readback check held it: it told a cause, a number or a finished step that nothing in the turn had read at its source, or one more update before that looking was done. What {engine} wrote next stands in its place.",
+  },
+  threads: {
+    after: 'on no thread',
+    why: 'for being on no thread',
+    about: "{engine} wrote this reply in a turn Walnut's thread reminder started, on none of your threads. Walnut kept it out of the chat.",
+  },
+  thread_list: {
+    after: 'its own thread list',
+    why: 'for its own thread list',
+    about: '{engine} wrote this reply with its own list of thread ids and states. Walnut sent it back and shows the rewrite in its place.',
+  },
+};
+
+/**
+ * The words after a sent-back reply's fold name. Several replies sent back before one rewrite share its
+ * fold and the last one's kind (history-parse.ts `sentBackFor`). No kind (none known): no reason is named.
+ */
+export const sentBackAfter = (kind: SentBackKind | undefined): string => (kind ? SENT_BACK_FOLD_WORDS[kind]?.after : undefined) ?? 'sent back';
+
+/** Why it was sent back, as the raw view's tag says it ("sent back for its language"). */
+export const sentBackWhy = (kind: SentBackKind | undefined): string => (kind ? SENT_BACK_FOLD_WORDS[kind]?.why : undefined) ?? '';
+
+/** A sent-back reply's fold, opened: who hid it and why. */
+export const sentBackAbout = (engine: string, kind?: SentBackKind): string =>
+  say((kind ? SENT_BACK_FOLD_WORDS[kind]?.about : undefined) ?? '{engine} wrote this reply. Walnut took it out of the chat and shows what came next in its place.', engine);
 
 /** A fold of bookkeeping lines that holds one of the session runner's: the sentence above it says so. */
 export const linesAboutWithRunner = (engine: string): string =>

@@ -17,6 +17,7 @@ import { useModalOverlay } from '@/hooks/useModalOverlay';
 import { log } from '@/utils/log';
 import { fullTime, lineStart, pointInTime } from '@/utils/time';
 import { rawTurnsOf, type RawTurn } from '@/utils/raw-turns';
+import { sentBackWhy } from './hidden-line-words';
 import '@/styles/session-raw-view.css';
 import { ICON_CLOSE } from '../common/Icons';
 
@@ -65,7 +66,7 @@ function Turn({ turn, index }: { turn: RawTurn; index: number }) {
           ) : (
             <>
               {p.kind === 'thinking' && <div className="raw-part-tag">thinking</div>}
-              {p.kind === 'sent-back' && <div className="raw-part-tag">sent back for its language (the next reply replaced it)</div>}
+              {p.kind === 'sent-back' && <div className="raw-part-tag">{['sent back', sentBackWhy(p.sentBackFor)].filter(Boolean).join(' ')} (the next reply replaced it)</div>}
               <pre className="raw-turn-pre">{p.text}</pre>
             </>
           )}

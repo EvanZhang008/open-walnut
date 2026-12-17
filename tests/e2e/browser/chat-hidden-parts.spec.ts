@@ -436,7 +436,7 @@ test('on: a reply sent back for its language is one line above its rewrite that 
     ...ROWS.slice(0, 2),
     { role: 'user', text: 'HP_ASK6 and the deploy?', timestamp: at(2) },
     // As the server's parse gives the rewrite: the reply sent back in `sentBack`, and first in `hidden`.
-    { role: 'assistant', timestamp: at(3), msgId: 'hp-rw', text: 'HP_REWRITE the rewritten answer.', sentBack: held, hidden: `${held}\n${END_B}` },
+    { role: 'assistant', timestamp: at(3), msgId: 'hp-rw', text: 'HP_REWRITE the rewritten answer.', sentBack: held, sentBackFor: 'language', hidden: `${held}\n${END_B}` },
   ];
   const { hist, errors } = await openChat(page, rows, { ...WRITTEN, 'hp-rw': ['HP_REWRITE the rewritten answer.', END_B].join('\n') }, {},
     // As the parse gives them: what the engine wrote before the reply that was sent back, then the note.
@@ -468,6 +468,29 @@ test('on: a reply sent back for its language is one line above its rewrite that 
   await expect(noteFold.getByTestId('hidden-mark')).toHaveText([note]);
   await reply.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/hidden-sent-back-open.png`, clip: (await hist.boundingBox())! }).catch(() => {});
+  expect(errors).toEqual([]);
+});
+
+// 2026-12-16, the user asked "what is this": a Chinese reply the readback check held was labelled "not in your
+// language". The fold names why each reply was sent back (history row `sentBackFor`).
+test('on: a reply the readback check held says so, never "not in your language"', async ({ page }) => {
+  await pinExperiment(page, true);
+  const held = 'HP_HELD_RB \u6211\u65b0\u5f00\u4e86\u4e00\u4e2a\u5b50\u4efb\u52a1\u3002';
+  const rows = [
+    ...ROWS.slice(0, 2),
+    { role: 'user', text: 'HP_ASK8 why?', timestamp: at(2) },
+    { role: 'assistant', timestamp: at(3), msgId: 'hp-rb', text: 'HP_REWRITE_RB the rewrite.', sentBack: held, sentBackFor: 'readback', hidden: `${held}\n${END_B}` },
+  ];
+  const { hist, errors } = await openChat(page, rows, { ...WRITTEN, 'hp-rb': ['HP_REWRITE_RB the rewrite.', END_B].join('\n') });
+  const fold = hist.locator('[data-message-id="hp-rb"]').getByTestId('hidden-sent-back-fold');
+  await expect(fold).toHaveAttribute('data-open', 'false', { timeout: 30_000 });
+  await expect(fold.locator('.tool-run-label')).toHaveText('Walnut: reply sent back');
+  await expect(fold.locator('.process-fold-after')).toHaveText('\u00b7 unchecked claim');
+  await fold.getByRole('button', { name: /Walnut: reply sent back/ }).click();
+  await expect(fold.getByTestId('hidden-about')).toHaveText("Claude Code wrote this reply. Walnut's readback check held it: it told a cause, a number or a finished step that nothing in the turn had read at its source, or one more update before that looking was done. What Claude Code wrote next stands in its place.");
+  await expect(fold).not.toContainText('not in your language');
+  await expect(fold.getByTestId('hidden-mark')).toHaveText([held]);
+  await page.screenshot({ path: `${SHOTS}/hidden-sent-back-readback.png`, clip: (await hist.boundingBox())! }).catch(() => {});
   expect(errors).toEqual([]);
 });
 

@@ -68,7 +68,7 @@ describe('every hidden line names its writer', () => {
       expect(line.about, line.label).toMatch(aside.who === 'walnut' ? /Walnut/ : /Claude Code/)
       expect(line.about!.length, line.label).toBeGreaterThan(30)
     }
-    expect(sentBackAbout(E)).toMatch(/Claude Code wrote this reply\. Walnut sent it back/)
+    expect(sentBackAbout(E, 'language')).toMatch(/Claude Code wrote this reply\. Walnut sent it back/)
   })
 
   it('no source of a session chat writes "Engine:" as a line\'s writer', () => {

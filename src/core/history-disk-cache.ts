@@ -101,6 +101,10 @@ import { pruneCacheDir } from './cache-dir-prune.js';
  * fields, cut short), so the chat opens the count to them. A version-20 parse names and counts
  * them only, so the count stayed a line that does not open.
  *
+ * 22 (2026-12-16): `sentBackFor` beside `sentBack`, why the reply was sent back (its language, its
+ * threads, its thread list, a claim nothing read backs), so a chat that draws it names the kind. A
+ * version-21 parse lacks it, and every held reply read as sent back for its language.
+ *
  * The number itself lives in history-parse.ts, beside the parser it versions: the session
  * daemon's ready views (src/providers/history-ready-core.ts) carry it too.
  */

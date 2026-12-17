@@ -18,6 +18,8 @@ export interface RawOutputPart {
   /** A tool's result, as returned (cut at RESULT_MAX characters). */
   result?: string;
   resultCut?: boolean;
+  /** `sent-back`: why it was sent back (history row `sentBackFor`). */
+  sentBackFor?: SessionHistoryMessage['sentBackFor'];
 }
 
 export interface RawTurn {
@@ -60,7 +62,7 @@ export function rawTurnsOf(messages: readonly SessionHistoryMessage[]): RawTurn[
       turns.push(cur);
     }
     const turn: RawTurn = cur;
-    if (m.sentBack) turn.output.push({ kind: 'sent-back', text: m.sentBack });
+    if (m.sentBack) turn.output.push({ kind: 'sent-back', text: m.sentBack, ...(m.sentBackFor ? { sentBackFor: m.sentBackFor } : {}) });
     if (m.thinking) turn.output.push({ kind: 'thinking', text: m.thinking });
     // `rawText`: the reply as the session wrote it, every line Walnut hides from the chat included.
     const written = m.rawText ?? m.text;

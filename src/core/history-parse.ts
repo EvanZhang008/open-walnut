@@ -15,7 +15,7 @@
  * Moved verbatim from session-history.ts (2026-11-11); the history docs there still describe it.
  */
 
-import { hiddenFromChat, sentBackReply } from '../lib/hidden-from-chat.js';
+import { hiddenFromChat, sentBackKind, type SentBackKind } from '../lib/hidden-from-chat.js';
 import { AI_ONLY_PLACEHOLDER, hasAiOnly, redactAiOnly } from '../lib/ai-only-envelope.js';
 import { hookContextText } from '../lib/walnut-added.js';
 import { NATIVE_PEER_TAGS, nonHumanOrigin, opensTurnLine } from '../lib/history-session-envelope.js';
@@ -44,7 +44,7 @@ import { SIDE_THREAD_DIGEST_TAG, stripSideThreadDigestRequest } from './sessions
  * view, a daemon's ready view) written under another number is dropped, never served. The bump
  * log lives beside HISTORY_CACHE_SCHEMA's re-export in history-disk-cache.ts.
  */
-export const HISTORY_CACHE_SCHEMA = 21;
+export const HISTORY_CACHE_SCHEMA = 22;
 
 /** One block of a transcript line's content array. */
 type ContentBlock = Extract<NonNullable<NonNullable<RawJsonlLine['message']>['content']>, unknown[]>[number];
@@ -221,6 +221,8 @@ export interface SessionHistoryMessage {
    *  check sent back (core/sessions/reply-language-stop.ts); this row is its rewrite. They are also
    *  first in `hidden`; no chat shows them as a reply. */
   sentBack?: string;
+  /** Why `sentBack` was sent back (lib/hidden-from-chat.ts SENT_BACK_WORDS): a chat that draws it says so. */
+  sentBackFor?: SentBackKind;
   model?: string;
   /** Reasoning effort recorded by the CLI on this assistant message, not a default. */
   effort?: string;
@@ -1037,6 +1039,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
   // Replies a hidden note sent back (lib/hidden-from-chat.ts sentBackReply: its language, its threads), by msgId:
   // their words go to the `hidden` of the reply after them, never shown as a reply of their own.
   const sentBackIds = new Set<string>();
+  const sentBackKinds = new Map<string, SentBackKind>();
   let lastReplyId: string | undefined;
 
   // First pass: identify Pattern A enqueue entries — a mid-turn FIFO send that the CLI
@@ -1684,7 +1687,8 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     // chat, on any screen (lib/hidden-from-chat.ts).
     if (raw.message.role === 'user' && isInjectedLine(raw) && hiddenFromChat(raw.message.content)) {
       // The reply before a reply-language or threads-reminder note was sent back: the user reads what follows it.
-      if (lastReplyId && sentBackReply(raw.message.content)) sentBackIds.add(lastReplyId);
+      const kind = lastReplyId ? sentBackKind(raw.message.content) : null;
+      if (lastReplyId && kind) { sentBackIds.add(lastReplyId); sentBackKinds.set(lastReplyId, kind); }
       // ...but for the raw read, which gives it to a chat that draws hidden parts.
       noteAside('walnut', 'note', asideTextOf(raw.message.content));
       continue;
@@ -1883,6 +1887,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
   }
   // Words of a reply sent back for its language, waiting for the rewrite after it.
   let sentBackText: string | undefined;
+  let sentBackFor: SentBackKind | undefined;
   let dropWarmupReply = false;
   // A background agent's notification the CLI began a turn on: hidden, so the next main-lane
   // row says the turn opens there (`opensTurn`, lib/turn-end-marker.ts turnStartsOf).
@@ -2079,6 +2084,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     // words ride the next reply's `hidden`, the developer's fold; a row with steps keeps the steps.
     if (msg.role === 'assistant' && text && sentBackIds.has(mapMsgId) && !msg.parentToolUseId) {
       sentBackText = joinLines(sentBackText, text);
+      sentBackFor = sentBackKinds.get(mapMsgId) ?? sentBackFor;
       if (tools.length === 0 && !thinking) continue;
       text = '';
       // Its words ride the next reply's `sentBack`, which the raw view draws before that reply.
@@ -2108,13 +2114,14 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     if (opensTurn) hiddenTurnStart = false;
     // The rewrite after a reply sent back carries that reply's words first in its fold.
     const heldBack = reply && reply.text && sentBackText && !msg.parentToolUseId ? sentBackText : undefined;
-    if (heldBack) sentBackText = undefined;
+    const heldFor = heldBack ? sentBackFor : undefined;
+    if (heldBack) { sentBackText = undefined; sentBackFor = undefined; }
     const hiddenOf = heldBack ? (reply?.hidden ? joinLines(heldBack, reply.hidden) : heldBack) : reply?.hidden;
     result.push({
       role: msg.role as 'user' | 'assistant' | 'system',
       text: reply ? reply.text : text,
       ...(hiddenOf ? { hidden: hiddenOf } : {}),
-      ...(heldBack ? { sentBack: heldBack } : {}),
+      ...(heldBack ? { sentBack: heldBack, ...(heldFor ? { sentBackFor: heldFor } : {}) } : {}),
       timestamp: msg.timestamp,
       msgId: mapMsgId,
       ...(tools.length > 0 ? { tools } : {}),

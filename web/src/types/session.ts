@@ -10,6 +10,7 @@ export type SessionProvider = 'cli' | 'sdk' | 'embedded';
  *  server's the moment a third engine landed. SESSION_ENGINE_IDS is the runtime
  *  membership list (validators, catalog defaults). Imported rather than
  *  `export ... from` because SessionRecord below refers to it. */
+import type { SentBackKind } from '../../../src/lib/hidden-from-chat';
 import type { SessionEngine, SessionSpeedTotal, SessionTurnSpeed, SessionUsageLimit, SessionUsageLimitContinued } from '@open-walnut/core';
 export type { SessionEngine, SessionTurnSpeed };
 export { SESSION_ENGINE_IDS, DEFAULT_PICKER_ENGINES } from '@open-walnut/core';
@@ -353,6 +354,8 @@ export interface SessionHistoryMessage {
   /** For role='assistant': the words of the reply before this one, which the turn-end reply-language
    *  check sent back; this row is its rewrite. Only the raw view draws them (src/core/history-parse.ts). */
   sentBack?: string;
+  /** Why `sentBack` was sent back (src/lib/hidden-from-chat.ts SENT_BACK_WORDS). */
+  sentBackFor?: SentBackKind;
   /** The transcript's lines no chat draws that stand before this row (after it: `after`): a note
    *  Walnut wrote for the model alone, the engine's own bookkeeping. Only the raw read carries
    *  them (src/lib/raw-reply.ts HistoryAside), for a chat that draws hidden parts. */

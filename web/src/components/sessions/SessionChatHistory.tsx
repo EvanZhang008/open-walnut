@@ -5590,7 +5590,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         )}
         {!part.toolsAfter && gapDivider(globalIndex)}
         {/* Hidden parts shown: what stands before this row, a reply sent back for its language first. */}
-        {hiddenBeside && <HiddenAsides ids={asideIdsOf(part)} sentBack={m.role === 'assistant' && !isLaterReplyPart(m.msgId) ? m.sentBack : undefined} />}
+        {hiddenBeside && <HiddenAsides ids={asideIdsOf(part)} sentBack={m.role === 'assistant' && !isLaterReplyPart(m.msgId) ? m.sentBack : undefined} sentBackFor={m.sentBackFor} />}
         {turnLabelFor(rowId, m.role)}
         {isMarkerOnly(m) ? (
           // The line alone has nothing to show; it reads "Acknowledged" only where

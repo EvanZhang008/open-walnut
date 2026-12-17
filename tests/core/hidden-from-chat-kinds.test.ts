@@ -1,0 +1,96 @@
+/**
+ * Why a reply was sent back is carried to the chat that draws it (experiment chat_hidden_parts): every
+ * kind of hidden note that takes a reply out of the chat (lib/hidden-from-chat.ts SENT_BACK_WORDS) is
+ * named on the history row (`sentBackFor`) and has its own words on the fold.
+ *
+ * 2026-12-16, the user asked "what is this" about a reply the readback check held: its draft was in
+ * Chinese, and the fold said "not in your language", the only kind the chat knew. Class guard: a new
+ * SENT_BACK_FOR_ words constant anywhere in src fails until it is a kind of SENT_BACK_WORDS, and a new
+ * kind fails the web build until its fold has words (a Record over the kinds).
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+import * as hidden from '../../src/lib/hidden-from-chat.js'
+import { SENT_BACK_WORDS, sentBackKind, sentBackReply, type SentBackKind } from '../../src/lib/hidden-from-chat.js'
+import { replyLanguageStopReason } from '../../src/core/sessions/reply-language-stop.js'
+import { REMINDER_QUIET_REASON } from '../../src/core/sessions/reminder-quiet.js'
+import { THREAD_LIST_BARE_REASON, THREAD_LIST_REASON } from '../../src/core/sessions/thread-list-stop.js'
+import { HELD_NOTE, QUIET_NOTE } from '../../src/providers/readback-guard-hook.js'
+import { parseSessionMessages } from '../../src/core/session-history.js'
+import { sentBackAbout, sentBackAfter } from '../../web/src/components/sessions/hidden-line-words.js'
+
+const ROOT = path.resolve(__dirname, '../..')
+const stop = (reason: string) => `Stop hook feedback:\n${reason}`
+
+/** Every note each kind's check writes, as Claude Code files it. */
+const NOTES: Record<SentBackKind, string[]> = {
+  language: [replyLanguageStopReason('Talk to the user in Chinese.'), replyLanguageStopReason('Talk to the user in Chinese.', true)],
+  threads: [`${REMINDER_QUIET_REASON}write the ack line.`],
+  thread_list: [`${THREAD_LIST_REASON}write it again.`, `${THREAD_LIST_BARE_REASON}write it again.`],
+  readback: [`${HELD_NOTE}Walnut readback: Your reply gives a cause ("because of a lease timeout"), and nothing was read.`, `${QUIET_NOTE}Walnut readback: one more update before the looking is done.`],
+}
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name)
+    if (e.isDirectory()) { if (e.name !== 'node_modules') walk(p, out) }
+    else if (/\.(ts|tsx)$/.test(e.name)) out.push(p)
+  }
+  return out
+}
+
+describe('every kind of sent-back note is named (guard)', () => {
+  it('each SENT_BACK_FOR_ words constant in src is a kind of SENT_BACK_WORDS', () => {
+    const named = new Set<string>()
+    for (const f of walk(path.join(ROOT, 'src'))) {
+      for (const m of fs.readFileSync(f, 'utf8').matchAll(/\bSENT_BACK_FOR_[A-Z_]+\b/g)) named.add(m[0])
+    }
+    const exported = hidden as unknown as Record<string, unknown>
+    for (const name of named) {
+      expect(typeof exported[name], `${name}: define it in src/lib/hidden-from-chat.ts`).toBe('string')
+      expect(Object.values(SENT_BACK_WORDS), `${name}: add it to SENT_BACK_WORDS, with its fold's words in hidden-line-words.ts`).toContain(exported[name])
+    }
+    expect(named.size).toBe(Object.keys(SENT_BACK_WORDS).length)
+  })
+
+  it.each(Object.keys(NOTES) as SentBackKind[])('the %s check\'s notes read as that kind, and send the reply back', (kind) => {
+    for (const note of NOTES[kind]) {
+      expect(sentBackKind(stop(note))).toBe(kind)
+      expect(sentBackKind([{ type: 'text', text: stop(note) }])).toBe(kind)
+      expect(sentBackReply(stop(note))).toBe(true)
+    }
+  })
+
+  it('a note without the mark, or another hook\'s reason, is no kind', () => {
+    expect(sentBackKind(stop(`The reply you just wrote ${SENT_BACK_WORDS.readback}.`))).toBeNull()
+    expect(sentBackKind(stop('Walnut: you hold a request.'))).toBeNull()
+  })
+
+  it.each(Object.keys(NOTES) as SentBackKind[])('the %s fold has its own words; only the language one speaks of language', (kind) => {
+    const after = sentBackAfter(kind)
+    const about = sentBackAbout('Claude Code', kind)
+    expect(after).toBeTruthy()
+    expect(about).toContain('Claude Code')
+    expect(/language/i.test(after) || /not in your language/i.test(about)).toBe(kind === 'language')
+  })
+})
+
+describe('the history row says why its reply was sent back', () => {
+  // The 2026-12-16 reply: Chinese with a task chip and a path, held by the readback check for a cause.
+  const held = '我新开了一个子任务 <task-ref id="t-1" label="lease timeout"/>。开它的原因：今天一共出现 7 次。'
+  const transcript = (note: string) => [
+    JSON.stringify({ type: 'user', uuid: 'u1', parentUuid: null, timestamp: '2026-12-16T19:00:00.000Z', message: { role: 'user', content: 'what happened?' } }),
+    JSON.stringify({ type: 'assistant', uuid: 'a1', parentUuid: 'u1', timestamp: '2026-12-16T19:00:01.000Z', message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: held }] } }),
+    JSON.stringify({ type: 'user', isMeta: true, uuid: 'f1', parentUuid: 'a1', timestamp: '2026-12-16T19:00:02.000Z', message: { role: 'user', content: stop(note) } }),
+    JSON.stringify({ type: 'assistant', uuid: 'a2', parentUuid: 'f1', timestamp: '2026-12-16T19:00:03.000Z', message: { id: 'm2', role: 'assistant', content: [{ type: 'text', text: '重写后的回复。' }] } }),
+  ].join('\n')
+
+  it.each(Object.keys(NOTES) as SentBackKind[])('a reply the %s check sent back', (kind) => {
+    const rows = parseSessionMessages(transcript(NOTES[kind][0]!))
+    const rewrite = rows.filter((r) => r.role === 'assistant').at(-1)!
+    expect(rows.some((r) => r.text === held)).toBe(false)
+    expect(rewrite.sentBack).toBe(held)
+    expect(rewrite.sentBackFor).toBe(kind)
+  })
+})

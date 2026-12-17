@@ -98,7 +98,32 @@ export function sentBackForThreadList(content: unknown): boolean {
  * every chat reader asks (history-parse.ts, transcript-from-jsonl.ts, history-window-sent-back.ts).
  */
 export function sentBackReply(content: unknown): boolean {
-  return sentBackForLanguage(content) || sentBackForThreads(content) || sentBackForThreadList(content) || sentBackForReadback(content)
+  return sentBackKind(content) !== null
+}
+
+/**
+ * Why a hidden note took the reply before it out of every chat, by the words each kind's note carries. A
+ * chat that draws hidden parts names the kind on the sent-back reply's fold (2026-12-16, the user asked
+ * "what is this" about a reply the readback check held, labelled "not in your language"). A new kind of
+ * note joins here, or no chat drops the reply it holds; tests/core/hidden-from-chat-kinds.test.ts fails
+ * on a SENT_BACK_FOR_ export missing from this table, and the chat's words for each kind are a Record
+ * over this type (web/src/components/sessions/hidden-line-words.ts).
+ */
+export const SENT_BACK_WORDS = {
+  language: SENT_BACK_FOR_LANGUAGE,
+  threads: SENT_BACK_FOR_THREADS,
+  thread_list: SENT_BACK_FOR_THREAD_LIST,
+  readback: SENT_BACK_FOR_READBACK,
+} as const
+
+export type SentBackKind = keyof typeof SENT_BACK_WORDS
+
+/** The kind of hidden note a CLI-injected line is that sent the reply before it back, or null. */
+export function sentBackKind(content: unknown): SentBackKind | null {
+  for (const kind of Object.keys(SENT_BACK_WORDS) as SentBackKind[]) {
+    if (sentBackWith(content, SENT_BACK_WORDS[kind])) return kind
+  }
+  return null
 }
 
 /** Whether a CLI-injected line is a hidden note that carries `words`. */

@@ -15,18 +15,21 @@ import { Fragment, useMemo } from 'react';
 import { HiddenMarks } from './hidden-card-lines';
 import { asideLines, sentBackPlace } from './hidden-asides-model';
 import { replyWithoutCardLines } from '../../../../src/lib/card-lines-out';
-import { WALNUT_NAME, sentBackAbout } from './hidden-line-words';
+import { WALNUT_NAME, sentBackAbout, sentBackAfter } from './hidden-line-words';
+import type { SentBackKind } from '../../../../src/lib/hidden-from-chat';
 import { disclosureIds } from './row-disclosure';
 import { HiddenPartFold } from './SessionMessage';
 import { useHiddenAsides } from './written-replies';
 
-export function HiddenAsides({ ids, after = false, sentBack }: {
+export function HiddenAsides({ ids, after = false, sentBack, sentBackFor }: {
   /** The rows whose lines are drawn here, by message id: one row, or the members of a run. */
   ids: readonly (string | undefined)[];
   /** The lines that follow the chat's last row, drawn under it. */
   after?: boolean;
   /** The reply before this row that was sent back for its language. */
   sentBack?: string;
+  /** Why it was sent back (history row `sentBackFor`). */
+  sentBackFor?: SentBackKind;
 }) {
   const held = useHiddenAsides();
   const asides = held?.asides;
@@ -43,7 +46,7 @@ export function HiddenAsides({ ids, after = false, sentBack }: {
   if (!held || (!lines.length && !sentBackItems)) return null;
   const sentBackAt = sentBackItems ? sentBackPlace(lines) : -1;
   const sentBackFold = sentBackItems && (
-    <HiddenPartFold label={`${WALNUT_NAME}: reply sent back`} after="not in your language" about={sentBackAbout(engineName)} items={sentBackItems} disclosureId={disclosureIds.sentBack(ids.find(Boolean))} testId="hidden-sent-back-fold" />
+    <HiddenPartFold label={`${WALNUT_NAME}: reply sent back`} after={sentBackAfter(sentBackFor)} about={sentBackAbout(engineName, sentBackFor)} items={sentBackItems} disclosureId={disclosureIds.sentBack(ids.find(Boolean))} testId="hidden-sent-back-fold" />
   );
   return (
     <div className="chat-hidden-asides" data-testid="hidden-asides" data-find-skip="" {...(after ? { 'data-after': '' } : {})}>
