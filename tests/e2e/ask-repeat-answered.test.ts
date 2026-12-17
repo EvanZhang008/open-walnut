@@ -27,7 +27,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
-import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
@@ -170,7 +170,8 @@ describe('another team asks the decision he answered', () => {
     // The words alone find nothing: the switch for the model off, the report goes through and the model is not asked.
     sameAs('Greenhouse pump restart')
     const plain = await taskWithSession('Vine watering', 'Vines', await teamOf('Vines'))
-    expect((await report(plain, OTHER_WORDS)).status).toBe(200)
+    // (Each writer's own wording: a question one of them already has on his Needs you is refused for the next by the words.)
+    expect((await report(plain, OTHER_WORDS.replace('this afternoon', 'tomorrow at dawn'))).status).toBe(200)
     expect(judged).toEqual([])
     await setSwitches({ asks_same_by_meaning: true })
     await vi.waitFor(async () => expect(await meaningCheckOn()).toBe(true), { timeout: 5000 })
@@ -179,11 +180,14 @@ describe('another team asks the decision he answered', () => {
       clearMeaningCache()
       sameAs(null)
       const none = await taskWithSession('Hop pruning', 'Hops', await teamOf('Hops'))
-      expect((await report(none, OTHER_WORDS)).status).toBe(200)
+      const noneWords = OTHER_WORDS.replace('this afternoon', 'on Sunday evening')
+      expect((await report(none, noneWords)).status).toBe(200)
       const read = judged.find((i) => i.includes('requests he answered'))
       expect(read, judged.join('\n---\n')).toBeDefined()
       expect(read).toContain(`a card on its Threads "Greenhouse pump restart": ${ASK} He answered: ${CHOSE}`)
-      expect(read).toContain(OTHER_WORDS)
+      expect(read).toContain(noneWords)
+      // What waits on him in other teams is judged apart, under the rule for open requests.
+      expect(judged.some((i) => i.includes('open requests') && i.includes('Vine watering'))).toBe(true)
       // SAME: refused once, said as a likeness, naming his card and his choice; again, it goes through.
       clearMeaningCache()
       judged.length = 0
@@ -264,7 +268,9 @@ describe('another team asks the decision he answered', () => {
       expect(read).toContain('Greenhouse pump restart')
       expect(read).not.toContain('Private seal')
       expect(read).not.toContain('Cover it')
-      expect(read).not.toContain('Cover the private fig tree')
+      // (The question's own words are on the Figs task's card too, which is not private: the private card is known by its title, its task and his words.)
+      expect(read).not.toContain('Private pump')
+      expect(read).not.toContain('He answered: Cover')
     } finally {
       setMeaningJudgeOverride(null)
       await setSwitches({ asks_same_by_meaning: false })
@@ -302,17 +308,48 @@ describe('another team asks the decision he answered', () => {
     await writeThreadsFor(own.id, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === card.id ? { ...t, state: 'needs', ask: reworded, needsAt: new Date().toISOString(), askId: 'ak-pump0006', options: card.options } as OrgThread : t)) }, out: null }))
     const stored = (await readThreads(own.id)).threads.find((t) => t.id === card.id)!
     expect(stored).toMatchObject({ state: 'needs', ask: reworded })
-    for (const text of [reworded, first]) {
-      const r = await report(await taskWithSession(`Lily pads ${text.length}`, `Lilies${text.length}`, await teamOf(`Lilies${text.length}`)), text)
-      expect(r.status, r.text).toBe(200)
-      expect(r.text).not.toContain('he chose')
-    }
+    // The words he answered are no longer on the card: nothing. The new words wait on him there: said as asked, never as answered.
+    const old = await report(await taskWithSession('Lily pads', 'Lilies', await teamOf('Lilies')), first)
+    expect(old.status, old.text).toBe(200)
+    expect(old.text).not.toContain('he chose')
+    const now = await report(await taskWithSession('Water lilies', 'Lotus', await teamOf('Lotus')), reworded)
+    expect(now.status, now.text).toBe(409)
+    expect(now.text).toContain('The user is already asked this on the card \\"Pond liner\\"')
+    expect(now.text).not.toContain('he chose')
   })
 
   it('the lookup misses its deadline: nothing is found and the ask goes as today', async () => {
     const w = await taskWithSession('Late watering', 'Sorrel', await teamOf('Sorrel'))
     expect((await repeatOf(w.id, { text: ASK }))?.level).toBe('words')
     expect(await repeatOf(w.id, { text: ASK }, { deadlineMs: 0 })).toBeNull()
+  })
+
+  it('a card of another team asks it right now: refused once naming that card, and the same write again goes through', async () => {
+    const holder = await taskWithSession('Compost heap', 'Compost', await teamOf('Compost'))
+    const ask = 'Turn the compost heap this weekend, or leave it until the rain stops?'
+    await writeThreadsFor(holder.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, { ...needsCard(holder.id, 'th-feed0007', 'ak-pump0007', ask), title: 'Compost heap turning' }] }, out: null }))
+    const w = await taskWithSession('Leaf mould', 'Mulch', await teamOf('Mulch'))
+    const first = await report(w, ask)
+    expect(first.status, first.text).toBe(409)
+    expect(first.text).toContain('same_ask')
+    expect(first.text).toContain('The user is already asked this on the card \\"Compost heap turning\\" (th-feed0007) of Compost heap')
+    expect(first.text).toContain('tell that task you wait on it (task_send)')
+    expect(first.text).not.toContain('he chose')
+    expect((await report(w, ask)).status).toBe(200)
+    // The holder itself, and a task of its own team, are not told by this check (the team's own rules read those).
+    expect((await toNeeds(holder, 'th-feed0007', ask)).text).not.toContain('is already asked')
+  })
+
+  it('a task of another team asks it on his Needs you right now: refused once naming that task', async () => {
+    const holder = await taskWithSession('Water butts', 'Butts', await teamOf('Butts'))
+    const ask = 'Buy two more water butts before summer, or make do with the three we have?'
+    expect((await report(holder, ask)).status).toBe(200)
+    await vi.waitFor(async () => expect((await getTask(holder.id)).user_status).toMatchObject({ state: 'needs', source: 'session' }), { timeout: 10_000 })
+    const w = await taskWithSession('Drip lines', 'Drips', await teamOf('Drips'))
+    const first = await report(w, ask)
+    expect(first.status, first.text).toBe(409)
+    expect(first.text).toContain('The user is already asked this on the Needs you of Water butts')
+    expect((await report(w, ask)).status).toBe(200)
   })
 
   it('an answer older than 7 days: nothing', async () => {

@@ -7,6 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { answersFor, answersOn, meaningCandidates, privacyAllows, repeatIn, repeatLevel, repeatLine, type HisAnswer } from '../../src/core/ask-repeat.js'
+import { openOn, openStatusAsks } from '../../src/core/ask-open.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
 
@@ -117,6 +118,56 @@ describe('how sure the new ask repeats it', () => {
     expect(repeatIn({ text: ASK, decisionId: 'ak-33cc44' }, [newer, byId], NOW)?.answer.threadId).toBe('th-000003')
     expect(repeatIn({ text: ASK }, [answer({ at: ago(7 * 24 + 1) })], NOW)).toBeNull()
     expect(repeatIn({ text: ASK }, [answer({ at: ago(7 * 24 - 1) })], NOW)?.level).toBe('words')
+  })
+})
+
+describe('a decision waiting on him now in another team', () => {
+  const waiting = (over: Partial<OrgThread> = {}): OrgThread => answeredCard({ state: 'needs', needsAt: ago(3), messages: [], ...over })
+
+  it('a card in needs: its question, nothing chosen, since it began to ask', () => {
+    expect(openOn('node-a', [waiting()], NOW)).toEqual([{ node: 'node-a', threadId: 'th-a1b2c3', title: 'Tomato beds watering', ask: ASK, decision: 'open', certain: false, chose: '', open: true, at: ago(3), tasks: ['node-a'] }])
+    // The question is the card's summary when it has no ask of its own, else its title.
+    expect(openOn('node-a', [waiting({ ask: undefined, reply: 'Decision: water the beds tonight?' })], NOW)[0]?.ask).toBe('water the beds tonight?')
+  })
+
+  it.each([
+    ['answered or working', { state: 'working' }],
+    ['closed', { closed: { at: ago(1), by: 'human' } }],
+    ['snoozed', { snoozed: { until: new Date(NOW + 3600_000).toISOString(), at: ago(1) } }],
+    ['a letter\'s card', { letter: { id: 'lt-1' } }],
+    ['a Board choice\'s card', { choice: { id: 'ch-1' } }],
+    ['a pointer to another task\'s ask', { askOwner: { task: 'node-c', at: ago(1) } }],
+    ['moved away', { movedTo: { task: 'node-c', title: 'x', at: ago(1), by: 'human' } }],
+  ])('a card %s is not waiting on him here', (_name, over) => {
+    expect(openOn('node-a', [waiting(over as Partial<OrgThread>)], NOW)).toEqual([])
+  })
+
+  it('a task\'s own question on his Needs you, while its status shows it as its own', () => {
+    const t = (over: Record<string, unknown> = {}) => ({ id: 'task-w', title: 'Watering', phase: 'IN_PROGRESS', user_status: { state: 'needs', source: 'session' }, status_report: { state: 'needs', ask: ASK, at: ago(2) }, ...over }) as unknown as Task
+    expect(openStatusAsks([t()])).toEqual([{ node: 'task-w', threadId: '', title: 'Watering', ask: ASK, decision: 'open', certain: false, chose: '', open: true, at: ago(2), tasks: ['task-w'] }])
+    for (const over of [{ phase: 'COMPLETE' }, { user_status: { state: 'working' } }, { user_status: { state: 'needs', source: 'thread' } }, { status_report: { state: 'working', at: ago(2) } }]) expect(openStatusAsks([t(over)])).toEqual([])
+  })
+
+  it('the same words or alike words, whatever the new choices; never by an id; any age', () => {
+    const open = answer({ open: true, chose: '', decision: 'open', certain: false, at: ago(30 * 24) })
+    expect(repeatLevel({ text: ASK, options: ['Water tonight', 'Water at dawn'] }, open)).toBe('words')
+    expect(repeatLevel({ text: 'Should we water the tomato beds tonight, or wait for the forecast rain to do it for us?' }, open)).toBe('alike')
+    expect(repeatLevel({ text: 'Order more seed potatoes for the north plot?', decisionId: 'open' }, open)).toBeNull()
+    expect(repeatIn({ text: ASK }, [open], NOW)?.answer.open).toBe(true)
+    // One he answered comes before one still waiting, at the same level.
+    expect(repeatIn({ text: ASK }, [open, answer({ threadId: 'th-000009', at: ago(40) })], NOW)?.answer.threadId).toBe('th-000009')
+    expect(meaningCandidates([{ text: ASK }], [open], 8, NOW)).toHaveLength(1)
+  })
+
+  it('the line: where it is asked, since when, what it asks, and to leave it to that place', () => {
+    const line = repeatLine({ level: 'words', answer: answer({ open: true, chose: '', decision: 'open', certain: false, node: '5f0c2a8e-1111-4222-8333-444455556666' }) }, 'Vegetable garden lead')
+    expect(line).toContain('The user is already asked this on the card "Tomato beds watering" (th-a1b2c3) of Vegetable garden lead (5f0c2a8e-1111-4222-8333-444455556666), since')
+    expect(line).toContain(`: "${ASK}". If yours is that decision, do not ask it again: his answer there is yours too, so tell that task you wait on it (task_send) and read its answer there.`)
+    expect(line).not.toContain('he chose')
+    expect(Buffer.byteLength(line)).toBeLessThanOrEqual(640)
+    const status = repeatLine({ level: 'meaning', answer: answer({ open: true, chose: '', decision: 'open', certain: false, threadId: '', node: 'task-w' }) }, 'Watering')
+    expect(status).toContain('The user is already asked what looks like this decision on the Needs you of Watering (task-w), since')
+    expect(status).toContain('Read it first (task_get).')
   })
 })
 

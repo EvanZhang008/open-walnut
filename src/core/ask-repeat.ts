@@ -39,6 +39,11 @@
  * good for that writer and that answer: a wrong match costs the writer one more call, a miss asks him
  * a thing he answered. The decision id reaches this check only from a report (the other doors pass
  * none), so a card, a letter and a Board choice are read by their words and their meaning.
+ * The same holds for a decision waiting on him now in another team (ask-open.ts: a card in needs, a
+ * task's own question on his Needs you; `open` on the record, nothing chosen yet, any age): the later
+ * asker is told where it is asked already and leaves it to that place, by the same words, alike
+ * words or the model's word (its own list, under the rule for open requests), never by an id. The
+ * asks of the writer's own tree and team are left out: same-ask-tree.ts refuses and folds those.
  * Never an answer on the writer's own Threads: its own record and the task's own rules cover those
  * (a task that asks the same question each day is not held back each day).
  * The turn-end door (sessions/status-question.ts, a task's status answer and an org node's question in
@@ -85,6 +90,8 @@ import { sameTaskArea } from './router/same-area.js';
 import { keptFromProviders } from './private-tasks/visibility.js';
 import { isInboxProject } from './inbox-project.js';
 import { experimentCache } from './experimental-cache.js';
+import { openOn, openStatusAsks } from './ask-open.js';
+import { treeAround } from './task-tree-index.js';
 
 const flag = experimentCache('asks_once_across_org');
 /** The experiment, read from the config now. */
@@ -109,6 +116,8 @@ export interface HisAnswer {
   at: string;
   /** The tasks the card is about (the node, and the tasks it lists): the privacy rule reads each. */
   tasks: readonly string[];
+  /** Not answered: the decision waits on him there now (ask-open.ts); `chose` is empty, `at` is since when, and `threadId` is empty for a task's own question. */
+  open?: true;
 }
 
 export type RepeatLevel = 'id' | 'words' | 'alike' | 'meaning';
@@ -177,9 +186,15 @@ export function answersOn(node: string, threads: readonly OrgThread[]): HisAnswe
 export function repeatLevel(ask: AskWords, a: HisAnswer): Exclude<RepeatLevel, 'meaning'> | null {
   if (ask.decisionId && a.certain && (ask.decisionId === a.decision || (/^ask-/i.test(a.decision) && ask.decisionId.toLowerCase() === a.decision.toLowerCase()))) return 'id';
   // New choices that leave his out are another decision by the words, however alike the question: the model's to judge.
-  if (ask.options?.length && !ask.options.some((o) => norm(o) === norm(a.chose))) return null;
+  if (!a.open && ask.options?.length && !ask.options.some((o) => norm(o) === norm(a.chose))) return null;
   if (norm(ask.text) && norm(ask.text) === norm(a.ask)) return 'words';
   return !ask.exact && sameAskText(ask.text, a.ask) ? 'alike' : null;
+}
+
+/** An answer of the last 7 days, or a decision still waiting on him (any age); never one dated ahead. */
+function inWindow(a: HisAnswer, nowMs: number): boolean {
+  const at = Date.parse(a.at);
+  return Number.isFinite(at) && at <= nowMs + 60_000 && (!!a.open || nowMs - at <= ASK_ANSWER_HOLD_MS);
 }
 
 /** The answer `ask` repeats, the surest first, then the newest; none older than ASK_ANSWER_HOLD_MS. Pure. */
@@ -187,10 +202,11 @@ export function repeatIn(ask: AskWords, answers: readonly HisAnswer[], nowMs = D
   let best: Repeat | null = null;
   for (const a of answers) {
     const at = Date.parse(a.at);
-    if (!Number.isFinite(at) || nowMs - at > ASK_ANSWER_HOLD_MS || at > nowMs + 60_000) continue;
+    if (!inWindow(a, nowMs)) continue;
     const level = repeatLevel(ask, a);
     if (!level) continue;
-    if (!best || RANK[level] < RANK[best.level] || (level === best.level && a.at > best.answer.at)) best = { level, answer: a };
+    // The surest, then one he answered before one still waiting on him, then the newest.
+    if (!best || RANK[level] < RANK[best.level] || (level === best.level && (!!best.answer.open && !a.open || (!!best.answer.open === !!a.open && a.at > best.answer.at)))) best = { level, answer: a };
   }
   return best;
 }
@@ -235,13 +251,19 @@ export function answersFor(writer: Task, answers: readonly HisAnswer[], byId: Re
 export function repeatLine(r: Repeat, nodeTitle: string): string {
   const a = r.answer;
   const sure = r.level === 'id' || r.level === 'words';
+  if (a.open) {
+    const where = a.threadId ? `on the card "${clip(a.title, 60)}" (${a.threadId}) of ${clip(nodeTitle, 40)} (${a.node})` : `on the Needs you of ${clip(nodeTitle, 40)} (${a.node})`;
+    return `${sure ? 'The user is already asked this' : 'The user is already asked what looks like this decision'} ${where}, since ${a.at.slice(5, 16).replace('T', ' ')} UTC: "${clip(a.ask, LINE_ASK_MAX)}". `
+      + `${sure ? '' : `Read it first (${a.threadId ? 'thread_get' : 'task_get'}). `}If yours is that decision, do not ask it again: his answer there is yours too, so tell that task you wait on it (task_send) and read its answer there. `
+      + 'If yours is another decision, ask it and say how it differs.';
+  }
   return `The user ${sure ? 'already answered this' : 'answered what looks like this decision'} on the card "${clip(a.title, 60)}" of ${clip(nodeTitle, 40)} (${a.node}) at ${a.at.slice(5, 16).replace('T', ' ')} UTC: asked "${clip(a.ask, LINE_ASK_MAX)}", he chose "${clip(a.chose, 80)}". `
     + `${sure ? '' : 'Read that card first (thread_get). '}If yours is that decision, do not ask it again: act on his choice, only for what that card asked. `
     + 'If yours is another step, a later occurrence of it, or one needing his own yes (outward, in his name, spending, credentials, permissions, deleting data, no undo), ask it and say how it differs.';
 }
 
 /** The once-only key of a writer and an answer. */
-const spentKey = (writer: string, a: HisAnswer) => `${writer}:${a.threadId}:${a.decision}`;
+const spentKey = (writer: string, a: HisAnswer) => `${writer}:${a.threadId || a.node}:${a.decision}`;
 /** Writer and answer pairs already refused (in memory: see the file's comment). */
 const spent = new Map<string, number>();
 const SPENT_MAX = 2000;
@@ -310,10 +332,13 @@ async function lookup(writerId: string, opts: { everything?: readonly Task[] }):
   const found: HisAnswer[] = [];
   // A few nodes at a time: a cold read of every node's file never opens them all at once.
   for (let i = 0; i < nodes.length; i += READ_BATCH) {
-    const part = await Promise.all(nodes.slice(i, i + READ_BATCH).map((n) => readThreads(n).then((f) => answersOn(n, f.threads)).catch(() => [] as HisAnswer[])));
+    const part = await Promise.all(nodes.slice(i, i + READ_BATCH).map((n) => readThreads(n).then((f) => [...answersOn(n, f.threads), ...openOn(n, f.threads)]).catch(() => [] as HisAnswer[])));
     found.push(...part.flat());
   }
-  return { writer, answers: answersFor(writer, found, byId, projects), byId };
+  found.push(...openStatusAsks(everything));
+  // What waits on him in the writer's own tree and team is refused and folded by same-ask-tree.ts: not read here.
+  const near = new Set(treeAround(writerId, everything).map((r) => r.task.id));
+  return { writer, answers: answersFor(writer, found.filter((a) => !a.open || (!near.has(a.node) && !a.tasks.includes(writerId))), byId, projects), byId };
 }
 
 /**
@@ -323,7 +348,7 @@ async function lookup(writerId: string, opts: { everything?: readonly Task[] }):
 export function meaningCandidates(asks: readonly AskWords[], answers: readonly HisAnswer[], max: number, nowMs = Date.now()): HisAnswer[] {
   const words = new Set(asks.flatMap((a) => askWords(a.text)));
   return answers
-    .filter((a) => { const at = Date.parse(a.at); return Number.isFinite(at) && nowMs - at <= ASK_ANSWER_HOLD_MS && at <= nowMs + 60_000; })
+    .filter((a) => inWindow(a, nowMs))
     .map((a) => ({ a, shared: new Set(askWords(`${a.title}\n${a.ask}\n${a.chose}`).filter((w) => words.has(w))).size }))
     // No word in common: not listed, so an ask about something he answered nothing on costs no model call.
     .filter((x) => x.shared > 0)
@@ -331,20 +356,28 @@ export function meaningCandidates(asks: readonly AskWords[], answers: readonly H
     .slice(0, max).map((x) => x.a);
 }
 
-/** The answered decision the fast model says `asks` asks again in other words (same-ask-meaning.ts), or null. */
+/**
+ * The decision the fast model says `asks` asks again in other words (same-ask-meaning.ts), or null:
+ * one he answered first (its list and rule), then one waiting on him now (the rule for open requests).
+ */
 async function repeatByMeaning(read: Lookup, asks: readonly AskWords[], nowMs?: number): Promise<Repeat | null> {
   const { meaningCheckOn, sameAskByMeaning, MEANING_LIST_MAX } = await import('./same-ask-meaning.js');
   if (!read.answers.length || !(await meaningCheckOn())) return null;
-  const listed = meaningCandidates(asks, read.answers, MEANING_LIST_MAX, nowMs);
-  if (!listed.length) return null;
   const choices = asks.find((a) => a.options?.length)?.options;
-  const list: TreeAsk[] = listed.map((a) => ({
-    taskId: a.node, title: read.byId.get(a.node)?.title ?? a.node, ask: a.ask, where: 'thread', threadId: a.threadId, threadTitle: a.title, at: a.at, relation: 'elsewhere', answered: a.chose,
-  }));
   // The new ask as he would see it: its wordings, then its choices (new choices can make it another decision).
-  const hit = await sameAskByMeaning(read.writer.id, [...asks.map((a) => a.text), ...(choices?.length ? [`Choices: ${choices.join('; ')}`] : [])].join('\n'), list);
-  const answer = hit && listed.find((a) => a.node === hit.taskId && a.threadId === hit.threadId);
-  return answer ? { level: 'meaning', answer } : null;
+  const words = [...asks.map((a) => a.text), ...(choices?.length ? [`Choices: ${choices.join('; ')}`] : [])].join('\n');
+  for (const open of [false, true]) {
+    const listed = meaningCandidates(asks, read.answers.filter((a) => !!a.open === open), MEANING_LIST_MAX, nowMs);
+    if (!listed.length) continue;
+    const list: TreeAsk[] = listed.map((a) => ({
+      taskId: a.node, title: read.byId.get(a.node)?.title ?? a.node, ask: a.ask, where: a.threadId ? 'thread' : 'status', ...(a.threadId ? { threadId: a.threadId, threadTitle: a.title } : {}), at: a.at, relation: 'elsewhere',
+      ...(open ? {} : { answered: a.chose }),
+    }));
+    const hit = await sameAskByMeaning(read.writer.id, words, list);
+    const answer = hit && listed.find((a) => a.node === hit.taskId && (a.threadId || undefined) === hit.threadId);
+    if (answer) return { level: 'meaning', answer };
+  }
+  return null;
 }
 
 /**
@@ -370,9 +403,10 @@ export async function refuseRepeat(
   const key = spentKey(taskId, found.answer);
   if (spent.has(key)) { log.task.info('ask-repeat: asked again after it was refused, let through', { taskId, threadId: found.answer.threadId, what }); return; }
   spend(key);
-  log.task.info('ask-repeat: refused once, he answered it already', { taskId, node: found.answer.node, threadId: found.answer.threadId, level: found.level, what });
+  log.task.info(found.answer.open ? 'ask-repeat: refused once, it waits on him elsewhere already' : 'ask-repeat: refused once, he answered it already', { taskId, node: found.answer.node, threadId: found.answer.threadId, level: found.level, what });
   throw new SameAskError(`${outletVerb(what)}: ${repeatLine(found, found.nodeTitle)} Sent again as it is, it goes through.`, {
-    taskId: found.answer.node, title: found.nodeTitle, ask: found.answer.ask, where: 'thread', threadId: found.answer.threadId, threadTitle: found.answer.title, relation: 'elsewhere',
+    taskId: found.answer.node, title: found.nodeTitle, ask: found.answer.ask, relation: 'elsewhere',
+    ...(found.answer.threadId ? { where: 'thread' as const, threadId: found.answer.threadId, threadTitle: found.answer.title } : { where: 'status' as const }),
     ...(found.level === 'meaning' ? { byMeaning: true } : {}),
   });
 }
@@ -381,7 +415,7 @@ export async function refuseRepeat(
 export function repeatAskRetry(prompt: string, line: string, firstLines = ''): string {
   const lines = firstLines.split('\n').filter((l) => /^\s*FOR_USER_[A-Z_]+:/.test(l)).join('\n').slice(0, 4_000);
   return `${prompt}\n\nYour FOR_USER_ASK is not shown to the user yet. ${line} Answer every line again, the same as before except the ask: `
-    + `leave it out (with the state that is true without it) when his answer covers it, or keep it when it is another decision (kept, it is shown).${lines ? `\nYour answer was:\n${lines}` : ''}`;
+    + `leave it out (with the state that is true without it) when that covers it, or keep it when it is another decision (kept, it is shown).${lines ? `\nYour answer was:\n${lines}` : ''}`;
 }
 
 /**

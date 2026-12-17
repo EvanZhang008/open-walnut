@@ -150,7 +150,7 @@ describe('a turn ends asking a decision he answered in another team', () => {
     const retry = side.mock.calls[1][0] as string
     expect(retry).toContain('Your FOR_USER_ASK is not shown to the user yet. The user already answered this on the card "Greenhouse pump restart" of Greenhouse pump')
     expect(retry).toContain(`asked "${ASK}", he chose "${CHOSE}"`)
-    expect(retry).toContain('leave it out (with the state that is true without it) when his answer covers it, or keep it when it is another decision')
+    expect(retry).toContain('leave it out (with the state that is true without it) when that covers it, or keep it when it is another decision')
     // The side question keeps no memory of the first answer: it reads back what it wrote.
     expect(retry).toContain(`Your answer was:\nFOR_USER_STATE: needs-you\nFOR_USER_ASK: ${ASK}`)
     const report = (await getTask(w.id)).status_report!
@@ -254,13 +254,12 @@ describe('a turn ends asking a decision he answered in another team', () => {
   })
 
   it('an ask the task already showed when he answered it on another team\'s card: asked once more at its next turn end', async () => {
-    const pear = await card(pump, 'th-feed0102', 'ak-pump0102', 'Old pear tree', LATER)
     const w = await asker('Pear pruning', 'Pears')
     const first = w.answer([asking(LATER, 'Leave it until spring (recommended) | Prune it before the frost')])
     expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
     expect(first).toHaveBeenCalledTimes(1)
     expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: LATER })
-    await pear.press('Leave it until spring')
+    await (await card(pump, 'th-feed0102', 'ak-pump0102', 'Old pear tree', LATER)).press('Leave it until spring')
     const side = w.answer([asking(LATER, 'Leave it until spring (recommended) | Prune it before the frost'), WORKING])
     expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
     expect(side).toHaveBeenCalledTimes(2)
@@ -315,6 +314,18 @@ describe('a turn ends asking a decision he answered in another team', () => {
     expect(side).toHaveBeenCalledTimes(2)
     expect(side.mock.calls[1][0] as string).toContain('on the card "Greenhouse pump restart"')
     expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
+  })
+
+  it('a card of another team asks it right now: asked once more, with where it is asked', async () => {
+    const HEAP = 'Turn the compost heap this weekend, or leave it until the rain stops?'
+    await card(pump, 'th-feed0103', 'ak-pump0103', 'Compost heap turning', HEAP)
+    const w = await asker('Leaf mould', 'Mulch')
+    const side = w.answer([asking(HEAP, 'Leave it until the rain stops (recommended) | Turn it this weekend'), WORKING])
+    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
+    expect(side).toHaveBeenCalledTimes(2)
+    expect(side.mock.calls[1][0] as string).toContain('The user is already asked this on the card "Compost heap turning" (th-feed0103) of Greenhouse pump')
+    expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
+    expect(JSON.stringify(await getQueue(w.sid))).toContain('tell that task you wait on it (task_send)')
   })
 
   it('another decision: asked once, stored as said', async () => {

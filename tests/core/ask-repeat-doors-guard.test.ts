@@ -82,7 +82,7 @@ describe('every door that asks him a decision reads what he answered', () => {
     const src = code('src/core/ask-repeat.ts')
     // The one read of the answers filters them (answersFor: privacyAllows) for a writer the private mark does not cover.
     const lookup = src.slice(src.indexOf('async function lookup('), src.indexOf('export function meaningCandidates('))
-    expect(lookup).toMatch(/keptFromProviders\(writer[\s\S]*answersFor\(writer, found, byId, projects\)/)
+    expect(lookup).toMatch(/keptFromProviders\(writer[\s\S]*answersFor\(writer, found\.filter\([^\n]*\), byId, projects\)/)
     expect(src.slice(src.indexOf('export function answersFor('), src.indexOf('export function repeatLine('))).toMatch(/privacyAllows\(writer, a, byId, projects\)/)
     // Every reader of answers (the word levels, the model's list, the line) reads the filtered ones only.
     expect(src.match(/\banswersOn\(/g)?.length, 'answersOn is called by the lookup only').toBe(2)
