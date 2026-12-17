@@ -12,6 +12,15 @@
  *
  * A new ::highlight rule goes here, never into another stylesheet
  * (tests/web/highlight-rules-guard.test.ts).
+ *
+ * A dark rule is written under one of the two selectors a dark page has,
+ * `[data-theme="dark"] ::highlight(x)` and, in the system's dark media query,
+ * `:root:not([data-theme]) ::highlight(x)`, AFTER the light rule of the same name. The
+ * installer takes that selector off and puts the rule in only while the page wears the
+ * theme: with anything before the pseudo-element Blink resolves every highlight style
+ * again for each element the rule matches, and a dark rule matches them all
+ * (utils/highlight-rules.ts). No other selector goes before a ::highlight here: the
+ * guard test names the few that do, and why.
  */
 /* ── Thread marks (from thread-stack-page.css) ── */
 /* ── Marks: passages in an answer that have a question behind them ──
@@ -123,8 +132,16 @@
 /* Selected text echoed on the page: a quieter tint than a find match. */
 ::highlight(walnut-page-selmatch) { background-color: rgba(80, 160, 255, 0.28); }
 [data-theme="dark"] ::highlight(walnut-find) { background-color: rgba(255, 200, 0, 0.32); }
+/* The second selector keeps a boxed match (WebKit, below) as it painted before the dark rules went
+   in bare (highlight-rules.ts): on a page that follows the system, while the system is dark, the
+   dark fill outweighed the clear of a boxed match (its selector held `:root:not([data-theme])`),
+   so a boxed match kept its fill there, and only there: under a picked dark theme the clear won.
+   Whether a boxed match should be clear there too is a choice of its own. It shares the dark
+   rule's declaration, so the fill is written once; the installer writes a list out as one rule
+   for each selector and takes the theme off the first alone. */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) ::highlight(walnut-find) { background-color: rgba(255, 200, 0, 0.32); }
+  :root:not([data-theme]) ::highlight(walnut-find),
+  :root:not([data-theme]) [data-find-boxes] ::highlight(walnut-find) { background-color: rgba(255, 200, 0, 0.32); }
 }
 [data-theme="dark"] ::highlight(walnut-page-selmatch) { background-color: rgba(100, 170, 255, 0.30); }
 @media (prefers-color-scheme: dark) {
@@ -135,6 +152,8 @@
    what cannot be boxed is painted as `walnut-find-solid`. */
 [data-find-boxes] ::highlight(walnut-find) { background-color: transparent; }
 [data-find-boxes] ::highlight(walnut-find-active) { background-color: transparent; color: #1a1a1a; }
+/* On a page that follows a dark system a boxed match keeps its fill: the rule is with the dark
+   rules of walnut-find above, which says why. */
 ::highlight(walnut-find-solid) { background-color: rgba(255, 200, 0, 0.38); }
 [data-theme="dark"] ::highlight(walnut-find-solid) { background-color: rgba(255, 200, 0, 0.32); }
 @media (prefers-color-scheme: dark) {

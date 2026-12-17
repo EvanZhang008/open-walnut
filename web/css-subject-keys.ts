@@ -260,6 +260,42 @@ export function subjectKey(complex: string): SubjectKey {
   return { subject, keyed, ownBucket: bucketOf(simples, false), blinkBucket, shape: keyed ? '' : shapeOf(simples), ...(tag ? { tagOnly: tag } : {}) }
 }
 
+// ── Rules on a highlight pseudo-element ─────────────────────────────────────────────────────
+
+/** The highlight pseudo-elements: the browser keeps a style for each beside the element's own. */
+const HIGHLIGHT_PSEUDO = /^(?:selection|highlight|target-text|spelling-error|grammar-error|search-text)$/i
+
+/** Where a rule on a highlight pseudo-element stands (see `highlightRulePlace`). */
+export type HighlightRulePlace = 'alone' | 'on' | 'under'
+
+/**
+ * Where a rule on a highlight pseudo-element (`::selection`, `::highlight(x)`, ...) stands, or
+ * null for any other rule.
+ *
+ *  - 'alone': the pseudo-element is the whole selector (`::selection`, `*::highlight(x)`). Blink
+ *    then keeps one highlight style for a whole subtree: a child takes its parent's.
+ *  - 'on': it hangs on a subject with a key of its own (`.chip::selection`): the elements that
+ *    match and their children get every highlight style resolved again (::selection and each
+ *    ::highlight name that has a rule), which a class on a few elements can afford.
+ *  - 'under': the subject has no key and something stands before or beside the pseudo-element
+ *    (`.box ::selection`, `.box > *::selection`, `:not(.a)::selection`,
+ *    `[data-theme="dark"] ::highlight(x)`): it matches whole subtrees, so every element in them
+ *    pays for every highlight style, on every style recalc (Blink, element.cc
+ *    CalculateHighlightRecalc and element_rule_collector.cc DidMatchRule: a highlight rule is
+ *    "universal" only when nothing stands before or after the pseudo-element).
+ */
+export function highlightRulePlace(complex: string): HighlightRulePlace | null {
+  const selector = complex.trim()
+  const subject = subjectOf(selector)
+  let simples: Simple[]
+  try { simples = simplesOf(subject) } catch { return null }
+  const last = simples.at(-1)
+  if (!last || last.kind !== 'pseudo-element' || !HIGHLIGHT_PSEUDO.test(last.name)) return null
+  const rest = simples.slice(0, -1)
+  if (rest.some((s) => s.kind === 'id' || s.kind === 'class' || s.kind === 'attr' || s.kind === 'tag')) return 'on'
+  return rest.length === 0 && subject === selector ? 'alone' : 'under'
+}
+
 // ── Giving a list subject its keys ───────────────────────────────────────────────────────────
 
 type Specificity = [ids: number, classes: number, tags: number]

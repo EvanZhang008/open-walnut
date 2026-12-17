@@ -11,14 +11,46 @@
  * so the first paint of a highlight always has its colours; a family nothing has
  * painted under for a minute leaves, so a name dropped and set again (a search per
  * key, a page swap) never rewrites the sheet.
+ *
+ * Every rule goes in as the pseudo-element alone, `::highlight(name)`, the dark
+ * ones too. Blink keeps one highlight style for a whole subtree only while every
+ * rule that matched is the bare pseudo-element: an element matched by a rule with
+ * anything before it (`[data-theme="dark"] ::highlight(x)`, which is every element
+ * of a dark page) has every highlight style resolved again for itself, ::selection
+ * included, and so have its children (element.cc CalculateHighlightRecalc). On
+ * 2026-12-17 a dark page resolved 8.03 styles for each new chat element where a
+ * light one, with one selection rule of that kind on code blocks, resolved 3.54,
+ * and 1.18 with that rule out. So the theme is not in the selector: highlights.css
+ * writes its dark rules under the two selectors a theme has, and this installer
+ * takes the selector off and puts the rule in only while the page wears that theme
+ * (`data-theme` on <html>: hooks/useTheme.ts).
  */
 import highlightsCss from '@/styles/highlights.css?raw';
 import { keepHighlightRepaints } from './highlight-repaint';
 
+/**
+ * What the root's `data-theme` says of dark rules: 'dark' (the person picked dark),
+ * 'system' (no pick: dark while the system is), '' (the person picked light).
+ */
+export type HighlightTheme = 'dark' | 'system' | '';
+
+export function highlightThemeOf(dataTheme: string | null | undefined): HighlightTheme {
+  if (dataTheme === 'dark') return 'dark';
+  return dataTheme === null || dataTheme === undefined ? 'system' : '';
+}
+
 export interface HighlightRuleBlock {
   family: string;
+  /** The rule as it goes into the page. */
   css: string;
+  /** The theme the rule is for; absent: every theme. */
+  theme?: 'dark' | 'system';
 }
+
+/** The two selectors a dark rule of highlights.css is written under, and the media query of the second. */
+const DARK_PICKED = /^\[data-theme="dark"\]\s+(::highlight\(\s*[\w-]+\s*\))$/;
+const DARK_SYSTEM = /^:root:not\(\[data-theme\]\)\s+(::highlight\(\s*[\w-]+\s*\))$/;
+const SYSTEM_DARK_MEDIA = /^@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)$/;
 
 /** The family a highlight name's rules belong to. */
 export function highlightFamily(name: string): string {
@@ -38,11 +70,37 @@ function familiesOf(selector: string): string[] {
   return [...out];
 }
 
+/** The selectors of a rule, split at the commas that stand outside brackets. */
+function selectorsOf(prelude: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < prelude.length; i++) {
+    const c = prelude[i];
+    if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    else if (c === ',' && depth === 0) { out.push(prelude.slice(from, i).trim()); from = i + 1; }
+  }
+  out.push(prelude.slice(from).trim());
+  return out.filter(Boolean);
+}
+
 /**
- * Split a sheet of ::highlight rules into one block per style rule, in order,
- * each tagged with its family. Handles comments, plain rules and one level of
- * @media around them (the shape highlights.css keeps). A rule that names no
- * highlight is reported under the family `''`, which the guard test refuses.
+ * Split a sheet of ::highlight rules into one block per selector of each style
+ * rule, in order, each tagged with its family. Handles comments, plain rules and
+ * one level of @media around them (the shape highlights.css keeps). A rule that
+ * names no highlight is reported under the family `''`, which the guard test
+ * refuses. A rule with a list of selectors comes out as one rule for each, with
+ * the same declarations: each selector is weighed on its own, so the page reads
+ * the same, and each has its theme taken off, or kept, on its own.
+ *
+ * A dark rule, `[data-theme="dark"] ::highlight(x)` or `:root:not([data-theme])
+ * ::highlight(x)` in the system's dark media query, comes out as the bare
+ * `::highlight(x)` (the second still in its media query) tagged with its theme:
+ * the gate puts it in only while the page wears that theme. Bare, it weighs what
+ * the light rule weighs, so it wins by coming after it, which the sheet's order
+ * gives (tests/web/highlight-rules-guard.test.ts holds the order). Any other
+ * selector is kept as written.
  */
 export function splitHighlightRules(cssText: string): HighlightRuleBlock[] {
   const text = cssText.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -55,12 +113,20 @@ export function splitHighlightRules(cssText: string): HighlightRuleBlock[] {
     if (close < 0) return null;
     return { selector: text.slice(from, open).trim(), body: text.slice(open + 1, close).trim(), end: close + 1 };
   };
-  const push = (selector: string, body: string, media?: string) => {
+  const pushOne = (written: string, body: string, media?: string) => {
+    const picked = media ? null : DARK_PICKED.exec(written);
+    const system = media && SYSTEM_DARK_MEDIA.test(media) ? DARK_SYSTEM.exec(written) : null;
+    const theme = picked ? 'dark' : system ? 'system' : undefined;
+    const selector = picked?.[1] ?? system?.[1] ?? written;
     const rule = `${selector} { ${body} }`;
     const css = media ? `${media} { ${rule} }` : rule;
     const fams = familiesOf(selector);
-    if (fams.length === 0) blocks.push({ family: '', css });
-    for (const family of fams) blocks.push({ family, css });
+    if (fams.length === 0) blocks.push({ family: '', css, ...(theme ? { theme } : {}) });
+    for (const family of fams) blocks.push({ family, css, ...(theme ? { theme } : {}) });
+  };
+  const push = (prelude: string, body: string, media?: string) => {
+    const list = selectorsOf(prelude);
+    for (const written of list.length ? list : [prelude]) pushOne(written, body, media);
   };
   while (i < text.length) {
     while (i < text.length && /\s/.test(text[i]!)) i++;
@@ -101,6 +167,8 @@ export interface HighlightRuleGate {
   installed: () => ReadonlySet<string>;
   /** Drop the families nothing is registered under (normally on a short timer). */
   prune: () => void;
+  /** The page wears another theme: its dark rules go in or out. */
+  setTheme: (theme: HighlightTheme) => void;
 }
 
 const INSTALLED = Symbol.for('walnut.highlightRules');
@@ -120,7 +188,9 @@ export const PRUNE_DELAY_MS = 60_000;
  * registry's prototype in a page (WebKit drops a platform object's JS wrapper
  * when no script holds it, and the next one it hands out has none of the first's
  * own properties, so a patch on the instance was lost: every highlight painted
- * nothing), the registry itself in a test. Idempotent per target.
+ * nothing), the registry itself in a test. Idempotent per target. `theme` is the
+ * theme the page wears now (`setTheme` when it changes): a rule written for a
+ * theme is in the sheet only under it.
  */
 export function gateHighlightRules(
   registry: RegistryLike,
@@ -129,6 +199,7 @@ export function gateHighlightRules(
   schedule: (fn: () => void, ms: number) => unknown = setTimeout,
   now: () => number = Date.now,
   target: object = registry,
+  theme: HighlightTheme = 'system',
 ): HighlightRuleGate {
   const tagged = target as RegistryLike & { [INSTALLED]?: HighlightRuleGate };
   if (tagged[INSTALLED]) return tagged[INSTALLED];
@@ -137,7 +208,7 @@ export function gateHighlightRules(
   /** Installed families with no registered name, since when. */
   const goneAt = new Map<string, number>();
   const render = () => {
-    style.textContent = blocks.filter((b) => live.has(b.family)).map((b) => b.css).join('\n');
+    style.textContent = blocks.filter((b) => live.has(b.family) && (!b.theme || b.theme === theme)).map((b) => b.css).join('\n');
   };
   const registered = () => {
     const out = new Set<string>();
@@ -199,7 +270,13 @@ export function gateHighlightRules(
     noteGone();
   };
   for (const name of registry.keys()) ensure(name);
-  const gate: HighlightRuleGate = { installed: () => live, prune };
+  const setTheme = (next: HighlightTheme) => {
+    if (next === theme) return;
+    theme = next;
+    // Only a family with a rule for the theme left or the theme come has another sheet.
+    if (blocks.some((b) => b.theme && live.has(b.family))) render();
+  };
+  const gate: HighlightRuleGate = { installed: () => live, prune, setTheme };
   tagged[INSTALLED] = gate;
   return gate;
 }
@@ -207,10 +284,12 @@ export function gateHighlightRules(
 /**
  * Install the gate on this document (main.tsx, before the first render). Without
  * the Custom Highlight API there is nothing to paint and nothing to install; if
- * the sheet cannot be split, every rule goes in, as before the gate.
+ * the sheet cannot be split, every rule goes in as written, as before the gate.
+ * The theme is read from <html> and followed as it changes: a change of
+ * `data-theme` reaches the sheet in the same task's microtasks, before a frame.
  */
 export function installHighlightRules(doc: Document = document, css: string = highlightsCss): void {
-  const win = doc.defaultView as (Window & { CSS?: { highlights?: RegistryLike } }) | null;
+  const win = doc.defaultView as (Window & { CSS?: { highlights?: RegistryLike }; MutationObserver?: typeof MutationObserver }) | null;
   const registry = win?.CSS?.highlights;
   if (!registry || typeof registry.set !== 'function') return;
   // WebKit leaves a removed highlight painted unless it is emptied first.
@@ -225,5 +304,12 @@ export function installHighlightRules(doc: Document = document, css: string = hi
     style.textContent = css;
     return;
   }
-  gateHighlightRules(registry, style, blocks, setTimeout, Date.now, Object.getPrototypeOf(registry) as object);
+  const root = doc.documentElement as Element | null | undefined;
+  const themeNow = () => highlightThemeOf(root?.getAttribute('data-theme'));
+  const gate = gateHighlightRules(registry, style, blocks, setTimeout, Date.now, Object.getPrototypeOf(registry) as object, themeNow());
+  // A gate that was there already (installed once per registry) may hold an older theme.
+  gate.setTheme(themeNow());
+  if (root && win?.MutationObserver) {
+    new win.MutationObserver(() => gate.setTheme(themeNow())).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+  }
 }

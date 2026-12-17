@@ -8,13 +8,25 @@
  * below fail on a new ::highlight rule in a linked stylesheet, on a new file that
  * paints into the document's highlight registry, and on a highlight name the app
  * paints with no rule in highlights.css (it would paint nothing).
+ *
+ * 2026-12-17: every rule goes into the page as the pseudo-element alone. A dark page
+ * resolved 8.03 styles for each new chat element where a light one resolved 3.54: the
+ * dark rules were written `[data-theme="dark"] ::highlight(x)`, and with anything before
+ * the pseudo-element Blink resolves every highlight style again for each element the rule
+ * matches, which on a dark page is every element. The installer now takes the theme's
+ * selector off a dark rule and puts the rule in only while the page wears that theme. The
+ * ratchets below hold that: no rule is installed under a selector but the few named, a dark
+ * rule stands after the light rules of its name (bare, it wins by order alone), and the two
+ * dark forms carry the same rules.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import {
-  PRUNE_DELAY_MS, gateHighlightRules, highlightFamily, installHighlightRules, splitHighlightRules, type HighlightRuleBlock,
+  PRUNE_DELAY_MS, gateHighlightRules, highlightFamily, highlightThemeOf, installHighlightRules, splitHighlightRules,
+  type HighlightRuleBlock, type HighlightTheme,
 } from '@/utils/highlight-rules';
+import { highlightRulePlace } from '../../web/css-subject-keys';
 import { markHighlightName } from '@/hooks/useThreadMarks';
 import { THREAD_HUES } from '@/utils/thread-tree';
 import { HL_SEARCH, HL_SEARCH_ACTIVE, HL_SELMATCH } from '@/utils/dom-text-search';
@@ -65,16 +77,60 @@ describe('splitHighlightRules on highlights.css', () => {
   });
 
   it('keeps a hue family whole: open, resolved and live, light and both dark forms', () => {
-    const css = blocks.filter((b) => b.family === 'thread-mark-214').map((b) => b.css);
+    const family = blocks.filter((b) => b.family === 'thread-mark-214');
     for (const name of ['thread-mark-214', 'thread-mark-done-214', 'thread-mark-live-214']) {
-      expect(css.some((c) => c.startsWith(`::highlight(${name})`))).toBe(true);
-      expect(css.some((c) => c.startsWith(`[data-theme="dark"] ::highlight(${name})`))).toBe(true);
-      expect(css.some((c) => c.startsWith('@media (prefers-color-scheme: dark)') && c.includes(`::highlight(${name})`))).toBe(true);
+      expect(family.some((b) => !b.theme && b.css.startsWith(`::highlight(${name}) {`))).toBe(true);
+      expect(family.some((b) => b.theme === 'dark' && b.css.startsWith(`::highlight(${name}) {`))).toBe(true);
+      expect(family.some((b) => b.theme === 'system' && b.css.startsWith(`@media (prefers-color-scheme: dark) { ::highlight(${name}) {`))).toBe(true);
     }
   });
 
-  it('round-trips: every block parses as one rule again', () => {
-    for (const b of blocks) expect(splitHighlightRules(b.css)).toEqual([b]);
+  it('takes the theme\'s selector off a dark rule and tags the rule with its theme', () => {
+    const split = splitHighlightRules([
+      '::highlight(walnut-pin) { background-color: red; }',
+      '[data-theme="dark"] ::highlight(walnut-pin) { background-color: blue; }',
+      '@media (prefers-color-scheme: dark) {',
+      '  :root:not([data-theme]) ::highlight(walnut-pin) { background-color: blue; }',
+      '}',
+    ].join('\n'));
+    expect(split).toEqual([
+      { family: 'walnut-pin', css: '::highlight(walnut-pin) { background-color: red; }' },
+      { family: 'walnut-pin', css: '::highlight(walnut-pin) { background-color: blue; }', theme: 'dark' },
+      { family: 'walnut-pin', css: '@media (prefers-color-scheme: dark) { ::highlight(walnut-pin) { background-color: blue; } }', theme: 'system' },
+    ]);
+  });
+
+  it('keeps any other selector as written, for every theme', () => {
+    const written = [
+      '[data-find-boxes] ::highlight(walnut-find) { background-color: transparent; }',
+      // Not the system's dark form: another media query, and the picked form inside a media query.
+      '@media (min-width: 600px) { :root:not([data-theme]) ::highlight(walnut-find) { color: red; } }',
+      '@media (prefers-color-scheme: dark) { [data-theme="dark"] ::highlight(walnut-find) { color: red; } }',
+      '@media (prefers-color-scheme: dark) { :root:not([data-theme]) [data-find-boxes] ::highlight(walnut-find) { color: red; } }',
+      ':root:not([data-theme]) ::highlight(walnut-find) { color: red; }',
+    ];
+    expect(splitHighlightRules(written.join('\n'))).toEqual(written.map((css) => ({ family: 'walnut-find', css })));
+  });
+
+  it('writes a list out as one rule for each selector, each with its own theme taken off or kept', () => {
+    const split = splitHighlightRules([
+      '@media (prefers-color-scheme: dark) {',
+      '  :root:not([data-theme]) ::highlight(walnut-find),',
+      '  :root:not([data-theme]) [data-find-boxes] ::highlight(walnut-find) { background-color: blue; }',
+      '}',
+      '[data-theme="dark"] ::highlight(walnut-pin), .box:is(.a, .b) ::highlight(walnut-pin-flash), [data-x="a,b"] ::highlight(walnut-comment) { color: red; }',
+    ].join('\n'));
+    expect(split).toEqual([
+      { family: 'walnut-find', css: '@media (prefers-color-scheme: dark) { ::highlight(walnut-find) { background-color: blue; } }', theme: 'system' },
+      { family: 'walnut-find', css: '@media (prefers-color-scheme: dark) { :root:not([data-theme]) [data-find-boxes] ::highlight(walnut-find) { background-color: blue; } }' },
+      { family: 'walnut-pin', css: '::highlight(walnut-pin) { color: red; }', theme: 'dark' },
+      { family: 'walnut-pin', css: '.box:is(.a, .b) ::highlight(walnut-pin-flash) { color: red; }' },
+      { family: 'walnut-comment', css: '[data-x="a,b"] ::highlight(walnut-comment) { color: red; }' },
+    ]);
+  });
+
+  it('round-trips: every block parses as one rule again, with no theme to take off', () => {
+    for (const b of blocks) expect(splitHighlightRules(b.css)).toEqual([{ family: b.family, css: b.css }]);
   });
 });
 
@@ -82,12 +138,12 @@ describe('the gate', () => {
   class FakeRegistry extends Map<string, unknown> {}
   const blocks: HighlightRuleBlock[] = splitHighlightRules(sheet);
 
-  function setup() {
+  function setup(theme?: HighlightTheme) {
     const reg = new FakeRegistry();
     const style = { textContent: '' as string | null };
     const timers: Array<{ fn: () => void; at: number }> = [];
     const clock = { t: 0 };
-    const gate = gateHighlightRules(reg as never, style, blocks, (fn, ms) => { timers.push({ fn, at: clock.t + ms }); return 0; }, () => clock.t);
+    const gate = gateHighlightRules(reg as never, style, blocks, (fn, ms) => { timers.push({ fn, at: clock.t + ms }); return 0; }, () => clock.t, reg, theme);
     /** Move the clock and run the timers that are due. */
     const advance = (ms: number) => {
       clock.t += ms;
@@ -159,10 +215,99 @@ describe('the gate', () => {
   });
 
   it('keeps the sheet order (a dark rule after its light one)', () => {
-    const { reg, style } = setup();
+    const { reg, style } = setup('dark');
     reg.set('walnut-pin', {});
-    const text = style.textContent!;
-    expect(text.indexOf('::highlight(walnut-pin) {')).toBeLessThan(text.indexOf('[data-theme="dark"] ::highlight(walnut-pin) {'));
+    const rules = style.textContent!.split('\n').filter((r) => r.startsWith('::highlight(walnut-pin) {'));
+    // Two rules of one weight: the later one, the dark fill, wins.
+    expect(rules).toHaveLength(2);
+    expect(rules[0]).toBe(blocks.find((b) => !b.theme && b.css.startsWith('::highlight(walnut-pin) {'))!.css);
+    expect(rules[1]).toBe(blocks.find((b) => b.theme === 'dark' && b.css.startsWith('::highlight(walnut-pin) {'))!.css);
+  });
+
+  /** The selectors of the rules in the sheet, a media query's rule with its query. */
+  const selectorsIn = (text: string | null) => (text ?? '').split('\n').filter(Boolean).map((r) => (r.startsWith('@media') ? `${r.slice(0, r.indexOf('{')).trim()} | ${r.slice(r.indexOf('{') + 1, r.indexOf('{', r.indexOf('{') + 1)).trim()}` : r.slice(0, r.indexOf('{')).trim()));
+
+  it('puts a dark rule in only under its theme, as the pseudo-element alone', () => {
+    const light = '::highlight(thread-mark-neutral)';
+    const inSystemDark = '@media (prefers-color-scheme: dark) | ::highlight(thread-mark-neutral)';
+    // A page that follows the system: the light rule, and the dark one in the system's media query.
+    const system = setup('system');
+    system.reg.set('thread-mark-neutral', {});
+    expect(selectorsIn(system.style.textContent).filter((x) => x.endsWith(light))).toEqual([light, inSystemDark]);
+    // The person picked dark: the light rule, then the dark one, both bare.
+    const dark = setup('dark');
+    dark.reg.set('thread-mark-neutral', {});
+    expect(selectorsIn(dark.style.textContent).filter((x) => x.endsWith(light))).toEqual([light, light]);
+    // The person picked light: the light rule alone, whatever the system says.
+    const picked = setup('');
+    picked.reg.set('thread-mark-neutral', {});
+    expect(selectorsIn(picked.style.textContent).filter((x) => x.endsWith(light))).toEqual([light]);
+    for (const { style } of [system, dark, picked]) {
+      expect(style.textContent).not.toContain('[data-theme');
+      expect(style.textContent).not.toContain(':root');
+    }
+  });
+
+  it('follows the theme as it changes, and rewrites the sheet only for a family with a dark rule', () => {
+    const reg = new FakeRegistry();
+    let text: string | null = '';
+    let writes = 0;
+    const style = { get textContent() { return text; }, set textContent(v: string | null) { writes++; text = v; } };
+    const gate = gateHighlightRules(reg as never, style, blocks, () => 0, () => 0, reg, 'system');
+    // walnut-search has no dark rule: a change of theme leaves the sheet alone.
+    reg.set('walnut-search', {});
+    const before = writes;
+    gate.setTheme('dark');
+    gate.setTheme('');
+    expect(writes).toBe(before);
+    reg.set('walnut-pin', {});
+    gate.setTheme('dark');
+    expect(selectorsIn(text).filter((x) => x.endsWith('::highlight(walnut-pin)'))).toEqual(['::highlight(walnut-pin)', '::highlight(walnut-pin)']);
+    const dark = writes;
+    gate.setTheme('dark');
+    expect(writes).toBe(dark);
+    gate.setTheme('system');
+    expect(selectorsIn(text).filter((x) => x.endsWith('::highlight(walnut-pin)'))).toEqual(['::highlight(walnut-pin)', '@media (prefers-color-scheme: dark) | ::highlight(walnut-pin)']);
+    gate.setTheme('');
+    expect(selectorsIn(text).filter((x) => x.endsWith('::highlight(walnut-pin)'))).toEqual(['::highlight(walnut-pin)']);
+  });
+
+  it('reads the theme from <html>: dark when picked, the system\'s with no pick, none when light is picked', () => {
+    expect(highlightThemeOf('dark')).toBe('dark');
+    expect(highlightThemeOf(null)).toBe('system');
+    expect(highlightThemeOf(undefined)).toBe('system');
+    expect(highlightThemeOf('light')).toBe('');
+    expect(highlightThemeOf('')).toBe('');
+  });
+
+  it('a page follows its <html data-theme> from the first rule on', () => {
+    class Registry extends Map<string, unknown> {}
+    const registry = new Registry();
+    const style = { textContent: '' as string | null, dataset: {} as Record<string, string> };
+    let theme: string | null = 'dark';
+    let changed: (() => void) | undefined;
+    let watched: unknown;
+    class Observer {
+      constructor(fn: () => void) { changed = fn; }
+      observe(_root: unknown, options: unknown) { watched = options; }
+    }
+    const doc = {
+      defaultView: { CSS: { highlights: registry }, MutationObserver: Observer },
+      documentElement: { getAttribute: (name: string) => (name === 'data-theme' ? theme : null) },
+      createElement: () => style,
+      head: { appendChild: () => undefined },
+    };
+    installHighlightRules(doc as never, sheet);
+    new Registry().set('walnut-pin', {});
+    const pin = () => selectorsIn(style.textContent).filter((x) => x.endsWith('::highlight(walnut-pin)'));
+    expect(pin()).toEqual(['::highlight(walnut-pin)', '::highlight(walnut-pin)']);
+    expect(watched).toEqual({ attributes: true, attributeFilter: ['data-theme'] });
+    theme = null;
+    changed!();
+    expect(pin()).toEqual(['::highlight(walnut-pin)', '@media (prefers-color-scheme: dark) | ::highlight(walnut-pin)']);
+    theme = 'light';
+    changed!();
+    expect(pin()).toEqual(['::highlight(walnut-pin)']);
   });
 
   it('ignores a name with no rules and is installed once per registry', () => {
@@ -197,6 +342,59 @@ describe('the gate', () => {
     const style = { textContent: '' as string | null };
     gateHighlightRules(reg as never, style, blocks);
     expect(style.textContent).toContain('::highlight(walnut-held-quote)');
+  });
+});
+
+/**
+ * The rules that go into the page with something before the pseudo-element, each with why. Blink
+ * resolves every highlight style again for each element such a rule matches and for its children,
+ * so one that can match a whole page (a theme, a mode of <html>) does not belong here: carry it as
+ * the installer carries the dark rules.
+ */
+const INSTALLED_UNDER: Record<string, string> = {
+  '[data-find-boxes] ::highlight(walnut-find)': 'WebKit\'s boxed find (page-find.ts BoxPaint): the attribute is set on the one chat being searched, in WebKit only',
+  '[data-find-boxes] ::highlight(walnut-find-active)': 'WebKit\'s boxed find: the same chat',
+  '@media (prefers-color-scheme: dark) | :root:not([data-theme]) [data-find-boxes] ::highlight(walnut-find)': 'WebKit\'s boxed find on a page that follows a dark system: the fill a boxed match had there before the dark rules went in bare (highlights.css says why it is kept)',
+};
+
+describe('the rules as they go into the page', () => {
+  const blocks = splitHighlightRules(sheet);
+  /** A block's selector, a media query's rule with its query. */
+  const selectorOf = (css: string) => (css.startsWith('@media') ? `${css.slice(0, css.indexOf('{')).trim()} | ${css.slice(css.indexOf('{') + 1, css.indexOf('{', css.indexOf('{') + 1)).trim()}` : css.slice(0, css.indexOf('{')).trim());
+  const nameOf = (css: string) => /::highlight\(\s*([\w-]+)\s*\)/.exec(css)![1]!;
+
+  it('are the pseudo-element alone, but for the few named', () => {
+    const under = blocks.map((b) => selectorOf(b.css)).filter((selector) => highlightRulePlace(selector.split(' | ').pop()!) !== 'alone');
+    expect(under.filter((selector) => !(selector in INSTALLED_UNDER)), 'a ::highlight rule with a selector before it makes Blink resolve EVERY highlight style again (::selection and each ::highlight name) for each element it matches and for its children, on every style recalc. For a theme, write it as the dark rules are written (the installer takes the selector off); for anything narrower, name it in INSTALLED_UNDER with why it can match only a few elements').toEqual([]);
+    expect(Object.keys(INSTALLED_UNDER).filter((selector) => !under.includes(selector)), 'named but gone').toEqual([]);
+  });
+
+  it('carry a theme only as the two dark forms, the same rules in both', () => {
+    const body = (css: string) => (css.startsWith('@media') ? css.slice(css.indexOf('{') + 1, css.lastIndexOf('}')).trim() : css);
+    const dark = blocks.filter((b) => b.theme === 'dark').map((b) => body(b.css));
+    const system = blocks.filter((b) => b.theme === 'system').map((b) => body(b.css));
+    expect(dark.length).toBeGreaterThan(20);
+    expect(system).toEqual(dark);
+    for (const b of blocks.filter((x) => x.theme === 'system')) expect(b.css.startsWith('@media (prefers-color-scheme: dark) { ::highlight(')).toBe(true);
+    // No rule the installer left as written still names a theme of its own, but the one named above.
+    const themed = blocks.filter((b) => !b.theme && /data-theme|prefers-color-scheme/.test(b.css)).map((b) => selectorOf(b.css));
+    expect(themed).toEqual(['@media (prefers-color-scheme: dark) | :root:not([data-theme]) [data-find-boxes] ::highlight(walnut-find)']);
+  });
+
+  it('put a dark rule after every light rule of its name: bare, it wins by order alone', () => {
+    const lastLight = new Map<string, number>();
+    blocks.forEach((b, i) => { if (!b.theme && !b.css.startsWith('@media') && highlightRulePlace(selectorOf(b.css)) === 'alone') lastLight.set(nameOf(b.css), i); });
+    const early = blocks.map((b, i) => ({ b, i })).filter(({ b, i }) => b.theme && (lastLight.get(nameOf(b.css)) ?? Infinity) > i).map(({ b }) => b.css);
+    expect(early, 'a dark rule before the light rule of its name (or with none): as installed both weigh the same, so the later one wins').toEqual([]);
+  });
+
+  it('keep a rule that stays under a selector after the dark rules of its name, as it was weighed before', () => {
+    // `[data-find-boxes] ::highlight(x)` outweighs a bare dark rule wherever it stands; written
+    // `[data-theme="dark"] ::highlight(x)` the dark rule weighed the same and lost only by coming first.
+    const firstUnder = new Map<string, number>();
+    blocks.forEach((b, i) => { if (!b.theme && selectorOf(b.css) in INSTALLED_UNDER && !firstUnder.has(nameOf(b.css))) firstUnder.set(nameOf(b.css), i); });
+    const late = blocks.map((b, i) => ({ b, i })).filter(({ b, i }) => b.theme === 'dark' && (firstUnder.get(nameOf(b.css)) ?? Infinity) < i).map(({ b }) => b.css);
+    expect(late).toEqual([]);
   });
 });
 

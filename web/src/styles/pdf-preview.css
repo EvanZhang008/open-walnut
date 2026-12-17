@@ -90,6 +90,9 @@
   white-space: pre;
   cursor: text;
   transform-origin: 0 0;
+  /* The selection colour of the text layer, which holds spans and line breaks only (pdf.js
+     TextLayer): the app's one ::selection rule paints it (globals.css). */
+  --selection-wash: #4080ff55;
 }
 .fv-pdf-text > :not(.markedContent),
 .fv-pdf-text .markedContent span:not(.markedContent) {
@@ -104,7 +107,6 @@
 .fv-pdf-password label { display: flex; flex-direction: column; gap: 8px; }
 .fv-pdf-password input { max-width: 240px; }
 .fv-pdf-password button { margin-top: 8px; }
-.fv-pdf-text ::selection { background: #4080ff55; }
 .fv-pdf-error {
   padding: 20px;
   color: var(--fg-muted);

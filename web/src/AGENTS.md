@@ -50,6 +50,18 @@ show inline after the open ones, other completed hits that show the query fold i
   argument (`keyedSubjects`, `web/vite.config.ts`), same elements, same weight. Ratchet:
   `tests/web/css-subject-keys.test.ts` (the list of the rest only shrinks); on the built page
   `tests/e2e/browser/new-row-rule-attempts.spec.ts`.
+- **A rule on a highlight is the pseudo-element alone**: `::selection`, `::highlight(x)`, never
+  `.box ::selection` or `[data-theme="dark"] ::highlight(x)`. With anything before the
+  pseudo-element Blink resolves every highlight style again (::selection and one for each
+  ::highlight name with a rule) for each element the rule matches and for its children, on every
+  style recalc: 3.54 styles for a new chat element on a light page and 8.03 on a dark one, 1.15
+  on either with no such rule left (2026-12-17). What differs by place
+  goes in a custom property the one rule reads (`--selection-wash`, `styles/globals.css`); what
+  differs by theme is put in for the theme (`utils/highlight-rules.ts` takes the theme's selector
+  off the dark rules of `styles/highlights.css`). A class on a few elements is fine
+  (`.chip::selection`). Ratchets: `tests/web/css-subject-keys.test.ts` (linked sheets),
+  `tests/web/highlight-rules-guard.test.ts` (the rules as installed); on the built page
+  `tests/e2e/browser/new-row-rule-attempts.spec.ts` (styles per new element under each theme).
 - **Background work that reads layout waits while a press is being served** (`utils/press-served.ts`:
   from a press to the frame that draws what it did, and from a page switch's commit to its drawn
   frame). A timer, a chunked pass or a frame step that reads a box between a commit and its frame

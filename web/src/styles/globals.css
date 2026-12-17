@@ -401,9 +401,13 @@ textarea { overflow-x: hidden; }
 textarea::placeholder { max-width: 100%; }
 
 /* iOS-style text selection: translucent accent wash, keep original text color
-   (solid blue + forced white read harsh, especially over code). */
+   (solid blue + forced white read harsh, especially over code).
+   A place with a selection colour of its own (a code block, a PDF's text layer) sets
+   --selection-wash on its element and this one rule paints it. Never `X ::selection`: with
+   anything before the pseudo-element the browser resolves every highlight style again for
+   each element the rule matches (web/src/AGENTS.md, tests/web/css-subject-keys.test.ts). */
 ::selection {
-  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  background: var(--selection-wash, color-mix(in srgb, var(--accent) 28%, transparent));
 }
 
 /* ===== Layout ===== */

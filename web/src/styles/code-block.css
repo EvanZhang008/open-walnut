@@ -332,9 +332,9 @@
 }
 .md-code-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* One selection color in code, on text and on the room a wrapped line leaves. */
-.md-code pre::selection,
-.md-code pre ::selection { background: rgba(56, 139, 253, 0.45); }
+/* One selection color in code, on text and on the room a wrapped line leaves: the app's one
+   ::selection rule paints it (globals.css). */
+.md-code pre { --selection-wash: rgba(56, 139, 253, 0.45); }
 
 /* A block with no code has nothing to copy or wrap. */
 .md-code[data-empty] .md-code-actions { display: none; }

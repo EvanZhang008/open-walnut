@@ -98,9 +98,6 @@
     ":where(summary)::before",
     ":where(summary:has(> .wn-disclosure-chevron))::before"
   ],
-  "styles/code-block.css": [
-    ".md-code pre ::selection"
-  ],
   "styles/corner-stack.css": [
     ".corner-stack .corner-slot > *",
     ".corner-stack .notification-toast:not(.nfc-perm-toast):not(.is-open) .wn-notice-body > :not(.notice-tools)",
@@ -278,7 +275,6 @@
     ".passage-comment-card > *"
   ],
   "styles/pdf-preview.css": [
-    ".fv-pdf-text ::selection",
     ".fv-pdf-text > :not(.markedContent)"
   ],
   "styles/phone-fixes-r2.css": [

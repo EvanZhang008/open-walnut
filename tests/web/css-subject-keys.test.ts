@@ -17,11 +17,17 @@
  *    (`CSS_UNIVERSAL_RECORD=1 bun run test:focus tests/web/css-subject-keys.test.ts`), so the list
  *    only shrinks;
  *  - the build does apply the rewrite (vite.config.ts).
+ *
+ * And one for the rules on a highlight pseudo-element (`::selection`, `::highlight(x)`): none of a
+ * linked style sheet stands under a selector (`.box ::selection`). 2026-12-17, the same page: one
+ * such rule on code blocks made Blink resolve seven more styles for every element inside one, 3.54
+ * styles for each new chat element where 1.18 remained with it out. The rules of highlights.css,
+ * which are put in at run time, have their own guard (highlight-rules-guard.test.ts).
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { keySubject, keySubjects, keyedSubjects, sheetSelectors, simplesOf, splitTop, subjectKey, subjectOf } from '../../web/css-subject-keys'
+import { highlightRulePlace, keySubject, keySubjects, keyedSubjects, sheetSelectors, simplesOf, splitTop, subjectKey, subjectOf } from '../../web/css-subject-keys'
 import { walk } from './css-scan'
 
 const WEB = path.resolve(__dirname, '../../web')
@@ -270,5 +276,40 @@ describe('selectors the browser tries on every element', () => {
   it('holds the count the baseline says', () => {
     const count = Object.values(baseline).reduce((n, l) => n + l.length, 0)
     expect(Object.values(debt).reduce((n, l) => n + l.length, 0)).toBe(count)
+  })
+})
+
+describe('highlightRulePlace: where a rule on a highlight pseudo-element stands', () => {
+  it('knows the pseudo-element alone, the only form Blink keeps one style per subtree for', () => {
+    for (const s of ['::selection', '*::selection', '::highlight(thread-mark-28)', ' *::highlight(a) ', '::target-text', '::search-text']) expect(highlightRulePlace(s), s).toBe('alone')
+  })
+  it('knows one on a subject with a key of its own', () => {
+    for (const s of ['.chip::selection', 'pre::selection', '.a b.c::selection', '[data-x]::highlight(a)', '#i::selection', '.a > .b:hover::selection']) expect(highlightRulePlace(s), s).toBe('on')
+  })
+  it('knows one under a selector: the subject has no key and the pseudo-element is not alone', () => {
+    for (const s of ['.box ::selection', '.box *::selection', '.box > ::selection', '.box ~ *::highlight(a)', ':not(.a)::selection', ':focus::selection', '[data-theme="dark"] ::highlight(a)', ':root:not([data-theme]) ::highlight(a)']) expect(highlightRulePlace(s), s).toBe('under')
+  })
+  it('says nothing of any other rule', () => {
+    for (const s of ['.a', '*', '.a::before', '.a ::placeholder', '.a::marker', '.selection', '.a::-webkit-scrollbar', '::-moz-selection']) expect(highlightRulePlace(s), s).toBeNull()
+  })
+})
+
+describe('rules on a highlight pseudo-element, in the linked style sheets of web/src', () => {
+  const rules = shipped(false).filter((s) => !RUNTIME_SHEETS.has(s.file)).map((s) => ({ ...s, place: highlightRulePlace(s.selector) })).filter((s) => s.place)
+
+  it('finds the selection rules', () => {
+    expect(rules.map((r) => r.selector)).toContain('::selection')
+    expect(rules.length).toBeGreaterThan(2)
+  })
+  it('has none under a selector', () => {
+    // No list of exceptions: a place with a selection colour of its own sets --selection-wash on
+    // its element and the one `::selection` rule paints it (styles/globals.css).
+    expect(rules.filter((r) => r.place === 'under').map((r) => `${r.file}: ${r.selector}`), 'a highlight rule under a selector (`X ::selection`) makes the browser resolve EVERY highlight style again (::selection and each ::highlight name with a rule) for every element it matches and for their children, on every style recalc. Write the pseudo-element alone and carry what differs in a custom property set on X (`--selection-wash`, styles/globals.css), or hang the rule on a class of the few elements it is for (`.chip::selection`). See web/css-subject-keys.ts highlightRulePlace').toEqual([])
+  })
+  it('reads the selection colour of a code block and of a PDF text layer from --selection-wash', () => {
+    const read = (file: string) => fs.readFileSync(path.join(SRC, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(read('styles/globals.css')).toMatch(/(?:^|\})\s*::selection\s*\{\s*background:\s*var\(--selection-wash,\s*color-mix\(in srgb, var\(--accent\) 28%, transparent\)\);\s*\}/)
+    expect(read('styles/code-block.css')).toMatch(/\.md-code pre\s*\{\s*--selection-wash:\s*rgba\(56, 139, 253, 0\.45\);\s*\}/)
+    expect(read('styles/pdf-preview.css')).toMatch(/\.fv-pdf-text :is\(span, br\)\s*\{[^}]*--selection-wash:\s*#4080ff55;[^}]*\}/)
   })
 })

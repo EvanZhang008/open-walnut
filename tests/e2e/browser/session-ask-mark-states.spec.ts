@@ -254,20 +254,22 @@ test.describe('the mark of an asked passage follows its question', () => {
     await installHighlightRules(page, STATE_NAMES)
     const paints = await page.evaluate(() => {
       const out: Record<string, { bg: string; deco: string }> = {}
-      const walk = (rules: CSSRuleList) => {
+      // A dark rule goes in as the pseudo-element alone, like its light one (utils/highlight-rules.ts):
+      // on this page, which follows the system, inside the system's dark media query.
+      const walk = (rules: CSSRuleList, theme: 'light' | 'dark') => {
         for (const rule of Array.from(rules)) {
-          if (rule instanceof CSSMediaRule) { walk(rule.cssRules); continue }
+          if (rule instanceof CSSMediaRule) { walk(rule.cssRules, /prefers-color-scheme:\s*dark/.test(rule.conditionText) ? 'dark' : theme); continue }
           if (!(rule instanceof CSSStyleRule)) continue
-          const m = /^(\[data-theme="dark"\] )?::highlight\((thread-mark-[a-z-]*neutral)\)$/.exec(rule.selectorText)
+          const m = /^::highlight\((thread-mark-[a-z-]*neutral)\)$/.exec(rule.selectorText)
           if (!m) continue
-          out[`${m[1] ? 'dark' : 'light'}:${m[2]}`] = {
+          out[`${theme}:${m[1]}`] = {
             bg: rule.style.getPropertyValue('background-color'),
             deco: `${rule.style.getPropertyValue('text-decoration-style')} ${rule.style.getPropertyValue('text-decoration-thickness')}`,
           }
         }
       }
       for (const sheet of Array.from(document.styleSheets)) {
-        try { walk(sheet.cssRules) } catch { /* cross-origin */ }
+        try { walk(sheet.cssRules, 'light') } catch { /* cross-origin */ }
       }
       return out
     })
