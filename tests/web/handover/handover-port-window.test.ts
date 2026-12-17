@@ -184,6 +184,9 @@ describe('a swap that cannot take the kind it wants', () => {
     // The port is free again: the front holds it, of the kind it wanted, and answers on it.
     refuse = false
     await until(() => front.listening, 'the front to hold its port again', 10_000)
+    // A try that bound the other kind (its wanted bind was refused just before the port came free)
+    // heads back to the wanted kind by itself.
+    await until(() => front.shared, 'the front to hold the kind it wanted', 10_000)
     expect(front.shared).toBe(true)
     expect(logs.some((l) => l.level === 'info' && /holds its port again/.test(l.msg))).toBe(true)
     const body = await new Promise<string>((resolve, reject) => {

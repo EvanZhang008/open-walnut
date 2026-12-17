@@ -47,6 +47,13 @@ export interface PortFront {
   readonly shared: boolean
   /** The front holds a listener (false only while a swap could not bind the port again; it keeps trying). */
   readonly listening: boolean
+  /**
+   * How many times a swap closed the listener to bind another in its place. Each is the gap the
+   * header names: a connection queued at the closed listener, or one that came in the gap, is reset
+   * or refused once, by the kernel, and nothing here can hand it over (SO_REUSEPORT cannot change on a
+   * bound socket, and an exclusive listener blocks a second bind). A client asks again once.
+   */
+  readonly swaps: number
   /** Open the port to the next server (idempotent). True once the listener is shared. */
   share(): Promise<boolean>
   /** Close the port to every other socket again (idempotent). False when it could not get an exclusive listener back. */
@@ -178,6 +185,7 @@ export async function bindFront(o: BindFrontOptions): Promise<PortFront> {
   }
   // One swap at a time; none once the listener was let go.
   let swapping: Promise<boolean> = Promise.resolve(true)
+  let swaps = 0
   /**
    * Head to the wanted kind: close the listener and bind one of that kind in its place. A bind that
    * fails (another socket took the port in the gap, or still holds it beside this one) takes the other
@@ -196,7 +204,7 @@ export async function bindFront(o: BindFrontOptions): Promise<PortFront> {
       const until = Date.now() + triedMs
       for (let i = 0; ; i++) {
         const goal = wanted
-        listener?.close()
+        if (listener) { listener.close(); swaps++ }
         listener = null
         if (await bindAs(goal) && shared === wanted) return true
         if (closed) return false
@@ -242,6 +250,9 @@ export async function bindFront(o: BindFrontOptions): Promise<PortFront> {
       }
       rebinding = false
       if (listener) o.log?.('info', 'handover: the port front holds its port again', { ...port, has: shared ? 'shared' : 'exclusive', tries, offMs: Date.now() - from })
+      // Held as the other kind (the wanted one was refused that try): head back to the wanted kind,
+      // as a swap does, or the window stays shut (or open) until the next share() or unshare().
+      if (listener && !closed && shared !== wanted) void swap(wanted)
     })()
   }
 
@@ -292,6 +303,7 @@ export async function bindFront(o: BindFrontOptions): Promise<PortFront> {
     get isOpen() { return isOpen },
     get shared() { return listener !== null && shared },
     get listening() { return listener !== null },
+    get swaps() { return swaps },
     share: () => swap(true),
     unshare: () => swap(false),
     turnAwayHeld() {

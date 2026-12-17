@@ -10,6 +10,7 @@ import http from 'node:http'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { spawn } from 'node:child_process'
 import { bindFront, type PortFront } from '../../../src/web/handover/front.js'
 import { openHandoverDoor, type HandoverDoor, type HandoverRequest } from '../../../src/web/handover/door.js'
 import { HandoverError, takeOverFromPeer } from '../../../src/web/handover/takeover.js'
@@ -41,6 +42,22 @@ function app(tag: string, onSlow?: () => void): http.Server {
   })
   cleanup.push(() => s.closeAllConnections?.())
   return s
+}
+
+/** A connection the kernel reset or refused: what a swap of the front's listener may cause once (front.ts, swaps). */
+const isSwapDrop = (e: unknown) => ['ECONNRESET', 'ECONNREFUSED', 'EPIPE'].includes((e as NodeJS.ErrnoException)?.code ?? '')
+
+/**
+ * The web client's rule (web/src/api/background-retry.ts): a dropped connection is asked again once.
+ * Each such retry is counted in `drops`, so a test holds them to the front's swaps; anything else, or a
+ * second drop of the same request, is an error.
+ */
+async function getAsClient(port: number, drops: { n: number }): Promise<{ status: number; body: string; ms: number } | Error> {
+  try { return await get(port) } catch (e) {
+    if (!isSwapDrop(e)) return e as Error
+    drops.n++
+    return get(port).catch((e2: Error) => e2)
+  }
 }
 
 /** A fresh connection each time: refused or reset connections are errors, never retried. */
@@ -80,17 +97,18 @@ describe('a handover between two servers on one port', () => {
     const home = tempHome()
     const port = await freePort()
     let goSeen: HandoverRequest | null = null
-    await oldServer(home, port, (req, front) => {
+    const old = await oldServer(home, port, (req, front) => {
       goSeen = req
       // The old one's stop: its listener first, then (later) released.
       void front.closeListener().then(() => setTimeout(() => void req.released(), 400))
     })
     expect((await get(port)).body).toBe('old')
     const results: Array<{ status: number; body: string } | Error> = []
+    const drops = { n: 0 }
     let probing = true
     const prober = (async () => {
       while (probing) {
-        results.push(await get(port).catch((e: Error) => e))
+        results.push(await getAsClient(port, drops))
         await new Promise((r) => setTimeout(r, 20))
       }
     })()
@@ -110,6 +128,10 @@ describe('a handover between two servers on one port', () => {
     await prober
     const errors = results.filter((r) => r instanceof Error)
     expect(errors).toEqual([])
+    // A connection dropped only in a swap of a listener (the old one's share, the new one's unshare),
+    // at most once each, and asked again it was answered (2026-12-17: one reset under load on clouddev).
+    expect(old.front.swaps + t.front.swaps).toBe(2)
+    expect(drops.n).toBeLessThanOrEqual(old.front.swaps + t.front.swaps)
     const bodies = (results as Array<{ body: string }>).map((r) => r.body)
     expect(bodies[0]).toBe('old')
     expect(bodies.at(-1)).toBe('new')
@@ -120,6 +142,48 @@ describe('a handover between two servers on one port', () => {
     // Through the attached front the http server reads as listening on the port.
     expect(fresh.listening).toBe(true)
     expect((fresh.address() as net.AddressInfo).port).toBe(port)
+  })
+
+  it('a connection queued at the listener a swap closes is dropped once, by the kernel, and answered when asked again', async () => {
+    const port = await freePort()
+    const front = await bindFront({ port, host: '127.0.0.1', open: true })
+    front.attach(app('old'))
+    cleanup.push(() => front.closeListener())
+    expect((await get(port)).body).toBe('old')
+    // A client in another process connects, then says so in a file; this process waits for that
+    // file without running its event loop, so nobody accepts the connection, and swaps: the kernel
+    // queued it at the listener the swap closes (a busy server under load is the same). The swap's
+    // close runs in microtasks, ahead of the next accept.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ho-q-'))
+    cleanup.push(() => fs.rmSync(dir, { recursive: true, force: true }))
+    const mark = path.join(dir, 'connected')
+    const client = spawn(process.execPath, ['-e', `
+      const net = require('node:net'), fs = require('node:fs')
+      const s = net.connect({ port: ${port}, host: '127.0.0.1' }, () => {
+        fs.writeFileSync(${JSON.stringify(mark)}, '')
+        setTimeout(() => s.write('GET / HTTP/1.1\\r\\nhost: x\\r\\nconnection: close\\r\\n\\r\\n'), 300)
+      })
+      let got = ''
+      s.on('data', (d) => { got += d })
+      s.on('error', (e) => { console.log(e.code); process.exit(0) })
+      s.on('close', () => { console.log(got ? 'answered' : 'closed'); process.exit(0) })
+    `], { stdio: ['ignore', 'pipe', 'inherit'] })
+    let out = ''
+    client.stdout.on('data', (d: Buffer) => { out += d })
+    const done = new Promise<void>((r) => client.once('close', () => r()))
+    const t0 = Date.now()
+    while (!fs.existsSync(mark) && Date.now() - t0 < 10_000) { /* the event loop does not run: nothing accepts */ }
+    expect(fs.existsSync(mark)).toBe(true)
+    expect(await front.share()).toBe(true)
+    expect(front.swaps).toBe(1)
+    await done
+    expect(isSwapDrop({ code: out.trim() })).toBe(true)
+    // The client's one retry reaches the new listener.
+    const drops = { n: 0 }
+    const again = await getAsClient(port, drops)
+    expect(again).not.toBeInstanceOf(Error)
+    expect((again as { body: string }).body).toBe('old')
+    expect(front.shared).toBe(true)
   })
 
   it('a hello with the wrong token is refused and the old one serves on', async () => {
