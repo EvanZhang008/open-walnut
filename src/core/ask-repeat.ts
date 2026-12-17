@@ -260,7 +260,7 @@ export function repeatLine(r: Repeat, nodeTitle: string): string {
   if (a.open) {
     const where = a.threadId ? `on the card "${clip(a.title, 60)}" (${a.threadId}) of ${clip(nodeTitle, 40)} (${a.node})` : `on the Needs you of ${clip(nodeTitle, 40)} (${a.node})`;
     return `${sure ? 'The user is already asked this' : 'The user is already asked what looks like this decision'} ${where}, since ${a.at.slice(5, 16).replace('T', ' ')} UTC: "${clip(a.ask, LINE_ASK_MAX)}". `
-      + `${sure ? '' : `Read it first (${a.threadId ? 'thread_get' : 'task_get'}). `}If yours is that decision, do not ask it again: his answer there is yours too. Ask that task for it (task_send: it owes you a reply once he answers) and wait on that. `
+      + `${sure ? '' : `Read it first (${a.threadId ? 'thread' : 'task'}_get). `}If yours is that decision, do not ask it again: his answer there is yours too. Ask that task for it (task_send: it owes you a reply once he answers) and wait on that. `
       + 'If yours is another decision, ask it and say how it differs.';
   }
   return `The user ${sure ? 'already answered this' : 'answered what looks like this decision'} on the card "${clip(a.title, 60)}" of ${clip(nodeTitle, 40)} (${a.node}) at ${a.at.slice(5, 16).replace('T', ' ')} UTC: asked "${clip(a.ask, LINE_ASK_MAX)}", he chose "${clip(a.chose, 80)}". `
