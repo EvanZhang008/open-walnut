@@ -22,8 +22,8 @@
 #     the load watchdog's line), memory is tight, or under --min-idle percent of the CPU is idle
 #     (default 25, over 5 seconds; an extra condition, never instead of the load), a call is on (mac-share.sh), or another fleet run holds this Mac's test
 #     simulator;
-#   - xcodebuild runs at utility QoS and nice 10 with half the cores, so the person's
-#     own apps keep the machine;
+#   - xcodebuild runs through tests/xcodebuild-bounded.sh: utility QoS, nice 10, at most 4
+#     compile jobs and one simulator, so the person's own apps keep the machine;
 #   - the simulator boots headless (simctl, never Simulator.app), so no window opens
 #     and nothing takes focus;
 #   - it drives only the simulator it made for itself here, "Walnut Fleet Test", by the
@@ -276,9 +276,11 @@ fi
 
 export WALNUT_SIM_UDID=$UDID
 POLITE=(nice -n 10 /usr/sbin/taskpolicy -c utility)
-JOBS=$(( CPUS > 3 ? CPUS / 2 : 1 ))
+# xcodebuild itself: nice, utility QoS, at most 4 compile jobs, one simulator (tests/xcodebuild-bounded.sh).
+XCBB=(bash tests/xcodebuild-bounded.sh)
+JOBS=4
 # A runner is this run's alone: every core, at full speed.
-[ "$RUNNER" = 0 ] || { POLITE=(env); JOBS=$CPUS; }
+[ "$RUNNER" = 0 ] || { POLITE=(env); JOBS=$CPUS; export XCB_BOUNDED_FULL=1; }
 # A recorded UI run builds first, outside the recording, so the video shows the tests alone (a
 # build is minutes of an idle home screen); the tests then run that build (WALNUT_UITEST_PREBUILT).
 UI_PREBUILT=""
@@ -305,8 +307,8 @@ XCB=(-project Walnut.xcodeproj -scheme Walnut -destination "platform=iOS Simulat
 UI_RUN=(bash tests/ui/run-ui-tests.sh "$@")
 [ "$STUB" = 0 ] || UI_RUN=(bash tests/ui/with-ui-stub.sh "$OUT/stub.log" "${UI_RUN[@]}")
 case $MODE in
-  unit) "${POLITE[@]}" xcodebuild test "${XCB[@]}" -resultBundlePath "$OUT/Test.xcresult" -only-testing:WalnutTests "$@" & ;;
-  build) "${POLITE[@]}" xcodebuild build-for-testing "${XCB[@]}" "$@" & ;;
+  unit) "${XCBB[@]}" test "${XCB[@]}" -resultBundlePath "$OUT/Test.xcresult" -only-testing:WalnutTests "$@" & ;;
+  build) "${XCBB[@]}" build-for-testing "${XCB[@]}" "$@" & ;;
   # This run holds its simulator alone (its own lock, or the queue's lease): the UI runner takes
   # no lane lock of the machine's on top (one would be the owner's own lane a).
   ui) WALNUT_UITEST_LEASE_HELD=1 WALNUT_UITEST_DD="$DERIVED" WALNUT_UITEST_PREBUILT=$UI_PREBUILT WALNUT_UITEST_RESULT_BUNDLE="$OUT/Test.xcresult" "${POLITE[@]}" "${UI_RUN[@]}" & ;;

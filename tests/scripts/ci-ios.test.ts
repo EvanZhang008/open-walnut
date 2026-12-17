@@ -516,13 +516,13 @@ describe('the one build of the app and its UI tests a run makes', () => {
   it('run-ui-tests.sh builds only or runs a build it was given, never both, and a build only runs no test', () => {
     expect(script).toMatch(/WALNUT_UITEST_BUILD_ONLY:-\}" = 1 \] && \[ "\$\{WALNUT_UITEST_PREBUILT:-\}" = 1 \][^\n]*\n\s*&& die /)
     const skip = script.indexOf('if [ "${WALNUT_UITEST_PREBUILT:-}" = 1 ]; then')
-    const build = script.indexOf('xcodebuild build-for-testing')
+    const build = script.indexOf('"$XCBB" build-for-testing')
     expect(skip).toBeGreaterThan(-1)
     expect(skip).toBeLessThan(build)
     expect(script.slice(skip, build)).toContain('else')
     const stop = script.indexOf('if [ "${WALNUT_UITEST_BUILD_ONLY:-}" = 1 ]; then')
     expect(stop).toBeGreaterThan(build)
-    expect(stop).toBeLessThan(script.indexOf('xcodebuild test-without-building'))
+    expect(stop).toBeLessThan(script.indexOf('"$XCBB" test-without-building'))
     expect(script.slice(stop, stop + 200)).toContain('exit 0')
     // A build made elsewhere gets this run's server and token written in, whatever it was built with.
     const inject = script.indexOf('injecting runner environment into the .xctestrun directly')

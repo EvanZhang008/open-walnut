@@ -34,7 +34,8 @@ done
 ls "$OUT"/media/*.jpg >/dev/null 2>&1 && xcrun simctl addmedia "$SIM_UDID" "$OUT"/media/*.jpg
 
 cd "$ROOT/ios-native" || exit 1
-X() { nice -n 10 /usr/sbin/taskpolicy -c utility xcodebuild test-without-building -project Walnut.xcodeproj -scheme Walnut -destination "platform=iOS Simulator,id=$SIM_UDID" -derivedDataPath "$DD" "$@"; }
+XCBB="$ROOT/ios-native/tests/xcodebuild-bounded.sh"
+X() { bash "$XCBB" test-without-building -project Walnut.xcodeproj -scheme Walnut -destination "platform=iOS Simulator,id=$SIM_UDID" -derivedDataPath "$DD" "$@"; }
 X -resultBundlePath "$OUT/Unit.xcresult" -only-testing:WalnutTests/ShareExtensionTests ${SHARE_UNIT_EXTRA:-}
 u=$?
 # The UI test drives Photos, an app the OS launched, so it runs only with
@@ -62,7 +63,7 @@ with open(dst, 'wb') as f: plistlib.dump(doc, f)
 PY
 /usr/bin/plutil -p "$SHARE_RUN" | grep -q WALNUT_UITEST_ALLOW_SPRINGBOARD_LAUNCH \
   || { rm -f "$SHARE_RUN"; echo "the opt-in did not reach $SHARE_RUN: the share UI test would skip and look fine"; exit 1; }
-nice -n 10 /usr/sbin/taskpolicy -c utility xcodebuild test-without-building -xctestrun "$SHARE_RUN" \
+bash "$XCBB" test-without-building -xctestrun "$SHARE_RUN" \
   -destination "platform=iOS Simulator,id=$SIM_UDID" -resultBundlePath "$OUT/UI.xcresult" \
   -only-testing:WalnutUITests/ShareExtensionUITests
 i=$?

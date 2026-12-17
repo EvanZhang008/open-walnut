@@ -139,7 +139,7 @@ TOKEN="$(cd "$REPO" && OPEN_WALNUT_HOME="$HOME_DIR" WALNUT_DAEMON_DIR="$LOG_DIR"
 # ── 3. Build + install the app, launch it wired to the throwaway server ────
 step "building the app (Debug — the probe hook is DEBUG-only)"
 (cd "$REPO/ios-native" && xcodegen generate >/dev/null 2>&1)
-(cd "$REPO/ios-native" && xcodebuild -scheme Walnut -configuration Debug \
+(cd "$REPO/ios-native" && bash tests/xcodebuild-bounded.sh -scheme Walnut -configuration Debug \
   -destination "platform=iOS Simulator,id=$UDID" \
   -derivedDataPath "$DD" build >"$WORK/xcodebuild.log" 2>&1) \
   || fail "app build failed (see $WORK/xcodebuild.log)"

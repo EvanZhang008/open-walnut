@@ -79,6 +79,8 @@
 set -uo pipefail
 
 IOS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# Every build and test run goes through the bounded xcodebuild (nice, -jobs 4 at most, one simulator).
+XCBB="$IOS/tests/xcodebuild-bounded.sh"
 PROJ="$IOS/Walnut.xcodeproj"
 BUNDLE=dev.openwalnut.ios
 DD="${WALNUT_UITEST_DD:-/tmp/walnut-uitest-dd}"
@@ -230,11 +232,11 @@ say "build-for-testing → $DD"
 # It is injected into the .xctestrun below, NOT merely exported: exporting it does
 # exactly nothing, which cost one run to discover even with this file's own warning
 # already written down.
-# Half the cores at most, as the fleet's unit build (remote-run.sh): a full-width build beside a
-# booting simulator took a 14-core Mac to load 165 (2026-12-02).
+# A full-width build beside a booting simulator took a 14-core Mac to load 165 (2026-12-02):
+# xcodebuild runs through tests/xcodebuild-bounded.sh, which also holds -jobs at 4 or under.
 BUILD_JOBS=${WALNUT_UITEST_JOBS:-$(n=$(sysctl -n hw.ncpu 2>/dev/null || echo 4); echo $(( n > 3 ? n / 2 : 1 )))}
 uitest_machine_gate "$UDID" "the build"
-run_heavy xcodebuild build-for-testing \
+run_heavy bash "$XCBB" build-for-testing \
   -project "$PROJ" -scheme Walnut \
   -destination "platform=iOS Simulator,id=$UDID" \
   -derivedDataPath "$DD" -quiet -jobs "$BUILD_JOBS" \
@@ -353,7 +355,7 @@ if [ -n "${WALNUT_UITEST_RESULT_BUNDLE:-}" ]; then
   RESULT_ARGS=(-resultBundlePath "$WALNUT_UITEST_RESULT_BUNDLE")
 fi
 uitest_machine_gate "$UDID" "the test run"
-run_heavy xcodebuild test-without-building \
+run_heavy bash "$XCBB" test-without-building \
   -xctestrun "$XCTESTRUN" \
   ${RESULT_ARGS[@]+"${RESULT_ARGS[@]}"} \
   -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \

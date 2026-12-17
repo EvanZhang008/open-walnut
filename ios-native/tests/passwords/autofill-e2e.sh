@@ -33,7 +33,7 @@ say() { printf 'autofill-e2e: %s\n' "$*"; }
 shot() { xcrun simctl io "$U" screenshot --type=png "$OUT/$1.png" >/dev/null 2>&1; }
 
 say "building for $U"
-xcodebuild -project Walnut.xcodeproj -scheme Walnut -configuration Debug -destination "platform=iOS Simulator,id=$U" \
+bash tests/xcodebuild-bounded.sh -project Walnut.xcodeproj -scheme Walnut -configuration Debug -destination "platform=iOS Simulator,id=$U" \
   -derivedDataPath "$DD" build > "$OUT/build.log" 2>&1 || { tail -30 "$OUT/build.log"; say "build failed"; exit 1; }
 APP=$(find "$DD/Build/Products" -maxdepth 2 -name Walnut.app -type d | head -1)
 xcrun simctl terminate "$U" "$APP_ID" >/dev/null 2>&1

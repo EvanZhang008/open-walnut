@@ -59,7 +59,7 @@ if [ "$RUN_L1" = 1 ]; then
 
   echo "[L1] xcodegen generate + xcodebuild test (WalnutTests) on sim $UDID"
   (cd "$REPO/ios-native" && xcodegen generate >/dev/null \
-    && xcodebuild test -project Walnut.xcodeproj -scheme Walnut \
+    && bash tests/xcodebuild-bounded.sh test -project Walnut.xcodeproj -scheme Walnut \
       -destination "platform=iOS Simulator,id=$UDID" \
       -only-testing:WalnutTests \
       -parallel-testing-enabled NO > "$WORK/l1-xctest.log" 2>&1)
@@ -79,7 +79,7 @@ if [ "$RUN_L2" = 1 ]; then
   APP="$WORK/dd/Build/Products/Debug-iphonesimulator/Walnut.app"
   if [ ! -d "$APP" ] || [ "${IOS_PERF_REUSE_BUILD:-0}" != 1 ]; then
     (cd "$REPO/ios-native" && xcodegen generate >/dev/null \
-      && xcodebuild -project Walnut.xcodeproj -scheme Walnut \
+      && bash tests/xcodebuild-bounded.sh -project Walnut.xcodeproj -scheme Walnut \
         -destination "platform=iOS Simulator,id=$UDID" \
         -derivedDataPath "$WORK/dd" build > "$WORK/l2-build.log" 2>&1) \
       || { echo "[L2] BUILD FAILED — see $WORK/l2-build.log"; tail -20 "$WORK/l2-build.log"; exit 1; }
