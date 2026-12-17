@@ -28,20 +28,24 @@ export function registerQuickBarCloseScenarios(): void {
     // 2026-12-16 review: Cmd-Enter while the mic was opening left it recording out of sight.
     await pinFlag(page, true)
     const sends = await stubAll(page)
+    await openApp(page)
     // The browser answers the mic's request only when the test says so; every stream it gives is kept.
-    await page.addInitScript(() => {
+    // Patched on the loaded page, after every init script (the synthetic mic's): in macOS WebKit a patch from an init script was never called.
+    await page.evaluate(() => {
       const w = window as unknown as { __qbMicRelease?: () => void; __qbStreams: MediaStream[] }
       w.__qbStreams = []
       const md = navigator.mediaDevices
       const real = md.getUserMedia.bind(md)
-      md.getUserMedia = async (c) => {
+      const held = async (c?: MediaStreamConstraints): Promise<MediaStream> => {
         await new Promise<void>((resolve) => { w.__qbMicRelease = resolve })
         const stream = await real(c)
         w.__qbStreams.push(stream)
         return stream
       }
+      // On the prototype as well as the instance, as fake-mic.ts does.
+      Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { value: held, configurable: true, writable: true })
+      Object.defineProperty(md, 'getUserMedia', { value: held, configurable: true, writable: true })
     })
-    await openApp(page)
     await page.keyboard.press(KEY)
     await expect(bar(page)).toHaveAttribute('data-recording', 'true', { timeout: 10_000 })
     await expect.poll(() => page.evaluate(() => typeof (window as unknown as { __qbMicRelease?: unknown }).__qbMicRelease)).toBe('function')
