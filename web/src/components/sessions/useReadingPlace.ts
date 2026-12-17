@@ -4,8 +4,9 @@
  * timeline and each Tree Mode page beside it.
  *
  * Records only a box the reader moved (a scroll within a second of his wheel or
- * touch on it, or a press or key anywhere, at the width the box had then, and the
- * momentum that goes on from his scroll the same way; a
+ * touch on it, or a press or key anywhere, at the width the box had then, the
+ * momentum that goes on from his scroll the same way, and the scroll his wheel
+ * asked for however late WebKit brings it, wheel-owed.ts; a
  * scroll the layout made never writes):
  * 150ms after that scroll stops, at once on a
  * pointer or key press in the box (the click that opens another page comes
@@ -32,6 +33,7 @@ import { afterLayout } from '@/utils/after-layout';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { applyPlace, flushPlaces, getPlace, placeDrift, readPlace, setPlace, type ReadingPlace } from './reading-place';
 import { READER_SCROLL_EVENT } from './phone-session-layer';
+import { wheelAsks, wheelOwed } from './wheel-owed';
 
 const RECORD_QUIET_MS = 150;
 const HOLD_MS = 1500;
@@ -381,6 +383,9 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
       let lastTop: number | null = null;
       afterLayout(() => { if (lastTop === null) lastTop = el.scrollTop; });
       let boxInputAt = -Infinity;
+      // What his wheel asked and the box has not moved yet: WebKit can bring that scroll seconds
+      // after the wheel, and it is still his (wheel-owed.ts).
+      const owed = wheelOwed();
       // His input: a wheel or a finger on the box, a press or a key anywhere (a
       // jump he clicks moves the box too: the outline, a pin, the find bar), except
       // typing into the composer. A click that shows another page in this box
@@ -389,7 +394,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
         if (!shown()) return;
         // A press or a key anywhere ends his scroll's run, the composer's too (a send's landing
         // that follows is not his momentum).
-        if (e.type === 'pointerdown' || e.type === 'keydown') runDir = 0;
+        if (e.type === 'pointerdown' || e.type === 'keydown') { runDir = 0; owed.clear(); }
         if (e.type === 'keydown') {
           const t = e.target as HTMLElement | null;
           if (t && t.closest('textarea, [contenteditable="true"], [contenteditable=""]')) return;
@@ -398,6 +403,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
         inputWidth = el.clientWidth;
         // His wheel or finger on the box: the momentum window counts from it, never from a press.
         if (e.type === 'wheel' || e.type === 'touchstart' || e.type === 'touchmove') boxInputAt = inputAt;
+        if (e.type === 'wheel') owed.asked(wheelAsks(el, e as WheelEvent), inputAt);
       };
       const onScroll = () => {
         if (!shown()) return;
@@ -406,10 +412,14 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
         // A fling's momentum goes on from his own scroll, the same way (MOMENTUM_MAX_MS).
         const t = performance.now();
         const top = el.scrollTop;
-        const dir = lastTop === null ? 0 : Math.sign(top - lastTop);
+        const by = lastTop === null ? 0 : top - lastTop;
+        const dir = Math.sign(by);
         lastTop = top;
+        // Taken first: what his wheel's own scroll moved is no longer owed, whichever rule hears it.
+        const fromWheel = owed.takes(by, t, shownAt.current);
         const his = (t - inputAt < INPUT_SCROLL_MS && inputAt > shownAt.current)
-          || (runDir !== 0 && dir === runDir && t - boxInputAt < MOMENTUM_MAX_MS && boxInputAt > shownAt.current);
+          || (runDir !== 0 && dir === runDir && t - boxInputAt < MOMENTUM_MAX_MS && boxInputAt > shownAt.current)
+          || fromWheel;
         if (!his || el.clientWidth !== inputWidth) {
           runDir = 0;
           // Moved since by something else: what the box shows is no longer his.
