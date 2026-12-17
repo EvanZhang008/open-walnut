@@ -58,6 +58,9 @@ function noteLine(sessionId: string, rowIds: readonly string[] | undefined): voi
   if (turns.size > MAX_SESSIONS) turns.delete(turns.keys().next().value!);
 }
 
+/** The wait before the one more try for a fire whose row was not written yet. */
+const RETRY_MS = 3_000;
+
 /** One bus event. Exported for tests; the promise settles once its work is done. */
 export async function onTriggerAnswerEvent(event: BusEvent): Promise<void> {
   if (event.late) return;
@@ -82,7 +85,14 @@ export async function onTriggerAnswerEvent(event: BusEvent): Promise<void> {
   const answer = isAckOnly(d.result) ? 'ack' : 'words';
   try {
     const { getCronService } = await import('../../web/routes/cron.js');
-    const recorded = await getCronService()?.recordFireAnswer(took.jobId, took, answer);
+    const service = getCronService();
+    let recorded = await service?.recordFireAnswer(took.jobId, took, answer);
+    // A turn that ended within moments of its delivery may come before the fire's own row is written
+    // (the delivery runs outside the store's lock, its row is appended after it): one more try.
+    if (recorded === false) {
+      await new Promise((r) => setTimeout(r, RETRY_MS).unref?.());
+      recorded = await service?.recordFireAnswer(took.jobId, took, answer);
+    }
     log.cron.info('trigger fire answered', { jobId: took.jobId, seq: took.seq, sessionId: d.sessionId, answer, recorded: recorded === true });
   } catch (err) {
     log.cron.warn('trigger fire answer not recorded', { jobId: took.jobId, error: err instanceof Error ? err.message : String(err) });
