@@ -93,7 +93,9 @@ describe('memory grown while a bus handler ran', () => {
     expect(dispatcher.match(/await this\.runHooks\(event, filtered, hookPoint, payload\)/g)).toHaveLength(2)
     expect(dispatcher).toMatch(/remoteWaitStrands\(hooks\.map\(h => \(\) => this\.dispatchHook\(h, hookPoint, payload\)\)\)/)
     expect(dispatcher).toMatch(/run\.finally\(\(\) => handlerStep\(event, 'session-hooks', hooks\[i\]\.id\)\)/)
-    expect(answers).toMatch(/measuredWork\('org-thread-answers', 'session:result', \(\) => answersForSession\(/)
+    // The thread answers' read is measured once it has its place among the turn-end reads (inTurnEndPlace), not its wait for one.
+    expect(answers).toMatch(/answersForSession\(d\.sessionId!, d\.taskId, endedAt, \(work\) => measuredWork\('org-thread-answers', 'session:result', work\)\)/)
+    expect(answers).toMatch(/return await \(measured \? measured\(fn\) : fn\(\)\)/)
     // Every handler runs under its mark's meter, so its waits on other hosts report into it.
     const eventBus = fs.readFileSync(path.join(root, 'event-bus.ts'), 'utf8')
     expect(eventBus).toMatch(/runMeasured\(mark, \(\) => subscriber\.handler\(event\)\)/)
