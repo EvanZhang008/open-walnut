@@ -8,8 +8,9 @@
  *
  * - every swapper the Threads rules are built with, enumerated from the source, has a registry entry
  *   or a reason here why its change needs no note; a NEW swapper fails until it has one of the two;
- * - every entry names real experiments, a rule its swapper really adds, and a text under the cap
- *   with no blank line (a blank line would split it from its notice part, instruction-hook-parts.ts).
+ * - every entry names real experiments, a fixed marker (a thread-rules.ts *_MARK) that opens a rule its
+ *   swapper really adds, and a text under the cap with no blank line (a blank line would split it from
+ *   its notice part, instruction-hook-parts.ts).
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -68,8 +69,12 @@ describe('migration notes guard', () => {
       expect(at, `${n.id}: ${n.swapper} is not defined in session-context.ts`).toBeGreaterThan(-1);
       const end = SOURCE.indexOf('\nexport ', at + 1);
       const body = SOURCE.slice(at, end < 0 ? undefined : end);
-      const names = Object.entries(rules).filter(([, v]) => v === n.rule).map(([k]) => k);
-      expect(names.length, `${n.id}: its rule is no thread-rules.ts constant`).toBeGreaterThan(0);
+      // Its rule is a fixed marker (a *_MARK constant) that opens the rule the swapper puts in: a rewording
+      // of the rest keeps it, so a session already on the rule is never told the note again (review N4).
+      const marks = Object.entries(rules).filter(([k, v]) => k.endsWith('_MARK') && v === n.rule).map(([k]) => k);
+      expect(marks.length, `${n.id}: its rule is no thread-rules.ts *_MARK constant`).toBeGreaterThan(0);
+      const names = Object.entries(rules).filter(([k, v]) => !k.endsWith('_MARK') && typeof v === 'string' && v.startsWith(n.rule)).map(([k]) => k);
+      expect(names.length, `${n.id}: no thread-rules.ts rule opens with ${marks.join(' or ')}`).toBeGreaterThan(0);
       expect(names.some((k) => body.includes(k)), `${n.id}: ${n.swapper} does not put in ${names.join(' or ')}`).toBe(true);
     }
   });

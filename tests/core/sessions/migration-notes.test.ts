@@ -24,8 +24,8 @@ import { buildSessionContext } from '../../../src/core/sessions/session-context.
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js';
 import { instructionNoticeFor, instructionRestatementParts } from '../../../src/core/sessions/instruction-notice.js';
 import { dueChanges, parseInstructions, renderDue } from '../../../src/core/sessions/instruction-diff.js';
-import { MIGRATION_NOTES } from '../../../src/core/sessions/migration-notes.js';
-import { AGENT_FILES_TAG_RULE, SAID_RULE } from '../../../src/core/org/thread-rules.js';
+import { MIGRATION_NOTES, migrationNotesDue } from '../../../src/core/sessions/migration-notes.js';
+import { AGENT_FILES_MARK, AGENT_FILES_TAG_RULE, SAID_RULE } from '../../../src/core/org/thread-rules.js';
 import { buildWalnutMessage } from '../../../src/core/peers/walnut-message-tag.js';
 import { TEAM_CHARTER_WORKER } from '../../../src/core/team-charter.js';
 import type { Config } from '../../../src/core/types.js';
@@ -129,6 +129,17 @@ describe('migration notes ride the instruction notice', () => {
     expect(line).not.toContain(CHAT_FIRST);
     expect((await getSessionByClaudeId(sid))?.taskRoutingNoted).not.toHaveProperty('notes');
     expect(instructionNoticeFor((await getSessionByClaudeId(sid))!, task)).toBeNull();
+  });
+
+  it('a later rewording of the rule never makes the note due again: its marker stays (review N4)', async () => {
+    await flags({ ...BASE, ...CHAT_FIRST_ON });
+    expect(AGENT_FILES_TAG_RULE.startsWith(AGENT_FILES_MARK)).toBe(true);
+    // A notice that carries the rule as changed, as a rewording of the rest makes it.
+    const due = { plain: [{ line: `- ${AGENT_FILES_TAG_RULE}` }], blocks: [], gone: [] };
+    // Spawned on an older wording: the same marker, other words after it. Not due.
+    expect(migrationNotesDue(`Threads: ${AGENT_FILES_MARK} an older wording of the rest.`, due, () => [])).toEqual([]);
+    // Spawned before the rule existed: due.
+    expect(migrationNotesDue('Threads: a note on each of his messages names its thread.', due, () => [])).toEqual(['threads_chat_first']);
   });
 
   it('with the experiments off the notice is byte for byte as before', async () => {

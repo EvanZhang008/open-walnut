@@ -128,7 +128,13 @@ export const ONE_MATTER_OP_RULE_JOINS = oneMatterRule('thread_update merge_into'
  * (session-context.ts withAgentFiles), with fewer bytes than the smallest
  * (tests/core/org/thread-one-tag-size.test.ts).
  */
-export const AGENT_FILES_TAG_RULE = 'His messages are chat; a note gives each its number and the id a thread for it would take. '
+/**
+ * The fixed words that open AGENT_FILES_TAG_RULE: a prompt without them predates threads_chat_first
+ * (migration-notes.ts). They stay when the rest of the rule is reworded, so a session already on the
+ * rule is never told the migration note again (review 2026-12-17 N4; tests/core/sessions/migration-notes-guard.test.ts).
+ */
+export const AGENT_FILES_MARK = 'His messages are chat;';
+export const AGENT_FILES_TAG_RULE = AGENT_FILES_MARK + ' a note gives each its number and the id a thread for it would take. '
   + 'Decide once per reply whether his messages are worth tracking: when your lines write one thread (any line), it takes his messages of this turn; '
   + 'a new matter: a line on the offered id with title=; with lines for several threads, put a message on one by '
   + 'merge= on its offered id; no line: it stays chat. Never a thread per message; time decides nothing; never his words on a '
@@ -222,7 +228,9 @@ const ONE_TAG_CARD_STREAM = cardReply(true);
  * request, no place named 10 and 10. tests/core/org/thread-one-tag-size.test.ts caps the bytes both
  * add (204 together).
  */
-export const SAID_RULE = 'A reply or late result for an earlier request than his newest: continues="#57"; '
+/** The fixed words that open SAID_RULE, the same way as AGENT_FILES_MARK (migration-notes.ts). */
+export const SAID_MARK = 'A reply or late result for an earlier request than his newest:';
+export const SAID_RULE = SAID_MARK + ' continues="#57"; '
   + 'fixing a wrong answer there: replaces="#57" (numbers: notes on his messages). ';
 /** The card rules' states, and the same with update one of them (session-context.ts withSaid). */
 export const SAID_STATES = {

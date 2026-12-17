@@ -8,7 +8,8 @@
  * A note rides the instruction notice and nothing else: the same notice, before its rules, and the
  * same told record (SessionInstructionsNoted.notes). It is due when all of these hold:
  *  - its experiments are in force (`inForce`, read the way the prompt builder reads them);
- *  - the session's prompt predates it: the prompt lacks `rule`, the words only the new rules carry;
+ *  - the session's prompt predates it: the prompt lacks `rule`, the fixed words that open the new rule
+ *    (thread-rules.ts AGENT_FILES_MARK), kept through any later rewording of the rest;
  *  - the notice carries that rule as changed now (a line or block word of the due holds it), so a
  *    session told the new rule before this note existed is not told it again;
  *  - it was not told on this prompt and compaction boundary (a compaction makes it due again, as the
@@ -18,7 +19,7 @@
  * Every flag-gated rewording of the Threads rules in session-context.ts (withAgentFiles and the like)
  * has an entry here or a reason it needs none (tests/core/sessions/migration-notes-guard.test.ts).
  */
-import { AGENT_FILES_TAG_RULE, SAID_RULE } from '../org/thread-rules.js';
+import { AGENT_FILES_MARK, SAID_MARK } from '../org/thread-rules.js';
 import { chatFirstNow } from '../org/thread-agent-files-switch.js';
 import { threadsRequestsNow } from '../org/thread-requests-switch.js';
 import { replySaidNow } from '../org/reply-said-switch.js';
@@ -35,7 +36,7 @@ export interface MigrationNote {
   flags: readonly ExperimentalFeatureId[];
   /** The same, as the prompt builder reads the switches now. */
   inForce: () => boolean;
-  /** Words only the new rules carry, inside one line: a prompt without them predates the note. */
+  /** Fixed words only the new rules carry, opening the rule (a thread-rules.ts *_MARK): a prompt without them predates the note. */
   rule: string;
   /** The session-context.ts swapper that puts `rule` into the Threads rules. */
   swapper: string;
@@ -49,21 +50,21 @@ export const MIGRATION_NOTES: readonly MigrationNote[] = [
     id: 'threads_chat_first',
     flags: ['threads_chat_first', 'threads_agent_files'],
     inForce: chatFirstNow,
-    rule: AGENT_FILES_TAG_RULE,
+    rule: AGENT_FILES_MARK,
     swapper: 'withAgentFiles',
     text: 'Threads changed: Walnut no longer asks you to place each of his chat messages. A message is chat until '
       + 'you track it. Per reply, decide once whether his messages are worth tracking: when your lines write one '
-      + 'thread, it takes his messages of that turn; a new matter gets a line on the id the note on his message '
+      + 'thread, it takes his messages of that turn, unless it is a decision waiting on him; a new matter gets a line on the id the note on his message '
       + 'offers, with title=; with lines for several threads, a message goes on one only by merge= on its offered id; '
       + 'no line leaves it as chat, and your next message lists once what stayed chat. Your '
       + 'existing threads stay as they are, and an older message still waiting to be placed becomes a card by '
-      + 'itself: do not re-file, merge or close old threads to catch up.',
+      + 'itself: do not re-file, merge or close old threads.',
   },
   {
     id: 'threads_requests',
     flags: ['threads_requests', 'threads_reply_said'],
     inForce: () => threadsRequestsNow() && replySaidNow(),
-    rule: SAID_RULE,
+    rule: SAID_MARK,
     swapper: 'withSaid',
     text: 'Threads now number what the user asks: each thread has a number (T12) and each request in it one too '
       + '(#57); your reply is filed under the request it answers. Nothing to do for your existing threads: they '
