@@ -271,6 +271,7 @@ describe('the WebKit voice specs, the one place a test browser may make an Audio
   const VOICE_TEST_SPECS: Record<string, string> = {
     'tests/e2e/browser/drawing-narration-layout.webkit.spec.ts': 'the walkthrough pill keeps its place in WebKit, from a synthetic mic',
     'tests/e2e/browser/mic-stall.webkit.spec.ts': 'the mic warning in WebKit, from a synthetic mic',
+    'tests/e2e/browser/quick-bar-voice.webkit.spec.ts': 'the quick bar closed mid-take in WebKit, from a synthetic mic',
     'tests/e2e/browser/send-waits-for-dictation.webkit.spec.ts': 'send waits for dictation, from a synthetic mic',
     'tests/e2e/browser/session-voice-selection.webkit.spec.ts': 'the quote pill hold while dictating, from a synthetic mic',
     'tests/e2e/browser/stt-failure-recovery.webkit.spec.ts': 'dictation failures in WebKit, from a synthetic mic',
