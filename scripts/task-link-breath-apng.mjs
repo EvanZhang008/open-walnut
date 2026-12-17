@@ -11,8 +11,9 @@
 // breath itself changes, and paste what it prints over the value in working-pulse.css:
 //   bun scripts/task-link-breath-apng.mjs
 // tests/web/working-pulse-guard.test.ts reads the value back, frame by frame and byte by byte.
+import fs from 'node:fs'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
 
 export const BREATH = { steps: 16, low: 0.55, periodMs: 2000, size: 4 }
@@ -56,5 +57,10 @@ export function breathApng(breath = BREATH) {
   return Buffer.concat(parts)
 }
 
-// Run as a script (not imported by the test), wherever the repo lies: a path with a space in it prints too.
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) process.stdout.write(`data:image/png;base64,${breathApng().toString('base64')}\n`)
+// Run as a script (not imported by the test), wherever the repo lies and whatever runs it: a path
+// with a space in it prints too, and one that reaches this file through a symbolic link (node names
+// the file itself there, the command line the link: both are followed to the file).
+const asScript = () => {
+  try { return fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(path.resolve(process.argv[1])) } catch { return false }
+}
+if (process.argv[1] && asScript()) process.stdout.write(`data:image/png;base64,${breathApng().toString('base64')}\n`)

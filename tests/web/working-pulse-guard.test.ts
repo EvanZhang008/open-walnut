@@ -175,25 +175,35 @@ describe('a Working task glyph breathes', () => {
     /** A picture, which can be one that plays. */
     const PICTURE = /^(background(-image)?|content|border-image(-source)?|list-style(-image)?)$/;
     const moving = (body: string) => declarations(body).filter(([p, v]) => (MOVES.test(p) && v !== 'none') || (PICTURE.test(p) && /url\(/.test(v))).map(([p]) => p);
-    /** A task link's ::before or ::after, however the selector is written. */
-    const DOT = /(^|[^\w-])task-link(?![\w-]).*::?(before|after)\b/;
     /**
-     * Every rule for a task link's ::before or ::after that moves it, makes it a layer or gives it a
-     * picture that could play, but the two that may: the color animation in its own rule in
-     * working-pulse.css, and a rule there whose every selector starts at the root's Blink name.
+     * A task link's ::before or ::after, however the selector is written: by the link's class, or
+     * by the state the stamper gives it with no class named (`.markdown-body a[data-user-state=
+     * 'working']::before` reaches the same dot).
+     */
+    const DOT = /((^|[^\w-])task-link(?![\w-])|\[data-user-state\b).*::?(before|after)\b/;
+    /** The mask this stylesheet gives Blink, under either of its names, longhands too. */
+    const BOX_IMAGE = /^(-webkit-mask-box-image|mask-border)(-[a-z-]+)?$/;
+    /**
+     * Every rule that could put the mask on an engine other than Blink or move the dot another way:
+     *   any rule of any stylesheet, whatever its selector, that sets a mask box image (even to
+     *   none: the two rules that may are the only ones that name it), and
+     *   any rule for a task link's ::before or ::after that moves it, makes it a layer or gives it a
+     *   picture that could play,
+     * but the two that may: the color animation in its own rule in working-pulse.css, and a rule
+     * there whose every selector is the dot under the root's Blink name.
      */
     const strays = (sheets: Array<{ file: string; css: string }>): string[] => {
       const hits: string[] = [];
       for (const { file, css } of sheets) {
         for (const m of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
           const selectors = m[1].split(',').map((x) => x.trim());
-          if (!selectors.some((x) => DOT.test(x))) continue;
-          const what = moving(m[2]);
-          if (what.length === 0) continue;
+          const boxImage = declarations(m[2]).some(([p]) => BOX_IMAGE.test(p));
+          const what = selectors.some((x) => DOT.test(x)) ? moving(m[2]) : [];
+          if (!boxImage && what.length === 0) continue;
           const here = path.basename(file) === 'working-pulse.css';
-          if (here && selectors.length === 1 && selectors[0] === sel && what.join() === 'animation') continue;
+          if (here && !boxImage && selectors.length === 1 && selectors[0] === sel && what.join() === 'animation') continue;
           if (here && selectors.every((x) => x === BLINK + sel)) continue;
-          hits.push(`${file}: ${m[1].trim()} { ${what.join(', ')} }`);
+          hits.push(`${file}: ${m[1].trim()} { ${what.join(', ') || 'a mask box image'} }`);
         }
       }
       return hits;
@@ -252,8 +262,19 @@ describe('a Working task glyph breathes', () => {
       ['an opacity animation on the dot (the 2026-12-02 rule)', 'web/src/styles/working-pulse.css', `${sel} { animation: task-working-pulse 2s ease-in-out infinite; opacity: 0.9; }`],
       ['a second animation of the dot in another stylesheet', 'web/src/styles/globals.css', `.session-msg ${sel} { animation: other 1s infinite; }`],
       ['a picture that could play as the dot\'s background', 'web/src/styles/globals.css', `${sel} { background-image: url(breath.png); }`],
+      // The same dot reached with no class named (the second review round, 2026-12-17).
+      ['the mask on the link\'s state alone, no class named', 'web/src/styles/globals.css', `.markdown-body a[data-user-state='working']::before { ${MASK} }`],
+      ['the mask under its standard name', 'web/src/styles/working-pulse.css', `${sel} { mask-border: url(x.png) 0 stretch; }`],
+      ['the mask\'s image alone, by its longhand', 'web/src/styles/working-pulse.css', `${sel} { -webkit-mask-box-image-source: url(x.png); }`],
+      ['a mask box image on anything else', 'web/src/styles/globals.css', `.chip::before { ${MASK} }`],
+      ['a mask box image set to none in another stylesheet', 'web/src/styles/globals.css', `${BLINK}${sel} { -webkit-mask-box-image: none; }`],
+      ['the mask slipped into the rule every engine reads', 'web/src/styles/working-pulse.css', `${sel} { animation: task-link-working-pulse 2s steps(16) infinite; -webkit-mask-box-image: none; }`],
+      ['an animation on the state\'s ::before with no class named', 'web/src/styles/globals.css', `a[data-user-state='working']::before { animation: other 1s infinite; }`],
     ])('%s is refused', (_, file, css) => {
       expect(strays([{ file, css }])).toHaveLength(1);
+    });
+    it('a rule for a link\'s state that only colors its dot passes the scan', () => {
+      expect(strays([{ file: 'web/src/styles/org-brief.css', css: ".org-brief-body .org-brief-now[data-user-state='working']::before { background: var(--success); } a.task-link[data-user-state]::before { content: ''; border-radius: 50%; }" }])).toEqual([]);
     });
     it('the two rules that may move the dot pass the same scan', () => {
       expect(strays([{ file: 'web/src/styles/working-pulse.css', css: `${sel} { animation: task-link-working-pulse 2s steps(16) infinite; } ${BLINK}${sel} { animation: none; ${MASK} }` }])).toEqual([]);

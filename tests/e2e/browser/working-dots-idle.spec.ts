@@ -45,10 +45,17 @@
  * root is named blink, the dot has the mask and no animation. Anywhere else the root carries that
  * engine's name and the dot computes to the color animation it always had, with no mask: a mask
  * that leaks out of Blink (the engine's name dropped from the selector, a root named wrongly) fails
- * here by name. Under reduced motion neither moves.
+ * here by name. Under reduced motion neither moves. It also reads what the root's name rests on
+ * (webkit-engine.ts): the page shows a sign of Blink (navigator.userAgentData or window.chrome)
+ * in Blink and neither anywhere else, so a WebKit whose user agent says Chrome is not named
+ * blink. And it reads the page's own stylesheets as the engine holds them: the only rules that
+ * reach a dot and set an animation or a mask are the two working-pulse.css gives it (the runtime
+ * twin of the stray scan in tests/web/working-pulse-guard.test.ts: it also sees a rule a script
+ * puts in).
  * The third test, in every engine: no animation without end on the page animates a property the
  * compositor cannot run alone (the runtime twin of tests/web/infinite-animation-composited.test.ts:
- * it also sees one a script starts), but the dot's own color outside Blink, which must be there. A
+ * it also sees one a script starts), but the dot's own color outside Blink, which must run on each
+ * dot this spec put in (a link of the fixture's own that works runs it too, and is not counted). A
  * new endless animation of color, size or shadow fails here by name, in both engines.
  * Not held here: what the color animation costs WebKit (nothing here changes it), layers
  * (tests/e2e/browser/chat-layer-memory.ts reads them in macOS WebKit), and what an endless
@@ -202,11 +209,13 @@ interface Drawn {
   rules: Array<{ n: number; rule: DotRule }>
   /** The animations that run on the dots, by name and state. */
   running: string[]
-  /** The style rules that reach a dot's ::before, in the order the stylesheets hold them: a hash of each rule's text and its first words. */
-  matched: string[]
+  /** What the root's name rests on (webkit-engine.ts): the two signs of Blink on this page, and whether its address is a secure context. */
+  signs: { userAgentData: boolean; chrome: boolean; secure: boolean; userAgent: string }
+  /** The style rules that reach a dot's ::before and set an animation or a mask, in the order the stylesheets hold them: the selector and which of the two. */
+  movers: string[]
 }
 
-/** How the cited dots are drawn now: the root's engine name, what each ::before computes to, the animations on them and the rules that reach them. */
+/** How the cited dots are drawn now: the root's engine name and the signs it rests on, what each ::before computes to, the animations on them and the rules that move them. */
 const drawn = (page: Page): Promise<Drawn> => page.evaluate((sel) => {
   const dots = [...document.querySelectorAll(sel)]
   const byRule = new Map<string, number>()
@@ -218,9 +227,10 @@ const drawn = (page: Page): Promise<Drawn> => page.evaluate((sel) => {
     const key = JSON.stringify(rule)
     byRule.set(key, (byRule.get(key) ?? 0) + 1)
   }
-  const hash = (text: string) => { let h = 5381; for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0; return h.toString(16) }
-  const matched: string[] = []
+  const movers: string[] = []
   const first = dots[0]
+  // A selector as the stylesheet's source writes it: engines print ':before' or '::before' and their own quotes.
+  const written = (selector: string) => selector.trim().replace(/::?(before|after)$/, '::$1').replace(/"/g, "'")
   const walk = (list: CSSRuleList) => {
     for (const r of Array.from(list)) {
       if (r instanceof CSSStyleRule) {
@@ -228,7 +238,11 @@ const drawn = (page: Page): Promise<Drawn> => page.evaluate((sel) => {
           const host = one.trim().match(/^(.*?)::?before$/)?.[1]
           let reaches = false
           try { reaches = !!host && !!first?.matches(host) } catch { /* a selector this engine does not read */ }
-          if (reaches) { matched.push(`${hash(r.cssText)} ${r.cssText.slice(0, 120)}`); break }
+          if (!reaches) continue
+          const set = Array.from(r.style)
+          const what = [set.some((p) => p.startsWith('animation')) ? 'animation' : '', set.some((p) => p.includes('mask')) ? 'mask' : ''].filter(Boolean)
+          if (what.length) movers.push(`${written(one)} { ${what.join(', ')} }`)
+          break
         }
       } else if (r instanceof CSSMediaRule) {
         if (matchMedia(r.conditionText).matches) walk(r.cssRules)
@@ -244,7 +258,13 @@ const drawn = (page: Page): Promise<Drawn> => page.evaluate((sel) => {
     engine: document.documentElement.getAttribute('data-rendering-engine'),
     rules: [...byRule].map(([rule, n]) => ({ n, rule: JSON.parse(rule) as DotRule })),
     running: document.getAnimations().filter((a) => (a.effect as KeyframeEffect | null)?.target?.matches(sel)).map((a) => `${(a as CSSAnimation).animationName || 'script'} ${a.playState}`),
-    matched,
+    signs: {
+      userAgentData: (navigator as Navigator & { userAgentData?: unknown }).userAgentData != null,
+      chrome: (window as Window & { chrome?: unknown }).chrome != null,
+      secure: isSecureContext,
+      userAgent: navigator.userAgent,
+    },
+    movers,
   }
 }, DOT)
 
@@ -319,10 +339,19 @@ test('a working dot is drawn by the rule its engine is given: the mask in Blink,
   expect(moving.engine, `the root element names the engine that draws the page: ${JSON.stringify(seen)}`).toBe(blink ? 'blink' : browserName === 'webkit' ? 'webkit' : 'gecko')
   // What every dot computes to, as "property value" lines; the image's address is cut to its first letters.
   const lines = (d: Drawn) => d.rules.map(({ n, rule }) => `${n} dots: animation ${rule.animation} ${rule.duration} ${rule.timing.replace(/^steps\((\d+), end\)$/, 'steps($1)')} ${rule.count}; mask box image ${rule.boxImage}`)
+  // The two rules working-pulse.css gives the dot; the second reaches it only under the root's Blink name.
+  const COLOR = "a.task-link[data-user-state='working']::before { animation }"
+  const MASK = "html[data-rendering-engine='blink'] a.task-link[data-user-state='working']::before { animation, mask }"
   if (blink) {
+    // The name rests on a sign only Blink shows: the client hints object (this page is a secure context: localhost) or the chrome object.
+    expect(moving.signs.userAgentData || moving.signs.chrome, `Blink shows a sign of itself on the page: ${JSON.stringify(seen)}`).toBe(true)
+    expect(moving.movers, `in Blink the rules that move a dot are the color animation and, over it, the mask: ${JSON.stringify(seen)}`).toEqual([COLOR, MASK])
     expect(lines(moving), `in Blink every dot has the mask and no animation: ${JSON.stringify(seen)}`).toEqual([`${DOTS} dots: animation none 0s ease 1; mask box image url("data:image/png;base64,`])
     expect(moving.running, `in Blink no animation runs on a dot: ${JSON.stringify(seen)}`).toEqual([])
   } else {
+    // No sign of Blink here, whatever a user agent may say: the root of such a page is never named blink.
+    expect([moving.signs.userAgentData, moving.signs.chrome], `outside Blink the page shows neither sign of Blink: ${JSON.stringify(seen)}`).toEqual([false, false])
+    expect(moving.movers, `outside Blink one rule moves a dot, the color animation: ${JSON.stringify(seen)}`).toEqual([COLOR])
     // The rule the dot had before Blink was given the mask, to the letter. A mask here is one that leaked out of Blink.
     expect(lines(moving), `outside Blink every dot keeps the color animation it had, and no mask: ${JSON.stringify(seen)}`).toEqual([`${DOTS} dots: animation task-link-working-pulse 2s steps(16) infinite; mask box image none`])
     expect(moving.running, `outside Blink the color animation runs on every dot: ${JSON.stringify(seen)}`).toEqual(Array.from({ length: DOTS }, () => 'task-link-working-pulse running'))
@@ -336,23 +365,28 @@ test('no animation without end on the working heavy Home animates what the compo
   await openWorkingHome(page, { everyExperiment: true })
   await holdServerEvents(page, true)
   await citeWorkingTasks(page, 'in view', DOTS)
-  const endless = await page.evaluate(() => {
-    const out: Record<string, { n: number; props: string[] }> = {}
+  const endless = await page.evaluate((sel) => {
+    // `own`: how many of them run on a dot this spec put in.
+    const out: Record<string, { n: number; own: number; props: string[] }> = {}
     for (const a of document.getAnimations()) {
       const effect = a.effect as KeyframeEffect | null
       if (effect?.getComputedTiming().iterations !== Infinity || a.playState !== 'running') continue
       const name = (a as CSSAnimation).animationName || a.id || 'script'
       const props = [...new Set(effect.getKeyframes().flatMap((k) => Object.keys(k)))].filter((k) => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)).sort()
-      out[name] = { n: (out[name]?.n ?? 0) + 1, props }
+      out[name] = { n: (out[name]?.n ?? 0) + 1, own: (out[name]?.own ?? 0) + (effect.target?.matches(sel) ? 1 : 0), props }
     }
     return out
-  })
+  }, DOT)
   console.log('[working-dots-idle] endless', JSON.stringify({ browserName, ...endless }))
   test.info().annotations.push({ type: 'endless-animations', description: JSON.stringify(endless) })
   // The case has members: the working lines move (at-rest-main-thread.spec.ts names the same three).
   for (const name of ['session-working-scan', 'pulse-dot', 'task-working-pulse']) expect(endless[name]?.n ?? 0, `${name} runs: ${JSON.stringify(endless)}`).toBeGreaterThan(0)
-  const onMainThread = Object.entries(endless).filter(([, a]) => a.props.some((p) => !COMPOSITED.includes(p))).map(([name, a]) => `${name} x${a.n}: ${a.props.join(', ')}`)
-  // Outside Blink the dot's color animation is the one such animation, and it is there: were it gone, the mask would have reached this engine.
-  const kept = browserName === 'chromium' ? [] : [`task-link-working-pulse x${DOTS}: backgroundColor`]
-  expect(onMainThread, 'an animation without end of a property the compositor cannot run alone works the main thread on every frame. Before adding one, measure what it costs this page at rest in both engines (the first test shows how): a composited one restyles its box on every main frame too').toEqual(kept)
+  // Outside Blink the dot's color animation is the one such animation. It is named without its count: a
+  // link of the fixture's own whose task works runs it too. In Blink it runs on no link at all.
+  const blink = browserName === 'chromium'
+  const onMainThread = Object.entries(endless).filter(([, a]) => a.props.some((p) => !COMPOSITED.includes(p)))
+    .map(([name, a]) => (name === 'task-link-working-pulse' && !blink ? `${name}: ${a.props.join(', ')}` : `${name} x${a.n}: ${a.props.join(', ')}`))
+  expect(onMainThread, 'an animation without end of a property the compositor cannot run alone works the main thread on every frame. Before adding one, measure what it costs this page at rest in both engines (the first test shows how): a composited one restyles its box on every main frame too').toEqual(blink ? [] : ['task-link-working-pulse: backgroundColor'])
+  // And it is there, on each dot this spec put in: were it gone, the mask would have reached this engine.
+  expect(endless['task-link-working-pulse']?.own ?? 0, `the color animation runs on each of this spec's ${DOTS} dots outside Blink, and on none in Blink: ${JSON.stringify(endless)}`).toBe(blink ? 0 : DOTS)
 })
