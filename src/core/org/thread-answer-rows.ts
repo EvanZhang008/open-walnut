@@ -101,17 +101,14 @@ export function turnOpensCards(rows: readonly AnswerRow[], at: number): boolean 
  * Pure but for the switch.
  */
 export function turnNamesThreads(rows: readonly AnswerRow[], at: number, own?: string): boolean {
-  return replyIsCardNow() && turnLinesHold(rows, at, own ? (r) => r.cards.some((c) => !!c.merge) || namedThreadsOf(r).some((t) => t !== own) : readNamesThread);
+  return replyIsCardNow() && turnLinesHold(rows, at, own ? (r) => namedThreadsOf(r).some((t) => t !== own) : readNamesThread);
 }
 
 /**
  * The threads a read of lines names: each line's, each opening's, each unread line's. With `own` (the
  * thread of the message an answer is looked for), a turn whose lines name that thread alone holds no
  * other thread's words: its reply is still that message's answer (2026-12-16: a host's turns, whose
- * parts its leader could not file, left his first question unanswered by the chat's read too). A merge
- * line still refuses it: where the merge's words land is the part door's call, which may be nowhere
- * (reply-part-answers.ts). Opening lines with threads_card_stream on stay refused (turnOpensCards):
- * their pairs are read whole there. Pure.
+ * parts its leader could not file, left his first question unanswered by the chat's read too). Pure.
  */
 function namedThreadsOf(r: ReturnType<typeof readCardTags>): string[] {
   return [...r.cards.map((c) => c.thread), ...(r.opens ?? []), ...r.unread.map((u) => u.thread)];
