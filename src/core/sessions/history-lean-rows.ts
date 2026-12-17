@@ -16,10 +16,14 @@
  * read is kept by on both ends (host-history-kept.ts hostReadKey, host-history-bases.ts baseOwnerOf),
  * so a lean answer never stands for a whole one.
  *
- * Kept, as the turn rules and the projection read them: role, text, timestamp, ids, marks of the turn
- * (opensTurn, injected, cliError, systemVariant), hidden lines, hints, about. A tool keeps its name,
- * its failure and its short scalar arguments (what lib/turn-end-marker.ts madeGood compares: an op's
- * target); thinking keeps its head (tool-summary.ts thinkingLine reads 160 characters of it).
+ * Kept, as the transcript projection reads them for a row's words: role, text, timestamp, ids, marks
+ * of the turn (opensTurn, injected, cliError, systemVariant), hidden lines, hints, about. A tool keeps
+ * its id, its name, its failure, whether it finished in the background, and whether it has a result
+ * (`result: ''` stands for one), so a row's settled state reads the same; thinking keeps its head
+ * (tool-summary.ts thinkingLine reads 160 characters of it, after folding whitespace).
+ *
+ * These rows are for the projection of words only: never hand them to a reader of a tool's arguments
+ * or result (lib/turn-end-marker.ts madeGood, turn-wrote.ts callsOp read the whole rows).
  */
 import type { SessionHistoryMessage, SessionHistoryTool } from '../session-history.js'
 
@@ -32,26 +36,31 @@ export function isLeanRowsArg(v: unknown): boolean {
 
 /** Thinking kept: well past the one line a lean row draws of it. */
 export const LEAN_THINKING_CHARS = 1_000
-/** A tool argument kept: a string longer than this is no target an op names. */
-export const LEAN_INPUT_CHARS = 200
-
-function leanInput(input: Record<string, unknown> | undefined): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  if (!input || typeof input !== 'object') return out
-  for (const [k, v] of Object.entries(input)) {
-    if (typeof v === 'string') { if (v.length <= LEAN_INPUT_CHARS) out[k] = v }
-    else if (typeof v === 'number' || typeof v === 'boolean') out[k] = v
-  }
-  return out
-}
-
 function leanTool(t: SessionHistoryTool): SessionHistoryTool {
   return {
     name: t.name,
-    input: leanInput(t.input),
+    input: {},
+    ...(t.toolUseId ? { toolUseId: t.toolUseId } : {}),
+    // A result's presence settles the row (isUnsettledRow); its words are a card's.
+    ...(t.result !== undefined ? { result: '' } : {}),
     ...(t.isError ? { isError: true } : {}),
+    ...(t.bgTaskFinished ? { bgTaskFinished: t.bgTaskFinished } : {}),
     ...(t.teamAgentName ? { teamAgentName: t.teamAgentName } : {}),
   }
+}
+
+/** The head of the thinking, cut where its folded text reaches LEAN_THINKING_CHARS (a lead of blanks keeps its words). */
+function thinkingHead(thinking: string): string {
+  if (thinking.length <= LEAN_THINKING_CHARS) return thinking
+  let seen = 0
+  let i = 0
+  let blank = true
+  for (; i < thinking.length && seen < LEAN_THINKING_CHARS; i++) {
+    const ws = /\s/.test(thinking[i]!)
+    if (!ws || !blank) seen++
+    blank = ws
+  }
+  return thinking.slice(0, i)
 }
 
 /** One row without what only a card draws. */
@@ -61,7 +70,7 @@ export function leanHistoryRow(m: SessionHistoryMessage): SessionHistoryMessage 
   return {
     ...rest,
     ...(tools?.length ? { tools: tools.map(leanTool) } : {}),
-    ...(thinking ? { thinking: thinking.length > LEAN_THINKING_CHARS ? thinking.slice(0, LEAN_THINKING_CHARS) : thinking } : {}),
+    ...(thinking ? { thinking: thinkingHead(thinking) } : {}),
   }
 }
 

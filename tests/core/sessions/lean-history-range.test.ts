@@ -181,7 +181,7 @@ describe('an older page read for its words asks its host for lean rows', () => {
     // What a card draws stays on the host.
     for (const m of lean!.messages) {
       expect(m.rawText).toBeUndefined()
-      for (const t of m.tools ?? []) { expect(t.result).toBeUndefined(); expect(JSON.stringify(t.input).length).toBeLessThan(300) }
+      for (const t of m.tools ?? []) { expect(t.result ?? '').toBe(''); expect(t.input).toEqual({}) }
       expect((m.thinking ?? '').length).toBeLessThanOrEqual(LEAN_THINKING_CHARS)
     }
     const rows = lean!.messages.length
@@ -205,7 +205,8 @@ describe('an older page read for its words asks its host for lean rows', () => {
     const whole = await readSessionHistoryRange(SID, CWD, HOST, 0, 4 * 1024 * 1024)
     expect(lean!.messages.length).toBe(whole!.messages.length)
     expect(whole!.messages.some((m) => m.tools?.some((t) => typeof t.result === 'string' && t.result.length > 1_000))).toBe(true)
-    expect(lean!.messages.some((m) => m.tools?.some((t) => t.result !== undefined))).toBe(false)
+    // A lean tool keeps that it has a result (an empty one), never its words.
+    expect(lean!.messages.some((m) => m.tools?.some((t) => !!t.result))).toBe(false)
     // Two asks of the host: the whole read did not take the lean answer kept for its window.
     expect(windowReads().map((s) => s.args.length)).toEqual([3, 2])
   })
