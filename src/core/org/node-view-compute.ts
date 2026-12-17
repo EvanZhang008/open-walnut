@@ -56,6 +56,45 @@ export interface ViewInputs {
   personAt?: { tasks: readonly Task[]; at: ReadonlyMap<string, string> };
 }
 
+/**
+ * Every field the computation reads of a row around the node (not of the node itself; a dotted name
+ * is a field inside one): askPointerView (thread-task-ask.ts, ask-decision.ts decisionOf, memoryOf),
+ * the answers and withdrawals (same-ask.ts answersOf, withdrawnAtOf), the subject pairs
+ * (thread-subject-pairs.ts), the quiet rows and personWroteAt here. Membership and order of the rows
+ * around come from the tree (task-tree-index.ts), checked apart. A read of a field missing here fails
+ * tests/core/org/node-view-differential.test.ts, which records every field the computation reads off
+ * such rows through its random run.
+ */
+export const AROUND_ROW_FIELDS = [
+  'id', 'title', 'router_area_id', 'parent_task_id', 'phase', 'status', 'session_id', 'session_ids',
+  'ask_answered', 'asks_answered', 'asks_withdrawn',
+  'user_status.state', 'user_status.source', 'user_status.ask', 'user_status.decision.id', 'user_status.choice',
+  'status_report.state', 'status_report.ask', 'status_report.ask_id', 'status_report.ask_rev', 'status_report.ask_new',
+  'status_report.at', 'status_report.ask_kind', 'status_report.ask_options', 'status_report.ask_legacy_key', 'status_report.last_ask',
+] as const;
+const AROUND_ROW_PATHS = AROUND_ROW_FIELDS.map((f) => f.split('.'));
+
+/** One text per stored row (rows are frozen): every kept view reading it shares the one string. */
+const readsOfRow = new WeakMap<Task, string>();
+
+/**
+ * AROUND_ROW_FIELDS of a row, as one text: a row that is a new object with the same text gives the
+ * same view, unless the view returns that row (`carried`).
+ * 2026-12-17 on the Mac: a lead's rows around are its whole team, and a status write to any of them
+ * (a new row, its read fields unchanged) made the view compute again, 2,941 to 6,721 times in ten minutes.
+ */
+export function aroundRowReads(t: Task): string {
+  const kept = readsOfRow.get(t);
+  if (kept !== undefined) return kept;
+  const text = JSON.stringify(AROUND_ROW_PATHS.map((path) => {
+    let v: unknown = t;
+    for (const key of path) v = v && typeof v === 'object' ? (v as Record<string, unknown>)[key] : undefined;
+    return v ?? null;
+  }));
+  if (Object.isFrozen(t)) readsOfRow.set(t, text);
+  return text;
+}
+
 let computations = 0;
 /** How many views were computed so far (the shared view's guard tests and the bench count them). */
 export function nodeViewComputations(): number { return computations; }

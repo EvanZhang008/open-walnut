@@ -25,7 +25,7 @@ import type { OrgThread } from './threads-model.js';
 import { sortedThreads } from './threads-model.js';
 import { freezeReadForTests } from './frozen-read.js';
 import { withReadScope } from '../read-scope.js';
-import { computeNodeView, personWroteAt, prefetchPointerReads, threadsForPointers, type NodeViewOf, type NodeViewOpts, type ViewInputs } from './node-view-compute.js';
+import { aroundRowReads, computeNodeView, personWroteAt, prefetchPointerReads, threadsForPointers, type NodeViewOf, type NodeViewOpts, type ViewInputs } from './node-view-compute.js';
 import { clockFactsHold } from './view-clock.js';
 import { switchEpoch } from '../switch-epoch.js';
 import { sameTreeShape, taskByIdIn, treeShapeBuilds, treeShapeIdOf } from '../task-tree-index.js';
@@ -55,6 +55,8 @@ interface Kept {
    * ten minutes when no tree shape was built at all.
    */
   aroundShapes?: number[];
+  /** aroundRowReads of each row of inputs.around, made at the first new row met among them. */
+  aroundReads?: string[];
 }
 const AROUND_SHAPES_KEPT = 4;
 
@@ -98,7 +100,7 @@ function noteList(list: readonly Task[]): void {
   if (recent[0]?.id !== id) recent = [{ id, list }, ...recent.filter((r) => r.id !== id)].slice(0, RECENT_LISTS);
 }
 
-const stats = { reads: 0, hits: 0, joined: 0, computed: 0, rowsChecked: 0, aroundDiff: 0, aroundPlace: 0, aroundTree: 0, aroundTreeMs: 0 };
+const stats = { reads: 0, hits: 0, joined: 0, computed: 0, rowsChecked: 0, aroundDiff: 0, aroundPlace: 0, aroundTree: 0, aroundTreeMs: 0, aroundRowsTaken: 0 };
 /**
  * How a kept view's rows around its node were checked since the last memory sample (aroundHolds):
  * by the one row diff from a recent list, row by row at their places on a tree of the same shape, or
@@ -113,19 +115,19 @@ const stats = { reads: 0, hits: 0, joined: 0, computed: 0, rowsChecked: 0, aroun
  * minutes); which input moved is what this says.
  */
 let misses: Record<string, number> = {};
-let sampled = { aroundDiff: 0, aroundPlace: 0, aroundTree: 0, aroundTreeMs: 0, reads: 0, computed: 0, shapes: 0 };
+let sampled = { aroundDiff: 0, aroundPlace: 0, aroundTree: 0, aroundTreeMs: 0, reads: 0, computed: 0, shapes: 0, taken: 0 };
 registerSampleNote('nodeViewAround', () => {
   const d = {
     reads: stats.reads - sampled.reads, computed: stats.computed - sampled.computed,
     diff: stats.aroundDiff - sampled.aroundDiff, place: stats.aroundPlace - sampled.aroundPlace,
     tree: stats.aroundTree - sampled.aroundTree, treeMs: Math.round(stats.aroundTreeMs - sampled.aroundTreeMs),
-    shapes: treeShapeBuilds() - sampled.shapes,
+    shapes: treeShapeBuilds() - sampled.shapes, taken: stats.aroundRowsTaken - sampled.taken,
   };
-  sampled = { aroundDiff: stats.aroundDiff, aroundPlace: stats.aroundPlace, aroundTree: stats.aroundTree, aroundTreeMs: stats.aroundTreeMs, reads: stats.reads, computed: stats.computed, shapes: treeShapeBuilds() };
+  sampled = { aroundDiff: stats.aroundDiff, aroundPlace: stats.aroundPlace, aroundTree: stats.aroundTree, aroundTreeMs: stats.aroundTreeMs, reads: stats.reads, computed: stats.computed, shapes: treeShapeBuilds(), taken: stats.aroundRowsTaken };
   // shapes: task-list tree shapes built (a task write that moved the tree makes the next list build one).
   const miss = Object.entries(misses).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k}:${n}`).join(',');
   misses = {};
-  return `reads=${d.reads} computed=${d.computed} diff=${d.diff} place=${d.place} tree=${d.tree}/${d.treeMs}ms shapes=${d.shapes} miss=${miss || '-'}`;
+  return `reads=${d.reads} computed=${d.computed} diff=${d.diff} place=${d.place} tree=${d.tree}/${d.treeMs}ms shapes=${d.shapes} taken=${d.taken} miss=${miss || '-'}`;
 });
 /** Tests: the task lists this file holds now (at most RECENT_LISTS, and the ones of computations running). */
 export function _nodeViewListsHeldForTesting(): number {
@@ -271,13 +273,28 @@ async function aroundHolds(hit: Kept, around: readonly Task[], list: { id: numbe
     stats.aroundDiff++;
     // One tree shape: the rows around are the same unless one of them is a new row.
     const ids = hit.aroundIds ??= new Set(around.map((t) => t.id));
-    for (const id of changed) if (ids.has(id)) return false;
+    let swaps: Array<[number, Task]> | null = null;
+    for (const id of changed) {
+      if (!ids.has(id)) continue;
+      const at = around.findIndex((t) => t.id === id);
+      const now = taskByIdIn(all, id);
+      if (at < 0 || !now || !sameReads(hit, at, now)) return false;
+      (swaps ??= []).push([at, now]);
+    }
+    if (swaps) takeRows(hit, swaps);
     return true;
   }
   if (shape === list.shape || hit.aroundShapes?.includes(shape)) {
     stats.aroundPlace++;
     stats.rowsChecked += around.length;
-    for (const row of around) if (taskByIdIn(all, row.id) !== row) return false;
+    let swaps: Array<[number, Task]> | null = null;
+    for (let i = 0; i < around.length; i++) {
+      const now = taskByIdIn(all, around[i]!.id);
+      if (now === around[i]) continue;
+      if (!now || !sameReads(hit, i, now)) return false;
+      (swaps ??= []).push([i, now]);
+    }
+    if (swaps) takeRows(hit, swaps);
     return true;
   }
   const { treeAround } = await import('../same-ask-tree.js');
@@ -287,11 +304,39 @@ async function aroundHolds(hit: Kept, around: readonly Task[], list: { id: numbe
   stats.aroundTreeMs += performance.now() - startedAt;
   stats.rowsChecked += now.length;
   if (now.length !== around.length) return false;
-  for (let i = 0; i < now.length; i++) if (now[i]!.task !== around[i]) return false;
+  let swaps: Array<[number, Task]> | null = null;
+  for (let i = 0; i < now.length; i++) {
+    const row = now[i]!.task;
+    if (row === around[i]) continue;
+    if (row.id !== around[i]!.id || !sameReads(hit, i, row)) return false;
+    (swaps ??= []).push([i, row]);
+  }
+  if (swaps) takeRows(hit, swaps);
   // The same rows on both shapes: a later list of either is checked at its places. Not when the read
   // gave the list a shape of its own (task-tree-index.ts writableShape: rows changed in place).
   if (treeShapeIdOf(all) === shape) hit.aroundShapes = [shape, list.shape, ...(hit.aroundShapes ?? []).filter((s) => s !== shape && s !== list.shape)].slice(0, AROUND_SHAPES_KEPT);
   return true;
+}
+
+/**
+ * Whether row `now`, a new object for the kept view's row around at `at`, reads the same to the view
+ * (node-view-compute.ts aroundRowReads), and the view does not return that row (`carried`).
+ */
+function sameReads(hit: Kept, at: number, now: Task): boolean {
+  const around = hit.inputs.around!;
+  if (hit.view.carried.some((c) => c.task.id === now.id)) return false;
+  const reads = hit.aroundReads ??= around.map(aroundRowReads);
+  return reads[at] === aroundRowReads(now);
+}
+
+/** The new rows in their places: the kept view's inputs name them from now on (its reads are the same). */
+function takeRows(hit: Kept, swaps: ReadonlyArray<[number, Task]>): void {
+  const around = [...hit.inputs.around!];
+  for (const [at, row] of swaps) around[at] = row;
+  const byId = new Map(swaps.map(([, row]) => [row.id, row] as const));
+  const personAt = hit.inputs.personAt && { ...hit.inputs.personAt, tasks: hit.inputs.personAt.tasks.map((t) => byId.get(t.id) ?? t) };
+  hit.inputs = { ...hit.inputs, around, ...(personAt ? { personAt } : {}) };
+  stats.aroundRowsTaken += swaps.length;
 }
 
 /**

@@ -16,6 +16,11 @@
  * A view kept past a change of any input it read fails here: each check of node-view.ts holds()
  * was taken out once, and this test went red each time (the handover lists the runs).
  *
+ * And the rows around a node: through the same run, every field the computation reads off a row
+ * around a node (proxies record it) is one node-view-compute.ts AROUND_ROW_FIELDS names, so a kept
+ * view that a new row with the same such fields keeps is the fresh one. A new read of another field
+ * fails here: add it there.
+ *
  * And the clock: while a view is computed, nothing reads the time but the view's clock
  * (view-clock.ts), so a kept view's answers can be asked again later. A new read of Date.now or of
  * `new Date()` in the computation fails the last test here: put it through the clock.
@@ -26,6 +31,14 @@ import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-node-view-differential'))
+/** The fields read off rows around a node while recording is on (and not paused: the tree's own reads). */
+const readPaths = vi.hoisted(() => ({ on: 0, paused: 0, seen: new Set<string>() }))
+// The tree's reads (who is around, in what order) are checked apart (node-view.ts aroundHolds): not recorded.
+vi.mock('../../../src/core/same-ask-tree.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/core/same-ask-tree.js')>()
+  const paused = <A extends unknown[], R>(f: (...a: A) => R) => (...a: A): R => { readPaths.paused++; try { return f(...a) } finally { readPaths.paused-- } }
+  return { ...real, treeAround: paused(real.treeAround), taskByIdIn: paused(real.taskByIdIn) }
+})
 vi.mock('../../../src/utils/process.js', () => ({ isProcessAlive: () => false, isProcessAliveAsync: async () => false }))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
@@ -38,11 +51,33 @@ import Database from '../../../src/lib/sqlite.js'
 import { askKey } from '../../../src/core/same-ask.js'
 import { nodeView, readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { nodeThreadsView, nodeViewStats, _forgetNodeViewsForTesting } from '../../../src/core/org/node-view.js'
-import { computeNodeView } from '../../../src/core/org/node-view-compute.js'
+import { AROUND_ROW_FIELDS, computeNodeView } from '../../../src/core/org/node-view-compute.js'
 import { setThreadsPopUp } from '../../../src/core/org/thread-popup-rules.js'
 import { setOneCard } from '../../../src/core/org/one-card.js'
 import { setAskThreads } from '../../../src/core/org/keeps-threads.js'
 import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
+
+/** A copy of the row whose every read (a dotted name inside an object field) is recorded while recording is on. */
+function watchRow<T extends object>(o: T, prefix = ''): T {
+  return new Proxy(o, {
+    get(target, key, recv) {
+      const v = Reflect.get(target, key, recv)
+      if (typeof key !== 'string' || !readPaths.on || readPaths.paused) return v
+      const name = prefix ? `${prefix}.${key}` : key
+      readPaths.seen.add(name)
+      return v && typeof v === 'object' && !Array.isArray(v) ? watchRow(v as object, name) : v
+    },
+  })
+}
+/** The node's view computed on copies of every other row that record what it reads of them. */
+async function recordAroundReads(node: string, carry: boolean): Promise<void> {
+  const rows = (await taskStoreSnapshot()).map((t) => (t.id === node ? t : watchRow(structuredClone(t) as Task)))
+  const threads = sortedThreads((await readThreads(node)).threads)
+  readPaths.on++
+  try { await computeNodeView(node, threads, rows, { carry }) } finally { readPaths.on-- }
+}
+/** A recorded read that no AROUND_ROW_FIELDS name covers (an object field read whole covers all inside it). */
+const uncoveredReads = () => [...readPaths.seen].filter((p) => !AROUND_ROW_FIELDS.some((f) => f === p || f.startsWith(`${p}.`) || p.startsWith(`${f}.`)))
 
 /** mulberry32: the same run from the same seed. */
 function rng(seed: number) {
@@ -143,7 +178,7 @@ async function setThreads(node: string, edit: (threads: OrgThread[]) => OrgThrea
 
 /** One random write; its name, for the step's message. */
 async function step(r: ReturnType<typeof rng>): Promise<string> {
-  const k = r.int(19)
+  const k = r.int(22)
   const task = r.pick(TREE)
   switch (k) {
     case 0: case 1: {
@@ -284,6 +319,30 @@ async function step(r: ReturnType<typeof rng>): Promise<string> {
       foreign('UPDATE tasks SET parent_task_id = ? WHERE id = ?', to, task)
       return `another process moves ${task} under ${to}`
     }
+    case 19: {
+      // A status pass's write that changes only what no view reads (its time, its check): a new row, the same view.
+      const cur = (await taskStoreSnapshot()).find((t) => t.id === task)
+      const us = (cur?.user_status ?? { state: 'working', source: 'session' }) as Record<string, unknown>
+      await updateTaskRaw(task, { user_status: { ...us, at: iso(now() - r.int(1000)), checkedAt: iso(now()) } } as never)
+      return `${task} status re-checked, nothing read changed`
+    }
+    case 20: {
+      // A report's ask, which the rows around are read for (status_report), changed or cleared.
+      const ask = r.pick(ASKS)
+      await updateTaskRaw(task, { status_report: r.chance(0.5) ? { state: 'needs', ask, ask_id: `ask-${ASKS.indexOf(ask)}`, at: iso(now()), ask_options: [{ label: 'Yes' }, { label: 'Later' }] } : { state: 'working', at: iso(now()) } } as never)
+      return `${task} report says ${ask}`
+    }
+    case 21: {
+      // His answer recorded on a task, or one withdrawn: read on the rows around (same-ask.ts answersOf, withdrawnAtOf).
+      // Cleared again as often, so the run's few asks are not all settled for good.
+      const ask = r.pick(ASKS)
+      const how = Math.min(r.int(4), 2)
+      await updateTaskRaw(task, (how === 0
+        ? { ask_answered: { key: askKey(ask), ask, at: iso(now()) } }
+        : how === 1 ? { asks_withdrawn: [{ key: askKey(ask), ask, text: 'Go with the first one.', by: 'human', byTitle: 'You', at: iso(now()), needsAgain: true, told: 'not' }] }
+          : { ask_answered: null, asks_withdrawn: null }) as never)
+      return how === 2 ? `${task} answers and withdrawals cleared` : `${task} answer or withdrawal of "${ask}" recorded`
+    }
     default:
       return 'nothing'
   }
@@ -310,6 +369,9 @@ afterAll(async () => {
 })
 
 describe('the shared view always equals a fresh computation', () => {
+  // What the view adds beyond the stored threads, over all the runs: one run may turn threads_pop_up
+  // off early and never back on (seed 1 since 2026-12-17), and so reach no carried result.
+  const added = { carriedOrHeld: 0 }
   for (const seed of [1, 7, 2026]) {
     it(`seed ${seed}: 120 random writes, every node after every step`, async () => {
       _forgetNodeViewsForTesting()
@@ -329,22 +391,29 @@ describe('the shared view always equals a fresh computation', () => {
             seen.askedIn += want.threads.filter((t) => t.askedIn).length
             seen.heldAsk += want.threads.filter((t) => t.heldAsk).length
             seen.carried += want.carried.length
+            await recordAroundReads(node, carry)
           }
         }
       }
+      // Every field the computation read off a row around a node is one a kept view compares.
+      expect(uncoveredReads(), `seed ${seed}: fields read off rows around, missing from AROUND_ROW_FIELDS`).toEqual([])
+      expect(readPaths.seen.has('user_status.state'), 'the reads were recorded').toBe(true)
       const s = nodeViewStats()
       // Not a run of misses: most reads were served kept, after a check of every input.
       expect(s.hits - s0.hits).toBeGreaterThan(200)
       expect(s.computed - s0.computed).toBeGreaterThan(50)
       // And the run reached what the view adds, not only the stored threads.
       expect(seen.askedIn).toBeGreaterThan(0)
-      expect(seen.carried + seen.heldAsk).toBeGreaterThan(0)
+      added.carriedOrHeld += seen.carried + seen.heldAsk
       // And every kind of write was made at least once.
       for (const kind of [/ answered "/, /'s answer taken back$/, / deleted$/, / added under /, /^another process /]) {
         expect(did.some((d) => kind.test(d)), `seed ${seed}: a step ${kind}`).toBe(true)
       }
     }, 240_000)
   }
+  it('the runs together reached a carried or a held result', () => {
+    expect(added.carriedOrHeld).toBeGreaterThan(0)
+  })
 })
 
 /** The file and line of the first frame in src/ of a stack, past the spy itself. */
@@ -485,6 +554,9 @@ describe('each input: a change of it makes the view again, a change of anything 
     ['a task row around the node (its ask)',
       () => updateTaskRaw('scene-b', { user_status: { state: 'needs', source: 'session', ask: ASKS[3], at: iso(now()) } } as never),
       () => updateTaskRaw('scene-far-a', { title: `Far ${flip++}` } as never)],
+    ['a task row around the node (its ask), beside a new row of it that reads the same (a status re-check)',
+      () => updateTaskRaw('scene-b', { user_status: { state: 'needs', source: 'session', ask: ASKS[2], at: iso(now()) } } as never),
+      () => updateTaskRaw('scene-b', { user_status: { state: 'needs', source: 'session', ask: ASKS[0], at: iso(now() - flip++ * 1000), checkedAt: iso(now()) } } as never)],
     ['the tasks around the node (a task far away joins its team)',
       () => updateTaskRaw('scene-far', { parent_task_id: ids.vp, project: 'Orchard' } as never),
       () => updateTaskRaw('scene-far-a', { title: `Far ${flip++}` } as never)],
@@ -498,6 +570,48 @@ describe('each input: a change of it makes the view again, a change of anything 
       async () => { await createSessionRecord('sess-scene-e', 'scene-e', 'Orchard', '/tmp').catch(() => undefined); await updateSessionRecord('sess-scene-e', { humanInputAt: iso(now()) } as never) },
       async () => { await createSessionRecord(`sess-far-${flip}`, 'scene-far-a', 'Elsewhere', '/tmp'); await updateSessionRecord(`sess-far-${flip++}`, { humanInputAt: iso(now()) } as never) }],
   ]
+  // Every field of a row around the node that a view compares (node-view-compute.ts AROUND_ROW_FIELDS),
+  // changed alone from a row where it counts: the view is made again, and equals a fresh one (read()
+  // compares them); a change of its time alone, or of a field no view reads, keeps it.
+  it('every field of a row around the node: a change of it makes the view again, a change of its time alone keeps it', async () => {
+    await scene()
+    const asking = { title: 'Task orchard-b', parent_task_id: ids.vp, phase: 'IN_PROGRESS', status: 'todo', router_area_id: null, session_id: null, session_ids: null, status_report: null, ask_answered: null, asks_answered: null, asks_withdrawn: null, user_status: { state: 'needs', source: 'session', ask: ASKS[0], at: iso(now() - DAY) } }
+    // Stopped asking: the answers, withdrawals, report and sessions are read for it (his word to it settles the ask).
+    const quiet = { ...asking, user_status: { state: 'working', source: 'session', at: iso(now() - DAY) } }
+    const withdrawal = { key: askKey(ASKS[0]), ask: ASKS[0], text: 'Go with the first one.', by: 'human', byTitle: 'You', at: iso(now()), needsAgain: true, told: 'not' }
+    const cases: Array<[string, Record<string, unknown>, Record<string, unknown>, boolean]> = [
+      ['title', asking, { title: 'Task orchard-b renamed' }, true],
+      ['phase and status', asking, { phase: 'COMPLETE', status: 'done' }, true],
+      ['router_area_id', asking, { router_area_id: 'area-elsewhere' }, true],
+      ['parent_task_id', asking, { parent_task_id: 'orchard-a' }, true],
+      ['user_status.state', asking, { user_status: { state: 'working', source: 'session', at: iso(now() - DAY) } }, true],
+      ['user_status.source', asking, { user_status: { state: 'needs', source: 'report', ask: ASKS[0], at: iso(now() - DAY) } }, true],
+      ['user_status.ask', asking, { user_status: { state: 'needs', source: 'session', ask: ASKS[3], at: iso(now() - DAY) } }, true],
+      ['user_status.decision', asking, { user_status: { state: 'needs', source: 'session', ask: ASKS[0], decision: { id: 'ask-9', key: 'ask-9' }, at: iso(now() - DAY) } }, true],
+      ['user_status.choice', { ...asking, user_status: { state: 'needs', source: 'choice', ask: ASKS[0], choice: { id: 'o1', board: 'b1' }, at: iso(now() - DAY) } },
+        { user_status: { state: 'needs', source: 'choice', ask: ASKS[0], choice: { id: 'o2', board: 'b1' }, at: iso(now() - DAY) } }, true],
+      ['session_id', quiet, { session_id: 'sess-scene-b' }, true],
+      ['session_ids', quiet, { session_ids: ['sess-scene-b-2'] }, true],
+      ['status_report', quiet, { status_report: { state: 'needs', ask: ASKS[0], ask_id: 'ask-0', at: iso(now()), ask_options: [{ label: 'Yes' }] } }, true],
+      ['ask_answered', quiet, { ask_answered: { key: askKey(ASKS[0]), ask: ASKS[0], at: iso(now()) } }, true],
+      ['asks_answered', quiet, { asks_answered: [{ key: askKey(ASKS[0]), ask: ASKS[0], text: 'Go with the first one.', by: ids.vp, byTitle: 'Orchard VP', at: iso(now()) }] }, true],
+      ['asks_withdrawn', quiet, { asks_withdrawn: [withdrawal] }, true],
+      ['user_status.at alone', asking, { user_status: { state: 'needs', source: 'session', ask: ASKS[0], at: iso(now() - 5_000), checkedAt: iso(now()) } }, false],
+      ['a field no view reads (due_date)', asking, { due_date: '2027-01-01' }, false],
+    ]
+    for (const [field, from, patch, makesAgain] of cases) {
+      // A completed row is written back open (reopenTerminal): the terminal guard keeps raw writes from reopening it.
+      await updateTaskRaw('scene-b', from as never, { reopenTerminal: true })
+      await read()
+      expect(await read(), `${field}: kept before the change`).toBe(false)
+      await updateTaskRaw('scene-b', patch as never, { reopenTerminal: true })
+      expect(await read(), `${field}: ${makesAgain ? 'made again' : 'kept'} after the change`).toBe(makesAgain)
+    }
+    // The scene's other cases read scene-b as scene() leaves it: every field set here goes back.
+    await updateTaskRaw('scene-b', { ...asking, due_date: null } as never, { reopenTerminal: true })
+    expect((await taskStoreSnapshot()).find((t) => t.id === 'scene-b')?.phase).toBe('IN_PROGRESS')
+  }, 120_000)
+
   for (const [input, change, other, near] of cases) {
     it(input, async () => {
       await scene(near)
