@@ -208,7 +208,10 @@ for (const scenario of ['live', 'persisted-prefix', 'offscreen'] as const) {
       // answer or the replacement and accidentally mask the streaming race.
       phase = 'partial';
       await inject(page, 'session:batch-completed', { sessionId: SID, count: 1 });
-      await expect(history(page).locator(`[data-message-id="${OLD_ID}"][data-msg-ts]`)).toHaveCount(1);
+      // The saved row, not the reply still streaming: that one is drawn by the same renderer and
+      // wears data-msg-ts too, so without the exclusion the history moved on to the retry before
+      // this read was served and the page never held the unsettled row.
+      await expect(history(page).locator(`[data-message-id="${OLD_ID}"][data-msg-ts]:not([data-stream-reply])`)).toHaveCount(1);
     }
     const subscriptions = await page.evaluate(() => (window as any).__codexRetrySubscriptions as number);
     if (scenario === 'offscreen') {
