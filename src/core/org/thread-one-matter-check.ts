@@ -41,6 +41,13 @@ const deadlineMs = (): number => {
   return Number.isFinite(n) && n > 0 ? n : MATTER_DEADLINE_MS;
 };
 export const MATTER_PAIRS = 16;
+/**
+ * How many of those cards one call reads; more are read by calls side by side, inside the one
+ * deadline. 2026-12-17, made-up cards: the model wrote 600 to 1,050 tokens for eight pairs in under
+ * 5 s, and 1,200 to 1,500 for sixteen in up to 6.8 s, past MATTER_DEADLINE_MS; under the old cap of
+ * 1,024 tokens a read of sixteen was cut every time, and its last pairs got no verdict.
+ */
+export const MATTER_READ_PAIRS = 8;
 /** What nominated a pair checked at a card's making, as the record names it (thread-dup-words.ts). */
 const MADE: DupSource = 'made';
 /** A stand-in id for the card not made yet (never stored: the record takes the real one). */
@@ -155,9 +162,12 @@ export async function sameMatter(taskId: string, card: NewCard, opts: { tree?: r
     // A write waits on this read, so its deadline is the read's cap: the call is given up there (no
     // call runs on after it) and never runs past the moment the write's caller stops waiting.
     const capMs = opts.deadlineMs ?? deadlineMs();
-    const read = await auditRead('matter', { system: AUDIT_JUDGE_SYSTEM, input: judgeInput(pairs, newMarker()), taskId, maxTokens: 1024, capMs });
-    const answer = read.text ? readJudgement(read.text, pairs.length) : null;
-    if (!answer || answer.every((x) => !x)) {
+    const parts = Array.from({ length: Math.ceil(pairs.length / MATTER_READ_PAIRS) }, (_, i) => pairs.slice(i * MATTER_READ_PAIRS, (i + 1) * MATTER_READ_PAIRS));
+    const reads = await Promise.all(parts.map((part) => auditRead('matter', { system: AUDIT_JUDGE_SYSTEM, input: judgeInput(part, newMarker()), taskId, capMs })));
+    const read = { called: reads.some((r) => r.called), ms: Math.max(...reads.map((r) => r.ms)) };
+    // Each call numbers its own pairs from 1: the verdicts go back in the order of `pairs`, a call with no answer leaving its pairs unjudged.
+    const answer = reads.flatMap((r, i) => (r.text ? readJudgement(r.text, parts[i]!.length) : parts[i]!.map(() => null)));
+    if (answer.every((x) => !x)) {
       log.task.info('one matter: no verdict in time, the card is made unchecked', { taskId, cards: sides.length, timedOut: read.called && read.ms >= capMs - 50 });
       return { kind: 'unread', why: 'no_answer' };
     }
@@ -168,7 +178,7 @@ export async function sameMatter(taskId: string, card: NewCard, opts: { tree?: r
       : { kind: 'apart', judged };
     if (memoCache.size >= MEMO_MAX) for (const [k, e] of memoCache) if (now - e.at >= MEMO_MS || memoCache.size >= MEMO_MAX) memoCache.delete(k);
     memoCache.set(key, { at: now, v });
-    log.task.info('one matter: a card checked as it was made', { taskId, cards: sides.length, same: first ? first.side.thread.id : null, ms: read?.ms ?? 0 });
+    log.task.info('one matter: a card checked as it was made', { taskId, cards: sides.length, unjudged: sides.length - judged.length, same: first ? first.side.thread.id : null, ms: read.ms });
     return v;
   } catch (err) {
     log.task.warn('one matter: the check failed, the card is made unchecked', { taskId, error: err instanceof Error ? err.message : String(err) });

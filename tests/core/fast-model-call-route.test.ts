@@ -27,7 +27,7 @@ vi.mock('../../src/core/cheap-model.js', async (orig) => ({
   backgroundAiDisabled: () => false,
 }));
 
-import { callFastModel, CLI_FALLBACK_MIN_MS, FAIR_DIRECT_TRY_MS } from '../../src/core/fast-model-call.js';
+import { callFastModel, CLI_FALLBACK_MIN_MS, CUT_LOG, FAIR_DIRECT_TRY_MS, FAST_READ_MIN_TOKENS } from '../../src/core/fast-model-call.js';
 import { DIRECT_ROUTE_RETRY_MS, DIRECT_TIMEOUT_SKIP_MS, DIRECT_TIMEOUTS_TO_SKIP, FastCallTimeoutError, directFastRoute, directRouteBroken, fastCallRoute, noteDirectRouteFailed, noteDirectRouteTimedOut, resetDirectRouteMemory } from '../../src/core/cheap-model.js';
 import type { Config } from '../../src/core/types.js';
 
@@ -53,6 +53,49 @@ beforeEach(() => {
   config.providers = { claude_cli: {}, bedrock: {} };
 });
 
+describe('a read has room for the model\'s thinking, and an answer cut at its cap is seen', () => {
+  const capOf = (n: number) => (sendMessageMock.mock.calls[n]![0] as { config: { maxTokens?: number } }).config.maxTokens;
+  const read = (maxTokens?: number) => callFastModel({ system: 's', input: 'i', source: 'thread-audit', taskId: 'task-garden', directMs: 4_000, capMs: 6_000, ...(maxTokens ? { maxTokens } : {}) });
+
+  it('a caller\'s smaller cap is raised to the floor, a larger one is kept, on the direct route and through the CLI', async () => {
+    sendMessageMock.mockResolvedValue(text('NONE'));
+    await read(64);
+    await read(1024);
+    await read();
+    await read(6000);
+    expect([0, 1, 2, 3].map(capOf)).toEqual([FAST_READ_MIN_TOKENS, FAST_READ_MIN_TOKENS, FAST_READ_MIN_TOKENS, 6000]);
+    // A CLI-only setup: the same floor.
+    sendMessageMock.mockClear();
+    config.providers = { claude_cli: {} };
+    await read(512);
+    expect(providerOf(0)).toBeUndefined();
+    expect(capOf(0)).toBe(FAST_READ_MIN_TOKENS);
+  });
+
+  it('an answer the model stopped at its cap is logged in numbers, whole or empty; one that ended by itself is not', async () => {
+    const { log } = await import('../../src/logging/index.js');
+    const info = vi.spyOn(log.task, 'info');
+    const cuts = () => info.mock.calls.filter((c) => c[0] === CUT_LOG).map((c) => c[1] as Record<string, unknown>);
+    try {
+      sendMessageMock.mockResolvedValueOnce(text('1 SAME: both are the pear trees'));
+      expect((await read()).text).toBe('1 SAME: both are the pear trees');
+      expect(cuts()).toEqual([]);
+      // Cut mid-answer: the caller still gets what was written.
+      sendMessageMock.mockResolvedValueOnce({ content: [{ type: 'text', text: '1 SAME: both are the pear trees\n2 DIFF' }], stopReason: 'max_tokens' });
+      expect((await read(6000)).text).toBe('1 SAME: both are the pear trees\n2 DIFF');
+      // Cut while still thinking: no text at all.
+      sendMessageMock.mockResolvedValueOnce({ content: [{ type: 'thinking', thinking: 'the cards are about pruning' }], stopReason: 'max_tokens' });
+      expect((await read()).text).toBe('');
+      expect(cuts()).toMatchObject([
+        { source: 'thread-audit', taskId: 'task-garden', maxTokens: 6000, textChars: 38 },
+        { source: 'thread-audit', taskId: 'task-garden', maxTokens: FAST_READ_MIN_TOKENS, textChars: 0 },
+      ]);
+      // Numbers only: no word of the answer or of the model's thinking.
+      expect(JSON.stringify(cuts())).not.toMatch(/pear|pruning/);
+    } finally { info.mockRestore(); }
+  });
+});
+
 describe('callFastModel takes the direct route when the CLI is the main provider', () => {
   // 2026-11-30: on the direct route a read of 1024 tokens or fewer had its thinking turned off
   // (model.ts), and every judge that reads a card then read wrong most of the time.
@@ -61,7 +104,7 @@ describe('callFastModel takes the direct route when the CLI is the main provider
     sendMessageMock.mockResolvedValue(text('SAME: 1'));
     await call();
     expect(providerOf(0)).toBe('bedrock');
-    expect(keeps(0)).toMatchObject({ keepThinking: true, maxTokens: 1024 });
+    expect(keeps(0)).toMatchObject({ keepThinking: true, maxTokens: FAST_READ_MIN_TOKENS });
     // The direct call fails: the same read through the CLI keeps it too.
     sendMessageMock.mockReset();
     sendMessageMock.mockRejectedValueOnce(Object.assign(new Error('throttled'), { status: 429 })).mockResolvedValue(text('SAME: 1'));

@@ -41,6 +41,18 @@ export interface FastModelCall {
   outlivesCaller?: boolean;
 }
 
+/**
+ * The fewest tokens a read may write, whatever its caller asked: the fast model thinks before it
+ * answers and its thinking counts in the cap, so a small cap is spent before the answer is whole.
+ * 2026-12-17, made-up cards, the judge's prompt: 450 to 1,050 tokens for a few lines of answer; at
+ * 1,024 a read of ten pairs was cut 6 times in 8 and one of sixteen 8 times in 8 (once with no text),
+ * and on production every card check that got no verdict without timing out had read sixteen cards.
+ * A cap is a ceiling only: nothing is billed or waited for that the model does not write.
+ */
+export const FAST_READ_MIN_TOKENS = 2048;
+/** The log line of an answer the model stopped writing at its cap (numbers only): real use is watched by this string. */
+export const CUT_LOG = 'fast model: the answer was cut at its token cap';
+
 /** Left for the answer's way back to the caller after a read ends (the route's reply, the op's return). */
 export const ANSWER_RETURN_MS = 1_500;
 /** Below this much time left, a read starts nothing: no answer could come back from it. */
@@ -74,6 +86,7 @@ export async function callFastModel(c: FastModelCall): Promise<{ text: string; m
   const budget = c.capMs && !c.outlivesCaller ? fitToCaller(channel) : channel;
   if (budget === null) throw new FastCallTimeoutError();
   const started = Date.now();
+  const maxTokens = Math.max(c.maxTokens ?? 0, FAST_READ_MIN_TOKENS);
   const attempt = async (ms: number, route?: { provider: string; model: string }): Promise<string> => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ms);
@@ -84,12 +97,18 @@ export async function callFastModel(c: FastModelCall): Promise<{ text: string; m
         messages: [{ role: 'user', content: c.input }],
         // A read judges: the model keeps its own thinking on every route (model.ts keepThinking). Without it
         // the direct route turned thinking off for every read of 1024 tokens or fewer, and the judges read wrong.
-        config: { maxTokens: c.maxTokens ?? 1024, keepThinking: true, ...pick },
+        config: { maxTokens, keepThinking: true, ...pick },
         signal: controller.signal,
         purpose: 'background',
         usage: { source: c.source, agentId: c.source, ...(c.taskId ? { taskId: c.taskId } : {}) },
       });
-      return fastCallText(result, ms);
+      const text = fastCallText(result, ms);
+      // Cut at the cap: what came back is the start of an answer, or nothing. Its caller reads what it can; the log says it happened.
+      if ((result as { stopReason?: string | null }).stopReason === 'max_tokens') {
+        const { log } = await import('../logging/index.js');
+        log.task.info(CUT_LOG, { source: c.source, ...(c.taskId ? { taskId: c.taskId } : {}), maxTokens, textChars: text.length, ms: Date.now() - started });
+      }
+      return text;
     } finally { clearTimeout(timer); }
   };
   const direct = fastCallRoute(config);

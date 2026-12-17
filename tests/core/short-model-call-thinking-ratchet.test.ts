@@ -68,7 +68,14 @@ describe('a short model call says whether its answer needs thinking', () => {
 
   it('the fast read, which every judge of a card goes through, keeps thinking', () => {
     const fast = readFileSync(join(SRC, 'core', 'fast-model-call.ts'), 'utf8')
-    expect(fast).toMatch(/config: \{ maxTokens: c\.maxTokens \?\? 1024, keepThinking: true, \.\.\.pick \}/)
+    expect(fast).toMatch(/config: \{ maxTokens, keepThinking: true, \.\.\.pick \}/)
+    // Its thinking counts in the cap, so no read gets a cap its thinking alone can spend (2026-12-17:
+    // at 1024 a card check of sixteen pairs was cut every time, its last pairs unjudged).
+    expect(fast).toMatch(/const maxTokens = Math\.max\(c\.maxTokens \?\? 0, FAST_READ_MIN_TOKENS\);/)
+    expect(Number(/export const FAST_READ_MIN_TOKENS = (\d+);/.exec(fast)?.[1])).toBeGreaterThanOrEqual(2 * THRESHOLD)
+    // Thinking kept under a cap of the caller's own choosing would go round that floor: only the fast read keeps it.
+    const keepers = tsFiles(SRC).filter((path) => /keepThinking:\s*true/.test(readFileSync(path, 'utf8'))).map((path) => relative(ROOT, path)).sort()
+    expect(keepers, 'a call that keeps the model thinking goes through callFastModel, which gives it room to think and logs an answer cut at its cap').toEqual(['src/core/fast-model-call.ts'])
     // No judge of a card or a thread calls the model on its own: each goes through the fast read.
     const direct = tsFiles(join(SRC, 'core', 'org'))
       .filter((path) => /\bsendMessage\(/.test(readFileSync(path, 'utf8')))

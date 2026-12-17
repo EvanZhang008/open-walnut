@@ -5,7 +5,7 @@
  * new-decision rule. Invented garden data (the merge's carry: thread-one-matter-merge.test.ts).
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { matterCandidates, mergedSubjectOf, resetOneMatterForTests, sameMatter, MATTER_PAIRS } from '../../../src/core/org/thread-one-matter-check.js'
+import { matterCandidates, mergedSubjectOf, resetOneMatterForTests, sameMatter, MATTER_PAIRS, MATTER_READ_PAIRS } from '../../../src/core/org/thread-one-matter-check.js'
 import { earlierResultOf, setCardCheck, setOneMatter, takesNewCard, withEarlier, withoutEarlier, EARLIER_MAX } from '../../../src/core/org/thread-one-matter.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import { returnLack } from '../../../src/core/org/thread-return.js'
@@ -67,6 +67,49 @@ describe('the one function', () => {
     await sameMatter(NODE, NEW, { tree: t, now: NOW })
     await sameMatter(NODE, NEW, { tree: t, now: NOW + 1000 })
     expect(called).toBe(1)
+  })
+})
+
+describe('more cards than one call reads', () => {
+  // 2026-12-17: one call for sixteen pairs was cut at its token cap every time, and the last pairs got no verdict.
+  const many = Array.from({ length: MATTER_PAIRS }, (_, i) => card(`th-m${String(i).padStart(2, '0')}`, { title: `Bed ${i} seed order`, updatedAt: at((i + 1) * H) }))
+  const pairsIn = (input: string) => input.split('\n').filter((l) => /^\d+\. A: /.test(l)).length
+  const lines = (n: number, same?: number) => Array.from({ length: n }, (_, i) => `${i + 1} ${i + 1 === same ? 'SAME: the same seed order' : 'DIFFERENT: another bed'}`).join('\n')
+
+  it('are read by calls side by side, each of at most MATTER_READ_PAIRS pairs numbered from 1; a card of a later call read as the same is the one named', async () => {
+    const sizes: number[] = []
+    setAuditReadOverride('matter', async (input) => {
+      const n = pairsIn(input)
+      sizes.push(n)
+      // The call that holds the eleventh card (th-m10) says its third pair is the same.
+      return lines(n, input.includes('Bed 10 seed order') ? 3 : undefined)
+    })
+    const v = await sameMatter(NODE, NEW, { tree: tree(many), now: NOW })
+    expect(sizes).toEqual([MATTER_READ_PAIRS, MATTER_PAIRS - MATTER_READ_PAIRS])
+    expect(v.kind).toBe('same')
+    if (v.kind === 'same') { expect(v.card.id).toBe('th-m10'); expect(v.judged).toHaveLength(MATTER_PAIRS) }
+  })
+
+  it('a call with no answer leaves only its own pairs unjudged: the verdicts of the others stand', async () => {
+    setAuditReadOverride('matter', async (input) => {
+      if (input.includes('Bed 10 seed order')) throw new Error('the read timed out')
+      return lines(pairsIn(input), 2)
+    })
+    const v = await sameMatter(NODE, NEW, { tree: tree(many), now: NOW })
+    expect(v.kind).toBe('same')
+    if (v.kind === 'same') { expect(v.card.id).toBe('th-m01'); expect(v.judged).toHaveLength(MATTER_READ_PAIRS) }
+    // And with every call failing: unread, the card is made as before.
+    resetOneMatterForTests()
+    setAuditReadOverride('matter', async () => { throw new Error('model down') })
+    expect(await sameMatter(NODE, NEW, { tree: tree(many), now: NOW })).toEqual({ kind: 'unread', why: 'no_answer' })
+  })
+
+  it('MATTER_READ_PAIRS or fewer cards are one call, as before', async () => {
+    let calls = 0
+    setAuditReadOverride('matter', async (input) => { calls++; return lines(pairsIn(input)) })
+    const v = await sameMatter(NODE, NEW, { tree: tree(many.slice(0, MATTER_READ_PAIRS)), now: NOW })
+    expect(calls).toBe(1)
+    expect(v.kind).toBe('apart')
   })
 })
 
