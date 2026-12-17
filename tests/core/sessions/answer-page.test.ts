@@ -41,7 +41,7 @@ describe('answerPage: the newest page', () => {
     fake.answer = () => ({ page: { truncated: false, messages: rows(3, 200) }, shape: { messages: 3, tail: 100, start: 0 } })
     await answerPage('s1', { since: SINCE })
     expect(fake.calls).toHaveLength(1)
-    expect(fake.calls[0]).toMatchObject({ live: true, rich: true, visible: 200, since: SINCE, ids: true, reach: SINCE, tailBytes: TURN_END_SHORT_BYTES })
+    expect(fake.calls[0]).toMatchObject({ live: true, rich: true, visible: 200, since: SINCE, ids: true, lean: true, reach: SINCE, tailBytes: TURN_END_SHORT_BYTES })
   })
 
   it('serves from the short read when it read the whole history, began past its edge, or holds the turn start', async () => {
@@ -80,7 +80,7 @@ describe('answerPage: the newest page', () => {
       fake.answer = (isShort) => (isShort ? { page: { truncated: true, messages: short }, shape: { messages: short.length, tail: 100, start: 0, reached: false } } : { page: { truncated: true, messages: wide } })
       const got = await answerPage('s1', { since: SINCE })
       expect(fake.calls).toHaveLength(2)
-      expect(fake.calls[1]).toEqual({ live: true, rich: true, visible: 200, since: SINCE, ids: true })
+      expect(fake.calls[1]).toEqual({ live: true, rich: true, visible: 200, since: SINCE, ids: true, lean: true })
       expect(got.messages).toEqual(wide)
     }
   })
@@ -90,7 +90,7 @@ describe('answerPage: an older page', () => {
   it('asks the builder for windows that stop at the reach, cut at the held row', async () => {
     fake.answer = () => ({ page: { truncated: true, messages: rows(5, 0) } })
     await answerPage('s1', { since: SINCE, before: iso(150), beforeId: 'm150' })
-    expect(fake.calls).toEqual([{ live: true, rich: true, visible: 200, since: SINCE, ids: true, reach: SINCE, before: iso(150), beforeId: 'm150' }])
+    expect(fake.calls).toEqual([{ live: true, rich: true, visible: 200, since: SINCE, ids: true, lean: true, reach: SINCE, before: iso(150), beforeId: 'm150' }])
   })
 })
 

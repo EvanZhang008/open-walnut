@@ -750,6 +750,12 @@ export interface BuildTranscriptOptions {
    * nor windows for `visible` rows it does not need; `onHistory` says whether a read held it.
    */
   reach?: string
+  /**
+   * The reader takes only the rows' words, never a card's details (the thread answers): an older page
+   * on another host asks its windows lean (sessions/history-lean-rows.ts), and no tool or thinking row
+   * carries its detail, previews, drawer handle or send targets.
+   */
+  lean?: boolean
 }
 
 /** A message a reader sees as text, the unit `visible` counts. */
@@ -924,6 +930,7 @@ async function buildSessionTranscriptNow(
     // The page keeps at most TRANSCRIPT_PAGE_MAX messages, and a run of one stamp before them
     // (transcriptSliceBounds), past the edge a window read may cut: windows past that would be read for nothing.
     ...(opts?.reach !== undefined ? { reach: opts.reach, maxMessages: TRANSCRIPT_PAGE_MAX + TIMESTAMP_RUN_MAX + EDGE_ROWS } : {}),
+    ...(opts?.lean ? { lean: true } : {}),
   })
   const how = pages ? await pages.olderPageRead(sessionId, record?.cwd, record?.host, opts?.reach !== undefined ? { windowsOver: pages.WINDOW_BYTES } : undefined) : 'full'
   // Such a page goes straight to its windows: the newest tail it would read first
@@ -976,6 +983,9 @@ async function buildSessionTranscriptNow(
   // expanded-card fields, and that is the shape the mobile CHAT read has shipped.
   // Computed once, ABOVE the loop, so the two field gates below cannot drift.
   const wantRich = opts?.rich === true || opts?.full === true
+  // A card's fields: none for a reader of the words alone (`lean`), whatever else it asked.
+  const cards = wantRich && opts?.lean !== true
+  const lean = opts?.lean === true
   const messages: ProjectedTranscriptMessage[] = []
   const injected = new InjectedLines(opts?.full ? null : (opts?.live || wantRich ? 'live' : 'tail'))
   // A turn the CLI began on a hidden line (history-parse.ts `opensTurn`) opens on the first row
@@ -1008,11 +1018,11 @@ async function buildSessionTranscriptNow(
       const line = thinkingLine(m.thinking)
       // `rich` only (and `full`, which implies it) — see the tool row below for
       // why the fat fields are gated at all, and why the gate is not `full`.
-      const excerpt = wantRich ? thinkingExcerpt(m.thinking) : undefined
+      const excerpt = cards ? thinkingExcerpt(m.thinking) : undefined
       // The drawer's on-demand read rides the same opt-in as the excerpt: a slim
       // row has no expanded card to open, and the slim tail is what the sweep
       // pushes over the bridge under a frame cap (see the tool row below).
-      const ref = wantRich && thinkingHasFullText(m.thinking)
+      const ref = cards && thinkingHasFullText(m.thinking)
         ? activityRef(sessionId, m.msgId, { kind: 'thinking' })
         : undefined
       if (line) {
@@ -1051,6 +1061,10 @@ async function buildSessionTranscriptNow(
     const tools = m.tools ?? []
     for (let ti = 0; ti < tools.length; ti++) {
       const t = tools[ti]
+      if (lean) {
+        messages.push({ role: 'assistant', text: t.name, timestamp: m.timestamp, kind: 'tool', ...(t.isError ? { isError: true as const } : {}) })
+        continue
+      }
       const detail = toolDetail(t.name, t.input)
       const resultPreview = toolResultPreview(t.result)
       // Subagent attribution (additive): Task/Agent rows carry the subagent's
@@ -1096,10 +1110,10 @@ async function buildSessionTranscriptNow(
       // second call re-reads and re-parses the window (measured 19.9 → 29.7ms
       // p50, 3.99 → 7.98 MiB read per request) — and on a REMOTE session those
       // are daemon reads, so it ships the same 4 MB across the tunnel twice.
-      const inputPreview = wantRich ? toolInputPreview(t.input) : undefined
+      const inputPreview = cards ? toolInputPreview(t.input) : undefined
       // Same opt-in, same reason: `detailRef` is the drawer's handle on the text
       // these two previews had to cut, and it must not widen the slim tail.
-      const ref = wantRich && toolHasFullText(t.input, t.result)
+      const ref = cards && toolHasFullText(t.input, t.result)
         ? activityRef(sessionId, m.msgId, { kind: 'tool', index: ti })
         : undefined
       messages.push({

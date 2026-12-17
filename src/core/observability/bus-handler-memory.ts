@@ -25,6 +25,8 @@
  * handler runs under a remote-wait meter (core/remote-wait.ts) that every call to another host
  * reports into, and which reads the footprint when such a stretch begins and ends. A row's
  * `growMb` is its own growth (the total less what grew inside those stretches, never below 0),
+ * what grew outside them: past `totalMb` when the process shrank inside a wait (other work's memory
+ * freed meanwhile; 2026-12-17 00:15Z, awaited -17 MB read own +466 MB of a total +449 MB),
  * what ranks it and what its warn and its steps go by; `totalMb`, `awaitedMs` and `awaitedMb`
  * keep the rest in sight. 2026-12-15 18:30Z: session-request-watch's 6.1 s on a task's phase
  * edge were one transcript read on clouddev (6,106 ms over the link) while other work grew the

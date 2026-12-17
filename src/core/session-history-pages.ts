@@ -166,6 +166,8 @@ export async function readSessionHistoryBefore(
     /** With `reach`: the most messages the caller's page keeps of what it reads (the rest would be read
      *  for nothing: a turn whose start lies far back, his message sent in its middle). */
     maxMessages?: number;
+    /** The caller takes only the rows' words: a host answers each window's rows lean (sessions/history-lean-rows.ts). */
+    lean?: boolean;
   },
   /** Lines starting from here on are already in hand (a tail window's start, `before` its
    *  first row's time): read only before it, starting with the window that ends there.
@@ -254,7 +256,7 @@ async function pageBefore(
         probe, confirmed, beforeId: want.beforeId, before,
       })
       : undefined;
-    const got = copy ?? await readSessionHistoryRange(sessionId, cwd, host, n * WINDOW_BYTES, end);
+    const got = copy ?? await readSessionHistoryRange(sessionId, cwd, host, n * WINDOW_BYTES, end, want.lean ? { lean: true } : undefined);
     if (!got || got.epoch !== idx.epoch) return null; // unreadable, or replaced mid-page
     // The held row's window still being written: asked again with the session's kept size probe, so
     // a click after a pause finds it "moments ago" too (host-history-probe-keep.ts; 2026-12-12: after
@@ -275,7 +277,8 @@ async function pageBefore(
   const head = async (n: number): Promise<string | null | 'unreadable'> => {
     const known = idx.firstTs.get(n);
     if (known !== undefined) return known;
-    const got = await readSessionHistoryRange(sessionId, cwd, host, n * WINDOW_BYTES, Math.min(n * WINDOW_BYTES + HEAD_BYTES, stopAt));
+    // Lean too for such a caller: a head is read for its first stamp, and parsed whole it moved more than a lean window.
+    const got = await readSessionHistoryRange(sessionId, cwd, host, n * WINDOW_BYTES, Math.min(n * WINDOW_BYTES + HEAD_BYTES, stopAt), want.lean ? { lean: true } : undefined);
     if (!got || got.epoch !== idx.epoch) return 'unreadable';
     // A head with no timestamp says nothing about the window: read it whole.
     if (got.firstTimestamp) {

@@ -66,6 +66,7 @@ import { log } from '../../logging/index.js'
 import { HOST_ANSWER_MAX_CHARS, ONE_OFF_READS, ROW_HASH_WORDS, findRowDelta, putRowHash, slowLineDue, versionHash, versionOf, versionOfValueJson } from './host-history-delta.js'
 import { _forgetAnswerBasesForTesting, answeredRowsOf, baseOwnerOf, noteAnswered } from './host-history-bases.js'
 import { ledgerCursorArg } from '../../providers/session-ledger-core.js'
+import { isLeanRowsArg, leanHistoryRows } from './history-lean-rows.js'
 
 
 /** The wire of a read's result: rows carry their parse's marks; anything else crosses as it is. */
@@ -166,7 +167,15 @@ const READS: Record<HostHistoryRead, (row: SessionRecord, extra: unknown[]) => P
     (await sh()).readSessionHistoryTail(r.claudeSessionId, r.cwd, r.host, r.outputFile, num(maxTailBytes), { ...(opts && typeof opts === 'object' ? opts : {}), windowOnly: true }),
   readSessionHistoryTailWindow: async (r, [maxTailBytes, parseOpts]) =>
     (await sh()).readSessionHistoryTailWindow(r.claudeSessionId, r.cwd, r.host, num(maxTailBytes), parseOpts as never),
-  readSessionHistoryRange: async (r, [start, end]) => (await sh()).readSessionHistoryRange(r.claudeSessionId, r.cwd, r.host, Number(start) || 0, Number(end) || 0),
+  // A reader of the chat's words asks for lean rows (history-lean-rows.ts): its window's rows without what only a card draws.
+  readSessionHistoryRange: async (r, [start, end, rows]) => {
+    const s = await sh()
+    const v = await s.readSessionHistoryRange(r.claudeSessionId, r.cwd, r.host, Number(start) || 0, Number(end) || 0)
+    if (!v || !isLeanRowsArg(rows)) return v
+    const messages = leanHistoryRows(v.messages)
+    s.markHistoryRows(messages, s.historyRowsMeta(v.messages))
+    return { ...v, messages }
+  },
   readSessionRowToolResult: async (r, [toolUseId, maxChars]) =>
     (await sh()).readSessionRowToolResult(r.claudeSessionId, str(toolUseId), Number(maxChars) || 0, r.cwd, r.host),
   extractPlanContent: async (r) => (await sh()).extractPlanContent(r.claudeSessionId, r.cwd, r.host),

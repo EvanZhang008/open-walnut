@@ -143,7 +143,9 @@ const lastKey = (sessionId: string): string => `last|${sessionId}`;
  */
 export async function answerPage(sessionId: string, opts: { since: string; before?: string; beforeId?: string }): Promise<SessionTranscript> {
   const { buildSessionTranscript } = await import('../session-projection.js');
-  const page: BuildTranscriptOptions = { live: true, rich: true, visible: 200, since: opts.since, ids: true };
+  // `lean`: the answers read the rows' words only; an older window on another host crosses the link
+  // without tool arguments, results or whole thinking (sessions/history-lean-rows.ts).
+  const page: BuildTranscriptOptions = { live: true, rich: true, visible: 200, since: opts.since, ids: true, lean: true };
   if (opts.before !== undefined) {
     return buildSessionTranscript(sessionId, { ...page, reach: opts.since, before: opts.before, ...(opts.beforeId !== undefined ? { beforeId: opts.beforeId } : {}) });
   }

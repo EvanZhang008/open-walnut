@@ -50,6 +50,7 @@ import { jsonlLineCheckOf, jsonlLineMatches } from '../lib/jsonl-line-check.js';
 import { ReadMarks } from './history-read-marks.js';
 import { keptHostHistoryOf, keptHostHistoryState, shareHistoryBudget, shedKeptHostHistory, viaJudgingHost } from './sessions/host-history-reads.js';
 import { threadListHiddenNow } from './sessions/thread-list-switch.js';
+import { LEAN_ROWS_ARG } from './sessions/history-lean-rows.js';
 
 // The parser itself (parseSessionMessages and the row types) lives in history-parse.ts, pure, so
 // the session daemon can bundle it; this module re-exports all of it and gives it the logger.
@@ -1595,10 +1596,17 @@ export function readSessionHistoryRange(
   host: string | undefined,
   start: number,
   end: number,
+  /**
+   * `lean`: the reader takes only the rows' words (sessions/history-lean-rows.ts): a host answers its
+   * rows without tool arguments, results or whole thinking. Read here, the parse this process already
+   * holds is the answer as it is (a lean copy would only add one).
+   */
+  opts?: { lean?: boolean },
 ): Promise<HistoryRange | null> {
   // Before any await: the frames above are the readers that asked (a probe of 0 bytes is not counted).
   if (end > start) noteRangeRead();
-  return viaJudgingHost(sessionId, host, 'readSessionHistoryRange', [start, end], () => readSessionHistoryRangeHere(sessionId, cwd, host, start, end));
+  const extra = opts?.lean ? [start, end, LEAN_ROWS_ARG] : [start, end];
+  return viaJudgingHost(sessionId, host, 'readSessionHistoryRange', extra, () => readSessionHistoryRangeHere(sessionId, cwd, host, start, end));
 }
 
 /**
