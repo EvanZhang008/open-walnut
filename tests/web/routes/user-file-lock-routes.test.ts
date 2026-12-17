@@ -44,7 +44,8 @@ import express from 'express';
 import request from 'supertest';
 import { NOTES_DIR, WALNUT_HOME } from '../../../src/constants.js';
 import { fileContentRouter } from '../../../src/web/routes/file-content.js';
-import { notesV2Router, settleIndexBootstrap } from '../../../src/web/routes/notes-v2.js';
+import { notesV2Router, settleIndexBootstrap, _indexBootstrapWorkForTesting } from '../../../src/web/routes/notes-v2.js';
+import { settleNotesIndexer } from '../../../src/core/notes-indexer.js';
 import { errorHandler } from '../../../src/web/middleware/error-handler.js';
 import { computeContentHash } from '../../../src/utils/file-ops.js';
 
@@ -229,6 +230,13 @@ describe('no lock entry inside the repo or the vault', () => {
     expect(b.status, JSON.stringify(b.body)).toBe(200);
     const c = await request(app).put('/api/file-content').send({ path: notePath, content: note('n-trip', 'v2') });
     expect(c.status, JSON.stringify(c.body)).toBe(200);
+    // The notes index reads a saved note again under that note's own lock, in the background:
+    // the rebuild its first request starts, and a reconcile 300 ms after a save (DEBOUNCE_MS in
+    // src/core/notes-indexer.ts). On a slow run that read of plans/trip.md fell inside the next
+    // save, which then saw two entries (2026-12-17, twice in one land's guard run). The index is
+    // stopped here and its running work awaited, so the last save sees the save's own lock only.
+    await _indexBootstrapWorkForTesting();
+    await settleNotesIndexer();
     // A new note in a new folder: notes-v2 makes the folder, and nothing else.
     const d = await request(app).put('/api/notes-v2/content/ideas/new.md').send({ content: note('n-new', 'x') });
     expect(d.status, JSON.stringify(d.body)).toBe(200);
