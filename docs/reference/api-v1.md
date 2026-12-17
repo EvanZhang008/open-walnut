@@ -1501,14 +1501,19 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   { running: true }` past 8 s, or sooner when the caller's `x-walnut-answer-by` is sooner). Both are leader only
   (`503 primary_only` on a replica); the read answers `503 busy` past 5 s. Op `thread_benchmark`.
 - Thread reminder count (additive, 2026-12-17): `GET /api/v1/thread-note-count[?every=1][&totals=1][&at=<ISO time>]` answers
-  `{ at, reasons, nodes: [{ node, overdue, due, named: { overdue, lines }, leftOver, target, wakes }], totals: {
-  nodesWithThreads, nodesDue, nodesWoken, overdue, due, lines, leftOver } }`: what the thread reminder's next pass
-  would send, counted and never sent (no note, no mark on a thread; ids and counts only). `due` holds a count per
-  reason of the note beside the overdue clock (`ended`: a thread whose work ended); `every` counts each reason as if
-  its switch were on, for a look before a switch goes on; `totals` leaves the rows out; `at` counts the pass as if it ran then; `target` is `none`, `stopped`,
-  `in_turn` or `between_turns`. It answers on an ephemeral server too, where the reminder itself never runs. Leader
-  only (`503 primary_only` on a replica); `202 { running: true }` past 20 s, and the next read within a minute
-  answers that count.
+  `{ at, reasons, nodes: [{ node, overdue, due, named: { overdue, lines }, held, leftOver, target, wakes, unsettled }],
+  totals: { nodesWithThreads, nodesDue, nodesWoken, nodesHeld, nodesUnsettled, overdue, due, lines, held, leftOver } }`:
+  what the thread reminder's next pass would send, counted and never sent (no note, no mark on a thread; ids and
+  counts only). `due` holds a count per reason of the note beside the overdue clock (`ended`: a thread whose work
+  ended); `every` counts each reason as if its switch were on, for a look before a switch goes on; `totals` leaves
+  the rows out; `at` counts the pass as if it ran then (the threads are read as they are now); `target` is `none`,
+  `stopped`, `in_turn` or `between_turns`. `held` lines wait for the end of the node's turn, so on a copy of a home
+  (sessions as they were when copied) the nodes a switch would wake are `nodesWoken` plus `nodesHeld`. The overdue
+  count is not the pass's exactly: a node with `unsettled` has a hand-off the pass would first read as settled, and
+  its overdue count can be low; the pass's own skips and closes make it high. It answers on an ephemeral server
+  too, where the reminder itself never runs. Leader only (`503 primary_only` on a replica); `202 { running: true }`
+  past 20 s, and the next read of the same count within a minute answers it; `503 busy` while a count of another
+  kind runs.
   `GET /api/v1/tasks/:id/threads/duplicates[?days=N][&all=1][&limit=N]` (additive, 2026-11-29) answers
   `{ task_id, on, auto_merge, rows }`: the node's pairs the check judged one matter, newest first, of
   the last N days (1 to 30, default 7; every verdict with `all`), each `{ key, cards: [a, b],

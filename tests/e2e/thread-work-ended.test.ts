@@ -99,7 +99,7 @@ describe('a thread whose child task completed', () => {
     const { countThreadNotes } = await import('../../src/core/org/thread-note-count.js');
     const counted = await countThreadNotes(endedAt + 6 * MIN, { every: true });
     expect(counted.reasons).toContain('ended');
-    expect(counted.nodes.find((n) => n.node === lead.id)).toEqual({ node: lead.id, overdue: 0, due: { ended: 1 }, named: { overdue: 0, lines: 1 }, leftOver: 0, target: 'between_turns', wakes: true });
+    expect(counted.nodes.find((n) => n.node === lead.id)).toEqual({ node: lead.id, overdue: 0, due: { ended: 1 }, named: { overdue: 0, lines: 1 }, held: 0, leftOver: 0, target: 'between_turns', wakes: true, unsettled: false });
     expect(counted.totals.due.ended).toBeGreaterThanOrEqual(1);
     expect(JSON.stringify(counted)).not.toContain('raspberry');
     expect((await countThreadNotes(endedAt + 6 * MIN)).nodes.find((n) => n.node === lead.id)).toBeUndefined();
@@ -117,7 +117,7 @@ describe('a thread whose child task completed', () => {
     (await import('../../src/web/routes/thread-note-count-v1.js')).forgetNoteCount();
     // In a turn its line would wait: no note for it on this pass.
     await inTurn(lead, true);
-    expect((await countThreadNotes(endedAt + 6 * MIN, { every: true })).nodes.find((n) => n.node === lead.id)).toMatchObject({ due: { ended: 1 }, named: { overdue: 0, lines: 0 }, target: 'in_turn', wakes: false });
+    expect((await countThreadNotes(endedAt + 6 * MIN, { every: true })).nodes.find((n) => n.node === lead.id)).toMatchObject({ due: { ended: 1 }, named: { overdue: 0, lines: 0 }, held: 1, target: 'in_turn', wakes: false });
     await inTurn(lead, false);
     // Counting sends nothing and marks nothing.
     expect(await notes(lead)).toHaveLength(0);
@@ -135,7 +135,15 @@ describe('a thread whose child task completed', () => {
     expect(await runThreadRecheck(endedAt + 2 * MIN)).not.toContain(lead.id);
     expect(await notes(lead)).toHaveLength(0);
 
-    expect(await runThreadRecheck(endedAt + 6 * MIN)).toContain(lead.id);
+    // What the count says of this pass is what the pass then does: the same nodes woken, the same lines.
+    const { countThreadNotes } = await import('../../src/core/org/thread-note-count.js');
+    const counted = await countThreadNotes(endedAt + 6 * MIN);
+    expect(counted.reasons).toEqual(['ended']);
+    expect(await notes(lead)).toHaveLength(0);
+    const woken = await runThreadRecheck(endedAt + 6 * MIN);
+    expect(woken).toContain(lead.id);
+    expect(counted.nodes.filter((n) => n.wakes).map((n) => n.node).sort()).toEqual([...woken].sort());
+    expect(counted.nodes.find((n) => n.node === lead.id)!.named).toEqual({ overdue: 0, lines: 1 });
     const sent = await notes(lead);
     expect(sent).toHaveLength(1);
     const note = sent[0].message.split('<system-reminder>')[0];

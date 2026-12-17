@@ -292,6 +292,7 @@ describe('every answer filed under a message goes through the rule that keeps a 
     'src/core/org/thread-benchmark.ts runBenchmarkPass': 'the benchmark\'s options (all tasks)',
     'src/core/org/thread-settle-run.ts closeDoneDays': 'the settle\'s options (tasks by id)',
     'src/core/org/thread-recheck.ts runThreadRecheck': 'what a reason of the reminder\'s note reads (tasks by id): not a thread\'s list',
+    'src/core/org/thread-note-count.ts countThreadNotes': 'what a reason of the reminder\'s note reads, for the count of a pass (tasks by id): not a thread\'s list',
     'src/core/org/thread-work-ended.ts workEndOf': 'a count of the tasks a thread is with, in what the rule answers: not a thread\'s list',
     'src/core/org/thread-complete-close-run.ts closeOne': 'the completed-task close\'s options (tasks by id)',
     'src/core/org/thread-settle-run.ts settleNode': 'the settle\'s options (tasks by id)',

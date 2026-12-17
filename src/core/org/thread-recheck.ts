@@ -409,6 +409,18 @@ let timer: ReturnType<typeof setInterval> | null = null;
 let passRunning = false;
 
 /** One pass: each node with a thread due gets one note. Returns the node task ids woken. Exported for tests. */
+/**
+ * The nodes a pass goes through: every open task that keeps Threads, but one in a team the user
+ * stopped in one step (team-stop.ts): its root and every open task under it, not only the members
+ * the record lists (it lists those with something to bring back on resume). The count of a pass
+ * (thread-note-count.ts) goes through the same ones.
+ */
+export async function nodesReminded(all: readonly Task[]): Promise<Task[]> {
+  const { teamOf } = await import('../sessions/team-stop.js');
+  const quieted = new Set(all.filter((t) => t.team_stop).flatMap((root) => teamOf(root, all).map((m) => m.id)));
+  return all.filter((t: Task) => keepsThreads(t) && t.phase !== 'COMPLETE' && !t.plugin_only && !quieted.has(t.id));
+}
+
 export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
   const woken: string[] = [];
   // One pass at a time: a slow one (many nodes, a slow host) never overlaps the next tick.
@@ -419,11 +431,7 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
     if (!(await isOrgEnabled())) return woken;
     const { listTasks } = await import('../task-manager.js');
     const all = await listTasks();
-    // A team the user stopped in one step (team-stop.ts): its root and every open task under it, not
-    // only the members the record lists (it lists those with something to bring back on resume).
-    const { teamOf } = await import('../sessions/team-stop.js');
-    const quieted = new Set(all.filter((t) => t.team_stop).flatMap((root) => teamOf(root, all).map((m) => m.id)));
-    const nodes = all.filter((t: Task) => keepsThreads(t) && t.phase !== 'COMPLETE' && !t.plugin_only && !quieted.has(t.id));
+    const nodes = await nodesReminded(all);
     const store = await import('./threads-store.js');
     const settle = await import('./thread-handed-settle.js');
     // The request records are reached at most once in a pass, and only for a node with a hand-off row to read.
