@@ -1697,6 +1697,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // handler's echo guard and the follower below both have to tell "the reader
   // moved" apart from "the box moved under the reader".
   const lastUserInput = useRef(0);
+  /** When the reader last asked the box itself to scroll (a wheel, a finger's pan, a scroll key, the
+   *  phone bar's title tap). A press or a click is input, not this: a jump to the end gives way only to it. */
+  const scrollIntentAt = useRef(0);
   /** How many times the reader turned following off (readerLeaves): a card's hold reads whether he left while its row was open. */
   const readerLeftSeq = useRef(0);
 
@@ -2775,6 +2778,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // if every scroll event in flight gets ignored.
     const onWheel = (e: WheelEvent) => {
       markUserInput();
+      scrollIntentAt.current = Date.now();
       if (e.deltaY < 0) {
         readerLeaves();
         ignoreScrollUntil.current = 0; // user input overrides any quiet window
@@ -2796,6 +2800,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     };
     const onTouchMove = (e: TouchEvent) => {
       markUserInput();
+      scrollIntentAt.current = Date.now();
       ignoreScrollUntil.current = 0;
       const y = e.touches[0]?.clientY;
       if (y === undefined || touchY === null) return;
@@ -2811,6 +2816,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // title tap): the same intent as a wheel up, announced by the caller.
     const onReaderScroll = () => {
       markUserInput();
+      scrollIntentAt.current = Date.now();
       readerLeaves();
       ignoreScrollUntil.current = 0;
     };
@@ -2825,6 +2831,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       // widget the same key acts on that control and scrolls nothing.
       const t = e.target as HTMLElement | null;
       if (t && t !== el && (t.isContentEditable || t.closest('button, a, summary, input, textarea, select, [contenteditable], [role]'))) return;
+      if (['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' '].includes(e.key)) scrollIntentAt.current = Date.now();
       if (e.key === 'End' || e.key === 'PageDown' || e.key === 'ArrowDown' || (e.key === ' ' && !e.shiftKey)) readerMovesDown();
     };
     el.addEventListener('keydown', onKeyDown, { passive: true });
@@ -3522,14 +3529,15 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     toLiveEnd();
     let frames = 0;
     let raf = 0;
-    // The reader's own input on the box after the jump (a wheel, a finger, a press) ends the chase:
-    // its frames are counted, not timed, and a page drawing about one frame a second (WebKit, a
-    // loaded machine) ran them for five seconds, pulling his wheel's scroll back to the end each
+    // The reader asking the box to scroll after the jump (a wheel, a finger, a scroll key) ends the
+    // chase: its frames are counted, not timed, and a page drawing about one frame a second (WebKit,
+    // a loaded machine) ran them for five seconds, pulling his wheel's scroll back to the end each
     // time it landed (2026-12-16, session-reader-split.spec.ts: the chat below a just-opened split).
+    // A press or a click does not end it: the jump still lands.
     const askedAt = Date.now();
     const chase = () => {
       const el = containerRef.current;
-      if (!el || lastUserInput.current > askedAt) return;
+      if (!el || scrollIntentAt.current > askedAt) return;
       el.scrollTop = el.scrollHeight;
       isAtBottom.current = true;
       setShowScrollArrow(false);

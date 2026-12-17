@@ -47,10 +47,12 @@ export type WheelLanding = 'moved' | 'no-room' | 'stuck'
  * read a reader's place on this.
  *
  * Done once the box went the whole way the wheel asked (or to its end) and stopped there, or stood
- * still for 1.5 s short of it (the page moved the box too: a hold, a window step).
+ * still for 1.5 s short of it (the page moved the box too: a hold, a window step). 'stuck' when it
+ * never moved the wheel's way, or moved and was put back.
  */
 export async function wheelLanded(page: Page, box: Locator, dy: number, opts: { step?: number; timeoutMs?: number } = {}): Promise<WheelLanding> {
   const step = opts.step ?? 600
+  if (!(step > 0)) throw new Error(`wheelLanded: a step of ${step} px never ends`)
   if (!dy) return 'no-room'
   const from = await box.evaluate((el, by) => ({
     top: el.scrollTop,
@@ -78,7 +80,8 @@ export async function wheelLanded(page: Page, box: Locator, dy: number, opts: { 
     last = now
     return (still >= 1 && now >= goes - 1) || still >= 15
   }, { timeout: 30_000, intervals: [100], message: 'the wheel\'s scroll stopped' }).toBe(true)
-  return 'moved'
+  // Moved, then put back (a jump to the end that chased past his scroll): his scroll did not hold.
+  return (await moved()) > 0 ? 'moved' : 'stuck'
 }
 
 /**
