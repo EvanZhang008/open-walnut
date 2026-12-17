@@ -44,6 +44,25 @@ export async function fixtureCounters(request: APIRequestContext): Promise<Fixtu
   return await res.json() as FixtureCounters
 }
 
+/**
+ * The counters once a Start's spawns have landed, `spawns` of them exactly since `before`. A Start
+ * answers once its session record exists and its panel shows; the MockDaemon spawns the session a
+ * moment later (session:start runs after the answer), so counters read as the panel shows can come
+ * before the spawn (2026-12-16: C46 read no spawn at load 90, and the spawn was logged 0.1 s after
+ * that read). Waits for the spawns, never for longer than an expect does, then asserts the count
+ * exactly, so a second spawn fails as before; the other counters are read at that same moment.
+ * A spec never subtracts spawn counts itself: tests/scripts/browser-spec-spawn-counts.test.ts.
+ */
+export async function countersAfterSpawns(request: APIRequestContext, before: FixtureCounters, spawns: number): Promise<FixtureCounters> {
+  let after = before
+  await expect.poll(async () => {
+    after = await fixtureCounters(request)
+    return after.spawns.length - before.spawns.length
+  }, { message: `${spawns} spawn(s) since the Start` }).toBeGreaterThanOrEqual(spawns)
+  expect(after.spawns.length - before.spawns.length, 'spawns since the Start').toBe(spawns)
+  return after
+}
+
 /** Reset, then load a named fixture or an inline file. */
 export async function loadFixture(request: APIRequestContext, fixture: string | Record<string, unknown>): Promise<void> {
   await resetServerHostFixture(request)

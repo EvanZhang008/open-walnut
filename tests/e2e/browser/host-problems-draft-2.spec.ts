@@ -23,7 +23,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { draftCwdPill, draftQuickChips, openDraft, draftSend } from './draft-helpers'
 import {
-  HEALTHY, fixtureCounters, fixtureFile, gateBar, hostFixture, hostTab, isolatePrefs, loadApp, loadFixture, openPicker,
+  HEALTHY, countersAfterSpawns, fixtureCounters, fixtureFile, gateBar, hostFixture, hostTab, isolatePrefs, loadApp, loadFixture, openPicker,
   pickFolder, picker, resetServerHostFixture, start, startOnHost, wireHost,
 } from './host-problems-fixture-helpers'
 import { hostRowsOutsidePanel, openProblems, problemRow } from './host-attention-helpers'
@@ -55,10 +55,10 @@ test.describe('Start on a failed host is a fresh redial', () => {
     const sid = (await res.json() as { sessionId: string }).sessionId
     await expect(page.locator(`.session-panel[data-session-id="${sid}"]`)).toBeVisible({ timeout: 30_000 })
     await expect(page.locator('[data-testid="host-gate-bar"]')).toHaveCount(0)
-    const after = await fixtureCounters(request)
+    // Read once the one spawn landed (it follows the Start's answer): the dial counts are then final too.
+    const after = await countersAfterSpawns(request, before, 1)
     expect((after.connect.certbox ?? 0) - (before.connect.certbox ?? 0)).toBe(1)
     expect((after.failureCacheCleared.certbox ?? 0) - (before.failureCacheCleared.certbox ?? 0)).toBe(1)
-    expect(after.spawns.length - before.spawns.length).toBe(1)
     expect((await wireHost(request, 'certbox')).connected).toBe(true)
   })
 
