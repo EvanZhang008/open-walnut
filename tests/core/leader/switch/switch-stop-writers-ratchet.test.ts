@@ -437,6 +437,8 @@ describe('the leader\'s clocks, from the source', () => {
 
   it('every timer that arms its own function again is classified, one entry a timer; each gated one asks first', () => {
     const found = rearmingFiles(ROOT)
+    // A kept timer (src/lib/kept-work.ts armKept) is a timer too.
+    expect(rearmingIn('function look() { armKept(w, 10, async () => look()) }')).toHaveLength(1)
     expect(Object.keys(found).length).toBeGreaterThan(50)
     const want = Object.fromEntries(Object.entries(REARMING).map(([f, list]) => [f, list.length]))
     const unknown = Object.keys(found).filter((f) => !(f in want))

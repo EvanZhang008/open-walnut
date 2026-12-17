@@ -4103,7 +4103,10 @@ export class ClaudeCodeSession {
         stepDone('ownFolderMs')
       }
       if (!slim) {
-        await this.applySpawnClaudeScope(args)
+        // Kept (src/lib/kept-work.ts): it reads the task store after a caller that does not wait for
+        // the start went on (a send, then a kill or a detach). Only the read: the start itself can
+        // wait on its host for as long as the host takes.
+        await keepStoreWork(this.applySpawnClaudeScope(args))
         stepDone('scopeMs')
       }
       await this.applySpawnRequestProject(args)
@@ -4205,10 +4208,8 @@ export class ClaudeCodeSession {
       }
       throw err
     })
-    // Kept (src/lib/kept-work.ts): the start reads the task store (its scope, its project) after a
-    // caller that does not wait for it went on (a send, then a kill or a detach in a test).
-    this._spawnSettled = keepStoreWork(spawnPromise.then(() => {}, () => {})
-      .finally(() => { this._spawnSettled = null; this._startSettledAtMs = Date.now() }))
+    this._spawnSettled = spawnPromise.then(() => {}, () => {})
+      .finally(() => { this._spawnSettled = null; this._startSettledAtMs = Date.now() })
 
     // The daemon confirmed the spawn: a throw in the body below is not a start that failed.
     let spawnResolved = false

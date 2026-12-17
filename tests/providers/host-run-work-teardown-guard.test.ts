@@ -236,7 +236,8 @@ describe('a host-run session\'s work ends before the store goes', () => {
     // A daemon link's work once it is up (2026-12-16: each opened a store tests later in
     // claude-code-session.test.ts): its recovery keeps itself, and the redelivery is kept where it starts.
     const link = fs.readFileSync(path.join(process.cwd(), 'src/providers/daemon-connection.ts'), 'utf8')
-    expect(link).toMatch(/private recoverDisconnectedSessions\(only\?: ReadonlySet<string>\): Promise<void> \{\n\s*return keepStoreWork\(this\.recoverDisconnectedSessionsNow\(only\)\)/)
+    expect(link).toMatch(/private recoverDisconnectedSessionsKept\(only\?: ReadonlySet<string>\): Promise<void> \{\n\s*return keepStoreWork\(this\.recoverDisconnectedSessions\(only\)\)/)
+    expect([...link.matchAll(/this\.recoverDisconnectedSessions\(/g)], 'call the recovery through recoverDisconnectedSessionsKept').toHaveLength(1)
     expect(session).toMatch(/keepStoreWork\(this\.redeliverPendingForHost\(hostKey, connection\)\)/)
     // The push's read of the stores is kept; its send waits on the daemon and is not.
     expect(link).toMatch(/const slice = await keepStoreWork\(buildChangedHostSlice\(/)

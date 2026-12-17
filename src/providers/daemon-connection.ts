@@ -3721,7 +3721,7 @@ export class DaemonConnection {
         log.session.info('DaemonConnection: cloud box connected (tunnel)', {
           host: this.hostKey, instanceId: this._daemonInstanceId,
         })
-        this.recoverDisconnectedSessions().catch(() => {})
+        this.recoverDisconnectedSessionsKept().catch(() => {})
         return
       }
 
@@ -3735,7 +3735,7 @@ export class DaemonConnection {
         log.session.info('DaemonConnection: host network machine connected', {
           host: this.hostKey, instanceId: this._daemonInstanceId,
         })
-        this.recoverDisconnectedSessions().catch(() => {})
+        this.recoverDisconnectedSessionsKept().catch(() => {})
         return
       }
 
@@ -3829,7 +3829,7 @@ export class DaemonConnection {
 
       // Initial connection: recover any sessions that were left in error state
       // from a previous server run (e.g. server restart while sessions were error).
-      this.recoverDisconnectedSessions().catch(() => {})
+      this.recoverDisconnectedSessionsKept().catch(() => {})
     } catch (err) {
       // A dial the pool no longer owns ends quietly: the phase, the reconnect cause and
       // their notices are keyed by host, so they would speak for the newer owner's dial.
@@ -4885,7 +4885,7 @@ export class DaemonConnection {
       aliases,
       send: (cmd, params, timeoutMs) => this.send(cmd, params, timeoutMs),
       rescue: async (sessionIds) => {
-        void this.recoverDisconnectedSessions(new Set(sessionIds)).catch(() => {})
+        void this.recoverDisconnectedSessionsKept(new Set(sessionIds)).catch(() => {})
       },
       // journal-v2: the drain names its kinds, reads the host clock, acks exact seqs.
       journalV2: this.hasCapability('journal-v2'),
@@ -10859,7 +10859,7 @@ export class DaemonConnection {
       log.session.info('DaemonConnection: cloud box reconnected (tunnel)', {
         host: this.hostKey, instanceId: this._daemonInstanceId,
       })
-      this.recoverDisconnectedSessions().catch(() => {})
+      this.recoverDisconnectedSessionsKept().catch(() => {})
       return
     }
 
@@ -10874,7 +10874,7 @@ export class DaemonConnection {
       log.session.info('DaemonConnection: host network machine reconnected', {
         host: this.hostKey, instanceId: this._daemonInstanceId,
       })
-      this.recoverDisconnectedSessions().catch(() => {})
+      this.recoverDisconnectedSessionsKept().catch(() => {})
       return
     }
 
@@ -10911,7 +10911,7 @@ export class DaemonConnection {
       log.session.info('DaemonConnection: local reconnected', {
         host: this.hostKey, wsUrl, instanceId: this._daemonInstanceId,
       })
-      this.recoverDisconnectedSessions().catch(() => {})
+      this.recoverDisconnectedSessionsKept().catch(() => {})
       return
     }
 
@@ -11023,7 +11023,7 @@ export class DaemonConnection {
       }
       // forceRedeploy handles setConnected(true). recoverDisconnectedSessions
       // still needs to run even on forced-redeploy path.
-      this.recoverDisconnectedSessions().catch(() => {})
+      this.recoverDisconnectedSessionsKept().catch(() => {})
       return
     }
     this.reconnected(daemonPort, priorInstanceId)
@@ -11044,7 +11044,7 @@ export class DaemonConnection {
     this.startDeferredUpgrade()
 
     // Auto-recover sessions that were marked error due to disconnect
-    this.recoverDisconnectedSessions().catch(() => {})
+    this.recoverDisconnectedSessionsKept().catch(() => {})
   }
 
   /**
@@ -11188,11 +11188,11 @@ export class DaemonConnection {
    * up, and each of its callers drops it. 2026-12-16: one a link set off in a test opened
    * sessions.sqlite tests later in claude-code-session.test.ts, as a teardown removed it.
    */
-  private recoverDisconnectedSessions(only?: ReadonlySet<string>): Promise<void> {
-    return keepStoreWork(this.recoverDisconnectedSessionsNow(only))
+  private recoverDisconnectedSessionsKept(only?: ReadonlySet<string>): Promise<void> {
+    return keepStoreWork(this.recoverDisconnectedSessions(only))
   }
 
-  private async recoverDisconnectedSessionsNow(only?: ReadonlySet<string>): Promise<void> {
+  private async recoverDisconnectedSessions(only?: ReadonlySet<string>): Promise<void> {
     try {
       const {
         emitSessionStatusChanged,

@@ -74,7 +74,8 @@ export function rearmingIn(code: string): number[] {
     const body = spanFrom(code, brace, '{', '}')
     defs.push({ name, from: body.from, to: body.from + body.text.length })
   }
-  for (const m of code.matchAll(/(?<![\w.])setTimeout\(/g)) {
+  // armKept (src/lib/kept-work.ts) is a setTimeout a test's end can cancel: a clock all the same.
+  for (const m of code.matchAll(/(?<![\w.])(?:setTimeout|armKept)\(/g)) {
     const at = m.index!
     const call = spanFrom(code, at).text
     const inside = defs.filter((d) => d.from < at && at < d.to)
