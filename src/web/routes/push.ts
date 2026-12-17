@@ -45,12 +45,12 @@ import { pushClaimOf, pushTokenSha } from '../../core/push/claims.js'
 import { callPrimaryControl, type RelayFailure } from './v1-control-relay.js'
 import type { SessionControlAction } from '../../core/sessions/session-controls.js'
 import { ambientTestRun } from '../../core/test-run.js'
-import { pushTestRouter } from './push-test.js'
+import { mountPushTestRoutes } from './push-test.js'
 
 export const pushRouter = Router()
 
 // Never relayed: it sends from this box, the companion included (routes/push-test.ts).
-pushRouter.use('/test', pushTestRouter)
+mountPushTestRoutes(pushRouter)
 
 /**
  * A companion holds neither the phones' push rows nor the tasks: these routes are answered by

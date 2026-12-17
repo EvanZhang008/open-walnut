@@ -21,14 +21,13 @@
  * Any caller may call it, an agent too (tests/core/agent-parity-ratchet.test.ts). No answer
  * carries a token: rows are counted, never listed. Errors are `{ error: { code, message } }`.
  */
-import { Router, type Request, type Response } from 'express'
+import type { NextFunction, Request, Response, Router } from 'express'
 import { log } from '../../logging/index.js'
 import { isFollower } from '../../core/server-role.js'
 import { TEST_RUN_HEADER, parseTestRunLabel } from '../../core/test-run.js'
 import { thisMachine } from '../../core/own-machine.js'
 import { pushTestNow, pushTestReport, requestPushTestWhenMacAway } from '../../core/push/push-test.js'
 
-export const pushTestRouter = Router()
 
 const BAD_BOX_WORDS = 'box is "here" (this server) or "companion" (asked of the cloud companion, from the Mac).'
 
@@ -75,7 +74,8 @@ function answer(res: Response, r: Answer): void {
   res.status(r.status).json(r.own ? { ...r.body, via: 'companion' } : r.body)
 }
 
-pushTestRouter.post('/', async (req: Request, res: Response, next) => {
+/** POST /api/push/test: send one test push now, or (whenMacAway) once the companion stops hearing the Mac. */
+async function postPushTest(req: Request, res: Response, next: NextFunction) {
   try {
     const body = (req.body ?? {}) as { box?: unknown; whenMacAway?: unknown }
     const box = body.box ?? 'here'
@@ -103,9 +103,10 @@ pushTestRouter.post('/', async (req: Request, res: Response, next) => {
   } catch (err) {
     next(err)
   }
-})
+}
 
-pushTestRouter.get('/', async (req: Request, res: Response, next) => {
+/** GET /api/push/test: whether this box (or its companion) can send, and the last test push. */
+async function getPushTest(req: Request, res: Response, next: NextFunction) {
   try {
     const box = req.query.box ?? 'here'
     if (box !== 'here' && box !== 'companion') return refuse(res, 400, 'bad_box', BAD_BOX_WORDS)
@@ -117,4 +118,15 @@ pushTestRouter.get('/', async (req: Request, res: Response, next) => {
   } catch (err) {
     next(err)
   }
-})
+}
+
+/**
+ * The two routes, as routes of `router` itself (mounted at /api/push) with their whole path, never
+ * a sub-router under `use('/test')`: a route keeps its path where a walk of the app reads it, so
+ * every /api route stays a usage watch target (tests/e2e/usage-watch-route-targets.test.ts).
+ * Registered before the push router's other routes, so nothing there can take /test first.
+ */
+export function mountPushTestRoutes(router: Router): void {
+  router.post('/test', postPushTest)
+  router.get('/test', getPushTest)
+}
