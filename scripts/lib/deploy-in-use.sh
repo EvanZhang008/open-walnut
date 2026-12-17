@@ -20,7 +20,8 @@
 # commit also waited from itself still restarted production twice an hour while he worked (9 of the 13
 # restarts from 17:15Z on 12-10 came with him at it, 35 restarts that day, each a reconnect and a reload
 # of every window); an hour, with the commit's own wait cut to 15 minutes and capped at an hour, halves
-# them and keeps a commit's wait as it was (an hour at most, about half an hour on average).
+# them and keeps a commit's wait as it was (an hour at most, about half an hour on average; the stop's
+# wait for a pause in the input, dq_wait_quiet below, adds up to 20 minutes more since 2026-12-17).
 # Guard: tests/scripts/deploy-in-use.test.ts.
 DQ_USE_GAP="${WALNUT_DEPLOY_IN_USE_GAP_SECS:-3600}"
 [[ "$DQ_USE_GAP" =~ ^[0-9]+$ ]] || DQ_USE_GAP=3600
@@ -38,20 +39,22 @@ DQ_USE_IDLE="${WALNUT_DEPLOY_IN_USE_IDLE_SECS:-600}"
 DQ_USE_SETTLE="${WALNUT_DEPLOY_IN_USE_SETTLE_SECS:-90}"
 [[ "$DQ_USE_SETTLE" =~ ^[0-9]+$ ]] || DQ_USE_SETTLE=90
 
-# "<where>, <n> min ago" when a person's input reached Walnut in the last DQ_USE_IDLE seconds, else
-# nothing. Read from production's time tracking (<data home>/time-tracking/<local date>.jsonl: one line
-# per banked window of a person's attention, where a click, key or scroll earns a minute and the web
-# console posts every 30 s; src/core/time-tracking/store.ts and web/src/utils/time-tracking.ts): the
-# last 256 KB of today's and yesterday's file. An agent's turn (kind "agent") is no person's, and a
-# folded day's lines (at midnight, each a whole day's total) are no window; a window counts at most
-# 5 minutes past its start. The server writes it, so it
-# reads the same while production restarts. WALNUT_DEPLOY_IN_USE_TEST stands in for the reading in
-# tests: "idle" (nobody), any other text (that), or a file holding one of those.
-dq_in_use() {
+# "<seconds> <source>": how long ago the newest window of a person's input in Walnut ended, else
+# nothing (no such window in the files). Read from production's time tracking (<data home>/time-tracking/
+# <local date>.jsonl: one line per banked window of a person's attention, where a click, key or scroll
+# earns a minute and the web console posts every 30 s; src/core/time-tracking/store.ts and
+# web/src/utils/time-tracking.ts): the last 256 KB of today's and yesterday's file. An agent's turn
+# (kind "agent") is no person's, and a folded day's lines (at midnight, each a whole day's total) are
+# no window; a window counts at most 5 minutes past its start, and one ending ahead of now (the minute
+# a click earns) reads 0. The server writes it, so it reads the same while production restarts.
+# WALNUT_DEPLOY_IN_USE_TEST stands in for the reading in tests: "idle" (nobody), "<seconds> <source>",
+# any other text (input just now), or a file holding one of those.
+dq_input_age() {
   local t="${WALNUT_DEPLOY_IN_USE_TEST-}" dir today yday line ts dur src at end now
   if [[ -n "$t" ]]; then
     [[ -f "$t" ]] && t="$(cat "$t" 2>/dev/null || true)"
-    [[ -z "$t" || "$t" == idle ]] || printf '%s\n' "$t"
+    [[ -z "$t" || "$t" == idle ]] && return 0
+    if [[ "$t" =~ ^[0-9]+\ [a-z]+$ ]]; then printf '%s\n' "$t"; else printf '0 test\n'; fi
     return 0
   fi
   dir="$(dq_data_dir)/time-tracking"
@@ -76,10 +79,74 @@ dq_in_use() {
   dur=$(( dur / 1000 )); (( dur <= 300 )) || dur=300
   end=$(( at + dur ))
   now="$(date +%s)"
-  (( now - end <= DQ_USE_IDLE )) || return 0
   (( end <= now )) || end=$now
-  if [[ "$src" == ios ]]; then printf 'input in the phone app, %d min ago\n' $(( (now - end) / 60 ))
-  else printf 'input in the web console or the Mac app, %d min ago\n' $(( (now - end) / 60 )); fi
+  printf '%s %s\n' $(( now - end )) "$src"
+}
+
+# Where a person's input reached Walnut in the last DQ_USE_IDLE seconds, "<where>, <n> min ago", else
+# nothing (dq_input_age).
+dq_input_where() { if [[ "$1" == ios ]]; then printf 'input in the phone app'; elif [[ "$1" == test ]]; then printf 'input'; else printf 'input in the web console or the Mac app'; fi; }
+dq_in_use() {
+  local t="${WALNUT_DEPLOY_IN_USE_TEST-}" r age src
+  if [[ -n "$t" ]]; then
+    [[ -f "$t" ]] && t="$(cat "$t" 2>/dev/null || true)"
+    [[ -z "$t" || "$t" == idle ]] && return 0
+    # A test's free text stands for the whole reading.
+    [[ "$t" =~ ^[0-9]+\ [a-z]+$ ]] || { printf '%s\n' "$t"; return 0; }
+  fi
+  r="$(dq_input_age)"; [[ -n "$r" ]] || return 0
+  read -r age src <<< "$r"
+  (( age <= DQ_USE_IDLE )) || return 0
+  printf '%s, %d min ago\n' "$(dq_input_where "$src")" $(( age / 60 ))
+}
+
+# 2026-12-17, Walnut VP: 12 restarts in 6.36 waking hours that day, and 24 of the 31 seconds of
+# stalls the server's event loop had came in the 10 minutes after a restart, so a restart in the
+# middle of the user's typing is felt. The cadence stays; the stop itself waits for a pause: no input of a
+# person in Walnut (dq_input_age) for WALNUT_DEPLOY_QUIET_SECS (120) after the newest window ends,
+# which is that long or up to a minute more after the last key or click (each one earns a minute),
+# held for WALNUT_DEPLOY_QUIET_SETTLE_SECS (90, as the runner's DQ_USE_SETTLE: a late post or a day file
+# folded past 1 MB reads idle until the next post) so a reading between two posts is not taken for a pause. It waits at most WALNUT_DEPLOY_QUIET_MAX_SECS (1200) and then restarts
+# anyway, saying so. A Deploy-Urgent commit (WALNUT_DEPLOY_URGENT, set by the runner) and a forced
+# deploy never wait. Production keeps serving the whole time. A wait that held sets DQ_QUIET_HELD=1, and
+# dev-prod.sh then reads its holds before it again (a move, a freeze, a full wake: the Mac may have
+# slept meanwhile). It adds up to that cap to a commit's wait: no commit waits over DQ_USE_MAX plus
+# DQ_QUIET_MAX (an hour and 20 minutes) for its restart. Guard: tests/scripts/deploy-in-use.test.ts.
+DQ_QUIET="${WALNUT_DEPLOY_QUIET_SECS:-120}"; [[ "$DQ_QUIET" =~ ^[0-9]+$ ]] || DQ_QUIET=120; DQ_QUIET=$(( 10#$DQ_QUIET ))
+DQ_QUIET_MAX="${WALNUT_DEPLOY_QUIET_MAX_SECS:-1200}"; [[ "$DQ_QUIET_MAX" =~ ^[0-9]+$ ]] || DQ_QUIET_MAX=1200; DQ_QUIET_MAX=$(( 10#$DQ_QUIET_MAX ))
+DQ_QUIET_SETTLE="${WALNUT_DEPLOY_QUIET_SETTLE_SECS:-90}"; [[ "$DQ_QUIET_SETTLE" =~ ^[0-9]+$ ]] || DQ_QUIET_SETTLE=90; DQ_QUIET_SETTLE=$(( 10#$DQ_QUIET_SETTLE ))
+dq_span() { if (( $1 >= 60 )); then printf '%d min' $(( $1 / 60 )); else printf '%d s' "$1"; fi; }
+dq_wait_quiet() {
+  local urgent="${WALNUT_DEPLOY_URGENT-}" start=$SECONDS quiet_since="" r age src held=0 poll
+  unset WALNUT_DEPLOY_URGENT
+  DQ_QUIET_HELD=0
+  if [[ -n "$urgent" ]]; then echo "Deploy-Urgent ($urgent): the restart does not wait for a pause in the input." >&2; return 0; fi
+  (( DQ_QUIET > 0 )) || return 0
+  poll="${WALNUT_DEPLOY_QUIET_POLL_SECS:-10}"; [[ "$poll" =~ ^[0-9]+$ ]] && (( 10#$poll > 0 )) && poll=$(( 10#$poll )) || poll=10
+  while :; do
+    r="$(dq_input_age)"; age=""; src=""
+    [[ -z "$r" ]] || read -r age src <<< "$r"
+    if [[ -z "$age" ]] || (( age >= DQ_QUIET )); then
+      [[ -n "$quiet_since" ]] || quiet_since=$SECONDS
+      if (( SECONDS - quiet_since >= DQ_QUIET_SETTLE )); then
+        (( held == 0 )) || { dq_hold_clear; echo "Nobody has typed or clicked in Walnut for $(dq_span "$DQ_QUIET"): the restart goes on, after $(( SECONDS - start )) s." >&2; }
+        return 0
+      fi
+    else
+      quiet_since=""
+      if (( held == 0 )); then
+        held=1; DQ_QUIET_HELD=1
+        echo "Someone is using Walnut ($(dq_input_where "$src"), ${age} s ago): the restart waits for a pause of $(dq_span "$DQ_QUIET") in the input, $(dq_span "$DQ_QUIET_MAX") at most; the running server keeps serving." >&2
+        dq_hold_set "for a pause in the input: someone is typing or clicking in Walnut, and the restart goes once nobody has for $(dq_span "$DQ_QUIET"), $(dq_span "$DQ_QUIET_MAX") at most; the running server keeps serving"
+      fi
+    fi
+    if (( SECONDS - start >= DQ_QUIET_MAX )); then
+      dq_hold_clear
+      echo "No pause of $(dq_span "$DQ_QUIET") in the input came in $(dq_span "$DQ_QUIET_MAX") of waiting: the restart goes now." >&2
+      return 0
+    fi
+    sleep "$poll"
+  done
 }
 
 # "<short commit> <why>" of the first commit in $1..$2 with a Deploy-Urgent trailer, else nothing.

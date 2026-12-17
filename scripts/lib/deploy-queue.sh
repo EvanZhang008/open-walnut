@@ -89,8 +89,8 @@ if [[ -f "$(dirname "${BASH_SOURCE[0]}")/deploy-in-use.sh" ]]; then
   # shellcheck source=deploy-in-use.sh
   . "$(dirname "${BASH_SOURCE[0]}")/deploy-in-use.sh"
 else
-  DQ_USE_GAP=0; DQ_USE_IDLE=0; DQ_USE_SETTLE=0; DQ_USE_FLOOR=0; DQ_USE_MAX=0
-  dq_in_use() { :; }; dq_urgent() { :; }; dq_hold_in_use() { :; }
+  DQ_USE_GAP=0; DQ_USE_IDLE=0; DQ_USE_SETTLE=0; DQ_USE_FLOOR=0; DQ_USE_MAX=0; DQ_QUIET=0; DQ_QUIET_MAX=0; DQ_QUIET_SETTLE=0
+  dq_in_use() { :; }; dq_urgent() { :; }; dq_hold_in_use() { :; }; dq_wait_quiet() { :; }
 fi
 DQ_BUSY_LOAD="${WALNUT_DEPLOY_BUSY_LOAD:-4}"
 [[ "$DQ_BUSY_LOAD" =~ ^[0-9]+(\.[0-9]+)?$ ]] || DQ_BUSY_LOAD=4
@@ -639,7 +639,7 @@ dq_runner() {
   rm -f "$q/disk" "$q/holding" "$q/frozen" "$q/in-use" "$q/stop-in-use"
   trap 'dq_unlock "'"$q"'"' EXIT
   dq_log "runner $$ started (gap ${DQ_GAP}s, ${DQ_USE_GAP}s while Walnut is in use)"
-  local served served_sha built id sha pending last now at wait head target log code before refused ceiling carried moving lim low poll hold_since="" disk_since="" nogap web web_refused="" frozen frozen_said="" inuse=0 urgent="" use="" use_said="" urgent_said="" stop use_until use_end use_seen=0 use_where="" req_at
+  local served served_sha built id sha pending last now at wait head target log code before refused ceiling carried moving lim low poll hold_since="" disk_since="" nogap web web_refused="" frozen frozen_said="" inuse=0 urgent="" use="" use_said="" urgent_said="" stop use_until use_end use_seen=0 use_where="" req_at urgent_now
   while :; do
     served="$(dq_served)"; served_sha="${served%% *}"; built="${served##* }"
     # Requests production already carries are answered.
@@ -877,7 +877,9 @@ dq_runner() {
     else dq_log "deploying ${target:0:12} for$pending (log $log)"; fi
     before="$built"
     code=0
-    WALNUT_DEPLOY_RUNNER=1 WALNUT_DEPLOY_WEB="$web" WALNUT_DEPLOY_IN_USE_UNTIL="$use_until" bash "$DQ_SCRIPT" "$target" > "$log" 2>&1 < /dev/null || code=$?
+    # A Deploy-Urgent commit's stop waits for no pause in the input either (dq_wait_quiet).
+    urgent_now="$(dq_urgent "$served_sha" "$target")"
+    WALNUT_DEPLOY_RUNNER=1 WALNUT_DEPLOY_WEB="$web" WALNUT_DEPLOY_IN_USE_UNTIL="$use_until" WALNUT_DEPLOY_URGENT="$urgent_now" bash "$DQ_SCRIPT" "$target" > "$log" 2>&1 < /dev/null || code=$?
     rm -f "$q/current" "$q/stop-at" "$q/stop-in-use" "$q/holding"
     if (( code == 76 )) && grep -q '^Deploy deferred: Walnut came into use' "$log"; then
       # Someone began using Walnut while it built (dq_hold_in_use): nothing went out, and the waits above
@@ -974,9 +976,10 @@ dq_request() {
     echo "Deploy queued: ${sha:0:12} goes out with the next deploy (at most one restart per $(( DQ_GAP / 60 )) min); not waiting. State: $q"
     return 0
   fi
-  # The default wait covers a busy Mac's longer gap and a move's hold too (a commit that comes just
-  # after a deploy started waits for that build, the busy gap, a move and its own build).
-  now="$(date +%s)"; deadline=$(( now + ${WALNUT_DEPLOY_WAIT_SECS:-$(( 2400 + DQ_BUSY_GAP + DQ_MOVE_HOLD ))} ))
+  # The default wait covers a busy Mac's longer gap, a move's hold and the wait for a pause in the
+  # input too (a commit that comes just after a deploy started waits for that build, the busy gap, a
+  # move, its own build and dq_wait_quiet).
+  now="$(date +%s)"; deadline=$(( now + ${WALNUT_DEPLOY_WAIT_SECS:-$(( 2400 + DQ_BUSY_GAP + DQ_MOVE_HOLD + ${DQ_QUIET_MAX:-0} ))} ))
   while :; do
     rc=0; dq_answer "$q" "$id" "$sha" || rc=$?
     (( rc == 2 )) || return "$rc"

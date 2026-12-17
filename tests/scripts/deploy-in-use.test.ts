@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { gitChildEnv } from '../../src/lib/git-env.js'
 
 const SCRIPTS = path.join(import.meta.dirname, '..', '..', 'scripts')
@@ -124,5 +124,115 @@ describe('Walnut in use holds restarts apart', () => {
     expect(stopAt).toBeGreaterThan(useAt)
     expect(dp.match(/dq_hold_in_use; fi/g)).toHaveLength(1)
     expect(dp.slice(lastWait, useAt + 80)).toMatch(/if \[\[ "\$\{WALNUT_DEVPROD_FORCE:-0\}" != "1" \]\] && declare -F dq_hold_in_use/)
+  })
+  it('the age of the newest input reads in seconds, with where it came from (dq_input_age)', () => {
+    const h = home()
+    const now = Date.now()
+    const age = (env: Record<string, string> = {}) => spawnSync('bash', ['-c', `source "${LIB}"; dq_input_age`], {
+      encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: h, TZ: 'UTC', WALNUT_DEPLOY_DATA_DIR_TEST: h, ...env },
+    }).stdout.trim()
+    expect(age()).toBe('')
+    const file = path.join(h, 'time-tracking', `${day(now)}.jsonl`)
+    fs.writeFileSync(file, line({ date: day(now), ts: new Date(now - 200_000).toISOString(), durationMs: 50_000, kind: 'session' }))
+    const [secs, src] = age().split(' ')
+    expect(Number(secs)).toBeGreaterThanOrEqual(148)
+    expect(Number(secs)).toBeLessThanOrEqual(153)
+    expect(src).toBe('web')
+    // A click's earned minute runs past now: it reads 0, never below.
+    fs.appendFileSync(file, line({ date: day(now), ts: new Date(now - 5_000).toISOString(), durationMs: 60_000, kind: 'session', source: 'ios' }))
+    expect(age()).toBe('0 ios')
+    expect(age({ WALNUT_DEPLOY_IN_USE_TEST: '45 web' })).toBe('45 web')
+    expect(age({ WALNUT_DEPLOY_IN_USE_TEST: 'idle' })).toBe('')
+    expect(age({ WALNUT_DEPLOY_IN_USE_TEST: 'someone' })).toBe('0 test')
+    // dq_in_use reads the same seconds: 45 s ago is in use, 700 s ago is not.
+    expect(inUse(h, { WALNUT_DEPLOY_IN_USE_TEST: '45 web' })).toBe('input in the web console or the Mac app, 0 min ago')
+    expect(inUse(h, { WALNUT_DEPLOY_IN_USE_TEST: '700 ios' })).toBe('')
+  })
+
+  describe('the restart waits for a pause in the input (dq_wait_quiet, 2026-12-17)', () => {
+    /** Runs dq_wait_quiet with the reading in file `f`; `after` rewrites it once after `ms`. */
+    function waitQuiet(env: Record<string, string>, f: string, after?: { ms: number, to: string }) {
+      const h = home()
+      if (after) setTimeout(() => fs.writeFileSync(f, after.to), after.ms)
+      return new Promise<{ code: number | null, err: string, secs: number, queue: string }>((resolve) => {
+        const t0 = Date.now()
+        const queue = path.join(h, 'queue')
+        const child = spawn('bash', ['-c', `source "${LIB}"; dq_wait_quiet; echo "urgent left: [\${WALNUT_DEPLOY_URGENT-}]" >&2`], {
+          env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: h, TZ: 'UTC', WALNUT_DEPLOY_QUEUE_DIR: queue, WALNUT_DEPLOY_IN_USE_TEST: f, WALNUT_DEPLOY_QUIET_POLL_SECS: '1', ...env },
+        })
+        let err = ''
+        child.stderr.on('data', (d: Buffer) => { err += d.toString() })
+        child.on('close', (code: number | null) => resolve({ code, err, secs: (Date.now() - t0) / 1000, queue }))
+      })
+    }
+    const reading = (text: string) => { const f = path.join(home(), 'reading'); fs.writeFileSync(f, text); return f }
+
+    it('nobody at it: the restart goes at once, after one settle, and holds nothing', async () => {
+      const r = await waitQuiet({ WALNUT_DEPLOY_QUIET_SETTLE_SECS: '0' }, reading('idle'))
+      expect(r.code).toBe(0)
+      expect(r.err).not.toMatch(/waits for a pause/)
+      expect(r.secs).toBeLessThan(3)
+      const old = await waitQuiet({ WALNUT_DEPLOY_QUIET_SETTLE_SECS: '0' }, reading('130 web'))
+      expect(old.err).not.toMatch(/waits for a pause/)
+    })
+
+    it('typing now: it waits, says so in the deploy log and the queue\'s hold note, and goes once the input pauses', async () => {
+      const f = reading('5 web')
+      const r = await waitQuiet({ WALNUT_DEPLOY_QUIET_SETTLE_SECS: '1', WALNUT_DEPLOY_QUIET_MAX_SECS: '60' }, f, { ms: 2500, to: '125 web' })
+      expect(r.code).toBe(0)
+      expect(r.err).toMatch(/^Someone is using Walnut \(input in the web console or the Mac app, 5 s ago\): the restart waits for a pause of 2 min/m)
+      expect(r.err).toMatch(/^Nobody has typed or clicked in Walnut for 2 min: the restart goes on/m)
+      expect(r.secs).toBeGreaterThanOrEqual(2.5)
+      expect(r.secs).toBeLessThan(15)
+      expect(fs.readFileSync(path.join(r.queue, 'runner.log'), 'utf8')).toMatch(/it waits for a pause in the input/)
+      expect(fs.existsSync(path.join(r.queue, 'holding'))).toBe(false)
+    })
+
+    it('a reading between two posts is no pause: idle must hold for the settle time', async () => {
+      const f = reading('idle')
+      // Idle for under the settle, then input again: no restart yet; the cap ends it.
+      setTimeout(() => fs.writeFileSync(f, '3 web'), 1200)
+      const r = await waitQuiet({ WALNUT_DEPLOY_QUIET_SETTLE_SECS: '30', WALNUT_DEPLOY_QUIET_MAX_SECS: '4' }, f)
+      expect(r.err).toMatch(/^No pause of 2 min in the input came in 4 s of waiting: the restart goes now\.$/m)
+      expect(r.secs).toBeGreaterThanOrEqual(3)
+    })
+
+    it('never longer than the cap: still typing, it restarts anyway and says so', async () => {
+      const r = await waitQuiet({ WALNUT_DEPLOY_QUIET_SETTLE_SECS: '0', WALNUT_DEPLOY_QUIET_MAX_SECS: '3' }, reading('0 ios'))
+      expect(r.code).toBe(0)
+      expect(r.err).toMatch(/input in the phone app, 0 s ago/)
+      expect(r.err).toMatch(/the restart goes now/)
+      expect(r.secs).toBeGreaterThanOrEqual(2)
+      expect(r.secs).toBeLessThan(10)
+      expect(fs.existsSync(path.join(r.queue, 'holding'))).toBe(false)
+    })
+
+    it('a Deploy-Urgent commit never waits, and the setting does not reach the server', async () => {
+      const r = await waitQuiet({ WALNUT_DEPLOY_URGENT: 'abc1234 a data fix', WALNUT_DEPLOY_QUIET_MAX_SECS: '60' }, reading('0 web'))
+      expect(r.err).toMatch(/^Deploy-Urgent \(abc1234 a data fix\): the restart does not wait/m)
+      expect(r.err).toMatch(/urgent left: \[\]/)
+      expect(r.secs).toBeLessThan(3)
+    })
+
+    it('defaults: a 2 minute pause, 20 minutes at most, a 90 s settle; dev-prod.sh waits for it after the in-use hold and before the stop, never on a forced deploy; the runner passes the urgent trailer', () => {
+      const out = spawnSync('bash', ['-c', `source "${LIB}"; echo "$DQ_QUIET $DQ_QUIET_MAX $DQ_QUIET_SETTLE"`], {
+        encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.tmpdir() },
+      })
+      expect(out.stdout.trim()).toBe('120 1200 90')
+      const dp = fs.readFileSync(path.join(SCRIPTS, 'dev-prod.sh'), 'utf8')
+      const q = fs.readFileSync(LIB, 'utf8')
+      const useAt = dp.indexOf('then dq_hold_in_use; fi')
+      const quietAt = dp.indexOf('if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]] && declare -F dq_wait_quiet >/dev/null; then\n  dq_wait_quiet')
+      const stopAt = dp.indexOf("# ── The checkout's dist is the new build BEFORE the stop")
+      expect(useAt).toBeGreaterThan(0)
+      expect(quietAt).toBeGreaterThan(useAt)
+      expect(stopAt).toBeGreaterThan(quietAt)
+      expect(dp.slice(quietAt, stopAt)).toMatch(/dq_wait_quiet\n  if \[\[ "\$\{DQ_QUIET_HELD:-0\}" == "1" \]\]; then\n    dq_hold_moves\n    if declare -F dq_hold_freeze >\/dev\/null; then dq_hold_freeze; fi\n    wait_for_full_wake\n  fi/)
+      expect(dp.match(/^  dq_wait_quiet$/gm)).toHaveLength(1)
+      // The caller's default wait covers the pause's cap.
+      expect(q).toMatch(/DQ_BUSY_GAP \+ DQ_MOVE_HOLD \+ \$\{DQ_QUIET_MAX:-0\}/)
+      expect(q).toMatch(/WALNUT_DEPLOY_URGENT="\$urgent_now" bash "\$DQ_SCRIPT"/)
+      expect(q).toMatch(/dq_hold_in_use\(\) \{ :; \}; dq_wait_quiet\(\) \{ :; \}/)
+    })
   })
 })
