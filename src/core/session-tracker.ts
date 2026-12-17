@@ -2048,13 +2048,20 @@ export async function resolveSessionByIdOrPrefix(idOrPrefix: string): Promise<Se
   const db = getDb();
   if (!db) return { status: 'not-found' };
   // LIMIT 2 — we only need to know "exactly one" vs "more than one".
-  const rows = db.prepare(
-    'SELECT * FROM sessions WHERE claude_session_id LIKE ? ESCAPE \'\\\' LIMIT 2',
-  ).all(`${idOrPrefix}%`) as Array<Record<string, any>>;
+  // LIKE folds case, so it seeks no range of the key's index: the ids are read on a worker (the
+  // key's whole index; SELECT * on the loop read every row of the table for a prefix that matched
+  // none or one, 20 MB a call on a store of the user's size). The one row it names is read here.
+  const ids = await readSessionRowsOffLoop(
+    'SELECT claude_session_id FROM sessions WHERE claude_session_id LIKE ? ESCAPE \'\\\' LIMIT 2',
+    [`${idOrPrefix}%`],
+  );
 
-  if (rows.length === 0) return { status: 'not-found' };
-  if (rows.length > 1) return { status: 'ambiguous' };
-  return { status: 'found', session: rowToSession(rows[0]), resolvedByPrefix: true };
+  if (ids.length === 0) return { status: 'not-found' };
+  if (ids.length > 1) return { status: 'ambiguous' };
+  const row = db.prepare('SELECT * FROM sessions WHERE claude_session_id = ?').get(ids[0]!.claude_session_id) as Record<string, any> | undefined;
+  // Removed since the worker read it: no session by that prefix now.
+  if (!row) return { status: 'not-found' };
+  return { status: 'found', session: rowToSession(row), resolvedByPrefix: true };
 }
 
 /** Bounded callers can hydrate full status snapshots without loading history rows. */
@@ -2094,6 +2101,11 @@ export async function getSessionsForTask(taskId: string): Promise<SessionRecord[
  * now (a deleted task's sessions are unlinked from it first). Matched on the folder's
  * last two path parts, so a host's other spelling of the same path (/local/home vs
  * /home) still matches.
+ *
+ * Read on a worker thread: a LIKE that starts with a wildcard can use no index, so it reads
+ * every row of the table, whatever it finds. On the loop it was 11 of the Mac's 38 loop stalls
+ * in 2.5 hours (3.7 s, 2026-12-17); on a store of his size, 20 MB read a call, 1.8 s with the
+ * file out of the OS cache, the decode of its few rows under 2 ms. Only that decode runs here.
  */
 export async function getSessionsInFolder(dir: string): Promise<SessionRecord[]> {
   await ensureSessionInit();
@@ -2101,8 +2113,8 @@ export async function getSessionsInFolder(dir: string): Promise<SessionRecord[]>
   const tail = dir.replace(/\/+$/, '').split('/').filter(Boolean).slice(-2).join('/');
   if (!db || !tail.includes('/')) return [];
   const esc = (v: string) => v.replace(/[\\%_]/g, (c) => `\\${c}`);
-  const rows = db.prepare("SELECT * FROM sessions WHERE cwd LIKE ? ESCAPE '\\' OR cwd LIKE ? ESCAPE '\\'")
-    .all(`%/${esc(tail)}`, `%/${esc(tail)}/%`) as Record<string, any>[];
+  const rows = await readSessionRowsOffLoop("SELECT * FROM sessions WHERE cwd LIKE ? ESCAPE '\\' OR cwd LIKE ? ESCAPE '\\'",
+    [`%/${esc(tail)}`, `%/${esc(tail)}/%`]);
   return rows.map(rowToSession);
 }
 
