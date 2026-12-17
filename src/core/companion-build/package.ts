@@ -50,7 +50,7 @@ export interface CompanionPackage {
 const KEEP_PACKAGES = 2
 /**
  * The most bytes the stored builds take together, kept (`.walnut`, about 172 MB each) and packed
- * (`.tgz`, about 90 MB) alike; past it the oldest `keep` builds go first. Why (2026-12-15): once held
+ * (`.tgz`, about 90 MB) alike; past it the last of `keep` (the least needed) goes first. Why (2026-12-15): once held
  * builds were kept as plain files, the 6 recent and 8 candidate builds mac.ts keeps held 12 files,
  * 1.8 GB, on a Mac under its free-space floor. 1.25 GiB is about what 14 packages took before.
  */
@@ -168,8 +168,8 @@ async function pruneCache(dir: string, keep: readonly string[] = []): Promise<vo
     if (kept.has(id)) left.push(id)
     else await drop(id)
   }
-  // The byte budget, kept builds included, the oldest going first; the newest two and this build
-  // (keep[0]) always stay.
+  // The byte budget, kept builds included: the last of `keep` goes first (the caller lists them most
+  // needed first: mac.ts keptWhileHeld); the newest two and this build (keep[0]) always stay.
   const sizeOf = async (id: string) => {
     let n = 0
     for (const f of filesOf(id)) n += (await fs.promises.stat(path.join(dir, f)).catch(() => null))?.size ?? 0
@@ -178,7 +178,8 @@ async function pruneCache(dir: string, keep: readonly string[] = []): Promise<vo
   const sizes = new Map<string, number>()
   for (const id of [...byAge.slice(0, KEEP_PACKAGES), ...left]) sizes.set(id, await sizeOf(id))
   let total = [...sizes.values()].reduce((a, b) => a + b, 0)
-  for (const id of left.reverse()) {
+  const rank = (id: string) => keep.indexOf(id)
+  for (const id of [...left].sort((a, b) => rank(b) - rank(a))) {
     if (total <= storeBudget) break
     if (id === keep[0]) continue
     await drop(id)

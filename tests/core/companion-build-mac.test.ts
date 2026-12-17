@@ -743,8 +743,9 @@ describe('the gate file\'s keep lines', () => {
     const cached = Array.from({ length: 20 }, (_, i) => pkg(20 - i))
     const keep = Array.from({ length: 12 }, (_, i) => pkg(1 + i).commit)
     const kept = keptWhileHeld(cached, [], cached[0]!.id, null, keep)
-    // The 6 newest, then the newest KEEP_CANDIDATES the keep lines name (12 down to 5).
-    expect(kept).toEqual([...cached.slice(0, 6).map((c) => c.id), ...Array.from({ length: KEEP_CANDIDATES }, (_, i) => pkg(12 - i).id)])
+    // This build, then the newest KEEP_CANDIDATES the keep lines name (12 down to 5), then the other
+    // recent ones: most needed first, so the byte budget drops recent ones before candidates (2026-12-17).
+    expect(kept).toEqual([cached[0]!.id, ...Array.from({ length: KEEP_CANDIDATES }, (_, i) => pkg(12 - i).id), ...cached.slice(1, 6).map((c) => c.id)])
     // Without keep lines: only the recent ones, as before.
     expect(keptWhileHeld(cached, [], cached[0]!.id, null)).toEqual(cached.slice(0, 6).map((c) => c.id))
   })

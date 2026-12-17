@@ -295,8 +295,12 @@ export function keptWhileHeld(cached: readonly CachedPackage[], passed: readonly
   const named = cached.findIndex((c) => passedAt(passed, c.commit) >= 0)
   const recent = cached.slice(0, named >= 0 ? Math.min(named, KEEP_HELD) : KEEP_HELD).map((c) => c.id)
   const candidates = cached.filter((c) => passedAt(keep, c.commit) >= 0).slice(0, KEEP_CANDIDATES).map((c) => c.id)
-  // The newest named build always stays (a send of it may have to go again), and so does the companion's.
-  return [...new Set([mine, ...recent, ...candidates, ...(named >= 0 ? [cached[named]!.id] : []), ...(theirs ? [theirs] : [])])]
+  // Most needed first: package.ts's byte budget drops the last of this list first. This build, the
+  // newest named one (a send of it may have to go again), the companion's, then the builds keep lines
+  // name (one a main CI run may pass hours later), and the recent ones last. 2026-12-17: listed after
+  // the 6 recent ones and oldest, the candidates went first, so the Mac kept none of c33f091936,
+  // 536847864b, b98b0906c6 that green-builds named, and no green main CI could have sent one.
+  return [...new Set([mine, ...(named >= 0 ? [cached[named]!.id] : []), ...(theirs ? [theirs] : []), ...candidates, ...recent])]
 }
 
 /** The earlier build the last held flow picked to send: a Retry is for it too. */

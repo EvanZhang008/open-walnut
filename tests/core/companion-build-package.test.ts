@@ -316,6 +316,34 @@ describe('a build kept while the update gate holds it', () => {
     expect((await cachedCompanionPackage('0.7.0-eee0004', box))!.tgz.equals(pkg!.tgz)).toBe(true)
   })
 
+  it('over the byte budget the last of `keep` goes first: a candidate a keep line names outlives newer recent builds', async () => {
+    // 2026-12-17: the 6 recent builds were listed before the keep-line candidates and the budget
+    // dropped the oldest first, so every candidate went; green-builds named c33f091936 and the Mac
+    // held no package of it.
+    _setCompanionCloneForTesting(async (from, to) => { fs.copyFileSync(from, to) })
+    const size = Buffer.byteLength(FAKE_WALNUT)
+    _setStoreBudgetForTesting(3 * size + 10)
+    let clock = Date.now() - 60_000
+    const utimes = fs.promises.utimes.bind(fs.promises)
+    const spaced = vi.spyOn(fs.promises, 'utimes').mockImplementation(async (f, a, m) => {
+      clock += 1000
+      return utimes(f, m instanceof Date ? new Date(clock) : m, m instanceof Date ? new Date(clock) : m)
+    })
+    const ids = Array.from({ length: 6 }, (_, i) => `0.7.0-fff000${i + 1}`)
+    const candidate = ids[0]!
+    try {
+      for (let i = 0; i < ids.length; i++) {
+        // keptWhileHeld's order: this build, the candidate, then the recent ones newest first.
+        const keep = [...new Set([ids[i]!, candidate, ...ids.slice(1, i).reverse()])]
+        expect(await keepCompanionBuild(box, { source: plainSource(ids[i]!, `fff000${i + 1}`), keep })).toBe('kept')
+        const stored = fs.readdirSync(cacheDir()).filter((n) => /\.(walnut|tgz)$/.test(n))
+        expect(stored.reduce((n, f) => n + fs.statSync(path.join(cacheDir(), f)).size, 0)).toBeLessThanOrEqual(3 * size + 10)
+      }
+    } finally { spaced.mockRestore(); _setStoreBudgetForTesting(null) }
+    // The oldest build stays because a keep line names it; the newest two stay always; the recent ones went.
+    expect((await cachedCompanionPackages(box)).map((c) => c.id)).toEqual(['0.7.0-fff0006', '0.7.0-fff0005', candidate])
+  })
+
   it('stays under the byte budget, kept files and packages together, whatever `keep` names', async () => {
     // 2026-12-15: with 6 recent and 8 candidate builds kept as plain files, the Mac's cache held
     // 12 builds, 1.8 GB, on a disk under its free-space floor.
