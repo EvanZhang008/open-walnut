@@ -38,7 +38,7 @@ function block(src: string, open: number): string {
 
 /** The chases that give way to the reader in another form than asking his state: how each does. */
 const YIELDS: Record<string, string> = {
-  'web/src/components/sessions/SessionChatHistory.tsx: pin': 'the load pin: stopped by his wheel, finger, press, key or a landing he owns (its listeners set stopped), and after 15 s',
+  'web/src/components/sessions/load-bottom-pin.ts: pin': 'the load pin: stopped by his wheel, finger, press, key or a landing he owns (its listeners set stopped), and after 15 s',
   'web/src/hooks/useThreadLanding.ts: tick': 'a landing hold: stopped by his wheel, touch, press or key (HOLD_STOPPERS), and by its time limit',
   'web/src/hooks/useFoldAnchor.ts: step': 'a fold\'s row hold: released once anything else moved the box (scrollTop is not what it left)',
   'web/src/components/sessions/reader-anchor.ts: tick': 'a place\'s write against WebKit\'s revert: ends once the box is neither where it wrote nor where it was (another writer\'s place)',
