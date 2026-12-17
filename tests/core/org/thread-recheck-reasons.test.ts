@@ -4,9 +4,12 @@
  * ended (experiment threads_work_ended_tell, thread-work-ended.ts).
  *
  * Covered: every reason of the table has its switch, its due rule, its line and its mark (a new
- * entry fails until it has them); the ended line's words in each form and how long it is; a note
- * with ended and overdue lines, a thread that is both, the cap of eight; and with no such line the
- * note is what it was before the table, byte for byte.
+ * entry fails until it has them); the ended line's words in each form (every task ended, its one
+ * task still open, several open, no task) and how long it is; a node's own change naming only its
+ * one open thread; a note with ended and overdue lines, a quiet thread that is both, a thread that
+ * owes him an answer keeping its overdue line, the cap of eight; and with no such line the note is
+ * what it was before the table, byte for byte. The pass that drops these lines while the node is in
+ * a turn is in tests/e2e/thread-work-ended.test.ts.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { EXPERIMENTAL_FEATURES, keepsOwnSwitch } from '../../../src/core/experimental.js'
@@ -40,6 +43,16 @@ const answered = (n: number, over: Partial<OrgThread> = {}): OrgThread => ({
 const unanswered = (id: string, title: string): OrgThread => ({
   id, title, titled: true, state: 'new', by: 'human', createdAt: iso(0), updatedAt: iso(0),
   messages: [{ id: `tm-${id.slice(3)}`, at: iso(0), text: 'did the seedlings get water?', via: 'chat' }],
+}) as OrgThread
+/** Answered and read, then he asked again two hours after T0 and got no reply. */
+const askedAgain = (n: number): OrgThread => ({
+  ...answered(n), state: 'working',
+  messages: [...answered(n).messages, { id: `tm-trellis0${n}02`, at: iso(2 * H), text: 'and the netting?', via: 'chat' }],
+}) as OrgThread
+/** His question holds only the node's holding words; the thread was set aside as handed on. */
+const onHold = (n: number): OrgThread => ({
+  ...answered(n), state: 'pending',
+  messages: [{ id: `tm-trellis0${n}01`, at: iso(0), text: `how tall is trellis row ${n}?`, via: 'chat', answer: { text: 'Looking into it.', at: iso(MIN), interim: true } }],
 }) as OrgThread
 const done = (id: string, at: number): EndTask => ({ id, title: `Row ${id}`, phase: 'COMPLETE', phase_changed_at: iso(at), completed_at: iso(at) })
 const ctx = (tasks: EndTask[]): NoteReasonContext => ({ node: LEAD, tasks: new Map(tasks.map((t) => [t.id, t] as const)), nowMs: NOW })
@@ -83,6 +96,34 @@ describe('every reason of the note', () => {
     expect(noteLinesDue([pending(RETRY_MS - MIN)], ctx([done('task-row-1', 3 * H)]), ['ended'])).toEqual([])
     expect(noteLinesDue([pending(RETRY_MS)], ctx([done('task-row-1', 3 * H)]), ['ended'])).toHaveLength(1)
   })
+
+  it('a change of the node\'s own names its thread only while that is the one open thread of its own', () => {
+    const WORKER = { id: 'task-greenhouse' }
+    const CR = 'https://review.acme.dev/r/7'
+    const changed: EndTask = {
+      id: WORKER.id, title: 'Greenhouse', phase: 'IN_PROGRESS',
+      change_status: { [CR]: { provider: 'acme:reviews', url: CR, label: 'CR-7', checkedAt: iso(4 * H), review: { state: 'merged' }, ends: { review: iso(3 * H), reviewIs: 'merged' } } },
+    }
+    const own: NoteReasonContext = { node: WORKER, tasks: new Map([[WORKER.id, changed]]), nowMs: NOW }
+    const noTask = (n: number, over: Partial<OrgThread> = {}) => answered(n, { tasks: undefined, ...over })
+    const named = (threads: OrgThread[], c: NoteReasonContext = own) => noteLinesDue(threads, c, ['ended']).map((l) => l.thread.id)
+
+    const lines = noteLinesDue([noTask(1)], own, ['ended'])
+    expect(lines.map((l) => l.thread.id)).toEqual(['th-trellis01'])
+    // No task on it: one line on what ended, never "close it".
+    expect(lines[0].text).toBe('- th-trellis01 "Trellis row 1": the change CR-7 of task "Greenhouse" was merged 1 hour ago, after this thread was last written (state answered). '
+      + 'Bring it up to date in ONE line with thread_update: what ended and what still runs. Close it only when all of it is over.')
+    // A closed thread and a thread of a task below are not open threads of its own.
+    const closed = noTask(2, { closed: { how: 'acked', at: iso(2 * H), by: 'human' } } as Partial<OrgThread>)
+    const below = { ...noTask(3), owner: { task_id: 'task-row-3', title: 'Row 3' } } as OrgThread
+    expect(named([noTask(1), closed, below])).toEqual(['th-trellis01'])
+    // Two open threads, with or without a task on the other: which one the change belongs to is not recorded.
+    expect(named([noTask(1), noTask(2)])).toEqual([])
+    expect(named([noTask(1), answered(2)])).toEqual([])
+    // The count is the note's own, taken from the threads it was given: a caller's number is not read.
+    expect(named([noTask(1), noTask(2)], { ...own, ownOpen: 1 })).toEqual([])
+    expect(named([noTask(1)], { ...own, ownOpen: 5 })).toEqual(['th-trellis01'])
+  })
 })
 
 describe('the line of a thread whose work ended', () => {
@@ -100,12 +141,36 @@ describe('the line of a thread whose work ended', () => {
     )
   })
 
-  it('a change merged, closed unmerged or deployed, on a thread with one task or none: the same close line', () => {
+  it('a change ended and every task of the thread has ended: the same close line', () => {
     const tail = '. Its work ended: close it now (thread_update with close_why)'
+    expect(endedLine(t, end({ kind: 'deploy', label: 'CR-7' }), NOW)).toContain(`: the change CR-7 of task "Build the bean trellis" finished deploying 1 hour ago, after this thread was last written (state answered)${tail}`)
+    expect(endedLine(t, end({ kind: 'review', label: 'CR-7', reviewState: 'closed' }), NOW)).toContain(`the change CR-7 of task "Build the bean trellis" was closed unmerged 1 hour ago, after this thread was last written (state answered)${tail}`)
+  })
+
+  it('a change ended while the thread\'s one task is still open: one line on what ended and what still runs, never "close it now"', () => {
     const review = end({ kind: 'review', label: 'CR-7', reviewState: 'merged', allEnded: false, open: 1 })
-    expect(endedLine(t, review, NOW)).toContain(`: the change CR-7 of task "Build the bean trellis" was merged 1 hour ago, after this thread was last written (state answered)${tail}`)
-    expect(endedLine(t, { ...review, reviewState: 'closed' }, NOW)).toContain(`the change CR-7 of task "Build the bean trellis" was closed unmerged 1 hour ago,`)
-    expect(endedLine(t, end({ kind: 'deploy', label: 'CR-7', allEnded: true, tasks: 0 }), NOW)).toContain(`the change CR-7 of task "Build the bean trellis" finished deploying 1 hour ago, after this thread was last written (state answered)${tail}`)
+    expect(endedLine(t, review, NOW)).toBe(
+      '- th-trellis01 "Trellis for the beans": the change CR-7 of task "Build the bean trellis" was merged 1 hour ago, after this thread was last written (state answered); '
+      + 'its task is still open. Bring it up to date in ONE line with thread_update: what ended and what still runs. Close it only when all of it is over.',
+    )
+    expect(endedLine(t, { ...review, reviewState: 'closed' }, NOW)).toContain('was closed unmerged 1 hour ago, after this thread was last written (state answered); its task is still open. Bring it up to date')
+    expect(endedLine(t, { ...review, kind: 'deploy' }, NOW)).toContain('finished deploying 1 hour ago, after this thread was last written (state answered); its task is still open. Bring it up to date')
+    setThreadsKept(true)
+    expect(endedLine(t, review, NOW)).toContain('; its task is still open. Bring it up to date in ONE line in Walnut\'s status question: what ended and what still runs. Close it only when all of it is over.')
+    for (const kind of ['review', 'deploy'] as const) expect(endedLine(t, { ...review, kind }, NOW)).not.toContain('close it now')
+  })
+
+  it('a thread with no task (the node\'s own change): one line on what ended, with no count and no close', () => {
+    const own = end({ kind: 'review', label: 'CR-7', reviewState: 'merged', taskTitle: 'Greenhouse', allEnded: false, tasks: 0, open: 0 })
+    expect(endedLine(t, own, NOW)).toBe(
+      '- th-trellis01 "Trellis for the beans": the change CR-7 of task "Greenhouse" was merged 1 hour ago, after this thread was last written (state answered). '
+      + 'Bring it up to date in ONE line with thread_update: what ended and what still runs. Close it only when all of it is over.',
+    )
+    setThreadsKept(true)
+    const kept = endedLine(t, { ...own, kind: 'deploy' }, NOW)
+    expect(kept).toContain('finished deploying 1 hour ago, after this thread was last written (state answered). Bring it up to date in ONE line in Walnut\'s status question: what ended')
+    expect(kept).not.toContain('close it now')
+    expect(kept).not.toContain('still open')
   })
 
   it('one of several tasks ended: one line on what ended and what still runs, and no close', () => {
@@ -138,6 +203,22 @@ describe('the line of a thread whose work ended', () => {
     setThreadsKept(true)
     const fixed = bytes(endedLine(answered(1, { id: '', title: '' }), end({ taskTitle: '', taskId: '' }), NOW))
     expect(fixed).toBeLessThanOrEqual(350)
+    // The lines that do not say "close it" are within the same caps, and shorter than the one that does.
+    const open: Array<[string, Partial<WorkEnd>]> = [
+      ['its one task still open', { allEnded: false, tasks: 1, open: 1 }],
+      ['several tasks still open', { allEnded: false, tasks: 12, open: 11 }],
+      ['no task', { allEnded: false, tasks: 0, open: 0 }],
+    ]
+    for (const kept of [false, true]) {
+      setThreadsKept(kept)
+      const close = bytes(endedLine(answered(1, { title: 'T'.repeat(60) }), end({ taskTitle: 'R'.repeat(80) }), NOW))
+      for (const [name, form] of open) {
+        const line = bytes(endedLine(answered(1, { title: 'T'.repeat(60) }), end({ taskTitle: 'R'.repeat(80), ...form }), NOW))
+        expect(line, `${name}, kept ${kept}`).toBeLessThanOrEqual(kept ? 480 : 460)
+        expect(line, `${name}, kept ${kept}`).toBeLessThan(close)
+        expect(bytes(endedLine(answered(1, { id: '', title: '' }), end({ taskTitle: '', taskId: '', ...form }), NOW)), `${name}, kept ${kept}`).toBeLessThanOrEqual(350)
+      }
+    }
   })
 })
 
@@ -146,7 +227,8 @@ describe('the note', () => {
   const overdue = () => threadsDueRecheck([water], NOW)
   const OVERDUE_LINE = '- th-water00001 "Water the seedlings": his last message (4 hours ago) has no reply on this thread (state new). Answer it now: thread_update with the summary and answered or needs, or pending if it only went to a team.'
   const OVERDUE_HEAD = 'These threads are due a check. Answer missing replies; an unchanged ask is not a reason to remind him again.'
-  const line = (n: number): NoteLine => { const t = answered(n); const fact = end({ taskId: `task-row-${n}` }); return { thread: t, reason: 'ended', fact, text: endedLine(t, fact, NOW) } }
+  const lineOf = (t: OrgThread, n: number): NoteLine => { const fact = end({ taskId: `task-row-${n}` }); return { thread: t, reason: 'ended', fact, text: endedLine(t, fact, NOW) } }
+  const line = (n: number): NoteLine => lineOf(answered(n), n)
 
   it('with no line of another reason is what it was before the table, byte for byte', () => {
     expect(overdue()).toHaveLength(1)
@@ -186,10 +268,46 @@ describe('the note', () => {
     expect(threadRecheckBody([], NOW, [line(1), line(2)])).toBe([NOTE_REASONS.ended.head, line(1).text, line(2).text, THREADS_WRITE_END].join('\n'))
   })
 
-  it('a thread both overdue and ended gets the ended line only, and its overdue stretch is still recorded as woken', () => {
+  it('a thread that owes him an answer keeps its overdue line: no other reason\'s line stands in for it, and that reason stays unmarked', () => {
+    const asked = askedAgain(4)
+    const held = onHold(5)
+    const due = threadsDueRecheck([asked, held], NOW)
+    expect(due.map((d) => d.thread.id)).toEqual(['th-trellis04', 'th-trellis05'])
+    expect(due[0].overdue.unanswered).toBe(true)
+    expect(due[1].overdue.holding).toBe(true)
+    // The ended rule names both as owed (thread-work-ended.ts): its line asks for his answer and never says close...
+    const ended = ctx([done('task-row-4', 3 * H), done('task-row-5', 3 * H)])
+    const owedLines = noteLinesDue([asked, held], ended, ['ended'])
+    expect(owedLines.map((l) => [l.thread.id, (l.fact as WorkEnd).owed])).toEqual([['th-trellis04', true], ['th-trellis05', true]])
+    for (const l of owedLines) {
+      expect(l.text).toContain('A message of his on it still has no answer: give him that answer now')
+      expect(l.text).toContain('Do not close it before he has it.')
+      expect(l.text).not.toMatch(/close it now|Bring it up to date/)
+      expect(Buffer.byteLength(l.text)).toBeLessThan(520)
+    }
+    expect(noteLinesDue([answered(4), answered(5)], ended, ['ended']).map((l) => [l.thread.id, (l.fact as WorkEnd).owed])).toEqual([['th-trellis04', false], ['th-trellis05', false]])
+    // ...and while the reply clock names such a thread in the same note, its overdue line stands alone:
+    // the other reason's line is dropped, and the marks are written for `lines` only, so it stays due.
+    const names = noteNames(due, [lineOf(asked, 4), lineOf(held, 5), line(1)])
+    expect(names.lines.map((l) => l.thread.id)).toEqual(['th-trellis01'])
+    expect(names.shown).toEqual(due)
+    expect(names.woke).toEqual(due)
+    const named = threadRecheckBody(names.shown, NOW, names.lines).split('\n').filter((l) => l.startsWith('- th-'))
+    expect(named).toHaveLength(3)
+    expect(named[0]).toBe(line(1).text)
+    expect(named[1]).toContain('- th-trellis04 "Trellis row 4": his last message (2 hours ago) has no reply on this thread (state working).')
+    expect(named[2]).toContain('- th-trellis05 "Trellis row 5": ')
+    expect(named[2]).toContain('only your holding words so far (state pending')
+    for (const l of named.slice(1)) expect(l).not.toMatch(/Its work ended|Bring it up to date|completed/)
+  })
+
+  it('a quiet working thread both overdue and ended gets the ended line only, and its overdue stretch is still recorded as woken', () => {
     const both = { ...answered(3), state: 'working', updatedAt: iso(5 * MIN) } as OrgThread
     const due = threadsDueRecheck([both, water], NOW)
     expect(due.map((d) => d.thread.id)).toEqual(['th-trellis03', 'th-water00001'])
+    // Quiet: nothing of his waits on it, so the ended line asks for its write too.
+    expect(due[0].overdue).toMatchObject({ why: 'reply', unanswered: false })
+    expect(due[0].overdue.holding).toBeUndefined()
     const extra = noteLinesDue([both, water], ctx([done('task-row-3', 2 * H)]), ['ended'])
     expect(extra.map((l) => l.thread.id)).toEqual(['th-trellis03'])
     const names = noteNames(due, extra)

@@ -9,8 +9,9 @@
  *   review  the read that first shows merged or closed after a read that showed another state.
  *   deploy  the read that first shows the deploy done (model.ts deployDone) after a good read that
  *           did not.
- * A stamp is set once and kept, whatever later reads show: an end read again after a flap, or a
- * review reopened and merged a second time, keeps its first time.
+ * A stamp is set once and kept, whatever later reads show: the same end read again after a flap
+ * keeps its first time. The review's stamp is of one end state (`reviewIs`): a review closed,
+ * reopened and then merged is stamped again at the merge.
  * A first read that is already ended gets no stamp: when it ended is not known. Pure.
  */
 
@@ -23,9 +24,16 @@ export function endsAfter(prev: ChangeSnapshot | undefined, next: Pick<ChangeSna
   // tell the thread's owner the same end again. A reader counts a stamp only while the state it is
   // for still reads ended (org/thread-work-ended.ts changeEnds).
   const out: ChangeEnds = { ...prev?.ends }
-  if (!out.review && reviewEnded(next.review?.state)) {
+  const state = next.review?.state
+  if (reviewEnded(state)) {
     const was = prev?.review?.state
-    if (was && !reviewEnded(was)) out.review = nowIso
+    // This read shows the end after a read that did not. With a stamp already there, only another
+    // end than the one it is of is new (closed, reopened, then merged: the merge is its own end).
+    const fresh = !!was && !reviewEnded(was)
+    if (fresh && (!out.review || out.reviewIs !== state)) {
+      out.review = nowIso
+      out.reviewIs = state
+    }
   }
   // The same rule as the "deployed" news (cadence.ts): a good read before this one that was not done.
   if (!out.deploy && deployDone(next.deploy) && prev?.checkedAt && !deployDone(prev.deploy)) out.deploy = nowIso

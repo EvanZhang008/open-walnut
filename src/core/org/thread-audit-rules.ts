@@ -119,6 +119,9 @@ export function staleFinding(t: OrgThread, taskId: string, now: number, tasks: R
   // A decision waiting on him stays his to answer: its task ending does not settle it.
   const ended = t.state === 'needs' ? null : endedPastCard(t, taskId, tasks, now);
   if (!ended) return null;
+  // The thread reminder's note already told the node of this end (thread-work-ended.ts): once per end.
+  const told = t.endedTold && !t.endedTold.pending ? Date.parse(t.endedTold.end) : NaN;
+  if (told >= ended.at) return null;
   // Short enough for the note's WHY_MAX with a full task id.
   return { kind: 'stale', key: `stale:${t.id}`, thread: cardOf(t, taskId), why: `task ${ended.task.id} ended since its last write` };
 }

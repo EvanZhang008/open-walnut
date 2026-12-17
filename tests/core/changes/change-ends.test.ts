@@ -2,7 +2,9 @@
  * When a change ended, as the watcher stamps it on the snapshot (src/core/changes/ends.ts,
  * ChangeSnapshot.ends): the read that first shows a review merged or closed after another state,
  * and the read that first shows the deploy done after a good read that did not. A first read that
- * is already ended gets no stamp. The stamp rides the snapshot the watcher stores for the state
+ * is already ended gets no stamp. The review's stamp names the end state it is of (`reviewIs`): the
+ * same end read again after a flap keeps its first time, and a review closed, reopened and merged
+ * is stamped again at the merge. The stamp rides the snapshot the watcher stores for the state
  * change: it costs no write of its own, is no news for the task's session, is not lost on the next
  * read, and is not part of the card.
  *
@@ -44,44 +46,64 @@ describe('the stamps a read leaves', () => {
     expect(endsAfter(base(), { review: { state: 'merged' } }, at(1))).toBeUndefined()
   })
 
-  it.each(['draft', 'open', 'approved', 'changes_requested'] as const)('a review read %s and then merged or closed is stamped at that read', (was) => {
-    expect(endsAfter(base({ review: { state: was } }), { review: { state: 'merged' } }, at(10))).toEqual({ review: at(10) })
-    expect(endsAfter(base({ review: { state: was } }), { review: { state: 'closed' } }, at(10))).toEqual({ review: at(10) })
+  it.each(['draft', 'open', 'approved', 'changes_requested'] as const)('a review read %s and then merged or closed is stamped at that read, with the end state the stamp is of', (was) => {
+    expect(endsAfter(base({ review: { state: was } }), { review: { state: 'merged' } }, at(10))).toEqual({ review: at(10), reviewIs: 'merged' })
+    expect(endsAfter(base({ review: { state: was } }), { review: { state: 'closed' } }, at(10))).toEqual({ review: at(10), reviewIs: 'closed' })
   })
 
-  it('the first stamp stands: through later reads, a read that shows the end undone, and the end read again', () => {
-    const merged = base({ review: { state: 'merged' }, ends: { review: at(10) } })
-    expect(endsAfter(merged, { review: { state: 'merged' } }, at(20))).toEqual({ review: at(10) })
-    expect(endsAfter(merged, { review: { state: 'closed' } }, at(20))).toEqual({ review: at(10) })
+  it('the first stamp stands: through later reads, a read that shows the end undone, and the same end read again', () => {
+    const stamp = { review: at(10), reviewIs: 'merged' } as const
+    const merged = base({ review: { state: 'merged' }, ends: stamp })
+    expect(endsAfter(merged, { review: { state: 'merged' } }, at(20))).toEqual(stamp)
+    // Merged, then read closed with no open read between: nothing changes, the stamp stays the merge's.
+    expect(endsAfter(merged, { review: { state: 'closed' } }, at(20))).toEqual(stamp)
     // A read that shows it open again (a provider's flap, or a real reopen) keeps the stamp...
-    expect(endsAfter(merged, { review: { state: 'open' } }, at(20))).toEqual({ review: at(10) })
-    // ...so the end read again is the same end, never a second one at a later time.
-    const flapped = base({ review: { state: 'open' }, ends: { review: at(10) } })
-    expect(endsAfter(flapped, { review: { state: 'merged' } }, at(30))).toEqual({ review: at(10) })
-    const undone = base({ review: { state: 'merged' }, deploy: deploy('done', 'running'), ends: { review: at(10), deploy: at(40) } })
-    expect(endsAfter(undone, { review: { state: 'merged' }, deploy: deploy('done', 'done') }, at(60))).toEqual({ review: at(10), deploy: at(40) })
+    expect(endsAfter(merged, { review: { state: 'open' } }, at(20))).toEqual(stamp)
+    // ...so the same end read again is the same end, never a second one at a later time.
+    const flapped = base({ review: { state: 'open' }, ends: stamp })
+    expect(endsAfter(flapped, { review: { state: 'merged' } }, at(30))).toEqual(stamp)
+    const undone = base({ review: { state: 'merged' }, deploy: deploy('done', 'running'), ends: { ...stamp, deploy: at(40) } })
+    expect(endsAfter(undone, { review: { state: 'merged' }, deploy: deploy('done', 'done') }, at(60))).toEqual({ ...stamp, deploy: at(40) })
     // Merged on the first read stays without one, however many reads follow.
     expect(endsAfter(base({ review: { state: 'merged' } }), { review: { state: 'merged' } }, at(20))).toBeUndefined()
   })
 
+  it('the stamp is of one end state: closed, reopened, then merged is stamped again at the merge', () => {
+    const closed = endsAfter(base({ review: { state: 'open' } }), { review: { state: 'closed' } }, at(10))
+    expect(closed).toEqual({ review: at(10), reviewIs: 'closed' })
+    const reopened = endsAfter(base({ review: { state: 'closed' }, ends: closed }), { review: { state: 'open' } }, at(20))
+    expect(reopened).toEqual({ review: at(10), reviewIs: 'closed' })
+    // The merge is its own end: a new time, and the state it is of.
+    const merged = endsAfter(base({ review: { state: 'open' }, ends: reopened }), { review: { state: 'merged' } }, at(30))
+    expect(merged).toEqual({ review: at(30), reviewIs: 'merged' })
+    // Closed again after the reopen is the end it already has: its first time.
+    expect(endsAfter(base({ review: { state: 'open' }, ends: reopened }), { review: { state: 'closed' } }, at(30))).toEqual({ review: at(10), reviewIs: 'closed' })
+    // The other way round too, and the deploy's stamp rides through each.
+    const wasMerged = base({ review: { state: 'approved' }, ends: { review: at(10), reviewIs: 'merged', deploy: at(15) } })
+    expect(endsAfter(wasMerged, { review: { state: 'closed' } }, at(40))).toEqual({ review: at(40), reviewIs: 'closed', deploy: at(15) })
+    // Closed, then read merged with no open read between: no read showed it not ended, so nothing changes.
+    expect(endsAfter(base({ review: { state: 'closed' }, ends: closed }), { review: { state: 'merged' } }, at(30))).toEqual({ review: at(10), reviewIs: 'closed' })
+  })
+
   it('a deploy read not done and then done to the end is stamped; one stage done is not the end', () => {
-    const merged = base({ review: { state: 'merged' }, ends: { review: at(10) } })
-    expect(endsAfter(merged, { review: { state: 'merged' }, deploy: deploy('done', 'running') }, at(20))).toEqual({ review: at(10) })
-    const running = base({ review: { state: 'merged' }, deploy: deploy('done', 'running'), ends: { review: at(10) } })
-    expect(endsAfter(running, { review: { state: 'merged' }, deploy: deploy('done', 'done') }, at(40))).toEqual({ review: at(10), deploy: at(40) })
-    const done = base({ review: { state: 'merged' }, deploy: deploy('done', 'done'), ends: { review: at(10), deploy: at(40) } })
-    expect(endsAfter(done, { review: { state: 'merged' }, deploy: deploy('done', 'done') }, at(60))).toEqual({ review: at(10), deploy: at(40) })
+    const review = { review: at(10), reviewIs: 'merged' } as const
+    const merged = base({ review: { state: 'merged' }, ends: review })
+    expect(endsAfter(merged, { review: { state: 'merged' }, deploy: deploy('done', 'running') }, at(20))).toEqual(review)
+    const running = base({ review: { state: 'merged' }, deploy: deploy('done', 'running'), ends: review })
+    expect(endsAfter(running, { review: { state: 'merged' }, deploy: deploy('done', 'done') }, at(40))).toEqual({ ...review, deploy: at(40) })
+    const done = base({ review: { state: 'merged' }, deploy: deploy('done', 'done'), ends: { ...review, deploy: at(40) } })
+    expect(endsAfter(done, { review: { state: 'merged' }, deploy: deploy('done', 'done') }, at(60))).toEqual({ ...review, deploy: at(40) })
     // The provider's own `done` is never the end (model.ts deployDone reads the stages).
-    expect(endsAfter(running, { review: { state: 'merged' }, deploy: { ...deploy('done', 'waiting'), done: true } }, at(40))).toEqual({ review: at(10) })
-    // A good read with no deploy yet, then one already done: it ended between the two reads.
+    expect(endsAfter(running, { review: { state: 'merged' }, deploy: { ...deploy('done', 'waiting'), done: true } }, at(40))).toEqual(review)
+    // A good read with no deploy yet, then one already done: it ended between the two reads. No review stamp, so no state for one.
     expect(endsAfter(base({ review: { state: 'merged' } }), { review: { state: 'merged' }, deploy: deploy('done') }, at(15))).toEqual({ deploy: at(15) })
   })
 
   it('is no news and changes nothing a session was told: the readers of a read never see it', () => {
     const prev = base({ review: { state: 'merged' }, told: { 'review@?:merged': ['merged'] } })
-    const withStamp = { ...prev, ends: { review: at(10) }, checkedAt: at(20) }
+    const withStamp = { ...prev, ends: { review: at(10), reviewIs: 'merged' as const }, checkedAt: at(20) }
     expect(changeNews(prev, withStamp)).toEqual([])
-    expect(changeNews({ ...prev, ends: { review: at(5) } }, { ...prev, checkedAt: at(20) })).toEqual([])
+    expect(changeNews({ ...prev, ends: { review: at(5), reviewIs: 'closed' } }, { ...prev, checkedAt: at(20) })).toEqual([])
     expect(untoldNews(withStamp, withStamp, [{ kind: 'merged', text: 'merged' }])).toEqual([])
     expect(toldAfter(withStamp, withStamp, [])).toEqual({ 'review@?:merged': ['merged'] })
   })
@@ -145,13 +167,13 @@ describe('the watcher stamps the snapshot it stores', () => {
 
     answer({ label: 'CR-2001', review: { state: 'merged' } })
     await read(10)
-    expect(snap()).toMatchObject({ review: { state: 'merged' }, ends: { review: at(10) } })
+    expect(snap()).toMatchObject({ review: { state: 'merged' }, ends: { review: at(10), reviewIs: 'merged' } })
     expect(writes).toBe(2)
     expect(sent).toHaveLength(1)
 
     await read(25)
     await read(40)
-    expect(snap()?.ends).toEqual({ review: at(10) })
+    expect(snap()?.ends).toEqual({ review: at(10), reviewIs: 'merged' })
     expect(writes).toBe(2)
     expect(sent).toHaveLength(1)
   })
@@ -180,25 +202,48 @@ describe('the watcher stamps the snapshot it stores', () => {
     await read(0)
     answer({ label: 'CR-2001', review: { state: 'closed' } })
     await read(10)
-    expect(snap()?.ends).toEqual({ review: at(10) })
+    expect(snap()?.ends).toEqual({ review: at(10), reviewIs: 'closed' })
 
     answers.set(CR, { ok: false, code: 'unreachable', message: 'no answer' })
     await read(20)
-    expect(snap()).toMatchObject({ review: { state: 'closed' }, ends: { review: at(10) }, error: { code: 'unreachable' } })
+    expect(snap()).toMatchObject({ review: { state: 'closed' }, ends: { review: at(10), reviewIs: 'closed' }, error: { code: 'unreachable' } })
 
     answer({ label: 'CR-2001', review: { state: 'open' } })
     await read(30)
     expect(snap()?.review?.state).toBe('open')
-    expect(snap()?.ends).toEqual({ review: at(10) })
+    expect(snap()?.ends).toEqual({ review: at(10), reviewIs: 'closed' })
 
     // Closed again on a later read: the same end, at its first time.
     answer({ label: 'CR-2001', review: { state: 'closed' } })
     await read(40)
-    expect(snap()?.ends).toEqual({ review: at(10) })
+    expect(snap()?.ends).toEqual({ review: at(10), reviewIs: 'closed' })
+  })
+
+  it('closed, reopened, then merged: the merge is stamped as its own end, in the write that stores it', async () => {
+    answer({ label: 'CR-2001', review: { state: 'open' } })
+    await read(0)
+    answer({ label: 'CR-2001', review: { state: 'closed' } })
+    await read(10)
+    answer({ label: 'CR-2001', review: { state: 'open' } })
+    await read(20)
+    expect(snap()?.ends).toEqual({ review: at(10), reviewIs: 'closed' })
+    const stored = writes
+
+    answer({ label: 'CR-2001', review: { state: 'merged' } })
+    await read(30)
+    expect(snap()).toMatchObject({ review: { state: 'merged' }, ends: { review: at(30), reviewIs: 'merged' } })
+    expect(writes).toBe(stored + 1)
+
+    // Merged, a flap to open, merged again: the merge keeps its first time.
+    answer({ label: 'CR-2001', review: { state: 'open' } })
+    await read(40)
+    answer({ label: 'CR-2001', review: { state: 'merged' } })
+    await read(50)
+    expect(snap()?.ends).toEqual({ review: at(30), reviewIs: 'merged' })
   })
 
   it('a provider cannot set it, and the card never shows it', async () => {
-    answer({ label: 'CR-2001', review: { state: 'merged' }, ends: { review: at(-600) } } as never)
+    answer({ label: 'CR-2001', review: { state: 'merged' }, ends: { review: at(-600), reviewIs: 'merged' } } as never)
     await read(0)
     expect(snap()?.ends).toBeUndefined()
 
@@ -206,7 +251,7 @@ describe('the watcher stamps the snapshot it stores', () => {
     await read(10)
     answer({ label: 'CR-2001', review: { state: 'merged' } })
     await read(20)
-    expect(snap()?.ends).toEqual({ review: at(20) })
+    expect(snap()?.ends).toEqual({ review: at(20), reviewIs: 'merged' })
     const view = await taskChangeView(tasks.get('task-beds')!, { enabled: async () => true })
     expect(view.changes).toHaveLength(1)
     expect(view.changes[0]).toMatchObject({ label: 'CR-2001', review: { state: 'merged' } })

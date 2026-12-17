@@ -147,7 +147,8 @@ export interface ChangeSnapshot {
   ends?: ChangeEnds
 }
 
-export interface ChangeEnds { review?: string; deploy?: string }
+/** `reviewIs`: the end state the review's stamp is of (a review closed, reopened and merged is stamped again). */
+export interface ChangeEnds { review?: string; reviewIs?: ChangeReviewEndState; deploy?: string }
 
 export interface ChangeDeployIssue { code: ChangeErrorCode | 'none'; message: string }
 

@@ -6,7 +6,10 @@
  * child completes. With the switch off a pass of the thread reminder sends nothing (a pending
  * thread is never overdue). With it on, the pass six minutes after the end puts ONE note in the
  * lead's session naming that thread and the task, recorded on the thread without moving its clock;
- * a second pass sends nothing; and once the lead writes the thread, nothing is due.
+ * a second pass sends nothing; and once the lead writes the thread, nothing is due. While the lead
+ * is in a turn the line waits, unmarked, and goes on the first pass that finds it between turns (an
+ * overdue thread's line still goes meanwhile); a thread with a message of his left unanswered is told
+ * of the end as owed (his answer first, no close), and later by the reply clock's own line.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'node:fs/promises';
@@ -16,9 +19,9 @@ vi.mock('../../src/constants.js', () => createMockConstants('thread-work-ended-e
 import { WALNUT_HOME } from '../../src/constants.js';
 import { startServer, stopServer } from '../../src/web/server.js';
 import { addTask, completeTask, getTask } from '../../src/core/task-manager.js';
-import { createSessionRecord } from '../../src/core/session-tracker.js';
+import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js';
 import { executeOp } from '../../src/ops/index.js';
-import { fileThreadMessage, readThreads } from '../../src/core/org/threads-store.js';
+import { fileThreadMessage, readThreads, setThreadAnswers } from '../../src/core/org/threads-store.js';
 import { getQueue } from '../../src/core/session-message-queue.js';
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js';
 import { runThreadRecheck, THREAD_RECHECK_SOURCE } from '../../src/core/org/thread-recheck.js';
@@ -32,7 +35,13 @@ async function newLead(): Promise<Lead> {
   const lead = (await addTask({ title: `VP Orchard ${n}`, project, source: 'local', org_role: 'lead' } as never)).task;
   const sid = `twe-lead-${n}`;
   await createSessionRecord(sid, lead.id, project);
+  // A new record reads as running; the lead is between turns unless a case says otherwise.
+  await inTurn({ id: lead.id, sid, project }, false);
   return { id: lead.id, sid, project };
+}
+/** The lead's session is in a turn, or between turns with its CLI alive. */
+async function inTurn(lead: Lead, running: boolean): Promise<void> {
+  await updateSessionRecord(lead.sid, { process_status: running ? 'running' : 'idle' } as never);
 }
 const run = async (lead: Lead, name: string, args: Record<string, unknown>) => {
   const out = await executeOp(name, args, { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: lead.sid });
@@ -48,12 +57,19 @@ const flag = async (on: boolean) => {
 };
 const MIN = 60_000;
 
-/** A lead's thread handed to a child task and set aside, then the child completed. */
-async function handedAndDone(title: string): Promise<{ lead: Lead; thread: string; child: string; endedAt: number }> {
-  const lead = await newLead();
-  const thread = (await fileThreadMessage(lead.id, { text: `please ${title.toLowerCase()}`, via: 'chat', at: ago(120) })).thread.id;
+/**
+ * A lead's thread: his request, the lead's answer in the chat that a task has it, the thread handed
+ * to that child task and set aside; then the child completed. `unanswered`: the lead never answered
+ * his message and only called the thread working.
+ */
+async function handedAndDone(title: string, opts: { lead?: Lead; unanswered?: boolean } = {}): Promise<{ lead: Lead; thread: string; child: string; endedAt: number }> {
+  const lead = opts.lead ?? await newLead();
+  const filed = (await fileThreadMessage(lead.id, { text: `please ${title.toLowerCase()}`, via: 'chat', at: ago(120) })).thread;
+  const thread = filed.id;
   const child = (await addTask({ title, project: lead.project, source: 'local', parent_task_id: lead.id } as never)).task;
-  await run(lead, 'thread_update', { id: thread, state: 'pending', title, add_tasks: [child.id] });
+  // The plain shape: the lead answered his message before it handed the work on (an unanswered one is told as owed).
+  if (!opts.unanswered) await setThreadAnswers(lead.id, new Map([[filed.messages[0].id, { text: `A task of its own does it: ${title}.`, at: new Date().toISOString() }]]));
+  await run(lead, 'thread_update', { id: thread, state: opts.unanswered ? 'working' : 'pending', title, add_tasks: [child.id] });
   // The end is after the thread's last write, as when a child finishes hours later.
   await new Promise((r) => setTimeout(r, 25));
   await completeTask(child.id);
@@ -123,5 +139,78 @@ describe('a thread whose child task completed', () => {
     await flag(false);
     expect(await runThreadRecheck(off.endedAt + 6 * MIN)).not.toContain(off.lead.id);
     expect(await notes(off.lead)).toHaveLength(0);
+  });
+
+  it('while its lead is in a turn the line waits, unmarked; the first pass that finds the lead between turns sends it', async () => {
+    await flag(true);
+    const { lead, thread, child, endedAt } = await handedAndDone('Stake the tomato rows');
+    // The turn the child's own notice started is still running: it writes its threads at its end.
+    await inTurn(lead, true);
+    expect(await runThreadRecheck(endedAt + 6 * MIN)).not.toContain(lead.id);
+    expect(await runThreadRecheck(endedAt + 11 * MIN)).not.toContain(lead.id);
+    expect(await notes(lead)).toHaveLength(0);
+    const waiting = (await readThreads(lead.id)).threads.find((t) => t.id === thread)!;
+    expect(waiting.endedTold).toBeUndefined();
+    expect(waiting.recheck).toBeUndefined();
+
+    await inTurn(lead, false);
+    expect(await runThreadRecheck(endedAt + 16 * MIN)).toContain(lead.id);
+    const sent = await notes(lead);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].message).toContain(`- ${thread} "Stake the tomato rows": task "Stake the tomato rows" (${child}) completed 16 minutes ago, after this thread was last written (state pending). Its work ended: close it now`);
+    expect((await readThreads(lead.id)).threads.find((t) => t.id === thread)!.endedTold).toEqual({ end: new Date(endedAt).toISOString(), at: new Date(endedAt + 16 * MIN).toISOString() });
+  });
+
+  it('an overdue thread is still named while the lead is in a turn; only the line beside it waits for the turn to end', async () => {
+    await flag(true);
+    const lead = await newLead();
+    const late = (await fileThreadMessage(lead.id, { text: 'did the seedlings get water?', via: 'chat', at: ago(90) })).thread.id;
+    const { thread, endedAt } = await handedAndDone('Net the cherry trees', { lead });
+    await inTurn(lead, true);
+    expect(await runThreadRecheck(endedAt + 6 * MIN)).toContain(lead.id);
+    const first = await notes(lead);
+    expect(first).toHaveLength(1);
+    const overdue = first[0].message.split('<system-reminder>')[0];
+    expect(overdue).toContain(`- ${late} `);
+    expect(overdue).toContain('has no reply on this thread');
+    expect(overdue).toContain('note="threads with no reply for too long"');
+    expect(overdue).not.toContain(thread);
+    // The ended thread is not marked: its line is still due for the pass that finds the lead between
+    // turns (the case above). The note just sent started a turn here, so that pass is not run on this lead.
+    const after = (await readThreads(lead.id)).threads;
+    expect(after.find((t) => t.id === thread)!.endedTold).toBeUndefined();
+    expect(after.find((t) => t.id === late)!.recheck).toMatchObject({ why: 'reply' });
+    expect(after.find((t) => t.id === late)!.recheck?.pending).toBeUndefined();
+  });
+
+  it('a thread with a message of his left unanswered is told of the end as owed: his answer first, never a close', async () => {
+    await flag(true);
+    const { lead, thread, endedAt } = await handedAndDone('Dig the potato trench', { unanswered: true });
+    // The lead's own write (working, the task added) restarted the reply clock, so the overdue line
+    // is not due yet: the end, past its grace, is told by its own line, which asks for his answer.
+    expect(await runThreadRecheck(endedAt + 6 * MIN)).toContain(lead.id);
+    const first = await notes(lead);
+    expect(first).toHaveLength(1);
+    const owed = first[0].message.split('<system-reminder>')[0];
+    expect(owed).toContain(`- ${thread} "Dig the potato trench": task `);
+    expect(owed).toContain('A message of his on it still has no answer: give him that answer now');
+    expect(owed).toContain('Do not close it before he has it.');
+    expect(owed).not.toContain('close it now');
+    const told = (await readThreads(lead.id)).threads.find((t) => t.id === thread)!;
+    expect(told.endedTold).toMatchObject({ end: new Date(endedAt).toISOString() });
+    expect(told.endedTold?.pending).toBeUndefined();
+    // Still unanswered when the reply clock runs out: its own line, and the end is not told again.
+    expect(await runThreadRecheck(endedAt + 40 * MIN)).toContain(lead.id);
+    const sent = await notes(lead);
+    expect(sent).toHaveLength(2);
+    const note = sent[1].message.split('<system-reminder>')[0];
+    expect(note).toContain(`- ${thread} "Dig the potato trench": his last message`);
+    expect(note).toContain('has no reply on this thread (state working)');
+    expect(note).toContain('note="threads with no reply for too long"');
+    expect(note).not.toContain('Its work ended');
+    expect(note).not.toContain('completed');
+    const marked = (await readThreads(lead.id)).threads.find((t) => t.id === thread)!;
+    expect(marked.recheck).toMatchObject({ why: 'reply' });
+    expect(marked.recheck?.pending).toBeUndefined();
   });
 });
