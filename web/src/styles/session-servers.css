@@ -53,39 +53,10 @@
   color: var(--fg-muted);
   margin-right: 2px;
 }
-/* Opens every server's details over the page. */
-.session-servers-strip-all {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: 5px;
-  height: 24px;
-  padding: 0 6px 0 9px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: var(--bg-secondary);
-  color: var(--fg-secondary);
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-/* "+2": web pages the chips had no room for, one click from the list that has them. */
-.session-servers-strip-others {
-  flex-shrink: 0;
-  height: 24px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: var(--bg-secondary);
-  color: var(--fg-secondary);
-  font-size: var(--font-size-sm);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.session-servers-strip-others:hover { background: var(--bg-hover); color: var(--fg); }
-.session-servers-strip-others:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.session-servers-strip-all:hover { background: var(--bg-hover); color: var(--fg); }
-.session-servers-strip-all:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.session-servers-strip-all-open { background: var(--bg-hover); color: var(--fg); border-color: var(--border); }
+/* "All servers" opens every server's details over the page; "+2" stands for the web pages the
+   chips had no room for. Both are the family's dense key (24 px, as tall as the chips; the open
+   one takes the family's on look) and keep their width while the chips give way. */
+.session-servers-strip-all, .session-servers-strip-others { flex-shrink: 0; }
 
 /* The stop confirm: a small card under the stop button, never over it. */
 .session-server-popover {
@@ -351,7 +322,6 @@
 @container (max-width: 480px) {
   .session-web-header .session-code-host { display: none; }
   .session-web-header .session-code-label { display: none; }
-  .session-servers-strip-others { padding: 0 6px; }
   /* The port it stops is the chip marked as shown (and its tooltip): room for one more chip. */
   .session-servers-strip-stop-port { display: none; }
   /* The host is in the list's title and the button's tooltip: its room goes to the chips (a phone). */

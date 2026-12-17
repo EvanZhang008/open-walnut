@@ -308,7 +308,7 @@ export function SessionServerList({
     };
     return (
       <div className="session-servers-strip" data-testid="session-servers-strip" aria-label="Servers this session started">
-        <button type="button" className={`session-servers-strip-all${showingAll ? ' session-servers-strip-all-open' : ''}`}
+        <button type="button" className="btn btn-sm btn-dense session-servers-strip-all"
           onClick={onShowAll} aria-haspopup="dialog" aria-expanded={!!showingAll} data-testid="session-servers-show-all"
           title={`${list.length} server${list.length === 1 ? '' : 's'} this session started${hostLabel ? ` on ${hostLabel}` : ''}${others > 0 ? ` (${pages.length} web, ${others} not web)` : ''}, each with its command, uptime and pid, to open or stop`}>
           All servers{hostLabel && <span className="session-servers-strip-all-host"> on {hostLabel}</span>}
@@ -325,7 +325,7 @@ export function SessionServerList({
           {pages.map((s) => [chip(s, 'full', true), chip(s, 'port', true)])}
         </div>
         {hiddenPages.length > 0 && (
-          <button type="button" className="session-servers-strip-others" onClick={onShowAll}
+          <button type="button" className="btn btn-sm btn-dense session-servers-strip-others" onClick={onShowAll}
             data-testid="session-servers-others"
             title={`${hiddenPages.map((s) => `:${s.port} ${chipName(s)}`).join('\n')}\nOpen them from the list under Servers`}
             aria-label={`${hiddenPages.length} more web page${hiddenPages.length === 1 ? '' : 's'}: show the list`}>
