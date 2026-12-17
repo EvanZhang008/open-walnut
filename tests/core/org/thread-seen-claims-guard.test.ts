@@ -37,6 +37,7 @@ const TIME_RULE: Record<string, { calls: number; decides: string }> = {
   'core/org/thread-seen-check.ts': { calls: 1, decides: 'timingOnlyWords: which answers the judge is asked about' },
   'core/sessions/status-threads.ts': { calls: 1, decides: 'answersHeWroteAfter: which threads a seen mark may name; the mark itself goes through unseenClaims in applyThreadLines' },
   'core/org/thread-capture.ts': { calls: 1, decides: 'the tidy note names threads he may have reacted to: a note to the node, never a write' },
+  'core/org/thread-agent-files.ts': { calls: 1, decides: 'threads_agent_files reactionHomeClear: whether another card holds an answer his bare ok may be about, so Walnut files the ok as his own message instead of joining it; never a seen mark or a close' },
 }
 
 /** Each file that writes a thread through updateThread: its calls, how many pass `unseen`, and why the others need not. */
