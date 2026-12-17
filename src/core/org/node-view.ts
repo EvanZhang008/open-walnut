@@ -47,7 +47,16 @@ interface Kept {
   usedAt: number;
   /** The ids of inputs.around, made at its first check on a new list. */
   aroundIds?: ReadonlySet<string>;
+  /**
+   * Other tree shapes its rows around were found on, the same rows in the same order (newest first,
+   * at most AROUND_SHAPES_KEPT): on a list of one of them its rows are checked at their places, never
+   * by reading the tree again. The store's list and a list filtered from it (org-store.ts orgTaskView)
+   * have two shapes and take turns: 2026-12-17 on the Mac 61 of a sample's whole-tree reads came in
+   * ten minutes when no tree shape was built at all.
+   */
+  aroundShapes?: number[];
 }
+const AROUND_SHAPES_KEPT = 4;
 
 /** Views kept, by node and carry; at most KEPT_MAX, and none read in KEPT_IDLE_MS. */
 const kept = new Map<string, Kept>();
@@ -245,7 +254,7 @@ async function aroundHolds(hit: Kept, around: readonly Task[], list: { id: numbe
     for (const id of changed) if (ids.has(id)) return false;
     return true;
   }
-  if (shape === list.shape) {
+  if (shape === list.shape || hit.aroundShapes?.includes(shape)) {
     stats.aroundPlace++;
     stats.rowsChecked += around.length;
     for (const row of around) if (taskByIdIn(all, row.id) !== row) return false;
@@ -259,6 +268,8 @@ async function aroundHolds(hit: Kept, around: readonly Task[], list: { id: numbe
   stats.rowsChecked += now.length;
   if (now.length !== around.length) return false;
   for (let i = 0; i < now.length; i++) if (now[i]!.task !== around[i]) return false;
+  // The same rows on both shapes: a later list of either is checked at its places.
+  hit.aroundShapes = [shape, list.shape, ...(hit.aroundShapes ?? []).filter((s) => s !== shape && s !== list.shape)].slice(0, AROUND_SHAPES_KEPT);
   return true;
 }
 
