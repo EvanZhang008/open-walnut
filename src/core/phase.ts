@@ -379,17 +379,37 @@ export const REOPENING_SEND_SOURCES: ReadonlySet<string> = new Set([
 export const PROGRAM_RUN_SEND_SOURCE = 'program-run'
 
 /**
- * Whether a message into a plugin's program run (types.ts PLUGIN_RUN_TAG) makes it a regular task:
- * a person's or another task's message does, read off `sendSourceReopensTerminal` (the "a human or
- * a peer" allowlist, so a new automated source stays on the safe side), and so does the replay of a
- * peer's delivery a host made while the Mac was away ('offline-handover'). Never the program's own
- * send, and nothing Walnut sends by itself: notices ('walnut-notify'), the restart, retry and
- * recovery kicks, a compaction, a trigger's or a routine's delivery, the router's reopen.
+ * The source of a host's delivery replayed after the leading server was away (offline-handover.ts)
+ * whose recorded sender is a session that does not work a program's run: another task's message. It
+ * never adopts a program run, and into an imported one it keeps it a program's run (adoptOnInput).
+ * A replayed delivery with no recorded sender keeps the source 'offline-handover': the record cannot
+ * tell a person's message from the phone from a job's sent through its host's replica.
+ */
+export const OFFLINE_PEER_DELIVERY_SOURCE = 'offline-handover-peer'
+
+/**
+ * Whether a message into a program run makes it a regular task: a person's own message only
+ * (isPersonSendSource, the allowlist of a person's sources, so a new source stays on the program's
+ * side). 2026-12-17: a lead's note and the reply to a request a ticket run had asked made 11 finished
+ * runs regular tasks, whose results read To read under the user's Needs you for weeks though he never
+ * wrote to them. Never another task's message ('peer', a task calling a person's route 'api-agent',
+ * a host's replayed delivery from a session), the program's own send, or anything Walnut sends by
+ * itself: notices ('walnut-notify'), the restart, retry and recovery kicks, a compaction, a trigger's
+ * or a routine's delivery, the router's reopen.
  * tests/core/program-run-adoption-sources.test.ts enumerates every source and pins its side.
  */
 export function inputAdoptsPluginRun(source: string | undefined): boolean {
-  if (source === 'offline-handover') return true
-  return sendSourceReopensTerminal(source) && source !== PROGRAM_RUN_SEND_SOURCE
+  return isPersonSendSource(source)
+}
+
+/**
+ * Whether a message into an imported program run (types.ts PROGRAM_RUN_TAG) makes it a regular task:
+ * a person's (inputAdoptsPluginRun), or a host's replayed delivery with no recorded sender, which may be
+ * a person's from the phone ('offline-handover', as before). Any other message Walnut puts into its
+ * session takes the run over and keeps it the program's (adoptImportedTask asProgramRun).
+ */
+function inputAdoptsImportedProgramRun(source: string | undefined): boolean {
+  return inputAdoptsPluginRun(source) || source === 'offline-handover'
 }
 
 export function sendSourceReopensTerminal(source: string | undefined): boolean {
@@ -605,12 +625,13 @@ export async function applySessionPhase(
 
 /**
  * What a message into a task's session does to whose task it is, in ONE place (2026-11-19: three
- * of five send paths missed the importer's adoption). An imported task is adopted, whoever sent it (a
- * person, a peer, a trigger, the router, a drained message): the importer's tags come off and it is
- * a regular task (sessions/external-session-import.ts adoptImportedTask). The program's own message
- * (PROGRAM_RUN_SEND_SOURCE) into its imported run takes it over instead: Walnut runs that session from
- * now on, and it stays the program's run (PLUGIN_RUN_TAG). A plugin's program run is adopted by a
- * person's or another task's message only (inputAdoptsPluginRun; sessions/plugin-run.ts adoptPluginRun).
+ * of five send paths missed the importer's adoption). A person's own imported session is adopted,
+ * whoever sent it (a person, a peer, a trigger, the router, a drained message): the importer's tags
+ * come off and it is a regular task (sessions/external-session-import.ts adoptImportedTask). An
+ * imported program run becomes a regular task only on a person's message (inputAdoptsImportedProgramRun);
+ * any other message (the program's own, another task's, Walnut's) takes it over instead: Walnut runs
+ * that session from now on, and it stays the program's run (PLUGIN_RUN_TAG). A plugin's program run
+ * is adopted by a person's own message only (inputAdoptsPluginRun; sessions/plugin-run.ts adoptPluginRun).
  *
  * Called by applySessionPhase for every session:input, after its phase write and outside its task
  * lock, and by the replay of a host's delivery into a task that is not complete (offline-handover.ts),
@@ -629,16 +650,16 @@ export async function adoptOnInput(taskId: string, input: string | undefined, vi
   if (isExternalImportTask(task)) {
     try {
       const { adoptImportedTask } = await import('./sessions/external-session-import.js')
-      const adopted = await adoptImportedTask(taskId, via, { asProgramRun: isProgramRunTask(task) && input === PROGRAM_RUN_SEND_SOURCE })
+      const adopted = await adoptImportedTask(taskId, via, { asProgramRun: isProgramRunTask(task) && !inputAdoptsImportedProgramRun(input) })
       // The program took the run over between this read and the adoption (it is a plugin's run now):
-      // a person's or a peer's message still makes it theirs.
+      // a person's message still makes it theirs.
       if (!adopted && inputAdoptsPluginRun(input)) adoptsPluginRun = true
     } catch (err) {
       log.session.warn('adoptImportedTask failed', { taskId, source: via, error: err instanceof Error ? err.message : String(err) })
     }
   }
   if (adoptsPluginRun) {
-    // A plugin's program run a person or another task wrote to is theirs from now on.
+    // A plugin's program run a person wrote to is theirs from now on.
     try {
       const { adoptPluginRun } = await import('./sessions/plugin-run.js')
       await adoptPluginRun(taskId, input ?? via)

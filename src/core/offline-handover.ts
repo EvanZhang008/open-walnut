@@ -1316,19 +1316,22 @@ async function applyDelivery(record: OfflineRecord & { kind: 'delivery' }, offse
     await tellRetiredLead(retired, record.toSessionId, record.fromSessionId);
     return;
   }
-  // A plugin's own message into a program run (sessions/plugin-run.ts) is the program's, as online:
-  // it never makes the run a regular task. Any other delivery is a person's or a task's.
-  const { adoptOnInput, applySessionPhase, PROGRAM_RUN_SEND_SOURCE } = await import('./phase.js');
+  // Whose message it is, by the sender the host recorded, as online: a plugin's own message into a
+  // program run (sessions/plugin-run.ts programRunDelivery) is the program's; another session's is a
+  // task's (OFFLINE_PEER_DELIVERY_SOURCE), which never makes a program run a regular task; no sender
+  // may be a person's from the phone ('offline-handover', phase.ts adoptOnInput).
+  const { adoptOnInput, applySessionPhase, PROGRAM_RUN_SEND_SOURCE, OFFLINE_PEER_DELIVERY_SOURCE } = await import('./phase.js');
   const { programRunDelivery } = await import('./sessions/plugin-run.js');
   const programs = await programRunDelivery(record.fromSessionId, task);
+  const input = programs ? PROGRAM_RUN_SEND_SOURCE : record.fromSessionId?.trim() ? OFFLINE_PEER_DELIVERY_SOURCE : 'offline-handover';
   // A task that is not complete keeps its phase (its session's own turn moved it on the host), but
   // whose task it is changes as online (adoptOnInput, phase.ts).
   if (task.phase !== 'COMPLETE') {
-    await adoptOnInput(taskId, programs ? PROGRAM_RUN_SEND_SOURCE : 'offline-handover', 'offline-handover', task);
+    await adoptOnInput(taskId, input, 'offline-handover', task);
     await tellLeaderOfNote(record, taskId);
     return;
   }
-  await applySessionPhase(taskId, 'session:input', programs ? PROGRAM_RUN_SEND_SOURCE : 'offline-handover', { sessionId: record.toSessionId, reopenTerminal: true });
+  await applySessionPhase(taskId, 'session:input', input, { sessionId: record.toSessionId, reopenTerminal: true });
   // Reopened first: a closed task's leader hears of nothing, a reopened one's does.
   await tellLeaderOfNote(record, taskId);
 }

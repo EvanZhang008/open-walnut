@@ -901,6 +901,16 @@ function programRunWait(w: Partial<UserStatus>): UserStatus {
   return strip({ state: 'waiting', kind: 'outside', waitingOn: PROGRAM_RUN_WAIT, ...w });
 }
 
+/**
+ * The stored status is the program-run wait (programRunWait): a program's run whose turn ended with
+ * nothing really asked, so the run is done until its program writes again. Never a real ask, a run
+ * at work, one parked on a watch, a clock or another task. The importer's idle sweep closes a
+ * plugin's run only on it (sessions/external-session-import.ts).
+ */
+export function isProgramRunWait(status: Pick<UserStatus, 'state' | 'kind' | 'waitingOn'> | null | undefined): boolean {
+  return status?.state === 'waiting' && status.kind === 'outside' && status.waitingOn === PROGRAM_RUN_WAIT;
+}
+
 /** A status with nothing asked of the user, only something to read (ToRead). */
 function toRead(what: ToRead, waitingOn: string, w: Partial<UserStatus>): UserStatus {
   return strip<UserStatus>({ state: 'read', waitingOn, toRead: what, ...w });

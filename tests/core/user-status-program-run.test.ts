@@ -23,7 +23,7 @@ import { quotedStrings } from '../helpers/source-literals.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
-  deriveUserStatus, PROGRAM_RUN_WAIT, RESULT_TO_READ, USER_STATE_MEANINGS,
+  deriveUserStatus, isProgramRunWait, PROGRAM_RUN_WAIT, RESULT_TO_READ, USER_STATE_MEANINGS,
   type StatusReport, type UserState, type UserStatusInput, type WaitKind,
 } from '../../src/core/user-status.js'
 import { PHASE_ORDER, TERMINAL_PHASES } from '../../src/core/phase.js'
@@ -145,5 +145,18 @@ describe('a program\'s run that asks nothing is never the user\'s to read', () =
   it('a regular task that reports done with no lead above it is still the user\'s to read', () => {
     const s = deriveUserStatus(run({ programRun: false, report: ASKS_NOTHING.done.report }), NOW)
     expect(s).toMatchObject({ state: 'read', toRead: 'result', waitingOn: RESULT_TO_READ })
+  })
+})
+
+describe('isProgramRunWait: the one test of a finished program run (the idle sweep reads it)', () => {
+  it('is true for the program-run wait only: never a real ask, a watch, a regular task\'s result, or work going on', () => {
+    expect(isProgramRunWait(deriveUserStatus(run({ report: ASKS_NOTHING.done.report }), NOW))).toBe(true)
+    expect(isProgramRunWait(deriveUserStatus(run({}), NOW))).toBe(true)
+    expect(isProgramRunWait(deriveUserStatus(run({ report: rep({ state: 'needs', ask: 'May I page the service owner?' }) }), NOW))).toBe(false)
+    expect(isProgramRunWait(deriveUserStatus(run({ triggers: ['the ticket watch'] }), NOW))).toBe(false)
+    expect(isProgramRunWait(deriveUserStatus(run({ programRun: false, report: ASKS_NOTHING.done.report }), NOW))).toBe(false)
+    expect(isProgramRunWait(deriveUserStatus(run({ processStatus: 'running' }), NOW))).toBe(false)
+    expect(isProgramRunWait({ state: 'waiting', kind: 'other', waitingOn: PROGRAM_RUN_WAIT })).toBe(false)
+    expect(isProgramRunWait(undefined)).toBe(false)
   })
 })

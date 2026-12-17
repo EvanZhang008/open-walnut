@@ -26,10 +26,19 @@
  *     program, or from a session         programSendSource): never adopts; into an imported program run
  *     working a program's run, into      it takes the run over (external-session-import.ts adoptImportedTask)
  *     a program run
- *   anyone else's message (a person's,   adopts it (phase.ts inputAdoptsPluginRun): the marker comes off
- *     a regular task's session's)        (adoptPluginRun) and it is a regular task from then on
+ *   a person's own message (the        adopts it (phase.ts inputAdoptsPluginRun): the marker comes off
+ *     console, the phone, the CLI, a     (adoptPluginRun) and it is a regular task from then on
+ *     chat, a letter's answer)
+ *   anyone else's message (a regular    leaves it the program's run: nobody took it over, so its result
+ *     task's session's, its reply to a  is nobody's to read (2026-12-17: 11 finished runs a lead's note
+ *     request the run asked, Walnut's)  or a reply had adopted read To read in the user's Needs you)
  *
  * No tag write can put the marker on or take it off (types.ts keepPluginRunMarker).
+ *
+ * Idle sweep: a run whose stored status is the program-run wait (user-status.ts isProgramRunWait: its
+ * turn ended with nothing asked), with no armed trigger, idle past the importer's window in a project
+ * the sweep covers, is completed by the importer's tick (external-session-import.ts sweepIdleImports).
+ * It keeps the marker, so the program's next forced send reopens it as its run.
  *
  * Known edges: a host's daemon names only a plugin job's calls to the leader, so a `walnut` typed in a
  * host's terminal and a trigger's check still reach it as the same anonymous `external`, and their
@@ -37,9 +46,9 @@
  * it takes it over); any plugin's own call counts, so one plugin's message into another plugin's run
  * does not adopt it either, and neither does a session's that works another plugin's run; a session
  * that calls a person's own route (POST /sessions/:id/messages, the chat routes: 'api-agent',
- * send-sent-by.ts routeSource) adopts whatever its own task is; and a host's replayed delivery with no sender into a plugin's run counts as
- * the program's (programRunDelivery), so a person's message from the phone while the Mac was away does
- * not adopt it.
+ * send-sent-by.ts routeSource) is another task's message and adopts no program run; and a host's
+ * replayed delivery with no sender into a plugin's run counts as the program's (programRunDelivery),
+ * so a person's message from the phone while the Mac was away does not adopt it.
  */
 import { log } from '../../logging/index.js'
 import { PLUGIN_RUN_TAG, isPluginRunTask, isProgramRunTask, type Task } from '../types.js'
@@ -128,7 +137,8 @@ export async function programStartSource(from: CallOrigin, taskId: string | unde
  *     nearly everything written while the Mac was away is that job's follow-up; in an imported program
  *     run it is someone else's and adopts, as on main;
  *   - the sid of a session working a program's run (worksProgramRun): the program's, into any program run;
- *   - any other session's sid or an unknown one: someone else's.
+ *   - any other session's sid or an unknown one: someone else's, a task's (phase.ts
+ *     OFFLINE_PEER_DELIVERY_SOURCE), which adopts no program run.
  */
 export async function programRunDelivery(fromSessionId: string | undefined, task: Task): Promise<boolean> {
   const sid = fromSessionId?.trim() ?? ''
@@ -140,7 +150,7 @@ export async function programRunDelivery(fromSessionId: string | undefined, task
 }
 
 /**
- * A person or a regular task wrote to the program's run: it is theirs, a regular task from now on.
+ * A person wrote to the program's run: it is theirs, a regular task from now on.
  * Idempotent; a no-op for a task without the marker. Called from applySessionPhase's session:input
  * only (phase.ts), beside the importer's adoption.
  */

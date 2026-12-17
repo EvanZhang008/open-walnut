@@ -27,7 +27,7 @@ vi.mock('../../src/core/task-manager.js', () => ({ getTask: async (id: string) =
 vi.mock('../../src/core/session-tracker.js', () => ({ getSessionByClaudeId: async () => null }))
 vi.mock('../../src/core/sessions/session-send-core.js', () => ({ deliverToSession: vi.fn() }))
 vi.mock('../../src/core/org/retired-lead.js', () => ({ retiredLead: async () => null }))
-vi.mock('../../src/core/phase.js', () => ({ adoptOnInput: vi.fn(async () => {}), applySessionPhase: vi.fn(async () => {}), PROGRAM_RUN_SEND_SOURCE: 'program-run' }))
+vi.mock('../../src/core/phase.js', () => ({ adoptOnInput: vi.fn(async () => {}), applySessionPhase: vi.fn(async () => {}), PROGRAM_RUN_SEND_SOURCE: 'program-run', OFFLINE_PEER_DELIVERY_SOURCE: 'offline-handover-peer' }))
 vi.mock('../../src/core/sessions/plugin-run.js', () => ({ programRunDelivery: async () => false }))
 vi.mock('../../src/core/org/team-asks.js', () => ({ noteTeamAsk: vi.fn(async () => {}) }))
 const handOffParties = vi.hoisted(() => vi.fn(async (): Promise<Record<string, unknown>> => ({ refused: 'You keep no Threads.' })))

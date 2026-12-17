@@ -4,7 +4,7 @@
  * project's VP was told "A task you follow ... stopped" for every one). One durable fact, the
  * PROGRAM_RUN_TAG machine tag, and its three readers:
  *   - the importer mints a claimed run with it, filed NEED_ACTION and read, stamps the claimed runs an
- *     older build filed without it, and adoption (a message into the session) takes it off;
+ *     older build filed without it, and adoption (a person's message into the session) takes it off;
  *   - the status reads Waiting on the program when nothing real is asked (user-status.ts), while
  *     every real ask still reads Needs you;
  *   - no VP or Main hears its edges or moves (org-follow.ts reportsToOrgNode, status-push.ts).
@@ -62,7 +62,7 @@ import { BUILTIN_TAG_DISPLAY_RULES, DEFAULT_TAG_DISPLAY_RULES, compileTagDisplay
 import { getSessionByClaudeId, importSessionRecord, createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../src/core/session-tracker.js';
 import { addTask, getTask, linkSession, updateTask, updateTaskRaw, _resetForTesting as _resetTaskManager } from '../../src/core/task-manager.js';
 import { ensureProjectLead } from '../../src/core/org/org-store.js';
-import { adoptOnInput, applySessionPhase, PROGRAM_RUN_SEND_SOURCE } from '../../src/core/phase.js';
+import { adoptOnInput, applySessionPhase, OFFLINE_PEER_DELIVERY_SOURCE, PROGRAM_RUN_SEND_SOURCE } from '../../src/core/phase.js';
 import { programRunDelivery, programRunRefusal, programSendSource, programStartSource, PROGRAM_RUN_SESSION_REFUSAL } from '../../src/core/sessions/plugin-run.js';
 import { resolveCaller } from '../../src/core/sessions/session-send-core.js';
 import { noteOrgEdge, reportsToOrgNode } from '../../src/core/sessions/org-follow.js';
@@ -258,21 +258,35 @@ describe('scenario 4: adoption makes it a regular task', () => {
   });
 });
 
-describe('adoption happens in applySessionPhase, whoever sent the input', () => {
-  for (const source of ['trigger-host-delivery', 'offline-handover', 'router-delivery']) {
-    it(`an input from ${source} removes both tags`, async () => {
-      hosts.set(LOCAL, { candidates: [], described: { 'run-a': programRun('run-a') } });
-      claimSessionImports('plugin:acme-sync:1', LOCAL, ['run-a']);
-      await importExternalSessions();
-      const run = await taskForSession('run-a');
-      expect(isProgramRunTask(run)).toBe(true);
+describe('whose an imported program run is decided in applySessionPhase, by who sent the input', () => {
+  async function importedRun(): Promise<Task> {
+    hosts.set(LOCAL, { candidates: [], described: { 'run-a': programRun('run-a') } });
+    claimSessionImports('plugin:acme-sync:1', LOCAL, ['run-a']);
+    await importExternalSessions();
+    const run = await taskForSession('run-a');
+    expect(isProgramRunTask(run)).toBe(true);
+    return run;
+  }
+  // No person's input: Walnut runs the session now, and the run stays the program's.
+  for (const source of ['trigger-host-delivery', 'router-delivery', OFFLINE_PEER_DELIVERY_SOURCE]) {
+    it(`an input from ${source} takes it over and keeps it a program run`, async () => {
+      const run = await importedRun();
       await applySessionPhase(run.id, 'session:input', source, { sessionId: 'run-a' });
       const after = await getTask(run.id);
       expect(after.tags ?? []).not.toContain(EXTERNAL_SESSION_IMPORT_TAG);
       expect(after.tags ?? []).not.toContain(PROGRAM_RUN_TAG);
-      expect(reportsToOrgNode(after)).toBe(true);
+      expect(after.tags).toContain(PLUGIN_RUN_TAG);
+      expect(reportsToOrgNode(after)).toBe(false);
     });
   }
+  // A host's replayed delivery with no recorded sender may be a person's from the phone: it adopts, as before.
+  it('a replayed delivery with no sender (offline-handover) removes every marker', async () => {
+    const run = await importedRun();
+    await applySessionPhase(run.id, 'session:input', 'offline-handover', { sessionId: 'run-a' });
+    const after = await getTask(run.id);
+    expect(after.tags ?? []).toEqual([]);
+    expect(reportsToOrgNode(after)).toBe(true);
+  });
 });
 
 describe('a leftover program-run tag alone is inert', () => {
@@ -529,16 +543,17 @@ describe("a program's run a plugin's job runs in Walnut (PLUGIN_RUN_TAG)", () =>
     // The whole path: its message leaves the marker on, and the run's turn end still waits on the program.
     await adoptOnInput(run.id, (await programSendSource(worker, from, undefined, run.id)) ?? 'peer', 'session_send');
     expect((await getTask(run.id)).tags).toContain(PLUGIN_RUN_TAG);
-    // Someone wrote to the sender's own run: a regular task, whose messages adopt as any task's.
-    await adoptOnInput(sibling.id, 'peer', 'session_send');
+    // A person wrote to the sender's own run: a regular task, whose messages are a regular task's.
+    await adoptOnInput(sibling.id, 'ui', 'session_send');
     expect((await getTask(sibling.id)).tags ?? []).not.toContain(PLUGIN_RUN_TAG);
     const adopted = await resolveCaller(from.sid);
     expect(await programSendSource(adopted, from, undefined, run.id)).toBeNull();
     expect(await programSendSource(adopted, from, PROGRAM_RUN_SEND_SOURCE, run.id)).toBeNull();
     expect(await programStartSource(from, run.id)).toBeNull();
     expect(await programRunDelivery(from.sid, run)).toBe(false);
+    // A regular task's message never makes a program's run a regular task: it stays the program's.
     await adoptOnInput(run.id, (await programSendSource(adopted, from, undefined, run.id)) ?? 'peer', 'session_send');
-    expect((await getTask(run.id)).tags ?? []).not.toContain(PLUGIN_RUN_TAG);
+    expect((await getTask(run.id)).tags).toContain(PLUGIN_RUN_TAG);
   });
 
   it('every kind of caller is judged (ratchet): a new kind fails until its message into a run is pinned here', async () => {
@@ -614,9 +629,13 @@ describe("a program's run a plugin's job runs in Walnut (PLUGIN_RUN_TAG)", () =>
 
   it("a host's delivery into a task that is not complete decides whose it is without moving its phase", async () => {
     const run = await pluginRun();
-    await adoptOnInput(run.id, PROGRAM_RUN_SEND_SOURCE, 'offline-handover');
-    expect(await getTask(run.id)).toMatchObject({ phase: 'IN_PROGRESS', tags: [PLUGIN_RUN_TAG] });
-    await adoptOnInput(run.id, 'offline-handover', 'offline-handover');
+    // The program's, a session's, and one with no recorded sender: the program's run still.
+    for (const input of [PROGRAM_RUN_SEND_SOURCE, OFFLINE_PEER_DELIVERY_SOURCE, 'offline-handover']) {
+      await adoptOnInput(run.id, input, 'offline-handover');
+      expect(await getTask(run.id), input).toMatchObject({ phase: 'IN_PROGRESS', tags: [PLUGIN_RUN_TAG] });
+    }
+    // A person's message adopts it, with no phase move either.
+    await adoptOnInput(run.id, 'mobile', 'offline-handover');
     const adopted = await getTask(run.id);
     expect(adopted.phase).toBe('IN_PROGRESS');
     expect(adopted.tags ?? []).not.toContain(PLUGIN_RUN_TAG);
@@ -636,11 +655,15 @@ describe("a program's run a plugin's job runs in Walnut (PLUGIN_RUN_TAG)", () =>
   });
 
   // Each side of adoption, by the source a message into the session carries (phase.ts inputAdoptsPluginRun;
-  // the whole list is tests/core/program-run-adoption-sources.test.ts).
-  const ADOPTERS = ['ui', 'mobile', 'cli', 'api-v1', 'human-inbox', 'peer', 'api-agent'];
+  // the whole list is tests/core/program-run-adoption-sources.test.ts). Every person's source adopts.
+  const ADOPTERS = ['ui', 'mobile', 'cli', 'web-api', 'api-v1', 'chat', 'human-inbox'];
   const KEEPERS = [PROGRAM_RUN_SEND_SOURCE, 'walnut-notify', 'auto-recover', 'restart', 'retry', 'context-compact', 'idle-compact', 'routine-trigger', 'wait-until'];
+  // Another task's message: its task_send or its answer to a request the run asked ('peer', the source
+  // session-send-core.ts gives both), a task calling a person's route ('api-agent'), and a host's
+  // replayed delivery from a session (2026-12-17: a lead's note and a reply made 11 runs read To read).
+  const TASKS = ['peer', 'api-agent', OFFLINE_PEER_DELIVERY_SOURCE];
   for (const source of ADOPTERS) {
-    it(`a message from "${source}" (a person or another task) makes it a regular task, whose next turn end is the user's`, async () => {
+    it(`a message from "${source}" (a person) makes it a regular task, whose next turn end is the user's`, async () => {
       await vpThatHears();
       const run = await pluginRun();
       await applySessionPhase(run.id, 'session:input', 'session.ts:handleSend', { sessionId: SID, sendSource: source });
@@ -657,6 +680,19 @@ describe("a program's run a plugin's job runs in Walnut (PLUGIN_RUN_TAG)", () =>
       const run = await pluginRun();
       await applySessionPhase(run.id, 'session:input', 'session.ts:handleSend', { sessionId: SID, sendSource: source });
       expect((await getTask(run.id)).tags).toContain(PLUGIN_RUN_TAG);
+    });
+  }
+  for (const source of TASKS) {
+    it(`a message from "${source}" (another task) leaves it the program's run, whose turn end waits on its program, never To read`, async () => {
+      await vpThatHears();
+      const run = await pluginRun();
+      await applySessionPhase(run.id, 'session:input', 'session.ts:handleSend', { sessionId: SID, sendSource: source });
+      expect((await getTask(run.id)).tags).toContain(PLUGIN_RUN_TAG);
+      expect(reportsToOrgNode(await getTask(run.id))).toBe(false);
+      await applySessionPhase(run.id, 'session:result', 'test', { sessionId: SID });
+      const ended = await getTask(run.id);
+      expect(ended).toMatchObject({ phase: 'NEED_ACTION', unread: false });
+      expect(await statusOfStored(ended, SID)).toMatchObject({ state: 'waiting', kind: 'outside', waitingOn: PROGRAM_RUN_WAIT });
     });
   }
   for (const positional of ['trigger-host-delivery', 'router-delivery']) {
@@ -689,16 +725,16 @@ describe("the program's own send into an imported run, or into a regular task", 
     expect(isProgramRunTask(await getTask(run.id))).toBe(false);
   });
 
-  it("a send that is no program's ('peer': an unknown sid) into an imported program run adopts it, as on main", async () => {
+  it("a send that is no program's and no person's ('peer': an unknown sid) into an imported program run takes it over; it stays a program run", async () => {
     hosts.set(LOCAL, { candidates: [], described: { 'run-q': programRun('run-q') } });
     claimSessionImports('plugin:acme-sync:2', LOCAL, ['run-q']);
     await importExternalSessions();
     const run = await taskForSession('run-q');
     expect(await programSendSource(await resolveCaller('caller-not-tracked'), { sid: 'caller-not-tracked' }, undefined, run.id)).toBeNull();
     await applySessionPhase(run.id, 'session:input', 'session.ts:handleSend', { sessionId: 'run-q', sendSource: 'peer' });
-    const adopted = await getTask(run.id);
-    expect(adopted.tags ?? []).toEqual([]);
-    expect(isProgramRunTask(adopted)).toBe(false);
+    const taken = await getTask(run.id);
+    expect(taken.tags ?? []).toEqual([PLUGIN_RUN_TAG]);
+    expect(isProgramRunTask(taken)).toBe(true);
   });
 
   it("into a person's own import: adopted as any input does, with no marker", async () => {

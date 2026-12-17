@@ -1543,7 +1543,7 @@ export async function deriveUserStatuses(ids: ReadonlySet<string>, nowMs = Date.
  */
 function noteIfNothingWakes(task: Task, input: UserStatusInput, facts: StatusFacts, nowMs: number): void {
   const report = input.report;
-  // Not an imported task the importer still owns: a send to its session adopts it (adoptOnInput).
+  // Not an imported task the importer still owns: a send to its session adopts it or takes it over (adoptOnInput).
   if (!live || !report || isExternalImportTask(task) || !reportIsCurrent(input) || !claimsWorkNothingWakes(input, report, nowMs)) return;
   const sid = (typeof report.session_id === 'string' && report.session_id.trim()) || task.session_id;
   if (!sid) return;

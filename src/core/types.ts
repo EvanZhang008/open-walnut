@@ -90,19 +90,26 @@ export const PROGRAM_RUN_TAG = 'walnut:program-run';
  * Tag on a task a plugin's job runs as its own program's run inside Walnut, while nobody but that
  * program has written to it: the job creates the task with it in `tags` (a caller that is not a
  * session; sessions/plugin-run.ts). It reads and reports exactly like an imported program run
- * (isProgramRunTask). A message from a person or another task removes it (phase.ts
- * inputAdoptsPluginRun); Walnut's own sends and the program's own sends do not. Only the create and
+ * (isProgramRunTask). Only a person's own message removes it (phase.ts inputAdoptsPluginRun);
+ * another task's message, Walnut's own sends and the program's own sends do not. Only the create and
  * those paths change it: every other tag write (task_update tags, a set_tags replay) keeps it as it
  * was (keepPluginRunMarker). A `walnut:*` machine tag: no pill on any client (tag-display-rules.ts).
  */
 export const PLUGIN_RUN_TAG = 'walnut:plugin-run';
 
+/** The tag sets that mark a program's run (isProgramRunTask): a task carrying every tag of one is one.
+ *  One kind per entry; the importer's idle sweep queries each (external-session-import.ts). */
+export const PROGRAM_RUN_MARKERS: ReadonlyArray<readonly string[]> = [
+  [PLUGIN_RUN_TAG],
+  [PROGRAM_RUN_TAG, EXTERNAL_SESSION_IMPORT_TAG],
+];
+
 /** True for a program's run nobody else has written to: an imported one (PROGRAM_RUN_TAG beside
  *  EXTERNAL_SESSION_IMPORT_TAG) or one a plugin's job runs in Walnut (PLUGIN_RUN_TAG). Every reader
- *  asks this one helper. */
+ *  asks this one helper, which reads PROGRAM_RUN_MARKERS only. */
 export function isProgramRunTask(task: { tags?: string[] | undefined }): boolean {
   const tags = task.tags ?? [];
-  return tags.includes(PLUGIN_RUN_TAG) || (tags.includes(PROGRAM_RUN_TAG) && tags.includes(EXTERNAL_SESSION_IMPORT_TAG));
+  return PROGRAM_RUN_MARKERS.some((marker) => marker.every((tag) => tags.includes(tag)));
 }
 
 /** True for a task that carries PLUGIN_RUN_TAG (a program run a plugin's job runs in Walnut). */

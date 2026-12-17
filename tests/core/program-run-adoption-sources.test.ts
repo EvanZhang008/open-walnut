@@ -1,9 +1,10 @@
 /**
  * Class guard: every source a message into a session can carry is on one side of a plugin program
- * run's adoption (phase.ts inputAdoptsPluginRun, types.ts PLUGIN_RUN_TAG). A person's or another
- * task's message makes the run a regular task; the program's own send and everything Walnut sends by
- * itself (notices, the restart, retry and recovery kicks, a compaction, a trigger's or a routine's
- * delivery) do not. The sources are enumerated from the code: every `source:` of a call that puts a
+ * run's adoption (phase.ts inputAdoptsPluginRun, types.ts PLUGIN_RUN_TAG). Only a person's own message
+ * makes the run a regular task; another task's message (a reply to a request the run asked included),
+ * the program's own send and everything Walnut sends by itself (notices, the restart, retry and
+ * recovery kicks, a compaction, a trigger's or a routine's delivery) do not (2026-12-17: a lead's note
+ * and a reply made 11 finished runs read To read). The sources are enumerated from the code: every `source:` of a call that puts a
  * line into a session (tests/helpers/send-call-sites.ts), of a SESSION_SEND emit and of a send-now,
  * and every positional source of an applySessionPhase(..., 'session:input', ...). A source found
  * there and missing from SIDE fails until someone writes down which side it is on.
@@ -13,7 +14,7 @@ import { quotedStrings } from '../helpers/source-literals.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { ROOT, SRC, callSites, walk } from '../helpers/send-call-sites.js'
-import { inputAdoptsPluginRun, PROGRAM_RUN_SEND_SOURCE, REOPENING_SEND_SOURCES } from '../../src/core/phase.js'
+import { inputAdoptsPluginRun, OFFLINE_PEER_DELIVERY_SOURCE, PROGRAM_RUN_SEND_SOURCE, REOPENING_SEND_SOURCES } from '../../src/core/phase.js'
 
 type Side = 'adopts' | 'not'
 
@@ -21,9 +22,13 @@ type Side = 'adopts' | 'not'
 const SIDE: Record<string, Side> = {
   // A person typed it (the console, the phone, the terminal, a chat surface, a letter's answer, a button).
   ui: 'adopts', mobile: 'adopts', cli: 'adopts', 'web-api': 'adopts', 'api-v1': 'adopts', chat: 'adopts', 'human-inbox': 'adopts',
-  // Another task: its task_send ('peer'; an outside caller's plain send rides it too), a task calling a
-  // person's route, and a host's delivery of a peer's message replayed after the Mac was away.
-  peer: 'adopts', 'api-agent': 'adopts', 'offline-handover': 'adopts',
+  // Another task: its task_send and its answer to a request ('peer'; an outside caller's plain send
+  // rides it too), a task calling a person's route, and a host's delivery of a session's message
+  // replayed after the Mac was away. Nobody took the run over: it stays the program's.
+  peer: 'not', 'api-agent': 'not', [OFFLINE_PEER_DELIVERY_SOURCE]: 'not',
+  // A host's replayed delivery with no recorded sender: into a plugin's run it is the program's
+  // (plugin-run.ts programRunDelivery), and a start the host made is no person's message.
+  'offline-handover': 'not',
   // The program's own message into its run.
   [PROGRAM_RUN_SEND_SOURCE]: 'not',
   // Walnut by itself: notices, kicks that re-deliver a row whose own send already counted, recovery,
@@ -85,6 +90,8 @@ function foundSources(): Map<string, string[]> {
   }
   // The bus sources session-send-core.ts computes for a send (a person's own CLI, a caller's, the program's).
   for (const s of ['cli', 'peer', PROGRAM_RUN_SEND_SOURCE]) note(s, 'src/core/sessions/session-send-core.ts')
+  // The sources a host's replayed delivery computes from the sender it recorded.
+  for (const s of [PROGRAM_RUN_SEND_SOURCE, OFFLINE_PEER_DELIVERY_SOURCE, 'offline-handover']) note(s, 'src/core/offline-handover.ts')
   return found
 }
 
@@ -102,8 +109,14 @@ describe('every source of a message into a session is on one side of a program r
     expect(inputAdoptsPluginRun(source)).toBe(side === 'adopts')
   })
 
-  it('every reopening source is in the table, and only the program\'s own send among them does not adopt', () => {
-    for (const s of REOPENING_SEND_SOURCES) expect(SIDE[s], s).toBe(s === PROGRAM_RUN_SEND_SOURCE ? 'not' : 'adopts')
+  it('every reopening source is classified a person\'s or not, and only a person\'s adopts', () => {
+    // Written out per member: a new reopening source fails here until someone says whose it is.
+    const PERSONS: Record<string, boolean> = {
+      ui: true, mobile: true, cli: true, 'web-api': true, 'api-v1': true, chat: true, 'human-inbox': true,
+      peer: false, 'api-agent': false, [PROGRAM_RUN_SEND_SOURCE]: false,
+    }
+    expect([...REOPENING_SEND_SOURCES].sort()).toEqual(Object.keys(PERSONS).sort())
+    for (const s of REOPENING_SEND_SOURCES) expect(SIDE[s], s).toBe(PERSONS[s] ? 'adopts' : 'not')
     expect(inputAdoptsPluginRun(undefined)).toBe(false)
     expect(inputAdoptsPluginRun('something-new')).toBe(false)
   })

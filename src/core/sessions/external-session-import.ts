@@ -45,10 +45,16 @@
  *     `auto_complete_after_days` (default 7) is auto-completed. Rolling: a task
  *     imported today is completed the tick it crosses the line, not before. It
  *     covers the per-host projects, and any project a plugin that files imports
- *     elsewhere extended it to (extendImportLifecycle).
- *   - Adoption: the first message anyone sends to the session removes the tag
- *     (adoptImportedTask, called from the send handlers). The task keeps its
- *     project and folder but leaves the imported type: no pill, never swept.
+ *     elsewhere extended it to (extendImportLifecycle). A program's run a plugin's
+ *     job runs in Walnut (PLUGIN_RUN_TAG, an imported run its program took over
+ *     included) is swept the same way once it is finished: its stored status is
+ *     the program-run wait (user-status.ts isProgramRunWait) and no trigger of its
+ *     own is armed (2026-12-17: 20 finished ticket runs sat open for weeks).
+ *   - Adoption: a person's message to the session, or any message into a person's
+ *     own import, removes the tag (adoptImportedTask, from phase.ts adoptOnInput).
+ *     The task keeps its project and folder but leaves the imported type: no pill,
+ *     never swept. Any other message into an imported program run takes it over
+ *     and keeps it the program's run (PLUGIN_RUN_TAG).
  *
  * v1 grouped everything under one bucket task per host; that fought the 1-slot
  * model (sessions had to hide in session_ids history) and read as one opaque
@@ -63,7 +69,7 @@ import { bus, EventNames } from '../event-bus.js';
 import { isExcludedExternalCwd, isSyntheticUserText, titleFromSource, type ExternalSessionCandidate } from '../../providers/external-session-scan-core.js';
 import { CREDENTIAL_MASK } from '../credential-text.js';
 import { ENGINE_REGISTRY, engineCaps, normalizeEngine } from '../agents/engine-registry.js';
-import { EXTERNAL_SESSION_IMPORT_TAG, PLUGIN_RUN_TAG, PROGRAM_RUN_TAG, isExternalImportTask, isProgramRunTask, withPluginRunMarker, type Task } from '../types.js';
+import { EXTERNAL_SESSION_IMPORT_TAG, PLUGIN_RUN_TAG, PROGRAM_RUN_MARKERS, PROGRAM_RUN_TAG, isExternalImportTask, isProgramRunTask, withPluginRunMarker, type Task } from '../types.js';
 import { readMarkerForPhase } from '../phase.js';
 import type { DirectoryUse } from '../frequent-dirs.js';
 import { placeNewImportProject, projectRegistered } from './import-project-vp.js';
@@ -627,7 +633,59 @@ async function importActivity(task: Task): Promise<{ sessions: Array<{ id: strin
 }
 
 /**
- * Auto-complete imported tasks whose session has been idle past the window.
+ * What the idle sweep may complete, judged on the row as it is: an imported task (any phase but
+ * COMPLETE), or a program's run Walnut runs for its program (types.ts PROGRAM_RUN_MARKERS, no import
+ * tag: a plugin job's own run, or an imported run its program took over) that is finished. Finished is
+ * what its status already says: the stored status is the program-run wait (user-status.ts
+ * isProgramRunWait, a turn that ended with nothing really asked), in NEED_ACTION or a stale
+ * IN_PROGRESS. Never a real ask, a run at work, a WAITING one (parked on a trigger, a clock or another
+ * task), or a run someone adopted (its marker is gone). Null for anything else.
+ */
+function sweepKind(task: Readonly<Task>, programRunWait: (status: Task['user_status']) => boolean): 'import' | 'program-run' | null {
+  if (task.phase === 'COMPLETE' || isLegacyBucket(task)) return null;
+  if (isExternalImportTask(task)) return 'import';
+  if (!isProgramRunTask(task) || (task.phase !== 'NEED_ACTION' && task.phase !== 'IN_PROGRESS')) return null;
+  return programRunWait(task.user_status) ? 'program-run' : null;
+}
+
+/** Every program run not in `imports` (types.ts PROGRAM_RUN_MARKERS): a plugin job's own runs carry no import tag. */
+async function programRunsBeside(imports: readonly Task[]): Promise<Task[]> {
+  const { queryTasks } = await import('../task-manager.js');
+  const seen = new Set(imports.map((t) => t.id));
+  const runs: Task[] = [];
+  for (const marker of PROGRAM_RUN_MARKERS) {
+    for (const task of await queryTasks({ tagsAll: [...marker] })) {
+      if (seen.has(task.id)) continue;
+      seen.add(task.id);
+      runs.push(task);
+    }
+  }
+  return runs;
+}
+
+/** The tasks an enabled trigger delivers into (user-status-sync.ts triggerTaskOf), read once; null when
+ *  the store cannot be read (unknown is not none: no program run is completed this run). */
+async function armedTriggerTargets(): Promise<Set<string> | null> {
+  try {
+    const [{ listRoutines }, { triggerTaskOf }] = await Promise.all([import('../routines/routines-core.js'), import('../user-status-sync.js')]);
+    const { jobs } = await listRoutines(true, { kept: true });
+    const targets = new Set<string>();
+    for (const job of jobs as import('../cron/types.js').CronJob[]) {
+      const target = triggerTaskOf(job);
+      if (target) targets.add(target);
+    }
+    return targets;
+  } catch (err) {
+    log.session.debug('external import idle sweep: the triggers could not be read, no program run is swept this run', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return null;
+  }
+}
+
+/**
+ * Auto-complete imported tasks whose session has been idle past the window, and finished program
+ * runs (sweepKind) idle as long.
  *
  * Idle is judged on the transcript, not on the record: an imported session is
  * in knownSessionIds, so the scan never re-reads it, and a session someone keeps
@@ -644,18 +702,36 @@ async function importActivity(task: Task): Promise<{ sessions: Array<{ id: strin
  * hundreds of row patches. Adopted tasks (tag gone) are not in `imports`, and a
  * task the user filed into a project of their own is theirs: only tasks still in
  * a per-host import project, or in a project a plugin extended the sweep to, are swept.
+ *
+ * What a person's close (task-manager.ts completeTask) does beside the row write, and what the sweep
+ * does of it: the row's derived fields (status, completion times, a Done status, the session slot)
+ * come from the raw write itself (prepareRawUpdate); a program run's sessions end as completeTask ends
+ * them (completeSessions: a live CLI is stopped, its record closed) and its isolated workspace goes
+ * the same way (workspaces/cleanup.ts). No sync push and no phase event: nobody hears of it (a
+ * program's run reports to no VP or Main anyway, org-follow.ts), and what that event's listeners close
+ * is not there to close. A finished run's status reads no open letter, choice, approval or prompt (each
+ * reads Needs you first, so it is never the program-run wait), and a run with an armed trigger is
+ * left open, so no trigger needs pausing.
  */
 async function sweepIdleImports(imports: Task[], idleMs: number, now: number, limit: number): Promise<number> {
   if (!(idleMs > 0)) return 0;
   const { updateTaskRaw } = await import('../task-manager.js');
   const { updateSessionRecordConditionally } = await import('../session-tracker.js');
+  const { isProgramRunWait } = await import('../user-status.js');
   const importProjects = new Set([...await importProjectNames(), ...extendedSweepProjects.keys()]);
-  const due: Array<{ task: Task; recorded: number; sessions: Array<{ id: string; host: string }> }> = [];
+  type Due = { task: Task; kind: 'import' | 'program-run'; recorded: number; sessions: Array<{ id: string; host: string }> };
+  let due: Due[] = [];
   for (const task of imports) {
-    if (task.phase === 'COMPLETE' || isLegacyBucket(task)) continue;
+    const kind = sweepKind(task, isProgramRunWait);
+    if (!kind) continue;
     if (!importProjects.has((task.project ?? '').toLowerCase())) continue;
     const { sessions, recorded } = await importActivity(task);
-    if (recorded > 0 && now - recorded >= idleMs) due.push({ task, recorded, sessions });
+    if (recorded > 0 && now - recorded >= idleMs) due.push({ task, kind, recorded, sessions });
+  }
+  // A program run its own trigger will wake is not finished, whatever its status was last derived as.
+  if (due.some((d) => d.kind === 'program-run')) {
+    const armed = await armedTriggerTargets();
+    due = due.filter((d) => d.kind === 'import' || (armed !== null && !armed.has(d.task.id)));
   }
   due.sort((a, b) => a.recorded - b.recorded);
   const batch = due.slice(0, limit);
@@ -668,7 +744,7 @@ async function sweepIdleImports(imports: Task[], idleMs: number, now: number, li
 
   let completed = 0;
   const stamp = new Date(now).toISOString();
-  for (const { task, recorded, sessions } of batch) {
+  for (const { task, kind, recorded, sessions } of batch) {
     let latest = recorded;
     let evidence = sessions.length > 0;
     for (const s of sessions) {
@@ -692,10 +768,20 @@ async function sweepIdleImports(imports: Task[], idleMs: number, now: number, li
         session_id: null as unknown as undefined,
       }, {
         emitEvent: false, push: false, source: 'external-session-import',
-        shouldUpdate: (current) => isExternalImportTask(current) && current.phase !== 'COMPLETE'
+        // Against the row as it is now: still the same kind of sweepable task, in the same project.
+        shouldUpdate: (current) => sweepKind(current, isProgramRunWait) === kind
           && (current.project ?? '') === (task.project ?? ''),
+        // A run Walnut ran: its sessions end as a person's close ends them (completeTask). An
+        // import's session is a person's outside session, which Walnut never ran.
+        completeSessions: kind === 'program-run',
       });
-      if (res.changed) completed++;
+      if (!res.changed) continue;
+      completed++;
+      if (kind === 'program-run' && res.task?.workspace) {
+        void import('../workspaces/cleanup.js').then(({ onTaskCompleted }) => onTaskCompleted(task.id)).catch((err: unknown) => {
+          log.session.warn('external import idle sweep: workspace cleanup failed', { taskId: task.id, error: err instanceof Error ? err.message : String(err) });
+        });
+      }
     } catch (err) {
       log.session.warn('external import idle sweep failed for task', {
         taskId: task.id, error: err instanceof Error ? err.message : String(err),
@@ -963,15 +1049,16 @@ async function auditImports(imports: Task[], limit: number): Promise<number> {
 
 /**
  * Someone sent the session a message: the task is adopted and leaves the
- * imported type, and a program's run stops being one (PROGRAM_RUN_TAG): from
- * then on it reads and reports like any task. Idempotent; a no-op for anything
+ * imported type, and a program's run a person wrote to stops being one
+ * (PROGRAM_RUN_TAG): from then on it reads and reports like any task. Idempotent; a no-op for anything
  * the importer never owned. Called from one place only, applySessionPhase's
  * session:input (phase.ts), which every path that puts a message into a session
  * passes (ratchet: tests/core/import-adoption-one-place.test.ts).
  *
- * `asProgramRun`: the message is the program's own (phase.ts PROGRAM_RUN_SEND_SOURCE) into
- * its imported run. The importer's tags still come off (Walnut runs the session now), and
- * the run stays its program's: PLUGIN_RUN_TAG goes on in the same write (types.ts).
+ * `asProgramRun`: the message into its imported program run is no person's (the program's own,
+ * phase.ts PROGRAM_RUN_SEND_SOURCE, another task's, or Walnut's: phase.ts adoptOnInput). The
+ * importer's tags still come off (Walnut runs the session now), and the run stays its program's:
+ * PLUGIN_RUN_TAG goes on in the same write (types.ts).
  */
 export async function adoptImportedTask(taskId: string, via: string, opts: { asProgramRun?: boolean } = {}): Promise<boolean> {
   const { getTask, updateTask, updateTaskRaw } = await import('../task-manager.js');
@@ -1203,7 +1290,9 @@ async function runImport(options: ImportExternalSessionsOptions): Promise<Extern
   if (stopped('started')) return result;
   result.started = await fileOlderImportsAsStarted(kept, options.limits?.started ?? STARTED_BACKFILL_LIMIT_PER_RUN);
   if (stopped('sweep')) return result;
-  result.completed = await sweepIdleImports(kept, idleMs, now, options.limits?.sweep ?? SWEEP_LIMIT_PER_RUN);
+  // A program's run a plugin's job runs in Walnut has no import tag: the sweep reads it beside the imports.
+  const swept = [...kept, ...await programRunsBeside(kept)];
+  result.completed = await sweepIdleImports(swept, idleMs, now, options.limits?.sweep ?? SWEEP_LIMIT_PER_RUN);
 
   if (result.imported > 0 || result.retitled > 0 || result.completed > 0 || result.foldered > 0 || result.removed > 0 || result.started > 0 || result.programRuns > 0) {
     // One coarse refresh — addTask already emitted per-task events; this nudges

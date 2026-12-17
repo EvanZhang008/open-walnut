@@ -142,6 +142,9 @@ const PHASE_READERS: Record<string, number> = {
   // NEED_ACTION any wait its report names is the user's, elsewhere only one that names them.
   // + one: a needs report with no question on a task parked on its own wait reads its park (WAITING).
   'src/core/user-status.ts': 8,
+  // The importer's idle sweep closes a finished program run (its stored status decides) only from
+  // NEED_ACTION or a stale IN_PROGRESS, never from a WAITING park: a gate on the phase write it makes.
+  'src/core/sessions/external-session-import.ts': 1,
   // the park rule itself: a park of a task that asks the user becomes NEED_ACTION, or stays there
   'src/core/user-ask-park.ts': 2,
   // the deriver's own fact: a subtask in progress or parked on its own wait is one its parent waits on (workersAtWork)

@@ -233,6 +233,7 @@ export const WORK_END_EVENTS: Readonly<Record<string, { is: WorkEndEvent; why: s
   'wait-until': { is: 'turn', why: 'the node\'s own wait clock ran out' },
   'app-state': { is: 'turn', why: 'a plugin App\'s state the node works with changed' },
   'program-run': { is: 'none', why: 'a plugin job\'s send into its own run starts work; it ends none' },
+  'offline-handover-peer': { is: 'none', why: 'the replay of another task\'s message a host delivered while the leader was away: it only decides whose the task is' },
   'human-inbox': { is: 'none', why: 'a letter\'s reply is the person\'s word, filed on its own thread' },
   cli: { is: 'none', why: 'a person\'s message from the command line' },
   topic: { is: 'none', why: 'a group chat woke the task: a message, not an end' },

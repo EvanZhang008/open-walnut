@@ -468,10 +468,11 @@ describe('runOfflineHandover', () => {
     await createSessionRecord(R2, sibling, 'Acme', '/work', { host: 'devbox', title: 'Ticket 9' })
     await runOfflineHandover({ hostKey: 'devbox', send: drainOnce('qm-offline-sibling', R2, R, run) as never })
     expect(await tags(run)).toEqual(['walnut:plugin-run'])
-    // A regular task's session's message into the plugin's run: someone else's, adopted; the phase stays.
+    // A regular task's session's message into the plugin's run: another task's, which never makes a
+    // program's run a regular task (only a person's does); the phase stays.
     await runOfflineHandover({ hostKey: 'devbox', send: drainOnce('qm-offline-peer', A, R, run) as never })
     expect((await task(run)).phase).toBe('IN_PROGRESS')
-    expect(await tags(run)).not.toContain('walnut:plugin-run')
+    expect(await tags(run)).toEqual(['walnut:plugin-run'])
   })
 
   it('a queued park carrying the retired wait_report lands; a refusal is the caller\'s, a Walnut failure carries its session', async () => {
