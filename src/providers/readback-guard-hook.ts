@@ -37,8 +37,8 @@
  *   In a turn the person did not start, a reply that says the looking still goes on, or corrects what was
  *   told before, goes out once; each one after it in a row is held until it tells only what is finished or
  *   the turn ends quietly (2026-12-14: lib/readback-interim.ts). A decision put to the user (a thread card that waits
- *   on him) with nothing read since the turn's first message, or naming a commit, a link or an evidence file no call
- *   of this session touched in the last day, goes back once (2026-12-16: readback-kinds.ts DECISION_CARD).
+ *   on him) with no line on what was checked, with one that rests on no read, or naming a commit, a link or an
+ *   evidence file this session has no read of, goes back once (2026-12-16: readback-kinds.ts DECISION_CARD_STATE).
  * - PreToolUse, each Walnut op whose words reach someone (src/lib/user-text-ops.ts USER_TEXT_OPS,
  *   by MCP or `walnut tools call`): the same check on its arguments, a refusal once per write; a
  *   cause is refused on each call that still gives it until a source is read (CAUSE_HOLD_MAX times).
@@ -57,7 +57,7 @@ import {
   OUTWARD_KINDS, W, E, GIT, AWS, PROG, MCP_WRITE_WORDS, MCP_NOUN_WORDS, MCP_NAME_STOP_WORDS, WALNUT_PASS_THROUGH, WALNUT_SOURCE_READS, NOT_A_SOURCE_TOOLS,
   NUMBER_SOURCE_ID, NUMBER_SOURCE_READER, NUMBER_SOURCE_READER_SAYS, NUMBER_SOURCE_PLACE, NUMBER_SOURCE_ALL, NUMBER_SOURCE_OPENS, NUMBER_SOURCE_ASK,
   NOTICE_NUMBER_KEYS_MAX, NOTICE_CLAIM_NUMBERS_MAX, NOTICE_CLAIM_READS_MAX, NOTICE_BARE_NUMBERS_MAX,
-  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OWN_REASON, CAUSE_OWN_CANNOT, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_BY_END, CAUSE_BY_ASKS, CAUSE_BY_UNKNOWN_AFTER, CAUSE_BY_OR_UNKNOWN, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, HELD_REPLY_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SOURCE_REFUSED, REASON_COMES_FIRST, SOURCE_NAMED, NOT_CHECKED_WHAT, CLAUSE_BREAK, SOURCE_LINE, SOURCE_LINE_KINDS, SOURCE_LINE_HEARD, SOURCE_LINE_ASK, SOURCE_LINE_IDS_MAX, DECISION_CARD, DECISION_OP_KEYS, DECISION_IN_HIS_PLACE, DECISION_FREE_KINDS, DECISION_PUTS, DECISION_DECIDES, DECISION_ASK, DECISION_ASK_END, DECISION_ASK_KEY_BYTES, DECISION_ASKS_KEPT, PLACE_LINK, EVIDENCE_FILE, PLACES_A_CALL_MAX, PLACES_AN_ASK_MAX, PLACES_KEPT_BYTES, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
+  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OWN_REASON, CAUSE_OWN_CANNOT, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_BY_END, CAUSE_BY_ASKS, CAUSE_BY_UNKNOWN_AFTER, CAUSE_BY_OR_UNKNOWN, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, HELD_REPLY_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SOURCE_REFUSED, REASON_COMES_FIRST, SOURCE_NAMED, NOT_CHECKED_WHAT, CLAUSE_BREAK, SOURCE_LINE, SOURCE_LINE_KINDS, SOURCE_LINE_HEARD, SOURCE_LINE_ASK, SOURCE_LINE_IDS_MAX, DECISION_CARD_STATE, DECISION_OP_KEYS, DECISION_IN_HIS_PLACE, DECISION_HIS_WORDS, DECISION_FREE_KINDS, DECISION_PUTS, DECISION_DECIDES, DECISION_PUTS_READ, DECISION_DECIDES_READ, CHECKED_LINE, NOT_CHECKED_LINE, NOTHING_TO_CHECK, DECISION_ASK, DECISION_ASK_END, DECISION_ASK_KEY_BYTES, DECISION_ASKS_KEPT, EVIDENCE_FILE, PLACES_A_CALL_MAX, PLACES_AN_ASK_MAX, PLACES_KEPT_BYTES, PLACES_A_TURN_BYTES, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
 import { STILL_LOOKING, WAITS_ON, LOOK_AFTER, TO_READER, CORRECTS, SAID_EARLIER, CALLED_WRONG, INTERIM_HOLD_MAX } from '../lib/readback-interim.js'
 import { NO_ACTION_TAG, OWN_WAIT_TURN_END } from '../lib/turn-end-marker.js'
@@ -218,7 +218,7 @@ function load(   line, f) {
   # wrote or a reply told something else ("c n": this turn's was counted, so a turn another hook held counts once);
   # IH how often this turn's reply was held for it, EIH before the last turn end.
   hzero(); hsave()
-  HL = 0; HLA = 0; IH = 0; EIH = 0; RUN = 0; NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0; NA = 0; NT = " "; LV = 0; RV = 0; RN = 0; NE = 0; NTE = " "; ES = 0; EP = 0; RTS = " "; NR = 0; EK = ""; HEARD = " "; PTS = " "; NP = 0; ASKED = " "; NQ = 0
+  HL = 0; HLA = 0; IH = 0; EIH = 0; RUN = 0; NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0; NA = 0; NT = " "; LV = 0; RV = 0; RN = 0; NE = 0; NTE = " "; ES = 0; EP = 0; RTS = " "; NR = 0; EK = ""; HEARD = " "; NP = 0; NO = 0; NPT = 0; PBY = 0; ASKED = " "; NQ = 0; LM = 0; DM = 0; LOADED = 1
   while ((getline line < F) > 0) {
     BY += length(line) + 1
     split(line, f, "\t")
@@ -226,8 +226,11 @@ function load(   line, f) {
     else if (f[1] == "d") DN[f[2]] = 1
     else if (f[1] == "x") TOLD[f[2], f[3]] = 1
     else if (f[1] == "t") { if (f[2] + 0 > LR) LR = f[2] + 0; RA = 1; RV = 1; RN = 1; hread() }
-    else if (f[1] == "u" || f[1] == "U") { LU = f[2] + 0; RA = f[1] == "U" && LR > LU; PA = 1; PK = 1; LE = 0; HL = 0; HLA = 0; IH = 0; RUN = 0; delete CT["s"]; delete CT["p"]; hzero() }
-    else if (f[1] == "v" || f[1] == "V") { PK = 1; LE = 0; LV = f[2] + 0; RV = f[1] == "V" && LR > LV; if (!PA) { if (!NA) RN = RV; NA = 1; NT = fit(NT f[3] " ") } }
+    # (LM, DM: the newest read of a source, no look at Walnut's own lists, and whether one came since the message that
+    # started the turn: what a decision put to the user rests on.)
+    else if (f[1] == "m") { if (f[2] + 0 > LM) LM = f[2] + 0; DM = 1 }
+    else if (f[1] == "u" || f[1] == "U") { LU = f[2] + 0; RA = f[1] == "U" && LR > LU; DM = f[1] == "U" && LM > LU; delete CT["d"]; PA = 1; PK = 1; LE = 0; HL = 0; HLA = 0; IH = 0; RUN = 0; delete CT["s"]; delete CT["p"]; hzero() }
+    else if (f[1] == "v" || f[1] == "V") { PK = 1; LE = 0; LV = f[2] + 0; RV = f[1] == "V" && LR > LV; if (!PA) { if (!NA) { RN = RV; DM = f[1] == "V" && LM > LV } NA = 1; NT = fit(NT f[3] " ") } }
     else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); EK = ("ks" in CT) ("kp" in CT) ("n" in CT) ("d" in CT); EIH = IH; IH = 0; delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1; HL = 0; HLA = 0; hsave(); hzero() }
     else if (f[1] == "c") CT[f[2]] = 1
     else if (f[1] == "h") { HC[f[2]] = f[4] + 0; RH[f[2]] = f[5] + 0; HS[f[2]] = f[6] + 0; HW[f[2]] = f[7] }
@@ -236,8 +239,9 @@ function load(   line, f) {
     else if (f[1] == "i") IH = f[2] + 0
     else if (f[1] == "n") RUN = f[2] + 0
     else if (f[1] == "r" && NOW - f[2] < KNOWNSECS) { RTS = RTS f[3] " "; RL[++NR] = line }
-    # (PTS: the links and files the calls of the last day named or showed; ASKED: the decisions asked about in it.)
-    else if (f[1] == "p" && NOW - f[2] < KNOWNSECS) { PTS = PTS f[3] " "; PL[++NP] = line }
+    # (PT, SEENP: the links and files the reads of the last day asked for ("p", PL) or showed ("P", OL); ASKED: the
+    # decisions asked about in it.)
+    else if ((f[1] == "p" || f[1] == "P") && NOW - f[2] < KNOWNSECS) { if (f[1] == "p") PL[++NP] = line; else OL[++NO] = line; PT[++NPT] = " " f[3] " "; PBY += length(line); nk = split(f[3], hk, " "); for (ik = 1; ik <= nk; ik++) SEENP[hk[ik]] = 1 }
     else if (f[1] == "q" && NOW - f[2] < KNOWNSECS) { ASKED = ASKED f[3] " "; QL[++NQ] = line }
     # (HEARD: the ids heard from, the newest last; HTM its time, HFC and HFN what its words carried.)
     else if (f[1] == "s" && NOW - f[2] < KNOWNSECS) { nk = split(f[3], hk, " "); for (ik = 1; ik <= nk; ik++) { split(hk[ik], hp, ":"); kk = hp[1]; jk = index(HEARD, " " kk " "); if (jk) HEARD = substr(HEARD, 1, jk) substr(HEARD, jk + length(kk) + 2); HEARD = HEARD kk " "; if (f[2] + 0 > HTM[kk]) HTM[kk] = f[2] + 0; if (index(hp[2], "c")) HFC[kk] = 1; if (index(hp[2], "n")) HFN[kk] = 1 } }
@@ -289,7 +293,7 @@ function known(t,   ws, nw, i) {
 # A read of TestFlight or its builds read each build number in it (testflight-236; 12-08: an App Store
 # Connect builds read that never said "TestFlight").
 function readt(s, ti, o,   r, x, t) {
-  if (!o) print "t\t" NOW >> F
+  if (!o) print "t\t" NOW "\nm\t" NOW >> F
   callbody(s, ti); t = BRESP; r = (o ? "" : BIN) " " t
   # (The build numbers of what it returned: a query that names a build reads nothing by itself.)
   x = ""; if (tolower(r) ~ /testflight|appstoreconnect|asc_api|builds/) { while (length(x) < 1000 && match(t, /[0-9][0-9]+/)) { x = x " testflight-" substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH) } }
@@ -297,38 +301,53 @@ function readt(s, ti, o,   r, x, t) {
 }
 # A call's arguments and its answer, decoded once: BIN and BRESP.
 function callbody(s, ti,   p) { if (BSET) return; BSET = 1; BIN = dec(ti); p = index(s, "\"tool_response\":"); BRESP = p ? dec(substr(s, p, LIM)) : "" }
-# The links and evidence files t names (lib/readback-kinds.ts PLACE_LINK, EVIDENCE_FILE), lowercased, with a space
+# The links and evidence files t names (lib/readback-kinds.ts EVIDENCE_FILE), lowercased, with a space
 # before and after each, at most n of each: a link without its scheme, query and closing slash, a file by its name.
 # With own, only a file named with its folder: a pointer to it, not a word about it.
-function places(t, n, own,   out, c, r, m, a, b, i) {
-  out = " "; c = 0; r = tolower(substr(t, 1, LIM))
-  while (c < n && match(r, LINKRE)) {
-    m = substr(r, RSTART, RLENGTH); r = substr(r, 1, RSTART - 1) " " substr(r, RSTART + RLENGTH)
-    sub(/^https?:\/\/(www[.])?/, "", m); sub(/[.,:\/=+-]+$/, "", m)
-    if (length(m) > 3 && length(m) <= 200 && !index(out, " " m " ")) { out = out m " "; c++ }
-  }
-  c = 0; i = 0
-  while (c < n && i++ < 400 && match(r, FILERE)) {
-    a = RSTART; b = RLENGTH; m = substr(r, a, b)
-    # (A whole name: no letter or digit goes on after it.)
-    if (substr(r, a + b, 1) !~ /[0-9a-z_]/ && (!own || substr(r, a - 1, 1) == "/") && !index(out, " " m " ")) { out = out m " "; c++ }
-    r = substr(r, a + b)
+function places(t, n, own,   out, c, d, ws, nw, i, w, m) {
+  # (Word by word, each read once: a 60 KB word costs one look.)
+  out = " "; c = 0; d = 0; nw = split(tolower(substr(t, 1, LIM)), ws, /[^0-9a-z_.~%@:\/+=,-]+/)
+  for (i = 1; i <= nw && (c < n || d < n); i++) {
+    w = ws[i]; if (length(w) < 5 || length(w) > 400 || !index(w, ".")) continue
+    sub(/[.,:\/=+-]+$/, "", w)
+    if (match(w, /https?:\/\//)) {
+      m = substr(w, RSTART + RLENGTH); sub(/^www[.]/, "", m)
+      if (c < n && length(m) > 3 && length(m) <= 200 && !index(out, " " m " ")) { out = out m " "; c++ }
+    }
+    else if (own && !index(w, "/")) continue
+    m = w; sub(/^.*\//, "", m)
+    if (d < n && m ~ FILEWRE && !index(out, " " m " ")) { out = out m " "; d++ }
   }
   return out
 }
-# What a call of this session's own named or showed: the links and files a decision put to the user may name. With
-# path, only the file the call wrote (a tool that reads no source: its text is no read).
-function seen(s, ti, path,   x) {
-  if (path) x = places("/" dec(rawval(ti, "file_path")), PLMAX, 0); else { callbody(s, ti); x = places(BIN " " BRESP, PLMAX, 0) }
-  if (x != " ") print "p\t" NOW "\t" substr(x, 2, length(x) - 2) >> F
+# What a call of this session's own read: the links and files a decision put to the user may name, each kept once.
+# how 0, a read: what it asked for (a "p" line) and what it showed (a "P" line; past PLBIG bytes of them, not kept);
+# 1, a tool that writes a file: that file; 2, a write: what its answer shows (the link it made). A message sent, a
+# note written and another task's words show nothing: no call of this is made for them.
+function seen(s, ti, how,   x) {
+  if (how == 1) { x = places("/" dec(rawval(ti, "file_path")), PLMAX, 0); if (x == " ") return }
+  if (!LOADED) load()
+  if (how == 1) { keep("p", x); return }
+  callbody(s, ti)
+  if (how == 2) { keep("p", places(BRESP, PLMAX, 0)); return }
+  keep("p", places(BIN, PLMAX, 0)); if (PBY <= PLBIG) keep("P", places(BRESP, PLMAX, 0))
 }
-# A link or a file a call of the last day named or showed; a link also when one below it was.
-function seenplace(m) { return index(PTS, " " m " ") || index(PTS, " " m "/") }
+function keep(ty, x,   n, kl, i, out) {
+  n = split(x, kl, " "); out = ""
+  for (i = 1; i <= n; i++) if (!(kl[i] in SEENP)) { SEENP[kl[i]] = 1; out = out (out == "" ? "" : " ") kl[i] }
+  if (out != "") print ty "\t" NOW "\t" out >> F
+}
+# A link or a file a read of the last day asked for or showed; a link also when one below it was.
+function seenplace(m,   i) {
+  if (m in SEENP) return 1
+  for (i = 1; i <= NPT; i++) if (index(PT[i], " " m "/")) return 1
+  return 0
+}
 # A Walnut op: a source read; a read of another's words (a task's report, a thread: a relay, never a read of
 # what it names); a read of Walnut's own state (a source read for this turn, naming nothing read); or the
 # receipt of the session's own write. Any other op (a send, a move) reads nothing. An op that writes with some
 # actions and reads with others is a state read by its reading actions (ar: its arguments).
-function wop(s, ti, op, ar,   p) { if (op ~ WSRC) readt(s, ti); else if (op ~ WRELAY) { p = index(s, "\"tool_response\":"); if (p) heard(dec(rawval(ar, "id")), carries(dec(substr(s, p, LIM)))); return } else if (op ~ WSTATE || (op " " dec(rawval(ar, "action"))) ~ WACT) print "t\t" NOW >> F; else if (op ~ /write|create|save|edit|set|post|send/) readt(s, ti, 1) }
+function wop(s, ti, op, ar,   p) { if (op ~ WSRC) { readt(s, ti); seen(s, ti, 0) } else if (op ~ WRELAY) { p = index(s, "\"tool_response\":"); if (p) heard(dec(rawval(ar, "id")), carries(dec(substr(s, p, LIM)))); return } else if (op ~ WSTATE || (op " " dec(rawval(ar, "action"))) ~ WACT) print "t\t" NOW >> F; else if (op ~ /write|create|save|edit|set|post|send/) readt(s, ti, 1) }
 # What a message or a report carried, as a source line may pass it on: c a cause, n a number.
 function carries(t,   f) {
   t = tolower(substr(t, 1, LIM)); f = ""
@@ -359,8 +378,6 @@ function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, par
     }
   }
   else if (tn ~ NOSRCTOOL) { seen(s, ti, 1); return }
-  # (Another task's words, read through a relayed read, show nothing: they are the claim.)
-  if (!(op != "" && op ~ WRELAY)) seen(s, ti, 0)
   if (op != "") {
     # (Its command as JSON, or as the CLI's --command flag; one in a file (@args.json) is not seen: no read.)
     if (op ~ PASSCMD) { cmd = dec(rawval(ar, "command")); if (cmd == "" && ar ~ /--command/) cmd = ar; if (cmd == "") return }
@@ -377,6 +394,7 @@ function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, par
     if (k != "mcp" && (rb(k, substr(cmd, KEND)) || confirmed(k, s))) return
     tk = tokens(low); if (k == "git_push") { pw = pushwords(cmd); tk = tk (tk != "" && pw != "" ? " " : "") pw }
     # One short line: appends of parallel calls stay whole (a write of under 4 KB is atomic).
+    seen(s, ti, 2)
     print "w\t" id "\t" NOW "\t" k "\t" substr(srv, 1, 200) "\t" (k == "mcp" ? substr(nouns(sn), 1, 300) : "") "\t" tk "\t" label(cmd != "" ? cmd : name) >> F
     printf "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"%s\"}}\n", jesc("Walnut readback: that call wrote outside this machine (" what(k, srv) "). A success line is no proof: read it back at the source (" hint(k) ") before you say it happened, or say it is not read back.")
     return
@@ -384,6 +402,7 @@ function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, par
   # A read: it counts for this turn, and closes each open write it reads back.
   readt(s, ti)
   load()
+  seen(s, ti, 0)
   if (name != "") { sn = snake(name); rn = nouns(sn) }
   for (i = 1; i <= NW; i++) {
     if (WID[i] in DN) continue
@@ -613,24 +632,65 @@ function unread(low,   r, x, m, kl, i, h) {
 # An ask's own first words, by which the same decision is asked about once a day.
 function dkey(t) { t = tolower(t); gsub(/[ \t\r\n"\\]+/, "", t); return substr(t, 1, DKEYLEN) }
 # A reply (t, lowercased) puts a decision to the user: a thread card line that waits on him, outside code, of a kind
-# a read can back (lib/readback-kinds.ts DECISION_CARD). DKEY: its ask.
-function deccard(t,   g, e) {
-  t = cut(cut(t, "\140\140\140", "\140\140\140"), "\140", "\140"); DKEY = ""; DWHAT = DECPUT
-  while (match(t, DECCARDRE)) {
-    g = substr(t, RSTART, 4000); t = substr(t, RSTART + RLENGTH); e = index(substr(g, 2), "<walnut-card"); if (e) g = substr(g, 1, e)
-    if (g ~ DECFREECARDRE) continue
-    if (match(g, /ask="[^"]*/)) DKEY = dkey(substr(g, RSTART + 5, RLENGTH - 5))
-    return 1
+# a read can back (lib/readback-kinds.ts DECISION_CARD_STATE), not asked about in the last day. DKEYS: the asks of
+# such cards, each asked about once a day.
+function deccard(t,   g, e, k, n) {
+  t = cut(cut(t, "\140\140\140", "\140\140\140"), "\140", "\140"); DKEYS = ""; DWHAT = DECPUT; DREAD = DECPUTREAD; n = 0
+  while ((e = index(t, "<walnut-card")) > 0) {
+    g = substr(t, e, 4000); t = substr(t, e + 12); e = index(substr(g, 2), "<walnut-card"); if (e) g = substr(g, 1, e)
+    if (g !~ DECCARDRE || g ~ DECFREECARDRE) continue
+    k = match(g, /ask="[^"]*/) ? dkey(substr(g, RSTART + 5, RLENGTH - 5)) : ""
+    if (k != "" && index(ASKED, " " k " ")) continue
+    n++; if (k != "") DKEYS = DKEYS " " k
   }
-  return 0
+  return n > 0
 }
-# A Walnut op's arguments (ti, as written) put a decision to the user, or decide one in his place.
+# A Walnut op's arguments (ti, as written) put a decision to the user, or decide one in his place with no words of
+# his own quoted.
 function decop(ti,   k) {
-  DKEY = ""; DWHAT = DECPUT
+  DKEYS = ""; DWHAT = DECPUT; DREAD = DECPUTREAD
   if (ti ~ DECFREEOPRE) return 0
-  if (ti ~ DECACTRE) DWHAT = DECACT; else if (ti !~ DECOPRE) return 0
-  k = rawval(ti, "ask"); if (k == "") k = rawval(ti, "subject"); DKEY = dkey(dec(k))
+  if (ti ~ DECACTRE) { if (ti ~ DECHISRE) return 0; DWHAT = DECACT; DREAD = DECACTREAD } else if (ti !~ DECOPRE) return 0
+  k = rawval(ti, "ask"); if (k == "") k = rawval(ti, "subject"); k = dkey(dec(k))
+  if (k != "" && index(ASKED, " " k " ")) return 0
+  DKEYS = k
   return 1
+}
+# The lines of low that open with a label (re: CHECKED_LINE, NOT_CHECKED_LINE), each up to its end (a line break, or
+# the end of a call's text field), one after another; CUTLOW: low without them.
+function lines(low, re,   out, l, e) {
+  out = ""; CUTLOW = ""
+  while (match(low, re)) {
+    CUTLOW = CUTLOW substr(low, 1, RSTART + RLENGTH - 1); low = substr(low, RSTART + RLENGTH); l = substr(low, 1, 600); e = match(l, /\n|\\n|"[,}]/)
+    if (e) l = substr(l, 1, e - 1)
+    low = substr(low, length(l) + 1); out = out l "\n"
+  }
+  CUTLOW = CUTLOW low
+  return out
+}
+# What a decision put to the user lacks ("" when nothing): see lib/readback-kinds.ts DECISION_CARD_STATE.
+function undecided(low,   ck, nc, x, h, n, kl, i, back, why, r, l, e, ok) {
+  nc = lines(low, UNCKLINERE); x = CUTLOW; ck = lines(low, CKLINERE); why = ""
+  if (ck == "" && nc == "") why = "it has no line on what was checked"
+  else {
+    # (Its "Checked:" line rests on a read: one of a source since the message that started the turn, or the line
+    # names a thing a read of the last day showed.)
+    if (ck != "" && !(PK ? DM : NOW - LM < READSECS)) {
+      back = 0; n = split(rtoks(ck, 0, 12), kl, " "); for (i = 1; i <= n; i++) if (known(kl[i])) back = 1
+      n = split(places(ck, ASKPL, 1), kl, " "); for (i = 1; i <= n; i++) if (seenplace(kl[i])) back = 1
+      if (!back) why = "its \"Checked:\" line rests on no read: no source was read since " (PK ? (PA ? "the person's last message" : "the message that started this turn") : int(READSECS / 60) " min ago") ", and the line names no commit, link or file a read of this session showed"
+    }
+    # (Each "Not checked:" line with why: it cannot be checked now, the read failed, nothing a read shows backs it.)
+    r = nc; ok = 1
+    while (r != "") { e = index(r, "\n"); l = substr(r, 1, e - 1); r = substr(r, e + 1); if (!((l ~ CANTRE && l !~ SPENTRE) || failed(l) || l ~ NOTHINGRE)) ok = 0 }
+    if (!ok) why = why (why == "" ? "" : "; ") "its \"Not checked:\" line does not say why that cannot be checked now"
+  }
+  # Outside a "Not checked:" line: each thing one read checks, each link and file, that no read showed.
+  h = unread(x); n = split(places(x, ASKPL, 1), kl, " ")
+  for (i = 1; i <= n; i++) if (!seenplace(kl[i])) h = h (h == "" ? "" : ", ") kl[i]
+  DNAMED = h
+  if (h != "") why = why (why == "" ? "it names " : "; it names ") h ", of which this session has no read on record for the last day"
+  return why
 }
 function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn, m, x, y, z, q, o, c, nx, t, j, sl, slc, sln) {
   # Words in quotes are someone's, quoted or an example, never this session's claim (2026-12-08).
@@ -651,18 +711,16 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
     }
     if (n) return "Walnut readback: " who " says it happened (\"" w "\"), but " (n == 1 ? "this write was" : n " writes were") " not read back: " list (n > 3 ? "; " (n - 3) " more" : "") ". A success line is no proof: read it back now (" hints ") and " again ", or say it is not read back. Asked once."
   }
-  # A decision put to the user (DQ: lib/readback-kinds.ts DECISION_CARD), which he takes as checked: once a turn, and
-  # once a day for the same ask, when nothing was read at a source since the message that started the turn, or it
-  # names a thing one read checks, a link or an evidence file that no call of this session's own read, opened or
-  # made in the last day. Each one named together; what it is asked once for is not asked again below.
-  if (DQ && !("d" in CT) && !(DKEY != "" && index(ASKED, " " DKEY " "))) {
-    x = PK ? (PA ? !RA : NA && !RN) : NOW - LR >= READSECS
-    h = unread(low); n = split(places(low, ASKPL, 1), kl, " ")
-    for (i = 1; i <= n; i++) if (!seenplace(kl[i])) h = h (h == "" ? "" : ", ") kl[i]
-    if (x || h != "") {
-      print "c\td" >> F; CT["d"] = 1; if (DKEY != "") print "q\t" NOW "\t" DKEY >> F
-      if (h != "") { print "c\tk" site >> F; CT["k" site] = 1 }
-      return "Walnut readback: " who " " DWHAT (x ? ", and nothing was read at a source " (PK ? (PA ? "since the person's last message" : "since the message that started this turn") : "for " int(READSECS / 60) " min") : "") (h != "" ? (x ? "; it names " : ", and it names ") h ", which no call of this session read, opened or made in the last day" : "") ". " DECASK again DECASKEND ". Asked once."
+  # A decision put to the user (DQ: lib/readback-kinds.ts DECISION_CARD_STATE), which he takes as checked: once a
+  # turn, and once a day for the same ask, until it says in a line of its own what was checked, on a read, and why
+  # what was not cannot be, and names nothing this session has no read of. What it is asked once for is not asked
+  # again below.
+  if (DQ && !("d" in CT)) {
+    why = undecided(low)
+    if (why != "") {
+      print "c\td" >> F; CT["d"] = 1; n = split(DKEYS, kl, " "); for (i = 1; i <= n; i++) print "q\t" NOW "\t" kl[i] >> F
+      if (DNAMED != "") { print "c\tk" site >> F; CT["k" site] = 1 }
+      return "Walnut readback: " who " " DWHAT ", and " why ". " DREAD " " DECASK again DECASKEND ". Asked once."
     }
   }
   # Passed on, or told as done, naming a thing one read checks that no read of this turn named
@@ -782,8 +840,11 @@ function compact(   i, N, k, x) {
   for (i = NR; i >= 1 && (k += length(RL[i])) < 6000; i--); for (i++; i <= NR; i++) print RL[i] > N
   # (The ids heard from or read in the last day, the newest SRCIDSMAX, each with its own time.)
   nk = split(HEARD, hk, " "); for (ik = (nk > SRCIDSMAX ? nk - SRCIDSMAX + 1 : 1); ik <= nk; ik++) print "s\t" HTM[hk[ik]] "\t" hk[ik] ":" (HFC[hk[ik]] ? "c" : "") (HFN[hk[ik]] ? "n" : "") > N
-  # (The links and files the calls of the last day named, the newest PLKEEP bytes; the decisions asked about in it.)
+  # (A read of a source since the message that started the turn: after that message's line.)
+  if (DM) print "m\t" LM > N
+  # (The links and files the reads of the last day showed, the newest PLKEEP bytes; the decisions asked about in it.)
   k = 0; for (i = NP; i >= 1 && (k += length(PL[i])) < PLKEEP; i--); for (i++; i <= NP; i++) print PL[i] > N
+  k = 0; for (i = NO; i >= 1 && (k += length(OL[i])) < PLKEEP; i--); for (i++; i <= NO; i++) print OL[i] > N
   for (i = (NQ > ASKKEEP ? NQ - ASKKEEP + 1 : 1); i <= NQ; i++) print QL[i] > N
   if (PK) print "e\t" NOW > N
   # (Kept past the turn's end: how many updates in a row went out, and the notice that started the last one.)
@@ -962,7 +1023,14 @@ ${PATTERNS}
   KINDRE = ${str(`kind="(${SOURCE_LINE_KINDS.join("|")})"`)}
   SRCLINEASK = ${str(SOURCE_LINE_ASK)}
   SRCIDSMAX = ${SOURCE_LINE_IDS_MAX}
-  DECCARDRE = ${str(DECISION_CARD)}
+  DECCARDRE = ${str(DECISION_CARD_STATE)}
+  DECHISRE = ${str(DECISION_HIS_WORDS)}
+  DECPUTREAD = ${str(DECISION_PUTS_READ)}
+  DECACTREAD = ${str(DECISION_DECIDES_READ)}
+  CKLINERE = ${str(CHECKED_LINE)}
+  UNCKLINERE = ${str(NOT_CHECKED_LINE)}
+  NOTHINGRE = ${str(NOTHING_TO_CHECK)}
+  PLBIG = ${PLACES_A_TURN_BYTES}
   DECFREECARDRE = ${str(`kind="(${DECISION_FREE_KINDS.join('|')})"`)}
   DECOPRE = ${str(`(${DECISION_OP_KEYS.join('|')})`)}
   DECACTRE = ${str(DECISION_IN_HIS_PLACE)}
@@ -973,8 +1041,7 @@ ${PATTERNS}
   DECASKEND = ${str(DECISION_ASK_END)}
   DKEYLEN = ${DECISION_ASK_KEY_BYTES}
   ASKKEEP = ${DECISION_ASKS_KEPT}
-  LINKRE = ${str(PLACE_LINK)}
-  FILERE = ${str(EVIDENCE_FILE)}
+  FILEWRE = ${str(`^${EVIDENCE_FILE}$`)}
   PLMAX = ${PLACES_A_CALL_MAX}
   ASKPL = ${PLACES_AN_ASK_MAX}
   PLKEEP = ${PLACES_KEPT_BYTES}

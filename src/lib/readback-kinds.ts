@@ -836,41 +836,74 @@ export const SOURCE_LINE_IDS_MAX = 100
  * away, and the first read showed the step would have failed as written. The rule to check before recommending
  * was in that team's guidance each time and did not hold.
  *
- * So such a text is held once a turn (and once a day for the same ask) when nothing was read at a source since the
- * message that started the turn, or when it names a thing one read checks (a commit, an approval, a switch), a
- * link or an evidence file that no call of this session's own read, opened or made in the last day. Another
- * task's words (a reply, a note, a relayed read) show nothing: they are the claim, not the read. Not held: an ask
- * of a kind nothing readable shows (DECISION_FREE_KINDS). Its limits: a read of something else passes it, and
- * so does a resend as it is (it is asked once); whether the read backs the recommendation is not judged.
+ * So such a text says what it rests on, in a line of its own: one that opens with "Checked:" (CHECKED_LABELS) and
+ * names what was read, or one that opens with "Not checked:" (NOT_CHECKED_LABELS) with why it cannot be checked now
+ * (CANT_CHECK, a failed read, NOTHING_TO_CHECK). It is held once a turn, and once a day for the same ask, when
+ * - it has neither line;
+ * - its "Checked:" line rests on no read: no source was read since the message that started the turn (a look at
+ *   Walnut's own lists is none), and the line names no commit, link or file a read of this session showed;
+ * - a "Not checked:" line gives no reason;
+ * - outside a "Not checked:" line it names a thing one read checks (a commit, an approval, a switch), a link or an
+ *   evidence file that this session has no read of on record for the last day.
+ * A read is a call that reads a source, with what it asked for and what it showed; a write shows only what it made
+ * (the file it wrote, the links in its answer); a message sent, a note written and another task's words (a reply,
+ * a note, a relayed read) show nothing. Not held: an ask of a kind nothing readable shows (DECISION_FREE_KINDS), a
+ * question decided in his place with his own words quoted. Its limits: what the "Checked:" line says is not
+ * compared with what was read, a resend as it is passes (asked once), a mention in a shell command counts as a
+ * read of it, and text typed into a web page or written into a document is not seen.
  */
-export const DECISION_CARD = '<walnut-card[^>]*state="needs"'
+export const DECISION_CARD_STATE = 'state="needs"'
 /** In a Walnut op's arguments, as written: each makes the call a decision put to the user. */
 export const DECISION_OP_KEYS = ['"state"[ \\t]*:[ \\t]*"needs"', '"user_kind"[ \\t]*:[ \\t]*"[a-z_]+"'] as const
-/** In a Walnut op's arguments: the message decides a teammate's question in the user's place. */
+/** In a Walnut op's arguments: the message decides a teammate's question in the user's place; with his own words quoted, he decided. */
 export const DECISION_IN_HIS_PLACE = '"answers_ask"[ \\t]*:[ \\t]*true'
+export const DECISION_HIS_WORDS = '"user_words"[ \\t]*:[ \\t]*"[^"]'
 /** His kinds that rest on nothing a read shows (core/org/user-kind.ts USER_KINDS): a fact or preference only he has. */
 export const DECISION_FREE_KINDS = ['user_info'] as const
 export const DECISION_PUTS = 'puts a decision to the user'
 export const DECISION_DECIDES = 'decides a question in the user\'s place'
+/** Who reads it as checked, by what it is. */
+export const DECISION_PUTS_READ = 'The user takes what it recommends as checked.'
+export const DECISION_DECIDES_READ = 'The task acts on it as the user\'s own word.'
+/**
+ * The line that says what a decision rests on: checked, verified, read; yi he dui, yi he shi, yi cha, yi du, yi yan
+ * zheng, he dui guo, cha guo. And the one that says what it does not: not checked, not verified, unchecked,
+ * unverified; wei / mei / hai mei + he dui, he shi, cha, yan zheng.
+ */
+export const CHECKED_LABELS = ['checked', 'verified', 'read', '\u5df2\u6838\u5bf9', '\u5df2\u6838\u5b9e', '\u5df2\u67e5', '\u5df2\u8bfb', '\u5df2\u9a8c\u8bc1', '\u6838\u5bf9\u8fc7', '\u67e5\u8fc7'] as const
+export const NOT_CHECKED_LABELS = ['not checked', 'not verified', 'unchecked', 'unverified', '\u672a\u6838\u5bf9', '\u6ca1\u6838\u5bf9', '\u8fd8\u6ca1\u6838\u5bf9', '\u672a\u6838\u5b9e', '\u6ca1\u6838\u5b9e', '\u672a\u67e5', '\u6ca1\u67e5', '\u8fd8\u6ca1\u67e5', '\u672a\u9a8c\u8bc1', '\u6ca1\u9a8c\u8bc1'] as const
+/**
+ * A line of the text (or the start of a call's text field) that opens with one of the labels, as SOURCE_LINE reads
+ * one. " n" too: a line break inside the JSON of a `walnut tools call` command, as the check decodes a command.
+ */
+const labelLine = (labels: readonly string[]): string => `(^|\n|\\\\n| n|":[ \\t]*")[ \\t>*_#|0-9.)-]*${alt(labels)}[ \\t*_]*(\\([^)\n]*\\))?[ \\t*_]*(:|\uff1a| - )`
+export const CHECKED_LINE = labelLine(CHECKED_LABELS)
+export const NOT_CHECKED_LINE = labelLine(NOT_CHECKED_LABELS)
+/** A "Not checked:" line's reason beside CANT_CHECK: nothing a read can show backs the ask. nothing to read / check / verify; mei you ke cha / du / he dui de, wu ke he dui. */
+export const NOTHING_TO_CHECK = alt(['nothing to (read|check|verify)', 'nothing (a|one) read (can|could) (check|show)', '\u6ca1(\u6709)?(\u4ec0\u4e48)?\u53ef(\u4ee5)?(\u67e5|\u8bfb|\u6838\u5bf9|\u9a8c\u8bc1)', '\u65e0\u53ef(\u67e5|\u6838\u5bf9|\u9a8c\u8bc1)'])
 /** What the hold asks for, around the site's own "write it again" words. */
-export const DECISION_ASK = 'What it recommends is taken as checked. Read what it rests on now (the page, recording or report it names, the resource in the environment it would change, the rule that covers it, the change\'s own test run) and '
-export const DECISION_ASK_END = ', with one line on what you read; or say in it what you did not check and why it cannot be checked now. '
-  + 'If it rests on nothing a read can check (his own preference, a fact only he has), send it again as it is'
+export const DECISION_ASK = 'Read what it rests on now (the page, recording or report it names, the resource in the environment it would change, the rule that covers it, the change\'s own test run) and '
+export const DECISION_ASK_END = '. Give it one line that opens with "Checked:" and names what you read (the link, the file, the command), and one that opens with "Not checked:" for what you could not read, with why it cannot be checked now. '
+  + 'If nothing a read can check backs it (his own preference), say so in the "Not checked:" line'
 /** How much of an ask's own words names it for a day (bytes, spaces left out), and how many asks are kept. */
 export const DECISION_ASK_KEY_BYTES = 48
 export const DECISION_ASKS_KEPT = 30
 /**
- * The places a text names: a link (kept without its scheme, query and closing slash) and an evidence file by its
- * name (a recording, a picture, a page, a report). A call of the session's own that named or showed one read,
- * opened or made it; a decision that names one nobody of this session touched is held.
+ * The places a text names: a link (http or https, kept without its scheme, query and closing slash) and an evidence
+ * file by its name (a recording, a picture, a page, a report). A read of the session's own that asked for one or showed one
+ * read it; a decision that names one this session has no read of is held.
  */
-export const PLACE_LINK = 'https?://[0-9a-z_.~%@:/+=,-]+'
 export const EVIDENCE_FILE_TYPES = ['mp4', 'mov', 'webm', 'gif', 'png', 'jpg', 'jpeg', 'html', 'htm', 'pdf', 'md', 'txt', 'log', 'csv', 'json'] as const
 export const EVIDENCE_FILE = `[0-9a-z_@%+-][0-9a-z_.@%+-]*[.](${EVIDENCE_FILE_TYPES.join('|')})`
-/** Links and files kept of one call, named by one ask, and the bytes of them kept past a turn's end (the newest). */
+/**
+ * Links and files kept of one call (each kind) and named by one ask; the bytes of them a session keeps past a
+ * turn's end (the newest of what its reads asked for, and as much of what they showed), and past which a day keeps
+ * only what its calls asked for, not what they showed (a crawl shows thousands).
+ */
 export const PLACES_A_CALL_MAX = 40
 export const PLACES_AN_ASK_MAX = 8
-export const PLACES_KEPT_BYTES = 12000
+export const PLACES_KEPT_BYTES = 24000
+export const PLACES_A_TURN_BYTES = 60000
 
 /** How many characters of number keys a turn's notices carry (the readback check's state line). */
 export const NOTICE_NUMBER_KEYS_MAX = 6000
