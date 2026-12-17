@@ -563,6 +563,7 @@ describe('every path that tells an ask changed compares the decision', () => {
       'src/core/org/threads-store.ts': 'writes the threads file through updateThread, which keeps a reworded ask quiet',
       'src/core/org/thread-reply.ts': 'rides a line telling the owner his reply answers an older ask, no ask of the user',
       'src/core/org/close-ask-doors.ts': 'rides one line telling a session its ask only asked whether to close the task, which it does itself, no ask of the user',
+      'src/core/ask-repeat.ts': 'rides one line telling a session with no CLI alive where he answered the ask it left out of its status answer, no ask of the user',
       'src/core/org/thread-ack.ts': 'keeps a thread he acknowledged pending through updateThread and rides a line that he knows it, no ask of the user',
       'src/core/org/reply-card-told.ts': 'rides a line telling the session which of its card lines were not written and why, no ask of the user',
       'src/core/org/ask-alike.ts': 'rides one line telling a session its status answer\'s ask looks like an open card\'s decision (both stay shown), no ask of the user',

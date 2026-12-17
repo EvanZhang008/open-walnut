@@ -101,7 +101,7 @@ const NO_OUTCOME_WAKES: Record<string, string> = {
   'src/core/session-requests.ts': 'a fork is handed the requests its parent still owes: the new session answers them',
   'src/core/hosts/host-exec-stale-reads.ts': 'the session\'s own loop keeps reading a host job that ended or is gone: it stops the loop and goes on',
   'src/core/sessions/missing-walnut-tool.ts': 'a tool the session just called is not offered: it is told what to use and goes on',
-  'src/core/sessions/ask-answer.ts': 'the session\'s ask of the user was answered in a teammate: it carries on with that answer',
+  'src/core/sessions/ask-answer.ts': 'the session\'s ask of the user was answered in a teammate, or on a card of another team (noteToLiveSession): it carries on with that answer',
   'src/core/sessions/background-work-wake.ts': 'a command the session left running ended: it reads the result and goes on',
   'src/core/health-monitor/fix-task.ts': 'a health alarm about the problem this task works on',
   'src/core/offline-merge/asked-starts.ts': 'a start the session asked for while the Mac was away did not run after all: it fixes the cause and starts it',

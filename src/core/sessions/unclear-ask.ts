@@ -104,6 +104,8 @@ export async function askAgainIfUnclear<R extends StatusReport>(opts: {
   ask: (prompt: string) => Promise<string>; read: (answer: string) => R | null;
   /** A new turn started meanwhile: its own end asks again, and this answer is kept. */
   turnRunning?: () => boolean;
+  /** The rewrite was kept: its own lines, for a later question that shows the session what it answered. */
+  onRewrite?: (answer: string) => void;
 }): Promise<R> {
   // An ask already asked again once is never judged again, stored or not (a second miss is kept).
   const key = `${opts.sessionId}\0${(opts.report.ask ?? '').trim()}`;
@@ -115,6 +117,7 @@ export async function askAgainIfUnclear<R extends StatusReport>(opts: {
   const again = (await opts.ask(unclearAskRetry(opts.prompt, problem, opts.answer)).catch(() => '')).trim();
   const reread = again && !opts.turnRunning?.() ? opts.read(again) : null;
   log.session.info('unclear-ask: asked again', { sessionId: opts.sessionId, taskId: opts.taskId, reason: problem.slice(0, 200), rewritten: !!reread, stillUnclear: reread ? !!turnEndAskRefusal(reread) : null });
+  if (reread) opts.onRewrite?.(again);
   return reread ?? opts.report;
 }
 

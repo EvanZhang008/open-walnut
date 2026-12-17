@@ -8,9 +8,13 @@
  *   Orchard lead -> Pump task (its card asks; he presses "Wait for the timer" from the lead's view)
  *   Allotment lead -> a task whose turn ends asking the same; the Meadow lead (an org node) asking it in its chat
  *
- * Held here on a real server: the second question's words, no ask stored when the session leaves it
- * out, the same ask stored and never asked about again when the session keeps it, the first answer
- * kept when the second does not parse, another decision asked once, the switch off asked once.
+ * Held here on a real server: the second question's words; no ask stored when the session leaves it
+ * out, and the session told in its conversation where he answered (a Walnut note to a live session,
+ * a line on the next message of one with no CLI); the same ask stored and never asked about again
+ * when the session keeps it, at an op door either; the first answer kept when the second does not
+ * parse or asks something else; an ask the task already showed when he answered elsewhere; alike
+ * words; an answer given while a turn runs not stored; a private task, another decision and the
+ * switch off asked once.
  *
  * What's real: server, task store, threads store, the status question. Mocked: constants and the
  * Claude CLI (a fake session answers the status question). Invented garden data.
@@ -34,10 +38,15 @@ import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { asksOnceOn } from '../../src/core/ask-repeat.js'
+import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { getQueue } from '../../src/core/session-message-queue.js'
+import { pendingRiding } from '../../src/core/sessions/status-riding.js'
 
 const ASK = 'Restart the greenhouse pump now, or wait for the timer to restart it tonight?'
 const CHOSE = 'Wait for the timer'
 const MORE = 'The pump stalled at noon and the seedlings are dry. The timer restarts it at nine tonight; a restart now loses the morning log. I recommend waiting for the timer.'
+const ALIKE = 'Should I restart the greenhouse pump now, or wait for the timer to restart it tonight for us?'
+const LATER = 'Prune the old pear tree before the frost, or leave it until spring?'
 const OTHER = 'Order forty more seed trays for the spring sowing, or reuse the cracked ones for one more year?'
 
 let base = ''
@@ -46,8 +55,8 @@ let orchardLead = ''
 const sids: string[] = []
 
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
-async function call(method: string, p: string, body: unknown): Promise<{ status: number; text: string }> {
-  const res = await fetch(`${base}${p}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+async function call(method: string, p: string, body: unknown, sid?: string): Promise<{ status: number; text: string }> {
+  const res = await fetch(`${base}${p}`, { method, headers: { 'content-type': 'application/json', ...(sid ? { 'x-walnut-caller-sid': sid } : {}) }, body: JSON.stringify(body) })
   return { status: res.status, text: await res.text() }
 }
 const setSwitches = async (flags: Record<string, boolean>) => expect((await call('PUT', '/api/config', { experimental: flags })).status).toBe(200)
@@ -63,14 +72,22 @@ const asking = (ask: string, options = 'Wait for the timer (recommended) | Resta
 ].join('\n')
 const WORKING = ['FOR_USER_STATE: working', 'FOR_USER_NOW: Leaving the pump to its timer, as he chose.'].join('\n')
 
-/** A task under a team of its own, with a fake session that answers the status question with `answers` in turn. */
-async function asker(title: string, project: string, over: Record<string, unknown> = {}): Promise<{ id: string; sid: string; answer(answers: string[]): ReturnType<typeof vi.fn> }> {
+/**
+ * A task under a team of its own, with a fake session that answers the status question with `answers`
+ * in turn. `live`: its session has a record with an idle CLI (a note can start a turn there); false:
+ * no CLI, so a note rides its next message.
+ */
+async function asker(title: string, project: string, over: Record<string, unknown> = {}, live = true): Promise<{ id: string; sid: string; answer(answers: string[]): ReturnType<typeof vi.fn> }> {
   n += 1
   const lead = (await addTask({ title: `${project} lead`, project })).task.id
   await updateTaskRaw(lead, { threads_on: true, phase: 'IN_PROGRESS' } as never, { source: 'test' })
   const id = (await addTask({ title, project, parent_task_id: lead } as never)).task.id
-  const sid = `turn-end-session-${n}`
+  const sid = `${String(n).padStart(8, '0')}-aaaa-4bbb-8ccc-eeeeeeeeeeee`
   sids.push(sid)
+  if (live) {
+    await createSessionRecord(sid, id, project, WALNUT_HOME)
+    await updateSessionRecord(sid, { process_status: 'idle' } as never)
+  }
   await updateTaskRaw(id, { phase: 'IN_PROGRESS', session_id: sid, ...over } as never, { source: 'test' })
   return { id, sid, answer: (answers) => fakeSession(sid, answers) }
 }
@@ -82,8 +99,27 @@ function fakeSession(sid: string, answers: string[]) {
   return side
 }
 
+/** A card of `task` in needs asking `ask`; `press`: he answers it from the Orchard lead's Threads. */
+async function card(task: string, id: string, askId: string, title: string, ask: string): Promise<{ press(chose: string): Promise<void> }> {
+  const c = {
+    id, title, titled: true, ask, state: 'needs', askId,
+    options: [{ id: 'o1', label: 'Restart now' }, { id: 'o2', label: CHOSE }], needsAt: ago(30), createdAt: ago(31), updatedAt: ago(30), by: `task:${task}`,
+    reply: MORE, replyAt: ago(30), reply_by: `task:${task}`,
+    opener: { text: 'The greenhouse pump stalled at noon.', at: ago(31), from: 'node', by: `task:${task}` }, messages: [],
+  } as OrgThread
+  await writeThreadsFor(task, (cur) => ({ file: { ...cur, threads: [...cur.threads, c] }, out: null }))
+  return {
+    press: async (chose) => {
+      expect((await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text: chose, thread: id, ask_id: askId })).status).toBeLessThan(300)
+      expect((await readThreads(task)).threads.find((t) => t.id === id)?.messages.at(-1)).toMatchObject({ text: chose, answers: { ask_id: askId } })
+    },
+  }
+}
+let pump = ''
+
 beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+  vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   orchardLead = (await addTask({ title: 'Orchard lead', project: 'Orchard' })).task.id
@@ -91,17 +127,9 @@ beforeAll(async () => {
   await setSwitches({ ask_threads: true, threads_pop_up: true, asks_once_across_org: true })
   await vi.waitFor(async () => expect(askThreadsNow() && threadsPopUpNow() && await asksOnceOn()).toBe(true), { timeout: 5000 })
   // His evening answer: the pump task's card asks; he presses "Wait for the timer" from the lead's Threads.
-  const pump = (await addTask({ title: 'Greenhouse pump', project: 'Orchard', parent_task_id: orchardLead } as never)).task.id
+  pump = (await addTask({ title: 'Greenhouse pump', project: 'Orchard', parent_task_id: orchardLead } as never)).task.id
   await updateTaskRaw(pump, { phase: 'IN_PROGRESS', threads_on: true } as never, { source: 'test' })
-  const card = {
-    id: 'th-feed0101', title: 'Greenhouse pump restart', titled: true, ask: ASK, state: 'needs', askId: 'ak-pump0101',
-    options: [{ id: 'o1', label: 'Restart now' }, { id: 'o2', label: CHOSE }], needsAt: ago(30), createdAt: ago(31), updatedAt: ago(30), by: `task:${pump}`,
-    reply: MORE, replyAt: ago(30), reply_by: `task:${pump}`,
-    opener: { text: 'The greenhouse pump stalled at noon.', at: ago(31), from: 'node', by: `task:${pump}` }, messages: [],
-  } as OrgThread
-  await writeThreadsFor(pump, (cur) => ({ file: { ...cur, threads: [...cur.threads, card] }, out: null }))
-  expect((await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text: CHOSE, thread: card.id, ask_id: 'ak-pump0101' })).status).toBeLessThan(300)
-  expect((await readThreads(pump)).threads.find((t) => t.id === card.id)?.messages.at(-1)).toMatchObject({ text: CHOSE, answers: { ask_id: 'ak-pump0101' } })
+  await (await card(pump, 'th-feed0101', 'ak-pump0101', 'Greenhouse pump restart', ASK)).press(CHOSE)
 }, 120_000)
 
 afterAll(async () => {
@@ -129,6 +157,21 @@ describe('a turn ends asking a decision he answered in another team', () => {
     expect(report.state).not.toBe('needs')
     expect(report.ask ?? '').toBe('')
     expect((await getTask(w.id)).user_status?.state).not.toBe('needs')
+    // The side question never entered its conversation: a Walnut note there says where he answered, and starts a turn.
+    const note = JSON.stringify(await getQueue(w.sid))
+    expect(note).toContain('the user already answered what your turn asked')
+    expect(note).toContain('It is not on him: asked your status again, you left it out. The user already answered this on the card')
+    expect(note).toContain(`he chose \\"${CHOSE}\\"`)
+  })
+
+  it('a session with no CLI alive is never started for it: the same words ride its next message', async () => {
+    const w = await asker('East greenhouse watering', 'Leeks', {}, false)
+    const side = w.answer([asking(ASK), WORKING])
+    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
+    expect(side).toHaveBeenCalledTimes(2)
+    expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
+    expect(await getQueue(w.sid)).toEqual([])
+    expect(pendingRiding(w.sid)?.text).toContain('It is not on him: asked your status again, you left it out. The user already answered this on the card "Greenhouse pump restart"')
   })
 
   it('keeping the ask, it is stored as said; the same ask at the next turn end is asked about no more', async () => {
@@ -140,6 +183,76 @@ describe('a turn ends asking a decision he answered in another team', () => {
     const next = w.answer([asking(ASK)])
     expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
     expect(next).toHaveBeenCalledTimes(1)
+    expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: ASK })
+    // Shown on him now, it is no news to the session: nothing told, and its own call setting it again is not refused.
+    expect(JSON.stringify(await getQueue(w.sid))).not.toContain('already answered')
+    const set = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: ASK, ask_more: MORE, user_kind: 'irreversible', user_kind_why: 'A restart now loses the morning log for good' }, w.sid)
+    expect(set.status, set.text).toBe(200)
+  })
+
+  it('refused once at an op door first, the same ask at its turn end is asked about no more', async () => {
+    const w = await asker('Tray heating', 'Chard')
+    const set = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: ASK, ask_more: MORE, user_kind: 'irreversible', user_kind_why: 'A restart now loses the morning log for good' }, w.sid)
+    expect(set.status, set.text).toBe(409)
+    expect(set.text).toContain('Greenhouse pump restart')
+    const side = w.answer([asking(ASK), WORKING])
+    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
+    expect(side).toHaveBeenCalledTimes(1)
+    expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: ASK })
+  })
+
+  it('a second answer that asks something else was read by no check: the first is kept', async () => {
+    const w = await asker('Bed watering', 'Kale')
+    const side = w.answer([asking(ASK), asking(OTHER, 'Order forty new trays (recommended) | Reuse the cracked ones')])
+    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
+    expect(side).toHaveBeenCalledTimes(2)
+    expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: ASK })
+  })
+
+  it('an ask the task already showed when he answered it on another team\'s card: asked once more at its next turn end', async () => {
+    const pear = await card(pump, 'th-feed0102', 'ak-pump0102', 'Old pear tree', LATER)
+    const w = await asker('Pear pruning', 'Pears')
+    const first = w.answer([asking(LATER, 'Leave it until spring (recommended) | Prune it before the frost')])
+    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
+    expect(first).toHaveBeenCalledTimes(1)
+    expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: LATER })
+    await pear.press('Leave it until spring')
+    const side = w.answer([asking(LATER, 'Leave it until spring (recommended) | Prune it before the frost'), WORKING])
+    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
+    expect(side).toHaveBeenCalledTimes(2)
+    expect(side.mock.calls[1][0] as string).toContain('on the card "Old pear tree"')
+    expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
+  })
+
+  it('alike words: asked once more, said as a likeness, with the card to read first', async () => {
+    const w = await asker('Seedling beds', 'Sorrel')
+    const side = w.answer([asking(ALIKE), WORKING])
+    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
+    expect(side).toHaveBeenCalledTimes(2)
+    const retry = side.mock.calls[1][0] as string
+    expect(retry).toContain('The user answered what looks like this decision on the card "Greenhouse pump restart"')
+    expect(retry).toContain('Read that card first (thread_get).')
+  })
+
+  it('an answer given while a turn runs (a watch) that asks it is not stored: that turn\'s own end is asked', async () => {
+    const w = await asker('Night watering', 'Fennel')
+    const side = w.answer([asking(ASK), asking(ASK), WORKING])
+    const running = vi.spyOn(sessionRunner, 'isTurnRunning').mockReturnValue(true)
+    try {
+      expect(await askStatus(w.id, w.sid, Date.now(), 'watch')).toBe(false)
+    } finally { running.mockRestore() }
+    expect(side).toHaveBeenCalledTimes(1)
+    expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
+    // Its turn's end: asked, and checked then.
+    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
+    expect(side).toHaveBeenCalledTimes(3)
+  })
+
+  it('a private task is told nothing: asked once, stored as said', async () => {
+    const w = await asker('Private greenhouse notes', 'Dill', { sync_hold: { target: 'tracker', state: 'chosen', by: 'user', reason: 'Kept local when it was created', at: ago(5) } })
+    const side = w.answer([asking(ASK), WORKING])
+    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
+    expect(side).toHaveBeenCalledTimes(1)
     expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: ASK })
   })
 

@@ -375,32 +375,41 @@ export async function tellFoldAnswered(task: Pick<Task, 'id' | 'title'>, fold: S
   const all = await listTasks();
   const holder = all.find((t) => t.id === fold.id);
   const answer = holder?.ask_answered?.key && holder.ask_answered.key === askKey(fold.ask) ? holder.ask_answered : null;
-  const { getSessionsForTask } = await import('../session-tracker.js');
-  const { pickDeliverySession } = await import('../routines/session-target.js');
-  // Told only while it runs: a stopped session is never resumed for it (answerReach), it reads the
-  // fold in its status when it is next started.
-  const sessions = (await getSessionsForTask(task.id).catch(() => [])).filter((s) => !s.archived && isLiveSessionStatus(s.process_status));
   const self = all.find((t) => t.id === task.id);
-  if (!self || !answerReach(self, sessions).wakes) return;
-  const target = pickDeliverySession(sessions);
-  if (!target) return;
-  const guard = await liveSendGuard(await liveDelivery(target.claudeSessionId));
-  const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js');
-  const { sendMessageToSession } = await import('../session-message-queue.js');
-  const { WAIT_UNTIL_SEND_SOURCE } = await import('../task-wait-until.js');
+  if (!self) return;
   const body = [
     `Your ask of the user ("${fold.ask.replace(/\s+/g, ' ').slice(0, 200)}") was the same as the one of "${fold.title}" (${fold.id}), beside you in your team, and it was answered there.`,
     answer ? `${answer.byTitle} answered it for the user: "${answer.text.replace(/\s+/g, ' ').slice(0, 400)}".` : 'The user answered it in that task: read its answer there (task_history, or task_send it).',
     'Carry on with that answer, and do not ask the user again.',
   ].join('\n');
+  // Told only while it runs: a stopped session is never resumed for it, it reads the fold in its
+  // status when it is next started.
+  if (await noteToLiveSession(self, 'your ask was answered in a teammate', body)) log.task.info('same-ask: a teammate told its folded ask was answered', { taskId: task.id, holder: fold.id });
+}
+
+/**
+ * A Walnut note into the task's live session (its CLI running or idle), which starts a turn there:
+ * the task carries on with an answer the user already gave. A stopped session is never resumed for
+ * it and a finished task never reopened (answerReach): false, and the caller says where the task
+ * reads it instead. `note`: the envelope's one-line reason. True when the row was stored.
+ */
+export async function noteToLiveSession(task: Pick<Task, 'id' | 'phase'>, note: string, body: string): Promise<boolean> {
+  const { getSessionsForTask } = await import('../session-tracker.js');
+  const { pickDeliverySession } = await import('../routines/session-target.js');
+  const sessions = (await getSessionsForTask(task.id).catch(() => [])).filter((s) => !s.archived && isLiveSessionStatus(s.process_status));
+  if (!answerReach(task, sessions).wakes) return false;
+  const target = pickDeliverySession(sessions);
+  if (!target) return false;
+  const guard = await liveSendGuard(await liveDelivery(target.claudeSessionId));
+  const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js');
+  const { sendMessageToSession } = await import('../session-message-queue.js');
+  const { WAIT_UNTIL_SEND_SOURCE } = await import('../task-wait-until.js');
   try {
-    await sendMessageToSession(target.claudeSessionId, buildWalnutMessage({
-      kind: 'notification', attrs: { from: 'Walnut', note: 'your ask was answered in a teammate' }, body,
-    }), { source: WAIT_UNTIL_SEND_SOURCE, taskId: task.id, ...guard });
+    await sendMessageToSession(target.claudeSessionId, buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', note }, body }), { source: WAIT_UNTIL_SEND_SOURCE, taskId: task.id, ...guard });
   } catch (err) {
-    // Stopped meanwhile: it reads the fold in its status when it is next started.
-    if (await notDeliveredLive(err)) return;
+    // Stopped meanwhile.
+    if (await notDeliveredLive(err)) return false;
     throw err;
   }
-  log.task.info('same-ask: a teammate told its folded ask was answered', { taskId: task.id, holder: fold.id });
+  return true;
 }

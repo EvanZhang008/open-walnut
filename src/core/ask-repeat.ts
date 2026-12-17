@@ -45,10 +45,16 @@
  * its chat alike: a node's question is its status answer) cannot refuse, the session's words at its
  * turn end are its report. So a NEW ask there that repeats one is not stored at once: the session is
  * asked the status lines once more with the same line (askAgainIfRepeat, the way an ask he could not
- * read is asked again, unclear-ask.ts), and its second answer is kept as it is: no ask when his
- * answer covers it, the same ask when it is another decision. Nothing is dropped: an answer that
- * does not parse, or a turn that started meanwhile, keeps the first. The summary fallback of a
- * session that cannot be asked a status question (session-hooks/builtins.ts) is not wired.
+ * read is asked again, unclear-ask.ts), and its second answer is kept: no ask when his answer covers
+ * it, the same ask when it is another decision. That question is a side question for a native
+ * session and never enters its conversation, so a session that left the ask out is then told in its
+ * conversation where he answered (a Walnut note that starts a turn while its CLI is alive, else a
+ * line on its next message): it carries on with his choice. Nothing is dropped: a second answer that
+ * does not parse, or asks something else, keeps the first. The ask the task already shows, said
+ * again, is read by id and words only. An answer given while a turn runs (a watch, or a turn started
+ * meanwhile) that asks such a decision is not stored: that turn's own end is asked. What he reads in
+ * the chat itself is not held back: the reply's own words were sent before the question. The summary
+ * fallback of a session that cannot be asked a status question (session-hooks/builtins.ts) is not wired.
  *
  * Privacy, on the lookup's inputs before any text is built (privacyAllows): a task the private mark
  * covers (private-tasks/visibility.ts keptFromProviders: any sync_hold, or a local task in a project
@@ -378,39 +384,76 @@ export function repeatAskRetry(prompt: string, line: string, firstLines = ''): s
 }
 
 /**
- * The turn-end door's part (see the file's comment): the report to keep. `report` as answered, or the
- * session's second answer when its NEW ask repeats a decision he answered and that answer parses.
- * `prev`: the report the task holds; its ask said again was checked when it was new. One more
- * question at most, once per writer and answer (the same key the op doors spend); never throws.
+ * The session hears, in its conversation, where he answered the ask it left out when asked again: a
+ * status question to a native session is a side question, which never enters its conversation, so
+ * without this it would not know his choice nor act on it. A Walnut note that starts a turn while its
+ * CLI is alive (sessions/ask-answer.ts noteToLiveSession); else a line on its next message. Never throws.
+ */
+async function tellAnswered(taskId: string, sessionId: string, ask: string, line: string, key: string): Promise<'sent' | 'riding' | 'none'> {
+  const body = `At the end of your last turn you asked the user: "${clip(ask, 200)}". It is not on him: asked your status again, you left it out. ${line}`;
+  try {
+    const [{ getTask }, { noteToLiveSession }] = await Promise.all([import('./task-manager.js'), import('./sessions/ask-answer.js')]);
+    const self = await getTask(taskId).catch(() => null);
+    if (self && await noteToLiveSession(self, 'the user already answered what your turn asked', body)) return 'sent';
+    const { rideLine } = await import('./sessions/status-riding.js');
+    return rideLine(sessionId, `ask-repeat:${key}`, `- ${body}`) ? 'riding' : 'none';
+  } catch (err) {
+    log.session.warn('ask-repeat: the session was not told where he answered', { taskId, sessionId, error: err instanceof Error ? err.message : String(err) });
+    return 'none';
+  }
+}
+
+/**
+ * The turn-end door's part (see the file's comment): the report to keep, with the second answer's
+ * own lines when that one is kept; or null: the answer is not stored (it was asked for while a turn
+ * runs, or a turn started meanwhile, and its ask repeats a decision he answered: that turn's own end
+ * is asked, and checked). `prev`: the report the task holds; its ask said again is read by id and
+ * words only, as at the op doors (he may have answered elsewhere since it was put up). One more
+ * question at most, once per writer and answer (the key the op doors spend too: the session heard
+ * it in its conversation, or its ask is shown); never throws.
  */
 export async function askAgainIfRepeat<R extends StatusReport>(opts: {
-  sessionId: string; taskId: string; report: R; answer: string; prompt: string; prev?: Pick<StatusReport, 'state' | 'ask'> | null;
+  sessionId: string; taskId: string; report: R;
+  /** The lines of the answer `report` was read from (a rewrite's own, when one was kept). */
+  answer: string; prompt: string; prev?: Pick<StatusReport, 'state' | 'ask'> | null;
   ask: (prompt: string) => Promise<string>; read: (answer: string) => R | null;
-  /** A new turn started meanwhile: its own end asks again, and this answer is kept. */
+  /** The answer was asked for while a turn runs (a watch). */
+  midTurn?: boolean;
+  /** A new turn started meanwhile. */
   turnRunning?: () => boolean;
-}): Promise<R> {
+}): Promise<{ report: R; answer?: string } | null> {
   const r = opts.report;
+  const keep = { report: r };
   try {
-    if (r.state !== 'needs' || !r.ask?.trim()) return r;
-    if (opts.prev?.state === 'needs' && askKey(opts.prev.ask) === askKey(r.ask)) return r;
+    if (r.state !== 'needs' || !r.ask?.trim()) return keep;
+    const standing = opts.prev?.state === 'needs' && askKey(opts.prev.ask) === askKey(r.ask);
     const options = (r.ask_options ?? []).map((o) => o.label).filter((o): o is string => typeof o === 'string' && !!o.trim());
     const found = await repeatOf(opts.taskId, [
-      { text: r.ask, ...(options.length ? { options } : {}) },
+      { text: r.ask, ...(options.length ? { options } : {}), decisionId: r.ask_id ?? null },
       ...(r.ask_more?.trim() ? [{ text: r.ask_more, exact: true as const }] : []),
-    ]);
-    if (!found) return r;
+    ], { meaning: !standing });
+    if (!found) return keep;
     const key = spentKey(opts.taskId, found.answer);
-    if (spent.has(key) || opts.turnRunning?.()) return r;
+    if (spent.has(key)) return keep;
+    if (opts.midTurn || opts.turnRunning?.()) {
+      log.session.info('ask-repeat: a status answer given while a turn runs asks a decision he answered, not stored', { taskId: opts.taskId, sessionId: opts.sessionId, node: found.answer.node, threadId: found.answer.threadId, level: found.level });
+      return null;
+    }
     spend(key);
-    const again = (await opts.ask(repeatAskRetry(opts.prompt, repeatLine(found, found.nodeTitle), opts.answer)).catch(() => '')).trim();
+    const line = repeatLine(found, found.nodeTitle);
+    const again = (await opts.ask(repeatAskRetry(opts.prompt, line, opts.answer)).catch(() => '')).trim();
     const reread = again && !opts.turnRunning?.() ? opts.read(again) : null;
+    const stillAsks = !!reread && reread.state === 'needs' && !!reread.ask?.trim();
+    // The second answer leaves the ask out or keeps it; another ask in it was read by no check, so the first is kept.
+    const adopted = reread && (!stillAsks || askKey(reread.ask) === askKey(r.ask)) ? reread : null;
+    const told = adopted && !stillAsks ? await tellAnswered(opts.taskId, opts.sessionId, r.ask, line, key) : null;
     log.session.info('ask-repeat: the status answer asks a decision he answered, asked once more', {
-      taskId: opts.taskId, sessionId: opts.sessionId, node: found.answer.node, threadId: found.answer.threadId, level: found.level, reread: !!reread, stillAsks: reread ? reread.state === 'needs' && !!reread.ask?.trim() : null,
+      taskId: opts.taskId, sessionId: opts.sessionId, node: found.answer.node, threadId: found.answer.threadId, level: found.level, standing, kept: adopted ? (stillAsks ? 'the ask' : 'no ask') : 'the first answer', told,
     });
-    return reread ?? r;
+    return adopted ? { report: adopted, answer: again } : keep;
   } catch (err) {
     log.session.debug('ask-repeat: the turn-end check failed, the answer is kept', { taskId: opts.taskId, error: err instanceof Error ? err.message : String(err) });
-    return r;
+    return keep;
   }
 }
 
