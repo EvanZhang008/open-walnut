@@ -3721,7 +3721,7 @@ export class DaemonConnection {
         log.session.info('DaemonConnection: cloud box connected (tunnel)', {
           host: this.hostKey, instanceId: this._daemonInstanceId,
         })
-        this.recoverDisconnectedSessionsKept().catch(() => {})
+        this.recoverDisconnectedSessions().catch(() => {})
         return
       }
 
@@ -3735,7 +3735,7 @@ export class DaemonConnection {
         log.session.info('DaemonConnection: host network machine connected', {
           host: this.hostKey, instanceId: this._daemonInstanceId,
         })
-        this.recoverDisconnectedSessionsKept().catch(() => {})
+        this.recoverDisconnectedSessions().catch(() => {})
         return
       }
 
@@ -3829,7 +3829,7 @@ export class DaemonConnection {
 
       // Initial connection: recover any sessions that were left in error state
       // from a previous server run (e.g. server restart while sessions were error).
-      this.recoverDisconnectedSessionsKept().catch(() => {})
+      this.recoverDisconnectedSessions().catch(() => {})
     } catch (err) {
       // A dial the pool no longer owns ends quietly: the phase, the reconnect cause and
       // their notices are keyed by host, so they would speak for the newer owner's dial.
@@ -4885,7 +4885,7 @@ export class DaemonConnection {
       aliases,
       send: (cmd, params, timeoutMs) => this.send(cmd, params, timeoutMs),
       rescue: async (sessionIds) => {
-        void this.recoverDisconnectedSessionsKept(new Set(sessionIds)).catch(() => {})
+        void this.recoverDisconnectedSessions(new Set(sessionIds)).catch(() => {})
       },
       // journal-v2: the drain names its kinds, reads the host clock, acks exact seqs.
       journalV2: this.hasCapability('journal-v2'),
@@ -10859,7 +10859,7 @@ export class DaemonConnection {
       log.session.info('DaemonConnection: cloud box reconnected (tunnel)', {
         host: this.hostKey, instanceId: this._daemonInstanceId,
       })
-      this.recoverDisconnectedSessionsKept().catch(() => {})
+      this.recoverDisconnectedSessions().catch(() => {})
       return
     }
 
@@ -10874,7 +10874,7 @@ export class DaemonConnection {
       log.session.info('DaemonConnection: host network machine reconnected', {
         host: this.hostKey, instanceId: this._daemonInstanceId,
       })
-      this.recoverDisconnectedSessionsKept().catch(() => {})
+      this.recoverDisconnectedSessions().catch(() => {})
       return
     }
 
@@ -10911,7 +10911,7 @@ export class DaemonConnection {
       log.session.info('DaemonConnection: local reconnected', {
         host: this.hostKey, wsUrl, instanceId: this._daemonInstanceId,
       })
-      this.recoverDisconnectedSessionsKept().catch(() => {})
+      this.recoverDisconnectedSessions().catch(() => {})
       return
     }
 
@@ -11023,7 +11023,7 @@ export class DaemonConnection {
       }
       // forceRedeploy handles setConnected(true). recoverDisconnectedSessions
       // still needs to run even on forced-redeploy path.
-      this.recoverDisconnectedSessionsKept().catch(() => {})
+      this.recoverDisconnectedSessions().catch(() => {})
       return
     }
     this.reconnected(daemonPort, priorInstanceId)
@@ -11044,7 +11044,7 @@ export class DaemonConnection {
     this.startDeferredUpgrade()
 
     // Auto-recover sessions that were marked error due to disconnect
-    this.recoverDisconnectedSessionsKept().catch(() => {})
+    this.recoverDisconnectedSessions().catch(() => {})
   }
 
   /**
@@ -11182,16 +11182,10 @@ export class DaemonConnection {
    * After successful reconnect, recover sessions marked error due to connection loss.
    * `only`: just these sessions, each looked at even when its record says stopped
    * long ago or by the user (the host started it again itself; offline-handover.ts).
+   * Its read of the session store is kept (src/lib/kept-work.ts), as no caller awaits a recovery
+   * (2026-12-16: one a link set off in a test opened sessions.sqlite tests later). Only the read:
+   * the probes wait on the host for as long as it takes.
    */
-  /**
-   * Kept (src/lib/kept-work.ts): the recovery reads and writes the session store once the link is
-   * up, and each of its callers drops it. 2026-12-16: one a link set off in a test opened
-   * sessions.sqlite tests later in claude-code-session.test.ts, as a teardown removed it.
-   */
-  private recoverDisconnectedSessionsKept(only?: ReadonlySet<string>): Promise<void> {
-    return keepStoreWork(this.recoverDisconnectedSessions(only))
-  }
-
   private async recoverDisconnectedSessions(only?: ReadonlySet<string>): Promise<void> {
     try {
       const {
@@ -11213,8 +11207,8 @@ export class DaemonConnection {
         || (s.process_status === 'error' && !isRecoverableSessionError(s as SessionRecord))
       // Only the rows the loop acts on are copied: this connection's, live or worth a probe (about
       // 4.6k of the Mac's local rows were copied per reconnect when only the host was filtered).
-      const sessions = judgedHereRecords(await listSessionsWhere((s) =>
-        cliHostOf(s) === this.hostKey && !s.archived && (!only || only.has(s.claudeSessionId)) && !skipsRecovery(s)))
+      const sessions = judgedHereRecords(await keepStoreWork(listSessionsWhere((s) =>
+        cliHostOf(s) === this.hostKey && !s.archived && (!only || only.has(s.claudeSessionId)) && !skipsRecovery(s))))
 
       // Bound the stopped-record rescue probes per pass: each is one `status`
       // RPC, and the 24h recency window in isRescuableStoppedRecord already
