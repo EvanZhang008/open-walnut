@@ -6278,7 +6278,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     if (event.name !== EventNames.CONFIG_CHANGED) return
     const data = event.data as { config?: object; key?: string } | undefined
     if (Object.hasOwn(data?.config ?? {}, 'hosts') || data?.key === 'config.yaml') void broadcastSystemHealth().catch(() => {})
-  }, { global: true, interest: [EventNames.CONFIG_CHANGED] })
+  }, { global: true, interest: [EventNames.CONFIG_CHANGED], bootReplay: true })
 
   // A model server the user hosts comes and goes on its own (Ollama started
   // after Walnut, or quit): re-ask it every 30s while it is the main provider,
