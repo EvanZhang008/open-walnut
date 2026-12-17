@@ -24,6 +24,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import yaml from 'js-yaml'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { settleAgentTurns } from '../../helpers/agent-turns.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-apiv1-chat-send-once'))
 
@@ -266,7 +267,7 @@ async function waitForLaneStart(timeoutMs = 10_000): Promise<SessionStartEvent> 
   throw new Error('the lane never started')
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   imageSave.gate = null
   imageSave.failNext = false
   imageSave.calls = 0
@@ -275,9 +276,14 @@ beforeEach(() => {
   laneMode = 'result'
   laneReply = 'the lane answered'
   laneDeltas = ['lane ', 'delta']
+  // The server boots here, not in the test: a test's clock is for the behavior it checks, and a cold
+  // first boot on a loaded runner took 19 to 27 s (2026-12-17), more than a 20 s clock holds
+  // (tests/web/boot-outside-test-clock-ratchet.test.ts).
+  await boot({ provider: 'claude-code' })
 })
 
 afterEach(async () => {
+  await settleAgentTurns()
   // Let every fake delivery finish draining BEFORE the server goes down (see
   // drainQueue): a message left 'pending' is exactly what triggers a real spawn.
   await Promise.all([...inFlightDrains]).catch(() => {})
@@ -290,7 +296,6 @@ afterEach(async () => {
 
 describe('a chat send carries its message id, and a repeat is answered once', () => {
   it('a repeat after the turn ended gets the first 202 and runs nothing', async () => {
-    await boot({ provider: 'claude-code' })
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -316,7 +321,6 @@ describe('a chat send carries its message id, and a repeat is answered once', ()
 
   it('a repeat while the first turn runs gets its 202, another message the 409', async () => {
     laneMode = 'silent'
-    await boot({ provider: 'claude-code' })
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -346,7 +350,6 @@ describe('a chat send carries its message id, and a repeat is answered once', ()
   }, 25_000)
 
   it('an id is per conversation, and no id (or one the route does not take) is a new turn each time', async () => {
-    await boot({ provider: 'claude-code' })
     const a = await createConv()
     const b = await createConv()
     const sseA = await connectSse(apiUrl(`/api/v1/conversations/${a}/stream`))
@@ -385,7 +388,6 @@ describe('a chat send carries its message id, and a repeat is answered once', ()
 
 describe('the message id is claimed after the image save', () => {
   it('two POSTs of one photo message racing through the save start one turn', async () => {
-    await boot({ provider: 'claude-code' })
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     let release: () => void = () => {}
@@ -416,7 +418,6 @@ describe('the message id is claimed after the image save', () => {
   }, 20_000)
 
   it('a save that throws claims nothing, so the retry runs', async () => {
-    await boot({ provider: 'claude-code' })
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -436,7 +437,6 @@ describe('the message id is claimed after the image save', () => {
 
 describe('the primary is the authority on a relayed message (send-once gate r1, MEDIUM-1)', () => {
   it('a relay of a message posted here directly is answered once, with that turn', async () => {
-    await boot({ provider: 'claude-code' })
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -464,7 +464,6 @@ describe('the primary is the authority on a relayed message (send-once gate r1, 
 
   it('two relays of one message under two turnIds run one turn, and a direct POST of it is answered once', async () => {
     laneMode = 'silent'
-    await boot({ provider: 'claude-code' })
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -510,7 +509,6 @@ describe('the primary is the authority on a relayed message (send-once gate r1, 
 
 describe('a chat row names the message id it was sent under (send-once gate r1, MEDIUM-2)', () => {
   it('the user row carries its message id, and one sent without an id carries none', async () => {
-    await boot({ provider: 'claude-code' })
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     const ends = (n: number) => sse.waitFor((e) => e.event === 'message-end'
@@ -536,7 +534,6 @@ describe('a chat row names the message id it was sent under (send-once gate r1, 
 describe('a saved message sent from a chat is removed by the send itself (Save for later)', () => {
   it('a 202 under the claimed message id removes it; a refused POST under another id leaves its own', async () => {
     const { addSaved, claimSaved, listSaved } = await import('../../../src/core/sessions/saved-messages.js')
-    await boot({ provider: 'claude-code' })
     const convId = await createConv()
     const SID = 'sess-chat-saved'
     const one = await addSaved(SID, { text: 'ask after lunch' })
@@ -559,7 +556,6 @@ describe('a saved message sent from a chat is removed by the send itself (Save f
 
   it('a send relayed from the companion removes it on the primary, which keeps the store', async () => {
     const { addSaved, claimSaved, listSaved } = await import('../../../src/core/sessions/saved-messages.js')
-    await boot({ provider: 'claude-code' })
     const convId = await createConv()
     const SID = 'sess-chat-saved-relay'
     const one = await addSaved(SID, { text: 'sent through the companion' })

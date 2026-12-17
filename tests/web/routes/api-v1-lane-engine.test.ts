@@ -23,6 +23,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import yaml from 'js-yaml'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { settleAgentTurns } from '../../helpers/agent-turns.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-apiv1-lane-test'))
 
@@ -235,15 +236,20 @@ async function waitForLaneStart(timeoutMs = 10_000): Promise<SessionStartEvent> 
   throw new Error('the lane never started')
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   started = []
   sent = []
   laneMode = 'result'
   laneReply = 'the lane answered'
   laneDeltas = ['lane ', 'delta']
+  // The server boots here, not in the test: a test's clock is for the behavior it checks, and a cold
+  // first boot on a loaded runner took 19 to 27 s (2026-12-17), more than a 20 s clock holds
+  // (tests/web/boot-outside-test-clock-ratchet.test.ts).
+  await boot({ provider: 'claude-code' })
 })
 
 afterEach(async () => {
+  await settleAgentTurns()
   // Let every fake delivery finish draining BEFORE the server goes down (see
   // drainQueue): a message left 'pending' is exactly what triggers a real spawn.
   await Promise.all([...inFlightDrains]).catch(() => {})
@@ -255,7 +261,6 @@ afterEach(async () => {
 
 describe('a mobile turn runs in the conversation lane session', () => {
   it('keeps the SSE contract: message-start → text-delta → message-end{fullText}', async () => {
-    await boot({ provider: 'claude-code' })
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -292,7 +297,6 @@ describe('a mobile turn runs in the conversation lane session', () => {
   }, 20_000)
 
   it('a second turn reuses the lane and delivers through the session queue', async () => {
-    await boot({ provider: 'claude-code' })
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -310,7 +314,6 @@ describe('a mobile turn runs in the conversation lane session', () => {
   }, 20_000)
 
   it("GET /messages returns the lane's answer (the phone's only history surface)", async () => {
-    await boot({ provider: 'claude-code' })
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -329,7 +332,6 @@ describe('a mobile turn runs in the conversation lane session', () => {
 
   it('a session:error becomes an SSE error (or the composer stays locked forever)', async () => {
     laneMode = 'error'
-    await boot({ provider: 'claude-code' })
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -353,7 +355,6 @@ describe('a mobile turn runs in the conversation lane session', () => {
 
   it('409 turn_active while a lane turn is in flight, and frees up after', async () => {
     laneMode = 'silent' // nothing settles the turn → it stays in flight
-    await boot({ provider: 'claude-code' })
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {

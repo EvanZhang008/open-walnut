@@ -13,7 +13,7 @@
  *
  * Cloud twin (the same two routes relayed from a replica): api-v1-chat-model-cloud.test.ts.
  */
-import { describe, it, expect, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import yaml from 'js-yaml'
@@ -84,6 +84,13 @@ async function putModel(convId: string, body: Record<string, unknown>): Promise<
   return { status: res.status, body: await res.json().catch(() => ({})) as Record<string, unknown> }
 }
 
+beforeEach(async () => {
+  // The server boots here, not in the test: a test's clock is for the behavior it checks, and a cold
+  // first boot on a loaded runner took 19 to 27 s (2026-12-17), more than a 20 s clock holds
+  // (tests/web/boot-outside-test-clock-ratchet.test.ts).
+  await boot({ provider: 'claude-code' })
+})
+
 afterEach(async () => {
   await stopServer()
   await new Promise((r) => setTimeout(r, 100))
@@ -93,7 +100,6 @@ afterEach(async () => {
 
 describe('the lane session owns the model, so the chat route refuses to store one', () => {
   it('PUT → 409 lane_engine, and GET reports the lane', async () => {
-    await boot({ provider: 'claude-code' })
     const convId = await createConv()
 
     const info = await getEngine(convId)
@@ -113,7 +119,6 @@ describe('the lane session owns the model, so the chat route refuses to store on
   }, 30_000)
 
   it('a malformed body is still a 400, checked before the engine question', async () => {
-    await boot({ provider: 'claude-code' })
     const convId = await createConv()
     const res = await putModel(convId, {})
     expect(res.status).toBe(400)
@@ -121,7 +126,6 @@ describe('the lane session owns the model, so the chat route refuses to store on
   }, 30_000)
 
   it('404s an unknown conversation rather than inventing one', async () => {
-    await boot({ provider: 'claude-code' })
     const res = await putModel('conv-ghost', { model: OTHER_MODEL })
     expect(res.status).toBe(404)
   }, 30_000)

@@ -25,6 +25,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import yaml from 'js-yaml'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { settleAgentTurns } from '../../helpers/agent-turns.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-apiv1-lane-activity'))
 
@@ -272,7 +273,7 @@ async function runTurn(convId: string, sse: SseConn, text = 'do the thing'): Pro
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
 
-beforeEach(() => {
+beforeEach(async () => {
   started = []
   script = []
   paced = []
@@ -280,9 +281,14 @@ beforeEach(() => {
   answerMode = 'result'
   resultDelayMs = 0
   laneReply = 'the lane answered'
+  // The server boots here, not in the test: a test's clock is for the behavior it checks, and a cold
+  // first boot on a loaded runner took 19 to 27 s (2026-12-17), more than a 20 s clock holds
+  // (tests/web/boot-outside-test-clock-ratchet.test.ts).
+  await boot()
 })
 
 afterEach(async () => {
+  await settleAgentTurns()
   await Promise.all([...inFlightDrains]).catch(() => {})
   await stopServer()
   await new Promise((r) => setTimeout(r, 100))
@@ -297,7 +303,6 @@ describe('lane SSE: tool + tool-result frames', () => {
       { kind: 'tool-result', toolUseId: 'toolu_1', result: 'a.md\nb.md' },
       { kind: 'text', delta: 'here you go' },
     ]
-    await boot()
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -333,7 +338,6 @@ describe('lane SSE: tool + tool-result frames', () => {
 
   it('a tool with no usable input summary still names itself (no detail key)', async () => {
     script = [{ kind: 'tool', toolName: 'Mystery', toolUseId: 'toolu_x', input: { count: 3 } }]
-    await boot()
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -354,7 +358,6 @@ describe('lane SSE: tool + tool-result frames', () => {
       { kind: 'tool', toolName: 'Bash', toolUseId: 'toolu_big', input: { command: 'cat big.log' } },
       { kind: 'tool-result', toolUseId: 'toolu_big', result: 'x'.repeat(5_000) },
     ]
-    await boot()
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -378,7 +381,6 @@ describe('lane SSE: tool + tool-result frames', () => {
       { kind: 'tool', toolName: 'Bash', toolUseId: 'toolu_secret', input: { command: 'cat config.ini' } },
       { kind: 'tool-result', toolUseId: 'toolu_secret', result: `key=${accessKeyId}\n${secretLine}\n` },
     ]
-    await boot()
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -403,7 +405,6 @@ describe('lane SSE: tool + tool-result frames', () => {
       { kind: 'tool', toolName: 'BareTool', toolUseId: 'toolu_bare' },
       { kind: 'tool-result', toolUseId: 'toolu_bare', result: '   \n\t ' },
     ]
-    await boot()
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -425,7 +426,6 @@ describe('lane SSE: thinking frames', () => {
     // 40 token-rate deltas inside one flush window ⇒ far fewer frames, same text.
     const parts = Array.from({ length: 40 }, (_, i) => `t${i} `)
     script = parts.map((delta) => ({ kind: 'thinking' as const, delta }))
-    await boot()
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -453,7 +453,6 @@ describe('lane SSE: thinking frames', () => {
       { kind: 'thinking', delta: 'I should look at the docs' },
       { kind: 'tool', toolName: 'Read', toolUseId: 'toolu_2', input: { file_path: '/tmp/demo/a.md' } },
     ]
-    await boot()
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -489,7 +488,6 @@ describe('lane SSE: what must NOT be relayed', () => {
       // One real frame, so the assertions below prove filtering and not silence.
       { kind: 'tool', toolName: 'Glob', toolUseId: 'toolu_ok', input: { pattern: '**/*.md' } },
     ]
-    await boot()
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -526,7 +524,6 @@ describe('lane SSE: what must NOT be relayed', () => {
       // A second result for the SAME id is a no-op too (the id is consumed).
       { kind: 'tool-result', toolUseId: 'toolu_ok' },
     ]
-    await boot()
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -541,7 +538,6 @@ describe('lane SSE: what must NOT be relayed', () => {
 
   it("one turn's activity never leaks into the next turn's frames", async () => {
     script = [{ kind: 'thinking', delta: 'first turn reasoning' }]
-    await boot()
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -580,7 +576,6 @@ describe('lane SSE: nothing after the terminal frame', () => {
       { kind: 'tool', toolName: 'TrailingTool', toolUseId: 'toolu_late' },
       { kind: 'thinking', delta: 'TRAILING-TWO' },
     ]
-    await boot()
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -606,7 +601,6 @@ describe('lane SSE: nothing after the terminal frame', () => {
       { kind: 'thinking', delta: 'TRAILING-AFTER-ERROR' },
       { kind: 'tool', toolName: 'PostErrorTool', toolUseId: 'toolu_posterr' },
     ]
-    await boot()
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -635,7 +629,6 @@ describe('lane SSE: the coalescer flushes mid-turn', () => {
       atMs: i * 250, step: { kind: 'thinking' as const, delta },
     }))
     resultDelayMs = 900
-    await boot()
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
@@ -661,7 +654,6 @@ describe('lane SSE: the coalescer flushes mid-turn', () => {
     process.on('uncaughtException', onCrash)
     paced = [{ atMs: 0, step: { kind: 'thinking', delta: 'reasoning while the phone walks away' } }]
     resultDelayMs = 400
-    await boot()
     const convId = await createConv()
     const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
     try {
