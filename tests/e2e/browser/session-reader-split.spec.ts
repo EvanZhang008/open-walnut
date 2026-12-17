@@ -19,6 +19,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
 import { centreInHistory, sessionPanel } from './threads-helpers'
+import { wheelOver } from './wheel-seen'
 
 const SESSION_ID = 'pw-outline-window-session'
 const TASK_ID = 'pw-task-outline-window'
@@ -81,10 +82,9 @@ async function settled(page: Page, scope: Locator): Promise<{ id: string; top: n
   return prev
 }
 
+/** The reader's own wheel over `scope`'s chat, in one turn the page has seen (wheel-seen.ts). */
 async function wheel(page: Page, scope: Locator, dy: number): Promise<void> {
-  const box = (await scope.locator('.session-history').boundingBox())!
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-  await page.mouse.wheel(0, dy)
+  await wheelOver(page, scope.locator('.session-history'), dy, Math.abs(dy))
   await page.waitForTimeout(300)
 }
 

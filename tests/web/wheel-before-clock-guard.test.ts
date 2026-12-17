@@ -4,7 +4,7 @@
  * `page.mouse.wheel` resolves before the page's (passive) wheel listeners run, so a
  * `page.clock.fastForward` right after it can run first and the page stamps the wheel at the
  * forwarded time. section-auto-fold.spec.ts read "wheel 62 s ago" as 22 s and the fold stayed
- * open (CI, 2026-11-07; flaky before). `wheelSeenByPage` in tests/e2e/browser/page-clock.ts turns
+ * open (CI, 2026-11-07; flaky before). `wheelSeenByPage` in tests/e2e/browser/wheel-seen.ts (re-exported by page-clock.ts) turns
  * the wheel and waits until the page counted it.
  *
  * The class: a `test(...)` block that calls `page.mouse.wheel(` and moves the clock
@@ -43,6 +43,6 @@ describe('a wheel the page clock follows is seen by the page first', () => {
   });
 
   it('no test wheels with page.mouse.wheel and then moves the clock', () => {
-    expect(offenders, 'use wheelSeenByPage(page, dx, dy) from ./page-clock').toEqual([]);
+    expect(offenders, 'use wheelSeenByPage(page, dx, dy) from ./wheel-seen or ./page-clock').toEqual([]);
   });
 });

@@ -9,6 +9,7 @@ import { openSessionFromTaskSearch } from './home-search-open'
 import { withFixtureLease } from './fixture-lease'
 import { seededThreadState } from './threads-fixture'
 import { sessionComposer } from './session-composer'
+import { wheelLanded, wheelSeenByPage } from './wheel-seen'
 
 /** Every spec that resets a threads fixture runs its tests with this `test` (fixture-lease.ts). */
 export { test } from './fixture-lease'
@@ -222,7 +223,7 @@ export async function scrollTextIntoView(page: Page, root: Locator, needle: stri
       const first = Math.min(...g!.rects.map((r) => r.top)), last = Math.max(...g!.rects.map((r) => r.bottom))
       const delta = Math.max(-700, Math.min(700, Math.round((first + last - g!.top - g!.bottom) / 2)))
       await page.mouse.move((g!.left + g!.right) / 2, (g!.top + g!.bottom) / 2)
-      await page.mouse.wheel(0, delta)
+      await wheelSeenByPage(page, 0, delta)
     }
     previous = signature
     await page.waitForTimeout(150)
@@ -301,11 +302,10 @@ export async function centreInHistory(page: Page, panel: Locator, target: Locato
     const before = await scrollTop()
     const box = (await history.boundingBox())!
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-    await page.mouse.wheel(0, step)
-    await page.waitForTimeout(140)
-    if (i === 0 || await scrollTop() !== before) continue
-    await page.waitForTimeout(300)
-    if (await scrollTop() !== before) continue
+    // Until its scroll reached the page: WebKit can bring it seconds after the wheel, after a
+    // fallback below would have moved the box too, or after the caller read the place (wheel-seen.ts).
+    if (await wheelLanded(page, history, step, 5_000) === 'moved' || i === 0) continue
+    // The box took no scroll from the wheel: moved by hand.
     await history.evaluate((el, dy) => { el.scrollTop += dy }, step)
     await page.waitForTimeout(60)
     if (await scrollTop() === before) { await settle(); return }

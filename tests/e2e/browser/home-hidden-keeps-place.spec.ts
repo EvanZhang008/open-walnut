@@ -11,6 +11,7 @@ import { serveProductionBundle } from './production-bundle'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { answerConfig, loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
 import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
+import { wheelSeenByPage } from './wheel-seen'
 
 test.use({ viewport: { width: 1600, height: 900 } })
 
@@ -76,7 +77,7 @@ test('a Home chat scrolled up keeps its place and its top row through a visit to
   await expect.poll(() => box.evaluate((el) => el.scrollHeight), { timeout: 30_000 }).toBeGreaterThan(8_000)
   await page.waitForTimeout(2_000)
   await box.hover()
-  for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, -900); await page.waitForTimeout(150) }
+  for (let i = 0; i < 6; i++) { await wheelSeenByPage(page, 0, -900); await page.waitForTimeout(150) }
   await page.waitForTimeout(800)
   await grown(page)
   const before = await placeOf(page)
@@ -116,7 +117,7 @@ for (const every of [false, true]) {
     const places: Array<{ before: At; away: At; back: At; rows: [number, number] }> = []
     for (let round = 0; round < 3; round++) {
       await box.hover()
-      for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, -900); await page.waitForTimeout(120) }
+      for (let i = 0; i < 3; i++) { await wheelSeenByPage(page, 0, -900); await page.waitForTimeout(120) }
       // Once the wheel has landed, which on a busy host can take a few hundred ms (the row at the
       // top stays put over 600 ms; a growth step moves only scrollTop): steps are under way still,
       // each after the 150 ms quiet that follows a scroll.
@@ -237,7 +238,7 @@ test('a release pass that takes its rows out while Home is away puts them back a
   let letGoSeen = 0
   for (let round = 0; round < 5 && checked === 0; round++) {
     await box.hover()
-    for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, -900); await page.waitForTimeout(120) }
+    for (let i = 0; i < 3; i++) { await wheelSeenByPage(page, 0, -900); await page.waitForTimeout(120) }
     // Once the wheel has landed (as above): the steps are under way, and the rows they draw ask
     // for a pass 1.5 s later, which comes while Home is away.
     let before = await placeOf(page)
@@ -308,7 +309,7 @@ test(`hidden Home keeps its scroll boxes through a visit to Org, unseen and out 
   await expect.poll(() => box.evaluate((el) => el.scrollHeight), { timeout: 30_000 }).toBeGreaterThan(8_000)
   await page.waitForTimeout(2_000)
   await box.hover()
-  for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, -900); await page.waitForTimeout(150) }
+  for (let i = 0; i < 6; i++) { await wheelSeenByPage(page, 0, -900); await page.waitForTimeout(150) }
   await page.waitForTimeout(800)
   await grown(page)
   const before = await placeOf(page)

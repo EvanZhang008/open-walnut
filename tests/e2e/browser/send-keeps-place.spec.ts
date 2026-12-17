@@ -21,6 +21,7 @@ import { expect, type Page } from '@playwright/test'
 import { test } from './fixture-lease'
 import { open } from './composer-send-harness'
 import { pinPageFlags } from './page-flags'
+import { wheelOver } from './wheel-seen'
 
 const TURNS = 30
 const READY = `Answer ${TURNS - 1} ends here.`
@@ -78,17 +79,8 @@ async function settled(page: Page): Promise<Place> {
   return prev
 }
 
-/** The reader's own wheel over the chat. */
-async function wheel(page: Page, dy: number): Promise<void> {
-  const box = (await page.locator('.session-history').first().boundingBox())!
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-  for (let left = dy; Math.abs(left) > 0;) {
-    const step = Math.max(-600, Math.min(600, left))
-    await page.mouse.wheel(0, step)
-    left -= step
-    await page.waitForTimeout(90)
-  }
-}
+/** The reader's own wheel over the chat, each step seen by the page before its place is read (wheel-seen.ts). */
+const wheel = (page: Page, dy: number): Promise<void> => wheelOver(page, page.locator('.session-history').first(), dy)
 
 const composer = (page: Page) => page.locator('textarea.chat-input-textarea').first()
 const bubble = (page: Page, words: string) => page.locator('.session-history [data-queue-id]', { hasText: words })

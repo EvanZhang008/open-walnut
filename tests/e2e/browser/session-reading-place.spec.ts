@@ -19,6 +19,7 @@ import { captureSends, leftHalf, pagesOnScreen, rightBody, rightComposer, scroll
 import { openThreadsSession, sessionPanel } from './threads-helpers'
 import { waitForBoardList } from './home-navigation-helpers'
 import { pinPageFlags } from './page-flags'
+import { wheelOver } from './wheel-seen'
 
 const T = PLACE_TITLES
 
@@ -109,17 +110,8 @@ async function clickAt(page: Page, target: Locator): Promise<void> {
   await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)
 }
 
-/** The reader's own wheel over `scope`. */
-async function wheel(page: Page, scope: Locator, dy: number): Promise<void> {
-  const box = (await scrollBoxOf(scope).boundingBox())!
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-  for (let left = dy; Math.abs(left) > 0;) {
-    const step = Math.max(-600, Math.min(600, left))
-    await page.mouse.wheel(0, step)
-    left -= step
-    await page.waitForTimeout(90)
-  }
-}
+/** The reader's own wheel over `scope`, each step seen by the page before its place is read (wheel-seen.ts). */
+const wheel = (page: Page, scope: Locator, dy: number): Promise<void> => wheelOver(page, scrollBoxOf(scope), dy)
 
 /**
  * The question list's openQuestion (tree-split-helpers.ts), with the reader's own click on the
