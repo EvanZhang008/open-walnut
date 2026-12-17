@@ -827,6 +827,51 @@ export const SOURCE_LINE_ASK = 'when it is what a task reported to you (or one w
 /** How many ids a session keeps as heard from or read, the newest. */
 export const SOURCE_LINE_IDS_MAX = 100
 
+/**
+ * A decision put to the user: a thread card line that waits on him (state="needs"), a Walnut op that moves a thread
+ * or a task's report to needs or carries one of his kinds (a letter that needs his decision, a new thread waiting on
+ * him), or a message that decides a teammate's question in his place. He takes what it recommends as checked.
+ * 2026-12-16, the third time in nine days in one team: a card recommended that he approve a write to production on
+ * a test report nobody had checked; the recording, the test page and the target's own state were each one read
+ * away, and the first read showed the step would have failed as written. The rule to check before recommending
+ * was in that team's guidance each time and did not hold.
+ *
+ * So such a text is held once a turn (and once a day for the same ask) when nothing was read at a source since the
+ * message that started the turn, or when it names a thing one read checks (a commit, an approval, a switch), a
+ * link or an evidence file that no call of this session's own read, opened or made in the last day. Another
+ * task's words (a reply, a note, a relayed read) show nothing: they are the claim, not the read. Not held: an ask
+ * of a kind nothing readable shows (DECISION_FREE_KINDS). Its limits: a read of something else passes it, and
+ * so does a resend as it is (it is asked once); whether the read backs the recommendation is not judged.
+ */
+export const DECISION_CARD = '<walnut-card[^>]*state="needs"'
+/** In a Walnut op's arguments, as written: each makes the call a decision put to the user. */
+export const DECISION_OP_KEYS = ['"state"[ \\t]*:[ \\t]*"needs"', '"user_kind"[ \\t]*:[ \\t]*"[a-z_]+"'] as const
+/** In a Walnut op's arguments: the message decides a teammate's question in the user's place. */
+export const DECISION_IN_HIS_PLACE = '"answers_ask"[ \\t]*:[ \\t]*true'
+/** His kinds that rest on nothing a read shows (core/org/user-kind.ts USER_KINDS): a fact or preference only he has. */
+export const DECISION_FREE_KINDS = ['user_info'] as const
+export const DECISION_PUTS = 'puts a decision to the user'
+export const DECISION_DECIDES = 'decides a question in the user\'s place'
+/** What the hold asks for, around the site's own "write it again" words. */
+export const DECISION_ASK = 'What it recommends is taken as checked. Read what it rests on now (the page, recording or report it names, the resource in the environment it would change, the rule that covers it, the change\'s own test run) and '
+export const DECISION_ASK_END = ', with one line on what you read; or say in it what you did not check and why it cannot be checked now. '
+  + 'If it rests on nothing a read can check (his own preference, a fact only he has), send it again as it is'
+/** How much of an ask's own words names it for a day (bytes, spaces left out), and how many asks are kept. */
+export const DECISION_ASK_KEY_BYTES = 48
+export const DECISION_ASKS_KEPT = 30
+/**
+ * The places a text names: a link (kept without its scheme, query and closing slash) and an evidence file by its
+ * name (a recording, a picture, a page, a report). A call of the session's own that named or showed one read,
+ * opened or made it; a decision that names one nobody of this session touched is held.
+ */
+export const PLACE_LINK = 'https?://[0-9a-z_.~%@:/+=,-]+'
+export const EVIDENCE_FILE_TYPES = ['mp4', 'mov', 'webm', 'gif', 'png', 'jpg', 'jpeg', 'html', 'htm', 'pdf', 'md', 'txt', 'log', 'csv', 'json'] as const
+export const EVIDENCE_FILE = `[0-9a-z_@%+-][0-9a-z_.@%+-]*[.](${EVIDENCE_FILE_TYPES.join('|')})`
+/** Links and files kept of one call, named by one ask, and the bytes of them kept past a turn's end (the newest). */
+export const PLACES_A_CALL_MAX = 40
+export const PLACES_AN_ASK_MAX = 8
+export const PLACES_KEPT_BYTES = 12000
+
 /** How many characters of number keys a turn's notices carry (the readback check's state line). */
 export const NOTICE_NUMBER_KEYS_MAX = 6000
 /** How many different numbers told as a price, a share or a ratio one notice carries (the characters above bind first; it is read for 2000 of them at most), and how many bare runs of digits beside them. */
