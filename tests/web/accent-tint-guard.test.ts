@@ -239,7 +239,6 @@ const BORDER_PROP = /^(?:border(?:-(?:top|right|left|block|inline)(?:-(?:start|e
 /** Accent borders under the pointer that stay, each with what it is. `file | selector`. */
 const POINTER_ACCENT_BORDERS: Record<string, string> = {
   'components/drawing/drawing-workspace.css | .drawing-primary-button:hover:not(:disabled)': 'a key tinted with the accent at rest: the pointer adds its outline',
-  'styles/globals.css | .agent-search-open-session:hover': 'a key outlined in the accent at rest: the pointer takes it to the full accent',
 }
 
 /** `file | selector` of every rule that turns a border, an outline or a ring accent under the pointer alone. */

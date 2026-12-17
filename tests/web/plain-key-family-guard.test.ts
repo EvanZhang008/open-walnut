@@ -62,15 +62,14 @@ export function handMadeCapsules(sheets: [string, string][], keys: Set<string>):
  * caret, `btn-with-caret`) and drop its rule.
  */
 const STILL_HAND_MADE: string[] = [
-  'agent-search-open-session', 'attachment-retry', 'dp-trigger',
+  'attachment-retry', 'dp-trigger',
   'drawing-quiet-button', 'fb-chip', 'fmp-pick', 'fv-ask-block', 'home-board-drag',
   'kanban-card-project', 'kanban-lane-strip-more',
   'mail-compose-account', 'mail-rules-picker', 'pw-ext-addr',
   'qb-to', 'session-diff-compare-trigger', 'session-servers-strip-all',
   'session-servers-strip-others', 'session-taskbar-more', 'thread-card-quote', 'thread-half-swap',
   'thread-stack-done', 'thread-stack-done-caret', 'thread-stack-not-yet', 'thread-stack-reopen',
-  'topic-thread-open', 'vd-trigger', 'wf-card-fullscreen', 'wf-script-toggle',
-  'wf-transcript-toggle',
+  'topic-thread-open', 'vd-trigger',
 ]
 
 describe("a plain key of words is the family's", () => {

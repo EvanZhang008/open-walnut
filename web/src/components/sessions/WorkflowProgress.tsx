@@ -117,13 +117,13 @@ export const WorkflowProgress = memo(function WorkflowProgress({ sessionId }: { 
         </div>
         <div className="wf-card-header-actions" data-fit-actions="">
           {scriptSource && (
-            <button className="wf-script-toggle" onClick={() => setShowScript(s => !s)} title="View the generated workflow script" aria-pressed={showScript}>
-              <span className="wf-script-label">{showScript ? 'Hide script' : 'View script'}</span>
-              <span className="wf-script-label-short">Script</span>
+            <button type="button" className="btn btn-sm btn-dense wf-script-toggle" onClick={() => setShowScript(s => !s)} title={showScript ? 'Hide the generated workflow script' : 'View the generated workflow script'} aria-pressed={showScript}>
+              Script
             </button>
           )}
           <button
-            className="wf-card-fullscreen"
+            type="button"
+            className="btn btn-icon btn-sm wf-card-fullscreen"
             onClick={isFullscreen ? exitFullscreen : enterFullscreen}
             title={isFullscreen ? 'Collapse back' : 'Expand to full screen'}
             aria-label={isFullscreen ? 'Exit full screen' : 'Expand workflow to full screen'}

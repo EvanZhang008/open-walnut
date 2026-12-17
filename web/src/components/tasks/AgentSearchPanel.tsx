@@ -101,7 +101,7 @@ function OpenSessionButton({ launching, live, onClick }: { launching: boolean; l
   return (
     <button
       type="button"
-      className="agent-search-open-session"
+      className="btn btn-sm btn-dense agent-search-open-session"
       data-testid="agent-search-open-session"
       disabled={launching}
       aria-busy={launching || undefined}

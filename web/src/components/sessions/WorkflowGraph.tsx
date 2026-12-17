@@ -89,7 +89,7 @@ const AgentRow = memo(function AgentRow({ agent, expanded, onToggle, onOpenTrans
                 ? <LoadingState size="row" title="Running…" />
                 : <EmptyState size="row" title="No result available" />}
           </div>
-          <button className="wf-transcript-toggle" onClick={() => onOpenTranscript(agent)}>View full transcript<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span></button>
+          <button type="button" className="btn btn-sm wf-transcript-toggle" onClick={() => onOpenTranscript(agent)}>View full transcript<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span></button>
         </div>
       )}
     </div>

@@ -3260,27 +3260,12 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 :is(.wf-card--bar, .wf-card-header-meta):is([data-shed="3"], [data-shed="4"]) .wf-card-count-short,
 :is(.wf-card--bar, .wf-card-header-meta)[data-shed="5"] .wf-card-count-short:not(.wf-card-count-short--optional) { display: block; }
 :is(.wf-card--bar, .wf-card-header-meta)[data-shed="5"] .wf-card-count-short--optional + * > .wf-card-sep { display: none; }
-/* Full-screen toggle — small icon button, mirrors the session panel's expand. */
-.wf-card-fullscreen {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  color: var(--fg-muted);
-  cursor: pointer;
-}
-.wf-card-fullscreen:hover { background: var(--bg); color: var(--fg); }
+/* The full-screen toggle and the script key are the family's (the icon key, the dense key). */
 /* Header: title, then the tallies, then the actions pinned right. A narrow card
    moves the tallies to a second row so the title keeps its room. */
 .wf-card-header-meta { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .wf-card-header-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.wf-card-header-actions .wf-script-toggle { white-space: nowrap; }
-.wf-card-header-meta .wf-card-tokens, .wf-card-header-actions .wf-script-toggle { margin: 0; }
+.wf-card-header-meta .wf-card-tokens { margin: 0; }
 @container (max-width: 620px) {
   /* A grid on purpose (the tallies take a second row); outranks the header rule's flex row. */
   .wf-card-header[data-fit-header] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; }
@@ -3288,10 +3273,8 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   .wf-card-header-actions { grid-column: 2; grid-row: 1; }
   .wf-card-header-meta { grid-column: 1 / -1; grid-row: 2; }
 }
-.wf-script-label-short { display: none; }
 @container (max-width: 420px) {
-  .wf-card-title-kind, .wf-script-label { display: none; }
-  .wf-script-label-short { display: inline; }
+  .wf-card-title-kind { display: none; }
 }
 
 /* Full-screen panel: fill the promoted 95vw x 95vh container; the task list must
@@ -3335,17 +3318,6 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 }
 
 /* ── Dynamic-workflow rich view: script, phases, clickable agent rows ── */
-.wf-script-toggle {
-  margin-left: 8px;
-  font-size: var(--font-size-xs);
-  color: var(--accent-text);
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  padding: 1px 8px;
-  cursor: pointer;
-}
-.wf-script-toggle:hover { background: var(--bg); }
 .wf-card-desc {
   padding: 6px 12px;
   font-size: var(--font-size-sm);
@@ -3410,19 +3382,9 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   word-break: break-word;
 }
 
-/* "View full transcript →" — opens the large modal reader (inline box was too cramped). */
-.wf-transcript-toggle {
-  align-self: flex-start;
-  margin-top: 2px;
-  padding: 3px 8px;
-  font-size: var(--font-size-xs);
-  color: var(--accent-text);
-  background: transparent;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  cursor: pointer;
-}
-.wf-transcript-toggle:hover { background: var(--bg); }
+/* "View full transcript": opens the large modal reader (inline box was too cramped). The family's
+   key, at the start of its own line. */
+.wf-transcript-toggle { align-self: flex-start; margin-top: 2px; }
 
 /* Workflow overview: the stage graph (WorkflowStageGraph), then the chosen phase's agents. */
 /* --wf-strip-*: the left-to-right strip's sizes, in px without the unit. A stage card and the
@@ -26495,28 +26457,8 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   opacity: 0.6;
 }
 .agent-search-toggle:hover { opacity: 1; color: var(--fg); }
-/* The one-click hand-off to a full Ask Walnut session on the same question. A
-   small outlined chip, not a ghost glyph: it is an action, unlike the toggle. */
-.agent-search-open-session {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
-  border-radius: var(--radius-full);
-  background: none;
-  color: var(--accent-text);
-  cursor: pointer;
-  font-size: var(--font-size-xs);
-  line-height: 1;
-  padding: 3px 7px;
-  white-space: nowrap;
-}
-.agent-search-open-session:hover {
-  background: var(--bg-hover);
-  border-color: var(--accent);
-}
-.agent-search-open-session:disabled { color: var(--btn-off-text); cursor: default; }
-.agent-search-open-session[aria-busy='true'] { cursor: progress; }
+/* The one-click hand-off to a full Ask Walnut session on the same question: the family's dense
+   key (an action, unlike the toggle's ghost glyph). */
 .agent-search-open-session-icon { display: inline-flex; flex: 0 0 auto; }
 .agent-search-open-session-icon svg { width: 12px; height: 12px; }
 /* At the task panel's 10%-of-viewport minimum the chip is WIDER than the card, and
