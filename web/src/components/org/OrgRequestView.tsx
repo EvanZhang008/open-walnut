@@ -51,6 +51,7 @@ import { showHitPage } from './threads-search-place';
 import { useThreadsSearchHolds } from './useThreadsViewSearch';
 import { useKeepCardPlace } from './useKeepCardPlace';
 import { RequestListBar, requestDoor, useScreenClear } from './request-view-clear';
+import { ThreadOrganize, ThreadOrganizePanel } from './ThreadOrganize';
 import '@/styles/notice-card.css';
 // The one card frame its reply cards share with the old screen's (.org-request-frame).
 import '@/styles/org-threads.css';
@@ -278,11 +279,14 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
       <SegmentedControl<ViewName> size="sm" aria-label="Show threads as" value={pageId ? null : view} onChange={(v) => { if (v === 'tree') showTree(); else { setView('list'); if (pageId) go(''); } }} options={VIEW_OPTIONS} />
     </div>
   );
+  // A run of Organize started on the list stays in sight on a thread's page and the Tree (no bar row there, so no key).
+  const organizeRun = <ThreadOrganizePanel node={owner?.id} state={state} />;
   if (all === null) return <div className="org-requests" data-testid="org-requests">{state.error ? <p className="org-thread-error">{state.error}</p> : <LoadingState size="section" title="Loading threads…" />}</div>;
   if (named && tree) {
     return (
       <div ref={rootRef} className="org-requests is-page" data-testid="org-requests" data-view="parent" data-thread-id={named.id}>
         {bar}
+        {organizeRun}
         <NamedParentPage n={named} nav={tree.nav} onBack={() => go('')} />
       </div>
     );
@@ -301,6 +305,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
     return (
       <div ref={rootRef} className="org-requests is-page" data-testid="org-requests" data-view="thread" data-thread-id={open.id} data-focused={focused === open.id ? 'true' : undefined}>
         {bar}
+        {organizeRun}
         <header className="org-request-page-head" data-thread-id={open.id}>
           <button type="button" className="btn btn-link org-request-link" data-testid="org-request-back" onClick={() => go('')}><span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_LEFT}</span> All threads</button>
           <h3 className="org-request-page-title" data-testid="org-request-page-title" tabIndex={-1}>{tno ? `T${tno} ` : ''}{open.title}</h3>
@@ -336,14 +341,15 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
     return (
       <div ref={rootRef} className="org-requests" data-testid="org-requests" data-view="tree">
         {bar}
+        {organizeRun}
         <RequestTree tree={treeRows} nav={tree.nav} node={node} />
       </div>
     );
   }
   return (
     <div ref={rootRef} className="org-requests" data-testid="org-requests" data-view="list" {...(stay.until ? { 'data-stay-until': String(stay.until) } : {})}>
-      {/* The list's bar row, its first row: the screen's one Clear all, kept at the top of the pane's scroller as on the Threads list. */}
-      <RequestListBar clear={clears.all} cards={!empty} door={DOOR} />
+      {/* The list's bar row, its first row: the screen's one Clear all, kept at the top of the pane's scroller as on the Threads list, and after it the Organize key (threads_organize), whose run's panel is drawn under the row. */}
+      <ThreadOrganize node={owner?.id} state={state} bar={(key) => <RequestListBar clear={clears.all} cards={!empty} door={DOOR}>{key}</RequestListBar>} />
       {bar}
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
       {/* Watching first, as on the cards; each watched thread stands in its own groups below too. */}

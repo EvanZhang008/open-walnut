@@ -8,7 +8,7 @@
  * The old cards' Clear all lives only inside their keeper's tree (AckClearContext), so that tree
  * tells it here (request-view-old-cards.tsx OldCardsClear) and reads the sum back for its own keys.
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
 import { LIST_ONWARD } from './ack-stay-focus';
 import type { StayClear } from './ack-stay-release';
@@ -34,9 +34,10 @@ export const requestDoor = (own: ClearDoor): ClearDoor => ({ cards: `${own.cards
 
 /**
  * The screen's bar row: its first row, with the screen's one Clear all. `cards`: the list has
- * something to draw, so the key may come and the row keeps its room (keyMayCome).
+ * something to draw, so the key may come and the row keeps its room (keyMayCome). `children`: more
+ * keys of the list, after Clear all, as on the Threads list (the Organize key: ThreadOrganize.tsx).
  */
-export function RequestListBar({ clear, cards, door }: { clear: StayClear | null; cards: boolean; door: ClearDoor }) {
+export function RequestListBar({ clear, cards, door, children }: { clear: StayClear | null; cards: boolean; door: ClearDoor; children?: ReactNode }) {
   const clears = useExperimental('threads_ack_clear');
-  return <ThreadListBar clear={clear} kept={keyMayCome(clears, cards)} door={door} />;
+  return <ThreadListBar clear={clear} kept={keyMayCome(clears, cards)} door={door}>{children}</ThreadListBar>;
 }

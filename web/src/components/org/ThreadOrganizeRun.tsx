@@ -1,7 +1,9 @@
 /**
  * A run of Organize as he reads it (experiment threads_organize): what the confirm of "Run all
  * four…" says, the progress of the steps, and the result, in ONE panel at the top of the node's
- * Threads that stays until he closes it (never a toast that leaves).
+ * Threads that stays until he closes it (never a toast that leaves). One per view of those Threads
+ * (the list under its bar row; the new Threads screen's thread page and Tree too): the run is kept
+ * per node, so each view shows the same one.
  *
  *   the confirm   what each step will do with the preview's counts, and in plain words that the
  *                 request to agents is sent only at the last step, when the run reaches it, and

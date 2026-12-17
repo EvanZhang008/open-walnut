@@ -2723,8 +2723,10 @@ threads the parts are exactly the open boxes with an Acknowledge), `tests/e2e/th
 ### threads_organize: Organize, one key and four actions
 
 2026-12-14, the approved design (sections 5b and 5c). A key at the top of a node's Threads opens
-four actions he runs one by one, or all four in order. This slice is the server; the page draws the
-key, the menu and the prompt screen in the next one. Its own switch only ("Every experiment on" does
+four actions he runs one by one, or all four in order. The key is the last key of the list's one bar row, on the
+Threads list and on the new Threads screen's list (`threads_request_view`); the panel of a run is
+drawn under that row, and on that screen's thread page and Tree too (no key there: a run starts from
+the list). Its own switch only ("Every experiment on" does
 not turn it on). Off: every route answers `409 organize_off` and nothing runs.
 
 Each action is one manifest file in `src/core/org/organize/` (`<id>.action.ts`), listed in

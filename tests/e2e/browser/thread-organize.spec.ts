@@ -64,6 +64,10 @@
  *      focus on a card whose top lands below the row, the row stays at the top while the list
  *      scrolls, the Organize key opens its menu inside the window and Escape hands the focus back;
  *      the same at 390 px wide and dark. Stills of both.
+ *  13. the new Threads screen (threads_request_view on the page, threads_requests in the server for
+ *      this walk): the key is the last key of that screen's one bar row, its menu is inside the
+ *      window, and a run's panel is drawn on that screen, under the row, and on a thread's page of
+ *      it (no key there); everything is taken back.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
@@ -1383,3 +1387,79 @@ async function oneRowWalk(page: Page, request: APIRequestContext): Promise<void>
   await jumpLands(narrow, small.bar, small.count)
   await still(page, narrow, 'both-bars-390-dark')
 }
+
+test('the new Threads screen (threads_request_view): the key at the end of its bar row, its menu inside the window, a run\'s panel under the row', async ({ page, request }) => {
+  const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  // The new screen reads the stored requests: on in the server for this walk only.
+  const release = await holdServerFlags(request, walnutHome, { threads_requests: true })
+  try {
+    await preparePage(page, V, [...FLAGS, 'threads_request_view'])
+    await loadHome(page)
+    await page.getByTestId('sidebar-org').click()
+    await expect(page.getByTestId('org-page')).toBeVisible()
+    const rowKey = `project:${PROJECT.trim().toLowerCase()}`
+    await page.locator(`[data-testid="org-channel"][data-key="${rowKey}"]`).click()
+    const detail = page.getByTestId('org-detail')
+    await expect(detail).toHaveAttribute('data-key', rowKey)
+    if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
+    const view = page.getByTestId('org-rail').locator('[data-testid="org-requests"][data-view="list"]')
+    await expect(view).toBeVisible({ timeout: 30_000 })
+    // One bar row on the screen, and the key is its last key, at the row's right end.
+    const bar = view.getByTestId('thread-list-bar')
+    await expect(bar).toHaveCount(1, { timeout: 30_000 })
+    const k = bar.getByTestId('thread-organize-key')
+    await expect(k).toBeVisible()
+    expect(await bar.getByTestId('thread-list-bar-keys').evaluate((el) => el.lastElementChild?.getAttribute('data-testid'))).toBe('thread-organize-key')
+    const [kb, bb] = [(await k.boundingBox())!, (await bar.boundingBox())!]
+    expect(bb.x + bb.width - (kb.x + kb.width), 'the gap between the key and the row\'s right end').toBeLessThanOrEqual(24)
+    // The menu: a row per action, inside the window; Escape gives the keys back to the key.
+    await k.click()
+    const menu = page.getByTestId('thread-organize-menu')
+    await expect(menu).toBeVisible()
+    await expect(menu.getByTestId('thread-organize-row')).toHaveCount(ACTIONS.length, { timeout: 30_000 })
+    const fit = await inWindow(page, menu)
+    expect(fit.ok, `the menu is inside the window: ${fit.box}`).toBe(true)
+    await still(page, page.getByTestId('org-rail'), 'request-view-menu-1280-light')
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await expect(k).toBeFocused()
+    // A run: its panel is drawn on this screen, under the bar row and inside the screen's box.
+    await k.click()
+    await expect(menu.getByTestId('thread-organize-row')).toHaveCount(ACTIONS.length, { timeout: 30_000 })
+    await row(menu, 'close').getByTestId('thread-organize-run').click()
+    await expect(menu).toHaveCount(0)
+    const p = view.getByTestId('thread-organize-panel')
+    await expect(p).toHaveAttribute('data-phase', 'done', { timeout: 120_000 })
+    await expect(p.getByTestId('thread-organize-head')).not.toHaveText('')
+    const [vb, pb, bb2] = [(await view.boundingBox())!, (await p.boundingBox())!, (await bar.boundingBox())!]
+    expect(pb.y, 'the panel starts under the bar row').toBeGreaterThanOrEqual(bb2.y + bb2.height - 1)
+    expect(pb.x, 'the panel starts inside the screen').toBeGreaterThanOrEqual(vb.x - 0.5)
+    expect(pb.x + pb.width, 'the panel ends inside the screen').toBeLessThanOrEqual(vb.x + vb.width + 0.5)
+    await still(page, page.getByTestId('org-rail'), 'request-view-panel-1280-light')
+    // A thread's page draws no bar row and no key: the run's panel is still there, the same run, and back on the list too.
+    const runId = await p.getAttribute('data-run')
+    await view.getByTestId('org-request-thread-open').first().click()
+    const onPage = page.getByTestId('org-rail').locator('[data-testid="org-requests"][data-view="thread"]')
+    await expect(onPage).toBeVisible()
+    await expect(onPage.getByTestId('thread-organize-key')).toHaveCount(0)
+    await expect(onPage.getByTestId('thread-organize-panel')).toHaveAttribute('data-run', runId!)
+    await still(page, page.getByTestId('org-rail'), 'request-view-page-panel-1280-light')
+    await onPage.getByTestId('org-request-back').click()
+    await expect(view).toBeVisible()
+    await expect(p).toHaveAttribute('data-run', runId!)
+    // Everything back (the test server's close closes what the rule allows, so there is something to undo), the panel closed, the keys on the key again.
+    const undo = p.getByTestId('thread-organize-undo-all')
+    await expect(undo).toBeEnabled()
+    await undo.click()
+    await expect(undo).toBeDisabled({ timeout: 90_000 })
+    await p.getByTestId('thread-organize-panel-close').click()
+    await expect(p).toHaveCount(0)
+    await expect(k).toBeFocused()
+  } finally {
+    try {
+      for (const t of (await threads(request)).filter((x) => x.closed?.settled === 'organize')) await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${t.id}`, { reopen: true })
+    } finally {
+      await release(request)
+    }
+  }
+})
