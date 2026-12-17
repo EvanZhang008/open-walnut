@@ -29,7 +29,7 @@ import type { Task } from '@open-walnut/core';
 import { ACTION_KIND_LABELS, type ActionItem, type ActionKind } from '@open-walnut/user-status';
 import { apiPut } from '@/api/client';
 import { ApprovalButtons } from '@/components/approvals/ApprovalPrompts';
-import { openApproval, useApprovals } from '@/components/approvals/approvals-store';
+import { openApproval, useApproval, useApprovals } from '@/components/approvals/approvals-store';
 import { approvalAskWords } from '@/components/approvals/approval-context';
 import type { Approval } from '@/api/approvals';
 import { ApprovalReply, OrgInlineAnswer, type AnswerFailure, type AnswerSettle } from '@/components/org/OrgInlineAnswer';
@@ -194,8 +194,9 @@ export function useAskCardParts(props: AskCardProps | null): AskCardParts | null
   const until = useMinuteValue((now) => (own && Date.parse(own) > now ? own : null), on);
   // An approval says what its dialog leads with, whole, beside its Approve (2026-11-14, the user:
   // "summayr一直都显示不需要点detail"): Walnut's summary, from the store's live copy, the moment it is written.
-  const approvals = useApprovals();
-  const live = props?.item.kind === 'approval' ? approvals.items.get(props.item.id) ?? approvals.done[props.item.id] : undefined;
+  // Read, and subscribed to, only while it asks an approval: an ask of another kind, or no ask (a
+  // thread card's boxes alone), is never redrawn by the approvals store.
+  const live = useApproval(props?.item.kind === 'approval' ? props.item.id : null);
   const itemId = props?.item.id;
   useEffect(() => { if (live && itemId) setSeen((s) => (s?.a === live ? s : { id: itemId, a: live })); }, [live, itemId]);
   if (!props) return null;

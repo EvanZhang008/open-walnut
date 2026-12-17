@@ -77,6 +77,19 @@ export function useApprovals(): ApprovalsState {
   return useSyncExternalStore(subscribe, () => state, () => EMPTY);
 }
 
+const noSubscribe = () => () => {};
+
+/**
+ * One approval's live copy, pending or just settled, redrawing the caller only when that one
+ * changes. No id: nothing is read and nothing subscribed, so a place that holds an approval only
+ * at times (an ask card's parts on a thread card that asks nothing: ActionNeeded.tsx useAskCardParts)
+ * keeps its hooks and is not redrawn by every other approval (2026-12-17).
+ */
+export function useApproval(id: string | null | undefined): Approval | undefined {
+  const read = () => (id ? state.items.get(id) ?? state.done[id] : undefined);
+  return useSyncExternalStore(id ? subscribe : noSubscribe, read, () => undefined);
+}
+
 /** The approvals still waiting at `now`, oldest first. */
 export function pendingAt(s: ApprovalsState, now: number): Approval[] {
   return [...s.items.values()].filter((a) => Date.parse(a.expiresAt) > now).sort((x, y) => x.createdAt.localeCompare(y.createdAt));

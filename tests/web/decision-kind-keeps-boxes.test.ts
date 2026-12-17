@@ -27,11 +27,21 @@ vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: ()
 const plain = (text: string) => `<p>${String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`
 vi.mock('@/utils/markdown', async (orig) => ({ ...(await orig<Record<string, unknown>>()), renderMarkdownWithRefs: plain, renderMarkdown: plain }))
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+// An approval arriving raises no system notice here, and this window is no test run's.
+vi.mock('../../web/src/components/approvals/approval-notify', () => ({ showApprovalNotice: () => {}, clearApprovalNotice: () => {}, keepApprovalNotices: () => {}, setApprovalOpener: () => {} }))
+vi.mock('../../web/src/api/test-run', async (orig) => ({ ...(await orig<Record<string, unknown>>()), testRunLabel: () => null }))
+// Each draw of a card's boxes, counted: a box re-drawn is every box field and its words re-drawn.
+const boxDraws = { n: 0 }
+vi.mock('../../web/src/components/org/thread-card-boxes', async (orig) => {
+  const m = await orig<{ ThreadCardBoxes: (p: unknown) => unknown }>()
+  return { ...m, ThreadCardBoxes: (p: unknown) => { boxDraws.n++; return m.ThreadCardBoxes(p) } }
+})
 
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { DECISION_KINDS } = await import('../../web/src/components/org/thread-card-decision')
 const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
+const { applyApprovalEvent, approvalsSnapshot, resetApprovalsForTest } = await import('../../web/src/components/approvals/approvals-store')
 type Kind = (typeof DECISION_KINDS)[number] | 'none'
 
 const NOW = Date.parse('2026-12-17T12:00:00.000Z')
@@ -94,6 +104,7 @@ beforeEach(() => {
 })
 afterEach(async () => {
   if (root) { await act(async () => { root!.unmount() }); root = null }
+  resetApprovalsForTest()
   document.body.innerHTML = ''
   for (const k of Object.keys(flags)) delete flags[k]
 })
@@ -160,6 +171,20 @@ describe('a boxed card keeps every box and its field while its decision kind cha
       await draw(kind)
       expect(boxField(), kind).toBe(field)
       expect(document.activeElement, kind).toBe(field)
+    }
+  })
+
+  it('a card that asks no approval is not re-drawn when the approvals store changes (his typing on the Threads page)', async () => {
+    // Another task's approval comes and goes: only a card whose decision is that approval reads it.
+    const approval = { id: 'appr-hose-1', status: 'pending', what: 'Run the hose timer script', createdAt: at(1), expiresAt: new Date(NOW + 3_600_000).toISOString(), requester: { taskId: 'task-hose-1', local: true } }
+    for (const kind of Object.keys(KINDS) as Kind[]) {
+      await draw(kind)
+      const before = boxDraws.n
+      await act(async () => { applyApprovalEvent(approval as never) })
+      expect(approvalsSnapshot().items.has(approval.id), `${kind}: the store holds it`).toBe(true)
+      await act(async () => { applyApprovalEvent({ ...approval, status: 'approved' } as never) })
+      expect(boxDraws.n - before, `${kind}: the boxes not re-drawn`).toBe(0)
+      await act(async () => { resetApprovalsForTest() })
     }
   })
 
