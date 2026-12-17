@@ -31,6 +31,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { LoadingState, UnavailableState, EmptyState } from '@/components/common/EmptyState';
 import { Fold, ReadingArea, ScrollBody } from '@/components/org/MemoryFold';
 import { log } from '@/utils/log';
+import { MODEL_MARKUP_HOSTS } from '@/utils/model-names';
 import { pointInTime } from '@/utils/time';
 import { ICON_CLOSE } from '../common/Icons';
 import '@/styles/agent-memory.css';
@@ -47,7 +48,9 @@ const listeners = new Set<() => void>();
 const notify = () => { for (const l of listeners) l(); };
 
 export function openSessionContextLayers(sessionId: string): void {
-  openFrom = document.querySelector<HTMLElement>('[aria-haspopup="menu"][aria-expanded="true"]');
+  // A button inside a model's reply can carry the same state: only the app's own counts.
+  openFrom = [...document.querySelectorAll<HTMLElement>('[aria-haspopup="menu"][aria-expanded="true"]')]
+    .find((el) => !el.closest(MODEL_MARKUP_HOSTS)) ?? null;
   openSid = sessionId;
   notify();
 }
