@@ -34,6 +34,7 @@ import { machineHold } from '../lib/machine-hold.js'
 import { DATA_COPY_MARKER } from '../core/remote-sync-isolation.js'
 import { ownerGone, processStartOf, resolveEphemeralOwner, startOwnerWatch, type EphemeralOwner } from './ephemeral-owner.js'
 import { EPHEMERAL_SLOT_FILE, acquireEphemeralSlot, ephemeralMaxServers, ephemeralSlotDir, ephemeralWaitMs, giveUpLines, releaseSlot, slotWanted, updateSlot, type HeldSlot } from './ephemeral-slots.js'
+import { ephemeralStartTimeoutMs, failedStartLines } from './ephemeral-start.js'
 import { copyDataSnapshot, dropSnapshotQueuedMessages, snapshotDirsToRemove, ephemeralChildEnv, pauseSnapshotCronJobs, stopSnapshotTriage, stopSnapshotTunnels, stripSnapshotPushTokens } from './ephemeral-snapshot.js'
 
 /** Auto-shutdown after this long with no HTTP request (WALNUT_EPHEMERAL_IDLE_MINUTES, default 10). */
@@ -43,12 +44,8 @@ const CONTENDED_IDLE_TTL_MS = ephemeralContendedIdleTtlMs()
 /** How often to check for idle timeout (milliseconds). */
 const IDLE_CHECK_INTERVAL_MS = 60 * 1000
 
-/**
- * Max time to wait for the child server to write ephemeral.json. A child that dies is caught at
- * once (earlyDeathPromise), so this only bounds a slow but healthy start: on a loaded machine a
- * cold boot takes well over 15s, and killing it then wasted the whole snapshot copy.
- */
-const POLL_TIMEOUT_MS = 90_000
+/** Max time to wait for the child server to write ephemeral.json (ephemeral-start.ts). */
+const POLL_TIMEOUT_MS = ephemeralStartTimeoutMs()
 
 /** Poll interval when waiting for ephemeral.json. */
 const POLL_INTERVAL_MS = 200
@@ -239,7 +236,13 @@ export async function runEphemeralLauncher(): Promise<void> {
     console.log(JSON.stringify({ ...data, daemonDir: runtimeDir, exitLog: ephemeralExitLogFile(), owner, snapshot, pausedCronJobs, removedPushTokens, stoppedTunnels, stoppedTriage, droppedQueuedMessages }))
     process.exit(0)
   } catch (err) {
-    process.stderr.write(`ephemeral: ${err instanceof Error ? err.message : String(err)}\n`)
+    const reason = `ephemeral: ${err instanceof Error ? err.message : String(err)}`
+    process.stderr.write(`${reason}\n`)
+    // Why, before its log goes with its runtime dir; and the reason on stdout for a caller that
+    // parses the last line (the launch's JSON), as a refused slot gives it.
+    const alive = (await processStartOf(childPid)) !== ''
+    for (const line of await failedStartLines(runtimeDir, alive)) process.stderr.write(`${line}\n`)
+    console.log(JSON.stringify({ error: true, reason }))
     // Kill child and clean up
     try { process.kill(childPid, 'SIGTERM') } catch { /* may already be dead */ }
     try { fs.rmSync(tmpDir, { recursive: true, force: true }) } catch { /* best-effort */ }
