@@ -17,6 +17,8 @@ export interface CoreProc {
   kill(): Promise<void>
   /** Settled once the process is gone, whoever ended it (HOST_EXEC_PROC_DIE_AT: itself). */
   exited: Promise<void>
+  /** HOST_EXEC_PROC_DIE_AT=end-line-answered: the run whose end line the process holds back, once it said so. */
+  held: Promise<string>
 }
 
 /** Starts one on `stateDir`; resolves once it said it is ready. An ask it never answered rejects when it is gone. */
@@ -26,6 +28,10 @@ export async function startCoreProc(o: { stateDir: string; taskDirRoot: string; 
   let ready: () => void = () => {}
   const up = new Promise<void>((r) => { ready = r })
   const exited = new Promise<void>((r) => p.once('exit', () => r()))
+  let holds: (jobId: string) => void = () => {}
+  const held = new Promise<string>((r) => { holds = r })
+  // A request written as the process dies (EPIPE): the ask is rejected by the exit below, not thrown from here.
+  p.stdin!.on('error', () => {})
   void exited.then(() => {
     for (const w of waiting.values()) w.reject(new Error('the process manager process is gone'))
     waiting.clear()
@@ -33,8 +39,9 @@ export async function startCoreProc(o: { stateDir: string; taskDirRoot: string; 
     ready()
   })
   readline.createInterface({ input: p.stdout! }).on('line', (line) => {
-    const m = JSON.parse(line) as { id?: number; ready?: boolean; ok: boolean; value?: unknown; error?: string; code?: string }
+    const m = JSON.parse(line) as { id?: number; ready?: boolean; held?: string; ok: boolean; value?: unknown; error?: string; code?: string }
     if (m.ready) return ready()
+    if (typeof m.held === 'string') return holds(m.held)
     const w = waiting.get(m.id!)
     if (!w) return
     waiting.delete(m.id!)
@@ -47,6 +54,7 @@ export async function startCoreProc(o: { stateDir: string; taskDirRoot: string; 
     pid: p.pid!,
     proc: p,
     exited,
+    held,
     ask: <T = Record<string, unknown>>(op: string, req: unknown = {}): Promise<T> => new Promise<T>((resolve, reject) => {
       if (p.exitCode !== null || p.signalCode !== null) return reject(new Error('the process manager process is gone'))
       const id = ++n

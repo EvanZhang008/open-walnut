@@ -7,14 +7,27 @@
  * line, `{id, op, req}` with op run | read | kill | list | script; one JSON answer per line,
  * `{id, ok, value}` or `{id, ok: false, error, code}`. It prints `{ready: true, pid}` first.
  * HOST_EXEC_PROC_NO_PS=1: ps never answers here (a daemon that dies before it learned a run's start).
- * HOST_EXEC_PROC_DIE_AT=<point>: this process kills itself (SIGKILL, as a crash) inside one write
- * of a detached script's files, at the moment that write leaves the least on disk, whichever way
- * the write is made (where the file stands: after its truncate; through a temp file: before its
- * rename). The points:
- *   meta-rewrite  the rewrite of meta.json that carries the child's start time (after the spawn)
- *   start         the start, before the run's folder holds its script and meta.json
+ * HOST_EXEC_PROC_DIE_AT=<point>[:<n>]: this process kills itself (SIGKILL, as a crash) the n-th
+ * time (1 when not given) it reaches that point. A point inside a write is the moment that write
+ * leaves the least on disk, whichever way the write is made (where the file stands: after its
+ * truncate; through a temp file: before its rename). The points:
+ *   meta-write        a write of a detached script's meta.json (its first, with the wrapper's pid,
+ *                     with the child's start time: n counts them as they come)
+ *   meta-rewrite      the write of meta.json that carries the child's start time (after the spawn)
+ *   result-write      the write of a detached script's result.json
+ *   start             a detached script's start, before the run's folder holds its script and meta.json
+ *   registry-write    the write of a detached run's registry entry (<stateDir>/detached/*.run)
+ *   start-line-after  a host_exec run's start line is in the audit (nothing is spawned yet)
+ *   end-line-before   a host_exec run's end line is asked of the audit, and not appended
+ *   end-line-after    a host_exec run's end line is in the audit
+ *   end-line-answered a host_exec run's end line is asked of the audit and never appended: this
+ *                     process says so (`{held: <jobId>}` on stdout) and goes on answering, so its
+ *                     test reads what it says of that run while the line is not in the audit,
+ *                     and kills it
+ *   stop-line-before  a detached run's `stopping` line is asked of the audit, and not appended
  */
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import readline from 'node:readline'
@@ -22,29 +35,54 @@ import { createHostExec } from '../../src/providers/host-exec-core.js'
 
 const [stateDir, taskDirRoot, home] = process.argv.slice(2)
 
-const dieAt = process.env.HOST_EXEC_PROC_DIE_AT
+const [dieAt, dieNth] = (process.env.HOST_EXEC_PROC_DIE_AT ?? '').split(':')
 if (dieAt) {
   const die = (): Promise<never> => { process.kill(process.pid, 'SIGKILL'); return new Promise<never>(() => {}) }
+  let left = Math.max(1, Number(dieNth) || 1)
+  /** Whether this is the time to die: the point asked for, reached for the n-th time. */
+  const reached = (point: string, here: boolean): boolean => point === dieAt && here && --left === 0
   const scripts = path.join(stateDir!, 'host-script') + path.sep
+  const registry = path.join(stateDir!, 'detached') + path.sep
+  const audit = path.join(stateDir!, 'host-exec-audit.jsonl')
   const name = (p: unknown): string => (typeof p === 'string' && p.startsWith(scripts) ? path.basename(p) : '')
+  const entry = (p: unknown): boolean => typeof p === 'string' && p.startsWith(registry) && p.endsWith('.run')
   const startTime = (text: unknown): boolean => String(text).includes('"lstart"')
-  // The module's own functions, replaced for this process: the core calls them through fs.promises.
-  const io = fs.promises as unknown as { writeFile: (...a: unknown[]) => Promise<void>; rename: (...a: unknown[]) => Promise<void> }
-  const writeFile = io.writeFile.bind(io)
-  const rename = io.rename.bind(io)
-  io.writeFile = async (file, data, opts) => {
-    // A file written where it stands: a writeFile truncates it first, and the process dies there.
-    if (dieAt === 'meta-rewrite' && name(file) === 'meta.json' && startTime(data)) { fs.writeFileSync(file as string, ''); await die() }
-    // The run's folder is made and nothing is in it yet.
-    if (dieAt === 'start' && name(file) === 'script') await die()
-    return writeFile(file, data, opts)
+  const eventOf = (file: unknown, text: unknown): string | null => {
+    if (file !== audit) return null
+    try { return String((JSON.parse(String(text)) as { event?: unknown }).event) } catch { return null }
   }
-  io.rename = async (from, to) => {
-    // A file written through a temp file: the temp is whole, and the process dies before its rename.
-    if (dieAt === 'meta-rewrite' && name(to) === 'meta.json' && startTime(fs.readFileSync(from as string, 'utf8'))) await die()
-    // The run's folder is whole under its temp name, and the process dies before it is put in place.
-    if (dieAt === 'start' && /^hs-[A-Za-z0-9_-]+$/.test(name(to))) await die()
-    return rename(from, to)
+  // The modules' own functions, replaced for this process: the core calls them through these objects.
+  type Io = { writeFile: (...a: unknown[]) => Promise<void>; rename: (...a: unknown[]) => Promise<void>; appendFile: (...a: unknown[]) => Promise<void> }
+  for (const io of new Set([fs.promises as unknown as Io, fsp as unknown as Io])) {
+    const writeFile = io.writeFile.bind(io)
+    const rename = io.rename.bind(io)
+    const appendFile = io.appendFile.bind(io)
+    io.writeFile = async (file, data, opts) => {
+      // A file written where it stands: a writeFile truncates it first, and the process dies there.
+      const meta = name(file) === 'meta.json'
+      if (reached('meta-write', meta) || reached('meta-rewrite', meta && startTime(data)) || reached('result-write', name(file) === 'result.json')) { fs.writeFileSync(file as string, ''); await die() }
+      // The run's folder is made and nothing is in it yet.
+      if (reached('start', name(file) === 'script')) await die()
+      return writeFile(file, data, opts)
+    }
+    io.rename = async (from, to) => {
+      // A file written through a temp file: the temp is whole, and the process dies before its rename.
+      const meta = name(to) === 'meta.json'
+      if (reached('meta-write', meta) || reached('meta-rewrite', dieAt === 'meta-rewrite' && meta && startTime(fs.readFileSync(from as string, 'utf8'))) || reached('result-write', name(to) === 'result.json') || reached('registry-write', entry(to))) await die()
+      // The run's folder is whole under its temp name, and the process dies before it is put in place.
+      if (reached('start', /^hs-[A-Za-z0-9_-]+$/.test(name(to)))) await die()
+      return rename(from, to)
+    }
+    io.appendFile = async (file, data, opts) => {
+      const event = eventOf(file, data)
+      if (reached('end-line-answered', event === 'end')) {
+        write({ held: String((JSON.parse(String(data)) as { jobId?: unknown }).jobId) })
+        return new Promise<void>(() => {})
+      }
+      if (reached('end-line-before', event === 'end') || reached('stop-line-before', event === 'stopping')) await die()
+      await appendFile(file, data, opts)
+      if (reached('end-line-after', event === 'end') || reached('start-line-after', event === 'start')) await die()
+    }
   }
 }
 
@@ -53,8 +91,10 @@ const core = createHostExec({
   shell: '/bin/sh', home: home!, taskDirRoot: taskDirRoot!, stateDir: stateDir!,
   env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: home! }, promptProbe: null,
   ...(process.env.HOST_EXEC_PROC_NO_PS === '1' ? { processStart: async () => null } : {}),
+  // A held end line is never the run's end here, however long the test takes to read the run.
+  ...(dieAt === 'end-line-answered' ? { endLineWaitMs: 10 * 60_000 } : {}),
 })
-const write = (o: unknown) => process.stdout.write(JSON.stringify(o) + '\n')
+function write(o: unknown): void { process.stdout.write(JSON.stringify(o) + '\n') }
 const ops: Record<string, (req: never) => Promise<unknown>> = {
   run: core.run as never, read: core.read as never, kill: core.kill as never, list: core.list as never, script: core.script as never,
   counts: (async () => ({ running: core.running(), holding: core.holding(), detached: core.detachedRunning(), scripts: core.scripts(), detachedScripts: core.detachedScripts() })) as never,
