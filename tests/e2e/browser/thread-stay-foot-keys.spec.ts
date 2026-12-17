@@ -1,10 +1,13 @@
 /**
- * A greyed card's stay row ("Acknowledged", Undo, Clear all: web/src/components/org/stay-label.tsx) stands in
- * its foot's flow and covers none of the foot's own keys, on every surface that greys a card with keys of its
- * own (QA on the deployed build, 2026-12-16: on the Threads list, after "Acknowledge 2 replies", Clear all
- * covered Snooze, 47x27 px at 1440, and Snooze and Watch at 390). Each surface greys a card once with a real
- * click, then is read at 1440, 800 and 390 px, light and dark: no two keys drawn on the card overlap
- * (thread-leave-stay-helpers.ts keyClashes, every key the card draws, so a new key or row is read too).
+ * A greyed card's stay row ("Acknowledged", Undo, Clear all: web/src/components/org/stay-label.tsx) covers none
+ * of the foot's own keys, and the card keeps its height, on every surface that greys a card with keys of its
+ * own: the row stands over the keys the grey turns off, their room kept (web/src/styles/thread-ack-stay.css),
+ * never in a new line of the foot (QA on the deployed build, 2026-12-16: on the Threads list, after
+ * "Acknowledge 2 replies", Clear all covered Snooze, 47x27 px at 1440, and Snooze and Watch at 390; his rule,
+ * 2026-12-08: a card does not jump on a press). Each card is read live at 1440, 800 and 390 px, light and
+ * dark, then greyed once with a real click and read again at each: no two keys drawn on the card overlap
+ * (thread-leave-stay-helpers.ts keyClashes, every key the card draws, so a new key or row is read too) and
+ * its height is the live one there, so a fix for one rule cannot break the other.
  * Surfaces: the Threads list (a card greyed by "Acknowledge 2 replies", and a card of one box greyed by its
  * box's Acknowledge), the card of a task below on that list (PoppedThreadCard.tsx), and the new Threads
  * screen (threads_request_view: a request's "Acknowledge 2 replies" foot and a reply card's own Acknowledge).
@@ -18,7 +21,7 @@ import { loadHome } from './draft-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { PROD, RAIL, cardSel, keyClashes, openLead, preparePage, press, type View } from './thread-leave-stay-helpers'
+import { PROD, RAIL, cardSel, keyClashes, openLead, preparePage, press, resting, type View } from './thread-leave-stay-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -101,24 +104,63 @@ test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
 })
 
-/** `card` read at every size and theme: no two keys on it overlap. A still of each into OUT. */
-async function expectFootClear(page: Page, card: Locator, name: string): Promise<void> {
+type Size = (typeof SIZES)[number]
+type Theme = (typeof THEMES)[number]
+/** Each card's height at each size and theme, keyed `<width> <theme>`, read before his press. */
+type Heights = Map<string, number>
+const sized = (size: Size, theme: Theme) => `${size.width} ${theme}`
+
+/** Every size and theme the spec reads, in one order: `read` with the page drawn at each, its pointer away. */
+async function eachLook(page: Page, read: (size: Size, theme: Theme) => Promise<void>): Promise<void> {
   for (const theme of THEMES) {
     await page.emulateMedia({ colorScheme: theme })
     await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme)
     for (const size of SIZES) {
       await page.setViewportSize(size)
       await framesDrawn(page, 6)
-      await expect(card).toBeVisible()
-      const { keys, clashes } = await keyClashes(card)
-      expect(keys.length, `${name} ${size.width} ${theme}: the card draws keys`).toBeGreaterThan(0)
       await page.mouse.move(0, 0)
-      const r = (await card.boundingBox())!
-      const y = Math.max(0, r.y)
-      await page.screenshot({ path: `${OUT}/${name}-${size.width}-${theme}.png`, clip: { x: Math.max(0, r.x), y, width: Math.min(r.width, size.width), height: Math.max(1, Math.min(r.y + r.height, size.height) - y) } })
-      expect(clashes, `${name} at ${size.width} px, ${theme}: no key of the greyed card covers another (keys: ${keys.join(', ')})`).toEqual([])
+      await read(size, theme)
     }
   }
+}
+
+/**
+ * The cards' heights at every size and theme, live, before his press; the page is put back at WIDE
+ * after it. The greyed card keeps each (his rule, 2026-12-08: a card does not jump on a press, the grey
+ * is a layer over it): the same walk as expectFootClear's, so a stay row moved into the foot's flow to
+ * clear its keys, or one drawn over them, fails one check or the other.
+ */
+async function liveHeights(page: Page, cards: Locator[]): Promise<Heights[]> {
+  const heights = cards.map((): Heights => new Map())
+  await eachLook(page, async (size, theme) => {
+    for (const [i, card] of cards.entries()) {
+      await expect(card).toBeVisible()
+      heights[i]!.set(sized(size, theme), (await card.boundingBox())!.height)
+    }
+  })
+  await page.emulateMedia({ colorScheme: WIDE.theme })
+  await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), WIDE.theme)
+  await page.setViewportSize({ width: WIDE.width, height: WIDE.height })
+  await framesDrawn(page, 6)
+  return heights
+}
+
+/**
+ * `card` read at every size and theme: no two keys on it overlap, and it is as tall as it was live
+ * there (`live`, liveHeights). A still of each into OUT.
+ */
+async function expectFootClear(page: Page, card: Locator, name: string, live: Heights): Promise<void> {
+  await eachLook(page, async (size, theme) => {
+    await expect(card).toBeVisible()
+    const { keys, clashes } = await keyClashes(card)
+    expect(keys.length, `${name} ${size.width} ${theme}: the card draws keys`).toBeGreaterThan(0)
+    await page.mouse.move(0, 0)
+    const r = (await card.boundingBox())!
+    const y = Math.max(0, r.y)
+    await page.screenshot({ path: `${OUT}/${name}-${size.width}-${theme}.png`, clip: { x: Math.max(0, r.x), y, width: Math.min(r.width, size.width), height: Math.max(1, Math.min(r.y + r.height, size.height) - y) } })
+    expect(clashes, `${name} at ${size.width} px, ${theme}: no key of the greyed card covers another (keys: ${keys.join(', ')})`).toEqual([])
+    expect(r.height, `${name} at ${size.width} px, ${theme}: the greyed card keeps its live height`).toBeCloseTo(live.get(sized(size, theme))!, 0)
+  })
 }
 
 /** The Threads list, opened wide (its sidebar leads to the node), the new screen off. */
@@ -141,10 +183,11 @@ test('the Threads list: a card greyed by "Acknowledge 2 replies" covers none of 
   const card = await shownCard(page, ids.two)
   const key = card.getByTestId('org-thread-ack-all')
   await expect(key).toBeVisible({ timeout: 30_000 })
+  const [live] = await liveHeights(page, [card])
   expect(await press(page, key, ids.two)).toBe(200)
   await expect(card).toHaveAttribute('data-ack-stay', /.*/, { timeout: 30_000 })
   await expect(card.getByTestId('thread-ack-stay-clear')).toBeVisible()
-  await expectFootClear(page, card, 'list-ack-all')
+  await expectFootClear(page, card, 'list-ack-all', live!)
 })
 
 test('the Threads list: a card of one box greyed by its Acknowledge covers none of its keys at any width', async ({ page }) => {
@@ -152,9 +195,10 @@ test('the Threads list: a card of one box greyed by its Acknowledge covers none 
   const card = await shownCard(page, ids.one)
   const key = card.locator('[data-testid="org-thread-ack-all"], [data-testid="org-thread-entry-ack"], [data-testid="org-thread-ack"]').first()
   await expect(key).toBeVisible({ timeout: 30_000 })
+  const [live] = await liveHeights(page, [card])
   expect(await press(page, key, ids.one)).toBe(200)
   await expect(card).toHaveAttribute('data-ack-stay', /.*/, { timeout: 30_000 })
-  await expectFootClear(page, card, 'list-one-box')
+  await expectFootClear(page, card, 'list-one-box', live!)
 })
 
 test('the card of a task below: greyed by "Acknowledge 2 replies", it covers none of its keys at any width', async ({ page }) => {
@@ -163,9 +207,10 @@ test('the card of a task below: greyed by "Acknowledge 2 replies", it covers non
   await expect(card).toHaveClass(/\bis-popped\b/)
   const key = card.getByTestId('org-thread-ack-all')
   await expect(key).toBeVisible({ timeout: 30_000 })
+  const [live] = await liveHeights(page, [card])
   expect(await press(page, key, ids.below)).toBe(200)
   await expect(card).toHaveAttribute('data-ack-stay', /.*/, { timeout: 30_000 })
-  await expectFootClear(page, card, 'popped-ack-all')
+  await expectFootClear(page, card, 'popped-ack-all', live!)
 })
 
 /** The new Threads screen of the second lead. */
@@ -181,6 +226,7 @@ async function openNewScreen(page: Page): Promise<Locator> {
   if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
   const view = page.locator(`${RAIL} [data-testid="org-requests"][data-view="list"]`)
   await expect(view).toBeVisible({ timeout: 30_000 })
+  await resting(page, page.locator(RAIL))
   return view
 }
 
@@ -189,13 +235,14 @@ test('the new Threads screen: a request greyed by "Acknowledge 2 replies", and a
   const two = view.locator(`[data-testid="org-request-thread"][data-thread-id="${R.two}"]`).first()
   const all = two.getByTestId('org-request-ack-all')
   await expect(all).toBeVisible({ timeout: 30_000 })
-  expect(await press(page, all, R.two)).toBe(200)
-  await expect(two.getByTestId('org-request-foot-held')).toBeVisible({ timeout: 30_000 })
   const one = view.locator(`[data-testid="org-request-thread"][data-thread-id="${R.one}"]`).first()
   const card = one.locator('[data-testid="org-request-card"][data-name="A1"]').first()
   await expect(card).toBeVisible({ timeout: 30_000 })
+  const [liveTwo, liveOne] = await liveHeights(page, [two, one])
+  expect(await press(page, all, R.two)).toBe(200)
+  await expect(two.getByTestId('org-request-foot-held')).toBeVisible({ timeout: 30_000 })
   expect(await press(page, card.getByTestId('org-request-ack'), R.one)).toBe(200)
   await expect(card).toHaveAttribute('data-ack-stay-box', '', { timeout: 30_000 })
-  await expectFootClear(page, two, 'request-ack-all')
-  await expectFootClear(page, one, 'request-reply-card')
+  await expectFootClear(page, two, 'request-ack-all', liveTwo!)
+  await expectFootClear(page, one, 'request-reply-card', liveOne!)
 })

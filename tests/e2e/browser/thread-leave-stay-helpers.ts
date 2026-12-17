@@ -91,9 +91,19 @@ export async function openLead(page: Page, project: string, firstCard: string): 
   return rail
 }
 
-/** The list once every card's box stayed the same for 2 s running (thread-ack-stays.spec.ts resting). */
+/**
+ * The list once its node has started and every card's box stayed the same for 2 s running. The node's
+ * session starts when its Threads are viewed (OrgNodeStart.tsx, "is starting…" in its chat column), one
+ * node at a time on the server, and its cards take their final shape once it has: a card measured
+ * before that is no height a press kept or changed (2026-12-17: a start queued 4 s behind another
+ * node's ended after the list had rested 2 s, and every card of the list grew 78 px a second later,
+ * read as the greyed card's jump: thread-ack-stays.spec.ts "two cards acknowledged 2 s apart"). Only a
+ * start on its way is waited for: a node that will not start by itself (its view idle, failed or off)
+ * is read as it is. The cards are the old list's and the new Threads screen's.
+ */
 export async function resting(page: Page, rail: Locator): Promise<void> {
-  const boxes = () => rail.evaluate((el) => JSON.stringify(Array.from(el.querySelectorAll('[data-testid="org-thread"]')).map((c) => c.getBoundingClientRect().height)))
+  await expect(page.locator('[data-testid="org-chat-start"]:is([data-state="starting"], [data-state="loading"])'), 'the node started before its cards are read').toHaveCount(0, { timeout: 30_000 })
+  const boxes = () => rail.evaluate((el) => JSON.stringify(Array.from(el.querySelectorAll('[data-testid="org-thread"], [data-testid="org-request-thread"]')).map((c) => c.getBoundingClientRect().height)))
   let was = await boxes()
   let same = 0
   for (let i = 0; i < 60 && same < 4; i++) {

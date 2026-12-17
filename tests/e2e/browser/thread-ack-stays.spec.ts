@@ -53,6 +53,8 @@ import { framesDrawn } from './thread-close-motion-helpers'
 import { cssColorToRgba } from './css-color'
 import { markTopAtPress, movedSincePress, writesFrom } from './chat-cards-mode-helpers'
 import { STAY_LIVE_SELECTOR, STAY_QUIET_SELECTOR } from '../../../web/src/utils/stay-live'
+// The list at rest: its node started and its cards' boxes still for 2 s (one rule with every stay spec).
+import { resting } from './thread-leave-stay-helpers'
 
 /**
  * What stays live on a greyed card, by the product's own rule (components/org/stay-label.tsx isLive):
@@ -182,23 +184,6 @@ async function openLead(page: Page, c: Case): Promise<Locator> {
   await expect(page.locator(cardSel(n.ids[0]!))).toBeVisible({ timeout: 30_000 })
   await resting(page, rail)
   return rail
-}
-
-/**
- * The list once every card's box stayed the same for 2 s running: its Follow up rows take their
- * final shape a few seconds after the cards come (the node's session starts when its Threads are
- * viewed), which is no move of this feature's.
- */
-async function resting(page: Page, rail: Locator): Promise<void> {
-  const boxes = () => rail.evaluate((el) => JSON.stringify(Array.from(el.querySelectorAll('[data-testid="org-thread"]')).map((c) => c.getBoundingClientRect().height)))
-  let was = await boxes()
-  let same = 0
-  for (let i = 0; i < 60 && same < 4; i++) {
-    await page.waitForTimeout(500)
-    const now = await boxes()
-    same = now === was ? same + 1 : 0
-    was = now
-  }
 }
 
 /** Every request to /api the page sends from now on that is not a GET or HEAD, none left out (writesFrom leaves two out), as "METHOD path". */
