@@ -290,6 +290,8 @@ describe('no text Walnut gives a session tells it to write the report in a reply
     'src/core/sessions/status-thread-asked.ts',
     // The status side question asked again about an ask the user could not read (2026-11-21).
     'src/core/sessions/unclear-ask.ts',
+    // The status side question asked again about an ask he answered on a card elsewhere (2026-12-17).
+    'src/core/ask-repeat.ts',
     'src/core/ask-decision.ts',
     'src/core/same-ask-tree.ts',
     // Its part of the status side question: the asks the task handed the nodes above it (2026-12-01).

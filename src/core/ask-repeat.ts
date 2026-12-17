@@ -405,7 +405,7 @@ async function tellAnswered(taskId: string, sessionId: string, ask: string, line
 
 /**
  * The turn-end door's part (see the file's comment): the report to keep, with the second answer's
- * own lines when that one is kept; or null: the answer is not stored (it was asked for while a turn
+ * own text (`lines`) when that one is kept; or null: the answer is not stored (it was asked for while a turn
  * runs, or a turn started meanwhile, and its ask repeats a decision he answered: that turn's own end
  * is asked, and checked). `prev`: the report the task holds; its ask said again is read by id and
  * words only, as at the op doors (he may have answered elsewhere since it was put up). One more
@@ -421,7 +421,7 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
   midTurn?: boolean;
   /** A new turn started meanwhile. */
   turnRunning?: () => boolean;
-}): Promise<{ report: R; answer?: string } | null> {
+}): Promise<{ report: R; lines?: string } | null> {
   const r = opts.report;
   const keep = { report: r };
   try {
@@ -450,7 +450,7 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     log.session.info('ask-repeat: the status answer asks a decision he answered, asked once more', {
       taskId: opts.taskId, sessionId: opts.sessionId, node: found.answer.node, threadId: found.answer.threadId, level: found.level, standing, kept: adopted ? (stillAsks ? 'the ask' : 'no ask') : 'the first answer', told,
     });
-    return adopted ? { report: adopted, answer: again } : keep;
+    return adopted ? { report: adopted, lines: again } : keep;
   } catch (err) {
     log.session.debug('ask-repeat: the turn-end check failed, the answer is kept', { taskId: opts.taskId, error: err instanceof Error ? err.message : String(err) });
     return keep;

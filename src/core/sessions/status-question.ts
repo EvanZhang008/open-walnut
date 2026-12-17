@@ -363,7 +363,8 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     const prompt = buildStatusPrompt(FOR_USER_PROMPT, task.title, lang ? uiLanguageName(lang) : undefined) + sameAsk + handed + owed.block + threads.block;
     // A native session is asked a side question, which never enters its conversation (askSideQuestion).
     const sideOnly = !!sessionRunner.findSessionByClaudeId(sessionId);
-    const answer = (await sessionRunner.requestTurnCompleteSelfReport(sessionId, prompt, STATUS_TIMEOUT_MS)).trim();
+    // The answer read: the first, or the second one kept after an ask he answered elsewhere (below).
+    let answer = (await sessionRunner.requestTurnCompleteSelfReport(sessionId, prompt, STATUS_TIMEOUT_MS)).trim();
     // The question reached the session: the refusals its rows said are told (status-thread-asked.ts).
     if (threads.toldRows.length) {
       const { toldOnRows } = await import('./status-thread-asked.js');
@@ -373,8 +374,6 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     }
     if (owed.listed.length) await applyOwedAnswer(taskId, owed.listed, answer);
     let read = readStatusReport(answer);
-    // The answer whose thread lines are read: the first, or the second one kept after an ask he answered.
-    let lines = answer;
     // An ask the user could not read on its own is asked once more, with what to fix (unclear-ask.ts).
     if (read) {
       const { askAgainIfUnclear } = await import('./unclear-ask.js');
@@ -392,12 +391,12 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
       if (!again) return false;
       read = again.report;
       // The second answer, kept: its thread lines are the ones true without the ask, when it wrote any.
-      if (again.answer && /^\s*FOR_USER_THREAD/m.test(again.answer)) lines = again.answer;
+      if (again.lines && /^\s*FOR_USER_THREAD/m.test(again.lines)) answer = again.lines;
     }
     const full = await import('../org/card-full.js');
     const max = await full.lineSummaryMax();
     const cuts: import('./status-threads.js').LineCut[] = [];
-    const report = read && threads.block ? { ...read, ...readThreadLines(lines, threads.refs, { ...(max ? { max, cuts } : {}) }) } : read;
+    const report = read && threads.block ? { ...read, ...readThreadLines(answer, threads.refs, { ...(max ? { max, cuts } : {}) }) } : read;
     if (!report) {
       log.session.warn('status question: no status in the answer', { sessionId, taskId, why, head: answer.slice(0, 200) });
       return false;
