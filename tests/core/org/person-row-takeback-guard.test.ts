@@ -220,7 +220,12 @@ describe('a reply of his on a thread is never dropped by what happens to the thr
     // closedKept: his reply on its way, and a node's finished close he has not read (threads_node_closes_finished).
     expect(model.slice(model.indexOf('export function closedKept('))).toMatch(/^[^\n]*\n\s+return holdsHisWords\(t\) \|\| /)
     const db = read('src/core/org/threads-db.ts')
-    expect(db).toMatch(/if \(!t\.closed \|\| closedKept\(t\)\) return null/)
+    // One judge of a closed thread's week (closedSinceMs): the stored close time and the database cache's expiry.
+    expect(model.slice(model.indexOf('export function closedSinceMs('))).toMatch(/^[^\n]*\n\s+if \(!t\.closed \|\| closedKept\(t\)\) return null/)
+    expect(db).toMatch(/const closedAt = closedSinceMs\b/)
+    const sync = read('src/core/org/threads-sync.ts')
+    expect(sync.slice(sync.indexOf('function keepCache('), sync.indexOf('function liveEntry('))).toMatch(/closedSinceMs\(t\)/)
+    expect(sync).not.toMatch(/closed\??\.at\b/)
     expect(db).toMatch(/closedKept\(prev\.thread\) !== closedKept\(t\)/)
     // The database's reads and its sweep judge a closed thread only by that stored time.
     expect(db).toMatch(/closed = 0 OR closed_at IS NULL OR closed_at >= \?/)
