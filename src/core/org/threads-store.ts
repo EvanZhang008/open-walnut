@@ -1627,7 +1627,7 @@ export async function noteThreadsRechecked(taskId: string, marks: ReadonlyMap<st
 /** Walnut told the node that these threads' work ended (thread-work-ended.ts). Quiet: nothing the user sees changed. */
 export async function noteThreadsEndedTold(taskId: string, marks: ReadonlyMap<string, ThreadEndedTold>): Promise<void> {
   if (!marks.size || isFollower()) return;
-  await mutateThreads(taskId, (cur) => ({ file: markEndedTold(cur, marks), out: undefined }));
+  await mutateThreads(taskId, (cur) => ({ file: markEndedTold(cur, marks), out: undefined }), { keepsChatOnly: true });
 }
 
 /**

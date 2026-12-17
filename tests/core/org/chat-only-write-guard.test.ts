@@ -34,6 +34,7 @@ const KEEPS: Record<string, string> = {
   noteSentToSession: 'the session his message was sent to',
   noteClosesTold: 'the mark that a close was told',
   noteThreadsRechecked: 'the status check\'s recheck marks',
+  noteThreadsEndedTold: 'the mark that the node was told its thread\'s work ended',
   setThreadAnswers: 'the chat\'s own reply kept under his message (thread-answers.ts); the line\'s words are written by the line\'s own write',
 }
 /** The store's writes that take the mark off: each is a word of the node's or his on the thread. */
