@@ -81,8 +81,8 @@ describe('a turn\'s chat read stays in the test whose turn armed it', () => {
     // No bare timer of the settle wait: each goes through armKept, where a test's end finds it.
     expect(src).not.toMatch(/setTimeout\([^;]*RESULT_SETTLE_MS\)/s)
     expect(src).not.toMatch(/\}, RESULT_SETTLE_MS\)/)
-    expect(src).toMatch(/armKept\(turnEndReads, RESULT_SETTLE_MS,/)
-    expect(src).toMatch(/running\.set\(taskId, keepRunning\(turnEndReads, run\)\)/)
+    expect(src).toMatch(/armKept\(turnEndReadWork, RESULT_SETTLE_MS,/)
+    expect(src).toMatch(/running\.set\(taskId, keepRunning\(turnEndReadWork, run\)\)/)
   })
 
   it('every config that runs the server\'s tests ends each test with the hook', () => {

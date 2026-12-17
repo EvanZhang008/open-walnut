@@ -38,7 +38,7 @@ const LOOK_BACK_MS = 14 * 24 * 3600_000;
  * The turn-end reads still waiting out RESULT_SETTLE_MS and every chat read running (lib/kept-work.ts):
  * stop() cancels its own waiting ones, and a test's end cancels and waits out the rest.
  */
-const turnEndReads = keptWork('turnEndReads');
+const turnEndReadWork = keptWork('turnEndReads');
 
 export { loadRowsReach, noteRowsReach, rowsReachSaved, _resetRowsReachForTesting, type PassKind } from './thread-answer-reach.js';
 export { ROW_AFTER_MS, ROW_BEFORE_MS, answerOfRow, answersFromRows, isReplyRow, resendsMessage, rowMatches, type AnswerRow } from './thread-answer-rows.js';
@@ -339,7 +339,7 @@ export function resolveThreadAnswers(taskId: string, opts: { endedAt?: string; m
       const endedAt = again.get(taskId);
       if (endedAt) { again.delete(taskId); void resolveThreadAnswers(taskId, { endedAt }); }
     });
-  running.set(taskId, keepRunning(turnEndReads, run));
+  running.set(taskId, keepRunning(turnEndReadWork, run));
   return run;
 }
 
@@ -516,7 +516,7 @@ const RESULT_SETTLE_MS = 1500;
 /** The primary keeps answers current: a node's turn ending reads them, closed threads expire, and overdue ones wake the node. */
 export function startThreadAnswers(): { stop: () => void } {
   let stopped = false;
-  /** What cancels each of this start's turn-end reads still waiting (turnEndReads holds every start's). */
+  /** What cancels each of this start's turn-end reads still waiting (turnEndReadWork holds every start's). */
   const armed = new Set<() => void>();
   void (async () => {
     const { bus, EventNames } = await import('../event-bus.js');
@@ -531,7 +531,7 @@ export function startThreadAnswers(): { stop: () => void } {
       const endedAt = new Date(event.timestamp || Date.now()).toISOString();
       // Measured as this subscriber's work on the result (bus-handler-memory.ts measuredWork).
       // The read is measured once it has its place (inTurnEndPlace), never its wait for one.
-      const cancel = armKept(turnEndReads, RESULT_SETTLE_MS, () => {
+      const cancel = armKept(turnEndReadWork, RESULT_SETTLE_MS, () => {
         armed.delete(cancel);
         return import('../observability/bus-handler-memory.js')
           .then(
