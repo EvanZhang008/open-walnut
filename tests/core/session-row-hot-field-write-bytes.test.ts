@@ -9,7 +9,7 @@
  * indexes on payload fields held every row (mostly NULL keys), so each payload write rewrote an
  * entry in each.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fsp from 'node:fs/promises';
 import { createMockConstants } from '../helpers/mock-constants.js';
 
@@ -17,10 +17,16 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-row-hot-fiel
 
 import { WALNUT_HOME } from '../../src/constants.js';
 import { _resetSessionRowWriteStatsForTesting, closeDb, getDb, putSessionRow, sessionRowWriteStats } from '../../src/core/session-db.js';
-import { _resetSessionTrackerForTesting, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js';
+import {
+  _resetSessionTrackerForTesting, getSessionByClaudeId, getSessionByLane, listChatLaneSessions, listPendingSessionStops, listSessionsByLane,
+  listTaskCompleteStops, updateSessionRecord,
+} from '../../src/core/session-tracker.js';
 import { buildLateIndexesNow } from '../../src/lib/sqlite-late-index.js';
-import { paddedPayload, payloadText } from '../../src/core/session-payload-layout.js';
+import { assignToTail, paddedPayload } from '../../src/core/session-payload-layout.js';
+import { projectSession, sessionCopyHash } from '../../src/core/replication/kinds/sessions.js';
 import type { SessionRecord } from '../../src/core/types.js';
+
+afterEach(() => vi.restoreAllMocks());
 
 beforeEach(async () => {
   closeDb();
@@ -99,10 +105,11 @@ describe('a write of a few small fields of a large session row', () => {
     expect(sql).toEqual({ ok: 1, offset: last.consumedOffset, summary: last.summary });
   });
 
-  it('a row an older build wrote is read whole, laid out on its next write, then written in place', async () => {
+  it('a row an older build wrote is read whole, padded on its next write, then written in place', async () => {
     const legacy = record('s1', { summary: 'old summary', consumedOffset: 5 } as Partial<SessionRecord>);
     inTx(() => putSessionRow(getDb()!, legacy));
     // An older build's text: JSON.stringify in the order the fields came, small ones first, no trailing spaces.
+    // The value a write changes moves behind the tools: from then on it changes in the tail.
     const payload = { consumedOffset: 5, summary: 'old summary', tools: legacy.tools };
     getDb()!.prepare('UPDATE sessions SET payload = ? WHERE claude_session_id = ?').run(JSON.stringify(payload), 's1');
     expect(storedPayload('s1').indexOf('"tools"')).toBeGreaterThan(storedPayload('s1').indexOf('"consumedOffset"'));
@@ -131,15 +138,38 @@ describe('a write of a few small fields of a large session row', () => {
     }
     expect(sessionRowWriteStats()).toMatchObject({ writes: before.writes, rowsSame: before.rowsSame + 3 });
   });
+
+  it('leaves the copy hash of a row as it was: the padding and a value that moved change no other key', async () => {
+    const hash = (r: SessionRecord | null) => sessionCopyHash(projectSession(r!));
+    inTx(() => putSessionRow(getDb()!, record('s1', { summary: 'kept', consumedOffset: 5 } as Partial<SessionRecord>)));
+    // An older build's text, its keys in an order of their own.
+    const payload = { consumedOffset: 5, contextTokens: 10, summary: 'kept', tools: record('s1').tools };
+    getDb()!.prepare('UPDATE sessions SET payload = ? WHERE claude_session_id = ?').run(JSON.stringify(payload), 's1');
+    const before = hash(await getSessionByClaudeId('s1'));
+    // A value the hash leaves out (volatile) changes: the row is padded and that key moves, the hash stays.
+    await updateSessionRecord('s1', { contextTokens: 20 } as Partial<SessionRecord>);
+    expect(storedPayload('s1').endsWith(' ')).toBe(true);
+    const after = await getSessionByClaudeId('s1');
+    expect(hash(after)).toBe(before);
+    // Another server that stores the record it is sent decodes it with the same hash.
+    const sent = JSON.parse(JSON.stringify(after)) as SessionRecord;
+    getDb()!.prepare('DELETE FROM sessions WHERE claude_session_id = ?').run('s1');
+    _resetSessionTrackerForTesting();
+    inTx(() => putSessionRow(getDb()!, sent));
+    expect(hash(await getSessionByClaudeId('s1'))).toBe(before);
+  });
 });
 
 describe('the payload layout', () => {
-  it('is the same JSON, largest values first, and keeps a stored length that fits', () => {
-    const p = { small: 1, big: 'b'.repeat(5_000), mid: ['m'.repeat(300)], gone: undefined };
-    const text = payloadText(p);
-    expect(JSON.parse(text)).toEqual({ small: 1, big: p.big, mid: p.mid });
-    expect(Object.keys(JSON.parse(text))).toEqual(['big', 'mid', 'small']);
-    expect(payloadText({ b: 1, a: 2 })).toBe(payloadText({ a: 2, b: 1 }));
+  it('moves only the values a patch changes to the end of the record', () => {
+    const rec: Record<string, unknown> = { a: 1, tools: ['x'], b: { v: 1 }, c: 'same' };
+    assignToTail(rec, { a: 2, b: { v: 1 }, c: 'same', d: 4 });
+    expect(Object.keys(rec)).toEqual(['tools', 'b', 'c', 'a', 'd']);
+    expect(rec).toEqual({ a: 2, tools: ['x'], b: { v: 1 }, c: 'same', d: 4 });
+  });
+
+  it('keeps a stored length that fits', () => {
+    const text = JSON.stringify({ big: 'b'.repeat(5_000), small: 1 });
     // A small payload stays on its page whatever its size: no spaces.
     expect(paddedPayload('{"a":1}', 100)).toBe('{"a":1}');
     const padded = paddedPayload(text, null);
@@ -147,7 +177,9 @@ describe('the payload layout', () => {
     expect(padded.length).toBeGreaterThan(text.length);
     // Shorter or a little longer: the stored length. Far longer, or far shorter: a new length.
     expect(paddedPayload(text.replace('"small":1', '"small":12345'), padded.length)).toHaveLength(padded.length);
-    expect(paddedPayload(text + ' '.repeat(0), padded.length + 10)).toHaveLength(padded.length + 10);
+    expect(paddedPayload(text, padded.length + 10)).toHaveLength(padded.length + 10);
+    // Almost no room left: fresh headroom now, not at the next byte.
+    expect(paddedPayload(text, Buffer.byteLength(text) + 8).length).toBe(padded.length);
     expect(paddedPayload(text, padded.length + 100_000).length).toBeLessThan(padded.length + 100_000);
   });
 });
@@ -166,11 +198,14 @@ describe('the indexes on payload fields', () => {
     }
   });
 
-  it('the wide indexes an older build made are dropped once the narrow ones are built', async () => {
+  it('a store an older build left with only its wide indexes gets the narrow ones, and the wide ones go', async () => {
     inTx(() => putSessionRow(getDb()!, record('s1', { lane: 'chat:general:c1', stopRequest: { id: 'r', requestedAt: at(1), state: 'pending' } } as Partial<SessionRecord>)));
-    inTx(() => putSessionRow(getDb()!, record('s2')));
+    inTx(() => putSessionRow(getDb()!, record('s2', { taskCompleteStop: { at: at(2), state: 'turn_end' } } as Partial<SessionRecord>)));
+    inTx(() => putSessionRow(getDb()!, record('s3')));
     const old = ['sessions_payload_lane', 'sessions_payload_stop_request', 'sessions_payload_task_complete_stop'];
     const exprs = ["json_extract(payload, '$.lane')", "json_extract(payload, '$.stopRequest.state')", "json_extract(payload, '$.taskCompleteStop.state')"];
+    // The file as an older build leaves it: its own indexes, none of this build's.
+    for (const name of old) getDb()!.exec(`DROP INDEX IF EXISTS ${name}_set`);
     old.forEach((name, i) => getDb()!.exec(`CREATE INDEX IF NOT EXISTS ${name} ON sessions(${exprs[i]}) WHERE json_valid(payload)`));
     closeDb();
     _resetSessionTrackerForTesting();
@@ -179,17 +214,22 @@ describe('the indexes on payload fields', () => {
     const names = (getDb()!.prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'sessions'`).pluck().all() as string[]);
     for (const name of old) expect(names).not.toContain(name);
     for (const name of old) expect(names).toContain(`${name}_set`);
-    // Each shape the store's queries of these fields take (session-tracker.ts): a literal, a bound value, a range.
-    const shapes: Array<[string, unknown[], string]> = [
-      [`json_valid(payload) AND ${exprs[1]} = 'pending'`, [], 'stop_request'],
-      [`payload IS NOT NULL AND json_valid(payload) AND ${exprs[2]} = ?`, ['turn_end'], 'task_complete_stop'],
-      [`payload IS NOT NULL AND payload != '' AND json_valid(payload) AND ${exprs[0]} = ? AND (archived IS NULL OR archived = 0)`, ['chat:general:c1'], 'lane'],
-      [`payload IS NOT NULL AND payload != '' AND json_valid(payload) AND ${exprs[0]} >= 'CHAT:' AND ${exprs[0]} < 'chat;' AND ${exprs[0]} LIKE 'chat:%'`, [], 'lane'],
-    ];
-    for (const [where, args, name] of shapes) {
-      const plan = getDb()!.prepare(`EXPLAIN QUERY PLAN SELECT claude_session_id FROM sessions WHERE ${where}`).all(...args) as Array<{ detail: string }>;
-      expect(plan.map((p) => p.detail).join(' '), where).toMatch(new RegExp(`USING INDEX sessions_payload_${name}_set`));
+    // The store's own queries of these fields find the same rows, each through a narrow index.
+    const db = getDb()!;
+    const seen: string[] = [];
+    const prepare = db.prepare.bind(db);
+    vi.spyOn(db, 'prepare').mockImplementation(((sql: string) => { seen.push(sql); return prepare(sql); }) as typeof db.prepare);
+    expect((await listPendingSessionStops()).map((s) => s.claudeSessionId)).toEqual(['s1']);
+    expect((await listTaskCompleteStops({ state: 'turn_end' })).map((s) => s.claudeSessionId)).toEqual(['s2']);
+    expect((await getSessionByLane('chat:general:c1'))?.claudeSessionId).toBe('s1');
+    expect((await listSessionsByLane('chat:general:c1')).map((s) => s.claudeSessionId)).toEqual(['s1']);
+    expect((await listChatLaneSessions()).map((s) => s.claudeSessionId)).toEqual(['s1']);
+    vi.restoreAllMocks();
+    const reads = seen.filter((sql) => /^\s*SELECT/i.test(sql) && sql.includes('json_extract(payload'));
+    expect(reads.length).toBeGreaterThanOrEqual(5);
+    for (const sql of reads) {
+      const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>).map((p) => p.detail).join(' ');
+      expect(plan, sql).toMatch(/USING INDEX sessions_payload_[a-z_]+_set\b/);
     }
-    expect(getDb()!.prepare(`SELECT claude_session_id FROM sessions WHERE json_valid(payload) AND ${exprs[0]} = ?`).pluck().all('chat:general:c1')).toEqual(['s1']);
   });
 });

@@ -11,17 +11,19 @@
  *
  * So the text is laid out in two ways that every reader of a payload already accepts:
  *
- *   - Its top-level keys go largest value first, by size class (a power of two of the value's
- *     JSON length), then by name. The big values written once (the tool and command lists) sit
- *     in front at fixed offsets, the small ones that change often at the end: a change of one
- *     shifts only the bytes of the values smaller than it.
+ *   - Its keys keep the record's own order (JSON.stringify), and a record update moves the keys
+ *     whose value it changes to the end of the record (assignToTail). The values written once
+ *     (the tool and command lists) settle in front at fixed offsets, the ones that change often
+ *     at the end, so a change shifts only the bytes of the values changed since. The order is
+ *     the record's: a row decoded and written again, here or on another server, keeps it, and so
+ *     does the copy hash of every row (replication/kinds/sessions.ts hashes in key order).
  *   - A large payload ends in spaces (JSON allows trailing whitespace; JSON.parse, json_valid and
  *     json_extract read it as before), so a write whose text is a little shorter or longer than
  *     the stored one keeps its byte length: the row keeps its size and is rewritten in place.
  *
- * An older build reads both (it parses the text), and writes its own text once per row (its
- * compare sees a different text); this build lays that row out again on its next write. A text
- * compare of two payloads drops the trailing spaces (rtrim): the layout alone never makes a write.
+ * An older build reads both (it parses the text) and writes its own text once per row (its
+ * compare sees the spaces); this build pads that row again on its next write. A text compare of
+ * two payloads drops the trailing spaces (rtrim): the spaces alone never make a write.
  * Guard: tests/core/session-row-hot-field-write-bytes.test.ts.
  */
 
@@ -35,25 +37,10 @@ export function payloadHeadroom(bytes: number): number {
   return Math.ceil(h / 64) * 64;
 }
 
-/** The JSON text of a payload object, its top-level keys largest value first (see above). */
-export function payloadText(payload: Record<string, unknown>): string {
-  const entries: Array<{ key: string; json: string; size: number }> = [];
-  for (const key of Object.keys(payload)) {
-    const json = JSON.stringify(payload[key]);
-    // undefined, a function or a symbol: JSON.stringify leaves such a member out too.
-    if (json === undefined) continue;
-    entries.push({ key, json, size: 31 - Math.clz32(json.length) });
-  }
-  entries.sort((a, b) => b.size - a.size || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  let out = '{';
-  for (let i = 0; i < entries.length; i++) out += (i ? ',' : '') + JSON.stringify(entries[i].key) + ':' + entries[i].json;
-  return out + '}';
-}
-
 /**
- * The text a write stores for payload `content` (payloadText's, no trailing space) over a stored
- * payload of `storedBytes` UTF-8 bytes (null: none stored, or not known): the stored length while
- * it leaves between a quarter of the headroom and three times it empty, else the content with fresh
+ * The text a write stores for payload `content` (JSON, no trailing space) over a stored payload of
+ * `storedBytes` UTF-8 bytes (null: none stored, or not known): the stored length while it leaves
+ * between a quarter of the headroom and three times it empty, else the content with fresh
  * headroom. So a growing payload takes a new length about once per 3/4 of its headroom, a text an
  * older build wrote (no spaces) gets its headroom on its first write here, and one that shrank a
  * lot gives the space back.
@@ -64,4 +51,18 @@ export function paddedPayload(content: string, storedBytes: number | null): stri
   if (headroom === 0) return content;
   if (storedBytes !== null && storedBytes - bytes >= headroom / 4 && storedBytes - bytes <= 3 * headroom) return content + ' '.repeat(storedBytes - bytes);
   return content + ' '.repeat(headroom);
+}
+
+/**
+ * Object.assign(target, patch), except that a key whose value the patch changes moves to the end of
+ * `target` (a key it sets to what it was, or adds, lands as Object.assign leaves it).
+ */
+export function assignToTail<T extends object>(target: T, patch: Partial<T>): T {
+  const t = target as Record<string, unknown>;
+  for (const key of Object.keys(patch)) {
+    const value = (patch as Record<string, unknown>)[key];
+    if (key in t && t[key] !== value && JSON.stringify(t[key]) !== JSON.stringify(value)) delete t[key];
+    t[key] = value;
+  }
+  return target;
 }

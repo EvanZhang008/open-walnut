@@ -122,7 +122,7 @@ describe('sessions: the reads by a payload field use its index', () => {
     const payloadReads = plans.filter((p) => p.sql.includes('json_extract(payload'))
     expect(payloadReads.length).toBeGreaterThanOrEqual(5)
     for (const p of payloadReads) {
-      expect(p.plan, p.sql).toMatch(/USING INDEX sessions_payload_/)
+      expect(p.plan, p.sql).toMatch(/USING INDEX sessions_payload_[a-z_]+_set\b/)
       expect(p.plan, p.sql).not.toMatch(/SCAN sessions/)
     }
   })

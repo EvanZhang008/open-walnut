@@ -23,6 +23,7 @@ import {
   ownRowHostKey, sessionSnapshotHandle, sessionSnapshotVersion, transactionWhenFree, readChannelCursor, writeChannelCursor, takeChangedSessionRows, sessionRowWriteStats, ownSessionIdsInStore,
   PAYLOAD_LANE, PAYLOAD_STOP_REQUEST_STATE, PAYLOAD_TASK_COMPLETE_STOP_STATE,
 } from './session-db.js';
+import { assignToTail } from './session-payload-layout.js';
 import { BLANK_CHARS_SQL, promptChangesOf, promptChangesSetting, promptRefOf, promptsOf, promptStubOf, standingRef, type PromptChanges, type SessionPrompts } from './session-prompts.js';
 import { runSessionMigrationIfNeeded } from './session-db-migration.js';
 import { armPromptJob, disarmPromptJob } from './session-prompt-jobs.js';
@@ -3156,11 +3157,13 @@ function applyUpdateToSession(
   const prevStatus = session.process_status;
   const prevPid = session.pid;
   const now = new Date().toISOString();
-  Object.assign(session, updates);
+  // A value this patch changes moves to the end of the record, and so of its row's payload: the
+  // values that change often gather at the payload's tail (session-payload-layout.ts).
+  assignToTail(session, updates);
   // A spawn prompt this patch sets or clears: the stub of the one before is stale.
   if ('appliedAppendSystemPrompt' in updates) delete session.appliedAppendSystemPromptRef;
   if (firstTurnAt) session.firstTurnAt = firstTurnAt;
-  if (speedTotals) session.speedTotals = speedTotals;
+  if (speedTotals) assignToTail(session, { speedTotals });
 
   if (updates.process_status && updates.process_status !== prevStatus) {
     const transition: StatusTransition = {
@@ -3170,12 +3173,9 @@ function applyUpdateToSession(
       changed_by: (updates as any).status_changed_by ?? 'unknown',
       message: (updates as any).errorMessage ?? null,
     };
-    session.status_history = [
-      transition,
-      ...(session.status_history ?? []),
-    ].slice(0, MAX_STATUS_HISTORY);
+    assignToTail(session, { status_history: [transition, ...(session.status_history ?? [])].slice(0, MAX_STATUS_HISTORY) });
     // The history keeps ten moves; a count of errors outlives it (usage/engine-compare.ts reads it).
-    if (updates.process_status === 'error') session.errorCount = (session.errorCount ?? 0) + 1;
+    if (updates.process_status === 'error') assignToTail(session, { errorCount: (session.errorCount ?? 0) + 1 });
   }
 
   // Terminal-state PID clear. Prevents stale PID orphan kills when OS recycles PIDs.
