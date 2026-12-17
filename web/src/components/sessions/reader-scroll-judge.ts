@@ -121,7 +121,7 @@ export interface ReaderScrollJudge {
   /** A press or a key in the box itself: his run ends (the click's landing is not his momentum). */
   endRun(): void;
   /** The box scrolled to `top` at `at`, `width` wide, on a page shown at `shownAt`: his? */
-  scroll(top: number, at: number, width: number, shownAt: number): boolean;
+  scrolled(top: number, at: number, width: number, shownAt: number): boolean;
 }
 
 export function readerScrollJudge(): ReaderScrollJudge {
@@ -148,7 +148,7 @@ export function readerScrollJudge(): ReaderScrollJudge {
       if (e.type === 'wheel') owed.asked(e.asks ?? 0, e.at);
     },
     endRun() { runDir = 0; },
-    scroll(top, at, width, shownAt) {
+    scrolled(top, at, width, shownAt) {
       const by = lastTop === null ? 0 : top - lastTop;
       const dir = Math.sign(by);
       lastTop = top;

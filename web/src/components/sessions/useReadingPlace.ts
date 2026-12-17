@@ -383,7 +383,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
         if (!shown()) return;
         // Only his scroll writes. A scroll the layout made (a list opening narrows
         // the box and the text rewraps) is no place of his, even right after a click.
-        if (!judge.scroll(el.scrollTop, performance.now(), el.clientWidth, shownAt.current)) {
+        if (!judge.scrolled(el.scrollTop, performance.now(), el.clientWidth, shownAt.current)) {
           // Moved since by something else: what the box shows is no longer his.
           if (dirty.current && recordTimer.current === undefined) moved.current = true;
           return;

@@ -26,7 +26,7 @@ function box(top = 4000, width = 800) {
   const wheel = (when: number, asks: number) => j.input({ type: 'wheel', at: when, width, asks })
   const press = (when: number, type: ReaderInput['type'] = 'pointerdown') => j.input({ type, at: when, width })
   /** The box moved `by` px at `when`: his? */
-  const scroll = (when: number, by: number, w = width) => { at += by; return j.scroll(at, when, w, 0) }
+  const scroll = (when: number, by: number, w = width) => { at += by; return j.scrolled(at, when, w, 0) }
   return { j, wheel, press, scroll }
 }
 
@@ -180,7 +180,7 @@ describe('a scroll of the box is his only by the rule', () => {
     const shown = readerScrollJudge()
     shown.seat(4000)
     shown.input({ type: 'wheel', at: 1000, width: 800, asks: -100 })
-    expect(shown.scroll(3900, 1100, 800, 1050), 'his wheel was on the page before').toBe(false)
+    expect(shown.scrolled(3900, 1100, 800, 1050), 'his wheel was on the page before').toBe(false)
   })
 })
 
@@ -189,7 +189,7 @@ describe('the reading place records by the judge', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../../web/src/components/sessions/useReadingPlace.ts'), 'utf-8')
     expect(src).toMatch(/const judge = readerScrollJudge\(\);/)
     expect(src).toMatch(/asks: e\.type === 'wheel' \? wheelAsks\(el, e as WheelEvent\) : 0,/)
-    expect(src).toMatch(/if \(!judge\.scroll\(el\.scrollTop, performance\.now\(\), el\.clientWidth, shownAt\.current\)\) \{/)
+    expect(src).toMatch(/if \(!judge\.scrolled\(el\.scrollTop, performance\.now\(\), el\.clientWidth, shownAt\.current\)\) \{/)
     expect(src).toMatch(/const now = \(\) => \{ judge\.endRun\(\);/)
     expect(src).toMatch(/for \(const t of BOX_INPUTS\) el\.addEventListener\(t, onInput/)
     expect(src).toMatch(/for \(const t of PAGE_INPUTS\) document\.addEventListener\(t, onInput/)
