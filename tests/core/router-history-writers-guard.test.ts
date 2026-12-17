@@ -55,47 +55,100 @@ function files(dir: string): string[] {
     return entry.isDirectory() ? files(full) : /\.[cm]?ts$/.test(entry.name) ? [full] : [];
   });
 }
-function owner(node: ts.Node): ts.FunctionDeclaration | undefined {
-  for (let current: ts.Node | undefined = node.parent; current; current = current.parent) {
-    if (ts.isFunctionDeclaration(current)) return current;
-  }
-  return undefined;
-}
 function sqlText(node: ts.Node): string | undefined {
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
   if (ts.isTemplateExpression(node)) return node.head.text + node.templateSpans.map((span) => span.literal.text).join('');
   return undefined;
 }
 
+const WRITE_SQL = /\b(?:UPDATE\s+(?:tasks|sessions)\s+SET|INSERT(?:\s+OR\s+\w+)?\s+INTO\s+(?:tasks|sessions)\b)/i;
+
+/**
+ * Whether a file's text can hold a writer at all, read before the file is parsed: parsing every
+ * file under src took this one case 17 to 21 s on a loaded host, past its 15 s. A writer is a call
+ * of putSessionRow, or a string whose words are UPDATE or INSERT and tasks or sessions; a file with
+ * neither pair of words is skipped. A file with an escape that can spell a letter or join two lines
+ * of a string (\u, \x, a backslash before a digit or at a line's end) is always parsed: its text does not
+ * show its words.
+ */
+function mayHoldWriter(text: string): boolean {
+  if (text.includes('putSessionRow')) return true;
+  if (/\\(?:[ux0-9]|\r?\n)/.test(text)) return true;
+  return /update|insert/i.test(text) && /tasks|sessions/i.test(text);
+}
+
+interface Writer { fn: ts.FunctionDeclaration | undefined; sql: string | undefined }
+
+/** Every writer in one file's text, each with the function declaration around it. */
+function writersIn(source: ts.SourceFile): Writer[] {
+  const out: Writer[] = [];
+  // The function declarations around the node being read, innermost last (the tree is parsed
+  // without parent links, which cost a second pass over every node).
+  const around: ts.FunctionDeclaration[] = [];
+  const walk = (node: ts.Node): void => {
+    const sql = sqlText(node);
+    // A call of the session store's one row writer is a write of its caller's.
+    const put = ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'putSessionRow';
+    if (put || (sql && WRITE_SQL.test(sql))) out.push({ fn: around[around.length - 1], sql });
+    const own = ts.isFunctionDeclaration(node);
+    if (own) around.push(node);
+    ts.forEachChild(node, walk);
+    if (own) around.pop();
+  };
+  walk(source);
+  return out;
+}
+
 describe('every task and session SQL writer has a declared history boundary', () => {
-  it('finds new files and functions rather than testing only a fixed list of known writers', () => {
+  it('finds new files and functions rather than testing only a fixed list of known writers', async () => {
     const found = new Set<string>();
     const undeclared = new Set<string>();
+    let parsed = 0;
     for (const full of files(path.join(ROOT, 'src'))) {
       const relative = path.relative(path.join(ROOT, 'src'), full).replaceAll(path.sep, '/');
-      const source = ts.createSourceFile(full, fs.readFileSync(full, 'utf8'), ts.ScriptTarget.Latest, true);
-      const walk = (node: ts.Node): void => {
-        const sql = sqlText(node);
-        // A call of the session store's one row writer is a write of its caller's.
-        const put = ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'putSessionRow';
-        if (put || (sql && /\b(?:UPDATE\s+(?:tasks|sessions)\s+SET|INSERT(?:\s+OR\s+\w+)?\s+INTO\s+(?:tasks|sessions)\b)/i.test(sql))) {
-          const fn = owner(node);
-          const key = `${relative}#${fn?.name?.text ?? '<unowned>'}`;
-          found.add(key);
-          if (!GUARDED[key] && !FIXED[key]) undeclared.add(key);
-          if (GUARDED[key]) expect(fn?.getText(source), key).toContain(GUARDED[key]);
-          if (key === 'hooks/shared.ts#updateTaskFromSession') {
-            expect(sql).toContain("json_extract(payload, '$.router_area_id')");
-            expect(sql).toContain("json_extract(payload, '$.org_role')");
-            expect(sql).toContain('json_valid(payload)');
-          }
+      const text = fs.readFileSync(full, 'utf8');
+      if (!mayHoldWriter(text)) continue;
+      // A turn of the loop every 50 files, so the worker answers its runner while this reads.
+      if (++parsed % 50 === 0) await new Promise<void>((resolve) => setImmediate(resolve));
+      const source = ts.createSourceFile(full, text, ts.ScriptTarget.Latest, false);
+      for (const { fn, sql } of writersIn(source)) {
+        const key = `${relative}#${fn?.name?.text ?? '<unowned>'}`;
+        found.add(key);
+        if (!GUARDED[key] && !FIXED[key]) undeclared.add(key);
+        if (GUARDED[key]) expect(fn?.getText(source), key).toContain(GUARDED[key]);
+        if (key === 'hooks/shared.ts#updateTaskFromSession') {
+          expect(sql).toContain("json_extract(payload, '$.router_area_id')");
+          expect(sql).toContain("json_extract(payload, '$.org_role')");
+          expect(sql).toContain('json_valid(payload)');
         }
-        ts.forEachChild(node, walk);
-      };
-      walk(source);
+      }
     }
     // Every new writer at once, each needing its policy guard or its fixed non-policy fields.
     expect([...undeclared].sort(), 'declare each writer in GUARDED or FIXED').toEqual([]);
     expect([...found].sort()).toEqual([...Object.keys(GUARDED), ...Object.keys(FIXED)].sort());
+  });
+
+  it('never skips a file that holds a writer: every way a string can spell one is parsed', () => {
+    const held = (text: string): number => writersIn(ts.createSourceFile('sample.ts', text, ts.ScriptTarget.Latest, false)).length;
+    const WRITERS: Record<string, string> = {
+      'a plain string': "function a(db: any) { db.run('UPDATE tasks SET phase = ?'); }",
+      'lower case': "function a(db: any) { db.run('insert or replace into sessions (id) values (?)'); }",
+      'an escaped line break before the verb': "function a(db: any) { db.run('SELECT 1;\\nUPDATE sessions SET pid = NULL'); }",
+      'an escaped tab between the words': "function a(db: any) { db.run('UPDATE\\ttasks\\tSET phase = ?'); }",
+      'a template with a value between the words': 'function a(db: any, x: string) { db.run(`UPDATE ${x} tasks ${x} SET phase = ?`); }',
+      'a template over several lines': 'function a(db: any) { db.run(`\n  INSERT\n  INTO\n  tasks (id) VALUES (?)`); }',
+      'a letter spelled as an escape': "function a(db: any) { db.run('\\x55PDATE tasks SET phase = ?'); }",
+      'a letter spelled as a code point': "function a(db: any) { db.run('UPDATE t\\u{61}sks SET phase = ?'); }",
+      'a string joined over a line end': "function a(db: any) { db.run('UPDATE ta\\\nsks SET phase = ?'); }",
+      'the row writer called': 'function a(db: any, row: unknown) { putSessionRow(db, row); }',
+    };
+    for (const [name, text] of Object.entries(WRITERS)) {
+      expect(held(text), `${name}: the sample holds a writer`).toBe(1);
+      expect(mayHoldWriter(text), `${name}: its file is parsed`).toBe(true);
+    }
+    // And the files it skips hold none.
+    for (const text of ["const a = 'UPDATE boards SET x = 1';", 'export const tasks = 1;', "const q = 'SELECT * FROM sessions';"]) {
+      expect(held(text), text).toBe(0);
+    }
   });
 });
