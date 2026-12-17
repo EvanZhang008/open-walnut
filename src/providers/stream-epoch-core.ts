@@ -40,15 +40,20 @@ export function streamEpochIdentity(epoch: string): string {
 
 /** `dev:ino:birthtimeMs`: three parts, the shape streamEpochOf writes. */
 const EPOCH_SHAPE = /^[^:]*:[^:]+:[^:]+$/
+/** A birth time of 0: a file system that keeps none, where the inode alone would name the file. */
+const NO_BIRTH = /:0$/
 
 /**
  * Whether two epochs name the same stream file incarnation. Anything that is
  * not a string compares as `===` does, so `sameStreamEpoch(undefined, undefined)`
  * is true and a string never equals a missing epoch: a drop-in for `a === b`.
- * Only two epochs of the three-part shape are compared by identity.
+ * Only two epochs of the three-part shape with a birth time are compared by identity.
  */
 export function sameStreamEpoch(a: string | null | undefined, b: string | null | undefined): boolean {
   if (typeof a !== 'string' || typeof b !== 'string') return a === b
   if (a === b) return true
+  // Without a birth time the inode alone is too weak (ext4 hands a freed inode straight back):
+  // such epochs are compared whole, as before.
+  if (NO_BIRTH.test(a) || NO_BIRTH.test(b)) return false
   return EPOCH_SHAPE.test(a) && EPOCH_SHAPE.test(b) && streamEpochIdentity(a) === streamEpochIdentity(b)
 }

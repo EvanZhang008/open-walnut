@@ -107,6 +107,9 @@ describe('stream epoch identity', () => {
     expect(sameStreamEpoch('e1', 'e2')).toBe(false)
     // Another shape is compared whole: two parts never match a three-part epoch.
     expect(sameStreamEpoch('2:3', '1:2:3')).toBe(false)
+    // No birth time: the inode alone is not enough, so the whole string decides.
+    expect(sameStreamEpoch('1:438:0', '2:438:0')).toBe(false)
+    expect(sameStreamEpoch('1:438:0', '1:438:0')).toBe(true)
   })
 })
 

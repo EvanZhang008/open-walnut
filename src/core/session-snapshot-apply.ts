@@ -678,8 +678,11 @@ export async function applySnapshot(
   // file even mid-turn (v=0 floor beats a dead file's 85 MB watermark): the
   // tracker's arbitration accepts the pair (streamEpoch change + offset) as
   // the sanctioned reset. First-sight stamping rides adoptWatermark writes.
+  // The same file under a new st.dev (a reboot) is restamped too, never reset:
+  // an older host's Walnut server compares the whole string (stream-epoch-core.ts).
   if (typeof snapshot.streamEpoch === 'string' && snapshot.streamEpoch.length > 0
-    && (epochChanged || adoptWatermark || !record.streamEpoch)) {
+    && (epochChanged || adoptWatermark || !record.streamEpoch
+      || snapshot.streamEpoch !== record.streamEpoch)) { // raw-epoch-ok: a restamp, never a reset
     updates.streamEpoch = snapshot.streamEpoch
     if (epochChanged && !adoptWatermark) updates.consumedOffset = 0
     // The follow-up-said mark is a line of the same dead file: it goes with the watermark.
