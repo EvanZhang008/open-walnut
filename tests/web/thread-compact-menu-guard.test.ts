@@ -1,6 +1,6 @@
 /**
  * Guard: every kind of thread card that draws a combined box (experiment threads_compact) has the
- * manual Compact and Undo in its own menu, calls the server with the task that keeps its thread, and
+ * manual Compact and Undo in its own menu, calls the server with the node whose list draws it (the server combines it where the thread lives), and
  * says a call that did not go on its own line (web/src/components/org/ThreadLayerMenu.tsx,
  * useThreadCompact.ts). 2026-12-16: the card of a task below on a lead's list drew combined boxes but
  * had no menu, so Compact and Undo could not be reached there.
@@ -12,7 +12,7 @@
  *    new file fails until it is listed;
  *  - every kind named there has a case below that draws it as a list draws it (ThreadItem), with
  *    real React on a DOM, and walks its menu: two unread replies offer "Compact replies", which calls
- *    the server with the task that keeps the thread; a combined box offers "Undo compact", which names
+ *    the server with the node whose list draws it; a combined box offers "Undo compact", which names
  *    the record drawn; a call the server fails is said on the card in plain words; the switch off, the
  *    card has no menu at all (nothing else in it here).
  *
@@ -99,10 +99,11 @@ const heater = (n: number, record: boolean) => ({
 const LEAD = { id: 'task-garden-lead', title: 'Garden lead' }
 const BELOW = { task_id: 'task-garden-wiring', title: 'Check the heater wiring' }
 
-/** Each kind of card: how its thread is made, and the task its Compact calls name (the one that keeps the thread). */
+/** Each kind of card: how its thread is made, and the node its Compact calls name (the server finds where the thread lives). */
 const CASES: Record<Kind, { thread: (n: number, record: boolean) => Record<string, unknown>; node: string }> = {
   ThreadCard: { thread: heater, node: LEAD.id },
-  PoppedThreadCard: { thread: (n, record) => ({ ...heater(n, record), owner: BELOW, can_answer_now: true }), node: BELOW.task_id },
+  // A thread kept by a task below: called with the node whose list he reads, which combines it where it lives.
+  PoppedThreadCard: { thread: (n, record) => ({ ...heater(n, record), owner: BELOW, can_answer_now: true }), node: LEAD.id },
 }
 
 const ON = { threads_reply_is_card: true, threads_card_boxes: true, threads_compact: true, ...Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])) }
@@ -188,7 +189,7 @@ describe('every kind of card that draws a combined box has Compact and Undo in i
 
   for (const [kind, c] of Object.entries(CASES) as Array<[Kind, (typeof CASES)[Kind]]>) {
     describe(kind, () => {
-      it('two unread replies: "Compact replies" calls the server with the task that keeps the thread', async () => {
+      it('two unread replies: "Compact replies" calls the server with the node whose list draws it', async () => {
         await draw(c.thread(2, false), ON)
         if (kind === 'PoppedThreadCard') expect(host.querySelector('.org-thread.is-popped')).not.toBeNull()
         const rows = await openMenu()
@@ -218,6 +219,14 @@ describe('every kind of card that draws a combined box has Compact and Undo in i
         const line = host.querySelector('[data-testid="org-thread-write-failed"]')
         expect(words(line)).toBe(COMPACT_FAILED_WORDS)
         expect(line!.getAttribute('role')).toBe('alert')
+      })
+
+      if (kind === 'PoppedThreadCard') it('a card that draws its replies otherwise than the server\'s rule (a completed task\'s decision: no decision box here) offers no Compact the server would refuse', async () => {
+        // Waiting on his decision, from a completed task: listed for its unread reply alone, so this card draws no decision box;
+        // the server's rule on the task's record keeps the newest reply as the decision's, and would take one reply.
+        await draw({ ...c.thread(2, false), state: 'needs', above: ['reply_unread'] }, ON)
+        expect(host.querySelectorAll('[data-testid="org-thread-entry-ack"]').length, 'the card draws both replies with their own key').toBe(2)
+        expect(menuButton(), 'no Compact offered, so no menu').toBeNull()
       })
 
       it('the switch off: no menu, and nothing is called', async () => {

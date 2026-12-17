@@ -871,8 +871,8 @@ test('the card of a task below: its own menu combines its replies on that task a
     await menu.getByRole('menuitem', { name: COMPACT_WORDS }).click()
     const answer = await ran
     expect(answer.status()).toBe(200)
-    // The call names the task that keeps the thread, never the lead.
-    expect(answer.request().postDataJSON()).toEqual({ node: below.task, thread: id })
+    // The call names the lead whose list he reads; the server combines it on the task below, where it lives (stored, below).
+    expect(answer.request().postDataJSON()).toEqual({ node: lead.task, thread: id })
     // The record comes with the lead's next read (the task below's change is told to the lists above it).
     await expect(combinedOf(card)).toHaveAttribute('data-combined', '2', { timeout: 30_000 })
     await expect(boxesOf(card)).toHaveCount(2)
@@ -893,7 +893,7 @@ test('the card of a task below: its own menu combines its replies on that task a
     await menu.getByRole('menuitem', { name: UNDO_COMPACT_WORDS }).click()
     const back = await undone
     expect(back.status()).toBe(200)
-    expect(back.request().postDataJSON()).toMatchObject({ node: below.task, thread: id })
+    expect(back.request().postDataJSON()).toMatchObject({ node: lead.task, thread: id })
     await expect(combinedOf(card)).toHaveCount(0, { timeout: 30_000 })
     await expect(boxesOf(card)).toHaveCount(3)
     await expect(card.getByTestId('org-thread-entry-ack')).toHaveCount(2)

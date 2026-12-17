@@ -22,8 +22,11 @@
  * threads_close_motion): its row is a card the list's run finds (CARD_ROWS), and his answer and
  * Acknowledge go through useLeaveCard (tests/web/thread-close-motion-guard.test.ts CARD_KINDS).
  *
- * Its replies combine as the node's own card's do (experiment threads_compact): the thread is kept on
- * the task below, so its boxes name that task to the server, and its tools row carries the thread's
+ * Its replies combine as the node's own card's do (experiment threads_compact): its boxes name this
+ * node to the server, which combines them on the one record where the thread lives, as it does his
+ * reply here (org-threads-compact-v1.ts; a handed thread's task keeps no Threads of its own and is
+ * never named itself); what its menu offers is what the server's rule says on that record, its
+ * task's shared answers included (tests/e2e/thread-compact-below.test.ts); its tools row carries the thread's
  * menu with "Compact replies" and "Undo compact" (ThreadLayerMenu.tsx; nothing of the layers, which
  * move only the node's own threads); a call that did not go is said on the card's write-failure line
  * (tests/web/thread-compact-menu-guard.test.ts).
@@ -225,7 +228,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         // Else its decision says its question in its own box (boxed), or the card's question line.
         {...(names ? { question: <><CardHeadName t={t} title {...(t.heldAsk?.ask ? { ask: t.heldAsk.ask } : {})} shown={decision ? null : askRow} />{askRow && !decision ? <AgentText compact inline {...threadSummarySource(t)} text={askRow} shortLinks testId="org-thread-popped-ask" /> : null}</> } : decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={askRow || t.title} shortLinks testId="org-thread-popped-ask" /> })}
         detail={boxed
-          ? <ThreadCardBoxes t={t} boxes={boxes} decides={decides} name={below.title} now={now} state={state} leave={leave} node={owner.task_id} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
+          ? <ThreadCardBoxes t={t} boxes={boxes} decides={decides} name={below.title} now={now} state={state} leave={leave} node={node} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
           : replyCard && card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole)
           ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={below.title} now={now} state={state} leave={leave} ackEach={unreadReplyAbove(t, now)} cardAck={carriedAck} decision={decidesHere(t)} tasks={tasks} />
           : detail?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detail} shortLinks testId="org-thread-popped-summary" /> : undefined}

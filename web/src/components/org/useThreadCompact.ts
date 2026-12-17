@@ -25,8 +25,9 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { ApiError } from '@/api/api-error';
 import { compactUndoStale, runThreadsCompact, undoThreadsCompact } from '@/api/org-threads-compact';
 import { useExperimental } from '@/hooks/useExperimental';
+import { useMinuteNow } from '@/utils/minute-clock';
 import { log } from '@/utils/log';
-import { COMPACT_ASKED_MIN, COMPACT_ID, compactDrawnOf, compactRecordOf, compactRefusalOf, partsOfBoxes, type CompactPart, type CompactThread } from '../../../../src/core/org/thread-compact';
+import { COMPACT_ASKED_MIN, COMPACT_ID, compactDrawnOf, compactParts, compactRecordOf, compactRefusalOf, partsOfBoxes, sameParts, storedOfRow, type CompactPart, type CompactThread } from '../../../../src/core/org/thread-compact';
 import type { CardBox } from './thread-card-boxes-model';
 import { boxGreyed } from './ack-stay';
 import { COMPACT_FAILED_WORDS, NO_COMPACT_MENU, UNDO_COMPACT_FAILED_WORDS, UNDO_COMPACT_NOTHING_WORDS, UNDO_COMPACT_STALE_WORDS, compactFoldOf, compactMenuOf, compactRunWords, latchNext, type CompactFold, type CompactLatch, type CompactMenu } from './thread-compact-model';
@@ -80,6 +81,7 @@ const NO_PARTS: readonly CompactPart[] = [];
 type Box = CardBox<OrgThreadMessage>;
 /** The page's copy of a thread as the server's rules read it: the same fields, which the page's types name on their own. */
 const forRules = (t: OrgThread): CompactThread => t as unknown as CompactThread;
+const NO_SHARED: ReadonlySet<string> = new Set();
 
 /**
  * The combined box of this card, or null. `open`: its open boxes as drawn. `ground`: the element the
@@ -124,8 +126,15 @@ export function useThreadCompact(t: OrgThread, open: readonly Box[], x: { node?:
   // The server's one rule for a record that is drawn (compactDrawnOf), on the record this card shows.
   const drawn = useMemo(() => compactDrawnOf(parts, shown ?? undefined, true), [parts, shown]);
   const fold = useMemo(() => compactFoldOf(open, drawn, (a) => boxGreyed(stays, t.id, a.id, a.at)), [open, drawn, stays, t.id]);
+  // The card of a task below draws its boxes by its own rules (its decision box, a completed task's
+  // reasons: PoppedThreadCard.tsx), the server by those of the thread's own card, on the record where
+  // it lives: it offers Compact only where both take the same replies, so a press never asks for what
+  // the server would not take, nor combines a reply this card keeps apart.
+  // The minute clock, only on such a card: the server's rule reads the time (a reply still being written).
+  const minute = useMinuteNow(on && !!t.owner);
+  const agrees = useMemo(() => !on || !t.owner || sameParts(parts, compactParts(storedOfRow(forRules(t)), NO_SHARED, minute)), [on, t, parts, minute]);
   // The menu's "Compact replies": the server's rule for what it would take when he asks.
-  const refusal = useMemo(() => (on && !t.closed ? compactRefusalOf(parts, forRules(t), COMPACT_ASKED_MIN) : 'few'), [on, t, parts]);
+  const refusal = useMemo(() => (on && !t.closed && agrees ? compactRefusalOf(parts, forRules(t), COMPACT_ASKED_MIN) : 'few'), [on, t, parts, agrees]);
   const menu = compactMenuOf({ on, closed: !!t.closed, refusal, drawn: !!fold });
   // The record its Undo names: the one drawn.
   const at = fold && shown ? shown.at : undefined;

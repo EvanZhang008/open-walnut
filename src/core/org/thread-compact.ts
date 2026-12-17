@@ -157,6 +157,13 @@ export function partsOfBoxes(t: Pick<CompactThread, 'closed' | 'heldAsk' | 'repo
   return open.flatMap((b) => (b.ack && !b.live && !b.part && b.kind !== 'decision' ? [{ id: b.ack.id, at: b.ack.at, text: (b.text ?? '').trim(), kind: b.kind }] : []));
 }
 
+/** A row of a task below (its `owner`) as its task keeps it: the server's rule reads that record, which names no owner. Pure. */
+export function storedOfRow(t: CompactThread): CompactThread {
+  if (!t.owner) return t;
+  const { owner: _owner, ...kept } = t;
+  return kept as CompactThread;
+}
+
 /**
  * The unread replies of this thread that may be combined, oldest first: each with what its Acknowledge
  * sends and its words. Never the decision's reply, never one still being written, none on a closed

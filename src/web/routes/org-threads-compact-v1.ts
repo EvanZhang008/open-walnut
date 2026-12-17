@@ -7,7 +7,11 @@
  *
  * `node`: the task that keeps the threads (Main, a lead, a task with Threads on). `thread`: only that
  * one; left out, every thread of the node that has something to combine. The user and a session call
- * them alike; the record says who asked (`by`). One difference, and it is not a refusal: a compact he
+ * them alike; the record says who asked (`by`). A thread of a task below that the node lists (a
+ * task's thread above it, threads_pop_up; one it handed on, threads_one_id) is combined on the one
+ * record where it lives, as his reply and Acknowledge on that card are (org-threads-v1.ts
+ * elsewhereThread): the page names the node whose list he reads, so a task below that keeps no
+ * Threads of its own (a handed thread's holder) is never refused for it. One difference, and it is not a refusal: a compact he
  * undid stays undone for every caller but him asking for that one thread (`{ node, thread }` from a
  * person); a session, and any run of the whole node, combines only the replies outside the ones he
  * undid and skips a thread that has no others with `undone`. Each `compacted` row carries the `at`
@@ -38,6 +42,7 @@ import { COMPACT_TEXT_MAX } from '../../core/org/thread-compact-facts.js'
 const KEEPS = ['latest', 'combined', 'apart'] as const
 import { body, RouteError } from './board-v1.js'
 import { callerOf, nodeTask, route } from './org-threads-v1.js'
+import { elsewhereThread, viewerIdsOf } from '../../core/org/thread-popup.js'
 
 export const orgThreadsCompactV1Router = Router()
 
@@ -49,13 +54,24 @@ async function nodeOf(req: Request, b: Record<string, unknown>) {
   return nodeTask(req)
 }
 
-/** The thread the body names, as it is named on this node now (a merged id names the thread it went into); 404 when the node has none. */
-async function threadOf(taskId: string, raw: unknown): Promise<string> {
+/**
+ * The thread the body names and the node whose record it is: a thread of a task below that this node
+ * lists lives on that task (elsewhereThread, the same reading as a reply on its card), only one this
+ * node handed on or one of a task below it, never another node's thread found elsewhere; else this
+ * node's. Either is named as it is there now (a merged id names the thread it went into). 404 when
+ * neither has it.
+ */
+async function threadOf(taskId: string, raw: unknown): Promise<{ node: string; id: string }> {
   if (typeof raw !== 'string' || !THREAD_ID_RE.test(raw)) throw new RouteError(400, 'bad_request', 'thread must be a thread id (th-...)')
+  const there = await elsewhereThread(taskId, raw)
+  if (there && (there.handed || (await viewerIdsOf(there.node)).includes(taskId))) {
+    const held = await readThreads(there.node)
+    return { node: there.node, id: threadIdNow(held, there.thread.id) }
+  }
   const file = await readThreads(taskId)
   const id = threadIdNow(file, raw)
   if (!file.threads.some((t) => t.id === id)) throw new RouteError(404, 'no_thread', `No thread ${raw} on this node.`)
-  return id
+  return { node: taskId, id }
 }
 
 async function ready(): Promise<void> {
@@ -76,15 +92,17 @@ orgThreadsCompactV1Router.post('/org/threads-compact/run', route(async (req, res
   if (keep === 'combined' && b.text !== undefined && (typeof b.text !== 'string' || !b.text.trim() || b.text.length > COMPACT_TEXT_MAX)) throw new RouteError(400, 'bad_request', `text must be your combined words, at most ${COMPACT_TEXT_MAX} characters`)
   const { by } = await callerOf(req)
   if (keep === 'apart') {
-    const apart = await keepApart(task.id, only!, by)
-    log.task.info('org threads compact: kept apart', { taskId: task.id, by, threadId: only, apart })
-    res.json({ compacted: [], skipped: apart === 'his' ? [{ thread: only, why: 'his' }] : [], apart: apart === 'apart' })
+    // On the record where the thread lives, as a Compact of it is.
+    const apart = await keepApart(only!.node, only!.id, by)
+    log.task.info('org threads compact: kept apart', { taskId: task.id, ...(only!.node !== task.id ? { owner: only!.node } : {}), by, threadId: only!.id, apart })
+    res.json({ compacted: [], skipped: apart === 'his' ? [{ thread: only!.id, why: 'his' }] : [], apart: apart === 'apart' })
     return
   }
   const words = keep === 'latest' ? { words: { text: null } } : keep === 'combined' && typeof b.text === 'string' ? { words: { text: b.text } } : {}
   // Only his own ask for one thread goes over a compact he undid: a session's ask and a run of the whole node leave those replies apart.
-  const out = await compactNode(task.id, { min: COMPACT_ASKED_MIN, by, ...(only ? { only, own: by === 'human' } : {}), ...words })
-  log.task.info('org threads compact: asked', { taskId: task.id, by, threadId: only, compacted: out.compacted.length, skipped: out.skipped.length })
+  const node = only?.node ?? task.id
+  const out = await compactNode(node, { min: COMPACT_ASKED_MIN, by, ...(only ? { only: only.id, own: by === 'human' } : {}), ...words })
+  log.task.info('org threads compact: asked', { taskId: task.id, ...(node !== task.id ? { owner: node } : {}), by, threadId: only?.id, compacted: out.compacted.length, skipped: out.skipped.length })
   res.json(out)
 }))
 
@@ -92,10 +110,10 @@ orgThreadsCompactV1Router.post('/org/threads-compact/undo', route(async (req, re
   const b = body(req)
   const task = await nodeOf(req, b)
   await ready()
-  const id = await threadOf(task.id, b.thread)
+  const { node, id } = await threadOf(task.id, b.thread)
   if (b.at !== undefined && (typeof b.at !== 'string' || !Number.isFinite(Date.parse(b.at)))) throw new RouteError(400, 'bad_request', 'at must be the time of the combined reply to undo (its `at`), or left out')
   const { by } = await callerOf(req)
-  const did = await undoCompact(task.id, id, by, typeof b.at === 'string' ? b.at : undefined)
+  const did = await undoCompact(node, id, by, typeof b.at === 'string' ? b.at : undefined)
   if (did === 'stale') throw new RouteError(409, 'stale', 'This combined reply was replaced by a newer one. Nothing was undone.')
   res.json({ undone: did === 'undone' })
 }))
