@@ -79,6 +79,37 @@ describe('the command sequences', () => {
     ])
   })
 
+  // 2026-12-17: "'" went as key code 39 (ArrowRight) and "." as 46 (Delete); Chrome ran them as
+  // editing commands and a posted comment lost every apostrophe and full stop. Every printable
+  // ASCII character must go as a character key of its own, with its text.
+  it('type: every printable ASCII character goes as a character key with its text, never a named key\'s code', async () => {
+    const all = Array.from({ length: 0x7f - 0x20 }, (_, i) => String.fromCharCode(0x20 + i)).join('')
+    const f = fakeDebugger()
+    await withDebugger(f.dbg, 1, (send) => cdpType(send, all))
+    const downs = f.log.filter(([m, p]) => m === 'Input.dispatchKeyEvent' && (p as any).type === 'keyDown').map(([, p]) => p as any)
+    expect(downs.map((p) => p.text).join('')).toBe(all)
+    for (const p of downs) {
+      const vk = p.windowsVirtualKeyCode
+      // Space, digits, letters and the US keyboard's OEM punctuation keys: nothing else types a character.
+      const charKey = vk === 32 || (vk >= 48 && vk <= 57) || (vk >= 65 && vk <= 90) || (vk >= 186 && vk <= 192) || (vk >= 219 && vk <= 222)
+      expect(charKey, `${JSON.stringify(p.key)} went as key code ${vk}`).toBe(true)
+      expect(p.key).toBe(p.text)
+      expect(p.modifiers).toBe(0)
+    }
+    const at = (ch: string) => downs.find((p) => p.key === ch)
+    expect(at("'")).toMatchObject({ code: 'Quote', windowsVirtualKeyCode: 222 })
+    expect(at('.')).toMatchObject({ code: 'Period', windowsVirtualKeyCode: 190 })
+    expect(at('"')).toMatchObject({ code: 'Quote', windowsVirtualKeyCode: 222 })
+    expect(at('%')).toMatchObject({ code: 'Digit5', windowsVirtualKeyCode: 53 })
+  })
+
+  it('press: a punctuation key is that key, never the named key sharing its char code ("." is not Delete)', async () => {
+    const f = fakeDebugger()
+    await withDebugger(f.dbg, 1, async (send) => { await cdpPress(send, '.'); await cdpPress(send, 'Control+[') })
+    expect(f.log[1]).toEqual(['Input.dispatchKeyEvent', { type: 'keyDown', key: '.', code: 'Period', windowsVirtualKeyCode: 190, text: '.', modifiers: 0 }])
+    expect(f.log[3]).toEqual(['Input.dispatchKeyEvent', { type: 'rawKeyDown', key: '[', code: 'BracketLeft', windowsVirtualKeyCode: 219, modifiers: 2 }])
+  })
+
   it('press: a shortcut sends no text and carries its modifiers; a named key has its code', async () => {
     const f = fakeDebugger()
     await withDebugger(f.dbg, 1, async (send) => { await cdpPress(send, 'Control+a'); await cdpPress(send, 'Tab') })
@@ -93,6 +124,11 @@ describe('the command sequences', () => {
     const g = fakeDebugger()
     await withDebugger(g.dbg, 1, (send) => cdpPress(send, 'Shift+a'))
     expect(g.log[1]).toEqual(['Input.dispatchKeyEvent', { type: 'keyDown', key: 'A', code: 'KeyA', windowsVirtualKeyCode: 65, text: 'A', modifiers: 8 }])
+    // Shift with a digit or punctuation key types its shifted character, as the key does.
+    const h = fakeDebugger()
+    await withDebugger(h.dbg, 1, async (send) => { await cdpPress(send, 'Shift+1'); await cdpPress(send, "Shift+'") })
+    expect(h.log[1]).toEqual(['Input.dispatchKeyEvent', { type: 'keyDown', key: '!', code: 'Digit1', windowsVirtualKeyCode: 49, text: '!', modifiers: 8 }])
+    expect(h.log[3]).toEqual(['Input.dispatchKeyEvent', { type: 'keyDown', key: '"', code: 'Quote', windowsVirtualKeyCode: 222, text: '"', modifiers: 8 }])
     expect(parseCombo('+')).toEqual({ key: '+', modifiers: 0 })
     expect(() => parseCombo('Hyper+a')).toThrow(/Unknown modifier/)
   })

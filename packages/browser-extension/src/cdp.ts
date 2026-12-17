@@ -5,6 +5,7 @@
  * (tests/core/browser-control/cdp.test.ts); agent-trusted.ts wires them in.
  */
 import type { DebuggerApi } from './agent-api'
+import { keyPlace, shiftedOf } from './key-layout'
 
 export type Send = (method: string, params?: Record<string, unknown>) => Promise<unknown>
 
@@ -304,13 +305,14 @@ export function comboModifiers(combo: string): number | null {
 function keyParams(key: string, modifiers: number): Record<string, unknown> {
   const known = KEYS[key]
   if (known) return { key, code: known.code, windowsVirtualKeyCode: known.keyCode, ...(known.text && !(modifiers & 7) ? { text: known.text } : {}), modifiers }
-  if (key.length === 1) {
-    // Shift with a letter types the capital (Shift+a is "A").
-    if (modifiers & 8 && /[a-z]/.test(key)) key = key.toUpperCase()
-    const up = key.toUpperCase()
-    const code = /[a-z]/i.test(key) ? `Key${up}` : /\d/.test(key) ? `Digit${key}` : ''
+  if ([...key].length === 1) {
+    // Shift types the key's shifted character (Shift+a is "A", Shift+1 is "!").
+    if (modifiers & 8) key = shiftedOf(key) ?? key
+    // The key's own code from the layout, never the character's code ("." is 46, Delete's): a
+    // character with no key (an accented letter, an emoji) gets none, and Chrome types its text as it is.
+    const place = keyPlace(key)
     // A shortcut (Control+a) sends no text; a plain character types itself.
-    return { key, ...(code ? { code } : {}), windowsVirtualKeyCode: up.charCodeAt(0), ...(modifiers & 7 ? {} : { text: key }), modifiers }
+    return { key, ...(place ? { code: place.code, windowsVirtualKeyCode: place.keyCode } : {}), ...(modifiers & 7 ? {} : { text: key }), modifiers }
   }
   if (/^F\d{1,2}$/.test(key)) return { key, code: key, windowsVirtualKeyCode: 111 + Number(key.slice(1)), modifiers }
   throw new CdpError(`Unknown key ${key}.`, 'bad_key')
@@ -327,11 +329,12 @@ export async function cdpPress(send: Send, combo: string): Promise<void> {
 /** Each character as its own key press, as a person types (pages that watch keystrokes see them); `delayMs` between keys. */
 export async function cdpType(send: Send, text: string, delayMs = 0): Promise<void> {
   let first = true
-  for (const ch of text) {
+  // A line ends with one Enter, whether it was written \n, \r\n or \r.
+  for (const ch of text.replace(/\r\n?/g, '\n')) {
     if (!first && delayMs > 0) await new Promise((r) => setTimeout(r, delayMs))
     first = false
     if (ch === '\n') { await cdpPress(send, 'Enter'); continue }
-    const p = /^[\x20-\x7e]$/.test(ch) ? keyParams(ch, 0) : { key: ch, text: ch, modifiers: 0 }
+    const p = keyParams(ch, 0)
     const { text: _t, ...up } = p
     await send('Input.dispatchKeyEvent', { type: 'keyDown', ...p })
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...up })

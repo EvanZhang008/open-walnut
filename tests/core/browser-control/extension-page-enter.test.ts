@@ -61,6 +61,25 @@ describe('key events carry the legacy key numbers', () => {
   })
 })
 
+describe('a character key event carries its key, not its char code', () => {
+  // 2026-12-17: "." went as keyCode 46 (Delete's) and "'" as 39 (ArrowRight's); a page testing keyCode saw an edit key.
+  it('every printable ASCII character: keyCode is a character key; keypress charCode is the character', () => {
+    page.load('<input id="f">')
+    const f = page.$('#f')
+    const got: any[] = []
+    for (const t of ['keydown', 'keypress']) f.addEventListener(t, (e: any) => got.push({ t, key: e.key, code: e.code, keyCode: e.keyCode, charCode: e.charCode }))
+    for (let c = 0x20; c < 0x7f; c++) { key(f, String.fromCharCode(c), 'keydown'); key(f, String.fromCharCode(c), 'keypress') }
+    for (const e of got.filter((x) => x.t === 'keydown')) {
+      const vk = e.keyCode
+      const charKey = vk === 32 || (vk >= 48 && vk <= 57) || (vk >= 65 && vk <= 90) || (vk >= 186 && vk <= 192) || (vk >= 219 && vk <= 222)
+      expect(charKey, `${JSON.stringify(e.key)} went as keyCode ${vk}`).toBe(true)
+      expect(e.code).not.toBe('')
+    }
+    for (const e of got.filter((x) => x.t === 'keypress')) expect(e.charCode).toBe(e.key.charCodeAt(0))
+    expect(got.find((e) => e.t === 'keydown' && e.key === '.')).toMatchObject({ code: 'Period', keyCode: 190 })
+  })
+})
+
 describe('a formless search box', () => {
   it('type --submit: the page\'s keyCode 13 handler searches; the Enter\'s change is told apart from the typing', async () => {
     const q = searchPage((e, f) => { if (e.keyCode === 13 && f.value) results(f) })

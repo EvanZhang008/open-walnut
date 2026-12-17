@@ -10,6 +10,7 @@
  */
 
 import { walnutFilled } from './form-detect'
+import { keyPlace } from './key-layout'
 
 // ── what is at a point ──
 
@@ -316,10 +317,9 @@ export function setNative(el: HTMLInputElement | HTMLTextAreaElement, value: str
 
 /** The legacy key numbers pages still read (`keyCode === 13`); a KeyboardEvent built by script has 0 unless told. */
 const KEY_CODES: Record<string, number> = {
-  Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ' ': 32, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40,
+  Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40,
   Home: 36, End: 35, PageUp: 33, PageDown: 34, Insert: 45, Shift: 16, Control: 17, Alt: 18, Meta: 91,
 }
-const CODES: Record<string, string> = { ' ': 'Space' }
 
 /**
  * One key event as a person's key makes it: `key`, `code`, and the legacy `keyCode`/`which` (and
@@ -328,9 +328,11 @@ const CODES: Record<string, string> = { ' ': 'Space' }
  */
 export function key(el: Element, k: string, type: 'keydown' | 'keyup' | 'keypress'): boolean {
   const one = [...k].length === 1
-  const code = CODES[k] ?? (one ? (/[a-z]/i.test(k) ? `Key${k.toUpperCase()}` : /\d/.test(k) ? `Digit${k}` : k) : k)
-  const keyCode = KEY_CODES[k] ?? (one ? k.toUpperCase().charCodeAt(0) : 0)
-  const charCode = type === 'keypress' ? (k === 'Enter' ? 13 : one ? k.charCodeAt(0) : 0) : 0
+  // A character's key from the layout ("." is Period, 190), never its char code (46 is Delete's).
+  const place = one ? keyPlace(k) : undefined
+  const code = place?.code ?? (one ? '' : k)
+  const keyCode = place?.keyCode ?? KEY_CODES[k] ?? 0
+  const charCode = type === 'keypress' ? (k === 'Enter' ? 13 : one ? k.codePointAt(0)! : 0) : 0
   const legacy = type === 'keypress' ? charCode || keyCode : keyCode
   return el.dispatchEvent(new KeyboardEvent(type, { key: k, code, keyCode: legacy, which: legacy, charCode, bubbles: true, cancelable: true, composed: true } as KeyboardEventInit))
 }
