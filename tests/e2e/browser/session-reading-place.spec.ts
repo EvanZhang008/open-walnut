@@ -398,17 +398,27 @@ test.describe('every chat pane keeps the reader\'s place', () => {
     const box = scrollBoxOf(rightBody(panel))
     await wheel(page, rightBody(panel), -900)
     await page.waitForTimeout(400)
-    // One wheel tick, then momentum: the box moves every frame for 1.8 s with no input.
-    await wheel(page, rightBody(panel), -120)
-    await box.evaluate((el) => new Promise<void>((done) => {
-      const start = performance.now()
-      const step = () => {
-        if (performance.now() - start > 1800 || el.scrollTop <= 0) return done()
-        el.scrollTop -= 6
+    // One wheel tick, then momentum: the box moves every frame for 1.8 s with no input, from the
+    // moment the wheel's scroll lands, as a fling's does. WebKit can bring that scroll seconds after
+    // the wheel; a coast started by the spec after it saw the landing began 1.3 s late on a busy
+    // host (2026-12-17 timeline), which no fling does.
+    const coast = box.evaluate((el) => new Promise<void>((done) => {
+      const from = el.scrollTop
+      const landed = () => {
+        if (from - el.scrollTop < 100) return
+        el.removeEventListener('scroll', landed)
+        const start = performance.now()
+        const step = () => {
+          if (performance.now() - start > 1800 || el.scrollTop <= 0) return done()
+          el.scrollTop -= 6
+          requestAnimationFrame(step)
+        }
         requestAnimationFrame(step)
       }
-      requestAnimationFrame(step)
+      el.addEventListener('scroll', landed)
     }))
+    await wheel(page, rightBody(panel), -120)
+    await coast
     const stopped = await settledPlace(page, rightBody(panel))
     await page.reload()
     await page.waitForLoadState('networkidle')
