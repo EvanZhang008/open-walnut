@@ -253,7 +253,7 @@ import {
 } from './turn-ledger.js'
 import { homeWritesStopped } from '../lib/leader-clocks.js'
 import { awakeBetween } from '../lib/sleep-ledger.js'
-import { armKept, keepRunning, keptWork } from '../lib/kept-work.js'
+import { armKept, keepRunning, keepStoreWork, keptWork, storeWork } from '../lib/kept-work.js'
 import type { RespawnOpts } from '../core/sessions/prompt-refresh-respawn.js'
 import { noteLiveSession } from './claude-code-session-census.js'
 
@@ -369,15 +369,11 @@ async function acpTaskOf(taskId: string | undefined): Promise<{ walnut_agent?: b
 
 /**
  * Session record work a session starts and nobody awaits (a field saved off its stream: the
- * lifecycle pid, a turn's speed, a cleared pid), kept running until it settles (src/lib/kept-work.ts)
- * so a test's end waits it out before its store goes. `work` returns its write, so the kept promise
- * ends with it. 2026-12-16: saveLifecyclePid's write, set off by a `started` frame, loaded the
- * tracker after its test ended and opened sessions.sqlite as user-line-marker-rows.test.ts's
- * teardown removed it ("disk I/O error"). Guard: host-run-work-teardown-guard.test.ts.
+ * lifecycle pid, a turn's speed, a cleared pid), kept running until it settles (keepStoreWork,
+ * src/lib/kept-work.ts). `work` returns its write, so the kept promise ends with it.
  */
-const trackerWork = keptWork('sessionTracker')
 function trackerLater<T>(work: (tracker: SessionTrackerPort) => T | PromiseLike<T>): Promise<T> {
-  return keepRunning(trackerWork, sessionPort().records.loadTracker().then(work))
+  return keepStoreWork(sessionPort().records.loadTracker().then(work))
 }
 
 // ── JSONL types from `claude -p --output-format stream-json --verbose` ──
@@ -2360,11 +2356,11 @@ export class ClaudeCodeSession {
     const turnGen = this._turnGen
     const lineSource = this._turnOpenLine
     const waitTurn = this._turnSeq
-    sessionPort().tasks.loadPhase().then(({ applySessionPhase }) =>
+    void keepStoreWork(sessionPort().tasks.loadPhase().then(({ applySessionPhase }) =>
       applySessionPhase(turnStartTaskId, 'session:turn-start', `session-runner:${source}`, {
         sessionId: sid, turnGen, waitTurn, ...(lineSource !== undefined ? { lineSource } : {}),
       }),
-    ).catch((err) => {
+    )).catch((err) => {
       log.session.warn('turn-start phase pullback failed', {
         source, sessionId: sid, taskId: turnStartTaskId,
         error: err instanceof Error ? err.message : String(err),
@@ -2560,11 +2556,11 @@ export class ClaudeCodeSession {
     const followupTaskId = this.taskId
     const followupSid = this.claudeSessionId ?? undefined
     const turnGen = this._turnGen
-    sessionPort().tasks.loadPhase().then(({ applySessionPhase }) =>
+    void keepStoreWork(sessionPort().tasks.loadPhase().then(({ applySessionPhase }) =>
       applySessionPhase(followupTaskId, 'session:result', 'session-runner:followup-closure', {
         sessionId: followupSid, turnGen,
       }),
-    ).catch((err) => {
+    )).catch((err) => {
       log.session.warn('followup-closure phase flip failed', {
         sessionId: followupSid, taskId: followupTaskId,
         error: err instanceof Error ? err.message : String(err),
@@ -4294,7 +4290,7 @@ export class ClaudeCodeSession {
           this._processStatus = 'idle'
           this._activity = undefined
         }
-        ;(async () => {
+        void keepStoreWork((async () => {
           try {
             await this.persistSessionRecord(preassignedId, this._cwd ?? undefined)
             this.emitStatusChanged('IN_PROGRESS')
@@ -4306,7 +4302,7 @@ export class ClaudeCodeSession {
           } finally {
             this._resolveSessionReady(preassignedId)
           }
-        })()
+        })())
       }
 
       // Spawn confirmed by the daemon (pid returned). Only now is it safe to
@@ -6612,13 +6608,13 @@ export class ClaudeCodeSession {
     // already held go back as any crash's untaken lines do (pending, uuid kept).
     const row = this._spawnLineRow
     this._spawnLineRow = null
-    void (async () => {
+    void keepStoreWork((async () => {
       const queue = await sessionPort().messages.loadMessageQueue()
       const id = await row
       // Whatever its status (it was born held): a line put back to pending would run twice.
       if (id) await queue.removeStartRecoveryRows(sid, [id])
       if ((await queue.settleStartRecoveryHeld(sid, 'deliver')).length > 0) this.kickQueue(sid)
-    })().catch((err) => log.session.warn('start recovery: settling a withdrawn line failed', { sessionId: sid, error: err instanceof Error ? err.message : String(err) }))
+    })()).catch((err) => log.session.warn('start recovery: settling a withdrawn line failed', { sessionId: sid, error: err instanceof Error ? err.message : String(err) }))
     // The line ran and its process died anyway: the death is reported as any crash
     // (its card, its slot, its hand-back), no longer as recovery's.
     const error = this._quietDeathError
@@ -6742,10 +6738,10 @@ export class ClaudeCodeSession {
     // Start recovery starts the session again (offerUnreadFirstLine): the rows wait for it, unchanged.
     if (recovering) {
       const sid = this.claudeSessionId
-      void sessionPort().messages.loadMessageQueue().then(async ({ holdForStartRecovery }) => {
+      void keepStoreWork(sessionPort().messages.loadMessageQueue().then(async ({ holdForStartRecovery }) => {
         await holdForStartRecovery(rows)
         if (sid) await this.settleIfUnowned(sid, offer, true)
-      })
+      }))
         .catch((err) => {
           log.session.error('start recovery: holding the unread rows failed; parked for a Retry', { sessionId: this.claudeSessionId, error: err instanceof Error ? err.message : String(err) })
           this.parkLineRows(rows, 'Not delivered: Claude Code exited before it read this message. Retry it.')
@@ -7586,9 +7582,10 @@ export class ClaudeCodeSession {
     this._spawnHooksVersion = undefined
     if (!appliedHooksVersion) return
     // A new session's row may be written after its init line (task_start): one retry, as the prompt's store does.
-    const store = async () => (await sessionPort().records.loadTracker()).updateSessionRecord(sessionId, { appliedHooksVersion })
+    // Kept: the write, and its retry armed (armKept), so a test's end cancels the retry still to come.
+    const store = () => trackerLater(({ updateSessionRecord }) => updateSessionRecord(sessionId, { appliedHooksVersion }))
     void store()
-      .catch(async () => { await new Promise((r) => setTimeout(r, 10_000)); await store() })
+      .catch(() => new Promise<unknown>((resolve, reject) => { armKept(storeWork(), 10_000, () => store().then(resolve, reject)) }))
       .catch((err) => log.session.warn('hooks version persist failed', { sessionId, error: err instanceof Error ? err.message : String(err) }))
   }
 
@@ -8624,7 +8621,7 @@ export class ClaudeCodeSession {
           // concurrent starts could return an ID that has no matching record.
           // handleStreamLine is sync, so we wrap in an async IIFE.
           const initModel = rawModel
-          ;(async () => {
+          void keepStoreWork((async () => {
             try {
               if (expectedId && expectedId !== newId) {
                 // A quiet turn moves to the new id first, before any await: its results come under it.
@@ -8691,7 +8688,7 @@ export class ClaudeCodeSession {
               // Always resolve — the process is already alive regardless of persist outcome
               this._resolveSessionReady(newId)
             }
-          })()
+          })())
         }
 
         // ── Does this CLI report its command queue? (init only) ──
@@ -8776,7 +8773,7 @@ export class ClaudeCodeSession {
             if (this.claudeSessionId) {
               trackerLater(({ updateSessionRecord }) =>
                 updateSessionRecord(this.claudeSessionId!, { mode: mapped, ...(mapped !== 'auto' ? { autoPermissionDenial: null } : {}) }).catch(() => {}),
-              )
+              ).catch((err) => log.session.warn('the confirmed mode could not be saved', { sessionId: this.claudeSessionId, error: err instanceof Error ? err.message : String(err) }))
             }
             // Propagate mode change to daemon so it can auto-respond with new policy.
             // All sessions (local + remote) now go through daemon.
@@ -9705,14 +9702,14 @@ export class ClaudeCodeSession {
                 trackerLater(({ updateSessionRecord }) =>
                   updateSessionRecord(this.claudeSessionId!, { planCompleted: true, planFile: this.planFile ?? undefined })
                     .catch(() => {}),
-                )
+                ).catch((err) => log.session.warn('the completed plan could not be saved', { sessionId: this.claudeSessionId, error: err instanceof Error ? err.message : String(err) }))
               }
 
               // Promote to plan slot: if this session occupies the exec slot (not already
               // on the plan slot), move it to plan_session_id so the UI recognizes it as
               // a plan session regardless of original mode (bypass, default, etc.).
               if (this.claudeSessionId && this.taskId) {
-                sessionPort().tasks.loadTaskManager().then(async ({ getTask, linkSessionSlot, clearSessionSlot }) => {
+                void keepStoreWork(sessionPort().tasks.loadTaskManager().then(async ({ getTask, linkSessionSlot, clearSessionSlot }) => {
                   const sid = this.claudeSessionId!
                   const tid = this.taskId!
                   try {
@@ -9725,7 +9722,7 @@ export class ClaudeCodeSession {
                     }
                     await linkSessionSlot(tid, sid, 'plan')
                   } catch { /* task not found or lock contention — ignore */ }
-                }).catch(() => {})
+                })).catch(() => {})
               }
 
               // Notify frontend so it can show the Execute button once the session stops
@@ -11225,7 +11222,8 @@ export class ClaudeCodeSession {
       errorMessage,
       ...(stamp ? { ...stamp, last_status_change: new Date().toISOString() } : {}),
     }
-    const commit = this._statusCommit.then(async () => {
+    // Kept (keepStoreWork): the last commit of a session nobody stops still writes after its test ends.
+    const commit = keepStoreWork(this._statusCommit.then(async () => {
       const {
         emitSessionStatusChanged,
         updateSessionRecord,
@@ -11245,7 +11243,7 @@ export class ClaudeCodeSession {
         ['*'],
         { source: statusSuppressed ? 'session-tracker' : 'session-runner', urgency: 'urgent' },
       )
-    })
+    }))
     this._statusCommit = commit.catch((err) => {
       // A start whose own record is written after this (its spawn's persist says the status then).
       if (opts?.rowMayNotExistYet && err instanceof Error && err.message === `Session not found: ${sessionId}`) {
@@ -16424,7 +16422,7 @@ export class SessionRunner {
       const promptToStore = appendSystemPrompt
       const sidToStore = data.preassignedSessionId
       const spansToStore = promptSpans
-      void (async () => {
+      void keepStoreWork((async () => {
         const { updateSessionRecord } = await sessionPort().records.loadTracker()
         const { promptLayersRecord } = await import('../core/sessions/prompt-layers.js')
         const layers = promptLayersRecord(promptToStore, spansToStore)
@@ -16439,7 +16437,7 @@ export class SessionRunner {
           await new Promise((r) => setTimeout(r, 10_000))
           await updateSessionRecord(sidToStore, patch)
         }
-      })().catch((err) => log.session.warn('applied-system-prompt persist failed — side threads of this session will miss the cache prefix', {
+      })()).catch((err) => log.session.warn('applied-system-prompt persist failed — side threads of this session will miss the cache prefix', {
         sessionId: sidToStore, error: err instanceof Error ? err.message : String(err),
       }))
     }
@@ -17825,7 +17823,7 @@ export class SessionRunner {
    * turns off. Cheap no-op for the 99% case (field absent).
    */
   private clearPendingResumeSessionAt(sessionId: string): void {
-    void (async () => {
+    void keepStoreWork((async () => {
       try {
         const { getSessionByClaudeId, updateSessionRecord } = await sessionPort().records.loadTracker()
         const record = await getSessionByClaudeId(sessionId)
@@ -17839,7 +17837,7 @@ export class SessionRunner {
           sessionId, error: err instanceof Error ? err.message : String(err),
         })
       }
-    })()
+    })())
   }
 
   /**

@@ -122,6 +122,7 @@ import { askOnce, untilAdopted, WorkerAdoptingError } from './acp-ask-once.js'
 import { revokedAs } from '../core/session-channel/revoked-hosts.js'
 import { inPersonCall } from '../core/session-channel/person-call.js'
 import { needCapability } from './daemon-capability-need.js'
+import { armKept, keepStoreWork, storeWork } from '../lib/kept-work.js'
 
 const BUNDLED_ADAPTER_ENTRIES: Partial<Record<SessionEngine, string>> = {
   codex: 'node_modules/@agentclientprotocol/codex-acp/dist/index.js',
@@ -757,21 +758,18 @@ function retireAcpRedirectLater(
   replacementId: string,
   ours: (record: import('../core/types.js').SessionRecord) => boolean,
 ): void {
-  const timer = setTimeout(() => {
-    void (async () => {
-      const { getAcpIdentityReplacementTarget } = await sessionPort().records.loadTracker()
-      const redirect = await getSessionByClaudeId(previousSessionId)
-      if (!redirect || !ours(redirect)) return
-      const target = getAcpIdentityReplacementTarget(redirect)
-      if (target !== null && target !== replacementId) return
-      await deleteSessionRecords(new Set([previousSessionId]), 'acp-identity-replaced')
-    })().catch((err) => {
-      log.session.warn('ACP identity replacement: the old id\'s redirect stays until its next attach', {
-        previousSessionId, replacementId, error: err instanceof Error ? err.message : String(err),
-      })
+  armKept(storeWork(), ACP_REDIRECT_RETIRE_MS, () => (async () => {
+    const { getAcpIdentityReplacementTarget } = await sessionPort().records.loadTracker()
+    const redirect = await getSessionByClaudeId(previousSessionId)
+    if (!redirect || !ours(redirect)) return
+    const target = getAcpIdentityReplacementTarget(redirect)
+    if (target !== null && target !== replacementId) return
+    await deleteSessionRecords(new Set([previousSessionId]), 'acp-identity-replaced')
+  })().catch((err) => {
+    log.session.warn('ACP identity replacement: the old id\'s redirect stays until its next attach', {
+      previousSessionId, replacementId, error: err instanceof Error ? err.message : String(err),
     })
-  }, ACP_REDIRECT_RETIRE_MS)
-  timer.unref?.()
+  }))
 }
 
 export class AcpSession {
@@ -1239,9 +1237,9 @@ export class AcpSession {
     const taskId = this.taskId
     if (!taskId) return
     const sessionId = this.trackingId()
-    void sessionPort().tasks.loadPhase().then(({ applySessionPhase }) =>
+    void keepStoreWork(sessionPort().tasks.loadPhase().then(({ applySessionPhase }) =>
       applySessionPhase(taskId, 'session:result', `acp-session:${why}`, { sessionId }),
-    ).catch((error) => {
+    )).catch((error) => {
       log.session.warn('acp: hand-back after background work failed', { sessionId, taskId, error: error instanceof Error ? error.message : String(error) })
     })
   }
@@ -1301,10 +1299,10 @@ export class AcpSession {
         const sid = this._providerSessionId
         const context = this._lastContext
         if (sid) {
-          void updateSessionRecord(sid, {
+          void keepStoreWork(updateSessionRecord(sid, {
             lastTurnSpeed: speed,
             ...(context ? { contextTokens: context.used, ...(context.size > 0 ? { modelMaxWindow: context.size, modelMaxWindowSource: 'engine' as const } : {}) } : {}),
-          }).catch(() => {})
+          })).catch(() => {})
         }
       }
       return
@@ -2311,7 +2309,7 @@ export class AcpSession {
     if (owed) this._contextOwed = false
     if (cut) {
       this._controlCut = false
-      void updateSessionRecord(this.trackingId(), { acpControlCut: undefined } as Partial<SessionRecord>).catch(() => {})
+      void keepStoreWork(updateSessionRecord(this.trackingId(), { acpControlCut: undefined } as Partial<SessionRecord>)).catch(() => {})
     }
     // Journal delivery can beat this RPC response, including a complete fast
     // turn. Acceptance and terminal persistence share one ordered commit chain;
@@ -3109,7 +3107,7 @@ export class AcpSession {
    */
   private noteControlCut(): void {
     this._controlCut = true
-    void updateSessionRecord(this.trackingId(), { acpControlCut: true } as Partial<SessionRecord>).catch(() => {})
+    void keepStoreWork(updateSessionRecord(this.trackingId(), { acpControlCut: true } as Partial<SessionRecord>)).catch(() => {})
   }
 
   private async cancelSelfReport(reason: string): Promise<void> {

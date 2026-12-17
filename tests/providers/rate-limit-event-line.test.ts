@@ -18,6 +18,7 @@ import {
   readSubscriptionLimits, subscriptionLimitsFile, _flushSubscriptionLimitsForTest, _resetSubscriptionLimitsForTest, _setSignInResolverForTest,
 } from '../../src/core/sessions/subscription-limits.js'
 import fs from 'node:fs/promises'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const feed = (session: ClaudeCodeSession, obj: unknown, v?: number) => (session as any).handleStreamLine(JSON.stringify(obj), v)
@@ -51,6 +52,7 @@ describe('rate_limit_event stream line', () => {
   let session: ClaudeCodeSession
 
   beforeEach(async () => {
+    await endKeptWork()
     bus.clear()
     _resetSubscriptionLimitsForTest()
     // Each case starts with no reading on disk either (the store persists).

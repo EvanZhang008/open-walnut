@@ -474,6 +474,7 @@ describe('a hub mount its record kept names this install at every spawn, and rea
     _resetUsageRecorderForTesting(true)
   })
   afterEach(async () => {
+    await endKeptWork()
     const { closeUsageWatchStore, setUsageWatchFile } = await import('../../src/core/usage-watch/store.js')
     const { _resetUsageRecorderForTesting } = await import('../../src/core/usage-watch/record.js')
     closeUsageWatchStore()

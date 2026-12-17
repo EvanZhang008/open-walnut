@@ -44,6 +44,7 @@ import type { BusEvent } from '../../src/core/event-bus.js'
 import { recoverStateFromJsonl } from '../../src/core/session-history.js'
 import { encodeProjectPath } from '../../src/core/session-file-reader.js'
 import { WALNUT_HOME, CLAUDE_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
+import { endKeptWork } from '../helpers/end-kept-work.js';
 
 const tmpBase = WALNUT_HOME
 
@@ -216,6 +217,7 @@ function makeRunningRemoteSession(taskId: string): ClaudeCodeSession {
 }
 
 beforeEach(async () => {
+  await endKeptWork();
   bus.clear()
   await fsp.rm(tmpBase, { recursive: true, force: true })
   await fsp.mkdir(tmpBase, { recursive: true })
@@ -223,6 +225,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork();
   bus.clear()
   // setImmediate, not a 200ms sleep: 24 tests x 200ms was 4.8s of this file's
   // 5.35s total — ~90% of its runtime spent waiting on nothing. The rm's own

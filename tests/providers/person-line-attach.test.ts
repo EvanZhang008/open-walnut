@@ -45,6 +45,7 @@ beforeAll(async () => {
   daemon = await createMockDaemon({ streamsDir: streams })
 })
 afterAll(async () => {
+  await endKeptWork()
   await daemon.stop().catch(() => {})
   if (savedStreamsDir === undefined) delete process.env.WALNUT_STREAMS_DIR
   else process.env.WALNUT_STREAMS_DIR = savedStreamsDir

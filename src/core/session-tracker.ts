@@ -78,6 +78,7 @@ import { hasUnstoredRows, unstoredSessions } from './unstored-rows.js';
 import { copyCallerCounter, registerBurstContext, registerMemoryHolder, registerSampleNote, sampledStringChars } from './observability/memory-ledger.js';
 import type { MaskedStore } from './credential-originals.js';
 import { sameStreamEpoch } from '../providers/stream-epoch-core.js';
+import { keepStoreWork } from '../lib/kept-work.js';
 import {
   assertOutsideHistoryImport, assertSessionHistoryWrite, isHistoryRefusal, sessionHistoryWriteNeedsCheck,
   taskDbHandle, type SessionHistoryFields,
@@ -1705,12 +1706,12 @@ function fixStaleRecords(rows: SessionRecord[]): void {
   if (quiet.length > 0) log.session.debug('fixing stale records again', { count: quiet.length, ids: quiet });
   const now = new Date(nowMs).toISOString();
   for (const id of due) {
-    updateSessionRecord(id, {
+    void keepStoreWork(updateSessionRecord(id, {
       process_status: 'stopped',
       last_status_change: now,
       status_reason: 'liveness_check_failed',
       status_changed_by: 'system',
-    } as any).catch((err) => {
+    } as any)).catch((err) => {
       log.session.warn('failed to fix stale record', { sessionId: id, error: String(err) });
     });
   }

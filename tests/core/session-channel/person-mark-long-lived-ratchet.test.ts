@@ -171,8 +171,9 @@ const CLASSIFIED: Record<string, Record<string, Class>> = {
 
 const KINDS: Array<[string, RegExp]> = [
   ['interval', /(?<![\w.])setInterval\(/g],
-  // setAwakeTimeout (lib/awake-deadline.ts) is a setTimeout that counts awake time: the same creator.
-  ['timer', /(?<![\w.])(?:setTimeout|setAwakeTimeout)\(/g],
+  // setAwakeTimeout (lib/awake-deadline.ts) is a setTimeout that counts awake time, and armKept
+  // (lib/kept-work.ts) arms a setTimeout a test's end can cancel: the same creator.
+  ['timer', /(?<![\w.])(?:setTimeout|setAwakeTimeout|armKept)\(/g],
   ['socket', /new WebSocket\(|(?<![\w])net\.connect\(|(?<![\w.])createConnection\(|net\.createServer\(|(?<![\w.]|function )listenLoopback\(/g],
   ['process', /(?<![\w.])(?:deps\.)?(?:spawn|execFile|fork)\(/g],
   ['subscribe', /(?<![\w])(?:bus\.)?subscribe\(/g],

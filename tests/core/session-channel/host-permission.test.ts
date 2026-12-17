@@ -35,6 +35,7 @@ import { createLeaderSide, type LeaderSide } from '../../../src/core/session-cha
 import { createLeaderDoor, type LeaderDoor } from '../../../src/replica/leader-door.js'
 import { remoteJudgedSession, setRemoteJudgedCaller, _resetRemoteJudgedSessionsForTesting } from '../../../src/providers/remote-judged-session.js'
 import type { SessionRecord } from '../../../src/core/types.js'
+import { endKeptWork } from '../../helpers/end-kept-work.js'
 
 const HOST = 'marina-box'
 const SID_A = '40000000-0000-4000-8000-0000000000a1'
@@ -160,6 +161,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   for (const s of sessions.values()) (s as unknown as Internals)._clearAllPermissionReEmitTimers()
   side.stop()
   emitter.stop()

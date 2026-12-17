@@ -88,3 +88,19 @@ export function armKept(w: KeptWork, delayMs: number | null, start: () => Promis
   w.armed.set(handle, cancel)
   return cancel
 }
+
+/** The kept work of store writes nobody awaits, one kind for every module (keepStoreWork, and armKept for a later one). */
+export function storeWork(): KeptWork {
+  return keptWork('storeWork')
+}
+
+/**
+ * Store work nobody awaits (a session record field saved off a stream, a stale row a sweep stops,
+ * a task's phase moved at a turn's start, a queue row settled), kept running until it settles, so a
+ * test's end waits it out before its store goes. 2026-12-16: saveLifecyclePid's write
+ * (claude-code-session.ts) opened sessions.sqlite as user-line-marker-rows.test.ts's teardown removed
+ * it. host-run-work-teardown-guard.test.ts finds such work left bare (tests/helpers/kept-work-scan.ts).
+ */
+export function keepStoreWork<T>(work: Promise<T>): Promise<T> {
+  return keepRunning(storeWork(), work)
+}

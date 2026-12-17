@@ -44,6 +44,7 @@ import { modelSupportsEffort } from '../../src/core/types.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { bus } from '../../src/core/event-bus.js'
 import * as launchMode from '../../src/providers/claude-launch-mode.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, 'mock-claude.mjs')
 const HOME = '/Users/marina/.open-walnut'
@@ -60,7 +61,8 @@ beforeEach(() => {
   bus.clear()
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-spawn-parity-'))
 })
-afterEach(() => {
+afterEach(async () => {
+  await endKeptWork()
   if (savedEnv.debug === undefined) delete process.env.WALNUT_CLAUDE_DEBUG; else process.env.WALNUT_CLAUDE_DEBUG = savedEnv.debug
   clearSessionHookSwitches()
   if (savedEnv.compact !== undefined) process.env.WALNUT_COMPACT_OPEN_ITEMS = savedEnv.compact

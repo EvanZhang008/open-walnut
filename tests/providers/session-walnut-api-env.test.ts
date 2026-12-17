@@ -44,6 +44,7 @@ import { TYPECHECK_GUARD_COMMAND } from '../../src/providers/typecheck-guard-hoo
 import { readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
 import { transcriptReadGuardHooks } from '../../src/providers/transcript-read-guard-hook.js'
 import { ALL_SESSION_HOOKS_OFF, clearSessionHookSwitches } from '../helpers/session-hook-switches.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, 'mock-claude.mjs')
 const tmpBase = WALNUT_HOME
@@ -124,6 +125,7 @@ beforeAll(async () => { daemon = await createMockDaemon() })
 afterAll(async () => { await daemon.stop() })
 
 beforeEach(async () => {
+  await endKeptWork()
   bus.clear()
   daemon.clearCommandHistory()
   await fsp.rm(tmpBase, { recursive: true, force: true })
@@ -137,6 +139,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   setSelfApiRoot(null)
   bus.clear()
   await new Promise((r) => setImmediate(r))

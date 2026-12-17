@@ -23,6 +23,7 @@ import { addTask, getTask, linkSessionSlot, updateTaskRaw } from '../../src/core
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js';
 import { ClaudeCodeSession, sessionRunner } from '../../src/providers/claude-code-session.js';
 import { getSnapshotStatusMode, setSnapshotModeForTests, markSnapshotCovered, _resetSnapshotGateForTests } from '../../src/core/session-snapshot-gate.js';
+import { endKeptWork } from '../helpers/end-kept-work.js';
 
 let server: HttpServer;
 const sessions = new Map<string, ClaudeCodeSession>();
@@ -54,6 +55,7 @@ async function makeTaskWithSession(sid: string): Promise<string> {
 }
 
 beforeAll(async () => {
+  await endKeptWork();
   process.env.WALNUT_DISABLE_SEARCH = '1';
   await fs.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
   await fs.mkdir(WALNUT_HOME, { recursive: true });
@@ -63,6 +65,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await endKeptWork();
   vi.restoreAllMocks();
   _resetSnapshotGateForTests();
   setSnapshotModeForTests(originalSnapshotMode);

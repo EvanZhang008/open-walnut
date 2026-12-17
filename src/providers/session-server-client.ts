@@ -13,6 +13,7 @@ import WebSocket from '#ws'
 import crypto from 'node:crypto'
 import { bus, EventNames } from '../core/event-bus.js'
 import { log } from '../logging/index.js'
+import { keepStoreWork } from '../lib/kept-work.js'
 import { assertNoTrialDial } from './daemon-dial-gate.js'
 import type {
   CommandFrame,
@@ -379,7 +380,7 @@ export class SessionServerClient {
   private commitStatusEvent(frame: EventFrame): void {
     const d = frame.data as SessionStatusData
     const processStatus = d.status === 'running' ? 'running' : 'stopped'
-    void import('../core/session-tracker.js').then(async ({
+    void keepStoreWork(import('../core/session-tracker.js').then(async ({
       emitSessionStatusChanged,
       updateSessionRecord,
     }) => {
@@ -393,7 +394,7 @@ export class SessionServerClient {
         ['*'],
         { source: 'session-server', urgency: 'urgent' },
       )
-    }).catch((err) => {
+    })).catch((err) => {
       log.session.warn('session-server status commit failed', {
         sessionId: frame.sessionId,
         error: err instanceof Error ? err.message : String(err),

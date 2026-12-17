@@ -31,6 +31,7 @@ import { ClaudeCodeSession } from '../../src/providers/claude-code-session.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import type { BusEvent } from '../../src/core/event-bus.js'
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const tmpBase = WALNUT_HOME
 
@@ -97,6 +98,7 @@ function collectResults(): Array<Record<string, unknown>> {
 }
 
 beforeEach(async () => {
+  await endKeptWork()
   bus.clear()
   await fsp.rm(tmpBase, { recursive: true, force: true })
   await fsp.mkdir(tmpBase, { recursive: true })
@@ -104,6 +106,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   bus.clear()
   await new Promise(r => setTimeout(r, 100))
   await fsp.rm(tmpBase, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})

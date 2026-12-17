@@ -32,6 +32,7 @@ import { SessionHookDispatcher } from '../../src/core/session-hooks/dispatcher.j
 import { __setReportGraceForTest, flushSettleAfterReport, __resetRequestProgress } from '../../src/core/sessions/request-progress.js'
 import { UsageLimitWaiter } from '../../src/core/sessions/usage-limit-wait.js'
 import { settleUserStatusSync } from '../../src/core/user-status-sync.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const FIXTURES = path.join(import.meta.dirname, '../fixtures/incident-replays')
 const sessions = new Map<string, ClaudeCodeSession>()
@@ -97,6 +98,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  await endKeptWork()
   await drain()
   for (const session of sessions.values()) session.markProcessDead()
   await drain()

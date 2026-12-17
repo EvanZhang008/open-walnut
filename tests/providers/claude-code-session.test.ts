@@ -42,6 +42,7 @@ import { turnUserUuid } from '../../src/providers/batch-uuid.js';
 import fs from 'node:fs';
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js';
 import { resolveClaudeLaunchMode } from '../../src/providers/claude-launch-mode.js';
+import { endKeptWork } from '../helpers/end-kept-work.js';
 
 // Retrieve the actual tmpBase from the mocked module (single source of truth)
 const tmpBase = WALNUT_HOME;
@@ -148,6 +149,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  await endKeptWork();
   // Clear all bus subscribers to prevent stale handlers from prior tests
   bus.clear();
   resetQueueCache();
@@ -189,6 +191,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await endKeptWork();
   // Clear all bus subscribers to stop receiving events
   bus.clear();
 

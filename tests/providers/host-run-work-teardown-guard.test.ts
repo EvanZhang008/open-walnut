@@ -21,9 +21,10 @@
  *
  * 2026-12-16, a land's guard run: a session's record write nobody awaits (saveLifecyclePid, set off
  * by a `started` frame) loaded the tracker after user-line-marker-rows.test.ts's test ended and
- * opened sessions.sqlite as its teardown removed the folder. Such writes go through trackerLater
- * (claude-code-session.ts), kept running, and every test file that drives a session and removes its
- * store between tests waits for kept work first (endKeptWork, settleBackgroundWork or probeTeardown).
+ * opened sessions.sqlite as its teardown removed the folder. Such writes are kept running
+ * (keepStoreWork, src/lib/kept-work.ts; trackerLater in claude-code-session.ts), and every test
+ * file that drives a session waits for kept work in a hook before it removes anything there
+ * (endKeptWork, settleBackgroundWork or probeTeardown). The scans: tests/helpers/kept-work-scan.ts.
  */
 import { describe, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
@@ -40,6 +41,7 @@ import { noteStoreOpenFailure } from '../../src/lib/store-open-failures.js'
 import { createStaleBuildSweep } from '../../src/core/sessions/stale-build-sweep.js'
 import { ClaudeCodeSession } from '../../src/providers/claude-code-session.js'
 import { expectStoreOpenFailures, lateStoreOpens, storeOpenSeq } from '../helpers/store-open-failures.js'
+import { bareRecordWrites, bareSessionStoreWork, removesInTeardown, unheldTrackerLaterCalls, unwaitedRemovals } from '../helpers/kept-work-scan.js'
 
 const open = (ms: number) => new Promise<'open'>((r) => setTimeout(() => r('open'), ms))
 
@@ -62,11 +64,6 @@ const FAKE_SIDE = /_setActiveLeaderSideForTesting\(\s*(?!null\s*\))\S/
 /** Removes its store between tests: the harness teardown, or a removal of WALNUT_HOME in a test hook. */
 const REMOVES_STORE_PER_TEST = (text: string) => /\bprobeTeardown\(/.test(text) || (/\b(?:beforeEach|afterEach)\(/.test(text) && /\brm\(\s*WALNUT_HOME\b/.test(text))
 const WAITS = /\b(?:probeTeardown|settleBackgroundWork)\(/
-/** Drives a session in the test process: its record work nobody awaits is kept work. */
-const DRIVES_SESSION = /\bnew (?:ClaudeCodeSession|SessionRunner)\(/
-/** Waits for kept work before its store goes (endKeptWork alone: no fake host side to settle). */
-const WAITS_KEPT = /\b(?:probeTeardown|settleBackgroundWork|endKeptWork)\(/
-
 function srcFiles(repo: string): Map<string, string> {
   const out = new Map<string, string>()
   const walk = (dir: string): void => {
@@ -78,16 +75,6 @@ function srcFiles(repo: string): Map<string, string> {
   }
   walk(path.join(repo, 'src'))
   return out
-}
-
-/** The body of the block that opens at `open` (a `{`), its braces balanced. */
-function blockAt(src: string, open: number): string {
-  let depth = 0
-  for (let i = open; i < src.length; i++) {
-    if (src[i] === '{') depth++
-    else if (src[i] === '}' && --depth === 0) return src.slice(open + 1, i)
-  }
-  return src.slice(open + 1)
 }
 
 describe('a host-run session\'s work ends before the store goes', () => {
@@ -185,7 +172,7 @@ describe('a host-run session\'s work ends before the store goes', () => {
     await probeSetup()
     const session = new ClaudeCodeSession('kept-tracker-task', 'test', '/bin/true')
     Object.assign(session, { claudeSessionId: '30000000-0000-4000-8000-0000000000e2', _processStatus: 'running', _active: true, pid: 6262 })
-    const work = keptWork('sessionTracker')
+    const work = keptWork('storeWork')
     // The frame that set off the write of 2026-12-16 (saveLifecyclePid's lineLifecyclePid).
     ;(session as unknown as { handleStreamLine(l: string): void })
       .handleStreamLine(JSON.stringify({ type: 'command_lifecycle', command_uuid: 'kept-tracker-line', state: 'started' }))
@@ -194,29 +181,60 @@ describe('a host-run session\'s work ends before the store goes', () => {
     expect(work.running.size).toBe(0)
   })
 
-  it('no session record work runs where nobody waits for it, and every file that drives a session waits for it', () => {
-    const bare = [...srcFiles(process.cwd())]
-      .flatMap(([rel, src]) => [...src.matchAll(/records\.loadTracker\(\)\s*\.then\(/g)].map((m) => `${rel}:${src.slice(0, m.index!).split('\n').length}`))
+  it('the scans find each shape of record work nobody holds, and of a teardown that removes before it waits', () => {
+    // 2026-12-16, review of the first cut: each of these passed it.
+    expect(bareRecordWrites("void updateSessionRecord(sid, { acpControlCut: true }).catch(() => {})")).toHaveLength(1)
+    expect(bareRecordWrites("for (const id of due) {\n  updateSessionRecord(id, patch).catch(() => {})\n}")).toHaveLength(1)
+    expect(bareRecordWrites("void import('../core/session-tracker.js').then(async ({ updateSessionRecord }) => { await updateSessionRecord(a, b) })")).toHaveLength(1)
+    expect(bareRecordWrites("void sessionPort().records.loadTracker().then(({ getSessionByClaudeId }) => getSessionByClaudeId(a))")).toHaveLength(1)
+    // Held: awaited, returned, kept, a declaration, a load that only subscribes.
+    expect(bareRecordWrites([
+      'export async function updateSessionRecord(id: string) {}',
+      'const r = await sessionPort().records.loadTracker().then((t) => t.getSessionByClaudeId(a))',
+      'return keepStoreWork(sessionPort().records.loadTracker().then(work))',
+      'void keepStoreWork(updateSessionRecord(a, b)).catch(() => {})',
+      "void import('../session-tracker.js').then(({ onSessionStoreWrite }) => onSessionStoreWrite(f))",
+    ].join('\n'))).toEqual([])
+    // A session provider's other store work: a task or queue load nobody holds, an async IIFE dropped.
+    expect(bareSessionStoreWork("sessionPort().tasks.loadPhase().then(({ applySessionPhase }) => applySessionPhase(t)).catch(() => {})")).toHaveLength(1)
+    expect(bareSessionStoreWork(";(async () => {\n  try { await this.persistSessionRecord(id) } catch {}\n})()")).toHaveLength(1)
+    expect(bareSessionStoreWork([
+      'void keepStoreWork(sessionPort().tasks.loadPhase().then(({ applySessionPhase }) => applySessionPhase(t))).catch(() => {})',
+      'this._row = sessionPort().messages.loadMessageQueue().then((q) => q.enqueueMessage(a))',
+      'void keepStoreWork((async () => { await this.persistSessionRecord(id) })())',
+      'void (async () => { await this.refreshAppliedSettings() })()',
+    ].join('\n'))).toEqual([])
+    expect(unheldTrackerLaterCalls('trackerLater(({ updateSessionRecord }) => { if (!ok) return; updateSessionRecord(a, b) })')).toHaveLength(1)
+    expect(unheldTrackerLaterCalls('trackerLater(({ updateSessionRecord }) => void updateSessionRecord(a, b))')).toHaveLength(1)
+    expect(unheldTrackerLaterCalls('trackerLater(async ({ updateSessionRecordConditionally }) => { void updateSessionRecordConditionally(a, b, c) })')).toHaveLength(1)
+    expect(unheldTrackerLaterCalls('trackerLater(({ updateSessionRecord }) => { if (!ok) return; return updateSessionRecord(a, b) })')).toEqual([])
+    // Hook names split, so this file's own scan does not read the examples as its hooks.
+    const AFTER = 'after' + 'Each'
+    const driven = 'const s = new SessionRunner(cli)\nconst tmpBase = WALNUT_HOME\n'
+    expect(unwaitedRemovals(`${driven}${AFTER}(async () => { await fsp.rm(tmpBase, { recursive: true }) })`)).toHaveLength(1)
+    expect(unwaitedRemovals(`${driven}${AFTER}(async () => { await fsp.rm(tmpBase); await endKeptWork() })`)).toHaveLength(1)
+    expect(unwaitedRemovals(`${driven}${AFTER}(tearDown)\nasync function tearDown(): Promise<void> { await fsp.rm(tmpBase) }`)).toHaveLength(1)
+    expect(unwaitedRemovals(`${driven}${AFTER}(tearDown)\nasync function tearDown(): Promise<void> { await endKeptWork(); await fsp.rm(tmpBase) }`)).toEqual([])
+    // A removal inside a test is its own business: the test is still running.
+    expect(unwaitedRemovals(`${driven}it('x', async () => { await fsp.rm(file) })`)).toEqual([])
+  })
+
+  it('no session record work runs where nobody holds it, and every file that drives a session waits for it before a removal', () => {
+    const bare = [...srcFiles(process.cwd())].flatMap(([rel, src]) => [
+      ...bareRecordWrites(src),
+      ...(rel.startsWith('src/providers/') ? bareSessionStoreWork(src) : []),
+    ].map((w) => `${rel} ${w}`))
+    expect(bare, 'await or return it, or keepStoreWork (src/lib/kept-work.ts) it; in claude-code-session.ts, trackerLater').toEqual([])
     const session = fs.readFileSync(path.join(process.cwd(), 'src/providers/claude-code-session.ts'), 'utf8')
-    const helperLine = session.slice(0, session.indexOf('return keepRunning(trackerWork, sessionPort().records.loadTracker().then(work))')).split('\n').length
-    expect(bare, 'call trackerLater (claude-code-session.ts), or await it, or keepRunning (src/lib/kept-work.ts) it').toEqual([`src/providers/claude-code-session.ts:${helperLine}`])
-    expect(session).toMatch(/const trackerWork = keptWork\('sessionTracker'\)/)
-    // A callback's write is what the kept promise waits for: returned (or awaited, in an async one).
-    const unreturned: string[] = []
-    for (const m of session.matchAll(/trackerLater\((async\s*)?\([^)]*\)\s*=>\s*\{/g)) {
-      const body = blockAt(session, m.index! + m[0].length - 1)
-      const line = `line ${session.slice(0, m.index!).split('\n').length}`
-      if (!m[1]) { if (!/\breturn\b/.test(body)) unreturned.push(line); continue }
-      for (const call of body.matchAll(/\b(?:updateSessionRecord|getSessionByClaudeId)\(/g)) {
-        if (!/(?:await |return )$/.test(body.slice(Math.max(0, call.index! - 7), call.index!))) unreturned.push(line)
-      }
-    }
-    expect(unreturned, 'return the write from the callback (await it in an async one)').toEqual([])
-    const files = [...testFiles(process.cwd())].filter(([, text]) => DRIVES_SESSION.test(text) && REMOVES_STORE_PER_TEST(text))
-    // The scan finds the files it is about (53 on 2026-12-16): none found would prove nothing.
-    expect(files.length).toBeGreaterThanOrEqual(40)
-    const missing = files.filter(([, text]) => !WAITS_KEPT.test(text)).map(([rel]) => rel)
-    expect(missing, 'await endKeptWork() (tests/helpers/end-kept-work.ts) at the start of the teardown, before the store goes').toEqual([])
+    expect(session).toMatch(/return keepStoreWork\(sessionPort\(\)\.records\.loadTracker\(\)\.then\(work\)\)/)
+    expect(fs.readFileSync(path.join(process.cwd(), 'src/lib/kept-work.ts'), 'utf8')).toMatch(/return keepRunning\(storeWork\(\), work\)/)
+    // A callback's read or write is what the kept promise waits for: returned, awaited, or its arrow's value.
+    expect(unheldTrackerLaterCalls(session), 'return the write from the callback (await it in an async one)').toEqual([])
+    const files = [...testFiles(process.cwd())].filter(([, text]) => removesInTeardown(text))
+    // The scan finds the files it is about (65 on 2026-12-16): none found would prove nothing.
+    expect(files.length).toBeGreaterThanOrEqual(50)
+    const missing = files.flatMap(([rel, text]) => unwaitedRemovals(text).map((l) => `${rel} ${l}`))
+    expect(missing, 'await endKeptWork() (tests/helpers/end-kept-work.ts) at the start of that hook, before the removal').toEqual([])
   })
 
   it('no SessionRunner drain runs where nobody waits for it and no test end can see it', () => {

@@ -41,6 +41,7 @@ import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { walnutMcpProfile, personalAiProfile, mergeProfiles } from '../../src/core/sessions/profiles.js'
 import type { SessionProfile } from '../../src/core/types.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, 'mock-claude.mjs')
 const tmpBase = WALNUT_HOME
@@ -107,6 +108,7 @@ afterAll(async () => {
 })
 
 beforeEach(async () => {
+  await endKeptWork()
   bus.clear()
   daemon.clearCommandHistory()
   await fsp.rm(tmpBase, { recursive: true, force: true })
@@ -121,6 +123,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   bus.clear()
   await new Promise((r) => setImmediate(r))
   await fsp.rm(tmpBase, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})

@@ -30,6 +30,7 @@ import { toldPastItsFile, judgedReplayFloor } from '../../src/providers/attach-e
 import { FactLog } from '../../src/core/session-channel/fact-log.js'
 import { bus } from '../../src/core/event-bus.js'
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const text = (sid: string, t: string) => JSON.stringify({ type: 'assistant', session_id: sid, message: { id: `msg-${t}`, role: 'assistant', content: [{ type: 'text', text: t }], usage: { input_tokens: 1, output_tokens: 1 } } })
 
@@ -118,7 +119,7 @@ describe('the runner\'s read positions after its stream file was rewritten', () 
 describe('the fact log forgets a told line past its file\'s end', () => {
   let dir = ''
   beforeEach(async () => { dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'fact-log-forget-')) })
-  afterEach(async () => { await fsp.rm(dir, { recursive: true, force: true }) })
+  afterEach(async () => { await endKeptWork(); await fsp.rm(dir, { recursive: true, force: true }) })
   const open = () => FactLog.open({ dir, walnutId: 'w1', flushMs: 1 })
 
   it('the next facts place it again, and a reopen never folds the stale records back in', async () => {
