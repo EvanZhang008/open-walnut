@@ -14,7 +14,7 @@ import { MESSAGE_TEXT_HINT } from '../core/team-charter.js';
 import { USER_SPOKE_TEXT, USER_WORDS_BACK, userSaidLine, type UserSaid } from '../core/sessions/user-spoke.js';
 import { WORK_PLACE_RULE } from '../core/work-place.js';
 import { TRANSCRIPT_ROW_ID } from '../core/transcript-row-place.js';
-import { cursorArgs, leftOutLine, olderCursor, shapeHistory, TASK_HISTORY_ANSWER, type HistoryShape, type ShapeResult } from './task-history-shape.js';
+import { cursorArgs, hisRowsOwn, leftOutLine, olderCursor, shapeHistory, TASK_HISTORY_ANSWER, type HistoryShape, type ShapeResult } from './task-history-shape.js';
 import { TASK_FOCUS_TIER_SET_ANSWER, TASK_PIN_SET_ANSWER, TASK_RECEIPT } from './task-answers.js';
 import { isInboxProject, SESSION_EFFORT_IDS, SESSION_ENGINE_IDS, SESSION_MODE_IDS } from '../core/types.js';
 import { CLAUDE_PLUGIN_ID_MAX_CHARS, CLAUDE_PLUGINS_OFF_MAX_ITEMS } from '../core/sessions/claude-plugins-off.js';
@@ -397,7 +397,7 @@ defineOp({
       for (const [i, r] of sessions.entries()) {
         const h = reads[i];
         if (h.degraded) degradedOnes.push({ session_id: r.session_id, ...(h.degraded as Record<string, unknown>) });
-        let rows = h.messages as Record<string, unknown>[];
+        let rows = hisRowsOwn(h.messages as Record<string, unknown>[]);
         if (shaped) {
           const one = shapeHistory(rows, { since: shape.since, compact: shape.compact });
           add(one);
@@ -428,7 +428,7 @@ defineOp({
     const { sinceReached: reached, ...history } = await read(String(sid));
     const degraded = history.degraded as Record<string, unknown> | undefined;
     const degradedNote = degraded ? { degraded_note: degradedLine([degraded]) } : {};
-    if (!shaped) return { ...history, ...degradedNote, taskId: task.id, ...(sessions.length > 1 ? { sessions } : {}), ...olderPage(task.id, history) };
+    if (!shaped) return { ...history, messages: hisRowsOwn(history.messages as Record<string, unknown>[]), ...degradedNote, taskId: task.id, ...(sessions.length > 1 ? { sessions } : {}), ...olderPage(task.id, history) };
     const out = shapeHistory(history.messages as Record<string, unknown>[], shape);
     // The page before: where the cut was, else where the route's page starts (its first row's place).
     const first = out.before !== undefined ? olderCursor(out) : olderCursor({ messages: history.messages as Record<string, unknown>[] });

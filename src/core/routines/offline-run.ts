@@ -50,6 +50,7 @@ import { AGENT_MEMORY_MAX_CHARS, agentMemoryHead } from '../sessions/agent-memor
 import { routinePlacementOf, walnutHomeOn } from './run-placement.js';
 import { pickDeliverySession, type DeliverySessionCandidate } from './session-target.js';
 import { promptOf } from './trigger-push.js';
+import { hisRowsOwn } from '../sessions/his-rows-own.js';
 
 /** The task a routine works for, as far as a detached run needs it. */
 export interface OfflineOwner {
@@ -195,7 +196,7 @@ export interface OfflineRunDeps {
 /** The owner's conversation as read for a run (offlineRoutineStartOf samples it). */
 export type OwnerTranscript =
   | { notStarted: true }
-  | { sessionId: string; savedAt: string; truncated: boolean; messages: ReadonlyArray<{ role: string; text: string; timestamp: string; kind?: string }> };
+  | { sessionId: string; savedAt: string; truncated: boolean; messages: ReadonlyArray<{ role: string; text: string; timestamp: string; kind?: string; sentBy?: string; personText?: string }> };
 
 /** The most of the owner's conversation a run carries, whole messages only. */
 export const OWNER_SAMPLE_MAX_BYTES = 24 * 1024;
@@ -209,9 +210,10 @@ export interface OwnerSample {
   notStarted?: true;
   /** The transcript itself was a tail (older messages not read). */
   truncated: boolean;
-  rows: Array<{ role: string; text: string; timestamp: string }>;
+  /** `sentBy`: who put a user row in (transcript-sent-by.ts); only a person's row is the user's. */
+  rows: Array<{ role: string; text: string; timestamp: string; sentBy?: string }>;
   /** Messages newer than the oldest one kept, too long to fit whole: never cut, named only. */
-  leftOut: Array<{ role: string; timestamp: string; chars: number }>;
+  leftOut: Array<{ role: string; timestamp: string; chars: number; sentBy?: string }>;
   /** Older visible messages not in the sample (the budget ran out). */
   older: number;
 }
@@ -219,7 +221,8 @@ export interface OwnerSample {
 /** The newest visible messages (a person's and the agent's words, not tool rows) that fit whole in the budget. */
 export function sampleOwnerTranscript(t: OwnerTranscript, maxBytes: number = OWNER_SAMPLE_MAX_BYTES): OwnerSample {
   if ('notStarted' in t) return { notStarted: true, truncated: false, rows: [], leftOut: [], older: 0 };
-  const visible = t.messages.filter((m) => !m.kind && (m.role === 'user' || m.role === 'assistant') && m.text.trim());
+  // A user line that also holds Walnut's notices is his words and the notices apart (his-rows-own.ts).
+  const visible = hisRowsOwn([...t.messages]).filter((m) => !m.kind && (m.role === 'user' || m.role === 'assistant') && m.text.trim());
   const rows: OwnerSample['rows'] = [];
   const leftOut: OwnerSample['leftOut'] = [];
   let used = 0;
@@ -229,10 +232,10 @@ export function sampleOwnerTranscript(t: OwnerTranscript, maxBytes: number = OWN
     const bytes = Buffer.byteLength(m.text, 'utf8') + ROW_OVERHEAD_BYTES;
     // A message that alone is over the budget is never cut: named and skipped. One that does not
     // fit what is left ends the sample: it and the older ones are "older, not here".
-    if (bytes > maxBytes) { leftOut.push({ role: m.role, timestamp: m.timestamp, chars: m.text.length }); continue; }
+    if (bytes > maxBytes) { leftOut.push({ role: m.role, timestamp: m.timestamp, chars: m.text.length, ...(m.sentBy !== undefined ? { sentBy: m.sentBy } : {}) }); continue; }
     if (used + bytes > maxBytes) break;
     used += bytes;
-    rows.push({ role: m.role, text: m.text, timestamp: m.timestamp });
+    rows.push({ role: m.role, text: m.text, timestamp: m.timestamp, ...(m.sentBy !== undefined ? { sentBy: m.sentBy } : {}) });
   }
   return {
     sessionId: t.sessionId, savedAt: t.savedAt, truncated: t.truncated,
@@ -243,9 +246,16 @@ export function sampleOwnerTranscript(t: OwnerTranscript, maxBytes: number = OWN
 function sampleSection(s: OwnerSample, ownerId: string): string {
   if (s.notStarted) return `<owner_conversation task="${ownerId}" state="not_started">\nIt has no conversation yet.\n</owner_conversation>\n`;
   const head = `<owner_conversation task="${ownerId}" session="${s.sessionId ?? ''}" saved_at="${quoteSafe(s.savedAt ?? '').replace(/"/g, '')}" messages="${s.rows.length}" older_not_here="${s.older}" left_out="${s.leftOut.length}"${s.truncated ? ' transcript_truncated="true"' : ''}>`;
-  const lines = s.rows.map((r) => `[${r.timestamp}] ${r.role === 'user' ? 'user' : 'agent'}:\n${quoteSafe(r.text)}`);
-  const left = s.leftOut.map((l) => `[${l.timestamp}] ${l.role === 'user' ? 'user' : 'agent'}: (left out: ${l.chars} characters, too long to carry whole)`);
+  // A user row the user did not type (a Walnut notice, another session's message) is never "user".
+  const lines = s.rows.map((r) => `[${r.timestamp}] ${speaker(r)}:\n${quoteSafe(r.text)}`);
+  const left = s.leftOut.map((l) => `[${l.timestamp}] ${speaker(l)}: (left out: ${l.chars} characters, too long to carry whole)`);
   return `${head}\n${[...lines, ...left].join('\n\n')}\n</owner_conversation>\n`;
+}
+
+/** Who a sampled row is to the run: the user only for a row a person typed (older rows have no sender stamp). */
+function speaker(r: { role: string; sentBy?: string }): string {
+  if (r.role !== 'user') return 'agent';
+  return r.sentBy === undefined || r.sentBy === 'person' ? 'user' : 'walnut (not the user)';
 }
 
 /** The task a routine works for: a session routine's target (a moved task's new one), or Main. */

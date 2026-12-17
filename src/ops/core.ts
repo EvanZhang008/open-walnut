@@ -17,6 +17,7 @@ import { withOutcome } from './outcome.js'
 import { z } from 'zod'
 import { sessionHandle } from '../core/peers/walnut-message-tag.js'
 import { defineOp } from './registry.js'
+import { hisRowsOwn } from './task-history-shape.js'
 import { withTaskRouting } from './task-routing-rows.js'
 import { DOC_ANSWER_MAX_CHARS, DOC_PART_INPUT, askedPart, clipText, pageOnce, pagedResult } from './doc-page.js'
 import { cutTextPath } from './answer.js'
@@ -321,7 +322,9 @@ defineOp({
   },
   handler: async (args, call) => {
     const { id, fresh } = args
-    return call('GET', `/sessions/${encodeURIComponent(String(id))}/transcript${fresh ? '?fresh=1' : ''}`)
+    const t = await call('GET', `/sessions/${encodeURIComponent(String(id))}/transcript${fresh ? '?fresh=1' : ''}`) as Record<string, unknown> | undefined
+    // Each row read sentBy "person" holds only his words (task-history-shape.ts hisRowsOwn).
+    return t && Array.isArray(t.messages) ? { ...t, messages: hisRowsOwn(t.messages as Array<Record<string, unknown>>) } : t
   },
   tags: { readonly: true, remote: 'allow' },
 })

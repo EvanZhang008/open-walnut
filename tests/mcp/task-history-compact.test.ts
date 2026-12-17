@@ -87,16 +87,19 @@ describe('task_history short reads', () => {
     expect(left.note).toMatch(/8 tool calls and 4 thinking blocks folded to one line each: [0-9,]+ characters left out\./)
   })
 
-  it('a row that also carries notices keeps the person part whole in personText', () => {
+  it('a row that also carries notices is two rows: the notices an agent\'s, his words alone the person\'s, kept whole', () => {
     const personText = pad('No I mean can u read the slack star', 900)
     const notice = '<walnut-message kind="notification" from="Walnut" outcome="status" note="status changes">\nA task you follow changed its status.\n</walnut-message>'
     const r = shapeHistory([{ role: 'user', sentBy: 'person', personText, text: `${notice}\n\n${personText}`, timestamp: at(0) }], { compact: true })
-    expect(r.messages[0].personText).toBe(personText)
-    expect(String(r.messages[0].text)).not.toContain(personText)
+    expect(r.messages.map((m) => m.sentBy)).toEqual(['agent', 'person'])
     expect(String(r.messages[0].text)).toMatch(/^\[notification/)
-    // The person's words on both sides of an envelope: the rest is the envelope alone, not clipped.
+    expect(String(r.messages[0].text)).not.toContain(personText)
+    expect(r.messages[1].text).toBe(personText)
+    expect(r.messages[1].personText).toBeUndefined()
+    // The person's words on both sides of an envelope: the rest is the envelope alone, his words whole.
     const both = shapeHistory([{ role: 'user', sentBy: 'person', personText: `hello\n\n${personText}`, text: `hello\n\n${notice}\n\n${personText}`, timestamp: at(0) }], { compact: true })
     expect(both.messages[0].text).toMatch(/^\[notification[^\n]*$/)
+    expect(both.messages[1]).toMatchObject({ sentBy: 'person', text: `hello\n\n${personText}` })
     expect(both.clipped).toBe(0)
   })
 

@@ -19,6 +19,7 @@ export interface HistoryShape {
 }
 
 import { parseSessionEnvelopes, type SessionEnvelope } from '../lib/history-session-envelope.js'
+import { hisRowsOwn } from '../core/sessions/his-rows-own.js'
 import type { OpAnswer } from './answer.js'
 import { cutText } from './answer-text.js'
 import { isSessionHeader, newestCounted, newestFitting, pageStart } from './history-time-cut.js'
@@ -74,6 +75,9 @@ function noticeText(text: string): string {
   const segs = parseSessionEnvelopes(text)
   return segs ? segs.map((g) => (g.kind === 'text' ? g.text : envelopeLine(g.envelope))).join('\n\n') : text
 }
+
+// Every row read sentBy "person" holds only his words (core/sessions/his-rows-own.ts).
+export { hisRowsOwn }
 
 /** The person's own words are never clipped: a row they sent, or an older row with no sender stamp. */
 const fromPerson = (r: Row) => r.role === 'user' && (r.sentBy === undefined || r.sentBy === 'person')
@@ -151,7 +155,8 @@ export function withoutRowIds<T>(answer: T): T {
 }
 
 /** Apply `since`, then `limit`, then `compact` to one conversation's rows. */
-export function shapeHistory(rows: Row[], shape: HistoryShape): ShapeResult {
+export function shapeHistory(all: Row[], shape: HistoryShape): ShapeResult {
+  const rows = hisRowsOwn(all)
   let kept = rows
   let cutSince = 0
   if (shape.since) {
