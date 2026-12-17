@@ -83,7 +83,7 @@ export function ThreadApprovals({ t, all, tasks, state }: { t: OrgThread; all: r
   const approvalsLive = state.approvalsLive;
   useEffect(() => { approvalsLive?.(t.id, live ? live.split('\n') : []); }, [approvalsLive, t.id, live]);
   if (!mine.length && !held) return null;
-  return <ApprovalPressContext.Provider value={press}><ThreadApprovalList t={t} list={mine} whole={whole} boxed={boxed} answered={answered} /></ApprovalPressContext.Provider>;
+  return <ApprovalPressContext.Provider value={press}><ThreadApprovalList t={t} list={mine} whole={whole} boxed={boxed} answered={answered} holds={takes} /></ApprovalPressContext.Provider>;
 }
 
 /**
@@ -112,8 +112,11 @@ export function useWaitingApprovals(all: readonly OrgThread[] | null, tasks: rea
   }, [all, items, tasks]);
 }
 
-/** Mounted only while the card shows one (or holds one he answered): its clock ticks here, never on every card. */
-function ThreadApprovalList({ t, list, whole, boxed, answered }: { t: OrgThread; list: readonly Approval[]; whole: boolean; boxed: readonly string[]; answered: readonly string[] }) {
+/**
+ * Mounted only while the card shows one (or holds one he answered): its clock ticks here, never on every card.
+ * `holds`: the card's list greys his answer here (ThreadApprovals `takes`).
+ */
+function ThreadApprovalList({ t, list, whole, boxed, answered, holds }: { t: OrgThread; list: readonly Approval[]; whole: boolean; boxed: readonly string[]; answered: readonly string[]; holds: boolean }) {
   const s = useApprovals();
   const now = useNow();
   const shown = list.filter((a) => !!s.done[a.id] || (s.items.has(a.id) && Date.parse(a.expiresAt) > now));
@@ -122,8 +125,14 @@ function ThreadApprovalList({ t, list, whole, boxed, answered }: { t: OrgThread;
   const drawn = useRef(new Map<string, Drawn>());
   const order = useRef<readonly string[]>([]);
   const greyed = new Set(boxed);
+  // His answer is on its way (`busy`) in the approvals store from the commit of his press; his grey
+  // reaches this card from the list's store (ack-stay-store.tsx, the source of the card's data-ack-stay)
+  // a commit later. So no picture is taken with his answer on its way, and on a list that greys it the
+  // box is drawn as its picture in that commit: nothing on the card changes till its grey, its label and
+  // its data-ack-stay come in one commit (2026-12-17: the picture taken then drew no "Approve, and stop
+  // asking me" line, the box 26 px shorter for the whole stay; tests/web/ack-stay-approval-press.test.ts).
   if (!whole) {
-    for (const a of shown) if (!greyed.has(a.id) && !s.done[a.id] && s.items.has(a.id)) drawn.current.set(a.id, { a: s.items.get(a.id)!, s, now });
+    for (const a of shown) if (!greyed.has(a.id) && !s.done[a.id] && s.items.has(a.id) && !s.busy[a.id]) drawn.current.set(a.id, { a: s.items.get(a.id)!, s, now });
     if (!greyed.size) {
       order.current = shown.map((a) => a.id);
       for (const id of [...drawn.current.keys()]) if (!order.current.includes(id)) drawn.current.delete(id);
@@ -157,6 +166,7 @@ function ThreadApprovalList({ t, list, whole, boxed, answered }: { t: OrgThread;
         const a = live.get(id);
         if (!a) return null;
         const done = s.done[a.id];
+        const pic = !done && holds && s.busy[a.id] ? kept : undefined;
         // Settled by another device or by its time while his own answer failed: his failure is said here too (review M-B).
         return done ? (
           <div key={a.id} className={`approval-thread-box approval-thread-settled approval-${done.status}`} data-testid="thread-approval-settled" data-approval-id={a.id} role="status">
@@ -166,7 +176,7 @@ function ThreadApprovalList({ t, list, whole, boxed, answered }: { t: OrgThread;
         ) : (
           // A press anywhere in it puts a label drawn at his press over its Approve and Deny row (stay-press-place.ts spotOf).
           <div key={a.id} className="approval-thread-box" data-testid="thread-approval" data-approval-id={a.id} data-stay-press-at=".approval-actions">
-            <ApprovalBody a={s.items.get(a.id)!} s={s} now={now} onOpen={() => openApproval(a.id)} />
+            <ApprovalBody a={pic?.a ?? s.items.get(a.id)!} s={pic?.s ?? s} now={pic?.now ?? now} onOpen={() => openApproval(a.id)} />
           </div>
         );
       })}
