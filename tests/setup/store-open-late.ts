@@ -19,7 +19,7 @@
  * imports nothing of the app.
  */
 import { afterEach, beforeEach, expect } from 'vitest'
-import { lateStoreOpens, resetStoreOpenFailuresExpected, storeOpenFailuresExpected, storeOpenSeq } from '../helpers/store-open-failures.js'
+import { lateStoreOpens, resetStoreOpenFailuresExpected, storeOpenFailuresExpected, storeOpenSeq, storeWorkStartsBefore } from '../helpers/store-open-failures.js'
 
 /** Failures up to here were counted (or came before this file): one after it is this test's, or late work of the test before. */
 let seen = storeOpenSeq()
@@ -39,7 +39,9 @@ afterEach(async () => {
   previous = name
   if (fresh.length === 0 || storeOpenFailuresExpected()) return
   throw new Error(
-    `a store failed to open while its folder was being removed: ${fresh.map((f) => `${f.store} (${f.file}): ${f.error}, opened from\n${f.stack}\n`).join('; ')}. `
+    `a store failed to open while its folder was being removed: ${fresh.map((f) => `${f.store} (${f.file}): ${f.error}, opened from\n${f.stack}\n`
+      // Its own frames end where its chain began: the work on that store started just before names the caller.
+      + `the ${f.store} store's work started in the 10 s before it, newest first:\n${storeWorkStartsBefore(f.store, f.at, 10_000, 4).map((s) => `[${s.origin}]\n${s.stack}`).join('\n--\n') || '(none noted)'}\n`).join('; ')}. `
     + `Work this test set off still ran after it, or work of the test before it (${before || 'none'}) still ran: `
     + 'wait for it before the store goes (tests/helpers/background-work.ts), or, for a test that breaks the open on purpose, expectStoreOpenFailures()',
   )

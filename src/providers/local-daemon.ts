@@ -22,6 +22,7 @@
  */
 
 import fs from 'node:fs'
+import { keepStoreWork } from '../lib/kept-work.js'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -1554,7 +1555,8 @@ export class LocalDaemon {
     const id = hello.instanceId
     if (this._sessionChecked.has(id) || this._sessionReplacements >= 2) return
     this._sessionChecked.add(id)
-    void (async () => {
+    // Kept (src/lib/kept-work.ts): it reads the session store, and nobody awaits it.
+    void keepStoreWork((async () => {
       const { checkLoginSession, loginSessionSeen, confirmedProblems, LOGIN_SESSION_PROBE_SCRIPT } = await import('../core/login-session.js')
       await checkLoginSession()
       // This server's own session must work, or a new daemon would be no better.
@@ -1580,7 +1582,7 @@ export class LocalDaemon {
       })
       await this._ensureInFlight?.catch(() => {})
       await this.ensureRunning()
-    })().catch((err: unknown) => {
+    })()).catch((err: unknown) => {
       log.session.warn('local daemon login-session check failed', { error: err instanceof Error ? err.message : String(err) })
     })
   }

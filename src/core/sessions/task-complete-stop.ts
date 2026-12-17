@@ -22,6 +22,7 @@
  * A task reopened meanwhile drops the marker: its session goes on.
  */
 import { log } from '../../logging/index.js';
+import { keepStoreWork } from '../../lib/kept-work.js';
 import type { SessionRecord } from '../types.js';
 
 type Marker = NonNullable<SessionRecord['taskCompleteStop']>;
@@ -90,7 +91,8 @@ export async function recheckUndeliveredHosts(hosts: string[]): Promise<void> {
   try {
     const { ownerConnection } = await import('./owner-stop.js');
     for (const h of hosts) {
-      if ((await ownerConnection(h).catch(() => null))?.connected) void flushTaskCompleteStops(h).catch(() => {});
+      // Kept (src/lib/kept-work.ts): the flush reads the session store, and nobody awaits it.
+      if ((await ownerConnection(h).catch(() => null))?.connected) void keepStoreWork(flushTaskCompleteStops(h)).catch(() => {});
     }
   } catch { /* the host's next connect flushes them */ }
 }

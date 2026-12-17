@@ -30,7 +30,12 @@ export const KEPT_WORK_ORIGIN = Symbol.for('open-walnut.keptWorkOrigin')
 
 function originNow(): string | undefined {
   const o = (globalThis as { [k: symbol]: unknown })[KEPT_WORK_ORIGIN]
-  return typeof o === 'string' ? o : undefined
+  if (typeof o !== 'string') return undefined
+  // And the frames that started it, so work that outlives its test names its caller, not only the test.
+  const frames = (new Error().stack ?? '').split('\n').slice(1).map((l) => l.trim())
+    .filter((l) => l.startsWith('at ') && !l.includes('kept-work.')).slice(0, 3)
+    .map((l) => l.replace(/\(?\/[^\s()]*\/(src|tests)\//, '$1/').replace(/\)$/, ''))
+  return frames.length > 0 ? `${o}, from ${frames.join(' < ')}` : o
 }
 
 /**
@@ -103,4 +108,32 @@ export function storeWork(): KeptWork {
  */
 export function keepStoreWork<T>(work: Promise<T>): Promise<T> {
   return keepRunning(storeWork(), work)
+}
+
+/** A start armed now that runs once something else is ready (armWait). */
+export interface ArmedWait {
+  /** Run `start` kept, unless a test's end cancelled the wait meanwhile (then nothing runs). */
+  run<T>(start: () => Promise<T>): Promise<T | undefined>
+  /** The thing it waited for failed: forget the wait. */
+  drop(): void
+}
+
+/**
+ * Work that waits for something else first (a session's id, from its start): armed from this call,
+ * so a test's end cancels it while it waits, and kept running once `run` starts it. Nothing but a
+ * test's end cancels it; in a server it runs as it would without this. 2026-12-16: a task link that
+ * waited for a session's id (claude-code-session.ts, after sessionReady) ran tests later in
+ * claude-code-session.test.ts and opened tasks.sqlite as a later teardown removed it.
+ */
+export function armWait(w: KeptWork): ArmedWait {
+  const handle = {}
+  const origin = originNow()
+  w.armed.set(handle, () => { w.armed.delete(handle) })
+  return {
+    run: <T>(start: () => Promise<T>): Promise<T | undefined> => {
+      if (!w.armed.delete(handle)) return Promise.resolve(undefined)
+      return keepRunning(w, (async () => start())(), origin)
+    },
+    drop: () => { w.armed.delete(handle) },
+  }
 }

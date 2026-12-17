@@ -21,6 +21,7 @@
  */
 
 import { sendStartWithRefs, START_ARG_REFS_CAPABILITY } from './start-arg-refs.js'
+import { keepStoreWork } from '../lib/kept-work.js'
 import { HOOK_FILES_CAPABILITY } from './hook-files.js'
 import { LEADER_STOPPING_COMMAND, LEADER_STOP_NOTICE_CAPABILITY, stopNoticeGoesOn } from './leader-restart-hold.js'
 import { armAwake, awakeLeftMs, setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
@@ -3179,7 +3180,10 @@ export class DaemonConnection {
           const { keeper, aliases } = await this.daemonNames()
           // Null: the daemon holds the last copy built for these names, and nothing it reads moved
           // since (host-slice.ts buildChangedHostSlice). Most rounds of task churn end here.
-          const slice = await buildChangedHostSlice([keeper, ...aliases.filter((a) => a !== keeper)], this.lastHostSlicePushHash)
+          // Kept (src/lib/kept-work.ts): the copy is read from the task and session stores, and nobody
+          // awaits the push (2026-12-16: one a link set off opened sessions.sqlite tests later in
+          // claude-code-session.test.ts). Only the read: the send after it waits on the daemon.
+          const slice = await keepStoreWork(buildChangedHostSlice([keeper, ...aliases.filter((a) => a !== keeper)], this.lastHostSlicePushHash))
           if (!slice) continue
           this.hostSliceBuiltAt = Date.now()
           if (slice.hash === this.lastHostSlicePushHash) continue
@@ -11179,7 +11183,16 @@ export class DaemonConnection {
    * `only`: just these sessions, each looked at even when its record says stopped
    * long ago or by the user (the host started it again itself; offline-handover.ts).
    */
-  private async recoverDisconnectedSessions(only?: ReadonlySet<string>): Promise<void> {
+  /**
+   * Kept (src/lib/kept-work.ts): the recovery reads and writes the session store once the link is
+   * up, and each of its callers drops it. 2026-12-16: one a link set off in a test opened
+   * sessions.sqlite tests later in claude-code-session.test.ts, as a teardown removed it.
+   */
+  private recoverDisconnectedSessions(only?: ReadonlySet<string>): Promise<void> {
+    return keepStoreWork(this.recoverDisconnectedSessionsNow(only))
+  }
+
+  private async recoverDisconnectedSessionsNow(only?: ReadonlySet<string>): Promise<void> {
     try {
       const {
         emitSessionStatusChanged,

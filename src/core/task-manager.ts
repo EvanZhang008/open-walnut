@@ -14,6 +14,7 @@ import { taskSideOnLeader } from './sessions/judge-of.js';
 import { TASK_SESSION_ROW_SQL, TaskSessionTakenError } from './sessions/one-session-per-task.js';
 import { CLOUD_MODE, TASKS_FILE } from '../constants.js';
 import { withFileLock } from '../utils/file-lock.js';
+import { noteStoreWorkStart } from '../lib/store-open-failures.js';
 import { log } from '../logging/index.js';
 import { generateId, isLegacyInboxGroup, isRetiredQuickStartGroup } from '../utils/format.js';
 import { ambiguousIdMessage, matchIdRef, missingIdMessage } from '../lib/id-ref.js';
@@ -1683,6 +1684,7 @@ let writeLockDepth = 0;
  * waits for the init like a reader.
  */
 function withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
+  noteStoreWorkStart('tasks');
   // In call order: while any writer still waits for the init's promise, a later one queues behind it
   // there, never ahead of it on the lock (the init sets `initialized` a few ticks before its waiters run).
   if (initialized && writersWaitingForInit === 0) return withWriteLockNow(fn);
@@ -1790,6 +1792,7 @@ let initInFlight: Promise<void> | null = null;
  * not made to run twice at once, which only a reset under a write can cause, never a server.
  */
 function ensureInit(): Promise<void> {
+  noteStoreWorkStart('tasks');
   if (initialized) return Promise.resolve();
   const section = writeSection.getStore();
   if (section?.open) {

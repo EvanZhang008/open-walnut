@@ -79,6 +79,7 @@ import { copyCallerCounter, registerBurstContext, registerMemoryHolder, register
 import type { MaskedStore } from './credential-originals.js';
 import { sameStreamEpoch } from '../providers/stream-epoch-core.js';
 import { keepStoreWork } from '../lib/kept-work.js';
+import { noteStoreWorkStart } from '../lib/store-open-failures.js';
 import {
   assertOutsideHistoryImport, assertSessionHistoryWrite, isHistoryRefusal, sessionHistoryWriteNeedsCheck,
   taskDbHandle, type SessionHistoryFields,
@@ -87,6 +88,7 @@ import {
 let sessionInitialized = false;
 
 async function ensureSessionInit(): Promise<void> {
+  noteStoreWorkStart('sessions');
   if (sessionInitialized) return;
   getDb();
   // A host replica's session store is a copy (replica/copy-guard.ts): no migration writes it.

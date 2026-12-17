@@ -16,6 +16,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-test-task-db
 import { addTask, getTask, _resetForTesting } from '../../src/core/task-manager.js';
 import { closeDb, TASK_DB_PATH } from '../../src/core/task-db.js';
 import { WALNUT_HOME } from '../../src/constants.js';
+import { expectStoreOpenFailures } from '../helpers/store-open-failures.js';
 
 /** Where a promise stands after `ms`: settled one way or the other, or still pending. */
 function within(p: Promise<unknown>, ms = 3_000): Promise<string> {
@@ -32,6 +33,8 @@ describe('task writes while the task store cannot open', () => {
     _resetForTesting();
     // A directory where the database file belongs: every open fails.
     await fs.mkdir(TASK_DB_PATH, { recursive: true });
+    // The failed opens are this test's subject, not work that outlived a test (tests/setup/store-open-late.ts).
+    expectStoreOpenFailures();
   });
 
   afterEach(async () => {

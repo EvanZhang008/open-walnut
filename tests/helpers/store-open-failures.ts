@@ -35,3 +35,14 @@ export function storeOpenFailuresExpected(): boolean {
 export function resetStoreOpenFailuresExpected(): void {
   g[EXPECTED] = false
 }
+
+export interface StoreWorkStart { store: string; origin: string; at: number; stack: string }
+const STARTS = Symbol.for('open-walnut.storeWorkStarts')
+
+/** The store work started on `store` in the `windowMs` before `at`, newest first (src/lib/store-open-failures.ts noteStoreWorkStart). */
+export function storeWorkStartsBefore(store: string, at: number, windowMs: number, max: number): StoreWorkStart[] {
+  return ((g[STARTS] as StoreWorkStart[] | undefined) ?? [])
+    .filter((s) => s.store === store && s.at <= at && s.at > at - windowMs)
+    .slice(-max)
+    .reverse()
+}

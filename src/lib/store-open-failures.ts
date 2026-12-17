@@ -22,3 +22,27 @@ export function noteStoreOpenFailure(store: string, file: string, err: unknown):
   book.recent.push({ seq: book.seq, store, file, error: String(err), at: Date.now(), stack })
   if (book.recent.length > KEEP) book.recent.shift()
 }
+
+/** Where a store's work started, while a test runs: a late open names the caller it came from. */
+export interface StoreWorkStart { store: string; origin: string; at: number; stack: string }
+
+const STARTS = Symbol.for('open-walnut.storeWorkStarts')
+/** The test running now, as tests/setup/kept-work-end.ts sets it (src/lib/kept-work.ts KEPT_WORK_ORIGIN). */
+const ORIGIN = Symbol.for('open-walnut.keptWorkOrigin')
+const KEEP_STARTS = 300
+
+/**
+ * Note that work on `store` starts here, with its caller's frames, when a test runs (KEPT_WORK_ORIGIN
+ * is set); a server keeps nothing. Called where a store's entries begin (session-tracker.ts
+ * ensureSessionInit, task-manager.ts withWriteLock) and where kept work registers (kept-work.ts):
+ * a write whose own frames end at processTicksAndRejections is named by the call that started it.
+ */
+export function noteStoreWorkStart(store: string): void {
+  const g = globalThis as { [k: symbol]: unknown }
+  const origin = g[ORIGIN]
+  if (typeof origin !== 'string') return
+  const list = ((g[STARTS] as StoreWorkStart[] | undefined) ?? (g[STARTS] = [])) as StoreWorkStart[]
+  const stack = (new Error().stack ?? '').split('\n').slice(2, 12).map((l) => l.trim()).join('\n')
+  list.push({ store, origin, at: Date.now(), stack })
+  if (list.length > KEEP_STARTS) list.splice(0, list.length - KEEP_STARTS)
+}

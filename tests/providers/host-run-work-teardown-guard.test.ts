@@ -36,7 +36,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-host-run-wor
 import { WALNUT_HOME } from '../../src/constants.js'
 import { probeSetup, probeTeardown } from '../helpers/runner-probe-harness.js'
 import { inOrder } from '../../src/providers/host-judged-send.js'
-import { armKept, keptWork } from '../../src/lib/kept-work.js'
+import { armKept, armWait, keptWork, storeWork } from '../../src/lib/kept-work.js'
 import { noteStoreOpenFailure } from '../../src/lib/store-open-failures.js'
 import { createStaleBuildSweep } from '../../src/core/sessions/stale-build-sweep.js'
 import { ClaudeCodeSession } from '../../src/providers/claude-code-session.js'
@@ -198,6 +198,11 @@ describe('a host-run session\'s work ends before the store goes', () => {
     // A session provider's other store work: a task or queue load nobody holds, an async IIFE dropped.
     expect(bareSessionStoreWork("sessionPort().tasks.loadPhase().then(({ applySessionPhase }) => applySessionPhase(t)).catch(() => {})")).toHaveLength(1)
     expect(bareSessionStoreWork(";(async () => {\n  try { await this.persistSessionRecord(id) } catch {}\n})()")).toHaveLength(1)
+    expect(bareSessionStoreWork('session.sessionReady.then((id) => this.drainQueuedAfterSpawn(id), () => {})')).toHaveLength(1)
+    expect(bareSessionStoreWork('session.sessionReady.then((id) => later.run(() => this.drainQueuedAfterSpawn(id)), () => later.drop())')).toEqual([])
+    // Work that loads a store's module by path (a check of the local daemon, a recovery).
+    expect(bareSessionStoreWork("void (async () => {\n  const { listNonTerminalSessions } = await import('../core/session-tracker.js')\n})()")).toHaveLength(1)
+    expect(bareSessionStoreWork("void keepStoreWork((async () => {\n  const { listNonTerminalSessions } = await import('../core/session-tracker.js')\n})())")).toEqual([])
     expect(bareSessionStoreWork([
       'void keepStoreWork(sessionPort().tasks.loadPhase().then(({ applySessionPhase }) => applySessionPhase(t))).catch(() => {})',
       'this._row = sessionPort().messages.loadMessageQueue().then((q) => q.enqueueMessage(a))',
@@ -228,6 +233,14 @@ describe('a host-run session\'s work ends before the store goes', () => {
     const session = fs.readFileSync(path.join(process.cwd(), 'src/providers/claude-code-session.ts'), 'utf8')
     expect(session).toMatch(/return keepStoreWork\(sessionPort\(\)\.records\.loadTracker\(\)\.then\(work\)\)/)
     expect(fs.readFileSync(path.join(process.cwd(), 'src/lib/kept-work.ts'), 'utf8')).toMatch(/return keepRunning\(storeWork\(\), work\)/)
+    // A daemon link's work once it is up (2026-12-16: each opened a store tests later in
+    // claude-code-session.test.ts): its recovery keeps itself, and the redelivery is kept where it starts.
+    const link = fs.readFileSync(path.join(process.cwd(), 'src/providers/daemon-connection.ts'), 'utf8')
+    expect(link).toMatch(/private recoverDisconnectedSessions\(only\?: ReadonlySet<string>\): Promise<void> \{\n\s*return keepStoreWork\(this\.recoverDisconnectedSessionsNow\(only\)\)/)
+    expect(session).toMatch(/keepStoreWork\(this\.redeliverPendingForHost\(hostKey, connection\)\)/)
+    // The push's read of the stores is kept; its send waits on the daemon and is not.
+    expect(link).toMatch(/const slice = await keepStoreWork\(buildChangedHostSlice\(/)
+    expect(session).not.toMatch(/(?<!keepStoreWork\()this\.redeliverPendingForHost\(/)
     // A callback's read or write is what the kept promise waits for: returned, awaited, or its arrow's value.
     expect(unheldTrackerLaterCalls(session), 'return the write from the callback (await it in an async one)').toEqual([])
     const files = [...testFiles(process.cwd())].filter(([, text]) => removesInTeardown(text))
@@ -235,6 +248,24 @@ describe('a host-run session\'s work ends before the store goes', () => {
     expect(files.length).toBeGreaterThanOrEqual(50)
     const missing = files.flatMap(([rel, text]) => unwaitedRemovals(text).map((l) => `${rel} ${l}`))
     expect(missing, 'await endKeptWork() (tests/helpers/end-kept-work.ts) at the start of that hook, before the removal').toEqual([])
+  })
+
+  it('work that waits for a session\'s id is cancelled by a test\'s end while it waits, and kept once it runs', async () => {
+    const { endKeptWork } = await import('../helpers/end-kept-work.js')
+    let ran = 0
+    const waiting = armWait(storeWork())
+    expect(storeWork().armed.size).toBe(1)
+    await endKeptWork()
+    expect(await waiting.run(async () => { ran++ })).toBeUndefined()
+    expect(ran).toBe(0)
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    const run = armWait(storeWork()).run(async () => { await gate; ran++ })
+    expect(storeWork().running.size).toBe(1)
+    release()
+    await run
+    expect(ran).toBe(1)
+    expect(storeWork().running.size).toBe(0)
   })
 
   it('no SessionRunner drain runs where nobody waits for it and no test end can see it', () => {

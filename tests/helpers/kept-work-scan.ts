@@ -59,7 +59,7 @@ export function bareRecordWrites(source: string): string[] {
 /** The task store and the message queue (the session store's loads are bareRecordWrites'). */
 const PORT_LOAD = /sessionPort\(\)\.(?:tasks|messages)\.load\w+\(\)\s*\.then\(/g
 const ASYNC_IIFE = /(?:^[ \t]*;|\bvoid\s*)\(async\s*\(\)\s*=>\s*\{/gm
-const STORE_TOUCH = /\.load(?:Tracker|Phase|TaskManager|StartLink|MessageQueue)\(\)|\b(?:updateSessionRecord\w*|createSessionRecord|persistSessionRecord)\(/
+const STORE_TOUCH = /\.load(?:Tracker|Phase|TaskManager|StartLink|MessageQueue)\(\)|\b(?:updateSessionRecord\w*|createSessionRecord|persistSessionRecord)\(|\bimport\(\s*['"][^'"]*\/(?:session-tracker|task-manager|message-queue|task-complete-stop|session-stop)\.js['"]\s*\)/
 
 /**
  * A session provider's store work nobody holds (src/providers/): a load of a store's module through
@@ -72,6 +72,10 @@ export function bareSessionStoreWork(source: string): string[] {
   for (const m of src.matchAll(PORT_LOAD)) {
     if (HELD_LOAD.test(src.slice(Math.max(0, m.index! - 200), m.index!))) continue
     out.push(`line ${lineOf(src, m.index!)}: ${m[0]}`)
+  }
+  // Work that waits for a session's id first: armed (armWait), its start run through `.run(`.
+  for (const m of src.matchAll(/\bsessionReady\.then\(/g)) {
+    if (!/\.run\(/.test(balanced(src, m.index! + m[0].length - 1))) out.push(`line ${lineOf(src, m.index!)}: sessionReady.then`)
   }
   for (const m of src.matchAll(ASYNC_IIFE)) {
     if (STORE_TOUCH.test(balanced(src, m.index! + m[0].length - 1))) out.push(`line ${lineOf(src, m.index!)}: an async IIFE`)

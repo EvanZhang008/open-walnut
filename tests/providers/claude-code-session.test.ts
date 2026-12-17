@@ -43,6 +43,7 @@ import fs from 'node:fs';
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js';
 import { resolveClaudeLaunchMode } from '../../src/providers/claude-launch-mode.js';
 import { endKeptWork } from '../helpers/end-kept-work.js';
+import { settleBackgroundWork } from '../helpers/background-work.js';
 
 // Retrieve the actual tmpBase from the mocked module (single source of truth)
 const tmpBase = WALNUT_HOME;
@@ -1217,15 +1218,15 @@ describe('End-to-end session flow', () => {
     const result = await waitForResult(collected);
     const sessionId = (result.data as { sessionId: string }).sessionId;
 
-    // Give fire-and-forget persistence (dynamic import + file write) time to complete
-    await new Promise((r) => setTimeout(r, 500));
-
-    // 1. The session DID occupy the exec slot (non-plan mode) while it ran.
-    const linked = taskUpdates
+    // 1. The session DID occupy the exec slot (non-plan mode) while it ran. The link is written after
+    // the session's id is known, nobody awaiting it: waited for, never read after a fixed sleep.
+    const linkedNow = () => taskUpdates
       .map((e) => (e.data as { task?: { exec_session_id?: string; session_ids?: string[] } }).task)
       .find((t) => t?.exec_session_id === sessionId);
-    expect(linked, 'session should have been linked to the exec slot').toBeDefined();
-    expect(linked!.session_ids).toContain(sessionId);
+    await vi.waitFor(() => expect(linkedNow(), 'session should have been linked to the exec slot').toBeDefined(), { timeout: 5_000, interval: 50 });
+    expect(linkedNow()!.session_ids).toContain(sessionId);
+    // The terminal status's slot release runs after the result too: what follows reads the task once it ran.
+    await settleBackgroundWork();
 
     // 2. The DURABLE link survives the slot release: session_ids is the permanent
     //    history (the UI's session list for the task), unlike the exec slot which is
@@ -3727,9 +3728,8 @@ describe('ClaudeCodeSession.getModelCatalog', () => {
     bus.subscribe('main-ai', (e) => { if (e.name === EventNames.SESSION_MODEL_CATALOG) events.push(e); });
 
     await fetchWithReply(session, writes, CLI_MODELS);
-    await new Promise((r) => setTimeout(r, 50)); // dynamic import + write chain
-
-    expect(events).toHaveLength(1);
+    // The dynamic import and the store's write chain: waited for, then the file write flushed.
+    await vi.waitFor(() => expect(events).toHaveLength(1), { timeout: 5_000, interval: 20 });
     const data = events[0]!.data as { sessionId: string; host?: string; models: unknown[]; fetchedAt: string };
     expect(data.sessionId).toBe('sid-cat-push');
     expect(data.host).toBeUndefined(); // local session → no host field
@@ -3737,7 +3737,8 @@ describe('ClaudeCodeSession.getModelCatalog', () => {
     expect(typeof data.fetchedAt).toBe('string');
 
     // Host store written under the local key, cwd recorded.
-    const { getHostModelCatalog, _resetHostModelCatalogCache } = await import('../../src/core/host-model-catalog.js');
+    const { getHostModelCatalog, _resetHostModelCatalogCache, _flushHostModelCatalogWrites } = await import('../../src/core/host-model-catalog.js');
+    await _flushHostModelCatalogWrites();
     _resetHostModelCatalogCache(); // force a disk read — proves persistence, not just memory
     const stored = await getHostModelCatalog(null);
     expect(stored?.models).toHaveLength(3);
@@ -4615,7 +4616,10 @@ describe('handleRemoteProcessExit — daemon-reported exit is not always an erro
       return session;
     }
     const heldRows = async (sid: string) => (await getQueue(sid)).filter((m) => m.status === 'parked' && m.parkedReason === START_RECOVERY_HELD_REASON);
+    // Only for what must NOT happen: past the 2 s settle (RESUME_LINE_SETTLE_MS) nothing came.
     const settle = () => new Promise((r) => setTimeout(r, 2_300));
+    // What must happen: waited for. The settle's timer and the write after it take longer on a loaded box.
+    const eventually = (check: () => Promise<void>) => vi.waitFor(check, { timeout: 7_000, interval: 50 });
 
     it('hands the death to recovery: no error log, the session error says so, and the carried line is held in the queue as it was', async () => {
       const uuid = '0b6f2f5e-8f3a-4d6e-9c1a-2b3c4d5e6f70';
@@ -4627,10 +4631,11 @@ describe('handleRemoteProcessExit — daemon-reported exit is not always an erro
       expect(errors).toEqual([]);
       expect(busErrors).toHaveLength(1);
       expect(busErrors[0].data).toMatchObject({ sessionId: 'start-killed', startRecovery: true });
-      await settle();
-      const held = await heldRows('start-killed');
-      expect(held).toHaveLength(1);
-      expect(held[0]).toMatchObject({ message: 'Fix the flaky test.', userUuid: uuid, lineUuid: uuid });
+      await eventually(async () => {
+        const held = await heldRows('start-killed');
+        expect(held).toHaveLength(1);
+        expect(held[0]).toMatchObject({ message: 'Fix the flaky test.', userUuid: uuid, lineUuid: uuid });
+      });
     }, 10_000);
 
     it('a recovery that declines leaves the old error path, and is not asked again for that process', async () => {
@@ -4686,8 +4691,9 @@ describe('handleRemoteProcessExit — daemon-reported exit is not always an erro
       /* eslint-enable @typescript-eslint/no-explicit-any */
       exit(session, -1);
       expect(offers).toEqual([sid]);
-      await settle();
-      expect((await heldRows(sid)).map((m) => [m.id, m.message])).toEqual([[first.id, 'first'], [second.id, 'second']]);
+      await eventually(async () => {
+        expect((await heldRows(sid)).map((m) => [m.id, m.message])).toEqual([[first.id, 'first'], [second.id, 'second']]);
+      });
     }, 10_000);
 
     it('an exit that comes before the spawn was confirmed still hands the rows over once the hold is set', async () => {
@@ -4702,9 +4708,10 @@ describe('handleRemoteProcessExit — daemon-reported exit is not always an erro
       exit(session, -1);
       expect(offers).toEqual([]);
       expect(session.holdResumeLineUntilRead(rows, endsBefore)).toBe(true);
-      await settle();
-      expect(offers).toEqual([sid]);
-      expect((await heldRows(sid)).map((m) => m.id)).toEqual([row.id]);
+      await eventually(async () => {
+        expect(offers).toEqual([sid]);
+        expect((await heldRows(sid)).map((m) => m.id)).toEqual([row.id]);
+      });
     }, 10_000);
 
     it('a start whose outcome is unknown keeps the offer open: its adopted process dying before it reads is offered', () => {
@@ -4766,8 +4773,9 @@ describe('handleRemoteProcessExit — daemon-reported exit is not always an erro
       }, { global: true, interest: [EventNames.SESSION_SEND] });
       try {
         exit(session, -1);
-        await settle();
-        expect((await heldRows(sid)).map((m) => m.id)).toEqual([row.id]);
+        await eventually(async () => {
+          expect((await heldRows(sid)).map((m) => m.id)).toEqual([row.id]);
+        });
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (session as any).noteInitCapabilities(['msg_lifecycle_v1'], false);
         await vi.waitFor(async () => {
@@ -4788,9 +4796,8 @@ describe('handleRemoteProcessExit — daemon-reported exit is not always an erro
       expect(withdrawn).toEqual(['late-init']);
       expect(busErrors).toHaveLength(2);
       expect((busErrors[1].data as { startRecovery?: boolean }).startRecovery).toBeUndefined();
-      await settle();
       // The line ran: its row leaves the queue whatever its status (born held), never put back to run twice.
-      expect(await getQueue('late-init')).toEqual([]);
+      await eventually(async () => { expect(await getQueue('late-init')).toEqual([]); });
     }, 10_000);
   });
 

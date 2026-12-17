@@ -253,7 +253,7 @@ import {
 } from './turn-ledger.js'
 import { homeWritesStopped } from '../lib/leader-clocks.js'
 import { awakeBetween } from '../lib/sleep-ledger.js'
-import { armKept, keepRunning, keepStoreWork, keptWork, storeWork } from '../lib/kept-work.js'
+import { armKept, armWait, keepRunning, keepStoreWork, keptWork, storeWork } from '../lib/kept-work.js'
 import type { RespawnOpts } from '../core/sessions/prompt-refresh-respawn.js'
 import { noteLiveSession } from './claude-code-session-census.js'
 
@@ -4205,8 +4205,10 @@ export class ClaudeCodeSession {
       }
       throw err
     })
-    this._spawnSettled = spawnPromise.then(() => {}, () => {})
-      .finally(() => { this._spawnSettled = null; this._startSettledAtMs = Date.now() })
+    // Kept (src/lib/kept-work.ts): the start reads the task store (its scope, its project) after a
+    // caller that does not wait for it went on (a send, then a kill or a detach in a test).
+    this._spawnSettled = keepStoreWork(spawnPromise.then(() => {}, () => {})
+      .finally(() => { this._spawnSettled = null; this._startSettledAtMs = Date.now() }))
 
     // The daemon confirmed the spawn: a throw in the body below is not a start that failed.
     let spawnResolved = false
@@ -6725,8 +6727,8 @@ export class ClaudeCodeSession {
     // The CLI named it started (before any init, as Claude Code does): it read it.
     if (this.resumeLineStarted(held)) { this.withdrawStartDeathOffer(); this.releaseResumeLine('read'); return }
     if (settleMs > 0) {
-      const timer = setTimeout(() => { if (this._resumeLineHold === held) this.parkUnreadResumeLine() }, settleMs)
-      timer.unref?.()
+      // Armed kept work (src/lib/kept-work.ts): what it fires writes the queue.
+      armKept(storeWork(), settleMs, async () => { if (this._resumeLineHold === held) this.parkUnreadResumeLine() })
       return
     }
     const rows = held
@@ -14072,7 +14074,8 @@ export class SessionRunner {
         this.sendLinkHeld(hostKey)
         // A host that connects may run a new build (a deploy, an update): servers of the old one move to it.
         this.staleBuildSweep?.soon(STALE_BUILD_AFTER_CONNECT_MS, `host ${hostKey} connected`)
-        this.redeliverPendingForHost(hostKey, connection).catch((err) => {
+        // Kept (src/lib/kept-work.ts): the stops and the queue it drains are store work nobody awaits.
+        keepStoreWork(this.redeliverPendingForHost(hostKey, connection)).catch((err) => {
           log.session.warn('reconnect redelivery failed', { hostKey, error: err instanceof Error ? err.message : String(err) })
         })
       })
@@ -14135,7 +14138,8 @@ export class SessionRunner {
             } else {
               log.session.info('session routing', { taskId: startData.taskId, type: 'cli' })
               const { sessionReady } = await this.handleStart(started.data)
-              void sessionReady.then((sid) => started.commit(sid), () => {})
+              const commitLater = armWait(storeWork())
+              void sessionReady.then((sid) => commitLater.run(() => started.commit(sid)), () => commitLater.drop())
             }
           } catch (err) {
             await this.failUnspawnedStart(startData, err)
@@ -14310,6 +14314,9 @@ export class SessionRunner {
                       ? { ...result, event: 'result', sessionId, isError: rec.process_status === 'error' || result.isError === true, record: rec }
                       : { ...eventData<'session:error'>(event), event: 'error', sessionId, isError: true, result: errorMessage, record: rec })
                     if (kept) return
+                    // After the start's own link: a release that ran first found the slot empty, and the
+                    // link then left the dead session holding it (a CLI that ends right after its init).
+                    await this.startLinksInFlight.get(sessionId)?.catch(() => {})
                     const { clearSessionSlot } = await sessionPort().tasks.loadTaskManager()
                     await clearSessionSlot(rec.taskId!, sessionId).catch(() => {})
                   }).catch(() => {})
@@ -15067,7 +15074,8 @@ export class SessionRunner {
 
     const startTs = Date.now()
     const { sessionReady, title } = await this.handleStart(data)
-    void sessionReady.then((sid) => started.commit(sid), () => {})
+    const commitLater = armWait(storeWork())
+    void sessionReady.then((sid) => commitLater.run(() => started.commit(sid)), () => commitLater.drop())
     const handleStartMs = Date.now() - startTs
     if (handleStartMs > 2000) {
       log.session.warn('handleStart took unexpectedly long', {
@@ -16507,7 +16515,8 @@ export class SessionRunner {
 
     // Both start paths (the bus SESSION_START handler and startSession) converge
     // here, so this is the ONE post-ready drain; see drainQueuedAfterSpawn.
-    session.sessionReady.then((id) => this.drainQueuedAfterSpawn(id), () => {})
+    const drainLater = armWait(storeWork())
+    session.sessionReady.then((id) => drainLater.run(() => this.drainQueuedAfterSpawn(id)), () => drainLater.drop())
 
     // Record directory usage for the frequent-dirs persistent store
     // (fire-and-forget). Lane spawns are excluded: a side thread runs in the
@@ -16528,9 +16537,18 @@ export class SessionRunner {
     // Link session to task once the Claude session ID is known.
     // Runs after SESSION_STARTED so the UI updates immediately.
     if (taskId) {
+      // Armed until the id is known (armWait): a test's end cancels a link still waiting for it.
+      const linkLater = armWait(storeWork())
       session.sessionReady.then(async (claudeSessionId) => {
-        await (await sessionPort().tasks.loadStartLink()).linkStartedSession(sessionPort(), taskId, claudeSessionId, mode)
+        const link = linkLater.run(async () => {
+          await (await sessionPort().tasks.loadStartLink()).linkStartedSession(sessionPort(), taskId, claudeSessionId, mode)
+        })
+        // Its slot's release at a terminal status waits for it (startLinksInFlight).
+        this.startLinksInFlight.set(claudeSessionId, link)
+        void link.finally(() => { if (this.startLinksInFlight.get(claudeSessionId) === link) this.startLinksInFlight.delete(claudeSessionId) }).catch(() => {})
+        await link
       }).catch((err) => {
+        linkLater.drop()
         // Session failed to initialize (SSH failure, timeout, etc.)
         // Notify web-ui so the pending session panel can show an error.
         const errorMsg = err instanceof Error ? err.message : String(err)
@@ -18303,7 +18321,7 @@ export class SessionRunner {
     await sessionStops.flush(hostKey, connection)
     // A completed task's stop this host could not receive while it was away (task-complete-stop.ts).
     // Not awaited: each stop can take seconds, and the queued messages below must not wait on them.
-    void import('../core/sessions/task-complete-stop.js').then((m) => m.flushTaskCompleteStops(hostKey)).catch((err: unknown) => {
+    void keepStoreWork(import('../core/sessions/task-complete-stop.js').then((m) => m.flushTaskCompleteStops(hostKey))).catch((err: unknown) => {
       log.session.warn('task complete stop: the flush for a host that came back threw', { host: hostKey, error: err instanceof Error ? err.message : String(err) })
     })
     // A session its host judges is the session channel's (recoverCancelledJudgedBy): this daemon link
@@ -18365,6 +18383,9 @@ export class SessionRunner {
   }
 
   private nextRuns = new Map<string, Promise<void>>()
+
+  /** A start's link of its session to its task, by session, while it runs (its slot's release waits for it). */
+  private startLinksInFlight = new Map<string, Promise<unknown>>()
 
   /** This runner's own object of `sid` (never a host-judged session's proxy). */
   private ownWrapperOf(sid: string): ClaudeCodeSession | undefined {
