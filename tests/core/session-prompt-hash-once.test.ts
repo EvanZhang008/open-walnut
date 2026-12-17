@@ -8,6 +8,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { createMockConstants } from '../helpers/mock-constants.js';
 
 /** Each sha256 digest of a text over 100 KB, by the text's first characters. */
@@ -29,7 +31,8 @@ vi.mock('node:crypto', async (importOriginal) => {
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-prompt-hash-once'));
 
 import { WALNUT_HOME } from '../../src/constants.js';
-import { closeDb, letPromptTextsLeavePayload } from '../../src/core/session-db.js';
+import Database from '../../src/lib/sqlite.js';
+import { closeDb, letPromptTextsLeavePayload, SESSION_DB_PATH } from '../../src/core/session-db.js';
 import { _resetPromptHashesForTesting, promptSha256 } from '../../src/core/session-prompts.js';
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord, _resetSessionTrackerForTesting } from '../../src/core/session-tracker.js';
 
@@ -72,6 +75,41 @@ describe('a row write hashes each prompt text once', () => {
     const read = await getSessionByClaudeId('h-3');
     expect(read?.profile?.systemPrompt).toBe(persona);
     expect(read?.appliedAppendSystemPrompt).toBe(spawn);
+  });
+
+  it('another process changes the spawn prompt between two writes: a write of the text this one hashed last is still written', async () => {
+    // The memo keeps a text's hash, never a row's: whether a write is a no-op is judged on the row
+    // as stored when it writes (the payload's stub, the prompt row's sha256), read in its own
+    // transaction. Another process's write in between is what the next write compares with.
+    await createSessionRecord('h-4', 'task-h-4', 'proj', '/tmp', { appliedAppendSystemPrompt: text('first') });
+    letPromptTextsLeavePayload();
+    const mine = text('mine');
+    await updateSessionRecord('h-4', { appliedAppendSystemPrompt: mine });
+    // Another process (its own connection and its own memo) writes another text.
+    const root = path.resolve(import.meta.dirname, '../..');
+    const other = spawnSync(process.execPath, ['-e', `
+      const sdb = await import(${JSON.stringify(path.join(root, 'src/core/session-db.ts'))})
+      const st = await import(${JSON.stringify(path.join(root, 'src/core/session-tracker.ts'))})
+      sdb.letPromptTextsLeavePayload()
+      const theirs = 'theirs:'.padEnd(8, '-') + 'spawn prompt line\\n'.repeat(13_000)
+      await st.updateSessionRecord('h-4', { appliedAppendSystemPrompt: theirs })
+      sdb.closeDb()
+      process.exit(0)
+    `], { env: { ...process.env, OPEN_WALNUT_HOME: WALNUT_HOME, NODE_ENV: 'test' }, encoding: 'utf8', timeout: 25_000 });
+    expect(other.status, other.stderr).toBe(0);
+    const stored = () => {
+      const db = Database(SESSION_DB_PATH, { readonly: true });
+      try { return db.prepare("SELECT body FROM session_prompts WHERE claude_session_id = 'h-4' AND field = 'appliedAppendSystemPrompt'").pluck().get() as string; } finally { db.close(); }
+    };
+    expect(stored().startsWith('theirs:')).toBe(true);
+    expect((await getSessionByClaudeId('h-4'))?.appliedAppendSystemPrompt?.startsWith('theirs:')).toBe(true);
+    // This process writes again the text whose hash it keeps (a memo hit, no hash of it again): it
+    // is written, not judged a no-op.
+    bigHashes.length = 0;
+    await updateSessionRecord('h-4', { appliedAppendSystemPrompt: mine });
+    expect(bigHashes).not.toContain(mine.slice(0, 8));
+    expect(stored()).toBe(mine);
+    expect((await getSessionByClaudeId('h-4'))?.appliedAppendSystemPrompt).toBe(mine);
   });
 
   it('keeps no text over 1 MB: each call hashes it again', () => {
