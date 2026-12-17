@@ -49,6 +49,15 @@ export { RefusedWrite, replayFailure };
  * state of an ask the companion keeps for a host it led, kept here as a read-only mirror
  * (apply-approval-state.ts), named in a drain only while its experiment is on (SWITCHED_V2_KINDS).
  */
+/**
+ * Kinds only the companion's journal writes (its own drain names them): told to hosts after every
+ * kind a host writes, so an older host that keeps the first LEGACY_HOST_DRAINS_CAP drops only these.
+ */
+export const COMPANION_ONLY_V2_KINDS = ['start-dropped'] as const;
+
+/** How many drained kinds a host server before 2026-12-17 keeps of a configure (leader-core.ts drainsOf). */
+export const LEGACY_HOST_DRAINS_CAP = 32;
+
 export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn', 'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct', 'agent-memory', 'start-asked', 'start-dropped', 'session-send-direct', 'approval-state'] as const;
 
 /**
@@ -133,7 +142,14 @@ export async function drainedV2Kinds(journal?: string): Promise<string[]> {
  * SWITCHED_V2_KINDS: no host writes one (only the companion's journal carries `approval-state`,
  * and its own drain names it), so what a host is told is the same with the experiment on or off.
  */
-export const MAC_DRAINS = [...APPLIED_V2_KINDS.filter((k) => !(k in SWITCHED_V2_KINDS)), 'device-actor', 'routine-run', 'trigger-create', 'trigger-update', 'held-op', 'held-setup', 'held-own-task', 'held-close', 'held-ask', 'plugin-job-actor', 'task-start'];
+export const MAC_DRAINS = [
+  ...APPLIED_V2_KINDS.filter((k) => !(k in SWITCHED_V2_KINDS) && !(COMPANION_ONLY_V2_KINDS as readonly string[]).includes(k)),
+  'device-actor', 'routine-run', 'trigger-create', 'trigger-update', 'held-op', 'held-setup', 'held-own-task', 'held-close', 'held-ask', 'plugin-job-actor', 'task-start',
+  // Last: a host server before the drains cap rose keeps only the first LEGACY_HOST_DRAINS_CAP kinds it is told
+  // (leader-core.ts drainsOf; 2026-12-17: 'start-dropped' pushed 'task-start' out and every host refused its
+  // away starts). Only kinds no host writes go past it (tests/core/offline-merge/mac-drains-cap.test.ts).
+  ...COMPANION_ONLY_V2_KINDS,
+];
 
 export type { JournalActorLike };
 

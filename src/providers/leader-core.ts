@@ -27,6 +27,13 @@
 
 export type LeaderHolder = 'primary' | 'backup'
 
+/**
+ * How many drained kinds a configure may name (the Mac's MAC_DRAINS, offline-merge/apply-v2.ts). Was 32
+ * until 2026-12-17: a 33rd kind pushed 'task-start' out and the host refused every away start. The Mac's
+ * list stays under it (tests/core/offline-merge/mac-drains-cap.test.ts).
+ */
+export const DRAINS_CAP = 64
+
 export interface LeaderRecord {
   v: 1
   home: string
@@ -200,10 +207,10 @@ export function createLeaderBook(deps: LeaderBookDeps) {
 
   const KIND_RE = /^[a-z0-9-]{1,40}$/
 
-  /** The v2 kinds a configure names: strings of the kind alphabet, at most 32, sorted. */
+  /** The v2 kinds a configure names: strings of the kind alphabet, at most DRAINS_CAP, sorted. */
   function drainsOf(input: unknown): string[] | undefined {
     if (!Array.isArray(input)) return undefined
-    return [...new Set(input.filter((k): k is string => typeof k === 'string' && KIND_RE.test(k)))].slice(0, 32).sort()
+    return [...new Set(input.filter((k): k is string => typeof k === 'string' && KIND_RE.test(k)))].slice(0, DRAINS_CAP).sort()
   }
 
   /**
