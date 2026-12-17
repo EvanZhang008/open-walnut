@@ -12,8 +12,15 @@ import { expect, type Locator, type Page } from '@playwright/test'
  * A place read after the wheel waits for the same thing: see wheelOver.
  */
 export async function wheelSeenByPage(page: Page, deltaX: number, deltaY: number): Promise<void> {
+  const before = await wheelsSeen(page)
+  await page.mouse.wheel(deltaX, deltaY)
+  await expect.poll(() => wheelsSeen(page), { message: 'the page saw the wheel' }).toBeGreaterThan(before)
+}
+
+/** How many wheel events the page has heard since this was first asked (it counts from then on). */
+function wheelsSeen(page: Page): Promise<number> {
   type Counted = Window & { __walnutWheelsSeen?: number }
-  const before = await page.evaluate(() => {
+  return page.evaluate(() => {
     const w = window as Counted
     if (w.__walnutWheelsSeen === undefined) {
       w.__walnutWheelsSeen = 0
@@ -21,8 +28,6 @@ export async function wheelSeenByPage(page: Page, deltaX: number, deltaY: number
     }
     return w.__walnutWheelsSeen
   })
-  await page.mouse.wheel(deltaX, deltaY)
-  await expect.poll(() => page.evaluate(() => (window as Counted).__walnutWheelsSeen ?? 0), { message: 'the page saw the wheel' }).toBeGreaterThan(before)
 }
 
 /** How a turn of the wheel over a box went: it moved the box the wheel's way, the box had no room
@@ -30,8 +35,8 @@ export async function wheelSeenByPage(page: Page, deltaX: number, deltaY: number
 export type WheelLanding = 'moved' | 'no-room' | 'stuck'
 
 /**
- * Turn the wheel by `dy` with the mouse where it is (over `box`), and wait until the box's scroll
- * for it reached the page and stopped.
+ * Turn the wheel by `dy` with the mouse where it is (over `box`), in turns of at most `step` px, and
+ * wait until the page heard it and the box's scroll for it reached the page and stopped.
  *
  * WebKit scrolls a box off the page's main thread and tells the page afterwards: on a busy host the
  * page heard the wheel up to 1.5 s after `page.mouse.wheel` resolved, and the box's new scrollTop
@@ -40,44 +45,48 @@ export type WheelLanding = 'moved' | 'no-room' | 'stuck'
  * for the box to stand still, read the place BEFORE the scroll: the box stood still because the
  * scroll had not come yet. tests/web/wheel-before-place-read-guard.test.ts keeps the specs that
  * read a reader's place on this.
+ *
+ * Done once the box went the whole way the wheel asked (or to its end) and stopped there, or stood
+ * still for 1.5 s short of it (the page moved the box too: a hold, a window step).
  */
-export async function wheelLanded(page: Page, box: Locator, dy: number, timeoutMs = 15_000): Promise<WheelLanding> {
+export async function wheelLanded(page: Page, box: Locator, dy: number, opts: { step?: number; timeoutMs?: number } = {}): Promise<WheelLanding> {
+  const step = opts.step ?? 600
+  if (!dy) return 'no-room'
   const from = await box.evaluate((el, by) => ({
     top: el.scrollTop,
     room: by < 0 ? el.scrollTop : el.scrollHeight - el.clientHeight - el.scrollTop,
   }), dy)
-  await wheelSeenByPage(page, 0, dy)
+  const heard = await wheelsSeen(page)
+  for (let left = dy; Math.abs(left) > 0;) {
+    const d = Math.max(-step, Math.min(step, left))
+    await page.mouse.wheel(0, d)
+    left -= d
+  }
+  // WebKit can fold wheels that wait into one event: one heard is the page hearing them.
+  await expect.poll(() => wheelsSeen(page), { message: 'the page saw the wheel' }).toBeGreaterThan(heard)
   // A box at its end the wheel's way takes no scroll from it, and says nothing.
   if (from.room <= 0.5) return 'no-room'
   const goes = Math.min(Math.abs(dy), from.room)
-  const moved = await expect.poll(() => box.evaluate((el, [top, by]) => (el.scrollTop - top) * Math.sign(by), [from.top, dy] as const),
-    { timeout: timeoutMs }).toBeGreaterThan(0).then(() => true, () => false)
-  if (!moved) return 'stuck'
-  // A wheel's scroll comes in a few parts (WebKit animates it), whose frames a busy page draws far
-  // apart: done once it went the whole way and stopped there, or stood still for 400 ms short of
-  // it (the page itself moved the box too: a hold, a window step).
+  const moved = () => box.evaluate((el, [top, by]) => (el.scrollTop - top) * Math.sign(by), [from.top, dy] as const)
+  if (!await expect.poll(moved, { timeout: opts.timeoutMs ?? 15_000 }).toBeGreaterThan(0).then(() => true, () => false)) return 'stuck'
+  // The scroll comes in parts (WebKit animates it), whose frames a busy page draws far apart.
   let last = NaN
   let still = 0
   await expect.poll(async () => {
-    const now = await box.evaluate((el) => el.scrollTop)
+    const now = await moved()
     still = now === last ? still + 1 : 0
     last = now
-    return (still >= 1 && Math.abs(now - from.top) >= goes - 1) || still >= 4
-  }, { timeout: 15_000, intervals: [100], message: 'the wheel\'s scroll stopped' }).toBe(true)
+    return (still >= 1 && now >= goes - 1) || still >= 15
+  }, { timeout: 30_000, intervals: [100], message: 'the wheel\'s scroll stopped' }).toBe(true)
   return 'moved'
 }
 
 /**
- * The reader's own wheel over `box`, in steps of at most `step` px, each landed (wheelLanded) before
- * the next and before the spec reads where the box went. A step the box has room for that never
- * moves it fails the spec.
+ * The reader's own wheel over `box` (its middle), landed before the spec reads where the box went
+ * (wheelLanded). A wheel the box has room for that never moves it fails the spec.
  */
 export async function wheelOver(page: Page, box: Locator, dy: number, step = 600): Promise<void> {
   const b = (await box.boundingBox())!
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
-  for (let left = dy; Math.abs(left) > 0;) {
-    const d = Math.max(-step, Math.min(step, left))
-    expect(await wheelLanded(page, box, d), 'the wheel\'s scroll reached the page').not.toBe('stuck')
-    left -= d
-  }
+  expect(await wheelLanded(page, box, dy, { step }), 'the wheel\'s scroll reached the page').not.toBe('stuck')
 }
