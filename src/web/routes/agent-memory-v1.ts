@@ -125,7 +125,9 @@ agentMemoryV1Router.put('/tasks/:id/agent-memory', route(async (req, res) => {
     kept = f.kept; dropped = f.dropped; moved = f.moved.length; leftOut = f.leftOut.length
     // The owner's next ask says what its own rewrite left out; any other write leaves that note where it was.
     // An entry the owner put back since is not asked for again (2026-11-29 review: it was appended twice).
-    const pending = current?.dropped && !stamp ? { ...current.dropped, items: stillLeft(current.dropped.items, text) } : current?.dropped
+    const pending = current?.dropped && !stamp
+      ? { ...current.dropped, items: stillLeft(current.dropped.items, text), ...(current.dropped.trimmed ? { trimmed: stillLeft(current.dropped.trimmed, text) } : {}) }
+      : current?.dropped
     // A record holding only `left` (lines kept in left-out.md) still waits for its note (hasDroppedRecord).
     const left = stamp || mode === 'append' ? (hasDroppedRecord(pending) ? pending : undefined)
       : droppedRecord(f, now)

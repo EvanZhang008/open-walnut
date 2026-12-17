@@ -1342,7 +1342,7 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
         await changeNodeMemory(taskId, (current) => {
           const next = applyAgentMemoryAnswer(current, memoryAsk, memory!.current?.at, now);
           outcome = next.outcome;
-          trimmed = next.memory?.dropped?.at === now ? next.memory.dropped.trimmed ?? 0 : 0;
+          trimmed = next.memory?.dropped?.at === now ? next.memory.dropped.trimmed?.length ?? 0 : 0;
           return next.memory ?? null;
         }, { shouldWrite: async () => (await getTask(taskId)).phase !== 'COMPLETE' });
         if (outcome && outcome !== 'written') {

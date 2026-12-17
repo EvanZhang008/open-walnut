@@ -36,7 +36,7 @@
 import type { Task } from '../types.js';
 import { cutEnd } from '../text-cut.js';
 import { orgDisplayTitle } from '../org/org-tree.js';
-import { codeLines, DROPPED_LISTED_MAX, guardOf, keepGuarded, KEPT_HEADING, shownItem, writerName } from './agent-memory-keep.js';
+import { capped, codeLines, guardOf, keepGuarded, KEPT_HEADING, shownItem, writerName } from './agent-memory-keep.js';
 import {
   AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_ROOM as ROOM, AGENT_MEMORY_SOFT_CHARS, FROM_THE_USER_FILE, LEFT_OUT_FILE,
   LEFT_OUT_POINTER, MOVED_POINTER, isWalnutMemoryLine as isPointer, withoutWalnutLines, withWalnutLines,
@@ -67,7 +67,8 @@ export interface AgentMemory {
    * What the owner's last whole rewrite left out (agent-memory-keep.ts): said once in the next ask. `left`:
    * how many of the file's lines it left out, kept word for word in LEFT_OUT_FILE.
    */
-  dropped?: { at: string; items: string[]; kept: number; left?: number; trimmed?: number };
+  /** `trimmed`: the lines Walnut took off the end of a turn-end rewrite past its room (trimOwnTail), as shown. */
+  dropped?: { at: string; items: string[]; kept: number; left?: number; trimmed?: string[] };
   /** Kept lines Walnut moved to FROM_THE_USER_FILE (moveOverflow): the last move and how many lines in all. */
   moved?: { at: string; lines: number };
 }
@@ -269,8 +270,9 @@ export function fitAgentMemory(
       // The file's lines the text no longer holds, then the answer's own new lines it took.
       const now = lineSet(text);
       const had = lineSet(before);
-      leftOut = [...before.split('\n').filter((l) => l.trim() && !now.has(l.trim()) && !isPointer(l)), ...t.trimmed.filter((l) => !had.has(l.trim()))];
-      dropped = [...t.trimmed.map((l) => shownItem(l.trim().replace(/^[-*]\s+/, ''))), ...dropped].slice(0, DROPPED_LISTED_MAX);
+      // A new line once (an answer can repeat one), and none the text still holds elsewhere.
+      const added = t.trimmed.filter((l, i, all) => !had.has(l.trim()) && !now.has(l.trim()) && all.indexOf(l) === i);
+      leftOut = [...before.split('\n').filter((l) => l.trim() && !now.has(l.trim()) && !isPointer(l)), ...added];
       trimmed = t.trimmed;
     }
   }
@@ -304,17 +306,23 @@ export function trimOwnTail(text: string): { text: string; trimmed: string[] } {
   const kept = keptMask(lines);
   const code = codeLines(lines);
   const out = new Set<number>();
+  // Only own lines go, so the kept lines' share and the room stay; each line taken is its length and its break.
+  const { own, kept: keptChars } = agentMemorySizes(text);
+  const over = own - ROOM.ownRoom(keptChars);
   let taken = 0;
-  const fitsNow = () => { const z = agentMemorySizes(lines.filter((_, i) => !out.has(i)).join('\n')); return ROOM.fits(z.own, z.kept); };
-  for (let i = lines.length - 1; i >= 0 && !fitsNow() && taken <= TRIM_MAX_CHARS; i--) {
+  for (let i = lines.length - 1; i >= 0 && taken < over && taken <= TRIM_MAX_CHARS; i--) {
     const l = lines[i]!;
-    if (!l.trim() || kept[i] || code[i] || isPointer(l) || /^\s*#/.test(l)) continue;
+    // Never a kept line, a heading, a table row, code or one of Walnut's own lines.
+    if (!l.trim() || kept[i] || code[i] || isPointer(l) || /^\s*(?:#|\|)/.test(l)) continue;
     out.add(i);
     taken += l.length + 1;
   }
   // Only a few lines past the room: an answer far past it (or one long line) is refused whole, as before.
-  if (!out.size || taken > TRIM_MAX_CHARS || !fitsNow()) return { text, trimmed: [] };
-  return { text: lines.filter((_, i) => !out.has(i)).join('\n').trim(), trimmed: lines.filter((_, i) => out.has(i)) };
+  if (!out.size || taken > TRIM_MAX_CHARS || taken < over) return { text, trimmed: [] };
+  const left = lines.filter((_, i) => !out.has(i)).join('\n').trim();
+  const z = agentMemorySizes(left);
+  if (!ROOM.fits(z.own, z.kept)) return { text, trimmed: [] };
+  return { text: left, trimmed: lines.filter((_, i) => out.has(i)) };
 }
 
 /**
@@ -323,12 +331,13 @@ export function trimOwnTail(text: string): { text: string; trimmed: string[] } {
  * `left` was wiped by the next write before its note reached the agent (2026-12-11 review).
  */
 export function hasDroppedRecord(d: AgentMemory['dropped'] | undefined): d is NonNullable<AgentMemory['dropped']> {
-  return !!d && (d.items.length > 0 || d.kept > 0 || (d.left ?? 0) > 0);
+  return !!d && (d.items.length > 0 || d.kept > 0 || (d.left ?? 0) > 0 || (d.trimmed?.length ?? 0) > 0);
 }
 
 /** The left-out record a replace leaves for the next ask (AgentMemory.dropped), or undefined when it left nothing out. */
 export function droppedRecord(f: AgentMemoryFit, nowIso: string): AgentMemory['dropped'] {
-  const d = { at: nowIso, items: f.dropped, kept: f.kept.length, ...(f.leftOut.length ? { left: f.leftOut.length } : {}), ...(f.trimmed?.length ? { trimmed: f.trimmed.length } : {}) };
+  const trimmed = f.trimmed?.length ? { trimmed: capped(f.trimmed.map((l) => shownItem(l.trim().replace(/^[-*]\s+/, '')))) } : {};
+  const d = { at: nowIso, items: f.dropped, kept: f.kept.length, ...(f.leftOut.length ? { left: f.leftOut.length } : {}), ...trimmed };
   return hasDroppedRecord(d) ? d : undefined;
 }
 
@@ -417,6 +426,12 @@ export function agentMemoryRoomWords(own: number, kept: number): string {
 }
 
 /** The turn-end ask's MEMORY.md section: the file as it stands, and the rule for what goes in. Always the LAST field. */
+/**
+ * How the ask tells a node to write the user's words, the shape agent-memory-keep.ts guardOf knows for his words
+ * (2026-12-17 audit: a VP's undated quotes read as its own lines and a rewrite let 13 of them go).
+ */
+export const HIS_WORDS_FORM = 'Write the user\'s words as `- <topic> (MM-DD): "<his words>"`, so every rewrite keeps them.';
+
 export function agentMemoryPrompt(memory: AgentMemory | undefined, taskTitle: string): string {
   const text = memory?.text.trim() ?? '';
   // Measured as the limit is (agentMemorySizes: Walnut's own lines count in no size).
@@ -439,10 +454,11 @@ export function agentMemoryPrompt(memory: AgentMemory | undefined, taskTitle: st
   const guards = text.split('\n').some((l) => guardOf(l))
     ? ` A rewrite keeps lines marked "(by ...)" and lines with the user's words: one left out is kept under "${KEPT_HEADING}" (agent_memory_write confirm_drop drops one no longer valid).`
     : '';
+  const form = ` ${HIS_WORDS_FORM}`;
   return `
 Last, YOUR OWN MEMORY.md (of "${taskTitle.replace(/"/g, "'")}", for you only; not Walnut's global MEMORY.md): ${AGENT_MEMORY_IS}; ${AGENT_MEMORY_ELSEWHERE}.
 ${text ? `<own_memory chars="${size}" limit="${AGENT_MEMORY_MAX_CHARS}">\n${text}\n</own_memory>${writer ? `\n${writer}` : ''}` : 'It is empty.'}${overNote(text)}${room}
-A file past ${AGENT_MEMORY_MAX_CHARS} characters is not written at all.${guards}${refused}${left}${moved}
+A file past ${AGENT_MEMORY_MAX_CHARS} characters is not written at all.${form}${guards}${refused}${left}${moved}
 Answer with exactly one of: "AGENT_MEMORY: unchanged", "AGENT_MEMORY: append: <one new entry>", or "AGENT_MEMORY: replace:" followed by the whole file on the next lines. Write nothing after it.
 AGENT_MEMORY:`;
 }
@@ -469,9 +485,9 @@ function overNote(text: string): string {
 /** What the last rewrite left out, said once: '' when nothing. */
 export function droppedNote(d: AgentMemory['dropped']): string {
   if (!hasDroppedRecord(d)) return '';
-  // Lines Walnut took for room come first in items: said apart, so the writer knows it did not drop them itself.
-  const trimmed = d.trimmed
-    ? `\nYour last rewrite (${d.at}) was past its room: Walnut wrote it with its last ${d.trimmed} line${d.trimmed === 1 ? '' : 's'} of your own text taken out (the first listed below). To keep one, make room (merge, drop what is done) and put it back.`
+  // Lines Walnut took for room, said apart: the file is at its room, so an entry putting one back would be refused.
+  const trimmed = d.trimmed?.length
+    ? `\nYour last rewrite (${d.at}) was past its room, so Walnut wrote it with these last lines of your own text taken out (kept word for word in ${LEFT_OUT_FILE}). To keep one, make room in your next rewrite (replace: merge lines, drop what is done) and put it back there; an append of it would not fit:\n${d.trimmed.map((x) => `- ${x}`).join('\n')}`
     : '';
   const items = d.items.length
     ? `\nYour last rewrite (${d.at}) left out these sentences. Any still valid (a rule someone gave you, a correction, his words) goes back now, with append:\n${d.items.map((x) => `- ${x}`).join('\n')}`

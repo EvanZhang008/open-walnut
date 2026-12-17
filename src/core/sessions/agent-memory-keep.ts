@@ -42,13 +42,20 @@ const HIS_WORDS_RE = /\b(?:his|her|their|(?:the )?user's) (?:own |exact )?words\
 
 // A line that quotes someone, the way a node writes the user's words down without saying "he said"
 // (2026-12-17 audit: a VP's rewrite let 13 such lines go, shaped like `- Paint (03-12): "keep the blue
-// gate"` or `- "talk to the subtasks"`): a label and a colon before a quote, a line that opens with one,
-// or a quote in brackets after its words. Four characters at least inside, so a quoted word ("a "Rate
-// exceeded" body") is no quote of anyone's.
-const QUOTE_OPEN = '"\\u201c\\u300c'
-const QUOTED = `[${QUOTE_OPEN}][^"\\u201d\\u300d\\n]{4,}`
+// gate"` or `- "talk to the subtasks"`): a dated label and a colon before a closed quote (`- Paint (03-12):`,
+// `- 03-16:`), a line that opens with one, or a closed quote in brackets after its words. Without a date a
+// label's quote is often the writer's own (`- Status: "waiting on review"`), so it is not his words; the ask
+// tells a node to write his words with their date (agent-memory.ts HIS_WORDS_FORM).
+const QUOTE_OPEN = '"\u201c\u300c'
+const QUOTE_CLOSE = '"\u201d\u300d'
+const QUOTED = `[${QUOTE_OPEN}][^${QUOTE_CLOSE}\n]{4,}[${QUOTE_CLOSE}]`
+const DATE = '(?:\\d{4}-)?\\d{1,2}-\\d{1,2}'
 const QUOTE_LINE_RE = new RegExp(
-  `^\\s*(?:[-*]\\s+)?(?:[^${QUOTE_OPEN}\\n]{0,60}[:\\uff1a]\\s*)?${QUOTED}|\\(${QUOTED}["\\u201d\\u300d]\\)`,
+  `^\\s*(?:[-*]\\s+)?(?:[^${QUOTE_OPEN}\\n]{0,60}\\(${DATE}\\)|${DATE})\\s*[:\\uff1a]\\s*${QUOTED}`
+  // A line that opens with a quote is his words when the quote stands alone (`- "talk to the subtasks"; ...`), not
+  // a quoted command a sentence goes on about (`- "make land" runs the guards`); a quote in brackets after a space,
+  // not a call's argument (`log.info("...")`).
+  + `|^\\s*(?:[-*]\\s+)?${QUOTED}\\s*(?:$|[;,.:(\\uff1b\\uff0c\\u3002])|(?:^|\\s)\\(${QUOTED}\\)`,
 )
 
 /** Why a line never leaves silently: another writer's, or the user's own words; null for any other. */
@@ -146,7 +153,7 @@ function leftAll(before: string, after: string): RewriteLeft {
 }
 
 /** At most DROPPED_LISTED_MAX, the last saying how many more there were. */
-function capped(items: string[]): string[] {
+export function capped(items: string[]): string[] {
   return items.length <= DROPPED_LISTED_MAX ? items : [...items.slice(0, DROPPED_LISTED_MAX - 1), `(and ${items.length - DROPPED_LISTED_MAX + 1} more)`];
 }
 

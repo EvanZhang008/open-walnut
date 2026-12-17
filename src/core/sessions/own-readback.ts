@@ -80,13 +80,16 @@ export async function ownWordsReadbackText(task: Task, hook: OwnReadbackHook): P
   const file = await readMemoryFile(task.id, FROM_THE_USER_FILE).catch(() => null);
   const words = file && !file.shared ? file.text.trim() : '';
   if (!words) return '';
-  const head = `The user's own words and the lines another session wrote that Walnut moved out of your MEMORY.md for room (${FROM_THE_USER_FILE} in your memory folder), word for word, read back ${hook === 'startup' ? 'at the start of this new conversation' : 'after this compaction'}: they hold as his rules do.`;
+  const head = `The lines Walnut moved out of your MEMORY.md for room (${FROM_THE_USER_FILE} in your memory folder), word for word, read back ${hook === 'startup' ? 'at the start of this new conversation' : 'after this compaction'}: the user's own words among them are his rules; a line marked "(by ...)" is that writer's.`;
   const body = screenDocumentForPrompt(words, FROM_THE_USER_FILE);
   const text = `${head}\n\n${body}`;
   if (text.length <= HOOK_CONTEXT_MAX) return text;
-  const lead = `${head}\n(The earliest are cut here: agent_memory_read {"file":"${FROM_THE_USER_FILE}"} reads them all.)\n\n`;
+  const lead = `${head}\n(The earliest are cut here: agent_memory_read {"file":"${FROM_THE_USER_FILE}"} reads them all, and names its earlier parts.)\n\n`;
   const room = HOOK_CONTEXT_MAX - lead.length;
-  const tail = body.slice(body.length - room);
+  // Never half a character: a cut that lands inside a surrogate pair moves past it.
+  let from = body.length - room;
+  if (/[\udc00-\udfff]/.test(body[from] ?? '')) from++;
+  const tail = body.slice(from);
   const start = tail.indexOf('\n');
   return `${lead}${start >= 0 && start < room / 2 ? tail.slice(start + 1) : tail}`;
 }

@@ -107,20 +107,23 @@ describe('a rewrite of MEMORY.md', () => {
   // "he said". Every way a node writes a quote down is his words; a quoted word inside a sentence is not.
   it.each([
     ['a label, a date and a colon before it', '- Paint (03-12): "keep the blue paint on the north gate"'],
-    ['a label and a colon', '- Fence: "the fence can wait until spring"; "call the second supplier"'],
     ['a date and a colon', '- 04-16: "why are the beans not in yet"'],
     ['curly quotes', '- Compost (04-12): \u201cturn the bins every third day\u201d'],
-    ['corner brackets in Chinese', '- \u6211\u8bf4\uff1a\u300c\u4e0d\u8981\u95ee\u6211\u4e86\u300d'],
+    ['corner brackets and a full-width colon', '- \u8bf4\u660e (03-12)\uff1a\u300c\u4e0d\u8981\u95ee\u6211\u4e86\u300d'],
     ['a line that opens with a quote', '- "the south bed gets the beans this year"'],
     ['a quote in brackets after its words', '- Shed: the old mower is idle ("lend it to the neighbours"); sent on'],
-    ['a full-width colon', '- \u6d4b\u8bd5\uff1a"only on the dev host"'],
+    ['a full date', '- Shed (2026-04-12): "lend the mower to the neighbours"'],
   ])('a quote written as %s is his words', (_how, line) => {
     expect(guardOf(line)).toBe('his_words')
   })
 
   it.each([
     ['a quoted word in a sentence', '  - Queues: an HTTP 200 with a "Rate exceeded" body is a throttled read.'],
-    ['a short quoted token after a colon', '- Error: "x"'],
+    ['a short quoted token after a dated label', '- Error (04-12): "x"'],
+    ['an undated label before a quote, often the writer\'s own', '- Status: "waiting on review"'],
+    ['an unclosed quote', '- Paint (03-12): "keep the blue'],
+    ['a quoted command a sentence goes on about', '- "make land" runs the guards first'],
+    ['a call\'s quoted argument', '- call log.info("readback stated") once'],
     ['no quote at all', '- The south bed is planted; beans since April.'],
   ])('%s is not his words', (_how, line) => {
     expect(guardOf(line)).toBeNull()

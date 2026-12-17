@@ -427,6 +427,7 @@ describe('the MEMORY.md route and the task lists', () => {
   // lines moved word for word to left-out.md and named in the next ask; a tool write is still refused (it can retry).
   it('a turn-end rewrite a little past its room lands with its last own lines in left-out.md, named in the next ask', async () => {
     const saved = await fs.readFile(memoryCopyOf(lead.id), 'utf-8')
+    try {
     await freshMemory(lead.id, '# Garden\n- the lagoon survey is half done')
     const body = Array.from({ length: 60 }, (_, i) => `- bed ${i}: the acme crew turned it on day ${i}, logged its temperature and moisture in the weekly sheet.`)
     const words = '- Paint (12-03): "keep the blue paint on the north gate"'
@@ -452,12 +453,18 @@ describe('the MEMORY.md route and the task lists', () => {
     expect(body.slice(body.length - gone.length)).toEqual(gone)
     const kept = await fs.readFile(path.join(notesDirOf(lead.id), LEFT_OUT_FILE), 'utf-8')
     expect(kept).toContain(gone.join('\n'))
-    expect(after.dropped).toMatchObject({ at: later, trimmed: gone.length })
-    // The next ask says Walnut took them for room, and names the first.
+    expect(after.dropped).toMatchObject({ at: later, trimmed: gone.map((l) => l.replace(/^- /, '')) })
+    // The next ask says Walnut took them for room, lists them apart, and says an append of one would not fit.
     const ask = agentMemoryPrompt(after, 'Garden lead')
-    expect(ask).toContain(`was past its room: Walnut wrote it with its last ${gone.length} lines of your own text taken out`)
-    expect(ask).toContain(gone[0]!.replace(/^- /, ''))
-    await fs.writeFile(memoryCopyOf(lead.id), saved)
+    expect(ask).toContain('was past its room, so Walnut wrote it with these last lines of your own text taken out')
+    expect(ask).toContain('an append of it would not fit')
+    for (const l of gone) expect(ask).toContain(l)
+    // Never in the list an append puts back: the file is at its room, so that append would be refused.
+    const appendList = ask.split('goes back now, with append:')[1]?.split('\n\n')[0] ?? ''
+    for (const l of gone) expect(appendList).not.toContain(l)
+    } finally {
+      await fs.writeFile(memoryCopyOf(lead.id), saved)
+    }
   })
 
   it('a refused turn-end rewrite keeps the file as it was and its new lines word for word in left-out.md', async () => {
