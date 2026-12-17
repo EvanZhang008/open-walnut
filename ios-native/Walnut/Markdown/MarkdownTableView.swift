@@ -1,0 +1,229 @@
+import SwiftUI
+import UIKit
+
+/// The table `MarkdownView` draws (letters, thread cards, sheets): the same columns and
+/// rules as the chat's (`MarkdownTableLayout`), laid out in ONE pass from the width its
+/// parent offers. No state, no geometry callback: its size is a pure function of that
+/// width and its cells, so it is right on its first layout and no parent can make it
+/// lay itself out again and again.
+///
+/// 2026-12-16: the table kept its column widths in `@State`, measured them on the main
+/// thread in an `onGeometryChange` action, and drew its first pass with every cell on
+/// one unwrapped line. Its size changed after it appeared, and on a session page with
+/// thread cards (a held, lazily drawn feed) that change set off another layout, which
+/// made new table views, which measured again: the main thread was stuck 26 s in table
+/// layout and the watchdog killed the app. 2026-11-04 was the same class (a table in a
+/// height-measured fold). Guard: tests/ios/markdown-table-one-pass-guard.test.ts.
+struct MarkdownTableView: View {
+    let header: [AttributedString]
+    let rows: [[AttributedString]]
+    let omitted: Int
+
+    static let padding: CGFloat = 12
+    static let columnSpacing: CGFloat = 16
+    static let rowSpacing: CGFloat = 6
+
+    /// The narrowest a wrapping column gets, at the text size this view is drawn at.
+    @ScaledMetric(relativeTo: .subheadline) private var minColumnWidth = MarkdownTableLayout.baseMinColumnWidth
+
+    private var columns: Int { max(1, header.count, rows.map(\.count).max() ?? 0) }
+
+    var body: some View {
+        // The table as it is while its columns fit the page at their floors; only a
+        // table that cannot scrolls sideways, and says so when it appears.
+        ViewThatFits(in: .horizontal) {
+            grid.frame(maxWidth: .infinity, alignment: .leading)
+            ScrollView(.horizontal) { grid }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .scrollIndicatorsFlash(onAppear: true)
+        }
+        .background(Color(.secondarySystemBackground).opacity(0.6),
+                    in: Theme.Radius.shape(Theme.Radius.sm))
+    }
+
+    private var grid: some View {
+        MarkdownTableGrid(
+            columns: columns, columnSpacing: Self.columnSpacing, rowSpacing: Self.rowSpacing,
+            minColumnWidth: minColumnWidth
+        ) {
+            cells(header, row: 0, font: .subheadline.weight(.semibold))
+            rule
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                if index > 0 { rule }
+                cells(row, row: index + 1, font: .subheadline)
+            }
+            if omitted > 0 {
+                rule
+                Text("\u{2026} \(omitted) more row\(omitted == 1 ? "" : "s")")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .layoutValue(key: MarkdownTablePart.self, value: .caption)
+            }
+        }
+        .padding(Self.padding)
+    }
+
+    private var rule: some View {
+        Rectangle()
+            .fill(Color(.separator))
+            .layoutValue(key: MarkdownTablePart.self, value: .rule)
+    }
+
+    @ViewBuilder
+    private func cells(_ row: [AttributedString], row r: Int, font: Font) -> some View {
+        ForEach(0..<columns, id: \.self) { c in
+            Text(c < row.count ? row[c] : AttributedString(""))
+                .font(font)
+                .layoutValue(key: MarkdownTablePart.self, value: .cell(row: r, column: c))
+        }
+    }
+}
+
+/// What one child of `MarkdownTableGrid` is.
+enum MarkdownTablePart: LayoutValueKey {
+    enum Slot: Equatable {
+        case cell(row: Int, column: Int)
+        /// The line under the header and between rows: as wide as the table.
+        case rule
+        /// "… N more rows": as wide as the table.
+        case caption
+        /// Not one of the table's parts: not drawn.
+        case other
+    }
+
+    static let defaultValue: Slot = .other
+}
+
+/// Rows of cells, with rules and a caption between and under them, in the order given.
+/// Column widths come from `MarkdownTableLayout.columnWidths` for the width proposed;
+/// no width proposed (asked for its ideal size) means the narrowest it can be, every
+/// column at its floor or its own width, which is also how a table too wide for the
+/// page draws inside its sideways scroll.
+struct MarkdownTableGrid: Layout {
+    let columns: Int
+    let columnSpacing: CGFloat
+    let rowSpacing: CGFloat
+    /// Scaled with the text size, so a new size is a new layout and its cells are measured again.
+    let minColumnWidth: CGFloat
+
+    struct Cache {
+        /// Each column's widest single line, measured once per set of cells.
+        var natural: [CGFloat]
+        /// Each width this table answered, with the frames behind it, so it is placed with
+        /// the very frames it was measured with and its cells are not measured again.
+        var answered: [Answer] = []
+    }
+
+    struct Answer {
+        let width: CGFloat
+        let frames: [CGRect]
+        let height: CGFloat
+    }
+
+    func makeCache(subviews: Subviews) -> Cache {
+        Cache(natural: naturalWidths(subviews))
+    }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        cache = Cache(natural: naturalWidths(subviews))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let answer = layout(proposal, subviews, cache)
+        if !cache.answered.contains(where: { abs($0.width - answer.width) < 0.5 }) {
+            // A few: the widths one layout asks about (its ideal, then the page's).
+            cache.answered = Array((cache.answered + [answer]).suffix(4))
+        }
+        return CGSize(width: answer.width, height: answer.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+                       cache: inout Cache) {
+        // The frames of the size it answered (the proposal it was measured for, which is
+        // the one it is placed with), never widths found again for the bounds: a narrower
+        // width could round to other line breaks than the ones measured.
+        let answer = cache.answered.first(where: { abs($0.width - bounds.width) < 0.5 })
+            ?? layout(proposal, subviews, cache)
+        for (index, frame) in answer.frames.enumerated() where index < subviews.count {
+            subviews[index].place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: frame.width, height: frame.height))
+        }
+    }
+
+    /// SwiftUI's own single-line width of every cell (a `<br>` starts a line), so a
+    /// column at its natural width never wraps what it was measured for.
+    private func naturalWidths(_ subviews: Subviews) -> [CGFloat] {
+        var natural = [CGFloat](repeating: 0, count: columns)
+        for subview in subviews {
+            guard case .cell(_, let c) = subview[MarkdownTablePart.self], c < columns else { continue }
+            natural[c] = max(natural[c], ceil(subview.sizeThatFits(.unspecified).width))
+        }
+        return natural
+    }
+
+    private func layout(_ proposal: ProposedViewSize, _ subviews: Subviews, _ cache: Cache) -> Answer {
+        let widths = MarkdownTableLayout.columnWidths(
+            natural: cache.natural, available: proposal.width ?? 0,
+            spacing: columnSpacing, minColumnWidth: minColumnWidth)
+        let width = MarkdownTableLayout.contentWidth(widths, spacing: columnSpacing)
+        let laid = frames(widths, width: width, subviews)
+        return Answer(width: width, frames: laid.frames, height: laid.height)
+    }
+
+    /// Every child's frame, in the order given, and the height of them all.
+    private func frames(_ widths: [CGFloat], width: CGFloat,
+                        _ subviews: Subviews) -> (frames: [CGRect], height: CGFloat) {
+        var lefts: [CGFloat] = []
+        var x: CGFloat = 0
+        for w in widths { lefts.append(x); x += w + columnSpacing }
+        // A row's height is its tallest cell at its column's width.
+        var rowHeight: [Int: CGFloat] = [:]
+        for subview in subviews {
+            guard case .cell(let r, let c) = subview[MarkdownTablePart.self], c < widths.count else { continue }
+            let h = subview.sizeThatFits(ProposedViewSize(width: widths[c], height: nil)).height
+            rowHeight[r] = max(rowHeight[r] ?? 0, ceil(h))
+        }
+        var frames = [CGRect](repeating: .zero, count: subviews.count)
+        var y: CGFloat = 0
+        var openRow: Int?
+        var placed = false
+        func next(_ height: CGFloat) -> CGFloat {
+            if placed { y += rowSpacing }
+            placed = true
+            defer { y += height }
+            return y
+        }
+        for (index, subview) in subviews.enumerated() {
+            switch subview[MarkdownTablePart.self] {
+            case .cell(let r, let c):
+                if openRow != r {
+                    if let open = openRow { y += rowHeight[open] ?? 0 }
+                    if placed { y += rowSpacing }
+                    placed = true
+                    openRow = r
+                }
+                guard c < widths.count else { continue }
+                frames[index] = CGRect(x: lefts[c], y: y, width: widths[c], height: rowHeight[r] ?? 0)
+            case .rule:
+                closeRow(&openRow, &y, rowHeight)
+                frames[index] = CGRect(x: 0, y: next(MarkdownTableLayout.ruleThickness), width: width,
+                                       height: MarkdownTableLayout.ruleThickness)
+            case .caption:
+                closeRow(&openRow, &y, rowHeight)
+                let h = ceil(subview.sizeThatFits(ProposedViewSize(width: width, height: nil)).height)
+                frames[index] = CGRect(x: 0, y: next(h), width: width, height: h)
+            case .other:
+                continue
+            }
+        }
+        closeRow(&openRow, &y, rowHeight)
+        return (frames, y)
+    }
+
+    private func closeRow(_ openRow: inout Int?, _ y: inout CGFloat, _ rowHeight: [Int: CGFloat]) {
+        if let open = openRow { y += rowHeight[open] ?? 0 }
+        openRow = nil
+    }
+}
