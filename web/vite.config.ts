@@ -10,6 +10,7 @@ import { bundleTrim } from './bundle-trim';
 import { ensureBuildHeap } from './build-heap';
 import { bootPreload } from './boot-preload';
 import { testInputs } from './test-inputs';
+import { keyedSubjects } from './css-subject-keys';
 
 // Before anything is read: a build on a small default heap reruns itself with room (see the module).
 ensureBuildHeap();
@@ -29,6 +30,9 @@ export default defineConfig({
   // bundleTrim: code of bundled packages Walnut never reaches stays out of the build (see the module).
   // bootPreload: index.html asks for the console's chunks at once, not one import after another.
   plugins: [bundleTrim(), excalidrawEdits([...LIST_WRAP_EDITS, ...CANVAS_REUSE_EDITS]), react(), pdfAssets(), excalidrawAssets(), bootPreload(), ...(testHooks && testInputsRoot ? [testInputs(testInputsRoot)] : [])],
+  // keyedSubjects: a rule whose subject is a list (`X :is(.a, .b)`) is written out per argument, so the
+  // browser files it under each argument's key instead of trying it on every element (see the module).
+  css: { postcss: { plugins: [keyedSubjects()] } },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'src'),

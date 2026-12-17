@@ -42,6 +42,14 @@ show inline after the open ones, other completed hits that show the query fold i
   A slide starts at the click, ahead of the layout it follows (`createLeadSlide`): a transform
   created after a 150 ms layout reaches the screen with most of its way behind it, and jumps.
   Ratchet: `tests/web/layout-animation-guard.test.ts`.
+- **A style rule names the element it styles** (`web/css-subject-keys.ts`). A selector whose last
+  compound has no tag, id, class or attribute (`.box > *`, `.box :not(.x)`, `.box ::selection`,
+  `.x ~ *`) is filed under no key: the browser tries it on every element it styles, on every page
+  (459 such selectors of the build on 2026-12-16, none about a chat row, each tried on every new
+  row). Write `.box > .box-item`. A list is fine, `.box :is(.a, .b)`: the build writes it out per
+  argument (`keyedSubjects`, `web/vite.config.ts`), same elements, same weight. Ratchet:
+  `tests/web/css-subject-keys.test.ts` (the list of the rest only shrinks); on the built page
+  `tests/e2e/browser/new-row-rule-attempts.spec.ts`.
 - **Background work that reads layout waits while a press is being served** (`utils/press-served.ts`:
   from a press to the frame that draws what it did, and from a page switch's commit to its drawn
   frame). A timer, a chunked pass or a frame step that reads a box between a commit and its frame

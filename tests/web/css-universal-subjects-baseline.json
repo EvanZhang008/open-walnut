@@ -1,0 +1,441 @@
+{
+  "apps/mail/mail-reader.css": [
+    ".mail-reader-when > :where(:not(:first-child))::before"
+  ],
+  "apps/mail/mail-route.css": [
+    ".mail-route-rest > :first-child"
+  ],
+  "apps/mail/mail.css": [
+    ".mail-console > *",
+    ".mail-console > :last-child",
+    ".mail-row > :nth-child(n+3)"
+  ],
+  "components/actions/ask-card.css": [
+    ".ask-card-answer .org-answer-inline > *",
+    ".ask-card-answer > :where(:not(.org-answer-inline, .action-needed-approval, .org-answer-options, .org-answer-multi, .org-thread-follow, .org-thread-letter, .org-thread-choice))"
+  ],
+  "components/chat/camera/camera-dock.css": [
+    ".camera-dock-refused ~ *"
+  ],
+  "components/drawing/drawing-workspace.css": [
+    ".drawing-assistant-chat > *",
+    ".drawing-canvas-host .App-toolbar__extra-tools-dropdown [data-testid=\"toolbar-laser\"] ~ *",
+    ".drawing-workspace-extra > :not(button)"
+  ],
+  "components/notes/notes-editor.css": [
+    ".notes-callout > *:first-child",
+    ".notes-callout > *:last-child",
+    ".notes-callout-content > *:first-child",
+    ".notes-callout-content > *:last-child",
+    ".notes-callout-foldable.is-collapsed > .notes-callout-content > :not(:first-child)",
+    ".notes-editor:not(.global-notes-editor-inline) .tiptap > :where(:not(:first-child))"
+  ],
+  "components/notes/notes-width.css": [
+    ".notes-width-full .notes-editor-content > *",
+    ".notes-width-full .notes-editor-content > *",
+    ".notes-width-normal .notes-editor-content > *",
+    ".notes-width-normal .notes-editor-content > *"
+  ],
+  "components/settings/sections/triage-rules.css": [
+    ".trr-rule-main > *"
+  ],
+  "popout/ext-panel.css": [
+    ".ext-ask-approvals > *",
+    ".ext-home-composer.is-docked .chat-input-controls > :not(.chat-plus-group):not(.chat-send-group):not(.ext-home-dock-chip)",
+    ".ext-home-composer.is-grown .chat-input-controls :has(> .ext-home-act)",
+    ".ext-panel.is-control > :not(.ext-control)"
+  ],
+  "styles/agent-links.css": [
+    "[data-agent-text] > :first-child",
+    "[data-agent-text] > :last-child"
+  ],
+  "styles/apps-home.css": [
+    ".apps-home-chips > *"
+  ],
+  "styles/attention-banner.css": [
+    ".host-gate-bar.has-corner-close > .host-gate-close + *",
+    ".setup-other-ways > :not(summary)"
+  ],
+  "styles/badge.css": [
+    ".badge > *",
+    ":is(.status-card-meta, .wn-notice-meta, .todo-search-results .todo-item-content[data-search-meta]) .badge.badge-paused > :not(svg)",
+    ":where(.badge)"
+  ],
+  "styles/board-kanban-controls.css": [
+    ".has-close .kanban-prompt > :first-child",
+    ".kanban-toasts > *",
+    ".kanban-toasts > :where(:not(:first-child))::before"
+  ],
+  "styles/board-kanban.css": [
+    ".board-kanban *",
+    ".board-kanban :where(input):is(input, textarea, [contenteditable=\"true\"])",
+    ".board-kanban :where(textarea):is(input, textarea, [contenteditable=\"true\"])",
+    ".kanban-card-detail > *",
+    ".kanban-card-detail > .kanban-detail-session .session-panel-header-top[data-header-fit] .session-panel-title-meta > *",
+    ".kanban-detail-block > *"
+  ],
+  "styles/buttons.css": [
+    ".btn-reserve > *",
+    ":where(.app-shell-navigation, .is-phone-layer) :where(.btn:not(.btn-link-inline))",
+    ":where(.btn)",
+    ":where(.btn-block)"
+  ],
+  "styles/chat-reading.css": [
+    ":root .session-history .session-msg-assistant .markdown-body > :first-child",
+    ":root .session-history .session-msg-assistant .markdown-body > :last-child"
+  ],
+  "styles/chat-thread-card.css": [
+    ".chat-thread-card-seat > *",
+    ".chat-thread-card-words > :first-child",
+    ".chat-thread-card-words > :last-child"
+  ],
+  "styles/choice-controls.css": [
+    ".app-shell-navigation :has(> .wn-chip)",
+    ":where(.app-shell-navigation, .is-phone-layer) :where(summary:not(.markdown-body summary, .markdown summary))",
+    ":where(.wn-menu-caret)",
+    ":where(details[open] > summary)::before",
+    ":where(summary)",
+    ":where(summary)::before",
+    ":where(summary:has(> .wn-disclosure-chevron))::before"
+  ],
+  "styles/code-block.css": [
+    ".md-code pre ::selection"
+  ],
+  "styles/corner-stack.css": [
+    ".corner-stack .corner-slot > *",
+    ".corner-stack .notification-toast:not(.nfc-perm-toast):not(.is-open) .wn-notice-body > :not(.notice-tools)",
+    ".corner-stack:is(.is-compact, .has-approval) .notification-toast:not(.nfc-perm-toast) .wn-notice-body > *"
+  ],
+  "styles/dictation-wait.css": [
+    "[data-dictation-wait=\"true\"] > *"
+  ],
+  "styles/doc-comments.css": [
+    ".fv-doc-comments > *"
+  ],
+  "styles/draft-v6-where.css": [
+    ".draft-v6-wp-rows > *",
+    ".draft-v6-wp-top > :last-child"
+  ],
+  "styles/draft-v6.css": [
+    ".draft-v6-field > :not(.draft-v6-field-open)",
+    ".draft-v6-field > :not(.draft-v6-field-open, .draft-v6-search)"
+  ],
+  "styles/file-doc-bar.css": [
+    ".file-content-view .fv-md-preview > :first-child",
+    ".file-content-view .fv-wysiwyg-editor .notes-editor .tiptap > :first-child",
+    ".file-content-view:not(.fv-fullscreen) .fv-md-preview > :not(table, pre)",
+    ".file-content-view:not(.fv-fullscreen) .fv-wysiwyg-editor .ProseMirror > :not(.tableWrapper, table, pre)"
+  ],
+  "styles/file-thread.css": [
+    ".fv-thread-layer > *"
+  ],
+  "styles/filter-bar-row.css": [
+    ".home-navigation-scroll.is-filter-empty > *"
+  ],
+  "styles/fullscreen-tab.css": [
+    "html .open-walnut-fullscreen-away:not(.main-page-wrapper *) *"
+  ],
+  "styles/globals.css": [
+    ".cal-form-card > :where(:not(:first-child))",
+    ".cal-grid-copying *",
+    ".chat-composer-overlay > *",
+    ".chat-tool-block-result.markdown-body > *:first-child",
+    ".chat-tool-block-result.markdown-body > *:last-child",
+    ".claude-stream-text.markdown-body > *:first-child",
+    ".claude-stream-text.markdown-body > *:last-child",
+    ".command-palette-wrap > :not(.command-palette)",
+    ".draft-session-body > *",
+    ".markdown-rendered-gutter .session-diff-rendered-block > :first-child",
+    ".note-item > *:first-child",
+    ".note-item > *:last-child",
+    ".notes-editor .tiptap > *:first-child",
+    ".notes-editor .tiptap > *:last-child",
+    ".notification-toaster .nfc-perm-toast > *",
+    ".perm-option-confirm-name > :is(.notification-toast, .notification-feed-item)[data-settling] :where(button):is(button, [role=\"button\"])",
+    ".popout-root.has-update-notice > :first-child",
+    ".provenance-body.markdown-body > *:first-child",
+    ".provenance-body.markdown-body > *:last-child",
+    ".provenance-body.markdown-body > .provenance-body-text > *:first-child",
+    ".provenance-body.markdown-body > .provenance-body-text > *:last-child",
+    ".session-diff-ghost-body > *",
+    ".session-history > [data-layer-release] > *",
+    ".session-live-row > :empty",
+    ".session-panel-body > :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor]))",
+    ".session-panel-body:where([data-kept]) > :where([data-kept-anchor]:first-child) + :nth-child(2):not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor]))",
+    ".session-panel-diff-col.has-terminal-dock > :not(.session-terminal-dock)",
+    ".session-panel-split.is-changed-open .session-panel-body > :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor]))",
+    ".session-panel-split.is-changed-open .session-panel-body:where([data-kept]) > :where([data-kept-anchor]:first-child) + :nth-child(2):not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor]))",
+    ".todo-detail-note.markdown-body > *:last-child",
+    ".todo-panel > .todo-panel-toolbar + :not(.todo-pinned-wrapper)",
+    ":is(.nfc-perm-toast, .nfc-perm-card) .perm-options-stack > *",
+    ":where(.todo-pinned-list) > *"
+  ],
+  "styles/header-fit.css": [
+    "[data-fit-header] [data-fit-title]:not(.wn-title) > :only-child:not(.wn-title)"
+  ],
+  "styles/home-navigation.css": [
+    ".home-navigation-scroll .task-group-chip > :not(.task-group-chip-icon):not(.task-group-chip-label):not(.collapse-chevron)",
+    ".home-navigation-scroll .tier-project-label > :not(.tier-project-label-name):not(.collapse-chevron):not(.tier-project-label-count)",
+    ".home-navigation-scroll .todo-group-header-controls > :not(.todo-group-name-btn):not(.collapse-chevron):not(.todo-group-count)",
+    ".home-navigation-scroll :is(.todo-pinned-card, .todo-focus-card) > :not(.task-unread-dot)",
+    ".tier-solo-heading > :last-child"
+  ],
+  "styles/host-fleet.css": [
+    ".hf-dash .hf-card-body > *"
+  ],
+  "styles/host-status.css": [
+    ".hpb-btn-stack > *"
+  ],
+  "styles/human-inbox-items.css": [
+    ".hii-items *",
+    ".hii-selector *"
+  ],
+  "styles/inline-answer.css": [
+    ".org-answer-inline > *"
+  ],
+  "styles/input-box.css": [
+    ".wn-input.is-line:not(.chat-input-box) > :where(button):is(button, .box-mic, .answer-box-tools, .kanban-spinner)",
+    ":is(.app-shell-navigation, .is-phone-layer) :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='hidden'], [type='button'], [type='submit'], [type='image']))",
+    ":is(.app-shell-navigation, .is-phone-layer) :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='hidden'], [type='button'], [type='submit'], [type='reset'], [type='image']))",
+    ":is(.app-shell-navigation, .is-phone-layer) :where(select)",
+    ":is(.app-shell-navigation, .is-phone-layer) :where(select)",
+    ":is(.app-shell-navigation, .is-phone-layer) :where(textarea)",
+    ":where(.settings-input:not(textarea))",
+    ":where(.settings-plugin-body) :where(input[type='email'])",
+    ":where(.settings-plugin-body) :where(input[type='number'])",
+    ":where(.settings-plugin-body) :where(input[type='password'])",
+    ":where(.settings-plugin-body) :where(input[type='search'])",
+    ":where(.settings-plugin-body) :where(input[type='text'])",
+    ":where(.settings-plugin-body) :where(input[type='url'])",
+    ":where(.settings-plugin-body) :where(select)",
+    ":where(.settings-select)",
+    ":where(input.is-sm)",
+    ":where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='hidden'], [type='button'], [type='submit'], [type='reset'], [type='image']))",
+    ":where(select)",
+    ":where(select.is-sm)",
+    ":where(textarea)"
+  ],
+  "styles/list-box.css": [
+    ".wn-list-box > :where(:not(:first-child))"
+  ],
+  "styles/notice-card.css": [
+    ".wn-notice-meta > *"
+  ],
+  "styles/notice-close.css": [
+    ":where(.wn-notice-close)"
+  ],
+  "styles/org-brief.css": [
+    ".org-brief-body > :first-child",
+    ".org-brief-body > :last-child"
+  ],
+  "styles/org-chart.css": [
+    ".oc-detail > *",
+    ".oc-tree > *",
+    ".oc-vps[data-packed] > *"
+  ],
+  "styles/org-page.css": [
+    ".org-chat-host > *",
+    ".org-detail-body-board > *",
+    ".org-router-setup > *",
+    ".org-side > *",
+    ".org-side.org-side-card > *"
+  ],
+  "styles/org-rail.css": [
+    ".org-answer-menu > *",
+    ".org-rail-board > *"
+  ],
+  "styles/org-requests.css": [
+    ".org-request-card[data-ack-stay-box] :is(.ask-card-answer > :not(.thread-ack-stay-label, [data-stay-live], .org-answer-options), .org-request-field:not([data-stay-live]), .ask-card-close)",
+    ".org-request-group-head > *",
+    ".org-request-stayed-slot > *"
+  ],
+  "styles/org-threads.css": [
+    ".org-thread .ask-card-detail > :last-child",
+    ".org-thread-answer-body .markdown-body > :first-child",
+    ".org-thread-answer-body .markdown-body > :last-child",
+    ".org-thread-summary > .markdown-body > :first-child",
+    ".org-thread-summary > .markdown-body > :last-child",
+    ".org-thread-summary > :first-child",
+    ".org-thread-summary > :last-child",
+    ".org-thread-words > :first-child",
+    ".org-thread-words > :last-child",
+    ".org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > :not(.thread-ack-stay-label)"
+  ],
+  "styles/overlay-family.css": [
+    "html .wn-dialog-head > :first-child"
+  ],
+  "styles/page-head.css": [
+    ".app-shell.app-shell-navigation .page-search-row > :has(input)",
+    ".app-shell.app-shell-navigation .page-search-row > :not(:has(input))",
+    ":where(.app-shell.app-shell-navigation .page-search-row) > :has(input)"
+  ],
+  "styles/panel-notice.css": [
+    ".panel-notice-actions > *",
+    ".panel-notice-actions > *",
+    ".panel-notice-body > .session-host-error > :where(:not(:first-child))"
+  ],
+  "styles/passage-comments.css": [
+    ".passage-comment-card > *"
+  ],
+  "styles/pdf-preview.css": [
+    ".fv-pdf-text ::selection",
+    ".fv-pdf-text > :not(.markedContent)"
+  ],
+  "styles/phone-fixes-r2.css": [
+    ".app-shell-navigation .phone-topbar :where(button):is(button, .task-kebab-btn):hover:not(:active)",
+    ".app-shell-navigation .session-panel.is-phone-layer .session-panel-input .session-mode-bar > *",
+    ".app-shell-navigation .task-board-pane :where(button):is(button, [role='button'], [role='tab']):not(.kanban-card, .kanban-card *)",
+    ".app-shell-navigation .task-board-pane :where(button):is(button, [role='button'], [role='tab']):not(.kanban-card, .kanban-card *)",
+    ".app-shell-navigation .task-board-pane :where(small):is(.board-view-count, .kanban-chip-count, .kanban-lane-count, small)"
+  ],
+  "styles/phone-fixes-r4.css": [
+    "html .app-shell-navigation .todo-panel :is(.todo-pinned-card, .todo-focus-card) > :not(.task-phase-icon-btn, .todo-pinned-title, .status-card-body, .task-start-btn, .task-kebab-wrapper, .todo-recent-ago, .task-unread-dot, .phone-row-needs-you, .todo-pinned-card-override, input, textarea)"
+  ],
+  "styles/phone-fixes.css": [
+    ".app-shell-navigation .navigation-heading :where(button):is(button, [role=button])"
+  ],
+  "styles/phone-pages.css": [
+    "html body .is-phone-layer .tdp-body > *"
+  ],
+  "styles/phone-settings.css": [
+    ".app-shell-navigation .settings-layout[data-phone-settings] .settings-row > .settings-row-actions > :where(input):is(input, textarea, select, .settings-input)",
+    ".app-shell-navigation .settings-layout[data-phone-settings] .settings-row > .settings-row-actions > :where(select):is(input, textarea, select, .settings-input)",
+    ".app-shell-navigation .settings-layout[data-phone-settings] .settings-row > .settings-row-actions > :where(textarea):is(input, textarea, select, .settings-input)"
+  ],
+  "styles/plugin-updates.css": [
+    ".plugin-store-installed .settings-row-copy > *",
+    ".plugin-update-label > *"
+  ],
+  "styles/row-pills.css": [
+    ".home-navigation-scroll .todo-search-results .todo-item-content[data-search-meta] > .todo-item-title-row > :not(.todo-item-title, .task-phase-icon-btn, .task-kebab-wrapper, .task-unread-dot, .task-start-btn)"
+  ],
+  "styles/session-header-labels.css": [
+    ".session-panel-header-top[data-header-fit=\"tight\"] .session-panel-title-meta > :not(.task-quick-actions)"
+  ],
+  "styles/session-plain-chat.css": [
+    ".draft-session-panel.is-plain-chat .draft-session-body > *"
+  ],
+  "styles/session-servers.css": [
+    ".session-servers-strip-chips .session-server-chip-open > :not(.session-server-name)"
+  ],
+  "styles/session-taskbar.css": [
+    ".session-taskbar-card > *"
+  ],
+  "styles/settings-controls.css": [
+    ".btn-link .btn-reserve > *",
+    ".settings-control-cluster > .btn-ghost:last-child .btn-reserve > *"
+  ],
+  "styles/settings-rows.css": [
+    ".settings-row-actions > *",
+    ".settings-row[data-wide] > .settings-row-actions > :where(input):is(input, textarea, select, .settings-input)",
+    ".settings-row[data-wide] > .settings-row-actions > :where(select):is(input, textarea, select, .settings-input)",
+    ".settings-row[data-wide] > .settings-row-actions > :where(textarea):is(input, textarea, select, .settings-input)"
+  ],
+  "styles/settings-sections-configure.css": [
+    ".settings-group .hook-row > .settings-row-actions > *"
+  ],
+  "styles/settings-shell.css": [
+    ".settings-card-body > :first-child",
+    ".settings-card-body > :last-child",
+    ".settings-layout *",
+    ".settings-layout *::after",
+    ".settings-layout *::before",
+    ".settings-pane-stickybar *",
+    ".settings-pane-stickybar-inner > *",
+    ".settings-pane-stickybar.is-compact .settings-pane-stickybar-inner > *",
+    ".settings-section *"
+  ],
+  "styles/status-sections.css": [
+    ".status-card-meta > :not(.status-card-project):not(.status-card-meta-fill):not(.todo-recent-ago)::before"
+  ],
+  "styles/step-rows.css": [
+    ":root .session-history .chat-tool-block > .chat-tool-block-header > .chat-tool-block-decision *"
+  ],
+  "styles/suggest-cards.css": [
+    ".sug-card-body > :first-child",
+    ".sug-card-body > :last-child"
+  ],
+  "styles/task-detail-pane.css": [
+    ".tdp .notes-editor .ProseMirror > :first-child"
+  ],
+  "styles/thread-ack-stay.css": [
+    ".org-thread[data-ack-stay] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *))",
+    ".org-thread[data-ack-stay] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *))",
+    ":is(.org-thread[data-ack-stay], [data-ack-stay-box], .org-request-foot.is-stayed) .thread-ack-stay-label *:not(.thread-ack-stay-key)",
+    ":where(:has(> .thread-ack-stay-label[data-at-press]))",
+    "[data-ack-stay-box] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *))",
+    "[data-ack-stay-box] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *))"
+  ],
+  "styles/thread-card-boxes.css": [
+    ".org-thread-box .org-thread-summary .markdown-body > :first-child",
+    ".org-thread-box .org-thread-summary .markdown-body > :last-child",
+    ".org-thread-box .session-msg-user .markdown-body > :first-child",
+    ".org-thread-box .session-msg-user .markdown-body > :last-child",
+    ".session-top:is([data-room=\"lean\"], [data-room=\"min\"]) .top-thread-list .org-thread.is-popped .org-thread-box.is-decision > .org-thread-decision-question *",
+    ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list .org-thread-box.is-decision > :not(.org-thread-box-choices)",
+    ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list .org-thread-boxes-ground.has-decision > .org-thread-boxes > :not(.is-decision)",
+    ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list .org-thread-boxes-ground.has-decision > :not(.org-thread-boxes)"
+  ],
+  "styles/thread-card.css": [
+    ".thread-card-body .markdown-body > :first-child",
+    ".thread-card-body .markdown-body > :last-child",
+    ".thread-card-body .session-msg-content > :first-child",
+    ".thread-card-body .session-msg-content > :last-child"
+  ],
+  "styles/thread-close-motion.css": [
+    "[data-leaving][data-covers] ~ *"
+  ],
+  "styles/thread-review.css": [
+    "html.walnut-col-resizing *"
+  ],
+  "styles/thread-sweep.css": [
+    ".thread-sweep > *"
+  ],
+  "styles/threads-view-search.css": [
+    ".threads-search-host > :first-child"
+  ],
+  "styles/top-thread-row.css": [
+    ".top-thread-row[data-fit=\"measure\"] > *"
+  ],
+  "styles/top-thread.css": [
+    ".session-top:is([data-room=\"lean\"], [data-room=\"min\"]) .top-thread-list .org-thread.is-popped .ask-card > .ask-card-question *",
+    ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list .ask-card > :not(.ask-card-answer)",
+    ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list .org-thread-head > :not(.org-thread-title)",
+    ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list :is(.ask-card-tools, .org-thread-held-ask > :not(.ask-card))",
+    ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list > .org-thread > :not(.ask-card, .org-thread-follow, .org-thread-held-ask, .org-thread-head, .org-thread-actions)",
+    ".session-top:is([data-room=\"min\"], [data-room=\"box\"]) :is(.top-thread-bar > :not(.top-thread-close, .top-thread-whole), .top-thread-list .org-answer-options)",
+    ".top-thread-line > *",
+    ".top-thread-list .org-thread .ask-card > *",
+    ".top-thread-list .org-thread-held-ask > *",
+    ".top-thread-list > .org-thread > *"
+  ],
+  "styles/topics.css": [
+    ".topic-stack > :where(:not(:first-child))"
+  ],
+  "styles/tree-split.css": [
+    ".chat-input-box[data-light=\"true\"] > *",
+    ".session-panel-chat-col:is(.is-tree-split, .has-reader) > *"
+  ],
+  "styles/truncation-peek-down.css": [
+    "[data-peek-down] *"
+  ],
+  "styles/truncation-peek.css": [
+    "[data-peek-open] *"
+  ],
+  "styles/voice-accuracy.css": [
+    ".va-badges .badge > *"
+  ],
+  "styles/voice-conversation.css": [
+    ".voice-keys > :not(.voice-keys-status)"
+  ],
+  "styles/walnut-agent.css": [
+    ".ask-walnut-slot > *:not(.ask-walnut-slot-body):not(.ask-walnut-drawer-layer)",
+    ".ask-walnut-slot > *:not(.ask-walnut-slot-body):not(.ask-walnut-drawer-layer)"
+  ],
+  "styles/worker-fold.css": [
+    ".worker-fold-item > :not(.worker-fold-open)"
+  ],
+  "styles/workspaces.css": [
+    ".script-command-toggle[aria-expanded='true'] :where(code):is(.wn-disclosure-label, code)"
+  ]
+}
