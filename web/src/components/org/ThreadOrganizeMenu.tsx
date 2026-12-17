@@ -154,7 +154,7 @@ export function ThreadOrganizeMenu({ node, keyRef, busy, knows, onRun, onRunAll,
     >
       <div className="wn-menu-heading" role="presentation" id={headId}>{ORGANIZE_MENU_HEADING}</div>
       {/* The shared loading line. The box says it as its description (the wrapper's id), so the line itself is no second live region. */}
-      {!loaded && <div id={noteId} data-testid="thread-organize-loading"><LoadingState size="row" role="presentation" /></div>}
+      {!loaded && <div className="org-organize-menu-loading" id={noteId} data-testid="thread-organize-loading"><LoadingState size="row" role="presentation" /></div>}
       {failure && (
         <div className="org-organize-menu-note is-failed" role="alert" data-testid="thread-organize-failed">
           <span>{failure}</span>

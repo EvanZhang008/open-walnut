@@ -34,6 +34,8 @@
  * Invented garden data.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 
@@ -214,16 +216,46 @@ beforeEach(() => {
   page.confirm.mockResolvedValue(true)
 })
 afterEach(async () => {
+  const drawn = shrinks.splice(0)
   if (root) { await act(async () => { root!.unmount() }); root = null }
   await act(async () => { resetOrganizeRunsForTests(); resetOrganizeMergesForTests() })
   document.body.innerHTML = ''
   focused = null
   page.drafts.clear()
   for (const k of Object.keys(page.flags)) delete page.flags[k]
+  // Last, so a page that fails it is still taken down for the next test.
+  expect([...new Set(drawn)], 'a direct child of the Organize menu or of its prompt dialog that thread-organize.css does not name: it would shrink where the box runs out of room. Give it a class and name it in the box\'s `flex-shrink: 0` rule (not `> *`: tests/web/css-subject-keys.test.ts)').toEqual([])
 })
 
+/**
+ * No part of the menu or of the prompt dialog shrinks: thread-organize.css names each direct child
+ * of the two boxes, since a rule whose subject is `*` is tried on every element of the page
+ * (tests/web/css-subject-keys.test.ts). Every draw of this file is read here: a direct child the
+ * sheet does not name would be one that shrinks.
+ */
+const ORGANIZE_SHEET = readFileSync(path.resolve(__dirname, '../../web/src/styles/thread-organize.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const namedNoShrink = (box: string) => [...ORGANIZE_SHEET.matchAll(/([^{}]+)\{\s*flex-shrink:\s*0;?\s*\}/g)].flatMap((m) => m[1]!.split(',').map((s) => s.trim())).filter((s) => s.startsWith(`${box} > `))
+const NO_SHRINK: Record<string, string[]> = { '.org-organize-menu': namedNoShrink('.org-organize-menu'), '.org-organize-prompt': namedNoShrink('.org-organize-prompt') }
+/** Direct children drawn that the sheet does not name, and the selectors of the sheet that named one. */
+const shrinks: string[] = []
+const namedSeen = new Set<string>()
+function readNoShrink() {
+  for (const [box, named] of Object.entries(NO_SHRINK)) {
+    for (const el of Array.from(document.body.querySelectorAll(box))) {
+      for (const child of Array.from(el.children)) {
+        const by = named.find((selector) => child.matches(selector))
+        if (by) namedSeen.add(by)
+        else shrinks.push(`${box} > ${child.tagName.toLowerCase()}${child.className ? `.${child.className.split(/\s+/).join('.')}` : ''}`)
+      }
+    }
+  }
+}
+
 /** Let every answered call and what it draws settle. */
-const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 0)) }) }
+const settle = async () => {
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+  readNoShrink()
+}
 async function draw(node: unknown) {
   await act(async () => { root!.render(node) })
   await settle()
@@ -2052,5 +2084,41 @@ describe('why a closed thread is closed', () => {
     const closed = { how: 'acked' as const, at: AT, by: 'human', settled: 'organize' as const, why: 'One subject' }
     expect(closedReason({ closed, mergedInto: { id: 'th-heater-0b', title: 'Heater trips at night', by: 'human' } as never }, W)).toBe('Merged into “Heater trips at night” by you')
     expect(closedReason({ closed, movedTo: { title: 'Seeds' } as never }, W)).toBe('Moved to Seeds')
+  })
+})
+
+describe('no part of the Organize menu or of its prompt dialog shrinks', () => {
+  it('names every direct child the two boxes draw, in every state, and names nothing they do not draw', async () => {
+    expect(NO_SHRINK['.org-organize-menu']!.length, 'thread-organize.css names the parts of the menu').toBeGreaterThan(0)
+    expect(NO_SHRINK['.org-organize-prompt']!.length, 'thread-organize.css names the parts of the dialog').toBeGreaterThan(0)
+    namedSeen.clear()
+    const menu = (over: Record<string, unknown> = {}) => createElement(ThreadOrganizeMenu, { node: NODE, keyRef: { current: key }, busy: false, onRun: vi.fn(), onRunAll: vi.fn(), onPrompt: vi.fn(), onClose: vi.fn(), ...over } as never)
+    // The menu while it loads (the heading, the loading line, the foot).
+    page.actions.mockReturnValueOnce(new Promise(() => {}))
+    await draw(menu())
+    expect(one(tid('thread-organize-loading'))).not.toBeNull()
+    // A read that failed: the note as a <div> with its Retry.
+    page.preview.mockRejectedValueOnce(new ApiError(500, 'The garden threads could not be counted.'))
+    await remount(menu())
+    expect(one(tid('thread-organize-failed'))!.tagName).toBe('DIV')
+    // Read, while a run is busy: the rows, and the note as a <p>.
+    await remount(menu({ busy: true }))
+    expect(one(tid('thread-organize-menu-busy'))!.tagName).toBe('P')
+    expect(one(tid('thread-organize-rows'))).not.toBeNull()
+    // The dialog as read (the head, whose prompt, the words, what is never allowed, the foot).
+    page.save.mockRejectedValue(new ApiError(400, 'The prompt is too long.'))
+    await remount(createElement(ThreadOrganizePrompt, { action: ACTIONS[0], onClose: vi.fn() } as never))
+    expect(one(tid('thread-organize-prompt-text'))).not.toBeNull()
+    expect(one(tid('thread-organize-never'))).not.toBeNull()
+    // Edited: the field in its mic box takes the place of the words; a refused save; then the emptied field's note.
+    await click(one(tid('thread-organize-prompt-edit')))
+    const field = () => one(tid('thread-organize-prompt-field'))!
+    expect(field().parentElement!.className).toContain('mic-field')
+    await type(field(), 'Combine the compost replies.')
+    await click(one(tid('thread-organize-prompt-save')))
+    expect(one(tid('thread-organize-prompt-failed'))).not.toBeNull()
+    await type(field(), '')
+    expect(one(tid('thread-organize-prompt-empty'))).not.toBeNull()
+    expect([...namedSeen].sort()).toEqual([...NO_SHRINK['.org-organize-menu']!, ...NO_SHRINK['.org-organize-prompt']!].sort())
   })
 })

@@ -13,7 +13,14 @@
   font-size: var(--font-size-md);
 }
 .org-organize-menu:focus { outline: none; }
-.org-organize-menu > * { flex-shrink: 0; }
+/* No part of the menu shrinks (the menu scrolls instead). Each part is named: a rule whose subject is `*`
+   is tried on every new element of the page (tests/web/css-subject-keys.test.ts). A new direct child
+   needs a class and a line here; tests/web/thread-organize-render.test.ts fails on one that has none. */
+.org-organize-menu > .wn-menu-heading,
+.org-organize-menu > .org-organize-menu-loading,
+.org-organize-menu > .org-organize-menu-note,
+.org-organize-menu > .org-organize-rows,
+.org-organize-menu > .org-organize-menu-foot { flex-shrink: 0; }
 .org-organize-menu-note { margin: 0; padding: 6px 12px; color: var(--fg-secondary); font-size: var(--font-size-sm); line-height: 1.4; }
 .org-organize-menu-note.is-failed { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--error); }
 /* The rows alone are the menu (role="menu"); the lines above and under them are the box's. */
@@ -130,7 +137,15 @@
 /* The prompt dialog: the words in force (or his field), then what the server never lets the action do. */
 /* Wider than the product's small dialog: a prompt is a dozen sentences. */
 .app-modal.org-organize-prompt { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; }
-.org-organize-prompt > * { flex-shrink: 0; }
+/* No part of the dialog shrinks (the dialog scrolls instead); each part named, as in the menu. */
+.org-organize-prompt > .wn-dialog-head,
+.org-organize-prompt > .org-organize-prompt-owner,
+.org-organize-prompt > .mic-field,
+.org-organize-prompt > .org-organize-prompt-text,
+.org-organize-prompt > .org-organize-prompt-failed,
+.org-organize-prompt > .org-organize-prompt-field-note,
+.org-organize-prompt > .org-organize-never,
+.org-organize-prompt > .wn-dialog-foot { flex-shrink: 0; }
 /* The dialog's two quiet lines, one look: whose prompt this is, and the field's note while it is emptied (why Save is off). */
 .org-organize-prompt-owner, .org-organize-prompt-field-note { margin: 0; color: var(--fg-secondary); font-size: var(--font-size-sm); line-height: 1.4; }
 /* Read or edited, the prompt is the same words in the same type: sentences, not code. */
