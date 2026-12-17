@@ -22,7 +22,7 @@ import { experimentCache } from '../experimental-cache.js';
 import { EARLIER_HEADS, earlierHeadFor, flat } from './thread-reply-view.js';
 import { liveHeld } from './held-thread-model.js';
 import { replyTagNow } from './reply-card-switch.js';
-import { chatFirstNow } from './thread-agent-files.js';
+import { chatFirstNow } from './thread-agent-files-switch.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
 import { heldResult } from './thread-words-over.js';
 import { wroteSinceNeeds } from './thread-return.js';

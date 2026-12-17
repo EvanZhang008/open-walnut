@@ -62,7 +62,7 @@ import { askThreadsView, askThreadsWriteView, type AskScope } from './ask-thread
 import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popup-rules.js';
 import { replyTagNow } from './reply-card-switch.js';
 import { eachQuestionOn, type ReplyTurn } from './thread-question.js';
-import { chatFirstOn } from './thread-agent-files.js';
+import { chatFirstOn } from './thread-agent-files-switch.js';
 import { readReplyIsCardOwn, replyIsCardNow } from './reply-is-card-switch.js';
 import { choiceReadsOn } from './choice-reads-switch.js';
 import { liveLetter } from './letter-thread-model.js';

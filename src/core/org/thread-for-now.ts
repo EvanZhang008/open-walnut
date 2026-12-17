@@ -40,7 +40,7 @@
  */
 import { log } from '../../logging/index.js';
 import { keptApartPair, oneMatterNow, waitsOnHisDecision } from './thread-one-matter.js';
-import { chatFirstNow } from './thread-agent-files.js';
+import { chatFirstNow } from './thread-agent-files-switch.js';
 export { forNowMark, keptApartPair } from './thread-one-matter.js';
 import { AUDIT_JUDGE_SYSTEM, judgeInput, pairKey, readJudgement, type RepeatCandidate } from './thread-audit-rules.js';
 import { branchCandidates, underNow } from './thread-under.js';

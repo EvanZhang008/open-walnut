@@ -12,7 +12,8 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, type OrgThread } from '../../../src/core/org/threads-model.js'
-import { chatFirstNow, chatLeftLine, owesNoLine, placeTurn, setAgentFilesForTest, setChatFirstForTest } from '../../../src/core/org/thread-agent-files.js'
+import { chatFirstNow, owesNoLine, setAgentFilesForTest, setChatFirstForTest } from '../../../src/core/org/thread-agent-files.js'
+import { chatLeftLine, placeTurn } from '../../../src/core/org/thread-chat-first.js'
 import { forNowMark, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'

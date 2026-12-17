@@ -15,7 +15,7 @@ import { log } from '../../logging/index.js';
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
 import type { Task } from '../types.js';
 import { keepsThreads } from '../org/keeps-threads.js';
-import { chatFirstNow } from '../org/thread-agent-files.js';
+import { chatFirstNow } from '../org/thread-agent-files-switch.js';
 import { orgEnabledCached } from '../org/org-enabled.js';
 import { requeueTaskSearch } from '../search/task-requeue.js';
 import {

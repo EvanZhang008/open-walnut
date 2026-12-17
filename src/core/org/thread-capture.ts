@@ -26,7 +26,7 @@ import { eachQuestionOn, isQuestionThread } from './thread-question.js';
 import { matterHomeOn } from './thread-matter-home-switch.js';
 import { HOME_WHY, type MatterHome } from './thread-matter-home.js';
 import { oneMatterNow } from './thread-one-matter.js';
-import { chatFirstOn } from './thread-agent-files.js';
+import { chatFirstOn } from './thread-agent-files-switch.js';
 import { cardTagLine } from '../../lib/card-tag.js';
 import { letterThreadId } from './letter-thread-model.js';
 import { cardAnswerThread } from './card-answer-thread.js';

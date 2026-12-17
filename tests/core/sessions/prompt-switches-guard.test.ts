@@ -57,6 +57,8 @@ const SWITCHES: Record<string, { setter: string; id: string }> = {
   threadsRequestsNow: { setter: 'setThreadsRequests', id: 'threads_requests' },
   // The card read: while on, the card rules leave out the sentences it catches (thread-rules.ts withCardRead).
   cardFullNow: { setter: 'setCardFull', id: 'threads_card_full' },
+  // threads_chat_first (org/thread-chat-first.ts); in force only with threads_agent_files, set beside it (setAgentFiles).
+  chatFirstNow: { setter: 'setChatFirst', id: 'threads_chat_first' },
 };
 
 /** The `...Now` names session-context.ts imports from the org modules, with the module of each. */

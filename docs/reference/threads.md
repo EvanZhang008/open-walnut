@@ -2285,7 +2285,7 @@ counted six placement asks for seven of his messages. With the switch on:
 | Note on his message | `his message (#n) is chat until a thread takes it; th-x if you open one for it.` No open list, no line asked | `thread-capture.ts` `threadHintText` | same |
 | Prompt | `AGENT_FILES_TAG_RULE` stands in for the one-matter card rule, smaller; off, byte for byte as before | `thread-rules.ts`, `session-context.ts` `withAgentFiles` | same, `thread-one-tag-size.test.ts` |
 | Stop check, judge | No hold and no judge for a chat-only thread | `thread-for-now.ts` `forNowAtStop`, `settleForNow` | `tests/core/org/thread-for-now-agent-files.test.ts` |
-| Turn end | A line naming it opens it; else the one thread the turn's lines write takes it (a merge with the reply's turn); else it is removed and the next message says once which messages it left (at most 4) | `thread-chat-first.ts`, `thread-agent-files.ts` `placeTurn` | same, `tests/e2e/thread-agent-files-chat.test.ts` |
+| Turn end | A line naming it opens it; else the one thread the turn's lines write takes it (a merge with the reply's turn); else it is removed and the next message says once which messages it left (at most 4) | `thread-chat-first.ts` `placeTurn` | same, `tests/e2e/thread-agent-files-chat.test.ts` |
 | Unanswered record | Main and every lead keep his unanswered messages too (`user-asks`), so status and open items list what they owe | `sessions/user-asks.ts` `filesUserAsks` | `thread-agent-files-place.test.ts`, the e2e |
 
 Only a thread with the `chatOnly` mark is ever removed, and only one still holding only his chat

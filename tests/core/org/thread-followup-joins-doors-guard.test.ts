@@ -135,7 +135,7 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     // Organize (threads_organize): Walnut only proposes a pair; nothing merges until he presses Apply on it.
     'src/core/org/organize/merge.action.ts': { calls: 2, word: 'his press on Apply of a pair the Organize key proposed, under his writer: a trial inside the store\'s merge write for Organize\'s three rules, and that store merge' },
     // threads_chat_first: the one thread the node's own lines write takes his chat-only messages of that turn (placeTurn, checked below).
-    'src/core/org/thread-chat-first.ts': { calls: 1, word: 'the turn end, on the node\'s one thread line of that turn (thread-agent-files.ts placeTurn)', before: /async function joinTurn\(input: ForNowTurn, t: OrgThread, into: string\)/ },
+    'src/core/org/thread-chat-first.ts': { calls: 1, word: 'the turn end, on the node\'s one thread line of that turn (placeTurn)', before: /async function joinTurn\(input: ForNowTurn, t: OrgThread, into: string\)/ },
     // The status side question is no line of the chat's: it merges only a thread holding no message of his, never a pair kept apart.
     'src/core/sessions/status-thread-title.ts': { calls: 1, word: 'the status answer: a node-only thread; one of his is proposed (thread-for-now.ts proposeRead)', before: /if \(hasHisMessage\(t\)\) \{[\s\S]*walnutMayMerge\(t, into\)/ },
   }
@@ -199,7 +199,7 @@ describe('only the agent files his messages (threads_agent_files)', () => {
 
   it('the module\'s readers are the switch', () => {
     const own = read(AGENT)
-    expect(own).toMatch(/experimentCache\('threads_agent_files'\)/)
+    expect(read('src/core/org/thread-agent-files-switch.ts')).toMatch(/experimentCache\('threads_agent_files'\)/)
     expect(own).toMatch(/export const holdsHisWords = [^\n]*agentFilesNow\(\) && hasHisMessage\(t\)/)
     expect(own).toMatch(/export const timingJoinsNow = \(\): boolean => !agentFilesNow\(\)/)
     expect(fnBody(own, 'reactionHomeClear')).toMatch(/if \(!agentFilesNow\(\)\) return true;/)
@@ -355,8 +355,7 @@ describe('his chat message is chat until the node tracks it (threads_chat_first)
     expect(chat).toMatch(/const places = placeTurn\(threads, lines, marked\);/)
     expect(chat).toMatch(/else if \(place\.how === 'join' && await joinTurn\(input, t, place\.into\)\)/)
     // The pure rule reads only the turn's lines: no clock, no reading of his words.
-    const agent = read('src/core/org/thread-agent-files.ts')
-    const place = agent.slice(agent.indexOf('export function placeTurn('), agent.indexOf('\n}\n', agent.indexOf('export function placeTurn(')))
+    const place = chat.slice(chat.indexOf('export function placeTurn('), chat.indexOf('\n}\n', chat.indexOf('export function placeTurn(')))
     expect(place).not.toMatch(/Date\.|\.at\b|\.text\b|messages/)
   })
 

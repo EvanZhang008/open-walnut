@@ -73,6 +73,8 @@ const MERGE_THREAD: Record<string, Array<[Way, string]>> = {
   'src/core/org/thread-tree-merge.ts': [['write', 'the merge after the move, on the node holding the target']],
   'src/core/org/thread-audit-merge.ts': [['walnut', 'the thread check\'s merge (by agent)'], ['walnut', 'the thread check\'s merge across tasks (by agent)']],
   'src/core/org/organize/merge.action.ts': [['write', 'his Apply of a merge the Organize key proposed: the store\'s merge, uncaught here; a pair with a card waiting on his decision is refused before it (mergeRefusal in the write\'s `when`), whoever asks, and nothing is kept for later']],
+  // threads_chat_first: its when refuses a target waiting on his decision inside the lock (ThreadChangedError, never a join refusal), so nothing is kept; the message stays chat.
+  'src/core/org/thread-chat-first.ts': [['write', 'the turn end joins his chat-only message to the one thread the node\'s lines wrote (joinTurn), by the node\'s writer']],
   'src/core/org/thread-followup-joins.ts': [['write', 'threads_followup_joins: the store\'s merge, uncaught here; a branch of his message\'s thread read as the merge it means; its target is never one waiting on his decision (joinCandidates), and each caller writes the branch as asked when it is refused']],
 }
 

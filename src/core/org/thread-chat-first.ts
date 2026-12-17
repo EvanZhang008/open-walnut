@@ -6,7 +6,7 @@
  * nothing about it (thread-capture.ts hint, thread-rules.ts AGENT_FILES_TAG_RULE), the Stop check holds
  * nothing for it (thread-for-now.ts forNowAtStop) and no judge reads it. At the turn end that read it
  * (thread-for-now.ts settleForNow hands each such thread here), by the turn's lines alone
- * (thread-agent-files.ts placeTurn):
+ * (placeTurn, below):
  *  - a line names it: opened, its marks go and it is a card;
  *  - the turn's lines write one thread: it joins that one, as the node's merge line would
  *    (threads-store.ts mergeThread with the reply's turn, so its words read answered there);
@@ -20,9 +20,62 @@
 import { log } from '../../logging/index.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import type { OrgThread, ThreadMessage } from './threads-model.js';
-import { chatLeftLine, placeTurn } from './thread-agent-files.js';
 import { waitsOnHisDecision } from './thread-one-matter.js';
+import { cutEnd } from '../text-cut.js';
 import type { ForNowTurn } from './thread-for-now.js';
+
+/** Where a turn end puts one chat-only thread of his (threads_chat_first, thread-chat-first.ts). */
+export type TurnPlace = { how: 'opened' } | { how: 'join'; into: string } | { how: 'chat' };
+
+/** The thread a line writes: the one it merges into, else its own. */
+const writtenBy = (c: Pick<CardTag, 'thread' | 'merge'>): string => c.merge ?? c.thread;
+/** A line that names `id` in any form: its own line, a merge into it, a sub-card under it. */
+const namesIt = (c: Pick<CardTag, 'thread' | 'merge' | 'under' | 'named'>, id: string): boolean => c.thread === id || c.named === id || c.merge === id || c.under === id;
+
+/**
+ * Part 2 (design 2.3): where the turn end puts each chat-only thread `marked` of this turn, by the
+ * turn's lines (`lines`, named as the threads are now: reply-card-decision.ts turnLinesNow).
+ *  1. A line names it in any form: the node's word already, `opened` (its marks go, it is a card).
+ *  2. Else the turn's lines write exactly one thread (a merge line writes its target; a thread merged
+ *     away by a line writes none), open here and not waiting on his decision: it `join`s that one.
+ *  3. Else (no line, or lines for two or more threads, or the one waits on his decision): `chat`.
+ * Time decides nothing, and no reading of his words: only the node's lines. Pure.
+ */
+export function placeTurn(threads: readonly OrgThread[], lines: readonly CardTag[], marked: readonly Pick<OrgThread, 'id'>[]): Map<string, TurnPlace> {
+  const byId = new Map(threads.map((t) => [t.id, t] as const));
+  const away = new Set(lines.filter((c) => c.merge).map((c) => c.thread));
+  const takers = [...new Set(lines.map(writtenBy))].filter((id) => !away.has(id));
+  const one = takers.length === 1 ? byId.get(takers[0]!) : undefined;
+  const into = one && !one.closed && !one.mergedInto && !one.movedTo && !waitsOnHisDecision(one) ? one : undefined;
+  const out = new Map<string, TurnPlace>();
+  for (const p of marked) {
+    if (lines.some((c) => namesIt(c, p.id))) out.set(p.id, { how: 'opened' });
+    else if (into && into.id !== p.id) out.set(p.id, { how: 'join', into: into.id });
+    else out.set(p.id, { how: 'chat' });
+  }
+  return out;
+}
+
+/** The most messages the reminder names, and the characters of each it quotes. */
+export const CHAT_LEFT_MAX = 4;
+export const CHAT_LEFT_WORDS = 40;
+
+/**
+ * The reminder a turn end that left his messages on no thread rides on the session's next message,
+ * once (design 2.5): which ones, by number and words, and the one door to track one later. Walnut opens
+ * nothing. '' for none. Pure.
+ */
+export function chatLeftLine(left: ReadonlyArray<{ req?: number; text: string }>): string {
+  if (!left.length) return '';
+  const said = left.slice(0, CHAT_LEFT_MAX).map((m) => {
+    // A line to the session, never a card's words: cut at a code-point boundary, not by the store's cut (thread-answer-max.ts clipTo).
+    const flat = m.text.replace(/\s+/g, ' ').trim();
+    const words = flat.length <= CHAT_LEFT_WORDS ? flat : `${flat.slice(0, cutEnd(flat, CHAT_LEFT_WORDS - 1))}…`;
+    return `${m.req !== undefined ? `#${m.req} ` : ''}${JSON.stringify(words)}`;
+  });
+  const more = left.length > CHAT_LEFT_MAX ? ` and ${left.length - CHAT_LEFT_MAX} more` : '';
+  return `- On no thread, kept as chat: ${said.join('; ')}${more}. To track one: thread_file with his words.`;
+}
 
 /** A thread still as a turn end may remove it: chat only, open, his chat messages alone (`ids`, as read), nothing of the node's on it, nothing joined or hung under it. Pure. */
 export function stillChat(threads: readonly OrgThread[], t: OrgThread, ids: readonly string[]): boolean {
