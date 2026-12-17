@@ -72,6 +72,7 @@ export const TURN_WRITE_OPS: Readonly<Record<string, string | null>> = {
   thread_move: 'POST /tasks/:id/threads/:thread/move',
   thread_parent: 'POST /tasks/:id/thread-parents',
   thread_audit: null,
+  thread_benchmark: null,
 };
 
 /** What a door knows of the turn it writes for: the session, and where the write sits in its chat. */

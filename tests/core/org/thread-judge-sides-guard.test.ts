@@ -18,6 +18,8 @@ const READS: Record<string, string> = {
   propose: 'meaningInput', whole: 'wholeInput', confirm: 'confirmInput', ask: 'askInput', reasons: 'reasonsInput',
   // Compact's words for one thread's unread replies (thread-compact-run.ts): one card, no pair.
   compact: 'compactInput',
+  // The Threads benchmark's read of a day (thread-benchmark-read.ts): a list of threads, no pairs.
+  bench: 'readPrompt',
 }
 const PAIR_BUILDERS = new Set(['judgeInput', 'mergeReadInput'])
 

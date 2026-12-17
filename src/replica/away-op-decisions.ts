@@ -195,6 +195,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   thread_move: held(`Moving a thread: ${OWN_HELD}`, HELD),
   thread_parent: held(`Naming a parent over threads: ${OWN_HELD}`, HELD),
   thread_audit: leader('the thread check\'s counts and runs live with the threads, on the leader only (needs_leader)'),
+  thread_benchmark: { ...leader('the Threads benchmark\'s rows are counted from the threads, on the leader only (needs_leader)'), cannotHold: 'answer_needed' },
   topic_list: read(),
   topic_read: read(),
   topic_create: macWrite('A new topic'),

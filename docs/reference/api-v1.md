@@ -1424,6 +1424,16 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   { running: true }` past 8 s, or sooner when the caller's `x-walnut-answer-by` is sooner: the
   check goes on and its counts show on the read). Both are leader only (`503 primary_only` on a replica); the read
   answers `503 busy` past 5 s. Op `thread_audit`.
+- Threads benchmark (additive, 2026-12-16, experiment `threads_benchmark`): `GET /api/v1/thread-benchmark[?days=N][&task=<id>]`
+  answers `{ on, days: [{ date, totals, nodes: { [taskId]: row } }], totals }`, newest day first (N from 1 to 90,
+  default 7), where row = `{ at, counts, open?, read?, audit?, complaints?, verdict, final?, backfilled? }`, counts =
+  `{ messages, opened, merged, mergedFast, mergeMsMedian?, kept, keptUntitled, keptOneMessage, nodeOpened, nodeMerged,
+  splits, closed: { himself, asked, his_word, walnut, node, reacted }, hisMerges, agentMerges, upsetWords }`, read =
+  `{ at, sig, threads, same, sameNew, several, upsetRead, upset, upsetThreads, notes, failed?, stale? }`, verdict one of `quiet`, `reasonable`, `too_many`, `too_few`, `mixed`, and
+  totals = `{ counts, read, complaints, verdict }`. `POST /api/v1/thread-benchmark/run { task }` counts one node now and
+  answers `{ taskId, ran, why?, rows: [{ date, row }], calls }` (`ran: false, why: "off"` with the experiment off; `202
+  { running: true }` past 8 s, or sooner when the caller's `x-walnut-answer-by` is sooner). Both are leader only
+  (`503 primary_only` on a replica); the read answers `503 busy` past 5 s. Op `thread_benchmark`.
   `GET /api/v1/tasks/:id/threads/duplicates[?days=N][&all=1][&limit=N]` (additive, 2026-11-29) answers
   `{ task_id, on, auto_merge, rows }`: the node's pairs the check judged one matter, newest first, of
   the last N days (1 to 30, default 7; every verdict with `all`), each `{ key, cards: [a, b],

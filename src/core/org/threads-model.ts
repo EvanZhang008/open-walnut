@@ -389,6 +389,14 @@ export interface ThreadClosed {
    */
   onHisWord?: boolean;
   /**
+   * A node's close that quotes his words (`user_words`): the message of his the quote is in and where
+   * in its words (closeQuoteOf), never the words. The Threads benchmark reads it to tell a close he
+   * asked an agent for from one an agent made on his reaction, and from his own close in the list
+   * (2026-12-16, thread-benchmark-rules.ts closeClass). Beside `onHisWord`, which his Acknowledge of
+   * the result sets too. An older build keeps it (normalizeThread spreads the close) and never reads it.
+   */
+  quoted?: { message: string; from: number; to: number };
+  /**
    * The node closed it as finished or no longer valid, with no reaction of his, and said why in one
    * line (thread-node-close.ts, threads_node_closes_finished): his card in Done shows it. Nothing of
    * his is marked read by it. An older build keeps it (normalizeThread spreads the close) and an
@@ -2015,6 +2023,23 @@ export function closeAskOf(t: OrgThread, words: string | undefined): ThreadMessa
 }
 
 /**
+ * The words of his a node's close quoted, for ThreadClosed.quoted: the message they are in, on this
+ * thread (closeAskOf) or else the newest one on any thread of the node (one message of his that
+ * closes several threads, "close those three", is filed on one of them only), and where the quote
+ * is in its words as keyed (wordsKey). Null when no message of his holds them. Pure.
+ */
+export function closeQuoteOf(file: ThreadsFile, t: OrgThread, words: string | undefined): NonNullable<ThreadClosed['quoted']> | null {
+  const quote = wordsKey(words ?? '');
+  if (!quote) return null;
+  let hit = closeAskOf(t, words);
+  if (!hit) for (const x of file.threads) for (const m of x.messages) if (quotes(m.text, quote) && (!hit || m.at > hit.at)) hit = m;
+  if (!hit) return null;
+  // The last place they are: in a card answer his own words come after the ask it quotes.
+  const from = wordsKey(hit.text).lastIndexOf(quote);
+  return { message: hit.id, from, to: from + quote.length };
+}
+
+/**
  * His words about a thread go with it (2026-11-26, a trial with a real session, 7 runs of 7: he wrote
  * "that first one is done, close it"; the thread he meant was closed, and his message, filed right
  * after another one and then taken out as a subject of its own, stayed as a card telling him the
@@ -2408,7 +2433,10 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     } catch (err) { throw namingOpenSubCards(file, cur, err); }
     // A close that rests on his word: his words it quotes, or his Acknowledge of its result (thread-report-ask.ts closedOnHisWord).
     const onHisWord = by !== 'human' && (ackCovers || (typeof patch.user_words === 'string' && !!patch.user_words.trim()));
-    next.closed = { how: patch.close, at, by, ...(onHisWord ? { onHisWord: true } : {}) };
+    // The words of his the close quotes, for the Threads benchmark's count of who closed (ThreadClosed.quoted);
+    // none when his words were read as asking no close of this thread (thread-seen-check.ts closeAsked).
+    const quoted = by !== 'human' && opts.closeAsked !== false ? closeQuoteOf(file, cur, patch.user_words) : null;
+    next.closed = { how: patch.close, at, by, ...(onHisWord ? { onHisWord: true } : {}), ...(quoted ? { quoted } : {}) };
     delete next.snoozed;
   }
   // Reopening preserves read receipts: the view still requires news.

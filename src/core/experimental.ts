@@ -397,6 +397,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_benchmark',
+    name: 'Threads benchmark',
+    description: 'A few times a day Walnut counts, for each agent that keeps Threads, what your messages of the day opened and what became of those threads: how many were merged into another within minutes, how many stayed, how many were split or closed and by whom (you in the list, an agent you asked, an agent on its own). A small, cheap model reads the day\'s threads once and says which repeat another, which hold several matters, and which of your frustrated messages are about the threads themselves. It changes nothing and tells no agent anything: it keeps one row per agent and day, read with the thread_benchmark tool. Off: nothing is counted. "Every experiment on" does not turn this on: it calls a model on a schedule, so it keeps its own switch.',
+    summary: 'Counts each day whether your messages opened too many or too few threads, with a small model reading the day once.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_auto_merge',
     name: 'Walnut merges cards on one matter',
     description: 'When the thread check reads two open cards as one matter told twice, a second read asks whether you would lose anything as one card; if not, Walnut merges them itself instead of only telling their agent, and the agent hears what was merged and how to split it back. A card that waits on your answer, is put aside, is your question still waiting for its answer, or holds a letter, a Board choice or a task\'s own ask is never merged. Off: the check only tells the agent, as before. Needs the thread check on. "Every experiment on" does not turn this on: it changes your cards without asking, so it keeps its own switch.',

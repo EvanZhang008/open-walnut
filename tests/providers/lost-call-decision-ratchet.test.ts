@@ -80,6 +80,7 @@ const NEVER_RESENT_BY_OWN_ID: Record<string, string> = {
   trigger_update: 'its `run` script is the trigger\'s check, not a call to execute once',
   trigger_test: 'runs the trigger\'s check: its result is read, never replayed',
   thread_audit: 'its `run` flag starts an audit pass',
+  thread_benchmark: 'its `run` flag starts a count of one node',
 }
 const COMMAND_KEYS = /^(command|argv|script|run)$/
 const CALLER_CHOSEN_ID_KEYS = /^(job|copy|run|request|start_attempt|idempotency|dedupe)_id$/

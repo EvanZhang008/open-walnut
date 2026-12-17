@@ -30,7 +30,7 @@ import { JUDGED_MAX } from '../../core/org/thread-audit-store.js'
 
 export const threadAuditV1Router = Router()
 
-const READ_DEADLINE_MS = 5_000
+export const READ_DEADLINE_MS = 5_000
 /**
  * How long a run holds its answer. Under the bound of the op call that asks for it (ops/executor.ts
  * REQUEST_TIMEOUT_MS): the first run in real use made one model call of 11 s, the route held for 90 s,
@@ -41,26 +41,26 @@ export const RUN_HOLD_MS = 8_000
 const ANSWER_MARGIN_MS = 1_000
 
 /** The hold of this request: RUN_HOLD_MS, cut to what its caller still waits (lib/answer-by.ts). */
-function runHoldMs(req: Request, now = Date.now()): number {
+export function runHoldMs(req: Request, now = Date.now()): number {
   const by = parseAnswerBy(req.get(ANSWER_BY_HEADER), now)
   return by === undefined ? RUN_HOLD_MS : Math.max(0, Math.min(RUN_HOLD_MS, by - now - ANSWER_MARGIN_MS))
 }
-const TIMED_OUT = Symbol('timed-out')
+export const TIMED_OUT = Symbol('timed-out')
 
-function within<T>(p: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
+export function within<T>(p: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
   let timer: ReturnType<typeof setTimeout> | undefined
   return Promise.race([p, new Promise<typeof TIMED_OUT>((resolve) => { timer = setTimeout(() => resolve(TIMED_OUT), ms); timer.unref?.() })])
     .finally(() => clearTimeout(timer))
 }
 
-function fail(req: Request, res: Response, err: unknown): void {
+export function fail(req: Request, res: Response, err: unknown): void {
   if (err instanceof RouteError) { sendV1Error(res, err.status, err.code, err.message); return }
   // A run tells the node, which can be a session on another host: a link that failed says so.
   if (sendOwnAnswer(req, res, err)) return
   sendV1Error(res, 500, 'internal', err instanceof Error ? err.message : String(err))
 }
 
-const primaryOnly = (res: Response) => sendV1Error(res, 503, 'primary_only', `${followerName()} could not reach your Mac just now.`)
+export const primaryOnly = (res: Response) => sendV1Error(res, 503, 'primary_only', `${followerName()} could not reach your Mac just now.`)
 
 threadAuditV1Router.get('/thread-audit', async (req: Request, res: Response) => {
   try {

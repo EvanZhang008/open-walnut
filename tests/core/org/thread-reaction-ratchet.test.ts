@@ -247,7 +247,8 @@ describe('a reaction is durable news provenance, not a state', () => {
       // keepMergedIds writes `was` alone (thread-merged-ids.test.ts: nothing else of the thread moves).
       // credentialFreeTitles writes titles alone (a code or a password masked: credential-text.ts).
       // sentToSession writes a message's sid alone (the session his relayed reply went to).
-      'addMovedMessages', 'carryHisWords', 'credentialFreeTitles', 'emptyThreads', 'enteredNeeds', 'fileMessage', 'keepMergedIds', 'lastReactionAt', 'lastUserAt', 'linesNow', 'markClosesTold',
+      // closeQuoteOf writes nothing: where the words a close quoted are, for the close updateThread writes (ThreadClosed.quoted).
+      'addMovedMessages', 'carryHisWords', 'closeQuoteOf', 'credentialFreeTitles', 'emptyThreads', 'enteredNeeds', 'fileMessage', 'keepMergedIds', 'lastReactionAt', 'lastUserAt', 'linesNow', 'markClosesTold',
       'markRechecked', 'mergeThreads', 'moveThreadIn', 'moveThreadOut', 'normalizeThreads', 'openThread',
       'reactedSince', 'recentConversation', 'relocateThreadOut', 'sentToSession', 'setAnswers', 'sortedThreads', 'splitMessageInto', 'splitThreadMessage',
       'stampLegacyReplyAt', 'sweepClosed', 'threadIdNow', 'updateThread',

@@ -265,6 +265,9 @@ export const ROUTE_TABLE: readonly RouteRow[] = [
   // The thread check's counts and its run live with the threads, on the leader only (core/org/thread-audit.ts).
   { method: 'GET', pattern: '/api/v1/thread-audit', away: 'needs-leader', why: 'threads_need_leader' },
   { method: 'POST', pattern: '/api/v1/thread-audit/run', away: 'needs-leader', why: 'threads_need_leader' },
+  // The Threads benchmark's rows and its run are counted from the threads, on the leader only (core/org/thread-benchmark.ts).
+  { method: 'GET', pattern: '/api/v1/thread-benchmark', away: 'needs-leader', why: 'threads_need_leader' },
+  { method: 'POST', pattern: '/api/v1/thread-benchmark/run', away: 'needs-leader', why: 'threads_need_leader' },
   // WP5 copies: the conversation lists, routines, prefs, favorites and the config
   // read from this replica's copies while away (the default read row). Only the
   // lists are copied, never a conversation body: a body read is the Mac's.

@@ -73,6 +73,7 @@ export const WAKE_CLOCKS: Record<string, Wake[]> = {
   'src/core/org/reflection/runner.ts': [UNREAD],
   'src/core/org/thread-answers.ts': [UNREAD],
   'src/core/org/thread-audit.ts': [UNREAD],
+  'src/core/org/thread-benchmark.ts': [['turn', 'its tick asks withBackgroundTurn(\'thread-benchmark\'), after everything a person reads']],
   'src/core/org/thread-follow.ts': [UNREAD],
   'src/core/org/thread-recheck.ts': [UNREAD],
   'src/core/org/thread-reply.ts': [UNREAD],
@@ -277,4 +278,5 @@ export const WAKE_ASKERS: Record<string, [string, string]> = {
   'src/core/session-title-reconciler.ts': ['title-reconciler', 'the placeholder-title sweep (every 5 min)'],
   'src/core/offline-merge/ledger.ts': ['applied-ops-prune', 'each batch of the applied-ops prune (a setTimeout re-armed from its step\'s answer)'],
   'src/core/session-channel/handed-sessions.ts': ['handed-lines-prune', 'the hourly prune of the handed queue rows (a setTimeout re-armed when the pass ends)'],
+  'src/core/org/thread-benchmark.ts': ['thread-benchmark', 'the Threads benchmark\'s tick (a setTimeout and a setInterval on one tick)'],
 }

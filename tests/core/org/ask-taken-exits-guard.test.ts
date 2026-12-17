@@ -87,7 +87,7 @@ const EXITS: Record<string, { threads: () => OrgThread[]; held: TakenHeld | null
 }
 
 /** Fields of ThreadClosed the cases above name (a new one fails: how does it read for the ask?). */
-const CLOSE_FIELDS = ['reacted', 'how', 'at', 'by', 'told', 'settled', 'onHisWord', 'why']
+const CLOSE_FIELDS = ['reacted', 'how', 'at', 'by', 'told', 'settled', 'onHisWord', 'quoted', 'why']
 /** Fields of a thread the predicates read that say a card still asks: each has an exit case. */
 const PREDICATE_READS: Record<string, string> = {
   closed: 'closed.*', movedTo: 'movedTo:carried there', state: 'state:*', askOwner: 'askOwner', snoozed: 'snoozed.by:*',

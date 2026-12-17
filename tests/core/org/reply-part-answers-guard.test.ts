@@ -286,6 +286,7 @@ describe('every answer filed under a message goes through the rule that keeps a 
     'src/core/org/thread-ack.ts withAwaits': 'the waits a read shows: not a thread\'s list',
     'src/core/org/thread-audit.ts runThreadAuditPass': 'the audit\'s options (all tasks)',
     'src/core/org/thread-audit.ts runThreadAuditSoon': 'the audit\'s options (all tasks)',
+    'src/core/org/thread-benchmark.ts runBenchmarkPass': 'the benchmark\'s options (all tasks)',
     'src/core/org/thread-settle-run.ts closeDoneDays': 'the settle\'s options (tasks by id)',
     'src/core/org/thread-complete-close-run.ts closeOne': 'the completed-task close\'s options (tasks by id)',
     'src/core/org/thread-settle-run.ts settleNode': 'the settle\'s options (tasks by id)',

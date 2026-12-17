@@ -1,0 +1,269 @@
+/**
+ * The Threads benchmark's counts (experiment threads_benchmark, thread-benchmark.ts): what became of
+ * the threads one node's Threads held on one UTC day, counted from the node's own threads with no
+ * model. 2026-12-16, the user: "We need to have bench mark on this ... check the thread
+ * periodically do they actually generate reasonable thread or just too many or too little", after a
+ * count by hand on one task of his: in a day 77 of his messages opened 48 threads and 37 of those
+ * were merged into another within minutes.
+ *
+ * The hard numbers of a day:
+ *   messages   his messages of the day on the node's threads;
+ *   opened     the threads those messages opened, and what became of each: `merged` into another
+ *              since (how fast: `mergedFast` within FAST_MERGE_MS, `mergeMsMedian`), or `kept` as a
+ *              thread of its own (`keptUntitled`: its title still his first words; `keptOneMessage`);
+ *   nodeOpened the threads the node opened itself that day, and `nodeMerged` of them;
+ *   splits     threads made by taking one message out of the thread it was filed on;
+ *   closed     the threads closed that day, by who closed them (CLOSE_CLASSES): he in the list, an
+ *              agent he asked in words, an agent on his word otherwise, Walnut as settled, a node
+ *              on its own, a reaction of his elsewhere;
+ *   hisMerges  the merges made that day by him in the list, and `agentMerges` by an agent or Walnut
+ *              (he asked whether he cleans up himself or the agents do);
+ *   upsetWords his messages of the day whose words may read upset (reflection/signals.ts: a word
+ *              list that picks candidates, false hits among them; the model's read says which are).
+ * `open` is the node's open threads at the time of the count. The verdict (dayVerdict) says in one
+ * word whether the day's threads were too many, too few, both or reasonable, from these numbers and
+ * the model's read of the day when there is one (thread-benchmark-read.ts).
+ *
+ * A closed thread is deleted a week after its close and a merged thread's record with it, and a node
+ * keeps at most CLOSED_KEPT closed ones (threads-model.ts; merged records count), so a day is counted
+ * while it is young and kept (thread-benchmark-store.ts). Pure.
+ */
+import type { OrgThread, ThreadMessage } from './threads-model.js';
+import { openedOf } from './thread-merged-record.js';
+import { isFrustrated, parseCardAnswer } from './reflection/signals.js';
+import { wordsKey } from './thread-question.js';
+import { asksToClose, quotedSentences } from './thread-close-ask.js';
+
+export const DAY_MS = 24 * 3_600_000;
+/** A thread merged this soon after it was made was on his list for a moment only. */
+export const FAST_MERGE_MS = 10 * 60_000;
+/** A thread still new or working this long after it was made counts as old in `open`. */
+export const OPEN_OLD_MS = DAY_MS;
+
+/**
+ * Who closed a thread, as the benchmark tells them apart (2026-12-16, the user: "how many thread I
+ * ask to ai to clean and close, instead of I actually go there and close"):
+ *   himself   he closed it in the list;
+ *   asked     an agent closed it quoting words of his that ask for it (ThreadClosed.quoted, and
+ *             thread-close-ask.ts asksToClose on the sentences the quote is in: "close this", "that
+ *             one is done", "no longer needed"); one message that closes several threads counts on each;
+ *   his_word  an agent closed it on his word otherwise: it quoted a reaction of his that asks for no
+ *             close ("looks good, thanks"), his Acknowledge covered its result, or the close was
+ *             written before `quoted` was kept (onHisWord alone);
+ *   walnut    Walnut closed it by itself as settled;
+ *   node      an agent closed it on its own (finished, no longer valid);
+ *   reacted   closed for him by a reaction of his elsewhere (a choice or letter answered, a split).
+ */
+export const CLOSE_CLASSES = ['himself', 'asked', 'his_word', 'walnut', 'node', 'reacted'] as const;
+export type CloseClass = typeof CLOSE_CLASSES[number];
+
+type Closable = Pick<OrgThread, 'closed' | 'movedTo' | 'mergedInto' | 'messages'>;
+
+/** A message of his on the node's threads by its id: the one a close quoted may be on another thread than the one closed. */
+export type MessageOf = (id: string) => Pick<ThreadMessage, 'text'> | undefined;
+
+/** The node's messages by id, for closeClass over many threads. Pure. */
+export function messagesById(threads: readonly Pick<OrgThread, 'messages'>[]): MessageOf {
+  const by = new Map<string, ThreadMessage>();
+  for (const t of threads) for (const m of t.messages) by.set(m.id, m);
+  return (id) => by.get(id);
+}
+
+/**
+ * Who closed `t`; null while it is open, moved to another node or merged away (neither is a close of
+ * its matter). `messageOf` finds the message a close quoted: on the thread itself by default, on any
+ * thread of the node with messagesById. Pure.
+ */
+export function closeClass(t: Closable, messageOf: MessageOf = messagesById([t])): CloseClass | null {
+  const c = t.closed;
+  if (!c || t.movedTo || t.mergedInto) return null;
+  if (c.reacted) return 'reacted';
+  if (c.by === 'human') return 'himself';
+  // The words of his the close quoted: a request to close, or a plain reaction. A quote that is no
+  // longer where it was (an older shape, a message gone) is never guessed a request.
+  const q = c.quoted && typeof c.quoted === 'object' ? c.quoted : undefined;
+  const from = q ? messageOf(q.message) : undefined;
+  const said = q && from ? quotedSentences(wordsKey(from.text), q.from, q.to, ownWordsFrom(from.text)) : undefined;
+  if (said && asksToClose(said)) return 'asked';
+  if (c.onHisWord || c.quoted) return 'his_word';
+  if (c.by === 'agent' && c.settled) return 'walnut';
+  return 'node';
+}
+
+export interface BenchCounts {
+  messages: number;
+  opened: number;
+  merged: number;
+  mergedFast: number;
+  mergeMsMedian?: number;
+  kept: number;
+  keptUntitled: number;
+  keptOneMessage: number;
+  nodeOpened: number;
+  nodeMerged: number;
+  splits: number;
+  closed: Record<CloseClass, number>;
+  hisMerges: number;
+  agentMerges: number;
+  upsetWords: number;
+}
+
+/** The node's open threads at one moment. */
+export interface OpenNow { total: number; needs: number; answered: number; untitled: number; oneMessage: number; old: number }
+
+export const zeroClosed = (): Record<CloseClass, number> => Object.fromEntries(CLOSE_CLASSES.map((k) => [k, 0])) as Record<CloseClass, number>;
+export const zeroCounts = (): BenchCounts => ({
+  messages: 0, opened: 0, merged: 0, mergedFast: 0, kept: 0, keptUntitled: 0, keptOneMessage: 0, nodeOpened: 0, nodeMerged: 0, splits: 0, closed: zeroClosed(), hisMerges: 0, agentMerges: 0, upsetWords: 0,
+});
+
+/** The UTC day `date` (YYYY-MM-DD) as [from, to) in ms. */
+export function dayWindow(date: string): { from: number; to: number } {
+  const from = Date.parse(`${date}T00:00:00.000Z`);
+  return { from, to: from + DAY_MS };
+}
+
+const inWindow = (at: string | undefined, w: { from: number; to: number }): boolean => {
+  const ms = Date.parse(at ?? '');
+  return ms >= w.from && ms < w.to;
+};
+
+/** His own words of a message: a card answer's quoted ask is the agent's. */
+export const saidOf = (m: Pick<ThreadMessage, 'text'>): string => parseCardAnswer(m.text)?.words ?? m.text;
+
+/** Where his own words begin in a message's words as keyed: after the ask a card answer quotes, else the start. */
+function ownWordsFrom(text: string): number {
+  const own = parseCardAnswer(text)?.words;
+  return own ? Math.max(0, wordsKey(text).lastIndexOf(wordsKey(own))) : 0;
+}
+
+/** His messages of the window on live threads (a merged thread's are on the thread it went into), an import left out. Pure. */
+export function hisMessagesIn(threads: readonly OrgThread[], w: { from: number; to: number }): Array<{ thread: OrgThread; message: ThreadMessage }> {
+  const out: Array<{ thread: OrgThread; message: ThreadMessage }> = [];
+  for (const t of threads) {
+    if (t.mergedInto || t.movedTo) continue;
+    for (const m of t.messages) if (m.via !== 'import' && inWindow(m.at, w)) out.push({ thread: t, message: m });
+  }
+  return out;
+}
+
+const median = (list: number[]): number | undefined => {
+  if (!list.length) return undefined;
+  const s = [...list].sort((a, b) => a - b);
+  const mid = s.length >> 1;
+  return s.length % 2 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2);
+};
+
+/** His message of the window opened `t` as a thread of its own: not a split, an import, the node's own, or one moved to another node. Pure. */
+export function openedByHimIn(t: OrgThread, w: { from: number; to: number }): boolean {
+  if (t.movedTo || t.splitOut || !inWindow(t.createdAt, w)) return false;
+  const how = openedOf(t);
+  return !!how && how.via !== 'import' && how.by !== 'node';
+}
+
+/** The counts of one UTC day on one node's threads (open, closed and merged records alike). Pure. */
+export function dayCounts(threads: readonly OrgThread[], date: string): BenchCounts {
+  const w = dayWindow(date);
+  const out = zeroCounts();
+  const mergeMs: number[] = [];
+  const said = hisMessagesIn(threads, w);
+  out.messages = said.length;
+  out.upsetWords = said.filter(({ message }) => isFrustrated(saidOf(message))).length;
+  const messageOf = messagesById(threads);
+  for (const t of threads) {
+    const cls = closeClass(t, messageOf);
+    if (cls && inWindow(t.closed?.at, w)) out.closed[cls]++;
+    // A merge of the day, whatever day the merged thread was made: by him in the list, or by an agent or Walnut.
+    if (t.mergedInto && inWindow(t.mergedInto.at, w)) { if (t.mergedInto.by === 'human') out.hisMerges++; else out.agentMerges++; }
+    // Moved to another node: counted on the node it lives on now.
+    if (t.movedTo || !inWindow(t.createdAt, w)) continue;
+    if (t.splitOut) { out.splits++; continue; }
+    const how = openedOf(t);
+    // No opener on record (a merged thread's record written before 2026-12-02), or brought in by an import: nobody's thread of the day.
+    if (!how || how.via === 'import') continue;
+    const merged = t.mergedInto;
+    if (how.by === 'node') {
+      out.nodeOpened++;
+      if (merged) out.nodeMerged++;
+      continue;
+    }
+    out.opened++;
+    if (merged) {
+      out.merged++;
+      const ms = Date.parse(merged.at) - Date.parse(t.createdAt);
+      if (Number.isFinite(ms) && ms >= 0) {
+        mergeMs.push(ms);
+        if (ms <= FAST_MERGE_MS) out.mergedFast++;
+      }
+      continue;
+    }
+    out.kept++;
+    if (!t.titled) out.keptUntitled++;
+    if (t.messages.length === 1) out.keptOneMessage++;
+  }
+  const mid = median(mergeMs);
+  if (mid !== undefined) out.mergeMsMedian = mid;
+  return out;
+}
+
+/** The node's open threads at `now`. Pure. */
+export function openNow(threads: readonly OrgThread[], now: number): OpenNow {
+  const out: OpenNow = { total: 0, needs: 0, answered: 0, untitled: 0, oneMessage: 0, old: 0 };
+  for (const t of threads) {
+    if (t.closed || t.movedTo || t.mergedInto) continue;
+    out.total++;
+    if (t.state === 'needs') out.needs++;
+    if (t.state === 'answered') out.answered++;
+    if (!t.titled && !t.opener) out.untitled++;
+    if (t.messages.length === 1 && !t.opener) out.oneMessage++;
+    if ((t.state === 'new' || t.state === 'working') && now - Date.parse(t.createdAt) > OPEN_OLD_MS) out.old++;
+  }
+  return out;
+}
+
+/** The sum of two days' or two nodes' counts (the median: the larger, a bound). Pure. */
+export function addCounts(a: BenchCounts, b: BenchCounts): BenchCounts {
+  const closed = zeroClosed();
+  for (const k of CLOSE_CLASSES) closed[k] = (a.closed?.[k] ?? 0) + (b.closed?.[k] ?? 0);
+  const mid = Math.max(a.mergeMsMedian ?? -1, b.mergeMsMedian ?? -1);
+  return {
+    messages: a.messages + b.messages, opened: a.opened + b.opened, merged: a.merged + b.merged, mergedFast: a.mergedFast + b.mergedFast,
+    kept: a.kept + b.kept, keptUntitled: a.keptUntitled + b.keptUntitled, keptOneMessage: a.keptOneMessage + b.keptOneMessage,
+    nodeOpened: a.nodeOpened + b.nodeOpened, nodeMerged: a.nodeMerged + b.nodeMerged, splits: a.splits + b.splits, closed,
+    hisMerges: a.hisMerges + b.hisMerges, agentMerges: a.agentMerges + b.agentMerges, upsetWords: a.upsetWords + b.upsetWords,
+    ...(mid >= 0 ? { mergeMsMedian: mid } : {}),
+  };
+}
+
+export const BENCH_VERDICTS = ['quiet', 'reasonable', 'too_many', 'too_few', 'mixed'] as const;
+export type BenchVerdict = typeof BENCH_VERDICTS[number];
+
+/** Under this many messages of his a day says nothing about the filing. */
+export const VERDICT_MIN_MESSAGES = 3;
+/** Too many: this share of the threads his messages opened was merged away or read as a repeat of another. */
+export const TOO_MANY_SHARE = 0.4;
+/** Too few: this share of the threads the model read held more than one matter, or was split. */
+export const TOO_FEW_SHARE = 0.2;
+
+/**
+ * What the model's read of a day adds to its counts (thread-benchmark-read.ts): of `threads` read,
+ * how many are one too many (`same`: in a group of threads on one matter, all but one), how many of
+ * those his messages of that day opened (`sameNew`: the read lists older threads he wrote on too, and
+ * the verdict is about what the day opened), and how many hold several matters.
+ */
+export interface ReadCounts { threads: number; same: number; sameNew: number; several: number }
+
+/**
+ * One word for a day: too many threads (opened, then merged away, or left as a repeat of another),
+ * too few (one thread holding several matters, or messages split out of the thread they were filed
+ * on), both, or reasonable. Quiet under VERDICT_MIN_MESSAGES messages. Pure.
+ */
+export function dayVerdict(c: BenchCounts, read?: ReadCounts): BenchVerdict {
+  if (c.messages < VERDICT_MIN_MESSAGES) return 'quiet';
+  // Both over what his messages of the day opened: merged away since, or kept and read as a repeat.
+  const extra = c.merged + Math.min(read?.sameNew ?? 0, c.kept);
+  const many = c.opened > 0 && extra / c.opened >= TOO_MANY_SHARE && extra >= 2;
+  const lacking = c.splits + (read?.several ?? 0);
+  const base = Math.max(read?.threads ?? 0, c.kept + c.nodeOpened - c.nodeMerged, 1);
+  const few = lacking >= 2 && lacking / base >= TOO_FEW_SHARE;
+  return many && few ? 'mixed' : many ? 'too_many' : few ? 'too_few' : 'reasonable';
+}

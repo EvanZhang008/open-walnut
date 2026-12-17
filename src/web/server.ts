@@ -828,6 +828,7 @@ let sessionProjectionHandle: { stop: () => void } | null = null
 let threadAnswersHandle: { stop: () => void } | null = null
 let threadAuditHandle: { stop: () => void } | null = null
 let threadCompactHandle: { stop: () => void } | null = null
+let threadBenchmarkHandle: { stop: () => void } | null = null
 let mergedIdsHandle: { stop: () => void } | null = null
 let topicsHandle: { stop: () => void } | null = null
 let standbyHandle: { stop: () => void } | null = null
@@ -3626,6 +3627,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   app.use('/api/v1', (await import('./routes/org-threads-compact-v1.js')).orgThreadsCompactV1Router)
   // Before the threads routes: its /tasks/:id/threads/duplicates is no thread id of theirs.
   app.use('/api/v1', (await import('./routes/thread-audit-v1.js')).threadAuditV1Router)
+  app.use('/api/v1', (await import('./routes/thread-benchmark-v1.js')).threadBenchmarkV1Router)
   app.use('/api/v1', (await import('./routes/org-threads-v1.js')).orgThreadsV1Router)
   // Named parents of a node's Threads (experiment threads_layers, core/org/thread-parents.ts).
   app.use('/api/v1', (await import('./routes/thread-parents-v1.js')).threadParentsV1Router)
@@ -5044,6 +5046,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // Compact by itself (experiment threads_compact): a thread with three or more unread replies after a turn's end gets them combined (core/org/thread-compact-auto.ts).
       threadCompactHandle?.stop()
       threadCompactHandle = (await import('../core/org/thread-compact-auto.js')).startThreadCompactAuto({ ephemeral: IS_EPHEMERAL })
+      // The Threads benchmark (experiment threads_benchmark): each node's day is counted every few hours, one row a day (core/org/thread-benchmark.ts).
+      threadBenchmarkHandle?.stop()
+      threadBenchmarkHandle = (await import('../core/org/thread-benchmark.js')).startThreadBenchmark({ ephemeral: IS_EPHEMERAL })
       // Ids of threads merged on another task before a merge kept them go onto the threads they joined, once after the start (core/org/thread-merged-ids.ts).
       const { startKeepMergedIds } = await import('../core/org/thread-merged-ids.js')
       mergedIdsHandle?.stop()
@@ -9279,6 +9284,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   threadAuditHandle = null
   threadCompactHandle?.stop()
   threadCompactHandle = null
+  threadBenchmarkHandle?.stop()
+  threadBenchmarkHandle = null
   mergedIdsHandle?.stop()
   mergedIdsHandle = null
   if (topicsHandle) {

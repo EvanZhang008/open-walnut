@@ -16,9 +16,12 @@
  *            (thread-one-matter-check.ts, experiment threads_card_check), under a deadline of its own.
  *   file     a thread just opened, read against the node's open threads for the one it came out of
  *            (thread-layers-auto.ts, experiment threads_layers_auto), under a deadline of its own;
- *   group    a node's open threads read once as a set for threads of one matter (the same).
+ *   group    a node's open threads read once as a set for threads of one matter (the same);
  *   compact  the combined words of several replies he has not read on one thread (thread-compact-run.ts,
- *            experiment threads_compact): with no answer the newest reply's own words stand in.
+ *            experiment threads_compact): with no answer the newest reply's own words stand in;
+ *   bench    the Threads benchmark's read of one node's day: which threads repeat another or hold
+ *            several matters (thread-benchmark-read.ts, experiment threads_benchmark), counted under
+ *            its own usage source.
  * Each read has its own test seam; a read with none makes no call under a test run or while
  * background AI is off (callFastModel refuses there too). A call that fails or times out answers
  * null: the check goes on without it. Once a leader switch's stop began (lib/leader-clocks.ts), no
@@ -29,13 +32,14 @@ import crypto from 'node:crypto';
 import { log } from '../../logging/index.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js';
+import type { UsageSource } from '../usage/types.js';
 
 /** The send source of the check's notes and the usage source of its calls (org-enabled.ts ORG_OFF_BLOCKED_SOURCES, task-wait-resume.ts). */
 export const THREAD_AUDIT_SOURCE = 'thread-audit';
 /** A read's budget on a direct call (a CLI or a local model gets more: fastCallBudgetMs). */
 const DIRECT_MS = 30_000;
 
-export type AuditRead = 'judge' | 'propose' | 'merge' | 'join' | 'whole' | 'confirm' | 'ask' | 'reasons' | 'matter' | 'file' | 'group' | 'compact';
+export type AuditRead = 'judge' | 'propose' | 'merge' | 'join' | 'whole' | 'confirm' | 'ask' | 'reasons' | 'matter' | 'file' | 'group' | 'compact' | 'bench';
 type Seam = (input: string) => Promise<string>;
 const seams: Partial<Record<AuditRead, Seam>> = {};
 
@@ -59,7 +63,7 @@ export const newMarker = (): string => `<<${crypto.randomBytes(8).toString('hex'
  */
 export type AuditMiss = 'stopped' | 'barred' | 'no_time' | 'timeout' | 'failed';
 
-export async function auditRead(read: AuditRead, c: { system: string; input: string; taskId: string; maxTokens?: number; directMs?: number; capMs?: number }): Promise<{ text: string | null; called: boolean; ms: number; miss?: AuditMiss }> {
+export async function auditRead(read: AuditRead, c: { system: string; input: string; taskId: string; maxTokens?: number; directMs?: number; capMs?: number; source?: UsageSource }): Promise<{ text: string | null; called: boolean; ms: number; miss?: AuditMiss }> {
   if (homeWritesStopped()) return { text: null, called: false, ms: 0, miss: 'stopped' };
   const seam = seams[read];
   if (!seam) {
@@ -78,7 +82,7 @@ export async function auditRead(read: AuditRead, c: { system: string; input: str
   let timer: AwakeTimer | undefined;
   try {
     const call = seam ? seam(c.input) : (async () => (await callFastModel({
-      system: c.system, input: c.input, source: THREAD_AUDIT_SOURCE, taskId: c.taskId, directMs: c.directMs ?? DIRECT_MS, maxTokens: c.maxTokens ?? 2048,
+      system: c.system, input: c.input, source: c.source ?? THREAD_AUDIT_SOURCE, taskId: c.taskId, directMs: c.directMs ?? DIRECT_MS, maxTokens: c.maxTokens ?? 2048,
       ...(c.capMs ? { capMs: c.capMs } : {}),
     })).text)();
     // A read a write waits on gives up at its cap (or its caller's deadline) on every channel, a test's seam included.
