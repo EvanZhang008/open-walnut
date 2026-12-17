@@ -151,7 +151,12 @@ const dripAnswered = async (request: APIRequestContext) => !!(await stored(reque
 async function shot(page: Page, target: Locator, name: string): Promise<void> {
   fs.mkdirSync(SHOTS, { recursive: true })
   const box = await target.boundingBox()
-  if (box) await page.screenshot({ path: `${SHOTS}/${name}.png`, clip: { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 8), width: Math.min(1280, box.width + 16), height: box.height + 16 } })
+  const view = page.viewportSize()
+  if (!box || !view) return
+  // A tall card (an opened fold) can run past the window: the still keeps the part in view.
+  const x = Math.max(0, box.x - 8), y = Math.max(0, box.y - 8)
+  const width = Math.min(1280, box.x + box.width + 8, view.width) - x, height = Math.min(box.y + box.height + 8, view.height) - y
+  if (width > 0 && height > 0) await page.screenshot({ path: `${SHOTS}/${name}.png`, clip: { x, y, width, height } })
 }
 
 /** How far the chat is from its live end (0: at it). */
