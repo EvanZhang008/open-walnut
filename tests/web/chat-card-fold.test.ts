@@ -27,22 +27,23 @@ const T0 = Date.parse('2026-12-15T19:10:36.000Z')
 const T1 = Date.parse('2026-12-15T19:12:24.000Z')
 
 describe('a card folds under a newer card of its thread (the owner\'s rule, 2026-12-16)', () => {
-  it('folds only with a newer card drawn and no Reply row of his open on it', () => {
-    expect(cardFolds(false, false), 'nothing newer').toBe(false)
-    expect(cardFolds(true, true), 'his Reply row open').toBe(false)
-    expect(cardFolds(true, false), 'newer below').toBe(true)
+  it('folds only with a newer card drawn, no Reply row of his open on it and no press of his holding it', () => {
+    expect(cardFolds(false, false, false), 'nothing newer').toBe(false)
+    expect(cardFolds(true, true, false), 'his Reply row open').toBe(false)
+    expect(cardFolds(true, false, true), 'his Acknowledge on it can still be undone').toBe(false)
+    expect(cardFolds(true, false, false), 'newer below').toBe(true)
   })
 
   it('the card folds through foldsUnder alone, with the standing it draws (2026-12-16: two white cards of one decision, both `ack`)', () => {
     const src = read('chat-thread-card.tsx')
-    expect(src).toMatch(/const folded = cardFolds\(foldsUnder\(\{ standing, light, words \}, cardsDrawn\.newer\), !!reply\.row\);/)
+    expect(src).toMatch(/const folded = cardFolds\(foldsUnder\(\{ standing, light, words \}, cardsDrawn\.newer\), !!reply\.row, pressHolds\(press, pressUndo\)\);/)
     expect(read('chat-card-fold.ts')).not.toMatch(/FOLDS/)
   })
 })
 
 describe('a card that is not its thread\'s newest asks nothing (guard)', () => {
   it('a folded card: no state head, no Reply, no Acknowledge, its words only on open', () => {
-    expect(cardAsksOf(cardFolds(true, false))).toEqual({ head: false, reply: false, ack: false, words: 'on-open' })
+    expect(cardAsksOf(cardFolds(true, false, false))).toEqual({ head: false, reply: false, ack: false, words: 'on-open' })
     // The newest card keeps every part.
     expect(cardAsksOf(false)).toEqual({ head: true, reply: true, ack: true, words: 'shown' })
   })

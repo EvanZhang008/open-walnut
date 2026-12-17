@@ -23,7 +23,8 @@
  * never from the rows that wrote the thread (cardTimesOf counts a turn that wrote it with no card), and
  * counts only once that card has its own end line: while it still streams, the older card keeps its whole
  * look, so it changes once, never back and forth. A card whose Reply row is open never folds: his words
- * typed there would leave with the row. A newer card that leaves the chat (its row windowed out) gives the
+ * typed there would leave with the row. Nor does a card while his Acknowledge on it can still be undone
+ * (pressHolds): the press greys it in place, with its Undo, through a reload too. A newer card that leaves the chat (its row windowed out) gives the
  * older card its whole look back, white if it is unseen: kept so on purpose (review r1 item 7), the chat
  * then draws no newer card of the thread for it to fold under.
  */
@@ -82,9 +83,21 @@ export function foldsUnder(own: { standing: PartStanding | null | undefined; lig
   return newer.some((n) => sameWords(n.words, own.words));
 }
 
-/** Whether a card folds: it folds under a newer card (foldsUnder), and no Reply row of his is open on it. Pure. */
-export function cardFolds(under: boolean, replying: boolean): boolean {
-  return under && !replying;
+/**
+ * Whether his Acknowledge on this card holds its whole look: the press still on its way to the server, or its
+ * Undo in reach (`undo`: pressUndoOf, after a reload too). His press greys the card in place and offers its
+ * Undo; a fold would take both away the moment the press read its box (it then holds nothing open). So a card
+ * he pressed folds only once that Undo is out of reach, on a reload or not, and never back. 2026-12-17: an
+ * older card he pressed, with a card of a thread merged into its own below, folded on the reload and lost its
+ * Undo and its "Acknowledged" (chat-thread-card-foot.spec.ts). Pure.
+ */
+export function pressHolds(press: { undoAt?: string } | undefined, undo: object | null | undefined): boolean {
+  return !!undo || (!!press && !press.undoAt);
+}
+
+/** Whether a card folds: it folds under a newer card (foldsUnder), no Reply row of his is open on it, and no press of his holds it (pressHolds). Pure. */
+export function cardFolds(under: boolean, replying: boolean, pressed: boolean): boolean {
+  return under && !replying && !pressed;
 }
 
 /**

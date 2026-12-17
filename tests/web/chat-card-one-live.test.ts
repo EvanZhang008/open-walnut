@@ -24,7 +24,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import * as fold from '../../web/src/components/sessions/chat-card-fold'
-import { cardAsksOf, cardFolds, foldsUnder, holdsOpen, liveStandingOf, newerCardsOf, olderCardsOf, sameWords, type DrawnCard } from '../../web/src/components/sessions/chat-card-fold'
+import { cardAsksOf, cardFolds, foldsUnder, holdsOpen, liveStandingOf, newerCardsOf, olderCardsOf, pressHolds, sameWords, type DrawnCard } from '../../web/src/components/sessions/chat-card-fold'
 import { PRESS_MARK_SLACK_MS, partStandingOf, pressUndoOf, type PartFoot, type PartStanding } from '../../web/src/components/sessions/chat-thread-card-model'
 import { HUMAN_BY, SEEN_UNDO_MS } from '../../src/core/org/card-seen'
 import { isNarration, joinsQuiet, placeRead } from '../../web/src/components/sessions/fold-rows'
@@ -74,7 +74,7 @@ function chat(cards: Drawn[]) {
   return cards.map((c, i) => {
     const s = standing.get(i) ?? null
     const newer = newerCardsOf(put, { thread: c.thread ?? T_ID, at: c.at })
-    const folded = cardFolds(foldsUnder({ standing: s, light: !!c.light, words: c.words }, newer), false)
+    const folded = cardFolds(foldsUnder({ standing: s, light: !!c.light, words: c.words }, newer), false, false)
     const asks = cardAsksOf(folded)
     const finished = c.done ?? true
     return { folded, standing: s, keys: finished && (asks.reply || asks.ack), open: holdsOpen(s, !!c.light), newer, words: c.words, light: !!c.light }
@@ -273,6 +273,25 @@ describe('3: his Acknowledge\'s Undo, on a reload or not, only for a press on th
     expect(pressUndoOf(undefined, { ...readByPress, how: 'read' }, pressed, undefined, mine, NOW)).toBeNull()
     expect(pressUndoOf(undefined, { answer: { box: 'description', ack: { id: 'description', at: at(30) } }, foot: 'ack' }, pressed, undefined, mine, NOW)).toBeNull()
     expect(pressUndoOf(undefined, readByPress, thread([], { ackUndo: [{ at: PRESSED_AT, boxes: ['tm-00000000ce16'] }] }), undefined, mine, NOW)).toBeNull()
+  })
+
+  it('an older card he pressed, a newer card of its thread below: whole with its Undo while in reach, on a reload or not; folded after it (chat-thread-card-foot.spec.ts)', () => {
+    // His press read its box, so it holds nothing open: by the fold rule alone it would fold at once and lose its Undo.
+    const newer: DrawnCard[] = [{ thread: T_ID, at: NOW - 30_000, closed: true, words: OTHER_WORDS, standing: { answer: null, foot: 'missing' } }]
+    const under = foldsUnder({ standing: readByPress, light: false, words: WORDS }, newer)
+    expect(under).toBe(true)
+    const press = { ack: { id: 'description', at: at(30) }, undoAt: PRESSED_AT }
+    const later = Date.parse(PRESSED_AT) + SEEN_UNDO_MS + 30_000
+    // On its way to the server, then filed here: held.
+    expect(cardFolds(under, false, pressHolds({ ack: press.ack }, pressUndoOf({ ack: press.ack }, readByPress, pressed, undefined, mine, NOW)))).toBe(false)
+    expect(cardFolds(under, false, pressHolds(press, pressUndoOf(press, readByPress, pressed, undefined, mine, NOW)))).toBe(false)
+    // After a reload: the server's record of this card's press holds it the same.
+    expect(cardFolds(under, false, pressHolds(undefined, pressUndoOf(undefined, readByPress, pressed, undefined, mine, NOW)))).toBe(false)
+    // Out of reach, with a reload or without: it folds, and stays folded.
+    expect(cardFolds(under, false, pressHolds(press, pressUndoOf(press, readByPress, pressed, undefined, mine, later)))).toBe(true)
+    expect(cardFolds(under, false, pressHolds(undefined, pressUndoOf(undefined, readByPress, pressed, undefined, mine, later)))).toBe(true)
+    // A press elsewhere (no mark of this card) holds nothing.
+    expect(cardFolds(under, false, pressHolds(undefined, pressUndoOf(undefined, readByPress, pressed, undefined, null, NOW)))).toBe(true)
   })
 
   it('the model\'s standing for a box read by his press finds that record', () => {

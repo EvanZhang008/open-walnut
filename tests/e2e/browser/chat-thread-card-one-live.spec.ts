@@ -8,8 +8,10 @@
  *  - A refused reply and its rewrite in one turn, the decision filed as the thread's summary: both cards
  *    found the one box (`ack`). The refused reply comes before the turn's answer, so it sits in the turn's
  *    "Worked for" fold (fold-rows.ts joinsQuiet; live too, turn-shape.ts watchedTurn): the chat shows ONE
- *    card, the rewrite's, and it alone asks. Opened, the fold draws the refused card as the grey row with
- *    no keys under the rewrite (a true duplicate, chat-card-fold.ts foldsUnder).
+ *    card, the rewrite's, and it alone asks. Opened, the fold shows the refused reply as one Note line
+ *    (StepRows.tsx FoldedWordsRow: words before the answer, the whole text a click away), still no second
+ *    card; opened too, it draws the refused card as the grey row with no keys under the rewrite (a true
+ *    duplicate, chat-card-fold.ts foldsUnder).
  *    His Acknowledge greys it; after a reload its Undo is still there (within SEEN_UNDO_MS of the press),
  *    and the Undo brings it back white with its Acknowledge.
  *  - The same, filed as the answer to his message at the refused row's time: the rewrite read it as filed
@@ -150,9 +152,21 @@ async function openTurnFoldOf(hist: Locator, msgId: string): Promise<void> {
 }
 
 /**
+ * The refused reply's words in the opened turn fold: one Note line until opened (StepRows.tsx
+ * FoldedWordsRow), its card drawn only then. Opened here (a reload shuts it again).
+ */
+async function openNoteOf(hist: Locator, msgId: string, words: string): Promise<void> {
+  const note = hist.locator(`[data-testid="turn-fold"][data-find-members~="${msgId}"]`).getByTestId('folded-words').filter({ hasText: words.split(' ')[0]! })
+  await expect(note).toHaveCount(1, { timeout: 30_000 })
+  const toggle = note.locator('> .tool-run-toggle')
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+}
+
+/**
  * A refused reply and its rewrite: while the turn's fold is shut the chat draws one card, the rewrite's,
- * with the keys. Opened, the fold draws the refused one as the folded row with no keys; the newer alone
- * carries them.
+ * with the keys. Opened, the fold shows the refused reply as a Note line, still one card; the Note opened,
+ * it draws the refused one as the folded row with no keys; the newer alone carries them.
  */
 async function oneLive(hist: Locator, id: string, words: string, refusedId: string): Promise<{ older: Locator; newer: Locator }> {
   const cards = cardsOf(hist, id)
@@ -161,6 +175,10 @@ async function oneLive(hist: Locator, id: string, words: string, refusedId: stri
   await expect(cards.first()).toContainText(words)
   await expect(cards.getByTestId('chat-thread-card-ack')).toHaveCount(1)
   await openTurnFoldOf(hist, refusedId)
+  // The refused reply is a shut Note line in the fold: still the one card.
+  await expect(hist.locator(`[data-testid="turn-fold"][data-find-members~="${refusedId}"]`).getByTestId('folded-words')).not.toHaveCount(0)
+  await expect(cards).toHaveCount(1)
+  await openNoteOf(hist, refusedId, words)
   await expect(cards).toHaveCount(2, { timeout: 30_000 })
   const older = cards.first(), newer = cards.nth(1)
   await expect(older).toHaveAttribute('data-folded', 'shut', { timeout: 30_000 })
@@ -196,6 +214,7 @@ test('a reply a Stop hook refused and its rewrite, filed as the summary: one liv
   await page.reload()
   await expect(hist).toContainText('OL_SUM', { timeout: 60_000 })
   await openTurnFoldOf(hist, 'ol-SUM-1')
+  await openNoteOf(hist, 'ol-SUM-1', SUM)
   await expect(cardsOf(hist, T_SUM)).toHaveCount(2, { timeout: 30_000 })
   const again = cardsOf(hist, T_SUM).nth(1)
   await expect(again).toHaveAttribute('data-foot', 'read', { timeout: 30_000 })
