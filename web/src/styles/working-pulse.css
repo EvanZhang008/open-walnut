@@ -26,11 +26,19 @@
    to 44 of 255 lighter. The box image is not: at each of the 16 steps compared in Chromium the dot
    is within 2 of 255 of the dot the keyframes draw.
 
-   Every other engine keeps the color animation, as it was. WebKit steps an image's frames on its
-   main thread, one a paint, so the mask gains nothing measurable there (20 dots in view: 26 ms of
-   its main thread a second under the animation, 22 under the mask, which 10 rounds could not tell
-   apart; Playwright's WebKit on Linux), and a mask gives the dot a paint layer of its own, which
-   macOS WebKit's layers were not read with when this was written. Firefox has no mask box image.
+   Every other engine keeps the color animation, as it was. Firefox has no mask box image. WebKit
+   has one, and is left as it was until its layers are settled (read 2026-12-17 in Playwright's
+   WebKit 26.0). The mask would spare it work on a Mac: there the animation is 41 style passes a
+   second and 53 to 114 ms of style for 24 dots, seen or not, the mask 4 passes and under 1 ms,
+   and 20 dots in view cost a key 8 ms at the median against 3. (On Linux, 10 rounds could not
+   tell the two apart: 26 ms of its main thread a second for 20 dots against 22.) But a mask
+   makes the dot a paint layer of its own, and a paint layer that lies over a composited box is
+   composited: in an arrangement made for it, each masked dot became a layer on the Mac, and none
+   under the animation. On the pages as they are (a long chat in five arrangements, the working
+   Home) no dot became one and the layers were the same in number; the Home's layer memory read
+   higher under the mask in one of two arrangements (medians of three: 237 MB against 223, on a
+   page whose memory moved by more than that with no rule changed). An opacity animation on this
+   dot once cost that engine 12 MB of layers a change, so the mask stays out until that is settled.
    Which engine draws the page is named on the root element before the app mounts
    (web/src/utils/webkit-engine.ts, installEngineMark); a root with no name keeps the animation.
    Guards: tests/web/working-pulse-guard.test.ts, tests/e2e/browser/working-dots-idle.spec.ts. */

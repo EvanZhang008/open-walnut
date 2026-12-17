@@ -155,12 +155,14 @@ describe('a Working task glyph breathes', () => {
   // color and an image that breathes masks it, as its mask box image (a mask layer, mask or
   // -webkit-mask, is clipped to the dot's round edge a second time and draws its rim lighter; the
   // box image is not).
-  // Every other engine keeps the rule it had, to the letter. WebKit gains nothing measurable from
-  // the mask, and a mask gives the dot a paint layer of its own (in WebKit a RenderLayer: a masked
-  // box "creates a group") and makes it a stacking context: what that does to the composited
-  // layers of macOS WebKit, the Mac app's engine, was not read when this was written. So the mask
-  // must not reach WebKit: it sits under html[data-rendering-engine='blink'] (web/src/utils/webkit-engine.ts
-  // names the engine on the root before the app mounts), and nowhere else.
+  // Every other engine keeps the rule it had, to the letter. A mask gives the dot a paint layer of
+  // its own (in WebKit a RenderLayer: a masked box "creates a group") and makes it a stacking
+  // context, and in macOS WebKit, the Mac app's engine, a paint layer that lies over a composited
+  // box is composited: read 2026-12-17, each masked dot over one became a layer, and the working
+  // Home's layer memory read higher under the mask in one arrangement of two (working-pulse.css
+  // has the numbers). Until that is settled the mask must not reach WebKit: it sits under
+  // html[data-rendering-engine='blink'] (web/src/utils/webkit-engine.ts names the engine on the
+  // root before the app mounts), and nowhere else.
   describe("a task link's dot", () => {
     const sel = "a.task-link[data-user-state='working']::before";
     const BLINK = "html[data-rendering-engine='blink'] ";

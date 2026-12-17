@@ -13,13 +13,16 @@
  *     Every main frame styled each dot again and painted the chat around it, the dot in view or
  *     not: on this spec's page, 18 to 23 style passes a second with 24 dots against 8 to 12
  *     without, 277 to 308 paint events against 34 to 110.
- *   Every other engine (WebKit, Firefox): the color animation, unchanged. WebKit steps an image's
- *     frames on its main thread, one a paint, and paints each: with 20 dots in view its main thread
- *     spent 26 ms a second under the animation and 22 under the image, a difference a run of 10
- *     rounds could not tell from none (Playwright's WebKit on Linux, 2026-12-17). And a mask makes
- *     the dot a paint layer of its own, which macOS WebKit's composited layers were not read with
- *     when this was written. So the mask is Blink's alone, by the engine's name on the root
- *     element (web/src/utils/webkit-engine.ts, installEngineMark).
+ *   Every other engine (WebKit, Firefox): the color animation, unchanged. Read 2026-12-17 in
+ *     Playwright's WebKit 26.0. On a Mac the animation is 41 style passes a second and 53 to
+ *     114 ms of style for 24 dots, seen or not, and the image 4 passes and under 1 ms (on Linux a
+ *     run of 10 rounds could not tell the two apart: 26 ms of its main thread a second for 20
+ *     dots against 22). But a mask makes the dot a paint layer of its own, and in macOS WebKit a
+ *     paint layer that lies over a composited box is composited: each masked dot over one became
+ *     a layer, and the working Home's layer memory read higher under the mask in one arrangement
+ *     of two (working-pulse.css has the numbers). Until that is settled the mask is Blink's
+ *     alone, by the engine's name on the root element (web/src/utils/webkit-engine.ts,
+ *     installEngineMark).
  *
  * The page is the working heavy Home (heavy-working-home.ts): four long chats mid-turn. The dots are
  * task links put into the chats' messages the way a reply cites a task, marked working as the app's
