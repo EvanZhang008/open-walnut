@@ -106,6 +106,13 @@ const stats = { reads: 0, hits: 0, joined: 0, computed: 0, rowsChecked: 0, aroun
  * loop's long holds named treeAround under aroundHolds 21 times in 2 h 14 min (7.1 s), against 4 in
  * 2 h 32 min the day before; which way the views were checked is what this line says.
  */
+/**
+ * Why a read found no kept view to give (since the last memory sample): none kept for it (`none`:
+ * a first read, one pruned idle or past KEPT_MAX, one not kept), or which input moved (whyNotHeld).
+ * 2026-12-17 on the Mac one read in four to seven computed its view again (1,868 to 3,445 a ten
+ * minutes); which input moved is what this says.
+ */
+let misses: Record<string, number> = {};
 let sampled = { aroundDiff: 0, aroundPlace: 0, aroundTree: 0, aroundTreeMs: 0, reads: 0, computed: 0, shapes: 0 };
 registerSampleNote('nodeViewAround', () => {
   const d = {
@@ -116,7 +123,9 @@ registerSampleNote('nodeViewAround', () => {
   };
   sampled = { aroundDiff: stats.aroundDiff, aroundPlace: stats.aroundPlace, aroundTree: stats.aroundTree, aroundTreeMs: stats.aroundTreeMs, reads: stats.reads, computed: stats.computed, shapes: treeShapeBuilds() };
   // shapes: task-list tree shapes built (a task write that moved the tree makes the next list build one).
-  return `reads=${d.reads} computed=${d.computed} diff=${d.diff} place=${d.place} tree=${d.tree}/${d.treeMs}ms shapes=${d.shapes}`;
+  const miss = Object.entries(misses).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k}:${n}`).join(',');
+  misses = {};
+  return `reads=${d.reads} computed=${d.computed} diff=${d.diff} place=${d.place} tree=${d.tree}/${d.treeMs}ms shapes=${d.shapes} miss=${miss || '-'}`;
 });
 /** Tests: the task lists this file holds now (at most RECENT_LISTS, and the ones of computations running). */
 export function _nodeViewListsHeldForTesting(): number {
@@ -124,6 +133,8 @@ export function _nodeViewListsHeldForTesting(): number {
 }
 /** What the shared view did so far (the bench, the guard tests). */
 export function nodeViewStats(): Readonly<typeof stats> { return { ...stats }; }
+/** Tests: why reads found no kept view since the last memory sample (see `misses`). */
+export function _nodeViewMissesForTesting(): Readonly<Record<string, number>> { return { ...misses }; }
 /** Tests: forget every kept view. */
 export function _forgetNodeViewsForTesting(): void { kept.clear(); computing.clear(); recent = []; diffs.clear(); }
 
@@ -163,13 +174,15 @@ async function viewNow(taskId: string, opts: NodeViewOpts & { tasks?: readonly T
   const now = Date.now();
   prune(now);
   const hit = kept.get(key);
-  if (hit && await holds(hit, taskId, source, all)) {
+  const miss = hit ? await whyNotHeld(hit, taskId, source, all) : 'none';
+  if (miss === null) {
     stats.hits++;
-    hit.usedAt = now;
+    hit!.usedAt = now;
     kept.delete(key);
-    kept.set(key, hit);
-    return hit.view;
+    kept.set(key, hit!);
+    return hit!.view;
   }
+  misses[miss] = (misses[miss] ?? 0) + 1;
   const epoch = switchEpoch();
   const running = computing.get(key);
   if (running && running.source === source && running.all === all && running.epoch === epoch) {
@@ -209,33 +222,40 @@ async function viewNow(taskId: string, opts: NodeViewOpts & { tasks?: readonly T
 
 /** Whether the kept view is the view of the inputs as they are now (see the file's comment). */
 async function holds(hit: Kept, taskId: string, source: readonly OrgThread[], all: readonly Task[]): Promise<boolean> {
-  if (hit.source !== source || hit.epoch !== switchEpoch()) return false;
-  if (!clockFactsHold(hit.inputs.facts, Date.now())) return false;
+  return (await whyNotHeld(hit, taskId, source, all)) === null;
+}
+
+/** Why a kept view is not the view of the inputs now (null: it is): what the memory sample counts (`miss`). */
+type Miss = 'threads' | 'switch' | 'clock' | 'node' | 'around' | 'below' | 'person';
+async function whyNotHeld(hit: Kept, taskId: string, source: readonly OrgThread[], all: readonly Task[]): Promise<Miss | null> {
+  if (hit.source !== source) return 'threads';
+  if (hit.epoch !== switchEpoch()) return 'switch';
+  if (!clockFactsHold(hit.inputs.facts, Date.now())) return 'clock';
   const inputs = hit.inputs;
   const list = hit.list;
   const id = listIdOf(all);
   if (list && list.id !== id) {
-    if (inputs.node !== undefined && (taskByIdIn(all, taskId) ?? null) !== inputs.node) return false;
+    if (inputs.node !== undefined && (taskByIdIn(all, taskId) ?? null) !== inputs.node) return 'node';
     const shape = treeShapeIdOf(all);
-    if (inputs.around && !(await aroundHolds(hit, inputs.around, list, shape, taskId, all))) return false;
+    if (inputs.around && !(await aroundHolds(hit, inputs.around, list, shape, taskId, all))) return 'around';
     // The same rows on this list: its next read does not compare them again.
     hit.list = { id, shape };
   }
   if (inputs.own.length > 1) await prefetchPointerReads(inputs.own.map((o) => o.id));
   for (const own of inputs.own) {
     const read = await threadsForPointers(own.id);
-    if (!read.ok || read.threads !== own.threads) return false;
+    if (!read.ok || read.threads !== own.threads) return 'below';
   }
   if (inputs.personAt) {
     const { sessionStoreGenerationNow } = await import('../session-tracker.js');
     const gen = await sessionStoreGenerationNow().catch(() => null);
     if (gen === null || gen !== hit.sessionGen) {
       const again = await personWroteAt(inputs.personAt.tasks);
-      if (!again.ok || !sameAnswers(again.at, inputs.personAt.at)) return false;
+      if (!again.ok || !sameAnswers(again.at, inputs.personAt.at)) return 'person';
       hit.sessionGen = gen;
     }
   }
-  return true;
+  return null;
 }
 
 /**

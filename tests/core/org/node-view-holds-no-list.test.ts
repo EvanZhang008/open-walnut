@@ -25,7 +25,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Task } from '../../../src/core/types.js'
 import { addTasksBulk, taskStoreSnapshot, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { writeThreadsFor } from '../../../src/core/org/threads-store.js'
-import { nodeThreadsView, nodeViewStats, _forgetNodeViewsForTesting, _nodeViewListsHeldForTesting } from '../../../src/core/org/node-view.js'
+import { nodeThreadsView, nodeViewStats, _forgetNodeViewsForTesting, _nodeViewListsHeldForTesting, _nodeViewMissesForTesting } from '../../../src/core/org/node-view.js'
 import { treeShapeBuilds } from '../../../src/core/task-tree-index.js'
 import { RACY_MS } from '../../../src/utils/json-kept.js'
 
@@ -120,9 +120,11 @@ describe('a kept Threads view holds no task list', () => {
       await updateTaskRaw('far-plot', { title: `A third plot ${i}` } as never)
       await nodeThreadsView('vp-mill')
     }
-    const c0 = { computed: nodeViewStats().computed, shapes: treeShapeBuilds() }
+    const c0 = { computed: nodeViewStats().computed, shapes: treeShapeBuilds(), around: _nodeViewMissesForTesting().around ?? 0 }
     const changed = await nodeThreadsView('vp-grove')
     expect(changed, 'a view of the new row').not.toBe(grove)
+    // Counted by what moved (the memory sample's nodeViewAround `miss`): a row around it.
+    expect((_nodeViewMissesForTesting().around ?? 0) - c0.around, 'misses for a row around it').toBe(1)
     expect(nodeViewStats().computed - c0.computed, 'views computed after a write around it').toBe(1)
     expect(treeShapeBuilds() - c0.shapes, 'tree shapes built: the tree kept its shape').toBe(0)
 
