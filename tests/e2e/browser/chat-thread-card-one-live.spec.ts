@@ -156,9 +156,14 @@ async function openTurnFoldOf(hist: Locator, msgId: string): Promise<void> {
  * FoldedWordsRow), its card drawn only then. Opened here (a reload shuts it again).
  */
 async function openNoteOf(hist: Locator, msgId: string, words: string): Promise<void> {
-  const note = hist.locator(`[data-testid="turn-fold"][data-find-members~="${msgId}"]`).getByTestId('folded-words').filter({ hasText: words.split(' ')[0]! })
-  await expect(note).toHaveCount(1, { timeout: 30_000 })
-  const toggle = note.locator('> .tool-run-toggle')
+  const notes = hist.locator(`[data-testid="turn-fold"][data-find-members~="${msgId}"]`).getByTestId('folded-words')
+  const first = words.split(' ')[0]!
+  await expect(notes.filter({ hasText: first })).toHaveCount(1, { timeout: 30_000 })
+  // Held by its place: opened, its line gives way to "Note" and its card is folded, so its words are not shown.
+  const texts = await notes.allTextContents()
+  const at = texts.findIndex((x) => x.includes(first))
+  expect(at, 'the refused reply\'s Note line').toBeGreaterThan(-1)
+  const toggle = notes.nth(at).locator('> .tool-run-toggle')
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
 }
