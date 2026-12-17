@@ -95,6 +95,15 @@ const card2 = (w: { id: string; sid: string }, tid: string, ask: string, options
 const report = (w: { id: string; sid: string }, ask: string) =>
   call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask, ask_more: REPLY, ...KIND }, w.sid)
 /** A team of its own (a top-level task leading its project), so no ask of another case meets the team check of today. */
+/**
+ * Waits until the question `w` reported is on his Needs you: the status the user reads is derived
+ * after the report's write answers (user-status-sync.ts), and only a question shown there is read
+ * as asked by another team (ask-open.ts openStatusAsks). A writer that asks before it is shown is
+ * told nothing, which read as a failure of the check on a busy runner (2026-12-17, main CI).
+ */
+const shownOnNeedsYou = (w: { id: string }) =>
+  vi.waitFor(async () => expect((await getTask(w.id)).user_status).toMatchObject({ state: 'needs', source: 'session' }), { timeout: 10_000 })
+
 async function teamOf(project: string): Promise<string> {
   const id = (await addTask({ title: `${project} lead`, project })).task.id
   await updateTaskRaw(id, { threads_on: true, phase: 'IN_PROGRESS' } as never, { source: 'test' })
@@ -176,6 +185,8 @@ describe('another team asks the decision he answered', () => {
     // (Each writer's own wording: a question one of them already has on his Needs you is refused for the next by the words.)
     expect((await report(plain, OTHER_WORDS.replace('this afternoon', 'tomorrow at dawn'))).status).toBe(200)
     expect(judged).toEqual([])
+    // The next writers are read against it only once it is on his Needs you.
+    await shownOnNeedsYou(plain)
     await setSwitches({ asks_same_by_meaning: true })
     await vi.waitFor(async () => expect(await meaningCheckOn()).toBe(true), { timeout: 5000 })
     try {
@@ -352,7 +363,7 @@ describe('another team asks the decision he answered', () => {
     const holder = await taskWithSession('Water butts', 'Butts', await teamOf('Butts'))
     const ask = 'Buy two more water butts before summer, or make do with the three we have?'
     expect((await report(holder, ask)).status).toBe(200)
-    await vi.waitFor(async () => expect((await getTask(holder.id)).user_status).toMatchObject({ state: 'needs', source: 'session' }), { timeout: 10_000 })
+    await shownOnNeedsYou(holder)
     const w = await taskWithSession('Drip lines', 'Drips', await teamOf('Drips'))
     const first = await report(w, ask)
     expect(first.status, first.text).toBe(409)
@@ -364,7 +375,7 @@ describe('another team asks the decision he answered', () => {
     const firstAsker = await taskWithSession('Bean poles', 'Beans', await teamOf('Beans'))
     const ask = 'Cut new bean poles from the hazel this month, or buy bamboo canes instead?'
     expect((await report(firstAsker, ask)).status).toBe(200)
-    await vi.waitFor(async () => expect((await getTask(firstAsker.id)).user_status).toMatchObject({ state: 'needs', source: 'session' }), { timeout: 10_000 })
+    await shownOnNeedsYou(firstAsker)
     // Another team puts the same question up after it.
     const later = await taskWithSession('Hazel coppice', 'Coppice', await teamOf('Coppice'))
     await writeThreadsFor(later.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, { ...needsCard(later.id, 'th-feed0008', 'ak-pump0008', ask), title: 'Hazel for poles', needsAt: new Date().toISOString() }] }, out: null }))
@@ -421,6 +432,9 @@ describe('another team asks the decision he answered', () => {
         call('POST', `/api/v1/tasks/${w.id}/threads/open`, { title, text: 'The tomato seedlings have four true leaves.', from: 'task', state: 'needs', reply: `${words} ${REPLY}`, options: beds, ...KIND, ...more }, w.sid)
       const card = (tid: string, words: string, more: Record<string, unknown> = {}) =>
         call('PATCH', `/api/v1/tasks/${w.id}/threads/${tid}`, { state: 'needs', ask: words, reply: REPLY, options: beds, ...KIND, ...more }, w.sid)
+      // Walnut puts the task's ask on a card of its own once its status is derived: the cards are counted after that.
+      await shownOnNeedsYou(w)
+      await vi.waitFor(async () => expect((await readThreads(w.id)).threads.some((t) => t.reportAsk)).toBe(true), { timeout: 10_000 })
       const before = (await readThreads(w.id)).threads.length
       const first = await make('Where the tomatoes go', reworded)
       expect(first.status, first.text).toBe(409)
@@ -429,6 +443,7 @@ describe('another team asks the decision he answered', () => {
       // Not once only: the same write again would still put the decision in two places.
       expect((await make('Where the tomatoes go', reworded)).status).toBe(409)
       expect((await readThreads(w.id)).threads.length).toBe(before)
+      expect((await readThreads(w.id)).threads.some((t) => t.title === 'Where the tomatoes go')).toBe(false)
       // A card made earlier, not the place Walnut keeps the task's ask on, moved to needs with those words: the same.
       const a1 = await openCard(w, 'Tomato seedlings')
       const a2 = await openCard(w, 'Tomato stakes')
