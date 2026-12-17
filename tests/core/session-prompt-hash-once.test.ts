@@ -1,7 +1,7 @@
 /**
  * A row write hashes each prompt text once (src/core/session-prompts.ts promptSha256). With the
  * strip gate open (release B, as on the Mac since 2026-12-16), one write of a new 234 KB spawn
- * prompt hashed it three times: its payload stub (withPromptStubs), its prompt row (planSessionRow)
+ * prompt hashed it three times: its payload stub (withPromptStubs), its prompt row (writePromptRow)
  * and the no-op check (sameSpawnPrompt), 1.5 ms each (a probe, 2026-12-16). The hashes are counted
  * at node:crypto, so a write that hashes one text twice fails here, whatever its call sites: one that
  * skips promptSha256, or a write that uses more texts than the memo keeps.
@@ -46,6 +46,8 @@ beforeEach(async () => {
 });
 afterEach(() => { closeDb(); _resetSessionTrackerForTesting(); });
 
+/** The child's Walnut API: a port nothing listens on (tests/AGENTS.md: a spawned child names its server). */
+const NO_SERVER = 'http://127.0.0.1:9';
 const text = (tag: string) => `${tag}:`.padEnd(8, '-') + 'spawn prompt line\n'.repeat(13_000);
 
 describe('a row write hashes each prompt text once', () => {
@@ -95,7 +97,7 @@ describe('a row write hashes each prompt text once', () => {
       await st.updateSessionRecord('h-4', { appliedAppendSystemPrompt: theirs })
       sdb.closeDb()
       process.exit(0)
-    `], { env: { ...process.env, OPEN_WALNUT_HOME: WALNUT_HOME, NODE_ENV: 'test' }, encoding: 'utf8', timeout: 25_000 });
+    `], { env: { ...process.env, OPEN_WALNUT_HOME: WALNUT_HOME, NODE_ENV: 'test', OPEN_WALNUT_API_URL: NO_SERVER }, encoding: 'utf8', timeout: 25_000 });
     expect(other.status, other.stderr).toBe(0);
     const stored = () => {
       const db = Database(SESSION_DB_PATH, { readonly: true });
@@ -112,11 +114,21 @@ describe('a row write hashes each prompt text once', () => {
     expect((await getSessionByClaudeId('h-4'))?.appliedAppendSystemPrompt).toBe(mine);
   });
 
-  it('keeps no text over 1 MB: each call hashes it again', () => {
+  it('keeps no text over 1,048,576 characters: each call hashes it again', () => {
     const huge = 'h'.repeat(1024 * 1024 + 1);
     promptSha256(huge);
     promptSha256(huge);
     expect(bigHashes).toEqual(['hhhhhhhh', 'hhhhhhhh']);
+  });
+
+  it('a closed store keeps no text alive: closeDb forgets the kept texts', () => {
+    const t = text('closed');
+    promptSha256(t);
+    promptSha256(t);
+    expect(bigHashes).toEqual([t.slice(0, 8)]);
+    closeDb();
+    promptSha256(t);
+    expect(bigHashes).toEqual([t.slice(0, 8), t.slice(0, 8)]);
   });
 
   it('answers each text its own hash, whichever was hashed last', () => {

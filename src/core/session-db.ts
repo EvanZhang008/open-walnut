@@ -32,7 +32,7 @@ import { OVERVIEW_HOST_LATE_INDEX } from './sessions/host-overviews.js';
 import { lateIndexReport } from './late-index-report.js';
 import type { SessionPromptRef, SessionRecord } from './types.js';
 import {
-  BLANK_CHARS_SQL, HAS_PROMPT_TEXT, PROMPT_KEYS, SPLIT_PROMPT_ROW, promptChangesOf, promptRefOf, promptSha256, promptsOf, standingRef, textRefsColumnOf,
+  BLANK_CHARS_SQL, HAS_PROMPT_TEXT, PROMPT_KEYS, SPLIT_PROMPT_ROW, forgetPromptHashes, promptChangesOf, promptRefOf, promptSha256, promptsOf, standingRef, textRefsColumnOf,
   textRefsOf, withPromptStubs, withPromptTexts, type PromptChanges, type PromptKey, type SessionPrompts,
 } from './session-prompts.js';
 import { lookForHolders } from './blocking-calls.js';
@@ -1023,6 +1023,7 @@ export function closeDb(): void {
   initError = null;
   // A new open keeps each prompt where it is again, until its own gate answers.
   promptPayloadMode = 'keep';
+  forgetPromptHashes();
 }
 
 /**

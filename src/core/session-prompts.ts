@@ -110,12 +110,18 @@ export function textRefsOf(column: unknown): { appliedAppendSystemPrompt?: Sessi
 
 /**
  * The sha256 of a prompt text, the last three texts used kept with theirs: one row write hashes the
- * same text up to three times (its payload stub, withPromptStubs; its prompt row, planSessionRow;
- * and the no-op check, sameSpawnPrompt), 1.5 ms each for a 234 KB spawn prompt (a probe,
- * 2026-12-16), and a write of a new persona and a new spawn prompt uses three texts (the next
- * persona, the stored one, the next spawn prompt). A kept text is compared first (the same string
- * object costs nothing; an equal copy, a memcmp) and goes to the front when used. A text over
- * PROMPT_HASH_KEEP_CHARS (as session-db.ts keeps no text that long either) is hashed and not kept.
+ * same text up to three times (its payload stub, withPromptStubs; its prompt row, session-db.ts
+ * writePromptRow; and the no-op check, sameSpawnPrompt), 1.5 ms each for a 234 KB spawn prompt (a
+ * probe, 2026-12-16), and a write of a new persona and a new spawn prompt uses three texts (the
+ * next persona, the stored one, the next spawn prompt). A kept text is compared first (the same
+ * string object costs nothing; an equal copy, a memcmp) and goes to the front when used. A text
+ * over PROMPT_HASH_KEEP_CHARS (1,048,576 characters, as session-db.ts keeps no text that long
+ * either) is hashed and not kept.
+ *
+ * It holds the texts themselves, not only their hashes: up to three, each up to 1,048,576
+ * characters (about 2 MB in memory for a text with any character outside Latin-1). They stay
+ * until three newer texts push them out or the store closes (closeDb calls forgetPromptHashes); a
+ * deleted session's text can stay until then. Each thread that loads this module has its own.
  */
 const PROMPT_HASH_KEEP_CHARS = 1024 * 1024;
 const PROMPT_HASH_KEPT = 3;
@@ -134,8 +140,11 @@ export function promptSha256(text: string): string {
   return sha;
 }
 
+/** Forgets the kept texts and their hashes (closeDb: a closed store keeps no text alive). */
+export function forgetPromptHashes(): void { lastHashed.length = 0; }
+
 /** Forgets the kept hashes (a test starts with none). */
-export function _resetPromptHashesForTesting(): void { lastHashed.length = 0; }
+export function _resetPromptHashesForTesting(): void { forgetPromptHashes(); }
 
 /**
  * The stub of one text; a persona's also says whether it is blank (isRouterAreaSession asks).
