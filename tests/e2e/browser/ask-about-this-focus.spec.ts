@@ -28,18 +28,19 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { pressBarTool } from './doc-bar-helpers'
 import { goToSessionFolder } from './todo-panel-helpers'
+import { openSessionFromTaskSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
 
-/** Open the fixture session's panel from the homepage (real clicks, no page.goto). */
+/**
+ * Open the fixture session's panel from the homepage (real clicks, no page.goto). The row is
+ * waited for as long as a loaded machine needs to draw the task list (home-search-open.ts:
+ * 2026-12-16, all four tests here failed on a single 15 s wait while the page still loaded it).
+ */
 async function openSessionPanel(page: Page) {
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(task).toBeVisible()
-  // Click the row's title: the task menu has no open-session row.
-  await task.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)
+  await openSessionFromTaskSearch(page, SESSION_ID, TASK_ID, panel, { readyMs: 60_000 })
   await expect(panel).toBeVisible()
   return panel
 }
@@ -102,6 +103,9 @@ function timeline(panel: Locator) {
 async function distanceFromBottom(scroller: Locator): Promise<number> {
   return scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)
 }
+
+// The ceiling of a test whose first step may wait a minute for the task list (see openSessionPanel).
+test.describe.configure({ timeout: 180_000 })
 
 test.beforeEach(async ({ page, baseURL }) => {
   // Pin the Files tree EXPANDED before first render: the collapse pref key
