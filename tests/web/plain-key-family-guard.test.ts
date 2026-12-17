@@ -62,7 +62,7 @@ export function handMadeCapsules(sheets: [string, string][], keys: Set<string>):
  * caret, `btn-with-caret`) and drop its rule.
  */
 const STILL_HAND_MADE: string[] = [
-  'attachment-retry', 'dp-trigger',
+  'dp-trigger',
   'fb-chip', 'fmp-pick', 'fv-ask-block', 'home-board-drag',
   'kanban-card-project', 'kanban-lane-strip-more',
   'pw-ext-addr',

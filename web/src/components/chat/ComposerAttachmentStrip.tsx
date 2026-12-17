@@ -10,7 +10,7 @@ import { formatBytes } from '@/api/file-upload';
 import { clipDetail } from '@/components/common/composer-clip';
 import { isConnectionReason } from '@/api/upload-retry';
 import '@/styles/attachments.css';
-import { ICON_CROSS } from '@/components/common/Icons';
+import { ICON_CLOSE, ICON_CROSS } from '@/components/common/Icons';
 
 function percent(a: ComposerAttachment): number {
   return a.size > 0 ? Math.min(100, Math.round((a.sent / a.size) * 100)) : 0;
@@ -36,21 +36,10 @@ function waitingTitle(a: ComposerAttachment): string {
   return `${a.name}: ${a.waiting}. It uploads by itself once the connection is back.`;
 }
 
-/** Retry, with its word on a card; a picture tile is too small for the word, so only the arrow. */
-function RetryButton({ a, onRetry, iconOnly }: { a: ComposerAttachment; onRetry: (id: string) => void; iconOnly?: boolean }) {
+/** Retry: the family's small key, on a card and on a picture tile (there it stands over the picture, so it is solid: attachments.css). */
+function RetryButton({ a, onRetry }: { a: ComposerAttachment; onRetry: (id: string) => void }) {
   return (
-    <button type="button" className={`attachment-retry${iconOnly ? ' is-icon' : ''}`} onClick={() => onRetry(a.id)} aria-label={`Retry uploading ${a.name}`} title="Retry">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M21 12a9 9 0 1 1-2.64-6.36" /><polyline points="21 3 21 9 15 9" />
-      </svg>
-      {!iconOnly && <span>Retry</span>}
-    </button>
-  );
-}
-
-function RemoveButton({ a, onRemove, className }: { a: ComposerAttachment; onRemove: (id: string) => void; className: string }) {
-  return (
-    <button type="button" className={className} onClick={() => onRemove(a.id)} aria-label={`Remove ${a.name}`} title="Remove">{ICON_CROSS}</button>
+    <button type="button" className="btn btn-sm btn-dense attachment-retry" onClick={() => onRetry(a.id)} aria-label={`Retry uploading ${a.name}`}>Retry</button>
   );
 }
 
@@ -71,8 +60,9 @@ function ImageTile({ a, onRetry, onRemove }: { a: ComposerAttachment; onRetry: (
           </svg>
         </span>
       )}
-      {failed && !a.orphan && <span className="attachment-tile-failed"><RetryButton a={a} onRetry={onRetry} iconOnly /></span>}
-      <RemoveButton a={a} onRemove={onRemove} className="chat-image-remove" />
+      {failed && !a.orphan && <span className="attachment-tile-failed"><RetryButton a={a} onRetry={onRetry} /></span>}
+      {/* A tile's remove is its own small cross over the picture. */}
+      <button type="button" className="chat-image-remove" onClick={() => onRemove(a.id)} aria-label={`Remove ${a.name}`} title="Remove">{ICON_CROSS}</button>
     </div>
   );
 }
@@ -129,7 +119,7 @@ export function ComposerAttachmentStrip({ attachments, notice, sendWhenReady, ke
               actions={(
                 <>
                   {a.status === 'failed' && !a.orphan && <RetryButton a={a} onRetry={retry} />}
-                  <RemoveButton a={a} onRemove={remove} className="file-card-remove" />
+                  <button type="button" className="btn btn-icon btn-sm" onClick={() => remove(a.id)} aria-label={`Remove ${a.name}`} title="Remove">{ICON_CLOSE}</button>
                 </>
               )}
             />

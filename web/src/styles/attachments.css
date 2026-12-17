@@ -35,34 +35,19 @@
 .attachment-ring-track { fill: rgba(0, 0, 0, 0.35); stroke: rgba(255, 255, 255, 0.35); stroke-width: 3; }
 .attachment-ring-fill { fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; transition: stroke-dasharray 0.2s ease; }
 
+/* Retry at the tile's foot: clear of the remove at its top right (its 44 px phone target too),
+   and the picture's middle shows. */
 .attachment-tile-failed {
   position: absolute;
   inset: 0;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
+  padding-bottom: 6px;
 }
 
-.attachment-retry {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--border-strong);
-  background: var(--card-bg);
-  color: var(--fg);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  cursor: pointer;
-  flex-shrink: 0;
-  box-shadow: var(--shadow-sm);
-}
-.attachment-retry:hover { background: var(--bg-secondary); }
-.attachment-retry.is-icon { width: 28px; height: 28px; padding: 0; justify-content: center; border-radius: 50%; }
-.attachment-retry.is-icon svg { width: 14px; height: 14px; }
-.attachment-retry:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Retry is the family's small key (`btn btn-sm btn-dense`); over a picture it is solid. */
+.attachment-tile-failed .attachment-retry { --btn-under: var(--bg); }
 
 /* A file: badge, name over detail, actions on the right, progress along the bottom. */
 .file-card {
@@ -120,23 +105,6 @@ button.file-card-open:focus-visible { outline: 2px solid var(--accent); outline-
   overflow-wrap: anywhere;
   line-height: 1.3;
 }
-.file-card-remove {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  border: none;
-  background: transparent;
-  color: var(--fg-muted);
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.file-card-remove:hover { background: var(--bg-tertiary); color: var(--fg); }
-.file-card-remove:focus-visible { outline: 2px solid var(--accent); }
 .file-card-progress {
   position: absolute;
   left: 0;
