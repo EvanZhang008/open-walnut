@@ -22,6 +22,8 @@ const READS: Record<string, string> = {
     'opening a view (toggleView): the phoneWidth effect enters full screen when the window widens',
   'if (!isPhoneLayout()) enterFullscreen();':
     'a file opened from a path (openLocatedFile), or the Web view opened on a service (openWebView): the phoneWidth effect enters full screen when the window widens',
+  'if (!isPhoneLayout() && fullscreenPlace() !== sheetAt) enterFullscreen();':
+    'a view asked for while it is kept open but not on screen (showView): the phoneWidth effect enters full screen when the window widens',
   'if (isFullscreen || !splitOpen || isPhoneLayout() || fullscreenPlace() === sheetAt) return;':
   'a view closes outside full screen except on a phone: the phoneWidth effect keeps a widened view full screen',
 }

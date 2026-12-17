@@ -8,6 +8,7 @@
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { jumpTo, untilHisInput } from '@/hooks/scroll-jump';
+import { insideAwayHome } from '@/utils/home-away';
 import { STAND_IN } from './cards-soon';
 
 const ASK_MS = 30_000;
@@ -202,7 +203,10 @@ export function useFocusedThread<T extends { id: string }>(node: string | undefi
     const t = list.find((x) => x.id === ask.thread);
     if (!t) return;
     handled.current = ask.seq;
-    takeThreadFocus(node, ask.thread);
+    // A view kept on Home while another page shows brings the card up for when Home is back, and
+    // leaves the ask its full life: taking it there cut that to TAKEN_MS, and the view that opens for
+    // it (the Org page's side panel, its chat still loading) found it gone and marked no card.
+    if (!insideAwayHome(root.current)) takeThreadFocus(node, ask.thread);
     reveal(t, ask.where);
     setFocused({ id: ask.thread, seq: ask.seq, dest: destination, where: ask.where });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per ask, on the list as it is then

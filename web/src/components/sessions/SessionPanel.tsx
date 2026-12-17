@@ -1880,6 +1880,30 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     // still leave full screen.
     if (next) { if (!isPhoneLayout()) enterFullscreen(); applyOpenCollapse(next); } else { collapseChat(false); }
   }, [enterFullscreen, fileViewTarget, activeView, applyOpenCollapse, collapseChat, inset, session?.taskId, sessionId, locateOwnTask]);
+  // Open a view, never close it: every way that asks for one rather than toggling its tab (a link
+  // to one of this task's threads, the menu's turn-on, Threads On, the chat's own thread line, an App
+  // a plugin opens, the Code view). A view this panel's place kept from an earlier visit reads as open
+  // but is not on screen until the panel is full screen, and the guard below closes a view out of full
+  // screen: asked then, it claims full screen as an open does (2026-12-16, a walk on the deployed
+  // build: a link to another task's thread, whose chat reopened with its Threads kept from before,
+  // opened the chat and no card in 2 of 6 rounds). The chat shown over an open view (a phone's Chat
+  // toggle) gives way to it again. tests/web/session-view-open-never-toggles.test.ts.
+  const showView = useLeanCallback((view: SessionSplitView) => {
+    // A panel on a page that is away never takes full screen from the one on screen.
+    if (!routeShownForHistory) return;
+    if (activeView !== view) { toggleView(view); return; }
+    if (inset) return;
+    if (!isPhoneLayout() && fullscreenPlace() !== sheetAt) enterFullscreen();
+    applyOpenCollapse(view);
+  }, [activeView, toggleView, inset, routeShownForHistory, sheetAt, enterFullscreen, applyOpenCollapse]);
+  // Threads only: the page is the task's Threads, so what covers them gives way: a split view kept
+  // from before (closed outright: a Files toggle with a file in it only re-roots its tree), and the
+  // chat where it takes a narrow column (a wide one shows it beside the list).
+  const showThreadsView = useLeanCallback(() => {
+    if (!threadsOnly) { showView('threads'); return; }
+    if (activeView) { setFileViewTarget(null); setActiveView(null); collapseChat(false); }
+    if (onlyNarrow) showOnlyChat(false);
+  }, [threadsOnly, activeView, onlyNarrow, setFileViewTarget, setActiveView, collapseChat, showOnlyChat, showView]);
 
   // The App view (a plugin App's session pane, SessionPluginAppPane): `key` is the App's
   // registry key. The menu's row toggles like every view row (the same App again closes it);
@@ -1895,10 +1919,10 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     if (opts?.toggle && activeView === 'app' && panelApp?.key === key) { toggleView('app'); return; }
     setPanelApp((prev) => (opts?.documentPath ? withPanelAppDoc(prev, key, opts.documentPath) : withPanelApp(prev, key)));
     log.info('session-panel', 'app view open', { sessionId, appKey: key, withDocument: !!opts?.documentPath });
-    if (activeView === 'app') return;
-    appFocusWanted.current = true;
-    toggleView('app');
-  }, [activeView, panelApp?.key, setPanelApp, toggleView, sessionId]);
+    // Focus goes to an App that opens, never to one already open (the focus frame runs on a new App).
+    if (activeView !== 'app') appFocusWanted.current = true;
+    showView('app');
+  }, [activeView, panelApp?.key, setPanelApp, toggleView, showView, sessionId]);
   const setAppDocument = useLeanCallback((key: string, path: string | null) => {
     setPanelApp((prev) => withPanelAppDoc(prev, key, path));
   }, [setPanelApp]);
@@ -1930,8 +1954,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     setThreadsSaving(false);
     if (!saved) return;
     threadsOpening.current = true;
-    if (activeView !== 'threads') toggleView('threads');
-  }, [sessionTask?.id, threadsKept, taskStore, activeView, toggleView]);
+    showThreadsView();
+  }, [sessionTask?.id, threadsKept, taskStore, showThreadsView, toggleView]);
   const turnOffThreads = useLeanCallback(async () => {
     const taskId = sessionTask?.id;
     // From Threads only, Off clears it too (setTaskThreadsMode).
@@ -1974,8 +1998,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   useEffect(() => {
     if (!openThreadsOnOn.current || threadsMode !== 'on' || threadsSaving) return;
     openThreadsOnOn.current = false;
-    if (activeView !== 'threads') toggleView('threads');
-  }, [threadsMode, threadsSaving, activeView, toggleView]);
+    showThreadsView();
+  }, [threadsMode, threadsSaving, showThreadsView]);
   // The + menu's Pure leader row (pure-leader-choice.ts): beside Threads, whatever its Threads are.
   const pureLeaderRow = usePureLeaderRow(sessionTask, !inset && taskSlot === 'live', taskStore);
   const plusChoices = useMemo<PlusMenuChoice[] | undefined>(() => {
@@ -2001,7 +2025,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // dependency: one made again on each switch to Threads and back made a new host, and every bubble
   // of the chat drew again on the click (tests/web/reply-host-stable.test.ts).
   const showOwnThreads = useLeanCallback(() => {
-    if (threadsKept) { if (activeView !== 'threads') toggleView('threads'); return; }
+    if (threadsKept) { showThreadsView(); return; }
     if (ownNodePath) navigate(ownNodePath);
   }, [threadsKept, ownNodePath]);
   const replyHost = useMemo<ReplyThreadHost | null>(() => {
@@ -2013,12 +2037,17 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // A link asked for this task's Threads (a thread push): open them once the task shows them on.
   // The ask is taken first, so one already answered (the view is up) never reopens it later.
   const threadsAskTick = useThreadsViewAskTick();
+  // Only the task's own live chat on screen takes it: one kept mounted on a page that is away (Home
+  // while the Org page shows), or an older chat of the task in another column, would open its Threads
+  // where the link did not, and the panel the link opens would find no ask.
   useEffect(() => {
-    if (!threadsKept || inset || !takeThreadsViewAsk(sessionTask?.id) || activeView === 'threads') return;
+    // The task's current chat: an older one of it (an engine switch kept it) is not where the link opens.
+    const current = sessionTask?.session_id ? sessionTask.session_id === sessionId : taskSlot === 'live';
+    if (!threadsKept || inset || !routeShownForHistory || !current || !takeThreadsViewAsk(sessionTask?.id)) return;
     log.info('session-panel', 'threads view opened by a link', { sessionId, taskId: sessionTask?.id ?? '' });
-    toggleView('threads');
+    showThreadsView();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [threadsKept, inset, sessionTask?.id, toggleView, sessionId, threadsAskTick]);
+  }, [threadsKept, inset, routeShownForHistory, taskSlot, sessionTask?.id, sessionTask?.session_id, showThreadsView, sessionId, threadsAskTick]);
   // Threads off (turned off here, on another surface or by an agent, or a view kept over a reload
   // after that) close their view back to the chat; not while the menu's turn-on is on its way.
   useEffect(() => {
@@ -3376,7 +3405,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           investigating={investigating}
           investigateResult={investigateResult}
           onOpenVscodeError={handleOpenVscodeError}
-          onOpenCodeView={() => { if (activeView !== 'code') toggleView('code'); }}
+          onOpenCodeView={() => showView('code')}
           onAfterAction={close}
         />
       )}

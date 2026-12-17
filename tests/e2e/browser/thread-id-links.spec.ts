@@ -16,6 +16,9 @@
  *  2. Off (the default): the same reply draws every id as plain text.
  *  3. A pop-out of that chat draws the links too, and a click there opens the thread in the app's
  *     window (the pop-out has no Threads view of its own).
+ *  4. A link in a card of a task in Threads only, to another task's thread whose column is not open
+ *     here but whose place keeps its Threads view (another tab has them open): that column opens with
+ *     its Threads on screen, at the card (2026-12-16: the chat opened and no card).
  * The fixture is shared: this file makes its own tasks and threads, and pins the flag on its own
  * pages (page-flags.ts), never on the server. Pictures are written only when THREAD_LINK_SHOTS
  * names a directory.
@@ -124,6 +127,11 @@ test.beforeAll(async ({ request }) => {
     `The orchard keeps ${ids.pruning}.`,
   ].join(' '))
   ids.compostSid = await session(request, ids.compost, `Compost started ${STAMP}.`)
+  // A card of the beds task whose reply names the compost thread: a link inside Threads only (test 4).
+  await post(request, `/api/v1/tasks/${ids.beds}/threads/open`, {
+    title: `Compost check ${STAMP}`, text: 'How is the compost doing?', from: 'node', state: 'answered',
+    reply: `See the compost card, thread ${ids.turning}.`, separate_reason: 'test: a card whose reply names another task\'s thread',
+  })
 })
 
 test.afterAll(async ({ request }) => {
@@ -267,4 +275,48 @@ test('a pop-out draws the links, and a click there opens the thread in the app w
   await expect(card(compost, ids.turning)).toHaveAttribute('data-focused', 'true', { timeout: 20_000 })
   await shot(page, '7-popout-opened-in-app')
   expect(pageErrors).toEqual([])
+})
+
+test('a link to a thread whose task\'s column opens with its Threads kept from another tab shows them, at the card', async ({ page, request }) => {
+  // Under load three columns opening take long: the shared clock is not enough.
+  test.setTimeout(300_000)
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  await pinPageFlags(page, [FLAG, 'threads_modes'])
+  await isolateUiPrefs(page)
+  try {
+    await loadHome(page)
+    const panel = await openTask(page, BEDS, ids.bedsSid)
+    await expect(reply(panel)).toBeVisible({ timeout: 60_000 })
+    // The compost chat was open here and closed again (its record is in this page now), and another tab
+    // of the app has it open with its Threads: the view kept for that column's place (panel-view.ts,
+    // one localStorage text for every tab) says Threads, and a column of it that mounts here takes that
+    // view. This task is in Threads only.
+    const compost = await openTask(page, COMPOST, ids.compostSid)
+    await expect(compost.locator('.markdown-body').filter({ hasText: 'Compost started' }).last()).toBeVisible({ timeout: 60_000 })
+    await compost.locator('.session-panel-close').first().click()
+    await expect(compost).toHaveCount(0)
+    await page.evaluate((sid) => {
+      const key = 'open-walnut-view:panel.view'
+      const pairs = (JSON.parse(localStorage.getItem(key) ?? '[]') as [string, unknown][]).filter(([k]) => k !== `home-column|${sid}`)
+      localStorage.setItem(key, JSON.stringify([...pairs, [`home-column|${sid}`, { view: 'threads' }]]))
+    }, ids.compostSid)
+    const only = await request.patch(`/api/tasks/${ids.beds}`, { data: { threads_only: true } })
+    expect(only.ok(), await only.text()).toBe(true)
+    const view = panel.getByTestId('threads-only-view')
+    await expect(view).toBeVisible({ timeout: 60_000 })
+    // A card of this task whose reply names the compost thread: its link opens the compost column with
+    // its Threads on screen, at that card (2026-12-16: the chat opened and no card, the kept view was
+    // taken for one on screen and then closed because the column was not full screen).
+    const inCard = link(view, ids.turning)
+    await expect(inCard).toBeVisible({ timeout: 30_000 })
+    await inCard.click()
+    await expect(compost).toBeVisible({ timeout: 20_000 })
+    await expect(card(compost, ids.turning)).toHaveAttribute('data-focused', 'true', { timeout: 20_000 })
+    await expect(card(compost, ids.turning)).toBeInViewport()
+    await shot(page, '8-kept-threads-opened')
+    expect(pageErrors).toEqual([])
+  } finally {
+    await request.patch(`/api/tasks/${ids.beds}`, { data: { threads_only: false } })
+  }
 })
