@@ -156,7 +156,8 @@ describe('a read whose leader went silent falls to the service without a copy', 
     expect(ended.indexOf('relayFellToService(relayId)')).toBeGreaterThan(-1)
     expect(ended.indexOf('relayFellToService(relayId)')).toBeLessThan(ended.indexOf('relayResendTarget(call)'))
     const fell = SRC.slice(SRC.indexOf('function relayFellToService('), SRC.indexOf('function relayAttemptEnded('))
-    expect(fell).toMatch(/const heard = !!call\.sentOn && \(call\.sentOn\.data\?\.lastHeardAt \?\? 0\) > call\.sentAt/)
+    // "Heard since it was sent": the one helper every such reading takes (gateway-core.ts heardSince).
+    expect(fell).toMatch(/const heard = !!call\.sentOn && heardSince\(call\.sentOn\.data\?\.lastHeardAt, call\.sentAt\)/)
     expect(fell).toMatch(/if \(!entry \|\| !call \|\| !call\.home \|\| call\.caller/)
     expect(fell).toMatch(/silentSince: call\.sentAt/)
     const send = SRC.slice(SRC.indexOf('function sendGatewayRequest('), SRC.indexOf('function waitForPrimary('))

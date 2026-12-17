@@ -20,9 +20,9 @@
  *                           core/peers/gateway-answer.ts serveRelayedCall)
  *
  * "Said nothing since it went" is the rule a read already follows when its leader goes silent
- * under it (gateway-core.ts passesSilentLeader): one rule for both.
+ * under it (gateway-core.ts heardSince, passesSilentLeader): one rule for both.
  */
-import { passesSilentLeader } from './gateway-core.js'
+import { heardSince, passesSilentLeader } from './gateway-core.js'
 
 export type LinkTier = 'fresh' | 'suspect' | 'quiet'
 
@@ -38,18 +38,16 @@ export function linkTier(lastHeardAt: number | undefined, now: number, freshMs: 
 }
 
 /**
- * A relay in flight goes again now on `next` (the link it may go to: relayResendTarget, the same
- * server run for a write): `next` is another link, the one it went on has said nothing since it went
- * (passesSilentLeader), `next` was heard since then, and the call has time left for an attempt.
+ * Where a relay in flight goes again now, or null. Cheap first: it went on a link that has said
+ * nothing since (passesSilentLeader) and has time left for an attempt; only then is `next` asked
+ * (relayResendTarget, the same server run for a write), which goes when it is another link and was
+ * heard since the relay went.
  */
-export function relayMovesOffSilentLink(o: {
-  sentAt: number | undefined
-  sentOnHeardAt: number | undefined
-  nextHeardAt: number | undefined
-  sameLink: boolean
-  leftMs: number
-  minMs: number
-}): boolean {
-  if (o.sameLink || o.sentAt === undefined || o.leftMs < o.minMs) return false
-  return passesSilentLeader(o.sentAt, o.sentOnHeardAt) && (o.nextHeardAt ?? 0) > o.sentAt
+export function relayMovesOffSilentLink<S>(
+  o: { sentOn: S; sentAt: number | undefined; sentOnHeardAt: number | undefined; leftMs: number; minMs: number },
+  next: () => { link: S; heardAt: number | undefined } | null,
+): S | null {
+  if (o.sentAt === undefined || o.leftMs < o.minMs || !passesSilentLeader(o.sentAt, o.sentOnHeardAt)) return null
+  const n = next()
+  return n && n.link !== o.sentOn && heardSince(n.heardAt, o.sentAt) ? n.link : null
 }

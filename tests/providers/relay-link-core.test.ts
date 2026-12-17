@@ -22,23 +22,29 @@ describe('linkTier', () => {
 })
 
 describe('relayMovesOffSilentLink (a relay in flight)', () => {
-  const base = { sentAt: 10_000, sentOnHeardAt: 9_000, nextHeardAt: 12_000, sameLink: false, leftMs: 30_000, minMs: 2_000 }
+  const base = { sentOn: 'old', sentAt: 10_000, sentOnHeardAt: 9_000, leftMs: 30_000, minMs: 2_000 }
+  const to = (link: string, heardAt: number | undefined) => () => ({ link, heardAt })
 
   it('moves from a link silent since it went to one heard since', () => {
-    expect(relayMovesOffSilentLink(base)).toBe(true)
+    expect(relayMovesOffSilentLink(base, to('new', 12_000))).toBe('new')
     // Heard at the very moment it went still counts as silent since (passesSilentLeader).
-    expect(relayMovesOffSilentLink({ ...base, sentOnHeardAt: 10_000 })).toBe(true)
+    expect(relayMovesOffSilentLink({ ...base, sentOnHeardAt: 10_000 }, to('new', 12_000))).toBe('new')
   })
 
-  it('stays where it went when that link spoke since, the other did not, or it is the same link', () => {
-    expect(relayMovesOffSilentLink({ ...base, sentOnHeardAt: 10_001 })).toBe(false)
-    expect(relayMovesOffSilentLink({ ...base, nextHeardAt: 10_000 })).toBe(false)
-    expect(relayMovesOffSilentLink({ ...base, nextHeardAt: undefined })).toBe(false)
-    expect(relayMovesOffSilentLink({ ...base, sameLink: true })).toBe(false)
+  it('stays where it went when that link spoke since, the other did not, or the pick is the same link', () => {
+    expect(relayMovesOffSilentLink({ ...base, sentOnHeardAt: 10_001 }, to('new', 12_000))).toBeNull()
+    expect(relayMovesOffSilentLink(base, to('new', 10_000))).toBeNull()
+    expect(relayMovesOffSilentLink(base, to('new', undefined))).toBeNull()
+    expect(relayMovesOffSilentLink(base, to('old', 12_000))).toBeNull()
+    expect(relayMovesOffSilentLink(base, () => null)).toBeNull()
   })
 
-  it('never with too little time left for an attempt, nor for a relay that never went', () => {
-    expect(relayMovesOffSilentLink({ ...base, leftMs: 1_999 })).toBe(false)
-    expect(relayMovesOffSilentLink({ ...base, sentAt: undefined })).toBe(false)
+  it('never with too little time left, nor for a relay that never went, and then the pick is not asked at all', () => {
+    let asked = 0
+    const counted = () => { asked++; return { link: 'new', heardAt: 12_000 } }
+    expect(relayMovesOffSilentLink({ ...base, leftMs: 1_999 }, counted)).toBeNull()
+    expect(relayMovesOffSilentLink({ ...base, sentAt: undefined }, counted)).toBeNull()
+    expect(relayMovesOffSilentLink({ ...base, sentOnHeardAt: 10_001 }, counted)).toBeNull()
+    expect(asked).toBe(0)
   })
 })

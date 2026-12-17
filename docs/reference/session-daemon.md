@@ -420,16 +420,20 @@ judged there; every place that arms or ends a mark is listed).
 (2026-12-17: a task_send waited for the Mac, went 16 s after the Mac took the lead back, on its
 link from before its sleep, which had stalled, and came back `hub_timeout` while the Mac ran it 8.6 s
 later). The leader book wakes the waiting calls when the primary takes the lead back from the
-companion or the companion may lead no more (`leader-core.ts` `onPrimaryLeads`). A relay in flight on
+companion or the companion may lead no more (`leader-core.ts` `onPrimaryLeads`); while this host's
+journal from the away time is still to take, the journal's ack wakes them instead (`cmdOfflineAck`),
+since until then a session's call is answered here. A relay in flight on
 a link that said nothing since it went goes again, at a link's hello or bind, on a link of the same
 server run that was heard since (`src/providers/relay-link-core.ts` `relayMovesOffSilentLink`; the
 leader runs a relay once by daemon instance and relay id on any of its links,
 `src/core/peers/gateway-answer.ts`), and a fresh send passes a link that missed a beat over for a
 fresh link of the same run (`gateway-identity-core.ts` pick, by the tiers `pickTrustedClient` uses). A session's
 client that reads `unknown` from `op_result` after `hub_timeout` reads on within its follow while
-the call may still reach that server run (`held_since` before the call left), unless it can send
-the call again under its id now (`lost-call-follow.ts`). E2E:
-`tests/providers/leader-back-relay-twins-e2e.test.ts` (every write op of the registry).
+the call may still reach that server run (`held_since` before the call left, and the host's
+`hub_timeout` did not say the relay's link was gone, `relayOnLink`), with its last read at the
+follow's end, unless it can send the call again under its id now (`lost-call-follow.ts`). E2E:
+`tests/providers/leader-back-relay-twins-e2e.test.ts` (every write op of the registry, a plugin's
+included) and `tests/providers/leader-back-journal-twins-e2e.test.ts`.
 
 **A task the companion made while it leads is never a phantom on a host** (2026-12-02: a create the
 host's own server refused went to the companion, and then that host answered "no such task" to

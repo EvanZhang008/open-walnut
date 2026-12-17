@@ -354,9 +354,18 @@ export function readFallsToService(o: { readOnly: boolean; withoutCopy: boolean;
   return o.readOnly && o.withoutCopy && !o.leaderHeardSinceSent && o.leftMs >= o.minRelayMs;
 }
 
+/**
+ * A link said something after `since` (any frame or pong: `lastHeardAt`). The one reading of "heard
+ * since it was sent" for a read that falls to the service, a call that passes a silent leader by, and
+ * a relay that leaves a silent link (relay-link-core.ts).
+ */
+export function heardSince(lastHeardAt: number | undefined, since: number): boolean {
+  return (lastHeardAt ?? 0) > since;
+}
+
 /** A call that fell to the service (readFallsToService) passes its leader by while that leader stays silent since `silentSince`. */
 export function passesSilentLeader(silentSince: number | undefined, lastHeardAt: number | undefined): boolean {
-  return silentSince !== undefined && (lastHeardAt ?? 0) <= silentSince;
+  return silentSince !== undefined && !heardSince(lastHeardAt, silentSince);
 }
 
 /** Most op names one hello may list as read-only (the registry has about 60). */

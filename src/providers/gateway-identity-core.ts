@@ -33,7 +33,8 @@
  *   (2026-11-23: a task_create failed 13 s after the server started, its socket connected
  *   and not yet bound).
  * - Of the sockets of the call's Walnut, the one picked (the newest bound, else the first of its
- *   run) gives way to the newest socket of the same server run that answers now (`tier` fresh)
+ *   run) gives way to the newest socket of the same server run that answers now (`tier` fresh; a
+ *   bound one, its main link, before its bulk channel)
  *   when it has itself missed a beat (`tier` suspect): a link left from before its server's sleep,
  *   open on the host's side with nobody behind it (2026-12-17: a task_send sat on such a link while
  *   the server's new link was up). Only the same run: the same server, which answers on all of them.
@@ -143,9 +144,11 @@ export function createGatewayIdentity(): GatewayIdentity {
     let bound: S | null = null
     let linked: S | null = null
     let unidentified: S | null = null
-    // Of the call's Walnut: each socket's facts, and the newest answering socket of each server run.
+    // Of the call's Walnut: each socket's facts, and the newest answering socket of each server run, a
+    // bound one (a main link) before one that is not (its bulk channel, which names the run too).
     const ofWalnut = new Map<S, GatewaySocketFacts<S>>()
     const answeringOfRun = new Map<string, S>()
+    const answeringBoundOfRun = new Map<string, S>()
     let unidentifiedCount = 0
     let identifying = 0
     let otherWalnut = 0
@@ -162,7 +165,7 @@ export function createGatewayIdentity(): GatewayIdentity {
       }
       if (home && norm(walnut) === home) {
         ofWalnut.set(c.socket, c)
-        if (c.run && (c.tier ?? 'fresh') === 'fresh') answeringOfRun.set(c.run, c.socket)
+        if (c.run && (c.tier ?? 'fresh') === 'fresh') (norm(c.bound) === home ? answeringBoundOfRun : answeringOfRun).set(c.run, c.socket)
         // The newest bound socket wins (a redial replaces the one before), as before.
         if (norm(c.bound) === home) bound = c.socket
         else if (linked === null) linked = c.socket
@@ -176,7 +179,7 @@ export function createGatewayIdentity(): GatewayIdentity {
       const chosen = (bound !== null ? bound : linked) as S
       const facts = ofWalnut.get(chosen)
       // A socket that missed a beat gives way to one of its run that answers now (the header's rule).
-      const answering = facts?.tier === 'suspect' && facts.run ? answeringOfRun.get(facts.run) : undefined
+      const answering = facts?.tier === 'suspect' && facts.run ? answeringBoundOfRun.get(facts.run) ?? answeringOfRun.get(facts.run) : undefined
       return { target: answering ?? chosen, otherWalnut, unidentified: 0, identifying: 0 }
     }
     if (!opts.pinned && opts.allowUnidentified) {

@@ -215,6 +215,14 @@ describe('gateway identity: a link that missed a beat gives way to one of its ru
     expect(pick(tiered(['old', A, 'run-a', 'suspect'], ['bulk', undefined, 'run-a', 'fresh'], ['new', undefined, 'run-a', 'fresh']))).toBe('new')
   })
 
+  it('a bound main link that answers before the run\'s bulk channel, which names the run too and connects later', () => {
+    // The picked link (the newest bound) missed a beat; a main link of its run bound before it answers,
+    // and so does the run's bulk channel, newer: the main link takes the call.
+    expect(pick(tiered(['main', A, 'run-a', 'fresh'], ['old', A, 'run-a', 'suspect'], ['bulk', undefined, 'run-a', 'fresh']))).toBe('main')
+    // The newest bound one is the pick already when it answers; the bulk channel only when no bound link of the run answers.
+    expect(pick(tiered(['main', A, 'run-a', 'suspect'], ['bulk', undefined, 'run-a', 'fresh']))).toBe('bulk')
+  })
+
   it('a picked link that answers, or one with nothing of its run answering, stays the pick', () => {
     expect(pick(tiered(['old', A, 'run-a', 'fresh'], ['new', undefined, 'run-a', 'fresh']))).toBe('old')
     expect(pick(tiered(['old', A, 'run-a', 'suspect'], ['new', undefined, 'run-a', 'suspect']))).toBe('old')

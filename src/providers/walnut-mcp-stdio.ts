@@ -33,7 +33,7 @@ import { awayLines, callerRunId, dropRunId, idempotentByRunId, lostRunLines, nev
 import { CALL_ID_ARG, callIdFor, lostCallLines, newCallId } from '../lib/op-call-id.js'
 import { withToolUseId } from '../lib/tool-use-id.js'
 import { NoAnswerLog, hubAnswered, spoolNoAnswer, tellSpooledNoAnswers } from '../lib/no-answer-report.js'
-import { callStarted, recoverLostCall } from './lost-call-follow.js'
+import { callStarted, gatewayRelayOnLinkOf, recoverLostCall } from './lost-call-follow.js'
 import { argsWithWaitLeft, clientDefaultWaitMs } from '../ops/wait-args.js'
 
 /** MCP protocol versions this server speaks; the first is offered when the client's is unknown. */
@@ -535,7 +535,7 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
         // can apply twice, the same call again under its id (lost-call-follow.ts, the one rule).
         const readOnly = resp.error.readOnly === true || lostReads.has(name)
         const end = await recoverLostCall({
-          callId, startedAt, rerun, readOnly, idempotent: idempotentByRunId(name, args),
+          callId, startedAt, rerun, readOnly, idempotent: idempotentByRunId(name, args), relayOnLink: gatewayRelayOnLinkOf(resp),
           waitMs: deps.callWaitMs ?? MCP_CALL_WAIT_MS,
           read: (_id, ms) => deps.request('tools.call', { name: 'op_result', args: { call_id: callId }, callId: newCallId(), client: 'mcp' }, ms),
           ...(deps.lostFollowMs !== undefined ? { followMs: deps.lostFollowMs } : {}),

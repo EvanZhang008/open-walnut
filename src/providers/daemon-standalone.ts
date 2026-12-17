@@ -204,6 +204,7 @@ import {
   gatewayApiAnswerOf,
   gatewayReadOnlyOf,
   passesSilentLeader,
+  heardSince,
   readFallsToService,
   type GatewayErrorCode,
   type GatewayRequest,
@@ -2574,6 +2575,8 @@ type GatewayRelayCall = {
   stoppedAnswer?: GatewayResponse
   /** When its last attempt went out (readFallsToService: was the leader heard since?). */
   sentAt?: number
+  /** The socket its last attempt went out on, kept when `sentOn` is cleared: still open, the server may yet read it. */
+  wentOn?: ServerWebSocket<WsData>
   /** How many times this call was asked again after a busy refusal (busyAskAgain). */
   busyAgain?: number
   /** Its server refused it once as come too late and it went again (relayGoesAgainWhenLate): never twice. */
@@ -2966,9 +2969,13 @@ const leaderBook = createLeaderBook({
   // The primary leads again (it took the lead back, or the companion may lead no more): the calls
   // waiting for it go now, not when their wait runs out. 2026-12-17 03:09Z: the Mac took the lead
   // back and a task_send waiting for it went 16 s later, 8 s before its end (GATEWAY_MIN_RELAY_MS).
+  // While this host's journal of the away time is not taken yet, the calls go at the ack that ends it
+  // (cmdOfflineAck): before that the gateway still answers here, and a call that needs the leader
+  // would be refused at once instead of waiting for it.
   onPrimaryLeads: (home) => {
-    logMsg('info', 'gateway: the primary leads again; the calls waiting for it go now', { walnut: walnutScope.label(home), waiting: gatewayWaiting.size })
-    setTimeout(wakeGatewayCalls, 0)
+    const journal = offlineHost.pendingHandover(home)
+    logMsg('info', journal ? 'gateway: the primary leads again; the calls waiting for it go once it took this host\'s journal' : 'gateway: the primary leads again; the calls waiting for it go now', { walnut: walnutScope.label(home), waiting: gatewayWaiting.size })
+    if (!journal) setTimeout(wakeGatewayCalls, 0)
   },
 })
 
@@ -4512,6 +4519,7 @@ function cmdOfflineAck(ws: ServerWebSocket<WsData>, id: number, cmd: Record<stri
   // Counted for this Walnut alone: another Walnut's hold of the same id must not hide a change.
   const holdsHere = () => offlineHost.triggerHoldsByHome().get(cmd.home as string)?.size ?? 0
   const held = holdsHere()
+  const handingOver = offlineHost.pendingHandover(cmd.home)
   // `now`: the Mac's clock as it acks (a host replica's overlay compares on it, overlay.ts).
   const r = offlineHost.ack(cmd.home, seqs ? { seqs, ...(typeof cmd.now === 'number' ? { leaderNow: cmd.now } : {}) } : (cmd.upTo as number))
   if (r.error) return sendError(ws, id, 'offline.ack: ' + r.error, { errorKind: 'journal_unwritable' })
@@ -4520,8 +4528,13 @@ function cmdOfflineAck(ws: ServerWebSocket<WsData>, id: number, cmd: Record<stri
   // The server took the trigger changes made here: from now on its set alone
   // decides (a change it refused is undone here too; its push for one it applied follows).
   if (held > 0 && holdsHere() !== held) triggerHoldsChanged()
-  // Its handover over, the new run takes calls: a restart's mark ends (settleLeaderStopMark).
+  // Its handover over, the new run takes calls: a restart's mark ends (settleLeaderStopMark), and the
+  // calls that waited for the leader go now (it may have taken the lead back before it took the journal).
   settleLeaderStopMark(cmd.home as string)
+  if (handingOver && !offlineHost.pendingHandover(cmd.home as string)) {
+    logMsg('info', 'gateway: the leader took this host\'s journal; the calls waiting for it go now', { walnut: walnutScope.label(cmd.home as string), waiting: gatewayWaiting.size })
+    setTimeout(wakeGatewayCalls, 0)
+  }
 }
 
 /** A note body a journal record names (journal-v2): at most 2 MB per reply, from `offset`. Trusted only. */
@@ -5161,16 +5174,20 @@ function wakeGatewayCalls(): void {
   for (const [relayId, entry] of gatewayRelayPending) {
     const call = entry.call
     if (!call) continue
-    const next = relayResendTarget(call)
+    const sentOn = call.sentOn
+    if (!sentOn) {
+      const next = relayResendTarget(call)
+      if (next) sendRelayAttempt(relayId, next)
+      continue
+    }
+    // The cheap checks first (silent since it went, time left); the pick only for a relay that may move.
+    const next = relayMovesOffSilentLink(
+      { sentOn, sentAt: call.sentAt, sentOnHeardAt: sentOn.data?.lastHeardAt, leftMs: call.deadline - now, minMs: GATEWAY_RESEND_MIN_MS },
+      () => { const t = relayResendTarget(call); return t ? { link: t, heardAt: t.data?.lastHeardAt } : null },
+    )
     if (!next) continue
-    if (!call.sentOn) { sendRelayAttempt(relayId, next); continue }
-    const moves = relayMovesOffSilentLink({
-      sentAt: call.sentAt, sentOnHeardAt: call.sentOn.data?.lastHeardAt, nextHeardAt: next.data?.lastHeardAt,
-      sameLink: next === call.sentOn, leftMs: call.deadline - now, minMs: GATEWAY_RESEND_MIN_MS,
-    })
-    if (!moves) continue
     logMsg('info', 'gateway: a relay leaves a link silent since it went for one that answers', {
-      relayId, callerSid: call.callerSid, op: call.payload.name, from: wsId(call.sentOn), to: wsId(next), silentMs: now - (call.sentAt ?? now),
+      relayId, callerSid: call.callerSid, op: call.payload.name, from: wsId(sentOn), to: wsId(next), silentMs: now - (call.sentAt ?? now),
     })
     sendRelayAttempt(relayId, next)
   }
@@ -5262,6 +5279,7 @@ function sendRelayAttempt(relayId: number, target: ServerWebSocket<WsData>): voi
     if (call.armedAt !== undefined) call.budgetMs = Math.max(0, call.deadline - call.armedAt.wall)
   }
   call.sentOn = target
+  call.wentOn = target
   call.sentAt = Date.now()
   call.attempts += 1
   // Once a server named the op read-only it stays a read: a resend to a server that names no read
@@ -5304,7 +5322,7 @@ function relayFellToService(relayId: number): boolean {
   const entry = gatewayRelayPending.get(relayId)
   const call = entry?.call
   if (!entry || !call || !call.home || call.caller || call.sentAt === undefined) return false
-  const heard = !!call.sentOn && (call.sentOn.data?.lastHeardAt ?? 0) > call.sentAt
+  const heard = !!call.sentOn && heardSince(call.sentOn.data?.lastHeardAt, call.sentAt)
   if (!readFallsToService({ readOnly: !!call.readOnly, withoutCopy: ownAnswersOff(call.home), leaderHeardSinceSent: heard, leftMs: call.deadline - Date.now(), minRelayMs: GATEWAY_MIN_RELAY_MS })) return false
   logMsg('info', 'gateway: the leader did not answer a read; this host\'s service answers it', { relayId, callerSid: call.callerSid, op: call.payload.name, attempts: call.attempts, closed: !call.sentOn })
   relayRoutedAfresh(relayId, { silentSince: call.sentAt })
@@ -5393,9 +5411,12 @@ function relayAttemptEnded(relayId: number): void {
     logMsg('info', 'gateway: no server took the relay after its server stopped', { relayId, callerSid: call.callerSid, op: call.payload.name, attempts: call.attempts })
     return entry.respond(call.stoppedAnswer)
   }
-  logMsg('info', 'gateway: primary timed out', { relayId, callerSid: call.callerSid, op: call.payload.name, attempts: call.attempts })
+  // Its last attempt still on an open link (`relayOnLink`): the server may yet read it, so the client
+  // reads op_result on while it says `unknown` (lost-call-follow.ts); a closed link takes nothing more.
+  const relayOnLink = !!call.wentOn && wsClients.has(call.wentOn)
+  logMsg('info', 'gateway: primary timed out', { relayId, callerSid: call.callerSid, op: call.payload.name, attempts: call.attempts, relayOnLink })
   // No readOnly here: the call's whole wait is spent, so its client has none left to send it again in.
-  entry.respond(gatewayError('hub_timeout', 'primary server timed out'))
+  entry.respond(gatewayError('hub_timeout', 'primary server timed out', { relayOnLink }))
 }
 
 // A relay is answered by whom it went to: the trusted walnut client, or, for a
@@ -5587,11 +5608,10 @@ function busyAskAgain(relayId: number, call: GatewayRelayCall, respond: (resp: G
  * While that server is away the job is told so at once and tries again later.
  */
 function sendPluginJobGatewayRequest(home: string, capability: string, payload: Record<string, unknown>, respond: (resp: GatewayResponse) => void, caller?: GatewayCaller, deadline = Date.now() + gatewayHubTimeoutMs(), waited = false) {
-  let target: ServerWebSocket<WsData> | null = null
-  for (const client of wsClients) {
-    if (!isServerClient(client) || isQuietTrustedClient(client)) continue
-    if (gatewayClientHomes.get(client) === home) target = client
-  }
+  // Only a socket bound to the job's own Walnut (never one of its run that is not bound), not quiet: the
+  // identity pick of those, so a bound link that missed a beat gives way as a session's call's does.
+  const bound = gatewayCandidates(true).filter((c) => c.bound === home && c.tier !== 'quiet')
+  let target = gatewayIdentity.pick(bound, home, { pinned: true, allowUnidentified: false }).target
   if (target && ((target.data?.missedBeats ?? 0) >= GATEWAY_SILENT_BEATS || leaderBook.backupLead(home) || followerEntry.quietWithFollower(home))) target = null
   if (!target) {
     // This host's own Walnut server answers it while its leader is away (its answer is final);

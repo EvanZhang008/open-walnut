@@ -61,6 +61,8 @@ export const LOST_FOLLOW_MS = 30_000
 const LOST_POLL_MS = 1_000
 /** While op_result says `unknown`, it is read again at LOST_POLL_MS, doubling up to this. */
 export const LOST_UNKNOWN_POLL_MAX_MS = 4_000
+/** The last read of a follow starts this long before its end, so it lands there and still has time to be answered. */
+export const LOST_LAST_READ_MS = 1_000
 
 /** How far another host's clock may be off when `held_since` is judged against when a call left. */
 export const RESEND_SKEW_MS = 10_000
@@ -139,8 +141,10 @@ export async function followLostCall(callId: string, deps: LostFollowDeps): Prom
       } else if (b.state === 'running') last = null
       else return null
     } else if (read.error.code !== 'hub_timeout' || deps.stopOnNoAnswer) return last
-    if (waited.ms() + nextPollMs > followMs) return last
-    await sleep(nextPollMs)
+    // The last pause is cut to what is left, so the last read lands at the follow's end, not up to a pause before it.
+    const roomMs = followMs - waited.ms() - Math.min(pollMs, LOST_LAST_READ_MS)
+    if (roomMs <= 0) return last
+    await sleep(Math.min(nextPollMs, roomMs))
   }
 }
 
@@ -204,6 +208,18 @@ export interface LostCallInput extends LostFollowDeps {
   pauseMs?: () => number
   /** One line for this process's log, never the model's answer. */
   note?: (line: string) => void
+  /**
+   * The process manager's word with the lost answer (`detail.relayOnLink`, gatewayRelayOnLinkOf):
+   * false when the relay's last attempt is on no open link, so nothing of it can reach the server
+   * any more and an `unknown` is final. Absent (an older one, or a call run in this process): not known.
+   */
+  relayOnLink?: boolean
+}
+
+/** The lost answer's `detail.relayOnLink`: only a boolean counts. */
+export function gatewayRelayOnLinkOf(resp: GatewayResponse): boolean | undefined {
+  const v = resp.ok ? undefined : (resp.error.detail as { relayOnLink?: unknown } | undefined)?.relayOnLink
+  return typeof v === 'boolean' ? v : undefined
 }
 
 const RESEND_REASON: Record<ResendWhy, string> = {
@@ -226,8 +242,9 @@ export async function recoverLostCall(c: LostCallInput): Promise<LostCallEnd | n
   const slept = sleptSince(c.startedAt)
   let why: ResendWhy = 'read'
   if (!c.readOnly) {
-    // An `unknown` ends the follow when the call can no longer reach that server run, or would go again now.
-    const read = await followLostCall(c.callId, { ...c, unknownEnds: (r) => !mayStillLand(r, c.startedAt) || (writeResendWhy(r, c) !== null && resendWaitMs(c.startedAt, c.waitMs) >= LOST_RESEND_MIN_MS) })
+    // An `unknown` ends the follow when the call can no longer reach that server run, or would go again
+    // now; `slept` is the one reading the resend below uses too.
+    const read = await followLostCall(c.callId, { ...c, unknownEnds: (r) => !mayStillLand(r, c) || (writeResendWhy(r, c) !== null && resendWaitMs(c.startedAt, c.waitMs, slept) >= LOST_RESEND_MIN_MS) })
     if (read?.kind === 'done') return { kind: 'answered', resp: read.resp }
     const writeWhy = writeResendWhy(read, c)
     if (!writeWhy) return null
@@ -243,15 +260,15 @@ export async function recoverLostCall(c: LostCallInput): Promise<LostCallEnd | n
 }
 
 /**
- * An `unknown` call may still reach the server that answered it: that server run held every call
- * since before this one left (`held_since` earlier), so the relay, if it is still on its way (a link
- * that stalled under it), goes to this run. One whose `held_since` is later than the call left is
- * answered by a run that started after it: the run the relay went to is gone, and a host sends a
- * write again only to the run it first went to. With no `held_since` (an older server) nothing says,
- * and the follow ends as it always did.
+ * An `unknown` call may still reach the server that answered it: its relay's last attempt is on an
+ * open link (`relayOnLink`, not false), and that server run held every call since before this one
+ * left (`held_since` earlier), so the relay, if it is still on its way (a link that stalled under it),
+ * goes to this run. Each read judges it again: once `held_since` is later than the call left, the
+ * run the relay went to is gone (a host sends a write again only to the run it first went to), and
+ * the follow ends. With no `held_since` (an older server) nothing says, and it ends as it always did.
  */
-function mayStillLand(read: LostEnded, startedAt: AwakeMark): boolean {
-  return read.heldSince !== undefined && read.heldSince <= startedAt.wall
+function mayStillLand(read: LostEnded, c: Pick<LostCallInput, 'startedAt' | 'relayOnLink'>): boolean {
+  return c.relayOnLink !== false && read.heldSince !== undefined && read.heldSince <= c.startedAt.wall
 }
 
 /**

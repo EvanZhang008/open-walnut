@@ -96,7 +96,10 @@ describe('a session\'s call goes only to a server of its own Walnut', () => {
     for (const m of send.matchAll(/(?:const|var) leader = ([^;\n]+)/g)) expect(m[1]!.trim()).toBe('gatewayTargetFor(home)')
     expect(send.match(/(?:const|var) leader = /g)?.length ?? 0).toBe(send.match(/relayToPrimary\(leader,/g)?.length ?? 0)
     // A plugin job's call: a socket bound to its Walnut, nothing else.
-    expect(fnBody(src, 'sendPluginJobGatewayRequest')).toMatch(/if \(gatewayClientHomes\.get\(client\) === home\) target = client/)
+    // A job's call: only a socket bound to its own Walnut, through the same identity pick (a bound link that missed a beat gives way).
+    const job = fnBody(src, 'sendPluginJobGatewayRequest')
+    expect(job).toMatch(/gatewayCandidates\(true\)\.filter\(\(c\) => c\.bound === home && c\.tier !== 'quiet'\)/)
+    expect(job).toMatch(/gatewayIdentity\.pick\(bound, home, \{ pinned: true, allowUnidentified: false \}\)\.target/)
   })
 
   it('the pick is the Walnut-pinned one, with no fallback to a socket that names no Walnut', () => {
