@@ -213,6 +213,7 @@ struct OrgNodePage: View {
     @State private var openNoted = false
     /// While Threads are off as a whole: how many tasks keep threads on disk (`ThreadsOffNote`).
     @State private var threadsKept: Int?
+    private var threadsOn: Bool { ServerClientSettings.shared.threadsOn }
     @Environment(TasksStore.self) private var tasks
     @Environment(\.orgPagePlace) private var orgPagePlace
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -248,7 +249,8 @@ struct OrgNodePage: View {
             // Threads off as a whole in a Walnut that kept some: where they were, a row says so.
             if !ServerClientSettings.shared.threadsOn, let threadsKept { ThreadsOffNote(kept: threadsKept) }
             Group {
-                switch page.tab {
+                // A tab the picker does not offer (a request for Threads while they are off) draws Tasks.
+                switch tabs.contains(page.tab) ? page.tab : .tasks {
                 case .threads:
                     OrgThreadsView(store: threads, name: route.name, sessionId: route.sessionId,
                                    focus: page.focus, revealedAt: $revealedAt, cover: $cover,
@@ -280,7 +282,9 @@ struct OrgNodePage: View {
                     .accessibilityAddTraits(.isHeader)
             }
         }
-        .task {
+        // Threads off as a whole: the page reads none (the server would answer an empty list).
+        .task(id: threadsOn) {
+            guard threadsOn else { return }
             // What the phone last read for this node first (offline too), then the server's.
             await threads.hydrate()
             await threads.load()
@@ -291,8 +295,8 @@ struct OrgNodePage: View {
             ViewMemory.write(picked, "org", "page", id: key)
         }
         // While the page is up, a change of its threads made elsewhere is read again at once.
-        .onAppear { threads.viewerAppeared() }
-        .onDisappear { threads.viewerLeft() }
+        .onAppear { if threadsOn { threads.viewerAppeared() } }
+        .onDisappear { if threadsOn { threads.viewerLeft() } }
         .onAppear {
             noteOpenedForRequest()
             takeLinkRequest()
@@ -315,14 +319,14 @@ struct OrgNodePage: View {
         }
         // Back online after a read that failed: read again, so the page stops saying it is old.
         .onChange(of: connection?.online) { _, online in
-            if online == true, threads.lastRead?.failed == true { Task { await threads.load() } }
+            if threadsOn, online == true, threads.lastRead?.failed == true { Task { await threads.load() } }
         }
         // While its read has failed, the page on screen asks again every few seconds: the app's
         // own reachability probe backs off to tens of seconds, and a pull reads only from the top
         // of the list, which a reveal has scrolled away from (2026-11-08 fleet run: Walnut was
         // back and the page still said it showed the phone's copy). Off screen, it stops.
         .task(id: threads.lastRead?.failed == true) {
-            while threads.lastRead?.failed == true, !Task.isCancelled {
+            while threadsOn, threads.lastRead?.failed == true, !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(OrgThreadsStore.retrySeconds))
                 guard !Task.isCancelled, threads.lastRead?.failed == true else { return }
                 if !threads.loading { await threads.load() }
@@ -385,6 +389,11 @@ struct OrgNodePage: View {
 
     /// The request for this node's chat, if one waits: applied here, once per request time.
     private func takeLinkRequest() {
+        // Threads off as a whole: a thread push or link from before is dropped, never kept for later.
+        guard threadsOn else {
+            if followsLinks { _ = link.take(nodeId: route.nodeId, sessionId: route.sessionId) }
+            return
+        }
         guard OrgNodePageLinkModel.pageTakes(
             link.pending, follows: followsLinks, nodeId: route.nodeId, sessionId: route.sessionId),
               let request = link.take(nodeId: route.nodeId, sessionId: route.sessionId),

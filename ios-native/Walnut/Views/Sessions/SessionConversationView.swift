@@ -1041,6 +1041,12 @@ struct SessionConversationView: View {
     /// own): take the request and show them. Only the Chat tab's copy of the chat follows links,
     /// as `OrgNodePageHost` does.
     private func takeThreadsLink() {
+        // Threads off as a whole: a thread push or link from before is dropped, so it never opens
+        // the sheet once they are turned on again.
+        if !ServerClientSettings.shared.threadsOn, followsOrgLinks, let taskId = session.taskId {
+            _ = OrgNodePageLink.shared.take(nodeId: taskId, sessionId: session.id)
+            return
+        }
         guard followsOrgLinks, let taskId = session.taskId, threadsKept,
               let request = OrgNodePageLink.shared.take(nodeId: taskId, sessionId: session.id) else { return }
         // Threads only: the page is its threads already; the thread asked for opens on it.

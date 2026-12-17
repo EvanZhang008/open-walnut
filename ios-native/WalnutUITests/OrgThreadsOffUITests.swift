@@ -87,22 +87,18 @@ final class OrgThreadsOffUITests: XCTestCase {
         XCTAssertTrue(picker.waitForExistence(timeout: 15), "the node page did not open")
         let note = element(app, "org.threadsOff.note")
         XCTAssertTrue(note.waitForExistence(timeout: 10), "no row saying Threads are off")
-        XCTAssertTrue(app.staticTexts["Threads are off"].exists)
+        XCTAssertTrue(app.staticTexts["Threads are off"].waitForExistence(timeout: 5), "the row has not its title")
         XCTAssertFalse(element(app, "org.threads").exists, "the page drew a Threads view")
         attach(app, "threads-off-ceo-page")
-        picker.tap()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == 'Brief'")).firstMatch.waitForExistence(timeout: 5), "the picker's menu did not open")
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Threads'")).firstMatch.exists, "the picker offers Threads")
-        attach(app, "threads-off-picker")
-        app.buttons.matching(NSPredicate(format: "label == 'Tasks'")).firstMatch.tap()
+        // The picker offers no Threads view (a segmented switch at this size: its segments are buttons in it).
+        XCTAssertFalse(picker.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Threads'")).firstMatch.exists, "the picker offers Threads")
 
         // Hide: the row goes.
         let hide = element(app, "org.threadsOff.hide")
         XCTAssertTrue(hide.waitForExistence(timeout: 5), "no Hide on the row")
         hide.tap()
-        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: note)
-        wait(for: [gone], timeout: 5)
+        XCTAssertTrue(waitToMatch(note, "exists == false", timeout: 5), "the row did not go")
         attach(app, "threads-off-hidden")
-        print("[evidence] thread reads while Threads are off: \(reads.count)")
+        XCTAssertEqual(reads.count, 0, "the page read threads while they are off")
     }
 }
