@@ -134,6 +134,17 @@ describe('ranges of an archived file that go back', () => {
     expect(work.streamed).toBe(0)
   })
 
+  it('two readers of the file at once, both going back: every page of both is right', async () => {
+    const pages = (offset: number) => Array.from({ length: PAGES }, (_, i) => plain.length - offset - (i + 1) * PAGE)
+    const read = async (starts: number[]) => {
+      for (const start of starts) {
+        const got = await range(start, PAGE)
+        expect(got.equals(plain.subarray(start, start + PAGE))).toBe(true)
+      }
+    }
+    await Promise.all([read(pages(0)), read(pages(77_777)), read(pages(131_313).reverse())])
+  })
+
   it('a reader of its own (a host-local read) that goes back is answered from what it passed too', async () => {
     const fh = await openForRead(main)
     try {

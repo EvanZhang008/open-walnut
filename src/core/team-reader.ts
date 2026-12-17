@@ -717,50 +717,57 @@ export async function teamFilesHost(sessionId: string, cwd: string | undefined, 
   const lead = getLeadSessionJsonlPath(sessionId, cwd);
   if (await fsp.access(lead).then(() => true, () => false)) return null;
   // Archived in its own folder, or plain or archived in another: the lookup answers the plain path, nothing restored.
-  return (await findLocalJsonlPath(sessionId, cwd)) ? THIS_MACHINE : null;
+  return (await locateLead(sessionId, cwd, THIS_MACHINE)) ? THIS_MACHINE : null;
 }
 
 /**
- * Where a session's transcript was found when its folder is not the one its cwd names, for a
- * minute: the panel of an open teammate asks every few seconds, and each ask would be a walk
- * of the project folders (this machine) or a find (another host). Not longer: a session's
- * files can move to another folder.
+ * What a look for a session's lead transcript answered (null: it is not on that host), for a
+ * minute. The panel asks for its members and then for a member's conversation, and an open
+ * teammate's conversation is asked for every few seconds: each ask would be a walk of the
+ * project folders (this machine) or a find (another host), also for a session that has no
+ * transcript at all. Not longer: a session's files can appear, and can move to another folder.
  */
-const foundLeads = new Map<string, { lead: string; at: number }>();
-const FOUND_LEAD_MS = 60_000;
-const FOUND_LEADS_MAX = 200;
+const leadLooks = new Map<string, { lead: string | null; at: number }>();
+const LEAD_LOOK_MS = 60_000;
+const LEAD_LOOKS_MAX = 200;
 /** The find answers a panel the user waits on: it must not wait on a whole-tree walk. */
 const LEAD_FIND_TIMEOUT_MS = 15_000;
 
 /**
+ * The lead transcript of a session on `host`, in the form that host's process manager reads, or
+ * null when none is found: on this machine by the local lookup (the cwd's own folder first, then
+ * the others, a long cwd's first), on another host by one find, narrowed to the folders a long
+ * cwd's name can be.
+ */
+async function locateLead(sessionId: string, cwd: string, host: string): Promise<string | null> {
+  const key = `${host}\0${sessionId}`;
+  const known = leadLooks.get(key);
+  if (known && Date.now() - known.at < LEAD_LOOK_MS) return known.lead;
+  let lead: string | null;
+  if (host === THIS_MACHINE) lead = await findLocalJsonlPath(sessionId, cwd);
+  else {
+    const { DaemonFileReader } = await import('./daemon-file-reader.js');
+    lead = await new DaemonFileReader(host).findSessionPath(sessionId, LEAD_FIND_TIMEOUT_MS, undefined, cwd).catch(() => null);
+  }
+  leadLooks.delete(key);
+  if (leadLooks.size >= LEAD_LOOKS_MAX) leadLooks.delete(leadLooks.keys().next().value!);
+  leadLooks.set(key, { lead, at: Date.now() });
+  return lead;
+}
+
+/** Test seam: forget every look. */
+export function resetTeamLeadLooks(): void { leadLooks.clear(); }
+
+/**
  * A session's `subagents` folder in the form `host`'s process manager reads: beside its lead
- * transcript. That is the folder named by the cwd whenever a file or an archive is there (this
- * machine) or the name can be computed (another host); else wherever the transcript is found:
- * on this machine by the local lookup, on another host by one find, narrowed to the folders a
- * long cwd's name can be.
+ * transcript. On another host with a cwd whose folder name can be computed, that folder, with
+ * no look; else beside the transcript that is found, and the cwd's own folder when none is.
  */
 async function teamSubagentDir(sessionId: string, cwd: string, host: string): Promise<string> {
   const byCwd = `${claudeProjectsDir(host)}/${encodeProjectPath(cwd)}/${sessionId}/subagents`;
-  const beside = (lead: string) => `${lead.slice(0, -'.jsonl'.length)}/subagents`;
-  const local = host === THIS_MACHINE;
-  if (!local && isSafeForProjectEncoding(cwd)) return byCwd;
-  const key = `${host}\0${sessionId}`;
-  const known = foundLeads.get(key);
-  if (known && Date.now() - known.at < FOUND_LEAD_MS) return beside(known.lead);
-  let lead: string | null;
-  if (local) lead = await findLocalJsonlPath(sessionId, cwd);
-  else {
-    const { DaemonFileReader } = await import('./daemon-file-reader.js');
-    lead = await new DaemonFileReader(host).findSessionPath(sessionId, LEAD_FIND_TIMEOUT_MS, undefined, cwd);
-  }
-  if (!lead) return byCwd;
-  // The cwd's own folder is two looks to find again; only another folder is worth remembering.
-  if (!local || lead !== getLeadSessionJsonlPath(sessionId, cwd)) {
-    foundLeads.delete(key);
-    if (foundLeads.size >= FOUND_LEADS_MAX) foundLeads.delete(foundLeads.keys().next().value!);
-    foundLeads.set(key, { lead, at: Date.now() });
-  }
-  return beside(lead);
+  if (host !== THIS_MACHINE && isSafeForProjectEncoding(cwd)) return byCwd;
+  const lead = await locateLead(sessionId, cwd, host);
+  return lead ? `${lead.slice(0, -'.jsonl'.length)}/subagents` : byCwd;
 }
 
 // ── Helpers ──
@@ -813,8 +820,11 @@ export async function extractTeamsFromLeadJsonlRemote(
   try {
     const { DaemonFileReader } = await import('./daemon-file-reader.js');
     const reader = new DaemonFileReader(host);
-    // findSession returns { content, path } (or null), not a raw string.
-    const found = await reader.findSession(sessionId, cwd);
+    // This machine with a cwd: the look teamFilesHost just made answers the path, read as it is.
+    // Else findSession, which returns { content, path } (or null), not a raw string.
+    const here = host === THIS_MACHINE && cwd ? await locateLead(sessionId, cwd, host) : null;
+    const hereContent = here ? await reader.readFile(here) : null;
+    const found = here && hereContent !== null ? { content: hereContent, path: here } : await reader.findSession(sessionId, cwd);
     if (!found) {
       log.session.debug('extractTeamsFromLeadJsonlRemote: lead JSONL not found', { sessionId, host });
       return new Map();

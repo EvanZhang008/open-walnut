@@ -44,7 +44,7 @@ vi.mock('../../src/core/config-manager.js', () => ({ getConfig: async () => ({})
 import { createDaemonFsRead } from '../../src/providers/daemon-fs-read.js'
 import { archiveTranscripts, setArchiveInfo } from '../../src/providers/transcript-archive.js'
 import { resetReadThrough } from '../../src/providers/transcript-read-through.js'
-import { extractTeamsFromLeadJsonlRemote, getLeadSessionJsonlPath, readRemoteSubagentJsonls, teamFilesHost } from '../../src/core/team-reader.js'
+import { extractTeamsFromLeadJsonlRemote, getLeadSessionJsonlPath, readRemoteSubagentJsonls, resetTeamLeadLooks, teamFilesHost } from '../../src/core/team-reader.js'
 import { isSafeForProjectEncoding } from '../../src/core/session-file-reader.js'
 
 const DAY = 86_400_000
@@ -129,7 +129,7 @@ afterAll(() => {
   resetReadThrough()
   fs.rmSync(tmp, { recursive: true, force: true })
 })
-beforeEach(() => { wire.sent = []; restores = [] })
+beforeEach(() => { wire.sent = []; restores = []; resetTeamLeadLooks() })
 
 describe('the team panel of a session in a folder whose name ends in a hash', () => {
   const SID = '7a000000-0000-4000-8000-0000000000b1'
@@ -142,11 +142,20 @@ describe('the team panel of a session in a folder whose name ends in a hash', ()
   })
 
   it('plain: its members and a member\'s conversation are found and read', async () => {
+    const walks = vi.spyOn(fs.promises, 'readdir')
     expect(await panel(SID, LONG_CWD, 'reviewer-one')).toEqual(WANT)
-    // The process manager is asked about the session's own folder, never the path computed from the cwd.
-    const paths = wire.sent.filter((s) => s.cmd !== 'fs.find').map((s) => String(s.args.path))
+    // The process manager is asked about the session's own folder, never the path computed from the cwd,
+    // and for no find: the one look this machine made answers where the session is.
+    const paths = wire.sent.map((s) => String(s.args.path))
     expect(paths.length).toBeGreaterThan(0)
     expect(paths.filter((p) => !p.startsWith(hashedFolder + path.sep))).toEqual([])
+    expect(wire.sent.filter((s) => s.cmd === 'fs.find')).toEqual([])
+    // Asked again (an open teammate is, every few seconds): the project folders are not walked again.
+    const walked = walks.mock.calls.filter((c) => String(c[0]) === projects).length
+    expect(walked).toBe(1)
+    expect(await panel(SID, LONG_CWD, 'reviewer-one')).toEqual(WANT)
+    expect(walks.mock.calls.filter((c) => String(c[0]) === projects).length).toBe(walked)
+    walks.mockRestore()
   })
 
   it('archived: the same answer out of the archive, and nothing comes back to disk', async () => {
@@ -160,8 +169,13 @@ describe('the team panel of a session in a folder whose name ends in a hash', ()
     expect(restores).toEqual([])
   })
 
-  it('a session with no transcript on this machine at all is still read as local files (nothing to find)', async () => {
-    expect(await teamFilesHost('7a000000-0000-4000-8000-00000000dead', LONG_CWD, undefined)).toBeNull()
+  it('a session with no transcript on this machine at all is still read as local files, and is looked for once, not on every ask', async () => {
+    const walks = vi.spyOn(fs.promises, 'readdir')
+    const none = '7a000000-0000-4000-8000-00000000dead'
+    expect(await teamFilesHost(none, LONG_CWD, undefined)).toBeNull()
+    expect(await teamFilesHost(none, LONG_CWD, undefined)).toBeNull()
+    expect(walks.mock.calls.filter((c) => String(c[0]) === projects).length).toBe(1)
+    walks.mockRestore()
   })
 })
 
@@ -197,5 +211,14 @@ describe('a session on another host in a folder whose name ends in a hash', () =
     const finds = wire.sent.filter((s) => s.cmd === 'fs.find')
     expect(finds.length).toBe(1)
     expect(finds[0]!.args).toMatchObject({ name: `${SID}.jsonl`, dirPrefix: PREFIX })
+  })
+
+  it('one that is not found is not looked for again on every ask', async () => {
+    const none = '7a000000-0000-4000-8000-00000000dead'
+    await readRemoteSubagentJsonls(none, 'devbox', LONG_CWD, 'reviewer-one', PROMPT)
+    const finds = wire.sent.filter((s) => s.cmd === 'fs.find').length
+    expect(finds).toBeGreaterThan(0)
+    await readRemoteSubagentJsonls(none, 'devbox', LONG_CWD, 'reviewer-one', PROMPT)
+    expect(wire.sent.filter((s) => s.cmd === 'fs.find').length).toBe(finds)
   })
 })

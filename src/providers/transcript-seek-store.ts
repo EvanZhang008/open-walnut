@@ -27,8 +27,12 @@ import { deflateRaw, inflateRaw } from 'node:zlib'
 const SEGMENT_BYTES = 1024 * 1024
 const KEEP_BYTES = 32 * 1024 * 1024
 const IDLE_MS = 5 * 60_000
-/** Segments of one stream being packed at once (zlib's thread pool): the stream waits when this many are. */
-const PACK_AT_ONCE = 4
+/**
+ * Segments being packed at once, over all streams: a stream waits when this many are. zlib packs
+ * on the thread pool the file commands read on (4 threads unless told otherwise), so half of it.
+ */
+const PACK_AT_ONCE = 2
+const packingNow = new Set<Promise<void>>()
 
 let segmentBytes = SEGMENT_BYTES
 let keepBytes = KEEP_BYTES
@@ -49,6 +53,8 @@ interface SeekFile {
 const files = new Map<string, SeekFile>()
 let held = 0
 const counts = { segmentsPacked: 0, bytesUnpacked: 0, hits: 0 }
+/** The segment unpacked last, plain: pages smaller than a segment read the same one several times. */
+let hot: { packed: Buffer; plain: Buffer } | null = null
 
 const pack = (plain: Buffer): Promise<Buffer> =>
   new Promise((resolve, reject) => deflateRaw(plain, { level: 1 }, (err, out) => (err ? reject(err) : resolve(out))))
@@ -113,8 +119,12 @@ export async function seekRead(key: string, start: number, length: number): Prom
       // Re-set: the map's order is by last use.
       f.segments.delete(index)
       f.segments.set(index, kept)
-      try { plain = await unpack(kept.packed) } catch { return null }
-      counts.bytesUnpacked += plain.length
+      if (hot?.packed === kept.packed) plain = hot.plain
+      else {
+        try { plain = await unpack(kept.packed) } catch { return null }
+        counts.bytesUnpacked += plain.length
+        hot = { packed: kept.packed, plain }
+      }
       last = kept.last
     } else if (packing) {
       plain = packing.plain
@@ -170,6 +180,13 @@ export class SeekRecorder {
   /** The stream reached the file's end: what is open is its last segment. */
   async end(): Promise<void> {
     if (this.cur && keepBytes > 0) await this.close(true)
+    else if (this.next > 0 && this.next % segmentBytes === 0) {
+      // The file ends on a segment's last byte: the segment before is its last.
+      const f = files.get(this.key)
+      const index = this.next / segmentBytes - 1
+      const before = f?.segments.get(index) ?? f?.packing.get(index)
+      if (before) before.last = true
+    }
     this.next = -1
   }
 
@@ -215,15 +232,16 @@ export class SeekRecorder {
       if (now?.packing.get(cur.index) !== entry) return
       now.packing.delete(cur.index)
       held -= entry.plain.length
-      now.segments.set(cur.index, { packed, length: entry.plain.length, last })
+      now.segments.set(cur.index, { packed, length: entry.plain.length, last: entry.last })
       held += packed.length
       trim()
     }, () => {
       const now = files.get(key)
       if (now?.packing.get(cur.index) === entry) { now.packing.delete(cur.index); held -= entry.plain.length }
-    }).finally(() => { this.jobs.delete(job) })
+    }).finally(() => { this.jobs.delete(job); packingNow.delete(job) })
     this.jobs.add(job)
-    if (this.jobs.size >= PACK_AT_ONCE) await Promise.race(this.jobs)
+    packingNow.add(job)
+    while (packingNow.size >= PACK_AT_ONCE) await Promise.race(packingNow)
     if (held > keepBytes) trim()
   }
 
@@ -249,6 +267,7 @@ export function setSeekKeep(bytes: number, segment = SEGMENT_BYTES): void {
 export function resetSeekStore(): void {
   for (const key of [...files.keys()]) forget(key)
   held = 0
+  hot = null
   keepBytes = KEEP_BYTES
   segmentBytes = SEGMENT_BYTES
   counts.segmentsPacked = 0; counts.bytesUnpacked = 0; counts.hits = 0
