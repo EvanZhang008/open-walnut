@@ -372,8 +372,14 @@ final class OrgThreadFocusTests: XCTestCase {
         }
         // The page draws its groups from these rules, with no bar of chips above them.
         let code = try String(contentsOf: iosRoot.appendingPathComponent("Walnut/Views/Org/OrgThreadsView.swift"), encoding: .utf8)
-        XCTAssertTrue(code.contains("ForEach(OrgThreadModel.openGroups, id: \\.self)"), "Needs you and Done, always open")
-        XCTAssertTrue(code.contains("ForEach(Fold.allCases, id: \\.self)"), "every fold, by its own head")
+        // Every group is drawn by the one walk of the page's order (`OrgThreadGroupFolds.drawOrder`),
+        // which holds the open groups and every fold, by its own head, with the switch on and off.
+        XCTAssertTrue(code.contains("ForEach(OrgThreadGroupFolds.drawOrder(on: foldsOn), id: \\.self)"), "the groups in the page's one order")
+        for on in [true, false] {
+            let order = OrgThreadGroupFolds.drawOrder(on: on)
+            for g in OrgThreadModel.openGroups { XCTAssertTrue(order.contains(g.rawValue), "\(g.rawValue), always open (folds \(on))") }
+            for f in OrgThreadRevealModel.Fold.allCases { XCTAssertTrue(order.contains(f.rawValue), "\(f.rawValue), by its own head (folds \(on))") }
+        }
         XCTAssertTrue(code.contains("@State private var openFolds: Set<String> = []"), "every fold starts folded")
         for gone in ["org.threads.jumps", "org.threads.jump.", "jumpBar", ".safeAreaInset(edge: .top"] {
             XCTAssertFalse(code.contains(gone), "no jump bar: \(gone)")
