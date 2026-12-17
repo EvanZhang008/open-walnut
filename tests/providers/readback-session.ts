@@ -26,6 +26,9 @@ let n = 0
 export function session(shell = SHELLS[0], opts: { warm?: boolean } = {}) {
   const tmp = fs.mkdtempSync(path.join(ROOT, 's-'))
   const sid = `sess-${++n}`
+  // The hook's clock, when a test sets one (WRB_NOW, seconds): what a day keeps is read by it.
+  let now: number | undefined
+  const at = (seconds: number): void => { now = seconds }
   const call = (event: Record<string, unknown>, opts: { ascii?: boolean } = {}) => {
     let input = JSON.stringify({ session_id: sid, transcript_path: '/x.jsonl', cwd: '/home/u/repo', permission_mode: 'bypassPermissions', ...event })
     // Some CLIs write every non-ASCII character as a \u escape.
@@ -33,7 +36,7 @@ export function session(shell = SHELLS[0], opts: { warm?: boolean } = {}) {
     // The PostToolUse command carries the program and writes it; the other two run the file it wrote.
     const ev = event.hook_event_name
     const command = ev === 'PostToolUse' || ev === 'Warm' ? READBACK_GUARD_COMMAND : ev === 'Stop' ? READBACK_CHECK_COMMAND : ev === 'UserPromptSubmit' ? READBACK_PROMPT_COMMAND : READBACK_PRE_COMMAND
-    const r = spawnSync(asSh(shell), ['-c', command], { input, encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: '/home/u', TMPDIR: tmp } })
+    const r = spawnSync(asSh(shell), ['-c', command], { input, encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: '/home/u', TMPDIR: tmp, ...(now === undefined ? {} : { WRB_NOW: String(now) }) } })
     expect(r.status).toBe(0)
     expect(r.stderr).toBe('')
     return r.stdout ? JSON.parse(r.stdout) as Record<string, any> : null
@@ -63,7 +66,7 @@ export function session(shell = SHELLS[0], opts: { warm?: boolean } = {}) {
   }
   // Any earlier tool call on this host wrote the program (another session's counts too).
   if (opts.warm !== false) call({ hook_event_name: 'Warm' })
-  return { post, bash, stop, pre, ask, state, tmp, sid }
+  return { post, bash, stop, pre, ask, state, at, tmp, sid }
 }
 
 /** The line Claude Code writes into the session when a Stop hook holds a reply (read from the CLI's own stream). */

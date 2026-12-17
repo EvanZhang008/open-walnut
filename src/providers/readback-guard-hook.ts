@@ -55,7 +55,7 @@ import {
   OUTWARD_KINDS, W, E, GIT, AWS, PROG, MCP_WRITE_WORDS, MCP_NOUN_WORDS, MCP_NAME_STOP_WORDS, WALNUT_PASS_THROUGH, WALNUT_SOURCE_READS, NOT_A_SOURCE_TOOLS,
   NUMBER_SOURCE_ID, NUMBER_SOURCE_READER, NUMBER_SOURCE_READER_SAYS, NUMBER_SOURCE_PLACE, NUMBER_SOURCE_ALL, NUMBER_SOURCE_OPENS, NUMBER_SOURCE_ASK,
   NOTICE_NUMBER_KEYS_MAX, NOTICE_CLAIM_NUMBERS_MAX, NOTICE_CLAIM_READS_MAX, NOTICE_BARE_NUMBERS_MAX,
-  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OWN_REASON, CAUSE_OWN_CANNOT, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_BY_END, CAUSE_BY_ASKS, CAUSE_BY_UNKNOWN_AFTER, CAUSE_BY_OR_UNKNOWN, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, HELD_REPLY_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SOURCE_REFUSED, REASON_COMES_FIRST, SOURCE_NAMED, NOT_CHECKED_WHAT, CLAUSE_BREAK, SOURCE_LINE, SOURCE_LINE_HEARD, SOURCE_LINE_ASK, SOURCE_LINE_IDS_MAX, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
+  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OWN_REASON, CAUSE_OWN_CANNOT, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_BY_END, CAUSE_BY_ASKS, CAUSE_BY_UNKNOWN_AFTER, CAUSE_BY_OR_UNKNOWN, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, HELD_REPLY_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SOURCE_REFUSED, REASON_COMES_FIRST, SOURCE_NAMED, NOT_CHECKED_WHAT, CLAUSE_BREAK, SOURCE_LINE, SOURCE_LINE_KINDS, SOURCE_LINE_HEARD, SOURCE_LINE_ASK, SOURCE_LINE_IDS_MAX, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
 import { STILL_LOOKING, WAITS_ON, LOOK_AFTER, TO_READER, CORRECTS, SAID_EARLIER, CALLED_WRONG, INTERIM_HOLD_MAX } from '../lib/readback-interim.js'
 import { NO_ACTION_TAG, OWN_WAIT_TURN_END } from '../lib/turn-end-marker.js'
@@ -216,7 +216,7 @@ function load(   line, f) {
   # wrote or a reply told something else ("c n": this turn's was counted, so a turn another hook held counts once);
   # IH how often this turn's reply was held for it, EIH before the last turn end.
   hzero(); hsave()
-  HL = 0; HLA = 0; IH = 0; EIH = 0; RUN = 0; NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0; NA = 0; NT = " "; LV = 0; RV = 0; RN = 0; NE = 0; NTE = " "; ES = 0; EP = 0; RTS = " "; NR = 0; EK = ""; HEARD = " "; HT = 0
+  HL = 0; HLA = 0; IH = 0; EIH = 0; RUN = 0; NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0; NA = 0; NT = " "; LV = 0; RV = 0; RN = 0; NE = 0; NTE = " "; ES = 0; EP = 0; RTS = " "; NR = 0; EK = ""; HEARD = " "
   while ((getline line < F) > 0) {
     BY += length(line) + 1
     split(line, f, "\t")
@@ -234,7 +234,8 @@ function load(   line, f) {
     else if (f[1] == "i") IH = f[2] + 0
     else if (f[1] == "n") RUN = f[2] + 0
     else if (f[1] == "r" && NOW - f[2] < KNOWNSECS) { RTS = RTS f[3] " "; RL[++NR] = line }
-    else if (f[1] == "s" && NOW - f[2] < KNOWNSECS) { if (f[2] + 0 > HT) HT = f[2] + 0; nk = split(f[3], hk, " "); for (ik = 1; ik <= nk; ik++) { jk = index(HEARD, " " hk[ik] " "); if (jk) HEARD = substr(HEARD, 1, jk) substr(HEARD, jk + length(hk[ik]) + 2); HEARD = HEARD hk[ik] " " } }
+    # (HEARD: the ids heard from, the newest last; HTM its time, HFC and HFN what its words carried.)
+    else if (f[1] == "s" && NOW - f[2] < KNOWNSECS) { nk = split(f[3], hk, " "); for (ik = 1; ik <= nk; ik++) { split(hk[ik], hp, ":"); kk = hp[1]; jk = index(HEARD, " " kk " "); if (jk) HEARD = substr(HEARD, 1, jk) substr(HEARD, jk + length(kk) + 2); HEARD = HEARD kk " "; if (f[2] + 0 > HTM[kk]) HTM[kk] = f[2] + 0; if (index(hp[2], "c")) HFC[kk] = 1; if (index(hp[2], "n")) HFN[kk] = 1 } }
   }
   close(F)
 }
@@ -293,16 +294,17 @@ function readt(s, ti, o,   p, r, x, t) {
 # what it names); a read of Walnut's own state (a source read for this turn, naming nothing read); or the
 # receipt of the session's own write. Any other op (a send, a move) reads nothing. An op that writes with some
 # actions and reads with others is a state read by its reading actions (ar: its arguments).
-function wop(s, ti, op, ar) { if (op ~ WSRC) readt(s, ti); else if (op ~ WRELAY) { heard(idkeys(dec(ti))); return } else if (op ~ WSTATE || (op " " dec(rawval(ar, "action"))) ~ WACT) print "t\t" NOW >> F; else if (op ~ /write|create|save|edit|set|post|send/) readt(s, ti, 1) }
-# The ids a text names, as a source line may name them: the first 8 characters of each word of 8 or more that
-# hold a digit (a task id's short form, the head of a full id), at most 20.
-function idkeys(t,   ws, nw, i, k, out, c) {
-  t = tolower(substr(t, 1, 20000)); gsub(/[^0-9a-z]+/, " ", t); nw = split(t, ws, " "); out = " "; c = 0
-  for (i = 1; i <= nw && c < 20; i++) { k = substr(ws[i], 1, 8); if (length(k) == 8 && k ~ /[0-9]/ && !index(out, " " k " ")) { out = out k " "; c++ } }
-  return substr(out, 2)
+function wop(s, ti, op, ar,   p) { if (op ~ WSRC) readt(s, ti); else if (op ~ WRELAY) { p = index(s, "\"tool_response\":"); if (p) heard(dec(rawval(ar, "id")), carries(dec(substr(s, p, LIM)))); return } else if (op ~ WSTATE || (op " " dec(rawval(ar, "action"))) ~ WACT) print "t\t" NOW >> F; else if (op ~ /write|create|save|edit|set|post|send/) readt(s, ti, 1) }
+# What a message or a report carried, as a source line may pass it on: c a cause, n a number.
+function carries(t,   f) {
+  t = tolower(substr(t, 1, LIM)); f = ""
+  if (causeof(cut(cut(t, "\140\140\140", "\140\140\140"), "\140", "\140")) != "") f = "c"
+  if (t ~ NUMRE) f = f "n"
+  return f
 }
-# A task or session this session heard from or whose report it read: a source line may name it for a day.
-function heard(ks) { if (ks != "") print "s\t" NOW "\t" ks >> F }
+# A task or session whose words reached this session (id: its id as written, its first 8 characters are kept), with
+# what they carried: a source line may name it for a day. Words that carried neither make no source.
+function heard(id, f) { id = tolower(id); sub(/^[^0-9a-z]+/, "", id); id = substr(id, 1, 8); if (length(id) == 8 && id ~ /^[0-9a-z]+$/ && f != "") print "s\t" NOW "\t" id ":" f >> F }
 function open_(i, site) { return !(WID[i] in DN) && !((WID[i], site) in TOLD) && NOW - WAT[i] < OPENSECS }
 function ago(d) { return d < 120 ? int(d) " s ago" : int(d / 60) " min ago" }
 function label(c) { gsub(/[^ -~]+/, " ", c); gsub(/[ \t]+/, " ", c); sub(/^ /, "", c); return length(c) > 90 ? substr(c, 1, 87) "..." : c }
@@ -549,21 +551,23 @@ function interim(text,   p, w) {
 }
 # The session says its own read of the source failed: how, and what it tried.
 function failed(s) { return s ~ REFUSEDRE && s ~ NAMEDRE && s !~ SPENTRE }
-# A line that opens with "Source:" and names a task or session this session heard from or read (lib/readback-kinds.ts
-# SOURCE_LINE): the text passes that task's findings on in the session's own words.
-function srcline(low,   r, l, e, ws, nw, i) {
-  r = low
+# What the source lines of a text speak for ("c" its causes, "n" its numbers, "" none): a line that opens with
+# "Source:" and names a task or session whose words reached this session (lib/readback-kinds.ts SOURCE_LINE), by
+# what those words carried. The id may stand on the next line when the label's own line names nothing.
+function srcline(low,   r, l, e, nxl, ws, nw, i, k, f) {
+  r = low; f = ""
   while (match(r, SRCLINERE)) {
-    r = substr(r, RSTART + RLENGTH); l = substr(r, 1, 400); e = match(l, /\n|\\n/); if (e) l = substr(l, 1, e - 1)
+    r = substr(r, RSTART + RLENGTH); l = substr(r, 1, 400); e = match(l, /\n|\\n/)
+    if (e) { nxl = substr(l, e + RLENGTH); l = substr(l, 1, e - 1); if (l !~ /[0-9a-z]/) { l = nxl; e = match(l, /\n|\\n/); if (e) l = substr(l, 1, e - 1) } }
     gsub(/[^0-9a-z]+/, " ", l); nw = split(l, ws, " ")
-    for (i = 1; i <= nw; i++) if (length(ws[i]) >= 8 && index(HEARD, " " substr(ws[i], 1, 8) " ")) return 1
+    for (i = 1; i <= nw; i++) { k = substr(ws[i], 1, 8); if (length(k) == 8 && index(HEARD, " " k " ")) { if (HFC[k]) f = f "c"; if (HFN[k]) f = f "n" } }
   }
-  return 0
+  return f
 }
-function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn, m, x, y, z, q, o, c, nx, t, j, sl) {
+function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn, m, x, y, z, q, o, c, nx, t, j, sl, slc, sln) {
   # Words in quotes are someone's, quoted or an example, never this session's claim (2026-12-08).
   low = cut(cut(tolower(text), ${str('\u300c')}, ${str('\u300d')}, 1), ${str('\u201c')}, ${str('\u201d')}, 1); gsub(${re(NEGATED_CLAIM)}, " ", low)
-  w = ""; un = low ~ ${re(UNREAD_MARK)}; sl = srcline(low)
+  w = ""; un = low ~ ${re(UNREAD_MARK)}; sl = srcline(low); slc = index(sl, "c") > 0; sln = index(sl, "n") > 0
   if (match(low, ${re(DONE_EN)})) { w = substr(low, RSTART, RLENGTH); gsub(/[^a-z ]/, "", w); sub(/^ +/, "", w); sub(/ +$/, "", w) }
   else if (match(low, ${re(DONE_ZH)})) w = substr(low, RSTART, RLENGTH)
   dn = w != ""
@@ -620,7 +624,7 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
     c = (y ~ CANTRE && y !~ SPENTRE) || (y !~ WHATRE && failed(y)) || (t ~ FIRSTRE && failed(t)) || (nx !~ RELAYRE && failed(nx))
     i = (x ~ RELAYRE || (w ~ BACKRE && q ~ RELAYRE)) && !c }
   # (Not with a source line: the task it names read it, and the line says so once.)
-  if (i && !sl && !(n && h == "")) {
+  if (i && sl == "" && !(n && h == "")) {
     print "c\tk" site >> F; CT["k" site] = 1
     return "Walnut readback: " who " says it did not check what it passes on. Most of that is one read from its source (a log, git, the service, a letter or card): read it now and " again ", or say why it cannot be checked now, in that sentence or the next, naming what you tried to read (I opened the shop's site: it answered 429). Look commands this turn used up are no reason: read it next turn. Or, " SRCLINEASK ". Asked once."
   }
@@ -633,14 +637,14 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   # gave is held too: passing it on as the cause needs one read of its evidence. Code is not prose.
   # (The cause is read only where it can hold: a hold of it is open, or nothing was read since that message.)
   a = HC[site] > 0 && !HS[site]; b = (PK ? PA && !RA : NOW - LR >= READSECS) && !(site in CT); c = PK && !PA && NA && !RN && !(HC[site] > 0); m = ""
-  if (a || b || c) { prose = cut(cut(low, "\140\140\140", "\140\140\140"), "\140", "\140"); m = sl ? "" : causeof(prose) }
+  if (a || b || c) { prose = cut(cut(low, "\140\140\140", "\140\140\140"), "\140", "\140"); m = slc ? "" : causeof(prose) }
   # A cause this turn already told with nothing read stays on the turn (2026-12-11: asked once, the session wrote
   # one thread line and the cause stayed the person's answer). The reply: until a source was read since and the
   # reply is written again (more than Walnut's tags), or it gives no cause of its own and is a whole reply, takes the
   # cause back in words, or says next to a word for the cause that it is not known: a thread line with a short note
   # about something else settles nothing. A report op: until a source was read since, and each call that still gives the cause.
   if (a) {
-    if (site == "s") { r = plen(prose); i = r >= AGAINMIN && (RH[site] || (m == "" && (r >= WHOLEMIN || TB || prose ~ TOOKRE || unknownsaid(prose)))) }
+    if (site == "s") { r = plen(prose); i = r >= AGAINMIN && (RH[site] || (m == "" && (slc || r >= WHOLEMIN || TB || prose ~ TOOKRE || unknownsaid(prose)))) }
     else i = RH[site] || m == ""
     if (i || HC[site] >= HOLDMAX) { if (site == "s" || RH[site] || !i) { print "g\t" site >> F; HS[site] = 1 } }
     else {
@@ -658,7 +662,7 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
       return "Walnut readback: " who " gives a cause (\"" m "\"), and nothing was read at the source " (PK ? (PA ? "since the person's last message" : "since the message that started this turn") : "for " int(READSECS / 60) " min") ". " (PA || !PK ? "The person reads" : "Whoever reads it takes") " it as checked. Read the source now (log, code, the service's own state) and " (site == "s" ? "write your reply again, whole, from what you read; or write it again without that cause, saying the cause is not known yet and who looks into it" : again ", or call it again without the cause, or saying only that the cause is not known yet") "; or, " SRCLINEASK ". It is sent back until one of them, at most " HOLDMAX " times."
     }
     # (A number whose source one sentence names is passed on, not told from memory: lib/readback-kinds.ts NUMBER_SOURCE_WHO.)
-    else if (match((x = sl ? "" : unsourced(low)), NUMRE)) why = "gives a number (\"" numtext(x, RSTART, RLENGTH) "\")"
+    else if (match((x = sln ? "" : unsourced(low)), NUMRE)) why = "gives a number (\"" numtext(x, RSTART, RLENGTH) "\")"
     else if (prose ~ ${re(PHONE_NUMBER)}) why = "gives a phone number"
     if (why != "") {
       print "c\t" site >> F; CT[site] = 1
@@ -668,7 +672,7 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   # Started only by notices (another task's report, a trigger): a number they carried is relayed, one
   # they did not came from somewhere else, and nothing was read since them.
   else if (PK && !PA && NA && !RV && !(site in CT)) {
-    prose = sl ? "" : unsourced(low); r = prose
+    prose = sln ? "" : unsourced(low); r = prose
     while (match(r, NUMRE)) {
       a = RSTART; b = RLENGTH; w = numtext(r, a, b); k = nkey(w)
       if (!carried(k)) {
@@ -698,8 +702,8 @@ function compact(   i, N, k, x) {
   for (i = 1; i <= 2; i++) { x = substr("sp", i, 1); if (HC[x] > 0) print "h\t" x "\t" NOW "\t" HC[x] "\t" RH[x] "\t" HS[x] "\t" HW[x] > N }
   # What the reads of the last day named, the newest 6 KB, oldest first.
   for (i = NR; i >= 1 && (k += length(RL[i])) < 6000; i--); for (i++; i <= NR; i++) print RL[i] > N
-  # (The ids heard from or read in the last day, the newest SRCIDSMAX characters of them.)
-  if (HT) { x = HEARD; if (length(x) > SRCIDSMAX) { x = substr(x, length(x) - SRCIDSMAX + 1); sub(/^[^ ]*/, "", x) } sub(/^ +/, "", x); if (x != "") print "s\t" HT "\t" x > N }
+  # (The ids heard from or read in the last day, the newest SRCIDSMAX, each with its own time.)
+  nk = split(HEARD, hk, " "); for (ik = (nk > SRCIDSMAX ? nk - SRCIDSMAX + 1 : 1); ik <= nk; ik++) print "s\t" HTM[hk[ik]] "\t" hk[ik] ":" (HFC[hk[ik]] ? "c" : "") (HFN[hk[ik]] ? "n" : "") > N
   if (PK) print "e\t" NOW > N
   # (Kept past the turn's end: how many updates in a row went out, and the notice that started the last one.)
   if (RUN > 0) print "n\t" RUN > N
@@ -725,9 +729,13 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     gsub(/\n[ \t]*(Reply when done:|\[Rich output mode)[^\n]*/, "\n", p)
     # One read late (WRB_LATE) starts a turn: any before it ended with no Stop that could run.
     L = ENVIRON["WRB_LATE"] == "1"; if (L) print "e\t" NOW >> F
-    # (Who a Walnut envelope is from or about: a source line may name it.)
-    x = ""; r = d; while (match(r, HEARDRE)) { m = substr(r, RSTART, RLENGTH); r = substr(r, RSTART + RLENGTH); sub(/^[^"]*"/, "", m); x = x " " substr(m, 1, 8) }
-    heard(idkeys(x))
+    # (A reply or a note from another task or session: a source line may name it, for what its words carried.)
+    r = d
+    while ((i = index(r, "<walnut-message")) > 0) {
+      r = substr(r, i + 15); j = index(r, ">"); if (!j) break
+      hd = substr(r, 1, j - 1); e = index(r, "</walnut-message>"); body = e ? substr(r, j + 1, e - j - 1) : substr(r, j + 1); r = e ? substr(r, e + 17) : ""
+      if (hd ~ KINDRE && (f = carries(body)) != "") while (match(hd, HEARDRE)) { m = substr(hd, RSTART, RLENGTH); hd = substr(hd, RSTART + RLENGTH); sub(/^[^"]*"/, "", m); heard(m, f) }
+    }
     # (A picture he sent that is in the message as an image, as Walnut's own reminder there says, is a source he
     # gave: seen with the message, so a read after it. One a notice quotes is none.)
     if (p ~ /[^ \t\r\n]/) { print (L ? "U" : "u") "\t" NOW >> F; d = cut(d, "<walnut-message", "</walnut-message>"); if (index(d, PICONE) || index(d, PICMANY)) print "t\t" NOW >> F }
@@ -868,6 +876,7 @@ ${PATTERNS}
   NAMEDRE = ${str(SOURCE_NAMED)}
   SRCLINERE = ${str(SOURCE_LINE)}
   HEARDRE = ${str(`(${SOURCE_LINE_HEARD.join("|")})="[^"]+"`)}
+  KINDRE = ${str(`kind="(${SOURCE_LINE_KINDS.join("|")})"`)}
   SRCLINEASK = ${str(SOURCE_LINE_ASK)}
   SRCIDSMAX = ${SOURCE_LINE_IDS_MAX}
   WHATRE = ${str(NOT_CHECKED_WHAT)}

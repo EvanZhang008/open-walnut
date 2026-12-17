@@ -798,27 +798,34 @@ export const NUMBER_SOURCE_OPENS = '(:|\uff1a)[ \\t*_]*$'
 /** What the number holds ask for instead of a read, in their own words. */
 export const NUMBER_SOURCE_ASK = 'say whose word it is in one sentence: who read it (a task or session by its id; a script, a trigger or a dashboard that read or reported it) or where the original is (from a file path or a link). '
   + 'That sentence covers the numbers in it and in the list it opens; written as "all the numbers here are from ...", it covers every number of the text. '
-  + 'A closing line "Source: task <id>" that names a task that reported to you covers the whole text too. '
+  + 'A closing line "Source: task <id>" that names a task that reported numbers to you covers the whole text too. '
   + 'List no number one by one, and give no account of why you did not read it'
 
 /**
- * A source line: a line of the text (or the start of a call's text field) that opens with "Source:" or "Sources:" (lai yuan, chu chu) and names, by its id,
- * a task or session whose message reached this session or whose report it read in the last day (KNOWN_READ_HOURS;
- * the envelope attributes SOURCE_LINE_HEARD, the calls of WALNUT_RELAYED_READS). It speaks for the whole text: its
- * causes and numbers are a task's findings told in the session's own words, not held as told from nothing, and "not
- * checked" in it needs no reason. 2026-12-16, the user to a lead whose reply tagged nine sentences "the author
- * says": "you do not have to keep telling me the author's words ... you are the leader, you own all of it". The
- * holds asked for a mark next to each cause ("not known", "not checked"), so a lead that only passes findings on
- * marked each sentence. A line that names an id the session never heard from or read is no source line; a thing
- * told as done that one read checks, a write not read back and a phone number are held as before.
+ * A source line: a line of the text (or the start of a call's text field) that opens with "Source:" or "Sources:"
+ * (lai yuan, chu chu; after a list mark, a heading mark or a table bar, with "(...)" or " - " after the label too)
+ * and names, by its id, a task or session whose words reached this session in the last day (KNOWN_READ_HOURS): a
+ * reply or a note from it (SOURCE_LINE_KINDS, its SOURCE_LINE_HEARD attributes), or its report read with one of
+ * WALNUT_RELAYED_READS by its id. It speaks for what those words carried: when they gave a cause, the causes of the
+ * text are a task's findings told in the session's own words, not held as told from nothing; when they gave a
+ * number, its numbers; and "not checked" needs no reason. 2026-12-16, the user to a lead whose reply tagged nine
+ * sentences "the author says": "you do not have to keep telling me the author's words ... you are the leader, you
+ * own all of it". The holds asked for a mark next to each cause ("not known", "not checked"), so a lead that only
+ * passes findings on marked each sentence.
+ *
+ * No source line (review 12-16): one naming a task that only handed work on or a task a status notice was about
+ * (their words carried no cause and no number), an id from more than a day ago, an id that only stood in some call's
+ * arguments, a path alone. A thing told as done that one read checks, a write not read back and a phone number are
+ * held as before. Known limit: the text is not compared with what that task reported.
  */
 export const SOURCE_LINE_LABELS = ['sources?', '\u6765\u6e90', '\u51fa\u5904'] as const
-export const SOURCE_LINE = `(^|\n|\\\\n|":")[ \\t>*_-]*${alt(SOURCE_LINE_LABELS)}[ \\t*_]*(:|\uff1a)`
-export const SOURCE_LINE_HEARD = ['from-task', 'from-session', 'about-task', 'about-session'] as const
-export const SOURCE_LINE_ASK = 'when it is what a task reported to you (or one whose report you read), tell it in your own words and end with one line that starts "Source:" and names that task by its id, with the file path or link when there is one: '
-  + 'that line covers the causes and numbers of the whole text, with no label on each sentence'
-/** How many characters of ids a session keeps as heard from or read. */
-export const SOURCE_LINE_IDS_MAX = 2000
+export const SOURCE_LINE = `(^|\n|\\\\n|":")[ \\t>*_#|0-9.)-]*${alt(SOURCE_LINE_LABELS)}[ \\t*_]*(\\([^)\n]*\\))?[ \\t*_]*(:|\uff1a| - )`
+export const SOURCE_LINE_KINDS = ['reply', 'peer-note'] as const
+export const SOURCE_LINE_HEARD = ['from-task', 'from-session'] as const
+export const SOURCE_LINE_ASK = 'when it is what a task reported to you (or one whose report you read), tell it in your own words and end with one line such as "Source: task <id>, <its file path or link>; not checked by me": '
+  + 'that line covers the causes and numbers that task reported, with no label on each sentence'
+/** How many ids a session keeps as heard from or read, the newest. */
+export const SOURCE_LINE_IDS_MAX = 100
 
 /** How many characters of number keys a turn's notices carry (the readback check's state line). */
 export const NOTICE_NUMBER_KEYS_MAX = 6000
