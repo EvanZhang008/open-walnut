@@ -375,7 +375,9 @@ describe('daemon wiring: session reap, registry, orphan poll, send paths and str
   it('daemon: stamp streamEpoch (dev:ino:birthtime) into assembled snapshots', () => {
     expect(standaloneSrc).toMatch(/function streamEpochOf/)
     expect(standaloneSrc).toMatch(/streamEpoch:\s*streamEpochOf\(session\)/)
-    expect(standaloneSrc).toMatch(/Math\.floor\(st\.birthtimeMs\)/)
+    // The formula itself lives once, in stream-epoch-core.ts (its ratchet: stream-epoch-compare-ratchet.test.ts).
+    expect(standaloneSrc).toMatch(/session\.streamEpoch = epochOfStat\(st\)/)
+    expect(fs.readFileSync(path.join(ROOT, 'src/providers/stream-epoch-core.ts'), 'utf-8')).toMatch(/Math\.floor\(st\.birthtimeMs\)/)
   })
   it('daemon: unlink+recreate the jsonl on fresh spawn (new inode → new epoch)', () => {
     // The daemon: session-spawn-files.ts, on a fresh start only.
