@@ -98,13 +98,20 @@ export function scrollToLatestTurnStart(root: HTMLElement | null): void {
   const top = latestTurnStartTop(scroller);
   if (top === null) return;
   // The timeline treats a scroll with no input on it as its own echo and pins
-  // back to the bottom; this one is the reader's, so say so first.
-  scroller.dispatchEvent(new Event(READER_SCROLL_EVENT));
+  // back to the bottom; this one is the reader's, so say so first, as his own ask.
+  askedByReader.add(scroller);
+  try { scroller.dispatchEvent(new Event(READER_SCROLL_EVENT)); } finally { askedByReader.delete(scroller); }
   scroller.scrollTo({ top: Math.max(1, top - 8) });
 }
 
 /** Dispatched on a timeline before a scroll the reader asked for from outside it. */
 export const READER_SCROLL_EVENT = 'walnut:reader-scroll';
+
+/** Timelines whose READER_SCROLL_EVENT being heard now is the reader's own ask to scroll (the bar
+ *  title's tap), not a move Walnut makes for him (a kept place, a line put back, a find). */
+const askedByReader = new WeakSet<HTMLElement>();
+/** Whether the READER_SCROLL_EVENT `el` hears now is the reader's own ask (the jump to the end gives way to it). */
+export function readerAsked(el: HTMLElement): boolean { return askedByReader.has(el); }
 
 /** Where the latest user message starts, in the timeline's content (null: none). */
 export function latestTurnStartTop(scroller: HTMLElement): number | null {

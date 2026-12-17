@@ -33,7 +33,8 @@ import { ChatEarlierBlock, useChatEarlier } from './ChatEarlierBlock';
 import { TaskEarlierSessions } from './TaskEarlierSessions';
 import { DeliveryMetaLine } from './DeliveryMetaLine';
 import { HeldSince, LeftQueueNote, QueueNote, QueuedWaitNote } from './QueuedRowNotes';
-import { latestTurnStartTop, READER_SCROLL_EVENT } from './phone-session-layer';
+import { latestTurnStartTop, READER_SCROLL_EVENT, readerAsked } from './phone-session-layer';
+import { wheelAsks } from './reader-scroll-judge';
 import { downInputResumesAtEnd, followResumes, giveCardHold, heldNearEnd, noCardHold, READER_DOWN_MS, takeCardHold, type FollowLeave } from './follow-resume';
 import { watchOpenedRows } from './opened-row-reveal';
 import { liveOutputSize, phoneTurnStartStep, PHONE_TURN_START_WINDOW_MS, type TimelineContent } from './phone-turn-start';
@@ -1697,8 +1698,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // handler's echo guard and the follower below both have to tell "the reader
   // moved" apart from "the box moved under the reader".
   const lastUserInput = useRef(0);
-  /** When the reader last asked the box itself to scroll (a wheel, a finger's pan, a scroll key, the
-   *  phone bar's title tap). A press or a click is input, not this: a jump to the end gives way only to it. */
+  /** When the reader last asked the box itself to scroll (a wheel the box takes, a finger's pan, a
+   *  scroll key, the phone bar's title tap). A press, a click, a zoom, or a move Walnut made for him
+   *  (the other READER_SCROLL_EVENTs) is not this: a jump to the end gives way only to it. */
   const scrollIntentAt = useRef(0);
   /** How many times the reader turned following off (readerLeaves): a card's hold reads whether he left while its row was open. */
   const readerLeftSeq = useRef(0);
@@ -2778,7 +2780,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // if every scroll event in flight gets ignored.
     const onWheel = (e: WheelEvent) => {
       markUserInput();
-      scrollIntentAt.current = Date.now();
+      // Not a pinch, a sideways wheel, or one a scroller inside the box takes.
+      if (wheelAsks(el, e) !== 0) scrollIntentAt.current = Date.now();
       if (e.deltaY < 0) {
         readerLeaves();
         ignoreScrollUntil.current = 0; // user input overrides any quiet window
@@ -2813,10 +2816,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       touchY = y;
     };
     // A move the reader asked for from outside the scroller (the phone bar's
-    // title tap): the same intent as a wheel up, announced by the caller.
+    // title tap): the same intent as a wheel up, announced by the caller. Walnut's own moves
+    // announce it too (a kept place, a line put back, a find); only the tap is his ask to scroll.
     const onReaderScroll = () => {
       markUserInput();
-      scrollIntentAt.current = Date.now();
+      if (readerAsked(el)) scrollIntentAt.current = Date.now();
       readerLeaves();
       ignoreScrollUntil.current = 0;
     };
@@ -2831,7 +2835,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       // widget the same key acts on that control and scrolls nothing.
       const t = e.target as HTMLElement | null;
       if (t && t !== el && (t.isContentEditable || t.closest('button, a, summary, input, textarea, select, [contenteditable], [role]'))) return;
-      if (['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' '].includes(e.key)) scrollIntentAt.current = Date.now();
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && ['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' '].includes(e.key)) scrollIntentAt.current = Date.now();
       if (e.key === 'End' || e.key === 'PageDown' || e.key === 'ArrowDown' || (e.key === ' ' && !e.shiftKey)) readerMovesDown();
     };
     el.addEventListener('keydown', onKeyDown, { passive: true });

@@ -94,3 +94,34 @@ describe('a frame chase of the chat box gives way to the reader', () => {
     expect(one('const once = () => {\n  el.scrollTop = 0\n}'), 'not scheduled again: not a chase').toEqual([])
   })
 })
+
+describe('only the reader\'s own ask to scroll ends the jump\'s chase', () => {
+  // 2026-12-17 review: READER_SCROLL_EVENT is also sent by Walnut's own moves (a kept place, a line
+  // put back, a find). One sent before the chase's first frame (a line anchor putting its line back
+  // as Ask about this grows the composer) ended the chase, and the chat stayed mid-history.
+  const history = fs.readFileSync(path.join(DIR, 'components/sessions/SessionChatHistory.tsx'), 'utf-8')
+  const bodyOf = (name: string) => {
+    const at = history.indexOf(`const ${name} = (`)
+    expect(at, name).toBeGreaterThan(0)
+    return block(history, history.indexOf('{', history.indexOf('=>', at)))
+  }
+  const SETS = /scrollIntentAt\.current = /g
+
+  it('it is set only by his wheel the box takes, his finger, his scroll keys and the bar title\'s tap', () => {
+    const where = ['onWheel', 'onTouchMove', 'onKeyDown', 'onReaderScroll']
+    const inside = where.reduce((n, f) => n + (bodyOf(f).match(SETS) ?? []).length, 0)
+    expect(inside, `set nowhere but ${where.join(', ')}`).toBe((history.match(SETS) ?? []).length)
+    expect(bodyOf('onWheel')).toMatch(/if \(wheelAsks\(el, e\) !== 0\) scrollIntentAt\.current = Date\.now\(\);/)
+    expect(bodyOf('onKeyDown')).toMatch(/if \(!e\.ctrlKey && !e\.metaKey && !e\.altKey && \[[^\]]*\]\.includes\(e\.key\)\) scrollIntentAt\.current = Date\.now\(\);/)
+    expect(bodyOf('onReaderScroll')).toMatch(/if \(readerAsked\(el\)\) scrollIntentAt\.current = Date\.now\(\);/)
+  })
+
+  it('the bar title\'s tap is the one READER_SCROLL_EVENT marked as his ask', () => {
+    const marks = files(DIR).filter((f) => /askedByReader\.add\(/.test(fs.readFileSync(f, 'utf-8'))).map((f) => path.relative(ROOT, f))
+    expect(marks).toEqual(['web/src/components/sessions/phone-session-layer.tsx'])
+    const layer = fs.readFileSync(path.join(DIR, 'components/sessions/phone-session-layer.tsx'), 'utf-8')
+    const tap = block(layer, layer.indexOf('{', layer.indexOf('export function scrollToLatestTurnStart(')))
+    expect(layer.split('askedByReader.add(').length - 1).toBe(1)
+    expect(tap).toMatch(/askedByReader\.add\(scroller\);\n\s*try \{ scroller\.dispatchEvent\(new Event\(READER_SCROLL_EVENT\)\); \} finally \{ askedByReader\.delete\(scroller\); \}/)
+  })
+})
