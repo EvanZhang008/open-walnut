@@ -253,11 +253,11 @@ export class RhythmRuntime {
 
   /** Keep Walnut's one quiet hold for this plugin equal to what Rhythm wants right now. */
   async syncHold(): Promise<void> {
-    const wanted = desiredHold({ focus: this.focus, focusQuietsWalnut: this.config.focusQuietsWalnut, macosFocusName: this.macos.activeFocusName() })
+    const wanted = desiredHold({ focus: this.focus, focusQuietsWalnut: this.config.focusQuietsWalnut, macosFocusName: this.macos.activeFocusName(), macosFocusSince: this.macos.activeFocusSince() })
     if (sameHold(wanted, this.hold)) return
     const quiet = this.walnut.notifications.quiet
     try {
-      if (wanted) await quiet.set({ reason: wanted.reason, ...(wanted.until !== undefined ? { until: wanted.until } : {}), ...(wanted.allowTasks ? { allowTasks: wanted.allowTasks, showOnly: true } : {}) })
+      if (wanted) await quiet.set({ reason: wanted.reason, ...(wanted.until !== undefined ? { until: wanted.until } : {}), ...(wanted.outsideSince !== undefined ? { outsideSince: wanted.outsideSince } : {}), ...(wanted.allowTasks ? { allowTasks: wanted.allowTasks, showOnly: true } : {}) })
       else await quiet.clear()
       this.hold = wanted
     } catch (error) {

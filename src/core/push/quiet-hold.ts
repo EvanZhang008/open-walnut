@@ -7,7 +7,8 @@
  * While quiet holds (a focus block, macOS Focus mirrored by Rhythm, the person's own toggle)
  * NO push goes out, asks included, except the few THROUGH_QUIET names (a push worth nothing once
  * quiet ends: the Mac about to stop on a flat battery): what needs the person waits in the inbox, the bell and its
- * thread. When quiet ends, ONE push says what still waits (the item itself when it is one),
+ * thread. A hold that follows a state outside Walnut (the mirrored macOS Focus) holds pushes for at
+ * most 12 hours from when that state began (open-hold.ts). When quiet ends, ONE push says what still waits (the item itself when it is one),
  * never one per item, and never for what was answered meanwhile (2026-11-17, the user: "why it
  * even send me notification even I am in focus mode"). What is held is kept on disk
  * (machine-local), so a restart in the middle of a focus block, a deploy, loses none of it.
@@ -19,11 +20,12 @@ import { WALNUT_HOME } from '../../constants.js'
 import { getConfig } from '../config-manager.js'
 import { log } from '../../logging/index.js'
 import { readJsonFile, writeJsonFile } from '../../utils/fs.js'
-import { getQuiet, logQuietSkipOnce, onQuietChanged, quietStateOf, quietSuppresses, type QuietState } from '../quiet/quiet-state.js'
+import { getQuiet, logQuietSkipOnce, onQuietChanged, quietStateOf, quietSuppresses, type QuietHold, type QuietState } from '../quiet/quiet-state.js'
 import { isFollower } from '../server-role.js'
 import { deliverPush } from './deliver.js'
 import { accountDoorsGuarded, doorsClosed, holdUntilDoorsOpen, outwardDoorRefusal } from '../leader/switch/doors.js'
 import { ACTIVE_LEASE_MS, parseMode, selectDevices } from './letter-push-policy.js'
+import { lapsedHolds, lapseLine, nextLapseAt, pushQuietOf } from './open-hold.js'
 
 export interface HeldPush {
   /** `approval:<id>`, `letter:<id>`, `thread:<id>`, `push:<title>`. One per key. */
@@ -55,6 +57,14 @@ const MAX_HELD = 50
 
 const held = new Map<string, HeldPush>()
 let heldCount = 0
+/**
+ * The outside holds (holdKey) that held something kept here: the push after one lapses says why
+ * only when it held what goes out, not for what the person's own toggle held after it lapsed.
+ */
+const heldBy = new Set<string>()
+/** False when what is held was kept by an older Walnut, which did not record heldBy: any lapse may have held it. */
+let heldByKnown = true
+const holdKey = (h: QuietHold): string => `${h.source}@${h.outsideSince}`
 let listening = false
 let loaded: Promise<void> | null = null
 let writeChain: Promise<void> = Promise.resolve()
@@ -65,7 +75,8 @@ function heldFile(): string {
 }
 
 function persist(): Promise<void> {
-  const body = { version: 1, count: heldCount, items: [...held.values()] }
+  // heldBy is left out while what is held came from an older Walnut, so a restart still knows that.
+  const body = { version: 1, count: heldCount, items: [...held.values()], ...(heldByKnown ? { heldBy: [...heldBy] } : {}) }
   writeChain = writeChain.then(() => writeJsonFile(heldFile(), body)).catch((err) => {
     log.notif.warn('push: could not keep what quiet holds', { error: err instanceof Error ? err.message : String(err) })
   })
@@ -82,19 +93,26 @@ function ensureLoaded(): Promise<void> {
       }
     }
     heldCount = Math.max(held.size, typeof raw?.count === 'number' ? raw.count : 0)
+    const by = (raw as { heldBy?: unknown } | null)?.heldBy
+    for (const one of Array.isArray(by) ? by : []) if (typeof one === 'string') heldBy.add(one)
+    if (!Array.isArray(by) && heldCount > 0) heldByKnown = false
   })()
   return loaded
 }
 
-/** The words of the one push after quiet. */
-export function catchUpPush(items: readonly HeldPush[], count = items.length): { title: string; body: string } | null {
+/**
+ * The words of the one push after quiet. `lapse` (open-hold.ts lapseLine) says why it comes while
+ * a hold with no end is still on.
+ */
+export function catchUpPush(items: readonly HeldPush[], count = items.length, lapse?: string | null): { title: string; body: string } | null {
   if (count === 0 || items.length === 0) return null
   if (count === 1) {
+    if (lapse && !items[0]!.doors) return { title: items[0]!.title, body: `${lapse} This waited.` }
     return { title: items[0]!.title, body: items[0]!.doors ? 'It waited while Walnut could not notify you.' : 'It waited while you were focusing.' }
   }
   const titles = items.slice(0, 2).map((i) => i.title)
   const more = count > 2 ? `, and ${count - 2} more` : ''
-  return { title: `${count} things waited for you`, body: `${titles.join('; ')}${more}.` }
+  return { title: `${count} things waited for you`, body: `${lapse ? `${lapse} ` : ''}${titles.join('; ')}${more}.` }
 }
 
 /** Does this still wait on the person? An approval answered or a letter read meanwhile does not. */
@@ -115,8 +133,10 @@ async function stillWaiting(key: string): Promise<boolean> {
 
 async function releaseHeld(): Promise<void> {
   await ensureLoaded()
+  const raw = await rawPushQuiet()
   // Quiet came back before this ran (a focus block right after another): keep holding.
-  if ((await getQuiet()).active) return
+  if (pushQuietOf(raw).active) return
+  const lapse = lapseLine(lapsedHolds(raw).filter((h) => !heldByKnown || heldBy.has(holdKey(h))))
   // The outward door BEFORE the held items are cleared: a machine without the write permission
   // keeps them, and the release runs again when the permission arrives.
   if (accountDoorsGuarded() && outwardDoorRefusal('push', 'walnut-quiet-catchup')) {
@@ -127,11 +147,13 @@ async function releaseHeld(): Promise<void> {
   const lost = Math.max(0, heldCount - items.length)
   held.clear()
   heldCount = 0
+  heldBy.clear()
+  heldByKnown = true
   await persist()
   if (isFollower()) return
   const waiting: HeldPush[] = []
   for (const item of items) if (await stillWaiting(item.key)) waiting.push(item)
-  const words = catchUpPush(waiting, waiting.length + lost)
+  const words = catchUpPush(waiting, waiting.length + lost, lapse)
   if (!words) return
   const tokens = (await getConfig()).push_tokens ?? []
   // The person's own device settings decide, as for a decision letter; a phone in front gets none.
@@ -143,7 +165,7 @@ async function releaseHeld(): Promise<void> {
   })), 'action_required', Date.now(), ACTIVE_LEASE_MS)
   if (chosen.length === 0) return
   const out = await deliverPush(chosen.map(({ device }) => device.entry), { ...words, priority: 10, collapseId: 'walnut-quiet-catchup' })
-  log.notif.info('push: the one reminder after quiet', { items: waiting.length, sent: out.sent, failed: out.failed, reason: out.reason })
+  log.notif.info('push: the one reminder after quiet', { items: waiting.length, sent: out.sent, failed: out.failed, reason: out.reason, ...(lapse ? { lapse } : {}) })
 }
 
 /** The held items go out (one push) the moment this machine gets the write permission. */
@@ -164,11 +186,33 @@ export function initQuietHold(): void {
   if (listening) return
   listening = true
   onQuietChanged('push-quiet-hold', (state: QuietState) => {
-    if (!state.active && (held.size > 0 || heldCount > 0)) release()
+    if (!pushQuietOf(state).active && (held.size > 0 || heldCount > 0)) release()
+    armLapse(state)
   })
   void ensureLoaded().then(async () => {
-    if ((held.size > 0 || heldCount > 0) && !(await getQuiet()).active) release()
+    const raw = await rawPushQuiet()
+    if ((held.size > 0 || heldCount > 0) && !pushQuietOf(raw).active) release()
+    armLapse(raw)
   }).catch(() => { /* nothing kept */ })
+}
+
+let lapseTimer: ReturnType<typeof setTimeout> | null = null
+
+/** One timer for the moment the next hold with no end stops holding pushes: what waited goes out then. */
+function armLapse(state: QuietState): void {
+  if (lapseTimer) clearTimeout(lapseTimer)
+  lapseTimer = null
+  const at = nextLapseAt(state)
+  if (at === null) return
+  // setTimeout's ceiling is about 24.8 days; a hold this young lapses well within it.
+  lapseTimer = setTimeout(() => {
+    lapseTimer = null
+    void rawPushQuiet().then((raw) => {
+      if ((held.size > 0 || heldCount > 0) && !pushQuietOf(raw).active) release()
+      armLapse(raw)
+    }).catch(() => { /* the next quiet change arms it again */ })
+  }, Math.max(0, at - Date.now()) + 1_000)
+  lapseTimer.unref?.()
 }
 
 /**
@@ -192,6 +236,11 @@ async function quietHolds(quiet: QuietState, about: { taskId?: string | null }):
  * holds it.
  */
 async function pushQuiet(): Promise<QuietState> {
+  return pushQuietOf(await rawPushQuiet())
+}
+
+/** pushQuiet with every hold, the ones that lapsed for push too. */
+async function rawPushQuiet(): Promise<QuietState> {
   const own = await getQuiet()
   if (!isFollower()) return own
   const { macQuietHere } = await import('../replication/kinds/push-targets.js')
@@ -232,7 +281,14 @@ export async function holdPushForQuiet(
   channel: string, item: HeldPush, about: { taskId?: string | null } = {}, opts: { remember?: false; through?: ThroughQuiet } = {},
 ): Promise<string | null> {
   const remember = opts.remember !== false && !isFollower()
-  const quiet = await pushQuiet()
+  if (remember) await ensureLoaded()
+  const raw = await rawPushQuiet()
+  const quiet = pushQuietOf(raw)
+  // An outside hold lapsed while its timer could not run (the Mac asleep): what it held goes out
+  // now, before this push, not hours later.
+  if (!quiet.active && raw.active && remember && (held.size > 0 || heldCount > 0)) {
+    await releaseHeld().catch((err) => log.notif.warn('push: the reminder after quiet failed', { error: err instanceof Error ? err.message : String(err) }))
+  }
   const through = !!opts.through && Object.hasOwn(THROUGH_QUIET, opts.through)
   if (quiet.active && through) log.notif.info('push: goes through quiet', { channel, through: opts.through, holds: quiet.holds.map((h) => h.source) })
   if (!quiet.active || through) {
@@ -246,8 +302,10 @@ export async function holdPushForQuiet(
   if (!(await quietHolds(quiet, about))) return null
   logQuietSkipOnce(channel, quiet)
   if (!remember) return QUIET_HELD
+  for (const h of quiet.holds) if (h.outsideSince !== undefined && h.until === undefined) heldBy.add(holdKey(h))
   await keep(item)
   initQuietHold()
+  armLapse(quiet)
   return QUIET_HELD
 }
 
@@ -267,7 +325,11 @@ export function heldPushes(): { items: HeldPush[]; count: number } {
 export function resetQuietHold(): void {
   held.clear()
   heldCount = 0
+  heldBy.clear()
+  heldByKnown = true
   loaded = null
   // A test's bus.clear() drops the subscription: the next init subscribes again.
   listening = false
+  if (lapseTimer) clearTimeout(lapseTimer)
+  lapseTimer = null
 }

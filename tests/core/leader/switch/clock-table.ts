@@ -342,6 +342,7 @@ export const STARTERS: Record<string, [StarterKind, string, string?]> = {
  * name), one entry a timer in source order, kinds as CLOCKS. Read from the source on 2026-11-25 (review round 2).
  */
 export const REARMING: Record<string, Clock[]> = {
+  'src/core/push/quiet-hold.ts': [['none', 'The moment a quiet hold that follows a macOS Focus stops holding phone pushes (12 hours from the Focus\'s start, armLapse): it sends the one catch-up push, which the outward doors guard, and rewrites local/quiet-held-push.json (machine-local); no leader data.']],
   'src/providers/spawn-pool.ts': [['none', 'The wait for the pool thread\'s answer to a signal (watchSignal, POOL_KILL_ACK_MS), armed again while the thread told something or made start progress: memory only; a thread that stays silent is ended as a death and its lost children signalled by pid. It writes nothing.']],
   'src/core/background-turns.ts': [
     ['none', 'The wake window\'s own pump (three arms): after a wake it grants the next background job its turn when the quiet, the gap and the app allow, or closes the window when its quiet ends with nothing waiting; memory only, it writes nothing.'],

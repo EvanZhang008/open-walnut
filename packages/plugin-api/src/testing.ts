@@ -892,6 +892,7 @@ export function createFakeWalnut(options: FakeWalnutOptions = {}): FakeWalnutRes
               source: `plugin:${options.pluginId ?? 'test-plugin'}`,
               since: quietHold?.since ?? now,
               ...(input.until !== undefined ? { until: input.until } : {}),
+              ...(input.outsideSince !== undefined ? { outsideSince: input.outsideSince } : {}),
               ...(input.reason ? { reason: input.reason } : {}),
             }
             quietAllowsPermissions = input.allowPermissions !== false

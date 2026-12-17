@@ -148,6 +148,18 @@ describe('the quiet hold union', () => {
       .toEqual({ reason: 'macOS Focus: Deep Work' })
   })
 
+  it('a macOS Focus alone says when it began, so Walnut stops holding the phone\'s pushes for one left on for days; a block beside it never does', () => {
+    // 2026-12-17: a Do Not Disturb left on from Dec 11 held every push to the phone for six days.
+    const since = T0 - 5 * 24 * 60 * MIN
+    const alone = desiredHold({ focus: IDLE_FOCUS, focusQuietsWalnut: true, macosFocusName: 'Do Not Disturb', macosFocusSince: since })
+    expect(alone).toEqual({ reason: 'macOS Focus: Do Not Disturb', outsideSince: since })
+    // A block started under that Focus: the person is focusing now, so the hold carries no outsideSince.
+    expect(desiredHold({ focus: running, focusQuietsWalnut: true, macosFocusName: 'Do Not Disturb', macosFocusSince: since }))
+      .toEqual({ reason: 'Focus block, macOS Focus: Do Not Disturb' })
+    // A new start is a new hold to send.
+    expect(sameHold(alone, { reason: 'macOS Focus: Do Not Disturb', outsideSince: since + 1 })).toBe(false)
+  })
+
   it('both at once name both reasons and keep no end time, because macOS decides when it ends', () => {
     const both = desiredHold({ focus: running, focusQuietsWalnut: true, macosFocusName: 'Deep Work' })
     expect(both).toEqual({ reason: 'Focus block, macOS Focus: Deep Work' })

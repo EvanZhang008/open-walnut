@@ -23,6 +23,8 @@ export type MirrorPhase = 'off' | 'inactive' | 'active' | 'unavailable'
 export interface MirrorView {
   phase: MirrorPhase
   focusName?: string
+  /** Epoch ms the Focus was turned on (its macOS record, else when Rhythm first saw it on). */
+  startedAt?: number
   error?: string
   /** The read was refused by macOS privacy (Full Disk Access), not broken. */
   needsAccess?: boolean
@@ -103,6 +105,11 @@ export class MacosBridge {
     return this.mirror.phase === 'active' ? this.mirror.focusName ?? 'Focus' : null
   }
 
+  /** When the macOS Focus that is on now began, else null. */
+  activeFocusSince(): number | null {
+    return this.mirror.phase === 'active' ? this.mirror.startedAt ?? null : null
+  }
+
   /** `force` skips the poll interval and the refusal backoff (the App's Check again). */
   async pollMirror(now: number, wanted: boolean, force = false): Promise<void> {
     if (!this.deps.enabled || !wanted) {
@@ -127,8 +134,10 @@ export class MacosBridge {
       return
     }
     const active = read.focus.active && now >= this.assumeOffUntil
+    const focusName = read.focus.name ?? 'Focus'
+    const seen = this.mirror.phase === 'active' && this.mirror.focusName === focusName ? this.mirror.startedAt : undefined
     this.mirror = active
-      ? { phase: 'active', focusName: read.focus.name ?? 'Focus', checkedAt: now }
+      ? { phase: 'active', focusName, startedAt: read.focus.startedAt ?? seen ?? now, checkedAt: now }
       : { phase: 'inactive', checkedAt: now }
   }
 

@@ -34,6 +34,8 @@ export interface SetQuietInput {
   /** Epoch ms. Absent = until cleared. A time already past clears the hold. */
   until?: number
   reason?: string
+  /** When the outside state this hold follows began (QuietHold.outsideSince). */
+  outsideSince?: number
   /** Default true (see the module comment for why). */
   allowPermissions?: boolean
   /**
@@ -86,11 +88,13 @@ function normalizeHold(raw: unknown): StoredHold | null {
   if (typeof h.since !== 'number' || !Number.isFinite(h.since)) return null
   const until = typeof h.until === 'number' && Number.isFinite(h.until) ? h.until : undefined
   const reason = typeof h.reason === 'string' && h.reason ? h.reason.slice(0, MAX_REASON_CHARS) : undefined
+  const outsideSince = typeof h.outsideSince === 'number' && Number.isFinite(h.outsideSince) ? h.outsideSince : undefined
   return {
     source: h.source.slice(0, MAX_SOURCE_CHARS),
     since: h.since,
     allowPermissions: h.allowPermissions !== false,
     ...(until !== undefined ? { until } : {}),
+    ...(outsideSince !== undefined ? { outsideSince } : {}),
     ...(reason ? { reason } : {}),
     ...(scopeOf(h.scope) ? { scope: scopeOf(h.scope) } : {}),
   }
@@ -110,6 +114,7 @@ function snapshot(now = Date.now(), from: Iterable<StoredHold> = holds.values())
       source: h.source,
       since: h.since,
       ...(h.until !== undefined ? { until: h.until } : {}),
+      ...(h.outsideSince !== undefined ? { outsideSince: h.outsideSince } : {}),
       ...(h.reason ? { reason: h.reason } : {}),
       ...(h.allowPermissions ? {} : { allowPermissions: false }),
       ...(h.scope ? { scope: { ...(h.scope.projects ? { projects: [...h.scope.projects] } : {}), ...(h.scope.tasks ? { tasks: [...h.scope.tasks] } : {}) } } : {}),
@@ -238,6 +243,7 @@ export async function setQuiet(input: SetQuietInput): Promise<QuietState> {
     since: existing && isLive(existing, now) ? existing.since : now,
     allowPermissions: input.allowPermissions !== false,
     ...(input.until !== undefined ? { until: input.until } : {}),
+    ...(typeof input.outsideSince === 'number' && Number.isFinite(input.outsideSince) ? { outsideSince: input.outsideSince } : {}),
     ...(reason ? { reason } : {}),
     ...(scope ? { scope } : {}),
     ...(input.owner ? { owner: input.owner } : {}),

@@ -19,6 +19,8 @@ export interface MacosFocus {
   active: boolean
   modeId?: string
   name?: string
+  /** Epoch ms the Focus macOS shows was turned on, when its record says. */
+  startedAt?: number
 }
 
 export type MacosFocusRead =
@@ -45,7 +47,8 @@ export function parseMacosFocus(assertions: unknown, modes?: unknown): MacosFocu
     ? (details as Record<string, unknown>).assertionDetailsModeIdentifier
     : undefined
   const id = typeof modeId === 'string' && modeId ? modeId : undefined
-  return { active: true, ...(id ? { modeId: id } : {}), name: modeName(id, modes) }
+  const startedAt = Number.isFinite(latestAt) && latestAt > 0 ? Math.round((latestAt + APPLE_EPOCH_S) * 1000) : undefined
+  return { active: true, ...(id ? { modeId: id } : {}), name: modeName(id, modes), ...(startedAt !== undefined ? { startedAt } : {}) }
 }
 
 function firstData(json: unknown): Record<string, unknown> | undefined {

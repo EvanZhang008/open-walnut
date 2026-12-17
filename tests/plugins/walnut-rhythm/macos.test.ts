@@ -49,7 +49,8 @@ const MODES = {
 
 describe('parseMacosFocus', () => {
   it('reads the most recently started live Focus and names it', () => {
-    expect(parseMacosFocus(ASSERTIONS_ACTIVE, MODES)).toEqual({ active: true, modeId: DEEP_WORK, name: 'Deep Work' })
+    // When it began, on the Unix clock (Assertions.json counts seconds from 2001-01-01).
+    expect(parseMacosFocus(ASSERTIONS_ACTIVE, MODES)).toEqual({ active: true, modeId: DEEP_WORK, name: 'Deep Work', startedAt: (780_000_500 + 978_307_200) * 1000 })
   })
 
   it('no live assertion means no Focus', () => {
@@ -80,7 +81,7 @@ describe('readMacosFocus', () => {
     const seen: string[] = []
     const read = files({ 'Assertions.json': JSON.stringify(ASSERTIONS_ACTIVE), 'ModeConfigurations.json': JSON.stringify(MODES) })
     const result = await readMacosFocus('/fixture/DB', async (file) => { seen.push(file); return read(file) })
-    expect(result).toEqual({ ok: true, focus: { active: true, modeId: DEEP_WORK, name: 'Deep Work' } })
+    expect(result).toEqual({ ok: true, focus: { active: true, modeId: DEEP_WORK, name: 'Deep Work', startedAt: (780_000_500 + 978_307_200) * 1000 } })
     expect(seen).toEqual(['/fixture/DB/Assertions.json', '/fixture/DB/ModeConfigurations.json'])
   })
 

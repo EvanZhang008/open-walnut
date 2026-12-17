@@ -54,6 +54,7 @@
  */
 
 import { log } from '../../../logging/index.js'
+import { OPEN_HOLD_PUSH_MS } from '../../push/open-hold.js'
 import type { PushTokenEntry } from '../../types.js'
 import type { QuietHold, QuietState } from '../../event-types.js'
 import { experimentalEnabled, type ExperimentalFlags } from '../../experimental.js'
@@ -136,16 +137,22 @@ function targetRowOf(raw: unknown): PushTargetRow | null {
   }
 }
 
-/** One live hold as the copy keeps it: never its reason. */
+/**
+ * One live hold as the copy keeps it: never its reason. A hold that follows a state outside Walnut
+ * (no `until`, an `outsideSince`) is copied with the end the push gate gives it here, 12 hours from
+ * when that state began (push/open-hold.ts), so the companion, with no field of its own for it, stops
+ * holding pushes for it at the same moment.
+ */
 function quietRowOf(h: QuietHold): QuietRow | null {
   if (!str(h?.source) || !num(h.since)) return null
+  const until = num(h.until) ? h.until : num(h.outsideSince) ? h.outsideSince + OPEN_HOLD_PUSH_MS : undefined
   const projects = strings(h.scope?.projects) && h.scope.projects.length > 0 ? [...h.scope.projects] : undefined
   const tasks = strings(h.scope?.tasks) && h.scope.tasks.length > 0 ? [...h.scope.tasks] : undefined
   return {
     quiet: {
       source: h.source,
       since: h.since,
-      ...(num(h.until) ? { until: h.until } : {}),
+      ...(until !== undefined ? { until } : {}),
       allowPermissions: h.allowPermissions !== false,
       ...(projects || tasks ? { scope: { ...(projects ? { projects } : {}), ...(tasks ? { tasks } : {}) } } : {}),
     },

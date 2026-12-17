@@ -225,11 +225,11 @@ describe('quiet attention ratchet: outside a page, quiet means no count, dot, so
     const senders = src.filter((file) => /\bdeliverPush\(/.test(fs.readFileSync(file, 'utf8')) && !rel(file).endsWith('core/push/deliver.ts'))
     expect(senders.length).toBeGreaterThanOrEqual(2)
     // A sender asks holdPushForQuiet before it delivers; the gate's own push (the one reminder
-    // after quiet) reads quiet itself before it sends.
+    // after quiet) reads quiet itself before it sends, through the 12-hour rule of push/open-hold.ts.
     const gate = 'src/core/push/quiet-hold.ts'
     const ungated = senders.filter((file) => {
       const text = fs.readFileSync(file, 'utf8')
-      return rel(file) === gate ? !/\(await getQuiet\(\)\)\.active/.test(text) : !/\bholdPushForQuiet\(/.test(text)
+      return rel(file) === gate ? !/if \(pushQuietOf\(raw\)\.active\) return/.test(text) : !/\bholdPushForQuiet\(/.test(text)
     }).map(rel)
     expect(ungated).toEqual([])
   })

@@ -191,6 +191,7 @@ export const WAKE_CLOCKS: Record<string, Wake[]> = {
 }
 
 export const WAKE_REARMING: Record<string, Wake[]> = {
+  'src/core/push/quiet-hold.ts': [['light', 'the moment a quiet hold that follows a macOS Focus stops holding phone pushes (armLapse): one timer, armed only while such a hold is on; at a wake its tick reads quiet from memory and, only when pushes are held, sends the one catch-up push (at most 50 held items looked up), then arms again']],
   'src/providers/spawn-pool.ts': [['light', 'the wait for the pool thread\'s answer to a signal (watchSignal): armed only while a signal handed to the thread is unanswered; its tick reads two counters and arms again, or ends a thread that stayed silent and answers the calls that waited on it: memory only, no file read or written']],
   'src/core/background-turns.ts': [['light', 'the wake window\'s own pump: grants the next turn, memory only'], ['light', 'the same pump, past the cap'], ['light', 'the same pump, closing the window when its quiet ends with nothing waiting'], ['light', 'the wait for the window\'s jobs to end before its log line']],
   'src/core/offline-merge/ledger.ts': [['turn', 'the applied-ops prune: each batch (2 to 8 rows) asks for its turn, and one that waited reads its rows ahead again (2026-12-15: three batches held the loop 277, 251 and 22 ms within 17 s of a wake)']],

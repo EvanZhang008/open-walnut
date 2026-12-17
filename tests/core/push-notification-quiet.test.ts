@@ -262,3 +262,108 @@ describe('the one push that goes through quiet: the Mac about to stop on battery
     expect(await holdPushForQuiet('t', { key: 'k3', title: 't' }, {}, { through: 'anything' as never })).toBe('quiet mode is on')
   })
 })
+
+describe('a hold that follows a state outside Walnut holds pushes for at most 12 hours (open-hold.ts)', () => {
+  // 2026-12-17: the Mac's Do Not Disturb, turned on from Control Center on Dec 11 and left on,
+  // was mirrored by Rhythm into a hold with no end, and the phone got no push for six days.
+  const HOUR = 60 * 60_000
+  const RHYTHM = 'plugin:walnut-rhythm'
+  const DND = 'macOS Focus: Do Not Disturb'
+  const letterOf = (id: string) => ({ letterId: id, subject: `Subject ${id}`, type: 'action_required', textPreview: 'p', kind: 'new' as const })
+  const waitForPush = async (ms = 6000) => {
+    for (let i = 0; i < ms / 10 && sendApns.mock.calls.length === 0; i++) await new Promise((r) => setTimeout(r, 10))
+  }
+  const firstPayload = () => JSON.stringify((sendApns.mock.calls[0] as unknown as [unknown, unknown])[1])
+
+  it('a Focus on for over 12 hours lets pushes through; a younger one, a block, a focus space and the person\'s own toggle hold', async () => {
+    await setQuiet({ source: RHYTHM, reason: DND, outsideSince: Date.now() - 13 * HOUR })
+    expect(await pushLetter(letterOf('l-old'))).toMatchObject({ sent: 2 })
+    expect(heldPushes().count).toBe(0)
+
+    await setQuiet({ source: RHYTHM, reason: DND, outsideSince: Date.now() - 11 * HOUR })
+    expect(await pushLetter(letterOf('l-young'))).toMatchObject({ reason: 'quiet mode is on' })
+    await clearQuiet(RHYTHM)
+
+    // A focus block started while that old Focus is on: Rhythm sends no outsideSince, so it holds.
+    await setQuiet({ source: RHYTHM, reason: 'Focus block, macOS Focus: Do Not Disturb' })
+    expect(await pushLetter(letterOf('l-block'))).toMatchObject({ reason: 'quiet mode is on' })
+    await clearQuiet(RHYTHM)
+
+    // Holds the person started in Walnut, with no end: they hold for as long as they last.
+    for (const source of ['user', 'focus-space']) {
+      await setQuiet({ source })
+      expect(await quietHoldsPushNow(), source).toBe(true)
+      await clearQuiet(source)
+    }
+    // An old outside Focus beside the person's own toggle: the toggle still holds.
+    await setQuiet({ source: RHYTHM, reason: DND, outsideSince: Date.now() - 13 * HOUR })
+    await setQuiet({ source: 'user' })
+    expect(await pushLetter(letterOf('l-user'))).toMatchObject({ reason: 'quiet mode is on' })
+  })
+
+  it('at the 12 hours what waited goes out as one push that says why, and new pushes flow while the Mac stays quiet', async () => {
+    await setQuiet({ source: RHYTHM, reason: DND, outsideSince: Date.now() - 12 * HOUR + 2500 })
+    for (const id of ['l-a', 'l-b', 'l-c']) expect(await pushLetter(letterOf(id))).toMatchObject({ reason: 'quiet mode is on' })
+    expect(sendApns).not.toHaveBeenCalled()
+    await waitForPush()
+    expect(sendApns).toHaveBeenCalledTimes(1)
+    expect(firstPayload()).toContain('3 things waited for you')
+    expect(firstPayload()).toContain(`${DND} has been on since`)
+    expect(heldPushes().count).toBe(0)
+    // The hold itself stays (this machine stays quiet); only the phone hears again.
+    const { getQuiet } = await import('../../src/core/quiet/quiet-state.js')
+    expect((await getQuiet()).active).toBe(true)
+    expect(await pushLetter(letterOf('l-next'))).toMatchObject({ sent: 2 })
+  })
+
+  it('when the timer could not run (the Mac asleep), the next push sends what waited first', async () => {
+    const lapseAt = Date.now() + 2500
+    await setQuiet({ source: RHYTHM, reason: DND, outsideSince: lapseAt - 12 * HOUR })
+    await pushLetter(letterOf('l-slept'))
+    // The timer never runs (a Mac asleep: dropped here with the subscriptions), and the 12 hours pass.
+    bus.clear()
+    resetQuietHold()
+    for (let i = 0; i < 400 && Date.now() <= lapseAt; i++) await new Promise((r) => setTimeout(r, 10))
+    expect(sendApns).not.toHaveBeenCalled()
+    expect(await pushLetter(letterOf('l-woke'))).toMatchObject({ sent: 2 })
+    // What waited went out before the new push.
+    expect(sendApns).toHaveBeenCalledTimes(2)
+    const bodies = sendApns.mock.calls.map((c) => JSON.stringify((c as unknown as [unknown, unknown])[1]))
+    expect(bodies.some((b) => b.includes('Subject l-slept') && b.includes('has been on since'))).toBe(true)
+  })
+
+  it('what the person\'s own toggle held after an old Focus lapsed goes out without the Focus words', async () => {
+    await setQuiet({ source: RHYTHM, reason: DND, outsideSince: Date.now() - 13 * HOUR })
+    await setQuiet({ source: 'user' })
+    await pushLetter(letterOf('l-own'))
+    await clearQuiet('user')
+    await waitForPush()
+    expect(sendApns).toHaveBeenCalledTimes(1)
+    expect(firstPayload()).toContain('It waited while you were focusing')
+    expect(firstPayload()).not.toContain('has been on since')
+  })
+
+  it('a push an older Walnut held, with the Focus over 12 hours old at the upgrade, goes out once and says why', async () => {
+    fs.mkdirSync(path.join(WALNUT_HOME, 'local'), { recursive: true })
+    fs.writeFileSync(path.join(WALNUT_HOME, 'local', 'quiet-held-push.json'), JSON.stringify({
+      version: 1, count: 171, items: [{ key: 'letter:l-x', title: 'Old one' }, { key: 'thread:t-1', title: 'A thread' }],
+    }))
+    resetQuietHold()
+    await setQuiet({ source: RHYTHM, reason: DND, outsideSince: Date.now() - 6 * 24 * HOUR })
+    bus.clear()
+    initPushNotifications()
+    await waitForPush()
+    expect(sendApns).toHaveBeenCalledTimes(1)
+    expect(firstPayload()).toContain('171 things waited for you')
+    expect(firstPayload()).toContain('has been on since')
+    await new Promise((r) => setTimeout(r, 50))
+    expect(sendApns).toHaveBeenCalledTimes(1)
+  })
+
+  it('the push gate reads quiet only through the 12-hour rule', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../../src/core/push/quiet-hold.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+    expect(src.match(/\bgetQuiet\(/g)).toHaveLength(1)
+    expect(src).toMatch(/async function rawPushQuiet\(\)[^{]*\{\s*const own = await getQuiet\(\)/)
+    expect(src).not.toMatch(/\(await getQuiet\(\)\)\.active/)
+  })
+})

@@ -507,6 +507,8 @@ export interface QuietHold {
   until?: number
   reason?: string
   since: number
+  /** When the outside state the hold follows began (QuietInput.outsideSince). */
+  outsideSince?: number
 }
 
 /**
@@ -523,6 +525,13 @@ export interface QuietState {
 export interface QuietInput {
   /** Epoch ms. Absent = until you clear it, or until your plugin is disabled or reloaded. */
   until?: number
+  /**
+   * For a hold with no `until` that follows a state outside Walnut (a macOS Focus): epoch ms when
+   * that state began. Walnut then holds the person's phone pushes for it at most 12 hours from
+   * then, so a Focus left on for days does not silence the phone for days; the hold itself (quiet
+   * on this machine) stays. Leave it out for a hold the person started in your plugin.
+   */
+  outsideSince?: number
   reason?: string
   /** Default true. */
   allowPermissions?: boolean

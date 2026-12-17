@@ -99,6 +99,16 @@ describe('the Mac\'s rows', () => {
     expect(pushTargetRowsOf({ push_tokens: [] }, holds), 'switch off: no quiet rows either').toEqual([])
   })
 
+  it('a hold that follows a macOS Focus rides with the end the Mac\'s push gate gives it: 12 hours from when the Focus began', () => {
+    // 2026-12-17: a Do Not Disturb left on for days; with no end on the copy, the companion would hold
+    // the phone's pushes for it the whole time the Mac slept.
+    const began = 1_800_000_000_000
+    const rows = pushTargetRowsOf({ push_tokens: [], experimental: { companion_owns_asks: true } }, [
+      { source: 'plugin:walnut-rhythm', since: began + 5, outsideSince: began, reason: 'macOS Focus: Do Not Disturb' },
+    ])
+    expect(rows).toEqual([{ quiet: { source: 'plugin:walnut-rhythm', since: began + 5, until: began + 12 * 60 * 60_000, allowPermissions: true } }])
+  })
+
   it('the follower takes only the two row shapes: never an Expo token, a mode or a hold\'s reason', () => {
     const phone = { token: A, platform: 'ios', key_name: 'my-phone', origin: 'relay', registered_at: 'x' }
     expect(isPushCopyRow(phone)).toBe(true)

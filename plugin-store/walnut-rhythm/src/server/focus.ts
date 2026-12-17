@@ -316,6 +316,12 @@ export interface HoldSpec {
   until?: number
   /** The block's task: its replies and pushes get through (Walnut honours it with focus spaces on). */
   allowTasks?: string[]
+  /**
+   * When the macOS Focus this hold follows began, on a hold of that Focus alone: Walnut then holds
+   * the phone's pushes for it at most 12 hours from then (a Focus left on for days). Never with a
+   * block: the person is focusing now.
+   */
+  outsideSince?: number
 }
 
 /**
@@ -324,7 +330,7 @@ export interface HoldSpec {
  * says so). The hold is their union: both reasons named, and an end time only when
  * every part of it has one.
  */
-export function desiredHold(input: { focus: FocusState; focusQuietsWalnut: boolean; macosFocusName: string | null }): HoldSpec | null {
+export function desiredHold(input: { focus: FocusState; focusQuietsWalnut: boolean; macosFocusName: string | null; macosFocusSince?: number | null }): HoldSpec | null {
   const parts: HoldSpec[] = []
   if (input.focusQuietsWalnut && input.focus.phase === 'focus') parts.push({ reason: 'Focus block', until: input.focus.endsAt })
   if (input.macosFocusName) parts.push({ reason: `macOS Focus: ${input.macosFocusName}` })
@@ -334,14 +340,16 @@ export function desiredHold(input: { focus: FocusState; focusQuietsWalnut: boole
   // The task the block is for is what the person works on: its answers are not an interruption,
   // whatever else holds quiet with it.
   const blockTask = input.focusQuietsWalnut && input.focus.phase === 'focus' && input.focus.taskId ? [input.focus.taskId] : null
+  const focusAlone = parts.length === 1 && !!input.macosFocusName
   return {
     reason,
     ...(ends ? { until: Math.max(...parts.map((part) => part.until!)) } : {}),
     ...(blockTask ? { allowTasks: blockTask } : {}),
+    ...(focusAlone && typeof input.macosFocusSince === 'number' ? { outsideSince: input.macosFocusSince } : {}),
   }
 }
 
 export function sameHold(a: HoldSpec | null, b: HoldSpec | null): boolean {
   if (a === null || b === null) return a === b
-  return a.reason === b.reason && a.until === b.until && (a.allowTasks ?? []).join(',') === (b.allowTasks ?? []).join(',')
+  return a.reason === b.reason && a.until === b.until && a.outsideSince === b.outsideSince && (a.allowTasks ?? []).join(',') === (b.allowTasks ?? []).join(',')
 }

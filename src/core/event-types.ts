@@ -1440,6 +1440,11 @@ export interface QuietHold {
   reason?: string;
   /** Epoch ms the hold began. */
   since: number;
+  /**
+   * Epoch ms when the outside state this hold follows began (a macOS Focus Rhythm mirrors). Such a
+   * hold with no `until` holds the phone's pushes at most 12 hours from then (push/open-hold.ts).
+   */
+  outsideSince?: number;
   /** Present only when false: this hold silences permission asks too. */
   allowPermissions?: boolean;
   /**

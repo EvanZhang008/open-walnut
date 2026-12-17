@@ -175,6 +175,7 @@ export const FIXED_SLEEP_ALLOWLIST: readonly FixedSleepAllowed[] = [
   { file: "tests/core/projection-push.test.ts", sleep: "await new Promise((r) => setTimeout(r, 100));", reason: "negative: the bridge push must not overtake the held ingest" },
   { file: "tests/core/promise-alarm.test.ts", sleep: "await new Promise((r) => setTimeout(r, 20));", reason: "negative: an ephemeral server must not track the copied alarm" },
   { file: "tests/core/push-notification-quiet.test.ts", sleep: "await new Promise((r) => setTimeout(r, 30))", reason: "negative: a second opening of the doors sends no second held push" },
+  { file: "tests/core/push-notification-quiet.test.ts", sleep: "await new Promise((r) => setTimeout(r, 50))", reason: "negative: after an upgrade the held pushes go out once, the boot path sends no second catch-up" },
   { file: "tests/core/quiet-state.test.ts", sleep: "await new Promise(r => setTimeout(r, 60));", reason: "time under test: real clock must pass the hold's `until` before the timer runs" },
   { file: "tests/core/replication/device-replica.test.ts", sleep: "await new Promise((r) => setTimeout(r, 200))", reason: "negative: the queued rerun must not post after stop" },
   { file: "tests/core/replication/kinds/boards.test.ts", sleep: "await new Promise((r) => setTimeout(r, 20))", reason: "time under test: file mtime must move so the change is seen" },

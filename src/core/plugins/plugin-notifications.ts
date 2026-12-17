@@ -194,7 +194,7 @@ export function createPluginNotifications(options: {
       async get(): Promise<QuietState> {
         return getQuiet()
       },
-      async set(input: { until?: number; reason?: string; allowPermissions?: boolean; allowTasks?: string[]; showOnly?: boolean } = {}): Promise<void> {
+      async set(input: { until?: number; outsideSince?: number; reason?: string; allowPermissions?: boolean; allowTasks?: string[]; showOnly?: boolean } = {}): Promise<void> {
         options.assertLive('notifications.quiet.set')
         holdCleanup ??= options.own(toDisposable(async () => {
           await clearQuiet(source, { owner })
@@ -206,6 +206,7 @@ export function createPluginNotifications(options: {
           source,
           owner,
           ...(input.until !== undefined ? { until: input.until } : {}),
+          ...(typeof input.outsideSince === 'number' ? { outsideSince: input.outsideSince } : {}),
           ...(input.reason !== undefined ? { reason: input.reason } : {}),
           ...(input.allowPermissions !== undefined ? { allowPermissions: input.allowPermissions } : {}),
           // A hold that lets its tasks through exists only while focus spaces are on.
