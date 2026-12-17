@@ -79,6 +79,7 @@ import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
 import { ThreadState } from './ThreadState';
 import { CardHeadName, useConversations, useHeadBadge } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
+import { drawnOnNodeCard } from './thread-tldr';
 import { PoppedThreadCard } from './PoppedThreadCard';
 import { noteInTriage } from './thread-triage';
 import { useThreadLists } from './useThreadLists';
@@ -373,6 +374,12 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const bodyWhole = boxed || youAsked ? null
     : replyCard && (drawn || (bodyDesc && !asked && !held && !known)) ? (drawn ? null : bodyDesc?.text ?? null)
     : !asked && !held && !known && card.summary.by === 'node' ? card.summary.text : null;
+  // Every whole text the card draws besides its title: its head's TLDR never says one of them again (thread-tldr.ts drawnOnNodeCard).
+  const headDrawn = drawnOnNodeCard({
+    body: bodyWhole, latest: headLatest?.text, boxes: boxed ? boxes : null,
+    decision: decisionKind ? { questions: [held?.ask, heldQuestion, t.ask], detail: heldWords?.detail, summary: desc?.text } : null,
+    held: held && !boxed ? heldText : null,
+  });
   const unread = card.unread;
   const standIn = card.summary.from && card.summary.from !== 'none' ? standInNote(card.summary.from, name, replyTag) : null;
   // It sat too long with nothing from the node: the card says so (core/org/thread-view.ts threadOverdue).
@@ -434,7 +441,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         </span>
         <span className="org-thread-title" data-testid="org-thread-title">{t.title}</span>
         {/* Its TLDR under the title, whatever it holds (threads_conversation_status, amendment 1). */}
-        <CardHeadName t={t} shown={bodyWhole} />
+        <CardHeadName t={t} drawn={headDrawn} />
         {/* Only a latest line of its own: the description's first sentence would stand right above itself (the folded row keeps it). */}
         {headLatest && !fold.latestHeld ? <ThreadLatest text={headLatest.text} from={headLatest.from} /> : fold.room && <LiveLatestRoom />}
       </button>

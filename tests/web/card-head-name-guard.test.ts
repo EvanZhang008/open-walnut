@@ -40,10 +40,10 @@ describe('the TLDR', () => {
   })
   it('a TLDR the card draws whole right under its head is said already: the summary\'s first sentence, or the question row\'s first line', () => {
     const summary = '## The tulips are in. They went in at 15 cm, pointed end up.'
-    expect(tldrSaid(tldrOf({ reply: summary })!, summary)).toBe(true)
-    expect(tldrSaid('Net the berries fine or coarse?', '**Net the berries fine or coarse?**\nThe birds came back.')).toBe(true)
-    expect(tldrSaid('The tulips are in.', 'Mulched the whole bed.')).toBe(false)
-    expect(tldrSaid('The tulips are in.', null)).toBe(false)
+    expect(tldrSaid(tldrOf({ reply: summary })!, 'Tulip bed', [summary])).toBe(true)
+    expect(tldrSaid('Net the berries fine or coarse?', 'Berry nets', ['**Net the berries fine or coarse?**\nThe birds came back.'])).toBe(true)
+    expect(tldrSaid('The tulips are in.', 'Tulip bed', ['Mulched the whole bed.'])).toBe(false)
+    expect(tldrSaid('The tulips are in.', 'Tulip bed', [null])).toBe(false)
   })
   it('never carries a code or a password (src/core/credential-text.ts): an ask that held nothing else gives way to the summary', () => {
     // Invented values: a one-time code on its own line, a named password.
@@ -56,7 +56,7 @@ describe('the TLDR', () => {
     expect(tldrOf({ reply: code })).toBeNull()
     // The whole words beside it are read the same way, so a masked TLDR still matches them.
     const ask = `${code}\nUse it to open the greenhouse app?`
-    expect(tldrSaid(tldrOf({ state: 'needs', ask })!, ask)).toBe(true)
+    expect(tldrSaid(tldrOf({ state: 'needs', ask })!, 'Greenhouse app', [ask])).toBe(true)
   })
   it('none with neither', () => {
     expect(tldrOf({})).toBeNull()
@@ -95,7 +95,7 @@ describe('every card kind names its thread in its head', () => {
     const src = read('web/src/components/sessions/chat-thread-card.tsx')
     expect(src).toMatch(/data-testid="chat-thread-card-title"/)
     const line = src.split('\n').find((l) => l.includes('<CardHeadName'))
-    expect(line?.trim()).toBe('{t && <CardHeadName t={t} />}')
+    expect(line?.trim()).toBe('{t && <CardHeadName t={t} drawn={drawnOnChatCard({ words })} />}')
     // Outside the light branch and the folded row's branch before it (chat-card-fold.ts): drawn before both.
     const branch = src.search(/[{:] light \? <>/)
     expect(branch, 'the light branch is found').toBeGreaterThan(-1)
