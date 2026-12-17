@@ -311,6 +311,45 @@ esac
     expect(gateBranches(g.bare)).toBe('')
   })
 
+  // 2026-12-17: three deep runs in a row read "failed with no test named": every tier that ran passed,
+  // and the iOS build's job waited 25 minutes for a macOS runner that never came, writing no status.
+  it('names a tier whose job never got a runner, says nothing failed, and still refuses the push', () => {
+    const noRunner = { title: '', message: 'The job was not acquired by Runner of type hosted even after multiple attempts' }
+    const g = ghRepo({
+      statuses: [st('walnut/push-gate (quick 1/8)', 'success', 'passed'), st('walnut/push-gate', 'failure', '10 of 11 tiers reported (jobs: success success success cancelled)')],
+      jobs: { jobs: [{ id: 9, name: 'Gate (quick 1/8)', conclusion: 'success', runner_name: 'GitHub Actions 3' }, { id: 12, name: 'Gate (iOS build)', conclusion: 'cancelled', runner_name: '' }, { id: 13, name: 'Gate verdict', conclusion: 'success', runner_name: 'x' }] },
+      annotations: [noRunner],
+    })
+    const tip = commit(g.r, { 'a.txt': '1\n' }, 'one')
+    const out = gateRun(g, tip)
+    expect(out.status).toBe(1)
+    expect(out.stdout + out.stderr).toMatch(/── \(iOS build\) \(https:\/\/github\.com\/acme\/demo\/actions\/runs\/77\/job\/12\)/)
+    expect(out.stdout + out.stderr).toMatch(/This tier never ran: GitHub gave its job no runner \(cancelled: The job was not acquired by Runner/)
+    expect(out.stdout + out.stderr).toMatch(/was not judged whole: every tier that ran passed, and a tier's job got no GitHub runner \(above\)\. Nothing failed/)
+    expect(out.stdout + out.stderr).not.toMatch(/The failing tests are listed above/)
+    // A job cancelled for another reason is named with how it ended, not as a runner shortage.
+    const g2 = ghRepo({
+      statuses: [st('walnut/push-gate (quick 1/8)', 'success', 'passed'), st('walnut/push-gate', 'failure', '10 of 11 tiers reported')],
+      jobs: { jobs: [{ id: 12, name: 'Gate (iOS build)', conclusion: 'cancelled', runner_name: 'GitHub Actions 7' }] },
+      annotations: [{ title: '', message: 'The operation was canceled.' }],
+    })
+    const out2 = gateRun(g2, commit(g2.r, { 'a.txt': '1\n' }, 'one'))
+    expect(out2.status).toBe(1)
+    expect(out2.stdout + out2.stderr).toMatch(/This tier's job ended cancelled without writing its result \(The operation was canceled\.\)/)
+    expect(out2.stdout + out2.stderr).toMatch(/a tier's job ended without its result \(above\)/)
+    // One job with no runner beside one that ran and timed out: a failure, never "nothing failed".
+    const g3 = ghRepo({
+      statuses: [st('walnut/push-gate (quick 1/8)', 'success', 'passed'), st('walnut/push-gate', 'failure', '9 of 11 tiers reported')],
+      jobs: { jobs: [{ id: 12, name: 'Gate (iOS build)', conclusion: 'cancelled', runner_name: '' }, { id: 14, name: 'Gate (quick 2/8)', conclusion: 'timed_out', runner_name: 'GitHub Actions 2' }] },
+      annotations: [noRunner],
+    })
+    const out3 = gateRun(g3, commit(g3.r, { 'a.txt': '1\n' }, 'one'))
+    expect(out3.status).toBe(1)
+    expect(out3.stdout + out3.stderr).toMatch(/── \(quick 2\/8\)[\s\S]*ended timed_out without writing its result/)
+    expect(out3.stdout + out3.stderr).not.toMatch(/Nothing failed/)
+    expect(out3.stdout + out3.stderr).toMatch(/the test gate failed on [0-9a-f]+: a tier's job ended without its result/)
+  })
+
   it('records a run\'s flaky tests, and refuses the push once the same file was flaky twice in a week', () => {
     const flaky = { title: 'Flaky test', message: 'tests/t.test.ts :: races its timer' }
     const g = ghRepo({ statuses: [st('walnut/push-gate', 'success', 'all 10 tiers passed')], jobs: { jobs: [{ id: 9, name: 'Gate (quick 1/8)' }] }, annotations: [flaky] })

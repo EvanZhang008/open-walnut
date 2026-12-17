@@ -438,6 +438,38 @@ if [ -z "$runner" ]; then
     if [ -n "$(printf '%s' "$named" | tr -d '[:space:]')" ]; then printf '%s\n' "$named"
     else echo "This tier's job log names no failing test, so none is named here: read it at the link above."; fi
   done
+  # No tier failed, yet the run's verdict did: a job that never ran (GitHub gave it no runner, or it was
+  # cancelled) wrote no status, so it is named here with GitHub's own words, never "listed above" with
+  # nothing listed (2026-12-17: three deep runs in a row read "failed with no test named" while every
+  # tier passed and the iOS build's job waited 25 minutes for a macOS runner that never came).
+  if [ -z "$(printf '%s' "$statuses" | jq -r '.[] | select(.context != "walnut/push-gate" and .state != "success") | .context' 2>/dev/null)" ]; then
+    # Asked again when GitHub's answer is empty or fails, as the tiers' job list is above.
+    for _ in 1 2 3 4 5; do
+      jobs=$(ghcall api "repos/$repo/actions/runs/$run/jobs?per_page=100" 2>/dev/null) || jobs=
+      [ "$(printf '%s' "$jobs" | jq -r '(.jobs // []) | length' 2>/dev/null || echo 0)" = 0 ] || break
+      sleep "${WALNUT_PUSH_GATE_LOG_RETRY_SECS:-15}"
+    done
+    unrun=$(printf '%s' "$jobs" | jq -r '.jobs[]? | select(.conclusion == "cancelled" or .conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure") | select(.name | startswith("Gate (")) | "\(.id)\t\(.name)\t\(.conclusion)\t\(.runner_name // "")"' 2>/dev/null)
+    if [ -n "$unrun" ]; then
+      norunner=0 ranbad=0
+      while IFS=$'\t' read -r job jname jconc jrunner; do
+        [ -n "$job" ] || continue
+        why=$(ghcall api "repos/$repo/check-runs/$job/annotations?per_page=20" 2>/dev/null | jq -r '[.[]?.message] | join(" ")' 2>/dev/null | tr '\n' ' ' | sed 's/ *$//' | cut -c1-300)
+        echo ""; echo "── ${jname#Gate } (https://github.com/$repo/actions/runs/$run/job/$job)"
+        if [ -z "$jrunner" ] && grep -qi 'not acquired by Runner\|capacity' <<< "$why"; then
+          norunner=1
+          echo "This tier never ran: GitHub gave its job no runner ($jconc: $why). Nothing of it was judged."
+        else
+          ranbad=1
+          echo "This tier's job ended $jconc without writing its result${why:+ ($why)}."
+        fi
+      done <<< "$unrun"
+      # "Nothing failed" only when every job without a result got no runner: one that ran and ended
+      # badly (a timeout, a crash) is a failure of its own.
+      [ $norunner = 0 ] || [ $ranbad = 1 ] || blocked "the test gate on $short was not judged whole: every tier that ran passed, and a tier's job got no GitHub runner (above). Nothing failed; push again later."
+      blocked "the test gate failed on $short: a tier's job ended without its result (above)."
+    fi
+  fi
   blocked "the test gate failed on $short. The failing tests are listed above."
 fi
 
