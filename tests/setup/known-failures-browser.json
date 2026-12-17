@@ -1,6 +1,6 @@
 {
   "suite": "playwright: chromium, chromium-host-fixture",
-  "count": 199,
+  "count": 197,
   "failures": [
     "agent-search-followup.spec.ts :: when there is no conversation to continue, the question comes back",
     "agent-search-open-session.spec.ts :: done with zero rows keeps ONE header line with the button (no rows, no summary)",
@@ -121,8 +121,6 @@
     "section-last-location.spec.ts :: Settings comes back on the pane the user left open",
     "separator-group-and-unpin.spec.ts :: a card dropped into the gap under the line lands BELOW the line",
     "session-board-tab-lead-only.spec.ts :: A. a plain task has no Board tab",
-    "session-cron-supervision.spec.ts :: shared recovery toggle keeps both home surfaces and a dense transcript usable",
-    "session-cron-supervision.spec.ts :: the cron pill rides the task row and the session header, and only a newer observation moves it",
     "session-header-chips-hold-place.spec.ts :: a deep link to a session with no task keeps the row still, by its full id and by a prefix",
     "session-header-chips-hold-place.spec.ts :: a plan session in a narrow column: the late Plan chip joins the \"...\" menu and moves nothing",
     "session-header-chips-hold-place.spec.ts :: a prefix chat reference to a session already open folds into its column and moves nothing there",
@@ -322,8 +320,6 @@
     "section-last-location.spec.ts :: Settings comes back on the pane the user left open": "Error: expect(locator).toHaveAttribute(expected) failed",
     "separator-group-and-unpin.spec.ts :: a card dropped into the gap under the line lands BELOW the line": "Error: expect(received).toMatchObject(expected)",
     "session-board-tab-lead-only.spec.ts :: A. a plain task has no Board tab": "Error: expect(locator).toBeVisible() failed",
-    "session-cron-supervision.spec.ts :: shared recovery toggle keeps both home surfaces and a dense transcript usable": "Test timeout of 90000ms exceeded.",
-    "session-cron-supervision.spec.ts :: the cron pill rides the task row and the session header, and only a newer observation moves it": "Error: expect(received).toBeGreaterThan(expected)",
     "session-header-chips-hold-place.spec.ts :: a deep link to a session with no task keeps the row still, by its full id and by a prefix": "",
     "session-header-chips-hold-place.spec.ts :: a plan session in a narrow column: the late Plan chip joins the \"...\" menu and moves nothing": "Error: 300px: nothing on the row moves when Plan arrives",
     "session-header-chips-hold-place.spec.ts :: a prefix chat reference to a session already open folds into its column and moves nothing there": "Error: nothing moved after Files",

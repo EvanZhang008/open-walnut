@@ -6,6 +6,7 @@ import type { SessionCronJob, SessionCronMetadata } from '../../../src/core/type
 import type { SessionSupervision } from '../../../web/src/api/sessions'
 import { dropFakes } from './route-teardown'
 import { taskRowFromSearch } from './home-search-open'
+import { presetPanelView } from './todo-panel-helpers'
 import { pinPageDate } from './page-clock'
 
 const SID = 'pw-vscode-session'
@@ -264,6 +265,10 @@ test('shared recovery toggle keeps both home surfaces and a dense transcript usa
   let writes = 0
   let stops = 0
   await exposeAsk(page)
+  // The long list scrolled beside both surfaces below is the panel's Projects view with every
+  // project open. Projects is not a tab (tab-bar-model.ts: it is picked from Display, and the
+  // bar is off by default), so the view is set before the first load.
+  await presetPanelView(page, { section: 'tasks' })
   await routeCron(page, () => cron({ revision: 1 }))
   await page.route((url) => url.pathname === `/api/sessions/${SID}/supervision`, async (route) => {
     if (route.request().method() === 'PUT') {
@@ -343,8 +348,8 @@ test('shared recovery toggle keeps both home surfaces and a dense transcript usa
       expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(1280)
       expect(await bar.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
     }
+    // Out of the search, the panel shows its own list again.
     await page.locator('.todo-search-input').fill('')
-    await page.getByRole('tab', { name: /^Tasks(?: \d+)?$/ }).click()
     await expect.poll(() => page.locator('.todo-panel-item').count()).toBeGreaterThan(10)
     const taskList = page.locator('.todo-panel-item').first()
     await taskList.hover()
@@ -585,13 +590,17 @@ test('the cron pill rides the task row and the session header, and only a newer 
   // Narrow column + long title: the pill keeps its own width and stays inside the row.
   await page.setViewportSize({ width: 1024, height: 800 })
   await expect(rowPill).toBeVisible()
-  const titleRow = row.locator('.todo-item-title-row')
-  expect(await titleRow.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+  // The row came from the task search, so it is a search hit: its parts are laid out by the
+  // row's content box, and the title row is display: contents there (row-pills.css), with no box
+  // of its own to measure (a null box, and a 0 <= 1 overflow check that proves nothing). The
+  // content box holds the title, the pill and the project line in a hit and in a list row alike.
+  const lineBox = row.locator('.todo-item-content')
+  expect(await lineBox.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
   const titleStyle = await row.locator('.todo-item-title').evaluate((node) => ({
     whiteSpace: getComputedStyle(node).whiteSpace, overflow: getComputedStyle(node).textOverflow,
   }))
   expect(titleStyle.whiteSpace).toBe('normal')
-  const rowBox = (await titleRow.boundingBox())!
+  const rowBox = (await lineBox.boundingBox())!
   const pillBox = (await rowPill.boundingBox())!
   expect(pillBox.width).toBeGreaterThan(28)
   expect(pillBox.x).toBeGreaterThanOrEqual(rowBox.x - 1)
