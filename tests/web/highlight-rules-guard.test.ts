@@ -129,6 +129,17 @@ describe('splitHighlightRules on highlights.css', () => {
     ]);
   });
 
+  it('does not split a list inside a quoted string, whatever brackets and commas it holds', () => {
+    const split = splitHighlightRules([
+      '[data-x="a)b,c"] ::highlight(walnut-pin), [data-y=\'(,\'] ::highlight(walnut-comment), [data-z="a\\",b"] ::highlight(walnut-find) { color: red; }',
+    ].join('\n'));
+    expect(split).toEqual([
+      { family: 'walnut-pin', css: '[data-x="a)b,c"] ::highlight(walnut-pin) { color: red; }' },
+      { family: 'walnut-comment', css: '[data-y=\'(,\'] ::highlight(walnut-comment) { color: red; }' },
+      { family: 'walnut-find', css: '[data-z="a\\",b"] ::highlight(walnut-find) { color: red; }' },
+    ]);
+  });
+
   it('round-trips: every block parses as one rule again, with no theme to take off', () => {
     for (const b of blocks) expect(splitHighlightRules(b.css)).toEqual([{ family: b.family, css: b.css }]);
   });
@@ -308,6 +319,52 @@ describe('the gate', () => {
     theme = 'light';
     changed!();
     expect(pin()).toEqual(['::highlight(walnut-pin)']);
+  });
+
+  it('installed a second time, a page keeps its one sheet and its one observer, and takes the theme of now', () => {
+    class Registry extends Map<string, unknown> {}
+    const registry = new Registry();
+    const sheets: Array<{ textContent: string | null; dataset: Record<string, string> }> = [];
+    let theme: string | null = null;
+    let observers = 0;
+    class Observer {
+      constructor(_fn: () => void) { observers++; }
+      observe() { /* watched from the first install on */ }
+    }
+    const doc = {
+      defaultView: { CSS: { highlights: registry }, MutationObserver: Observer },
+      documentElement: { getAttribute: (name: string) => (name === 'data-theme' ? theme : null) },
+      createElement: () => { const style = { textContent: '' as string | null, dataset: {} as Record<string, string> }; sheets.push(style); return style; },
+      head: { appendChild: () => undefined },
+    };
+    installHighlightRules(doc as never, sheet);
+    registry.set('walnut-pin', {});
+    const pin = () => selectorsIn(sheets[0]!.textContent).filter((x) => x.endsWith('::highlight(walnut-pin)'));
+    expect(pin()).toEqual(['::highlight(walnut-pin)', '@media (prefers-color-scheme: dark) | ::highlight(walnut-pin)']);
+    // Run again (a hot reload runs main.tsx again) after the person picked dark, with nothing telling the first observer.
+    theme = 'dark';
+    installHighlightRules(doc as never, sheet);
+    installHighlightRules(doc as never, sheet);
+    expect({ sheets: sheets.length, observers }).toEqual({ sheets: 1, observers: 1 });
+    expect(pin()).toEqual(['::highlight(walnut-pin)', '::highlight(walnut-pin)']);
+  });
+
+  it('a sheet that could not be split goes in whole, once, however often the page installs', () => {
+    class Registry extends Map<string, unknown> {}
+    const sheets: Array<{ textContent: string | null; dataset: Record<string, string> }> = [];
+    const doc = {
+      defaultView: { CSS: { highlights: new Registry() } },
+      documentElement: { getAttribute: () => null },
+      createElement: () => { const style = { textContent: '' as string | null, dataset: {} as Record<string, string> }; sheets.push(style); return style; },
+      head: { appendChild: () => undefined },
+    };
+    // What the splitter cannot read as text: it throws, and the installer falls back to the sheet as given.
+    const unsplit = { replace() { throw new Error('not a sheet the splitter reads'); }, toString: () => '::highlight(walnut-pin) { color: red; }' } as unknown as string;
+    installHighlightRules(doc as never, unsplit);
+    installHighlightRules(doc as never, unsplit);
+    installHighlightRules(doc as never, sheet);
+    expect(sheets.length).toBe(1);
+    expect(sheets[0]!.textContent).toBe(unsplit);
   });
 
   it('ignores a name with no rules and is installed once per registry', () => {

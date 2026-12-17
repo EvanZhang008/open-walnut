@@ -90,8 +90,10 @@
   white-space: pre;
   cursor: text;
   transform-origin: 0 0;
-  /* The selection colour of the text layer, which holds spans and line breaks only (pdf.js
-     TextLayer): the app's one ::selection rule paints it (globals.css). */
+  /* The selection colour of the text layer: the app's one ::selection rule paints it (globals.css).
+     Named on spans and line breaks because those are all pdf.js's TextLayer makes while it is given
+     no `images` (PdfPreview.tsx gives none): an element of another kind that held text in the layer
+     would have to be named here too. */
   --selection-wash: #4080ff55;
 }
 .fv-pdf-text > :not(.markedContent),

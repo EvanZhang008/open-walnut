@@ -70,14 +70,22 @@ function familiesOf(selector: string): string[] {
   return [...out];
 }
 
-/** The selectors of a rule, split at the commas that stand outside brackets. */
+/**
+ * The selectors of a rule, split at the commas that stand outside brackets and
+ * outside a quoted string (`[data-x="a)b,c"]` is one selector); a backslash takes
+ * the character after it with it.
+ */
 function selectorsOf(prelude: string): string[] {
   const out: string[] = [];
   let depth = 0;
   let from = 0;
+  let quote = '';
   for (let i = 0; i < prelude.length; i++) {
     const c = prelude[i];
-    if (c === '(' || c === '[') depth++;
+    if (c === '\\') { i++; continue; }
+    if (quote) { if (c === quote) quote = ''; continue; }
+    if (c === '"' || c === "'") quote = c;
+    else if (c === '(' || c === '[') depth++;
     else if (c === ')' || c === ']') depth--;
     else if (c === ',' && depth === 0) { out.push(prelude.slice(from, i).trim()); from = i + 1; }
   }
@@ -287,11 +295,22 @@ export function gateHighlightRules(
  * the sheet cannot be split, every rule goes in as written, as before the gate.
  * The theme is read from <html> and followed as it changes: a change of
  * `data-theme` reaches the sheet in the same task's microtasks, before a frame.
+ * Installed once per registry: a second call (main.tsx run again by a hot reload)
+ * finds the gate, hands it the theme of now, and adds no sheet and no observer.
+ * A sheet that went in whole, unsplit, is there once too.
  */
 export function installHighlightRules(doc: Document = document, css: string = highlightsCss): void {
   const win = doc.defaultView as (Window & { CSS?: { highlights?: RegistryLike }; MutationObserver?: typeof MutationObserver }) | null;
   const registry = win?.CSS?.highlights;
   if (!registry || typeof registry.set !== 'function') return;
+  const root = doc.documentElement as Element | null | undefined;
+  const themeNow = () => highlightThemeOf(root?.getAttribute('data-theme'));
+  const target = Object.getPrototypeOf(registry) as { [INSTALLED]?: HighlightRuleGate };
+  const before = target[INSTALLED];
+  if (before) {
+    before.setTheme(themeNow());
+    return;
+  }
   // WebKit leaves a removed highlight painted unless it is emptied first.
   keepHighlightRepaints(registry);
   const style = doc.createElement('style');
@@ -302,13 +321,11 @@ export function installHighlightRules(doc: Document = document, css: string = hi
     blocks = splitHighlightRules(css);
   } catch {
     style.textContent = css;
+    // Every rule is in, for every theme: nothing to gate, and nothing to put in a second time.
+    target[INSTALLED] = { installed: () => new Set<string>(), prune: () => undefined, setTheme: () => undefined };
     return;
   }
-  const root = doc.documentElement as Element | null | undefined;
-  const themeNow = () => highlightThemeOf(root?.getAttribute('data-theme'));
-  const gate = gateHighlightRules(registry, style, blocks, setTimeout, Date.now, Object.getPrototypeOf(registry) as object, themeNow());
-  // A gate that was there already (installed once per registry) may hold an older theme.
-  gate.setTheme(themeNow());
+  const gate = gateHighlightRules(registry, style, blocks, setTimeout, Date.now, target, themeNow());
   if (root && win?.MutationObserver) {
     new win.MutationObserver(() => gate.setTheme(themeNow())).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
   }
