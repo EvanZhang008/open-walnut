@@ -44,7 +44,7 @@ export function RemoteHostDetail({ alias, name, hintOnRow = false }: { alias: st
       <div className="rh-failure" data-host={alias} data-kind={problem.kind}>
         <HostFailureText
           headline="" hint={hintOnRow ? '' : problem.hint} summary={problem.summary} kind={problem.kind}
-          retryAt={problem.retryAt} lastFrameAt={status?.at}
+          retryAt={problem.retryAt} lastFrameAt={() => status?.at}
         />
       </div>
     )

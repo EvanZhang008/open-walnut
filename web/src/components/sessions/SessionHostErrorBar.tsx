@@ -58,7 +58,7 @@ export function SessionHostErrorText({ host, label, reconnecting, fallback }: {
     return (
       <div className="session-host-error" data-testid="session-host-error" data-kind={p.kind}>
         <HostFailureText headline={p.headline} hint={p.hint} summary={p.summary} kind={p.kind} retryAt={p.retryAt}
-          lastFrameAt={status?.serverNow ?? status?.at} />
+          lastFrameAt={() => status?.serverNow ?? status?.at} />
         {/* A replica cannot dial ssh: no Retry there, only the sentence. */}
         <HostConnectButton actions={actions} replica={replica} idle="Retry" busy="Retrying..." testId="session-host-retry" />
       </div>

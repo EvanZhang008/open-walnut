@@ -110,7 +110,7 @@ function AddedFailure({ row, onUndo, onRetry }: { row: FirstRunHostRow; onUndo: 
           <WalkthroughSteps walk={walk} alias={row.alias} />
           {state.summary && <HostFailureText headline="" summary={state.summary} kind={state.kind} />}
         </>
-        : <HostFailureText headline={state.headline} hint={state.hint} summary={state.summary} kind={state.kind} retryAt={state.retryAt} lastFrameAt={status?.at} />}
+        : <HostFailureText headline={state.headline} hint={state.hint} summary={state.summary} kind={state.kind} retryAt={state.retryAt} lastFrameAt={() => status?.at} />}
       <div className="fr-failure-actions">
         {/* A machine that is not Linux never connects over SSH: trying again only fails again. */}
         {state.kind !== 'not_linux' && (

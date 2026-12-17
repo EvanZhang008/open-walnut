@@ -61,6 +61,58 @@ function buriedBy(next: HostStatus): boolean {
 let skewMs = 0;
 
 /**
+ * Fields a server frame measures at its own clock: the clock itself, the elapsed time of the
+ * phase and of the connect, and the failure cache's countdown. Each read says more (or less)
+ * while nothing changed. Every field the server computes from its `now` belongs here
+ * (tests/web/host-status-clock-fields-ratchet.test.ts reads the server's builders for them).
+ */
+export const HOST_STATUS_CLOCK_FIELDS = ['at', 'serverNow', 'phaseElapsedMs', 'connectElapsedMs', 'retryInMs'] as const;
+const CLOCK_FIELDS = new Set<string>(HOST_STATUS_CLOCK_FIELDS);
+/** How far apart two frames may put the same moment (each reads the clock on its own). */
+const SAME_MOMENT_MS = 1_000;
+
+const sameValue = (a: unknown, b: unknown): boolean => a === b
+  || (typeof a === 'object' && typeof b === 'object' && a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b));
+
+/**
+ * Whether a frame says what the stored entry says. Every frame is fresh JSON carrying the
+ * server's clock, so the clock fields are compared as the moment they name: an elapsed time as
+ * its start (at minus it), a countdown as its end (at plus it). A timer the server does not run
+ * (0) or that one frame lacks is compared as it is.
+ */
+function sameStatus(prev: HostStatus, next: HostStatus): boolean {
+  const a = prev as unknown as Record<string, unknown>;
+  const b = next as unknown as Record<string, unknown>;
+  for (const k in a) if (!CLOCK_FIELDS.has(k) && !sameValue(a[k], b[k])) return false;
+  for (const k in b) if (!CLOCK_FIELDS.has(k) && !(k in a) && b[k] !== undefined) return false;
+  const sameMoment = (x: number | undefined, y: number | undefined, sign: 1 | -1) => x === y
+    || (typeof x === 'number' && typeof y === 'number' && x !== 0 && y !== 0
+      && Math.abs((prev.at + sign * x) - (next.at + sign * y)) <= SAME_MOMENT_MS);
+  return sameMoment(prev.phaseElapsedMs, next.phaseElapsedMs, -1)
+    && sameMoment(prev.connectElapsedMs, next.connectElapsedMs, -1)
+    && sameMoment(prev.retryInMs, next.retryInMs, 1);
+}
+
+/**
+ * A frame that says what the stored entry says keeps the entry's object, so no view that reads
+ * it draws; only its clock fields move to the frame's (never back to an older frame's).
+ * Ordering (`at`), a Retry settling on a frame after its click (host-action-store) and a
+ * countdown's newest frame (HostFailureText's lastFrameAt getter) read the clock when they
+ * look, so they still see this frame. True when the entry was kept.
+ */
+function keptAsSame(prev: HostStatus | undefined, next: HostStatus): boolean {
+  if (!prev || !sameStatus(prev, next)) return false;
+  if (typeof prev.at === 'number' && typeof next.at === 'number' && prev.at > next.at) return true;
+  const into = prev as unknown as Record<string, unknown>;
+  const from = next as unknown as Record<string, unknown>;
+  for (const k of HOST_STATUS_CLOCK_FIELDS) {
+    if (k in from) into[k] = from[k];
+    else delete into[k];
+  }
+  return true;
+}
+
+/**
  * The server's clock as best this tab knows it. Every server time on a frame
  * (connectedAt, retryAt, attemptStartedAt) is compared against this, never
  * against Date.now(), so a laptop whose clock drifts does not show 'SSH · 8h'.
@@ -147,12 +199,14 @@ function notify(why = 'change'): void {
 }
 
 /**
- * Apply one status, newest-wins per host. Returns true when the store changed.
+ * Apply one status, newest-wins per host. 'changed' when the store changed; 'same' when the
+ * frame was taken but says what the stored entry says (the entry keeps its object, so no
+ * reader draws); false when it was dropped.
  *
  * Equal `at` is treated as an update (a server that stamps two builds in the same
  * millisecond still gets its later fields applied); strictly older is dropped.
  */
-function upsert(next: HostStatus | null | undefined): boolean {
+function upsert(next: HostStatus | null | undefined): 'changed' | 'same' | false {
   if (!next || typeof next.host !== 'string' || !next.host) return false;
   const prev = statuses.get(next.host);
   if (prev && typeof next.at === 'number' && typeof prev.at === 'number' && next.at < prev.at) {
@@ -169,13 +223,14 @@ function upsert(next: HostStatus | null | undefined): boolean {
     noteChange(next.host, prev, undefined);
     statuses.delete(next.host);
     rebuildAll();
-    return true;
+    return 'changed';
   }
   noteClock(next);
+  if (keptAsSame(prev, next)) return 'same';
   noteChange(next.host, prev, next);
   statuses.set(next.host, next);
   rebuildAll();
-  return true;
+  return 'changed';
 }
 
 /**
@@ -192,8 +247,10 @@ function replaceAll(hosts: HostStatus[]): boolean {
     if (buriedBy(h)) continue;
     const prev = statuses.get(h.host);
     const keepPrev = !!prev && touchedDuringHydrate.has(h.host) && typeof prev.at === 'number' && prev.at > h.at;
-    next.set(h.host, keepPrev ? prev! : h);
-    if (!keepPrev) noteClock(h);
+    if (keepPrev) { next.set(h.host, prev!); continue; }
+    noteClock(h);
+    // The same answer again is fresh JSON with a newer clock: the stored object stays, so no reader draws.
+    next.set(h.host, keptAsSame(prev, h) ? prev! : h);
   }
   for (const host of touchedDuringHydrate) {
     const prev = statuses.get(host);
@@ -266,13 +323,15 @@ export function useHostStatusHydration(): HostStatusHydration {
 let pushSeen = false;
 
 wsClient.onEvent('host:status', (data: unknown) => {
-  if (!upsert(data as HostStatus)) return;
+  const taken = upsert(data as HostStatus);
+  if (!taken) return;
   pushSeen = true;
   // A push is proof the server speaks this protocol, so a 404 we saw earlier was
   // a different build (or a race with a deploy): allow hydrating again.
   unsupported = false;
+  const wasDone = hydration === 'done';
   hydration = 'done';
-  notify('push');
+  if (taken === 'changed' || !wasDone) notify('push');
 });
 
 /** True once at least one host:status push has arrived on this socket. */
@@ -368,10 +427,10 @@ export function useHostStatus(host: string | null | undefined): HostStatus | und
 
 /**
  * One thing a view reads from a host's status (a flag, a sentence), redrawing it only when that
- * changes. A status frame carries the server's clock, so every push and every re-read of the
- * list is a new object: a view that keeps the whole status drew again for each (2026-11-25,
- * task 9bceb9f2: every open session panel and its chat, on every frame of every host).
- * `select` must return a primitive or a value it keeps.
+ * changes. A frame that changes any field of a host is a new object, and a view that keeps the
+ * whole status draws again for it (2026-11-25, task 9bceb9f2: every open session panel and its
+ * chat, on every frame of every host); a frame that changes only the clock keeps the object
+ * (keptAsSame). `select` must return a primitive or a value it keeps.
  */
 export function useHostStatusOf<T>(host: string | null | undefined, select: (status: HostStatus | undefined) => T): T {
   const read = () => select(host ? statuses.get(host) : undefined);
@@ -415,7 +474,7 @@ export function useAllHostStatus(): HostStatus[] {
  * lands second a no-op.
  */
 export function seedHostStatus(status: HostStatus | null | undefined): void {
-  if (upsert(status)) notify('seed');
+  if (upsert(status) === 'changed') notify('seed');
 }
 
 /** Test hook. */

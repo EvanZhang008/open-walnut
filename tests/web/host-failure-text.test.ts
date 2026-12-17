@@ -63,6 +63,17 @@ describe('HostFailureText', () => {
     expect(render({ headline: 'h', kind: 'cert_expired', retryAt })).not.toContain('hft-when')
   })
 
+  it('a newest-frame getter is read when the countdown draws: a frame that moved only the clock keeps the line', () => {
+    const retryAt = now + 1_000
+    const frame = { at: now }
+    const lastFrameAt = () => frame.at
+    now = retryAt + 31_000
+    expect(render({ headline: 'h', kind: 'cert_expired', retryAt, lastFrameAt })).not.toContain('hft-when')
+    // The store moved the kept status's clock in place (useHostStatus.ts keptAsSame), drawing no parent.
+    frame.at = retryAt + 30_000
+    expect(text(render({ headline: 'h', kind: 'cert_expired', retryAt, lastFrameAt }))).toContain('Trying again...')
+  })
+
   it('collapsed: headline only, hint and output behind Show details', () => {
     const html = render({ headline: 'Could not connect to Dev box', kind: 'auth', hint: 'Do the thing.', summary: 'raw', collapsed: true })
     expect(text(html)).toContain('Could not connect to Dev box')

@@ -306,7 +306,7 @@ export function HostNote({ hostKey, label, live, path, dot, onRelist, onOpenSett
         <div className="sps-host-note-body">
           <HostFailureText
             headline={failure.headline} hint={failure.hint} summary={failure.summary} kind={failure.kind}
-            retryAt={failure.retryAt} lastFrameAt={status?.at}
+            retryAt={failure.retryAt} lastFrameAt={() => status?.at}
           />
         </div>
       </div>

@@ -25,8 +25,13 @@ export interface HostFailureTextProps {
   kind?: string;
   /** Epoch ms (server clock) of Walnut's next real attempt. No retryAt, no promise. */
   retryAt?: number;
-  /** Server time of the newest frame for this host (a stale retryAt drops the line). */
-  lastFrameAt?: number;
+  /**
+   * Server time of the newest frame for this host (a stale retryAt drops the line). A getter is
+   * read on each tick of the countdown: a frame that moves only the clock keeps the stored
+   * status object and draws no view (useHostStatus.ts takeClock), so a value taken at the
+   * parent's draw would stay at the frame before.
+   */
+  lastFrameAt?: number | (() => number | undefined);
   /** Headline only; hint and summary behind 'Show details' (banner rows after the first). */
   collapsed?: boolean;
   /**
@@ -47,9 +52,9 @@ export function detailsToggleLabel(kind: string | undefined, expanded: boolean, 
   return expanded ? 'Hide SSH output' : 'Show SSH output';
 }
 
-function RetryWhen({ retryAt, lastFrameAt }: { retryAt: number; lastFrameAt?: number }) {
+function RetryWhen({ retryAt, lastFrameAt }: { retryAt: number; lastFrameAt?: HostFailureTextProps['lastFrameAt'] }) {
   const now = useSecondNow(true, serverNow, retryAt);
-  const text = retryCountdownText(retryAt, now, lastFrameAt);
+  const text = retryCountdownText(retryAt, now, typeof lastFrameAt === 'function' ? lastFrameAt() : lastFrameAt);
   if (!text) return null;
   return <div className="hft-when" aria-hidden="true">{text}</div>;
 }
