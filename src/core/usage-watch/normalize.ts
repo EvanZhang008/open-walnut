@@ -54,8 +54,26 @@ export function publicTemplate(originalUrl: unknown, baseUrl: unknown, routePath
 /** A query that asks the server to hold the answer on purpose (a long poll): never a slow read. */
 const WAIT_QUERY_RE = /[?&](?:wait|wait_ms|waitMs|wait_for|timeout_ms|long_poll|follow)=/i
 
-export function isLongPoll(url: string): boolean {
-  return WAIT_QUERY_RE.test(url) || /\/(?:wait|events|stream)(?:\/|$)/.test(url.split('?')[0] ?? '')
+/**
+ * The body fields a POST asks the server to hold its answer with (2026-12-17: the extension's
+ * POST /api/v1/browser/poll asks `waitMs: 25000` in its body, the URL said nothing, and its p95 of
+ * 26 s failed a watch as a slow route). tests/core/usage-watch/long-poll-body.test.ts reads every
+ * route's body reads of a `wait…` field: a new one is named here or in NOT_A_HOLD there.
+ */
+export const BODY_WAIT_KEYS = ['waitMs', 'wait_ms', 'wait_for', 'long_poll'] as const
+
+function bodyAsksToWait(body: unknown): boolean {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false
+  const b = body as Record<string, unknown>
+  return BODY_WAIT_KEYS.some((k) => {
+    const v = b[k]
+    return v === true || (typeof v === 'number' && v > 0) || (typeof v === 'string' && v.length > 0)
+  })
+}
+
+/** A request that asks the server to hold its answer on purpose (by its URL, or a POST by its body): its time is no latency. */
+export function isLongPoll(url: string, body?: unknown): boolean {
+  return WAIT_QUERY_RE.test(url) || /\/(?:wait|events|stream)(?:\/|$)/.test(url.split('?')[0] ?? '') || bodyAsksToWait(body)
 }
 
 /**

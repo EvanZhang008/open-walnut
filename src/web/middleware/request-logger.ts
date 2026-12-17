@@ -216,9 +216,9 @@ registerBurstContext('recentRequests', () => {
  * nor an MCP tool's call (on a busy Mac the agents never go quiet and would hold every turn its
  * longest wait), a host's own call, an event stream, a long poll or a liveness ping.
  */
-export function isAppRequest(req: Pick<Request, 'originalUrl' | 'headers'>): boolean {
+export function isAppRequest(req: Pick<Request, 'originalUrl' | 'headers'> & { body?: unknown }): boolean {
   const url = req.originalUrl ?? ''
-  if (!url.startsWith('/api/') || isLongPoll(url)) return false
+  if (!url.startsWith('/api/') || isLongPoll(url, req.body)) return false
   if (/^\/api\/(?:v1\/)?health(?:[?#]|$)/.test(url)) return false
   if (callerMarkedNotPerson(req) || req.headers[MCP_TOOL_HEADER]) return false
   if (String(req.headers.accept ?? '').includes('text/event-stream')) return false
@@ -400,7 +400,7 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
       // A streamed answer is timed to its first piece even when its caller left after it; a caller
       // that left before it is a hang-up, as one that left before any answer of an ordinary request.
       const noPiece = stream === 'answer' && firstPieceMs === null
-      recordRequestUse(req.method, { originalUrl: req.originalUrl, ...answerName(req, res) }, status, firstPieceMs ?? duration, { sleptMs: firstPieceMs !== null ? firstPieceSleptMs : sleptMs, waits: stream === 'feed' || isLongPoll(url) || (aborted && res.headersSent && stream !== 'answer'), hungUp: aborted && (!res.headersSent || noPiece), hostUnreachable: isHostUnreachableAnswer(res) })
+      recordRequestUse(req.method, { originalUrl: req.originalUrl, ...answerName(req, res) }, status, firstPieceMs ?? duration, { sleptMs: firstPieceMs !== null ? firstPieceSleptMs : sleptMs, waits: stream === 'feed' || isLongPoll(url, req.body) || (aborted && res.headersSent && stream !== 'answer'), hungUp: aborted && (!res.headersSent || noPiece), hostUnreachable: isHostUnreachableAnswer(res) })
     }
     // The body for the wire meter (core/observability/wire-text.ts): its content-length, else (a
     // compressed answer) what the socket wrote, which undercounts the text by the compression. A feed's

@@ -151,7 +151,7 @@ export function msPercentile(agg: Agg, p: number): number | null {
  * A call's outcome into an hour: one call, its class, size and time. No `chars`: the answer was
  * not an agent's read (a program took it, or the caller asked for it whole), so it is in no size number.
  */
-export function addCall(agg: Agg, c: { cls: OutcomeClass; code?: string; chars?: number; ms: number; uncapped?: boolean }): void {
+export function addCall(agg: Agg, c: { cls: OutcomeClass; code?: string; chars?: number; ms: number | null; uncapped?: boolean }): void {
   agg.calls++
   if (c.cls !== 'ok') {
     agg.fails++
@@ -175,6 +175,9 @@ export function addCall(agg: Agg, c: { cls: OutcomeClass; code?: string; chars?:
     const b = String(bucketOf(c.chars))
     agg.hist[b] = (agg.hist[b] ?? 0) + 1
   }
+  // A call that waited on purpose (a long poll, a stream: ms null) is a use with no time: a 0 in
+  // the histogram would pull a route's p95 down as surely as its wait would push it up.
+  if (c.ms === null) return
   agg.msSum += c.ms
   if (c.ms > agg.msMax) agg.msMax = c.ms
   const m = String(bucketOf(c.ms))

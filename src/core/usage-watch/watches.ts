@@ -266,6 +266,7 @@ export function judgeTarget(target: string, checks: WatchChecks, since: number, 
   const c = { ...DEFAULT_CHECKS, ...checks }
   const { agg, toolCalls } = mergedWithTools(target, since, until)
   const notes: string[] = []
+  let held = 0
   // Only Walnut's own faults make the failure rate; the caller's side is reported apart (agg.ts).
   const pct = (n: number) => (agg.calls ? Math.round((n / agg.calls) * 1000) / 10 : 0)
   const failPct = pct(ownFaults(agg))
@@ -286,6 +287,8 @@ export function judgeTarget(target: string, checks: WatchChecks, since: number, 
     // Judged on the requests that were timed alone: a tool's calls count as uses with no time of the route's.
     const timed = Object.values(agg.msHist).reduce((n, v) => n + v, 0)
     if (p95 !== null && timed >= c.min_uses && p95 > c.max_p95_ms) notes.push(`p95 ${p95} ms over ${c.max_p95_ms} ms`)
+    // Requests that waited on purpose (a long poll, a stream) are uses with no time (record.ts recordHttp).
+    held = Math.max(0, agg.calls - toolCalls - timed)
   }
   if (agg.calls > 0 && failPct > c.max_fail_pct) notes.push(`failures ${failPct}% over ${c.max_fail_pct}%`)
   if (c.no_new_codes) {
@@ -299,6 +302,7 @@ export function judgeTarget(target: string, checks: WatchChecks, since: number, 
     if (callerFresh.length && out.callerSide) out.callerSide.newCodes = callerFresh.slice(0, 10)
   }
   out.ok = notes.length === 0
+  if (held > 0) notes.push(`${held} of its requests waited on purpose (a long poll or a stream): their time is not judged`)
   // Whose calls a route's uses hold besides its own requests: the tools that call it, when they did.
   if (target.startsWith('route:') && toolCalls > 0) {
     const tools = [...toolsCallingRoute(target.slice(6))]

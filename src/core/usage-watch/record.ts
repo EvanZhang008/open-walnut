@@ -369,7 +369,7 @@ export function recordHttp(r: HttpRequest): void {
   // says nothing of the route, and a write that waits on purpose (a long poll by POST) would skew
   // its p95.
   const waited = r.waits || (r.hungUp === true && !(r.method === 'GET' && awakeMs > SLOW_READ_MS))
-  addCall(agg, { cls, ...(r.status >= 400 ? { code } : {}), chars: 0, ms: waited ? 0 : awakeMs })
+  addCall(agg, { cls, ...(r.status >= 400 ? { code } : {}), chars: 0, ms: waited ? null : awakeMs })
   const labels = { route: labelValue(name) }
   if (unreachable) {
     routeTroubleAt.set(name, now)
