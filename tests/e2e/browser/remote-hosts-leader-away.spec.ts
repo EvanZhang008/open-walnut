@@ -11,6 +11,7 @@ import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { resetServerHostFixture } from './host-problems-fixture-helpers'
 import { openFixturePane } from './remote-hosts-every-button-helpers'
+import { pinPageDate } from './page-clock'
 
 test.setTimeout(180_000)
 test.use({ video: 'on' })
@@ -34,8 +35,7 @@ class LeaderStub {
 }
 
 /** The companion's answer while the leader is away: what the standby watch's newest note said, `ageMs` ago. */
-function away(watch: Json | null, ageMs = 60_000, more: Json = {}): Json {
-  const now = Date.now()
+function away(watch: Json | null, ageMs = 60_000, more: Json = {}, now = Date.now()): Json {
   return {
     on: true, canAct: false, at: now,
     away: { readAt: now, keeps: true, stale: false, watch: watch && { machine: STANDBY, at: now - ageMs, leader: LEADER, answered: 3, of: 3, needed: 2, ...watch }, ...more },
@@ -144,10 +144,13 @@ test.describe('Settings > Remote Hosts with the main Walnut away, and after a ta
     await shot(page, '04-switching')
 
     // No newer reading for a long while: Can't verify the leader, with the time of the last one.
-    stub.facts = away({ state: 'started', gone: true }, 20 * 60_000, { stale: true })
+    // Its age is the page's Date minus the reading's: both held at one time until it is read.
+    const clock = await pinPageDate(page, Date.now())
+    stub.facts = away({ state: 'started', gone: true }, 20 * 60_000, { stale: true }, clock.at)
     await checkAgain(page)
     await expect(word(page)).toContainText("Can't verify the leader")
     await expect(line(page)).toContainText(new RegExp(`The standby last checked at ${T}, 20 min ago; nothing newer has reached this server\\.`))
+    await clock.release()
     await shot(page, '05-cant-verify')
     await expect(page.getByTestId('rh-row-more')).toHaveCount(0)
     expect(errors).toEqual([])

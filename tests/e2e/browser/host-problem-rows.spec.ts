@@ -25,7 +25,7 @@
  */
 import { test, expect, type Page } from '@playwright/test'
 import {
-  DISMISS_KEY, Hosts, base, connected, connecting, failed, isolatePrefs, loadHome, now, outdated,
+  DISMISS_KEY, Hosts, base, connected, connecting, failed, isolatePrefs, loadHome, outdated, pinFixtureClock,
   reconnecting, resetServerHostFixture, routeHealth, setup, signedOut, storedKeys, type HS, type LocalState,
 } from './host-problems-helpers'
 import { loadApp, loadFixture, wireHost } from './host-problems-fixture-helpers'
@@ -33,6 +33,7 @@ import {
   FIXTURE_ORDER, closePanel, errorsBadge, hostRowsOutsidePanel, openProblems, openSystemHosts, panelLocalCard, panelProblems,
   problemHosts, problemRow, problemRowHosts, seedFeed, systemHostRow,
 } from './host-attention-helpers'
+import { pinPageDate } from './page-clock'
 
 test.beforeAll(async ({ request }) => { await resetServerHostFixture(request) })
 test.beforeEach(async ({ page }) => { await seedFeed(page, []) })
@@ -101,37 +102,50 @@ test.describe('host problem rows: which hosts, in which order', () => {
   })
 
   test('hosts waiting on the same login keep one row each, each with its own headline and countdown (C58)', async ({ page }) => {
-    await load(page, [
-      failed('certbox', 'Cert box', 'cert_expired', { retryAt: now() + 192_000 }),
-      failed('certbox2', 'Cert box 2', 'cert_expired', { retryAt: now() + 250_000 }),
-    ])
-    await openProblems(page)
-    await expect.poll(() => problemRowHosts(page)).toEqual(['certbox', 'certbox2'])
-    await expect(problemRow(page, 'certbox').locator('.hft-headline')).toHaveText('Could not connect to Cert box: SSH certificate expired')
-    await expect(problemRow(page, 'certbox2').locator('.hft-headline')).toHaveText('Could not connect to Cert box 2: SSH certificate expired')
-    await expect(problemRow(page, 'certbox').locator('.hft-when')).toHaveText(/^Walnut tries again in 3m /)
-    await expect(problemRow(page, 'certbox2').locator('.hft-when')).toHaveText(/^Walnut tries again in 4m /)
-    await expect(problemHosts(page).getByRole('button', { name: 'Retry all' })).toHaveCount(0)
+    // The countdowns are retryAt minus the frames' server clock: both clocks held at one time.
+    const at = Date.now()
+    pinFixtureClock(at)
+    await pinPageDate(page, at)
+    try {
+      await load(page, [
+        failed('certbox', 'Cert box', 'cert_expired', { retryAt: at + 192_000 }),
+        failed('certbox2', 'Cert box 2', 'cert_expired', { retryAt: at + 250_000 }),
+      ])
+      await openProblems(page)
+      await expect.poll(() => problemRowHosts(page)).toEqual(['certbox', 'certbox2'])
+      await expect(problemRow(page, 'certbox').locator('.hft-headline')).toHaveText('Could not connect to Cert box: SSH certificate expired')
+      await expect(problemRow(page, 'certbox2').locator('.hft-headline')).toHaveText('Could not connect to Cert box 2: SSH certificate expired')
+      await expect(problemRow(page, 'certbox').locator('.hft-when')).toHaveText(/^Walnut tries again in 3m /)
+      await expect(problemRow(page, 'certbox2').locator('.hft-when')).toHaveText(/^Walnut tries again in 4m /)
+      await expect(problemHosts(page).getByRole('button', { name: 'Retry all' })).toHaveCount(0)
+    } finally { pinFixtureClock(null) }
   })
 
   test('a real countdown only where Walnut really retries (C21)', async ({ page }) => {
-    await load(page, [
-      failed('certbox', 'Cert box', 'cert_expired', { retryAt: now() + 192_000 }),
-      // A refused key: a row of the person's that Walnut never retries by itself, so no countdown.
-      failed('netbox', 'Net box', 'auth'),
-    ])
-    await openProblems(page)
-    const when = problemRow(page, 'certbox').locator('.hft-when')
-    await expect(when).toHaveText(/^Walnut tries again in 3m \d+s$/)
-    const secs = (t: string) => { const m = /(\d+)m (\d+)s/.exec(t)!; return Number(m[1]) * 60 + Number(m[2]) }
-    const first = secs(await when.innerText())
-    await page.waitForTimeout(5000)
-    const drop = first - secs(await when.innerText())
-    expect(drop).toBeGreaterThanOrEqual(4)
-    expect(drop).toBeLessThanOrEqual(6)
-    const net = await problemRow(page, 'netbox').innerText()
-    expect(net).not.toMatch(/retries by itself|tries again in/)
-    expect(await page.locator('body').innerText()).not.toContain('retries by itself')
+    // The countdown is retryAt minus the frames' server clock: both clocks held at one time, and
+    // moved by hand below, so the words are exact however slow the load is.
+    const at = Date.now()
+    pinFixtureClock(at)
+    const clock = await pinPageDate(page, at)
+    try {
+      await load(page, [
+        failed('certbox', 'Cert box', 'cert_expired', { retryAt: at + 192_000 }),
+        // A refused key: a row of the person's that Walnut never retries by itself, so no countdown.
+        failed('netbox', 'Net box', 'auth'),
+      ])
+      await openProblems(page)
+      const when = problemRow(page, 'certbox').locator('.hft-when')
+      await expect(when).toHaveText(/^Walnut tries again in 3m \d+s$/)
+      const secs = (t: string) => { const m = /(\d+)m (\d+)s/.exec(t)!; return Number(m[1]) * 60 + Number(m[2]) }
+      const first = secs(await when.innerText())
+      // Five seconds on both clocks: the row's own second tick redraws it, five seconds less.
+      pinFixtureClock(at + 5_000)
+      await page.clock.setFixedTime(clock.at + 5_000)
+      await expect.poll(async () => first - secs(await when.innerText())).toBe(5)
+      const net = await problemRow(page, 'netbox').innerText()
+      expect(net).not.toMatch(/retries by itself|tries again in/)
+      expect(await page.locator('body').innerText()).not.toContain('retries by itself')
+    } finally { pinFixtureClock(null) }
   })
 
   test('a reconnect takes a row only after 2 minutes with a known cause of the person\'s (C72)', async ({ page }) => {

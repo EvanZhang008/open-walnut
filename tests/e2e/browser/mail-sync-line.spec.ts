@@ -12,7 +12,7 @@ import {
   tailToggle,
   showAllMail,
 } from './mail-review-helpers'
-import { pausePageClock } from './page-clock'
+import { pausePageClock, pinPageDate } from './page-clock'
 import { closeToast, raiseToast, routeSocket, unreachableUnderStack } from './corner-stack-room'
 import { dropFakes } from './route-teardown'
 
@@ -208,11 +208,15 @@ test('a folder nobody has fetched says so, and one off the cadence reports its r
   // The two cases this fixture cannot produce on its own: the base stamps `last_sync_at` on every
   // successful poll, including an empty page, so an unfetched folder and a nine minute old one are
   // pinned at the transport. The arithmetic under test is the client's either way.
-  const stale = Date.now() - 9 * 60_000
+  // The page's Date is held nine minutes after the folder's check, so "9 min ago" holds however
+  // long the open takes on a loaded host.
+  const at = Date.now()
+  const stale = at - 9 * 60_000
   await stubMailboxes(page, (row) => {
     if (row.role === 'inbox') delete row.lastSyncAt
     if (row.role === 'archive') row.lastSyncAt = stale
   })
+  await pinPageDate(page, at)
   await openMail(page, port)
   await expect(folderRow(page, HARBOUR, 'INBOX')).toBeVisible({ timeout: 90_000 })
 

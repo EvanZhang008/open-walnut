@@ -39,6 +39,7 @@ import { mkdirSync } from 'node:fs'
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { openCloudManage } from './devices-ways-helpers'
+import { pinPageDate } from './page-clock'
 
 test.setTimeout(120_000)
 
@@ -47,19 +48,23 @@ const LAN = { kind: 'lan', origin: 'http://192.0.2.10:3456', label: 'This networ
 const CLOUD = { kind: 'cloud', origin: 'https://walnut.example.com', label: 'Cloud (anywhere)' }
 const TAILNET = { kind: 'tailnet', origin: 'http://this-mac.tail0000.ts.net:3456', label: 'Tailscale' }
 
-const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+// Every fixture time counts from the test's own start, AT, never from when this module loaded (a
+// worker runs its tests minutes apart); a test that reads an age pins the page's Date at AT.
+let AT = Date.now()
+test.beforeEach(() => { AT = Date.now() })
+const ago = (min: number) => new Date(AT - min * 60_000).toISOString()
 const day = (n: number) => ago(n * 1440)
-const SIMULATORS = Array.from({ length: 16 }, (_, i) => ({ name: `sim-${i + 1}`, createdAt: day(40 + i), role: 'simulator' }))
-const DEVICES = [
+const simulators = () => Array.from({ length: 16 }, (_, i) => ({ name: `sim-${i + 1}`, createdAt: day(40 + i), role: 'simulator' }))
+const devices = () => [
   { name: 'desk-phone', createdAt: day(100), lastUsedAt: day(60), role: 'phone' },
   { name: 'spare-phone', createdAt: day(50), lastUsedAt: day(50), role: 'phone', info: { model: 'iPhone18,2', os: 'iOS 26.0.1', appVersion: '1.0.0 (57)' } },
   // Paired through the companion and copied here, as the user's own phone is.
   { name: 'pocket-phone', createdAt: ago(60), role: 'phone', adoptedFrom: 'cloud', info: { model: 'iPhone18,2', os: 'iOS 27.0', appVersion: '1.0.2 (165)' } },
   { name: 'browser-1a2b3c', createdAt: day(14), lastUsedAt: day(2), role: 'browser' },
   { name: 'extension-4d5e6f', createdAt: day(14), lastUsedAt: ago(5), role: 'browser', info: { deviceName: 'Walnut extension (Chrome on Mac)', appVersion: '0.6.33' } },
-  ...SIMULATORS,
+  ...simulators(),
 ]
-const CLOUD_DEVICES = [
+const cloudDevices = () => [
   { name: 'pocket-phone', createdAt: ago(60), lastUsedAt: ago(2), role: 'phone' },
   { name: 'this-mac-sync', createdAt: day(90), role: 'self' },
   { name: 'studio-mac', createdAt: day(30), lastUsedAt: day(1), role: 'mac' },
@@ -85,8 +90,8 @@ async function mockDevices(page: Page, opts: { cloud?: boolean; tailscale?: bool
   const ts = opts.tailscale ?? false
   const ctl: MintControl = { mints: [], deletes: [] }
   // Each test's own copy: a removal takes the row out of this test's list only.
-  const local = DEVICES.map((d) => ({ ...d }))
-  const remote = CLOUD_DEVICES.map((d) => ({ ...d }))
+  const local = devices()
+  const remote = cloudDevices()
   const tsState = { installed: ts, running: ts }
   await page.route((url) => url.pathname === '/api/devices/tailscale', (route) => json(route, {
     ...tsState, ...(ts ? { dnsName: 'this-mac.tail0000.ts.net', address: '100.64.0.10' } : {}),
@@ -200,6 +205,8 @@ test.beforeEach(async ({ page }) => {
 
 test('Phones & Cloud opens the tab in use: five tabs, what the way is, how the phone gets in now', async ({ page }) => {
   await mockDevices(page)
+  // "Last seen 2 min ago" is the page's clock minus the fixture's: pinned until it is read.
+  const clock = await pinPageDate(page, AT)
   const cloud = await openPhonesCloud(page)
 
   // Five tabs, the one in use open and saying so; the sidebar lists Phones & Cloud alone.
@@ -240,6 +247,7 @@ test('Phones & Cloud opens the tab in use: five tabs, what the way is, how the p
   const now = cloud.getByTestId('devices-now')
   await expect(now).toContainText('pocket-phone reaches Walnut through the cloud companion')
   await expect(now).toContainText('Last seen 2 min ago. Works anywhere, even while this Mac sleeps.')
+  await clock.release()
   // Then its own upkeep and settings, folded under its phones (closed until opened), and
   // nothing of the other tabs.
   await expect(cloud.getByTestId('cloud-manage-toggle')).toHaveAttribute('aria-expanded', 'false', { timeout: 30_000 })
@@ -432,7 +440,7 @@ async function pressWhileItDecides(page: Page) {
     if (route.request().method() !== 'GET') return route.fallback()
     reads++
     if (reads > 1) await answered
-    return json(route, { devices: DEVICES, cloudDevices: [], targets: [LAN], ...(reads > 1 ? { tailscale: { installed: false, running: false } } : {}) })
+    return json(route, { devices: devices(), cloudDevices: [], targets: [LAN], ...(reads > 1 ? { tailscale: { installed: false, running: false } } : {}) })
   })
   await openSettings(page)
   await page.getByTestId('settings-nav-devices').click()

@@ -27,6 +27,7 @@ import { fleetStat, pick, row } from './remote-hosts-every-button-helpers'
 import { expectRing } from './remote-hosts-every-button-steps'
 import { cssColorToRgba } from './css-color'
 import { dropFakes } from './route-teardown'
+import { pinPageDate } from './page-clock'
 import { HOST_MACHINE } from './machine-words'
 
 test.setTimeout(120_000)
@@ -798,8 +799,12 @@ test('no other host is read while the page is just open; this computer\'s old re
 test('this computer\'s reading 19 minutes old: its last session count stays, read again on open; a slot with no number says why', async ({ page }) => {
   let read = false
   const [local, cloud] = [FLEET[0], FLEET[3]]
+  // The old reading is 19 minutes before `old`, where the page's Date is pinned until its age is
+  // read: "19 min ago" then holds however long the open takes on a loaded host.
+  const old = Date.now()
+  const clock = await pinPageDate(page, old)
   serveFleet(page, () => {
-    const at = Date.now()
+    const at = read ? Date.now() : old
     const done = { refreshing: false, readError: null, readFailedAt: null }
     const mac = read
       ? { ...local, ...done, readAt: at, now: { ...local.now, at, stale: false }, sessions: { running: 5, source: 'host', why: null } }
@@ -831,6 +836,8 @@ test('this computer\'s reading 19 minutes old: its last session count stays, rea
   await see(macCard, { '[data-testid="host-fleet-sessions"] .hf-big': '4', '[data-num="unknown"]': 0 })
   await expect(cardSessions).toHaveAttribute('data-source', 'host')
   await expect(cardSessions).toHaveAttribute('title', 'Counted by the host 19 min ago (its last reading)')
+  // The fresh read below is stamped by this clock: the page's runs on with it from here.
+  await clock.release()
   // The cloud box runs no sessions of its own: its row and the Overview's count leave them out,
   // and its card says why in words, never a bare "?".
   await expect(fleetStat(page, 'sessions')).toHaveText('4')

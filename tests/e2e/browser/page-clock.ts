@@ -77,5 +77,22 @@ export async function reloadAwayFor(page: Page, awayMs: number, opts: { holdWall
   }
 }
 
+/**
+ * Hold the page's Date at `at`, the time the spec counted its fixture from, while the page's timers
+ * keep running. A countdown or an age the page writes ("in 12h 40m", "Checked 5m ago") is then the
+ * text for `at` however long the run takes to reach the check. Without it the page's clock moves on
+ * while a loaded host is slow and the words tip over a minute (2026-12-17, clouddev: the cron card
+ * read "in 12h 38m" for a job the spec put 12h 40m ahead when its module loaded).
+ *
+ * Pin before the first load when the words come from the page's minute clock
+ * (web/src/utils/minute-clock.ts keeps its last reading); a label drawn on open reads Date.now()
+ * then, so a pin just before that open is enough. `release()` lets the page's time run on from the
+ * driver's clock, for a spec that later needs time to pass (an expiry, a tick).
+ */
+export async function pinPageDate(page: Page, at: number): Promise<{ at: number; release: () => Promise<void> }> {
+  await page.clock.setFixedTime(at)
+  return { at, release: () => page.clock.setSystemTime(Math.max(Date.now(), at)) }
+}
+
 // The wheel the page has seen before a spec moves its clock lives with the other seen wheels.
 export { wheelSeenByPage } from './wheel-seen'

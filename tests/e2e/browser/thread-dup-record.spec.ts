@@ -27,6 +27,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { pinPageDate } from './page-clock'
 import { expectNoTextOverlap } from './text-overlap-check'
 import { serverFlags } from './server-flags'
 import { DUP_WORDS, reasonWords } from '../../../src/core/org/thread-dup-words'
@@ -89,8 +90,13 @@ function writeThreads(home: string): void {
   fs.writeFileSync(`${dir}/${ids.below}.json`, JSON.stringify({ version: 1, taskId: ids.below, threads: [thread(8, 'Tractor oil change')] }))
 }
 
+/** When writeRecord wrote its times: a test that reads one's age pins the page's Date here. */
+let recordAt = Date.now()
+
 /** The check's record of four pairs on the lead, merged into whatever else the shared file holds. */
 function writeRecord(home: string): void {
+  recordAt = Date.now()
+  const ago = (min: number) => new Date(recordAt - min * 60_000).toISOString()
   const file = `${home}/org/thread-audit.json`
   const cur = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { version: 1, nodes: {}, days: {} }
   cur.nodes ??= {}
@@ -210,6 +216,9 @@ test('on, one quiet line under the last card opens every judged pair, and a titl
   test.setTimeout(270_000)
   await setFlags(request, { threads_audit: true, threads_dup_record: true })
   await isolateUiPrefs(page)
+  // A pair's time is the page's clock minus the record's: held at the record's writing until it is read,
+  // however long the run took to get here since the file's beforeAll wrote it.
+  const clock = await pinPageDate(page, recordAt)
   await loadHome(page)
   await openLead(page)
   const record = page.getByTestId('thread-dup-record')
@@ -246,12 +255,14 @@ test('on, one quiet line under the last card opens every judged pair, and a titl
   expect(await merged.getByTestId('thread-dup-card-cue').evaluate((el) => el.getBoundingClientRect().left - el.previousElementSibling!.getBoundingClientRect().right)).toBeLessThanOrEqual(8)
   await expect(merged.getByTestId('thread-dup-judged')).toHaveText('Walnut\'s check read them as one matter: one roof leak, told twice. Flagged because a quick read by Walnut\'s model found them alike.')
   await expect(merged.getByTestId('thread-dup-outcome-words')).toHaveText('Made one card, by Walnut')
-  await expect(merged.getByTestId('thread-dup-time')).toHaveText(/^3\dm ago$/)
+  await expect(merged.getByTestId('thread-dup-time')).toHaveText('30m ago')
   // The dot and the time are one run that never wraps apart.
   expect(await merged.getByTestId('thread-dup-time').evaluate((el) => {
     const run = el.parentElement!
     return run.textContent?.startsWith('\u00b7 ') && getComputedStyle(run).whiteSpace === 'nowrap'
   })).toBe(true)
+  // The opening's gap below (DUP_OPEN_GAP_MS) needs the page's time to pass again.
+  await clock.release()
 
   // Told to the lead and still two cards.
   const told = record.locator(`[data-key="${key(3, 4)}"]`)

@@ -20,6 +20,7 @@ import { test, expect, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 import { sessionComposer } from './session-composer'
+import { pinPageDate } from './page-clock'
 
 const SESSION_ID = 'pw-queued-follows-session'
 const TASK_ID = 'pw-queued-follows-task'
@@ -93,8 +94,9 @@ async function open(page: Page) {
               if (p.type === 'req' && p.method === 'session:send' && mine) {
                 intercepted = true
                 const messageId = `qm-follow${++n}`
-                // Enqueued a minute and a half ago on the server's clock: past the bound
-                // after which a waiting bubble says why (queued-wait.ts), with no clock tricks.
+                // Enqueued a minute and a half before the page's own clock: past the bound
+                // after which a waiting bubble says why (queued-wait.ts). A test that reads
+                // the age pins that clock first (pinPageDate).
                 const enqueuedAt = new Date(Date.now() - 90_000 + n * 1000).toISOString()
                 w.__sent.push({ id: messageId, text: p.payload.message, enqueuedAt })
                 answer(p.id, { messageId, enqueuedAt })
@@ -170,6 +172,9 @@ test.afterEach(async ({ page }, testInfo) => {
 })
 
 test('waiting bubbles say why after the bound, and follow the server without a reload', async ({ page }) => {
+  // The page stamps each send 90 s back on its own clock; held still until the age is read, so
+  // "Queued 1 min ago" holds however long the run takes to reach it.
+  const clock = await pinPageDate(page, Date.now())
   await open(page)
   const [older, newer] = await sendWaiting(page, ['older message here', 'newer message here'])
 
@@ -180,6 +185,7 @@ test('waiting bubbles say why after the bound, and follow the server without a r
     await expect(b.locator('.session-msg-wait-note')).toContainText('Not sent yet: the session has not taken it.', { timeout: 15_000 })
     await expect(b.locator('.session-msg-wait-note')).toContainText(/Queued 1 min ago\./)
   }
+  await clock.release()
   // The bubbles keep the order they were sent in.
   const order = await page.locator('.session-msg-received').allInnerTexts()
   expect(order.findIndex((t) => t.includes('older message here'))).toBeLessThan(order.findIndex((t) => t.includes('newer message here')))

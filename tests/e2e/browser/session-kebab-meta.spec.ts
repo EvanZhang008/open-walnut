@@ -16,6 +16,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { openBell } from './host-problems-fixture-helpers'
 import { railButton } from './host-attention-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
+import { pinPageDate } from './page-clock'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const SCREENSHOT_DIR = '/tmp/session-kebab-times'
@@ -256,14 +257,19 @@ test('sending a message moves Updated; Created stays; every reopening agrees', a
   for (let round = 1; round <= 3; round++) {
     const s = await expectMatchesServer(`round ${round}: Updated follows the send`)
     expect(s.startedAt, `round ${round}: Created unchanged`).toBe(before.startedAt)
+    // The row is drawn on open from the page's Date: held where this side reads it, so the words
+    // expected are the ones for that instant, not for a time taken before a slow round.
+    const clock = await pinPageDate(page, Date.now())
+    const age = clock.at - Date.parse(s.lastActiveAt)
     menu = await openMenu(page, panel)
-    await expect(menu.locator('[data-meta="updated"] .task-kebab-meta-value')).toHaveText(/^(just now|1m ago)$/)
+    await expect(menu.locator('[data-meta="updated"] .task-kebab-meta-value')).toHaveText(age < 60_000 ? 'just now' : `${Math.floor(age / 60_000)}m ago`)
     if (round === 3) {
       const meta = menu.getByTestId('session-kebab-meta')
       await meta.evaluate((el) => el.scrollIntoView({ block: 'end' }))
       await meta.screenshot({ path: shot('04-after-send') })
     }
     await closeMenu(page)
+    await clock.release()
   }
 })
 

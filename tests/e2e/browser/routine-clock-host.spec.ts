@@ -24,6 +24,7 @@ import { test, expect } from './shortcut-test-fixture'
 import type { Locator, Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { openRoutineRow } from './routines-page-helpers'
+import { pinPageDate } from './page-clock'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const API = `http://localhost:${PORT}`
@@ -114,14 +115,17 @@ test('a routine whose clock is on a host names it on its row and on its task', a
   const startsId = await createRoutine(startsCli, { type: 'claude-code', config: { host: HOST, cwd: '/tmp', instructions: 'Rotate the logs.' } })
   try {
     await handClockToHost(hostId)
-    // Its 09:00 came due ten minutes ago while this Mac was away: the host holds that run.
-    await handClockToHost(cliId, Date.now() - 10 * 60_000)
+    // Its 09:00 came due ten minutes before `at` while this Mac was away: the host holds that run.
+    // The page's Date is held at `at`, so "Due 10m ago" holds however long the run takes.
+    const at = Date.now()
+    await handClockToHost(cliId, at - 10 * 60_000)
     // One whose host starts its runs itself (clock-host-start-v1).
-    await handClockToHost(startsId, Date.now() - 10 * 60_000, true)
+    await handClockToHost(startsId, at - 10 * 60_000, true)
     expect((await getRoutine(serverId))?.state?.clockHost).toBeUndefined()
 
     // The Routines page: the host-held one says where its clock runs, the other says nothing.
     await page.setViewportSize({ width: 1280, height: 900 })
+    const clock = await pinPageDate(page, at)
     await page.goto('/')
     await page.waitForLoadState('networkidle')
     const link = page.getByTestId('sidebar-core-app-routines')
@@ -149,17 +153,18 @@ test('a routine whose clock is on a host names it on its row and on its task', a
     await openRoutineRow(cliCard)
     const cliLine = cliCard.getByTestId('routine-clock-host')
     await expect(cliLine.locator('code')).toHaveText(`clock @ ${HOST}`)
-    await expect(cliCard.getByTestId('routine-clock-wait')).toHaveText(new RegExp(`^\\s*·\\s*Due 1\\dm ago: waiting on ${HOST} for this Mac to start it$`))
+    await expect(cliCard.getByTestId('routine-clock-wait')).toHaveText(new RegExp(`^\\s*·\\s*Due 10m ago: waiting on ${HOST} for this Mac to start it$`))
     await expect(cliLine).toHaveAttribute('title', `Its clock runs on ${HOST}, where its work runs. A run that comes due while this Mac sleeps waits there, and this Mac starts it when it is back.`)
     await cliCard.scrollIntoViewIfNeeded()
     await shot(cliCard, 'routine-card-clock-waiting')
     // A host that starts the run itself: the run starts there; this Mac only waits to hear.
     const startsCard = page.locator('.routine-list .routine-card', { hasText: startsCli }).first()
     await openRoutineRow(startsCard)
-    await expect(startsCard.getByTestId('routine-clock-wait')).toHaveText(new RegExp(`^\\s*·\\s*Due 1\\dm ago: waiting on ${HOST}$`))
+    await expect(startsCard.getByTestId('routine-clock-wait')).toHaveText(new RegExp(`^\\s*·\\s*Due 10m ago: waiting on ${HOST}$`))
     await expect(startsCard.getByTestId('routine-clock-host')).toHaveAttribute('title', `Its clock runs on ${HOST}, where its work runs. A run that comes due while this Mac sleeps starts there on time.`)
     await startsCard.scrollIntoViewIfNeeded()
     await shot(startsCard, 'routine-card-clock-host-starts')
+    await clock.release()
 
     // The task: one TRIGGER pill, listing both of its clock routines, the host named on the one it holds.
     await page.goto('/')

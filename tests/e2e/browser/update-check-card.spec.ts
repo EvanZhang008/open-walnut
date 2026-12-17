@@ -17,6 +17,7 @@ import { test, expect, type Page, type Locator } from '@playwright/test'
 import { isolatePrefs } from './host-problems-helpers'
 import { loadApp, openBell } from './host-problems-fixture-helpers'
 import { healthyGitSync, pickRail, railButton } from './host-attention-helpers'
+import { pinPageDate } from './page-clock'
 
 const SHOTS = '/tmp/walnut-update/shots'
 test.describe.configure({ timeout: 90_000 })
@@ -140,12 +141,16 @@ test('UC-2: a newer release on an npm install: the System rail wears the accent 
 })
 
 test('UC-3: up to date, then Check now finds a release: the card and the rail dot change in place', async ({ page }) => {
-  const r = await routeUpdate(page, CURRENT, NEWER)
+  // The note's age is the page's Date minus checkedAt: both from one time, held until it is read,
+  // never from when this module loaded (CURRENT's own checkedAt is minutes old by this test).
+  const clock = await pinPageDate(page, Date.now())
+  const r = await routeUpdate(page, { ...CURRENT, checkedAt: new Date(clock.at - 5 * 60_000).toISOString() }, NEWER)
   await loadApp(page)
   const c = await openSystem(page)
   await expect(c).toHaveAttribute('data-state', 'ok')
   await expect(c.getByTestId('nfc-update-status')).toHaveText('Up to date')
   await expect(c.getByTestId('nfc-update-note')).toContainText('Checked 5m ago')
+  await clock.release()
   await expect(systemDot(page)).toHaveCount(0)
   await c.screenshot({ path: `${SHOTS}/uc3-up-to-date.png` })
 

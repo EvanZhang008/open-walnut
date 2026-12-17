@@ -6,6 +6,7 @@ import type { SessionCronJob, SessionCronMetadata } from '../../../src/core/type
 import type { SessionSupervision } from '../../../web/src/api/sessions'
 import { dropFakes } from './route-teardown'
 import { taskRowFromSearch } from './home-search-open'
+import { pinPageDate } from './page-clock'
 
 const SID = 'pw-vscode-session'
 const TASK = 'pw-task-vscode'
@@ -26,10 +27,16 @@ const PROMPT_BODY = 'Daily disk inspection (5-day watch after the disk-full inci
   + 'Do the full check, not a summary: du on the stream dir, the biggest ten files, growth since yesterday.\n\n'
   + 'Report in the task, never as a chat message. \u78C1\u76D8\u5DE1\u68C0 \u6BCF\u5929\u4E00\u6B21.\n'
   + 'Line four keeps going with enough text that the collapsed preview has to trim it somewhere sensible. '.repeat(6)
-const JOB: SessionCronJob = {
+// Every time in the fixture counts from the test's own start, NOW, never from when this module
+// loaded: a worker loads the file once and runs its tests minutes apart (2026-12-17, clouddev: the
+// card read "in 12h 38m" and the pill "in 12h 37m" for a job put 12h 40m ahead at load). A test that
+// reads a countdown pins the page's Date at NOW (pinPageDate), so its words are exact at any speed.
+let NOW = Date.now()
+test.beforeEach(() => { NOW = Date.now() })
+const job = (): SessionCronJob => ({
   id: '41935620', cron: '23 9 * * *', schedule: 'Every day at 9:23 AM', prompt: PROMPT_BODY, promptTruncated: false,
-  recurring: true, durable: false, createdAt: Date.now() - HOUR, nextRunAt: Date.now() + 12 * HOUR + 40 * 60_000, expiresAt: Date.now() + 6 * 24 * HOUR,
-}
+  recurring: true, durable: false, createdAt: NOW - HOUR, nextRunAt: NOW + 12 * HOUR + 40 * 60_000, expiresAt: NOW + 6 * 24 * HOUR,
+})
 
 test.use({ viewport: { width: 1280, height: 850 }, deviceScaleFactor: 1 })
 test.setTimeout(90_000)
@@ -54,7 +61,7 @@ function cron(patch: Partial<SessionCronMetadata> & { revision: number }): Sessi
     ...patch,
   }
   // Only an active observation carries jobs, exactly like the daemon.
-  if (!('jobs' in patch)) base.jobs = base.presence === 'active' && base.source === 'cron' ? [JOB] : []
+  if (!('jobs' in patch)) base.jobs = base.presence === 'active' && base.source === 'cron' ? [job()] : []
   return base
 }
 
@@ -271,6 +278,8 @@ test('shared recovery toggle keeps both home surfaces and a dense transcript usa
     stops += 1
     await route.fulfill({ status: 500, json: { error: 'Unexpected stop' } })
   })
+  // The card's "Next run" comes from the page's minute clock: pinned before the first load.
+  const clock = await pinPageDate(page, NOW)
   try {
     await openHome(page, baseURL!)
     const column = await openColumn(page)
@@ -296,7 +305,7 @@ test('shared recovery toggle keeps both home surfaces and a dense transcript usa
       // The card is about the JOB; recovery is one compact row with its facts in the tooltip.
       await expect(bar.locator('.session-cron-job-heading strong')).toHaveText('Every day at 9:23 AM')
       await expect(bar.locator('.session-cron-job-heading code')).toHaveText('23 9 * * *')
-      await expect(bar.locator('.session-cron-job-next')).toContainText(/Next run .*\(in 12h (39|40)m\)/)
+      await expect(bar.locator('.session-cron-job-next')).toContainText(/Next run .*\(in 12h 40m\)/)
       await expect(bar.locator('.session-cron-job-facts')).toHaveText(/^Recurring · Session-only · Expires .* · Created .* · Job 41935620$/)
       await expect(bar).not.toContainText('not available on this host')
       await expect(bar).not.toContainText('readiness is not confirmed')
@@ -305,6 +314,8 @@ test('shared recovery toggle keeps both home surfaces and a dense transcript usa
       await expect(bar.locator('.session-cron-recovery-state')).toHaveAttribute('title', /scheduler unconfirmed; host starts Walnut at login/)
       await expect(bar.getByRole('switch')).toBeChecked()
     }
+    // The rest needs no fixed time: the page's clock runs on from here.
+    await clock.release()
     await column.locator('.chat-input-textarea').fill(DRAFT)
     for (const enabled of [false, true, false, true]) {
       held = gate()
@@ -533,6 +544,8 @@ test('the cron pill rides the task row and the session header, and only a newer 
     json: { available: false, startup: 'on-demand', stopRequest: null, supervision: null },
   }))
 
+  // The row pill's hover text is drawn with the page's Date: pinned until it is read.
+  const clock = await pinPageDate(page, NOW)
   await openHome(page, baseURL!)
   const row = await findTask(page)
   await expect(row.locator('.todo-item-title')).toHaveText(LONG_TITLE)
@@ -547,7 +560,9 @@ test('the cron pill rides the task row and the session header, and only a newer 
   await expect(rowPill).toHaveText('Cron')
   await expect(rowPill).toHaveAttribute('data-cron-presence', 'active')
   // The row pill cannot open a card, so its hover text carries the schedule itself.
-  await expect(rowPill).toHaveAttribute('title', /^Cron job: Every day at 9:23 AM\. Next run .* \(in 12h (39|40)m\)\.$/)
+  await expect(rowPill).toHaveAttribute('title', /^Cron job: Every day at 9:23 AM\. Next run .* \(in 12h 40m\)\.$/)
+  // An expiry below (validUntil) needs the page's time to pass again.
+  await clock.release()
 
   // The row pill is a plain span: clicking it still focuses the task and opens
   // its session column, exactly like clicking anywhere else on the row.
@@ -679,11 +694,11 @@ test('the cron card shows each job as the CLI reported it and follows every chan
   page.on('pageerror', (error) => errors.push(error.message))
   const often: SessionCronJob = {
     id: 'a1b2c3d4', cron: '*/5 * * * *', schedule: 'Every 5 minutes', prompt: 'Short prompt', promptTruncated: false,
-    recurring: true, durable: false, createdAt: null, nextRunAt: Date.now() + 3 * 60_000, expiresAt: Date.now() + 5 * 24 * HOUR,
+    recurring: true, durable: false, createdAt: null, nextRunAt: NOW + 3 * 60_000, expiresAt: NOW + 5 * 24 * HOUR,
   }
   const once: SessionCronJob = {
     id: 'ffff0001', cron: '30 14 16 9 *', schedule: 'On September 16 at 2:30 PM', prompt: 'x'.repeat(2000), promptTruncated: true,
-    recurring: false, durable: false, createdAt: Date.now() - 2 * HOUR, nextRunAt: Date.now() + 26 * HOUR, expiresAt: Date.now() + 26 * HOUR,
+    recurring: false, durable: false, createdAt: NOW - 2 * HOUR, nextRunAt: NOW + 26 * HOUR, expiresAt: NOW + 26 * HOUR,
   }
   // A row the daemon only saw in a CronList that carried no prompt, with an
   // expression the CLI rule could not evaluate: every optional field at its floor.
@@ -692,13 +707,15 @@ test('the cron card shows each job as the CLI reported it and follows every chan
     recurring: true, durable: false, createdAt: null, nextRunAt: null, expiresAt: null,
   }
   // Daemon order: by next run (unknown last), then id. The card renders the list as published.
-  let observation = cron({ revision: 1, jobs: [often, JOB, once, bare] })
+  let observation = cron({ revision: 1, jobs: [often, job(), once, bare] })
   await captureWs(page)
   await exposeAsk(page)
   await routeCron(page, () => observation)
   await page.route((url) => url.pathname === `/api/sessions/${SID}/supervision`, (route) => route.fulfill({
     json: { available: false, startup: 'on-demand', stopRequest: null, supervision: null },
   }))
+  // Every job's next run is read off the page's minute clock, "(due now)" too: pinned for the whole test.
+  await pinPageDate(page, NOW)
   await openHome(page, baseURL!)
   const column = await openColumn(page)
   await openAskWalnutDrawer(page)
@@ -764,7 +781,7 @@ test('the cron card shows each job as the CLI reported it and follows every chan
   // the prompt the user had open on another job stays open.
   await waitForWs(page)
   await expect(oneShot.locator('.session-cron-prompt-text')).toBeVisible()
-  observation = cron({ revision: 2, jobs: [JOB, once] })
+  observation = cron({ revision: 2, jobs: [job(), once] })
   await pushCron(page, observation)
   for (const surface of [card, slotCard]) {
     await expect(surface.locator('.session-cron-detail-heading strong')).toHaveText('Cron jobs · 2')
@@ -774,7 +791,7 @@ test('the cron card shows each job as the CLI reported it and follows every chan
   await expect(oneShot.locator('.session-cron-prompt-text')).toBeVisible()
   await expect(oneShot.locator('.session-cron-prompt-note')).toHaveText('Showing the first 2,000 characters.')
   // A passed minute reads as due until the daemon republishes, never as a future time.
-  observation = cron({ revision: 3, jobs: [{ ...JOB, nextRunAt: Date.now() - 30_000 }] })
+  observation = cron({ revision: 3, jobs: [{ ...job(), nextRunAt: NOW - 30_000 }] })
   await pushCron(page, observation)
   await expect(card.locator('.session-cron-detail-heading strong')).toHaveText('Cron job · 1')
   await expect(card.locator('.session-cron-job-next')).toContainText('(due now)')

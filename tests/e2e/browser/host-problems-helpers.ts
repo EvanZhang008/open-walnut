@@ -26,7 +26,20 @@ export interface HS {
   attemptStartedAt?: number; connectedAt?: number; readiness?: Readiness; removed?: true
 }
 
-export const now = () => Date.now()
+let fixedNow: number | null = null
+/**
+ * The fixture's server clock: every frame's `at` and `serverNow`, and the times built from it. The
+ * page counts a host's countdown against the newest frame's serverNow, so a spec that reads one
+ * ("Walnut tries again in 3m 12s") holds this clock and the page's Date at one time
+ * (pinFixtureClock and pinPageDate): the words are then exact however slow the load is.
+ */
+export const now = () => fixedNow ?? Date.now()
+/** Hold the fixture's server clock at `at` (frames still step 1 ms apart), or let it run again with null. */
+export function pinFixtureClock(at: number | null): void {
+  fixedNow = at
+  // A pin moved ahead (C21 moves it 5 s) must not leave the next test's frames stamped ahead of the real clock.
+  if (at === null) lastAt = 0
+}
 export const base = (host: string, label: string): HS => ({
   host, label, hostname: `${host}.example.com`, user: 'alice', connected: false, phase: 'idle',
   phaseLabel: `Connecting to ${label}`, steps: [], phaseElapsedMs: 0, connectElapsedMs: 0, at: now(), serverNow: now(),
