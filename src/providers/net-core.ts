@@ -48,7 +48,7 @@ const BACKOFF_MS = [1_000, 2_000, 5_000, 10_000, 30_000, 60_000]
 const HEALTHY_MS = 60_000
 const LOG_MAX_BYTES = 1024 * 1024
 /** Why the look after a wake or a network change ended a walnut-net (endHung). */
-const HUNG_WHY = 'did not answer on its control socket right after this machine woke or its network changed, so it was ended'
+const HUNG_WHY = 'did not answer two looks on its control socket after this machine woke or its network changed, so it was ended'
 
 export interface NetDeps {
   spawn: (cmd: string, args: string[], opts: SpawnOptions) => ChildProcess
@@ -129,7 +129,7 @@ export function createNetSupervisor(deps: NetDeps) {
   let startAgain: ChildProcess | null = null
   // A look at what runs on the control socket before the first start: nothing starts meanwhile.
   let taking: Promise<void> | null = null
-  // The child a look after a wake or network change found hung (endHung): started again at once, no backoff.
+  // The child two looks after a wake or network change found hung (endHung): its end is a failure (backoff).
   let endedHung: ChildProcess | null = null
   const previousBin = deps.previousBin ?? (() => previousNetBinary(binDir))
   const { haveBin, fetchThenSpawn, cancel: cancelFetch } = createNetFetch({
@@ -304,7 +304,8 @@ export function createNetSupervisor(deps: NetDeps) {
       applied = null
       lastExit = { code, signal, at: now() }
       if (stopping) { settleReady(false); return }
-      if (endedHung === proc) { endedHung = null; restarts++; log('warn', 'walnut-net exited', { code, signal, why: HUNG_WHY }); return spawnChild() }
+      const hung = endedHung === proc
+      if (hung) endedHung = null
       // A restart for a new config (or as before, see leaseRefused): whoever waits for it waits for the next child.
       if (code === EXIT_RESTART || startAgain === proc) {
         log('info', code === EXIT_RESTART ? 'walnut-net restarts for a new config' : 'walnut-net starts again with no lease')
@@ -317,7 +318,8 @@ export function createNetSupervisor(deps: NetDeps) {
       const tail = at.errTail().trim().split('\n').slice(-3).join(' | ')
       const endedWhy = (proc as Partial<AdoptedNet>).endedWhy
       lastError = endedWhy ? `walnut-net (taken over from the previous Walnut server) ended: ${endedWhy}` : `walnut-net exited (${signal ?? code})${tail ? `: ${tail.slice(-400)}` : ''}`
-      log('warn', 'walnut-net exited', { code, signal, ...(endedWhy ? { why: endedWhy } : {}), tail: tail.slice(-400) })
+      if (hung && !endedWhy) lastError = `walnut-net ${HUNG_WHY}`
+      log('warn', 'walnut-net exited', { code, signal, ...(endedWhy || hung ? { why: endedWhy ?? HUNG_WHY } : {}), tail: tail.slice(-400) })
       // On a lease its stderr is its own log file: the error gets its last lines once read.
       if (at.onLease) {
         const said = lastError
@@ -392,19 +394,20 @@ export function createNetSupervisor(deps: NetDeps) {
   }
 
   /**
-   * The child did not answer a look right after a wake or a network change: hung. Ended now, by its own
-   * pid only (one taken over: after the start check, net-adopt.ts endHung); the next starts once it is
-   * gone (watchExit), and requests wait for that one.
+   * `proc`, the child two looks after a wake or a network change got no answer from, is hung: ended now
+   * by its own pid (one taken over: after the start check, net-adopt.ts endHung). Nothing when it is no
+   * longer the child (a restart swapped in another during the looks), already ending, or the supervisor
+   * stops. Its end is a failure: the next starts after the backoff (watchExit). Whether it was ended.
    */
-  function endHung(): void {
-    const proc = child
-    if (!proc || endedHung === proc || stopping) return
+  function endHung(proc: ChildProcess): boolean {
+    if (proc !== child || endedHung === proc || stopping) return false
     endedHung = proc
     ready = false
     lastError = `walnut-net ${HUNG_WHY}`
-    log('warn', 'walnut-net did not answer after a wake or a network change; ended and started again now', { pid: proc.pid, adopted })
+    log('warn', 'walnut-net did not answer two looks after a wake or a network change; it is ended', { pid: proc.pid, adopted })
     if (adopted) (proc as AdoptedNet).endHung(HUNG_WHY)
     else void endChild(proc, false)
+    return true
   }
 
   /** End the child: SIGTERM, then SIGKILL after 3 s; `waitExit` waits for its exit, else only for the kill. */
@@ -457,7 +460,7 @@ export function createNetSupervisor(deps: NetDeps) {
   const commands = createNetCommands({
     configFile, goodFile, keyFile, portFile: deps.portFile, control,
     get child() { return child }, get ready() { return ready }, get protocol() { return protocol }, get id() { return id },
-    get restarts() { return restarts }, get lastExit() { return lastExit }, get leased() { return leased }, get adopted() { return adopted },
+    get restarts() { return restarts }, get lastExit() { return lastExit }, get startedAt() { return childStartedAt }, now, get leased() { return leased }, get adopted() { return adopted },
     get lastError() { return lastError }, set lastError(v) { lastError = v },
     get rolledBack() { return rolledBack }, set rolledBack(v) { rolledBack = v },
     get taking() { return taking },

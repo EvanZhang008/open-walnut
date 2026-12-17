@@ -307,9 +307,10 @@ export async function startHostWakeRedial(hosts: () => Record<string, HostDef>):
     const failed = Object.keys(hosts()).filter((h) => h !== '__local__' && enabled(h) && getDaemonConnectState(h).phase === 'failed')
     return [...reconnectingHosts().filter(enabled), ...failed]
   }
-  // This machine's walnut-net was hung and is started again (net-link.ts): every link down redials on
-  // the new one now, never after its backoff (each dial on the hung one failed as it was ended).
-  const redialOnNewNet = () => { for (const h of hostsToRedial()) redialAfterWake(h) }
+  // This machine's walnut-net was hung and the next one is up (net-link.ts): each link the reconnect loop
+  // redials goes now on the new one, keeping its backoff place (each dial on the hung one failed as it
+  // was ended). A failed first connect waits for the signal's own redial, once a minute per host.
+  const redialOnNewNet = () => { for (const h of reconnectingHosts().filter(enabled)) expediteReconnect(h) }
   const sig = startHostWakeSignal({
     hostsToRedial,
     redial: redialAfterWake,

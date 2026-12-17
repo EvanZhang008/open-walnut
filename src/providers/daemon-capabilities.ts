@@ -773,10 +773,11 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // once (protocol 4, walnut-net 0.3.3; an older walnut-net is left alone: `{sent: false}`).
   // Not bridge- or follower-reachable.
   'net-recheck-v1',
-  // 'net-wake-check-v1' — `net.recheck` looks first: walnut-net is asked at once with a 3 s deadline
-  // (the network-change cue itself, or `status` with `{wake: true}` after a wake), and one that does
-  // not answer is hung: ended by its own pid and started again now, the answer `{restarted: true}`
-  // once the next one is up, so the server redials its links on it. Not bridge- or follower-reachable.
+  // 'net-wake-check-v1' — `net.recheck` looks at walnut-net at once (the network-change cue itself, or
+  // a `hello` with `{wake: true}` after a wake); no answer, then none to a `hello` either, and it is
+  // hung: ended by its own pid (never one started or ended in the last 30 s), started again after the
+  // backoff, the answer `{restarted: true, ready}`, so the server redials its links on the next one.
+  // Not bridge- or follower-reachable.
   'net-wake-check-v1',
   // 'net-adopt-v1' — walnut-net can outlive this daemon (experiment net_survives_restart, net-adopt.ts):
   // started on a lease (walnut-net 0.4.0, protocol 5) and held every 5 s, it keeps running across

@@ -47,6 +47,8 @@ const h = vi.hoisted(() => ({
   pending: [] as Array<{ cmd: string; finish: (stdout: string, code?: number) => void }>,
   /** This server is a replica: the boot policy has every git job off (BOOT_POLICY git-*). */
   replica: false,
+  /** `git log -1` fails (a lock, a timeout). */
+  failLog: false,
 }));
 
 vi.mock('../../src/core/boot-policy.js', async (importOriginal) => {
@@ -75,6 +77,7 @@ vi.mock('node:child_process', async (importOriginal) => {
       return { code: 0, stdout: h.hasRemote ? 'origin\n' : '' };
     }
     if (cmd.includes('rev-parse --abbrev-ref HEAD')) return { code: 0, stdout: 'main\n' };
+    if (h.failLog && cmd.includes('log -1')) return { code: 128, stdout: '' };
     // Everything else (ls-files, status, fetch, push…): succeed with no output,
     // which is the "clean tree, nothing to do" shape.
     return { code: 0, stdout: '' };
@@ -180,6 +183,7 @@ beforeEach(() => {
   h.remoteUrl = '';
   h.failRemoteRead = false;
   h.replica = false;
+  h.failLog = false;
   resetSyncProbeCacheForTest();
   resetLastSyncCacheForTest();
   // initSync writes .gitignore into WALNUT_HOME; the mock constants point at a
@@ -321,6 +325,22 @@ describe('GET /api/v1/status never waits on a slow git (getLastSyncAtAsync deadl
     const known = await getLastSyncAtAsync(30);
     expect(known).toBe('2026-12-16T18:00:00Z');
     expect(count('log -1 --format=%aI')).toBe(2);
+  });
+
+  it('a git read that fails keeps the last good answer, never null', async () => {
+    expect(await getLastSyncAtAsync(5_000)).toBe('');
+    resetLastSyncCacheForTest();
+    h.holdNeedle = 'log -1 --format=%aI';
+    void getLastSyncAtAsync(5_000);
+    await vi.waitFor(() => expect(h.pending).toHaveLength(1));
+    h.pending[0]!.finish('2026-12-16T18:00:00Z\n');
+    await vi.waitFor(async () => expect(await getLastSyncAtAsync(5_000)).toBe('2026-12-16T18:00:00Z'));
+    h.holdNeedle = null;
+    h.failLog = true;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 31_000);
+    expect(await getLastSyncAtAsync(5_000)).toBe('2026-12-16T18:00:00Z');
+    expect(count('log -1 --format=%aI')).toBe(3);
   });
 
   it('the route reads it with its default deadline, which stays short', async () => {

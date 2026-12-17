@@ -100,4 +100,25 @@ describe('the wake redial', () => {
     told.reconnecting = []
     stop()
   })
+
+  // Class guard: after a wake, recovery waited on timers (the hold's 5 s looks, a backoff, a poll)
+  // instead of acting on the wake. Every recovery path the signal starts here (the look at walnut-net,
+  // the cut of dials begun before it, the ask of links still up) runs with no timer firing: one that
+  // goes back to waiting on a timer never runs in this test, whose timers never fire.
+  it('a wake reaches every recovery path at once, with no timer firing', async () => {
+    seen.asked = []
+    seen.cuts = []
+    told.looks = 0
+    const stop = await startHostWakeRedial(() => ({}))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'setImmediate'] })
+    try {
+      seen.deps!.recheck!('wake')
+      // Only promise jobs and module loads run: no timer is ever advanced.
+      for (let i = 0; i < 200 && !(told.looks && seen.cuts.length && seen.asked.length); i++) await new Promise<void>((r) => queueMicrotask(r)).then(() => import('node:fs'))
+      expect({ looks: told.looks, cuts: seen.cuts.length, asked: seen.asked.length }).toEqual({ looks: 1, cuts: 1, asked: 1 })
+    } finally {
+      vi.useRealTimers()
+      stop()
+    }
+  })
 })

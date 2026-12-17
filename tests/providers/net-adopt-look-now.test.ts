@@ -3,8 +3,8 @@
  * there. A request that finds the control socket gone calls it every 250 ms (net-core-commands.ts):
  * a walnut-net that is only slow must never be judged hung by those calls (its end drops every host
  * link). The hold's own looks, holdMs apart, count missed hellos; the one other judge is the look
- * right after a wake or a network change (net-core-commands.ts networkChange, SIGNAL_LOOK_MS), whose
- * miss ends it at once through endHung.
+ * right after a wake or a network change (net-core-commands.ts networkChange), whose two misses (the
+ * second a lock-free `hello`) end it through endHung.
  *
  * Real pieces: adoptNet against a unix socket that takes requests and never answers (a slow
  * walnut-net). The process table is a stand-in.

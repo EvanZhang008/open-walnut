@@ -4241,7 +4241,8 @@ let lastSyncRead: Promise<string | null> | null = null;
 /**
  * Async twin of getLastSyncAt, sharing the same 30s cache, never waiting past `deadlineMs`: a read
  * still running then is answered with the last value known (null: none yet, the field is left out)
- * and keeps running, so the next call has it. The sync version stays for the CLI
+ * and keeps running, so the next call has it. Its git children start off the event loop
+ * (src/lib/spawn-off-thread.ts, through execGitGroup). The sync version stays for the CLI
  * (src/commands/sync.ts), which has no event loop to protect.
  */
 export async function getLastSyncAtAsync(deadlineMs: number = LAST_SYNC_DEADLINE_MS): Promise<string | null> {
@@ -4251,7 +4252,8 @@ export async function getLastSyncAtAsync(deadlineMs: number = LAST_SYNC_DEADLINE
     return lastSyncCache.value;
   }
   const known = lastSyncCache?.value ?? null;
-  const read = lastSyncRead ??= (async () => ((await isRepoAsync()) ? await gitSafeAsync('log -1 --format=%aI') : null))()
+  // A git that fails (a timeout, a lock) keeps the last good answer; no repository at all is null.
+  const read = lastSyncRead ??= (async () => ((await isRepoAsync()) ? await gitAsync('log -1 --format=%aI').catch(() => known) : null))()
     .then((value) => { if (lastSyncRead === read) lastSyncCache = { value, at: Date.now() }; return value; })
     .finally(() => { if (lastSyncRead === read) lastSyncRead = null; });
   let timer: ReturnType<typeof setTimeout> | undefined;

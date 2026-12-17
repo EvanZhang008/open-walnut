@@ -23,7 +23,7 @@ vi.mock('../../../src/core/hosts/link.js', () => ({
   }),
 }))
 
-import { explainNetDialFailure, netNetworkChanged, netPeerConnection, netPeerLinked } from '../../../src/core/hosts/net-link.js'
+import { _resetNetSignalLooksForTest, explainNetDialFailure, netNetworkChanged, netPeerConnection, netPeerLinked, netWakeLook } from '../../../src/core/hosts/net-link.js'
 import { netLinkUp } from '../../../src/core/net/net-link-up.js'
 import { classifyHostConnectError } from '../../../src/core/sessions/host-connect-hint.js'
 
@@ -31,7 +31,7 @@ const ME = '9eff3d7c349c234826b2ac2449a0ba93335b2cfa'
 const RESET = new Error('WebSocket connection failed: ECONNRESET (host=home-pc, url=ws://127.0.0.1:59788)')
 const peer = (link?: Record<string, unknown>) => ({ node: { peers: [{ id: 'someone-else', link: { path: 'direct' } }, { id: ME, ...(link ? { link } : {}) }] } })
 
-beforeEach(() => { net.status = null; net.throws = false; net.caps = []; net.sent = []; net.recheck = { sent: true, refreshed: 1 } })
+beforeEach(() => { net.status = null; net.throws = false; net.caps = []; net.sent = []; net.recheck = { sent: true, refreshed: 1 }; _resetNetSignalLooksForTest() })
 
 describe('netPeerLinked', () => {
   it('a live link (direct or through a relay) is true; no link, path none or no peer row is false', async () => {
@@ -151,8 +151,41 @@ describe('netNetworkChanged', () => {
     expect(await netNetworkChanged()).toBe(true)
     expect(net.sent).toEqual(['net.recheck'])
     // An older walnut-net there is left alone by the daemon: not sent.
+    _resetNetSignalLooksForTest()
     net.recheck = { sent: false, why: 'walnut-net is older than the network-change op' }
     expect(await netNetworkChanged()).toBe(false)
+    expect(net.sent).toEqual(['net.recheck', 'net.recheck'])
+  })
+
+  // An address poll every 10 s, or loop stalls read as wakes, must not turn into a look at walnut-net
+  // each time (each look that misses twice may end it).
+  it('one look of a kind at a time, none within NET_SIGNAL_LOOK_MIN_MS of the last', async () => {
+    net.caps = ['net-v1', 'net-recheck-v1', 'net-wake-check-v1']
+    await netNetworkChanged()
+    await netNetworkChanged()
+    await netWakeLook()
+    await netWakeLook()
+    expect(net.sent).toEqual(['net.recheck', 'net.recheck'])
+  })
+
+  it('links redial on a new walnut-net only once it is up, and never for a look that ended nothing', async () => {
+    net.caps = ['net-v1', 'net-wake-check-v1']
+    let redials = 0
+    net.recheck = { sent: false, restarted: true, ready: false }
+    expect(await netWakeLook({ onRestarted: () => { redials++ } })).toEqual({ sent: false, restarted: true, ready: false })
+    _resetNetSignalLooksForTest()
+    net.recheck = { sent: false, why: 'walnut-net was replaced or is stopping, so it was not ended' }
+    await netWakeLook({ onRestarted: () => { redials++ } })
+    expect(redials).toBe(0)
+    _resetNetSignalLooksForTest()
+    net.recheck = { sent: false, restarted: true, ready: true }
+    await netWakeLook({ onRestarted: () => { redials++ } })
+    expect(redials).toBe(1)
+    // An older daemon is never sent the wake's look (it would take it as a network change).
+    _resetNetSignalLooksForTest()
+    net.caps = ['net-v1', 'net-recheck-v1']
+    expect(await netWakeLook()).toBeNull()
+    expect(net.sent).toEqual(['net.recheck', 'net.recheck', 'net.recheck'])
   })
 
   it('an older daemon (no net-recheck-v1) is never sent a command it does not know, and a failure is no throw', async () => {
