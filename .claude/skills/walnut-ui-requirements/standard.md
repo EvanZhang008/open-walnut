@@ -97,7 +97,8 @@ the main action of its view is `btn btn-primary`, a destructive one carries `btn
 with no words is the icon key. A Discard that throws away what was typed or queued, with no confirm,
 carries the red words: on the plain key in a bar of its own, on the quiet key beside a main action. `tests/web/plain-key-family-guard.test.ts` holds it and lists the
 ones still drawn by hand (menu triggers, state chips, keys over a document or a picture, keys not
-moved yet); the list only gets shorter.
+moved yet); the list only gets shorter. A link that is an action is the same key on an `<a>`, and
+no link rule (`a:hover`, a card's `a`) takes its words: `tests/web/anchor-key-words-guard.test.ts`.
 
 **The close key** of a panel, drawer, popover, reader or pane is the icon key, `btn btn-icon btn-sm`
 drawing `ICON_CLOSE` (28 px, no `btn-sm`, where the icon keys beside it in the same head are 28 px). A

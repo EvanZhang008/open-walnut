@@ -33,7 +33,7 @@ export function LaunchSourceNote({ rows, title = 'Where these come from', projec
       ))}
       {hint && <div className="launch-source-note-hint">{hint}</div>}
       {action && (
-        <button type="button" className="launch-source-note-action" data-testid="launch-source-reset" onClick={action.onClick}>
+        <button type="button" className="btn btn-sm btn-dense launch-source-note-action" data-testid="launch-source-reset" onClick={action.onClick}>
           {action.label}
         </button>
       )}

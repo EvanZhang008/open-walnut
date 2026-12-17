@@ -69,7 +69,7 @@ export function ChangeCard({ snap, taskId, refreshing, refreshError, onRefresh }
             <div className="change-card-next-row">
               <span className="change-card-next" data-person={now.next.person ? 'true' : undefined} data-testid="change-card-next">{now.next.text}</span>
               {now.stage && now.next.person && deploy && (
-                <button type="button" className="change-card-action" data-testid="change-card-look" onClick={() => setFocus((f) => ({ stage: now.stage!, ask: (f?.ask ?? 0) + 1 }))}>
+                <button type="button" className="btn btn-sm btn-dense change-card-action" data-testid="change-card-look" onClick={() => setFocus((f) => ({ stage: now.stage!, ask: (f?.ask ?? 0) + 1 }))}>
                   Open {now.stage}
                 </button>
               )}
@@ -78,7 +78,7 @@ export function ChangeCard({ snap, taskId, refreshing, refreshError, onRefresh }
           {!deploy && review && review.state !== 'closed' && review.state !== 'merged' && (
             <div className="change-card-next-row">
               <span className="change-card-now-sub">Deploy starts once it is merged</span>
-              <a className="change-card-action" href={snap.url} target="_blank" rel="noopener noreferrer" data-testid="change-card-open-review">Open review <OutIcon /></a>
+              <a className="btn btn-sm btn-dense change-card-action" href={snap.url} target="_blank" rel="noopener noreferrer" data-testid="change-card-open-review">Open review <OutIcon /></a>
             </div>
           )}
           {now.also.length > 0 && (
@@ -96,7 +96,7 @@ export function ChangeCard({ snap, taskId, refreshing, refreshError, onRefresh }
         <span className="change-card-read" data-stale={stale ? 'true' : undefined} data-testid="change-card-read">
           {refreshError ?? (snap.checkedAt ? `Read ${timeAgo(snap.checkedAt, { long: true })}` : '')}
         </span>
-        <button type="button" className="change-card-refresh" data-testid="change-card-refresh" disabled={refreshing} onClick={onRefresh}>
+        <button type="button" className="btn btn-sm btn-dense" data-testid="change-card-refresh" disabled={refreshing} aria-busy={refreshing || undefined} onClick={onRefresh}>
           {refreshing ? 'Reading…' : 'Refresh'}
         </button>
         <span className="change-card-links">

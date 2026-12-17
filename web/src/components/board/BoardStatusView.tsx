@@ -132,7 +132,7 @@ function NextCell({ row, onOpenPage }: { row: StatusRow; onOpenPage?: () => void
           <span className={`bs-checked${checked.unverified ? ' is-unverified' : ''}`} data-testid="board-checked" data-unverified={checked.unverified ? '1' : '0'}>{checked.text}</span>
         )}
         {s.source === 'choice' && onOpenPage && (
-          <button type="button" className="bs-act" onClick={(e) => { e.stopPropagation(); onOpenPage(); }} data-testid="board-status-answer">Answer on the Page</button>
+          <button type="button" className="btn btn-sm btn-dense bs-act" onClick={(e) => { e.stopPropagation(); onOpenPage(); }} data-testid="board-status-answer">Answer on the Page</button>
         )}
       </>
     );

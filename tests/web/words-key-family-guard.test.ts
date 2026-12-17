@@ -61,7 +61,7 @@ const STILL_HAND_MADE: string[] = [
   'agent-search-open-session', 'approval-what-open', 'apps-card-add',
   'ask-object-inline-btn', 'chat-queue-clear',
   'edit-diff-expand', 'error-suggestion-link', 'ext-panel-link',
-  'launch-source-note-action', 'mail-correct-link', 'mail-invite-link',
+  'mail-correct-link', 'mail-invite-link',
   'mail-load-older', 'mail-route-link', 'mail-router-link', 'mail-row-strip-jump',
   'notes-phone-back', 'org-thread-link', 'passage-comment-card-remove',
   'permission-command-showall', 'permission-note-draft-clear', 'permission-request-input-toggle',

@@ -372,7 +372,8 @@ a {
   text-decoration: none;
 }
 
-a:hover {
+/* A link drawn as a family key (`a.btn`) keeps the key's words under the pointer. */
+a:where(:not(.btn)):hover {
   color: var(--accent-hover);
 }
 

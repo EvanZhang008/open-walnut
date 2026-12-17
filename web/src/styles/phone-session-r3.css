@@ -45,15 +45,16 @@
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   /* C19 on a live Board's Status view (the default view of a team board)
      and its bar: the kicker, the column heads, the sub lines, the old-update
-     flag and the time were drawn at 11 to 11.5 px, and the state chips and the
-     Answer button were 26 px tall. One floor on a phone: 12 px, 44 px targets. */
+     flag and the time were drawn at 11 to 11.5 px, and the state chips were
+     26 px tall. One floor on a phone: 12 px, 44 px targets (the Answer key is
+     the family's and takes the family's 44 px target). */
   .app-shell-navigation .task-board-pane :is(
-    .bs-who, .bs-table th, .bs-sub, .bs-stale, .bs-c-when, .bs-pill, .bs-chip, .bs-act,
+    .bs-who, .bs-table th, .bs-sub, .bs-stale, .bs-c-when, .bs-pill, .bs-chip,
     .board-view-count, .task-board-bar-sub
   ) {
     font-size: var(--font-size-sm);
   }
-  .app-shell-navigation .task-board-pane :is(.bs-chip, .bs-act) {
+  .app-shell-navigation .task-board-pane .bs-chip {
     min-height: 44px;
     min-width: 44px;
   }

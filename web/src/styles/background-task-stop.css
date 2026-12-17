@@ -11,44 +11,10 @@
   flex: none;
   max-width: 55%;
 }
-.bg-tasks-detail-head .bg-task-stop {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: none;
-  color: var(--fg-secondary);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  flex: none;
-}
-.bg-tasks-detail-head .bg-task-stop:hover:not(:disabled) {
-  color: var(--error);
-  border-color: var(--error);
-}
-.bg-tasks-detail-head .bg-task-stop--armed {
-  color: var(--on-accent);
-  background: var(--error-fill);
-  border-color: var(--error-fill);
-}
-.bg-tasks-detail-head .bg-task-stop--armed:hover:not(:disabled) { color: var(--on-accent); }
-/* Stopping: it cannot be pressed again, so it is the off key (its words at full strength, never faded). */
-.bg-tasks-detail-head .bg-task-stop--stopping,
-.bg-tasks-detail-head .bg-task-stop:disabled {
-  cursor: default;
-  color: var(--btn-off-text);
-}
-.bg-tasks-detail-head .bg-task-stop:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
+/* The key is the family's: the red label, armed the solid red confirm, which it stays while it
+   stops (aria-busy: at work, it takes no second press). It keeps its width; the refusal's words
+   beside it give way. */
+.bg-tasks-detail-head .bg-task-stop { flex: none; }
 .bg-tasks-detail-head .bg-task-stop-error {
   min-width: 0;
   overflow: hidden;

@@ -19,6 +19,7 @@ import { changePillState } from '../../../../src/core/changes/model';
 import { apiGet, apiPost } from '@/api/client';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { log } from '@/utils/log';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { ChangeCard } from './ChangeCard';
@@ -35,6 +36,7 @@ export function ChangePill({ tag, snap, taskId, inline, linkName }: {
   tag: string; snap: ChangeSnapshot; taskId: string; inline?: boolean; linkName?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const phone = usePhoneLayout();
   // What Refresh read, until the task's own snapshot catches up with it.
   const [fresh, setFresh] = useState<ChangeSnapshot | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -112,7 +114,7 @@ export function ChangePill({ tag, snap, taskId, inline, linkName }: {
       {open && createPortal(
         <div
           ref={cardRef}
-          className="change-card change-card-popover wn-overlay"
+          className={`change-card change-card-popover wn-overlay${phone ? ' is-phone-layer' : ''}`}
           role="dialog"
           aria-label={`${shown.label}: ${text}`}
           data-testid="change-card"

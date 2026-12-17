@@ -300,7 +300,7 @@ test('C19: a Board\'s card chips and its Status view read 12 px and take a finge
         + '<tbody><tr class="bs-row bs-row-needs"><td class="bs-c-status"><span class="bs-pill bs-pill-needs"><span class="bs-dot"></span>Needs you</span></td>'
         + '<td class="bs-c-task"><span class="bs-title">Order seeds</span><span class="bs-sub">Under Beds</span></td>'
         + '<td class="bs-c-where"><span class="bs-now">Two vendors quoted.</span><span class="bs-stale">No update in 2 days</span></td>'
-        + '<td class="bs-c-next"><span class="bs-you"><b>You:</b> Pick a vendor?</span><button type="button" class="bs-act">Answer on the Page</button></td>'
+        + '<td class="bs-c-next"><span class="bs-you"><b>You:</b> Pick a vendor?</span><button type="button" class="btn btn-sm btn-dense bs-act">Answer on the Page</button></td>'
         + '<td class="bs-c-when">14h</td></tr></tbody></table></div>'
         + '<span class="task-board-bar-sub">v3, updated 5 days ago</span>'
       p.insertBefore(wrap, p.firstChild)

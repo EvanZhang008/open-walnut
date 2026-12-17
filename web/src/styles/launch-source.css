@@ -32,18 +32,7 @@
 .launch-source-note-project { color: var(--fg-muted); margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .launch-source-note-project strong { color: var(--fg); font-weight: 600; }
 .launch-source-note-hint { color: var(--fg-muted); font-size: var(--font-size-xs); margin-top: 2px; }
-.launch-source-note-action {
-  justify-self: start;
-  margin-top: 4px;
-  padding: 2px 8px;
-  font-size: var(--font-size-sm);
-  color: var(--accent-text);
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  cursor: pointer;
-}
-.launch-source-note-action:hover { background: var(--bg-hover); }
+.launch-source-note-action { justify-self: start; margin-top: 4px; }
 .launch-source-value {
   font-weight: 500;
   overflow: hidden;

@@ -312,7 +312,7 @@ function PrSection({ pr, alone, onComplete, completing, done, errorAbove, waitin
               // Another pull request of the task can still complete it: only this merge does not.
               : 'It was already merged when it was linked, so this merge does not complete the task.'}
           {alone && !done && onComplete && (
-            <button type="button" className="pr-card-complete" data-testid="pr-card-complete-now" disabled={completing} onClick={onComplete}>
+            <button type="button" className="btn btn-sm btn-dense pr-card-complete" data-testid="pr-card-complete-now" disabled={completing} aria-busy={completing || undefined} onClick={onComplete}>
               {completing ? 'Completing…' : 'Complete the task'}
             </button>
           )}
@@ -582,7 +582,7 @@ export function PrPill({ task: given, className, compact = false }: { task: Task
         ? createPortal(
             <div
               ref={cardRef}
-              className="pr-card wn-overlay"
+              className={`pr-card wn-overlay${phone ? ' is-phone-layer' : ''}`}
               role="dialog"
               aria-label="Pull request status"
               data-testid="pr-card"
@@ -631,7 +631,7 @@ export function PrPill({ task: given, className, compact = false }: { task: Task
                   {busy !== 'refresh' && lastRead && finished && (cardPrs.length === 1 ? '. Finished, so not read again' : '. All finished, so not read again')}
                 </span>
                 {shown?.watching && (
-                  <button type="button" className="pr-card-refresh" data-testid="pr-card-refresh" disabled={busy !== null} onClick={() => void refresh()}>
+                  <button type="button" className="btn btn-sm btn-dense" data-testid="pr-card-refresh" disabled={busy !== null} onClick={() => void refresh()}>
                     Refresh
                   </button>
                 )}

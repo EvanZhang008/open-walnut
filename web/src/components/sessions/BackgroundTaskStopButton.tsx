@@ -75,12 +75,13 @@ export function BackgroundTaskStopButton({ sessionId, taskId, noun }: {
       {phase === 'error' && <span className="bg-task-stop-error" role="alert">{error}</span>}
       <button
         type="button"
-        className={`bg-task-stop bg-task-stop--${phase}`}
+        className={`btn btn-danger btn-sm btn-dense bg-task-stop${phase === 'armed' || phase === 'stopping' ? ' btn-primary' : ''}`}
         data-testid="bg-task-stop"
         data-phase={phase}
         onClick={onClick}
         disabled={phase === 'stopping'}
-        aria-label={phase === 'armed' ? `Confirm: stop this ${noun}` : `Stop this ${noun}`}
+        aria-busy={phase === 'stopping' || undefined}
+        aria-label={phase === 'armed' ? `Confirm: stop this ${noun}` : phase === 'stopping' ? `Stopping this ${noun}` : phase === 'error' ? `Retry: stop this ${noun}` : `Stop this ${noun}`}
         title={phase === 'armed' ? 'Click again to stop it. Its unfinished work is lost.' : `Stop this ${noun}; the session keeps running`}
       >
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="1" y="1" width="8" height="8" rx="1.5" fill="currentColor" /></svg>
