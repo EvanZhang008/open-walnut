@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
 import { REQUIRED_DAEMON_CAPABILITIES } from '../../../src/providers/daemon-capabilities.js';
+import { HOOK_FILES_CAPABILITY } from '../../../src/providers/hook-files.js';
 import { guardedPath } from '../../setup/exec-guard-core.js';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
@@ -196,7 +197,9 @@ if(m.uuid)out({type:'command_lifecycle',command_uuid:m.uuid,state:'completed'});
     const fail = (error: string) => this.send(ws, { id: cmd.id, ok: false, error });
     this.commands.push({ ...cmd });
     switch (cmd.cmd) {
-      case 'hello': return ok({ version: 'fixture', capabilities: [...REQUIRED_DAEMON_CAPABILITIES, 'cancel-pending-start-v1'], instanceId: 'inbox-fixture' });
+      // A server that takes hook files: a leader starts no session on one without them (hook-files.ts), and this
+      // fixture runs its own CLI whatever the args say.
+      case 'hello': return ok({ version: 'fixture', capabilities: [...REQUIRED_DAEMON_CAPABILITIES, HOOK_FILES_CAPABILITY, 'cancel-pending-start-v1'], instanceId: 'inbox-fixture' });
       case 'ping': return ok({ pong: true });
       case 'bridge.peer': case 'bridge.configure': case 'skill.sync': case 'leader.configure': return ok();
       case 'session.control': {

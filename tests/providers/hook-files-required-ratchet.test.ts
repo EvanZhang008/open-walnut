@@ -105,3 +105,51 @@ describe('the one form', () => {
     expect(users).toEqual(['src/providers/acp-transcript-guard.ts'])
   })
 })
+
+/** Test sources as code, read once: block comments and whole-line comments taken out, so a word in a comment counts for nothing. */
+let sources: Array<{ file: string; code: string }> | null = null
+function testSources(): Array<{ file: string; code: string }> {
+  if (sources) return sources
+  const files = (fs.readdirSync(path.join(ROOT, 'tests'), { recursive: true }) as string[])
+    .filter((f) => /\.(ts|mts|mjs|cjs)$/.test(f) && !f.split(path.sep).includes('node_modules'))
+    .map((f) => path.join('tests', f))
+  sources = files.map((file) => ({ file, code: read(file).replace(/^\s*\/\*[\s\S]*?\*\//gm, '').replace(/^\s*\/\/.*$/gm, '') }))
+  return sources
+}
+const STARTS = /case\s+['"]start['"]\s*:|cmd(?:\.cmd)?\s*===\s*['"]start['"]/
+/** A daemon's capability list: one of the two lists in src, or a quoted capability name ('<name>-v1'). */
+const DAEMON_LIST = /(?:REQUIRED|ADVERTISED)_DAEMON_CAPABILITIES|['"][a-z.-]+-v\d+['"]/
+/** What a hello's list names to say the server has hook files. */
+const HAS_HOOK_FILES = /ADVERTISED_DAEMON_CAPABILITIES|HOOK_FILES_CAPABILITY|['"]hook-files-v1['"]/
+/** What a test names to expect the refusal. */
+const EXPECTS_REFUSAL = /startNeedsNewerServer|too old to run a session's safety hooks/
+/** The text a `capabilities:` key holds, up to the end of its value (its list or call). */
+const LIST_ROOM = 240
+
+// 2026-12-17 (main CI run 50079719442): two e2e files still started sessions on a server without hook
+// files after the leader stopped doing that, and nothing in a land runs them. The inbox item harness
+// answered hello with the required list only, so every task start of its four restart tests was
+// refused; the new-leader-old-host file expected a session of its own to run on the 1fe1fd194 daemon.
+describe('a test\'s host server meets the start refusal', () => {
+  it('every stand-in that says what it has and takes a start says it has hook files, or expects the refusal', () => {
+    // A stand-in takes a start and answers hello with a daemon's capability list (a server with no hello
+    // is not known to be old, and gets the start). Each such list is read on its own: a file with two.
+    const lists = testSources().flatMap(({ file, code }) => !STARTS.test(code) || !/\bhello\b/.test(code) ? [] : [...code.matchAll(/\bcapabilities\s*:/g)]
+      .map((m) => ({ file, code, list: code.slice(m.index!, m.index! + LIST_ROOM) }))
+      .filter(({ list }) => DAEMON_LIST.test(list)))
+    expect([...new Set(lists.map((l) => l.file))]).toEqual(expect.arrayContaining(['tests/e2e/helpers/inbox-item-process-harness.ts', 'tests/helpers/mock-daemon.ts']))
+    const without = lists.filter(({ code, list }) => !HAS_HOOK_FILES.test(list) && !EXPECTS_REFUSAL.test(code)).map((l) => `${l.file}: ${l.list.split('\n')[0]}`)
+    expect(without, 'these answer hello without hook-files-v1 and take a start, which the leader refuses: list HOOK_FILES_CAPABILITY or expect startNeedsNewerServer').toEqual([])
+  })
+
+  it('every test that runs a build from before hook files as the host and starts a session there expects the refusal', () => {
+    // The old build's own daemon (v1-daemon-sources.ts oldBuildTree), under any name the tree was given.
+    const oldHosts = testSources().filter(({ code }) => {
+      const names = [...code.matchAll(/(\w+)\s*=[^;\n]*\boldBuildTree\(\)/g)].map((m) => m[1])
+      return names.some((n) => new RegExp(`path\\.join\\(\\s*${n}\\s*,\\s*['"]src/providers/daemon-standalone\\.ts['"]`).test(code))
+    })
+    const starting = oldHosts.filter(({ code }) => /\bRemoteSessionManager\b|send\(\s*['"]start['"]/.test(code))
+    expect(starting.map((s) => s.file)).toContain('tests/e2e/one-service-new-leader-old-host-e2e.test.ts')
+    expect(starting.filter(({ code }) => !EXPECTS_REFUSAL.test(code)).map((s) => s.file), 'these start a session from this tree on the old build, which has no hook files: expect the refusal').toEqual([])
+  })
+})

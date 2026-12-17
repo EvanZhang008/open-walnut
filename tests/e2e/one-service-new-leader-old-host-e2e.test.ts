@@ -10,6 +10,14 @@
  * connection's own serviceModeWant and serviceModeNow, the facts its hello gave), in a process of
  * its own. The session's CLI is the cluster's mock CLI.
  *
+ * The session it drives is one the old daemon already runs, started as an older leader started it
+ * before this Mac updated: the new leader lists it, attaches, writes its next line and gets the
+ * answer, and the session stays under the old daemon after the leader leaves. A session of its own it
+ * does not start there: the old build has no hook files ('hook-files-v1', hook-files.ts), whose
+ * one settings string a session's hooks no longer fit (658021a58f). That start is refused with how
+ * the host updates, the need is noted so the update the gap held happens now, and nothing of it
+ * reaches the old daemon: no CLI runs without its guards.
+ *
  * Not here: the daemon update itself. A switch of the mode rides the daemon update over ssh (the
  * upload and `walnut daemon update` with `--serve`/`--no-serve`, daemon-service-update.ts), which a
  * direct link has no way to run. What this file proves is the input that update takes from this
@@ -18,7 +26,7 @@
  * carries no switch; which words make which update line is tests/providers/daemon-service-update.test.ts.
  *
  * MACHINE SAFETY: one temp root; every process is one this file started (the old daemon, the new
- * leader) or the CLI the daemon reports; nothing is signalled by pattern.
+ * leader) or the CLI the daemon reports for the session this file started; nothing is signalled by pattern.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -33,9 +41,13 @@ import { OLD_BUILD_FETCH_MS, ensureOldBuild, oldBuildTree, removeOldBuildTree } 
 const BUN = process.versions.bun ? process.execPath : null
 const ROOT = path.resolve(__dirname, '../..')
 const HOST = 'devbox'
+/** The session an older leader started on the host, which the new leader takes over. */
 const SID = 'dddddddd-7004-4004-8004-000000000004'
-const FIRST = 'hello from the new leader'
-const SECOND = 'a second line from the new leader'
+/** The session the new leader would start there itself. */
+const NEW_SID = 'dddddddd-7004-4004-8004-000000000005'
+const FIRST = 'hello from the older leader'
+const SECOND = 'a next line from the new leader'
+const OWN = 'hello from the new leader'
 
 type Want = { want: 'walnut-serve' | 'daemon' | null; why?: string }
 interface ModeCase { platform: 'unknown' | 'linux'; launcher: string; offer: string; want: Want; now: { due: boolean; serve?: unknown }; connected: boolean; instanceId: string | null }
@@ -44,15 +56,23 @@ interface Report {
   hello: {
     connected: boolean; known: boolean; verified: boolean; missing: string[]; instanceId: string | null; startup: string
     version: string | null; servesAs: { serves: string; serviceHome: string | null }; launcher: unknown; expected: string | null
+    hookFiles: boolean
   }
   leader: { epoch: number; holder: string } | null
-  before: { ok: boolean; sessions?: Array<{ sid: string; alive: boolean }> }
-  started: { pid: number }
+  before: { ok: boolean; sessions?: Array<{ sid: string; pid: number; alive: boolean }> }
+  attached: { pid: number; alive: boolean }
   written: boolean
   results: string[]
   exits: number[]
+  started: { pid?: number } | null
+  refused: string | null
+  needsNewer: string
+  needs: string[]
+  ownResults: string[]
+  ownExits: number[]
   after: { ok: boolean; sessions?: Array<{ sid: string; pid: number; alive: boolean }> }
   probe: { alive: boolean; pid?: number } | null
+  probeOwn: { alive: boolean; pid?: number } | null
   modes: ModeCase[]
 }
 
@@ -72,6 +92,7 @@ try {
   const { RemoteSessionManager } = await import(${at('src/providers/remote-session-manager.ts')})
   const { configureHostLeader } = await import(${at('src/core/leader/primary-leader.ts')})
   const { REQUIRED_DAEMON_CAPABILITIES } = await import(${at('src/providers/daemon-capabilities.ts')})
+  const { HOOK_FILES_CAPABILITY } = await import(${at('src/providers/hook-files.ts')})
   const url = 'ws://127.0.0.1:${o.port}'
   const conn = await dcm.getDirectDaemonConnection(${JSON.stringify(HOST)}, url)
   dcm.setPooledConnectionForTest(${JSON.stringify(HOST)}, conn)
@@ -82,23 +103,44 @@ try {
     missing: REQUIRED_DAEMON_CAPABILITIES.filter((x) => !conn.hasCapability(x)),
     instanceId: conn.daemonInstanceId, startup: conn.daemonStartup, version: conn.daemonVersion,
     servesAs: conn.servesAs, launcher: conn.launcher, expected: conn.getExpectedDaemonVersion(),
+    hookFiles: conn.hasCapability(HOOK_FILES_CAPABILITY),
   }
   const leader = await configureHostLeader(conn)
   const before = await conn.send('list')
   const results = []
   const exits = []
+  // Every need a link to the host notes (daemon-capability-need.ts), kept as it goes on to the link's
+  // own: the session manager's start rides a link of its own for the URL, not the pooled one above.
+  const needs = []
+  const proto = dcm.DaemonConnection.prototype
+  const note = proto.noteCapabilityNeed
+  proto.noteCapabilityNeed = function (cap) { needs.push(cap); return note.call(this, cap) }
+  const resultOf = (into) => ({ line }) => { try { const v = JSON.parse(line); if (v.type === 'result') into.push(String(v.result)) } catch {} }
+  // The session the older leader started: taken over, and its next line answered.
   const rsm = new RemoteSessionManager(${JSON.stringify(SID)}, ${JSON.stringify(HOST)}, null, url, ${JSON.stringify(o.cli)})
-  const started = await rsm.start({
-    args: ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--session-id', ${JSON.stringify(SID)}],
-    cwd: ${JSON.stringify(o.cwd)}, message: ${JSON.stringify(FIRST)}, mode: 'default',
-    onOutput: ({ line }) => { try { const v = JSON.parse(line); if (v.type === 'result') results.push(String(v.result)) } catch {} },
-    onExit: (code) => { exits.push(code) },
-  })
-  await until('the first answer', () => results.some((r) => r.includes(${JSON.stringify(FIRST)})))
+  const took = await rsm.attach({ sessionId: ${JSON.stringify(SID)}, mode: 'default', onOutput: resultOf(results), onExit: (code) => { exits.push(code) } })
+  const attached = { pid: took.pid, alive: took.alive }
   const written = await rsm.writeMessage(${JSON.stringify(SECOND)})
-  await until('the second answer', () => results.some((r) => r.includes(${JSON.stringify(SECOND)})))
+  await until('the answer to its next line', () => results.some((r) => r.includes(${JSON.stringify(SECOND)})))
+  // A session of its own on this host: refused before anything reaches the daemon.
+  const ownResults = []
+  const ownExits = []
+  const own = new RemoteSessionManager(${JSON.stringify(NEW_SID)}, ${JSON.stringify(HOST)}, null, url, ${JSON.stringify(o.cli)})
+  let started = null
+  let refused = null
+  try {
+    started = await own.start({
+      args: ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--session-id', ${JSON.stringify(NEW_SID)}],
+      cwd: ${JSON.stringify(o.cwd)}, message: ${JSON.stringify(OWN)}, mode: 'default',
+      onOutput: resultOf(ownResults), onExit: (code) => { ownExits.push(code) },
+    })
+  } catch (err) {
+    refused = String(err && err.message || err)
+  }
+  const needsNewer = conn.startNeedsNewerServer()
   const after = await conn.send('list')
   const probe = await dcm.probeDaemonSession(${JSON.stringify(HOST)}, ${JSON.stringify(SID)})
+  const probeOwn = await dcm.probeDaemonSession(${JSON.stringify(HOST)}, ${JSON.stringify(NEW_SID)})
   // The one-service decision for this host, as the connection makes it (its hello's facts), with the
   // experiments off, with only service_launcher on, and with both on and this host offered. Each env
   // pair decides for this process (service-launcher-flag.ts). checkServiceMode is the leader's own
@@ -120,7 +162,7 @@ try {
       modes.push({ platform, launcher, offer, want, now, connected: conn.connected, instanceId: conn.daemonInstanceId })
     }
   }
-  say('REPORT', { hello, leader, before, started, written, results, exits, after, probe, modes })
+  say('REPORT', { hello, leader, before, attached, written, results, exits, started, refused, needsNewer, needs, ownResults, ownExits, after, probe, probeOwn, modes })
 } catch (err) {
   say('FAILED', String(err && err.stack || err))
   process.exit(1)
@@ -137,6 +179,7 @@ function processesOnDir(dir: string): number[] {
     try { return fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(want) && alive(pid) } catch { return false }
   })
 }
+
 const parentOf = (pid: number): number => Number(fs.readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^.*\) /, '').split(' ')[1])
 
 /** Ends a child this file started: stdin closed or SIGTERM first, SIGKILL after 10 s. */
@@ -157,6 +200,8 @@ describe.skipIf(!BUN || process.platform !== 'linux')('a new leader drives a hos
   let leader: ChildProcess | null = null
   let leaderOut = ''
   let report: Report
+  /** The CLI of the session the older leader started. */
+  let cli = 0
 
   beforeAll(() => ensureOldBuild(), OLD_BUILD_FETCH_MS)
 
@@ -191,6 +236,19 @@ describe.skipIf(!BUN || process.platform !== 'linux')('a new leader drives a hos
     // It runs in the foreground: the pid file names the child this file started.
     expect(fs.readFileSync(path.join(dir, 'daemon.pid'), 'utf8').trim()).toBe(String(daemon.pid))
 
+    // The session an older leader started there before this Mac updated: its start as that leader sent it.
+    const door = await openDoor(doorPort(dir))
+    try {
+      const args = [path.join(bin, 'claude'), '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--session-id', SID]
+      const r = await door.call({ cmd: 'start', sid: SID, args, cwd: work, message: FIRST, resume: false, mode: 'default' })
+      expect(r.ok, JSON.stringify(r)).toBe(true)
+      cli = Number(r.pid)
+      strays.push(cli)
+      await until('the older leader\'s session', async () => (await door.call({ cmd: 'status', sid: SID })).alive === true || null)
+    } finally {
+      door.close()
+    }
+
     const file = path.join(root, 'new-leader.mts')
     fs.writeFileSync(file, leaderScript({ port: doorPort(dir), cli: path.join(bin, 'claude'), cwd: work, home: leaderData }))
     const leaderDaemonDir = path.join(root, 'ld')
@@ -215,6 +273,7 @@ describe.skipIf(!BUN || process.platform !== 'linux')('a new leader drives a hos
       return /^REPORT (.*)$/m.exec(leaderOut)?.[1]
     }, 180_000)
     report = JSON.parse(line) as Report
+    // A start that went out after all: its CLI is ended with the rest.
     if (typeof report.started?.pid === 'number') strays.push(report.started.pid)
   }, 240_000)
 
@@ -231,7 +290,7 @@ describe.skipIf(!BUN || process.platform !== 'linux')('a new leader drives a hos
     removeOldBuildTree()
   }, 60_000)
 
-  it('the new leader\'s capability check passes on the old hello, and it reads the host as a daemon', async () => {
+  it('the new leader\'s capability check passes on the old hello, and it reads the host as a daemon without hook files', async () => {
     // What the old daemon's hello says: no word of the one service or the launcher.
     const door = await openDoor(doorPort(dir))
     const said = await door.call({ cmd: 'hello' })
@@ -246,20 +305,38 @@ describe.skipIf(!BUN || process.platform !== 'linux')('a new leader drives a hos
     expect(report.hello.instanceId).toBe(said.instanceId)
     expect(report.hello.version).toBe(said.version)
     expect(report.hello.servesAs).toEqual({ serves: 'daemon', serviceHome: null })
+    // The old build has no hook files: what keeps this leader from starting a session there.
+    expect(report.hello.hookFiles).toBe(false)
     // Its leader description (leader.configure) was accepted by the old daemon: it holds the lead there.
     expect(report.leader).toMatchObject({ holder: 'primary' })
   })
 
-  it('it lists sessions, starts one on the mock CLI and gets answers to its first and next line', () => {
+  it('it lists the session an older leader started, attaches and gets the answer to its next line', () => {
+    expect(cli).toBeGreaterThan(1)
     expect(report.before.ok).toBe(true)
-    expect((report.before.sessions ?? []).filter((s) => s.sid === SID)).toEqual([])
-    expect(report.started.pid).toBeGreaterThan(1)
+    expect(report.before.sessions?.find((s) => s.sid === SID)).toMatchObject({ pid: cli, alive: true })
+    expect(report.attached).toEqual({ pid: cli, alive: true })
     expect(report.written).toBe(true)
-    expect(report.results).toEqual([`echo: ${FIRST}`, `echo: ${SECOND}`])
+    expect(report.results.filter((r) => r === `echo: ${SECOND}`)).toHaveLength(1)
     expect(report.exits).toEqual([])
+    expect(report.after.sessions?.find((s) => s.sid === SID)).toMatchObject({ pid: cli, alive: true })
+    expect(report.probe).toEqual({ alive: true, pid: cli })
+  })
+
+  it('a session of its own there is refused with how the host updates, and nothing of it reaches the old daemon', () => {
+    expect((report.before.sessions ?? []).filter((s) => s.sid === NEW_SID)).toEqual([])
+    // Refused by the one place a start goes out (daemon-connection.ts sendResending), in its own words.
+    expect(report.started).toBeNull()
+    expect(report.refused).toBe(report.needsNewer)
+    expect(report.refused).toMatch(new RegExp(`^Starting a session on ${HOST} needs a newer Walnut server there: the one running is too old to run a session's safety hooks\\. `))
+    // The need is noted, so the update the gap held is decided again now.
+    expect(report.needs).toContain('hook-files-v1')
+    // No CLI ran: no answer, no exit, no such session on the old daemon.
+    expect(report.ownResults).toEqual([])
+    expect(report.ownExits).toEqual([])
     expect(report.after.ok).toBe(true)
-    expect(report.after.sessions?.find((s) => s.sid === SID)).toMatchObject({ pid: report.started.pid, alive: true })
-    expect(report.probe).toEqual({ alive: true, pid: report.started.pid })
+    expect((report.after.sessions ?? []).filter((s) => s.sid === NEW_SID)).toEqual([])
+    expect(report.probeOwn).toEqual({ alive: false })
   })
 
   it('its one-service decision never asks the old host to switch, with the experiments off or on', () => {
@@ -286,8 +363,8 @@ describe.skipIf(!BUN || process.platform !== 'linux')('a new leader drives a hos
   })
 
   it('the session runs under the old daemon, and stays there after the new leader leaves', async () => {
-    const cli = report.started.pid
     expect(parentOf(cli)).toBe(daemon!.pid)
+    // The daemon and that one CLI: the refused start ran nothing.
     expect(processesOnDir(dir).filter((pid) => pid !== cli)).toEqual([daemon!.pid])
 
     const gone = new Promise((r) => leader!.once('exit', r))
@@ -302,6 +379,8 @@ describe.skipIf(!BUN || process.platform !== 'linux')('a new leader drives a hos
         return s.exists === true ? s : null
       })
       expect(status).toMatchObject({ ok: true, alive: true, pid: cli })
+      // It never heard of the refused one.
+      expect(await door.call({ cmd: 'status', sid: NEW_SID })).toMatchObject({ ok: true, exists: false })
       // The same old daemon: no restart, no redeploy, still no word of the service.
       const hello = await door.call({ cmd: 'hello' })
       expect(hello).toMatchObject({ ok: true, instanceId: report.hello.instanceId, version: report.hello.version })
