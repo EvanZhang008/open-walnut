@@ -246,7 +246,9 @@ async function stored(request: Parameters<typeof send>[0], id: string): Promise<
 test('switch off: today\'s card, "No answer yet" and no Acknowledge', async ({ context }) => {
   for (const look of LOOKS) {
     const page = await context.newPage()
-    const rail = await openOrg(page, look, ['threads_holding_ack'])
+    // threads_ack_every_card (on under every_experiment) gives every box with words for him an Acknowledge of
+    // its own, whatever this switch says: off too, so this test reads what threads_holding_ack alone turns off.
+    const rail = await openOrg(page, look, ['threads_holding_ack', 'threads_ack_every_card'])
     const card = await whole(cardIn(rail, T.shared))
     const box = boxOf(card, M.s1)
     await expect(footOf(box)).toContainText('No answer yet')
