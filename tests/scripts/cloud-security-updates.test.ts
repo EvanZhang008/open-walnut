@@ -66,15 +66,25 @@ describe('on dnf (Amazon Linux 2023)', () => {
     const root = install('dnf')
     const none = runUpdate(root, 0, 0)
     expect(none.status).toBe(0)
-    expect(none.calls).toEqual(['dnf -y upgrade --security --releasever=latest', 'needs-restarting -r'])
+    expect(none.calls).toEqual(['dnf -y upgrade --refresh --security --releasever=latest', 'needs-restarting -r'])
     const due = runUpdate(root, 0, 1)
-    expect(due.calls).toEqual(['dnf -y upgrade --security --releasever=latest', 'needs-restarting -r', 'systemctl reboot'])
+    expect(due.calls).toEqual(['dnf -y upgrade --refresh --security --releasever=latest', 'needs-restarting -r', 'systemctl reboot'])
   })
 
   it('a failed upgrade fails the unit and never reboots', () => {
     const failed = runUpdate(install('dnf'), 1, 1)
     expect(failed.status).toBe(1)
-    expect(failed.calls).toEqual(['dnf -y upgrade --security --releasever=latest'])
+    expect(failed.calls).toEqual(['dnf -y upgrade --refresh --security --releasever=latest'])
+  })
+
+  // 2026-12-17: the daily run read dnf's cache from 29 h before, found "No security updates
+  // needed" and left ALAS2023-2026-3631 open. Every dnf call the runner makes reads fresh metadata.
+  it('every dnf call of the runner refreshes its metadata first', () => {
+    const runner = fs.readFileSync(path.join(install('dnf'), 'usr/local/sbin/walnut-security-update'), 'utf8')
+    // Any way of calling dnf: "$DNF", ${DNF} or the bare command where a command starts, on a line that is not a comment.
+    const calls = runner.split('\n').filter((l) => !/^\s*#/.test(l) && /\$\{?DNF\}?"?\s|(^|[;&|!(]|\b(if|then|do|exec)\b)\s*dnf\s+(-\S+\s+)*(upgrade|update|check-update|updateinfo)\b/.test(l))
+    expect(calls.length).toBeGreaterThan(0)
+    expect(calls.filter((l) => !/\s--refresh\b/.test(l))).toEqual([])
   })
 
   it('refuses a malformed time', () => {

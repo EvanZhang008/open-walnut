@@ -9,8 +9,12 @@
 # rebooted it into the kernels it did have. So on dnf this installs its own unit:
 #
 #   walnut-security-update.timer    daily at UPDATE_AT (UTC), a few minutes of spread
-#   walnut-security-update.service  dnf upgrade --security --releasever=latest, then a
-#                                   reboot only when `needs-restarting -r` says one is due
+#   walnut-security-update.service  dnf upgrade --refresh --security --releasever=latest, then
+#                                   a reboot only when `needs-restarting -r` says one is due
+#
+# --refresh, because dnf otherwise answers from metadata it cached up to days before: on
+# 2026-12-17 the run read a cache 29 h old, said "No security updates needed", and left an
+# advisory published since then open until the next day.
 #
 # and turns dnf-automatic.timer off so the two never race. On apt (Ubuntu) the stock
 # unattended-upgrades does see new packages; it gets the reboot it lacks, at UPDATE_AT.
@@ -47,7 +51,7 @@ DNF="${DNF:-dnf}"
 NEEDS_RESTARTING="${NEEDS_RESTARTING:-needs-restarting}"
 SYSTEMCTL="${SYSTEMCTL:-systemctl}"
 echo "walnut-security-update: applying security updates (releasever latest)"
-if ! "$DNF" -y upgrade --security --releasever=latest; then
+if ! "$DNF" -y upgrade --refresh --security --releasever=latest; then
   echo "walnut-security-update: dnf upgrade failed" >&2
   exit 1
 fi
