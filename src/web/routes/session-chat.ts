@@ -1197,11 +1197,10 @@ async function fileSwitchedRequest(taskId: string, message: string): Promise<voi
     const task = await getTask(taskId)
     const capture = await prepareThreadCapture({ task, message, inChat: true, related: false })
     await capture?.commit({ told: false })
-    // Any other task keeps the user's words as an ask it owes an answer (core/sessions/user-asks.ts).
-    if (!capture) {
-      const { prepareUserAskCapture } = await import('../../core/sessions/user-asks.js')
-      await (await prepareUserAskCapture({ task, message, inChat: true }))?.commit()
-    }
+    // The user's words kept as an ask owed an answer, as the hinted send keeps them (core/hints/hint-send.ts
+    // captureUserAsk): any other task, and Main or a lead where threads_chat_first acts (user-asks.ts filesUserAsks).
+    const { prepareUserAskCapture } = await import('../../core/sessions/user-asks.js')
+    await (await prepareUserAskCapture({ task, message, inChat: true }))?.commit()
   } catch (err) {
     log.web.warn('org threads: switched request not filed', { taskId, error: err instanceof Error ? err.message : String(err) })
   }

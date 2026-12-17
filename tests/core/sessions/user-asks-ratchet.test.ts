@@ -3,7 +3,8 @@
  * (2026-11-03: his question in a worker's chat was in no record but the transcript, and two
  * compactions dropped it). Enumerated from the source: a file that plans an Org node's thread
  * (prepareThreadCapture) must also plan the ask for any other task (prepareUserAskCapture, directly
- * or through hint-send's captureUserAsk), so a new send path that files threads alone fails here.
+ * or through hint-send's captureUserAsk), whatever the thread filing answered, so a new send path
+ * that files threads alone fails here.
  * The turn-end status question must keep judging the asks, and the compaction readback must keep
  * reading them first.
  */
@@ -30,6 +31,9 @@ describe('the user\'s words are kept for every task', () => {
     for (const f of callers) {
       const src = fs.readFileSync(f, 'utf8')
       expect(/prepareUserAskCapture\(|captureUserAsk\(/.test(src), `${path.relative(SRC, f)} files threads but not the user asks of other tasks`).toBe(true)
+      // Planned whatever the thread filing answered: Main and a lead keep both where threads_chat_first acts
+      // (user-asks.ts filesUserAsks; 2026-12-17 review N2, the engine-switch path filed the ask only with no thread).
+      expect(src, `${path.relative(SRC, f)} files the user ask only when no thread was filed`).not.toMatch(/if \(!capture\)[\s\S]{0,300}prepareUserAskCapture\(/)
     }
   })
 
