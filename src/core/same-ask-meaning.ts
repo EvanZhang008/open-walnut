@@ -140,6 +140,8 @@ export const MEANING_SYSTEM = 'You tell whether two requests to one person ask h
 /** Room for the model's own thinking before its one line: at 64 tokens the fast model thought and
  *  answered nothing on 7 of 32 trial calls, every one a SAME it then lost. */
 export const MEANING_MAX_TOKENS = 1024;
+/** How much of a failure's own message the no-answer log line keeps. */
+const NO_ANSWER_ERROR_MAX = 120;
 
 async function callJudge(input: string, taskId: string): Promise<string> {
   const { callFastModel } = await import('./fast-model-call.js');
@@ -152,12 +154,14 @@ async function callJudge(input: string, taskId: string): Promise<string> {
 /**
  * The open ask of `asks` the model says asks what `newAsk` asks, marked byMeaning, or null. Never
  * throws: off, a test run, no list, no model, a timeout or an answer that is not exactly one verdict
- * is null. `newAsk`: the ask with its detail (a report's ask_more, a letter's body, a card's summary).
+ * is null. The log says which: `meaning checked` (judged; `unread` when the answer was no verdict) or
+ * `gave no answer` (not judged: `timedOut`, else the failure). `newAsk`: the ask with its detail (a report's ask_more, a letter's body, a card's summary).
  */
 export async function sameAskByMeaning(taskId: string, newAsk: string, asks: readonly TreeAsk[]): Promise<TreeAsk | null> {
   if (!newAsk.trim()) return null;
   const list = meaningList(asks);
   if (!list.length) return null;
+  const started = Date.now();
   try {
     if (!(await meaningCheckOn())) return null;
     const { ambientTestRun } = await import('./test-run.js');
@@ -168,13 +172,20 @@ export async function sameAskByMeaning(taskId: string, newAsk: string, asks: rea
     if (n === undefined) {
       const input = meaningInput(newAsk, list, `<<${randomBytes(8).toString('hex')}>>`);
       const answer = override ? await override(input) : await callJudge(input, taskId);
-      n = readMeaningAnswer(answer, list.length) ?? 0;
+      const read = readMeaningAnswer(answer, list.length);
+      n = read ?? 0;
       remember(key, n, now);
-      log.task.info('same-ask: meaning checked', { taskId, listed: list.length, same: n || null, bytes: Buffer.byteLength(input), ms: Date.now() - now });
+      // `unread`: the model answered, but neither one verdict nor NONE (read as NONE). Numbers only, never its words.
+      const unread = read === null && (answer ?? '').trim() !== 'NONE';
+      log.task.info('same-ask: meaning checked', { taskId, listed: list.length, same: n || null, bytes: Buffer.byteLength(input), ms: Date.now() - now, ...(unread ? { unread: true, answerChars: (answer ?? '').length } : {}) });
     }
     return n ? { ...list[n - 1]!, byMeaning: true } : null;
   } catch (err) {
-    log.task.debug('same-ask: meaning check gave no answer, the ask goes', { taskId, error: err instanceof Error ? err.message : String(err) });
+    // At info: a day's log must tell "judged another decision" from "not judged" (a timeout, no model). No text of an ask.
+    log.task.info('same-ask: meaning check gave no answer, the ask goes', {
+      taskId, listed: list.length, timedOut: err instanceof Error && err.name === 'FastCallTimeoutError', ms: Date.now() - started,
+      error: (err instanceof Error ? err.message : String(err)).slice(0, NO_ANSWER_ERROR_MAX),
+    });
     return null;
   }
 }

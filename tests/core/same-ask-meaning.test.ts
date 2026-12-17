@@ -135,6 +135,32 @@ describe('the call', () => {
     expect(calls).toBe(4)
   })
 
+  it('the log tells judged from not judged, in numbers: a verdict, an answer that was none, a timeout, a failure', async () => {
+    const { log } = await import('../../src/logging/index.js')
+    const info = vi.spyOn(log.task, 'info')
+    const rows = (msg: string) => info.mock.calls.filter((c) => String(c[0]).includes(msg)).map((c) => c[1] as Record<string, unknown>)
+    try {
+      setMeaningJudgeOverride(async () => 'SAME: 1')
+      await sameAskByMeaning('writer', 'Prune the pear tree this week?', [ask(1)])
+      setMeaningJudgeOverride(async () => 'NONE')
+      await sameAskByMeaning('writer', 'Prune the plum tree this week?', [ask(1)])
+      setMeaningJudgeOverride(async () => 'Both ask about pruning, so the same')
+      await sameAskByMeaning('writer', 'Prune the fig tree this week?', [ask(1)])
+      expect(rows('meaning checked')).toMatchObject([{ listed: 1, same: 1 }, { listed: 1, same: null }, { listed: 1, same: null, unread: true, answerChars: 35 }])
+      expect(rows('meaning checked')[1]).not.toHaveProperty('unread')
+      const timeout = Object.assign(new Error('the model did not answer within 6 s'), { name: 'FastCallTimeoutError' })
+      setMeaningJudgeOverride(async () => { throw timeout })
+      await sameAskByMeaning('writer', 'Prune the quince tree this week?', [ask(1)])
+      setMeaningJudgeOverride(async () => { throw new Error(`no credentials ${'x'.repeat(400)}`) })
+      await sameAskByMeaning('writer', 'Prune the cherry tree this week?', [ask(1)])
+      const none = rows('gave no answer')
+      expect(none).toMatchObject([{ taskId: 'writer', listed: 1, timedOut: true }, { taskId: 'writer', listed: 1, timedOut: false }])
+      expect(String(none[1]!.error)).toHaveLength(120)
+      // No row carries a word of an ask.
+      expect(JSON.stringify([...rows('meaning checked'), ...none])).not.toMatch(/Prune|garden plan/)
+    } finally { info.mockRestore() }
+  })
+
   it('no model call with the switch off, with nothing listed, or for an empty ask', async () => {
     const judge = vi.fn(async () => 'SAME: 1')
     setMeaningJudgeOverride(judge)
