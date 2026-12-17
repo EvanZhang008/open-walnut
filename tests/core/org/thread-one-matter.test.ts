@@ -5,7 +5,7 @@
  * new-decision rule. Invented garden data (the merge's carry: thread-one-matter-merge.test.ts).
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { matterCandidates, resetOneMatterForTests, sameMatter, MATTER_PAIRS } from '../../../src/core/org/thread-one-matter-check.js'
+import { matterCandidates, mergedSubjectOf, resetOneMatterForTests, sameMatter, MATTER_PAIRS } from '../../../src/core/org/thread-one-matter-check.js'
 import { earlierResultOf, setCardCheck, setOneMatter, takesNewCard, withEarlier, withoutEarlier, EARLIER_MAX } from '../../../src/core/org/thread-one-matter.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import { returnLack } from '../../../src/core/org/thread-return.js'
@@ -207,5 +207,42 @@ describe('a new decision about the matter is asked on its card', () => {
     setCardCheck(true)
     const waiting = { ...asked, state: 'needs' as const, options: [{ id: 'o1', label: 'Larch' }, { id: 'o2', label: 'Oak' }] } as OrgThread
     expect(returnLack(waiting, { ...patch, options: [{ label: 'Small' }, { label: 'Large' }] } as never, 'task:node-garden', false)).toBe('new')
+  })
+})
+
+describe('a subject merged into an open card before', () => {
+  const closed = { how: 'merged', at: at(2 * H), by: 'task:node-garden' } as unknown as OrgThread['closed']
+  const merged = (id: string, title: string, into: string, extra: Record<string, unknown> = {}, hoursAgo = 2): OrgThread =>
+    card(id, { title, closed, mergedInto: { id: into, title: 'kept', at: at(hoursAgo * H), by: 'task:node-garden', ...extra } } as Partial<OrgThread>)
+  const kept = card('th-kept1', { title: 'Vent motor replaced' })
+
+  it('names the open card it went into, whatever the title\'s case and spaces', () => {
+    const t = tree([kept, merged('th-m1', 'Vent motor fitted', 'th-kept1')])
+    expect(mergedSubjectOf('vent  motor Fitted', NODE, t)).toMatchObject({ taskId: NODE, thread: { id: 'th-kept1' } })
+    expect(mergedSubjectOf('Vent motor warranty', NODE, t)).toBeNull()
+    expect(mergedSubjectOf('  ', NODE, t)).toBeNull()
+  })
+
+  it('follows the card it went into where that one went since, on the node or a task of its tree', () => {
+    const hop = merged('th-kept1', 'Vent motor replaced', 'th-kept2')
+    const end = card('th-kept2', { title: 'Greenhouse vents' })
+    expect(mergedSubjectOf('Vent motor fitted', NODE, tree([end, hop, merged('th-m1', 'Vent motor fitted', 'th-kept1')]))?.thread.id).toBe('th-kept2')
+    // Merged onto a card of a task below it: that task's card, named with its task.
+    const below = card('th-below1', { title: 'Vent repair' })
+    expect(mergedSubjectOf('Vent motor fitted', NODE, tree([merged('th-m1', 'Vent motor fitted', 'th-below1', { task: 'task-vents' })], [{ id: 'task-vents', threads: [below] }])))
+      .toMatchObject({ taskId: 'task-vents', thread: { id: 'th-below1' } })
+    // The kept card moved to another node of the tree since.
+    const moved = card('th-kept1', { title: 'Vent motor replaced', closed, movedTo: { task: 'task-vents', title: 'Task task-vents', at: at(H), by: 'human' } } as Partial<OrgThread>)
+    expect(mergedSubjectOf('Vent motor fitted', NODE, tree([moved, merged('th-m1', 'Vent motor fitted', 'th-kept1')], [{ id: 'task-vents', threads: [card('th-kept1', { title: 'Vent motor replaced' })] }]))?.taskId).toBe('task-vents')
+  })
+
+  it('a trail that ends closed, leaves the tree or goes round is no card; of two with one title the one merged last', () => {
+    expect(mergedSubjectOf('Vent motor fitted', NODE, tree([card('th-kept1', { closed }), merged('th-m1', 'Vent motor fitted', 'th-kept1')]))).toBeNull()
+    expect(mergedSubjectOf('Vent motor fitted', NODE, tree([merged('th-m1', 'Vent motor fitted', 'th-gone01')]))).toBeNull()
+    expect(mergedSubjectOf('Vent motor fitted', NODE, tree([merged('th-m1', 'Vent motor fitted', 'th-far001', { task: 'task-elsewhere' })]))).toBeNull()
+    expect(mergedSubjectOf('Vent motor fitted', NODE, tree([merged('th-a1', 'Vent motor fitted', 'th-b1'), merged('th-b1', 'Other', 'th-a1')]))).toBeNull()
+    const other = card('th-kept3', { title: 'Vent wiring' })
+    const two = tree([kept, other, merged('th-m1', 'Vent motor fitted', 'th-kept3', {}, 1), merged('th-m2', 'Vent motor fitted', 'th-kept1', {}, 5)])
+    expect(mergedSubjectOf('Vent motor fitted', NODE, two)?.thread.id).toBe('th-kept3')
   })
 })

@@ -237,20 +237,29 @@ const SUBJECTS_MAX = 3;
 const titleKey = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 
 /**
- * The open card of the node a subject of this title was merged into before (the node's own
- * merge_into, or Walnut's merge), following later merges of that card on its own Threads; null when
- * no card of that title was merged, or where it went is closed, moved or on another task. Pure.
+ * The open card a subject of this title was merged into before (the node's own merge_into, or
+ * Walnut's merge), following where that card went since (merged again, moved to another node), on
+ * the node's own Threads or on a task of its tree (`tree`: thread-same-subject.ts treeOpenThreads);
+ * null when no card of that title was merged on the node, or the trail ends in a closed card or
+ * leaves the tree. Of two merged cards with one title, the one merged last. A closed card is kept a
+ * week (threads-db.ts), so the trail is read for that long. Pure.
  */
-export function mergedSubjectOf(title: string, threads: readonly OrgThread[]): OrgThread | null {
+export function mergedSubjectOf(title: string, taskId: string, tree: readonly TreeThreads[]): { taskId: string; thread: OrgThread } | null {
   const key = titleKey(title);
   if (!key) return null;
-  const byId = new Map(threads.map((t) => [t.id, t] as const));
-  for (let i = threads.length - 1; i >= 0; i--) {
-    const t = threads[i]!;
-    if (!t.mergedInto || t.mergedInto.task || titleKey(t.title) !== key) continue;
-    let cur = byId.get(t.mergedInto.id);
-    for (let hops = 0; cur?.mergedInto && !cur.mergedInto.task && hops < 8; hops++) cur = byId.get(cur.mergedInto.id);
-    if (cur && !cur.closed && !cur.movedTo && !cur.mergedInto) return cur;
+  const on = (id: string) => tree.find((t) => t.task.id === id)?.threads ?? [];
+  const merged = on(taskId).filter((t) => t.mergedInto && titleKey(t.title) === key).sort((a, b) => (a.mergedInto!.at < b.mergedInto!.at ? 1 : -1));
+  for (const t of merged) {
+    let node = t.mergedInto!.task ?? taskId;
+    let id = t.mergedInto!.id;
+    for (let hops = 0; hops < 8; hops++) {
+      const cur = on(node).find((x) => x.id === id);
+      if (!cur) break;
+      if (cur.mergedInto) { node = cur.mergedInto.task ?? node; id = cur.mergedInto.id; continue; }
+      if (cur.movedTo) { node = cur.movedTo.task; continue; }
+      if (!cur.closed) return { taskId: node, thread: cur };
+      break;
+    }
   }
   return null;
 }
@@ -263,30 +272,35 @@ export function mergedSubjectOf(title: string, threads: readonly OrgThread[]): O
  * line closed a card the node opened; on another task's card it opened nothing and only a log row
  * said so), so every subject still opens as given: `same` lists the ones read as an open card's
  * matter, which tellSameOpened records and tells the node once they are open.
- * One thing is no judgement of the model: a subject whose title was merged into an open card of the
- * node before (mergedSubjectOf), said new again, opens no card (2026-12-17: one node's status answers
- * opened the same merged subject three times in ten hours, each merged again by hand). It is that
- * card's line (`own`, under the card's own title), and a `done` one writes nothing: it never closes
- * the card it was merged into. Never throws.
+ * One thing is no judgement of the model: a subject whose title was merged into an open card before
+ * (mergedSubjectOf), said new again, opens no card (2026-12-17: one node's status answers opened the
+ * same merged subject three times in ten hours, each merged again by hand). On the node's own
+ * Threads it is that card's line (`own`, under the card's own title, once per card), and a `done`
+ * one writes nothing: it never closes the card it was merged into. On a task of its tree, that task
+ * keeps it (`elsewhere`: nothing opens, nothing is written). Never throws.
  */
 export async function sortByMatter<T extends { title: string; progress?: string }>(taskId: string, sorted: { fresh: T[]; own: Array<{ item: T; id: string }>; elsewhere: Array<{ item: T; id: string; taskId: string }> }): Promise<typeof sorted & { same: Array<SameOpened<T>> }> {
   const none = { ...sorted, same: [] as Array<SameOpened<T>> };
   if (!sorted.fresh.length || !(await cardCheckOn())) return none;
   const tree = await treeOpenThreads(taskId).catch(() => null);
   if (!tree) return none;
-  const mine = tree.find((t) => t.task.id === taskId)?.threads ?? [];
+  // The node's own Threads are in the tree only while one of them is open: its merged cards are read either way.
+  const whole = tree.some((t) => t.task.id === taskId) ? tree : [...tree, { task: { id: taskId, title: '' }, threads: (await (await import('./threads-store.js')).readThreads(taskId).catch(() => null))?.threads ?? [] }];
   const own = [...sorted.own];
+  const elsewhere = [...sorted.elsewhere];
   const fresh: T[] = [];
   for (const item of sorted.fresh) {
-    const into = mergedSubjectOf(item.title, mine);
+    const into = mergedSubjectOf(item.title, taskId, whole);
     if (!into) { fresh.push(item); continue; }
-    log.task.info('one matter: a new subject of a status answer was merged into an open card before, no card is made', { taskId, into: into.id, written: (item as { state?: string }).state !== 'done' });
-    if ((item as { state?: string }).state !== 'done') own.push({ item: { ...item, title: into.title }, id: into.id });
+    const done = (item as { state?: string }).state === 'done';
+    log.task.info('one matter: a new subject of a status answer was merged into an open card before, no card is made', { taskId, into: into.thread.id, on: into.taskId, done });
+    if (into.taskId !== taskId) elsewhere.push({ item, id: into.thread.id, taskId: into.taskId });
+    else if (!done && !own.some((o) => o.id === into.thread.id)) own.push({ item: { ...item, title: into.thread.title }, id: into.thread.id });
   }
   const checked = fresh.slice(0, SUBJECTS_MAX);
   const verdicts = await Promise.all(checked.map((item) => sameMatter(taskId, { title: item.title, ...(item.progress ? { reply: item.progress } : {}), state: 'answered' }, { tree })));
   const same = checked.flatMap((item, i) => { const v = verdicts[i]!; return v.kind === 'same' ? [{ item, verdict: v }] : []; });
-  return { ...sorted, fresh, own, same };
+  return { ...sorted, fresh, own, elsewhere, same };
 }
 
 /** A new subject opened as given that the check read as an open card's matter. */
