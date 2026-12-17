@@ -329,9 +329,11 @@ try {
 } catch (error) {
   answer = { ok: false, reason: 'sync failed: ' + (error && error.message ? error.message : String(error)) }
 }
-try { if (db) db.close() } catch {}
+try { db && db.close() } catch {}
+db = null
 // The guard only after the attached connection: never the database's last one while it could checkpoint.
-try { if (guard) guard.close() } catch {}
+try { guard && guard.close() } catch {}
+guard = null
 parentPort.postMessage(answer)
 `;
 
