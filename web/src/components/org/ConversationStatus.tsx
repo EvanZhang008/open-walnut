@@ -10,7 +10,7 @@ import { NoticeStatus } from '@/components/common/NoticeCard';
 import { useExperimental } from '@/hooks/useExperimental';
 import { conversationsOf, headBadgeOf, STATUS_LOOK, type ThreadConversations } from './conversation-status';
 import type { ThreadBadge } from './thread-badge';
-import { headTldrOf, type Drawn } from './thread-tldr';
+import { headTldrOf, type CardDrawn } from './thread-tldr';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
 
@@ -50,9 +50,10 @@ export const useCardNames = (): boolean => useExperimental('threads_conversation
  * whose head draws none of its own (a thread of a task below), then its TLDR, one line cut with an
  * ellipsis, the whole in place on hover (utils/truncation-peek.ts: no native title). `drawn`: the words
  * the card draws whole besides its title, from its kind's helper (drawnOnNodeCard, drawnOnPoppedCard,
- * drawnOnChatCard): a TLDR the title or any of them already says is left out (headTldrOf). Off: nothing.
+ * drawnOnChatCard; only theirs is taken, never a list of the card's own making): a TLDR the title or
+ * any of them already says is left out (headTldrOf). Off: nothing.
  */
-export function CardHeadName({ t, title = false, ask, drawn, className = '' }: { t: OrgThread; title?: boolean; ask?: string; drawn: readonly Drawn[]; className?: string }) {
+export function CardHeadName({ t, title = false, ask, drawn, className = '' }: { t: OrgThread; title?: boolean; ask?: string; drawn: CardDrawn; className?: string }) {
   const on = useCardNames();
   // The card makes its list anew on every render: the memo reads its words.
   const said = drawn.map((d) => d ?? '').join('\u0000');

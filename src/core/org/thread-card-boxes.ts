@@ -301,8 +301,8 @@ export function decisionTakesSummary<M extends ViewMessage>(b: CardBoxes<M>): Ca
   return { decision: { ...b.decision, text: summary.text, ...(summary.entry ? { entry: summary.entry } : {}) }, open: b.open.filter((x) => x !== summary), earlier: b.earlier.filter((x) => x !== summary) };
 }
 
-/** Words in the form compared for a repeat: case, spaces and end punctuation aside (a card head's TLDR reads repeats the same way, thread-tldr.ts). */
-export const sameWords = (s: string): string => s.toLowerCase().replace(/\s+/g, ' ').trim().replace(/[\s.,;:!?\u3002\uff01\uff1f\uff1a\uff1b\uff0c]+$/u, '').trim();
+/** Words in the form compared for a repeat: case, spaces and end punctuation aside. */
+const sameWords = (s: string): string => s.toLowerCase().replace(/\s+/g, ' ').trim().replace(/[\s.,;:!?\u3002\uff01\uff1f\uff1a\uff1b\uff0c]+$/u, '').trim();
 
 /**
  * Words that say only what the card's title or its decision's question already says (2026-12-08,

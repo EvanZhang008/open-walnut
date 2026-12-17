@@ -374,12 +374,6 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const bodyWhole = boxed || youAsked ? null
     : replyCard && (drawn || (bodyDesc && !asked && !held && !known)) ? (drawn ? null : bodyDesc?.text ?? null)
     : !asked && !held && !known && card.summary.by === 'node' ? card.summary.text : null;
-  // Every whole text the card draws besides its title: its head's TLDR never says one of them again (thread-tldr.ts drawnOnNodeCard).
-  const headDrawn = drawnOnNodeCard({
-    body: bodyWhole, latest: headLatest?.text, boxes: boxed ? boxes : null,
-    decision: decisionKind ? { questions: [held?.ask, heldQuestion, t.ask], detail: heldWords?.detail, summary: desc?.text } : null,
-    held: held && !boxed ? heldText : null,
-  });
   const unread = card.unread;
   const standIn = card.summary.from && card.summary.from !== 'none' ? standInNote(card.summary.from, name, replyTag) : null;
   // It sat too long with nothing from the node: the card says so (core/org/thread-view.ts threadOverdue).
@@ -415,6 +409,13 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // threads_fold_by_state: it starts folded by its word, never while its answer is on its way (thread-fold.tsx).
   const fold = useThreadFold(t, badge, foldable && !copy, { focused, place: foldPlace, live: !!liveNow, sid: liveSid, latest: latest?.from === 'latest', inList });
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} latest={latest?.text} unread={fold.byState && hasUnreadReply(t, {}, now)} byDefault={fold.byDefault} writing={!!live?.writing} />;
+  // Every whole text the card draws besides its title: its head's TLDR never says one of them again (thread-tldr.ts drawnOnNodeCard).
+  // Folded in Watching it draws its head alone; its latest line counts only while the head draws it.
+  const headDrawn = drawnOnNodeCard({
+    folded, body: bodyWhole, latest: fold.latestHeld ? null : headLatest?.text, boxes: boxed ? boxes : null,
+    decision: decisionKind ? { questions: [held?.ask, heldQuestion, t.ask], detail: heldWords?.detail, summary: desc?.text } : null,
+    held: held && !boxed ? heldText : null,
+  });
   const close = (copy ? (copyOpen ? () => setCopyOpen(false) : undefined) : foldable ? fold.fold : undefined);
   return (
     <li ref={copy ? copy.setNodeRef : fold.cardRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : head.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...stayAttrs} {...sweepFrameAttrs(sweepOn)}>
