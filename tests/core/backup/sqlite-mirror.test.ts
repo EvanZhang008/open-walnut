@@ -164,12 +164,14 @@ describe('backup database copies', () => {
     usage.exec(`UPDATE r SET cost = 1.5, note = 'changed' WHERE id = '${hexId(7)}'; DELETE FROM r WHERE id = '${hexId(8)}';`);
     plugin.exec("UPDATE kv SET v = x'0103' WHERE k = 'a'; DELETE FROM kv WHERE k = 'b'; INSERT INTO seq (at) VALUES ('t3');");
 
+    // Counted from here: the writes above are the databases' own (their WAL frames and checkpoint).
+    const w2b = await bytesWritten();
     const third = await runRepoBackup(store, null, { dataDir: home, writer: W });
     const w3 = await bytesWritten();
     expect(third.changedFiles).toBe(2);
     const usageBytes = await dbBytes(['usage.sqlite']);
-    if (w2 !== null && w3 !== null) {
-      expect(w3 - w2, `the changed run wrote ${w3 - w2} bytes; a whole copy of the large store is ${usageBytes}`).toBeLessThan(usageBytes / 2);
+    if (w2b !== null && w3 !== null) {
+      expect(w3 - w2b, `the changed run wrote ${w3 - w2b} bytes; a whole copy of the large store is ${usageBytes}`).toBeLessThan(usageBytes / 2);
     }
 
     // The newest backup holds every database as it is now, the unchanged one included.
@@ -289,6 +291,28 @@ describe('refreshMirror', () => {
     legacy.close();
     expect(await refreshMirror(home, 'r.sqlite', mroot())).toMatchObject({ mode: 'copy', copyReason: 'not a WAL database' });
     same('r.sqlite');
+  });
+
+  it('never writes the database: one no other connection has open keeps its -wal and its bytes', async () => {
+    const db = wal('a.sqlite', 'CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)');
+    db.exec("INSERT INTO t (v) VALUES ('one'), ('two'), ('three')");
+    // b.sqlite: a WAL database with frames in its -wal and no connection, as a crash leaves one.
+    await fsp.copyFile(path.join(home, 'a.sqlite'), path.join(home, 'b.sqlite'));
+    await fsp.copyFile(path.join(home, 'a.sqlite-wal'), path.join(home, 'b.sqlite-wal'));
+    const file = path.join(home, 'b.sqlite');
+    await refreshMirror(home, 'b.sqlite', mroot());
+    // A new stamp, the same bytes: the next refresh syncs.
+    const t = new Date(Date.now() - 60_000);
+    await fsp.utimes(`${file}-wal`, t, t);
+    const before = await Promise.all([fsp.readFile(file), fsp.readFile(`${file}-wal`)]);
+    expect(before[1].length, 'the -wal holds frames').toBeGreaterThan(0);
+    const r = await refreshMirror(home, 'b.sqlite', mroot());
+    expect(r.mode).toBe('incremental');
+    const after = await Promise.all([fsp.readFile(file), fsp.readFile(`${file}-wal`).catch(() => null)]);
+    expect(after[0].equals(before[0]), 'the database file is unchanged').toBe(true);
+    expect(after[1]?.equals(before[1]), 'the -wal is still there, unchanged').toBe(true);
+    same('b.sqlite');
+    expect(await fsp.stat(path.join(mroot(), 'b.sqlite-journal')).catch(() => null)).toBeNull();
   });
 
   it('never trusts a stamp taken within the racy window', async () => {

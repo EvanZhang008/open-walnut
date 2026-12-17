@@ -10,7 +10,9 @@
  *    and ctime): nothing is read or written, and the backup reuses its previous chunks;
  *  - changed and in WAL mode: one worker thread makes the copy equal to the
  *    database inside ONE read transaction of the database (so the copy is as consistent as
- *    VACUUM INTO's), writing only the rows that differ (syncMirrorOffThread);
+ *    VACUUM INTO's), writing only the rows that differ (syncMirrorOffThread). Measured on a
+ *    copy of the maintainer's 2.1 GB usage store with a day of changes (66k rows): 250 to 465 MB
+ *    written (the kernel's count, two runs) and about a minute, against 2.1 GB for VACUUM INTO;
  *  - anything else (no copy yet, a schema change, virtual tables, generated columns, a
  *    rollback-journal database, a sync that did not converge): VACUUM INTO, as before.
  *
@@ -22,8 +24,9 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import Database, { sqliteWorker } from '../../lib/sqlite.js';
+import Database, { sqliteWorker, UTILITY_QOS_WORKER_PRELUDE } from '../../lib/sqlite.js';
 import { log } from '../../logging/index.js';
+import { writeFileAtomic } from '../config-file-io.js';
 import { noteDiskWrite } from '../observability/disk-writes.js';
 
 /** Data-dir relative. cache/ is never in a backup (scan.ts EXCLUDED_DIRS) nor in git sync. */
@@ -98,10 +101,16 @@ async function readState(file: string): Promise<MirrorState | null> {
   }
 }
 
-async function writeState(file: string, state: MirrorState): Promise<void> {
-  const tmp = `${file}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(state));
-  await fs.rename(tmp, file);
+/** A WAL database's header says so (bytes 18 and 19 are 2); a file too short to say is not one. */
+async function isWalFile(file: string): Promise<boolean> {
+  const fh = await fs.open(file, 'r');
+  try {
+    const buf = Buffer.alloc(2);
+    const { bytesRead } = await fh.read(buf, 0, 2, 18);
+    return bytesRead === 2 && buf[0] === 2 && buf[1] === 2;
+  } finally {
+    await fh.close();
+  }
 }
 
 async function fsyncFile(file: string): Promise<void> {
@@ -135,7 +144,8 @@ export async function refreshMirror(root: string, rel: string, mirrorRoot: strin
   // From here the copy is being changed: no state until it is whole again.
   await fs.rm(stateFile, { force: true });
   let mode: MirrorMode = 'copy';
-  let copyReason: string | undefined = !state ? 'no kept copy' : !mirrorIntact ? 'kept copy changed or missing' : undefined;
+  let copyReason: string | undefined = !state ? 'no kept copy' : !mirrorIntact ? 'kept copy changed or missing'
+    : !await isWalFile(src) ? 'not a WAL database' : undefined;
   let rowsWritten: number | undefined;
   try {
     if (!copyReason) {
@@ -148,6 +158,10 @@ export async function refreshMirror(root: string, rel: string, mirrorRoot: strin
       }
     }
     if (mode === 'copy') {
+      // The old copy goes first: the disk holds one copy, not two, and a journal a sync cut short
+      // left must never be read as the new copy's.
+      await fs.rm(mirror, { force: true });
+      await fs.rm(`${mirror}-journal`, { force: true });
       // VACUUM INTO beside the copy, renamed over it (src/lib/sqlite.ts backup()).
       const db = new Database(src, { readonly: true, fileMustExist: true });
       try {
@@ -164,13 +178,13 @@ export async function refreshMirror(root: string, rel: string, mirrorRoot: strin
   const st = await fs.stat(mirror);
   if (mode === 'copy') noteDiskWrite(mirror, st.size);
   const mirrorStamp = { size: st.size, mtimeMs: Math.floor(st.mtimeMs) };
-  await writeState(stateFile, { v: STATE_VERSION, source: stamp, racy: isRacy(stamp, takenAtMs), mirror: mirrorStamp });
+  await writeFileAtomic(stateFile, JSON.stringify({ v: STATE_VERSION, source: stamp, racy: isRacy(stamp, takenAtMs), mirror: mirrorStamp } satisfies MirrorState));
   return { file: mirror, ...mirrorStamp, mode, ...(copyReason ? { copyReason } : {}), ...(rowsWritten !== undefined ? { rowsWritten } : {}) };
 }
 
 /**
  * Remove kept copies whose database is gone, and the leftovers of a copy cut short
- * (VACUUM INTO's `.<name>.<pid>.<ms>.backup`, a state's `.tmp`).
+ * (VACUUM INTO's `.<name>.<pid>.<ms>.backup`, a state's temp file, a sync's `-journal`).
  */
 export async function pruneMirrors(mirrorRoot: string, keep: readonly string[]): Promise<void> {
   const wanted = new Set(keep.flatMap((rel) => [rel, `${rel}${STATE_SUFFIX}`]));
@@ -210,20 +224,15 @@ export type SyncResult = { ok: true; rowsWritten: number } | { ok: false; reason
  * the database, both hold the same rows. The copy's triggers are dropped for the sync and made again
  * from their own text.
  */
-const MIRROR_WORKER = String.raw`
+const MIRROR_WORKER = UTILITY_QOS_WORKER_PRELUDE + String.raw`
 const { parentPort, workerData } = require('node:worker_threads')
-if (process.platform === 'darwin') {
-  try {
-    const { dlopen } = require('bun:ffi')
-    dlopen('/usr/lib/libSystem.B.dylib', { pthread_set_qos_class_self_np: { args: ['u32', 'i32'], returns: 'i32' } })
-      .symbols.pthread_set_qos_class_self_np(0x11, 0)
-  } catch { /* stays in its creator's band */ }
-}
 const q = (name) => '"' + String(name).replace(/"/g, '""') + '"'
 const MAX_CHANGED = workerData.maxChanged
 function sync(db) {
   // Schema-named: an unnamed journal_mode or secure_delete also applies to databases attached later.
-  db.exec('PRAGMA main.journal_mode = OFF')
+  // A rollback journal: bun's SQLite refuses OFF (defensive mode), and MEMORY holds the old bytes of
+  // every changed page in memory (245 MB at peak on the 2.1 GB usage store).
+  db.exec('PRAGMA main.journal_mode = DELETE')
   db.exec('PRAGMA main.synchronous = OFF')
   db.exec('PRAGMA main.secure_delete = ON')
   db.exec('PRAGMA foreign_keys = OFF')
@@ -302,14 +311,24 @@ function sync(db) {
   return { ok: true, rowsWritten }
 }
 let db
+let guard
 try {
+  // The database is attached read-write (this SQLite has no URIs, so no mode=ro). A read-only
+  // connection holding a read transaction until the attached one is closed keeps that one from
+  // being the database's last connection, which would checkpoint its WAL into it and delete the -wal.
+  guard = new Database(workerData.src, { readonly: true })
+  guard.exec('BEGIN')
+  guard.query('SELECT count(*) AS n FROM sqlite_schema').get()
   db = new Database(workerData.mirror, { readwrite: true, create: false })
   const r = sync(db)
   db.close(); db = null
   parentPort.postMessage(r)
 } catch (error) {
   try { db && db.close() } catch {}
+  db = null
   parentPort.postMessage({ ok: false, reason: 'sync failed: ' + (error && error.message ? error.message : String(error)) })
+} finally {
+  try { if (!db && guard) { guard.exec('COMMIT'); guard.close() } } catch {}
 }
 `;
 
@@ -326,13 +345,13 @@ export function syncMirrorOffThread(src: string, mirror: string, opts: { busyTim
       workerData: { src, mirror, busyTimeout: opts.busyTimeout ?? 5_000, maxChanged: opts.maxChanged ?? MAX_CHANGED_ROWS },
     });
     let settled = false;
+    // Answered once the worker has ended: a whole copy must never start while a sync cut short still writes.
     const settle = (r: SyncResult): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      void worker.terminate();
       if (!r.ok) log.session.info('backup: kept database copy replaced whole', { db: src, reason: r.reason });
-      resolve(r);
+      void worker.terminate().catch(() => {}).finally(() => resolve(r));
     };
     const timer = setTimeout(() => settle({ ok: false, reason: `the sync took over ${SYNC_TIMEOUT_MS / 60_000} min` }), SYNC_TIMEOUT_MS);
     timer.unref?.();

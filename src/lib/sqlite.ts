@@ -556,10 +556,12 @@ export function sqliteWorker(source: string, options: { workerData?: unknown } =
   return new Worker(`${WORKER_SQLITE}\n${source}`, { eval: true, ...options })
 }
 
-const VACUUM_WORKER = String.raw`
-const { parentPort, workerData } = require('node:worker_threads')
-// A copy nobody waits on: on macOS it runs in the utility band, whatever band
-// the thread that started it runs in (src/lib/loop-thread-qos.ts raises the loop thread).
+/**
+ * The first lines of a worker source whose work nobody waits on: on macOS its thread runs in the
+ * utility band, whatever band the thread that started it runs in (src/lib/loop-thread-qos.ts
+ * raises the loop thread).
+ */
+export const UTILITY_QOS_WORKER_PRELUDE = String.raw`
 if (process.platform === 'darwin') {
   try {
     const { dlopen } = require('bun:ffi')
@@ -567,6 +569,10 @@ if (process.platform === 'darwin') {
       .symbols.pthread_set_qos_class_self_np(0x11, 0)
   } catch { /* stays in its creator's band */ }
 }
+`
+
+const VACUUM_WORKER = UTILITY_QOS_WORKER_PRELUDE + String.raw`
+const { parentPort, workerData } = require('node:worker_threads')
 try {
   const db = new Database(workerData.file, { readonly: true })
   try {

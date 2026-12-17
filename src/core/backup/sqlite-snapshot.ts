@@ -102,7 +102,7 @@ export async function mirrorSqliteDbs(root: string): Promise<SqliteMirrorResult>
       entries.push({ path: `${SQLITE_SNAPSHOT_PREFIX}/${rel}`, size: r.size, mtimeMs: r.mtimeMs });
     } catch (err) {
       failed.push(rel);
-      log.session.warn('backup: sqlite snapshot failed — skipping this DB', {
+      log.session.warn('backup: a database copy failed; its previous backup is kept', {
         db: rel,
         error: err instanceof Error ? err.message : String(err),
       });
