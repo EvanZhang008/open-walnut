@@ -1194,6 +1194,12 @@ export class DaemonConnection {
    * failures NEVER touch _connected / handleConnectionLost.
    */
   private bulkWs: WebSocket | null = null
+  /**
+   * The bulk socket still in its handshake (bulkWs is set only once its hello answers): a link let
+   * go meanwhile ends it too, or its tunnel opens after the link is gone (2026-12-17: a cloud box
+   * link a test disconnected left one opening into the next test).
+   */
+  private bulkDialing: WebSocket | null = null
   /** At most one pending bulk redial at a time (unref'd). */
   private bulkRedialTimer: ReturnType<typeof setTimeout> | null = null
   /** Dial generation — bumped on every dial/teardown so a slow in-flight
@@ -10356,6 +10362,7 @@ export class DaemonConnection {
       return
     }
     let established = false
+    this.bulkDialing = ws
 
     // Responses to bulk-routed commands resolve through the SHARED pending
     // map. Event frames are dropped — the main socket owns event dispatch
@@ -10437,6 +10444,7 @@ export class DaemonConnection {
           return
         }
         established = true
+        if (this.bulkDialing === ws) this.bulkDialing = null
         this.bulkWs = ws
         this.bulkSocketOwn = own
         this.announceProbeRole(ws)
@@ -10465,6 +10473,7 @@ export class DaemonConnection {
     ws.on('error', () => { /* close always follows — handled there */ })
 
     ws.on('close', () => {
+      if (this.bulkDialing === ws) this.bulkDialing = null
       const lost = this.failPendingOn(ws)
       // Frames waiting to go up it were never written: their senders hear so now.
       if (own && this._pacedGate && this.bulkWs === ws) this._pacedGate.close(markLinkFailure(new Error(`the upload channel to ${this.hostKey} dropped while frames waited to go up; nothing of them ran, try again`), 'no-link'))
@@ -10516,6 +10525,10 @@ export class DaemonConnection {
       this.failPendingOn(this.bulkWs)
       try { this.bulkWs.terminate() } catch {}
       this.bulkWs = null
+    }
+    if (this.bulkDialing) {
+      try { this.bulkDialing.terminate() } catch {}
+      this.bulkDialing = null
     }
     this.bulkSocketOwn = false
     const fwd = this.bulkForward

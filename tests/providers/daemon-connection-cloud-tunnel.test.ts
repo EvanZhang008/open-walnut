@@ -67,6 +67,8 @@ let execOn = true
 const seenAuth: Array<string | undefined> = []
 /** The companion's heartbeat for tunnels opened from now on (its 30s default when unset). */
 let tunnelHeartbeatMs: number | undefined
+/** Set: the companion's daemon start waits on it (an upgrade held on its way to a tunnel). */
+let ensureGate: Promise<void> | null = null
 
 // The replica's credential check, reduced to a lookup table (the real one is
 // exercised against a real auth.json in tests/e2e/cloud-box-tunnel-e2e.test.ts).
@@ -84,7 +86,7 @@ beforeAll(async () => {
     void handleDaemonTunnelUpgrade(req, socket, head, {
       verify: async () => (token ? CREDS[token] ?? null : null),
       execEnabled: async () => execOn,
-      ensureDaemon: async () => `ws://127.0.0.1:${daemon.port}`,
+      ensureDaemon: async () => { await ensureGate; return `ws://127.0.0.1:${daemon.port}` },
       stillValid: async () => true,
       ...(tunnelHeartbeatMs ? { heartbeatMs: tunnelHeartbeatMs } : {}),
     })
@@ -245,6 +247,24 @@ describe('DaemonConnection over the cloud tunnel', () => {
     expect(err?.message).toMatch(/^Cloud companion tunnel failed: the companion did not accept/)
     expect(classifyHostConnectError(err!.message, '127.0.0.1').kind).toBe('cloud_tunnel')
     expect(liveDaemonTunnelCount()).toBe(0)
+  })
+
+  it('a drop of every tunnel ends one still on its way too: it never opens after the drop', async () => {
+    pair()
+    let release!: () => void
+    ensureGate = new Promise<void>((r) => { release = r })
+    try {
+      conn = new DaemonConnection(CLOUD_BOX_HOST_ALIAS, { hostname: `127.0.0.1:${port}` })
+      const dial = conn.connect().then(() => null, (e: Error) => e)
+      await waitFor(() => seenAuth.length > 0, 5_000, 'the upgrade to reach the companion')
+      closeAllDaemonTunnels()
+      release()
+      expect(await dial).toBeInstanceOf(Error)
+      expect(liveDaemonTunnelCount()).toBe(0)
+    } finally {
+      release()
+      ensureGate = null
+    }
   })
 
   it('an unreachable companion reads as a tunnel failure, not an ssh one', async () => {

@@ -83,6 +83,12 @@ let tunnelWss: WebSocketServer | null = null
 type RevokeSeen = 'revoke' | 'heartbeat'
 interface LiveTunnel { mac: WebSocket; daemon: WebSocket; credName: string; close: (why: string, code?: number, seen?: RevokeSeen) => void }
 const liveTunnels = new Set<LiveTunnel>()
+/**
+ * Upgrades still on their way to a tunnel (the credential check, the daemon's start): a drop of every
+ * tunnel ends these too, or one that was on its way opens after it (2026-12-17: a tunnel a test's
+ * dial asked for opened after its teardown dropped them all, and the next test found it live).
+ */
+const upgradesOnTheWay = new Set<Duplex>()
 
 function wssFor(): WebSocketServer {
   // autoPong off: the Mac's liveness pings are forwarded to the daemon and its
@@ -184,6 +190,8 @@ export async function handleDaemonTunnelUpgrade(
 ): Promise<void> {
   const execEnabled = deps.execEnabled ?? defaultExecEnabled
   const ensureDaemon = deps.ensureDaemon ?? defaultEnsureDaemon
+  upgradesOnTheWay.add(socket)
+  socket.once('close', () => { upgradesOnTheWay.delete(socket) })
   try {
     const cred = await deps.verify()
     if (request.headers[TUNNEL_PROBE_HEADER]) {
@@ -227,6 +235,7 @@ export async function handleDaemonTunnelUpgrade(
     daemon.on('error', () => { /* close follows */ })
 
     wssFor().handleUpgrade(request, socket, head, (ws) => {
+      upgradesOnTheWay.delete(socket)
       mac = ws
       const pair: LiveTunnel = { mac: ws, daemon, credName: cred.name, close: (why, code, seen) => closeBoth(why, code, seen) }
       liveTunnels.add(pair)
@@ -342,6 +351,9 @@ export function closeAllDaemonTunnels(): void {
     try { daemon.terminate() } catch { /* gone */ }
   }
   liveTunnels.clear()
+  // One still on its way finds its socket gone after its wait (the socket.destroyed check above).
+  for (const socket of [...upgradesOnTheWay]) socket.destroy()
+  upgradesOnTheWay.clear()
 }
 
 /** Test seam: how many tunnels are piping right now. */
