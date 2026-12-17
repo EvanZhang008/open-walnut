@@ -55,6 +55,7 @@
  * that writes card lines about its threads (thread-summary-stop.ts is off for it);
  * tests/core/org/stop-checks-guard.test.ts lists every check and every text.
  */
+import { owesNoLine } from './thread-agent-files.js';
 import { CARD_TAG_NAME, cardTagLine, CARD_TAG_FORM, readCardTags, type CardTag } from '../../lib/card-tag.js';
 import { readCardTurn } from '../../lib/card-turn.js';
 import { NO_TURN_WINDOW, turnWindowOf, type TurnWindow } from '../session-hooks/turn-window.js';
@@ -438,6 +439,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   const from = owedFrom(sid, task, nowMs, rec);
   for (const t of file.threads) {
     if (!owedKnown) break;
+    // threads_chat_first: his chat message no line took stays chat; no line is owed for it (thread-agent-files.ts owesNoLine).
+    if (owesNoLine(t)) continue;
     // A line for it that was not read is named above already.
     if (t.closed || t.movedTo || named.has(t.id) || things.some((x) => x.thread === t.id) || read.unread.some((u) => u.thread === t.id) || read.errors.some((e) => e.includes(t.id))) continue;
     const m = owedMessage(t, sid, nowMs, from, (x) => queuedUnread(t, queued, x));

@@ -104,10 +104,9 @@ describe('his chat message is chat until the agent tracks it', () => {
     expect(judged).toBe(0)
   }, 90_000)
 
-  // Needs one line in src/core/org/reply-card-stop.ts (an owned file, not edited here): its loop of owed
-  // lines skips a thread for which thread-agent-files.ts owesNoLine is true. Until then the Stop check
-  // asks "your reply holds no card line for thread ..." for his chat-only message. Drop `.fails` with it.
-  it.fails('the Stop check holds no turn for a chat-only message the reply left as chat', async () => {
+  // src/core/org/reply-card-stop.ts: its loop of owed lines skips a thread for which thread-agent-files.ts
+  // owesNoLine is true; without it the Stop check asked "your reply holds no card line" for his chat message.
+  it('the Stop check holds no turn for a chat-only message the reply left as chat', async () => {
     const r = await asks('is it too cold for the tomato seedlings?')
     const s = await stopHook('Not yet, keep them inside at night.')
     await questionAfter(await turnEnds(r.rows, 'Not yet, keep them inside at night.'))
