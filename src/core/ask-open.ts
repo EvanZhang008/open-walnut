@@ -17,13 +17,13 @@
  * (same-ask-tree.ts refuses and folds those; the cards of its tree are read here, that check reads
  * them only by the model and only on the nodes above the writer).
  * The one that asked first keeps its ask (askedFirst): an ask the writer already shows, in the same
- * or alike words and no later than the other place's, never gives way to it. Pure.
+ * words or reworded, no later than the other place's, never gives way to it. Pure.
  */
 import type { Task } from './types.js';
 import type { OrgThread } from './org/threads-model.js';
 import type { HisAnswer } from './ask-repeat.js';
 import { threadAskText } from './org/thread-view.js';
-import { SAME_ASK_MIN_WORDS, askKey, askWords, sameAskText } from './same-ask.js';
+import { SAME_ASK_MIN_WORDS, askKey, askWords, sameAskReworded, sameAskText } from './same-ask.js';
 
 /** The id an open ask is known by in the lookup: it has no answered decision yet. */
 export const OPEN_ASK = 'open';
@@ -40,7 +40,8 @@ export function openOn(node: string, threads: readonly OrgThread[]): HisAnswer[]
     if (!ask?.trim()) continue;
     out.push({
       node, threadId: t.id, title: t.title, ask, decision: OPEN_ASK, certain: false, chose: '', open: true,
-      at: t.needsAt ?? t.updatedAt ?? t.createdAt, tasks: [...new Set([node, ...(t.tasks ?? [])])],
+      // Since it began to ask, else since it was made: never its last change (a message or a read moves that, and an old card would read as the later one).
+      at: t.needsAt ?? t.createdAt, tasks: [...new Set([node, ...(t.tasks ?? [])])],
       ...(asked ? {} : { byTitle: true as const }),
     });
   }
@@ -70,11 +71,13 @@ export function openWordsCount(text: string, a: Pick<HisAnswer, 'byTitle'>): boo
 
 /**
  * Whether the writer asked first: one of its own open asks (`own`: its cards in needs, its status
- * question), no later than `a`, says one of `texts` in the same or alike words. Pure.
+ * question), no later than `a`, says one of `texts` in the same words or reworded (same-ask.ts
+ * sameAskReworded, the test for one task's ask over time: a first asker may say its ask more clearly).
+ * A time that cannot be read is not first. Pure.
  */
 export function askedFirst(texts: readonly string[], own: readonly HisAnswer[], a: Pick<HisAnswer, 'at'>): boolean {
   const at = Date.parse(a.at);
-  return own.some((o) => !(Date.parse(o.at) > at) && texts.some((x) => askKey(x) === askKey(o.ask) || sameAskText(x, o.ask)));
+  return own.some((o) => Date.parse(o.at) <= at && texts.some((x) => askKey(x) === askKey(o.ask) || sameAskText(x, o.ask) || sameAskReworded(x, o.ask)));
 }
 
 /** The once-only key part of an open ask: the place's question, so another question there later is read anew. */

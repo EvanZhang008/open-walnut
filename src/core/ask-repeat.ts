@@ -416,10 +416,10 @@ export async function refuseRepeat(
   })), { everything, standing });
   if (!found) return;
   const key = spentKey(taskId, found.answer);
-  if (spent.has(key)) { log.task.info('ask-repeat: asked again after it was refused, let through', { taskId, threadId: found.answer.threadId, what }); return; }
-  // An answer of his is told once. A decision still in front of him is refused each time, until the
-  // write says how it differs (same_ask_reason: refuseSameAsk never comes here with one).
+  // An answer of his is told once. A decision still in front of him is refused each time, whatever the
+  // turn-end door spent, until the write says how it differs (same_ask_reason: refuseSameAsk never comes here with one).
   const open = !!found.answer.open;
+  if (!open && spent.has(key)) { log.task.info('ask-repeat: asked again after it was refused, let through', { taskId, threadId: found.answer.threadId, what }); return; }
   if (!open) spend(key);
   log.task.info(open ? 'ask-repeat: refused, it waits on him elsewhere already' : 'ask-repeat: refused once, he answered it already', { taskId, node: found.answer.node, threadId: found.answer.threadId, level: found.level, what });
   const tail = open ? `To ask it all the same, send it again with same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying how your decision differs from that one.` : 'Sent again as it is, it goes through.';

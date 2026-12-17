@@ -131,6 +131,8 @@ describe('a decision waiting on him now in another team', () => {
     // Known by its title only: marked, so only the model reads it.
     expect(openOn('node-a', [waiting({ ask: undefined, reply: undefined })])[0]).toMatchObject({ ask: 'Tomato beds watering', byTitle: true })
     // A card he snoozed still holds its decision: he put it off, he is not asked it again elsewhere.
+    // Since it began to ask, else since it was made: a later change of the card never makes it the later asker.
+    expect(openOn('node-a', [waiting({ needsAt: undefined, createdAt: ago(9), updatedAt: ago(1) })])[0]?.at).toBe(ago(9))
     expect(openOn('node-a', [waiting({ snoozed: { until: new Date(NOW + 3600_000).toISOString(), at: ago(1) } } as Partial<OrgThread>)])).toHaveLength(1)
   })
 
@@ -182,6 +184,9 @@ describe('a decision waiting on him now in another team', () => {
     expect(askedFirst([ASK], [mine(ago(1))], theirs)).toBe(false)
     expect(askedFirst([ASK], [mine(ago(5), 'Order more seed potatoes for the north plot?')], theirs)).toBe(false)
     expect(askedFirst([ASK], [], theirs)).toBe(false)
+    // Its own ask said more clearly is still its ask (one task's ask over time), and a time that cannot be read is not first.
+    expect(askedFirst(['Water the tomato beds tonight, or wait for the forecast rain to do the watering for us?'], [mine(ago(5))], theirs)).toBe(true)
+    expect(askedFirst([ASK], [mine('not a time')], theirs)).toBe(false)
   })
 
   it('the line: where it is asked, since when, what it asks, and to leave it to that place', () => {

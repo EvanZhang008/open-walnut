@@ -326,6 +326,10 @@ describe('a turn ends asking a decision he answered in another team', () => {
     expect(side.mock.calls[1][0] as string).toContain('The user is already asked this on the card "Compost heap turning" (th-feed0103) of Greenhouse pump')
     expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
     expect(JSON.stringify(await getQueue(w.sid))).toContain('Ask that task for it (task_send: it owes you a reply once he answers)')
+    // What the turn-end door asked once does not open the op doors: the decision is still in front of him there.
+    const later = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: HEAP, ask_more: 'The heap is wet through and the forecast is rain all week.', user_kind: 'irreversible', user_kind_why: 'Turning it wet loses the heat for the season' }, w.sid)
+    expect(later.status, later.text).toBe(409)
+    expect(later.text).toContain('The user is already asked this on the card')
   })
 
   it('another decision: asked once, stored as said', async () => {
