@@ -45,6 +45,19 @@ describe('the TLDR', () => {
     expect(tldrSaid('The tulips are in.', 'Mulched the whole bed.')).toBe(false)
     expect(tldrSaid('The tulips are in.', null)).toBe(false)
   })
+  it('never carries a code or a password (src/core/credential-text.ts): an ask that held nothing else gives way to the summary', () => {
+    // Invented values: a one-time code on its own line, a named password.
+    const code = '739204', password = 'Qz7#vR2!mk'
+    const leaks = (s: string | null) => [code, password].filter((v) => (s ?? '').includes(v))
+    expect(leaks(tldrOf({ state: 'needs', ask: `${code}\nUse it to open the greenhouse app?` }))).toEqual([])
+    expect(tldrOf({ state: 'needs', ask: `${code}\nUse it to open the greenhouse app?` })).toBe('Use it to open the greenhouse app?')
+    expect(tldrOf({ state: 'needs', ask: code, reply: 'Watered the seedlings.' })).toBe('Watered the seedlings.')
+    expect(leaks(tldrOf({ reply: `The shed password is ${password}. The hose is inside.` }))).toEqual([])
+    expect(tldrOf({ reply: code })).toBeNull()
+    // The whole words beside it are read the same way, so a masked TLDR still matches them.
+    const ask = `${code}\nUse it to open the greenhouse app?`
+    expect(tldrSaid(tldrOf({ state: 'needs', ask })!, ask)).toBe(true)
+  })
   it('none with neither', () => {
     expect(tldrOf({})).toBeNull()
     expect(tldrOf({ reply: '   ' })).toBeNull()

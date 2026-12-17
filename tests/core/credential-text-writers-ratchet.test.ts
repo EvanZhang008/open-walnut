@@ -78,6 +78,8 @@ const CHOKE_POINTS: Array<[file: string, fn: string]> = [
   ['web/src/components/org/thread-exchange.tsx', 'oneLine'],
   ['web/src/utils/thread-tree-rows.ts', 'clipPinText'],
   ['web/src/utils/thread-search-window.ts', 'hitSnippet'],
+  // A thread card's one TLDR line under its title (threads_conversation_status).
+  ['web/src/components/org/thread-tldr.ts', 'tldrOf'],
 ]
 
 /** Places a choke point cannot name by function: each must hold its line. */

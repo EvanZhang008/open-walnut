@@ -60,6 +60,7 @@ const NOT_A_ROW: Record<string, string> = {
   'components/org/TopThreadRow.tsx top-row-title-words': 'the title of the thread above a chat in its cards mode, not a task row: a click floats its card with the whole title, and the peek shows its cut words in place',
   'components/calendar/CalendarItemPopover.tsx cal-item-title-static': 'the heading of an open popover, not a row; it peeks when hovered itself',
   'components/sessions/SessionBrowserCard.tsx session-browser-tab-label': 'a web page tab of the agent browser, not a task',
+  'components/org/ConversationStatus.tsx org-thread-title': 'a thread\'s title in a popped card\'s head (CardHeadName `title`): drawn only in AskCardFrame\'s question, whose root is a data-peek-row card (actions/AskCard.tsx), which this per-file scan cannot see',
 };
 
 describe('a task row whose text is cut off expands as a whole', () => {

@@ -7,6 +7,7 @@
  * sentence of its summary (`reply`); none when the thread has neither. The card cuts it to one line with an ellipsis, the whole on hover. Who keeps
  * the title and this line current is the server's (a later slice). Pure.
  */
+import { nothingLeft, withoutCredentials } from '../../../../src/core/credential-text';
 import { firstSentence } from '../../../../src/core/org/ask-card-context';
 import { descriptionOf, type Described } from '../../../../src/core/org/thread-reply-view';
 
@@ -16,15 +17,20 @@ const plain = (s: string): string => firstSentence(s).replace(/\*\*|__|`/g, '').
 /** An ask's line: its first line, Markdown's leading marks and emphasis marks off. */
 const askLine = (s: string): string => (s.split('\n').find((l) => l.trim()) ?? '').replace(/^[#>*\-\s]+/, '').replace(/\*\*|__|`/g, '').trim();
 
-/** A thread's TLDR: its open ask (its first line), else its summary's first sentence; null with neither. */
+/** Words with letters or digits once a code or a password is out of them (src/core/credential-text.ts), else null. */
+const said = (s: string): string | null => (s && !nothingLeft(s) ? s : null);
+
+/**
+ * A thread's TLDR: its open ask (its first line), else its summary's first sentence; null with neither.
+ * A code or a password never reaches the line (the credential rule, before the cut): an ask that held
+ * nothing else gives way to the summary.
+ */
 export function tldrOf(t: Described & { ask?: string; state?: string }, ask?: string): string | null {
-  const own = (ask ?? (t.state === 'needs' ? t.ask : undefined))?.trim();
-  if (own) {
-    const words = askLine(own);
-    if (words) return words;
-  }
-  const summary = descriptionOf(t)?.trim();
-  return summary ? plain(summary) || null : null;
+  const own = withoutCredentials((ask ?? (t.state === 'needs' ? t.ask : undefined)) ?? '').trim();
+  const words = own ? said(askLine(own)) : null;
+  if (words) return words;
+  const summary = withoutCredentials(descriptionOf(t) ?? '').trim();
+  return summary ? said(plain(summary)) : null;
 }
 
 /**
@@ -33,6 +39,7 @@ export function tldrOf(t: Described & { ask?: string; state?: string }, ask?: st
  * so the card leaves it out (the title stays). Pure.
  */
 export function tldrSaid(tldr: string, whole: string | null | undefined): boolean {
-  const w = whole?.trim();
+  // Read as the TLDR was cut: a credential masked the same way on both sides.
+  const w = withoutCredentials(whole ?? '').trim();
   return !!w && (plain(w) === tldr || askLine(w) === tldr);
 }

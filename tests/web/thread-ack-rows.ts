@@ -162,6 +162,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-earlier-unread': card('the unread dot after the folded Earlier row\'s count (or on the compact card\'s line) while the earlier update behind it is unread: inside the count\'s row (one row per pair of numbers), so his Acknowledge of its summary takes the old row away whole, held in his answer\'s card; opening the fold takes it away by his own click'),
     'org-thread-entry-unread': card('the unread dot on the head line of that earlier update inside the opened Earlier: his Acknowledge of its summary takes it away, in his answer\'s card, held'),
     'org-thread-earlier-boxes': card('the boxes behind Earlier, opened by his click: the box he acknowledged joins them there, in his answer\'s card, held'),
+    ConversationWord: card('a box\'s conversation status word in its head row (threads_conversation_status, ConversationStatus.tsx): drawn with the switch on and request data stored, by the box, never by an acknowledge; his Acknowledge of its answer can change its word (For your information to Done) in place, inside the box his press greys, in his answer\'s card, held'),
   },
   // Several unread replies drawn as one box (threads_compact): a box of the boxed card, in the place of the newest of its replies.
   'web/src/components/org/ThreadCompactBox.tsx': {

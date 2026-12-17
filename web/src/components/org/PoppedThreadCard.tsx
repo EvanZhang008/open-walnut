@@ -97,9 +97,10 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // One key per reply: a retry of the same send is filed once (threads-model.ts fileMessage).
   const key = useRef<{ text: string; key: string } | null>(null);
   const owner = t.owner!;
-  const badge = threadBadge(t, listed, now, useAtWork(), backing);
-  // Its head's word and dot: the thread's status from its conversations (threads_conversation_status).
-  const headBadge = useHeadBadge(badge, useConversations(t));
+  // Its word and dot: the thread's status from its conversations (threads_conversation_status), its
+  // group and all it drives the list's; the switch off, the list's badge itself. Its state, its folded
+  // line and its fold read this one badge (the fold reads only its group, the word it stands for and triage).
+  const badge = useHeadBadge(threadBadge(t, listed, now, useAtWork(), backing), useConversations(t));
   const names = useCardNames();
   // Its question row's words: the ask it holds, else its own (the title stands in only with the switch off: on, the head draws the title).
   const askRow = t.heldAsk?.ask || t.ask?.trim() || '';
@@ -187,7 +188,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
     ...(letter ? {} : { stayInField: true as const }),
   } : undefined;
   // Started folded by its word (threads_fold_by_state): its line says the news as the node's own cards' does.
-  if (fold.folded) return <ThreadFoldedItem t={t} badge={headBadge} onShow={fold.show} {...(fold.byState ? { latest: replyCard ? latestLine(t, card?.summary.whole ? card.summary : null)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;
+  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} {...(fold.byState ? { latest: replyCard ? latestLine(t, card?.summary.whole ? card.summary : null)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;
   return (
     <li className="org-thread is-popped" data-testid="org-thread" data-thread-id={t.id} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
@@ -197,7 +198,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         data={{ 'data-can-answer': t.can_answer_now === false ? 'false' : 'true' }}
         {...(foldable ? { onClose: fold.fold, closeLabel: THREAD_CLOSE_LABEL, closeTestId: 'org-thread-close', closeStay: <FoldStayHead threadId={t.id} /> } : {})}
         title={(<>
-          <ThreadState badge={headBadge} threadId={t.id} />
+          <ThreadState badge={badge} threadId={t.id} />
           {/* The task below it came from, by name, which opens it (thread-origin.ts): at the right of
               the state line, where a node's own card says it is this task's (org-threads.css). */}
           <span className="org-thread-from" data-testid="org-thread-from" data-origin={origin.from} title={origin.hover}>

@@ -48,7 +48,7 @@ export const useCardNames = (): boolean => useExperimental('threads_conversation
 /**
  * A card head's name of its thread with the switch on (amendment 1; thread-tldr.ts): `title` on a card
  * whose head draws none of its own (a thread of a task below), then its TLDR, one line cut with an
- * ellipsis, the whole on hover. `shown`: the words the card draws whole right under its head (its
+ * ellipsis, the whole in place on hover (utils/truncation-peek.ts: no native title). `shown`: the words the card draws whole right under its head (its
  * summary, its question row): a TLDR that is their first sentence is left out (tldrSaid). Off: nothing.
  */
 export function CardHeadName({ t, title = false, ask, shown, className = '' }: { t: OrgThread; title?: boolean; ask?: string; shown?: string | null; className?: string }) {
@@ -58,7 +58,7 @@ export function CardHeadName({ t, title = false, ask, shown, className = '' }: {
   return (
     <>
       {title && <span className={`org-thread-title org-thread-head-name ${className}`.trim()} data-testid="org-thread-title">{t.title}</span>}
-      {tldr && <span className={`org-thread-tldr ${className}`.trim()} data-testid="org-thread-tldr" title={tldr}>{tldr}</span>}
+      {tldr && <span className={`org-thread-tldr ${className}`.trim()} data-testid="org-thread-tldr">{tldr}</span>}
     </>
   );
 }
