@@ -3522,9 +3522,14 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     toLiveEnd();
     let frames = 0;
     let raf = 0;
+    // The reader's own input on the box after the jump (a wheel, a finger, a press) ends the chase:
+    // its frames are counted, not timed, and a page drawing about one frame a second (WebKit, a
+    // loaded machine) ran them for five seconds, pulling his wheel's scroll back to the end each
+    // time it landed (2026-12-16, session-reader-split.spec.ts: the chat below a just-opened split).
+    const askedAt = Date.now();
     const chase = () => {
       const el = containerRef.current;
-      if (!el) return;
+      if (!el || lastUserInput.current > askedAt) return;
       el.scrollTop = el.scrollHeight;
       isAtBottom.current = true;
       setShowScrollArrow(false);

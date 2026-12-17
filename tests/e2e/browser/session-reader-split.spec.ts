@@ -19,7 +19,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
 import { centreInHistory, sessionPanel } from './threads-helpers'
-import { wheelLanded } from './wheel-seen'
+import { wheelOver } from './wheel-seen'
 
 const SESSION_ID = 'pw-outline-window-session'
 const TASK_ID = 'pw-task-outline-window'
@@ -82,16 +82,9 @@ async function settled(page: Page, scope: Locator): Promise<{ id: string; top: n
   return prev
 }
 
-/**
- * The reader's own wheel over `scope`'s chat, in one turn, landed before a place is read
- * (wheel-seen.ts). Not required to move the box: the chat below, followed to its end, has been seen
- * to take no scroll from it on a loaded WebKit host, and the reads after it say what they need.
- */
+/** The reader's own wheel over `scope`'s chat, in one turn the page has seen (wheel-seen.ts). */
 async function wheel(page: Page, scope: Locator, dy: number): Promise<void> {
-  const box = scope.locator('.session-history')
-  const b = (await box.boundingBox())!
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
-  await wheelLanded(page, box, dy, { step: Math.abs(dy) })
+  await wheelOver(page, scope.locator('.session-history'), dy, Math.abs(dy))
   await page.waitForTimeout(300)
 }
 
