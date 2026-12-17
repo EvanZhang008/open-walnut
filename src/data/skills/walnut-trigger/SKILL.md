@@ -40,8 +40,10 @@ decide "is anything wrong?" is part of the check, not of the prompt:
 - **Waiting for room? Ask the gate that will refuse.** A check that fires when a
   machine, a lane or a queue "has room" asks the same question the work asks when
   it starts (its dry run, e.g. the iOS fleet's `remote-run.sh --can-start`, or
-  `ios-native/tests/fleet/mac-free-check.sh` as the whole check), never a part of it copied into the
-  script. 2026-12-17: a check that read only the load and memory fired "A Mac can
+  `ios-native/tests/fleet/mac-free-check.sh` as the whole check, armed with
+  `"timeoutSeconds": 60`), never a part of it copied into the script. Fire only
+  after two free checks in a row: a machine at the edge of its line swings
+  between free and busy. 2026-12-17: a check that read only the load and memory fired "A Mac can
   take the iOS tests now" 23 times while each run it started was refused busy (a
   deploy building, the lane's queue, memory).
 - **The item id is what changed, never the clock.** An id like
@@ -57,6 +59,7 @@ decide "is anything wrong?" is part of the check, not of the prompt:
 # Runs the read-only analysis the session would run; fires only for rows over the line.
 import json, subprocess, sys
 json.load(sys.stdin)  # {"state":...}; this check needs no cursor
+# Its timeout stays inside the check's limit: arm with "timeoutSeconds": 120 for this one.
 rows = json.loads(subprocess.run(["/usr/bin/python3", "/abs/path/analyze.py", "--json"],
                                  capture_output=True, text=True, timeout=100, check=True).stdout)
 bad = [r for r in rows if r["heavy_zone_pct"] > 60 or r["restarts"] > 0]

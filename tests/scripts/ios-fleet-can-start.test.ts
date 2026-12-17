@@ -50,55 +50,65 @@ describe('the reasons a Mac sends a run away busy, asked in one place', () => {
 
   it('the load line, a deploy building, a call, and another live run holding the simulator', () => {
     const busy = (args: string, more: Record<string, string> = {}) => sh(`fleet_busy_why ${args}`, more).stdout.trim()
-    expect(busy('25 2 4 14 "" ""')).toBe('')
-    expect(busy('25 2 48 14 "our share" ""')).toBe('load 48 on 14 CPUs is over 2 per CPU (our share); try another Mac or later')
+    expect(busy('25 2 4 14 ""')).toBe('')
+    expect(busy('25 2 48 14 "our share"')).toBe('load 48 on 14 CPUs is over 2 per CPU (our share); try another Mac or later')
     // A deploy: the queue's record and its live runner (fleet_deploy_now).
     const dq = path.join(dir, 'dq'); fs.mkdirSync(path.join(dq, 'runner.lock'), { recursive: true })
     const runner = spawn('bash', ['-c', 'sleep 60; : deploy-committed.sh'], { stdio: 'ignore' })
     try {
       fs.writeFileSync(path.join(dq, 'runner.lock', 'pid'), String(runner.pid))
       fs.writeFileSync(path.join(dq, 'current'), '5f32e967f31b0aa4c8055f045970710ada256f3b 1794257932 /x/a.log\n')
-      expect(busy('25 2 4 14 "" ""', { WALNUT_DEPLOY_QUEUE_DIR: dq })).toBe('a Walnut production deploy of 5f32e967f31b is building on this Mac; try another Mac or later')
+      expect(busy('25 2 4 14 ""', { WALNUT_DEPLOY_QUEUE_DIR: dq })).toBe('a Walnut production deploy of 5f32e967f31b is building on this Mac; try another Mac or later')
     } finally { runner.kill() }
     // A call (pmset's assertions, fleet_call_now).
     const pmset = path.join(dir, 'pmset')
     fs.writeFileSync(pmset, '#!/bin/bash\nprintf \'Listed by owning process:\\n   pid 4242(zoom.us): [0x00012a5500018cfb] 00:12:09 PreventUserIdleDisplaySleep named: "Zoom meeting"  \\n\'\n')
     fs.chmodSync(pmset, 0o755)
-    expect(busy('25 2 4 14 "" ""', { FLEET_PMSET: pmset })).toBe('a call is on this Mac (zoom.us); try another Mac or later')
-    // The simulator lock: only when asked with it (a run takes the lock itself), and only a live owner.
-    const lock = path.join(dir, 'sim.lock'); fs.mkdirSync(lock)
+    expect(busy('25 2 4 14 ""', { FLEET_PMSET: pmset })).toBe('a call is on this Mac (zoom.us); try another Mac or later')
+    // The simulator lock a run takes (fleet_lock_why): only a live owner holds it.
+    const lock = path.join(dir, 'sim.lock')
+    const lockWhy = () => sh(`fleet_lock_why "${lock}"`).stdout.trim()
+    expect(lockWhy()).toBe('')
+    fs.mkdirSync(lock)
     const owner = spawn('sleep', ['30'], { stdio: 'ignore' })
     try {
       fs.writeFileSync(path.join(lock, 'pid'), `${owner.pid}\n`)
-      expect(busy(`25 2 4 14 "" "${lock}"`)).toBe(`another fleet iOS run (pid ${owner.pid}) is using this Mac's test simulator`)
-      expect(busy('25 2 4 14 "" ""')).toBe('')
+      expect(lockWhy()).toBe(`another fleet iOS run (pid ${owner.pid}) is using this Mac's test simulator`)
     } finally { owner.kill() }
     const dead = spawnSync('/bin/sh', ['-c', 'echo $$'], { encoding: 'utf8' }).stdout.trim()
     for (const p of [dead, '1', '0', 'x']) {
       fs.writeFileSync(path.join(lock, 'pid'), p)
-      expect(busy(`25 2 4 14 "" "${lock}"`), `pid ${p}`).toBe('')
+      expect(lockWhy(), `pid ${p}`).toBe('')
     }
   })
 
-  it("the lent lane's queue is asked with may, and only MAY lets a run start", () => {
+  it("the lent lane's queue is asked with its read-only peek, and only MAY lets a run start", () => {
     const q = path.join(dir, 'queue.sh')
     fs.writeFileSync(q, [
       '#!/bin/bash',
       `echo "$SIM_LANE $*" >> "${path.join(dir, 'queue.calls')}"`,
-      'case "${FAKE_MAY:-}" in',
-      '  may) echo "skipped fleet-old" >&2; echo "MAY $2" ;;',
-      '  wait) echo "WAIT the Mac\'s 1-minute load is 39.67 (your place in the queue is kept)"; exit 1 ;;',
-      '  liar) echo "QUEUED: fleet-other is next" ;;',
+      'case "$1/${FAKE_MAY:-}" in',
+      '  peek/may) echo "MAY $2" ;;',
+      '  peek/wait) echo "WAIT the Mac\'s 1-minute load is 39.67"; exit 1 ;;',
+      '  peek/liar) echo "QUEUED: fleet-other is next" ;;',
+      '  peek/old*) echo "usage: sim-queue.sh queue|set|reserve|may|acquire <name>|show"; exit 2 ;;',
+      '  show/oldfree) printf "lane b\\nlease: free\\nqueue: empty\\n" ;;',
+      '  show/oldheld) printf "lane b\\nlease: pid 7\\nqueue: fleet-a\\n" ;;',
       '  *) exit 1 ;;',
       'esac',
     ].join('\n') + '\n')
     const may = (v: string) => sh(`FLEET_LENT_QUEUE="${q}"; FLEET_LENT_LANE=b; fleet_lane_may can-start; echo "rc=$?"`, { FAKE_MAY: v }).stdout.trim().split('\n')
     expect(may('may')).toEqual(['MAY fleet-can-start', 'rc=0'])
-    expect(may('wait')).toEqual(["WAIT the Mac's 1-minute load is 39.67 (your place in the queue is kept)", 'rc=1'])
+    expect(may('wait')).toEqual(["WAIT the Mac's 1-minute load is 39.67", 'rc=1'])
     expect(may('liar')).toEqual(['QUEUED: fleet-other is next', 'rc=1'])
     expect(may('')).toEqual(['the queue said nothing (exit 1)', 'rc=1'])
-    // It asked and took nothing: no join, no acquire.
-    expect(fs.readFileSync(path.join(dir, 'queue.calls'), 'utf8').trim().split('\n')).toEqual(Array(4).fill('b may fleet-can-start'))
+    // A queue with no peek: read with show, never asked with may.
+    expect(may('oldfree')).toEqual(['MAY (the queue has no peek: its lease is free and nobody is queued)', 'rc=0'])
+    expect(may('oldheld')).toEqual(['the queue has no peek, and its show says: lane b lease: pid 7 queue: fleet-a', 'rc=1'])
+    // It only asked: never may (which notes the ask and moves a stale head), join or acquire.
+    const asked = fs.readFileSync(path.join(dir, 'queue.calls'), 'utf8').trim().split('\n')
+    const peek = 'b peek fleet-can-start'
+    expect(asked).toEqual([peek, peek, peek, peek, peek, 'b show', peek, 'b show'])
   })
 })
 
@@ -110,9 +120,10 @@ describe('remote-run.sh --can-start', () => {
     const known = [
       '[ -z "$WHY" ] || refuse 75 "BUSY: $WHY" busy', // fleet_held_why, then fleet_busy_why
       '[ -z "$WHY" ] || refuse 75 "BUSY: $WHY" busy',
+      '[ -z "$WHY" ] || refuse 75 "BUSY: $WHY" busy', // --can-start: fleet_lock_why, the lock a run takes below
       // The lent lane's queue, asked with may (fleet_lane_may) where --can-start ends.
       'MAY=$(fleet_lane_may "$QUEUE_NAME") || refuse 75 "BUSY: this Mac\'s simulator queue lends nothing on lane $FLEET_LENT_LANE now ($MAY); try another Mac or later" busy',
-      // The lock a run takes: --can-start asks fleet_busy_why with LOCK_DIR instead.
+      // The lock a run takes: --can-start asks fleet_lock_why instead (above).
       'refuse 75 "BUSY: another fleet iOS run (pid $OWNER) is using this Mac\'s test simulator" busy',
       'rm -rf "$LOCK_DIR"; mkdir "$LOCK_DIR" || refuse 75 "BUSY: could not take the simulator lock" busy',
       // The lease a run takes: --can-start asks the queue's may (above) instead.
@@ -121,7 +132,11 @@ describe('remote-run.sh --can-start', () => {
     expect(busy, 'a new reason to send a run away busy goes in mac-share.sh fleet_held_why or fleet_busy_why, so remote-run.sh --can-start (and every trigger that waits for a Mac) meets it too').toEqual(known)
     const all = src.join('\n')
     expect(all).toContain('WHY=$(fleet_held_why "$HOLD_DIR")')
-    expect(all).toContain('WHY=$(fleet_busy_why "$MIN_IDLE" "$MAX_LOAD" "$LOAD1" "$CPUS" "$OWN_LOAD_NOTE" "$([ "$CAN_START" = 1 ] && echo "$LOCK_DIR")")')
+    expect(all).toContain('WHY=$(fleet_busy_why "$MIN_IDLE" "$MAX_LOAD" "$LOAD1" "$CPUS" "$OWN_LOAD_NOTE")')
+    // In a run's order: the lock after disk room, the queue last.
+    const at = (x: string) => all.indexOf(x)
+    expect(at('refuse 70 "only')).toBeLessThan(at('WHY=$(fleet_lock_why "$LOCK_DIR")'))
+    expect(at('WHY=$(fleet_lock_why "$LOCK_DIR")')).toBeLessThan(at('MAY=$(fleet_lane_may'))
     // --can-start ends before anything a run takes: the lock, the watchdog, the lease, a simulator.
     const end = all.indexOf('echo "CAN_START ready"')
     for (const s of ['mkdir "$LOCK_DIR"', 'watchdog.py', 'fleet_take_lent "', 'simctl create']) expect(all.indexOf(s), s).toBeGreaterThan(end)
@@ -153,14 +168,16 @@ describe('mac-free-check.sh, the trigger check', () => {
       '  ready) echo "CAN_START ready" ;;',
       '  busy) echo "remote-run: noise" >&2; echo "CAN_START busy BUSY: memory is tight (pressure level 1); try another Mac or later"; exit 75 ;;',
       '  missing) echo "CAN_START missing no full Xcode on this Mac (xcode-select -p: none)"; exit 69 ;;',
+      '  noroom) echo "CAN_START no-room only 3 GB free on this Mac, the build needs 6"; exit 70 ;;',
+      '  slow) sleep 5; echo "CAN_START ready" ;;',
       'esac',
     ].join('\n') + '\n')
     return path.join(d, 'mac-free-check.sh')
   }
-  const check = (f: string, fake: string, state: unknown) => {
-    const r = spawnSync('bash', [f, '--queue-name', 'fleet-x'], { encoding: 'utf8', input: JSON.stringify({ state, lastFireAt: null, now: '2026-12-17T16:00:00Z' }), env: env({ FAKE: fake }) })
+  const check = (f: string, fake: string, state: unknown, more: Record<string, string> = {}) => {
+    const r = spawnSync('bash', [f, '--queue-name', 'fleet-x'], { encoding: 'utf8', input: JSON.stringify({ state, lastFireAt: null, now: '2026-12-17T16:00:00Z' }), env: env({ FAKE: fake, ...more }) })
     const last = r.stdout.trim().split('\n').pop() ?? ''
-    return { r, out: r.status === 0 ? JSON.parse(last) as { fire: boolean; items?: { id: string }[]; state?: { since?: string } } : null }
+    return { r, out: r.status === 0 ? JSON.parse(last) as { fire: boolean; items?: { id: string }[]; state?: { since?: string; seen?: string } } : null }
   }
 
   it('fires once per free spell, stays quiet while busy, and fires again after a run was sent away busy', () => {
@@ -168,10 +185,17 @@ describe('mac-free-check.sh, the trigger check', () => {
     const busy = check(f, 'busy', null)
     expect(busy.out).toEqual({ fire: false, state: {} })
     expect(busy.r.stdout).toContain('busy: BUSY: memory is tight')
-    const first = check(f, 'ready', {})
+    expect(busy.r.stderr).toBe('')
+    // One free check only notes it; free, busy, free never fires (a Mac swinging at its load line).
+    const once = check(f, 'ready', {})
+    expect(once.out?.fire).toBe(false)
+    expect(once.out?.state?.seen).toMatch(/^\d+$/)
+    expect(check(f, 'busy', once.out?.state).out?.state).toEqual({})
+    // Two free checks in a row: it fires, for the spell that began at the first.
+    const first = check(f, 'ready', once.out?.state)
     expect(first.out?.fire).toBe(true)
     const since = first.out?.state?.since ?? ''
-    expect(since).toMatch(/^\d+$/)
+    expect(since).toBe(once.out?.state?.seen)
     expect(first.out?.items?.[0].id).toBe(`mac-free-${since}-0`)
     // Still free: the same id (Walnut delivers it once), so the trigger is quiet.
     const again = check(f, 'ready', first.out?.state)
@@ -186,9 +210,16 @@ describe('mac-free-check.sh, the trigger check', () => {
     expect(fs.readFileSync(path.join(dir, 'args'), 'utf8').trim().split('\n')[0]).toBe('--can-start --queue-name fleet-x')
   })
 
-  it('a fault waiting does not clear is a check error, which Walnut reports to the session', () => {
-    const { r } = check(setup(), 'missing', null)
+  it('a fault waiting does not clear is a check error; no disk room and a Mac too slow to answer are waited out', () => {
+    const f = setup()
+    const { r } = check(f, 'missing', null)
     expect(r.status).toBe(69)
     expect(r.stderr).toContain('mac-free-check: a run could not start here (exit 69): CAN_START missing no full Xcode')
+    const room = check(f, 'noroom', { since: '5' })
+    expect(room.out).toEqual({ fire: false, state: {} })
+    expect(room.r.stdout).toContain('busy: only 3 GB free')
+    const slow = check(f, 'slow', { since: '5' }, { FREE_CHECK_SECS: '1' })
+    expect(slow.out).toEqual({ fire: false, state: {} })
+    expect(slow.r.stdout).toContain('busy: the Mac did not answer within 1 s')
   })
 })

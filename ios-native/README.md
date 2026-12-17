@@ -125,6 +125,10 @@ a run meets before it builds, takes nothing, and ends on `CAN_START ready` (exit
 or `CAN_START busy <why>` (exit 75). `tests/fleet/mac-free-check.sh` is the whole
 trigger check (run it on that Mac with `bash <checkout>/ios-native/tests/fleet/mac-free-check.sh`):
 it fires once when a run would start and stays quiet while one would be refused.
+Arm it with `"timeoutSeconds": 60`, pass the `--min-idle` and `--max-load` your runs
+pass, and delete it once nothing is left to run. The lent lane's queue is asked with
+its read-only `peek` (a queue without one is read with `show`), never with `may`,
+which moves other names in the queue.
 
 ### When no Mac takes the run: a GitHub macOS runner
 

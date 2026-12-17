@@ -31,7 +31,7 @@ describe('walnut-trigger skill: fire only on a finding', () => {
     expect(section(), 'the section is gone or renamed').not.toBe('')
     expect(s.indexOf('## Fire only on a finding')).toBeLessThan(s.indexOf('## Ready-made triggers first'))
     for (const rule of ['**Run the analysis in the check.**', '**Waiting for room? Ask the gate that will refuse.**',
-      '**The item id is what changed, never the clock.**', 'remote-run.sh --can-start', 'mac-free-check.sh']) expect(section(), rule).toContain(rule)
+      '**The item id is what changed, never the clock.**', 'remote-run.sh --can-start', 'mac-free-check.sh', '"timeoutSeconds": 60', 'two free checks in a row']) expect(section(), rule).toContain(rule)
     // The after-fire review sends an ack-only fire back to the check.
     expect(s).toContain('a fire you can answer with only\n  the ack line is one: move what you ran to judge it into the check')
   })

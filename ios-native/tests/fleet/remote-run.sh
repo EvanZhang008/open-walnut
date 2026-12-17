@@ -9,9 +9,11 @@
 # --can-start asks only whether a run would start on this Mac now: it goes through the same
 # refusals a run meets before it builds (the tools, a hold or the night, load, memory, free CPU,
 # Simulator open, a deploy, a call, disk room, another fleet run, and the lent lane's queue, asked
-# with `may` under NAME), takes nothing (no queue place, lock or lease) and prints one last line,
+# with its read-only `peek` under NAME), takes nothing (no queue place, lock or lease) and prints one last line,
 # `CAN_START ready` (exit 0) or `CAN_START <busy|missing|failed|no-room> <why>` (the exit a run
-# would give). A trigger that waits for a Mac asks this, never a copy of part of it
+# would give). Pass the --min-idle and --max-load your runs pass (ios-fleet-test.sh: 25 and 2, the
+# defaults). It takes about 5 to 15 s (own-load's samples, a 5 s idle sample, pmset, the queue's
+# gate). A trigger that waits for a Mac asks this, never a copy of part of it
 # (mac-free-check.sh; 2026-12-17: a check that read only load and memory fired 23 times in 12 hours
 # while each run it started was refused busy by a deploy, the lane's queue or memory).
 #   unit   xcodebuild test -only-testing:WalnutTests ARGS
@@ -179,9 +181,8 @@ if [ "$RUNNER" = 0 ]; then
     own_load "$LOAD1" "$CPUS" "$MAX_LOAD"; LOAD1=$OWN_LOAD
   fi
   # Every other reason a person's Mac sends a run away busy, in one place (mac-share.sh), so
-  # --can-start meets exactly what a run meets. --can-start also asks about the simulator lock,
-  # which a run takes below.
-  WHY=$(fleet_busy_why "$MIN_IDLE" "$MAX_LOAD" "$LOAD1" "$CPUS" "$OWN_LOAD_NOTE" "$([ "$CAN_START" = 1 ] && echo "$LOCK_DIR")")
+  # --can-start meets exactly what a run meets.
+  WHY=$(fleet_busy_why "$MIN_IDLE" "$MAX_LOAD" "$LOAD1" "$CPUS" "$OWN_LOAD_NOTE")
   [ -z "$WHY" ] || refuse 75 "BUSY: $WHY" busy
 fi
 export SIM_TEST_AUDIO=${AUDIO_WHY:-}
@@ -190,8 +191,11 @@ export SIM_TEST_AUDIO=${AUDIO_WHY:-}
 [ -n "$AUDIO_WHY" ] || export SIM_TEST_NOT_AUDIO="judged by the tests it runs (ios-fleet-test.sh)"
 FREE_KB=$(df -k "${RUN_DIR:-$HOME}" | awk 'NR == 2 {print $4}')
 [ "${FREE_KB:-0}" -ge $((6 * 1024 * 1024)) ] || refuse 70 "only $((FREE_KB / 1024 / 1024)) GB free on this Mac, the build needs 6" no-room
-# --can-start ends here, after the one thing left a run would be refused for: the lent lane's queue.
+# --can-start ends here, after the two things left a run would be refused for, in a run's order:
+# another run holding the simulator lock (which a run takes below), then the lent lane's queue.
 if [ "$CAN_START" = 1 ]; then
+  WHY=$(fleet_lock_why "$LOCK_DIR")
+  [ -z "$WHY" ] || refuse 75 "BUSY: $WHY" busy
   if [ -z "$ASKED_UDID" ] && [ -n "$FLEET_LENT_LANE" ]; then
     MAY=$(fleet_lane_may "$QUEUE_NAME") || refuse 75 "BUSY: this Mac's simulator queue lends nothing on lane $FLEET_LENT_LANE now ($MAY); try another Mac or later" busy
   fi
