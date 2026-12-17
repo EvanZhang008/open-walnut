@@ -777,7 +777,7 @@ export function registerSessionChatRpc(): void {
       // Read config and JSONL in parallel, then merge (same race condition fix as local)
       const [remoteConfig, remoteTeams] = await Promise.all([
         readTeamConfigRemote(teamName, filesHost).catch(() => null),
-        extractTeamsFromLeadJsonlRemote(sessionId, filesHost).catch(() => new Map<string, import('../../core/team-reader.js').ExtractedTeamAgent[]>()),
+        extractTeamsFromLeadJsonlRemote(sessionId, filesHost, record?.cwd ?? undefined).catch(() => new Map<string, import('../../core/team-reader.js').ExtractedTeamAgent[]>()),
       ])
       const remoteJsonlAgents = remoteTeams.get(teamName)
 
@@ -920,7 +920,7 @@ export function registerSessionChatRpc(): void {
       const remoteConfig = await readTeamConfigRemote(teamName, filesHost)
       if (!remoteConfig) {
         // Config deleted — extract from lead JSONL
-        const teams = await extractTeamsFromLeadJsonlRemote(sessionId, filesHost)
+        const teams = await extractTeamsFromLeadJsonlRemote(sessionId, filesHost, cwd)
         const agents = teams.get(teamName)
         const agent = agents?.find(a => a.name === agentName)
         fullPrompt = agent?.fullPrompt

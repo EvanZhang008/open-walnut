@@ -44,10 +44,9 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { CLAUDE_HOME } from '../constants.js';
 import { claudeProjectsDir, localClaudeProjectsDir } from './claude-config-dir.js';
-import { encodeProjectPath } from './session-file-reader.js';
+import { encodeProjectPath, findLocalJsonlPath, isSafeForProjectEncoding } from './session-file-reader.js';
 import { log } from '../logging/index.js';
 import { sortedNames } from '../lib/dir-order.js';
-import { MANIFEST_SUFFIX } from '../providers/transcript-archive-names.js';
 
 // ── Types ──
 
@@ -695,20 +694,73 @@ export function getLeadSessionJsonlPath(sessionId: string, cwd: string): string 
   return path.join(localClaudeProjectsDir(), encoded, `${sessionId}.jsonl`);
 }
 
+/** The name a file reader takes for this machine's own process manager. */
+const THIS_MACHINE = '__local__';
+
 /**
  * The host whose process manager a session's team files are read through, or null to read them
  * as this machine's own files. A session on another host: that host. A session of this machine
- * whose history is archived (transcript-archive.ts) has no plain files here, and a read restores
- * none, so its lead transcript and subagent files are read through this machine's process manager
- * too, whose file commands answer them from the archive (transcript-read-through.ts).
+ * is read as its own files only when its lead transcript is a plain file in the folder named by
+ * its cwd, which is all the helpers above can find. Any other one is read through this
+ * machine's process manager, whose file commands find it and answer it the same either way:
+ *  - its history is archived (transcript-archive.ts): no plain file is here, and a read
+ *    restores none; the file commands answer from the archive (transcript-read-through.ts);
+ *  - its folder has another name: Claude Code cuts the folder name of a long cwd and ends it
+ *    in a hash Walnut does not compute (sessionFolderPrefix), and names a linked cwd by the
+ *    path it resolves to. 2026-12-17: the team panel of such a session was empty, plain or
+ *    archived.
+ * Null as well when no transcript of the session is on this machine at all.
  */
 export async function teamFilesHost(sessionId: string, cwd: string | undefined, remoteHost: string | undefined): Promise<string | null> {
   if (remoteHost) return remoteHost;
   if (!cwd) return null;
   const lead = getLeadSessionJsonlPath(sessionId, cwd);
-  const there = (p: string) => fsp.access(p).then(() => true, () => false);
-  if (await there(lead)) return null;
-  return (await there(lead.slice(0, -'.jsonl'.length) + MANIFEST_SUFFIX)) ? '__local__' : null;
+  if (await fsp.access(lead).then(() => true, () => false)) return null;
+  // Archived in its own folder, or plain or archived in another: the lookup answers the plain path, nothing restored.
+  return (await findLocalJsonlPath(sessionId, cwd)) ? THIS_MACHINE : null;
+}
+
+/**
+ * Where a session's transcript was found when its folder is not the one its cwd names, for a
+ * minute: the panel of an open teammate asks every few seconds, and each ask would be a walk
+ * of the project folders (this machine) or a find (another host). Not longer: a session's
+ * files can move to another folder.
+ */
+const foundLeads = new Map<string, { lead: string; at: number }>();
+const FOUND_LEAD_MS = 60_000;
+const FOUND_LEADS_MAX = 200;
+/** The find answers a panel the user waits on: it must not wait on a whole-tree walk. */
+const LEAD_FIND_TIMEOUT_MS = 15_000;
+
+/**
+ * A session's `subagents` folder in the form `host`'s process manager reads: beside its lead
+ * transcript. That is the folder named by the cwd whenever a file or an archive is there (this
+ * machine) or the name can be computed (another host); else wherever the transcript is found:
+ * on this machine by the local lookup, on another host by one find, narrowed to the folders a
+ * long cwd's name can be.
+ */
+async function teamSubagentDir(sessionId: string, cwd: string, host: string): Promise<string> {
+  const byCwd = `${claudeProjectsDir(host)}/${encodeProjectPath(cwd)}/${sessionId}/subagents`;
+  const beside = (lead: string) => `${lead.slice(0, -'.jsonl'.length)}/subagents`;
+  const local = host === THIS_MACHINE;
+  if (!local && isSafeForProjectEncoding(cwd)) return byCwd;
+  const key = `${host}\0${sessionId}`;
+  const known = foundLeads.get(key);
+  if (known && Date.now() - known.at < FOUND_LEAD_MS) return beside(known.lead);
+  let lead: string | null;
+  if (local) lead = await findLocalJsonlPath(sessionId, cwd);
+  else {
+    const { DaemonFileReader } = await import('./daemon-file-reader.js');
+    lead = await new DaemonFileReader(host).findSessionPath(sessionId, LEAD_FIND_TIMEOUT_MS, undefined, cwd);
+  }
+  if (!lead) return byCwd;
+  // The cwd's own folder is two looks to find again; only another folder is worth remembering.
+  if (!local || lead !== getLeadSessionJsonlPath(sessionId, cwd)) {
+    foundLeads.delete(key);
+    if (foundLeads.size >= FOUND_LEADS_MAX) foundLeads.delete(foundLeads.keys().next().value!);
+    foundLeads.set(key, { lead, at: Date.now() });
+  }
+  return beside(lead);
 }
 
 // ── Helpers ──
@@ -750,17 +802,19 @@ export async function readTeamConfigRemote(teamName: string, host: string): Prom
 
 /**
  * Extract team info from the lead session JSONL on a remote host.
- * Fallback when TeamDelete has removed the config.
+ * Fallback when TeamDelete has removed the config. With the session's `cwd`, a long one's
+ * folder (its name ends in a hash) is looked for first among the folders named like it.
  */
 export async function extractTeamsFromLeadJsonlRemote(
   sessionId: string,
   host: string,
+  cwd?: string,
 ): Promise<Map<string, ExtractedTeamAgent[]>> {
   try {
     const { DaemonFileReader } = await import('./daemon-file-reader.js');
     const reader = new DaemonFileReader(host);
     // findSession returns { content, path } (or null), not a raw string.
-    const found = await reader.findSession(sessionId);
+    const found = await reader.findSession(sessionId, cwd);
     if (!found) {
       log.session.debug('extractTeamsFromLeadJsonlRemote: lead JSONL not found', { sessionId, host });
       return new Map();
@@ -795,11 +849,9 @@ export async function readRemoteSubagentJsonls(
 
   try {
     const { DaemonFileReader } = await import('./daemon-file-reader.js');
-    const { encodeProjectPath: encode } = await import('./session-file-reader.js');
     const reader = new DaemonFileReader(host);
 
-    const encoded = encode(cwd);
-    const subagentDir = `${claudeProjectsDir(host)}/${encoded}/${sessionId}/subagents`;
+    const subagentDir = await teamSubagentDir(sessionId, cwd, host);
     const allFiles = await reader.batchReadSubagents(subagentDir);
     result.all = allFiles;
 
