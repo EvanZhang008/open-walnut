@@ -158,10 +158,15 @@ async function readOnceKnown(params: { job_id: string; offset?: number; limit?: 
 async function readOn(params: { job_id: string; offset?: number; limit?: number; wait_ms?: number; answer_max?: number }, caller: Caller, callerSid: string | undefined, host: string,
   waitFor: import('./host-exec-wait.js').WaitFor | null, t0: number): Promise<Record<string, unknown>> {
   const waits = await import('./host-exec-wait.js')
-  const conn = await dial(host, budgetLeft(caller, t0) - 2_000)
   // The host's answer needs a moment to get back: the wait leaves it 2 s. With wait_for the wait
   // is relayed in reads of at most HOST_WAIT_MAX_MS, so it may be as long as host_exec's.
-  const asked = typeof params.wait_ms === 'number' && params.wait_ms >= 0 ? params.wait_ms : waitFor ? HOST_WAIT_MAX_MS : 0
+  const askedMs = typeof params.wait_ms === 'number' && params.wait_ms >= 0 ? params.wait_ms : waitFor ? HOST_WAIT_MAX_MS : 0
+  // A read that waits (a resumable poll) waits for a link on its way back within its own wait too,
+  // and its wait on the host is what is left of it (2026-12-17 17:33:46Z: two reads with wait_ms
+  // 20 s answered 503 3 s before the link to their host came back).
+  const dialAt = Date.now()
+  const conn = await dial(host, budgetLeft(caller, t0) - 2_000, 'host-exec-v1', 'run commands', askedMs)
+  const asked = askedMs > 0 ? Math.max(0, askedMs - (Date.now() - dialAt)) : 0
   const most = waitFor ? waits.WAIT_MAX_MS : HOST_WAIT_MAX_MS
   // The time this host's answers take to come back is left out of the wait (host-answer-margin.ts).
   const margin = answerMarginMs(host, budgetLeft(caller, t0))

@@ -38,7 +38,7 @@
  */
 import { noteHeldRead } from './host-answer-margin.js'
 import { randomUUID } from 'node:crypto'
-import { armAwake, awakeSinceMs, setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js'
+import { armAwake, awakeBudgetLeftMs, setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js'
 import { sleepLedgerNow, sleptBetween } from '../../lib/sleep-ledger.js'
 import { log } from '../../logging/index.js'
 import { markLinkFailure } from '../../providers/link-failure.js'
@@ -163,9 +163,9 @@ const REFRESH_GRACE_MS = 10_000
  * door_daemon_calls on, the door (door-daemon-link.ts linkOrDoor), which carries only their commands.
  * Every caller has passed its own gate (the grant) before it dials.
  */
-export async function dial(host: string, within = DIAL_MS, capability = 'host-exec-v1', what = 'run commands'): Promise<HostLink> {
+export async function dial(host: string, within = DIAL_MS, capability = 'host-exec-v1', what = 'run commands', waitBackMs = 0): Promise<HostLink> {
   const { doorWhenNoDaemonLink, linkOrDoor } = await import('./door-daemon-link.js')
-  return dialOn(linkOrDoor, host, within, capability, what, doorWhenNoDaemonLink)
+  return dialOn(linkOrDoor, host, within, capability, what, doorWhenNoDaemonLink, waitBackMs)
 }
 
 /**
@@ -181,12 +181,14 @@ export async function dialDaemon(host: string, within = DIAL_MS, capability = 'h
 export type HostLink = DaemonConnection | DoorDaemonLink
 
 /** `door`: the host's door while its daemon link is down (linkOrDoor's first choice), tried before any wait. */
-async function dialOn<T extends HostLink>(open: (host: string) => Promise<T>, host: string, within: number, capability: string, what: string, door?: (host: string) => Promise<T | null>): Promise<T> {
+async function dialOn<T extends HostLink>(open: (host: string) => Promise<T>, host: string, within: number, capability: string, what: string, door?: (host: string) => Promise<T | null>, waitBackMs = 0): Promise<T> {
   // Awake time, as dialOnce's own timer counts it (lib/awake-deadline.ts): a dial that spans a sleep
   // still has its time after the wake.
   const mark = armAwake()
-  const budget = Math.max(1, Math.min(within, DIAL_MS))
-  const left = () => budget - awakeSinceMs(mark)
+  // A wait for the link may go on past DIAL_MS up to `waitBackMs` (a job read waits its caller's wait_ms).
+  const budget = Math.max(1, Math.min(within, Math.max(DIAL_MS, waitBackMs)))
+  // One deadline with the dial's own timer: a budget the machine slept in has the grace after the wake.
+  const left = () => awakeBudgetLeftMs(mark, budget)
   const remote = normHost(host) !== LOCAL
   const { dialLinkBackStep, waitForLinkBack, LINK_BACK_MIN_LEFT_MS, LINK_BACK_PACE_MS } = await import('./dial-wait.js')
   // A link the reconnect loop brings back within this call's time is waited for, not dialled: the

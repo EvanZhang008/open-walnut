@@ -96,6 +96,17 @@ export function awakeLeftMs(mark: AwakeMark, ms: number, graceMs = AFTER_WAKE_GR
   return Math.max(0, Math.ceil(Math.min(left, ceilingLeft)))
 }
 
+/**
+ * What is left of a budget of `ms` armed at `mark`, for a loop that reads it at each look: its awake
+ * time left, or, once the machine slept in it, awakeLeftMs's (at least `graceMs` after the latest
+ * wake). The same deadline setAwakeTimeout keeps, so a loop and the timer inside it never disagree
+ * (2026-12-17 17:33:46Z: two host reads begun in a dark wake answered 503 with under a second of
+ * their dial's awake time left, 3 s before the link came back; the dial's own timer had the grace).
+ */
+export function awakeBudgetLeftMs(mark: AwakeMark, ms: number, graceMs = AFTER_WAKE_GRACE_MS): number {
+  return sleptSince(mark) ? awakeLeftMs(mark, ms, graceMs) : ms - awakeSinceMs(mark)
+}
+
 export interface AwakeTimer {
   /** Stop the wait: `fn` never runs. */
   clear(): void
