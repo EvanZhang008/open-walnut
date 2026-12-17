@@ -210,13 +210,13 @@ test('a folder nobody has fetched says so, and one off the cadence reports its r
   // pinned at the transport. The arithmetic under test is the client's either way.
   // The page's Date is held nine minutes after the folder's check, so "9 min ago" holds however
   // long the open takes on a loaded host.
-  const at = Date.now()
-  const stale = at - 9 * 60_000
+  const checkedAt = Date.now()
+  const stale = checkedAt - 9 * 60_000
   await stubMailboxes(page, (row) => {
     if (row.role === 'inbox') delete row.lastSyncAt
     if (row.role === 'archive') row.lastSyncAt = stale
   })
-  await pinPageDate(page, at)
+  await pinPageDate(page, checkedAt)
   await openMail(page, port)
   await expect(folderRow(page, HARBOUR, 'INBOX')).toBeVisible({ timeout: 90_000 })
 
