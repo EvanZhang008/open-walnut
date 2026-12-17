@@ -12,9 +12,8 @@
  * tab, the rail's Settings link): the dot is then aria-hidden, or a screen
  * reader would read the host's name twice.
  */
-import { useEffect, useState } from 'react';
 import { useHostStatus, useHostStatusHydration, serverNow } from '@/hooks/useHostStatus';
-import { hostDotOf, READINESS_ANSWER_GRACE_MS, type HostDot } from '@open-walnut/host-problem';
+import { hostDotOf, type HostDot } from '@open-walnut/host-problem';
 import '@/styles/host-status.css';
 
 type Props =
@@ -41,16 +40,9 @@ function DotView({ dot, host, phase, className, decorative }: { dot: HostDot; ho
 function LiveDot({ host, label, className, decorative }: { host: string; label: string; className?: string; decorative?: boolean }) {
   const status = useHostStatus(host);
   const hydration = useHostStatusHydration();
-  const [, setTick] = useState(0);
+  // A verdict that ends by the clock ('checking', 'Unstable') draws again then: the store gives the
+  // host a new object at that moment (useHostStatus.ts armClock, host-clock-moments.ts).
   const dot = hostDotOf(status, { hydrating: hydration === 'never' || hydration === 'pending', now: serverNow(), label });
-  // 'checking' ends by the clock (no readiness answer within the grace): re-render then.
-  const connectedAt = status?.connectedAt;
-  useEffect(() => {
-    if (dot.kind !== 'checking' || typeof connectedAt !== 'number') return;
-    const wait = Math.max(0, connectedAt + READINESS_ANSWER_GRACE_MS - serverNow()) + 50;
-    const t = setTimeout(() => setTick((n) => n + 1), wait);
-    return () => clearTimeout(t);
-  }, [dot.kind, connectedAt]);
   return <DotView dot={dot} host={host} phase={status?.phase ?? 'unknown'} className={className} decorative={decorative} />;
 }
 

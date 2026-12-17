@@ -11,8 +11,8 @@
  * Every remote tab wears ONE dot and ONE title from hostDotOf, so the tab, its
  * dot and the rows under it say the same thing.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { hostDotOf, hostProblemOf, READINESS_ANSWER_GRACE_MS, type HostDot } from '@open-walnut/host-problem';
+import { useMemo, useRef } from 'react';
+import { hostDotOf, hostProblemOf, type HostDot } from '@open-walnut/host-problem';
 import type { HostStatus } from '@/api/hosts';
 import type { ConfiguredHost, FoundHost, WorkingDirEntry } from '@/api/sessions';
 import { serverNow, useAllHostStatus, useHostStatusHydration } from '@/hooks/useHostStatus';
@@ -161,7 +161,6 @@ export function usePickerHostView(open: boolean, labels: ReadonlyMap<string, str
   const all = useAllHostStatus();
   const hydration = useHostStatusHydration();
   const seenRef = useRef<Set<string>>(new Set());
-  const [tick, setTick] = useState(0);
   if (!open) seenRef.current = new Set();
   const trusted = hydration === 'done' || all.length > 0;
   const gone = useMemo(() => {
@@ -184,17 +183,9 @@ export function usePickerHostView(open: boolean, labels: ReadonlyMap<string, str
       if (p?.type === 'off') offHosts.add(alias);
     }
     return { dots, problemHosts, offHosts, statusOf: (a: string) => byHost.get(a) };
-    // `now` only matters for the checking window; `tick` recomputes at its end.
+    // `now` changes a dot only at a moment the store marks itself (a checking window or a flap
+    // ending: useHostStatus.ts armClock), which gives `all` a new array.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [all, labels, hydrating, tick]);
-  // A 'checking' dot ends by the clock (no readiness answer within the grace).
-  const checkingEnd = Math.min(...all
-    .filter((s) => s.connected && typeof s.connectedAt === 'number' && view.dots.get(s.host)?.kind === 'checking')
-    .map((s) => (s.connectedAt as number) + READINESS_ANSWER_GRACE_MS));
-  useEffect(() => {
-    if (!Number.isFinite(checkingEnd)) return;
-    const t = setTimeout(() => setTick((n) => n + 1), Math.max(0, checkingEnd - serverNow()) + 50);
-    return () => clearTimeout(t);
-  }, [checkingEnd]);
+  }, [all, labels, hydrating]);
   return { ...view, gone };
 }

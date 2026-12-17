@@ -21,6 +21,7 @@ import { checkHostReadiness, fetchHostStatus, type HostStatus } from '@/api/host
 import { blockingReadinessProblem } from '@open-walnut/host-problem';
 import { wsClient } from '@/api/ws';
 import { log } from '@/utils/log';
+import { hostClockMoment } from '@/hooks/host-clock-moments';
 
 /** Stale-while-revalidate window for the HTTP hydrate. */
 const HYDRATE_TTL_MS = 15_000;
@@ -185,8 +186,56 @@ function noteChange(host: string, prev: HostStatus | undefined, next: HostStatus
   (pendingNote ??= []).push({ host, changed: changedFields(prev, next) });
 }
 
+/**
+ * The store's own clock: at the next moment a host's verdict changes with no frame (the end of a
+ * checking window, a drop leaving the flapping window, a reconnect old enough for its banner row,
+ * the picker's give-up: host-clock-moments.ts), that host gets a new object and the store
+ * notifies, so every view that reads it draws then, as it did for a frame. A frame that moves only
+ * the clock draws nothing (keptAsSame), and it was such frames that used to move these views on.
+ * Re-armed on every change and every frame taken, one timer for all hosts.
+ */
+let clockTimer: ReturnType<typeof setTimeout> | null = null;
+let clockTimerAt: number | null = null;
+
+function armClock(): void {
+  let next: number | null = null;
+  const now = serverNow();
+  for (const s of statuses.values()) {
+    const t = hostClockMoment(s, now);
+    if (t !== null && (next === null || t < next)) next = t;
+  }
+  if (next === clockTimerAt) return;
+  if (clockTimer) clearTimeout(clockTimer);
+  clockTimer = null;
+  clockTimerAt = next;
+  if (next === null) return;
+  // 50 ms past the moment: the verdict is read with serverNow() and must be past it by then.
+  clockTimer = setTimeout(clockMoment, Math.max(0, next - serverNow()) + 50);
+}
+
+function clockMoment(): void {
+  clockTimer = null;
+  clockTimerAt = null;
+  const now = serverNow();
+  let moved = false;
+  for (const [host, s] of statuses) {
+    // Passed: the moment it had a little before now is not after now.
+    const t = hostClockMoment(s, now - 100);
+    if (t === null || t > now) continue;
+    const next = { ...s };
+    noteChange(host, s, next);
+    statuses.set(host, next);
+    moved = true;
+  }
+  if (moved) {
+    rebuildAll();
+    notify('clock');
+  } else armClock();
+}
+
 /** Every listener hears every change: one that throws keeps it from none after it (logged). */
 function notify(why = 'change'): void {
+  armClock();
   const note = traceNotify(why);
   for (const l of listeners) {
     try { l(); } catch (err) { log.warn('host-status', 'a listener failed', { error: String(err) }); }
@@ -226,7 +275,7 @@ function upsert(next: HostStatus | null | undefined): 'changed' | 'same' | false
     return 'changed';
   }
   noteClock(next);
-  if (keptAsSame(prev, next)) return 'same';
+  if (keptAsSame(prev, next)) { armClock(); return 'same'; }
   noteChange(next.host, prev, next);
   statuses.set(next.host, next);
   rebuildAll();
@@ -259,7 +308,7 @@ function replaceAll(hosts: HostStatus[]): boolean {
   touchedDuringHydrate.clear();
   removedDuringHydrate.clear();
   const changed = next.size !== statuses.size || Array.from(next).some(([k, v]) => statuses.get(k) !== v);
-  if (!changed) return false;
+  if (!changed) { armClock(); return false; }
   for (const [k, v] of next) if (statuses.get(k) !== v) noteChange(k, statuses.get(k), v);
   for (const k of statuses.keys()) if (!next.has(k)) noteChange(k, statuses.get(k), undefined);
   statuses.clear();
@@ -496,4 +545,7 @@ export function __resetHostStatusForTests(): void {
   focusRecheckInstalled = false;
   notify();
   listeners.clear();
+  if (clockTimer) clearTimeout(clockTimer);
+  clockTimer = null;
+  clockTimerAt = null;
 }

@@ -14,6 +14,7 @@ import { activeStepLabel, isHostConnecting, isHostFailed } from '@/utils/host-co
 import {
   hostFailureHeadline, hostProblemOf, isConnectingPhaseWire, listingProblemOf,
   type HostProblem, type HostReadinessProblemInput, shownFailureSummary } from '@open-walnut/host-problem';
+import { PICKER_GIVE_UP_MS } from '@/hooks/host-clock-moments';
 import type { HostLiveState } from './useLiveDirs';
 
 /** Poll gap while a host answers `pending` and its status is being pushed. */
@@ -115,8 +116,8 @@ export function mergeHostStatesWithStore(
 
 // ── The note at the top of the list (spec 4.2) ───────────────────────────
 
-/** Give up waiting on a connect after this long, measured on the SERVER clock. */
-export const PICKER_GIVE_UP_MS = 5 * 60_000;
+/** Give up waiting on a connect after this long, measured on the SERVER clock (one of the store's clock moments). */
+export { PICKER_GIVE_UP_MS };
 export const GIVE_UP_HINT = 'The host has not finished connecting. Check the server log for this host, then retry.';
 
 type ConnectProblem = Extract<HostProblem, { type: 'connect' }>;
