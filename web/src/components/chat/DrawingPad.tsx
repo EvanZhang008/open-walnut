@@ -110,7 +110,7 @@ function DrawingAppDialog({ draftId, taskId, sessionId, onClose, onAttach, canAt
           ? <Workspace draftId={draftId} taskId={taskId} sessionId={sessionId} onClose={onClose} onAttach={onAttach} canAttach={canAttach}
               barExtra={sessionId && paneApp && !phone ? ({ saveNow }) => <>
                 {notHere && <span className="drawing-app-beside-note" role="status">Open this session in a column to draw beside its chat</span>}
-                <button type="button" className="drawing-quiet-button drawing-app-beside" onClick={() => void besideChat(saveNow)} disabled={moving}
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => void besideChat(saveNow)} disabled={moving}
                   title="Open this drawing in a tab beside the chat, so you can chat while you draw">Beside the chat</button>
               </> : undefined} />
           : failed

@@ -237,9 +237,7 @@ describe('accent words under the pointer are a link’s', () => {
 const ACCENT_ANY = /var\(--accent(?:-text|-hover|-subtle|-subtle-hover|-fill|-fill-hover)?\)/
 const BORDER_PROP = /^(?:border(?:-(?:top|right|left|block|inline)(?:-(?:start|end))?)?(?:-color)?|outline(?:-color)?|box-shadow)$/
 /** Accent borders under the pointer that stay, each with what it is. `file | selector`. */
-const POINTER_ACCENT_BORDERS: Record<string, string> = {
-  'components/drawing/drawing-workspace.css | .drawing-primary-button:hover:not(:disabled)': 'a key tinted with the accent at rest: the pointer adds its outline',
-}
+const POINTER_ACCENT_BORDERS: Record<string, string> = {}
 
 /** `file | selector` of every rule that turns a border, an outline or a ring accent under the pointer alone. */
 export function pointerAccentBorders(sheets: [string, string][]): string[] {

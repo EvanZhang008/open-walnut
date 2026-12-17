@@ -63,7 +63,7 @@ export function handMadeCapsules(sheets: [string, string][], keys: Set<string>):
  */
 const STILL_HAND_MADE: string[] = [
   'attachment-retry', 'dp-trigger',
-  'drawing-quiet-button', 'fb-chip', 'fmp-pick', 'fv-ask-block', 'home-board-drag',
+  'fb-chip', 'fmp-pick', 'fv-ask-block', 'home-board-drag',
   'kanban-card-project', 'kanban-lane-strip-more',
   'mail-compose-account', 'mail-rules-picker', 'pw-ext-addr',
   'qb-to', 'session-diff-compare-trigger', 'session-taskbar-more', 'thread-card-quote', 'thread-half-swap',

@@ -132,7 +132,7 @@ export function DrawingAssistant({ path, title, request, onRequestDone, onClose,
         <span>Assistant</span>
         <span className="drawing-assistant-head-gap" />
         {taskId && (
-          <button type="button" className="drawing-quiet-button drawing-assistant-open-task" onClick={openOwnTask}
+          <button type="button" className="btn btn-sm" onClick={openOwnTask}
             title="Open this drawing's task and its whole session">Open task</button>
         )}
         <button type="button" className="btn btn-icon" aria-label="Close assistant" title="Close assistant" onClick={onClose}>

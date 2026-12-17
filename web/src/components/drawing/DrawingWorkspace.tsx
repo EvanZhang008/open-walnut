@@ -720,7 +720,7 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
         <aside className="drawing-workspace-files" aria-label="Drawings">
           <div className="drawing-workspace-files-head">
             <span>Drawings</span>
-            <button type="button" className="drawing-quiet-button drawing-workspace-new" onClick={() => void createNew()} disabled={!!busy}>
+            <button type="button" className="btn btn-sm btn-dense" onClick={() => void createNew()} disabled={!!busy}>
               <Icon d={ICON.plus} /><span>New drawing</span>
             </button>
             <button type="button" className="btn btn-icon btn-sm drawing-workspace-files-hide" data-choice-exempt="icon button that folds the drawings list away" aria-label="Hide drawings list" title="Hide drawings list" onClick={() => setFilesShown(false)}><Icon d={ICON.fold} /></button>
@@ -766,11 +766,11 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
           {barExtra && <div className="drawing-workspace-extra">{typeof barExtra === 'function' ? barExtra({ saveNow: () => saveNow(sync.current) }) : barExtra}</div>}
           {/* The buttons are pushed right by an auto margin, which the header rule counts as free room. */}
           <div className="drawing-workspace-actions" data-fit-actions="">
-          {/* The one primary action keeps its own look; it folds to its icon after Assistant (the header rule). */}
-          {onAttach && <button type="button" className="drawing-primary-button drawing-workspace-attach" data-fit-button={2} aria-label="Attach PNG" onClick={() => void attach()} disabled={!!busy || !hasScene || !canAttach || !Canvas} title={canAttach ? 'Add this drawing to your message as a picture' : 'Attachment limit reached'}>
+          {/* The bar's one main action; it folds to its icon after Assistant (the header rule). */}
+          {onAttach && <button type="button" className="btn btn-primary btn-sm drawing-workspace-attach" data-fit-button={2} aria-label="Attach PNG" aria-busy={busy === 'attach' || undefined} onClick={() => void attach()} disabled={!!busy || !hasScene || !canAttach || !Canvas} title={canAttach ? 'Add this drawing to your message as a picture' : 'Attachment limit reached'}>
             <span className="header-fit-icon" aria-hidden="true"><Icon d={ICON.attach} /></span><span data-fit-label>{busy === 'attach' ? 'Attaching…' : 'Attach PNG'}</span></button>}
           {canAssist && (
-            <FitButton icon={<Icon d={ICON.assistant} />} label="Assistant" step={1} className="drawing-workspace-assistant-toggle" aria-pressed={assistantShown}
+            <FitButton icon={<Icon d={ICON.assistant} />} label="Assistant" step={1} aria-pressed={assistantShown}
               title={assistantShown ? 'Hide the assistant' : 'Ask the assistant to change this drawing'}
               onClick={() => setAssistantShown(!assistantShown)} />
           )}
@@ -787,16 +787,16 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
             <span>{snap!.conflictShapes > 0
               ? `${snap!.conflictShapes === 1 ? 'One shape was' : `${snap!.conflictShapes} shapes were`} changed both here and somewhere else. Every other change, from both sides, is kept.`
               : 'This drawing was changed somewhere else while you were editing. Your edits are kept here until you choose.'}</span>
-            <button type="button" className="drawing-quiet-button" onClick={() => void sync.current?.keepMine()} disabled={!!busy}>Keep mine</button>
-            <button type="button" className="drawing-quiet-button" onClick={() => sync.current?.useTheirs()} disabled={!!busy}>Use theirs</button>
-            <button type="button" className="drawing-quiet-button" onClick={() => void saveCopy()} disabled={!!busy}>{busy === 'copy' ? 'Saving copy…' : 'Save mine as a copy'}</button>
+            <button type="button" className="btn btn-sm" onClick={() => void sync.current?.keepMine()} disabled={!!busy}>Keep mine</button>
+            <button type="button" className="btn btn-sm" onClick={() => sync.current?.useTheirs()} disabled={!!busy}>Use theirs</button>
+            <button type="button" className="btn btn-sm" onClick={() => void saveCopy()} disabled={!!busy} aria-busy={busy === 'copy' || undefined}>{busy === 'copy' ? 'Saving copy…' : 'Save mine as a copy'}</button>
           </div>
         )}
         {(state === 'missing' || state === 'error') && snap?.unsaved && (
           <div className="drawing-workspace-conflict" role="alert">
             <span>{snap.error ?? 'This drawing could not be saved.'} Your edits are still here.</span>
-            {state === 'error' && <button type="button" className="drawing-quiet-button" onClick={() => void sync.current?.retrySave()} disabled={!!busy}>Try again</button>}
-            <button type="button" className="drawing-quiet-button" onClick={() => void saveCopy()} disabled={!!busy}>{busy === 'copy' ? 'Saving copy…' : 'Save mine as a copy'}</button>
+            {state === 'error' && <button type="button" className="btn btn-sm" onClick={() => void sync.current?.retrySave()} disabled={!!busy}>Try again</button>}
+            <button type="button" className="btn btn-sm" onClick={() => void saveCopy()} disabled={!!busy} aria-busy={busy === 'copy' || undefined}>{busy === 'copy' ? 'Saving copy…' : 'Save mine as a copy'}</button>
           </div>
         )}
         {/* A notice answers what the person just did, so it shows over a conflict too (a refusal
@@ -810,7 +810,7 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
         {snap?.warning && (
           <div className="drawing-workspace-warning" role="status">
             <span>{snap.warning}</span>
-            <button type="button" className="drawing-quiet-button" onClick={() => void sync.current?.retryIndex()}>Try again</button>
+            <button type="button" className="btn btn-sm" onClick={() => void sync.current?.retryIndex()}>Try again</button>
           </div>
         )}
         <div className="drawing-workspace-canvas">
@@ -847,8 +847,8 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
                   data-draft-key={diagramText.key ?? undefined} maxLength={4_000} rows={3} autoFocus onChange={(e) => diagramText.setText(e.target.value)} />
               </MicField>
               <div className="drawing-text-diagram-actions">
-                <button type="button" className="drawing-quiet-button" onClick={() => setTextDialogOpen(false)}>Cancel</button>
-                <button type="submit" className="drawing-primary-button" disabled={(!diagramText.text.trim() && !textGate.micBusy) || diagram?.phase === 'running'}
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTextDialogOpen(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={(!diagramText.text.trim() && !textGate.micBusy) || diagram?.phase === 'running'}
                   {...dictationWaitProps(textGate)}>Make diagram</button>
               </div>
             </form>
@@ -856,9 +856,9 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
           {diagram && (
             <div className="drawing-diagram-note" data-phase={diagram.phase} role={diagram.phase === 'error' ? 'alert' : 'status'}>
               {diagram.phase === 'running'
-                ? <><span>Making a diagram…</span><button type="button" className="drawing-quiet-button" onClick={cancelDiagram}>Cancel</button></>
+                ? <><span>Making a diagram…</span><button type="button" className="btn btn-sm" onClick={cancelDiagram}>Cancel</button></>
                 : <><span>{diagram.message}</span>
-                    <button type="button" className="drawing-quiet-button" onClick={diagram.retry}>Try again</button>
+                    <button type="button" className="btn btn-sm" onClick={diagram.retry}>Try again</button>
                     <button type="button" className="btn btn-icon" aria-label="Dismiss" onClick={() => setDiagram(null)}>{ICON_CLOSE}</button></>}
             </div>
           )}

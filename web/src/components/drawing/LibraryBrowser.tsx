@@ -117,8 +117,8 @@ export function LibraryBrowser({ onClose, onAdded, api = drawingLibraryApi, stor
                       {item.description && <span className="drawing-library-desc">{item.description}</span>}
                       {row?.state === 'error' && <span className="drawing-library-error" role="alert">{row.message}</span>}
                     </div>
-                    <button type="button" className="drawing-quiet-button" aria-label={`Add ${item.name}`}
-                      disabled={row?.state === 'adding'} onClick={() => void add(item)}>
+                    <button type="button" className="btn btn-sm" aria-label={`Add ${item.name}`}
+                      disabled={row?.state === 'adding'} aria-busy={row?.state === 'adding' || undefined} onClick={() => void add(item)}>
                       {row?.state === 'adding' ? 'Adding…' : row?.state === 'added' ? 'Added' : 'Add'}
                     </button>
                   </li>
