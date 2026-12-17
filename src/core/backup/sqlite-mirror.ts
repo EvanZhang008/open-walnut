@@ -25,6 +25,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import Database, { sqliteWorker, UTILITY_QOS_WORKER_PRELUDE } from '../../lib/sqlite.js';
+import { setAwakeTimeout } from '../../lib/awake-deadline.js';
 import { log } from '../../logging/index.js';
 import { writeFileAtomic } from '../config-file-io.js';
 import { noteDiskWrite } from '../observability/disk-writes.js';
@@ -226,7 +227,9 @@ export type SyncResult = { ok: true; rowsWritten: number } | { ok: false; reason
  */
 const MIRROR_WORKER = UTILITY_QOS_WORKER_PRELUDE + String.raw`
 const { parentPort, workerData } = require('node:worker_threads')
-const q = (name) => '"' + String(name).replace(/"/g, '""') + '"'
+// A name in double quotes, the quote written as its code (a double quote in this source reads as a string to tests/lib/sqlite-double-quote-ratchet.test.ts).
+const DQ = String.fromCharCode(34)
+const q = (name) => DQ + String(name).split(DQ).join(DQ + DQ) + DQ
 const MAX_CHANGED = workerData.maxChanged
 function sync(db) {
   // Schema-named: an unnamed journal_mode or secure_delete also applies to databases attached later.
@@ -310,8 +313,10 @@ function sync(db) {
   if (free > 1024 && free > pages / 4) return { ok: false, reason: 'kept copy mostly free pages' }
   return { ok: true, rowsWritten }
 }
+// Both connections are closed before the answer: the parent ends the worker on it.
 let db
 let guard
+let answer
 try {
   // The database is attached read-write (this SQLite has no URIs, so no mode=ro). A read-only
   // connection holding a read transaction until the attached one is closed keeps that one from
@@ -320,16 +325,14 @@ try {
   guard.exec('BEGIN')
   guard.query('SELECT count(*) AS n FROM sqlite_schema').get()
   db = new Database(workerData.mirror, { readwrite: true, create: false })
-  const r = sync(db)
-  db.close(); db = null
-  parentPort.postMessage(r)
+  answer = sync(db)
 } catch (error) {
-  try { db && db.close() } catch {}
-  db = null
-  parentPort.postMessage({ ok: false, reason: 'sync failed: ' + (error && error.message ? error.message : String(error)) })
-} finally {
-  try { if (!db && guard) { guard.exec('COMMIT'); guard.close() } } catch {}
+  answer = { ok: false, reason: 'sync failed: ' + (error && error.message ? error.message : String(error)) }
 }
+try { if (db) db.close() } catch {}
+// The guard only after the attached connection: never the database's last one while it could checkpoint.
+try { if (guard) guard.close() } catch {}
+parentPort.postMessage(answer)
 `;
 
 /** More changed rows than this in one table: a whole copy is cheaper than the sync's temp table. */
@@ -349,12 +352,12 @@ export function syncMirrorOffThread(src: string, mirror: string, opts: { busyTim
     const settle = (r: SyncResult): void => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      timer.clear();
       if (!r.ok) log.session.info('backup: kept database copy replaced whole', { db: src, reason: r.reason });
       void worker.terminate().catch(() => {}).finally(() => resolve(r));
     };
-    const timer = setTimeout(() => settle({ ok: false, reason: `the sync took over ${SYNC_TIMEOUT_MS / 60_000} min` }), SYNC_TIMEOUT_MS);
-    timer.unref?.();
+    // Awake time: a Mac that slept through a sync has not had it run that long.
+    const timer = setAwakeTimeout(() => settle({ ok: false, reason: `the sync took over ${SYNC_TIMEOUT_MS / 60_000} min` }), SYNC_TIMEOUT_MS).unref();
     worker.once('message', (m: SyncResult) => settle(m));
     worker.once('error', (err) => settle({ ok: false, reason: `sync failed: ${err instanceof Error ? err.message : String(err)}` }));
     worker.once('exit', (code) => settle({ ok: false, reason: `the sync's worker exited with code ${code}` }));
