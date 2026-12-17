@@ -2762,6 +2762,43 @@ Tests: `tests/core/org/organize-guards.test.ts`, `tests/core/org/organize-action
 `tests/core/org/organize-reopen.test.ts` (a close taken back only while it is still that close),
 `tests/core/org/organize-split-back-requests.test.ts` (split back and the store's own split door
 leave the same requests), `tests/e2e/thread-organize.test.ts`.
+### threads_work_ended_tell: a thread's owner hears when its work ended
+
+When the work a thread is with ends, the node whose Threads hold it is told once, in the thread
+reminder's note (`thread-recheck.ts`, the same source and envelope), to close the thread or bring
+it up to date in one line. Its own switch, off by default, never turned on by "Every experiment
+on"; off, the note is what it was, byte for byte. The rule is `src/core/org/thread-work-ended.ts`:
+
+- **The thread**: open, the node's own (not one of a task below), not waiting on his decision, not
+  put aside, and worded by the node (never a letter, a Board choice or a task's ask).
+- **Its work**: the tasks it lists and the tasks an answer on it handed his request to
+  (`threadWorkTaskIds`), never the node itself. A thread with no task, on a node that does its own
+  work (`backingNode`), is with that node's own changes.
+- **An end**: a task entering an ended phase, or a change of such a task read merged, closed, or
+  deployed to the end. The change watcher stamps those reads on the snapshot
+  (`ChangeSnapshot.ends`, `src/core/changes/ends.ts`), in the write that stores the state change;
+  a change already ended on its first read has no stamp, since when it ended is not known. A stamp
+  is set once and kept: an end read again after a provider's answer flapped is the same end.
+- **When**: the latest end after the thread was last written, at least 5 minutes old
+  (`WORK_END_GRACE_MS`: the turn the event itself starts usually writes the thread first) and at
+  most a day (`WORK_END_MAX_AGE_MS`: an older one is the thread check's and the closes', and the
+  first pass after the switch is turned on names only the last day's ends).
+- **Once per end**: the thread keeps `endedTold` (`end`, `at`, `pending` before the send is
+  confirmed), a mark of its own beside `recheck`, written without moving `updatedAt`. A later end
+  is told again; a note that did not go in is tried again after 10 minutes.
+
+Ended lines come first in the note, which still names at most 8 threads; a thread both overdue and
+ended gets the ended line only. The lines that are not overdue ones are a table, `NOTE_REASONS` in
+`thread-recheck.ts`: one entry per reason with its switch, its due rule, its line and its mark.
+
+Three tables keep the class whole, each read by `tests/core/org/thread-work-ended.test.ts`:
+`PHASE_ENDS_WORK` places every task phase, `REVIEW_STATE_ENDS_WORK` every review state of a
+change, and `WORK_END_EVENTS` every send source that can start a turn in a session (a task's end, a
+change's end, a request's answer, the node's own turn, or no end). A new phase, state or source
+fails that test until it is placed. Tests: `tests/core/org/thread-recheck-reasons.test.ts` (the
+note), `tests/core/changes/change-ends.test.ts` (the stamp), `tests/core/org/thread-ended-told-store.test.ts`
+(the mark on both stores), `tests/e2e/thread-work-ended.test.ts`.
+
 
 ### threads_seen_check
 

@@ -30,9 +30,9 @@ import { isFollower } from '../server-role.js';
 import { threadsOnNow } from './keeps-threads.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  ackSeenFor, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
+  ackSeenFor, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markEndedTold, markRechecked, mergeThreads, movedAway, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
   type HandQuoteMark, type QuoteKept,
-  type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
+  type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadEndedTold, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
 } from './threads-model.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
 import { withRequests, type NamedReply, type RequestActs } from './thread-requests-write.js';
@@ -1607,6 +1607,12 @@ export async function noteThreadsRechecked(taskId: string, marks: ReadonlyMap<st
   if (!marks.size || isFollower()) return;
   await mutateThreads(taskId, (cur) => ({ file: markRechecked(cur, marks), out: undefined }));
   emit({ taskId, kind: 'updated', ...(marks.size === 1 ? { threadId: [...marks.keys()][0] } : {}) });
+}
+
+/** Walnut told the node that these threads' work ended (thread-work-ended.ts). Quiet: nothing the user sees changed. */
+export async function noteThreadsEndedTold(taskId: string, marks: ReadonlyMap<string, ThreadEndedTold>): Promise<void> {
+  if (!marks.size || isFollower()) return;
+  await mutateThreads(taskId, (cur) => ({ file: markEndedTold(cur, marks), out: undefined }));
 }
 
 /**

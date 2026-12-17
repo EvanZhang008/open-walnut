@@ -141,6 +141,18 @@ describe('which threads need a line now', () => {
     expect(lineNeed({ ...t, recheck: { ...t.recheck!, pending: true } }, NOW, NOW - 40 * 60_000)).toBeNull()
   })
 
+  it('a thread Walnut told its node the work ended on, since the question last listed it (thread-work-ended.ts)', () => {
+    const t = quiet(10, 120, { state: 'answered', endedTold: { end: ago(45), at: ago(30) } })
+    expect(lineNeed(t, NOW, NOW - 40 * 60_000)).toBe('now')
+    expect(lineNeed(t, NOW, undefined)).toBe('now')
+    // Listed since the note went: asked already, as an overdue note is.
+    expect(lineNeed(t, NOW, NOW - 20 * 60_000)).toBeNull()
+    // A note still on its way (not confirmed) asks for no line yet.
+    expect(lineNeed({ ...t, endedTold: { ...t.endedTold!, pending: true } }, NOW, NOW - 40 * 60_000)).toBeNull()
+    // Without the mark the same thread needs none.
+    expect(lineNeed(quiet(10, 120, { state: 'answered' }), NOW, NOW - 40 * 60_000)).toBeNull()
+  })
+
   it('a plain one waits for the reminder', () => {
     expect(lineNeed(quiet(10, 30), NOW, undefined)).toBeNull()
   })

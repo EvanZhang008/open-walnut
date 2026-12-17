@@ -14,7 +14,7 @@ export type { ChangeLink } from './model.js'
 /** What a provider found for one link: the snapshot's content (the watcher stamps the rest), and
  *  optionally when to read it next (else the watcher picks from what it waits on). */
 export type ChangeReadResult =
-  | { ok: true; snapshot: Omit<ChangeSnapshot, 'provider' | 'url' | 'checkedAt' | 'nextAt' | 'followedSince' | 'error'>; nextInMs?: number }
+  | { ok: true; snapshot: Omit<ChangeSnapshot, 'provider' | 'url' | 'checkedAt' | 'nextAt' | 'followedSince' | 'error' | 'ends'>; nextInMs?: number }
   | { ok: false; code: ChangeErrorCode; message: string }
 
 export interface ChangeReadContext {

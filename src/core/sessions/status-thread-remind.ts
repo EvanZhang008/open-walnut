@@ -113,8 +113,10 @@ export function lastChangeMs(t: Pick<OrgThread, 'updatedAt' | 'messages'>): numb
  * line cannot move would be asked every turn), null none (a short item at the reminder). Pure.
  */
 export function lineNeed(t: Pickable, now: number, listedAt: number | undefined): 'now' | 'again' | null {
-  const r = t.recheck;
-  if (t.asked || IN_HAND.has(t.state) || (r && !r.pending && ms(r.at) > (listedAt ?? -Infinity))) return 'now';
+  // A note of the thread reminder that went in since the question last listed it: an overdue stretch
+  // (`recheck`), or the end of the work it is with (`endedTold`, thread-work-ended.ts).
+  const noted = (m: { at: string; pending?: boolean } | undefined): boolean => !!m && !m.pending && ms(m.at) > (listedAt ?? -Infinity);
+  if (t.asked || IN_HAND.has(t.state) || noted(t.recheck) || noted(t.endedTold)) return 'now';
   const how = ASKED_BETWEEN[needName(t, now, { overdue: false })];
   if (how === 'short' || how === 'reminder' || (how === 'in-sight' && t.state !== 'answered')) return null;
   // A reaction is his word anywhere, not on this thread: asked again after each new message of his,

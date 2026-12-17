@@ -33,6 +33,7 @@ import { changeSettled, taskChangeLinks, type ChangeLink, type ChangeSnapshot } 
 import { changeProviderFor, type ChangeReadResult, type RegisteredChangeProvider } from './registry.js'
 import { CHANGE_ERROR_EVERY_MS, CHANGE_MAX_NEXT_MS, changeNews, changeWakeLines, nextReadAt, type ChangeNews } from './cadence.js'
 import { toldAfter, untoldNews } from './told.js'
+import { endsAfter, setEnds } from './ends.js'
 import { ensureCoreChangeProviders } from './github.js'
 import { abortableDeadline, DEADLINE_MESSAGE } from './deadline.js'
 import { changeDueFile, type ChangeDueFile } from './due-file.js'
@@ -150,6 +151,8 @@ function plan(prev: ChangeSnapshot | undefined, link: ChangeLink, providerId: st
     next = { ...base, provider: providerId, followedSince, error: { code: result.code, message: result.message } }
   } else {
     next = { provider: providerId, url: link.url, ...result.snapshot, checkedAt: nowIso, followedSince }
+    // When it ended, stamped in the snapshot that holds the state change (ends.ts): no write of its own.
+    setEnds(next, endsAfter(prev, next, nowIso))
   }
   const at = nextReadAt(next, now, result.ok ? result.nextInMs : undefined)
   if (at !== undefined) next.nextAt = new Date(at).toISOString()
@@ -357,8 +360,8 @@ export async function taskChangeView(task: Pick<Task, 'tags' | 'change_status'>,
     if (!provider) continue
     const snap = task.change_status?.[link.url] ?? placeholder(link, provider.id)
     const good = lastGood.get(link.url)
-    // What its session was told is the watcher's own bookkeeping, not part of the card.
-    const { nextAt: storedNext, told: _told, ...rest } = snap
+    // What its session was told, and when it ended, are the watcher's own bookkeeping, not part of the card.
+    const { nextAt: storedNext, told: _told, ends: _ends, ...rest } = snap
     const next = snap.checkedAt && nextDue.has(link.url) ? nextDue.get(link.url) : storedNext ? Date.parse(storedNext) : null
     changes.push({
       ...rest,

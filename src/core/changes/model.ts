@@ -41,7 +41,19 @@ export function taskChangeLinks(tags: readonly string[] | undefined): ChangeLink
   return out
 }
 
-export type ChangeReviewState = 'draft' | 'open' | 'approved' | 'changes_requested' | 'merged' | 'closed'
+/** Every state a review can be in: the one list (the union below is derived from it, and the
+ *  tables that classify each state read it: tests/core/org/thread-work-ended.test.ts). */
+export const CHANGE_REVIEW_STATES = ['draft', 'open', 'approved', 'changes_requested', 'merged', 'closed'] as const
+export type ChangeReviewState = typeof CHANGE_REVIEW_STATES[number]
+
+/** The review states that end a review: nothing more is reviewed on it. */
+export const CHANGE_REVIEW_END_STATES = ['merged', 'closed'] as const satisfies readonly ChangeReviewState[]
+export type ChangeReviewEndState = typeof CHANGE_REVIEW_END_STATES[number]
+
+/** The review is over (merged, or closed unmerged). */
+export function reviewEnded(state: ChangeReviewState | undefined): state is ChangeReviewEndState {
+  return !!state && (CHANGE_REVIEW_END_STATES as readonly string[]).includes(state)
+}
 
 export interface ChangeReview {
   state: ChangeReviewState
@@ -129,7 +141,13 @@ export interface ChangeSnapshot {
   /** The lines its session was last told that still stand, by what each is about (changes/told.ts):
    *  the same state read again is no news. Walnut's own; a provider never sets it. */
   told?: Record<string, string[]>
+  /** When the watcher saw it end (changes/ends.ts), ISO times: the review read merged or closed
+   *  after another state, the deploy read done after a read that was not. A first read that is
+   *  already ended has none (when it ended is not known). Walnut's own; a provider never sets it. */
+  ends?: ChangeEnds
 }
+
+export interface ChangeEnds { review?: string; deploy?: string }
 
 export interface ChangeDeployIssue { code: ChangeErrorCode | 'none'; message: string }
 

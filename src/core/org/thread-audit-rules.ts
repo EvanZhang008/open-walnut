@@ -26,6 +26,7 @@ import { keptApartPair } from './thread-one-matter.js';
 import { candidatesIn, subjectIndex, type TreeThreads } from './thread-same-subject.js';
 import { asksHimNow, holdsChoices, summaryPointsElsewhere } from './thread-summary-content.js';
 import { cardView, snoozedNow } from './thread-view.js';
+import { isOpen, notItsWords, taskEndedAt } from './thread-work-ended.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { firstSentence, showsOnlyItsQuestion } from './ask-clarity.js';
 import { agoWords } from '../user-status.js';
@@ -44,8 +45,6 @@ export const STALE_WORKING_MS = 24 * HOUR;
 export const STALE_NEEDS_MS = 72 * HOUR;
 /** A task a card names counts as ended past the card this long after it ended: the node's own turn end usually writes it first. */
 export const ENDED_PAST_GRACE_MS = HOUR / 2;
-/** The task phases that end its work for the card that names it. */
-const ENDED_PHASES: ReadonlySet<string> = new Set(['COMPLETE', 'AGENT_COMPLETE']);
 /** What staleFinding reads of a task a card names. */
 export type NamedTask = Pick<Task, 'id' | 'title' | 'phase'> & Partial<Pick<Task, 'phase_changed_at' | 'completed_at'>>;
 /** A summary shorter than this (a CJK character counts two) says too little to read alone. */
@@ -81,27 +80,27 @@ export interface AuditFinding {
   held?: string;
 }
 
-export const isOpen = (t: Pick<OrgThread, 'closed' | 'movedTo'>): boolean => !t.closed && !t.movedTo;
+// Open, and worded by the node itself: one definition, shared with the rule that tells a node its thread's work ended.
+export { isOpen, notItsWords };
 const cardOf = (t: Pick<OrgThread, 'id' | 'title' | 'state'>, taskId: string, taskTitle?: string): AuditCard =>
   ({ id: t.id, title: t.title, state: t.state, taskId, ...(taskTitle ? { taskTitle } : {}) });
 /** Its length as read: a CJK character carries about two Latin ones. */
 export function readLength(text: string): number {
   return text.replace(/\s+/g, ' ').trim().length + (text.match(/[\u3400-\u9fff\uf900-\ufaff]/g)?.length ?? 0);
 }
-/** A card the node does not word itself: the task's own ask, another task's ask, a letter, a Board choice. */
-export const notItsWords = (t: OrgThread): boolean => !!(t.reportAsk || t.askOwner || t.letter || t.choice);
 
 /**
  * The task the card names (never the node itself) whose work ended last, after the card was last
- * written and at least ENDED_PAST_GRACE_MS ago; null when none did. Pure.
+ * written and at least ENDED_PAST_GRACE_MS ago; null when none did. When a task ended is read by
+ * the one reader of that (thread-work-ended.ts taskEndedAt). Pure.
  */
 export function endedPastCard(t: OrgThread, taskId: string, tasks: ReadonlyMap<string, NamedTask>, now: number): { task: NamedTask; at: number } | null {
   const written = Date.parse(t.updatedAt);
   let best: { task: NamedTask; at: number } | null = null;
   for (const id of t.tasks ?? []) {
     const task = id === taskId ? undefined : tasks.get(id);
-    if (!task || !ENDED_PHASES.has(task.phase)) continue;
-    const at = Date.parse(task.phase_changed_at ?? task.completed_at ?? '');
+    if (!task) continue;
+    const at = taskEndedAt(task);
     if (!(at > written) || now - at < ENDED_PAST_GRACE_MS) continue;
     if (!best || at > best.at) best = { task, at };
   }
