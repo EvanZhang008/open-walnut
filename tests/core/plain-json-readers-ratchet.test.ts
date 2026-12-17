@@ -68,6 +68,8 @@ const PLAIN_READS: Record<string, number> = {
   'core/router/areas.ts': 1,
   'core/router/reconcile.ts': 1,
   'core/router/simplify-migration.ts': 2,
+  // Its told record (one small entry per silenced job), read once per 5-minute sweep.
+  'core/routines/host-away.ts': 1,
   'core/routines/trigger-completion-pause.ts': 1,
   'core/routines/trigger-state.ts': 1,
   'core/session-db-migration.ts': 1,

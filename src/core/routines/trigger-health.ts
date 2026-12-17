@@ -24,6 +24,8 @@
  * machineFaultOf) never counts toward the stop and tells nobody for its first 6 hours (trigger-apply.ts
  * MACHINE_FAULT_QUIET_MAX_MS): the machine's own alarm owns it. Past that the owner, or its lead,
  * hears it once for the run, so a trigger never stays broken in silence.
+ * A trigger whose host is out of reach reports nothing at all; host-away.ts tells that, with
+ * `awayHost` so no session on the away host is picked (2026-12-17).
  * "Its lead" is the first open task above the owner that has a session, in the order
  * a status move goes up (status-push.ts `statusFollowersOf`: its parent chain, its
  * project's VP, Main last). Nobody to tell is only logged: the trigger shows its
@@ -244,10 +246,12 @@ export function buildRoutineTroubleNotice(input: { title: string; body: string }
  * Deliver into one task's best session. `liveOnly` never resumes a stopped one. A failed
  * delivery answers null, so the next task up is tried.
  */
-async function deliverToTask(taskId: string, host: string | undefined, text: string, liveOnly: boolean, jobId: string): Promise<string | null> {
+async function deliverToTask(taskId: string, host: string | undefined, text: string, liveOnly: boolean, jobId: string, awayHost?: string): Promise<string | null> {
   try {
     const { getSessionsForTask } = await import('../session-tracker.js');
-    const sessions = await getSessionsForTask(taskId).catch(() => []);
+    const { cliHostOf } = await import('../sessions/session-row-owner.js');
+    // A session on the host the notice is about cannot read it while that host is away.
+    const sessions = (await getSessionsForTask(taskId).catch(() => [])).filter((s) => !awayHost || cliHostOf(s) !== awayHost);
     const target = pickDeliverySession(sessions, host ? { reachableHost: host } : {});
     if (!target || (liveOnly && !isLiveSessionStatus(target.process_status))) return null;
     const { deliverToSession } = await import('../sessions/session-send-core.js');
@@ -272,6 +276,8 @@ export async function tellTriggerTeam(input: {
   jobId: string;
   /** The host that reported (a session there is reachable now). */
   host?: string;
+  /** The host that is out of reach (host-away.ts): no session there is told, the next task up is. */
+  awayHost?: string;
   reach: TriggerNoticeReach;
   text: (audience: TriggerNoticeAudience) => string;
 }): Promise<TriggerTold> {
@@ -285,7 +291,7 @@ export async function tellTriggerTeam(input: {
     const owner = await getTask(input.taskId).catch(() => null);
     if (!owner) return nobody('task gone');
     if (input.reach !== 'above' && isOpen(owner)) {
-      const sid = await deliverToTask(owner.id, input.host, input.text({ kind: 'owner' }), input.reach === 'live-owner', input.jobId);
+      const sid = await deliverToTask(owner.id, input.host, input.text({ kind: 'owner' }), input.reach === 'live-owner', input.jobId, input.awayHost);
       if (sid) return { to: 'owner', taskId: owner.id, sessionId: sid };
     }
     if (input.reach === 'owner' || input.reach === 'live-owner') return nobody('owner cannot be told');
@@ -296,7 +302,7 @@ export async function tellTriggerTeam(input: {
     // is not woken for a state notice), the next lead up is tried. Main is not a task's lead.
     for (const lead of statusFollowersOf(owner, byId, vpOf, main)) {
       if (!isOpen(lead) || lead.org_role === 'main') continue;
-      const sid = await deliverToTask(lead.id, undefined, text, true, input.jobId);
+      const sid = await deliverToTask(lead.id, undefined, text, true, input.jobId, input.awayHost);
       if (sid) return { to: 'lead', taskId: lead.id, sessionId: sid };
     }
     return nobody('no open lead above it has a live session');

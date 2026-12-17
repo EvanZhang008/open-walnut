@@ -83,14 +83,7 @@ export function resetCheckStallsForTest(): void { told.clear(); }
 
 function defaultDeps(): CheckStallDeps {
   return {
-    async jobs() {
-      const { isFollower } = await import('../server-role.js');
-      // A follower's copy of the routines is not where checks are recorded.
-      if (isFollower()) return [];
-      const { getCronService } = await import('../../web/routes/cron.js');
-      const service = getCronService();
-      return service ? service.list({ includeDisabled: false }) : [];
-    },
+    jobs: primaryRoutineJobs,
     linkUp: (host, from, to) => {
       // This machine slept or changed network inside the window: its links did not see it all.
       if (lastHostSignalAt() >= from) return false;
@@ -101,10 +94,22 @@ function defaultDeps(): CheckStallDeps {
       const out = await tellTriggerTeam({ taskId, jobId: job.id, host: stall.host, reach: 'team', text: () => checkStallNotice(job, stall) });
       return out.to !== null;
     },
-    async mainTaskId() {
-      const { currentMainTaskId } = await import('./routine-owner.js');
-      return currentMainTaskId();
-    },
+    mainTaskId: primaryMainTaskId,
     now: () => Date.now(),
   };
+}
+
+/** The enabled routines as the primary records them; none on a follower, whose copy is not where checks and runs are recorded. */
+export async function primaryRoutineJobs(): Promise<CronJob[]> {
+  const { isFollower } = await import('../server-role.js');
+  if (isFollower()) return [];
+  const { getCronService } = await import('../../web/routes/cron.js');
+  const service = getCronService();
+  return service ? service.list({ includeDisabled: false }) : [];
+}
+
+/** The org's Main now: the last of a routine's owner chain (cron/run-log.ts routineOwnerChain). */
+export async function primaryMainTaskId(): Promise<string | undefined> {
+  const { currentMainTaskId } = await import('./routine-owner.js');
+  return currentMainTaskId();
 }

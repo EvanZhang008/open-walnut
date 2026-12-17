@@ -105,6 +105,11 @@ export function linkUpThroughout(host: string, from: number, to: number, now: nu
   return linkDownIntervals(host, from, to, now).length === 0
 }
 
+/** When the link to `host` went down, while it still is; undefined while it is up or was never seen down. */
+export function linkDownSince(host: string): number | undefined {
+  return host ? open.get(host) : undefined
+}
+
 interface LedgerFile { v: 1; hosts: Record<string, { closed?: DownInterval[]; open?: number }> }
 
 /**

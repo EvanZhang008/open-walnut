@@ -176,6 +176,9 @@ export function startMissedRunSweep(): { stop: () => void } {
       // A periodic check that stopped reporting while its host stayed linked (check-stalls.ts).
       .then(() => import('./check-stalls.js').then((m) => m.noticeCheckStallsOnce()))
       .catch((err) => log.cron.warn('check-stall sweep failed', { error: err instanceof Error ? err.message : String(err) }))
+      // A trigger or routine whose host is out of reach, which no notice above can tell (host-away.ts).
+      .then(() => import('./host-away.js').then((m) => m.noticeHostAwayOnce()))
+      .catch((err) => log.cron.warn('host-away sweep failed', { error: err instanceof Error ? err.message : String(err) }))
       .finally(() => { running = false; });
   };
   const first = setTimeout(run, FIRST_SWEEP_MS);
