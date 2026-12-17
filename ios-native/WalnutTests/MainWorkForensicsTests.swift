@@ -142,6 +142,27 @@ final class MainWorkForensicsTests: XCTestCase {
             "sampled stack must contain an attributable app frame, got: \(frames.joined(separator: " <- "))")
     }
 
+    /// A deep layout stall keeps the app frames far below the top (2026-12-17:
+    /// build 292's 2 s stall was 32 CoreText and SwiftUI frames, its Walnut
+    /// view cut off below them). The report keeps the top, then every app frame,
+    /// and names how many frames it left out between them.
+    func testADeepStackKeepsItsTopAndEveryAppFrameBelow() {
+        var frames = (0..<200).map { StallSampler.Frame(image: "SwiftUICore", text: "SwiftUICore+0x\($0)") }
+        frames[3] = .init(image: "CoreText", text: "CoreText+0x3 [CTLineCreateWithAttributedString]")
+        frames[90] = .init(image: "Walnut", text: "Walnut+0x90")
+        frames[150] = .init(image: "Walnut", text: "Walnut+0x150")
+        let out = StallSampler.compact(frames)
+        XCTAssertEqual(Array(out.prefix(StallSampler.topFrames)), frames.prefix(StallSampler.topFrames).map(\.text))
+        XCTAssertEqual(out.filter { $0.hasPrefix("Walnut+") }, ["Walnut+0x90", "Walnut+0x150"])
+        XCTAssertEqual(Array(out.suffix(from: StallSampler.topFrames)),
+                       ["\u{2026} 74 frames \u{2026}", "Walnut+0x90", "\u{2026} 59 frames \u{2026}",
+                        "Walnut+0x150", "\u{2026} 49 frames \u{2026}"])
+        // Bounded however deep the app recursion goes.
+        let deep = (0..<500).map { StallSampler.Frame(image: "Walnut", text: "Walnut+0x\($0)") }
+        XCTAssertLessThanOrEqual(StallSampler.compact(deep).count,
+                                 StallSampler.topFrames + StallSampler.appFrames + 1)
+    }
+
     /// A distinctly-named function the sampler should catch the main thread in.
     /// `@inline(never)` so it keeps its own frame.
     @inline(never)

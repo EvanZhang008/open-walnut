@@ -30,9 +30,16 @@ import Darwin
 /// Walnut ships on. Other targets return nil.
 enum StallSampler {
 
-    /// Max frames captured per sample. 32 covers every field stack seen so
-    /// far (the kill reports show 20-30 frames of layout recursion).
-    private static let maxFrames = 32
+    /// Max frames walked per sample. The whole stack, not its top: a SwiftUI
+    /// layout pass is 30 to 200 frames deep, and a cap of 32 kept only the
+    /// CoreText and SwiftUI frames on top, so a 2 to 4 s stall on build 292
+    /// (2026-12-17) named no Walnut frame at all.
+    private static let maxFrames = 512
+
+    /// Frames kept from the top of the stack: what the thread is doing.
+    static let topFrames = 16
+    /// App frames kept below the top: whose view or data the work is for.
+    static let appFrames = 24
 
     /// Strip arm64e pointer-authentication bits so the address matches the
     /// image's on-disk layout (harmless on plain arm64).
@@ -93,26 +100,59 @@ enum StallSampler {
         guard kr == KERN_SUCCESS, captured > 0 else { return nil }
 
         // Post-resume: symbolication may allocate freely now.
-        return (0..<captured).map { formatFrame(addresses[$0]) }
+        return compact((0..<captured).map { describe(addresses[$0]) })
         #else
         _ = thread
         return nil
         #endif
     }
 
+    /// One frame: the image it is in and its `Image+0xOFFSET [symbol]` text.
+    struct Frame: Equatable {
+        let image: String
+        let text: String
+    }
+
+    /// The frames a sample reports, top first: the top `topFrames` as they are,
+    /// then every frame of the app's own images below them (up to `appFrames`),
+    /// each run of frames left out named by its count (`… 40 frames …`). A deep
+    /// layout pass keeps the Walnut view that started it, at a bounded size.
+    static func compact(_ frames: [Frame], isApp: (String) -> Bool = isAppImage) -> [String] {
+        var out: [String] = []
+        var skipped = 0
+        var kept = 0
+        for (i, frame) in frames.enumerated() {
+            if i < topFrames || (isApp(frame.image) && kept < appFrames) {
+                if i >= topFrames { kept += 1 }
+                if skipped > 0 { out.append("\u{2026} \(skipped) frames \u{2026}"); skipped = 0 }
+                out.append(frame.text)
+            } else {
+                skipped += 1
+            }
+        }
+        if skipped > 0 { out.append("\u{2026} \(skipped) frames \u{2026}") }
+        return out
+    }
+
+    /// The app's own code: its executable and the images built with it
+    /// (`Walnut`, `WalnutTests`, a `Walnut*` framework).
+    static func isAppImage(_ image: String) -> Bool {
+        image.hasPrefix("Walnut")
+    }
+
     /// `Image+0xOFFSET [symbol]` — offset is relative to the image's load
     /// address, so Walnut frames resolve offline against the dSYM without
     /// needing the randomized slide from the crash report.
-    private static func formatFrame(_ address: UInt) -> String {
+    private static func describe(_ address: UInt) -> Frame {
         var info = Dl_info()
         guard dladdr(UnsafeRawPointer(bitPattern: address), &info) != 0,
               let base = info.dli_fbase
-        else { return String(format: "?+0x%lx", address) }
+        else { return Frame(image: "?", text: String(format: "?+0x%lx", address)) }
         let image = info.dli_fname.map { (String(cString: $0) as NSString).lastPathComponent } ?? "?"
         let offset = address - UInt(bitPattern: base)
         if let sname = info.dli_sname {
-            return String(format: "%@+0x%lx [%@]", image, offset, String(cString: sname))
+            return Frame(image: image, text: String(format: "%@+0x%lx [%@]", image, offset, String(cString: sname)))
         }
-        return String(format: "%@+0x%lx", image, offset)
+        return Frame(image: image, text: String(format: "%@+0x%lx", image, offset))
     }
 }
