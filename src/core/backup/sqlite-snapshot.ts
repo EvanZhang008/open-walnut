@@ -9,12 +9,17 @@
  * the server's event loop is not held. Snapshots land in a staging dir and ride
  * the upload set under SQLITE_SNAPSHOT_PREFIX; restore puts them back at their
  * original paths.
+ *
+ * The repository backup keeps its copies between runs instead (mirrorSqliteDbs,
+ * sqlite-mirror.ts): an unchanged database is not copied again, a changed one gets
+ * only its changed rows. The legacy S3 mirror still copies into a staging dir.
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import Database from '../../lib/sqlite.js';
 import { log } from '../../logging/index.js';
 import { findCanonicalSqlite, SQLITE_SNAPSHOT_PREFIX } from './scan.js';
+import { MIRROR_DIR, pruneMirrors, refreshMirror, type MirrorMode } from './sqlite-mirror.js';
 import type { ManifestEntry } from './types.js';
 
 export interface SqliteSnapshotResult {
@@ -69,4 +74,43 @@ export async function snapshotSqliteDbs(
     }
   }
   return { entries, failed };
+}
+
+export interface SqliteMirrorResult extends SqliteSnapshotResult {
+  /** Where the copies are: `<dir>/<rel>` for each database. */
+  dir: string;
+  /** How each database's copy was brought up to date this run. */
+  modes: Record<string, MirrorMode>;
+}
+
+/**
+ * The kept copies (sqlite-mirror.ts) of every canonical DB under `root`, brought up to
+ * date; same entries and `failed` contract as snapshotSqliteDbs. A database that failed
+ * loses its copy, so the next run copies it whole.
+ */
+export async function mirrorSqliteDbs(root: string): Promise<SqliteMirrorResult> {
+  const dir = path.join(root, MIRROR_DIR);
+  const dbs = await findCanonicalSqlite(root);
+  await pruneMirrors(dir, dbs);
+  const entries: ManifestEntry[] = [];
+  const failed: string[] = [];
+  const modes: Record<string, MirrorMode> = {};
+  for (const rel of dbs) {
+    try {
+      const r = await refreshMirror(root, rel, dir);
+      modes[rel] = r.mode;
+      entries.push({ path: `${SQLITE_SNAPSHOT_PREFIX}/${rel}`, size: r.size, mtimeMs: r.mtimeMs });
+    } catch (err) {
+      failed.push(rel);
+      log.session.warn('backup: sqlite snapshot failed — skipping this DB', {
+        db: rel,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  const count = (m: MirrorMode): number => Object.values(modes).filter((x) => x === m).length;
+  log.session.info('backup: database copies up to date', {
+    databases: dbs.length, unchanged: count('unchanged'), incremental: count('incremental'), copied: count('copy'), failed: failed.length,
+  });
+  return { entries, failed, dir, modes };
 }

@@ -126,7 +126,7 @@ const STOPS: Record<string, [Kind, string]> = {
   'notesWatcherHandle.stop': ['none', 'the reindex writes notes-index.sqlite and search.sqlite (rebuildable)'],
   cancelNotesWarmup: ['none', 'the same index (rebuildable)'],
   uninstallLogErrorNotifications: ['none', 'a log subscriber'],
-  'backupSchedulerHandle.stop': ['none', 'a backup in flight writes tmp/backup-staging, local/backup and its destination, never leader data'],
+  'backupSchedulerHandle.stop': ['none', 'a backup in flight writes tmp/backup-staging, cache/backup-sqlite, local/backup and its destination, never leader data'],
   'keepAwakeHandle.stop': ['none', 'pmset; its release is awaited'],
   'sendPathCanaryHandle.stop': ['none', 'the companion\'s; machine places'],
   'taskProjectionHandle.stop': ['none', 'writes cache/projections (rebuildable; the legacy files only with sync.legacy_projection_files)'],

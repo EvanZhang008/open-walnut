@@ -239,6 +239,7 @@ const EXEMPT: Record<string, string> = {
   'src/core/diagnostics/local-probes.ts': 'an in-memory database (`:memory:`), no file',
   'src/core/plugins/plugin-storage.ts': 'a worker per plugin database, ended with the plugin (a test\'s server stop ends it)',
   'src/core/backup/sqlite-snapshot.ts': 'a one-shot read-only snapshot, closed when it is taken',
+  'src/core/backup/sqlite-mirror.ts': 'the backup\'s copy of one database, opened read-only or in a worker for one copy or sync and closed with it; the sync opens its copy with create: false',
   'src/core/pre-ledger-owners.ts': 'a read-only worker for one pass, ended with the pass',
   'src/binary/selftest.ts': 'the compiled file\'s self test, on files in its own temp dir',
   'src/replica/copy-guard.ts': 'the apply connection, kept by session-db and task-db and closed by their closeDb (which the reopen calls)',

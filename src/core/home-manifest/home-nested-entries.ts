@@ -69,6 +69,7 @@ const CACHE_ENTRIES: readonly HomeEntry[] = [
   rebuild('cache.search-replica-db', 'cache/search-replica.sqlite', 'sqlite', 'A follower\'s copy of the search index'),
   rebuild('cache.search-replica', 'cache/search-replica.json', 'file', 'A follower\'s search copy state'),
   rebuild('cache.thread-search-db', 'cache/thread-search.sqlite', 'sqlite', 'The thread search index, rebuilt from the threads'),
+  rebuild('cache.backup-sqlite', 'cache/backup-sqlite', 'dir', 'The backup\'s kept copy of each database, brought up to date at each backup (core/backup/sqlite-mirror.ts); lost, the next backup copies each database whole'),
   rebuild('cache.task-replica', 'cache/task-replica.json', 'file', 'A follower\'s task copy state'),
   rebuild('cache.task-replica-leader', 'cache/task-replica-leader.json', 'file', 'Which leader a follower\'s task copy came from'),
   rebuild('cache.host-replica', 'cache/host-replica', 'dir', 'Manifests hosts took of their copies'),

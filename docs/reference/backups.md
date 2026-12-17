@@ -88,8 +88,13 @@ in either kind:
   uploads, so a run cut short leaves its packs findable for the next.
 - Each backup (a snapshot) lists its files and their chunks, sealed the same way. A
   snapshot is written last: one that exists names only chunks already uploaded.
-- SQLite databases are copied with SQLite's own backup API first, so a database being
-  written is never backed up torn.
+- SQLite databases are backed up from a consistent copy, so a database being written is
+  never backed up torn. The copy stays between backups (`cache/backup-sqlite/`, about the
+  size of the databases): a database that did not change is not copied again, and a changed
+  one gets only its changed rows, inside one read transaction of it. A database the row
+  sync cannot follow (a schema change, a full-text table, a rollback journal) is copied
+  whole with `VACUUM INTO`, as is any copy a run left part way
+  (`src/core/backup/sqlite-mirror.ts`).
 
 Layout at the destination, for each kind: `walnut-backup.json` (the format version, a random
 repository id, a key check or `"encryption": "none"`, and the writer machine's random id; no
