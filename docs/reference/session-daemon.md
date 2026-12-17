@@ -652,6 +652,22 @@ queued op on the companion, and records of kinds the Mac's last drain did not na
 An older Mac never gets the kind and its caller hears the old words; an older daemon refuses the write
 and the host keeps its old refusal. E2E: `tests/e2e/away-asked-start-e2e.test.ts`.
 
+**A close made while the Mac is away calls off its kept start and carries its report** (2026-12-16:
+four tasks made and closed through the companion were started when the Mac came back, and their
+closes' reports never reached it). A close on the companion (a complete, a batch, a PATCH of the phase
+or status) of a task whose start it kept journals `start-dropped` with the close's time
+(`leader/start-kept.ts` dropKeptStartForMac), only for a Mac that drains the kind: past the journal's
+cap for a start known kept, one per waiting start (a reopen, a new ask and a second close write a second
+one). The Mac drops its kept start of that task from that writer when it was asked before the close
+(`offline-merge/asked-starts.ts` applyStartDropped), and reads the start and the task again right before
+it runs one. The close's report (its words, its writer, a settle made with it) rides the update op and
+the journal record (`offline-merge/carried-report.ts`); the Mac writes it in one row write timed at that
+close, only while the close stands and no later report is on the row, so a replay writes the same again
+and a store failure leaves the record for a retry. A phase or status write folds in the journal only with
+the very same write (`providers/offline-journal-core.ts` coalesceInto). Tests:
+`tests/core/offline-merge/drain-companion-journal.test.ts`, `tests/core/offline-merge/carried-report.test.ts`,
+`tests/core/leader/start-kept.test.ts`.
+
 **A relay that reaches its server after its caller stopped waiting is not run** (2026-12-07). Each
 attempt of a relay to the primary names when the host sent it (`sentAtMs`, the host's clock) beside
 how long its caller still waits (`callerWaitsMs`). A server that slept after that (its sleep ledger,
