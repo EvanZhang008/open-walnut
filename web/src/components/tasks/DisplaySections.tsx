@@ -19,10 +19,12 @@ import { arrowFocus } from './FilterValueList';
 import { PANEL_DESIGNS, type PanelDesign } from './panel-design';
 import { useTaskStatusLines } from './useTaskStatusLines';
 import { useWorkerFold } from './worker-fold';
+import { useRowCardsSwitch } from '@/components/actions/useRowCards';
 
 export const TAB_BAR_SWITCH_TITLE = 'All, Pinned and the other views as tabs across the top';
 export const WORKER_FOLD_SWITCH_TITLE = "A parent task's row carries its subtasks; turn off to show every subtask as its own row";
 export const VIEW_ROW_TITLE = 'View: All, Pinned and the other views';
+export const ROW_CARDS_SWITCH_TITLE = "Show each task's thread cards and what it asks you under its row";
 
 const GROUP_CHOICES: readonly SegChoice<GroupBy>[] = [
   { key: 'project', label: 'By project', title: 'Group the list by project' },
@@ -64,6 +66,7 @@ export function DisplaySections({ display: p, flashOption, viewLabel, onOpenView
   const sessionRow = useSessionPanelsViewGroup().options[0] as ViewChoiceRow;
   const [showStatusLines, setShowStatusLines] = useTaskStatusLines();
   const [workerFold, setWorkerFold] = useWorkerFold();
+  const rowCards = useRowCardsSwitch();
   const sessionValue = sessionRow.choices.find((c) => c.active)?.key ?? null;
   const o = p.order;
   // Flat sorts each section by its own state (latest activity, soonest wake), so Sort
@@ -129,6 +132,11 @@ export function DisplaySections({ display: p, flashOption, viewLabel, onOpenView
           checked={p.quickViews} onChange={p.onQuickViewsChange} />
         <SwitchRow option="status-lines" label="Show task status line" title="Show what each task needs or is waiting on"
           checked={showStatusLines} onChange={setShowStatusLines} />
+        {/* Experiment task_list_cards_hidden: the lists show rows only until this is on (RowAsks.tsx). */}
+        {rowCards.available && (
+          <SwitchRow option="row-cards" label="Show thread cards" title={ROW_CARDS_SWITCH_TITLE}
+            checked={rowCards.shown} onChange={rowCards.setShown} />
+        )}
         {/* Flat's sections fold each leader's workers into its row (worker-fold.ts). */}
         {flat && (
           <SwitchRow option="worker-fold" label="Group subtasks under their parent" title={WORKER_FOLD_SWITCH_TITLE}

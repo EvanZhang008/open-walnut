@@ -148,7 +148,8 @@ import { buildFilterEvalContext, dimPasses, hiddenByReasons, hiddenByText, passe
 import { useHomeFilters, useArchiveFetch, useCreatedOutsideToast } from './useHomeFilters';
 import { archiveNarrowed, footerScope } from './TodoFilterFooter';
 import { LimitedSummary, StatusSectionGroup, sectionRowsOf, type SectionRowHandlers } from './StatusSections';
-import { RowAsks, rowHasAsks } from '@/components/actions/RowAsks';
+import { RowAsks } from '@/components/actions/RowAsks';
+import { useRowHasAsks } from '@/components/actions/useRowCards';
 import { SearchAskLine } from './SearchAskLine';
 import { ProjectStatusFolds, useProjectFolds } from './PanelDesignParts';
 import { bottomStatusSections, foldTasksByProject, leftoverFoldProjects, projectFoldKey, usePanelDesign, type ProjectFoldTasks } from './panel-design';
@@ -1135,6 +1136,8 @@ const TaskRowBody = memo(function TaskRowBody({ task, isFocused, isDetailOpen, i
   };
 
   const isDone = task.status === 'done' || task.phase === 'COMPLETE';
+  // Its asks under it, unless the lists show rows only (Display: Show thread cards).
+  const rowAsks = useRowHasAsks(task, isDone);
   // Red row tint = "needs human action" (phase-driven, survives opening the
   // task). The unread DOT below is the open-to-clear marker. Same split as the
   // pinned/focus cards — the list rows must flag handed-back work too.
@@ -1405,7 +1408,7 @@ const TaskRowBody = memo(function TaskRowBody({ task, isFocused, isDetailOpen, i
         results still scan; there a thread's ask is the row's own line. */}
     {foldAsks
       ? (!isDone && task.user_status?.actions?.length ? <div className="todo-row-actions-below" data-asks-for={task.id}><SearchAskLine task={task} /></div> : null)
-      : (rowHasAsks(task, isDone) ? <div className="todo-row-actions-below" data-asks-for={task.id}><RowAsks task={task} /></div> : null)}
+      : (rowAsks ? <div className="todo-row-actions-below" data-asks-for={task.id}><RowAsks task={task} /></div> : null)}
     </>
   );
 });

@@ -21,6 +21,7 @@ const BROWSER = join(__dirname, '..', 'e2e', 'browser')
 /** Specs whose Needs you line is no item, with why. */
 const LINE_IS_NO_ITEM: Record<string, string> = {
   'session-usage-limit.spec.ts': 'a usage limit the user turned off is his own wait (source limit), no answerable item',
+  'task-list-cards-hidden.spec.ts': 'the lists show rows only (task_list_cards_hidden): with no block under the row, its line is where the ask shows',
 }
 
 /** Each use of the line in a spec that is not a check that it is gone. */

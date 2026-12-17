@@ -12,14 +12,12 @@ import type { Task } from '@open-walnut/core';
 import { askThreadOf } from '@open-walnut/user-status';
 import { ThreadAskCard, useHeldAskThread } from '@/components/org/ThreadAskCard';
 import { ActionNeeded } from './ActionNeeded';
-
-/** Whether the row has anything for the user under it (a done task has none). */
-export function rowHasAsks(task: Task, isDone: boolean): boolean {
-  return !isDone && (!!task.user_status?.actions?.length || !!askThreadOf(task.user_status));
-}
+import { useRowCardsSwitch } from './useRowCards';
 
 export function RowAsks({ task }: { task: Task }) {
   const held = useHeldAskThread(task);
+  // Hidden cards draw nothing, even where a list mounts this without asking useRowHasAsks first.
+  if (!useRowCardsSwitch().shown) return null;
   const others = held ? (task.user_status?.actions ?? []).some((i) => i.id !== held.item) : !!task.user_status?.actions?.length;
   return (<>
     {askThreadOf(task.user_status) || held ? <ThreadAskCard task={task} /> : null}

@@ -328,6 +328,14 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'task_list_cards_hidden',
+    name: 'Task lists show rows only',
+    description: 'The task lists (Home\'s sections and the other tabs) show each task as its row only: the cards under a row (its thread\'s card, its decision with its choices, its reply box, Acknowledge and its other items for you) are hidden: open the task to answer, Acknowledge or snooze. The row stays where it was and keeps its red mark while it waits on you; in By status with "Show task status line" on it says what it asks on its line. A search still shows a row\'s ask as its one folded line. "Show thread cards" in the Display menu brings them back under every row, and the list keeps that choice. Off: every row that asks you something shows its cards under it, as before. "Every experiment on" does not turn this on: it changes how the lists you use every day look, so it keeps its own switch.',
+    summary: 'Task lists show rows only; "Show thread cards" in the Display menu brings the cards under each row back.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_kept_by_walnut',
     name: 'Walnut keeps your Threads',
     description: 'Main, every VP and lead, and every task with Threads answer you in the chat first and stop writing a thread on each of your messages. At the end of each turn Walnut already asks the agent where its work stands; with this on, the same question asks where each open thread stands, and Walnut writes the answer as the thread\'s state, summary and title, and marks an answer known only when the agent says you reacted to it. The agent writes a thread itself only for a decision you must make, a close you asked for, or a merge, split or move.',

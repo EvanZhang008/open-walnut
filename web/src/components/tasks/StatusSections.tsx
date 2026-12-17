@@ -65,7 +65,8 @@ import { TaskFallbackTag } from './fallback-row';
 import { FoldBackButton, FoldSummaryLine, FoldTree, type WorkerFoldCtl } from './WorkerFoldTree';
 import { stateSectionKey } from './worker-fold';
 import '@/styles/status-sections.css';
-import { RowAsks, rowHasAsks } from '@/components/actions/RowAsks';
+import { RowAsks } from '@/components/actions/RowAsks';
+import { useRowHasAsks } from '@/components/actions/useRowCards';
 import { askCardThreadOf, ownLineIsItem } from '@open-walnut/user-status';
 import { projectGroupKey } from '@/utils/project-display';
 import { FilterOverrideReasons, type FilterOverrideReasonsProps } from './TodoFilterEmpty';
@@ -195,6 +196,9 @@ const SectionCard = memo(function SectionCard({ task, sectionKey: drawnIn, handl
   // On a phone a title tap opens the row, as on a list row (phone-row-behavior.ts).
   const edit = useInlineTitleEdit(task, handlers.onUpdateTitle, { doubleClick: !isPhoneLayout() });
   const isDone = task.status === 'done' || task.phase === 'COMPLETE';
+  // What it asks, line by line with its answers (RowAsks): its Needs you line would say the same.
+  // None while the lists show rows only (Display: Show thread cards), so that line comes back.
+  const asks = useRowHasAsks(task, isDone);
   const needsAction = taskNeedsAction(task);
   const unread = !isDone && Boolean(task.unread);
   const isFocused = handlers.focusedTaskId === task.id;
@@ -305,8 +309,6 @@ const SectionCard = memo(function SectionCard({ task, sectionKey: drawnIn, handl
       <span>{parkClockWords(taskUserState(task) === 'working', twoLine ? formatWaitUntil(task.wait_until) : formatWaitUntil(task.wait_until).replace(/^today /, ''))}</span>
     </span>
   ) : null;
-  // What it asks, line by line with its answers (RowAsks): its Needs you line would say the same.
-  const asks = rowHasAsks(task, isDone);
   // Its Needs you line is one of those items, or its own thread's card, or the thread holding its ask
   // (ask_threads): the block says it. A failure or a person's own mark is no item, so its line stays.
   const shownReason = asks && need && (ownLineIsItem(task.user_status) || !!askCardThreadOf(task.user_status)) ? null : reason;
