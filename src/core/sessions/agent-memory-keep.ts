@@ -36,6 +36,8 @@ export const writerTag = (stamp: { by: string; by_name?: string }): string => `(
 // Only right after an entry's date: "(by the way)" in a line is no writer.
 const TAG_RE = /^(?:[-*]\s+)?\d{4}-\d{2}-\d{2} \(by [^()\n]{1,90}\):/;
 const TAG_PREFIX_RE = /^(?:[-*]\s+)?\d{4}-\d{2}-\d{2} \(by [^()\n]{1,90}\):\s*/;
+// An entry the user appended himself: his words, though its mark is a writer's.
+const USER_TAG_RE = /^(?:[-*]\s+)?\d{4}-\d{2}-\d{2} \(by the user\):/;
 // A line that holds the user's own words: says so, or quotes what he said or asked; Chinese "original
 // words", "he said", "he asked".
 const HIS_WORDS_RE = /\b(?:his|her|their|(?:the )?user's) (?:own |exact )?words\b|\bin his words\b|\b(?:the user|he|she) (?:said|says|wrote|asked|told)\b|\b(?:the user|he|she)\b[^"\u201c\n]{0,24}:\s*["\u201c\u300c]|\u539f\u8bdd|\u4ed6\u8bf4|\u4ed6\u95ee/i;
@@ -57,6 +59,16 @@ const QUOTE_LINE_RE = new RegExp(
   // not a call's argument (`log.info("...")`).
   + `|^\\s*(?:[-*]\\s+)?${QUOTED}\\s*(?:$|[;,.:(\\uff1b\\uff0c\\u3002])|(?:^|\\s)\\(${QUOTED}\\)`,
 )
+
+/**
+ * The closed quotes of a line, paired left to right (a short one such as `"no"` is passed over whole, so the gap after
+ * it never reads as a quote), their insides of 4 characters or more.
+ */
+const QUOTE_PAIR_RE = new RegExp(`[${QUOTE_OPEN}]([^${QUOTE_CLOSE}\\n]*)[${QUOTE_CLOSE}]`, 'g')
+const quotesOf = (line: string): string[] => [...line.matchAll(QUOTE_PAIR_RE)].map((m) => m[1]!.trim()).filter((q) => q.length >= 4)
+/** A line of his words as compared word for word: no bullet, date or writer before it, no end mark, one case and spacing. */
+const hisLineKey = (line: string): string => line.trim().replace(/^[-*]\s+/, '').replace(/^\d{4}-\d{2}-\d{2}(?: \(by [^()\n]*\))?:\s*/, '')
+  .replace(/[\s.;,\u3002\uff1b\uff0c]+$/, '').replace(/\s+/g, ' ').toLowerCase()
 
 /** Why a line never leaves silently: another writer's, or the user's own words; null for any other. */
 export function guardOf(line: string): 'another' | 'his_words' | null {
@@ -137,14 +149,29 @@ export function rewriteLeft(before: string, after: string): RewriteLeft {
 
 function leftAll(before: string, after: string): RewriteLeft {
   const now = linesOf(after).map((l) => ({ line: l.line, w: weigh(l.line) }));
-  // A guarded line is kept only by a line that still says whose it is, or that it holds his words.
+  // Another writer's line is kept only by a line that still says whose it is, or that it holds his words.
   const marked = now.filter((l) => guardOf(l.line)).map((l) => l.w);
+  // His words are kept only word for word, by a line that still reads as his (or another writer's), never code or a
+  // heading (linesOf): each quote of his a whole quote there, a line telling them unquoted that line. A quote in a line
+  // that no longer reads as his would leave silently on the next rewrite.
+  const markedLines = now.filter((l) => guardOf(l.line)).map((l) => l.line);
+  const quotesNow = new Set(markedLines.flatMap(quotesOf));
+  const hisNow = new Set(markedLines.map(hisLineKey));
   const all = now.map((l) => l.w);
   const guarded: string[] = [];
   const dropped: string[] = [];
   for (const { line, sentences } of linesOf(before)) {
-    if (guardOf(line)) {
-      if (!heldBy(line.replace(TAG_PREFIX_RE, ''), marked)) guarded.push(line);
+    const guard = guardOf(line);
+    if (guard) {
+      // The user's words stay word for word (2026-12-17 fuzz: a dropped line of his counted as kept by another of
+      // his that shared most of its words, and over many rewrites his words drifted away): a line quoting him is
+      // kept while each of its quotes is, one telling them unquoted (his own append too) while the line is, its
+      // bullet, date and end mark aside. Another writer's line may be kept in other words.
+      const hisLine = guard === 'his_words' || USER_TAG_RE.test(line);
+      const quotes = hisLine ? quotesOf(line) : [];
+      const held = !hisLine ? heldBy(line.replace(TAG_PREFIX_RE, ''), marked)
+        : quotes.length ? quotes.every((q) => quotesNow.has(q)) : hisNow.has(hisLineKey(line));
+      if (!held) guarded.push(line);
       continue;
     }
     for (const s of sentences) if (!heldBy(s, all)) dropped.push(shownItem(s));

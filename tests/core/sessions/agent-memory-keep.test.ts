@@ -129,6 +129,32 @@ describe('a rewrite of MEMORY.md', () => {
     expect(guardOf(line)).toBeNull()
   })
 
+  // 2026-12-17 fuzz: a dropped quote of his counted as kept by another quote of his that shared most of its words.
+  it('a line quoting him is kept only while each of its quotes stays word for word', () => {
+    const a = '- Paint (03-12): "keep the blue paint on the north gate fence"'
+    const b = '- Gate (03-14): "paint the north gate fence blue again in spring"'
+    expect(rewriteLeft(`${a}\n${b}`, b).guarded).toEqual([a])
+    // Merged into one line of his with both quotes word for word: kept; a merged line that no longer reads as his is not.
+    expect(rewriteLeft(`${a}\n${b}`, '- Paint (03-12): "keep the blue paint on the north gate fence"; gate (03-14): "paint the north gate fence blue again in spring"').guarded).toEqual([])
+    expect(rewriteLeft(`${a}\n${b}`, '- Paint and gate (03-12, 03-14): "keep the blue paint on the north gate fence"; "paint the north gate fence blue again in spring"').guarded).toEqual([a, b])
+    // A short quote first never makes the gap after it a quote: the long one must stay.
+    const short = '- He said "no" to "talk to the subtasks first"'
+    expect(rewriteLeft(short, '- The gate is done; we talk to the supplier.').guarded).toEqual([short])
+    // A quote's words in a line that is no quote of his, or in code, keep nothing.
+    expect(rewriteLeft(a, '- We will not keep the blue paint on the north gate fence shut.').guarded).toEqual([a])
+    expect(rewriteLeft(a, '```\n"keep the blue paint on the north gate fence"\n```').guarded).toEqual([a])
+    // The same quote said again in a line of his: kept, never put back twice.
+    expect(keepGuarded(a, '* again Paint (03-12): "keep the blue paint on the north gate fence"').kept).toEqual([])
+    // His own append is his words: kept word for word, its bullet and end mark aside.
+    const own = '- 2026-11-29 (by the user): Keep the blue paint on the gate.'
+    expect(rewriteLeft(own, '- 2026-11-29 (by the user): keep the blue paint, gate too.').guarded).toEqual([own])
+    expect(rewriteLeft(own, '* 2026-11-29 (by the user): Keep the blue paint on the gate').guarded).toEqual([])
+    // His words told without a quote stay as the line was: said shorter, the line is kept too; a new bullet or end mark is the same line.
+    expect(rewriteLeft('- The user said the fence waits.', '* The user said the fence waits').guarded).toEqual([])
+    expect(rewriteLeft('- The user said the fence can wait until spring.', '- The user said the fence waits until spring.').guarded).toEqual(['- The user said the fence can wait until spring.'])
+    expect(rewriteLeft('- The user said the fence can wait until spring.', '# Rules\n- The user said the fence can wait until spring.').guarded).toEqual([])
+  })
+
   it('a guarded line rewritten without its mark is still guarded; one kept with its mark is not', () => {
     const other = '- 2026-11-29 (by the Walnut VP): One audit is one message: the final report.'
     expect(rewriteLeft(other, '- One audit is one message: the final report.').guarded).toEqual([other])
