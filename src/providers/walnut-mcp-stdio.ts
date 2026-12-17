@@ -53,8 +53,18 @@ export const MCP_SERVER_VERSION = process.env.DAEMON_VERSION || 'dev'
 /** How long the word that this session was given a short list (tellShort) may take; nobody waits on it. */
 export const MCP_SHORT_REPORT_MS = 5_000
 
-/** How often a list that came back short (no hub, an older hub) is asked for again. */
+/** The slowest pace a list that came back short (no hub, an older hub) is asked for again at. */
 export const MCP_LIST_RETRY_MS = 60_000
+
+/**
+ * The first ask again after a short list, doubled each time up to MCP_LIST_RETRY_MS: a leader away
+ * for a few seconds (a cold start, a restart, a deploy) or one whose answer could not go up in time
+ * is asked again within seconds, and one away for an hour about once a minute. 2026-12-17 07:03Z,
+ * the Mac's cold start: two sessions started on a dev box got no list (the leader's 89 KB answer
+ * judged too slow for the link, the other timed out) and ran 60 s with no Walnut tool, the whole
+ * list there at the first ask again.
+ */
+export const MCP_LIST_RETRY_FIRST_MS = 2_000
 
 /**
  * How soon a list the hub marked `partial` (its plugins still loading) is asked for again: a boot's
@@ -148,10 +158,18 @@ export type ShortWhy = 'away' | 'slow' | 'partial' | 'short'
 export interface ToolListCache {
   read(): McpTool[] | null
   write(tools: McpTool[]): void
+  /**
+   * The last whole list any session on this host was given (another session's, maybe of another
+   * role): what a session with none of its own starts with, the hub's own list following.
+   */
+  readHost?(): McpTool[] | null
 }
 
 /** How long a session's kept list is kept after its last write. */
 const LIST_CACHE_KEEP_MS = 14 * 24 * 3600_000
+
+/** The ref of the host's last whole list (fileToolListCache readHost): swept as every ref is. */
+const HOST_LIST_REF = 'host-latest.ref'
 
 /** Files of the cache older than this are an unfinished write (`.tmp`) or a list no ref names any more. */
 const LIST_CACHE_STALE_MS = 3600_000
@@ -166,24 +184,28 @@ const hash16 = (text: string): string => createHash('sha256').update(text).diges
 export function fileToolListCache(dir: string, sid: string): ToolListCache {
   // The id is hashed: a file name never carries a caller's id as it is.
   const ref = path.join(dir, `${hash16(`session\n${sid}`)}.ref`)
+  // The host's last whole list, whichever session wrote it (readHost).
+  const hostRef = path.join(dir, HOST_LIST_REF)
   // Tool descriptions are what the model is told: only a directory of this user's own, closed to others.
   const ownDir = (): boolean => {
     const st = fs.lstatSync(dir)
     const uid = typeof process.getuid === 'function' ? process.getuid() : -1
     return st.isDirectory() && (uid < 0 || st.uid === uid) && (st.mode & 0o077) === 0
   }
+  const readRef = (file: string): McpTool[] | null => {
+    try {
+      if (!ownDir()) return null
+      const hash = fs.readFileSync(file, 'utf-8').trim()
+      if (!/^[0-9a-f]{16}$/.test(hash)) return null
+      const tools = JSON.parse(fs.readFileSync(path.join(dir, `${hash}.json`), 'utf-8')) as unknown
+      return Array.isArray(tools) && tools.length > 0 && tools.every((t) => !!t && typeof t === 'object' && typeof (t as McpTool).name === 'string')
+        ? tools as McpTool[]
+        : null
+    } catch { return null }
+  }
   return {
-    read() {
-      try {
-        if (!ownDir()) return null
-        const hash = fs.readFileSync(ref, 'utf-8').trim()
-        if (!/^[0-9a-f]{16}$/.test(hash)) return null
-        const tools = JSON.parse(fs.readFileSync(path.join(dir, `${hash}.json`), 'utf-8')) as unknown
-        return Array.isArray(tools) && tools.length > 0 && tools.every((t) => !!t && typeof t === 'object' && typeof (t as McpTool).name === 'string')
-          ? tools as McpTool[]
-          : null
-      } catch { return null }
-    },
+    read: () => readRef(ref),
+    readHost: () => readRef(hostRef),
     write(tools) {
       try {
         const body = JSON.stringify(tools)
@@ -199,6 +221,7 @@ export function fileToolListCache(dir: string, sid: string): ToolListCache {
         // A list already there is touched, so no sweep takes it as one no ref names.
         if (fs.existsSync(list)) { const now = new Date(); fs.utimesSync(list, now, now) } else put(list, body)
         put(ref, hash)
+        put(hostRef, hash)
         sweepToolListCache(dir, Date.now())
       } catch { /* a list not kept costs only the next cold start */ }
     },
@@ -299,6 +322,8 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
   const waitDefaults = new Map<string, number>()
   const listAnswerMs = deps.listAnswerMs ?? mcpListAnswerMs()
   let retry: ReturnType<typeof setTimeout> | null = null
+  /** Asks again so far after a short list: each waits twice the last (MCP_LIST_RETRY_FIRST_MS). */
+  let retries = 0
   let spillSeq = 0
   const fetchList = async (): Promise<{ tools: McpTool[]; full: boolean; partial: boolean; offline: boolean } | { error: string; away: boolean }> => {
     let resp: GatewayResponse
@@ -358,14 +383,20 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     deps.listCache?.write(tools)
     tellShort(tools.length)
   }
-  /** Ask again later: soon for a hub still loading its plugins, else at the slow pace. */
+  /**
+   * Ask again later: soon for a hub still loading its plugins, else first within seconds and twice
+   * as long each time after, up to the slow pace (MCP_LIST_RETRY_FIRST_MS).
+   */
   const scheduleRetry = (partial = false) => {
     if (retry || !deps.notify) return
+    const slow = deps.listRetryMs ?? MCP_LIST_RETRY_MS
+    const backoff = Math.min(slow, MCP_LIST_RETRY_FIRST_MS * 2 ** Math.min(retries, 16))
+    retries += 1
     retry = setTimeout(async () => {
       retry = null
       if (fullList) return
       settle(await fetchList())
-    }, partial ? deps.partialRetryMs ?? MCP_PARTIAL_RETRY_MS : deps.listRetryMs ?? MCP_LIST_RETRY_MS)
+    }, partial ? deps.partialRetryMs ?? MCP_PARTIAL_RETRY_MS : backoff)
     retry.unref?.()
   }
   /**
@@ -414,7 +445,10 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
    * notify), it waits for the hub.
    */
   const firstList = async (id: JsonRpcRequest['id']): Promise<JsonRpcReply> => {
-    const kept = deps.notify ? deps.listCache?.read() : null
+    // A new session has none of its own: the host's last whole list answers, as a kept one does
+    // (2026-12-17 07:03Z: two new sessions on a dev box got none while the leader's answer could not
+    // go up in time after its cold start, though other sessions there held the whole list).
+    const kept = deps.notify ? deps.listCache?.read() ?? deps.listCache?.readHost?.() : null
     if (kept?.length) {
       void fetchList().then(settle).catch(() => scheduleRetry())
       return answerList(id, kept)
