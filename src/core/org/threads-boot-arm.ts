@@ -3,12 +3,17 @@
  * node then has its rows read on a worker thread, not on the loop. A process that is no server (a
  * CLI command, a hook) never arms it and loads each node in place: it has no loop anyone waits on.
  *
- * Its own module with nothing imported, so server.ts can arm at startServer's top, before anything
- * there reads Threads, without loading the Threads store ahead of the first request that needs it.
+ * Armed once the start holds the instance lock (server.ts startServer), never before: a handover's
+ * new server boots up to the lock while the server before it still writes, and rows of every node
+ * read then would be older than its last writes. A read of a node before the arm loads that node in
+ * place, as it always did.
+ *
+ * Its own module with nothing imported, so server.ts arms without loading the Threads store ahead of
+ * the first request that needs it.
  */
 let armed = false
 
-/** A server's start (server.ts startServer's first step). */
+/** A server's start, once it holds the instance lock (server.ts startServer). */
 export function armThreadsBootRead(): void {
   armed = true
 }

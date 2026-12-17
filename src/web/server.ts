@@ -1539,8 +1539,6 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   enterTaskStoreServerMode()
   // The session store's full loads read their rows off the loop thread too (session-tracker.ts).
   enterSessionStoreServerMode()
-  // The Threads store's first read of every node too (org/threads-sync.ts, the boot read).
-  armThreadsBootRead()
   // A trial start is known from here: no dial from its first line on, whatever the permit answers
   // below (setBootMode closes it again). A switch's trial or commit start (set only by `walnut leader
   // switch`) is always checked: boot.ts refuses it without the permit. The one read of WALNUT_LEADER_TRIAL.
@@ -1833,6 +1831,12 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       }
       throw err
     }
+    // The Threads store's first read of every node has its rows read off the loop thread too
+    // (org/threads-sync.ts, the boot read). Armed only here, with the lock held: a handover's new
+    // server boots up to the lock while the server before it still writes, and rows of every node
+    // read then would be older than its last writes, with nothing to tell (it leaves each file and
+    // its mark in step).
+    armThreadsBootRead()
     // Capture for the fatal-signal path (which cannot await an import).
     releaseInstanceLockSync = releaseInstanceLock
     // One service per machine and daemon dir: with the session daemon in this process (experiment

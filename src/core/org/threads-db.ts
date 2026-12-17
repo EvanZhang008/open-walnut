@@ -204,6 +204,12 @@ export interface ThreadRow { id: string; pos: number; body: string }
 /** The rows a load decodes: a node's thread rows in their order, and each thread's message rows in theirs. */
 export interface NodeRows { heads: readonly ThreadRow[]; byThread: ReadonlyMap<string, string[]> }
 
+/** A message row's body under its thread, in the order the rows are read (seq order within a thread): the one grouping every load uses. */
+function putMessageRow(byThread: Map<string, string[]>, tid: string, body: string): void {
+  const list = byThread.get(tid)
+  if (list) list.push(body); else byThread.set(tid, [body])
+}
+
 /** The node's rows read here, on the calling thread. */
 function readNodeRows(node: string, from: number): NodeRows {
   const h = threadsDb()
@@ -215,10 +221,7 @@ function readNodeRows(node: string, from: number): NodeRows {
     JOIN threads t ON t.node = m.node AND t.id = m.thread_id
     WHERE m.node = ? AND (t.closed = 0 OR t.closed_at IS NULL OR t.closed_at >= ?) ORDER BY m.thread_id, m.seq`)
     .all(node, from) as Array<{ tid: string; body: string }>
-  for (const m of msgs) {
-    const list = byThread.get(m.tid)
-    if (list) list.push(m.body); else byThread.set(m.tid, [m.body])
-  }
+  for (const m of msgs) putMessageRow(byThread, m.tid, m.body)
   return { heads, byThread }
 }
 
@@ -232,6 +235,7 @@ export const NODE_ROWS_PER_MESSAGE = 200
  * On the Mac's server of 2026-12-17 that is 1,904 thread rows and 2,287 message rows, 19.7 MB of
  * JSON in 227 nodes, one node 3.7 MB of it: read node by node on the loop it held it 250 to 701 ms
  * at each of 12 starts, single statements 23 to 198 ms. A node with no thread row is not in the answer.
+ * `deadlineMs`: a worker with no answer by then is ended and the read rejects (sqlite-read-worker.ts).
  */
 export async function readEveryNodeOffThread(deadlineMs: number): Promise<Map<string, NodeRows>> {
   const from = keepFrom(false)
@@ -250,9 +254,7 @@ export async function readEveryNodeOffThread(deadlineMs: number): Promise<Map<st
   }
   for (const m of msgs) {
     const byThread = nodes.get(m.node)?.byThread
-    if (!byThread) continue
-    const list = byThread.get(m.tid)
-    if (list) list.push(m.body); else byThread.set(m.tid, [m.body])
+    if (byThread) putMessageRow(byThread, m.tid, m.body)
   }
   return nodes
 }
@@ -269,7 +271,9 @@ export function loadNode(node: string, opts: { all?: boolean; rows?: NodeRows } 
   if (!heads.length) return { file: { version: 1, taskId: node, threads: [] }, rows }
   const threads: OrgThread[] = []
   for (const r of heads) {
-    // A pin stored before it became a watch reads as one; the node's next write stores it so.
+    // A pin stored before it became a watch reads as one. It is stored as one when a write changes its
+    // thread, or when a write loads the node itself (a process that is no server): a server's writes
+    // are made from the cache and store only the threads they change (threads-sync.ts mutateNow).
     const thread = liftLegacyWatch(JSON.parse(r.body) as OrgThread)
     const texts = byThread.get(r.id) ?? []
     // A reply stored once reads back under every message it answers (thread-answer-refs.ts).

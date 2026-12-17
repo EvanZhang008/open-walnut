@@ -25,6 +25,8 @@ export interface HeldRead {
 export interface WorkerGate {
   /** Each read asked for, with its bounds. */
   calls: Array<{ deadlineMs?: number; chunkRows?: number }>
+  /** When set: each answer's row count per statement, in the order asked. */
+  rows?: number[][]
   /** Thrown in place of an answer (after the hold, when one is set). */
   fail: Error | null
   held: HeldRead | null
@@ -43,6 +45,7 @@ export function holdWorker(state: WorkerGate): HeldRead {
 /** Nothing counted, failed or held: an answer still held goes. */
 export function resetWorker(state: WorkerGate): void {
   state.calls = []
+  if (state.rows) state.rows = []
   state.fail = null
   state.held?.release()
   state.held = null
@@ -57,6 +60,7 @@ export function gatedRead<A extends ReadArgs, R>(read: (...args: A) => Promise<R
     const held = state.held
     if (!held && state.fail) throw state.fail
     const rows = await read(...args)
+    if (Array.isArray(rows)) state.rows?.push(rows.map((r) => (Array.isArray(r) ? r.length : 0)))
     if (held) { held.taken(); await held.gate }
     if (state.fail) throw state.fail
     return rows

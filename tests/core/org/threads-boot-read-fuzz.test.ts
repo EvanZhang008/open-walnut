@@ -189,6 +189,15 @@ function outsideOf(step: Step): string {
  * tick of the file system's clock have one time (10 ms where this was measured, 2026-12-17): written
  * in place at the clock's time, the second of two files of one size on one node was left out in 4 of
  * these 200 seeds (its size and time were the store's mark of the first).
+ *
+ * KNOWN WEAKNESS, NOT COVERED HERE, and not the boot read's: because every outside file here gets a
+ * time of its own, no step of this test writes two texts of one size within one tick, and no other
+ * test does. In the product that case is still open: the second file is not taken in
+ * (threads-sync.ts syncFromJson trusts size and time), and the node's next export trusts the same
+ * mark and writes the database's older text over it (exportNow), so the outside change is lost. It
+ * was there before the boot read, which neither reads nor writes the mark. It belongs to the
+ * Threads store (threads-sync.ts, threads-backend.ts) and waits for a fix and a test of its own
+ * there; this test passing says nothing about it.
  */
 async function putOutside(p: string, text: string, step: Step): Promise<void> {
   const tmp = path.join(WALNUT_HOME, 'outside', `${step.node}-${step.id}.json`)
