@@ -208,7 +208,7 @@ export interface DayEntry {
   /** gated_note: the step check held the correction; the session got only the check's note to ask (never the correction). */
   corrected: 'sent' | 'gated_note' | 'already_fixed' | 'failed' | 'off' | 'held';
   /** own_cap: past a Main or lead chat's spacing; one_per_pass: its session got one this pass (both wait for a later send, held-corrections.ts); no_asking_session / no_session: no known session to send to. */
-  held?: 'own_cap' | 'one_per_pass' | 'no_asking_session' | 'no_session' | 'check_failed';
+  held?: 'own_cap' | 'one_per_pass' | 'no_asking_session' | 'no_session' | 'check_failed' | 'restart_cut';
   /** A held correction sent later, with others held for the same task (held-corrections.ts): when. */
   sentLater?: string;
   /** A held correction never sent (it waited too long, or more waited for its task): when it was dropped. */

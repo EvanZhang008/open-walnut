@@ -125,7 +125,13 @@ export interface ReflectionState {
 }
 
 /** What a cut pass needs to keep a judged moment's lesson: its day entry's own fields. */
-export interface JudgedFinding { at: string; signal: ReflectionSignal; task: { id: string; title: string }; finding: Finding; saidAt?: string }
+/**
+ * A verdict kept until its record is written. `correction`: 'open' while its correction may still go (kept by this
+ * build only); 'decided' once it was sent or found not to be sent. A restart that cut the pass with it open left it
+ * unsent: it is held for the task's next send (2026-12-17 audit). Absent (an older build's, or a lesson only): never
+ * sent after a cut, as it may have gone.
+ */
+export interface JudgedFinding { at: string; signal: ReflectionSignal; task: { id: string; title: string }; finding: Finding; saidAt?: string; correction?: 'open' | 'decided' }
 
 /** One correction held for a later send: its task, its day entry (date and time) and the point it makes. */
 export interface HeldCorrection {

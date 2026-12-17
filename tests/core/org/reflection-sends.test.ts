@@ -339,17 +339,61 @@ describe('the day\'s judge budget', () => {
     await updateReflectionState(vp.id, (s) => {
       s.since = iso(23 * 60)
       s.seen['msg:w-1:m2'] = { at: cut, verdict: JUDGED }
-      s.judgedFindings = { 'msg:w-1:m2': { at: cut, signal: 'frustration', task: { id: worker.id, title: worker.title }, finding } }
+      s.judgedFindings = { 'msg:w-1:m2': { at: cut, signal: 'frustration', task: { id: worker.id, title: worker.title }, finding, correction: 'open' } }
+    }, NOW)
+    const again = deps({ messages: [{ id: 'm2', at: iso(25), text: 'this is so dumb' }] })
+    await reflectForNode(vp, 'Marina VP', [vp, worker], again.d)
+    const entries = (await readDayEntries(vp.id, localDate(Date.parse(cut)))) ?? []
+    expect(entries.map((e) => e.rule.text)).toContain('not added (restart_cut): Read the card back after a layout change.')
+    // Its send never began: the correction is held for the task's next send (2026-12-17 audit), and goes with the
+    // held ones once their checks pass (here in the same pass).
+    expect(entries.find((e) => e.held === 'restart_cut')?.corrected).toBe('held')
+    expect(again.sent.map((x) => x.text)).toEqual([expect.stringContaining('Bring the reply back under the card.')])
+    expect((await readReflectionState(vp.id, NOW)).held ?? []).toEqual([])
+    expect((await droppedLessons(vp.id, NOW)).map((l) => l.text)).toContain('Read the card back after a layout change.')
+    const note = await fs.readFile(reflectionDayFileOf(vp.id, localDate(NOW)), 'utf-8')
+    expect(note).toContain('1 lesson kept for the backfill')
+    expect(note).toContain('1 correction whose send never began is held')
+    expect((await readReflectionState(vp.id, NOW)).judgedFindings?.['msg:w-1:m2']).toBeUndefined()
+  })
+
+  // 2026-12-17 audit: a restart 33 s after a verdict left its correction unsent, and the same complaint came 2.5 hours on.
+  // Review of 7c3137affb: a correction found fixed already (or judged late) was kept open, and a restart sent it.
+  it('never keeps open a correction that would not go: fixed already', async () => {
+    await setCalls(0)
+    const marks: unknown[] = []
+    const { d } = deps({ messages: [{ id: 'm1', at: iso(30), text: 'this is stupid' }], answerText: answer({ user_quote: 'this is stupid', already_fixed: true }) })
+    const model = d.callModel
+    d.callModel = async (sys, user, id) => { marks.push((await readReflectionState(vp.id, NOW)).judgedFindings?.['msg:w-1:m1']?.correction); return model(sys, user, id) }
+    await reflectForNode(vp, 'Marina VP', [vp, worker], d)
+    expect(marks).not.toContain('open')
+  })
+
+  it('marks a correction decided before it goes; one decided, or kept by an older build, is never sent after a restart', async () => {
+    await setCalls(0)
+    const { d } = deps({ messages: [{ id: 'm1', at: iso(30), text: 'this is stupid' }], answerText: answer({ user_quote: 'this is stupid' }) })
+    let atSend: unknown
+    d.send = async () => { atSend = (await readReflectionState(vp.id, NOW)).judgedFindings?.['msg:w-1:m1']?.correction; return true }
+    await reflectForNode(vp, 'Marina VP', [vp, worker], d)
+    expect(atSend).toBe('decided')
+    await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+    const cut = new Date(NOW - PENDING_STALE_MS - 60_000).toISOString()
+    const finding = JSON.parse(answer({ guidance: '' })).finding
+    await updateReflectionState(vp.id, (s) => {
+      s.since = iso(23 * 60)
+      s.seen['msg:w-1:m2'] = { at: cut, verdict: JUDGED }
+      s.seen['msg:w-1:m3'] = { at: cut, verdict: JUDGED }
+      s.judgedFindings = {
+        'msg:w-1:m2': { at: cut, signal: 'frustration', task: { id: worker.id, title: worker.title }, finding, correction: 'decided' },
+        // An older build's kept finding has no mark: it may have gone, and is not sent either.
+        'msg:w-1:m3': { at: cut, signal: 'frustration', task: { id: worker.id, title: worker.title }, finding: { ...finding, correction: 'Say which card it was.' } },
+      }
     }, NOW)
     const again = deps({ messages: [{ id: 'm2', at: iso(25), text: 'this is so dumb' }] })
     await reflectForNode(vp, 'Marina VP', [vp, worker], again.d)
     expect(again.sent).toEqual([])
-    const entries = (await readDayEntries(vp.id, localDate(Date.parse(cut)))) ?? []
-    expect(entries.map((e) => e.rule.text)).toContain('not added (restart_cut): Read the card back after a layout change.')
-    expect(entries.find((e) => e.notSent === 'restart_cut')?.corrected).toBe('off')
-    expect((await droppedLessons(vp.id, NOW)).map((l) => l.text)).toContain('Read the card back after a layout change.')
-    expect(await fs.readFile(reflectionDayFileOf(vp.id, localDate(NOW)), 'utf-8')).toContain('1 lesson kept for the backfill')
-    expect((await readReflectionState(vp.id, NOW)).judgedFindings?.['msg:w-1:m2']).toBeUndefined()
+    expect((await readReflectionState(vp.id, NOW)).held ?? []).toEqual([])
+    expect(await fs.readFile(reflectionDayFileOf(vp.id, localDate(NOW)), 'utf-8')).toContain('1 correction decided before the cut (sent, or found not to be sent) is not sent again')
   })
 
   // 2026-12-15 audit: 21 claims an older build left pending since 11-20 were said "judged again" and never could be.

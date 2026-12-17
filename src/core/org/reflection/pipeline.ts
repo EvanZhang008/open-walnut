@@ -231,12 +231,18 @@ export async function reflectOnCandidate(
   // never made twice (review of the 12-14 diff). Only a call that never answered is judged again (releaseClaim).
   if (!(verdict.verdict === 'unverified' && verdict.callFailed)) {
     // A lesson is kept beside the mark until the record is written: a restart in between leaves it for the backfill.
-    const keep = verdict.verdict === 'bad_decision' && verdict.finding.guidance && !verdict.finding.same_as ? verdict.finding : null;
+    // So is a correction that may go: one whose fate was never decided goes later (2026-12-17 audit: a restart 33 s
+    // after the verdict left a correction unsent, and the same complaint came again 2.5 hours on). One judged late,
+    // fixed already or refused by the screen never goes, so it is never kept open.
+    const f0 = verdict.verdict === 'bad_decision' ? verdict.finding : null;
+    const open = !!f0 && !lessonOnly && !f0.already_fixed && !!f0.correction?.trim() && !unsafeText(f0);
+    const keep = f0 && ((f0.guidance && !f0.same_as) || open) ? f0 : null;
+    const saidAt0 = f0 ? quoteTimeOf(c, f0.user_quote, sources) : '';
     await updateReflectionState(node.id, (s) => {
       const v = s.seen[c.key];
       if (v?.verdict !== 'pending') return;
       v.verdict = JUDGED;
-      if (keep) (s.judgedFindings ??= {})[c.key] = { at: new Date(deps.nowMs()).toISOString(), signal: c.signal, task: { id: c.task.id, title: c.task.title }, finding: keep };
+      if (keep) (s.judgedFindings ??= {})[c.key] = { at: new Date(deps.nowMs()).toISOString(), signal: c.signal, task: { id: c.task.id, title: c.task.title }, finding: keep, ...(saidAt0 ? { saidAt: saidAt0 } : {}), ...(open ? { correction: 'open' as const } : {}) };
     }, deps.nowMs());
   }
   if (verdict.verdict !== 'bad_decision') return { verdict };
@@ -310,6 +316,8 @@ export async function reflectOnCandidate(
     // About words hours or days old: what they asked may be done or answered since; then it is not sent.
     // Only for a send now: a held one is checked at its send (held-corrections.ts stillNeeded).
     const handled = r.to === 'send' ? await handledSince(c, f, said.momentAt, now, deps, node.id, proof).catch(() => 'unknown' as const) : 'open';
+    // Decided not to send: a restart from here never sends it later.
+    if (r.to === 'off' || handled === 'handled') await closeKept(node.id, c.key, deps.nowMs());
     if (r.to === 'off') { corrected = 'off'; notSent = r.why; }
     else if (handled === 'handled') { corrected = 'off'; notSent = 'handled_since'; }
     else {
@@ -338,6 +346,8 @@ export async function reflectOnCandidate(
           const text = gated ? gatedNote(nodeName, gated.steps, f.session_quote, rest) : correctionText(node, nodeName, c, f, said, now, where, !!partHeld);
           const title = gated ? `${nodeName}'s reflection: a step to ask about, not to take` : `${nodeName}'s reflection: ${(partHeld ? f.correction : f.correct_action).slice(0, 120)}`;
           // A held correction is not called sent: only the check's note went (2026-11-29 audit: the record read "sent").
+          // Its send begins: from here a restart that cuts the pass never sends it again, as it may have gone.
+          await closeKept(node.id, c.key, deps.nowMs());
           corrected = await deps.send(c.task, text, title).then((ok) => (ok ? (gated ? 'gated_note' : 'sent') : 'failed'), () => 'failed' as const);
           if (r.check === 'session_changed') earlierSession = true;
           // The check's note counts for the card's gap too: a card rewritten every pass gets one note, not one a pass.
@@ -426,21 +436,45 @@ export async function hisMessagesFor(c: Candidate, deps: ReflectDeps): Promise<s
   return askedOfMessages(all.sort((a, b) => a.at.localeCompare(b.at)).filter((m, i, list) => list.findIndex((x) => x.id === m.id) === i).map((m) => his(m.text)));
 }
 
+/** The kept verdict's correction is decided (sent, or not to be sent): a restart after this never sends it later. */
+const closeKept = (nodeId: string, key: string, nowMs: number) => updateReflectionState(nodeId, (s) => {
+  const j = s.judgedFindings?.[key];
+  if (j?.correction === 'open') j.correction = 'decided';
+}, nowMs);
+
 /** One pass for one node. `all` is every task the org reads. */
 /**
- * The lessons of moments a restart cut after their verdict, written to the day's record as not added
- * (`not added (restart_cut)`), unless that day already has one for the same task and lesson. Answers how many.
+ * The moments a restart cut after their verdict, in the day's record: a lesson as not added (`not added
+ * (restart_cut)`, the backfill takes it up); a correction whose send never began, held for the task's next send
+ * (held-corrections.ts checks it then: its step, whether the session took it up since, its age); one whose send
+ * began is not sent again, as it may have gone. A day that has the entry already gets none. Answers the lessons kept
+ * and the corrections held.
  */
-async function keepCutLessons(nodeId: string, nodeName: string, kept: readonly JudgedFinding[], now: number): Promise<number> {
-  let n = 0;
+async function keepCut(node: Task, nodeName: string, kept: readonly JudgedFinding[], momentAt: (k: JudgedFinding) => string, now: number): Promise<{ lessons: number; held: number }> {
+  let lessons = 0;
+  let held = 0;
   for (const k of kept) {
     const date = localDate(Date.parse(k.at) || now);
-    const had = (await readDayEntries(nodeId, date).catch(() => null)) ?? [];
-    if (had.some((e) => e.task.id === k.task.id && normalizeForQuote(e.finding?.guidance ?? '') === normalizeForQuote(k.finding.guidance))) continue;
-    const entry: DayEntry = { at: k.at, signal: k.signal, task: k.task, finding: k.finding, corrected: 'off', notSent: 'restart_cut', rule: { kind: 'none', text: `not added (restart_cut): ${k.finding.guidance}` } };
-    if (await appendDayEntry(nodeId, nodeName, date, entry).then(() => true, () => false)) n++;
+    const lesson = !!k.finding.guidance && !k.finding.same_as;
+    // Only a correction kept open (this build's mark): an older build's kept finding may have gone, and is not sent.
+    const correction = (k.finding.correction ?? '').trim();
+    const hold = k.correction === 'open' && !!correction;
+    if (!lesson && !hold) continue;
+    // Its record written already (the cut came after it): nothing again, its hold included.
+    const had = (await readDayEntries(node.id, date).catch(() => null)) ?? [];
+    const same = (a: string | undefined, b: string) => !!b && normalizeForQuote(a ?? '') === normalizeForQuote(b);
+    if (had.some((e) => e.task.id === k.task.id && (e.at === k.at || same(e.finding?.guidance, lesson ? k.finding.guidance : '') || same(e.finding?.correction, correction)))) continue;
+    const rule: DayRule = lesson ? { kind: 'none', text: `not added (restart_cut): ${k.finding.guidance}` } : { kind: 'none', text: 'no new rule' };
+    const entry: DayEntry = { at: k.at, signal: k.signal, task: k.task, finding: k.finding, ...(hold ? { corrected: 'held' as const, held: 'restart_cut' as const } : { corrected: 'off' as const, notSent: 'restart_cut' as const }), rule };
+    if (!(await appendDayEntry(node.id, nodeName, date, entry).then(() => true, () => false))) continue;
+    if (lesson) lessons++;
+    if (hold) {
+      const saidAt = k.saidAt || momentAt(k);
+      await holdCorrection(node, nodeName, k.task.title, { taskId: k.task.id, at: k.at, date, entryAt: k.at, text: heldPoint(k.finding, saidAt), saidAt }, now)
+        .then(() => { held++; }, (err) => log.task.warn('reflection: a correction a restart cut was not held', { nodeId: node.id, taskId: k.task.id, error: err instanceof Error ? err.message : String(err) }));
+    }
   }
-  return n;
+  return { lessons, held };
 }
 
 export async function reflectForNode(node: Task, nodeName: string, all: readonly Task[], deps: ReflectDeps): Promise<ReflectResult> {
@@ -467,18 +501,21 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
   // Cut after its verdict: whatever it had done stays, nothing is done twice; the record says so (review of the 12-14 diff).
   if (cut.judged.length) {
     const kept = await updateReflectionState(node.id, (s) => {
-      const out: JudgedFinding[] = [];
+      const out: Array<JudgedFinding & { momentAt?: string }> = [];
       for (const key of cut.judged) {
-        if (s.seen[key]?.verdict === JUDGED) s.seen[key] = { at: s.seen[key].at, verdict: 'unverified' };
+        const momentAt = s.seen[key]?.momentAt;
+        if (s.seen[key]?.verdict === JUDGED) s.seen[key] = { at: s.seen[key].at, verdict: 'unverified', ...(momentAt ? { momentAt } : {}) };
         const f = s.judgedFindings?.[key];
-        if (f) { out.push(f); delete s.judgedFindings![key]; }
+        if (f) { out.push({ ...f, ...(momentAt ? { momentAt } : {}) }); delete s.judgedFindings![key]; }
       }
       return out;
     }, now);
-    // Its lesson goes to the day's record as one not added, so the backfill takes it up and checks it; its correction
-    // is not sent again, as it may have gone (2026-12-15 audit: two lessons of cut passes were lost for good).
-    const lessons = await keepCutLessons(node.id, nodeName, kept, now);
-    await appendDayNote(node.id, nodeName, localDate(now), `Cut by a restart: ${cut.judged.length} moment${cut.judged.length === 1 ? ' was' : 's were'} judged but a restart cut ${cut.judged.length === 1 ? 'its' : 'their'} pass before the record: ${cut.judged.length === 1 ? 'its correction' : 'their corrections'} may not have reached the session and ${cut.judged.length === 1 ? 'is' : 'are'} not sent again${lessons ? `; ${lessons} lesson${lessons === 1 ? '' : 's'} kept for the backfill (rule "not added (restart_cut)")` : ''}.`, now).catch(() => {});
+    // Its lesson goes to the day's record as one not added, so the backfill takes it up and checks it (2026-12-15
+    // audit: two lessons of cut passes were lost for good); a correction whose send never began is held for a later
+    // send, and one whose send began is not sent again, as it may have gone.
+    const { lessons, held } = await keepCut(node, nodeName, kept, (k) => (k as { momentAt?: string }).momentAt ?? k.saidAt ?? k.at, now);
+    const mayHaveGone = kept.filter((k) => k.correction === 'decided').length;
+    await appendDayNote(node.id, nodeName, localDate(now), `Cut by a restart: ${cut.judged.length} moment${cut.judged.length === 1 ? ' was' : 's were'} judged but a restart cut ${cut.judged.length === 1 ? 'its' : 'their'} pass before the record${held ? `; ${held} correction${held === 1 ? '' : 's'} whose send never began ${held === 1 ? 'is' : 'are'} held for the task's next send` : ''}${mayHaveGone ? `; ${mayHaveGone} correction${mayHaveGone === 1 ? '' : 's'} decided before the cut (sent, or found not to be sent) ${mayHaveGone === 1 ? 'is' : 'are'} not sent again` : ''}${lessons ? `; ${lessons} lesson${lessons === 1 ? '' : 's'} kept for the backfill (rule "not added (restart_cut)")` : ''}.`, now).catch(() => {});
     log.task.warn('reflection: judged moments a restart cut before their record', { nodeId: node.id, keys: cut.judged });
   }
   // Read and kept in one write: a node seen for the first time keeps the `since` of this pass, never

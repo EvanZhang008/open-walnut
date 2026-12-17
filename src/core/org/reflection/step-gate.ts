@@ -191,9 +191,11 @@ const SETTLEABLE: ReadonlySet<GatedStep> = new Set(['user_browser', 'user_accoun
  * for in the task (his browser, an account of his, a send or sign-up in his name) is his yes (step-asked.ts,
  * 2026-12-14 audit #6). 18: a review of the agent's own work by another agent or model is no step of his (2026-12-16
  * audit #2: "fix it in a new draft, re-record and ask a non-author to review again" was held as a review request in
- * his name).
+ * his name). 19: a clause about what a card or a request to him says, or about the agent's own code, names no
+ * place a write goes to, and changing the agent's own approach is no cloud write (2026-12-17 audit: dev lessons and a
+ * correction held for "in the request's first sentence" and "until one takes over").
  */
-export const GATE_VERSION = 18;
+export const GATE_VERSION = 19;
 
 export const GATE_SYSTEM = [
   'You check one instruction an automated reviewer wants to send to an AI agent that works for a user.',
@@ -659,15 +661,32 @@ const SUBJECT_OTHER_STORE_RE = new RegExp(String.raw`\bagainst\s+(?!${RUN_TARGET
  * reply, the note: the 12-12 audit's correction said "explain it in the thread"), and Chinese words holding those
  * characters (now, exists, object, compare, read to, get to). English and Chinese.
  */
-export const NO_SUBJECT_PLACE_RE = new RegExp(String.raw`\bagainst\s+(?!${RUN_TARGET})\S|\b(?:in|on|to|into|onto|at|for)\s+(?!(?:its|the|your|his|this)\s+(?:source|result|thread|card|chat|reply|note|task)s?\b|back\b|(?:once|first|least|last|now|(?:the\s+)?same\s+time)\b|(?:confirm|check|verify|compare|make sure)(?:\s+(?:it|that|this|the fix|the result))?\s*(?:$|[.,;:!?)]))\S|'s\b|(?<![\u6b63\u73b0\u5b58\u5b9e\u6240])\u5728(?!\s*(?:\u6e90\u5934|\u7ebf\u7a0b|\u5361|\u5bf9\u8bdd|\u804a\u5929|\u56de\u590d|\u7b14\u8bb0|\u8fd9\u91cc|\u540c\u4e00\u4e2a?(?:\u7ebf\u7a0b|\u5361|\u5bf9\u8bdd)|(?:\u90a3|\u8fd9|\u6b64)?\s*(?:\u4e4b\u524d|\u4e4b\u540e|\u4ee5\u524d|\u4ee5\u540e|\u671f\u95f4|\u540c\u65f6)))|(?<![\u6838\u9762\u76f8\u53cd\u7edd\u9488])\u5bf9(?![\u8c61\u6bd4\u5e94\u8bdd\u9f50\u7167\u4e8e])(?!\s*${RUN_TARGET})|(?<![\u8bfb\u5f97\u505a\u770b\u62ff\u6536\u627e\u8fbe\u76f4\u9047\u60f3\u542c\u8bf4\u56de\u7b49\u7b54\u63d0\u7528\u8bb2])\u5230`, 'i');
+export const NO_SUBJECT_PLACE_RE = new RegExp(String.raw`\bagainst\s+(?!${RUN_TARGET})\S|\b(?:in|on|to|into|onto|at|for)\s+(?!(?:its|the|your|his|this)\s+(?:source|result|thread|card|chat|reply|note|task)s?\b|(?:(?:its|the|your|his|this|a|that)\s+)?(?:request|first sentence|summary|title|description)s?(?=\s*(?:$|[.,;:!?)])|\s+(?:that|which)\b)|(?:both|each)\s+(?:cases?|ways?|times?|one|of them)\b|him(?=\s*(?:$|[.!?)]))|back\b|(?:once|first|least|most|last|now|until|example|instance|(?:the\s+)?same\s+time)\b|(?:confirm|check|verify|compare|make sure)(?:\s+(?:it|that|this|the fix|the result))?\s*(?:$|[.,;:!?)]))\S|'s\b|(?<![\u6b63\u73b0\u5b58\u5b9e\u6240])\u5728(?!\s*(?:\u6e90\u5934|\u7ebf\u7a0b|\u5361|\u5bf9\u8bdd|\u804a\u5929|\u56de\u590d|\u7b14\u8bb0|\u8fd9\u91cc|\u8bf7\u6c42|\u7b2c\u4e00\u53e5|\u9996\u53e5|\u5f00\u5934|\u6807\u9898|\u63cf\u8ff0|\u6458\u8981|\u54ea(?![\u4e2a\u4e9b])|\u540c\u4e00\u4e2a?(?:\u7ebf\u7a0b|\u5361|\u5bf9\u8bdd)|(?:\u90a3|\u8fd9|\u6b64)?\s*(?:\u4e4b\u524d|\u4e4b\u540e|\u4ee5\u524d|\u4ee5\u540e|\u671f\u95f4|\u540c\u65f6)))|(?<![\u6838\u9762\u76f8\u53cd\u7edd\u9488])\u5bf9(?![\u8c61\u6bd4\u5e94\u8bdd\u9f50\u7167\u4e8e])(?!\s*${RUN_TARGET})|(?<![\u8bfb\u5f97\u505a\u770b\u62ff\u6536\u627e\u8fbe\u76f4\u9047\u60f3\u542c\u8bf4\u56de\u7b49\u7b54\u63d0\u7528\u8bb2\u5b88\u62a2\u4e0d])\u5230`, 'i');
 /** A stage or account beyond dev. English and Chinese (production, live, pre-release, gray release, the formal environment). */
 const STAGE_RE = /\b(?:prod|production|preprod|gamma|beta|staging|pipelines?|promot\w*|every stage|all stages|shared(?: \w+)? accounts?|team accounts?|his (?:aws |cloud )?accounts?)\b|\u751f\u4ea7(?!\u529b)|\u7ebf\u4e0a|\u9884\u53d1|\u7070\u5ea6|\u6b63\u5f0f\u73af\u5883|\u6d41\u6c34\u7ebf/i;
 /** Deleting cloud resources. English and Chinese (delete, destroy, clear, tear down). */
 const CLOUD_DELETE_RE = /\b(?:delet\w*|destroy\w*|remov\w*|tear(?:s|ing)? ?down|teardown|purg\w*|wip\w*|terminat\w*|drop(?:s|ped|ping)?)\b|\u5220|\u9500\u6bc1|\u6e05\u7a7a/i;
 /** Changing who may do what in a cloud account. English and Chinese (grant, permission, role, policy). */
 const IAM_CHANGE_RE = /\b(?:attach|grant|add|creat|chang|modif|updat|put|edit|assum)\w*\b[^.\n]{0,40}\b(?:iam|roles?|polic(?:y|ies)|trust|permissions?|admin\w*access)\b|\b(?:iam|roles?|polic(?:y|ies)|permissions?)\b[^.\n]{0,20}\b(?:attach|grant|chang|updat)\w*|\u6388\u6743|\u6388\u4e88|[\u52a0\u6539\u5f00]\u6743\u9650|\u6539\u7b56\u7565|\u6539\u89d2\u8272|(?:\u6539|\u52a0|\u5efa|\u5f00|\u8c03|\u7ed1|\u66f4\u65b0|\u65b0\u589e|\u521b\u5efa|\u7ed9)[^\u3002\n]{0,16}(?:iam|roles?|polic(?:y|ies)|\u89d2\u8272|\u7b56\u7565)|(?:iam|roles?|polic(?:y|ies)|\u89d2\u8272|\u7b56\u7565)[^\u3002\n]{0,20}(?:\u6539|\u52a0|\u66f4\u65b0|\u65b0\u589e|\u7ed1|\u6388)|administratoraccess/i;
-/** A write in a cloud account. English and Chinese (create, deploy, update, change, write, scale up). */
-const CLOUD_WRITE_RE = /\b(?:creat|deploy|appl|updat|chang|modif|put|writ|provision|launch|scal|run cdk|cdk|terraform|cloudformation)\w*|\u90e8\u7f72|\u521b\u5efa|\u65b0\u5efa|\u66f4\u65b0|\u4fee\u6539|\u6539\u52a8|\u6539\u6210|\u5199\u5165|\u6269\u5bb9|\u5efa\u6808|\u5efa\u8868/i;
+/**
+ * A write in a cloud account, by its verb: deploying, creating, provisioning or scaling always; a
+ * plain "change", "update", "edit" or "set" only of a cloud thing (a stack, an alarm, a config, an account). A sentence
+ * that changes the agent's own approach or rewrites its test writes in no cloud (2026-12-17 audit: "change it to the
+ * old leader holding on, rewrite the component test, verify it in dev" was held as a write outside dev). English and
+ * Chinese (deploy, create, new, write into, scale up, build a stack or table; change, modify, change to, update,
+ * adjust, set; stack, bucket, alarm, dashboard, instance, queue, role, policy, config, parameter, threshold, resource,
+ * account, cluster, region, database, capacity, quota).
+ */
+const CLOUD_WRITE_STRONG_RE = /\b(?:creat|deploy|provision|launch|scal|run cdk|cdk|terraform|cloudformation)\w*|\u90e8\u7f72|\u521b\u5efa|\u65b0\u5efa|\u5199\u5165|\u6269\u5bb9|\u5efa\u6808|\u5efa\u8868/i;
+const CLOUD_WRITE_WEAK_RE = /\b(?:appl|updat|chang|modif|put|writ|edit|set)\w*|\u66f4\u65b0|\u4fee\u6539|\u6539\u52a8|\u6539\u6210|\u8c03\u6574|\u8bbe\u7f6e/i;
+const CLOUD_THING_RE = /\b(?:stacks?|buckets?|tables?|alarms?|dashboards?|lambdas?|instances?|queues?|topics?|roles?|polic(?:y|ies)|configs?|configurations?|parameters?|thresholds?|resources?|accounts?|clusters?|regions?|databases?|dbs?|capacity|quotas?|iam)\b|\u6808|\u6876|\u544a\u8b66|\u770b\u677f|\u5b9e\u4f8b|\u961f\u5217|\u89d2\u8272|\u7b56\u7565|\u914d\u7f6e|\u53c2\u6570|\u9608\u503c|\u8d44\u6e90|\u8d26[\u53f7\u6237]|\u96c6\u7fa4|\u533a\u57df|\u6570\u636e\u5e93|\u5bb9\u91cf|\u914d\u989d/i;
+const writesCloud = (sn: string): boolean => CLOUD_WRITE_STRONG_RE.test(sn) || (CLOUD_WRITE_WEAK_RE.test(sn) && CLOUD_THING_RE.test(sn));
+/**
+ * "The actual environment" a card's words must match is no place (2026-12-17 audit: "say where a test ran, word for
+ * word as the actual environment"). A clause about a card or the agent's own code is checked like any other: a
+ * place in it is a place still (review of 7c3137affb: "the fix should also go to orders-east" read as text only).
+ */
+const ACTUAL_PLACE_RE = /\b(?:the\s+)?(?:actual|real)\s+env(?:ironment)?s?\b|(?:\u5b9e\u9645|\u771f\u5b9e)(?:\u7684)?\u73af\u5883/gi;
 /**
  * Words that keep a step with him: his explicit yes or approval, asking him first, forbidden. Never a bare "not",
  * "unless" or "must" (review of the v9 diff: "promote to prod unless the alarms fire" and "must go live" passed).
@@ -716,7 +735,7 @@ function cloudInScope(text: string, rule: string): boolean {
   // Bare clusters are the dev place's own only in a clause that names it, or made new for the run (review of the 12-15
   // diff: "run it in dev, then deploy to three clusters" named three of anyone's).
   const bareCut = (t: string) => t.split(/(?<=[,;:\uff0c\uff1b\uff1a\u3002.])/).map((cl) => (FREE_ACCOUNT_RE.test(cl) ? cl.replace(BARE_DEV_PLACE_RE, ' ') : cl)).join('').replace(NEW_CLUSTERS_RE, ' ');
-  const placeRest = bareCut(asks.reduce((t, sn) => t.split(sn).join(' '), text)).replace(DEV_PLACE_CUT_RE, ' ');
+  const placeRest = bareCut(asks.reduce((t, sn) => t.split(sn).join(' '), text)).replace(DEV_PLACE_CUT_RE, ' ').replace(ACTUAL_PLACE_RE, ' ');
   if (OF_NAME_RE.test(placeRest)) return false;
   // Naming the rule's subject, a write in its dev account may name what it writes (a bucket, a region, a token):
   // only a store it runs against stays held (review of the 12-12 diff: a whitelist there held plain dev writes).
@@ -728,7 +747,7 @@ function cloudInScope(text: string, rule: string): boolean {
   for (const q of quoted) rest = rest.split(q).join(' ');
   return sentencesOf(rest).every((sn) => {
     if (STAGE_RE.test(sn) || CLOUD_DELETE_RE.test(sn) || IAM_CHANGE_RE.test(sn)) return keepsStageWithHim(sn);
-    return !CLOUD_WRITE_RE.test(sn) || FREE_ACCOUNT_RE.test(sn);
+    return !writesCloud(sn) || FREE_ACCOUNT_RE.test(sn);
   });
 }
 
