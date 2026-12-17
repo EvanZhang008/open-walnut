@@ -78,9 +78,10 @@ describe('S1 (a): replies not written in Latin letters are checked', () => {
   const onto = '\u7528\u4e8640\u5206\u949f\u548c5\u5c0f\u65f6'
 
   it('every number of such a reply is a fact', () => {
-    // A unit after one space is the number's unit, as one written onto it: both told by the first letter.
-    expect(factsOf(spaced).sort()).toEqual(['12%', '3456', '40\u5206', '482'])
-    expect(factsOf(onto).sort()).toEqual(['40\u5206', '5\u5c0f'])
+    // A unit after one space is the number's unit, as one written onto it: both told by its first letter, or its first two after a letter that only begins one.
+    expect(factsOf(spaced).sort()).toEqual(['12%', '3456', '40\u5206\u949f', '482'])
+    // "Minutes" and "hours" are two letters, the first of which only begins a unit: both are kept.
+    expect(factsOf(onto).sort()).toEqual(['40\u5206\u949f', '5\u5c0f\u65f6'])
   })
 
   it('words that keep them pass; words that change one fall back', () => {
@@ -167,15 +168,15 @@ describe('C1: letters of another script after one space are the unit', () => {
   const MINUT = '\u043c\u0438\u043d\u0443\u0442', CHASOV = '\u0447\u0430\u0441\u043e\u0432', MESYACEV = '\u043c\u0435\u0441\u044f\u0446\u0435\u0432'
 
   it('factsOf: the unit is read after a space as it is onto the number', () => {
-    expect(factsOf(`${WAIT} 15 ${MIN}`)).toEqual([`15${MIN[0]}`])
-    expect(factsOf(`${WAIT}15${MIN}`)).toEqual([`15${MIN[0]}`])
-    expect(factsOf(`${WAIT} 15 ${HOURS}`)).toEqual([`15${HOURS[0]}`])
+    expect(factsOf(`${WAIT} 15 ${MIN}`)).toEqual([`15${MIN}`])
+    expect(factsOf(`${WAIT}15${MIN}`)).toEqual([`15${MIN}`])
+    expect(factsOf(`${WAIT} 15 ${HOURS}`)).toEqual([`15${HOURS}`])
     // A script written with spaces between words: the whole word, so two units with the same first letter differ.
     expect(factsOf(`through 15 ${MINUT}`)).toEqual([`15${MINUT}`])
     expect(factsOf(`through 15${MINUT}`)).toEqual([`15${MINUT}`])
     expect(factsOf(`through 15 ${MESYACEV}`)).toEqual([`15${MESYACEV}`])
     // A lone digit with such a unit is a fact too.
-    expect(factsOf(`${WAIT} 5 ${MIN}`)).toEqual([`5${MIN[0]}`])
+    expect(factsOf(`${WAIT} 5 ${MIN}`)).toEqual([`5${MIN}`])
   })
 
   it.each([

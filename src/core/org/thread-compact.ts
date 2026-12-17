@@ -53,7 +53,7 @@ import { holdsHeld } from './held-marks.js';
 import { isKnown } from './thread-known.js';
 import { replyKeyOf } from './thread-reply-view.js';
 
-export { COMPACT_TEXT_MAX, FACT_TOKEN_MAX, compactWords, compactWordsMiss, factsOf, type FactKind } from './thread-compact-facts.js';
+export { COMPACT_TEXT_MAX, FACT_TOKEN_MAX, compactWords, compactWordsMiss, factsOf, type CompactMiss, type FactKind } from './thread-compact-facts.js';
 
 /** The experiment's id (experimental.ts). */
 export const COMPACT_ID = 'threads_compact';

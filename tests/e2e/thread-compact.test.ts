@@ -257,9 +257,24 @@ describe('compact when he asks', () => {
 
   it('words that drop a path of the newest reply are replaced by that reply, whole', async () => {
     expect(await (await post('undo', { node: leadId, thread: TWO })).json()).toEqual({ undone: true })
-    setAuditReadOverride('compact', async () => 'Fixed: the pump now starts 10 minutes after the heater. It first looked like the thermostat.')
+    let reads = 0
+    setAuditReadOverride('compact', async () => { reads++; return 'Fixed: the pump now starts 10 minutes after the heater. It first looked like the thermostat.' })
     expect((await run(TWO)).compacted).toEqual([row(TWO, 'Greenhouse heater trips at night', 2, false)])
+    // Told the path it lost, the second read drops it again: the newest reply stands in.
+    expect(reads).toBe(2)
     expect((await stored(TWO)).compact).toMatchObject({ text: PATH_REPLY, model: false })
+  })
+
+  it('words that drop a fact get a second read told it as written; words that then keep it are taken', async () => {
+    expect(await (await post('undo', { node: leadId, thread: TWO })).json()).toEqual({ undone: true })
+    const inputs: string[] = []
+    const kept = 'Fixed: the pump now starts 10 minutes after the heater (it first looked like the thermostat); the log is in /garden/logs/heater.txt.'
+    setAuditReadOverride('compact', async (input) => { inputs.push(input); return inputs.length === 1 ? 'Fixed: the pump now starts 10 minutes after the heater.' : kept })
+    expect((await run(TWO)).compacted).toEqual([row(TWO, 'Greenhouse heater trips at night', 2, true)])
+    expect((await stored(TWO)).compact).toMatchObject({ text: kept, model: true })
+    expect(inputs).toHaveLength(2)
+    expect(inputs[1]).toContain('It left out these facts of the newest reply')
+    expect(inputs[1]).toContain('\n/garden/logs/heater.txt\n')
   })
 
   it('a reply filed after the record is not a part of it; asked again, it is combined in', async () => {

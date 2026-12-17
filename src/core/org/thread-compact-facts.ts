@@ -55,6 +55,12 @@ const NUMBER_RE = /([#$€£¥]\s?)?(\d+(?:[.,:/-]\d+)*)(?:\s?(%|°\s?[CcFf]?)|(
 const NO_SPACES_RE = /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u;
 /** The general measure word of Chinese, written between a number and its noun or left out. */
 const GENERAL_MEASURE = '\u4e2a';
+/**
+ * Letters that begin a unit of two: "\u516c\u91cc" (km) and "\u516c\u65a4" (kg), "\u5c0f\u65f6"
+ * (hours), "\u5206\u949f" (minutes) and "\u5206" (points), "\u4e07\u5143" and "\u4e07\u7f8e\u5143",
+ * "\u6642\u9593" and "\uc2dc\uac04" (hours, in Japanese and Korean) against a time of the day.
+ */
+const UNIT_PREFIX = '\u516c\u5c0f\u6beb\u5398\u5343\u767e\u4e07\u4ebf\u7f8e\u661f\u5206\u6642\uc2dc';
 /** "Month": after the measure word a span of months, else a month of the year. */
 const MONTH = '\u6708';
 /** A list marker at the start of a line ("1." "2)"): no number of the words it stands before. */
@@ -110,6 +116,8 @@ function pathOf(piece: string): { path: string; line: string } | null {
 function otherUnit(run: string): string {
   const letters = [...run];
   if (!NO_SPACES_RE.test(run)) return letters.slice(0, UNIT_MAX).join('').toLowerCase();
+  // A letter that only begins a unit ("\u516c\u91cc" km, "\u516c\u65a4" kg, "\u5c0f\u65f6" hour): the unit is its two letters.
+  if (UNIT_PREFIX.includes(letters[0]!) && letters.length > 1) return `${letters[0]}${letters[1]}`;
   // The general measure word before a noun is no unit of its own: "2\u4e2a\u665a\u4e0a" is the "2\u665a" a reply wrote.
   if (letters[0] !== GENERAL_MEASURE || letters.length < 2) return letters[0]!;
   // With "month" the measure word says a span ("3 months"), without it a month of the year.
@@ -133,7 +141,11 @@ function unitOf(sign: string | undefined, onto: string | undefined, after: strin
  * they write that must come from somewhere (the facts, and every number, a lone digit too). `gives`:
  * what words written from them may write (`wrote`, and a path with a line also as the path alone).
  */
-interface Scan { facts: Set<string>; wrote: Set<string>; gives: Set<string>; kinds: Map<string, FactKind> }
+interface Scan {
+  facts: Set<string>; wrote: Set<string>; gives: Set<string>; kinds: Map<string, FactKind>;
+  /** Each fact and written number as the words write it, for a second read told what it missed. */
+  shown: Map<string, string>;
+}
 
 /** What kind of thing a fact or a written number is: what a log line of a failed check names, never the words. */
 export type FactKind = 'link' | 'path' | 'number' | 'digit';
@@ -144,15 +156,16 @@ function scan(text: string, answer = false): Scan {
   const wrote = new Set<string>();
   const gives = new Set<string>();
   const kinds = new Map<string, FactKind>();
-  const fact = (key: string, kind: FactKind): void => { facts.add(key); wrote.add(key); gives.add(key); kinds.set(key, kind); };
+  const shown = new Map<string, string>();
+  const fact = (key: string, kind: FactKind, as: string): void => { facts.add(key); wrote.add(key); gives.add(key); kinds.set(key, kind); if (!shown.has(key)) shown.set(key, as); };
   const plain: string[] = [];
   for (const token of (answer ? text.replace(LIST_MARKER_RE, ' ') : text).split(/\s+/)) {
     if (!token || token.length > FACT_TOKEN_MAX) continue;
-    const rest = token.replace(URL_RE, (u) => { fact(noEnd(u).toLowerCase(), 'link'); return ' '; });
+    const rest = token.replace(URL_RE, (u) => { fact(noEnd(u).toLowerCase(), 'link', noEnd(u)); return ' '; });
     plain.push(rest.replace(PIECE_RE, (piece) => {
       const p = pathOf(piece);
       if (!p) return piece;
-      fact(`${p.path}${p.line}`, 'path');
+      fact(`${p.path}${p.line}`, 'path', noEnd(piece));
       gives.add(p.path);
       return ' ';
     }));
@@ -168,16 +181,32 @@ function scan(text: string, answer = false): Scan {
     // (2026-12-17 probe). A Latin unit after it still counts ("PX-220 mm").
     const name = before ? undefined : /[A-Za-z][-_]?$/.exec(joined.slice(Math.max(0, m.index! - 2), m.index!))?.[0].toLowerCase();
     const glued = before === '#' || name !== undefined;
-    const unit = glued ? unitOf(m[3], m[4], m[5], undefined) : unitOf(m[3], m[4], m[5], m[6]);
+    // A time of the day or a date with its year ("09:11", "2026-12-17") counts no word of another script after it:
+    // in Chinese that is the sentence's next word ("09:11 \u8fd0\u884c", where English says "at
+    // 09:11"), and 8 of 8 good Chinese words of a 2026-12-17 probe were refused for it.
+    const when = /^\d{1,2}:\d{2}(?::\d{2})?$/.test(m[2]!) || /^\d{4}[-/]\d{1,2}[-/]\d{1,2}$/.test(m[2]!);
+    const unit = glued || when ? unitOf(m[3], m[4], m[5], undefined) : unitOf(m[3], m[4], m[5], m[6]);
     const digits = m[2]!.replace(/\D/g, '').length;
     const key = `${name ?? (before && before !== '#' ? before : '')}${m[2]!}${unit}`;
     wrote.add(key);
     gives.add(key);
     const counts = !!(unit || before || name || digits >= 2);
     if (counts) facts.add(key);
+    // As written, for a second read: a piece of a name as its whole name ("3fa9c21b07", never "07"),
+    // else with its unit and never with a word after it that is none ("2 said").
+    if (!shown.has(key)) shown.set(key, glued || /[\w-]/.test(joined[m.index! + m[0].length] ?? '') ? nameAt(joined, m.index!) : unit && !when ? noEnd(m[0].trim()) : `${m[1] ?? ''}${m[2]!}`);
     if (!kinds.has(key)) kinds.set(key, counts ? 'number' : 'digit');
   }
-  return { facts, wrote, gives, kinds };
+  return { facts, wrote, gives, kinds, shown };
+}
+
+/** The name a number at `at` is a piece of: the run of letters, digits and `#-_.` around it. */
+function nameAt(text: string, at: number): string {
+  let a = at;
+  let b = at;
+  while (a > 0 && /[\w#-]/.test(text[a - 1]!)) a--;
+  while (b < text.length && /[\w.-]/.test(text[b]!)) b++;
+  return noEnd(text.slice(a, b));
 }
 
 /**
@@ -190,26 +219,33 @@ export function factsOf(text: string): string[] {
 }
 
 /**
+ * Why words were refused. `facts`: what was lost or made, as the words wrote it, each once: for a
+ * second read only, never for a log line (it is his replies' text).
+ */
+export interface CompactMiss { why: 'empty' | 'long' | 'lost' | 'made'; kinds: FactKind[]; count: number; facts: string[] }
+
+/**
  * Why the model's words were not taken (compactWords), or null when they are: `empty` (no words),
  * `long` (over COMPACT_TEXT_MAX), `lost` (a fact of the NEWEST part is not in them), `made` (they
  * write a link, path or number no part gave; `also`: other words they may write from, the thread's
  * title). `kinds`: the kinds of the facts lost or made, and
  * `count` how many, so a log line can say what failed without the words. Pure.
  */
-export function compactWordsMiss(parts: ReadonlyArray<{ text: string }>, answer: string | null, also: readonly string[] = []): { why: 'empty' | 'long' | 'lost' | 'made'; kinds: FactKind[]; count: number } | null {
+export function compactWordsMiss(parts: ReadonlyArray<{ text: string }>, answer: string | null, also: readonly string[] = []): CompactMiss | null {
   const newest = parts[parts.length - 1]?.text ?? '';
   const said = answer?.trim() ?? '';
-  if (!said) return { why: 'empty', kinds: [], count: 0 };
-  if (said.length > COMPACT_TEXT_MAX) return { why: 'long', kinds: [], count: 0 };
+  if (!said) return { why: 'empty', kinds: [], count: 0, facts: [] };
+  if (said.length > COMPACT_TEXT_MAX) return { why: 'long', kinds: [], count: 0, facts: [] };
   const has = scan(said, true);
   const kindsOf = (keys: string[], from: Scan): FactKind[] => [...new Set(keys.map((k) => from.kinds.get(k) ?? 'number'))].sort();
   const want = scan(newest);
   const lost = [...want.facts].filter((f) => !has.wrote.has(f));
-  if (lost.length) return { why: 'lost', kinds: kindsOf(lost, want), count: lost.length };
+  const shownOf = (keys: string[], from: Scan): string[] => [...new Set(keys.map((k) => from.shown.get(k) ?? k))];
+  if (lost.length) return { why: 'lost', kinds: kindsOf(lost, want), count: lost.length, facts: shownOf(lost, want) };
   const given = new Set<string>();
   for (const t of [...parts.map((p) => p.text), ...also]) for (const f of scan(t).gives) given.add(f);
   const made = [...has.wrote].filter((f) => !given.has(f));
-  return made.length ? { why: 'made', kinds: kindsOf(made, has), count: made.length } : null;
+  return made.length ? { why: 'made', kinds: kindsOf(made, has), count: made.length, facts: shownOf(made, has) } : null;
 }
 
 /**
