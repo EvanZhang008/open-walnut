@@ -24,6 +24,7 @@ import type { RouterNoiseOutcome } from '../../core/router/source-registry.js'
 import type { RouterSource } from '../../core/router/types.js'
 import { decorateMailRoutes } from './router-decoration.js'
 import { bindMailAccounts, createMailRouterIntake } from './router-intake.js'
+import { createIntakeHold } from './intake-hold.js'
 import { mailIntakeQueue } from './intake-pending.js'
 import { adoptTriageMail } from './triage-mail-adoption.js'
 import { createMailOps } from './ops.js'
@@ -189,6 +190,8 @@ export function activate(walnut: WalnutServerPluginApi): { dispose(): Promise<vo
       return sort.filterTarget(ruleId)
     },
     stillDecides: (ruleId, accountId, messageIds) => sort.filterStillDecides(ruleId, accountId, messageIds),
+    // A new mail leaves a folder its router watches only once that router decided it (intake-hold.ts).
+    heldForIntake: createIntakeHold({ store, home: routingHome, log: walnut.log }),
     timeout: (handler, ms) => walnut.timers.timeout(handler, ms),
     log: walnut.log,
   })

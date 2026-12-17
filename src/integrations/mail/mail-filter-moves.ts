@@ -31,6 +31,7 @@ import type { MailProviderRegistry } from './provider-registry.js'
 import type { MailStore } from './store.js'
 import type { MoveRequest, MoveRow, SettleRow } from './store-moves.js'
 import type { FolderPair } from './sort-types.js'
+import { INTAKE_HOLD_RECHECK_MS } from './intake-hold.js'
 
 export const MOVE_BATCH = 50
 export const MOVE_ATTEMPTS = 3
@@ -70,6 +71,11 @@ export interface FilterMoverDeps {
    * right now, and the rows wait rather than move or drop.
    */
   stillDecides?: (ruleId: string, accountId: string, messageIds: string[]) => Promise<Set<string>>
+  /**
+   * Of one account's moves, the ids that wait for the mail router to take them first (intake-hold.ts):
+   * they stay queued and are asked again shortly. Absent, or a throw: nothing waits.
+   */
+  heldForIntake?: (accountId: string, rows: MoveRow[]) => Promise<Set<string>>
   timeout?: (handler: () => void, ms: number) => { dispose(): void }
   now?: () => number
   log?: {
@@ -184,7 +190,9 @@ export class MailFilterMover {
   }
 
   private async batch(due: MoveRow[]): Promise<void> {
-    const { rows, folderOf } = await this.withLiveRule(due)
+    const live = await this.withLiveRule(due)
+    const rows = await this.afterIntake(live.rows)
+    const { folderOf } = live
     // One provider call per account and destination (the archive, or each filter's folder).
     const byTarget = new Map<string, { accountId: string; folder?: string; list: MoveRow[] }>()
     for (const row of rows) {
@@ -272,6 +280,36 @@ export class MailFilterMover {
       this.deps.log?.warn('mail filter moves held: the sort engine cannot say which rule takes them yet', { count: later.length })
     }
     return { rows: keep, folderOf }
+  }
+
+  /**
+   * The rows whose move need not wait for the mail router; the rest stay queued, their tries
+   * untouched, and are asked again in INTAKE_HOLD_RECHECK_MS (the hold itself ends after its limit).
+   */
+  private async afterIntake(rows: MoveRow[]): Promise<MoveRow[]> {
+    const hold = this.deps.heldForIntake
+    if (!hold || rows.length === 0) return rows
+    const byAccount = new Map<string, MoveRow[]>()
+    for (const row of rows) {
+      const list = byAccount.get(row.account_id)
+      if (list) list.push(row)
+      else byAccount.set(row.account_id, [row])
+    }
+    const go: MoveRow[] = []
+    const wait: MoveRow[] = []
+    for (const [accountId, list] of byAccount) {
+      const held = await hold(accountId, list).catch((error: unknown) => {
+        this.deps.log?.warn('mail filter moves: the router hold could not be read; moving as before', { accountId, error: String(error).slice(0, 200) })
+        return new Set<string>()
+      })
+      for (const row of list) (held.has(row.message_id) ? wait : go).push(row)
+    }
+    if (wait.length > 0) {
+      const at = this.now() + INTAKE_HOLD_RECHECK_MS
+      await this.deps.store.moves.settle(wait.map((row): SettleRow => [row.account_id, row.message_id, 'queued', row.attempts, row.reason, at]))
+      this.deps.log?.info?.('mail filter moves wait for the mail router to decide', { count: wait.length })
+    }
+    return go
   }
 
   /** The provider's answer per message; `final` = no retry will help (the account cannot move). */
