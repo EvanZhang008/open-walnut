@@ -860,7 +860,10 @@ the safer side or says it does not know:
   A run, detached or not, reads ended only once its end line is in the audit (`endJob` in
   `host-exec-core.ts`), so a daemon that reads the audit never finds a run already answered as ended
   without the line that says how it ended. An append that fails, or does not come back in 10 s, ends
-  the run in memory with a warning.
+  the run in memory with a warning. The same holds for why a detached run was stopped: its `stopping`
+  line and its registry entry are written before the run is signalled and before any answer says
+  `killed` or `timedOut` (`stop` in `host-exec-core.ts`); a daemon that is going (a rollback) signals
+  at once.
 - **Plugin scripts** (`host-script-detach-v1`): the server asks again with the same `scriptId` after a
   lost link and gets that run's result (`host-script-detached.ts`, `src/core/hosts/host-script.ts`).
   A run's files are never there half written (`writeWhole` in `detached-registry.ts`: a temp file, then

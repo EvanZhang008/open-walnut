@@ -32,7 +32,7 @@ export interface AdoptDeps {
   audit: (line: Line) => Promise<unknown>
   /** `log` is null: an adopted run writes its own log. */
   follow: (job: Job, child: ChildProcess, who: { task: string | null; host: string | null }, endGroup: boolean, line: string, log: null, allowPrompts: boolean) => Promise<void>
-  stop: (j: Job, why: StopWhy) => void
+  stop: (j: Job, why: StopWhy) => Promise<void>
   processStart: (pid: number) => Promise<string | null>
   pidAlive: (pid: number) => boolean
   now: () => number
@@ -62,7 +62,8 @@ export function createAdopter(d: AdoptDeps) {
   let selfStart: string | undefined
   const selfStarted = d.processStart(d.selfPid).then((s) => { selfStart = s ?? undefined }, () => {})
 
-  const put = (e: RegistryEntry): void => { if (regs.get(e.id) === e) void registerRun(d.registryDir, e) }
+  /** Writes a run's entry again; settled once it is written (false: it is not, or the run is no longer listed here). Never rejects. */
+  const put = (e: RegistryEntry): Promise<boolean> => (regs.get(e.id) === e ? registerRun(d.registryDir, e) : Promise.resolve(false))
   const rollbackLine = (id: string, taskId: string | null): string =>
     JSON.stringify({ at: new Date(d.now()).toISOString(), event: 'ended-by-update', jobId: id, taskId, reason: 'rollback' })
   const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
@@ -188,7 +189,7 @@ export function createAdopter(d: AdoptDeps) {
         start: JSON.stringify(o.start), owner: d.selfPid, ...(selfStart ? { ownerStart: selfStart } : {}), ...(o.stopping ? { stopping: o.stopping } : {}),
       }
       regs.set(o.jobId, entry)
-      put(entry)
+      void put(entry)
       const str = (v: unknown) => (typeof v === 'string' ? v : null)
       const wrapperAlive = () => {
         if (!wrapperHere || !d.pidAlive(o.pid)) return false
@@ -200,7 +201,7 @@ export function createAdopter(d: AdoptDeps) {
       const child = detachedChild({ exitFile, wrapperAlive, killedBy: () => (job.endedBy === 'let-go' ? null : 'SIGKILL'), signalled: () => job.signalled === true })
       void d.follow(job, child, { task: str(o.start.task), host: str(o.start.host) }, true, String(o.start.command ?? ''), null, o.start.allowPrompts === true)
       // A stop the last daemon began goes on (its SIGKILL may never have gone out).
-      if (verified && (o.stopping === 'timeout' || o.stopping === 'asked' || o.stopping === 'blocked')) d.stop(job, o.stopping)
+      if (verified && (o.stopping === 'timeout' || o.stopping === 'asked' || o.stopping === 'blocked')) void d.stop(job, o.stopping)
     } finally {
       if (d.starting.get(o.jobId) === held) d.starting.delete(o.jobId)
       settle()
@@ -217,23 +218,27 @@ export function createAdopter(d: AdoptDeps) {
       start: JSON.stringify(start), owner: d.selfPid, ...(selfStart ? { ownerStart: selfStart } : {}),
     }
     regs.set(job.id, entry)
-    put(entry)
+    void put(entry)
     void Promise.all([d.processStart(job.pid), selfStarted]).then(([lstart]) => {
       if (!lstart || job.endedAt !== null || job.ending || regs.get(job.id) !== entry) return
       if (selfStart) entry.ownerStart = selfStart
       // The start a later daemon checks before it adopts or signals this pid (host-exec-recall.ts `listed`).
       void d.audit({ event: 'listed', jobId: job.id, pid: job.pid, lstart })
       entry.lstart = lstart
-      put(entry)
+      void put(entry)
     })
   }
 
-  /** A stop of a detached run began: its entry says why, for the daemon that may follow it next. */
-  function stopping(id: string, why: StopWhy): void {
+  /**
+   * A stop of a detached run began: its entry says why, for the process manager that may follow it
+   * next. Settled once the entry is written (false: it is not); the run is signalled after (the
+   * core's stop).
+   */
+  function stopping(id: string, why: StopWhy): Promise<boolean> {
     const e = regs.get(id)
-    if (!e) return
+    if (!e) return Promise.resolve(false)
     e.stopping = why
-    put(e)
+    return put(e)
   }
 
   /** The run ended (its end line is in the audit): its entry has done its work. */

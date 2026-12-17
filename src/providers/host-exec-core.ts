@@ -319,17 +319,55 @@ export function createHostExec(deps: HostExecDeps) {
     return deps.spawn(cmd, args, options)
   }
 
-  /** `daemon`: this daemon is going (endForUpdate); `atOnce` sends SIGKILL at once (a run that only waits). */
-  function stop(j: Job, why: 'timeout' | 'asked' | 'blocked' | 'daemon', atOnce = false): void {
+  /**
+   * Stops a run. `daemon`: this process manager is going (endForUpdate, endForRollback); `atOnce`
+   * sends SIGKILL at once (a run that only waits). A run with pipes is signalled in this turn.
+   *
+   * A detached run outlives this process manager, and the one that follows it next reads why it
+   * was signalled from its `stopping` line (host-exec-recall.ts), or from its registry entry once
+   * the audit's tail no longer names the run. So both are written first; only then is the run
+   * signalled, and only then does any answer tell the stop (`killed`, `timedOut`: a run's view has
+   * them while it still runs).
+   *
+   * 2026-12-17: the line was asked for and not waited for. A host_exec_stop was answered
+   * `killed: true`, and a process manager killed before the line was appended left a run the next
+   * one read as ended by a signal nobody asked for (`killed: false`): two answers for one stop.
+   *
+   * As with the end line (endJob), the write is never the run's fate: it failed, or did not come
+   * back within END_LINE_WAIT_MS awake, and the run is stopped all the same, with a warning.
+   * `daemon` does not wait: no answer tells that stop while the run runs, and a process manager
+   * that is going has no time to wait in (untilEnded), so the run is signalled in this turn.
+   * A run that ended by itself while the line was written is not signalled; the stop then waits
+   * for it to read ended (its end line is the next in the audit).
+   * Resolves once the run is signalled, or was found over. Guard: tests/providers/host-exec-end-line.test.ts.
+   */
+  async function stop(j: Job, why: 'timeout' | 'asked' | 'blocked' | 'daemon', atOnce = false): Promise<void> {
     if (over(j) || j.pid === null) return
     // Its shell already exited by itself: the run ended, so this only stops what it left, at once.
     if (j.shellExitedAt !== null) { j.stopLeft?.(); return }
+    // Read in this turn by a drain that waits for the runs it stops (untilEndedByDaemon).
+    if (why === 'daemon') j.endedByDaemon = true
+    if (j.detached) {
+      const written = Promise.all([audit({ event: 'stopping', jobId: j.id, why }), adopter.stopping(j.id, why)]).then(([failed]) => failed)
+      if (why !== 'daemon') {
+        const failed = await endLineWritten(written)
+        if (failed) {
+          try { deps.warn?.("a detached run is stopped before why is on disk: a process manager that follows it next would read its end as a signal nobody asked for", { jobId: j.id, stop: why, why: failed === 'late' ? `not written within ${deps.endLineWaitMs ?? END_LINE_WAIT_MS} ms` : failed.message }) } catch { /* the logger's own */ }
+        }
+        // It ended by itself meanwhile: nothing is signalled, and its end line says how. The stop
+        // comes back once the run reads ended, so a host_exec_stop is answered with the run's end,
+        // never "not stopped" of a run whose record already says a stop began.
+        if (over(j) || j.shellExitedAt !== null) {
+          if (!over(j)) j.stopLeft?.()
+          if (j.endedAt === null) await new Promise<void>((resolve) => { j.waiters.push(resolve) })
+          return
+        }
+        if (j.pid === null) return
+      }
+    }
     if (why === 'timeout') j.timedOut = true
     else if (why === 'asked') j.killed = true
-    else if (why === 'daemon') j.endedByDaemon = true
     j.signalled = true
-    // A daemon that follows the run after this one knows why it was signalled (host-exec-recall.ts).
-    if (j.detached) { void audit({ event: 'stopping', jobId: j.id, why }); adopter.stopping(j.id, why) }
     const pid = j.pid
     // The fallback below dies with a daemon that exits first: one that must end now gets SIGKILL.
     if (atOnce) { try { deps.killGroup(pid, 'SIGKILL') } catch { /* gone */ } return }
@@ -633,7 +671,7 @@ export function createHostExec(deps: HostExecDeps) {
     })
     if (job.endedAt === null && job.shellExitedAt === null) {
       // A run adopted after a restart keeps the deadline it started with.
-      job.timer = setTimeout(() => stop(job, 'timeout'), Math.max(0, job.startedAt + job.timeoutMs - now()))
+      job.timer = setTimeout(() => { void stop(job, 'timeout') }, Math.max(0, job.startedAt + job.timeoutMs - now()))
       job.timer.unref?.()
     }
     // A run that sits at a dialog nobody here asked for is stopped, and says so.
@@ -642,7 +680,7 @@ export function createHostExec(deps: HostExecDeps) {
         if (over(job)) return
         job.blocked = blocked
         void audit({ event: 'blocked', jobId: id, ...who, ...blocked })
-        stop(job, 'blocked')
+        void stop(job, 'blocked')
       })
     }
     return finished
@@ -696,7 +734,10 @@ export function createHostExec(deps: HostExecDeps) {
     for (const w of job.waiters.splice(0)) w()
   }
 
-  /** The end line's append: null once it is written, its error when it could not be, 'late' past END_LINE_WAIT_MS awake. */
+  /**
+   * A line a run's answer waits for (its end line; a detached run's `stopping` line): null once it
+   * is written, its error when it could not be, 'late' past END_LINE_WAIT_MS awake.
+   */
   function endLineWritten(written: Promise<Error | null>): Promise<Error | 'late' | null> {
     return new Promise((resolve) => {
       const t = setAwakeTimeout(() => resolve('late'), deps.endLineWaitMs ?? END_LINE_WAIT_MS).unref()
@@ -779,7 +820,8 @@ export function createHostExec(deps: HostExecDeps) {
     await started(req.jobId)
     const j = await own(req.jobId, req.taskId)
     if (!j) return bad(`no job ${String(req.jobId)} on this host`, 'unknown_job')
-    stop(j, 'asked')
+    // A detached run's stop is on disk before this answers it (stop).
+    await stop(j, 'asked')
     return await view(j)
   }
 
@@ -824,7 +866,7 @@ export function createHostExec(deps: HostExecDeps) {
     j.noted = true
     try { fs.appendFileSync(j.logFile, `\n[walnut] ${note}\n`) } catch { /* the log is gone */ }
     void audit({ event: 'ended-by-update', jobId: j.id, taskId: j.taskId })
-    stop(j, 'daemon', only === 'resumable')
+    void stop(j, 'daemon', only === 'resumable')
     return true
   }
 
@@ -852,7 +894,7 @@ export function createHostExec(deps: HostExecDeps) {
     j.endedBy = 'rollback'
     try { fs.appendFileSync(j.logFile, `\n[walnut] ${ROLLBACK_NOTE}\n`) } catch { /* the log is gone */ }
     void audit({ event: 'ended-by-update', jobId: j.id, taskId: j.taskId, reason: 'rollback' })
-    stop(j, 'daemon')
+    void stop(j, 'daemon')
     return true
   }
 
