@@ -295,7 +295,9 @@ async function saveTaskReport(
     if (sameAskReasonOf(raw as Record<string, unknown>)) report = { ...report, ask_distinct: true };
     // Its own session asking, in other words, the decision a card of its own already asks him (org/ask-alike.ts).
     else if (by === 'self') {
-      const refusal = await (await import('../org/ask-alike.js')).ownAlikeReportRefusal(task.id, report, (raw as Record<string, unknown>).ask_id, task.status_report);
+      const refusal = await (await import('../org/ask-alike.js')).ownAlikeReportRefusal(task.id, report, (raw as Record<string, unknown>).ask_id,
+        // The decision it already shows, set again (the id stays with a reworded ask: ask-decision.ts).
+        task.status_report?.state === 'needs' && !!report.ask_id && task.status_report.ask_id === report.ask_id);
       if (refusal) throw new ReportChangeError(refusal, 'same_ask', 409);
     }
   }

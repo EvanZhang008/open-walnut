@@ -34,7 +34,7 @@
  */
 import type { OrgThread } from './threads-model.js';
 import { isDecisionId, readDeclared, sameOwnDecision, type AskMemory, type DecisionWords } from '../ask-decision.js';
-import { SAME_ASK_REASON_MIN, askKey } from '../same-ask.js';
+import { SAME_ASK_REASON_MIN } from '../same-ask.js';
 import type { StatusReport } from '../user-status.js';
 import { threadAskText } from './thread-task-ask.js';
 import { holdsDecisionId } from './ask-id-words.js';
@@ -198,7 +198,7 @@ export async function ownAlikeCardRefusal(taskId: string, card: OrgThread, on?: 
     if (!cards.asksOwn(r) || !isDecisionId(r.ask_id) || (on && (holdsDecisionId(on, r.ask_id) || on.reportAsk?.id === r.ask_id))) return null;
     const open = cards.reportWords(r, r.ask_id);
     if (!sameOwnDecision(words, open) || sameDecisionExactly(words, open)) return null;
-    log.task.info('own card: alike the task\'s open ask, with no id joining them: refused at the door', { taskId, askId: r.ask_id });
+    log.task.info('own card: alike the task\'s open ask, with no id joining them: refused at the door', { taskId, decision: r.ask_id });
     const w = (r.ask ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
     return `Not handed to the user: your own Needs you asks this decision already, in other words with the same choices ("${w}"), so he would read it in two places. `
       + 'If the card is that decision, give it that question and those choices word for word, the choices in the same order: the two become one place. '
@@ -212,18 +212,19 @@ export async function ownAlikeCardRefusal(taskId: string, card: OrgThread, on?: 
  * The other order at an op door (sessions/report-set.ts, the task's own session setting its report):
  * the refusal when the report's ask is, in other words with the same choices and no id joining them,
  * the decision a card of the task already asks him (card-decision.ts alikeNeedsThread), else null.
- * Never for an ask that names a decision (`said`: an id, or `new`), nor the ask the task already shows
- * written again (`prev`); a card that holds the report's own decision id is that ask's place. The turn-end status answer cannot be refused: it is told once (tellAlikeAfterAnswer).
+ * Never for an ask that names a decision (`said`: an id, or `new`), nor the decision the task already
+ * shows, written again (`standing`: the caller compares the decision ids); a card that holds the
+ * report's own decision id is that ask's place. The turn-end status answer cannot be refused: it is told once (tellAlikeAfterAnswer).
  * Never throws.
  */
-export async function ownAlikeReportRefusal(taskId: string, report: StatusReport, said?: unknown, prev?: Pick<StatusReport, 'state' | 'ask'> | null): Promise<string | null> {
+export async function ownAlikeReportRefusal(taskId: string, report: StatusReport, said?: unknown, standing = false): Promise<string | null> {
   try {
     const [{ asksOnceOn }, { replyTagOn }, store, cards] = await Promise.all([
       import('../ask-repeat.js'), import('./reply-card-switch.js'), import('./threads-store.js'), import('./card-decision.js'),
     ]);
     if (!cards.asksOwn(report) || !(await asksOnceOn()) || !(await replyTagOn())) return null;
     const declared = readDeclared(typeof said === 'string' ? said : undefined, undefined);
-    if (declared.isNew || declared.id || (prev?.state === 'needs' && askKey(prev.ask) === askKey(report.ask))) return null;
+    if (standing || declared.isNew || declared.id) return null;
     const alike = cards.alikeNeedsThread((await store.readThreads(taskId)).threads, cards.reportWords(report, report.ask_id));
     if (!alike) return null;
     log.task.info('own report: its ask is alike the decision a card of the task asks, with no id joining them: refused at the door', { taskId, threadId: alike.id });
