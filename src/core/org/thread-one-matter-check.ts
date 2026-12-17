@@ -26,14 +26,14 @@ import {
   AUDIT_JUDGE_SYSTEM, cardText, judgeInput, pairKey, pairSigEitherHash, pairSigHash, readJudgement,
   type AuditCard, type PairVerdict, type RepeatCandidate, type RepeatSide,
 } from './thread-audit-rules.js';
-import { auditRead, newMarker } from './thread-audit-call.js';
+import { auditRead, auditReadSpawns, newMarker } from './thread-audit-call.js';
 import { candidatesIn, subjectIndex, treeOpenThreads, type TreeThreads } from './thread-same-subject.js';
 import { cardCheckOn, takesNewCard } from './thread-one-matter.js';
 import { sameMatterWords, type DupSource } from './thread-dup-words.js';
 import { SEPARATE_REASON_MIN } from './thread-supersede.js';
 import { threadsLayersNow as underNow } from './thread-layers-switch.js';
 
-/** How long a card's making waits for the model; how many cards one call reads. */
+/** How long a card's making waits for the model. */
 export const MATTER_DEADLINE_MS = 6_000;
 /** The deadline as this process reads it (WALNUT_ONE_MATTER_DEADLINE_MS in tests). */
 const deadlineMs = (): number => {
@@ -45,7 +45,8 @@ export const MATTER_PAIRS = 16;
  * How many of those cards one call reads; more are read by calls side by side, inside the one
  * deadline. 2026-12-17, made-up cards: the model wrote 600 to 1,050 tokens for eight pairs in under
  * 5 s, and 1,200 to 1,500 for sixteen in up to 6.8 s, past MATTER_DEADLINE_MS; under the old cap of
- * 1,024 tokens a read of sixteen was cut every time, and its last pairs got no verdict.
+ * 1,024 tokens a read of sixteen was cut every time, and its last pairs got no verdict. Where each
+ * call is a `claude -p` process (no direct route to the fast model), all of them go in one call.
  */
 export const MATTER_READ_PAIRS = 8;
 /** What nominated a pair checked at a card's making, as the record names it (thread-dup-words.ts). */
@@ -70,10 +71,10 @@ export interface NewCard {
 
 export interface MatterJudged { side: RepeatSide; verdict: PairVerdict; reason: string }
 export type MatterVerdict =
-  /** An open card holds this matter: `card`, with the judge's reason. */
-  | { kind: 'same'; card: AuditCard; reason: string; judged: MatterJudged[] }
-  /** Read, and no card holds it. */
-  | { kind: 'apart'; judged: MatterJudged[] }
+  /** An open card holds this matter: `card`, with the judge's reason. `unjudged`: how many of the cards read got no verdict (a call of several failed, or an answer stopped short). */
+  | { kind: 'same'; card: AuditCard; reason: string; judged: MatterJudged[]; unjudged?: number }
+  /** Read, and no card that got a verdict holds it. */
+  | { kind: 'apart'; judged: MatterJudged[]; unjudged?: number }
   /** Not read: no card could take it, or no answer in time (a failure, no model, the deadline). */
   | { kind: 'unread'; why: 'no_cards' | 'no_answer' };
 
@@ -162,29 +163,44 @@ export async function sameMatter(taskId: string, card: NewCard, opts: { tree?: r
     // A write waits on this read, so its deadline is the read's cap: the call is given up there (no
     // call runs on after it) and never runs past the moment the write's caller stops waiting.
     const capMs = opts.deadlineMs ?? deadlineMs();
-    const parts = Array.from({ length: Math.ceil(pairs.length / MATTER_READ_PAIRS) }, (_, i) => pairs.slice(i * MATTER_READ_PAIRS, (i + 1) * MATTER_READ_PAIRS));
+    const per = (await auditReadSpawns('matter')) ? pairs.length : MATTER_READ_PAIRS;
+    const parts = Array.from({ length: Math.ceil(pairs.length / per) }, (_, i) => pairs.slice(i * per, (i + 1) * per));
     const reads = await Promise.all(parts.map((part) => auditRead('matter', { system: AUDIT_JUDGE_SYSTEM, input: judgeInput(part, newMarker()), taskId, capMs })));
     const read = { called: reads.some((r) => r.called), ms: Math.max(...reads.map((r) => r.ms)) };
+    // Why a call gave no answer, one word each (thread-audit-call.ts AuditMiss): the log tells a deadline from a failure.
+    const misses = reads.flatMap((r) => (r.miss ? [r.miss] : []));
     // Each call numbers its own pairs from 1: the verdicts go back in the order of `pairs`, a call with no answer leaving its pairs unjudged.
     const answer = reads.flatMap((r, i) => (r.text ? readJudgement(r.text, parts[i]!.length) : parts[i]!.map(() => null)));
     if (answer.every((x) => !x)) {
-      log.task.info('one matter: no verdict in time, the card is made unchecked', { taskId, cards: sides.length, timedOut: read.called && read.ms >= capMs - 50 });
+      log.task.info('one matter: no verdict in time, the card is made unchecked', { taskId, cards: sides.length, calls: parts.length, misses, timedOut: read.called && read.ms >= capMs - 50 });
       return { kind: 'unread', why: 'no_answer' };
     }
     const judged: MatterJudged[] = sides.flatMap((side, i) => (answer[i] ? [{ side, verdict: answer[i]!.verdict, reason: answer[i]!.reason }] : []));
     const first = judged.find((j) => j.verdict === 'same');
+    const unjudged = sides.length - judged.length;
+    const partial = unjudged ? { unjudged } : {};
     const v: Exclude<MatterVerdict, { kind: 'unread' }> = first
-      ? { kind: 'same', card: { id: first.side.thread.id, title: first.side.thread.title, state: first.side.thread.state, taskId: first.side.taskId, ...(first.side.taskTitle ? { taskTitle: first.side.taskTitle } : {}) }, reason: first.reason, judged }
-      : { kind: 'apart', judged };
-    if (memoCache.size >= MEMO_MAX) for (const [k, e] of memoCache) if (now - e.at >= MEMO_MS || memoCache.size >= MEMO_MAX) memoCache.delete(k);
-    memoCache.set(key, { at: now, v });
-    log.task.info('one matter: a card checked as it was made', { taskId, cards: sides.length, unjudged: sides.length - judged.length, same: first ? first.side.thread.id : null, ms: read.ms });
+      ? { kind: 'same', card: { id: first.side.thread.id, title: first.side.thread.title, state: first.side.thread.state, taskId: first.side.taskId, ...(first.side.taskTitle ? { taskTitle: first.side.taskTitle } : {}) }, reason: first.reason, judged, ...partial }
+      : { kind: 'apart', judged, ...partial };
+    // Only a whole check is kept: one that left cards unjudged is asked again by the next making of this card.
+    if (!unjudged) {
+      if (memoCache.size >= MEMO_MAX) for (const [k, e] of memoCache) if (now - e.at >= MEMO_MS || memoCache.size >= MEMO_MAX) memoCache.delete(k);
+      memoCache.set(key, { at: now, v });
+    }
+    log.task.info('one matter: a card checked as it was made', { taskId, cards: sides.length, calls: parts.length, unjudged, ...(misses.length ? { misses } : {}), same: first ? first.side.thread.id : null, ms: read.ms });
     return v;
   } catch (err) {
     log.task.warn('one matter: the check failed, the card is made unchecked', { taskId, error: err instanceof Error ? err.message : String(err) });
     return { kind: 'unread', why: 'no_answer' };
   }
 }
+
+/**
+ * Whether a card made after this check still needs the thread check's soon read: the model gave no
+ * answer, or some of the cards it was read against got no verdict (2026-12-17 review: a check whose
+ * second call timed out read as "apart", and those cards were never read again). Pure.
+ */
+export const leftUnchecked = (v: MatterVerdict): boolean => (v.kind === 'unread' ? v.why === 'no_answer' : !!v.unjudged);
 
 /** A separate_reason that lets a card open beside one its check named. */
 export const apartReason = (r: unknown): string | null => (typeof r === 'string' && r.trim().length >= SEPARATE_REASON_MIN ? r.trim() : null);
@@ -210,16 +226,14 @@ export async function refuseSameMatter(taskId: string, card: NewCard & { separat
 /**
  * After the card is made (`made`, with its id): what its check read goes into the thread check's
  * store, so no pass judges those pairs again and his record shows them; with `apart` (the node's
- * separate_reason) the pair judged the same is kept apart. A card made unchecked arms the soon read.
- * Never throws; runs outside every lock.
+ * separate_reason) the pair judged the same is kept apart. A card made unchecked, or checked against
+ * only some of its cards (leftUnchecked), arms the soon read. Never throws; runs outside every lock.
  */
 export async function recordMadeCard(taskId: string, made: OrgThread, v: MatterVerdict | null, apart?: { by: ThreadWriter; reason: unknown }): Promise<void> {
   if (!v) return;
   try {
-    if (v.kind === 'unread') {
-      if (v.why === 'no_answer') (await import('./thread-audit.js')).auditSoonUnchecked(taskId);
-      return;
-    }
+    if (leftUnchecked(v)) (await import('./thread-audit.js')).auditSoonUnchecked(taskId);
+    if (v.kind === 'unread') return;
     const [{ updateAudit, emptyNode }, { judgedEntry }] = await Promise.all([import('./thread-audit-store.js'), import('./thread-dup-record.js')]);
     const at = new Date().toISOString();
     const reason = apart ? apartReason(apart.reason) : null;

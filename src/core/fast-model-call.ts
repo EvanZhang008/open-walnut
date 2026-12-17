@@ -29,8 +29,9 @@ export interface FastModelCall {
   taskId?: string;
   /** The budget of a direct API call; a CLI or a local model gets more (fastCallBudgetMs). */
   directMs: number;
-  /** Room for the model's own thinking before its answer (a 5-token cap answered nothing): the call
-   *  keeps thinking on however small this is (keepThinking), since each read was measured with it. */
+  /** A ceiling on what the model writes, its own thinking included (the call keeps thinking on:
+   *  keepThinking, since each read was measured with it). Never under FAST_READ_MIN_TOKENS: a smaller
+   *  one is raised to it. The Claude Code CLI takes no such cap and uses its own. */
   maxTokens?: number;
   /** A hard cap on every channel, a CLI or a local model included: a check a write waits on
    *  (same-ask-meaning.ts) gives up rather than hold the write for a minute. It also marks the read
@@ -52,6 +53,17 @@ export interface FastModelCall {
 export const FAST_READ_MIN_TOKENS = 2048;
 /** The log line of an answer the model stopped writing at its cap (numbers only): real use is watched by this string. */
 export const CUT_LOG = 'fast model: the answer was cut at its token cap';
+
+/**
+ * Whether a fast read here starts a `claude -p` process: the fast model rides the Claude Code CLI and
+ * no direct route stands (none set up, or one found broken). Such a read takes seconds before any
+ * answer, so a caller that would split one read into several asks first and makes one.
+ */
+export async function fastReadSpawns(): Promise<boolean> {
+  const [{ fastModelRidesCli, fastCallRoute }, { getConfig }] = await Promise.all([import('./cheap-model.js'), import('./config-manager.js')]);
+  const config = await getConfig();
+  return fastModelRidesCli(config) && !fastCallRoute(config);
+}
 
 /** Left for the answer's way back to the caller after a read ends (the route's reply, the op's return). */
 export const ANSWER_RETURN_MS = 1_500;
@@ -75,6 +87,8 @@ export function fitToCaller(budget: number, now = Date.now()): number | null {
   return left < MIN_READ_MS ? null : Math.min(budget, left);
 }
 
+const logger = async () => (await import('../logging/index.js')).log;
+
 export async function callFastModel(c: FastModelCall): Promise<{ text: string; ms: number }> {
   const [{ ambientTestRun }, cheap] = await Promise.all([import('./test-run.js'), import('./cheap-model.js')]);
   const { backgroundAiDisabled, fastModelFor, fastCallBudgetMs, fastCallText, fastCallRoute, directRouteBroken, noteDirectRouteFailed, noteDirectRouteTimedOut, noteDirectRouteAnswered, FastCallTimeoutError } = cheap;
@@ -88,6 +102,7 @@ export async function callFastModel(c: FastModelCall): Promise<{ text: string; m
   const started = Date.now();
   const maxTokens = Math.max(c.maxTokens ?? 0, FAST_READ_MIN_TOKENS);
   const attempt = async (ms: number, route?: { provider: string; model: string }): Promise<string> => {
+    const tried = Date.now();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ms);
     try {
@@ -104,9 +119,9 @@ export async function callFastModel(c: FastModelCall): Promise<{ text: string; m
       });
       const text = fastCallText(result, ms);
       // Cut at the cap: what came back is the start of an answer, or nothing. Its caller reads what it can; the log says it happened.
+      // (Seen on a route that reports why it stopped; the Claude Code CLI always reports a whole answer.)
       if ((result as { stopReason?: string | null }).stopReason === 'max_tokens') {
-        const { log } = await import('../logging/index.js');
-        log.task.info(CUT_LOG, { source: c.source, ...(c.taskId ? { taskId: c.taskId } : {}), maxTokens, textChars: text.length, ms: Date.now() - started });
+        (await logger()).task.info(CUT_LOG, { source: c.source, ...(c.taskId ? { taskId: c.taskId } : {}), provider: route?.provider ?? 'main', maxTokens, textChars: text.length, ms: Date.now() - tried });
       }
       return text;
     } finally { clearTimeout(timer); }
@@ -126,8 +141,7 @@ export async function callFastModel(c: FastModelCall): Promise<{ text: string; m
       ? directMs >= FAIR_DIRECT_TRY_MS && noteDirectRouteTimedOut(direct.provider, started)
       : directRouteBroken(err) && (noteDirectRouteFailed(direct.provider), true);
     const left = budget - (Date.now() - started);
-    const { log } = await import('../logging/index.js');
-    log.task.info('fast model: the direct route gave no answer', {
+    (await logger()).task.info('fast model: the direct route gave no answer', {
       source: c.source, provider: direct.provider, timedOut, routeSkipped: skipped, leftMs: left,
       error: err instanceof Error ? err.message : String(err),
     });

@@ -54,6 +54,15 @@ export function setAuditReadOverride(read: AuditRead, fn: Seam | null): void {
 /** Some read of the check is a test's seam: the soon read then runs with background AI off too. */
 export const auditSeamSet = (): boolean => Object.keys(seams).length > 0;
 
+/**
+ * Whether each call of `read` starts a `claude -p` process here (fast-model-call.ts fastReadSpawns):
+ * never a test's seam. A read that could ask in several calls side by side makes one then.
+ */
+export async function auditReadSpawns(read: AuditRead): Promise<boolean> {
+  if (seams[read]) return false;
+  return (await import('../fast-model-call.js')).fastReadSpawns().catch(() => false);
+}
+
 /** A fresh marker line around untrusted card text in one prompt. */
 export const newMarker = (): string => `<<${crypto.randomBytes(8).toString('hex')}>>`;
 
