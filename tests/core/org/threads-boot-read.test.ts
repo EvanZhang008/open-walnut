@@ -245,6 +245,18 @@ describe('who starts it', () => {
     expect(stats()).toMatchObject({ bootReads: 0, seeded: 0, inPlace: NODES.length })
   })
 
+  it('startServer arms it, before anything it awaits (the source of src/web/server.ts)', async () => {
+    // Without this call every test here still passes, and a server's first pass loads every node in place again.
+    const src = await fsp.readFile(path.resolve(import.meta.dirname, '../../../src/web/server.ts'), 'utf8')
+    const start = src.indexOf('export async function startServer(')
+    expect(start, 'startServer in src/web/server.ts').toBeGreaterThan(-1)
+    const arm = src.indexOf('armThreadsBootRead()', start)
+    expect(arm, 'startServer calls armThreadsBootRead()').toBeGreaterThan(start)
+    // Armed with nothing awaited first: no read of a node the start makes can come before it.
+    expect(src.slice(start, arm)).not.toMatch(/\bawait\b/)
+    expect(src).toMatch(/import \{ armThreadsBootRead \} from '\.\.\/core\/org\/threads-boot-arm\.js'/)
+  })
+
   it('a server\'s start arms it once: the first read starts it, and a second start reads again and keeps what the cache holds', async () => {
     await home(NODES.map((n) => node(n)))
     armThreadsBootRead()

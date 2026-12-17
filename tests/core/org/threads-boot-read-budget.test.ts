@@ -50,6 +50,8 @@ const arm: () => void = await import('../../../src/core/org/threads-boot-arm.js'
 const LOOP_HOLD_BUDGET_MS = 50
 /** How many restarts the waits are measured over. */
 const ROUNDS = 5
+/** Run once, whatever --retry the run was given (main's CI runs the slow tier with --retry=2): a start over the budget one run in three is over it. */
+const RUN_ONCE = { timeout: 300_000, retry: 0 }
 
 const { drive, seen } = loopDriver(/threads-boot-read-budget\.test/)
 let home: MeasuredThreads
@@ -166,7 +168,7 @@ describe('a server\'s first read of every node, on a Threads database of the siz
     expect(problems).toEqual([])
   })
 
-  it(`the loop thread is held less than ${LOOP_HOLD_BUDGET_MS} ms at once`, () => {
+  it(`the loop thread is held less than ${LOOP_HOLD_BUDGET_MS} ms at once`, { retry: 0 }, () => {
     expect(run.cpuHoldMs, 'the loop thread\'s CPU between two of its turns during the first pass').toBeLessThan(LOOP_HOLD_BUDGET_MS)
   })
 
@@ -206,7 +208,7 @@ describe('beside the load in place it replaces, on that database', () => {
   }
   const spread = (values: number[]) => ({ median: median(values), max: Math.max(...values), all: values })
 
-  it(`${ROUNDS} restarts each way, turn about: the boot read holds the loop under the budget every time`, async () => {
+  it(`${ROUNDS} restarts each way, turn about: the boot read holds the loop under the budget every time`, RUN_ONCE, async () => {
     const inPlace = []
     const boot = []
     for (let i = 0; i < ROUNDS; i++) { inPlace.push(await pass(false)); boot.push(await pass(true)) }
@@ -216,7 +218,7 @@ describe('beside the load in place it replaces, on that database', () => {
       load1: os.loadavg()[0],
     })}`)
     for (const r of boot) expect(r.cpuHoldMs).toBeLessThan(LOOP_HOLD_BUDGET_MS)
-  }, 300_000)
+  })
 })
 
 describe('the wait of one read, and the whole boot read, on that database', () => {
@@ -246,6 +248,7 @@ describe('the wait of one read, and the whole boot read, on that database', () =
 
   it.each([['the biggest node', () => home.big], ['the node of the median size', () => home.median], ['the last node by name', () => home.last]] as const)(
     '%s, asked for as the server starts, is the first node decoded, and the loop stays under the budget',
+    RUN_ONCE,
     async (label, node) => {
       const rounds = []
       for (let i = 0; i < ROUNDS; i++) rounds.push(await readAtStart(node()))
@@ -261,5 +264,5 @@ describe('the wait of one read, and the whole boot read, on that database', () =
         expect(r.ahead).toBe(0)
         expect(r.cpuHoldMs).toBeLessThan(LOOP_HOLD_BUDGET_MS)
       }
-    }, 300_000)
+    })
 })

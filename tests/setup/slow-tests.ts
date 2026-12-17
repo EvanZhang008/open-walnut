@@ -244,6 +244,12 @@ export const SLOW_GUARD_SOURCES: Readonly<Record<string, readonly string[]>> = {
   'tests/core/task-store-leader-boot-budget.test.ts': TASK_LEADER_START_SOURCES,
   'tests/core/task-store-leader-boot-budget-wal.test.ts': TASK_LEADER_START_SOURCES,
   'tests/core/task-store-repair-warmup.test.ts': [...TASK_LEADER_START_SOURCES, 'src/lib/sqlite.ts', 'tests/helpers/real-size-home.ts'],
+  // The Threads store's boot read: the worker's read of every node's rows, the decode in slices on the loop, and what arms it.
+  'tests/core/org/threads-boot-read-budget.test.ts': [
+    'src/core/org/threads-sync.ts', 'src/core/org/threads-db.ts', 'src/core/org/threads-boot-arm.ts', 'src/core/task-store-load.ts',
+    'src/lib/sqlite-read-worker.ts', 'src/core/sqlite-loop-budget.ts', 'src/core/blocking-calls.ts',
+    'tests/helpers/real-size-home.ts', 'tests/helpers/threads-base-load.ts', 'tests/helpers/loop-sqlite-verdict.ts',
+  ],
   'tests/web/static-mirror-start-loop.test.ts': ['src/web/static-mirror.ts', 'src/web/server.ts'],
   'tests/core/notes-index-loop-budget.test.ts': [
     'src/core/notes-index.ts', 'src/core/notes-indexer.ts', 'src/core/attachment-text.ts', 'src/web/routes/notes-v2.ts',
