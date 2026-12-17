@@ -1,8 +1,8 @@
 /**
  * A Threads list keeps the cards he acknowledges in place, greyed, until its one timer runs out
  * (experiment threads_ack_stays; the model and its reasons: ack-stay.ts). OrgThreads draws its lists
- * through the state this returns, and its cards and group heads read the greyed set from
- * AckStayContext (ackStayAttrs, AckStayLabel, ThreadGroupHead.tsx GroupCount). Off: the list's own state, untouched.
+ * through the state this returns; its cards read the greyed set from its store (ack-stay-store.tsx), its
+ * group heads from AckStayContext (ThreadGroupHead.tsx GroupCount). Off: the list's own state, untouched.
  *
  * Only a list greys: the card above a chat and a task row's card show one card at a time, draw from
  * the node's own state and keep leaving as they did (tests/web/ack-stay-guard.test.ts).
@@ -33,7 +33,7 @@ import { useLetGoOnInput } from './let-go-input';
 import { noteReleased, type StayClear } from './ack-stay-release';
 import { sentAccepted, withSent } from './stay-sent';
 import { useStayRows } from './stay-row-read';
-import { AckStaysStoreContext, useAckStaysStore } from './ack-stay-store';
+import { AckStaysStoreContext, useAckStaysOf, useAckStaysStore } from './ack-stay-store';
 import { nodeClosesBetween, stayNodeClosed } from './node-close-stay';
 import { undoGone } from './thread-write-failure';
 import { CARD_ROWS, ENTRY_ROWS, heldNoLeave } from './leave-motion-parts';
@@ -41,7 +41,11 @@ import { boxPressOf, focusAfterUndo, focusAfterWords, focusOnward, focusPastClea
 import type { ApprovalPress } from '@/components/approvals/ApprovalPrompts';
 import '@/styles/thread-ack-stay.css';
 
-/** The greyed cards of the list a card or a group head is drawn in (none outside a list). */
+/**
+ * The greyed set the list's rows were drawn with (none outside a list), new in the commit of his press:
+ * read only by what is drawn with those rows (a group's count, the lines of cards that left). A card's
+ * own parts read the list's store (ack-stay-store.tsx useAckStays), the source of its data-ack-stay.
+ */
 export const AckStayContext = createContext<AckStays>(NO_STAYS);
 
 /** A box's own Acknowledge as a card draws it: the id it sends and the time it shows. */
@@ -484,13 +488,12 @@ export function useHoldsPresses(): boolean {
 
 /** The card `threadId` is greyed whole (threads_ack_stays): its boxes' own fields take no input. */
 export function useCardGreyed(threadId: string): boolean {
-  return cardGreyed(useContext(AckStayContext), threadId);
+  return useAckStaysOf((m) => cardGreyed(m, threadId));
 }
 
 /** His choice on the card's decision is held greyed (the card whole, or its decision box): "Your reply is sent." stays out of it, the stay's word says it. */
 export function useChoiceHeld(threadId: string): boolean {
-  const m = useContext(AckStayContext);
-  return cardGreyed(m, threadId) || boxGreyed(m, threadId, DECISION_BOX);
+  return useAckStaysOf((m) => cardGreyed(m, threadId) || boxGreyed(m, threadId, DECISION_BOX));
 }
 
 /** An approval drawn on a card (ThreadApprovals.tsx): what his answer on it greys when the card stays his. */

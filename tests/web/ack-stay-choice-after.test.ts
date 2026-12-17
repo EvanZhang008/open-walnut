@@ -16,7 +16,9 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_ack_stays', experimentalOn: () => false }))
 
-const { AckStayContext, AckStayDrawnOfContext, useAckStay } = await import('../../web/src/components/org/useAckStay')
+const { AckStayDrawnOfContext, useAckStay } = await import('../../web/src/components/org/useAckStay')
+// A card's parts read the list's store of its greyed set (ack-stay-store.tsx), here one fixed set.
+const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
 const { ThreadState } = await import('../../web/src/components/org/ThreadState')
 const { DECISION_BOX, NO_STAYS, boxGreyed, boxPressAnswered, cardGreyed, choseWordOf, headWordOf, pressFiled, refuseChoice, stayBoxes, stayChose, stayLastBox, undoStay } = await import('../../web/src/components/org/ack-stay')
 const { drawStays, settleStays } = await import('../../web/src/components/org/ack-stay-draw')
@@ -24,6 +26,7 @@ const { choseWord, stateWordOf } = await import('../../web/src/components/org/st
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
 type AckStays = import('../../web/src/components/org/ack-stay').AckStays
 type Thread = import('../../web/src/api/org-threads').OrgThread
+const fixedStore = (m: AckStays) => ({ get: () => m, subscribe: () => () => {} })
 
 const T0 = Date.parse('2026-12-09T09:00:00.000Z')
 const iso = (min: number) => new Date(T0 + min * 60_000).toISOString()
@@ -228,7 +231,7 @@ describe('the list after his choice', () => {
     const host = document.createElement('div')
     const r = createRoot(host)
     const badge = { group: 'needs', label: 'Needs you', dot: 'green' } as const
-    await act(async () => { r.render(createElement(AckStayContext.Provider, { value: m }, createElement(ThreadState, { badge, threadId: t.id }), createElement(ThreadState, { badge, threadId: 'th-other000001' }))) })
+    await act(async () => { r.render(createElement(AckStaysStoreContext.Provider, { value: fixedStore(m) }, createElement(ThreadState, { badge, threadId: t.id }), createElement(ThreadState, { badge, threadId: 'th-other000001' }))) })
     const words = Array.from(host.querySelectorAll('[data-testid="org-thread-state"]')).map((e) => e.textContent)
     // In the box the group's word had, so nothing beside it wraps anew (thread-ack-stay.css): that word sizes it unseen.
     const box = host.querySelector('.org-thread-state-stay')
@@ -244,7 +247,7 @@ describe('the list after his choice', () => {
     const r = createRoot(host)
     const badge = { group: 'needs', label: 'Needs you', dot: 'green' } as const
     const shown = async (m: AckStays) => {
-      await act(async () => { r.render(createElement(AckStayContext.Provider, { value: m }, createElement(AckStayDrawnOfContext.Provider, { value: (id: string) => (id === t.id ? acks : undefined) }, createElement(ThreadState, { badge, threadId: t.id })))) })
+      await act(async () => { r.render(createElement(AckStaysStoreContext.Provider, { value: fixedStore(m) }, createElement(AckStayDrawnOfContext.Provider, { value: (id: string) => (id === t.id ? acks : undefined) }, createElement(ThreadState, { badge, threadId: t.id })))) })
       const box = host.querySelector('.org-thread-state-stay')
       return [host.querySelector('[data-testid="org-thread-state"]')?.textContent, box?.getAttribute('data-was') ?? null]
     }

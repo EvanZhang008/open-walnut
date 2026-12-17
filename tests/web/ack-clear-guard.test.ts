@@ -114,6 +114,7 @@ describe('every card a kind of stay greys whole offers Clear all on it', () => {
     words: typeof import('../../web/src/components/org/stay-words')
     label: typeof import('../../web/src/components/org/stay-label')
     hook: typeof import('../../web/src/components/org/useAckStay')
+    store: typeof import('../../web/src/components/org/ack-stay-store')
   }
   beforeAll(async () => {
     const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
@@ -128,6 +129,7 @@ describe('every card a kind of stay greys whole offers Clear all on it', () => {
       words: await import('../../web/src/components/org/stay-words'),
       label: await import('../../web/src/components/org/stay-label'),
       hook: await import('../../web/src/components/org/useAckStay'),
+      store: await import('../../web/src/components/org/ack-stay-store'),
     }
   })
 
@@ -144,13 +146,14 @@ describe('every card a kind of stay greys whole offers Clear all on it', () => {
 
   /** The card's stay parts as the list draws them: its row's label, its tools row, the box he pressed. */
   async function drawn(m: Stays): Promise<HTMLElement> {
-    const { AckStayContext, AckClearContext, AckUndoContext } = lib.hook
+    const { AckClearContext, AckUndoContext } = lib.hook
+    const { AckStaysStoreContext } = lib.store
     const { AckStayLabel, CardStayTools, useBoxStay } = lib.label
     function Box() { return useBoxStay(ID, BOX).label as never }
     const host = document.createElement('div')
     const root = createRoot(host)
     const tree = createElement(AckClearContext.Provider, { value: { n: 1, run: () => {} } },
-      createElement(AckStayContext.Provider, { value: m },
+      createElement(AckStaysStoreContext.Provider, { value: { get: () => m, subscribe: () => () => {} } },
         createElement(AckUndoContext.Provider, { value: () => {} },
           createElement('div', null, createElement(AckStayLabel, { m, threadId: ID }), createElement(Box), createElement(CardStayTools, { threadId: ID })))))
     await act(async () => { root.render(tree) })

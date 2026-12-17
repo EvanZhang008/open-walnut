@@ -11,7 +11,7 @@ import { createElement as h } from '../../web/node_modules/react/index.js'
 import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
 
 const { NO_STAYS, stayChose } = await import('../../web/src/components/org/ack-stay')
-const { AckStayContext } = await import('../../web/src/components/org/useAckStay')
+const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
 const { AtPressRoot, DecisionStayLabel, StayKeysInViewContext } = await import('../../web/src/components/org/stay-label')
 const { DecisionBox } = await import('../../web/src/components/org/thread-decision-box')
 const { HeldField } = await import('../../web/src/components/org/stay-said')
@@ -27,7 +27,7 @@ const CHOSE = stayChose(NO_STAYS, POTS, T0, 'Chose Clay pots', true)
 /** `inner` drawn on the old cards (StayKeysInViewContext) inside a card's li, as PoppedThreadCard draws it. */
 const drawn = (inner: unknown, keys = true): string => {
   const card = h('li', { 'data-testid': 'org-thread', 'data-thread-id': POTS.id }, inner as never)
-  const stays = h(AckStayContext.Provider, { value: CHOSE }, card)
+  const stays = h(AckStaysStoreContext.Provider, { value: { get: () => CHOSE, subscribe: () => () => {} } }, card)
   return renderToStaticMarkup(keys ? h(StayKeysInViewContext.Provider, { value: stayPresses() }, stays) : stays)
 }
 const label = () => h(DecisionStayLabel as never, { threadId: POTS.id } as never)

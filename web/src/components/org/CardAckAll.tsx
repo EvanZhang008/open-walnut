@@ -11,12 +11,11 @@
  * (card-live-words.tsx LiveRoom). Drawn by OrgThreads.tsx
  * ThreadCard and PoppedThreadCard.tsx (tests/web/card-ack-all-guard.test.ts).
  */
-import { useContext } from 'react';
 import type { OrgThreadPatch } from '@/api/org-threads';
 import { boxGreyed } from './ack-stay';
 import { ackAllNow, boxesAckAll, ackRepliesLabel } from './thread-card-ack';
 import type { CardBoxes } from './thread-card-boxes-model';
-import { AckStayContext } from './useAckStay';
+import { useAckStays } from './ack-stay-store';
 import { LiveRoom } from './card-live-words';
 
 export function CardAckAll({ t, boxes, compact, decides, onAck }: {
@@ -28,7 +27,7 @@ export function CardAckAll({ t, boxes, compact, decides, onAck }: {
   decides?: boolean;
   onAck: (patch: OrgThreadPatch) => void;
 }) {
-  const m = useContext(AckStayContext);
+  const m = useAckStays();
   const opts = { compact, decides };
   // The card has the button: two or more boxes with their own Acknowledge, before his presses.
   if (!boxesAckAll(t, boxes, opts)) return null;

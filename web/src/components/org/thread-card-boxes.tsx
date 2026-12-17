@@ -60,7 +60,8 @@ import { useChatBeside } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
 import { LiveRoom, LiveWhen, RowWords } from './card-live-words';
 import { liveBoxes } from './card-live-thread';
-import { AckStayContext, AckStayDrawnContext, useCardGreyed } from './useAckStay';
+import { AckStayDrawnContext, useCardGreyed } from './useAckStay';
+import { useAckStays } from './ack-stay-store';
 import { AtPressRoot, DecisionStayLabel, useBoxStay } from './stay-label';
 import { ENTRY_ROWS } from './leave-motion-names';
 import { DECISION_BOX } from './ack-stay';
@@ -290,7 +291,7 @@ function BoxesGround({ t, boxes, name, now, state, leave, tasks = [], decision: 
   // Opened for one look: a card drawn again starts with them folded (as the conversation's fold).
   const [earlierOpen, setEarlierOpen] = useState(false);
   // A box he acknowledged, filed anew since, stays greyed as he saw it beside its new words (thread-box-pictures.ts).
-  const stay = useContext(AckStayContext).stays.get(t.id);
+  const stay = useAckStays().stays.get(t.id);
   const decided = !!boxes.decision;
   const pictured = useMemo(() => withStayPictures(boxes.open, stay, () => boxesOfCard(stay!.row, cardView(stay!.row, NO_SHARED, { reply: true }), NO_SHARED, decided, now).open), [boxes.open, stay, decided, now]);
   // The replies a stored compact names are one box in the place of the newest of them (threads_compact): the others are drawn inside it.

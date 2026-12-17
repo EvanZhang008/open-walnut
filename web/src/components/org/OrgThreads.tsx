@@ -128,7 +128,7 @@ import { useLeaveMotion } from './useLeaveMotion';
 import { useAckStay } from './useAckStay';
 import { newsShows } from './ack-stay';
 import { placedIds } from './ack-stay-draw';
-import { AtPressRoot, FoldStayHead } from './stay-label';
+import { AtPressRoot, CardStayLabel, FoldStayHead } from './stay-label';
 import { CARD_ROWS } from './leave-motion-names';
 import { CardWriteFailure } from './thread-write-failure';
 import { moveLineSaid, useWentOf } from './thread-went';
@@ -160,7 +160,7 @@ import { RequestWatchRow } from './request-view-watching';
 import { ThreadsFound } from './threads-found';
 import { sameItemProps } from './thread-item-same';
 import { useCardsState } from './cards-state';
-import { CardStayLabel, useAckStayAttrs } from './ack-stay-store';
+import { useAckStayAttrs } from './ack-stay-store';
 import '@/styles/org-threads.css';
 import '@/styles/notice-card.css';
 

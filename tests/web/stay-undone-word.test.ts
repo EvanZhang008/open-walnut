@@ -14,8 +14,8 @@ import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.no
 
 const { NO_STAYS, stayAcked, undoAtOnce } = await import('../../web/src/components/org/ack-stay')
 const { dropStay } = await import('../../web/src/components/org/ack-stay-draw')
-const { AckStayContext } = await import('../../web/src/components/org/useAckStay')
-const { AckStayLabel, DecisionStayLabel } = await import('../../web/src/components/org/stay-label')
+const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
+const { AckStayLabel, CardStayLabel, DecisionStayLabel } = await import('../../web/src/components/org/stay-label')
 const { HeldField } = await import('../../web/src/components/org/stay-said')
 type Thread = import('../../web/src/api/org-threads').OrgThread
 type Stays = import('../../web/src/components/org/ack-stay').AckStays
@@ -23,13 +23,14 @@ type Stays = import('../../web/src/components/org/ack-stay').AckStays
 const T0 = Date.parse('2026-12-14T09:00:00.000Z')
 const POTS: Thread = { id: 'th-pots00000001', title: 'clay pots', state: 'needs', createdAt: '2026-12-14T08:00:00.000Z', updatedAt: '2026-12-14T08:30:00.000Z', messages: [] } as unknown as Thread
 
-/** The label components a card's own label is drawn by, each drawn for POTS (AckStayLabel reads the model from its caller, the others from the list's context). */
+/** The label components a card's own label is drawn by, each drawn for POTS (AckStayLabel reads the model from its caller, the others from the list's store). */
 const SITES: Record<string, (m: Stays) => unknown> = {
   AckStayLabel: (m) => h(AckStayLabel as never, { m, threadId: POTS.id } as never),
+  CardStayLabel: () => h(CardStayLabel as never, { threadId: POTS.id } as never),
   DecisionStayLabel: () => h(DecisionStayLabel as never, { threadId: POTS.id } as never),
   HeldField: () => h(HeldField as never, { threadId: POTS.id, field: h('textarea', { 'data-testid': 'garden-field' }) } as never),
 }
-const drawn = (site: string, m: Stays): string => renderToStaticMarkup(h(AckStayContext.Provider, { value: m }, SITES[site]!(m) as never))
+const drawn = (site: string, m: Stays): string => renderToStaticMarkup(h(AckStaysStoreContext.Provider, { value: { get: () => m, subscribe: () => () => {} } }, SITES[site]!(m) as never))
 const undones = (html: string) => html.split('data-testid="thread-stay-undone"').length - 1
 
 describe('"Undone" where the card\'s label stood, once his Undo made it live', () => {
