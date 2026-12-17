@@ -70,8 +70,8 @@ function StepRow({ run, step, onResend }: { run: OrganizeRun; step: RunStep; onR
   return (
     <li className="org-organize-step" data-testid="thread-organize-step" data-action={step.id} data-mark={line.mark}>
       <span className="org-organize-step-mark" aria-hidden="true">
-        {/* No check while its Retry stands: a request not delivered to everyone is not done. */}
-        {line.mark === 'done' && !line.undelivered ? ICON_CHECK : line.mark === 'running' ? <SpinnerGlyph /> : null}
+        {/* No check while its Retry stands, or with all its work left: a request not delivered to everyone, or threads none of which was read, is not done. */}
+        {line.mark === 'done' && !line.undelivered && !line.unfinished ? ICON_CHECK : line.mark === 'running' ? <SpinnerGlyph /> : null}
       </span>
       <span className="org-organize-step-name">{stepName(run, step)}</span>
       {/* A refusal or a failure is said aloud when it comes; it clears with its step (Retry, Refresh). */}

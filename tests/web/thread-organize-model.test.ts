@@ -265,20 +265,53 @@ describe('what a finished step did', () => {
     expect(closeDone(closed(3, 1)).details).toEqual(['Kept 1 thread open'])
   })
 
-  it('close: nothing closed is quiet, and still says what it kept', () => {
+  it('close: nothing closed is quiet only when there was nothing; threads kept open are the step\'s words', () => {
     expect(closeDone(closed(0))).toEqual({ words: 'Nothing to close', quiet: true, details: [] })
-    expect(closeDone(closed(0, 4))).toEqual({ words: 'Nothing to close', quiet: true, details: ['Kept 4 threads open'] })
+    expect(closeDone(closed(0, 4))).toEqual({ words: 'Kept 4 threads open', quiet: false, details: [] })
+    expect(closeDone({ ...closed(0, 1), left: 2, model: true })).toEqual({ words: 'Kept 1 thread open', quiet: false, details: ['2 more left for the next run'] })
   })
 
   it('close: what the model did not get to is left for the next run, and a close by the rule alone says so', () => {
     expect(closeDone({ ...closed(20), left: 7, model: true }).details).toEqual(['7 more left for the next run'])
     expect(closeDone({ ...closed(20, 2), left: 1, model: true }).details).toEqual(['Kept 2 threads open', '1 more left for the next run'])
     expect(closeDone({ ...closed(3), left: 0, model: true }).details).toEqual([])
-    expect(closeDone({ ...closed(3), left: 0, model: false }).details).toEqual(['No model could be reached: closed by the rule alone'])
+    expect(closeDone({ ...closed(3), left: 0, model: false }).details).toEqual(['No model read them: closed by the rule alone'])
     // Nothing closed: nothing to say about how.
     expect(closeDone({ ...closed(0), left: 0, model: false })).toEqual({ words: 'Nothing to close', quiet: true, details: [] })
     // An older server names neither.
     expect(closeDone(closed(3)).details).toEqual([])
+  })
+
+  it('close: threads the menu counted that the run left are said, never "Nothing to close"', () => {
+    // The model's answer could not be read (asked twice): nothing was closed in its place, and the step says why.
+    expect(closeDone({ ...closed(0), left: 3, model: false, unreadable: 3 })).toEqual({ words: 'None closed: the model\'s answer could not be read', quiet: false, details: ['3 threads left for the next run'], unfinished: true })
+    expect(closeDone({ ...closed(0), left: 1, model: false, unreadable: 1 }).details).toEqual(['1 thread left for the next run'])
+    // What an older server answered for the same thing, and what a write that found them changed leaves: all left.
+    expect(closeDone({ ...closed(0), left: 3, model: true })).toEqual({ words: 'None closed: 3 threads left for the next run', quiet: false, details: [], unfinished: true })
+    expect(closeDone({ ...closed(0), left: 1, model: true }).words).toBe('None closed: 1 thread left for the next run')
+    // One read gave verdicts, another could not be read: both are said.
+    expect(closeDone({ ...closed(2, 1), left: 20, model: true, unreadable: 20 })).toEqual({ words: 'Closed 2 threads', quiet: false, details: ['Kept 1 thread open', '20 more left for the next run', 'For 20 of them the model\'s answer could not be read'] })
+    expect(closeDone({ ...closed(0, 1), left: 20, model: true, unreadable: 20 })).toEqual({ words: 'Kept 1 thread open', quiet: false, details: ['20 more left for the next run', 'For 20 of them the model\'s answer could not be read'] })
+  })
+
+  // The class: a press that found threads to close ends by saying what became of each of them. Every
+  // answer the server can give, by how many it closed, kept and left, how many of those left it
+  // could not read, and whether a model read them.
+  const COUNTS = [0, 1, 3]
+  const ANSWERS = COUNTS.flatMap((c) => COUNTS.flatMap((k) => COUNTS.flatMap((left) => [0, left].filter((u, i, all) => all.indexOf(u) === i).flatMap((unreadable) => [true, false, undefined].map((model) => ({ c, k, left, unreadable, model }))))))
+  it.each(ANSWERS)('close: closed $c, kept $k, left $left ($unreadable unreadable, model $model) says each number, and "nothing" only when all are 0', ({ c, k, left, unreadable, model }) => {
+    const d = closeDone({ ...closed(c, k), left, ...(unreadable ? { unreadable } : {}), ...(model === undefined ? {} : { model }) })
+    const said = [d.words, ...d.details].join(' | ')
+    expect(d.quiet).toBe(c + k + left === 0)
+    expect(d.words === 'Nothing to close').toBe(c + k + left === 0)
+    expect(said.includes('Nothing to')).toBe(c + k + left === 0)
+    if (c) expect(said).toContain(`Closed ${c} thread`)
+    if (k) expect(said).toContain(`Kept ${k} thread`)
+    if (left) expect(said).toMatch(new RegExp(`\\b${left} (more|thread|threads) left for the next run`))
+    expect(said.includes('could not be read')).toBe(unreadable > 0)
+    // All of its work left for another press: the step carries no check mark.
+    expect(!!d.unfinished).toBe(c + k === 0 && left > 0)
+    expect(said.includes('closed by the rule alone')).toBe(c > 0 && model === false)
   })
 
   it('merge: proposals only, one and many, none is quiet', () => {

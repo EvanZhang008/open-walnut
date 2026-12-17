@@ -187,8 +187,8 @@ export function confirmStaleWords(p: RequestCount): string {
   return `This sends ${requestWords(p)}. Once sent it cannot be taken back. Nothing is closed and nothing is marked seen.`;
 }
 
-/** What one finished step did, in numbers. `quiet`: it found nothing to do. */
-export interface StepDone { words: string; quiet: boolean; details: string[] }
+/** What one finished step did, in numbers. `quiet`: it found nothing to do. `unfinished`: it ended with all its work left for another press, so it carries no check mark. */
+export interface StepDone { words: string; quiet: boolean; details: string[]; unfinished?: true }
 
 const names = (rows: ReadonlyArray<{ title: string }>): string => rows.map((r) => r.title.trim() || 'an untitled task').join(', ');
 
@@ -200,13 +200,29 @@ export function compactDone(r: OrganizeResults['compact']): StepDone {
   return { words: `Combined ${countOf(replies, 'reply', 'replies')} into ${r.compacted.length}`, quiet: false, details: [] };
 }
 
-/** What a close step did: "Closed 12 threads", how many it kept open, and how many the model did not get to. Pure. */
+/** What the close step says of threads whose read came back with an answer the server could not read. */
+const UNREADABLE_WORDS = 'the model\'s answer could not be read';
+
+/**
+ * What a close step did: "Closed 12 threads", how many it kept open, and how many the model did not
+ * get to. It found nothing ("Nothing to close", quiet) only when no thread could be closed at all:
+ * a run that kept threads open or left some for the next press says that, and says when the model's
+ * answer could not be read, never that there was nothing (2026-12-17: 3 threads the menu counted
+ * were left unread, under "Nothing to close" and a head that said "Nothing to do."). Pure.
+ */
 export function closeDone(r: OrganizeResults['close']): StepDone {
-  const details = r.kept.length ? [`Kept ${countOf(r.kept.length, 'thread', 'threads')} open`] : [];
+  const keptWords = r.kept.length ? `Kept ${countOf(r.kept.length, 'thread', 'threads')} open` : '';
   const left = r.left ?? 0;
-  if (left > 0) details.push(`${left} more left for the next run`);
-  if (r.model === false && r.closed.length) details.push('No model could be reached: closed by the rule alone');
-  if (!r.closed.length) return { words: 'Nothing to close', quiet: true, details };
+  const unreadable = r.unreadable ?? 0;
+  const leftWords = left > 0 ? `${left} more left for the next run` : '';
+  if (!r.closed.length) {
+    if (keptWords) return { words: keptWords, quiet: false, details: [leftWords, unreadable > 0 ? `For ${unreadable} of them ${UNREADABLE_WORDS}` : ''].filter(Boolean) };
+    if (unreadable > 0) return { words: `None closed: ${UNREADABLE_WORDS}`, quiet: false, details: [`${countOf(left, 'thread', 'threads')} left for the next run`], unfinished: true };
+    if (left > 0) return { words: `None closed: ${countOf(left, 'thread', 'threads')} left for the next run`, quiet: false, details: [], unfinished: true };
+    return { words: 'Nothing to close', quiet: true, details: [] };
+  }
+  // No model's reading of them and no answer at all: the rule alone decided.
+  const details = [keptWords, leftWords, unreadable > 0 ? `For ${unreadable} of them ${UNREADABLE_WORDS}` : '', r.model === false ? 'No model read them: closed by the rule alone' : ''].filter(Boolean);
   return { words: `Closed ${countOf(r.closed.length, 'thread', 'threads')}`, quiet: false, details };
 }
 

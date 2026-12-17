@@ -56,10 +56,12 @@ export interface OrganizeResults {
   compact: ThreadsCompactRun | { off: 'threads_compact' };
   /**
    * `left`: threads the rule allows that the model did not get to in this run (the next run takes
-   * them). `model` false: no model was reachable, the rule alone closed them. `outdatedDropped`:
-   * closed threads that carried an Outdated flag, which a Reopen does not bring back.
+   * them). `unreadable`: those of them whose read came back, twice, with an answer the server could
+   * not read; when no read gave a reading, nothing was closed. `model` false with none unreadable:
+   * no answer came back at all, and the rule alone closed them. `outdatedDropped`: closed threads
+   * that carried an Outdated flag, which a Reopen does not bring back.
    */
-  close: { closed: OrganizeCloseItem[]; kept: OrganizeCloseItem[]; left?: number; model?: boolean; outdatedDropped?: number };
+  close: { closed: OrganizeCloseItem[]; kept: OrganizeCloseItem[]; left?: number; model?: boolean; unreadable?: number; outdatedDropped?: number };
   /** Proposals only: nothing merges until his Apply. `read`: the pairs the step read. */
   merge: { proposals: MergeProposal[]; read: number };
   stale: {

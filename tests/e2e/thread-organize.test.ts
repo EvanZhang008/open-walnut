@@ -278,6 +278,10 @@ describe('with the switch on', () => {
     expect(r.json.result).toMatchObject({ left: 0, model: true, outdatedDropped: 0 })
     // The model never saw the thread with an unseen reply, the decision, or the stale unread ones: the rule left them out.
     for (const title of ['Pond liner', 'Shed roof decision', 'Rain gauge readings', 'Cold frame', 'Greenhouse heater trips again']) expect(asked).not.toContain(title)
+    // Each card it read came with the node's latest words on it, never as a bare title, and never with his own message.
+    expect(asked).toMatch(/Title: Hedge trimming \| Latest reply \(\d{4}-\d\d-\d\d\): The hedge is cut\./)
+    expect(asked).toMatch(/Title: Apple harvest \| Latest reply \(\d{4}-\d\d-\d\d\): We pick them next Saturday\./)
+    for (const his of ['Is the hedge cut?', 'When do we pick the apples?']) expect(asked).not.toContain(his)
     for (const tid of [UNSEEN, DECISION, COMPACT, STALE, M_FROM, KEEP]) expect(closed.map((c) => c.thread)).not.toContain(tid)
     const a = await stored(SEEN_A)
     // A close by rule, never his Acknowledge: who pressed the key is kept apart.
@@ -295,6 +299,47 @@ describe('with the switch on', () => {
     expect(open.state).toBe('answered')
     expect(marksOf(open)).toEqual(marksOf(before.a))
     setAuditReadOverride('organize-close', null)
+  })
+
+  it('close: a model that answers with no line for any card read nothing: nothing closes and the result says why; with no answer at all the rule alone closes what the preview counted, and each close is reopened by its own key', async () => {
+    const preview = async (): Promise<number> => (await api('GET', `/api/v1/org/organize/preview?node=${lead}`)).json.close.threads
+    const counted = await preview()
+    // The hedge (reopened above) and the apples (kept above) at least.
+    expect(counted).toBeGreaterThanOrEqual(2)
+    const before = { unseen: await stored(UNSEEN), keep: await stored(KEEP), hedge: await stored(SEEN_A) }
+    try {
+      let calls = 0
+      // What a CLI that is no model answers: its own words around what it was sent.
+      setAuditReadOverride('organize-close', async (input) => { calls++; return `Hello! I processed your message: ${input}` })
+      const unread = await run('close')
+      expect(unread.status).toBe(200)
+      // Asked once more, then left: nothing is closed in the model's place, and the answer says the cards could not be read.
+      expect(calls).toBe(2)
+      expect(unread.json.result).toEqual({ closed: [], kept: [], left: counted, model: false, unreadable: counted, outdatedDropped: 0 })
+      expect(await stored(SEEN_A)).toEqual(before.hedge)
+      expect(await stored(KEEP)).toEqual(before.keep)
+      expect(await preview()).toBe(counted)
+      // No answer at all (this server makes no model call of its own): the rule alone decides.
+      setAuditReadOverride('organize-close', null)
+      const r = await run('close')
+      expect(r.status).toBe(200)
+      const closed = r.json.result.closed as Array<{ thread: string; title: string; why: string; at: string }>
+      expect(r.json.result).toMatchObject({ kept: [], left: 0, model: false, unreadable: 0 })
+      expect(closed.length).toBe(counted)
+      expect(closed.map((c) => c.thread)).toEqual(expect.arrayContaining([SEEN_A, KEEP]))
+      expect(await preview()).toBe(0)
+      for (const c of closed) expect((await stored(c.thread)).closed, c.title).toMatchObject({ how: 'acked', by: 'agent', settled: 'organize', why: CLOSE_WHY, pressedBy: 'human', at: c.at })
+      // The rule still holds: the thread with a reply he has not seen stays as it was.
+      expect(await stored(UNSEEN)).toEqual(before.unseen)
+      // Each close goes back by its own Reopen, naming the close's time; nothing is marked read by either.
+      for (const c of closed) expect((await api('POST', '/api/v1/org/organize/reopen', { node: lead, thread: c.thread, at: c.at })).status, c.title).toBe(200)
+      const keep = await stored(KEEP)
+      expect(keep.closed).toBeUndefined()
+      expect(marksOf(keep)).toEqual(marksOf(before.keep))
+      expect(await preview()).toBe(counted)
+    } finally {
+      setAuditReadOverride('organize-close', null)
+    }
   })
 
   it('merge proposes and merges nothing; a decision thread is refused at the proposal and at Apply; Apply keeps the unseen reply unseen; skip is remembered; split-back gives two threads', async () => {

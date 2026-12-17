@@ -36,8 +36,8 @@ const ALLOWED: Record<string, RegExp[]> = {
   'web/src/components/sessions/DraftTaskMatches.tsx': [/!m\.open && <span className="draft-v6-match-done"/],
   // State marks that were a typed tick until 2026-12-08 (tests/web/typed-symbol-guard.test.ts): each says
   // that something is done, passed or allowed, beside the mark of the other state; nothing is picked.
-  // A step of an Organize run that is done (beside the spinner of the one running), and the run's own head once it ended whole: a state of the run, nothing is picked.
-  'web/src/components/org/ThreadOrganizeRun.tsx': [/line\.mark === 'done' && !line\.undelivered \? ICON_CHECK :/, /endedWhole\(run\) \? ICON_CHECK : null/],
+  // A step of an Organize run that is done with something done (beside the spinner of the one running), and the run's own head once it ended whole: a state of the run, nothing is picked.
+  'web/src/components/org/ThreadOrganizeRun.tsx': [/line\.mark === 'done' && !line\.undelivered && !line\.unfinished \? ICON_CHECK :/, /endedWhole\(run\) \? ICON_CHECK : null/],
   // A step of connecting a host that is done.
   'web/src/components/sessions/path-selector/HostConnectSteps.tsx': [/step\.status === 'done' \? ICON_CHECK : ICON_PHASE_TODO/],
   // A workflow card's state: done, or not yet.

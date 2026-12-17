@@ -142,6 +142,25 @@ describe('a run of all four, to the end', () => {
     const s = run([start(), ...ran('compact', EMPTY), ...ran('close'), ...ran('merge', EMPTY), ...ran('stale', EMPTY)])
     expect(runHead(s)).toEqual({ title: 'Closed 12 threads.', note: '' })
   })
+
+  it('threads the close step left unread or kept open are the head, never "Nothing to do."', () => {
+    const closeOnly = (close: OrganizeResults['close']) => run([start(), ...ran('compact', EMPTY), ...ran('close', { ...EMPTY, close }), ...ran('merge', EMPTY), ...ran('stale', EMPTY)])
+    // The model's answer could not be read: every thread the menu counted is left, and the step says why.
+    const unread = closeOnly({ closed: [], kept: [], left: 3, model: false, unreadable: 3 })
+    expect(runHead(unread)).toEqual({ title: 'None closed: the model\'s answer could not be read.', note: '' })
+    expect(lineOf(unread, 'close')).toEqual({ mark: 'done', words: 'None closed: the model\'s answer could not be read', details: ['3 threads left for the next run'], unfinished: true })
+    // Nothing of it is done: neither the step nor the head carries the check mark.
+    expect(endedWhole(unread)).toBe(false)
+    // What an older server answered for the same thing: every thread left.
+    const left = closeOnly({ closed: [], kept: [], left: 3, model: true })
+    expect(runHead(left)).toEqual({ title: 'None closed: 3 threads left for the next run.', note: '' })
+    expect(lineOf(left, 'close')).toEqual({ mark: 'done', words: 'None closed: 3 threads left for the next run', details: [], unfinished: true })
+    expect(endedWhole(left)).toBe(false)
+    const kept = closeOnly({ closed: [], kept: [closeItem(1), closeItem(2)], left: 0, model: true })
+    expect(runHead(kept)).toEqual({ title: 'Kept 2 threads open.', note: '' })
+    expect(lineOf(kept, 'close')).toEqual({ mark: 'done', words: 'Kept 2 threads open', details: [] })
+    expect(endedWhole(kept)).toBe(true)
+  })
 })
 
 describe('stopped', () => {

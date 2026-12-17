@@ -275,8 +275,8 @@ export function runHead(s: OrganizeRun): { title: string; note: string } {
 /** Beside the head when a step ended with its answer lost. */
 export const UNLISTED_HEAD_WORDS = 'A step gave no answer: what it changed may not be listed here.';
 
-/** How a step's row is marked, and its words at the right. `undelivered`: the agents the send failed for, by name, with a Retry beside them. */
-export interface StepLine { mark: 'done' | 'running' | 'next' | 'refused' | 'failed' | 'not-run'; words: string; details: string[]; undelivered?: string }
+/** How a step's row is marked, and its words at the right. `undelivered`: the agents the send failed for, by name, with a Retry beside them. `unfinished`: the step answered with all its work left for another press (no check mark). */
+export interface StepLine { mark: 'done' | 'running' | 'next' | 'refused' | 'failed' | 'not-run'; words: string; details: string[]; undelivered?: string; unfinished?: true }
 
 /** One step's row: done with its numbers, running, next, refused in the server's sentence, failed, or not run. Pure. */
 export function stepLine(s: OrganizeRun, step: RunStep): StepLine {
@@ -286,7 +286,7 @@ export function stepLine(s: OrganizeRun, step: RunStep): StepLine {
     // Ended with no answer to show: left out of the run, or its answer lost.
     if (!d) return { mark: 'not-run', words: step.note ?? 'done', details: [] };
     const undelivered = sends ? notDeliveredWords(step.result as OrganizeResults['stale']) : null;
-    return { mark: 'done', words: d.words, details: d.details, ...(undelivered ? { undelivered } : {}) };
+    return { mark: 'done', words: d.words, details: d.details, ...(undelivered ? { undelivered } : {}), ...(d.unfinished ? { unfinished: true as const } : {}) };
   }
   if (step.status === 'refused') return { mark: 'refused', words: step.why ?? 'Refused by the server.', details: [] };
   if (step.status === 'failed') return { mark: 'failed', words: step.why ?? 'It did not finish.', details: [] };
@@ -299,9 +299,9 @@ export function stepLine(s: OrganizeRun, step: RunStep): StepLine {
 /** A request of the step that sends was recorded as asked with its hand-over not confirmed. */
 const unconfirmed = (x: RunStep): boolean => x.id === 'stale' && x.status === 'done' && ((x.result as OrganizeResults['stale'] | undefined)?.unsure?.length ?? 0) > 0;
 
-/** Did the run end with nothing left for him to see to: every step answered, and its request delivered to everyone, each delivery confirmed? The head's check mark stands for that. Pure. */
+/** Did the run end with nothing left for him to see to: every step answered and none with all its work left, and its request delivered to everyone, each delivery confirmed? The head's check mark stands for that. Pure. */
 export function endedWhole(s: OrganizeRun): boolean {
-  return s.phase === 'done' && s.steps.length > 0 && !s.steps.some((x) => x.unlisted || !!stepLine(s, x).undelivered || unconfirmed(x));
+  return s.phase === 'done' && s.steps.length > 0 && !s.steps.some((x) => x.unlisted || !!stepLine(s, x).undelivered || !!stepLine(s, x).unfinished || unconfirmed(x));
 }
 
 /** A step's name on its row: the one that sends names its request while it has not gone. Pure. */

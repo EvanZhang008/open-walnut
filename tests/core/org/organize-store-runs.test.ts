@@ -110,7 +110,7 @@ describe('close', () => {
     const before = await seed([seen('Hedge trimming'), thread('Pond liner', [q(80, 'Is the liner sound?', 'One small tear, patched today.', false)])])
     const [hedge, pond] = before.threads
     const r = await close('human')
-    expect(r).toEqual({ closed: [{ thread: hedge!.id, title: 'Hedge trimming', why: CLOSE_WHY, at: expect.any(String) }], kept: [], left: 0, model: false, outdatedDropped: 0 })
+    expect(r).toEqual({ closed: [{ thread: hedge!.id, title: 'Hedge trimming', why: CLOSE_WHY, at: expect.any(String) }], kept: [], left: 0, model: false, unreadable: 0, outdatedDropped: 0 })
     const closed = await stored(hedge!.id)
     expect(closed.closed).toMatchObject({ how: 'acked', by: 'agent', settled: 'organize', why: CLOSE_WHY, pressedBy: 'human' })
     expect(exchangesOf(closed).map((x) => x.known)).toEqual(exchangesOf(hedge!).map((x) => x.known))
@@ -159,6 +159,49 @@ describe('close', () => {
     setAuditReadOverride('organize-close', async () => { throw new Error('the provider is down') })
     const r = await close()
     expect([r.closed.length, r.left, r.model]).toEqual([2, 0, false])
+  }, 60_000)
+
+  // The class of 2026-12-17: a model that answers, with no CLOSE or KEEP line for any card. It was
+  // counted as a model that read the cards, so nothing closed at every press, under "Nothing to close".
+  it.each<[string, (input: string) => string]>([
+    ['an echo of what it was sent', (input) => `Hello! I processed your message: ${input}`],
+    ['prose that says to keep them', () => 'Both of these still have a date to come: keep them open.'],
+    ['no words at all', () => ''],
+  ])('an answer with no line for any card (%s): asked once more, then nothing closes and the result says why', async (_name, answer) => {
+    const before = await seed([seen('Hedge trimming'), seen('Lawn mower blade'), thread('Pond liner', [q(80, 'Is the liner sound?', 'One small tear, patched today.', false)])])
+    let asked = 0
+    setAuditReadOverride('organize-close', async (input) => { asked++; return answer(input) })
+    const r = await close()
+    expect(asked).toBe(2)
+    // No model read them, and it is not the rule alone either: the two threads are left, counted as unreadable.
+    expect(r).toEqual({ closed: [], kept: [], left: 2, model: false, unreadable: 2, outdatedDropped: 0 })
+    expect(await store.readThreads(NODE)).toEqual(before)
+    // The next press, with a model that answers as asked, takes them.
+    setAuditReadOverride('organize-close', async (input) => numbers(input).map((k) => `${k} CLOSE: finished`).join('\n'))
+    const next = await close()
+    expect([next.closed.length, next.left, next.model, next.unreadable]).toEqual([2, 0, true, 0])
+  }, 60_000)
+
+  it('an answer it could not read, then one it could on the second ask: the model\'s verdicts stand', async () => {
+    const before = await seed([seen('Hedge trimming'), seen('Lawn mower blade')])
+    let asked = 0
+    setAuditReadOverride('organize-close', async (input) => (++asked === 1 ? 'Let me look at these cards.' : numbers(input).map((k) => (k === '1' ? `${k} KEEP: the far side is still to cut` : `${k} CLOSE: finished`)).join('\n')))
+    const r = await close()
+    expect(asked).toBe(2)
+    expect(r.model).toBe(true)
+    expect([r.closed.length, r.kept.length, r.left, r.unreadable]).toEqual([1, 1, 0, 0])
+    expect(r.closed.length + r.kept.length).toBe(before.threads.length)
+  }, 60_000)
+
+  it('the model is shown each card with the node\'s latest words and the day, never the text of his message', async () => {
+    await seed([thread('Hedge trimming', [q(90, 'Is the hedge cut?', 'The hedge is cut. The clippings go on Friday.')])])
+    let shown = ''
+    setAuditReadOverride('organize-close', async (input) => { shown = input; return '1 KEEP: the clippings go on Friday' })
+    const r = await close()
+    expect(r.kept.map((k) => k.why)).toEqual(['the clippings go on Friday'])
+    expect(shown).toMatch(/^1\. Title: Hedge trimming \| Latest reply \(\d{4}-\d\d-\d\d\): The hedge is cut\. The clippings go on Friday\.$/m)
+    expect(shown).toMatch(/^Today is \d{4}-\d\d-\d\d\. /m)
+    expect(shown).not.toContain('Is the hedge cut?')
   }, 60_000)
 
   it('a task that starts work again while the model reads keeps its card open', async () => {

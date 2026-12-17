@@ -494,6 +494,8 @@ test('Close threads you have seen: only the seen ones close, the result lists th
   // Nothing was marked read by the close.
   expect(readIds(await stored(request, T.pond))).toEqual([])
   await expect(step(page, 'close').getByTestId('thread-organize-step-words')).toHaveText(`Closed ${closed.length} threads`)
+  // The test server makes no model call: the step says the rule alone closed them.
+  await expect(step(page, 'close').getByTestId('thread-organize-step-detail')).toHaveText(['No model read them: closed by the rule alone'])
   // The first few by title, then all of them, each with its own Reopen.
   const rows = result.locator('li[data-testid="thread-organize-close"]')
   await expect(rows).toHaveCount(0)

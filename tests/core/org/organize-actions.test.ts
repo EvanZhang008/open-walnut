@@ -188,8 +188,10 @@ describe('close', () => {
   })
 
   it('the model reads numbered cards between marker lines and answers CLOSE or KEEP per line, with its reason', () => {
-    const input = closeInput([seen('Compost bins turned'), seen('Seed trays washed')], 'MARK-7')
-    expect(input.split('\n').slice(0, 4)).toEqual(['MARK-7 cards', '1. Title: Compost bins turned', '2. Title: Seed trays washed', 'MARK-7 end'])
+    const cards = [seen('Compost bins turned'), seen('Seed trays washed')]
+    const input = closeInput(cards, 'MARK-7', sharedAnswers(cards), NOW)
+    // Each card with the node's latest words on it and their day (tests/core/org/organize-close-read-guard.test.ts walks every shape).
+    expect(input.split('\n').slice(0, 4)).toEqual(['MARK-7 cards', '1. Title: Compost bins turned | Latest reply (2026-12-14): It is done.', '2. Title: Seed trays washed | Latest reply (2026-12-14): It is done.', 'MARK-7 end'])
     expect(input.split('\n').at(-1)).toContain('"<number> CLOSE|KEEP: <reason in at most 12 words>"')
     const answer = ['1 CLOSE: done', '**2 KEEP**: a date still to come', '4. close: lower case', '9 CLOSE: out of range', '0 KEEP: no such card', 'nothing here']
     expect(readCloseRead(answer.join('\n'), 4)).toEqual([

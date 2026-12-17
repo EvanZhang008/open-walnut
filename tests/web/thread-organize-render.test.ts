@@ -1000,6 +1000,27 @@ describe('the run panel', () => {
     expect(all(tid('thread-organize-step-words')).map(words)).toEqual(['Nothing to combine', 'Nothing to close', 'No merges proposed', 'No request sent'])
   })
 
+  it('threads the close step left unread or kept open: the head and the step say so, never "Nothing to do."', async () => {
+    page.merges.mockResolvedValue(listOf())
+    const pressed = (id: ActionId, result: unknown): RunEvent[] => [{ type: 'start', run: 'organize-press-left', kind: 'one', steps: [{ id, name: 'Close threads you have seen' }] }, began(id), { type: 'done', id, result: result as never }]
+    // The model's answer could not be read: the three threads the menu counted are all left, and the panel says why.
+    await draw(panelOf(runOf(pressed('close', { closed: [], kept: [], left: 3, model: false, unreadable: 3 }))).el)
+    expect(words(one(tid('thread-organize-head')))).toBe('None closed: the model\'s answer could not be read.')
+    expect(all(tid('thread-organize-step-words')).map(words)).toEqual(['None closed: the model\'s answer could not be read'])
+    expect(all(tid('thread-organize-step-detail')).map(words)).toEqual(['3 threads left for the next run'])
+    expect(one(tid('thread-organize-result'))).toBeNull()
+    // Nothing of it is done: no check mark on the step or on the head.
+    expect(all('.org-organize-step-mark').map((el) => el.querySelector('svg'))).toEqual([null, null])
+    expect(document.body.textContent).not.toContain('Nothing to')
+    // A model that kept every thread open: the step says how many, and the result lists them with why.
+    await draw(panelOf(runOf(pressed('close', { closed: [], kept: [{ thread: 'th-seeds-1', title: 'Seed tray 1', why: 'a date still to come' }], left: 2, model: true }))).el)
+    expect(words(one(tid('thread-organize-head')))).toBe('Kept 1 thread open.')
+    expect(all(tid('thread-organize-step-words')).map(words)).toEqual(['Kept 1 thread open'])
+    expect(all(tid('thread-organize-step-detail')).map(words)).toEqual(['2 more left for the next run'])
+    expect(words(one(tid('thread-organize-each')))).toBe('Kept open (1)')
+    expect(document.body.textContent).not.toContain('Nothing to')
+  })
+
   it('who the request could not reach is named under its step', async () => {
     const stale = { agents: 1, cards: 5, unreached: [{ task: 'task-compost', title: 'Compost bin', cards: 2, why: 'no_session' }], sent: [{ task: 'task-plot-0', title: 'Plot 0', session: 'session-plot-0', cards: 3 }], failed: [{ task: 'task-seeds', title: 'Seed trays', error: 'not taken' }], at: AT }
     await draw(panelOf(runOf([START, ...ran('compact'), ...ran('close'), ...ran('merge'), began('stale'), { type: 'done', id: 'stale', result: stale as never }])).el)

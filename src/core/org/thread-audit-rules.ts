@@ -339,10 +339,15 @@ const JUDGE_RULES_BRANCH = [
 
 /** Untrusted text as a prompt holds it: the marker taken out, on one line, cut to `max`. */
 export const clip = (s: string | undefined, max: number, marker: string): string => (s ?? '').split(marker).join('').replace(/\s+/g, ' ').trim().slice(0, max);
-/** What the model reads of one card: its title, ask and first summary sentence; never his messages. */
-export function cardText(t: OrgThread, marker: string): string {
+/** A card's title and its ask as a prompt holds them: the start of every read's card text. */
+export function cardHead(t: OrgThread, marker: string): string[] {
   const parts = [`Title: ${clip(t.title, TITLE_MAX, marker)}`];
   if (t.ask?.trim()) parts.push(`Ask: ${clip(t.ask, ASK_MAX, marker)}`);
+  return parts;
+}
+/** What the model reads of one card: its title, ask and first summary sentence; never his messages. */
+export function cardText(t: OrgThread, marker: string): string {
+  const parts = cardHead(t, marker);
   const s = clip(firstSentence(t.reply ?? ''), SENTENCE_MAX, marker);
   if (s) parts.push(`Summary: ${s}`);
   return parts.join(' | ');
