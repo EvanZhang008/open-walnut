@@ -82,10 +82,14 @@ test('Recent shows at most two pills, the rest behind "N more": 0, 1, 2, 3 and 1
     expect(box.x + box.width).toBeLessThanOrEqual(vp.width)
     expect(box.y + box.height).toBeLessThanOrEqual(vp.height)
     await beat(page)
-    // The keyboard: the first row has the focus on open, and the arrows walk the rows and their x.
+    // The keyboard: the first row has the focus on open, and the arrows walk the rows, their
+    // keep key (to the minimized bar) and their x.
     await expect(rows.first().locator('.session-taskbar-open')).toBeFocused()
     await page.keyboard.press('ArrowDown')
+    await expect(rows.first().getByTestId('session-taskbar-keep')).toBeFocused()
+    await page.keyboard.press('ArrowDown')
     await expect(rows.first().locator('.session-taskbar-close')).toBeFocused()
+    await page.keyboard.press('ArrowUp')
     await page.keyboard.press('ArrowUp')
     await expect(rows.first().locator('.session-taskbar-open')).toBeFocused()
     // x on a row takes it off Recent; the menu stays open with one row fewer, the focus on the row

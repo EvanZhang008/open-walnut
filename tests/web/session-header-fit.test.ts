@@ -532,6 +532,9 @@ describe('Minimize stays on every panel header at every width a person uses (202
     expect(at).toBeGreaterThan(0);
     const block = src.slice(at, src.indexOf('</div>', src.indexOf('session-panel-close', at)));
     const ids = [...block.matchAll(/data-header-id="([a-z-]+)"/g)].map((m) => m[1]!);
+    // Minimize is drawn by its own key (MinimizeKey.tsx, which wears the kept-minimized look).
+    expect(block).toMatch(/<MinimizeKey\b/);
+    ids.push(...[...fs.readFileSync('web/src/components/sessions/MinimizeKey.tsx', 'utf8').matchAll(/data-header-id="([a-z-]+)"/g)].map((m) => m[1]!));
     expect(ids).toContain('minimize');
     for (const id of ids) expect(TOOL_ITEMS[id]?.kind, id).toBe('fixed');
     // Watch and Locate are drawn by helpers (watchButton, locateButton): fixed too.

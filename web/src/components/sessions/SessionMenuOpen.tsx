@@ -15,6 +15,7 @@
  * rows instead: Watch, Locate, Minimize and the Tags list, each doing what its key does.
  * `headerPills`: a narrow host of that kind gets the header's state pills above them too.
  */
+import { KeptMinimizedTag } from './MinimizeKey';
 import type { ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import { ICON_EXPAND, ICON_FILE, ICON_FOLDER_OUTLINE, ICON_LOCATE, ICON_MINIMIZE, ICON_NEW_TAB, ICON_TERMINAL } from '../common/Icons';
@@ -122,7 +123,8 @@ export function SessionMenuOpen(p: SessionMenuOpenProps) {
         onClick={() => { close(); keys.locate!.onLocate(); }} testId="session-menu-locate" />
     ),
     keys.onMinimize && (
-      <Row key="minimize" icon={ICON_MINIMIZE} label="Minimize" onClick={() => { close(); keys.onMinimize!(); }} testId="session-menu-minimize" />
+      <Row key="minimize" icon={ICON_MINIMIZE} label="Minimize" onClick={() => { close(); keys.onMinimize!(); }} testId="session-menu-minimize"
+        trailing={<KeptMinimizedTag sessionId={views.sessionId} />} />
     ),
     keys.tags && keys.tags.count > 0 && (
       <Row key="tags" icon={TAG_ICON} label="Tags" onClick={(e) => { close(); keys.tags!.onOpen(e.detail === 0); }} testId="session-menu-tags"

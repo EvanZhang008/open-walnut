@@ -10,7 +10,7 @@ import { useSyncExternalStore } from 'react';
 import { readColumns, readLayoutField, writeLayoutField } from '@/utils/layout-record';
 import { onMinimizeToTaskbar } from '@/utils/taskbar-minimize';
 import {
-  forgetMinimizedMark, minimizeOffStrip, moveChip, removeChip, restoreTaskbar, sameList, taskbarAfterStripChange, type TaskbarLists,
+  forgetMinimizedMark, minimizeOffStrip, moveChip, recentToChips, removeChip, restoreTaskbar, sameList, taskbarAfterStripChange, type TaskbarLists,
 } from './sessionTaskbar';
 import type { SessionSlot } from './sessionColumns';
 import { ORG_OPEN_GRACE_MS, orgAfterShownChange, orgDropMarksOnHome, orgForgetMark, orgTakeFromBar, parseOrgMarks } from './orgTaskbarMarks';
@@ -114,6 +114,24 @@ export function closeRecent(sessionId: string): void {
   noteClosed(sessionId);
 }
 
+/** A Recent session kept on the chips (its key in the bar, or dropped on the chips at `toIndex`). */
+export function keepRecentMinimized(sessionId: string, toIndex?: number): void {
+  set(prev => recentToChips(prev, sessionId, toIndex));
+}
+
+/** Whether this session, shown on a panel now, keeps its minimized state: Home's mark (a chip
+ *  opened back onto the strip) or the Org page's. Such a panel's Minimize key wears the accent
+ *  (2026-12-17, the user: "the minimized if marked ... shoudl be high lighted, liek ... blue"). */
+export function isKeptMinimized(sessionId: string): boolean {
+  return current().open.includes(sessionId) || currentOrgMarks().includes(sessionId);
+}
+
+/** isKeptMinimized, live. */
+export function useKeptMinimized(sessionId: string): boolean {
+  const read = () => isKeptMinimized(sessionId);
+  return useSyncExternalStore(subscribe, read, read);
+}
+
 export function moveTaskbarChip(sessionId: string, toIndex: number): void {
   set(prev => {
     const chips = moveChip(prev.chips, sessionId, toIndex);
@@ -140,15 +158,21 @@ function currentOrgMarks(): readonly string[] {
 }
 
 // Another window of this device changed the marks: read them again (each window writes its whole list).
-if (typeof window !== 'undefined') window.addEventListener('storage', (e) => { if (e.key === ORG_MARKS_KEY) orgMarks = parseOrgMarks(e.newValue); });
+if (typeof window !== 'undefined') window.addEventListener('storage', (e) => { if (e.key === ORG_MARKS_KEY) { orgMarks = parseOrgMarks(e.newValue); for (const l of listeners) l(); } });
 
 function setOrg(update: (lists: TaskbarLists, marks: readonly string[]) => { lists: TaskbarLists; marks: readonly string[] }): void {
   const prevMarks = currentOrgMarks();
   const next = update(current(), prevMarks);
+  const before = current();
+  const marksMoved = next.marks !== prevMarks;
+  // The marks first: the listeners the lists' change calls read them (useKeptMinimized).
+  if (marksMoved) {
+    orgMarks = next.marks;
+    try { localStorage.setItem(ORG_MARKS_KEY, JSON.stringify(next.marks)); } catch { /* storage off or full */ }
+  }
   set(() => next.lists);
-  if (next.marks === prevMarks) return;
-  orgMarks = next.marks;
-  try { localStorage.setItem(ORG_MARKS_KEY, JSON.stringify(next.marks)); } catch { /* storage off or full */ }
+  // The marks alone changed: tell the listeners the lists' change did not.
+  if (marksMoved && current() === before) for (const l of listeners) l();
 }
 
 /** The Org page shows these sessions now: a marked one it shows is off the bar, one it does not is a chip. */
@@ -175,6 +199,11 @@ export function forgetOrgMinimized(sessionId: string): void {
 // A Minimize on any panel: the session joins the chips. Home hears the same request and takes
 // the column off its strip when it shows one (its strip change then finds the chip already there).
 if (typeof window !== 'undefined') onMinimizeToTaskbar((sessionId) => setOrg((l, marks) => ({ lists: minimizeOffStrip(l, sessionId), marks: orgForgetMark(marks, sessionId) })));
+
+/** Tests only: hear what a live hook hears. */
+export function subscribeTaskbarForTests(listener: () => void): () => void {
+  return subscribe(listener);
+}
 
 /** Tests only: forget the lists, to read them from storage again. */
 export function resetTaskbarStoreForTests(): void {

@@ -13,7 +13,9 @@
  *
  * At the bar's right end, past a divider, Recent: the last few sessions that left the
  * strip without a Minimize (a close, a column pushed out), as lighter pills (2026-11-07,
- * design A). A click opens one back onto the strip; its × only takes it off the list. Only
+ * design A). A click opens one back onto the strip; its × only takes it off the list; its "−" key,
+ * or a drag onto the chips, keeps it minimized (2026-12-17, the user: "have a button for the renct
+ * to move to minimized bar, and can also drag them"). Only
  * the newest RECENT_SHOWN are pills; the rest are rows of one "N more" menu after them, in
  * the same order with the same open and × (2026-11-09). Two switches in Settings > General
  * (2026-11-10): with only Recent the bar is not drawn (default), and a session leaving the strip
@@ -36,7 +38,7 @@ import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { RECENT_SHOWN, chipStateOf, taskbarView, type ChipState, type TaskbarSettings } from '@/pages/sessionTaskbar';
 import { fetchSessionHistory } from '@/api/sessions';
 import { taskOfSession, taskStatusLabel } from '@/utils/session-status';
-import { ICON_CLOSE } from '@/components/common/Icons';
+import { ICON_CLOSE, ICON_MINIMIZE } from '@/components/common/Icons';
 import { MenuCaret } from '@/components/controls';
 import { AnswerBox } from '@/components/common/AnswerBox';
 import { AgentText } from '@/components/common/AgentText';
@@ -54,6 +56,9 @@ export interface SessionTaskbarProps {
   onClose: (sessionId: string) => void;
   onCloseRecent: (sessionId: string) => void;
   onMove: (sessionId: string, toIndex: number) => void;
+  /** A Recent session kept on the chips: its key, or dropped on the chips (at a chip's place, or
+   *  past the last one when dropped on the bar). */
+  onKeepRecent: (sessionId: string, toIndex?: number) => void;
   /** Settings > General's taskbar switches (hooks/useTaskbarSettings.ts). */
   settings: TaskbarSettings;
 }
@@ -63,40 +68,109 @@ export interface SessionTaskbarProps {
 const PEEK_OPEN_MS = 350;
 const PEEK_CLOSE_MS = 250;
 
-export function SessionTaskbar({ chips, recent, tasks, onRestore, onClose, onCloseRecent, onMove, settings }: SessionTaskbarProps) {
-  const [dragged, setDragged] = useState<string | null>(null);
+export function SessionTaskbar({ chips, recent, tasks, onRestore, onClose, onCloseRecent, onMove, onKeepRecent, settings }: SessionTaskbarProps) {
+  // What is being dragged: a chip (reordered among the chips) or a Recent session (kept on the chips where it drops).
+  const [dragged, setDragged] = useState<{ id: string; from: 'chip' | 'recent' } | null>(null);
+  // Where a Recent drag would land: before the chip at this index, or chips.length for the end.
+  const [landing, setLanding] = useState<number | null>(null);
   // What the bar draws is taskbarView's: no bar with only Recent while that switch is on.
   const view = taskbarView({ chips, recent }, settings);
   if (!view.shown) return null;
+  const draggedOf = (e: DragEvent) => {
+    if (dragged) return dragged;
+    const chip = e.dataTransfer.getData(CHIP_DRAG);
+    if (chip) return { id: chip, from: 'chip' as const };
+    const fromRecent = e.dataTransfer.getData(RECENT_DRAG);
+    return fromRecent ? { id: fromRecent, from: 'recent' as const } : null;
+  };
   const dropAt = (e: DragEvent, index: number) => {
     e.preventDefault();
-    const id = dragged ?? e.dataTransfer.getData('text/x-walnut-chip');
-    if (id) onMove(id, index);
+    e.stopPropagation();
+    const d = draggedOf(e);
+    if (d?.from === 'chip') onMove(d.id, index);
+    // A Recent session lands where the line showed (the bar reads it from the pointer).
+    else if (d) onKeepRecent(d.id, landing ?? index);
     setDragged(null);
+    setLanding(null);
   };
+  /** Where on the bar a Recent drag is: null off the chips' side (over Recent, or over the
+   *  portalled "N more" menu, whose React events still bubble here); else the chip index it would
+   *  land before, read from the pointer, so the gap between two chips lands between them. */
+  const landingOf = (e: DragEvent): number | null => {
+    const nav = e.currentTarget as HTMLElement;
+    const target = e.target as Element;
+    if (!nav.contains(target) || target.closest?.('.session-taskbar-recent')) return null;
+    const rects = Array.from(nav.querySelectorAll<HTMLElement>(':scope > .session-taskbar-chip')).map((el) => el.getBoundingClientRect());
+    const at = rects.findIndex((r) => e.clientX < r.left + r.width / 2);
+    return at < 0 ? rects.length : at;
+  };
+  const onBarDragOver = (e: DragEvent) => {
+    if (dragged?.from !== 'recent') return;
+    const at = landingOf(e);
+    if (at !== landing) setLanding(at);
+    if (at == null) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+  };
+  // Out of the bar: no landing shows (a release there does nothing). By the pointer, not
+  // relatedTarget, which a drag event leaves null between the bar's own children in Chromium.
+  const onBarDragLeave = (e: DragEvent) => {
+    if (dragged?.from !== 'recent') return;
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX >= r.right || e.clientY < r.top || e.clientY >= r.bottom) setLanding(null);
+  };
+  const onBarDrop = (e: DragEvent) => {
+    const d = draggedOf(e);
+    const at = d?.from === 'recent' ? landingOf(e) : null;
+    if (!d || at == null) return;
+    e.preventDefault();
+    onKeepRecent(d.id, at);
+    setDragged(null);
+    setLanding(null);
+  };
+  const recentDrag = (sid: string) => ({
+    onDragStart: (e: DragEvent) => { e.dataTransfer.setData(RECENT_DRAG, sid); e.dataTransfer.effectAllowed = 'move'; setDragged({ id: sid, from: 'recent' }); },
+    onDragEnd: () => { setDragged(null); setLanding(null); },
+  });
   return (
-    <nav className="session-taskbar" aria-label="Open sessions" data-testid="session-taskbar">
+    <nav
+      className="session-taskbar"
+      aria-label="Open sessions"
+      data-testid="session-taskbar"
+      data-landing={dragged?.from === 'recent' && landing != null ? landing : undefined}
+      // dragenter too: a drop target that does not take dragenter may get no dragover at all
+      // (the HTML drag model makes the body the current target), so no landing would show.
+      onDragEnter={onBarDragOver}
+      onDragOver={onBarDragOver}
+      onDragLeave={onBarDragLeave}
+      onDrop={onBarDrop}
+    >
       {chips.map((sid, i) => (
         <TaskbarChip
           key={sid}
           sessionId={sid}
           task={taskOfSession(tasks, sid)}
-          dragging={dragged === sid}
+          dragging={dragged?.id === sid}
+          landingBefore={dragged?.from === 'recent' && landing === i}
+          landingAfter={dragged?.from === 'recent' && landing === chips.length && i === chips.length - 1}
           onRestore={onRestore}
           onClose={onClose}
-          onDragStart={(e) => { e.dataTransfer.setData('text/x-walnut-chip', sid); e.dataTransfer.effectAllowed = 'move'; setDragged(sid); }}
+          onDragStart={(e) => { e.dataTransfer.setData(CHIP_DRAG, sid); e.dataTransfer.effectAllowed = 'move'; setDragged({ id: sid, from: 'chip' }); }}
           onDragEnd={() => setDragged(null)}
           onDrop={(e) => dropAt(e, i)}
         />
       ))}
+      {/* With no chip yet, where a dragged Recent session lands: a chip-sized slot. Past the last
+          chip it is a line after it instead (no layout shift in a bar scrolled to its end). */}
+      {dragged?.from === 'recent' && landing === 0 && chips.length === 0 && <span className="session-taskbar-landing" aria-hidden="true" data-testid="session-taskbar-landing" />}
       {view.recent && (
         <div className="session-taskbar-recent" role="group" aria-label="Recently open" data-testid="session-taskbar-recent">
           <span className="session-taskbar-recent-label" aria-hidden="true">Recent</span>
           {recent.slice(0, RECENT_SHOWN).map((sid) => (
-            <RecentPill key={sid} sessionId={sid} task={taskOfSession(tasks, sid)} onRestore={onRestore} onClose={onCloseRecent} />
+            <RecentPill key={sid} sessionId={sid} task={taskOfSession(tasks, sid)} dragging={dragged?.id === sid} onRestore={onRestore} onClose={onCloseRecent} onKeep={onKeepRecent} {...recentDrag(sid)} />
           ))}
           {recent.length > RECENT_SHOWN && (
-            <RecentMore ids={recent.slice(RECENT_SHOWN)} tasks={tasks} onRestore={onRestore} onClose={onCloseRecent} />
+            <RecentMore ids={recent.slice(RECENT_SHOWN)} tasks={tasks} onRestore={onRestore} onClose={onCloseRecent} onKeep={onKeepRecent} drag={recentDrag} dragActive={dragged !== null} />
           )}
         </div>
       )}
@@ -108,6 +182,10 @@ interface ChipProps {
   sessionId: string;
   task: Task | undefined;
   dragging: boolean;
+  /** A Recent session dragged over this chip lands here, before it: the chip shows the line. */
+  landingBefore: boolean;
+  /** …or after it, past the last chip. */
+  landingAfter: boolean;
   onRestore: (sessionId: string) => void;
   onClose: (sessionId: string) => void;
   onDragStart: (e: DragEvent) => void;
@@ -122,16 +200,36 @@ function useChipState(sessionId: string, task: Task | undefined) {
   return { status, state, running };
 }
 
-/** A Recent pill: the dot and title open it back onto the strip; × drops it from the list. */
-function RecentPill({ sessionId, task, onRestore, onClose }: { sessionId: string; task: Task | undefined; onRestore: (id: string) => void; onClose: (id: string) => void }) {
+/** The drag types of the bar: a chip moved among the chips, a Recent session taken onto them. */
+const CHIP_DRAG = 'text/x-walnut-chip';
+const RECENT_DRAG = 'text/x-walnut-recent';
+
+interface RecentDrag { onDragStart: (e: DragEvent) => void; onDragEnd: () => void }
+type RecentProps = { sessionId: string; task: Task | undefined; onRestore: (id: string) => void; onClose: (id: string) => void; onKeep: (id: string) => void };
+
+/** A Recent session's key that keeps it on the chips, as a Minimize would (2026-12-17). */
+function KeepKey({ sessionId, title, onKeep, role }: { sessionId: string; title: string; onKeep: (id: string) => void; role?: 'menuitem' }) {
+  return (
+    <button type="button" role={role} className="session-taskbar-keep" onClick={() => onKeep(sessionId)}
+      title="Move to the minimized bar" aria-label={`Move ${title} to the minimized bar`} data-testid="session-taskbar-keep">
+      {ICON_MINIMIZE}
+    </button>
+  );
+}
+
+/** A Recent pill: the dot and title open it back onto the strip; its key (or a drag onto the chips)
+ *  keeps it minimized; × drops it from the list. */
+function RecentPill({ sessionId, task, dragging, onRestore, onClose, onKeep, onDragStart, onDragEnd }: RecentProps & RecentDrag & { dragging: boolean }) {
   const { state, running } = useChipState(sessionId, task);
   const title = task?.title || 'Session';
   return (
-    <div className="session-taskbar-recent-pill" data-session-id={sessionId} data-state={state} data-running={running || undefined}>
+    <div className={`session-taskbar-recent-pill${dragging ? ' is-dragging' : ''}`} data-session-id={sessionId} data-state={state} data-running={running || undefined}
+      draggable onDragStart={onDragStart} onDragEnd={onDragEnd}>
       <button type="button" className="session-taskbar-open" title={title} onClick={() => onRestore(sessionId)} aria-label={`Open ${title} (recent)`}>
         <span className="session-taskbar-dot" aria-hidden="true" />
         <span className="session-taskbar-title">{title}</span>
       </button>
+      <KeepKey sessionId={sessionId} title={title} onKeep={onKeep} />
       <button type="button" className="session-taskbar-close" onClick={() => onClose(sessionId)} aria-label={`Remove ${title} from Recent`}>
         {ICON_CLOSE}
       </button>
@@ -140,8 +238,16 @@ function RecentPill({ sessionId, task, onRestore, onClose }: { sessionId: string
 }
 
 /** "N more": the older Recent sessions, one row each, opened by a click and placed by the menu rules. */
-function RecentMore({ ids, tasks, onRestore, onClose }: { ids: readonly string[]; tasks: readonly Task[]; onRestore: (id: string) => void; onClose: (id: string) => void }) {
+function RecentMore({ ids, tasks, onRestore, onClose, onKeep, drag, dragActive }: { ids: readonly string[]; tasks: readonly Task[]; onRestore: (id: string) => void; onClose: (id: string) => void; onKeep: (id: string) => void; drag: (id: string) => RecentDrag; dragActive: boolean }) {
   const [open, setOpen] = useState(false);
+  // A row dragged out of the menu: the menu closes once that drag is over, dropped or not (the
+  // row is gone from the page by its dragend when it dropped on the chips, so the bar's state says).
+  const rowDragged = useRef(false);
+  useEffect(() => {
+    if (dragActive || !rowDragged.current) return;
+    rowDragged.current = false;
+    setOpen(false);
+  }, [dragActive]);
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const placement = useMenuPlacement(open, btnRef, menuRef, { align: 'right', preferSide: 'up', minHeight: 120, onAnchorLost: () => setOpen(false) });
@@ -177,10 +283,10 @@ function RecentMore({ ids, tasks, onRestore, onClose }: { ids: readonly string[]
   };
   // x on a row: the focus goes to the row that takes its place; the last row gone takes the menu
   // and its button with it, so then to the last Recent pill.
-  const remove = (sid: string) => {
+  const remove = (sid: string, leave: (id: string) => void = onClose) => {
     const at = ids.indexOf(sid);
     const group = btnRef.current?.closest('.session-taskbar-recent') ?? null;
-    onClose(sid);
+    leave(sid);
     requestAnimationFrame(() => {
       const rows = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('.session-taskbar-more-row .session-taskbar-open') ?? []);
       const pills = Array.from(group?.querySelectorAll<HTMLElement>('.session-taskbar-recent-pill .session-taskbar-open') ?? []);
@@ -217,6 +323,9 @@ function RecentMore({ ids, tasks, onRestore, onClose }: { ids: readonly string[]
               task={taskOfSession(tasks, sid)}
               onRestore={(id) => { setOpen(false); onRestore(id); }}
               onClose={remove}
+              onKeep={(id) => remove(id, onKeep)}
+              onDragStart={(e) => { rowDragged.current = true; drag(sid).onDragStart(e); }}
+              onDragEnd={drag(sid).onDragEnd}
             />
           ))}
         </div>,
@@ -226,15 +335,17 @@ function RecentMore({ ids, tasks, onRestore, onClose }: { ids: readonly string[]
   );
 }
 
-function RecentMoreRow({ sessionId, task, onRestore, onClose }: { sessionId: string; task: Task | undefined; onRestore: (id: string) => void; onClose: (id: string) => void }) {
+function RecentMoreRow({ sessionId, task, onRestore, onClose, onKeep, onDragStart, onDragEnd }: RecentProps & RecentDrag) {
   const { state, running } = useChipState(sessionId, task);
   const title = task?.title || 'Session';
   return (
-    <div className="session-taskbar-more-row" role="none" data-session-id={sessionId} data-state={state} data-running={running || undefined}>
+    <div className="session-taskbar-more-row" role="none" data-session-id={sessionId} data-state={state} data-running={running || undefined}
+      draggable onDragStart={onDragStart} onDragEnd={onDragEnd}>
       <button type="button" role="menuitem" className="session-taskbar-open" title={title} onClick={() => onRestore(sessionId)} aria-label={`Open ${title} (recent)`}>
         <span className="session-taskbar-dot" aria-hidden="true" />
         <span className="session-taskbar-title">{title}</span>
       </button>
+      <KeepKey sessionId={sessionId} title={title} onKeep={onKeep} role="menuitem" />
       <button type="button" role="menuitem" className="session-taskbar-close" onClick={() => onClose(sessionId)} aria-label={`Remove ${title} from Recent`}>
         {ICON_CLOSE}
       </button>
@@ -242,7 +353,7 @@ function RecentMoreRow({ sessionId, task, onRestore, onClose }: { sessionId: str
   );
 }
 
-function TaskbarChip({ sessionId, task, dragging, onRestore, onClose, onDragStart, onDragEnd, onDrop }: ChipProps) {
+function TaskbarChip({ sessionId, task, dragging, landingBefore, landingAfter, onRestore, onClose, onDragStart, onDragEnd, onDrop }: ChipProps) {
   const { status, state, running } = useChipState(sessionId, task);
   const title = task?.title || 'Session';
   const chipRef = useRef<HTMLDivElement>(null);
@@ -271,7 +382,7 @@ function TaskbarChip({ sessionId, task, dragging, onRestore, onClose, onDragStar
   return (
     <div
       ref={chipRef}
-      className={`session-taskbar-chip${dragging ? ' is-dragging' : ''}`}
+      className={`session-taskbar-chip${dragging ? ' is-dragging' : ''}${landingBefore ? ' is-landing-before' : ''}${landingAfter ? ' is-landing-after' : ''}`}
       data-session-id={sessionId}
       data-state={state}
       data-running={running || undefined}
@@ -280,6 +391,7 @@ function TaskbarChip({ sessionId, task, dragging, onRestore, onClose, onDragStar
       // (its reply's paths and URLs) must not start a chip move.
       onDragStart={(e) => { if (chipRef.current?.contains(e.target as Node)) onDragStart(e); }}
       onDragEnd={onDragEnd}
+      onDragEnter={(e) => e.preventDefault()}
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
       onPointerEnter={(e) => { if (e.pointerType === 'mouse') hoverOpen(); }}

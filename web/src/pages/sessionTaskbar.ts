@@ -131,6 +131,19 @@ export function minimizeOffStrip(lists: TaskbarLists, id: string): TaskbarLists 
   return { chips: [...lists.chips, id], recent: lists.recent.filter(r => r !== id), open: lists.open.filter(o => o !== id) };
 }
 
+/**
+ * A Recent session the user keeps on the chips (its "Keep minimized" key, or dragged onto the
+ * chips: 2026-12-17, the user: "have a button for the renct to move to minimized bar, and can
+ * also drag them"). It leaves Recent and joins the chips at `toIndex` (the end when left out),
+ * as if it had been minimized. Anything not in Recent is left as it is.
+ */
+export function recentToChips(lists: TaskbarLists, id: string, toIndex?: number): TaskbarLists {
+  if (!lists.recent.includes(id) || !isRealSessionColumn(id)) return lists;
+  const chips = lists.chips.filter(c => c !== id);
+  const at = toIndex == null ? chips.length : Math.max(0, Math.min(chips.length, toIndex));
+  return { ...lists, chips: [...chips.slice(0, at), id, ...chips.slice(at)], recent: lists.recent.filter(r => r !== id) };
+}
+
 export function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, i) => id === b[i]);
 }

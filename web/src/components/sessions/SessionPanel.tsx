@@ -88,7 +88,7 @@ import { TerminalDock } from './TerminalDock';
 import { TerminalUnavailableView } from './HostFeatureUnavailable';
 import type { TerminalPathLink } from './terminal-links';
 import type { SessionSplitView } from './sessionSplitView';
-import { ICON_INFO, ICON_ROBOT, ICON_EXPAND, ICON_COLLAPSE, ICON_CLOSE, ICON_MINIMIZE, ICON_LOCATE, ICON_EYE, ICON_LOCK, ICON_UNLOCK, ICON_PANEL_RIGHT, ICON_PANEL_RIGHT_FILLED, ICON_TERMINAL, ICON_REFRESH, ICON_SKIP_FORWARD } from '../common/Icons';
+import { ICON_INFO, ICON_ROBOT, ICON_EXPAND, ICON_COLLAPSE, ICON_CLOSE, ICON_LOCATE, ICON_EYE, ICON_LOCK, ICON_UNLOCK, ICON_PANEL_RIGHT, ICON_PANEL_RIGHT_FILLED, ICON_TERMINAL, ICON_REFRESH, ICON_SKIP_FORWARD } from '../common/Icons';
 import { FitButton, HeaderFitMore, useHeaderFit } from '@/components/common/HeaderFit';
 import { openPopout } from '@/popout/openPopout';
 import { locateTaskOnHome, navigateToTarget } from '@/utils/open-session';
@@ -260,6 +260,7 @@ import { ThreadsChipCount, ThreadsOfChat } from './threads-of-chat';
 import '@/components/org/done-kind-switch';
 import '@/styles/session-threads.css';
 import { recordVisit } from '@/api/page-visits';
+import { MinimizeKey } from './MinimizeKey';
 import { modelFromStatusEvent, newModelBackfill, type ModelBackfill } from './model-backfill';
 
 /**
@@ -3787,16 +3788,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
               {watchButton(hid)}
               {locateButton(hid)}
               {minimize && !shownFullscreen && (
-                <button
-                  className="btn btn-icon btn-ghost task-action-btn session-panel-minimize"
-                  data-header-id="minimize"
-                  data-hidden={hid('minimize')}
-                  onClick={() => minimize(sessionId)}
-                  title="Minimize to the taskbar (it keeps running)"
-                  aria-label="Minimize session to the taskbar"
-                >
-                  {ICON_MINIMIZE}
-                </button>
+                <MinimizeKey sessionId={sessionId} hidden={hid('minimize')} onMinimize={() => minimize(sessionId)} />
               )}
               {/* Lock shows wherever the host keeps a strip to pin within (Home's
                   columns, the Org page's side panels, a plugin that asked). The Ask

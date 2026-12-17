@@ -11,7 +11,7 @@ import { useTasksContextSafe } from '@/contexts/TasksContext';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { openSessionOnHome } from '@/utils/open-session';
 import { requestOpenOnPage } from '@/utils/taskbar-minimize';
-import { closeChip, closeRecent, moveTaskbarChip, takeFromTaskbar, useTaskbarLists } from '@/pages/sessionTaskbarStore';
+import { closeChip, closeRecent, keepRecentMinimized, moveTaskbarChip, takeFromTaskbar, useTaskbarLists } from '@/pages/sessionTaskbarStore';
 import { useTaskbarSettings } from '@/hooks/useTaskbarSettings';
 import { SessionTaskbar } from './SessionTaskbar';
 import { sideOpenNav } from '@/components/org/org-side-history';
@@ -48,6 +48,7 @@ export function AppTaskbar() {
       onClose={closeChip}
       onCloseRecent={closeRecent}
       onMove={moveTaskbarChip}
+      onKeepRecent={keepRecentMinimized}
       settings={settings}
     />
   );

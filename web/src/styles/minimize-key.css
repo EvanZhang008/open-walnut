@@ -1,0 +1,11 @@
+/* A panel's Minimize key while its session keeps its minimized state (MinimizeKey.tsx): the
+   theme's own blue, which the chat's grey palette keeps as --chat-hue-accent, in the on look of
+   the key family (tint, text and hairline; buttons.css). */
+.session-panel-minimize.is-kept,
+.session-panel-minimize.is-kept:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--chat-hue-accent) 50%, transparent);
+  background: var(--chat-hue-accent-subtle);
+  color: var(--chat-hue-accent-text);
+}
+/* Its row in the session menu says so in the same blue. */
+.session-menu-kept { color: var(--chat-hue-accent-text); }

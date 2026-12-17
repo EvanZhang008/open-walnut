@@ -77,6 +77,50 @@
 }
 .session-taskbar-close svg { width: 11px; height: 11px; }
 
+/* A Recent session's "−" key: it keeps the session on the chips (SessionTaskbar.tsx KeepKey). */
+.session-taskbar-keep {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.session-taskbar-keep:hover { background: var(--bg-hover); color: var(--accent-text); }
+/* Its own room beside the ×, so the two keys never read as one. */
+.session-taskbar-recent-pill .session-taskbar-keep { margin-right: 2px; }
+.session-taskbar-keep svg { width: 10px; height: 10px; }
+.session-taskbar-more-row .session-taskbar-keep { width: 22px; height: 22px; }
+/* Where a dragged Recent session lands: a blue line before the chip it would take the place of,
+   or after the last chip; a chip-sized dashed slot while there is no chip. */
+.session-taskbar-chip { position: relative; }
+.session-taskbar-chip.is-landing-before::before,
+.session-taskbar-chip.is-landing-after::after {
+  content: '';
+  position: absolute;
+  left: -5px;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+}
+.session-taskbar-chip.is-landing-after::after { left: auto; right: -5px; }
+.session-taskbar-landing {
+  flex: 0 0 auto;
+  width: 96px;
+  height: 28px;
+  border: 1.5px dashed var(--accent);
+  border-radius: var(--radius-full);
+  background: var(--accent-subtle);
+}
+.session-taskbar-recent-pill.is-dragging { opacity: 0.45; }
+.session-taskbar-recent-pill[draggable='true'] { cursor: grab; }
+
 /* Recent: pushed to the bar's right end past a divider, lighter than a chip (dashed, no
    fill, smaller) so it never reads as one of the sessions the user minimized. */
 .session-taskbar-recent {
