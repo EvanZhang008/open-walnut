@@ -55,7 +55,7 @@ import { removeTask, send } from './thread-reply-card-helpers'
 import { STAMP, call } from './threads-hold-changes'
 import { fetchWholeThreads } from './threads-whole-answer'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { PROD, boxesOf, cardSel, holdReads, inView, openCard, openLead, preparePage, press, type View } from './thread-leave-stay-helpers'
+import { PROD, boxesOf, cardSel, holdReads, openCard, openLead, preparePage, press, type View } from './thread-leave-stay-helpers'
 import { ackRepliesLabel } from '../../../web/src/components/org/thread-card-ack'
 import { COMPACT_FAILED_WORDS, COMPACT_WORDS, UNDO_COMPACT_STALE_WORDS, UNDO_COMPACT_WORDS, combinedLabel } from '../../../web/src/components/org/thread-compact-model'
 
@@ -206,6 +206,20 @@ async function arrowSettled(card: Locator): Promise<void> {
   // rotate(90deg) while open, none while closed (choice-controls.css): read as the angle it is drawn at.
   const angle = await arrow.evaluate((el) => { const m = new DOMMatrixReadOnly(getComputedStyle(el).transform); return Math.round(Math.atan2(m.b, m.a) * 180 / Math.PI) })
   expect(angle, `the fold's arrow points ${open ? 'down' : 'right'}`).toBe(open ? 90 : 0)
+}
+/**
+ * How much of the card he sees, in px of its height: the part inside its list's box and the window.
+ * The page holds a record Walnut wrote by itself for a card that shows any of itself (useThreadCompact), so a
+ * card taller than the list, whose top is above the list's edge, is still in front of him.
+ */
+function shownPx(card: Locator): Promise<number> {
+  return card.evaluate((e) => {
+    let s = e.parentElement
+    while (s && !/auto|scroll/.test(getComputedStyle(s).overflowY)) s = s.parentElement
+    const b = (s ?? document.documentElement).getBoundingClientRect()
+    const r = e.getBoundingClientRect()
+    return Math.max(0, Math.min(r.bottom, b.bottom, window.innerHeight) - Math.max(r.top, b.top, 0))
+  })
 }
 /** The card's own menu, open. */
 async function openMenu(page: Page, card: Locator): Promise<Locator> {
@@ -734,7 +748,7 @@ test('a record Walnut wrote by itself is not drawn while the card is in view, an
   await expect(page.locator(cardSel(tid(K.fill4)))).toContainText(title, { timeout: 30_000 })
   await framesDrawn(page, 10)
   // In front of him: the card is as it was, three boxes.
-  expect(await inView(card)).toBe(true)
+  expect(await shownPx(card), 'part of the card is in front of him').toBeGreaterThan(100)
   await expect(boxesOf(card)).toHaveCount(3)
   await expect(combinedOf(card)).toHaveCount(0)
   // The card leaves his view: the record is taken, and it is the combined box when he comes back.
