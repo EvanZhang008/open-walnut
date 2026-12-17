@@ -411,6 +411,8 @@ final class SessionConversationStore {
     /// How the companion's 503 page_unavailable starts when only the Mac could read the
     /// older page and it is out of reach (src/web/routes/api-v1.ts; a server test pins it).
     static let pageNeedsMacPrefix = "Older messages are read from the Mac"
+    /// How long the page above a short answer is waited for before it is asked once more.
+    static let pageAboveRetryPause: TimeInterval = 1
     static let openVisibleRows = 20
     static let pageVisibleRows = 50
 
@@ -750,6 +752,45 @@ final class SessionConversationStore {
 
     // MARK: - Transcript
 
+    /// An answer to a `since` read that starts after every row the page holds and does
+    /// not say it reached `since` would replace the page with its few rows (2026-12-14
+    /// and 12-16, with the Mac away: a page of 146 rows became 11 when the app came back
+    /// to the foreground, the replica's window of the session's file having stopped
+    /// short). The rows between are one older page away on a server that pages, so that
+    /// page is read first and the two are reconciled as one answer: it overlaps what is
+    /// held and the page stays whole, or it is a longer window than the answer alone.
+    /// A page that does not come leaves the answer as it is: the server said rows are
+    /// missing above it (or could not say), and the newest rows are the ones to show.
+    /// Returns the answer to apply, and whether it now begins with a page stamped as the
+    /// leader stamps (the session's host built it).
+    private func reachingThePage(_ answer: SessionTranscript) async -> (SessionTranscript, Bool) {
+        let saved = historyMessages.filter { !Self.isProvisional($0) }
+        guard answer.sinceReached != true, answer.pageable == true || canPage,
+              let first = SessionSinceRead.startPastThePage(answer, held: saved) else { return (answer, false) }
+        AppLog.info("session-chat", "a read did not reach the page; reading the page above it", [
+            "sessionId": sessionId, "held": String(saved.count), "rows": String(answer.messages.count),
+            "first": first, "sinceReached": answer.sinceReached.map { String($0) } ?? "-",
+        ])
+        // A host that gave no page this time is asked once more; a page only the Mac
+        // reads, or a server that does not page, is not.
+        for attempt in 0..<2 {
+            do {
+                let above = try await api.sessionTranscriptPage(
+                    id: sessionId, before: first, since: nil, visible: Self.pageVisibleRows)
+                return SessionSinceRead.joined(above: above, answer: answer)
+            } catch {
+                AppLog.info("session-chat", "the page above a short read did not come", [
+                    "sessionId": sessionId, "attempt": String(attempt), "error": String(describing: error),
+                ])
+                guard attempt == 0, isActive, !Task.isCancelled,
+                      let api = error as? APIError, case .server(503, _, let message, _, _) = api,
+                      !message.hasPrefix(Self.pageNeedsMacPrefix) else { break }
+                try? await clock.sleep(seconds: Self.pageAboveRetryPause)
+            }
+        }
+        return (answer, false)
+    }
+
     /// `rich` asks for the tool-input / reasoning fields. It is REQUIRED, not
     /// defaulted: the fields only arrive with `fresh` (the sweep file is slim), and
     /// they cost ~4 KB gzipped per read — fine on open / resume / turn end, ~48
@@ -760,17 +801,22 @@ final class SessionConversationStore {
     /// the first open, so a busy turn's folded tool calls are not all there is,
     /// and otherwise `since` = the newest row held, so the answer overlaps what
     /// is on screen and stitching the two cannot leave a hole (see reconcile).
+    /// An answer that starts past the page is joined with the page above it first
+    /// (`reachingThePage`).
     @discardableResult
     private func loadTranscript(fresh: Bool, rich: Bool, visible: Int? = nil) async -> Bool {
         guard isActive else { return false }
         let started = clock.now()
         do {
-            let next: SessionTranscript
+            var next: SessionTranscript
+            var since: String?
+            var headLeaderStamped = false
             if fresh && rich {
-                let since = visible == nil
+                since = visible == nil
                     ? historyMessages.last(where: { !Self.isProvisional($0) })?.createdAt : nil
                 next = try await api.sessionTranscriptPage(
                     id: sessionId, before: nil, since: since, visible: visible ?? 0)
+                if since != nil { (next, headLeaderStamped) = await reachingThePage(next) }
             } else {
                 next = try await api.sessionTranscript(id: sessionId, fresh: fresh, rich: rich)
             }
@@ -778,7 +824,8 @@ final class SessionConversationStore {
             // `rich: false` on a rich request is a replica's own fallback (the leader was
             // out of reach); a server from before the field says nothing and is the leader.
             reconcile(next, leaderBuilt: fresh && rich && next.rich != false,
-                      settled: turnEndedAt.map { started - $0 >= Self.turnSettleSeconds } ?? true)
+                      settled: turnEndedAt.map { started - $0 >= Self.turnSettleSeconds } ?? true,
+                      since: since, headLeaderStamped: headLeaderStamped)
             // Only a rich read can say it pages; a slim poll's silence is not a
             // no, and neither is a replica's fallback (`rich: false`, the Mac was
             // out of reach for this one read) that says nothing: the row stays as
@@ -858,18 +905,26 @@ final class SessionConversationStore {
     ///
     /// `settled`: that read also started long enough after the latest turn end
     /// (`turnSettleSeconds`) for the session's file to hold the whole turn.
-    func reconcile(_ transcript: SessionTranscript, leaderBuilt: Bool = true, settled: Bool = false) {
+    ///
+    /// `since`: what the read asked the answer to reach back to (the newest saved row the
+    /// page held), when it asked. See `SessionSinceRead`. `headLeaderStamped`: the rows
+    /// begin with a page the session's host built in front of a replica's own answer
+    /// (`reachingThePage`), so the window's start is stamped as the leader stamps.
+    func reconcile(_ transcript: SessionTranscript, leaderBuilt: Bool = true, settled: Bool = false,
+                   since: String? = nil, headLeaderStamped: Bool = false) {
         guard isActive else { return }
         // Forensics: reconcile is the page's biggest single main-thread apply
         // (rebuild + merge + stable-id pass + the SwiftUI diff its writes
         // schedule). Every field freeze so far died in an anonymous layout
         // stack; the ledger names this site and its row count in the report.
         MainWork.track("sc.reconcile", count: transcript.messages.count) {
-            reconcileTracked(transcript, leaderBuilt: leaderBuilt, settled: settled)
+            reconcileTracked(transcript, leaderBuilt: leaderBuilt, settled: settled, since: since,
+                             headLeaderStamped: headLeaderStamped)
         }
     }
 
-    private func reconcileTracked(_ transcript: SessionTranscript, leaderBuilt: Bool, settled: Bool) {
+    private func reconcileTracked(_ transcript: SessionTranscript, leaderBuilt: Bool, settled: Bool, since: String?,
+                                  headLeaderStamped: Bool) {
         let wasPinned = bottomPinned
         let incoming = Self.keepingWholeText(transcript.messages, held: historyMessages)
         var merged: [ChatMessage]
@@ -878,21 +933,40 @@ final class SessionConversationStore {
         var keptHead = false
         let provisional = historyMessages.filter(Self.isProvisional)
         let saved = provisional.isEmpty ? historyMessages : historyMessages.filter { !Self.isProvisional($0) }
+        // How many rows at the answer's start are held rows again under another stamp.
+        var seamCopies = 0
+        // ISO-8601 strings compare lexicographically.
+        let firstIncoming = transcript.messages.first?.timestamp
+        let overlaps = firstIncoming.map { first in saved.contains { $0.createdAt >= first } } ?? false
         if incoming.isEmpty && !historyMessages.isEmpty {
             merged = saved // a zero-row tail never beats shown content
             keptHead = true
-        } else if let firstIncoming = transcript.messages.first?.timestamp,
-                  transcript.truncated || historyMessages.count > incoming.count,
-                  saved.contains(where: { $0.createdAt >= firstIncoming }) {
-            // ISO-8601 strings compare lexicographically. Rows before the
-            // incoming window survive; the window itself is authoritative. Only
-            // when the two OVERLAP: a window that starts after everything held
-            // may have skipped rows in between, and stitching across that would
-            // show the conversation with a hole in it.
-            let older = Self.rowsBefore(firstIncoming, held: historyMessages, incoming: incoming)
+        } else if let firstIncoming, overlaps, transcript.truncated || historyMessages.count > incoming.count {
+            // Rows before the incoming window survive; the window itself is
+            // authoritative. Only when the two OVERLAP: a window that starts after
+            // everything held may have skipped rows in between, and stitching across
+            // that would show the conversation with a hole in it.
+            let older = Self.rowsBefore(firstIncoming, held: historyMessages, incoming: incoming,
+                                        otherBuilder: transcript.rich == false && !headLeaderStamped)
+            keptHead = !older.isEmpty
+            merged = older + incoming
+        } else if let since, !overlaps, transcript.sinceReached == true, !saved.isEmpty {
+            // The answer starts after everything held, and the server says no row after
+            // `since` is missing above it: no hole, so what is held stays above it.
+            let older = SessionSinceRead.heldAbove(saved, since: since, incoming: incoming)
+            // The answer's first rows are the held rows it took the place of, not new ones.
+            seamCopies = saved.count - older.count
             keptHead = !older.isEmpty
             merged = older + incoming
         } else {
+            if !overlaps, !saved.isEmpty, incoming.count < saved.count {
+                AppLog.info("session-chat", "page replaced by a read that does not reach it", [
+                    "sessionId": sessionId, "held": String(saved.count), "incoming": String(incoming.count),
+                    "since": since ?? "-", "first": firstIncoming ?? "-",
+                    "sinceReached": transcript.sinceReached.map { String($0) } ?? "-",
+                    "leaderBuilt": String(leaderBuilt),
+                ])
+            }
             merged = incoming
         }
         // Saved rows the page holds past the end of a read the leader did not build stay:
@@ -921,7 +995,7 @@ final class SessionConversationStore {
         // What the page still draws of ended turns from its stream (the provisional rows,
         // then the settled runs) leaves only as far as this read holds it (`carried`).
         let newestSaved = saved.last?.createdAt
-        let brought = newestSaved.map { newest in incoming.filter { $0.createdAt > newest } } ?? incoming
+        let brought = newestSaved.map { newest in incoming.dropFirst(seamCopies).filter { $0.createdAt > newest } } ?? incoming
         // STABLE ids, not positional. A positional "t-<i>" scheme changes every
         // row's identity whenever the list length shifts (turn-end refetch, 5s
         // poll), so SwiftUI tears down and rebuilds EVERY row — the visible
@@ -1154,24 +1228,29 @@ final class SessionConversationStore {
     /// and a strict `<` alone dropped the earlier ones from the screen. Matched by
     /// what a row IS (role, time, kind, text, detail), never by payload: a slim
     /// poll and a rich read of the same row differ only in payload.
+    ///
+    /// `otherBuilder`: the window is a replica's own answer to a rich read (`rich: false`),
+    /// which may be its read of the session's file: that stamps each row of a reply with
+    /// its own line where the leader stamps them all with the reply's first. The rest of
+    /// the reply at the boundary is then later in the window, and is not kept a second
+    /// time (`SessionSinceRead.notBroughtAgain`).
     static func rowsBefore(_ firstIncoming: String, held: [ChatMessage],
-                           incoming: [ChatMessage]) -> [ChatMessage] {
+                           incoming: [ChatMessage], otherBuilder: Bool = false) -> [ChatMessage] {
         // A provisional reply is stamped by the PHONE's clock and is replaced by
         // its canonical row in the window, so it is never "older" than it.
         let settled = held.filter { !isProvisional($0) }
         var older = settled.filter { $0.createdAt < firstIncoming }
         let atBoundary = settled.filter { $0.createdAt == firstIncoming }
-        guard !atBoundary.isEmpty else { return older }
-        func identity(_ m: ChatMessage) -> String {
-            "\(m.role)|\(m.kind?.rawValue ?? "")|\(m.text)|\(m.detail ?? "")"
+        guard !atBoundary.isEmpty else {
+            // No held row at the window's first time: another builder's window begins
+            // inside the newest reply above it, whose later rows it holds again.
+            return otherBuilder ? SessionSinceRead.aboveAWindowBegunInsideAReply(older, window: incoming) : older
         }
-        var covered: [String: Int] = [:]
-        for row in incoming where row.createdAt == firstIncoming { covered[identity(row), default: 0] += 1 }
-        for row in atBoundary {
-            let key = identity(row)
-            if let n = covered[key], n > 0 { covered[key] = n - 1 } else { older.append(row) }
+        var cut = SessionSinceRead.cutOff(atBoundary, by: incoming.filter { $0.createdAt == firstIncoming })
+        if otherBuilder, !cut.isEmpty {
+            cut = SessionSinceRead.notBroughtAgain(cut, by: incoming.filter { $0.createdAt > firstIncoming })
         }
-        return older
+        return older + cut
     }
 
     /// The finished reply finalizeTurn paints until the refetch lands. Its time is

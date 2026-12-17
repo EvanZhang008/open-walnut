@@ -72,8 +72,11 @@ final class SessionTranscriptPagingTests: XCTestCase {
                 start = min(start, max(i, floor))
             }
             if let since = read.since { while start > floor, rows[start - 1].timestamp >= since { start -= 1 } }
+            // As the route says it: the page reached `since` when no row before it is at or after it.
+            let reached = read.since.map { since in start == 0 || rows[start - 1].timestamp < since }
             return SessionTranscript(sessionId: "paging", exportedAt: "x", truncated: start > 0,
-                                     messages: Array(rows[start..<end]), pageable: pageable, rich: rich)
+                                     messages: Array(rows[start..<end]), pageable: pageable, rich: rich,
+                                     sinceReached: reached)
         }
 
         /// The cached first-phase read: the exported newest tail, slim, unpageable.

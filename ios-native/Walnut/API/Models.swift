@@ -1462,6 +1462,12 @@ struct SessionTranscript: Codable {
     /// is a fallback answer (the replica could not reach the Mac and read its own
     /// copy), which says nothing about paging either way.
     var rich: Bool? = nil
+    /// On an answer to a `since` read: whether its rows reach back to `since`
+    /// (additive; every such answer with rows says it since 2026-12-16). `true`:
+    /// no row of the session after `since` is missing above these. `false`: the
+    /// server's window or time ran out first, so rows in between are missing from
+    /// this answer, not from the session. nil: an older server, or one that cannot tell.
+    var sinceReached: Bool? = nil
 }
 
 /// Coarse session status for the indicator dot + grouping.

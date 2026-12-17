@@ -139,6 +139,8 @@ final class MockSessionSendTransport: SessionSendTransport, @unchecked Sendable 
     }
     var pages: ((PageRead) -> SessionTranscript)?
     var pageError: Error?
+    /// Fails only the page reads it names (an older page a replica cannot read).
+    var pageFailure: ((PageRead) -> Error?)?
     /// Optional suspension for page reads only (single-flight Load earlier).
     var pageGate: CheckedContinuationGate?
 
@@ -150,7 +152,7 @@ final class MockSessionSendTransport: SessionSendTransport, @unchecked Sendable 
         pageReadLog.append(read)
         let gate = before == nil ? transcriptGate : pageGate
         let answer = pages
-        let error = pageError
+        let error = pageError ?? pageFailure?(read)
         lock.unlock()
         if let gate { await gate.wait() }
         if let error { throw error }
