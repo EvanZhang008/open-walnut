@@ -241,6 +241,49 @@ async function rowsSinceRead(sid: string, since: string): Promise<{ rows: Answer
 }
 
 const running = new Map<string, Promise<number>>();
+
+/**
+ * Turn-end reads run at most this many at once across nodes; a read of the Threads page (no turn
+ * end) never waits for them. 2026-12-17 07:03Z on the Mac, 27 s after a start: the boot's turn
+ * ends read five nodes' chats at once and the footprint went 852 MB to 2,696 MB
+ * (`org-thread-answers<session:result +1287MB ... boot`, rows that overlap in time). Each read
+ * still runs; a backlog only comes later.
+ */
+export const TURN_END_READS_AT_ONCE = 2;
+/** A turn-end read holding its place this long lets the next one start (it keeps running): a stuck read must not hold every node's answers. */
+export const TURN_END_READ_HOLD_MS = 60_000;
+let turnEndReads = 0;
+/** Turn-end reads waiting for a place, in order, by node: a read of that node's Threads page lets its own one in at once. */
+const turnEndWaiting: Array<{ node: string; go: () => void }> = [];
+
+/** `measured`: wraps the read once it has its place, so the time and growth of the wait are not the read's. */
+async function inTurnEndPlace<T>(node: string, fn: () => Promise<T>, measured?: <R>(work: () => Promise<R>) => Promise<R>): Promise<T> {
+  // A place is handed straight from a read that ends to the next waiting one, so none is taken twice.
+  if (turnEndReads < TURN_END_READS_AT_ONCE) turnEndReads++;
+  else await new Promise<void>((go) => turnEndWaiting.push({ node, go }));
+  let left = false;
+  const leave = () => {
+    if (left) return;
+    left = true;
+    const next = turnEndWaiting.shift();
+    if (next) next.go(); else turnEndReads--;
+  };
+  // Awake time: a read that began before a sleep keeps its place when the machine wakes.
+  const hold = setAwakeTimeout(leave, TURN_END_READ_HOLD_MS).unref();
+  try { return await (measured ? measured(fn) : fn()); } finally { hold.clear(); leave(); }
+}
+
+/** A person reads node `node`'s Threads while its turn-end read waits for a place: it starts now, one place over. */
+function letWaitingIn(node: string): void {
+  const at = turnEndWaiting.findIndex((w) => w.node === node);
+  if (at < 0) return;
+  const [w] = turnEndWaiting.splice(at, 1);
+  turnEndReads++;
+  w!.go();
+}
+
+/** For tests: turn-end reads running and waiting. */
+export const _turnEndReadsForTesting = (): { running: number; waiting: number } => ({ running: turnEndReads, waiting: turnEndWaiting.length });
 /** A turn ended while a read ran: read again after it, finished up to that turn's end. */
 const again = new Map<string, string>();
 const lastRun = new Map<string, number>();
@@ -261,15 +304,18 @@ export function turnEndRead(taskId: string, endedMs: number): boolean {
  * node ended then, so its chat is finished up to that time (a next turn already running is not).
  * Never throws; resolves to how many answers were kept.
  */
-export function resolveThreadAnswers(taskId: string, opts: { endedAt?: string } = {}): Promise<number> {
+export function resolveThreadAnswers(taskId: string, opts: { endedAt?: string; measured?: <R>(work: () => Promise<R>) => Promise<R> } = {}): Promise<number> {
   const cur = running.get(taskId);
   if (cur) {
     if (opts.endedAt) again.set(taskId, opts.endedAt);
+    // A read of the page finds the node's turn-end read still waiting for a place: it goes now.
+    else letWaitingIn(taskId);
     return cur;
   }
   if (!opts.endedAt && Date.now() - (lastRun.get(taskId) ?? 0) < READ_GAP_MS) return Promise.resolve(0);
   lastRun.set(taskId, Date.now());
-  const run = resolveOnce(taskId, opts.endedAt ?? null)
+  const once = () => resolveOnce(taskId, opts.endedAt ?? null);
+  const run = (opts.endedAt ? inTurnEndPlace(taskId, once, opts.measured) : once())
     .then((n) => { awayTold.delete(taskId); return n; })
     .catch((err) => {
       // A host that is away is its own warn, once (readFailureLevel); its answers are read on a later try.
@@ -475,10 +521,11 @@ export function startThreadAnswers(): { stop: () => void } {
       // When the turn ended: a host's result read back late (a leader that was away) keeps its own time.
       const endedAt = new Date(event.timestamp || Date.now()).toISOString();
       // Measured as this subscriber's work on the result (bus-handler-memory.ts measuredWork).
+      // The read is measured once it has its place (inTurnEndPlace), never its wait for one.
       const timer = setTimeout(() => {
         void import('../observability/bus-handler-memory.js')
           .then(
-            ({ measuredWork }) => measuredWork('org-thread-answers', 'session:result', () => answersForSession(d.sessionId!, d.taskId, endedAt)),
+            ({ measuredWork }) => answersForSession(d.sessionId!, d.taskId, endedAt, (work) => measuredWork('org-thread-answers', 'session:result', work)),
             // The meter failed to load: the answers are still read, unmeasured.
             () => answersForSession(d.sessionId!, d.taskId, endedAt),
           )
@@ -517,7 +564,7 @@ export function startThreadAnswers(): { stop: () => void } {
   };
 }
 
-async function answersForSession(sessionId: string, taskId: string | undefined, endedAt: string): Promise<void> {
+async function answersForSession(sessionId: string, taskId: string | undefined, endedAt: string, measured?: <R>(work: () => Promise<R>) => Promise<R>): Promise<void> {
   try {
     let id = taskId;
     if (!id) {
@@ -528,7 +575,7 @@ async function answersForSession(sessionId: string, taskId: string | undefined, 
     const { listTasksByIds } = await import('../task-manager.js');
     const task = (await listTasksByIds([id]))[0];
     if (!keepsThreads(task)) return;
-    await resolveThreadAnswers(id, { endedAt });
+    await resolveThreadAnswers(id, { endedAt, ...(measured ? { measured } : {}) });
   } catch (err) {
     log.task.warn('org threads: turn end not read', { sessionId, error: err instanceof Error ? err.message : String(err) });
   }
