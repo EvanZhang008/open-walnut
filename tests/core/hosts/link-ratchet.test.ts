@@ -336,7 +336,8 @@ const OWN_ROW_RULE = /\b(isOwnHostRow|ownHostRowsOf|ownRowsOf|ownRowsNow|isOwnRo
 
 /** Files that walk `config.hosts` to dial, warm, install, probe, count or offer its rows, and so ask the rule. */
 const OWN_ROW_AWARE: Record<string, string> = {
-  'src/web/server.ts': 'the warmup lists the row as own (skipped), the daemons list leaves it out, a tunnel provider change kicks no own row',
+  'src/web/server.ts': 'the warmup lists the row as own (skipped), a tunnel provider change kicks no own row',
+  'src/web/system-health-daemons.ts': 'the health\'s host list (GET /api/system/health and every system:health push) leaves it out',
   'src/core/hosts/host-status.ts': 'listStatusHosts, which the host.down gauge, the diagnostics probes, the fix record and the fleet read, leaves it out',
   'src/core/hosts/host-connect-action.ts': 'a person\'s Connect on it is refused as "this computer", and the start gate and a retry go on as for `__local__`',
   'src/core/hosts/joined-twins.ts': 'pickableHosts leaves it out of every list a person or a collector picks from',
@@ -348,7 +349,6 @@ const OWN_ROW_AWARE: Record<string, string> = {
   'src/core/sessions/host-lost.ts': 'it is this machine: never gone, never an "other host"',
   'src/web/routes/files-locate.ts': 'this machine is asked as local',
   'src/web/routes/console-v1.ts': 'the phone lists this machine once',
-  'src/web/routes/system.ts': 'the daemons list leaves it out',
   'src/web/terminal/dtach-lifecycle.ts': 'its sockets are swept as the local ones, never over ssh to itself',
   'src/core/hosts/this-machine-row.ts': 'the helpers themselves',
 }

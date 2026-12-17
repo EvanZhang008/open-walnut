@@ -50,7 +50,7 @@ import { errorHandler } from '../../../src/web/middleware/error-handler.js';
 import { computeContentHash } from '../../../src/utils/file-ops.js';
 
 describe('notes-owned read snapshots', () => {
-  it.each(['v2', 'v1', 'global'])('%s waits for the actual id back-write to finish before reading', async surface => {
+  it.each(['v2', 'v1'])('%s waits for the actual id back-write to finish before reading', async surface => {
     const { resetNotesIndexer, reconcileNoteNow } = await import('../../../src/core/notes-indexer.js');
     const { apiV1Router } = await import('../../../src/web/routes/api-v1.js');
     const { notesRouter } = await import('../../../src/web/routes/notes.js');
@@ -102,6 +102,33 @@ describe('notes-owned read snapshots', () => {
     expect(res!.body.contentHash).toBe(computeContentHash(expected));
     if (surface !== 'global') expect(res!.body.updatedAt).toBe((await fsp.stat(file)).mtime.toISOString());
     expect(await fsp.readFile(file, 'utf8')).toBe(expected);
+  });
+
+  // The global notes are the Scratchpad's file: their id is their path's (notes/vault-files.ts
+  // noteIdFromPath), so the index never writes one into them and a read has no back-write to wait on.
+  it('global: the index writes no id into the global notes, and a read gives them as saved', async () => {
+    const { resetNotesIndexer, reconcileNoteNow } = await import('../../../src/core/notes-indexer.js');
+    const { pathNoteId } = await import('../../../src/core/notes/vault-files.js');
+    const { notesRouter } = await import('../../../src/web/routes/notes.js');
+    await settleIndexBootstrap();
+    resetNotesIndexer();
+    const rel = 'global-notes.md';
+    const file = path.join(NOTES_DIR, rel);
+    const original = 'content\n' + 'Neutral paragraph.\r\n'.repeat(4000);
+    await fsp.writeFile(file, original);
+    const spy = vi.spyOn(fsp, 'writeFile');
+    let id: string | null;
+    try { id = await reconcileNoteNow(rel); } finally { spy.mockRestore(); }
+    expect(spy.mock.calls.filter((c) => c[0] === file)).toEqual([]);
+    expect(id).toBe(pathNoteId(rel));
+    const readApp = express();
+    readApp.use('/api/notes', notesRouter);
+    readApp.use(errorHandler);
+    const res = await request(readApp).get('/api/notes/global');
+    expect(res.status).toBe(200);
+    expect(res.body.content).toBe(original);
+    expect(res.body.contentHash).toBe(computeContentHash(original));
+    expect(await fsp.readFile(file, 'utf8')).toBe(original);
   });
 });
 
