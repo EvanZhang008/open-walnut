@@ -63,7 +63,6 @@
 .mail-rule-toggle-wrap { display: inline-flex; }
 
 .mail-rules-move { display: inline-flex; gap: 2px; flex-shrink: 0; }
-.mail-rules-picker:focus-visible,
 .mail-rules-picker-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mail-rules-moved { min-width: 44px; font-size: var(--font-size-sm); color: var(--accent-text); flex-shrink: 0; }
 
@@ -101,21 +100,8 @@
 .mail-rule-preview > .wn-disclosure-inline { vertical-align: top; margin-top: 1px; }
 .mail-rule-editor-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 
-.mail-rules-picker {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  max-width: 100%;
-  padding: 2px 8px;
-  font: inherit;
-  font-size: var(--font-size-md);
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-full);
-  cursor: pointer;
-}
+/* The picker's key is the family's (`btn btn-sm` with its caret); a long value gives way. */
+.btn.mail-rules-picker { max-width: 100%; min-width: 0; }
 .mail-rules-picker-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mail-rules-picker-list {
   min-width: 180px;

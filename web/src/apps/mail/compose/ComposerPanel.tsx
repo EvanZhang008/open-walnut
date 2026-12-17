@@ -180,10 +180,11 @@ export function ComposerPanel({ composer, mailboxes, drafts, narrow, canSend, ca
             {account && (switchable ? (
               <button
                 type="button"
-                className="mail-compose-account pick"
+                className="btn btn-sm btn-ghost mail-compose-account pick"
                 data-testid="mail-compose-account"
                 data-account-id={account.accountId}
                 aria-haspopup="menu"
+                aria-expanded={identityPoint !== null}
                 /* The ADDRESS, as the plain chip carries it: two display names sharing a prefix are told
                    apart by nothing else. What the click does is in the accessible name and in the
                    caret, an SVG, so the identity's own text stays exactly the name. */
@@ -199,7 +200,7 @@ export function ComposerPanel({ composer, mailboxes, drafts, narrow, canSend, ca
               </button>
             ) : (
               <span
-                className="mail-compose-account"
+                className="mail-compose-account mail-compose-account-fact"
                 data-testid="mail-compose-account"
                 data-account-id={account.accountId}
                 title={account.address}

@@ -385,7 +385,7 @@ export function DiffComparePicker({ sessionId, compare, resolved, onChange }: {
       <button
         ref={triggerRef}
         type="button"
-        className={`session-diff-compare-trigger${open ? ' is-open' : ''}`}
+        className="btn btn-sm session-diff-compare-trigger"
         aria-haspopup="dialog"
         aria-expanded={open}
         title={`Compare: ${label}. Choose what the diff compares against.`}
@@ -394,7 +394,7 @@ export function DiffComparePicker({ sessionId, compare, resolved, onChange }: {
       >
         <span className="session-diff-base-label">Compare:</span>
         <span className="session-diff-compare-value">{label}</span>
-        <MenuCaret className="session-diff-compare-caret" />
+        <MenuCaret />
       </button>
       {open && pos && createPortal(
         <div

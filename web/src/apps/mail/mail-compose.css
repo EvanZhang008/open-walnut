@@ -67,9 +67,8 @@
 /* Which account signs this mail. Quieter than the drafts chip beside it (it is a fact, not a
    control) and clipped to one line: the head also holds Status, Discard and Close, so a long display
    name has to give way rather than wrap the row and move those three buttons down a line. */
-.mail-compose-account {
-  flex: 0 1000 auto;
-  min-width: 0;
+.mail-compose-card-head .mail-compose-account { flex: 0 1000 auto; min-width: 0; }
+.mail-compose-account-fact {
   padding: 2px 8px;
   border-radius: var(--radius-full);
   background: var(--bg-tertiary);
@@ -81,21 +80,11 @@
 }
 
 /* The identity as a CONTROL, when there is more than one account that can send: a resolved default with
-   nothing to change it by is a guess the human has to leave the view to correct. */
-.mail-compose-account.pick {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: 1px solid var(--border);
-  font-family: inherit;
-  cursor: pointer;
-}
-
-.mail-compose-account.pick:hover { background: var(--bg-hover); color: var(--fg); }
+   nothing to change it by is a guess the human has to leave the view to correct. It is the family's
+   quiet key with its caret (`btn btn-sm btn-ghost`, `.pick`), as the drafts key and Status beside it. */
 
 /* The name gives way to the caret: it is cut, the caret stays. */
 .mail-compose-account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mail-compose-account.pick .wn-menu-caret { opacity: 0.6; }
 
 .mail-compose-drafts-chip { flex: 0 0 auto; }
 

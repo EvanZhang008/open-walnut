@@ -116,7 +116,7 @@ export function MailRulesPicker({ value, options, onChange, ariaLabel, testId, d
   };
   return (
     <>
-      <button ref={trigger} type="button" className="mail-rules-picker" aria-haspopup="listbox" aria-expanded={open}
+      <button ref={trigger} type="button" className="btn btn-sm mail-rules-picker" aria-haspopup="listbox" aria-expanded={open}
         aria-controls={open ? listId : undefined} aria-label={`${ariaLabel}: ${current?.label ?? value}`}
         data-testid={testId} data-value={value} disabled={disabled} onClick={() => setOpen((was) => !was)}>
         <span className="mail-rules-picker-label">{current?.label ?? value}</span>
@@ -384,7 +384,7 @@ export function MailRuleEditor(props: MailRuleEditorProps) {
                   setRow(row.key, { field, value: keep ? row.value : defaultValueOf(field) });
                 }} />
               {valueControl(row)}
-              <button type="button" className="btn btn-icon btn-sm" aria-label={`Remove condition ${FIELD_LABELS[row.field]}`}
+              <button type="button" className="btn btn-icon" aria-label={`Remove condition ${FIELD_LABELS[row.field]}`}
                 data-testid="mail-rule-remove-condition" onClick={() => { markDirty(); typedRef.current = false; setRows((prev) => prev.filter((one) => one.key !== row.key)); }}>
                 {ICON_CLOSE}
               </button>

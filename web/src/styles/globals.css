@@ -21390,7 +21390,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   .session-diff-toolbar .session-diff-toolbar-right { order: 1; margin-left: auto; }
   .session-diff-toolbar-break { display: block; order: 1; flex: 0 0 100%; height: 0; }
   .session-diff-toolbar .session-diff-base-wrap { order: 2; flex: 1 1 230px; max-width: 460px; margin-right: 0; }
-  .session-diff-base-wrap .session-diff-compare-trigger { flex: 1 1 auto; width: auto; }
+  .session-diff-base-wrap .btn.session-diff-compare-trigger { flex: 1 1 auto; width: auto; }
   .session-diff-toolbar .session-diff-toolbar-actions { order: 3; }
 }
 @container session-diff-toolbar (max-width: 900px) {
@@ -21420,30 +21420,17 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
    popover portalled to <body> with the working-tree comparisons, the branches
    and the newest commits. Opaque, like the model and folder pickers: it is a
    list read row by row over a diff, which must not show through. */
-.session-diff-compare-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.btn.session-diff-compare-trigger {
   /* One width for every comparison, set by the toolbar's width and never by the
      label (a long commit subject ellipsizes): picking another never moves the
      toolbar, and a wide panel shows more of a commit's subject. */
   width: clamp(250px, 28cqw, 400px);
   max-width: 100%;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--fg);
-  border-radius: var(--radius-full);
-  padding: 3px 7px 3px 8px;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
   min-width: 0;
+  justify-content: flex-start;
 }
-.session-diff-compare-trigger .session-diff-base-label { color: var(--fg-muted); flex: 0 0 auto; }
+.session-diff-compare-trigger .session-diff-base-label { color: var(--fg-secondary); font-weight: inherit; flex: 0 0 auto; }
 .session-diff-compare-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto; text-align: left; }
-.session-diff-compare-caret { color: var(--fg-muted); }
-.session-diff-compare-trigger:hover { border-color: var(--border-strong); background-image: linear-gradient(var(--bg-hover), var(--bg-hover)); }
-.session-diff-compare-trigger.is-open { border-color: var(--accent); }
-.session-diff-compare-trigger:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 1px; }
 
 .session-diff-compare-pop {
   position: fixed;
