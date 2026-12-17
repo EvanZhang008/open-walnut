@@ -25,13 +25,15 @@ extension OrgNodeTab {
     /// The views in order, with or without Threads.
     static func shown(threads: Bool) -> [OrgNodeTab] { threads ? allCases : allCases.filter { $0 != .threads } }
 
-    /// Does the node show its Threads view beside its chat? Not while the user turned its Threads
-    /// off or to Threads only (experiment threads_modes; the web's OrgNodeDetail threadsTab). A
-    /// node the phone has no row for shows it, as before.
+    /// Does the node show its Threads view beside its chat? Never while Threads are off as a whole
+    /// (the experiment `threads`), nor while the user turned its Threads off or to Threads only
+    /// (experiment threads_modes; the web's OrgNodeDetail threadsTab). A node the phone has no row
+    /// for shows it, as before.
     @MainActor static func threadsTabShown(_ node: WalnutTask?) -> Bool {
         let settings = ServerClientSettings.shared
+        guard settings.threadsOn else { return false }
         guard let node, settings.isOn(ThreadsMode.experimentID) else { return true }
-        return ThreadsMode.of(node, everyTask: settings.isOn(ThreadsMode.everyTaskID), modes: true) == .on
+        return ThreadsMode.of(node, everyTask: settings.isOn(ThreadsMode.everyTaskID), modes: true, on: true) == .on
     }
 }
 
@@ -209,6 +211,8 @@ struct OrgNodePage: View {
     @State private var cover: OrgNodePageCover?
     @State private var threads: OrgThreadsStore
     @State private var openNoted = false
+    /// While Threads are off as a whole: how many tasks keep threads on disk (`ThreadsOffNote`).
+    @State private var threadsKept: Int?
     @Environment(TasksStore.self) private var tasks
     @Environment(\.orgPagePlace) private var orgPagePlace
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -241,6 +245,8 @@ struct OrgNodePage: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
             Divider()
+            // Threads off as a whole in a Walnut that kept some: where they were, a row says so.
+            if !ServerClientSettings.shared.threadsOn, let threadsKept { ThreadsOffNote(kept: threadsKept) }
             Group {
                 switch page.tab {
                 case .threads:
@@ -256,6 +262,9 @@ struct OrgNodePage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Color(uiColor: .systemGroupedBackground))
+        .task(id: ServerClientSettings.shared.threadsOn) {
+            threadsKept = ServerClientSettings.shared.threadsOn ? nil : await ThreadsOffNote.readKept()
+        }
         // Threads turned off or to Threads only: a page kept on Threads (the route's default, the
         // remembered view) opens on Tasks instead, never on a view that would only say "off".
         .onChange(of: tabs, initial: true) { _, offered in
@@ -342,7 +351,8 @@ struct OrgNodePage: View {
     /// or to Threads only (experiment threads_modes: its chat shows them then), unless a request
     /// opened the page on them.
     private var tabs: [OrgNodeTab] {
-        OrgNodeTab.shown(threads: threadsShown || page.focus != nil)
+        // A thread asked for (a push, a link) shows the view, unless Threads are off as a whole.
+        OrgNodeTab.shown(threads: ServerClientSettings.shared.threadsOn && (threadsShown || page.focus != nil))
     }
 
     private var threadsShown: Bool { route.threadsTab && OrgNodeTab.threadsTabShown(node) }

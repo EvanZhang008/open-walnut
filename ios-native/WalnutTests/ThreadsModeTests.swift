@@ -18,20 +18,25 @@ final class ThreadsModeTests: XCTestCase {
 
     func testTheModeFollowsTheServersRule() throws {
         // An ordinary task: off unless turned on, or under task_threads unless turned off.
-        XCTAssertEqual(ThreadsMode.of(try task(""), everyTask: false, modes: true), .off)
-        XCTAssertEqual(ThreadsMode.of(try task(#","threads_on":true"#), everyTask: false, modes: true), .on)
-        XCTAssertEqual(ThreadsMode.of(try task(""), everyTask: true, modes: true), .on)
-        XCTAssertEqual(ThreadsMode.of(try task(#","threads_on":false"#), everyTask: true, modes: true), .off)
+        XCTAssertEqual(ThreadsMode.of(try task(""), everyTask: false, modes: true, on: true), .off)
+        XCTAssertEqual(ThreadsMode.of(try task(#","threads_on":true"#), everyTask: false, modes: true, on: true), .on)
+        XCTAssertEqual(ThreadsMode.of(try task(""), everyTask: true, modes: true, on: true), .on)
+        XCTAssertEqual(ThreadsMode.of(try task(#","threads_on":false"#), everyTask: true, modes: true, on: true), .off)
         // Threads only: only while it keeps Threads, and only under the experiment.
-        XCTAssertEqual(ThreadsMode.of(try task(#","threads_on":true,"threads_only":true"#), everyTask: false, modes: true), .only)
-        XCTAssertEqual(ThreadsMode.of(try task(#","threads_on":true,"threads_only":true"#), everyTask: false, modes: false), .on)
-        XCTAssertEqual(ThreadsMode.of(try task(#","threads_on":false,"threads_only":true"#), everyTask: false, modes: true), .off)
+        XCTAssertEqual(ThreadsMode.of(try task(#","threads_on":true,"threads_only":true"#), everyTask: false, modes: true, on: true), .only)
+        XCTAssertEqual(ThreadsMode.of(try task(#","threads_on":true,"threads_only":true"#), everyTask: false, modes: false, on: true), .on)
+        XCTAssertEqual(ThreadsMode.of(try task(#","threads_on":false,"threads_only":true"#), everyTask: false, modes: true, on: true), .off)
         // Main and a lead: on, unless turned off under the experiment; a router never.
-        XCTAssertEqual(ThreadsMode.of(try task(#","org_role":"lead""#), everyTask: false, modes: true), .on)
-        XCTAssertEqual(ThreadsMode.of(try task(#","org_role":"main","threads_on":false"#), everyTask: false, modes: true), .off)
-        XCTAssertEqual(ThreadsMode.of(try task(#","org_role":"main","threads_on":false"#), everyTask: false, modes: false), .on)
-        XCTAssertEqual(ThreadsMode.of(try task(#","org_role":"lead","threads_on":true,"threads_only":true"#), everyTask: false, modes: true), .only)
-        XCTAssertEqual(ThreadsMode.of(try task(#","org_role":"router","threads_on":true"#), everyTask: true, modes: true), .off)
+        XCTAssertEqual(ThreadsMode.of(try task(#","org_role":"lead""#), everyTask: false, modes: true, on: true), .on)
+        XCTAssertEqual(ThreadsMode.of(try task(#","org_role":"main","threads_on":false"#), everyTask: false, modes: true, on: true), .off)
+        XCTAssertEqual(ThreadsMode.of(try task(#","org_role":"main","threads_on":false"#), everyTask: false, modes: false, on: true), .on)
+        XCTAssertEqual(ThreadsMode.of(try task(#","org_role":"lead","threads_on":true,"threads_only":true"#), everyTask: false, modes: true, on: true), .only)
+        XCTAssertEqual(ThreadsMode.of(try task(#","org_role":"router","threads_on":true"#), everyTask: true, modes: true, on: true), .off)
+        // Threads off as a whole (the experiment threads): nobody keeps them, Main and a lead neither.
+        for json in ["", #","threads_on":true"#, #","org_role":"main""#, #","org_role":"lead""#, #","org_role":"lead","threads_on":true,"threads_only":true"#] {
+            XCTAssertEqual(ThreadsMode.of(try task(json), everyTask: true, modes: true, on: false), .off, json)
+            XCTAssertFalse(ThreadsMode.keeps(try task(json), everyTask: true, modes: false, on: false), json)
+        }
         XCTAssertFalse(ThreadsMode.offered(try task(#","org_role":"router""#)))
         XCTAssertTrue(ThreadsMode.offered(try task(#","org_role":"main""#)))
         XCTAssertTrue(ThreadsMode.offered(try task("")))

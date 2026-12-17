@@ -45,19 +45,19 @@ enum ThreadsMode: String, CaseIterable, Identifiable, Equatable {
         }
     }
 
-    /// Does the task keep Threads (server keepsThreads)? Main and a lead always, unless turned off
-    /// under threads_modes; a router never; any other task once turned on, or under task_threads
-    /// unless turned off.
-    static func keeps(_ task: WalnutTask?, everyTask: Bool, modes: Bool) -> Bool {
-        guard let task else { return false }
+    /// Does the task keep Threads (server keepsThreads)? None while Threads are off as a whole (`on`,
+    /// the experiment `threads`). Main and a lead always, unless turned off under threads_modes; a
+    /// router never; any other task once turned on, or under task_threads unless turned off.
+    static func keeps(_ task: WalnutTask?, everyTask: Bool, modes: Bool, on: Bool) -> Bool {
+        guard on, let task else { return false }
         if isLeader(task) { return !(modes && task.threadsOn == false) }
         if task.orgRole != nil { return false }
         return task.threadsOn == true || (everyTask && task.threadsOn != false)
     }
 
     /// The task's mode as its session shows it: Only once set and it keeps Threads, under threads_modes.
-    static func of(_ task: WalnutTask?, everyTask: Bool, modes: Bool) -> ThreadsMode {
-        guard keeps(task, everyTask: everyTask, modes: modes) else { return .off }
+    static func of(_ task: WalnutTask?, everyTask: Bool, modes: Bool, on: Bool) -> ThreadsMode {
+        guard keeps(task, everyTask: everyTask, modes: modes, on: on) else { return .off }
         return modes && task?.threadsOnly == true ? .only : .on
     }
 

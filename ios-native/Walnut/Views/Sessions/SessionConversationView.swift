@@ -664,7 +664,8 @@ struct SessionConversationView: View {
 
     private var threadsMode: ThreadsMode {
         let settings = ServerClientSettings.shared
-        return ThreadsMode.of(modeTask, everyTask: settings.isOn(ThreadsMode.everyTaskID), modes: settings.isOn(ThreadsMode.experimentID))
+        return ThreadsMode.of(modeTask, everyTask: settings.isOn(ThreadsMode.everyTaskID), modes: settings.isOn(ThreadsMode.experimentID),
+                              on: settings.threadsOn)
     }
 
     /// The page is the task's threads (`ThreadsOnlyView`).
@@ -998,10 +999,11 @@ struct SessionConversationView: View {
 
     /// The linked task when its menu offers Threads (additive, 2026-11-18; server
     /// `src/core/org/keeps-threads.ts`): a leader (a task with an open subtask) or one that keeps them.
-    /// Never the CEO or a VP: their Threads are on their Org page.
+    /// Never the CEO or a VP: their Threads are on their Org page. None while Threads are off as a
+    /// whole (the server refuses every Threads write then, `threads_off`).
     private var threadsTask: WalnutTask? {
-        guard let task = linkedTask ?? fetchedTask, task.orgRole == nil else { return nil }
-        if ThreadsMode.keeps(task, everyTask: settingsOn(ThreadsMode.everyTaskID), modes: settingsOn(ThreadsMode.experimentID)) { return task }
+        guard ServerClientSettings.shared.threadsOn, let task = linkedTask ?? fetchedTask, task.orgRole == nil else { return nil }
+        if ThreadsMode.keeps(task, everyTask: settingsOn(ThreadsMode.everyTaskID), modes: settingsOn(ThreadsMode.experimentID), on: true) { return task }
         let leads = tasksStore?.tasks.contains { $0.parentTaskId == task.id && $0.status != "done" && $0.phase != "COMPLETE" } ?? false
         return leads ? task : nil
     }
@@ -1010,7 +1012,8 @@ struct SessionConversationView: View {
     /// experiment task_threads unless turned off.
     private var threadsKept: Bool {
         guard let task = threadsTask else { return false }
-        return ThreadsMode.keeps(task, everyTask: settingsOn(ThreadsMode.everyTaskID), modes: settingsOn(ThreadsMode.experimentID))
+        return ThreadsMode.keeps(task, everyTask: settingsOn(ThreadsMode.everyTaskID), modes: settingsOn(ThreadsMode.experimentID),
+                                 on: ServerClientSettings.shared.threadsOn)
     }
 
     private func settingsOn(_ id: String) -> Bool { ServerClientSettings.shared.isOn(id) }

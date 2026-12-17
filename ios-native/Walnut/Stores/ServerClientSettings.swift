@@ -92,6 +92,13 @@ final class ServerClientSettings {
     /// Whether the experiment `id` is on (an id from src/core/experimental.ts).
     func isOn(_ id: String) -> Bool { experimental[id] == true }
 
+    /// Threads as a whole (the experiment `threads`, 2026-12-16: off unless chosen): off, no task,
+    /// Main or lead keeps Threads (server keeps-threads.ts), and every experiment of Threads reads
+    /// off already in what the server sends (console-v1.ts, effectiveExperimentalFlags). On when the
+    /// server does not name it: an older server has no such switch, and every Walnut before it kept them.
+    var threadsOn: Bool { experimental[Self.threadsExperimentID] ?? true }
+    nonisolated static let threadsExperimentID = "threads"
+
     /// The pure thread rules that read a switch with its recorded moment take it from here
     /// (`OrgHoldingAck.since`), as the server and the web hand theirs in.
     private func followSwitches() {
