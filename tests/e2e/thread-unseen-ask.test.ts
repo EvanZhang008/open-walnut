@@ -1,0 +1,284 @@
+/**
+ * The agent decides first how its unread replies are shown, end to end (experiment
+ * threads_compact_ask; src/core/org/thread-unseen-ask.ts, the `unseen` line of thread-recheck.ts and
+ * the `keep` of the Compact route).
+ *
+ * Real server, the real runner and the stand-in CLI (tests/providers/mock-claude.mjs, its
+ * `stream-partial-say:` turn) behind a mock daemon; only the CLI is stood in. Three real turns write
+ * three replies on one thread, all unread. Then a pass of the thread reminder puts ONE note into the
+ * session that wrote them (delivered through the real queue), marked on the thread; a second pass
+ * sends nothing, and Walnut's own Compact leaves the batch alone (`asked`). The session's answer,
+ * sent as a session calls the route (the api op), each case on a thread of its own:
+ *   latest    the record carries the newest reply's own words, all three in its fold;
+ *   combined  the record carries the session's own words (checked: they keep every fact of the newest);
+ *   apart     the replies stay a box each and no run combines them;
+ *   none      past the answer time the pass combines them itself, as Compact would have.
+ * Nothing is marked read in any case. A task below's card: the note goes to that task's own session,
+ * never to its lead's. With the switch off no note goes and Compact by itself is as before.
+ * Invented garden data.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import type { Server } from 'node:http'
+import { createMockConstants } from '../helpers/mock-constants.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-unseen-ask'))
+/** Every send into a session, as the queue got it: the note is read from here, and still delivered. */
+const sends = vi.hoisted(() => [] as Array<{ sid: string; message: string; source?: string }>)
+vi.mock('../../src/core/session-message-queue.js', async (orig) => {
+  const m = await orig<typeof import('../../src/core/session-message-queue.js')>()
+  return {
+    ...m,
+    sendMessageToSession: async (...args: Parameters<typeof m.sendMessageToSession>) => {
+      sends.push({ sid: args[0], message: args[1], source: (args[2] as { source?: string } | undefined)?.source })
+      return m.sendMessageToSession(...args)
+    },
+  }
+})
+
+import { WALNUT_HOME } from '../../src/constants.js'
+import { startServer, stopServer } from '../../src/web/server.js'
+import { sessionRunner } from '../../src/providers/claude-code-session.js'
+import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
+import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { readThreads } from '../../src/core/org/threads-store.js'
+import { executeOp } from '../../src/ops/index.js'
+import { compactParts } from '../../src/core/org/thread-compact.js'
+import { sharedAnswers } from '../../src/core/org/thread-view.js'
+import { setJoinJudgeOverride } from '../../src/core/org/thread-join-check.js'
+import { compactNode, compactOn } from '../../src/core/org/thread-compact-run.js'
+import { runThreadRecheck, THREAD_RECHECK_SOURCE } from '../../src/core/org/thread-recheck.js'
+import { UNSEEN_ANSWER_MS, UNSEEN_HEAD } from '../../src/core/org/thread-unseen-ask.js'
+import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
+
+let server: Server
+let daemon: MockDaemon
+let port: number
+let root = ''
+const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
+
+async function api<T = Record<string, unknown>>(method: string, p: string, body?: unknown): Promise<{ status: number; json: T }> {
+  const res = await fetch(`http://127.0.0.1:${port}${p}`, {
+    method, headers: { 'content-type': 'application/json' }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  })
+  return { status: res.status, json: await res.json().catch(() => ({})) as T }
+}
+
+const reply = (words: string, latest: string) => ['Here is the answer.', '', '<walnut-card open="{thread}"/>', words, `<walnut-card thread="{thread}" state="answered" latest="${latest}"/>`].join('\n')
+const joining = (words: string, into: string) => ['Here is the answer.', '', '<walnut-card open="{thread}"/>', words, `<walnut-card thread="{thread}" merge="${into}"/>`].join('\n')
+const asking = (said: string) => `stream-partial-say:${Buffer.from(said).toString('base64url')}`
+
+/** The Threads switches of a user with Compact on (as tests/e2e/thread-compact-auto-turn-end.test.ts sets them). */
+const SWITCHES: Record<string, boolean> = {
+  threads_ack_every_card: true, threads_ack_stays: true, threads_apart_own_card: true, threads_ask_is_needs: true,
+  threads_audit: true, threads_benchmark: true, threads_box_input: true, threads_branch_keeps_parent: true,
+  threads_card_boxes: true, threads_card_check: true, threads_card_full: true, threads_card_reasons: true,
+  threads_card_whole: true, threads_close_motion: true, threads_close_settled: true, threads_compact: true,
+  threads_decision_one_card: true, threads_done_group: true, threads_done_has_result: true,
+  threads_feed_stable: true, threads_fold_by_state: true, threads_hand_quoted: true,
+  threads_holding_ack: true, threads_layers: true, threads_layers_auto: true,
+  threads_line_words_current: true, threads_matter_home: true, threads_merge_lossless: true, threads_modes: true,
+  threads_one_card: true, threads_one_matter: true, threads_pop_up: true, threads_reply_is_card: true,
+  threads_reply_said: true, threads_reply_tag: true, threads_settle_seen_own: true, threads_auto_merge: false,
+  threads_request_view: false, threads_card_stream: true,
+  // Each question of his files apart, so the three replies are three boxes (see STEPS).
+  threads_followup_joins: false, threads_join_later: false,
+}
+const flag = async (on: boolean) => {
+  expect((await api('PUT', '/api/config', { experimental: { ...SWITCHES, threads_compact_ask: on } })).status).toBe(200)
+  await vi.waitFor(async () => { expect(await compactOn()).toBe(true) }, { timeout: 30_000, interval: 100 })
+}
+
+beforeAll(async () => {
+  // His questions are minutes apart in real use (each its own box): none joins the last by timing here.
+  process.env.WALNUT_THREAD_JOIN_SECS = '0'
+  _resetOrgEnabledForTesting(true)
+  await fs.mkdir(WALNUT_HOME, { recursive: true })
+  daemon = await createMockDaemon()
+  sessionRunner.setTestDaemonUrl(`ws://127.0.0.1:${daemon.port}`)
+  daemon.setCliCommand(MOCK_CLI)
+  setJoinJudgeOverride(async () => 'SAME')
+  server = await startServer({ port: 0, dev: true })
+  port = (server.address() as { port: number }).port
+  root = `http://127.0.0.1:${port}`
+}, 120_000)
+
+afterAll(async () => {
+  delete process.env.WALNUT_THREAD_JOIN_SECS
+  setJoinJudgeOverride(null)
+  _resetOrgEnabledForTesting()
+  sessionRunner.setTestDaemonUrl(undefined)
+  await stopServer()
+  await daemon?.stop()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+}, 60_000)
+
+interface Node { taskId: string; sid: string; thread: string; boxes: number }
+
+/**
+ * Three replies, each to a question of his of its own: a box each on the card, as the page draws
+ * them (counted below). His questions come apart (follow-ups do not join by themselves here) and the
+ * session's merge line joins each into the first one's card, as a real session does.
+ */
+const STEPS = [
+  { words: 'The heater is ordered: a 2 kW fan heater, here on Monday.', latest: 'ordered' },
+  { words: 'The heater came early and is wired in; it runs on its own circuit.', latest: 'wired in' },
+  { words: 'The heater runs: the greenhouse held 12 degrees all night, log in /garden/logs/heater.txt.', latest: 'held 12 degrees' },
+]
+const NEWEST = STEPS[STEPS.length - 1]!.words
+
+/** A task with Threads on and a live session, which writes three replies on one thread in three real turns. */
+async function threeReplies(title: string, opts: { parent?: string } = {}): Promise<Node> {
+  const taskId = (await addTask({ title, project: 'Garden', ...(opts.parent ? { parent_task_id: opts.parent } : {}) } as never)).task.id
+  await updateTaskRaw(taskId, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
+  const sid = (await sessionRunner.startSession({ taskId, cwd: WALNUT_HOME, message: 'Ready', project: 'Garden', preassignedSessionId: randomUUID() })).claudeSessionId
+  await untilSessionSettled(sid, { timeout: 30_000 })
+  let thread = ''
+  for (let k = 0; k < STEPS.length; k++) {
+    const q = STEPS[k]!
+    const sent = await api('POST', `/api/v1/sessions/${sid}/messages`, { text: asking(thread ? joining(q.words, thread) : reply(q.words, q.latest)) })
+    expect(sent.status, JSON.stringify(sent.json)).toBe(202)
+    await vi.waitFor(async () => {
+      const t = (await readThreads(taskId)).threads.find((x) => (thread ? x.id === thread : x.messages.some((m) => m.text.startsWith('stream-partial-say:'))))
+      expect(t, 'his message filed in a thread').toBeTruthy()
+      thread = t!.id
+      const all = (await readThreads(taskId)).threads
+      expect(t!.messages.filter((m) => m.answer).map((m) => m.answer!.text), `turn ${k + 1}: ${JSON.stringify(all.map((x) => ({ id: x.id, state: x.state, reply: (x as { reply?: string }).reply?.slice(0, 40), closed: !!x.closed, movedTo: x.movedTo, msgs: x.messages.map((m) => [m.text.slice(0, 30), m.answer?.text.slice(0, 30)]) })))}`).toContain(q.words)
+    }, { timeout: 40_000, interval: 250 })
+    await untilSessionSettled(sid, { timeout: 30_000, interval: 100, queueEmpty: true })
+  }
+  const t0 = (await readThreads(taskId)).threads.find((x) => x.id === thread)!
+  const all0 = (await readThreads(taskId)).threads
+  const boxes = compactParts(t0 as never, sharedAnswers(all0), Date.now())
+  expect(boxes.length, `the boxes he has not read: ${JSON.stringify(boxes.map((p) => [p.id, p.kind, p.text.slice(0, 24)]))}`).toBeGreaterThanOrEqual(3)
+  return { taskId, sid, thread, boxes: boxes.length }
+}
+
+const stored = async (n: Node) => (await readThreads(n.taskId)).threads.find((t) => t.id === n.thread)!
+const unread = async (n: Node) => {
+  const all = (await readThreads(n.taskId)).threads
+  return compactParts(all.find((t) => t.id === n.thread)! as never, sharedAnswers(all), Date.now()).length
+}
+const notesTo = (sid: string) => sends.filter((s) => s.sid === sid && s.source === THREAD_RECHECK_SOURCE)
+/** The notes that ask about unread replies (a reply-clock line of the same reminder may come too, later). */
+const asksTo = (sid: string) => notesTo(sid).filter((s) => s.message.includes('replies he has not read'))
+/** The session answers the note, as it would through the api op. */
+const answer = async (n: Node, body: Record<string, unknown>) => {
+  const out = await executeOp('api', { method: 'POST', path: '/api/v1/org/threads-compact/run', body: { node: n.taskId, thread: n.thread, ...body } }, { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: n.sid })
+  expect(out.ok, out.ok ? '' : out.message).toBe(true)
+  return out.result as Record<string, any>
+}
+
+/** One pass now; the session is told once, the thread marked, and Walnut's own Compact leaves the batch to it. */
+async function toldOnce(n: Node): Promise<string> {
+  expect(await runThreadRecheck()).toContain(n.taskId)
+  const sent = notesTo(n.sid)
+  expect(sent).toHaveLength(1)
+  const note = sent[0]!.message.split('<system-reminder>')[0]!
+  expect(note).toContain('note="threads with several replies he has not read"')
+  expect(note).toContain(UNSEEN_HEAD)
+  expect(note).toContain(`- ${n.thread} `)
+  expect(note).toContain(`: ${n.boxes} replies he has not read, the newest `)
+  expect(note).toContain(`Body: {"node":"${n.taskId}","thread":"${n.thread}","keep":"..."}`)
+  expect((await stored(n)).unseenTold).toMatchObject({ at: expect.any(String) })
+  expect((await stored(n)).unseenTold?.pending).toBeUndefined()
+  // A second pass: the same batch is told once.
+  await untilSessionSettled(n.sid, { timeout: 30_000, interval: 100, queueEmpty: true })
+  await runThreadRecheck()
+  expect(asksTo(n.sid)).toHaveLength(1)
+  // Walnut's own run (the one Compact's listener makes) leaves the batch to its node.
+  const own = await compactNode(n.taskId, { min: 3, by: 'agent', auto: true })
+  expect(own.skipped).toContainEqual({ thread: n.thread, why: 'asked' })
+  expect((await stored(n)).compact).toBeUndefined()
+  return note
+}
+
+describe('a thread with three replies he has not read', () => {
+  it('switch off: no note, and Compact by itself combines them as before', async () => {
+    await flag(false)
+    const n = await threeReplies('Heat the greenhouse (off)')
+    await runThreadRecheck()
+    expect(notesTo(n.sid)).toHaveLength(0)
+    expect((await stored(n)).unseenTold).toBeUndefined()
+    const own = await compactNode(n.taskId, { min: 3, by: 'agent', auto: true })
+    expect(own.compacted.map((c) => c.thread)).toEqual([n.thread])
+  }, 240_000)
+
+  it('latest: the newest reply stands for the three, all three in the fold, none read', async () => {
+    await flag(true)
+    const n = await threeReplies('Heat the greenhouse (latest)')
+    const note = await toldOnce(n)
+    // The note's size, for the record (the brief asked for its bytes).
+    console.log(`unseen note bytes: ${Buffer.byteLength(note, 'utf8')} (head ${Buffer.byteLength(UNSEEN_HEAD, 'utf8')})`)
+    const out = await answer(n, { keep: 'latest' })
+    expect(out.compacted).toMatchObject([{ thread: n.thread, parts: n.boxes, model: false }])
+    const t = await stored(n)
+    expect(t.compact).toMatchObject({ text: NEWEST, model: false })
+    expect(t.compact!.parts).toHaveLength(n.boxes)
+    expect(t.compact!.auto).toBeUndefined()
+    expect(await unread(n)).toBe(n.boxes)
+  }, 240_000)
+
+  it('combined: the session\'s own words, checked, all three in the fold, none read', async () => {
+    await flag(true)
+    const n = await threeReplies('Heat the greenhouse (combined)')
+    await toldOnce(n)
+    const words = 'The heater runs: the greenhouse held 12 degrees all night, log in /garden/logs/heater.txt. On the way: the 2 kW fan heater came early and is on its own circuit.'
+    const out = await answer(n, { keep: 'combined', text: words })
+    expect(out.compacted).toMatchObject([{ thread: n.thread, parts: n.boxes, model: true }])
+    expect((await stored(n)).compact).toMatchObject({ text: words, model: true })
+    expect(await unread(n)).toBe(n.boxes)
+    // Words that drop the newest reply's path give way to the newest reply's own.
+    const m = await threeReplies('Heat the greenhouse (combined, lost a fact)')
+    await toldOnce(m)
+    const lost = await answer(m, { keep: 'combined', text: 'The heater runs and the greenhouse stays warm.' })
+    expect(lost.compacted).toMatchObject([{ thread: m.thread, model: false }])
+    expect((await stored(m)).compact).toMatchObject({ text: NEWEST, model: false })
+  }, 480_000)
+
+  it('apart: each reply stays a box, and no run combines them', async () => {
+    await flag(true)
+    const n = await threeReplies('Heat the greenhouse (apart)')
+    await toldOnce(n)
+    const out = await answer(n, { keep: 'apart' })
+    expect(out.apart).toBe(true)
+    expect((await stored(n)).compact).toMatchObject({ undone: true, text: '' })
+    expect(await unread(n)).toBe(n.boxes)
+    const later = Date.now() + UNSEEN_ANSWER_MS + 60_000
+    await runThreadRecheck(later)
+    expect(asksTo(n.sid)).toHaveLength(1)
+    const own = await compactNode(n.taskId, { min: 3, by: 'agent', auto: true, now: later })
+    expect(own.skipped).toContainEqual({ thread: n.thread, why: 'undone' })
+    expect((await stored(n)).compact).toMatchObject({ undone: true })
+  }, 240_000)
+
+  it('no answer: past the answer time the pass combines them itself, none read', async () => {
+    await flag(true)
+    const n = await threeReplies('Heat the greenhouse (no answer)')
+    await toldOnce(n)
+    await runThreadRecheck(Date.now() + UNSEEN_ANSWER_MS - 60_000)
+    expect((await stored(n)).compact).toBeUndefined()
+    await runThreadRecheck(Date.now() + UNSEEN_ANSWER_MS + 60_000)
+    const t = await stored(n)
+    expect(t.compact).toMatchObject({ auto: true, by: 'agent' })
+    expect(t.compact!.parts).toHaveLength(n.boxes)
+    expect(asksTo(n.sid)).toHaveLength(1)
+    expect(await unread(n)).toBe(n.boxes)
+  }, 240_000)
+
+  it('a task below\'s card: its own session is told, never its lead\'s', async () => {
+    await flag(true)
+    const lead = (await addTask({ title: 'VP Garden', project: 'Garden', source: 'local', org_role: 'lead' } as never)).task
+    const leadSid = `unseen-lead-${randomUUID()}`
+    await createSessionRecord(leadSid, lead.id, 'Garden')
+    await updateSessionRecord(leadSid, { process_status: 'idle' } as never)
+    const n = await threeReplies('Heat the greenhouse (below)', { parent: lead.id })
+    await toldOnce(n)
+    expect(notesTo(leadSid)).toHaveLength(0)
+    expect((await readThreads(lead.id)).threads.some((t) => t.id === n.thread)).toBe(false)
+  }, 240_000)
+})

@@ -662,6 +662,8 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
   recheck?: ThreadRecheck;
   /** Walnut told the node that the work this thread is with ended at `end` (thread-work-ended.ts): once per end. An older version keeps it unread. */
   endedTold?: ThreadEndedTold;
+  /** Walnut asked the node how the batch of unread replies whose newest is `batch` is shown (thread-unseen-ask.ts): once per batch. An older version keeps it unread. */
+  unseenTold?: ThreadUnseenTold;
   /** Closed here as `moved`: the node it went to (the open copy lives there now). */
   movedTo?: ThreadMove;
   /** Closed here as merged: the thread it went into (thread-merged-record.ts), its messages there. */
@@ -776,6 +778,14 @@ export interface ThreadRecheck {
 /** The end of its work a thread's node was last told about (thread-work-ended.ts): `end` when that work ended, `at` when the note went. */
 export interface ThreadEndedTold {
   end: string;
+  at: string;
+  /** Recorded before the send and not confirmed after it: not delivered (yet). */
+  pending?: boolean;
+}
+
+/** The batch of unread replies a thread's node was last asked about (thread-unseen-ask.ts): `batch` names its newest reply, `at` when the note went. */
+export interface ThreadUnseenTold {
+  batch: string;
   at: string;
   /** Recorded before the send and not confirmed after it: not delivered (yet). */
   pending?: boolean;
@@ -1095,6 +1105,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.replyAt !== undefined && !(isStr(next.replyAt) && next.reply)) delete next.replyAt;
   if (next.recheck && !(typeof next.recheck === 'object' && isStr(next.recheck.since) && isStr(next.recheck.at))) delete next.recheck;
   if (next.endedTold !== undefined && !(next.endedTold && typeof next.endedTold === 'object' && isStr(next.endedTold.end) && isStr(next.endedTold.at))) delete next.endedTold;
+  if (next.unseenTold !== undefined && !(next.unseenTold && typeof next.unseenTold === 'object' && isStr(next.unseenTold.batch) && isStr(next.unseenTold.at))) delete next.unseenTold;
   // A repeat count that is not a whole number of at least 1 is dropped (absent reads as none, thread-recheck.ts repeatGapMs).
   if (next.recheck && 'repeats' in next.recheck) {
     const n = next.recheck.repeats;
@@ -2841,7 +2852,7 @@ export function moveThreadOut(file: ThreadsFile, id: string, to: MoveEnd, by: Th
   checkMovable(cur);
   // His press records stay behind with nothing: a thread moved away is no card his Undo reaches (thread-ack-undo.ts).
   // Its record of combined replies goes with the thread (`cur`, the copy the other node gets), never stays on what is left.
-  const { watched: _w, snoozed: _s, recheck: _r, endedTold: _e, ackUndo: _u, compact: _k, ...rest } = cur;
+  const { watched: _w, snoozed: _s, recheck: _r, endedTold: _e, unseenTold: _n, ackUndo: _u, compact: _k, ...rest } = cur;
   const movedTo: ThreadMove = { task: to.task, title: to.title, at, by, kind, ...(why ? { why: clip(why, THREAD_ASK_MAX) } : {}) };
   const closed: ThreadClosed = { how: 'dropped', at, by, told: true };
   // threads_pop_up: what stays is a pointer, never a copy: no message, no summary (relocateThreadOut).
@@ -2882,7 +2893,7 @@ export function moveThreadIn(file: ThreadsFile, thread: OrgThread, from: MoveEnd
   // A mark of a quoted hand-off (handQuoted) is the old holder's to settle: it never moves; nor its
   // settle's keep (quoteKept): the move is something new that handed it on.
   // What the old holder was told of its work's end (endedTold) is the old holder's: the new one hears the next end.
-  const { closed: _c, movedTo: _t, recheck: _r, endedTold: _e, handQuoted: _q, quoteKept: _k, ackUndo: _u, ...rest } = thread;
+  const { closed: _c, movedTo: _t, recheck: _r, endedTold: _e, unseenTold: _n, handQuoted: _q, quoteKept: _k, ackUndo: _u, ...rest } = thread;
   const movedFrom: ThreadMove = {
     task: from.task, title: from.title, at, by, kind,
     ...(why ? { why: clip(why, THREAD_ASK_MAX) } : {}), ...(kind === 'hand' && owners !== undefined ? { owners } : {}),
@@ -3128,6 +3139,12 @@ export function markRechecked(file: ThreadsFile, marks: ReadonlyMap<string, Thre
 export function markEndedTold(file: ThreadsFile, marks: ReadonlyMap<string, ThreadEndedTold>): ThreadsFile {
   if (!marks.size) return file;
   return { ...file, threads: file.threads.map((t) => { const m = marks.get(t.id); return m ? { ...t, endedTold: m } : t; }) };
+}
+
+/** Walnut asked the node how these threads' unread replies are shown (thread-unseen-ask.ts). Moves no clock, as markEndedTold. */
+export function markUnseenTold(file: ThreadsFile, marks: ReadonlyMap<string, ThreadUnseenTold>): ThreadsFile {
+  if (!marks.size) return file;
+  return { ...file, threads: file.threads.map((t) => { const m = marks.get(t.id); return m ? { ...t, unseenTold: m } : t; }) };
 }
 
 /** The node was told these closes (the threads hint). */

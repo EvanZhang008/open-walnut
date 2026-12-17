@@ -655,6 +655,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_compact_ask',
+    name: 'The agent decides first how its unread replies are shown',
+    description: 'When a thread holds three or more replies you have not acknowledged, the agent that wrote them is told once, in the note that reminds it of its threads, and decides how you read them: the newest reply alone, one reply it combines itself, or each reply apart. The newest alone and a combined reply are shown as Compact shows them, with every original reply in a fold under it; nothing is marked read either way, and Undo still puts the replies back. While the agent has the question, Walnut does not combine those replies by itself; with no answer within 15 minutes (or 30 minutes after the newest reply when the agent could not be told), Compact combines them as before. A thread that waits on your decision is never named. Needs "Several replies you have not seen on one thread become one card" and its switches. "Every experiment on" does not turn this on: it sends agents a note that starts a turn, so it keeps its own switch. Off: Compact combines the replies by itself, as before.',
+    summary: 'With three or more unread replies on a thread, its agent decides first: the newest alone, one combined reply, or each apart.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_organize',
     name: 'Organize the Threads view: compact, merge, close and refresh from one key',
     description: 'Adds an Organize key at the top of a Threads view with four actions you run one by one or all four in order: combine replies you have not seen under one question into one card, propose one card for two threads that tell one subject twice (nothing merges until you apply it), close threads whose every reply you have seen and that wait on no one, and ask each agent to bring cards that have not moved in 3 days up to date or flag them Outdated. Each action has a prompt you can read and change. Whatever the prompt says, the server never marks anything as seen, never closes a thread that holds words you have not seen, and never merges a thread that waits on your decision. The request to agents goes out only at the last step and is sent once. It keeps its own switch: "Every experiment on" does not turn it on. Off: no Organize key, and its routes refuse.',

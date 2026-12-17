@@ -16,8 +16,10 @@
  * something recorded after that summary (his asking message, later holding words, a hand-off's
  * settle) makes it owe him (answered-since.ts); a handed task's live status never does (2026-12-13).
  * The same note carries the lines that are not overdue ones (NOTE_REASONS, one entry per reason, each
- * behind its own switch): first, a thread whose work ended (thread-work-ended.ts). What the next pass
- * would send is counted, never sent, by thread-note-count.ts.
+ * behind its own switch): first, a thread whose work ended (thread-work-ended.ts); then a thread with
+ * several replies he has not read, whose node decides how he reads them (thread-unseen-ask.ts); when
+ * its node did not decide in time, the same pass combines them as Compact would by itself. What the
+ * next pass would send is counted, never sent, by thread-note-count.ts.
  *
  * Primary only, never on an ephemeral server (a copied thread would wake a copied node), and not
  * while the org is off; a node whose team or session the user stopped is not woken. `WALNUT_THREAD_RECHECK=0`
@@ -42,6 +44,7 @@ import { ANSWERED_THERE_RECHECK } from '../answered-there.js';
 import { STATUS_QUESTION } from '../../lib/internal-lines.js';
 import { THREADS_WRITE_END } from '../../lib/turn-end-marker.js';
 import { THREAD_RECHECK_SOURCE } from '../sessions/reminder-rows.js';
+import { UNSEEN_HEAD, askFallbackDue, unseenAskDue, unseenLine, unseenToldMark, type UnseenBatch } from './thread-unseen-ask.js';
 
 /** The send source of the note: one definition, which the queue notes per row (sessions/reminder-rows.ts). */
 export { THREAD_RECHECK_SOURCE };
@@ -201,6 +204,8 @@ export interface NoteReasonContext {
   node: { id: string; org_role?: string }; tasks: ReadonlyMap<string, EndTask>; nowMs: number;
   /** How many open threads of its own the node holds (noteLinesDue counts them): a reason may read "its one thread". */
   ownOpen?: number;
+  /** The answers shared between the node's threads (thread-view.ts sharedAnswers; noteLinesDue reads them once). */
+  shared?: ReadonlySet<string>;
 }
 
 /**
@@ -211,6 +216,8 @@ export interface NoteReasonContext {
 export interface NoteReason<F> {
   /** The experiment that turns it on (off: the note is what it was, byte for byte). */
   switch: ExperimentalFeatureId;
+  /** What else it needs to be in force, read once per pass with the switches (absent: nothing). */
+  ready?: () => Promise<boolean>;
   /** What the note's head line says when it carries such a line, and the envelope's `note`. */
   head: string;
   about: string;
@@ -235,6 +242,19 @@ export const NOTE_REASONS = {
       await noteThreadsEndedTold(taskId, new Map([...facts].map(([id, end]) => [id, endedToldMark(end, at, pending)])));
     },
   } satisfies NoteReason<WorkEnd>,
+  unseen: {
+    switch: 'threads_compact_ask',
+    // The answers are Compact's records: only while Compact itself is in force.
+    ready: async () => (await import('./thread-compact-run.js')).compactOn(),
+    head: UNSEEN_HEAD,
+    about: 'threads with several replies he has not read',
+    due: (t, ctx) => unseenAskDue(t, ctx.node.id, ctx.shared ?? new Set(), ctx.nowMs, RETRY_MS),
+    line: (t, b, nowMs) => unseenLine(t, b, agoWords(nowMs - Date.parse(b.newestAt))),
+    mark: async (taskId, facts, at, pending) => {
+      const { noteThreadsUnseenTold } = await import('./threads-store.js');
+      await noteThreadsUnseenTold(taskId, new Map([...facts].map(([id, b]) => [id, unseenToldMark(b, at, pending)])));
+    },
+  } satisfies NoteReason<UnseenBatch>,
 } as const;
 export type NoteReasonName = keyof typeof NOTE_REASONS;
 const reasonOf = (name: NoteReasonName): NoteReason<unknown> => NOTE_REASONS[name] as unknown as NoteReason<unknown>;
@@ -245,7 +265,7 @@ export interface NoteLine { thread: OrgThread; reason: NoteReasonName; fact: unk
 /** The lines due for these threads, one per thread (the first reason of `on` that names it), in thread order. Pure. */
 export function noteLinesDue(threads: readonly OrgThread[], ctx: NoteReasonContext, on: readonly NoteReasonName[]): NoteLine[] {
   const out: NoteLine[] = [];
-  const full: NoteReasonContext = { ...ctx, ownOpen: threads.filter((t) => isOpen(t) && !(t as OwnedThread).owner).length };
+  const full: NoteReasonContext = { ...ctx, ownOpen: threads.filter((t) => isOpen(t) && !(t as OwnedThread).owner).length, shared: ctx.shared ?? sharedAnswers(threads) };
   for (const t of threads) {
     for (const name of on) {
       const fact = reasonOf(name).due(t, full);
@@ -291,7 +311,9 @@ export async function noteReasonsOn(): Promise<NoteReasonName[]> {
   try {
     const { getConfig } = await import('../config-manager.js');
     const flags = (await getConfig()).experimental;
-    return (Object.keys(NOTE_REASONS) as NoteReasonName[]).filter((name) => experimentalEnabled(flags, NOTE_REASONS[name].switch));
+    const on = (Object.keys(NOTE_REASONS) as NoteReasonName[]).filter((name) => experimentalEnabled(flags, NOTE_REASONS[name].switch));
+    const ready = await Promise.all(on.map((name) => (reasonOf(name).ready?.() ?? Promise.resolve(true)).catch(() => false)));
+    return on.filter((_name, i) => ready[i]);
   } catch {
     return [];
   }
@@ -405,6 +427,26 @@ export async function inTurnNow(session: { claudeSessionId: string; process_stat
   return !onlyBackground;
 }
 
+/**
+ * The threads of one node whose batch of unread replies waited out its node's answer (thread-unseen-ask.ts
+ * askFallbackDue): each combined by Compact, as Walnut, the way its run by itself would have. Returns
+ * their ids: none of them is asked about in this pass's note. Never throws.
+ */
+async function combineUndecided(nodeId: string, threads: readonly OrgThread[], nowMs: number): Promise<Set<string>> {
+  const shared = sharedAnswers(threads);
+  const ids = threads.filter((t) => askFallbackDue(t as OwnedThread, nodeId, shared, nowMs)).map((t) => t.id);
+  if (!ids.length) return new Set();
+  const { homeWritesStopped } = await import('../../lib/leader-clocks.js');
+  if (homeWritesStopped()) return new Set(ids);
+  const { compactNode } = await import('./thread-compact-run.js');
+  const { COMPACT_AUTO_MIN } = await import('./thread-compact.js');
+  for (const id of ids) {
+    const out = await compactNode(nodeId, { min: COMPACT_AUTO_MIN, by: 'agent', auto: true, only: id, now: nowMs }).catch(() => null);
+    log.task.info('org threads: unread replies its node did not decide on combined by Walnut', { taskId: nodeId, threadId: id, compacted: !!out?.compacted.length });
+  }
+  return new Set(ids);
+}
+
 let timer: ReturnType<typeof setInterval> | null = null;
 let passRunning = false;
 
@@ -455,9 +497,11 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
       // A card holding only his act with no reply, an hour on, settles on this same pass (QA r33).
       await settleRun.settleActsWaitedOut(node.id, file, nowMs);
       const threads = (await (await import('./node-view.js')).nodeThreadsView(node.id)).threads;
+      // A batch of unread replies its node did not decide on in time is combined as Compact would by itself.
+      const combined = reasons.includes('unseen') ? await combineUndecided(node.id, threads, nowMs) : new Set<string>();
       let due = threadsDueRecheck(threads, nowMs, all);
       // The lines that are not overdue ones come first, and no skip of the overdue clock drops one.
-      let extra = reasons.length ? noteLinesDue(threads, { node, tasks: byId, nowMs }, reasons) : [];
+      let extra = reasons.length ? noteLinesDue(threads, { node, tasks: byId, nowMs }, reasons).filter((l) => l.reason !== 'unseen' || !combined.has(l.thread.id)) : [];
       if (!due.length && !extra.length) continue;
       const { getSessionsForTask } = await import('../session-tracker.js');
       const { pickDeliverySession } = await import('../routines/session-target.js');

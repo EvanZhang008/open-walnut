@@ -40,10 +40,11 @@ import { ambientAnswerBy } from '../../lib/answer-by.js';
 import { replyTagOn } from './reply-card-switch.js';
 import { oneMatterOn } from './one-matter-switch.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
-import { COMPACT_ID, compactParts, compactPlan, compactPlanOf, compactWithoutSpentUndo, compactWords, compactWordsMiss, partRef, sameParts, undoneRecord, withoutCompact, type CompactPart, type ThreadCompact } from './thread-compact.js';
+import { UNSEEN_ASK_ID, askHolds } from './thread-unseen-ask.js';
+import { COMPACT_ID, compactParts, compactPlan, compactPlanOf, compactWithoutSpentUndo, compactWords, compactWordsMiss, partRef, sameParts, undoneRecord, undoneRefs, withoutCompact, type CompactPart, type ThreadCompact } from './thread-compact.js';
 
 /** Why a thread was left as it is: a rule (thread-compact.ts), or the run's own reasons. */
-export const COMPACT_SKIPS = ['closed', 'few', 'compacted', 'changed', 'later', 'undone', 'no_thread', 'failed'] as const;
+export const COMPACT_SKIPS = ['closed', 'few', 'compacted', 'changed', 'later', 'undone', 'no_thread', 'failed', 'asked'] as const;
 export type CompactSkip = typeof COMPACT_SKIPS[number];
 
 /** The prompt the combined words are written from. A caller may pass its own (`prompt`). */
@@ -70,6 +71,8 @@ export const COMPACT_READ_MS = 20_000;
 export const COMPACT_RUN_MS = 45_000;
 
 const flag = experimentCache(COMPACT_ID);
+/** The node decides first (thread-unseen-ask.ts): Walnut's own run leaves a batch it holds for the node (`asked`). */
+const askFirst = experimentCache(UNSEEN_ASK_ID);
 const boxes = experimentCache('threads_card_boxes');
 
 /**
@@ -154,12 +157,17 @@ export function compactRunCounts(threads: readonly OrgThread[], now: number, min
  * when nothing else is left to combine). `auto`: Walnut's own run (the record says so). `prompt`: in
  * place of COMPACT_PROMPT_DEFAULT. `guard`: a caller's own check of each write, run under the node's
  * lock on the file before and after it (the Organize key's rules, organize/guards.ts); a write it
- * throws for is not made and its thread is skipped (`failed`).
+ * throws for is not made and its thread is skipped (`failed`). `words`: the words are given, no model
+ * is read: `text` null for the newest reply's own words (a node's "latest"), else a node's own combined
+ * words, checked as the model's are (compactWords: one that drops a fact of the newest reply gives way
+ * to the newest reply's words). With experiment threads_compact_ask on, Walnut's own run (`auto`) leaves
+ * a batch its node still has to decide on (thread-unseen-ask.ts askHolds) as `asked`.
  * Never throws for one thread: a thread that cannot be written is skipped.
  */
-export async function compactNode(taskId: string, opts: { min: number; by: ThreadWriter; only?: string; own?: boolean; auto?: boolean; prompt?: string; now?: number; guard?: CompactGuard }): Promise<CompactRun> {
+export async function compactNode(taskId: string, opts: { min: number; by: ThreadWriter; only?: string; own?: boolean; auto?: boolean; prompt?: string; now?: number; guard?: CompactGuard; words?: { text: string | null } }): Promise<CompactRun> {
   const now = opts.now ?? Date.now();
   const own = !!opts.own && !!opts.only;
+  const holdsForNode = opts.auto && await askFirst.on();
   const store = await import('./threads-store.js');
   const file = await store.readThreads(taskId);
   const shared = sharedAnswers(file.threads);
@@ -179,6 +187,7 @@ export async function compactNode(taskId: string, opts: { min: number; by: Threa
       if (opts.only || (why !== 'closed' && (why !== 'few' || unread.length >= 2))) out.skipped.push({ thread: t.id, why });
       continue;
     }
+    if (holdsForNode && askHolds(t, taskId, shared, now)) { out.skipped.push({ thread: t.id, why: 'asked' }); continue; }
     todo.push({ thread: t, parts: plan.parts });
   }
   const system = opts.prompt?.trim() || COMPACT_PROMPT_DEFAULT;
@@ -189,7 +198,7 @@ export async function compactNode(taskId: string, opts: { min: number; by: Threa
     const batch = todo.slice(i, i + COMPACT_AT_ONCE);
     // Out of time: the threads not reached stay as they are, for the next run.
     if (Date.now() >= until) { for (const x of todo.slice(i)) out.skipped.push({ thread: x.thread.id, why: 'later' }); break; }
-    const done = await Promise.all(batch.map((x) => compactOne(taskId, x, { system, by: opts.by, auto: !!opts.auto, own, now, min: opts.min, ...(opts.guard ? { guard: opts.guard } : {}) })));
+    const done = await Promise.all(batch.map((x) => compactOne(taskId, x, { system, by: opts.by, auto: !!opts.auto, own, now, min: opts.min, ...(opts.guard ? { guard: opts.guard } : {}), ...(opts.words ? { words: opts.words } : {}) })));
     done.forEach((r, j) => {
       const t = batch[j]!.thread;
       if (r.ok) out.compacted.push({ thread: t.id, title: t.title, parts: batch[j]!.parts.length, model: r.model, at: r.at });
@@ -233,25 +242,13 @@ async function dropSpentUndos(taskId: string, ids: readonly string[], now: numbe
 }
 
 /** One thread: its words read, then its record written if its parts are still the same unread replies. */
-async function compactOne(taskId: string, x: Todo, c: { system: string; by: ThreadWriter; auto: boolean; own: boolean; now: number; min: number; guard?: CompactGuard }): Promise<{ ok: true; model: boolean; at: string } | { ok: false; why: CompactSkip }> {
+async function compactOne(taskId: string, x: Todo, c: { system: string; by: ThreadWriter; auto: boolean; own: boolean; now: number; min: number; guard?: CompactGuard; words?: { text: string | null } }): Promise<{ ok: true; model: boolean; at: string } | { ok: false; why: CompactSkip }> {
   const id = x.thread.id;
   try {
-    // What the caller's deadline leaves this read (fast-model-call.ts fitToCaller): its whole budget with no caller waiting.
-    const left = fitToCaller(COMPACT_READ_MS);
-    const read = await auditRead('compact', { system: c.system, input: compactInput(x.thread.title, x.parts, newMarker()), taskId, maxTokens: 1500, capMs: COMPACT_READ_MS });
-    // A leader switch's stop began (no read starts then): nothing more is written into its final batch.
-    if (read.miss === 'stopped' || homeWritesStopped()) return { ok: false, why: 'later' };
-    // The caller's time ran out before the model could answer (no read started, or one cut shorter than
-    // its own budget): that says nothing about the replies, so the stand-in words are not written for
-    // good. The thread is left for the next run. A read that had its whole budget and gave no answer
-    // (a test run, background AI off, a failed or slow model) still gets the stand-in words.
-    if (read.miss === 'no_time' || (read.miss === 'timeout' && left !== null && left < COMPACT_READ_MS)) return { ok: false, why: 'later' };
-    // The title is in the model's input too: a number of it is no invention.
-    const also = [x.thread.title];
-    const words = compactWords(x.parts, read.text, also);
-    // Which rule refused the model's words, and the kinds of facts it named: never the words themselves.
-    const miss = read.text !== null && !words.model ? compactWordsMiss(x.parts, read.text, also) : null;
-    if (miss) log.task.info('thread compact: the model\'s words were not taken, the newest reply stands in', { taskId, threadId: id, why: miss.why, kinds: miss.kinds, count: miss.count, parts: x.parts.length });
+    const words = c.words ? compactWords(x.parts, c.words.text, [x.thread.title]) : await modelWords(taskId, x, c.system);
+    if (words === 'later') return { ok: false, why: 'later' };
+    if (homeWritesStopped()) return { ok: false, why: 'later' };
+    if (c.words?.text && !words.model) log.task.info('thread compact: a node\'s own combined words lost a fact of the newest reply, held one no reply gave, or were too long; the newest reply stands in', { taskId, threadId: id });
     const refs = x.parts.map(partRef);
     const at = new Date().toISOString();
     const store = await import('./threads-store.js');
@@ -272,6 +269,53 @@ async function compactOne(taskId: string, x: Todo, c: { system: string; by: Thre
     log.task.warn('thread compact: a thread was not combined', { taskId, threadId: id, error: err instanceof Error ? err.message : String(err) });
     return { ok: false, why: 'failed' };
   }
+}
+
+/**
+ * The small model's words for one thread, checked (compactWords), or `later` when this run cannot
+ * decide them now (a leader switch's stop began, or the caller's time ran out before the model could
+ * answer: the stand-in words are not written for good then).
+ */
+async function modelWords(taskId: string, x: Todo, system: string): Promise<ReturnType<typeof compactWords> | 'later'> {
+  // What the caller's deadline leaves this read (fast-model-call.ts fitToCaller): its whole budget with no caller waiting.
+  const left = fitToCaller(COMPACT_READ_MS);
+  const read = await auditRead('compact', { system, input: compactInput(x.thread.title, x.parts, newMarker()), taskId, maxTokens: 1500, capMs: COMPACT_READ_MS });
+  // A leader switch's stop began (no read starts then): nothing more is written into its final batch.
+  if (read.miss === 'stopped' || homeWritesStopped()) return 'later';
+  // The caller's time ran out before the model could answer (no read started, or one cut shorter than
+  // its own budget): that says nothing about the replies, so the stand-in words are not written for
+  // good. The thread is left for the next run. A read that had its whole budget and gave no answer
+  // (a test run, background AI off, a failed or slow model) still gets the stand-in words.
+  if (read.miss === 'no_time' || (read.miss === 'timeout' && left !== null && left < COMPACT_READ_MS)) return 'later';
+  // The title is in the model's input too: a number of it is no invention.
+  const also = [x.thread.title];
+  const words = compactWords(x.parts, read.text, also);
+  // Which rule refused the model's words, and the kinds of facts it named: never the words themselves.
+  const miss = read.text !== null && !words.model ? compactWordsMiss(x.parts, read.text, also) : null;
+  if (miss) log.task.info('thread compact: the model\'s words were not taken, the newest reply stands in', { taskId, threadId: x.thread.id, why: miss.why, kinds: miss.kinds, count: miss.count, parts: x.parts.length });
+  return words;
+}
+
+/**
+ * A node's "apart" (thread-unseen-ask.ts): the thread's unread replies stay a box each, recorded as
+ * the memory of an Undo is (undoneRecord), so Walnut's own run and the Organize key leave them apart
+ * and only his own ask for this thread combines them. A combined reply that stands is taken off; the
+ * replies an earlier Undo kept apart stay in the memory. `none`: nothing on the thread to keep apart.
+ */
+export async function keepApart(taskId: string, threadId: string, by: ThreadWriter, now: number = Date.now()): Promise<'apart' | 'none'> {
+  const store = await import('./threads-store.js');
+  const did = await store.writeThreadsFor(taskId, (cur): { file: ThreadsFile; out: 'apart' | 'none'; changed?: { kind: 'updated'; threadId: string } } => {
+    const t = cur.threads.find((y) => y.id === threadId);
+    if (!t || t.closed) return { file: cur, out: 'none' };
+    const unread = compactParts(t, sharedAnswers(cur.threads), now);
+    if (unread.length < 2) return { file: cur, out: 'none' };
+    const at = new Date(now).toISOString();
+    // A standing record's own parts are among the unread replies; what an earlier Undo kept apart stays in the memory.
+    const record = undoneRecord({ text: '', parts: unread.map(partRef), at, by, apart: [...undoneRefs(t.compact)] }, at, by);
+    return { file: { ...cur, threads: cur.threads.map((y) => (y.id === threadId ? { ...y, compact: record } : y)) }, out: 'apart', changed: { kind: 'updated', threadId } };
+  });
+  if (did === 'apart') log.task.info('thread compact: its node keeps the replies apart', { taskId, threadId, by });
+  return did;
 }
 
 /** What an Undo did: the combined reply is off; the thread had none (or it was undone already); the record is not the one the caller saw. */

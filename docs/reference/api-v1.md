@@ -1368,6 +1368,15 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `404 no_thread`, `400 bad_request`, the threads
   routes' own refusals for a task that keeps no Threads, `501` on a replica. The user and a session
   call them alike.
+  `keep` on the run (additive, 2026-12-17, experiment `threads_compact_ask`; needs `thread`): how
+  the agent asked about a thread's unread replies decides they are shown. `"latest"`: the newest
+  reply's own words stand for them (`model: false`, no model read). `"combined"` with `text` (at
+  most 4,000 characters): the caller's own words, checked as the model's are; `model: false` in the
+  row means they lost a fact of the newest reply and the newest reply's words stand in.
+  `"combined"` without `text` is the plain run. `"apart"`: every unread reply stays a reply of its
+  own, recorded as an Undo is (`undone: true`), and the answer is `{ compacted: [], skipped: [],
+  apart }`. `text` without `keep: "combined"` is `400 bad_request`. Nothing is marked read.
+  Walnut's own run (never this route) also skips a thread as `asked` while its agent has the question.
 - Organize (additive, 2026-12-14, experiment `threads_organize`): the key at the top of a node's
   Threads and its four actions (`compact`, `close`, `merge`, `stale`).
   `GET /api/v1/org/organize/actions` answers `{ actions: [{ id, name, line, undo, never, prompt,

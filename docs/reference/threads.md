@@ -2851,6 +2851,25 @@ until it is placed. Tests: `tests/core/org/thread-recheck-reasons.test.ts` (the 
 (the mark on both stores), `tests/e2e/thread-work-ended.test.ts`.
 
 
+### threads_compact_ask: the agent decides first how its unread replies are shown
+
+2026-12-17. A card held several progress replies of one piece of work in a row, and only the
+newest one mattered to him. Compact combined such replies by
+itself with the small model; with this switch on the agent that wrote them decides first, since it
+knows whether the newest reply says where it stands (`src/core/org/thread-unseen-ask.ts`).
+
+| Rule | What it means | Where |
+|---|---|---|
+| The batch | The replies a run of Compact by itself would combine now (`compactPlan`, `COMPACT_AUTO_MIN`), on an open thread of the node's own that does not wait on his decision. Named by its newest reply | `unseenBatchOf` |
+| Told once | A line of the thread reminder's note (`NOTE_REASONS.unseen`), once per batch (`unseenTold` on the thread), never again within 15 minutes of the last ask; in a turn, the line waits as every such line does | `unseenAskDue` |
+| The answer | The Compact route, `POST /api/v1/org/threads-compact/run { node, thread, keep }`: `latest` (the newest reply's own words), `combined` with `text` (the agent's words, checked as the model's are), `apart` (the memory of an Undo: no run combines them) | `org-threads-compact-v1.ts`, `keepApart` |
+| The wait | While the agent has the question (15 minutes) or could not be told yet (30 minutes after the newest reply), Compact by itself skips the thread as `asked`; then the reminder's pass combines it as Compact would have | `askHolds`, `combineUndecided` |
+| Nothing read | Every answer is a Compact record or its Undo memory: no read mark, the originals in the fold | Compact's rules above |
+
+A task below's card is stored on that task's own Threads, so the note goes to that task's session,
+never to its lead's. Off: no note, and Compact by itself is as before. Needs Compact in force.
+Tests: `tests/core/org/thread-unseen-ask.test.ts`, `tests/e2e/thread-unseen-ask.test.ts`.
+
 ### threads_seen_check
 
 A node's claim that he reacted to an answer is read against his words (2026-11-26, a trial with a
