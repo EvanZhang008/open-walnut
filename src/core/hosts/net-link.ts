@@ -26,14 +26,22 @@ export async function netForwardPort(endpoint: string, host: string): Promise<nu
 }
 
 const STATUS_TIMEOUT_MS = 5_000
-/** The daemon answers within its looks (3 + 5 s), or after a hung walnut-net was started again (up to 15 s more). */
-const RECHECK_TIMEOUT_MS = 25_000
 /**
- * One look of each kind at a time, and none within this long of the last: a network that changes on
- * every 10 s address poll, or a loop stall read as a wake, never asks walnut-net more often.
+ * How long the server waits for `net.recheck`: the process manager's worst case is its first look
+ * (the cue, 3 s, or a wake's hello, 5 s), the hello after it (5 s) and the wait for the next walnut-net
+ * (15 s, net-core-commands.ts), 25 s; with room over it, so the answer that lets links redial early is
+ * never cut off just before it comes (tests/core/hosts/net-link.test.ts pins the relation).
+ */
+export const RECHECK_TIMEOUT_MS = 30_000
+/**
+ * A wake's look runs one at a time and at most once in this long: a loop stall read as a wake never
+ * asks walnut-net more often. A network change's cue is never dropped (a wake's address often comes
+ * in two steps, 10 s apart, and the second is the one that matters): one sent while another is in
+ * flight goes once that one answers. Whether walnut-net is judged hung is the process manager's, one
+ * judgment at a time and never of one 30 s young.
  */
 export const NET_SIGNAL_LOOK_MIN_MS = 15_000
-const lastLook = new Map<string, { at: number; inFlight: boolean }>()
+const lastLook = new Map<string, { at: number; inFlight: boolean; pending: (() => void) | null }>()
 
 /** Tests: forget the last looks. */
 export function _resetNetSignalLooksForTest(): void { lastLook.clear() }
@@ -53,37 +61,47 @@ export interface NetSignalLook { sent: boolean; restarted: boolean; ready: boole
  * `onRestarted`: the cue found walnut-net hung, so it was started again (net-wake-check-v1).
  */
 export async function netNetworkChanged(opts: { onRestarted?: () => void } = {}): Promise<boolean> {
-  const r = await netSignalLook('network', 'net-recheck-v1', {})
-  if (r?.restarted && r.ready) opts.onRestarted?.()
+  const r = await netSignalLook('network', 'net-recheck-v1', {}, opts.onRestarted)
   return r?.sent === true
 }
 
 /**
  * This machine woke (host-wake-signal.ts): its walnut-net is looked at once (`net.recheck {wake:
  * true}`, capability net-wake-check-v1), not told of a network change (it sees its own sleep). One
- * that does not answer is ended and started again at once by this machine's process manager, and
- * `onRestarted` runs. 2026-12-16 18:22Z: walnut-net hung through a sleep's dark wakes; after the
- * wake the hold's two missed looks, 5 s apart, ended it only 16 s on, and links came back at 19 s.
+ * that does not answer two looks is ended and started again by this machine's process manager, and
+ * `onRestarted` runs once the next is up. 2026-12-16 18:22Z: walnut-net hung through a sleep's dark
+ * wakes; after the wake the hold's two missed looks, 5 s apart, ended it only 16 s on.
  */
-export async function netWakeLook(opts: { onRestarted?: () => void } = {}): Promise<NetSignalLook | null> {
-  const r = await netSignalLook('wake', 'net-wake-check-v1', { wake: true })
-  if (r?.restarted && r.ready) opts.onRestarted?.()
-  return r
+export function netWakeLook(opts: { onRestarted?: () => void } = {}): Promise<NetSignalLook | null> {
+  return netSignalLook('wake', 'net-wake-check-v1', { wake: true }, opts.onRestarted)
 }
 
-async function netSignalLook(signal: 'wake' | 'network', cap: string, params: Record<string, unknown>): Promise<NetSignalLook | null> {
+async function netSignalLook(signal: 'wake' | 'network', cap: string, params: Record<string, unknown>, onRestarted?: () => void): Promise<NetSignalLook | null> {
   try {
     const local = await link('__local__')
     if (!local.hasCapability(cap)) return null
     const last = lastLook.get(signal)
     const now = Date.now()
-    if (last && (last.inFlight || now - last.at < NET_SIGNAL_LOOK_MIN_MS)) return null
-    const entry = { at: now, inFlight: true }
+    if (last?.inFlight) {
+      // A network change during a look in flight goes once it answers (one, however many came).
+      if (signal === 'network') last.pending = () => { void netSignalLook(signal, cap, params, onRestarted) }
+      return null
+    }
+    if (signal === 'wake' && last && now - last.at < NET_SIGNAL_LOOK_MIN_MS) return null
+    const entry: { at: number; inFlight: boolean; pending: (() => void) | null } = { at: now, inFlight: true, pending: null }
     lastLook.set(signal, entry)
     let r: { sent?: boolean; refreshed?: number; why?: string; restarted?: boolean; ready?: boolean }
-    try { r = await local.send('net.recheck', params, RECHECK_TIMEOUT_MS) as typeof r } finally { entry.inFlight = false }
+    try {
+      r = await local.send('net.recheck', params, RECHECK_TIMEOUT_MS) as typeof r
+    } finally {
+      entry.inFlight = false
+      const again = entry.pending
+      entry.pending = null
+      again?.()
+    }
     if (r.sent) log.session.info('net: walnut-net told the network changed', { refreshed: r.refreshed ?? 0 })
     if (r.restarted) log.session.warn('net: walnut-net did not answer two looks after a signal; it was ended', { signal, nextUp: r.ready === true })
+    if (r.restarted && r.ready) onRestarted?.()
     return { sent: r.sent === true, restarted: r.restarted === true, ready: r.ready === true }
   } catch (err) {
     log.session.warn(signal === 'network' ? 'net: could not tell walnut-net the network changed' : 'net: could not look at walnut-net after a wake', { error: err instanceof Error ? err.message : String(err) })

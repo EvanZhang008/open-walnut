@@ -9,21 +9,22 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const net = vi.hoisted(() => ({ status: null as unknown, throws: false, caps: [] as string[], sent: [] as string[], recheck: { sent: true, refreshed: 1 } as unknown }))
+const net = vi.hoisted(() => ({ status: null as unknown, throws: false, caps: [] as string[], sent: [] as string[], recheck: { sent: true, refreshed: 1 } as unknown, hold: null as Promise<void> | null }))
 vi.mock('../../../src/core/hosts/link.js', () => ({
   link: async () => ({
     hasCapability: (c: string) => net.caps.includes(c),
     send: async (cmd: string) => {
       net.sent.push(cmd)
       if (net.throws) throw new Error('daemon not answering')
-      if (cmd === 'net.recheck') return net.recheck
+      if (cmd === 'net.recheck') { if (net.hold) await net.hold; return net.recheck }
       if (cmd !== 'net.status') throw new Error(`unexpected ${cmd}`)
       return net.status
     },
   }),
 }))
 
-import { _resetNetSignalLooksForTest, explainNetDialFailure, netNetworkChanged, netPeerConnection, netPeerLinked, netWakeLook } from '../../../src/core/hosts/net-link.js'
+import { _resetNetSignalLooksForTest, explainNetDialFailure, NET_SIGNAL_LOOK_MIN_MS, netNetworkChanged, netPeerConnection, netPeerLinked, netWakeLook, RECHECK_TIMEOUT_MS } from '../../../src/core/hosts/net-link.js'
+import { HUNG_HELLO_MS, HUNG_RESTART_WAIT_MS, SIGNAL_LOOK_MS } from '../../../src/providers/net-core-commands.js'
 import { netLinkUp } from '../../../src/core/net/net-link-up.js'
 import { classifyHostConnectError } from '../../../src/core/sessions/host-connect-hint.js'
 
@@ -31,7 +32,7 @@ const ME = '9eff3d7c349c234826b2ac2449a0ba93335b2cfa'
 const RESET = new Error('WebSocket connection failed: ECONNRESET (host=home-pc, url=ws://127.0.0.1:59788)')
 const peer = (link?: Record<string, unknown>) => ({ node: { peers: [{ id: 'someone-else', link: { path: 'direct' } }, { id: ME, ...(link ? { link } : {}) }] } })
 
-beforeEach(() => { net.status = null; net.throws = false; net.caps = []; net.sent = []; net.recheck = { sent: true, refreshed: 1 }; _resetNetSignalLooksForTest() })
+beforeEach(() => { net.status = null; net.throws = false; net.caps = []; net.sent = []; net.recheck = { sent: true, refreshed: 1 }; net.hold = null; _resetNetSignalLooksForTest() })
 
 describe('netPeerLinked', () => {
   it('a live link (direct or through a relay) is true; no link, path none or no peer row is false', async () => {
@@ -157,15 +158,46 @@ describe('netNetworkChanged', () => {
     expect(net.sent).toEqual(['net.recheck', 'net.recheck'])
   })
 
-  // An address poll every 10 s, or loop stalls read as wakes, must not turn into a look at walnut-net
-  // each time (each look that misses twice may end it).
-  it('one look of a kind at a time, none within NET_SIGNAL_LOOK_MIN_MS of the last', async () => {
+  // Loop stalls read as wakes must not turn into a look at walnut-net each time.
+  it('a wake\'s look runs one at a time, none within NET_SIGNAL_LOOK_MIN_MS of the last', async () => {
     net.caps = ['net-v1', 'net-recheck-v1', 'net-wake-check-v1']
-    await netNetworkChanged()
-    await netNetworkChanged()
     await netWakeLook()
     await netWakeLook()
-    expect(net.sent).toEqual(['net.recheck', 'net.recheck'])
+    expect(net.sent).toEqual(['net.recheck'])
+  })
+
+  // Round-2 review: after a wake the address often changes in two steps 10 s apart (Wi-Fi not up yet,
+  // then the new address); a rate limit dropped the second cue, the one that mattered, and walnut-net
+  // kept a dead path until QUIC's 30 s idle timeout. A network cue is never dropped.
+  it('two network changes 10 s apart both reach walnut-net, and one during a cue in flight goes once it answers', async () => {
+    net.caps = ['net-v1', 'net-recheck-v1', 'net-wake-check-v1']
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      expect(await netNetworkChanged()).toBe(true)
+      vi.setSystemTime(Date.now() + 10_000)
+      expect(await netNetworkChanged()).toBe(true)
+      expect(net.sent).toEqual(['net.recheck', 'net.recheck'])
+      // A cue in flight (walnut-net slow to answer): the next change waits for it, then goes once.
+      let answer: () => void = () => {}
+      net.hold = new Promise<void>((r) => { answer = r })
+      const first = netNetworkChanged()
+      await vi.waitFor(() => expect(net.sent).toHaveLength(3))
+      expect(await netNetworkChanged()).toBe(false)
+      expect(await netNetworkChanged()).toBe(false)
+      expect(net.sent).toHaveLength(3)
+      net.hold = null
+      answer()
+      expect(await first).toBe(true)
+      await vi.waitFor(() => expect(net.sent).toHaveLength(4))
+      expect(NET_SIGNAL_LOOK_MIN_MS).toBeGreaterThan(10_000)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('the server waits longer for net.recheck than the process manager\'s worst case, so the redial answer is never cut off', () => {
+    const worst = Math.max(SIGNAL_LOOK_MS, HUNG_HELLO_MS) + HUNG_HELLO_MS + HUNG_RESTART_WAIT_MS
+    expect(RECHECK_TIMEOUT_MS).toBeGreaterThanOrEqual(worst + 5_000)
   })
 
   it('links redial on a new walnut-net only once it is up, and never for a look that ended nothing', async () => {
