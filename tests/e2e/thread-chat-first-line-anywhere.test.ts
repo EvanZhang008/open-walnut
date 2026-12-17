@@ -24,6 +24,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-chat-first-a
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
+import { threadIdNow } from '../../src/core/org/threads-model.js'
 import { chatFirstNow } from '../../src/core/org/thread-agent-files.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
@@ -31,6 +32,8 @@ import { cliTakesAndAnswers, filedUnder, flow, questionAfter, say, setTag, start
 
 const SID = '5e55104a-0000-4000-8000-00000000cf31'
 const PROJECT = 'Garden'
+/** The thread his message's provisional id names now: the card it joined (its id is in that card's `was`), else itself. */
+const joinedTo = async (id: string) => threadIdNow(await readThreads(flow.taskId), id)
 const thread = async (id: string) => (await readThreads(flow.taskId)).threads.find((t) => t.id === id)
 async function asks(text: string) { await say(text); const rows = await cliTakesAndAnswers(); return { rows, id: filedUnder(rows[0]) } }
 const line = (id: string, latest: string) => `<walnut-card thread="${id}" state="answered" latest="${latest}"/>`
@@ -71,7 +74,7 @@ describe('his follow-up joins the card the turn wrote, wherever its line stands'
     expect(q.id).not.toBe(compost)
     await stopHook(`x\n\n${line(compost, 'One metre is a good size.')}\n\nx`)
     await questionAfter(await turnEnds(q.rows, `A one metre heap is a good size.\n\n${line(compost, 'One metre is a good size.')}\n\nYou can still reach the middle with a fork.`))
-    await vi.waitFor(async () => expect((await thread(q.id))?.mergedInto?.id, 'joined, never removed as chat').toBe(compost), { timeout: 20_000, interval: 100 })
+    await vi.waitFor(async () => expect((await joinedTo(q.id)), 'joined, never removed as chat').toBe(compost), { timeout: 20_000, interval: 100 })
     expect((await thread(compost))!.messages.map((m) => m.text)).toContain('the heap is one metre wide')
     const next = await asks('it is mostly leaves')
     expect(next.rows[0]!.message).not.toContain('kept as chat')
@@ -79,7 +82,7 @@ describe('his follow-up joins the card the turn wrote, wherever its line stands'
     // (c) only the Stop check read its line: the end's own words hold none, the held line is written.
     await stopHook(`x\n\n${line(compost, 'Mostly leaves: add greens.')}\n\nx`)
     await questionAfter(await turnEnds(next.rows, 'Add some greens and keep it damp.'))
-    await vi.waitFor(async () => expect((await thread(next.id))?.mergedInto?.id, 'joined by the held line, never removed as chat').toBe(compost), { timeout: 20_000, interval: 100 })
+    await vi.waitFor(async () => expect((await joinedTo(next.id)), 'joined by the held line, never removed as chat').toBe(compost), { timeout: 20_000, interval: 100 })
     expect((await thread(compost))!.latest).toContain('Mostly leaves')
   }, 90_000)
 })

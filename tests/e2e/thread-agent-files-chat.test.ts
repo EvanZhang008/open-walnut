@@ -23,6 +23,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-chat-first',
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
+import { threadIdNow } from '../../src/core/org/threads-model.js'
 import { chatFirstNow } from '../../src/core/org/thread-agent-files.js'
 import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { readUserAsks } from '../../src/core/sessions/user-asks.js'
@@ -31,6 +32,8 @@ import { cliTakesAndAnswers, filedUnder, flow, hintOf, questionAfter, say, setTa
 const SID = '5e55104a-0000-4000-8000-00000000cf21'
 const PROJECT = 'Garden'
 const threads = async () => (await readThreads(flow.taskId)).threads
+/** The thread his message's provisional id names now: the card it joined (its id is in that card's `was`), else itself. */
+const joinedTo = async (id: string) => threadIdNow(await readThreads(flow.taskId), id)
 const thread = async (id: string) => (await threads()).find((t) => t.id === id)
 async function asks(text: string) { await say(text); const rows = await cliTakesAndAnswers(); return { rows, id: filedUnder(rows[0]) } }
 /** His open cards as the phone reads them (the frozen /api/v1): a merged record comes back closed, pointing at its card, as after any merge. */
@@ -82,7 +85,7 @@ describe('his chat message is chat until the agent tracks it', () => {
     const fresh = rows.map((r) => filedUnder(r))
     for (const id of fresh) expect(id).not.toBe(compost)
     await questionAfter(await turnEnds(rows, `Both done.\n\n<walnut-card thread="${compost}" state="answered" summary="Tomato label fixed; acme order placed."/>`))
-    await vi.waitFor(async () => expect((await thread(fresh[1]!))?.mergedInto?.id).toBe(compost), { timeout: 20_000, interval: 100 })
+    await vi.waitFor(async () => expect((await joinedTo(fresh[1]!))).toBe(compost), { timeout: 20_000, interval: 100 })
     const c = (await thread(compost))!
     expect(c.messages.map((m) => m.text)).toEqual(['How often should I turn the compost heap?', 'also fix the tomato label', 'and the acme order'])
     // Joined in the reply's turn, which answered them (review N1): the card keeps the state the node's line gave it.
@@ -96,7 +99,7 @@ describe('his chat message is chat until the agent tracks it', () => {
     // (b)'s end named where his two messages went, once, on this next message.
     expect(q.rows[0]!.message).toContain(`Put on ${compost}: "also fix the tomato label"; "and the acme order".`)
     await questionAfter(await turnEnds(q.rows, `Still every week or two.\n\n<walnut-card thread="${compost}" state="answered" summary="A one metre heap: turn every week or two."/>`))
-    await vi.waitFor(async () => expect((await thread(q.id))?.mergedInto?.id, 'joined, never removed as chat').toBe(compost), { timeout: 20_000, interval: 100 })
+    await vi.waitFor(async () => expect((await joinedTo(q.id)), 'joined, never removed as chat').toBe(compost), { timeout: 20_000, interval: 100 })
     const c = (await thread(compost))!
     expect(c.messages.map((m) => m.text)).toContain('What if my heap is only one metre wide?')
     expect(c.state).toBe('answered')

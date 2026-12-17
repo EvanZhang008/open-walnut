@@ -191,6 +191,8 @@ async function joinTurn(input: ForNowTurn, t: OrgThread, into: string): Promise<
     const store = await import('./threads-store.js');
     await store.mergeThread(input.taskId, t.id, into, `task:${input.taskId}`, {
       replyTurn: input.turn,
+      // It was never a card he saw: it leaves no closed "Merged into" row behind (2026-12-17 QA: one row per follow-up in Closed).
+      record: false,
       when: (cur) => {
         const p = cur.threads.find((x) => x.id === t.id);
         return !!p && !!p.chatOnly && !!p.forNow && p.messages.length === ids.length && p.messages.every((m, i) => m.id === ids[i]) && joinable(cur.threads.find((y) => y.id === into));

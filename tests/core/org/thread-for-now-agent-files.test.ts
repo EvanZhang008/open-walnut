@@ -18,7 +18,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-for-now-a
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
-import { emptyThreads, fileMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, threadIdNow, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { mergeThread, patchThread, readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { owedMessage } from '../../../src/core/org/reply-card-stop.js'
 import { setJoinLater, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
@@ -97,7 +97,9 @@ describe('the turn end places his chat-only messages by the turn\'s lines alone'
     const { taskId, compost, fresh } = await node([['also fix the tomato label', 40], ['and the acme order', 41]])
     await end(taskId, `Done, both.\n\n<walnut-card thread="${compost}" state="answered" summary="Label fixed; acme order placed."/>`)
     const file = await readThreads(taskId)
-    for (const id of fresh) expect(file.threads.find((t) => t.id === id)?.mergedInto?.id, id).toBe(compost)
+    for (const id of fresh) expect(threadIdNow(file, id), id).toBe(compost)
+    // It was never a card he saw: no closed "Merged into" row is left of it (2026-12-17 QA).
+    for (const id of fresh) expect(file.threads.find((t) => t.id === id), id).toBeUndefined()
     const c = file.threads.find((t) => t.id === compost)!
     expect(c.messages.map((m) => m.text)).toEqual(['Which compost suits the tomato beds?', 'also fix the tomato label', 'and the acme order'])
     // They join in the turn's reply, which answered them: the card keeps the state the node's line gave it (review N1).
@@ -121,7 +123,7 @@ describe('the turn end places his chat-only messages by the turn\'s lines alone'
       await writeThreadsFor(taskId, () => ({ file: r.file, out: undefined }))
       await end(taskId, `Still every week or two.\n\n<walnut-card thread="${compost}" state="answered" summary="A one metre heap: turn every week or two."/>`)
       const file = await readThreads(taskId)
-      expect(file.threads.find((t) => t.id === r.thread.id)?.mergedInto?.id, 'joined, not removed as chat').toBe(compost)
+      expect(threadIdNow(file, r.thread.id), 'joined, not removed as chat').toBe(compost)
       expect(file.threads.find((t) => t.id === compost)!.state).toBe('answered')
       expect(rows(taskId)).toContainEqual(expect.objectContaining({ provisional: r.thread.id, chatFirst: true, how: 'turn', kept: compost }))
       expect(riding()).toContain(`- Put on ${compost}: "What if my heap is only one metre wide?".`)
@@ -135,12 +137,12 @@ describe('the turn end places his chat-only messages by the turn\'s lines alone'
       // The store wrote this line wherever it stood (reply-card.ts applyReplyCards); the placement reads it the same way.
       const { taskId, compost, fresh: [p] } = await node([['the heap is one metre wide', 40]])
       await end(taskId, `A one metre heap is a good size.\n\n<walnut-card thread="${compost}" state="answered" latest="One metre is a good size."/>\n\nYou can still reach the middle with a fork.`)
-      expect((await threadOf(taskId, p!))?.mergedInto?.id, 'a line with words after it places it').toBe(compost)
+      expect(threadIdNow(await readThreads(taskId), p!), 'a line with words after it places it').toBe(compost)
       expect(riding()).not.toContain('kept as chat')
       // The Stop check's line the write took (`held`), the end's own words holding none: it places it too.
       const second = await node([['it is mostly leaves', 40]])
       await end(second.taskId, 'Add some greens and keep it damp.', { held: [{ thread: second.compost, state: 'answered' }] })
-      expect((await threadOf(second.taskId, second.fresh[0]!))?.mergedInto?.id, 'a held line places it').toBe(second.compost)
+      expect(threadIdNow(await readThreads(second.taskId), second.fresh[0]!), 'a held line places it').toBe(second.compost)
       expect(rows(second.taskId)).toContainEqual(expect.objectContaining({ provisional: second.fresh[0], chatFirst: true, how: 'turn', kept: second.compost }))
     } finally { setReplyIsCard(false) }
   })
@@ -170,7 +172,7 @@ describe('the turn end places his chat-only messages by the turn\'s lines alone'
     await mergeThread(taskId, p1!, compost, `task:${taskId}`)
     await end(taskId, `Same matter.\n\n<walnut-card thread="${p1}" merge="${compost}"/>`)
     const file = await readThreads(taskId)
-    expect(file.threads.find((t) => t.id === p2)?.mergedInto?.id, 'joined, not removed as chat').toBe(compost)
+    expect(threadIdNow(file, p2), 'joined, not removed as chat').toBe(compost)
     expect(riding()).toContain(`- Put on ${compost}: "and the tomato stakes".`)
   })
 
