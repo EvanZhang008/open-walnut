@@ -5,9 +5,11 @@
  *  1. every file that calls refuseSameAsk is a listed op door (a report, a card, a letter, a Board
  *     choice), and refuseSameAsk calls refuseRepeat after its own checks;
  *  2. every member of AskOutlet (same-ask.ts) is one of those doors;
- *  3. every writer of a task's status_report is an op door, the turn-end store (named here, NOT wired
- *     yet: a status answer's ask is the next slice), or listed with why it puts no new ask on him;
- *  4. the lookup runs the privacy rule on its inputs before any text is built, and only the op doors call it.
+ *  3. every writer of a task's status_report is an op door, the turn-end store (which asks the session
+ *     once more before it stores a new ask he answered: askAgainIfRepeat), or listed with why it puts
+ *     no new ask on him;
+ *  4. the lookup runs the privacy rule on its inputs before any text is built, and only the op doors
+ *     and the turn-end store call it.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -86,6 +88,13 @@ describe('every door that asks him a decision reads what he answered', () => {
     expect(src.match(/\banswersOn\(/g)?.length, 'answersOn is called by the lookup only').toBe(2)
     expect(src).toMatch(/repeatIn\(a, read\.answers/)
     expect(src).toMatch(/meaningCandidates\(asks, read\.answers/)
+  })
+
+  it('the turn-end store asks once more before it stores the answer, and only it does', () => {
+    const src = code(TURN_END)
+    expect(src, 'the status answer is checked before applyStatusAnswer stores it').toMatch(/askAgainIfRepeat\(\{[\s\S]*prev: task\.status_report[\s\S]*applyStatusAnswer\(/)
+    expect(filesWith(/\baskAgainIfRepeat\(/).filter((f) => f !== 'src/core/ask-repeat.ts')).toEqual([TURN_END])
+    expect(filesWith(/\brepeatOf\(/)).toEqual(['src/core/ask-repeat.ts'])
   })
 
   it('only refuseSameAsk calls refuseRepeat', () => {

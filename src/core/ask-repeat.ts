@@ -41,7 +41,14 @@
  * none), so a card, a letter and a Board choice are read by their words and their meaning.
  * Never an answer on the writer's own Threads: its own record and the task's own rules cover those
  * (a task that asks the same question each day is not held back each day).
- * The turn-end doors (a status answer, an org node's question in its chat) are not wired yet.
+ * The turn-end door (sessions/status-question.ts, a task's status answer and an org node's question in
+ * its chat alike: a node's question is its status answer) cannot refuse, the session's words at its
+ * turn end are its report. So a NEW ask there that repeats one is not stored at once: the session is
+ * asked the status lines once more with the same line (askAgainIfRepeat, the way an ask he could not
+ * read is asked again, unclear-ask.ts), and its second answer is kept as it is: no ask when his
+ * answer covers it, the same ask when it is another decision. Nothing is dropped: an answer that
+ * does not parse, or a turn that started meanwhile, keeps the first. The summary fallback of a
+ * session that cannot be asked a status question (session-hooks/builtins.ts) is not wired.
  *
  * Privacy, on the lookup's inputs before any text is built (privacyAllows): a task the private mark
  * covers (private-tasks/visibility.ts keptFromProviders: any sync_hold, or a local task in a project
@@ -65,7 +72,8 @@ import type { ProjectRecord, Task } from './types.js';
 import type { OrgThread } from './org/threads-model.js';
 import { hisOwnMessage } from './org/thread-answer-facts.js';
 import { holdsDecisionId, holdsDecisionIdCertainly, wordsOnlyAskId } from './org/ask-id-words.js';
-import { ASK_ANSWER_HOLD_MS, SameAskError, askWords, outletVerb, sameAskText, type AskOutlet, type TreeAsk } from './same-ask.js';
+import { ASK_ANSWER_HOLD_MS, SameAskError, askKey, askWords, outletVerb, sameAskText, type AskOutlet, type TreeAsk } from './same-ask.js';
+import type { StatusReport } from './user-status.js';
 import { sameTaskArea } from './router/same-area.js';
 import { keptFromProviders } from './private-tasks/visibility.js';
 import { isInboxProject } from './inbox-project.js';
@@ -360,6 +368,50 @@ export async function refuseRepeat(
     taskId: found.answer.node, title: found.nodeTitle, ask: found.answer.ask, where: 'thread', threadId: found.answer.threadId, threadTitle: found.answer.title, relation: 'elsewhere',
     ...(found.level === 'meaning' ? { byMeaning: true } : {}),
   });
+}
+
+/** The status question asked again after a new ask that repeats a decision he answered. */
+export function repeatAskRetry(prompt: string, line: string, firstLines = ''): string {
+  const lines = firstLines.split('\n').filter((l) => /^\s*FOR_USER_[A-Z_]+:/.test(l)).join('\n').slice(0, 4_000);
+  return `${prompt}\n\nYour FOR_USER_ASK is not shown to the user yet. ${line} Answer every line again, the same as before except the ask: `
+    + `leave it out (with the state that is true without it) when his answer covers it, or keep it when it is another decision (kept, it is shown).${lines ? `\nYour answer was:\n${lines}` : ''}`;
+}
+
+/**
+ * The turn-end door's part (see the file's comment): the report to keep. `report` as answered, or the
+ * session's second answer when its NEW ask repeats a decision he answered and that answer parses.
+ * `prev`: the report the task holds; its ask said again was checked when it was new. One more
+ * question at most, once per writer and answer (the same key the op doors spend); never throws.
+ */
+export async function askAgainIfRepeat<R extends StatusReport>(opts: {
+  sessionId: string; taskId: string; report: R; answer: string; prompt: string; prev?: Pick<StatusReport, 'state' | 'ask'> | null;
+  ask: (prompt: string) => Promise<string>; read: (answer: string) => R | null;
+  /** A new turn started meanwhile: its own end asks again, and this answer is kept. */
+  turnRunning?: () => boolean;
+}): Promise<R> {
+  const r = opts.report;
+  try {
+    if (r.state !== 'needs' || !r.ask?.trim()) return r;
+    if (opts.prev?.state === 'needs' && askKey(opts.prev.ask) === askKey(r.ask)) return r;
+    const options = (r.ask_options ?? []).map((o) => o.label).filter((o): o is string => typeof o === 'string' && !!o.trim());
+    const found = await repeatOf(opts.taskId, [
+      { text: r.ask, ...(options.length ? { options } : {}) },
+      ...(r.ask_more?.trim() ? [{ text: r.ask_more, exact: true as const }] : []),
+    ]);
+    if (!found) return r;
+    const key = spentKey(opts.taskId, found.answer);
+    if (spent.has(key) || opts.turnRunning?.()) return r;
+    spend(key);
+    const again = (await opts.ask(repeatAskRetry(opts.prompt, repeatLine(found, found.nodeTitle), opts.answer)).catch(() => '')).trim();
+    const reread = again && !opts.turnRunning?.() ? opts.read(again) : null;
+    log.session.info('ask-repeat: the status answer asks a decision he answered, asked once more', {
+      taskId: opts.taskId, sessionId: opts.sessionId, node: found.answer.node, threadId: found.answer.threadId, level: found.level, reread: !!reread, stillAsks: reread ? reread.state === 'needs' && !!reread.ask?.trim() : null,
+    });
+    return reread ?? r;
+  } catch (err) {
+    log.session.debug('ask-repeat: the turn-end check failed, the answer is kept', { taskId: opts.taskId, error: err instanceof Error ? err.message : String(err) });
+    return r;
+  }
 }
 
 /** Tests: forget what was refused. */

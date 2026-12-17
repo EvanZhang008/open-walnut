@@ -836,7 +836,7 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'asks_once_across_org',
     name: 'A decision you answered is not asked again',
     summary: 'An agent asking a decision you answered in the last 7 days, in any team, is told where and what you chose.',
-    description: 'When an agent puts a decision before you (a status it sets, a card on its Threads, a decision letter, a Board choice) that you answered on a card in the last 7 days, in any team, Walnut holds it back once and tells the agent where you answered and what you chose; sent again, it goes through. It is found by the same decision id, the same or alike words, or, with "One decision once, in any words" on, by the fast model judging that your answer settles it. A private task is never told and its words are never shown to another task. Off: nothing is checked across teams, as before.',
+    description: 'When an agent puts a decision before you (a status it sets or says at the end of a turn, a VP\'s or Main\'s question in its chat, a card on its Threads, a decision letter, a Board choice) that you answered on a card in the last 7 days, in any team, Walnut holds it back once and tells the agent where you answered, what that card asked and what you chose; asked again, it goes through. It is found by the same decision id, the same or alike words, or, with "One decision once, in any words" on, by the fast model judging that your answer settles it. A private task is never told and its words are never shown to another task. Off: nothing is checked across teams, as before.',
     default: false,
   },
   {
