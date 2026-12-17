@@ -87,6 +87,7 @@ export const SLOW_TEST_FILES = [
   'tests/core/task-store-boot-load-turns.test.ts', // ~10s (load 100): builds a task store sized to 100 ms of decoding (3,000 to 24,000 rows) and holds the boot load's decode slices to at least 7 ms each on a busy loop
   'tests/core/org/threads-boot-read-budget.test.ts', // ~35s (load 80): builds a Threads database of 227 nodes (13 M chars of JSON, one node 2.4 M) and holds a server's first read of every node to 50 ms of the loop at once, over 27 restarts
   'tests/core/org/threads-boot-read-fuzz.test.ts', // ~490s (load 65 to 85): builds the same Threads database and runs 200 seeded mixes of reads, writes, the sweep, files changed outside and a stop during the boot read, each beside the same changes with every node loaded in place
+  'tests/core/org/threads-boot-read-start.test.ts', // ~75s (load 65): builds the same Threads database and runs one real startServer on it: the boot read armed once the instance lock is held, and no thread's or message's body read on the loop from the start until every node was read
   'tests/core/task-store-leader-boot-budget.test.ts', // ~70s (load 60): builds a task store of 8,853 rows (35 MB of text) and runs a real startServer on it, its file cold, holding the task store's calls to the loop budget
   'tests/core/task-store-leader-boot-budget-wal.test.ts', // ~70s (load 60): the same start with a WAL over the checkpoint threshold left behind (1,000 to 4,000 pages)
   'tests/core/task-store-repair-warmup.test.ts', // ~10s (load 100): builds the same task store, its file cold, and holds every batch of the start's row repairs to no byte fetched from storage on the loop thread
@@ -234,6 +235,12 @@ const TASK_LEADER_START_SOURCES = [
   'src/core/sqlite-loop-budget.ts', 'src/core/blocking-calls.ts', 'src/core/sqlite-wal-checkpoint.ts',
   'src/core/task-store-load.ts', 'tests/helpers/leader-boot-guard.ts',
 ] as const
+/** What both guards of the Threads store's boot read run: the store's own files, its doors, and the helpers that measure. */
+const THREADS_BOOT_READ_SOURCES = [
+  'src/core/org/threads-sync.ts', 'src/core/org/threads-db.ts', 'src/core/org/threads-boot-arm.ts', 'src/core/org/threads-store.ts',
+  'src/core/org/threads-backend.ts', 'src/core/read-scope.ts', 'src/lib/sqlite-read-worker.ts', 'src/core/sqlite-loop-budget.ts',
+  'src/core/blocking-calls.ts', 'tests/helpers/real-size-home.ts', 'tests/helpers/loop-sqlite-verdict.ts', 'tests/helpers/threads-body-reads.ts',
+] as const
 export const SLOW_GUARD_SOURCES: Readonly<Record<string, readonly string[]>> = {
   'tests/core/session-store-boot-budget.test.ts': SESSION_START_SOURCES,
   'tests/core/session-store-boot-budget-host.test.ts': SESSION_START_SOURCES,
@@ -244,11 +251,15 @@ export const SLOW_GUARD_SOURCES: Readonly<Record<string, readonly string[]>> = {
   'tests/core/task-store-leader-boot-budget.test.ts': TASK_LEADER_START_SOURCES,
   'tests/core/task-store-leader-boot-budget-wal.test.ts': TASK_LEADER_START_SOURCES,
   'tests/core/task-store-repair-warmup.test.ts': [...TASK_LEADER_START_SOURCES, 'src/lib/sqlite.ts', 'tests/helpers/real-size-home.ts'],
-  // The Threads store's boot read: the worker's read of every node's rows, the decode in slices on the loop, and what arms it.
+  // The Threads store's boot read: the worker's read of every node's rows, the decode in slices on the loop, and the
+  // store's doors the first pass reads through. Its arm is set by hand there, so it runs no line of server.ts.
   'tests/core/org/threads-boot-read-budget.test.ts': [
-    'src/core/org/threads-sync.ts', 'src/core/org/threads-db.ts', 'src/core/org/threads-boot-arm.ts', 'src/core/task-store-load.ts',
-    'src/lib/sqlite-read-worker.ts', 'src/core/sqlite-loop-budget.ts', 'src/core/blocking-calls.ts',
-    'tests/helpers/real-size-home.ts', 'tests/helpers/threads-base-load.ts', 'tests/helpers/loop-sqlite-verdict.ts',
+    ...THREADS_BOOT_READ_SOURCES, 'src/core/task-store-load.ts', 'tests/helpers/threads-base-load.ts',
+  ],
+  // The same on a real startServer: what arms it and when (after the instance lock), and every step of a start that
+  // could read a node's rows on the loop before or beside it.
+  'tests/core/org/threads-boot-read-start.test.ts': [
+    ...THREADS_BOOT_READ_SOURCES, 'src/web/server.ts', 'src/core/instance-lock.ts', 'src/core/org/thread-follow.ts', 'src/core/org/thread-answers.ts',
   ],
   'tests/web/static-mirror-start-loop.test.ts': ['src/web/static-mirror.ts', 'src/web/server.ts'],
   'tests/core/notes-index-loop-budget.test.ts': [

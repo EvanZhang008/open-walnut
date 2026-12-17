@@ -11,7 +11,9 @@
  * the loop in slices, and a read waits only for its own node.
  *
  * The drive is the first pass as the thread follow pass makes it (thread-follow.ts): one read
- * scope, every node's file check sent first, then node after node. The verdict is on work first
+ * scope, every node's file check sent first, then node after node, with the arm set by hand, so
+ * that the hold is the read's own. That a real start arms it, and reads no body on the loop from
+ * startServer on, is held in tests/core/org/threads-boot-read-start.test.ts. The verdict is on work first
  * (no statement on the loop returns a thread's or a message's body; the blocking-call ledger's
  * clocks of CPU and bytes read per SQLite call), then on the longest hold, measured on the loop
  * thread's CPU time, which load elsewhere on the runner does not move.
@@ -38,9 +40,10 @@ import * as store from '../../../src/core/org/threads-store.js'
 import { longestLoopHold, loopDriver, loopVerdict, type LoopHold } from '../../helpers/loop-sqlite-verdict.js'
 import { fillMeasuredThreads, LEGACY_SHAPE_READ, LEGACY_SHAPE_STORED, MEASURED_THREADS, type MeasuredThreads } from '../../helpers/real-size-home.js'
 import { baseLoadNodes } from '../../helpers/threads-base-load.js'
+import { watchBodyReads } from '../../helpers/threads-body-reads.js'
 
 /**
- * The server's arm (threads-boot-arm.ts, called at startServer's top). Imported this way so that
+ * The server's arm (threads-boot-arm.ts, called by startServer). Imported this way so that
  * this file also runs against a build from before the boot read, which has no arm and loads every
  * node in place: that is how the three budget tests below were shown red.
  */
@@ -73,21 +76,6 @@ const firstPass = (): Promise<number> => withReadScope(async () => {
   for (const id of nodes) threads += (await store.readThreads(id)).threads.length
   return threads
 })
-
-/** Every statement the loop's Threads connection runs from now on that returns thread or message bodies, with its rows. */
-function watchBodyReads(): { calls: Array<{ sql: string; rows: number }>; restore: () => void } {
-  const h = threadsDb()
-  const prepare = h.prepare.bind(h)
-  const calls: Array<{ sql: string; rows: number }> = []
-  const spy = vi.spyOn(h, 'prepare').mockImplementation(((sql: string) => {
-    const stmt = prepare(sql)
-    if (!/\bbody\b/.test(sql) || !/\bFROM\s+(threads|thread_messages)\b/.test(sql)) return stmt
-    const all = stmt.all.bind(stmt)
-    stmt.all = ((...args: unknown[]) => { const rows = all(...(args as [])); calls.push({ sql: sql.replace(/\s+/g, ' ').slice(0, 80), rows: rows.length }); return rows }) as typeof stmt.all
-    return stmt
-  }) as typeof h.prepare)
-  return { calls, restore: () => spy.mockRestore() }
-}
 
 const median = (values: number[]): number => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]!
 /** Where the boot read stands, to name what ran in the longest hold: before the worker's rows, among the decode's slices, or after. */
@@ -140,7 +128,7 @@ describe('a server\'s first read of every node, on a Threads database of the siz
     const info = vi.spyOn(log.task, 'info')
     try {
       const startedAt = performance.now()
-      // As the server: armed at the top of startServer, then the first pass that reads every node.
+      // As the server: armed (startServer does it once it holds the instance lock), then the first pass that reads every node.
       const { result: threads, holdMs, cpuHoldMs, longest } = await longestLoopHold(() => drive(LABEL, async () => { arm(); return firstPass() }), stands)
       const ms = Math.round(performance.now() - startedAt)
       const line = info.mock.calls.find((c) => c[0] === 'org threads: every node read off the loop thread')?.[1] ?? null
