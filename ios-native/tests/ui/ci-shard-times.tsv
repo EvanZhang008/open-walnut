@@ -194,6 +194,8 @@ OrgLargeTypeUITests/testTheOrgBarKeepsItsWordsAtTheDefaultSize	60.6	1
 OrgLargeTypeUITests/testTheOrgChatKeepsItsHeightAtTheLargestAccessibilitySize	48.1	1
 OrgTasksRowsUITests	48.4	1
 OrgTasksRowsUITests/testWorkingStartsFoldedAndARowIsItsName	48.4	1
+OrgThreadsOffUITests	64.0	1
+OrgThreadsOffUITests/testTheCEOsChatAndPageDrawNoThreadsAndSayWhereTheyWent	64.0	1
 PermissionOptionsUITests	66.5	4
 PermissionOptionsUITests/testANoteTurnsDenyIntoDenyWithNoteAndReturnSendsIt	20.3	1
 PermissionOptionsUITests/testARuleKeptInAFileTakesASecondTap	17.6	1
