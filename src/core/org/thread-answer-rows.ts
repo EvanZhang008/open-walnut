@@ -100,8 +100,21 @@ export function turnOpensCards(rows: readonly AnswerRow[], at: number): boolean 
  * the answered check may file them under a thread no line named, judged (thread-answered-check.ts).
  * Pure but for the switch.
  */
-export function turnNamesThreads(rows: readonly AnswerRow[], at: number): boolean {
-  return replyIsCardNow() && turnLinesHold(rows, at, readNamesThread);
+export function turnNamesThreads(rows: readonly AnswerRow[], at: number, own?: string): boolean {
+  return replyIsCardNow() && turnLinesHold(rows, at, own ? (r) => r.cards.some((c) => !!c.merge) || namedThreadsOf(r).some((t) => t !== own) : readNamesThread);
+}
+
+/**
+ * The threads a read of lines names: each line's, each opening's, each unread line's. With `own` (the
+ * thread of the message an answer is looked for), a turn whose lines name that thread alone holds no
+ * other thread's words: its reply is still that message's answer (2026-12-16: a host's turns, whose
+ * parts its leader could not file, left his first question unanswered by the chat's read too). A merge
+ * line still refuses it: where the merge's words land is the part door's call, which may be nowhere
+ * (reply-part-answers.ts). Opening lines with threads_card_stream on stay refused (turnOpensCards):
+ * their pairs are read whole there. Pure.
+ */
+function namedThreadsOf(r: ReturnType<typeof readCardTags>): string[] {
+  return [...r.cards.map((c) => c.thread), ...(r.opens ?? []), ...r.unread.map((u) => u.thread)];
 }
 
 /**
@@ -125,14 +138,15 @@ function turnLinesHold(rows: readonly AnswerRow[], at: number, hit: (read: Retur
 /**
  * The node's words in reply row `at` as an answer kept on his message (its tasks line read off as
  * `about`); none when its turn opened its threads' words (turnOpensCards) or, with the reply as the
- * card, named a thread in any line (turnNamesThreads): the lines' own parts are their answers, each on
- * its own thread, never under his message on a thread no line named. The one way a reply row becomes
+ * card, named a thread in any line (turnNamesThreads) but `own`, the thread of the message it may
+ * answer: the lines' own parts are their answers, each on its own thread, never under his message on
+ * a thread no line named. The one way a reply row becomes
  * an answer (tests/core/org/whole-reply-readers-guard.test.ts), for the chat's read (thread-answers.ts)
  * and the answered check (thread-answered-check.ts) alike. Pure but for the switches.
  */
-export function answerOfRow(rows: readonly AnswerRow[], at: number): ThreadAnswer | null {
+export function answerOfRow(rows: readonly AnswerRow[], at: number, own?: string): ThreadAnswer | null {
   const row = rows[at];
-  if (turnOpensCards(rows, at) || turnNamesThreads(rows, at)) return null;
+  if (turnOpensCards(rows, at) || turnNamesThreads(rows, at, own)) return null;
   const about = row.about?.length ? row.about : readAboutTag(row.text).ids;
   return { text: row.text, at: row.timestamp, ...(about.length ? { about: [...about] } : {}), ...(row.msgId ? { msgId: row.msgId } : {}) };
 }
@@ -221,6 +235,8 @@ export function answersFromRows(
     wholeUntil: string | null;
     /** The session these rows are the transcript of: every answer read here is its words. */
     source?: ThreadTextSource;
+    /** Each message's thread, by message id: a reply whose lines name that thread alone still answers it (answerOfRow). */
+    threadOf?: ReadonlyMap<string, string>;
   },
 ): Map<string, ThreadAnswer> {
   const source = verifiedSource(opts.source);
@@ -230,7 +246,7 @@ export function answersFromRows(
     // the node's next chat words may be about anything else (2026-11-03: both of his letter notes
     // in one thread wore a reply about a task menu).
     if (m.answer || m.via === 'letter') continue;
-    const answer = answerAfter(rows, i, opts.wholeUntil, m);
+    const answer = answerAfter(rows, i, opts.wholeUntil, { text: m.text, images: m.images, via: m.via, thread: opts.threadOf?.get(m.id) });
     // The reply the node took off this message stays off (thread-answer-off.ts).
     if (answer && answerMayAttach(m, answer)) out.set(m.id, source ? { ...answer, sid: source.sid, ...(source.host ? { host: source.host } : {}) } : answer);
   }
@@ -260,7 +276,7 @@ function answerAfter(rows: readonly AnswerRow[], i: number, wholeUntil: string |
     while (end > run.first && rows[end].role !== 'assistant') end--;
     if (!wholeUntil || rows[rows.length - 1].timestamp > wholeUntil || rows[end].kind === 'tool') return null;
   }
-  return answerOfRow(rows, run.last);
+  return answerOfRow(rows, run.last, m.thread);
 }
 
 /**
@@ -291,7 +307,7 @@ function replyRun(rows: readonly AnswerRow[], i: number): ReplyRun {
 }
 
 /** The message an answer is looked for: his words as filed. */
-type AnswerFor = Pick<ThreadMessage, 'text' | 'images' | 'via'>;
+type AnswerFor = Pick<ThreadMessage, 'text' | 'images' | 'via'> & { thread?: string };
 
 /**
  * Each message a resend note hands the session again, after the error turn that left it with no

@@ -189,9 +189,10 @@ describe('the words after the last line, outside every part', () => {
     await replies([`${line(y, 'answered', 'Once a week')}\n\n${below}`])
     await nextTurn(`${k} b`)
     await resolveThreadAnswers(chat.leadId)
-    // The turn's end files its parts in its own write queue, after the end returns: waited for.
-    await vi.waitFor(async () => { expect((await answerOn(y, mWords))?.text).toBe(below) }, { timeout: 15_000 })
-    expect(await answerOn(y, mWords)).toMatchObject({ part: true })
+    // The turn's end files its parts in its own write queue, after the end returns: waited for. The
+    // chat's read may file the same words whole first (its lines name Y alone); the part goes over
+    // that whole reply of its own turn (thread-answer-write.ts earlierTurnAnswer).
+    await vi.waitFor(async () => { expect(await answerOn(y, mWords)).toMatchObject({ text: below, part: true }) }, { timeout: 15_000 })
   }, 120_000)
 
   it.each([{ stream: true }, { stream: false }])('stream $stream: Y\'s progress and line, then M\'s answer below the last line: M is answered with those words only, judged', async ({ stream }) => {

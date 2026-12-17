@@ -161,10 +161,32 @@ describe('the chat\'s read (thread-answers.ts) and the answered check (thread-an
           // The answered check files answerOfRow of the turn's last reply row (or the text outside every pair).
           expect(answerOfRow(r, r.length - 1)).toBeNull()
           expect(answersFromRows([his], r, UNTIL).size).toBe(0)
+          // Known to be on Y, M still takes nothing of X1's and X2's words.
+          expect(answersFromRows([his], r, { ...UNTIL, threadOf: new Map([[his.id, 'th-cccccccccccc']]) }).size).toBe(0)
         })
       }
     }
   }
+
+  // The rule's other half for the chat's read (2026-12-16, a host's turns whose parts its leader could
+  // not file): a reply whose only line names Y holds no other thread's words, so it is M's answer.
+  const Y = 'th-cccccccccccc'
+  it('a plain line naming Y alone: the reply is M\'s answer once M is known to be on Y, never when it is not', () => {
+    const r = [row('user', M, 23), row('assistant', plain(Y, 'Yes, once a week.'), 37)]
+    expect(answersFromRows([his], r, { ...UNTIL, threadOf: new Map([[his.id, Y]]) }).get(his.id)?.text).toBe('Yes, once a week.')
+    expect(answerOfRow(r, 1, Y)?.text).toBe('Yes, once a week.')
+    expect(answerOfRow(r, 1)).toBeNull()
+    expect(answerOfRow(r, 1, 'th-aaaaaaaaaaaa')).toBeNull()
+    // A merge line on Y: where its words land is the part door's call, never the chat's read.
+    const merged = [row('user', M, 23), row('assistant', j('Yes, once a week.', `<walnut-card thread="${Y}" merge="th-aaaaaaaaaaaa"/>`), 37)]
+    expect(answerOfRow(merged, 1, Y)).toBeNull()
+  })
+
+  it('lines naming Y and X1: none of it is M\'s whole answer, on Y or not', () => {
+    const r = [row('user', M, 23), row('assistant', j(plain('th-aaaaaaaaaaaa', X1_WORDS), plain(Y, 'Yes, once a week.')), 37)]
+    expect(answersFromRows([his], r, { ...UNTIL, threadOf: new Map([[his.id, Y]]) }).size).toBe(0)
+    expect(answerOfRow(r, 1, Y)).toBeNull()
+  })
 })
 
 describe('a node\'s thread_update (threads-model.ts updateThread): a summary on X2 is X2\'s', () => {

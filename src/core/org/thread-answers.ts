@@ -304,12 +304,14 @@ async function resolveOnce(taskId: string, endedAt: string | null): Promise<numb
   // One read of a chat serves the pass: the node's own chat is read for its messages and for the
   // ones another session's chat did not answer.
   const reads: PassReads = new Map();
+  // Each message's thread: a reply whose lines name it alone is still its answer (answerOfRow).
+  const threadOf = new Map(file.threads.flatMap((t) => t.messages.map((m) => [m.id, t.id] as const)));
   for (const [sid, messages] of pending) {
-    for (const [id, a] of await answersIn(sid, messages, endedAt, reads)) found.set(id, a);
+    for (const [id, a] of await answersIn(sid, messages, endedAt, reads, threadOf)) found.set(id, a);
     // A session renamed on a resume, or a message sent before a switch: look in the node's own chat too.
     const left = messages.filter((m) => !m.answer && !found.has(m.id));
     if (left.length && nodeSid && nodeSid !== sid) {
-      for (const [id, a] of await answersIn(nodeSid, messages.filter((m) => m.answer || left.includes(m)), endedAt, reads)) found.set(id, a);
+      for (const [id, a] of await answersIn(nodeSid, messages.filter((m) => m.answer || left.includes(m)), endedAt, reads, threadOf)) found.set(id, a);
     }
     for (const [id, a] of await letterAnswers(taskId, messages, kind)) found.set(id, a);
     // One a read could not reach was not looked for: it gives up only on reads that held its row.
@@ -418,7 +420,7 @@ async function sessionRuns(sid: string): Promise<boolean> {
  * that reached back to `since` or further serves again, as it was read (its rows, its start, whether
  * the chat was at rest when it began), and pages nothing.
  */
-async function answersIn(sid: string, messages: readonly ThreadMessage[], endedAt: string | null, reads?: PassReads): Promise<Map<string, ThreadAnswer>> {
+async function answersIn(sid: string, messages: readonly ThreadMessage[], endedAt: string | null, reads?: PassReads, threadOf?: ReadonlyMap<string, string>): Promise<Map<string, ThreadAnswer>> {
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   // Finished up to its turn's end, or up to now when it runs no turn before and after the read.
   let startedAt = new Date().toISOString();
@@ -449,7 +451,7 @@ async function answersIn(sid: string, messages: readonly ThreadMessage[], endedA
     for (const id of turns.over) (entry.over ??= new Set()).add(id);
     for (const id of turns.resend) (entry.resend ??= new Set()).add(id);
   }
-  return answersFromRows(readFrom, rows, { wholeUntil, source });
+  return answersFromRows(readFrom, rows, { wholeUntil, source, threadOf });
 }
 
 /** How long after the start the settled sweep runs: off the boot's busiest seconds. */
