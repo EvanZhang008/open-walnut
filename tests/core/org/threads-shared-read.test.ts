@@ -124,7 +124,8 @@ for (const store of ['database', 'json'] as const) {
       expect(new Set(reads).size).toBe(1)
     })
 
-    it('a node holding a kept closed thread past its week is parsed once for a burst of reads, as any node', async () => {
+    // The database store's cache only (threads-sync.ts keepCache); the JSON store keeps by the file's stamp.
+    if (store === 'database') it('a node holding a kept closed thread past its week is parsed once for a burst of reads, as any node', async () => {
       // 2026-12-17 05:00Z on the Mac: the store kept such a thread (closedKept) but the cache took its
       // close time as its expiry, so every read loaded the node again: 854 loads in ten minutes, 417 MB.
       // Every close time the store or its cache reads goes through closedSinceMs (threads-model.ts).
@@ -141,7 +142,6 @@ for (const store of ['database', 'json'] as const) {
         },
         out: null,
       }))
-      await settle()
       const first = await readThreads(NODE)
       expect(first.threads.map((t) => t.id)).toContain('th-0000beds01')
       const parses = countNodeParses()
