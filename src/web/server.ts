@@ -6260,17 +6260,25 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       const prevProvider = systemHealth.mainProvider
       const prevNeeded = systemHealth.claudeCodeNeeded
       await refreshCredentialHealth()
-      // A change that carries the hosts (a host added, edited or removed in Settings) changes the
-      // health's host list, which the bell reads (system-health-daemons.ts).
-      const hostsChanged = Object.hasOwn((event.data as { config?: object } | undefined)?.config ?? {}, 'hosts')
+      // A change of the hosts is pushed by the follower below, whoever emitted it.
       if (systemHealth.hasReadyProvider !== prev || systemHealth.credentialSource !== prevSource || systemHealth.mainProvider !== prevProvider
-        || systemHealth.claudeCodeNeeded !== prevNeeded || hostsChanged) {
+        || systemHealth.claudeCodeNeeded !== prevNeeded) {
         await broadcastSystemHealth()
       }
       // A different model may need a newer Claude Code (claude-version-floor.ts).
       if (bootPolicy('local-claude-probe')) void import('../core/hosts/local-readiness.js').then((m) => m.localClaudeConfigChanged()).catch(() => {})
     } catch { /* non-critical */ }
   }, { bootReplay: true })
+
+  // Any config change that carries the hosts (Settings, a discovered host's yes, a host server's
+  // settings, the test fixture) or an edit of config.yaml outside Walnut changes the health's host
+  // list, which the bell reads (system-health-daemons.ts): every such change pushes it, whichever
+  // subscriber the emitter addressed (guard: tests/web/system-health-daemons.test.ts).
+  bus.subscribe('health-hosts-follow', (event) => {
+    if (event.name !== EventNames.CONFIG_CHANGED) return
+    const data = event.data as { config?: object; key?: string } | undefined
+    if (Object.hasOwn(data?.config ?? {}, 'hosts') || data?.key === 'config.yaml') void broadcastSystemHealth().catch(() => {})
+  }, { global: true, interest: [EventNames.CONFIG_CHANGED] })
 
   // A model server the user hosts comes and goes on its own (Ollama started
   // after Walnut, or quit): re-ask it every 30s while it is the main provider,

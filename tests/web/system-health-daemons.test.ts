@@ -40,7 +40,7 @@ function tsFiles(dir: string): string[] {
 
 /** Every place in src/ that sends system:health, as `file:enclosing function`. */
 function healthPushSites(): string[] {
-  const push = /broadcastEvent\(\s*['"`]system:health['"`]|\.emit\(\s*(?:EventNames\.SYSTEM_HEALTH|['"`]system:health['"`])/g
+  const push = /(?:broadcastEvent|\.emit)\(\s*(?:EventNames\.SYSTEM_HEALTH|['"`]system:health['"`])/g
   const sites: string[] = []
   for (const file of tsFiles(path.join(ROOT, 'src'))) {
     const src = fs.readFileSync(file, 'utf8')
@@ -60,6 +60,19 @@ describe('system:health pushes', () => {
     const body = server.slice(server.indexOf('export async function broadcastSystemHealth'))
     const end = body.indexOf('\n}\n')
     expect(body.slice(0, end)).toMatch(/systemHealth\.daemons = await daemonHealthRows\(\)[\s\S]*broadcastEvent\('system:health'/)
+  })
+
+  it('follow every config change that carries the hosts, whichever subscriber its emitter named', () => {
+    // A discovered host's yes, a host server's settings and the test fixture emit their change to
+    // web-ui only, and an edit of config.yaml outside Walnut carries only its key: a global follower
+    // pushes the health for each, so the bell lists a host the moment it is in the config.
+    const server = fs.readFileSync(path.join(ROOT, 'src/web/server.ts'), 'utf8')
+    const at = server.indexOf("bus.subscribe('health-hosts-follow'")
+    expect(at).toBeGreaterThan(-1)
+    const body = server.slice(at, server.indexOf('\n  }, {', at) + 80)
+    expect(body).toMatch(/Object\.hasOwn\(data\?\.config \?\? \{\}, 'hosts'\) \|\| data\?\.key === 'config\.yaml'/)
+    expect(body).toMatch(/broadcastSystemHealth\(\)/)
+    expect(body).toMatch(/global: true, interest: \[EventNames\.CONFIG_CHANGED\]/)
   })
 
   it('GET /api/system/health reads the same rows, never the shared copy', () => {
