@@ -41,7 +41,10 @@ async function newLead(): Promise<Lead> {
 }
 /** The lead's session is in a turn, or between turns with its CLI alive. */
 async function inTurn(lead: Lead, running: boolean): Promise<void> {
-  await updateSessionRecord(lead.sid, { process_status: running ? 'running' : 'idle' } as never);
+  // A record that says running with no process behind it is repaired whenever any session is started
+  // (session-tracker.ts fixStaleRecords): an earlier case's note, delivered late, ended this turn under
+  // load (2026-12-17). A record whose provider has no OS process is left as it is.
+  await updateSessionRecord(lead.sid, { process_status: running ? 'running' : 'idle', provider: running ? 'sdk' : 'cli' } as never);
 }
 const run = async (lead: Lead, name: string, args: Record<string, unknown>) => {
   const out = await executeOp(name, args, { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: lead.sid });
@@ -91,6 +94,32 @@ describe('a thread whose child task completed', () => {
     const { lead, thread, endedAt } = await handedAndDone('Mulch the raspberry rows');
     expect(Number.isFinite(endedAt)).toBe(true);
     expect(await runThreadRecheck(endedAt + 6 * MIN)).not.toContain(lead.id);
+    // The look before the switch goes on (thread-note-count.ts): counted as if it were on, this
+    // lead's one thread is the line its note would carry; counted as it is, nothing is due.
+    const { countThreadNotes } = await import('../../src/core/org/thread-note-count.js');
+    const counted = await countThreadNotes(endedAt + 6 * MIN, { every: true });
+    expect(counted.reasons).toContain('ended');
+    expect(counted.nodes.find((n) => n.node === lead.id)).toEqual({ node: lead.id, overdue: 0, due: { ended: 1 }, named: { overdue: 0, lines: 1 }, leftOver: 0, target: 'between_turns', wakes: true });
+    expect(counted.totals.due.ended).toBeGreaterThanOrEqual(1);
+    expect(JSON.stringify(counted)).not.toContain('raspberry');
+    expect((await countThreadNotes(endedAt + 6 * MIN)).nodes.find((n) => n.node === lead.id)).toBeUndefined();
+    // The same count over the route, as a walk on a copy of a home asks it: ids and counts, and the totals alone.
+    const when = encodeURIComponent(new Date(endedAt + 6 * MIN).toISOString());
+    const asked = await fetch(`${root}/api/v1/thread-note-count?every=1&at=${when}`);
+    expect(asked.status).toBe(200);
+    const body = await asked.json() as { reasons: string[]; nodes: Array<{ node: string; wakes: boolean }>; totals: { due: { ended?: number } } };
+    expect(body.reasons).toContain('ended');
+    expect(body.nodes.find((n) => n.node === lead.id)).toMatchObject({ due: { ended: 1 }, wakes: true });
+    expect(JSON.stringify(body)).not.toContain('raspberry');
+    const totals = await (await fetch(`${root}/api/v1/thread-note-count?every=1&totals=1&at=${when}`)).json() as Record<string, unknown>;
+    expect(Object.keys(totals).sort()).toEqual(['at', 'reasons', 'totals']);
+    expect((await fetch(`${root}/api/v1/thread-note-count?at=soon`)).status).toBe(400);
+    (await import('../../src/web/routes/thread-note-count-v1.js')).forgetNoteCount();
+    // In a turn its line would wait: no note for it on this pass.
+    await inTurn(lead, true);
+    expect((await countThreadNotes(endedAt + 6 * MIN, { every: true })).nodes.find((n) => n.node === lead.id)).toMatchObject({ due: { ended: 1 }, named: { overdue: 0, lines: 0 }, target: 'in_turn', wakes: false });
+    await inTurn(lead, false);
+    // Counting sends nothing and marks nothing.
     expect(await notes(lead)).toHaveLength(0);
     expect((await readThreads(lead.id)).threads.find((t) => t.id === thread)!.endedTold).toBeUndefined();
   });

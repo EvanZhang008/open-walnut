@@ -1500,6 +1500,15 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   answers `{ taskId, ran, why?, rows: [{ date, row }], calls }` (`ran: false, why: "off"` with the experiment off; `202
   { running: true }` past 8 s, or sooner when the caller's `x-walnut-answer-by` is sooner). Both are leader only
   (`503 primary_only` on a replica); the read answers `503 busy` past 5 s. Op `thread_benchmark`.
+- Thread reminder count (additive, 2026-12-17): `GET /api/v1/thread-note-count[?every=1][&totals=1][&at=<ISO time>]` answers
+  `{ at, reasons, nodes: [{ node, overdue, due, named: { overdue, lines }, leftOver, target, wakes }], totals: {
+  nodesWithThreads, nodesDue, nodesWoken, overdue, due, lines, leftOver } }`: what the thread reminder's next pass
+  would send, counted and never sent (no note, no mark on a thread; ids and counts only). `due` holds a count per
+  reason of the note beside the overdue clock (`ended`: a thread whose work ended); `every` counts each reason as if
+  its switch were on, for a look before a switch goes on; `totals` leaves the rows out; `at` counts the pass as if it ran then; `target` is `none`, `stopped`,
+  `in_turn` or `between_turns`. It answers on an ephemeral server too, where the reminder itself never runs. Leader
+  only (`503 primary_only` on a replica); `202 { running: true }` past 20 s, and the next read within a minute
+  answers that count.
   `GET /api/v1/tasks/:id/threads/duplicates[?days=N][&all=1][&limit=N]` (additive, 2026-11-29) answers
   `{ task_id, on, auto_merge, rows }`: the node's pairs the check judged one matter, newest first, of
   the last N days (1 to 30, default 7; every verdict with `all`), each `{ key, cards: [a, b],

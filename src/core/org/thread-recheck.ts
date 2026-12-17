@@ -16,12 +16,14 @@
  * something recorded after that summary (his asking message, later holding words, a hand-off's
  * settle) makes it owe him (answered-since.ts); a handed task's live status never does (2026-12-13).
  * The same note carries the lines that are not overdue ones (NOTE_REASONS, one entry per reason, each
- * behind its own switch): first, a thread whose work ended (thread-work-ended.ts).
+ * behind its own switch): first, a thread whose work ended (thread-work-ended.ts). What the next pass
+ * would send is counted, never sent, by thread-note-count.ts.
  *
  * Primary only, never on an ephemeral server (a copied thread would wake a copied node), and not
  * while the org is off; a node whose team or session the user stopped is not woken. `WALNUT_THREAD_RECHECK=0`
  * turns it off.
  */
+import { IS_EPHEMERAL } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
 import { agoWords } from '../user-status.js';
@@ -285,7 +287,7 @@ async function markNoteLines(taskId: string, lines: readonly NoteLine[], at: str
 }
 
 /** The reasons whose switch is on now, in the table's order: read once per pass. */
-async function noteReasonsOn(): Promise<NoteReasonName[]> {
+export async function noteReasonsOn(): Promise<NoteReasonName[]> {
   try {
     const { getConfig } = await import('../config-manager.js');
     const flags = (await getConfig()).experimental;
@@ -396,7 +398,7 @@ export async function sendThreadNote(sessionId: string, message: string, taskId:
  * node with a long background job would otherwise never be found between turns
  * (sessions/queue-after-turn.ts turnRunning asks the same). Never throws.
  */
-async function inTurnNow(session: { claudeSessionId: string; process_status?: string }): Promise<boolean> {
+export async function inTurnNow(session: { claudeSessionId: string; process_status?: string }): Promise<boolean> {
   if (session.process_status !== 'running') return false;
   const onlyBackground = await import('../../providers/claude-code-session.js')
     .then((m) => m.sessionRunner.onlyBackgroundRuns(session.claudeSessionId)).catch(() => false);
@@ -506,7 +508,9 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
 }
 
 export function startThreadRecheck(): { stop: () => void } {
-  if (process.env.WALNUT_THREAD_RECHECK === '0' || timer) return { stop: () => {} };
+  // Held here, not only by where the server starts it: on an ephemeral server a copied node's session
+  // is the real one's id, so a note there would start a turn in the real session (thread-note-count.ts counts instead).
+  if (IS_EPHEMERAL || process.env.WALNUT_THREAD_RECHECK === '0' || timer) return { stop: () => {} };
   timer = setInterval(() => { void runThreadRecheck(); }, THREAD_RECHECK_SCAN_MS);
   timer.unref?.();
   return { stop: () => { if (timer) clearInterval(timer); timer = null; } };
