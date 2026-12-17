@@ -96,8 +96,11 @@ describe('every card kind names its thread in its head', () => {
     expect(src).toMatch(/data-testid="chat-thread-card-title"/)
     const line = src.split('\n').find((l) => l.includes('<CardHeadName'))
     expect(line?.trim()).toBe('{t && <CardHeadName t={t} />}')
-    // Outside the light branch: drawn before it.
-    expect(src.indexOf('<CardHeadName')).toBeLessThan(src.indexOf('{light ? <>'))
+    // Outside the light branch and the folded row's branch before it (chat-card-fold.ts): drawn before both.
+    const branch = src.search(/[{:] light \? <>/)
+    expect(branch, 'the light branch is found').toBeGreaterThan(-1)
+    expect(src.indexOf('<CardHeadName')).toBeLessThan(branch)
+    expect(src.indexOf('<CardHeadName')).toBeLessThan(src.indexOf('{folded ? opened && <>'))
   })
 
   it('no other card kind draws a thread head without its name', () => {
