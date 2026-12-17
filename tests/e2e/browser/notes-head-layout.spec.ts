@@ -47,7 +47,7 @@ async function openNotes(page: Page): Promise<void> {
   await page.setContent(`<a href="${url}">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut', exact: true }).click()
   await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
-  await page.locator('a[href^="/notes"]').first().click()
+  await page.locator('.sidebar-nav a[href^="/notes"]').first().click()
   await expect(page.locator('.notes-tree-panel').first()).toBeVisible({ timeout: 60_000 })
 }
 

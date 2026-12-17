@@ -11,6 +11,10 @@
  * This reads every spec and helper under tests/e2e/browser and names each attribute selector
  * whose exact href is an address `sectionFor` remembers. Home (`/`) is never remembered, and a
  * deeper address (`/tasks/<id>`) is not a section's own, so both stay allowed.
+ *
+ * A prefix match finds more than the rail's link (`a[href^="/tasks"]` is also every
+ * `/tasks/<id>` link, `a[href^="/notes"]` every note link), so it names the rail in the same
+ * selector (`.sidebar-nav`, `.sidebar`, `#primary-sidebar`, `.sidebar-link`).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -27,6 +31,22 @@ const ALLOWED: Record<string, string> = {
 
 /** `[href="/x"]` in a spec's source, with the quotes plain or escaped in a string. */
 const EXACT_HREF = /\[href=\\?["'](\/[^"'\\]*)\\?["']\]/g
+/** `[href^="/x"]`, the same way. */
+const PREFIX_HREF = /\[href\^=\\?["'](\/[^"'\\]*)\\?["']\]/g
+/** What names the rail inside a selector. */
+const RAIL_SCOPE = /\.sidebar-nav\b|\.sidebar\b|#primary-sidebar\b|\.sidebar-link\b/
+
+/** Prefix matches that are not the rail's: a dialog's own links, counted to be none. */
+const PREFIX_ALLOWED: Record<string, RegExp> = {
+  'engine-settings-popover.spec.ts': /dialog\.locator\('a\[href\^="\/settings"\]'\)/,
+  'engine-settings-popover-groups.spec.ts': /dialog\.locator\('a\[href\^="\/settings"\]'\)/,
+}
+
+/** The selector text a match sits in: from the string's opening quote up to the match. */
+function selectorBefore(text: string, at: number): string {
+  const before = text.slice(0, at)
+  return before.slice(Math.max(before.lastIndexOf("'"), before.lastIndexOf('"'), before.lastIndexOf('`')) + 1)
+}
 
 function findings(file: string, source: string): string[] {
   const out: string[] = []
@@ -36,6 +56,13 @@ function findings(file: string, source: string): string[] {
       if (!sectionFor(href)) continue
       if (ALLOWED[path.basename(file)] === href) continue
       out.push(`${path.basename(file)}:${i + 1} ${m[0]}`)
+    }
+    for (const m of text.matchAll(PREFIX_HREF)) {
+      const href = m[1]!
+      if (!sectionFor(href)) continue
+      if (RAIL_SCOPE.test(selectorBefore(text, m.index!))) continue
+      if (PREFIX_ALLOWED[path.basename(file)]?.test(text)) continue
+      out.push(`${path.basename(file)}:${i + 1} ${m[0]} outside the rail`)
     }
   })
   return out
@@ -56,7 +83,7 @@ describe('browser specs find a remembered section rail link at any address it re
     expect(files.filter((f) => f.endsWith('.spec.ts')).length).toBeGreaterThan(200)
   })
 
-  it('no spec or helper finds such a link by its exact bare address (use href^= or the test id)', () => {
+  it('no spec or helper finds such a link by its exact bare address, or by a prefix outside the rail', () => {
     expect(files.flatMap((f) => findings(f, fs.readFileSync(f, 'utf8')))).toEqual([])
   })
 
@@ -66,6 +93,9 @@ describe('browser specs find a remembered section rail link at any address it re
       'await page.click("a[href=\\"/calendar\\"]")',
       "await page.locator('.sidebar a[href=\"/tasks\"]').click()",
       "await page.locator('.sidebar-nav a[href^=\"/notes\"]').click()",
+      "await page.locator('a[href^=\"/tasks\"]').first().click()",
+      "await page.locator('.sidebar-nav a[href^=\"/notes\"], a[href^=\"/notes\"]').first().click()",
+      "await rail.locator('a.sidebar-link[href^=\"/passwords\"]').click()",
       "await page.locator('.sidebar-nav a[href=\"/\"]').click()",
       "await expect(box.locator('a[href=\"/tasks/mvx2abcd-9f3k\"]')).toBeVisible()",
       "await page.locator('a[href=\"/apps\"]').click()",
@@ -75,7 +105,9 @@ describe('browser specs find a remembered section rail link at any address it re
       'x.spec.ts:1 [href="/notes"]',
       'x.spec.ts:2 [href=\\"/calendar\\"]',
       'x.spec.ts:3 [href="/tasks"]',
-      'x.spec.ts:8 [href="/apps/drawing"]',
+      'x.spec.ts:5 [href^="/tasks"] outside the rail',
+      'x.spec.ts:6 [href^="/notes"] outside the rail',
+      'x.spec.ts:11 [href="/apps/drawing"]',
     ])
     // The allowance is for one link in one file, not the address everywhere.
     expect(findings('external-links-new-tab.spec.ts', "page.locator('a[href=\"/tasks\"]')")).toEqual([])

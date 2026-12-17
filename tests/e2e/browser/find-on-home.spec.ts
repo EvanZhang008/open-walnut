@@ -28,7 +28,7 @@ async function seedNote(baseURL: string): Promise<void> {
 async function gotoNotes(page: Page): Promise<void> {
   await page.goto('/')
   await page.waitForLoadState('networkidle')
-  await page.locator('a[href^="/notes"]').first().click()
+  await page.locator('.sidebar-nav a[href^="/notes"]').first().click()
   await page.waitForLoadState('networkidle')
 }
 

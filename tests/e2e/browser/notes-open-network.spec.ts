@@ -78,7 +78,7 @@ function failOnRenderCrash(page: Page): () => void {
 }
 
 async function gotoNotes(page: Page) {
-  await page.locator('a[href^="/notes"]').first().click()
+  await page.locator('.sidebar-nav a[href^="/notes"]').first().click()
   await expect(page.locator('.notes-tree-panel, .notes-tree-item').first()).toBeVisible({ timeout: 15_000 })
 }
 

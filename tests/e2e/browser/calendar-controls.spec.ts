@@ -194,7 +194,7 @@ test('default hours, zoom bounds, persistence, and both surfaces share the setti
   await page.reload();
   await expect(panel.getByRole('button', { name: 'Reset calendar zoom' })).toHaveText('50%');
   await expectFittedGrid(panel, 0.5);
-  await page.click('a[href^="/calendar"]');
+  await page.click('.sidebar-nav a[href^="/calendar"]');
   const full = page.locator('.cal-page');
   await expect(full.getByRole('button', { name: 'Reset calendar zoom' })).toHaveText('50%');
   await expectFittedGrid(full, 0.5);
@@ -225,7 +225,7 @@ test('default hours, zoom bounds, persistence, and both surfaces share the setti
 
 test('zooming out from a late hour preserves the pre-layout minute up to the scroll limit', async ({ page }) => {
   await openAgenda(page);
-  await page.click('a[href^="/calendar"]');
+  await page.click('.sidebar-nav a[href^="/calendar"]');
   const full = page.locator('.cal-page');
   await full.getByRole('radio', { name: 'Day', exact: true }).click();
   await page.setViewportSize({ width: 1280, height: 640 });
@@ -242,7 +242,7 @@ test('a horizontal move keeps the real start of an early event', async ({ page }
   const one = await event(`Early move ${Date.now()}`, '06:30', '07:30');
   try {
     await openAgenda(page);
-    await page.click('a[href^="/calendar"]');
+    await page.click('.sidebar-nav a[href^="/calendar"]');
     const full = page.locator('.cal-page');
     await full.getByRole('radio', { name: 'Week', exact: true }).click();
     // The extended tail can also draw this event in the previous day's column.

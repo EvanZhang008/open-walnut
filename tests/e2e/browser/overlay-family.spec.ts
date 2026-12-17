@@ -88,7 +88,7 @@ const CASES: Case[] = [
     name: 'calendar new-item popover',
     family: 'wn-overlay', radius: 12, outside: true,
     async open(page) {
-      await page.click('a[href^="/calendar"]')
+      await page.click('.sidebar-nav a[href^="/calendar"]')
       await expect(page.locator('.cal-grid')).toBeVisible()
       const slot = await calendarEmptySlotPoint(page, localDay(), 9)
       await page.mouse.click(slot.x, slot.y)

@@ -45,7 +45,7 @@ test.describe('a hidden Home chat paints no marks on the page on show', () => {
     await expect.poll(async () => (await painted(page)).marks, { timeout: 30_000, message: 'the chat paints its marks' }).toBeGreaterThan(0)
 
     // Another page through the rail, as a person goes there.
-    await page.locator('a[href^="/tasks"]').first().click()
+    await page.locator('.sidebar-nav a[href^="/tasks"]').first().click()
     await expect(page).toHaveURL(/\/tasks$/)
     await expect(page.locator('.main-page-wrapper-hidden')).toHaveCount(1)
     await expect.poll(async () => (await painted(page)).hidden, { timeout: 10_000, message: 'no range in hidden words' }).toEqual([])

@@ -33,7 +33,7 @@ async function tiers(page: Page): Promise<Array<{ id: string; label: string }>> 
 }
 
 async function focusSettings(page: Page) {
-  await page.locator('a[href^="/settings"]').first().click();
+  await page.locator('.sidebar-nav a[href^="/settings"]').first().click();
   await page.getByTestId('settings-nav-tasks').click();
   await page.locator('#focus-tiers').scrollIntoViewIfNeeded();
 }
@@ -158,7 +158,7 @@ test('mic history escapes a scrolling settings field and stays inside the viewpo
 
 test('task Create waits for the title field mic, not only the sentence mic', async ({ page }) => {
   const lane = await home(page);
-  await page.locator('a[href^="/calendar"]').first().click();
+  await page.locator('.sidebar-nav a[href^="/calendar"]').first().click();
   await expect(page.locator('.cal-toolbar')).toBeVisible();
   const today = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');

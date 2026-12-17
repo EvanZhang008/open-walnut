@@ -579,7 +579,7 @@ test.describe('Tasks', () => {
     await page.addInitScript(() => localStorage.setItem('open-walnut-calendar-grid-settings', JSON.stringify({ zoom: 1, fullDay: true })))
     await home(page)
     await expandSidebar(page)
-    await page.locator('a[href^="/calendar"]').first().click()
+    await page.locator('.sidebar-nav a[href^="/calendar"]').first().click()
     await expect(page.locator('.cal-toolbar')).toBeVisible({ timeout: 30_000 })
     const d = new Date()
     const pad = (n: number) => String(n).padStart(2, '0')

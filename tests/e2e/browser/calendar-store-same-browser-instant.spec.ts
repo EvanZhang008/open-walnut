@@ -95,7 +95,7 @@ test('two surfaces on the same day range issue ONE events GET', async ({ page })
   await expect.poll(() => dayRangeStarted, { timeout: 5000 }).toBe(1)
 
   // Second surface, same range: /calendar switched to Day view on today.
-  await page.click('a[href^="/calendar"]')
+  await page.click('.sidebar-nav a[href^="/calendar"]')
   await expect(page.locator('.cal-toolbar')).toBeVisible()
   await page.locator('.cal-page').getByRole('radio', { name: 'Day', exact: true }).click()
   // Scoped to .cal-page: the home agenda renders a one-day grid too.
@@ -122,7 +122,7 @@ test('an event edit on /calendar reaches the home agenda before the PATCH is ans
     await expect(homeChip).toContainText(original)
     await expect.poll(() => chipTopError(panel, homeChip, 9)).toBeLessThan(0.02)
 
-    await page.click('a[href^="/calendar"]')
+    await page.click('.sidebar-nav a[href^="/calendar"]')
     await expect(page.locator('.cal-toolbar')).toBeVisible()
     await page.locator('.cal-page').getByRole('radio', { name: 'Day', exact: true }).click()
     // Scoped to .cal-page: the same chip also renders in the (hidden) home agenda.

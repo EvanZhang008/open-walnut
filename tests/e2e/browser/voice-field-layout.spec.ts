@@ -58,7 +58,7 @@ test('Org search mic fits its field and manual typing still works', async ({ pag
 
 test('Settings filter and focus-tier name keep their mics inside their fields', async ({ page }) => {
   await loadHome(page);
-  await page.locator('a[href^="/settings"]').first().click();
+  await page.locator('.sidebar-nav a[href^="/settings"]').first().click();
   await field(page, page.getByTestId('settings-filter'), 'settings-filter');
   await page.getByTestId('settings-nav-tasks').click();
   const input = page.locator('#focus-tiers-new');
@@ -110,7 +110,7 @@ test('a tall coarse-pointer tablet keeps the desktop compact mic', async ({ brow
       if (!navigator.mediaDevices.getUserMedia) navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error('Layout test never captures audio'));
     });
     await loadHome(page);
-    await page.locator('a[href^="/settings"]').first().click();
+    await page.locator('.sidebar-nav a[href^="/settings"]').first().click();
     await expect(page.locator('.settings-layout')).not.toHaveAttribute('data-phone-settings', /list|pane/);
     const mic = page.getByTestId('settings-filter').locator('..').locator('.mic-btn');
     await expect(mic).toBeVisible();

@@ -200,7 +200,7 @@ test('the draft column\'s Sync chip: Local by default in a project that syncs, t
 
 test('the calendar quick add creates a task Local when asked', async ({ page }) => {
   await openHome(page)
-  await page.click('a[href^="/calendar"]')
+  await page.click('.sidebar-nav a[href^="/calendar"]')
   await expect(page.locator('.cal-toolbar')).toBeVisible()
   const now = new Date()
   const pad = (n: number) => String(n).padStart(2, '0')

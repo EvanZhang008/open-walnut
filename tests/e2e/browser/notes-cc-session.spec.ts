@@ -54,7 +54,7 @@ async function gotoNotes(page: Page, baseURL: string | undefined) {
   await page.getByRole('link', { name: 'Open Walnut' }).click()
   await page.waitForLoadState('networkidle')
   await page.evaluate(() => localStorage.setItem('open-walnut-notes-chat-width', '420'))
-  await page.locator('a[href^="/notes"]').first().click()
+  await page.locator('.sidebar-nav a[href^="/notes"]').first().click()
   await page.waitForLoadState('networkidle')
 }
 

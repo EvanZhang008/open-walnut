@@ -244,7 +244,7 @@ for (const size of [{ width: 390, height: 844, phone: true }, { width: 1280, hei
         await expect(page.locator('.hib-reader .hib-view')).toContainText(TOKEN.slice(0, 20), { timeout: 20_000 })
       })
       await step('notes list', async () => {
-        await nav(page, 'a[href^="/notes"]')
+        await nav(page, '.sidebar-nav a[href^="/notes"]')
         await expect(page.locator('.notes-search-input').first()).toBeVisible({ timeout: 30_000 })
       })
       await step('note', async () => {
@@ -252,7 +252,7 @@ for (const size of [{ width: 390, height: 844, phone: true }, { width: 1280, hei
         await expect(page.locator('.notes-editor-pane .tiptap').first()).toContainText(TOKEN.slice(0, 20), { timeout: 20_000 })
       })
       await step('settings', async () => {
-        await nav(page, 'a[href^="/settings"]')
+        await nav(page, '.sidebar-nav a[href^="/settings"]')
         await expect(page).toHaveURL(/\/settings/)
       })
       expect(found, found.join('\n')).toEqual([])

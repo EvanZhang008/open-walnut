@@ -99,7 +99,7 @@ test('quick-create preselects the default calendar and the event lands there', a
   await page.goto('/')
   await page.waitForLoadState('networkidle')
 
-  await page.click('a[href^="/calendar"]')
+  await page.click('.sidebar-nav a[href^="/calendar"]')
   await expect(page.locator('.cal-toolbar')).toBeVisible()
 
   // The first empty half hour from `hour` on: today's column is shared with every
@@ -168,7 +168,7 @@ test('quick-create picks nothing when the configured default is unusable, and sa
   })
   await page.goto('/')
   await page.waitForLoadState('networkidle')
-  await page.click('a[href^="/calendar"]')
+  await page.click('.sidebar-nav a[href^="/calendar"]')
   await expect(page.locator('.cal-toolbar')).toBeVisible()
   const today = localDay(0)
   const slot = await calendarEmptySlotPoint(page, today, 20)

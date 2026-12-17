@@ -105,7 +105,7 @@ async function gotoNotes(page: Page) {
   await page.setContent(`<a href="${API}/">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut' }).click()
   await page.waitForLoadState('networkidle')
-  await page.locator('a[href^="/notes"]').first().click()
+  await page.locator('.sidebar-nav a[href^="/notes"]').first().click()
   await page.waitForLoadState('networkidle')
 }
 

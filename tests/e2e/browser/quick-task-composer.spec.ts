@@ -22,7 +22,7 @@ interface ApiTask {
 async function openComposer(page: Page): Promise<void> {
   await page.goto('/')
   await page.waitForLoadState('networkidle')
-  await page.click('a[href^="/calendar"]')
+  await page.click('.sidebar-nav a[href^="/calendar"]')
   await expect(page.locator('.cal-toolbar')).toBeVisible()
   const today = new Date()
   const pad = (n: number) => String(n).padStart(2, '0')

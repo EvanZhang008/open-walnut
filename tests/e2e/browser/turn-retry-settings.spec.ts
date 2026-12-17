@@ -50,7 +50,7 @@ test('turn-retry is configurable from the Hooks page via real UI clicks', async 
   })
 
   // Real SPA navigation to Settings (never page.goto).
-  await page.locator('a[href^="/settings"]').first().click()
+  await page.locator('.sidebar-nav a[href^="/settings"]').first().click()
   await page.waitForLoadState('networkidle')
   await page.waitForTimeout(1000)
 
@@ -142,7 +142,7 @@ test('turn-retry is configurable from the Hooks page via real UI clicks', async 
 test('Sessions does not duplicate the retry editor', async ({ page }) => {
   await page.goto('/')
   await page.waitForLoadState('networkidle')
-  await page.locator('a[href^="/settings"]').first().click()
+  await page.locator('.sidebar-nav a[href^="/settings"]').first().click()
   await page.waitForLoadState('networkidle')
   await page.getByTestId('settings-nav-sessions').click()
   await page.waitForTimeout(1200)

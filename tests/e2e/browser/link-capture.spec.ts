@@ -404,7 +404,7 @@ test('the Board frame forwards its link clicks and right-clicks to the same hand
 test('the notes editor opens a handled link in its plugin, once', async ({ page }) => {
   const { errors, tabs } = await prepare(page)
   const { links } = fixture
-  await page.locator('a[href^="/notes"]').first().click()
+  await page.locator('.sidebar-nav a[href^="/notes"]').first().click()
   await page.locator('.notes-tree-file', { hasText: 'Chat links' }).first().click()
   const editor = page.locator('.notes-editor-pane .ProseMirror').first()
   await expect(editor.getByRole('link', { name: 'the thread reply' })).toBeVisible({ timeout: 30_000 })

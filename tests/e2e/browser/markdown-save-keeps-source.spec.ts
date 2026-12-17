@@ -109,7 +109,7 @@ test('a vault note on /notes keeps its own bytes', async ({ page }) => {
     const puts = countPuts(page, '/api/notes-v2/content/')
     await page.goto('/')
     await page.waitForLoadState('networkidle')
-    await page.locator('a[href^="/notes"]').first().click()
+    await page.locator('.sidebar-nav a[href^="/notes"]').first().click()
     await page.waitForLoadState('networkidle')
     const folderRow = page.locator('.notes-tree-folder', { hasText: folder })
     const file = page.locator('.notes-tree-file:not(.notes-bookmark-row)', { hasText: name })

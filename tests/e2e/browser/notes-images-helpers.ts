@@ -86,7 +86,7 @@ export async function seed() {
 export async function openNote(page: Page, root: string, firstLine = 'Image forms') {
   await page.goto('/')
   await page.waitForLoadState('networkidle')
-  await page.locator('.sidebar-nav a[href^="/notes"], a[href^="/notes"]').first().click()
+  await page.locator('.sidebar-nav a[href^="/notes"]').first().click()
   await page.waitForLoadState('networkidle')
   await page.locator('.notes-tree-folder', { hasText: root }).click()
   await page.locator(`[data-drop-folder="${root}"] .notes-tree-folder`, { hasText: 'Trips' }).click()

@@ -29,7 +29,7 @@ async function openHome(page: Page): Promise<void> {
 /** Navigate to Settings via the real sidebar link, open the Tasks pane (Focus Tiers
  *  renders under it), then scroll to Focus Tiers. */
 async function openFocusTiersSettings(page: Page): Promise<void> {
-  await page.locator('a[href^="/settings"]').first().click()
+  await page.locator('.sidebar-nav a[href^="/settings"]').first().click()
   await page.getByTestId('settings-nav-tasks').click()
   await page.locator('#focus-tiers').waitFor({ state: 'attached', timeout: 15_000 })
   await page.locator('#focus-tiers').scrollIntoViewIfNeeded()
