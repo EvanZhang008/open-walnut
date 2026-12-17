@@ -134,13 +134,14 @@ describe('backup database copies', () => {
   it('a second run over unchanged databases writes nearly nothing; a changed one only its rows, and every one restores', async () => {
     const { usage, plugin } = seed();
     const store = new MemoryStore();
-    const total = await dbBytes(DBS);
 
     const w0 = await bytesWritten();
     const first = await runRepoBackup(store, null, { dataDir: home, writer: W });
     const w1 = await bytesWritten();
     expect(first.skipped).toEqual([]);
     const stamps = await mirrorStamps();
+    // The databases' size as whole copies (a database file alone may hold little, the rest in its -wal).
+    const total = await dbBytes(DBS.map((rel) => `${MIRROR_DIR}/${rel}`));
 
     const second = await runRepoBackup(store, null, { dataDir: home, writer: W });
     const w2 = await bytesWritten();
@@ -169,7 +170,8 @@ describe('backup database copies', () => {
     const third = await runRepoBackup(store, null, { dataDir: home, writer: W });
     const w3 = await bytesWritten();
     expect(third.changedFiles).toBe(2);
-    const usageBytes = await dbBytes(['usage.sqlite']);
+    // A whole copy's size: the database file alone may be a few pages with the rest in its -wal.
+    const usageBytes = (await fsp.stat(path.join(home, MIRROR_DIR, 'usage.sqlite'))).size;
     if (w2b !== null && w3 !== null) {
       expect(w3 - w2b, `the changed run wrote ${w3 - w2b} bytes; a whole copy of the large store is ${usageBytes}`).toBeLessThan(usageBytes / 2);
     }
