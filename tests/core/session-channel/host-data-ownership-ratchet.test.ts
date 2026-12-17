@@ -91,6 +91,8 @@ const OTHER = [
   'taskOf', 'revoked',
   // Reads: which of the ids a fact names the leader handed this session (fact-keys.ts, scoped keys).
   'scopeIds',
+  // Config: how long a link may carry no frame for its asks before it is dialed again (silent-channel.ts).
+  'silentBounds',
 ]
 
 /** HostChannelBatch members, and how the transaction holds each to the host's own sessions. */
@@ -122,6 +124,7 @@ const NOTE_HOST_JUDGED: Record<string, { calls: number; why: string }> = {
   'src/providers/host-judged-runner.ts': { calls: 1, why: 'an answer settleAnswer checked' },
   'src/providers/host-handover.ts': { calls: 3, why: 'a session the leader hands over (handStartToHost: a seed it chose, a resume of its own row), and its hand-over marks on disk, read again (loadMarks, rearmHandOvers)' },
   'src/core/session-channel/leader-apply.ts': { calls: 2, why: 'the rows the transaction wrote (applyRecs, applyRows)' },
+  'src/core/session-channel/leader-boot.ts': { calls: 1, why: 'the LeaderSideDeps member leader-apply.ts calls for the rows the transaction wrote, wired with the owed-row watch (answered-rows.ts owedRowWritten)' },
 }
 
 /**

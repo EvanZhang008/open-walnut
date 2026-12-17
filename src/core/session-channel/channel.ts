@@ -76,6 +76,7 @@ import { recordText } from './record-text.js'
 import { startLoopBudget } from './start-budget.js'
 import type { SessionRecord } from '../types.js'
 import { comparePermit, permitOfResume, type PermitPair } from './permit-pair.js'
+import { hostReaderTrace, leaderLinkTrace, tracedLink, type HostReaderTrace } from './channel-trace.js'
 
 export type ChannelFrame =
   | { ch: 'sf'; op: 'hello'; walnutId: string; hostId: string; logId: string; floor: number; head: number; now?: number }
@@ -143,6 +144,18 @@ export const ROWS_PART_BYTES = 512 * 1024
 export const ROWS_PART_ROWS = 64
 /** A send waits before its next part while the link holds more than this unwritten (the far side reads slower than the host makes parts). */
 export const ROWS_SEND_HIGH_BYTES = 1024 * 1024
+/**
+ * A link whose unwritten bytes have not gone down for this long while a send waits on them is
+ * stuck: the reader is closed (its next link resumes from what the leader applied), never left
+ * waiting with every record after it unsent (2026-12-17, channel-trace.ts).
+ */
+export const SEND_STALL_MS = 30_000
+/**
+ * ...and at least this long for each byte it holds (256 KB/s): a socket counts a frame as written
+ * only once the whole frame is, so an older reader's one rows frame (tens of MB) on a slow link
+ * holds the same count for a long while and is no stall.
+ */
+export const SEND_STALL_MIN_BYTES_PER_MS = 256
 /** The far side's frame cap when the link does not name one: every ws link of the channel takes 64 MB (host-dialer.ts, host-door.ts, listener-door.ts). */
 export const ROWS_LINK_CAP_BYTES = 64 * 1024 * 1024
 /** Room a frame keeps under the far side's cap (its fields other than the rows, the ws header). */
@@ -167,6 +180,11 @@ interface Reader {
    */
   outbox: Array<FactRecord[] | ChannelFrame>
   draining: boolean
+  /** Its resume passed the link's start, not its checks yet: a resync that comes meanwhile waits for them (`asked`). */
+  resuming: boolean
+  asked: string[]
+  /** What the log says of this reader: its first frame after the resume, its catch-up (channel-trace.ts). */
+  trace: HostReaderTrace
 }
 
 /** The marks a resume or listen names, as a set (anything but strings left out). */
@@ -215,6 +233,8 @@ export interface HostChannelOptions {
    * or, with null, a rows send to that role went whole again: a Health item says so (rows-cap-health.ts).
    */
   onRowsCap?(role: ReaderRole, over: RowsOverCap | null): void
+  /** How long a send waits on a link whose unwritten bytes do not go down before it closes the link (SEND_STALL_MS, SEND_STALL_MIN_BYTES_PER_MS; tests: less). */
+  sendStall?: { ms: number; bytesPerMs: number }
   now?: () => number
   onLog?: (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
 }
@@ -240,8 +260,10 @@ export class HostChannel {
   }
 
   /** A new link (either direction). Returns the frame handler and the close handler for it. */
-  attach(link: ChannelLink): { onFrame(frame: ChannelFrame): void; onClose(): void } {
-    const reader: Reader = { link, leader: false, caughtUp: false, sentUpTo: 0, alive: true, reads: new Set(), lean: null, started: false, outbox: [], draining: false }
+  attach(raw: ChannelLink): { onFrame(frame: ChannelFrame): void; onClose(): void } {
+    const trace = hostReaderTrace(raw, this.o.onLog)
+    const link = tracedLink(raw, () => trace.sent())
+    const reader: Reader = { link, leader: false, caughtUp: false, sentUpTo: 0, alive: true, reads: new Set(), lean: null, started: false, outbox: [], draining: false, resuming: false, asked: [], trace }
     const log = this.o.log
     // Rows of this role passed its cap a moment ago: refused before the hello, so a leader that
     // starts its backoff over at each hello (an older leader-side.ts) backs off instead of dialing
@@ -261,6 +283,8 @@ export class HostChannel {
     link.send({ ch: 'sf', op: 'hello', walnutId: this.o.walnutId, hostId: this.o.hostId, logId: log.logId, floor: log.floor, head: log.keptHead, now: this.now() })
     const refuse = (why: string): void => {
       reader.alive = false
+      reader.resuming = false
+      this.dropAsked(reader, why)
       try { link.send({ ch: 'sf', op: 'refuse', why }) } catch { /* closing anyway */ }
       link.close(why)
     }
@@ -271,8 +295,9 @@ export class HostChannel {
           // One resume or listen a link: a second would start a second send of rows beside the first.
           if (reader.started) return refuse(`${frame.op}_again`)
           reader.started = true
+          reader.trace.started(frame.op, frame.op === 'resume' ? { after: frame.after, logId: frame.logId === log.logId ? 'same' : 'other', floor: log.floor, head: log.head } : {})
         }
-        if (frame.op === 'resume') void this.resume(reader, frame, refuse)
+        if (frame.op === 'resume') { reader.resuming = true; void this.resume(reader, frame, refuse) }
         else if (frame.op === 'listen') {
           if (frame.walnutId !== this.o.walnutId) return refuse('walnut_mismatch')
           // What the listener reads decides how its rows go, so it is read before they go.
@@ -283,6 +308,8 @@ export class HostChannel {
           if (reader !== this.leaderReader || frame.logId !== log.logId) return
           void log.ack(frame.upTo)
         } else if (frame.op === 'resync') {
+          // Its resume still passing its checks (the permit's write): the ask waits for them, never dropped for it.
+          if (reader.resuming && reader !== this.leaderReader && Array.isArray(frame.sids)) { reader.asked.push(...frame.sids.filter((x): x is string => typeof x === 'string' && x !== '').slice(0, 500)); return }
           if (reader !== this.leaderReader || !Array.isArray(frame.sids)) return noteDroppedRecords({ where: 'host-channel', reason: reader !== this.leaderReader ? 'resync_from_no_leader' : 'resync_without_sids', hostId: this.o.hostId, sids: Array.isArray(frame.sids) ? frame.sids.filter((x): x is string => typeof x === 'string' && x !== '').slice(0, 500) : [], level: 'warn', ...(this.o.onLog ? { say: this.o.onLog } : {}) })
           const sids = frame.sids.filter((x): x is string => typeof x === 'string' && x !== '').slice(0, 500)
           try { this.o.onResync?.(sids) } catch (err) { this.o.onLog?.('warn', 'session channel: a resync failed', { error: err instanceof Error ? err.message : String(err) }) }
@@ -290,10 +317,27 @@ export class HostChannel {
       },
       onClose: () => {
         reader.alive = false
+        this.dropAsked(reader, 'link_closed')
         this.readers.delete(reader)
         if (this.leaderReader === reader) this.leaderReader = null
       },
     }
+  }
+
+  /** The asks kept for a resume that never linked (refused, or its link closed): said, as a resync from no leader was. */
+  private dropAsked(reader: Reader, why: string): void {
+    if (reader.asked.length === 0) return
+    const sids = [...new Set(reader.asked)]
+    reader.asked = []
+    noteDroppedRecords({ where: 'host-channel', reason: 'resync_before_resume_linked', hostId: this.o.hostId, sids, level: 'warn', extra: { why }, ...(this.o.onLog ? { say: this.o.onLog } : {}) })
+  }
+
+  /** The asks that came while the resume passed its checks, now that this reader is the leader. */
+  private askedMeanwhile(reader: Reader): void {
+    const sids = [...new Set(reader.asked)]
+    reader.asked = []
+    if (sids.length === 0) return
+    try { this.o.onResync?.(sids) } catch (err) { this.o.onLog?.('warn', 'session channel: a resync failed', { error: err instanceof Error ? err.message : String(err) }) }
   }
 
   /** A text delta: only to readers that are caught up, never kept; deltas merge for a moment (flow-merge.ts). */
@@ -330,12 +374,12 @@ export class HostChannel {
     if (f.walnutId !== this.o.walnutId) return refuse('walnut_mismatch')
     if (f.hostId !== this.o.hostId) return refuse('host_mismatch')
     const pair = permitOfResume(f)
-    if (!pair || comparePermit(pair, log.permitPair) < 0) return refuse('stale_permit')
+    if (!pair || comparePermit(pair, log.permitPair) < 0) { reader.resuming = false; return refuse('stale_permit') }
     const turn = ++this.resumeTurn
     // The pair is written in the log's chain (behind a flush or a compaction when it rose): the link
     // may have closed meanwhile, and a resume that came after this one may have linked. Neither is
     // replaced by this one (review round 3: a dead link was the leader until the leader dialed again).
-    await log.notePermit(pair)
+    try { await log.notePermit(pair) } finally { reader.resuming = false }
     if (!reader.alive) return
     if (turn !== this.resumeTurn) return refuse('replaced')
     // One leader at a time: a newer resume (same or higher permit) replaces the link before it.
@@ -351,6 +395,7 @@ export class HostChannel {
     reader.lean = hostLean(reader.reads, this.o.leanRules)
     this.leaderReader = reader
     this.readers.add(reader)
+    this.askedMeanwhile(reader)
     try {
       // -1: a leader that does not know this log (a host set up again under a new log id): it
       // gets this host's rows first, whatever the log still holds, so nothing it missed stays missed.
@@ -397,6 +442,7 @@ export class HostChannel {
     const upTo = leader ? Math.min(rowsAt, Math.max(0, log.floor - 1)) : rowsAt
     const gone = leader ? (this.o.goneRows?.() ?? []) : []
     const end = { upTo, rowsAt, logId: log.logId, gone }
+    reader.trace.rows(rows.length)
     const sent = reader.reads.has(READS_ROWS_PARTS) ? await this.sendRowsInParts(reader, rows, end, role) : await this.sendRowsWhole(reader, rows, end, role)
     if (!sent || !reader.alive) return
     // A send that went over a link taking less than what did not pass (the rows are smaller now),
@@ -425,15 +471,41 @@ export class HostChannel {
     return { text, bytes: Buffer.byteLength(text) }
   }
 
-  /** Until the link has written all but ROWS_SEND_HIGH_BYTES (true), or the reader is gone (false). */
+  /**
+   * Until the link has written all but ROWS_SEND_HIGH_BYTES (true), or the reader is gone (false).
+   * A link whose unwritten bytes do not go down for SEND_STALL_MS is closed (false): a wait with no
+   * end left the reader short of caught up for as long as the link stayed open, every record after
+   * it unsent, the leader's asks for rows among them.
+   */
   private async drained(reader: Reader): Promise<boolean> {
     let waitMs = 2
-    while (reader.alive && (reader.link.buffered?.() ?? 0) > ROWS_SEND_HIGH_BYTES) {
+    let held = 0
+    let least = Number.POSITIVE_INFINITY
+    let since = Date.now()
+    while (reader.alive && (held = reader.link.buffered?.() ?? 0) > ROWS_SEND_HIGH_BYTES) {
+      if (held < least) { least = held; since = Date.now() }
+      // Closed: the reader is gone, so the wait answers false below.
+      else if (Date.now() - since >= this.stallBoundMs(held)) { this.stalled(reader, held, Date.now() - since); break }
       await new Promise<void>((resolve) => setTimeout(resolve, waitMs))
       // Not past 10 ms: a socket written out waits no longer than that for the next frame.
       waitMs = Math.min(waitMs * 2, 10)
     }
     return reader.alive
+  }
+
+  /** How long a link holding `held` unwritten bytes may write none of them. */
+  private stallBoundMs(held: number): number {
+    const st = this.o.sendStall ?? { ms: SEND_STALL_MS, bytesPerMs: SEND_STALL_MIN_BYTES_PER_MS }
+    return Math.max(st.ms, held / st.bytesPerMs)
+  }
+
+  /** The link wrote nothing of what it holds for its bound: closed, so the reader's next link resumes. */
+  private stalled(reader: Reader, held: number, ms: number): void {
+    this.o.onLog?.('warn', 'session channel: the link to a reader wrote none of what it holds for too long; it is closed so the reader links again', { leader: reader.leader, heldBytes: held, stalledMs: ms, caughtUp: reader.caughtUp, sentUpTo: reader.sentUpTo, head: this.o.log.head })
+    reader.alive = false
+    this.readers.delete(reader)
+    if (this.leaderReader === reader) this.leaderReader = null
+    reader.link.close('send_stalled')
   }
 
   /**
@@ -560,6 +632,7 @@ export class HostChannel {
         if (!(await this.drained(reader))) return
         while (rest.length > 0 && this.roomNow(reader)) {
           const left = this.sendFactsFrame(reader, rest, true)
+          reader.trace.replayed(rest.length - left.length)
           reader.sentUpTo = rest[rest.length - left.length - 1]!.seq
           rest = left
         }
@@ -567,7 +640,10 @@ export class HostChannel {
       }
     }
     // Same tick as the head check: any batch made durable from here on reaches live().
-    if (reader.alive && reader.sentUpTo >= log.head) reader.caughtUp = true
+    if (reader.alive && reader.sentUpTo >= log.head) {
+      reader.caughtUp = true
+      reader.trace.caughtUp({ leader: reader.leader, sentUpTo: reader.sentUpTo })
+    }
   }
 
   private live(recs: FactRecord[]): void {
@@ -768,9 +844,12 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
   /** A record of the host's this link does not apply, said once per session and reason (dropped-records.ts). */
   const dropped = (reason: string, sids: readonly string[], level: 'info' | 'warn', extra?: Record<string, unknown>): void =>
     noteDroppedRecords({ where: 'leader-channel', reason, hostId, sids, level, ...(extra ? { extra } : {}), ...(o.onLog ? { say: o.onLog } : {}) })
+  /** What the log says of this link: its hello, resume, first frame after it, and its catch-up (channel-trace.ts). */
+  const trace = leaderLinkTrace(o.onLog, o.hostId)
   const noteCaughtUp = (): void => {
     if (helloHead === null || !cursor || cursor.seq < helloHead) return
     helloHead = null
+    trace.caughtUp(hostId, cursor.seq)
     try { o.onCaughtUp?.(hostId) } catch (err) { o.onLog?.('warn', 'session channel: the caught-up handler failed', { hostId, error: err instanceof Error ? err.message : String(err) }) }
   }
   /**
@@ -809,6 +888,7 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
   return {
     onFrame(frame) {
       if (!open) return
+      trace.frame(hostId, frame.op)
       if (frame.op === 'hello') {
         if (frame.walnutId !== o.walnutId || (o.hostId && frame.hostId !== o.hostId)) { dropped('hello_mismatch', [], 'warn', { said: frame.hostId }); open = false; link.close('mismatch'); return }
         hostId = frame.hostId
@@ -828,6 +908,7 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
           lean = leanEnd.rebuild
           link.send({ ch: 'sf', op: 'resume', walnutId: o.walnutId, hostId, permitNumber: p.permitNumber, epoch: p.epoch, logId, after, reads: [...reads, ...leanEnd.reads] })
           helloHead = Number.isFinite(frame.head) ? frame.head : 0
+          trace.resumed(hostId, { after, head: helloHead, floor: frame.floor })
           // A rows frame comes first when the leader asked for them (-1), whatever the position.
           if (after >= 0) noteCaughtUp()
         })
@@ -938,6 +1019,7 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
               return { ...r, late: at - happenedAt > lateMs, happenedAt }
             })
           const next = { logId: c.logId, seq: fresh[fresh.length - 1].seq }
+          trace.applied(fresh.length)
           await o.apply(hostId, recs, next, stillOpen)
           if (!open) return
           cursor = next

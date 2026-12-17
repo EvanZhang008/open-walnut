@@ -35,7 +35,7 @@ import { closeDb, getDb } from '../../../src/core/session-db.js'
 import { noteLeaderDrop } from '../../../src/core/session-channel/leader-drops.js'
 import { dropHand, handStart, settleAnswer } from '../../../src/core/session-channel/handed-sessions.js'
 import { _resetRefusedSessionsForTesting } from '../../../src/core/session-channel/refused-sessions.js'
-import { GIVE_UP_MS, SLOW_CHECK_MS, _resetOwedRowsForTesting, owedRowsNow, resumeOwedRowWatches, stopOwedRowWatches, watchOwedRow } from '../../../src/core/session-channel/answered-rows.js'
+import { GIVE_UP_MS, SLOW_CHECK_MS, _resetOwedRowsForTesting, owedRowWritten, owedRowsNow, resumeOwedRowWatches, stopOwedRowWatches, watchOwedRow } from '../../../src/core/session-channel/answered-rows.js'
 import { _setActiveLeaderSideForTesting } from '../../../src/core/session-channel/leader-boot.js'
 import type { LeaderSide } from '../../../src/core/session-channel/leader-side.js'
 import fs from 'node:fs'
@@ -128,6 +128,40 @@ describe('a start answered with no row on the leader', () => {
     expect(owedRowsNow()).toEqual([])
     await until(() => recovered.length === 1, 'the recovery')
     expect(recovered).toEqual([`host-session-rows:${HOST}`])
+  })
+
+  // 2026-12-17: a late row applied at 03:10:08 was said reached, and its item cleared, only at the
+  // next ask's check (03:10:55). The apply tells the watch (leader-boot.ts noteHostJudged).
+  it('a late row the leader applies ends its watch at that moment: the reached line and the recovery come then, no ask after', async () => {
+    const info = vi.spyOn(log.session, 'info')
+    await answered('acp-owed-now')
+    watchOwedRow(HOST, 'acp-owed-now', deps())
+    advanceTo(30_000)
+    await until(() => raised.length === 1, 'the Health item')
+    advanceTo(45_000)
+    expect((await bornRow('acp-owed-now')).written).toEqual(['acp-owed-now'])
+    owedRowWritten('acp-owed-now')
+    expect(owedRowsNow()).toEqual([])
+    expect(info.mock.calls.some(([m]) => String(m).includes('late row of a session reached this leader'))).toBe(true)
+    await until(() => recovered.length === 1, 'the recovery')
+    const asked = asks.length
+    advanceTo(200_000)
+    expect(asks.length, 'no ask after the row landed').toBe(asked)
+  })
+
+  it('a row written for another session, or while the row is still owed, ends no watch and asks nothing more', async () => {
+    await answered('acp-owed-still')
+    watchOwedRow(HOST, 'acp-owed-still', deps())
+    owedRowWritten('acp-owed-other')
+    owedRowWritten('acp-owed-still')
+    expect(owedRowsNow()).toEqual([{ host: HOST, sid: 'acp-owed-still', overdue: false, givenUp: false }])
+    expect(asks).toHaveLength(1)
+  })
+
+  it('the leader tells the watches of every host row it applies (leader-boot.ts, through noteHostJudged)', () => {
+    // noteHostJudged runs for every row a batch wrote, of facts, rows frames and rows parts (leader-apply.ts).
+    const src = fs.readFileSync(path.resolve(__dirname, '../../../src/core/session-channel/leader-boot.ts'), 'utf8')
+    expect(src).toMatch(/noteHostJudged: \(sid, host\) => \{ noteHostJudged\(sid, host\); owedRows\.owedRowWritten\(sid\) \}/)
   })
 
   it('a row that lands before the first ask again: one ask, no warn, no item', async () => {

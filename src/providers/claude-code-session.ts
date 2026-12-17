@@ -4497,7 +4497,11 @@ export class ClaudeCodeSession {
     // A transport not bound yet answers null: keep the path this session already
     // knows (a resume's sentinel) until the spawn above publishes the new one.
     this._outputFile = transport.outputFile ?? this._outputFile
-    this.emitStatusChanged('IN_PROGRESS')
+    // A fresh start's record may not exist yet (a host replica writes its own row only once the
+    // spawn is confirmed, persistSessionRecord above): this status then waits for nothing, since
+    // that persist says IN_PROGRESS itself once the row is there. Missing, it is skipped quietly
+    // rather than read as a failed commit (2026-12-17 on a host replica: "Session not found").
+    this.emitStatusChanged('IN_PROGRESS', undefined, undefined, { rowMayNotExistYet: !!preassignedId })
     this.startLivenessMonitor()
     // The delivery clock starts only once the daemon confirms the start (the
     // success path above): a refused start delivered nothing. An init-only spawn
@@ -11178,7 +11182,7 @@ export class ClaudeCodeSession {
     status_reason: StatusReason
     status_changed_by: StatusChangedBy
     errorKind?: SessionErrorKind
-  }): void {
+  }, opts?: { rowMayNotExistYet?: boolean }): void {
     const sessionId = this.claudeSessionId
     if (!sessionId) return
     // Default shape is deliberately UN-stamped (no status_reason/changed_by) —
@@ -11232,6 +11236,11 @@ export class ClaudeCodeSession {
       )
     })
     this._statusCommit = commit.catch((err) => {
+      // A start whose own record is written after this (its spawn's persist says the status then).
+      if (opts?.rowMayNotExistYet && err instanceof Error && err.message === `Session not found: ${sessionId}`) {
+        log.session.debug('session status before its record exists: left to the record\'s own write', { sessionId, phase })
+        return
+      }
       log.session.warn('failed to commit session status event', {
         sessionId,
         phase,

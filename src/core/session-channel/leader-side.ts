@@ -12,7 +12,8 @@
  *     position in one transaction (session-tracker applyHostChannelBatch), then the facts on this
  *     bus (`source: 'host-channel'`, `late` for a record read back long after it happened), and
  *     the `live` records into the proxies' mirrored state (providers/remote-judged-session.ts);
- *     leader-apply.ts holds what the records do. A dropped link dials again with a backoff.
+ *     leader-apply.ts holds what the records do. A dropped link dials again with a backoff, and so
+ *     does one that is open and carries no frame for what was asked on it (silent-channel.ts).
  *   - none of it for a host whose door is revoked (leader-issue.ts hostRevokedNow): no link is
  *     kept or taken, and what one sent is not applied (noteRevoked closes it at the revoke).
  *   - or the socket the host dialed into this leader's door (host-door.ts), once both proved who
@@ -31,7 +32,7 @@ import type { PermitPair } from './permit-pair.js'
 import { HOST_SESSIONS_PATH, HostCallError, hostSessionsOff, type LiveState } from './host-api.js'
 import { hostSessionsAnswered } from './host-sessions-off.js'
 import { createLeaderApply, HostRevoked } from './leader-apply.js'
-import { SESSION_COMPLETE_STOP_CAP, SESSION_HOST_CHECKS_CAP, SESSION_HISTORY_CAP, SESSION_JUDGE_CAP, SESSION_RESUME_ACP_CAP, SESSION_RESUME_CAP, SESSION_TASK_ROWS_CAP, SESSION_LINE_ROWS_CAP, SESSION_RESTART_RECOVERY_CAP, SESSION_QUIET_NOTES_CAP } from './switch.js'
+import { silentBackoff, watchSilentChannel, type SilentBounds, type SilentChannelWatch, type SilentStuck } from './silent-channel.js'
 import { answerOf, dialOverStream, requestOverStream, type ChannelSocket, type HostCallAnswer } from './leader-links.js'
 import type { HostChannelBatch, HostChannelBatchResult } from '../session-tracker.js'
 import { noteFrameParsed } from '../../providers/line-parse-count.js'
@@ -42,6 +43,7 @@ import type { HistoryReadTag } from '../sessions/host-history-answer.js'
 
 export { HostRequestNotSent, requestNotSent, type ChannelSocket, type HostCallAnswer } from './leader-links.js'
 export { HostRevoked } from './leader-apply.js'
+export { reportCarriesQuietNotes, reportHostChecks, reportJudges, reportReadsHistory, reportRecoversRestarts, reportResumes, reportResumesAcp, reportSaysLineRows, reportTakesCompleteStop, reportTakesTaskRows } from './report-caps.js'
 
 export interface LeaderSideDeps {
   walnutId(): Promise<string>
@@ -104,6 +106,8 @@ export interface LeaderSideDeps {
   scopeIds?(hostId: string, sid: string, key: string, ids: string[]): string[]
   /** Is `hostKey` revoked (leader-issue.ts)? Its link is closed and nothing it sends is applied. */
   revoked?(hostKey: string): boolean
+  /** A link with an ask standing and no frame back this long is closed and dialed again (silent-channel.ts; tests: less). */
+  silentBounds?: SilentBounds
   log(level: 'info' | 'warn', msg: string, data?: Record<string, unknown>): void
 }
 
@@ -125,6 +129,17 @@ interface HostState {
   lostTimer: ReturnType<typeof setTimeout> | null
   /** The current socket is one the host dialed into the door (adopt): kept whatever the daemon link says, never redialed. */
   dialedIn: boolean
+  /** The current link's silence watch (silent-channel.ts), and how far its bounds grew. */
+  silent: SilentChannelWatch | null
+  silentBackoff: ReturnType<typeof silentBackoff>
+  /** Sessions asked for on a link judged stuck: asked again once the next link caught up. */
+  reask: Set<string>
+  /**
+   * Sessions asked again after a stuck link, and when: their asks judge no link for RESYNC_EVERY_MS,
+   * so a host that never answers an ask of one (a row it does not have, host-emitter.ts resync) is not
+   * closed and dialed again for it over and over.
+   */
+  reasked: Map<string, number>
 }
 
 /** A session's whole row is asked for again at most this often. */
@@ -158,7 +173,7 @@ export function createLeaderSide(deps: LeaderSideDeps) {
   const stateOf = (hostKey: string): HostState => {
     let s = hosts.get(hostKey)
     if (!s) {
-      s = { key: hostKey, connected: false, judges: false, socket: null, dialing: false, attempt: 0, timer: null, channel: null, last: null, resyncAt: new Map(), lostTimer: null, dialedIn: false }
+      s = { key: hostKey, connected: false, judges: false, socket: null, dialing: false, attempt: 0, timer: null, channel: null, last: null, resyncAt: new Map(), lostTimer: null, dialedIn: false, silent: null, silentBackoff: silentBackoff(deps.silentBounds), reask: new Set(), reasked: new Map() }
       hosts.set(hostKey, s)
     }
     return s
@@ -202,6 +217,10 @@ export function createLeaderSide(deps: LeaderSideDeps) {
     if (s.resyncAt.size > 5_000) for (const [k, v] of s.resyncAt) if (at - v >= RESYNC_EVERY_MS) s.resyncAt.delete(k)
     deps.log('info', 'session channel: asking the host for rows the leader could not apply', { hostId, sessionIds: due.slice(0, 20), count: due.length })
     s.channel.resync(due)
+    // An ask the host left unanswered across a link before is no sign of this link.
+    for (const [sid, t] of s.reasked) if (at - t >= RESYNC_EVERY_MS) s.reasked.delete(sid)
+    const judged = due.filter((sid) => !s.reasked.has(sid))
+    if (judged.length > 0) s.silent?.asked(judged)
   }
 
   const { applyRecs, applyRows, applyRowsPart, applyRowsEnd, onFlow, stop: stopApply } = createLeaderApply(deps, { askResync, refuseRevoked, isRevoked, taskOf })
@@ -237,6 +256,8 @@ export function createLeaderSide(deps: LeaderSideDeps) {
     const sock = s.socket
     s.socket = null
     s.dialedIn = false
+    s.silent?.close()
+    s.silent = null
     s.channel?.onClose()
     s.channel = null
     try { sock?.close(why) } catch { /* gone */ }
@@ -282,6 +303,32 @@ export function createLeaderSide(deps: LeaderSideDeps) {
     return idle.then(done, done)
   }
 
+  /**
+   * The link carried no frame for the asks on it (silent-channel.ts): closed and dialed again, its
+   * asks put by for the next link. A leader-dialed link is this channel's own stream (the host's link
+   * stays); a host-dialed one is the door socket, which the host dials again (its calls on it fail).
+   */
+  function relink(hostKey: string, s: HostState, stuck: SilentStuck): void {
+    const kind = s.socket?.kind ?? 'leader-dialed'
+    s.silentBackoff.stuck()
+    for (const sid of stuck.sids) s.reask.add(sid)
+    deps.log('warn', 'session channel: the link to the host carried no frame for what was asked on it; it is closed and linked again', { host: hostKey, why: stuck.why, silentMs: stuck.silentMs, asks: stuck.asks, sessionIds: stuck.sids.slice(0, 20), kind, nextBoundMs: s.silentBackoff.bounds().ms })
+    dropSocket(s, 'silent_channel')
+    s.attempt = 0
+    armLost(hostKey, s)
+    schedule(hostKey, s)
+  }
+
+  /** The rows asked on a link judged stuck, asked again now that a new link caught up. */
+  function askAgain(hostKey: string, s: HostState): void {
+    if (s.reask.size === 0) return
+    const sids = [...s.reask]
+    s.reask.clear()
+    const at = Date.now()
+    for (const sid of sids) { s.resyncAt.delete(sid); s.reasked.set(sid, at) }
+    askResync(hostKey, sids)
+  }
+
   /** Speak the channel on `sock`, now this host's one link. */
   function bind(hostKey: string, s: HostState, sock: ChannelSocket): void {
     s.socket = sock
@@ -307,11 +354,18 @@ export function createLeaderSide(deps: LeaderSideDeps) {
       applyRowsPart,
       applyRowsEnd,
       onFlow: (hostId, sid, name, data, to) => onFlow(hostId || hostKey, sid, name, data, to),
-      onCaughtUp: (hostId) => deps.onCaughtUp?.(hostId || hostKey),
+      onCaughtUp: (hostId) => { askAgain(hostKey, s); deps.onCaughtUp?.(hostId || hostKey) },
       onLog: deps.log,
     })
     s.channel = channel
     s.last = channel
+    s.silent?.close()
+    s.silent = watchSilentChannel({
+      bounds: s.silentBackoff.bounds(),
+      onAnswered: () => s.silentBackoff.answered(),
+      onStuck: (stuck) => { if (s.socket === sock) relink(hostKey, s, stuck) },
+    })
+    const silent = s.silent
     sock.onMessage((text, parsed) => {
       let frame: unknown = parsed
       noteFrameParsed('channel')
@@ -319,6 +373,7 @@ export function createLeaderSide(deps: LeaderSideDeps) {
       if (frame === undefined) try { frame = JSON.parse(text) } catch { return }
       noteWireText('channel-in', `${hostKey} ${(frame as { op?: unknown } | null)?.op ?? 'frame'}`, text.length)
       if (!isChannelFrame(frame)) return
+      silent.heard()
       if (frame.op === 'hello') {
         s.attempt = 0
         void flushDrops(hostKey)
@@ -328,6 +383,8 @@ export function createLeaderSide(deps: LeaderSideDeps) {
     })
     sock.onClose(() => {
       channel.onClose()
+      silent.close()
+      if (s.silent === silent) s.silent = null
       if (s.channel === channel) s.channel = null
       if (s.socket !== sock) return
       s.socket = null
@@ -539,56 +596,3 @@ export function createLeaderSide(deps: LeaderSideDeps) {
 
 export type LeaderSide = ReturnType<typeof createLeaderSide>
 
-/** Does a host's last report say its service runs and judges sessions? */
-export function reportJudges(report: { capabilities?: unknown } | null | undefined): boolean {
-  return reportNames(report, SESSION_JUDGE_CAP)
-}
-
-/** Does a host's last report say its start route resumes a session the leader ran (host-resume.ts)? */
-export function reportResumes(report: { capabilities?: unknown } | null | undefined): boolean {
-  return reportNames(report, SESSION_JUDGE_CAP) && reportNames(report, SESSION_RESUME_CAP)
-}
-
-/** Does it also resume an ACP engine's session (host-resume.ts, SESSION_RESUME_ACP_CAP)? */
-export function reportResumesAcp(report: { capabilities?: unknown } | null | undefined): boolean {
-  return reportResumes(report) && reportNames(report, SESSION_RESUME_ACP_CAP)
-}
-
-/** Does it answer the checks of its own sessions as lifecycle calls (SESSION_HOST_CHECKS_CAP)? */
-export function reportHostChecks(report: { capabilities?: unknown } | null | undefined): boolean {
-  return reportJudges(report) && reportNames(report, SESSION_HOST_CHECKS_CAP)
-}
-
-/** Does it answer the transcript reads of its sessions (sessions/host-history-reads.ts, SESSION_HISTORY_CAP)? */
-export function reportReadsHistory(report: { capabilities?: unknown } | null | undefined): boolean {
-  return reportJudges(report) && reportNames(report, SESSION_HISTORY_CAP)
-}
-
-/** Does it take the stop of a completed task's session itself (sessions/host-judged-complete.ts, SESSION_COMPLETE_STOP_CAP)? */
-export function reportTakesCompleteStop(report: { capabilities?: unknown } | null | undefined): boolean {
-  return reportJudges(report) && reportNames(report, SESSION_COMPLETE_STOP_CAP)
-}
-
-/** Does its start route take the leader's rows of the start's task (start-task-rows.ts, SESSION_TASK_ROWS_CAP)? */
-export function reportTakesTaskRows(report: { capabilities?: unknown } | null | undefined): boolean {
-  return reportJudges(report) && reportNames(report, SESSION_TASK_ROWS_CAP)
-}
-
-/** Does it say the rows of every line its CLI starts (org/host-held-lines.ts, SESSION_LINE_ROWS_CAP)? */
-export function reportSaysLineRows(report: { capabilities?: unknown } | null | undefined): boolean {
-  return reportJudges(report) && reportNames(report, SESSION_LINE_ROWS_CAP)
-}
-
-/** Does it resume its own rows a restart killed (sessions/restart-recovery-side.ts, SESSION_RESTART_RECOVERY_CAP)? */
-export function reportRecoversRestarts(report: { capabilities?: unknown } | null | undefined): boolean {
-  return reportJudges(report) && reportNames(report, SESSION_RESTART_RECOVERY_CAP)
-}
-
-/** Does it carry a quiet line of held notes in a quiet turn of its own (sessions/host-quiet-notes.ts, SESSION_QUIET_NOTES_CAP)? */
-export function reportCarriesQuietNotes(report: { capabilities?: unknown } | null | undefined): boolean {
-  return reportJudges(report) && reportNames(report, SESSION_QUIET_NOTES_CAP)
-}
-
-function reportNames(report: { capabilities?: unknown } | null | undefined, cap: string): boolean {
-  return Array.isArray(report?.capabilities) && (report!.capabilities as unknown[]).includes(cap)
-}

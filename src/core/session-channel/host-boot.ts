@@ -127,14 +127,20 @@ export interface StartHostSessionsOptions {
  * A row written while they go is its newer read (the emitter judges a row by its writes since its
  * start's read mark, host-emitter.ts wholeRows), and one no longer this host's by then (handed back
  * to the leader) is left out, as the one-turn read never saw it.
+ *
+ * `only`: the sessions a resync names (host-emitter.ts resync): only those rows are read whole and
+ * copied. Every leader ask read and copied every own row whole for one row: 500 to 700 ms of the
+ * host's loop an ask (2026-12-17, clouddev: getSessionByClaudeIdSync and its payload's parse).
  */
-export async function ownSessionRows(hostKey: string): Promise<SessionRecord[]> {
-  const { listSessions, withPromptFields } = await import('../session-tracker.js')
-  const listed = (await listSessions()).filter((r) => rowOwnedHere(r, hostKey))
+export async function ownSessionRows(hostKey: string, only?: ReadonlySet<string>): Promise<SessionRecord[]> {
+  const { sessionRowsWhere, cloneSession, withPromptFields } = await import('../session-tracker.js')
+  // The store's own rows, read only: a row is copied only once taken (its whole read is a copy already).
+  const listed = await sessionRowsWhere((r) => (!only || only.has(r.claudeSessionId)) && rowOwnedHere(r, hostKey))
   const rows: SessionRecord[] = []
   for (const stub of listed) {
     if (startLoopBudget.over()) await startLoopBudget.yieldTurn()
-    const row = withPromptFields(stub)
+    const whole = withPromptFields(stub as SessionRecord)
+    const row = whole === stub ? cloneSession(stub) : whole
     if (rowOwnedHere(row, hostKey)) rows.push(row)
   }
   return rows
@@ -193,7 +199,7 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
   const stamp = (name: string, data: unknown): unknown => stampHostQuietFact(name, turnEnd(name, data))
   const emitter = createHostEmitter({
     log, channel, hostKey: o.hostKey,
-    ownRows: () => ownSessionRows(o.hostKey),
+    ownRows: (only) => ownSessionRows(o.hostKey, only),
     liveOf: (sid) => liveStateOf(runner, sid, turnOf),
     // The held mark only on an end the stand-down side keeps (stand-down-held.ts startStandDownSide).
     stamp: (name, data) => (standDownRef ? standDownRef.stamp(name, data) : stamp(name, data)),

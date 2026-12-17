@@ -20,7 +20,9 @@
  *          the session stays in the item as lost, said once
  *   stop   the row landed, or nothing is owed any more (no hand and no host row: a start taken
  *          back; or the leader deleted it). The item is rebuilt for the sessions still late or
- *          given up, and recovers once there are none
+ *          given up, and recovers once there are none. A host row the leader applies ends its
+ *          watch at once (owedRowWritten), so the late line and the item clear when the row came,
+ *          not at the next ask (2026-12-17: a row applied at 03:10:08 was said reached at 03:10:55)
  *
  * The watches live in memory: when the leader's channels start, every hand that names a session
  * and has no hand-over pending is watched again, as late, each owing host's item is rebuilt, and
@@ -185,6 +187,19 @@ function check(w: Owed): void {
   w.step++
   askNow(w)
   schedule(w)
+}
+
+/**
+ * The leader applied a host's row of `sid` (leader-boot.ts, after the batch's commit): a watch of it
+ * ends now when its state is no longer owed (each watch judged by its own host), never asking again.
+ * Nothing is read when no watch names it.
+ */
+export function owedRowWritten(sid: string): void {
+  for (const w of [...owed.values()]) {
+    if (w.sid !== sid || owed.get(keyOf(w.host, w.sid)) !== w) continue
+    const state = stateOf(w)
+    if (state !== 'owed') end(w, state)
+  }
 }
 
 /** The host's sessions said late, and those given up, now. */

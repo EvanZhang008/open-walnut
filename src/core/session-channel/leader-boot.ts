@@ -153,6 +153,7 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
       log.session.warn('session channel: the reconcile of host turn ends failed', { host: hostId, error: err instanceof Error ? err.message : String(err) })
     })
   }
+  const owedRows = await import('./answered-rows.js')
   const side = createLeaderSide({
     walnutId: async () => getInstanceId(),
     permit: (hostId) => standingNow(hostId).pair,
@@ -184,7 +185,8 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
       remote.renameRemoteJudgedSession(from, to)
       void import('./leader-tasks.js').then((m) => m.noteHostSessionRenamed(from, to))
     },
-    noteHostJudged,
+    // A row the host wrote ends its owed watch at once (answered-rows.ts), not at the next ask.
+    noteHostJudged: (sid, host) => { noteHostJudged(sid, host); owedRows.owedRowWritten(sid) },
     ownerOf: judgingHostOf,
     startsInFlight: hostStartsInFlight,
     onLinkWait: noteLinkWait,
@@ -217,7 +219,6 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
   active = side
   standing = standingNow
   // The owed rows an earlier run watched are watched again, now that asks have a side to go through (answered-rows.ts).
-  const owedRows = await import('./answered-rows.js')
   void owedRows.resumeOwedRowWatches()
   // The door hosts dial into, and their credentials (host-door.ts, leader-issue.ts).
   const [{ startHostDoor, pushDoorsToDialed }, issue, { setLeaderDoorOpen }, { pooledMachineIdOf, liveSameDaemonHosts }, { standbyRunner }, { isFollower }, { getConfig }] = await Promise.all([

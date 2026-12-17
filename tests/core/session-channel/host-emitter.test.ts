@@ -168,6 +168,21 @@ describe('the emitter', () => {
     expect((await records()).map((r) => [r.sid, r.name, (r.data as { resync?: unknown }).resync])).toEqual([[OWN, 'row', true]])
   })
 
+  it('a resync reads only the rows it names (host-boot.ts ownSessionRows reads just those whole)', async () => {
+    const asked: Array<ReadonlySet<string> | undefined> = []
+    emitter = createHostEmitter({
+      log, channel: null, hostKey: HOST, bus, rowListener: (fn) => { rowFn = fn }, liveListener: () => {},
+      ownRows: async (only) => { asked.push(only); return [row(OWN), row(LATE)].filter((r) => !only || only.has(r.claudeSessionId)) },
+    })
+    await emitter.start()
+    await log.flush()
+    startHead = log.head
+    await emitter.resync([OWN])
+    expect(asked[0], 'the start reads every own row').toBeUndefined()
+    expect([...(asked[1] ?? [])]).toEqual([OWN])
+    expect((await records()).map((r) => [r.sid, r.name])).toEqual([[OWN, 'row']])
+  })
+
   // The start's rows go a slice a turn (host-emitter.ts wholeRows): what comes while they are read
   // or go is neither lost nor sent older than it is.
   it('an event of a session that comes while the start reads its rows goes right after that row\'s record', async () => {

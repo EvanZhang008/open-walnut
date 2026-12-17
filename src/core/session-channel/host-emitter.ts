@@ -65,8 +65,12 @@ export interface HostEmitterOptions {
   channel: HostChannel | null
   /** This host's key (WALNUT_HOST_KEY): its own rows name it. */
   hostKey: string
-  /** This host's own rows as they are now, read once at start (their next writes are patches). */
-  ownRows(): Promise<SessionRecord[]>
+  /**
+   * This host's own rows as they are now, read once at start (their next writes are patches).
+   * `only`: a resync's sessions, the only rows it needs (host-boot.ts ownSessionRows reads just
+   * those); rows beyond them may come back and are left out.
+   */
+  ownRows(only?: ReadonlySet<string>): Promise<SessionRecord[]>
   /** The mirrored state of a running session (host-live.ts liveStateOf), null when none runs here. */
   liveOf?(sid: string): LiveState | null
   /** How far the session's runner has read its CLI output (the fact's `line.v`), when known. */
@@ -537,7 +541,7 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
       const want = new Set(sids)
       if (want.size === 0) return
       const readAt = rowWrites
-      const rows = await o.ownRows()
+      const rows = await o.ownRows(want)
       const missing = new Set(want)
       const notOwn: string[] = []
       for (const row of rows) {

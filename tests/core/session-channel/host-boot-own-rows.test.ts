@@ -17,6 +17,7 @@ import { createSessionRecord } from '../../../src/core/session-tracker.js'
 import { allowOwnRowWrites } from '../../../src/core/session-db.js'
 import { startLoopBudget } from '../../../src/core/session-channel/start-budget.js'
 import { ownSessionRows } from '../../../src/core/session-channel/host-boot.js'
+import { wholeRecordStats } from '../../../src/core/session-whole-records.js'
 
 const HOST = 'devbox'
 const ENV = ['WALNUT_ROLE', 'WALNUT_HOST_KEY'] as const
@@ -48,6 +49,32 @@ describe('a host\'s own rows read whole', () => {
     const rows = await ownSessionRows(HOST)
     expect(rows.map((r) => r.claudeSessionId).sort()).toEqual(['own-0', 'own-1', 'own-2', 'own-3', 'own-4', 'own-5'])
     for (const r of rows) expect(r.appliedAppendSystemPrompt).toBe(`the spawn prompt of ${r.claudeSessionId.slice(4)}`)
+  })
+
+  // 2026-12-17, clouddev: each leader ask for one row read every own row whole (a SQLite read and
+  // its payload's parse each), 500 to 700 ms of the host's loop an ask.
+  it('for a resync of named sessions, read only those rows whole: N own rows and an ask for 1 is one whole read', async () => {
+    const reads = (): number => { const st = wholeRecordStats(); return st.hits + st.misses }
+    const before = reads()
+    const all = await ownSessionRows(HOST)
+    expect(all).toHaveLength(6)
+    const perAll = reads() - before
+    // The count sees each whole read (else the next line proves nothing).
+    expect(perAll, 'whole reads for every own row').toBe(6)
+    const mid = reads()
+    const one = await ownSessionRows(HOST, new Set(['own-3']))
+    expect(one.map((r) => r.claudeSessionId)).toEqual(['own-3'])
+    expect(one[0]!.appliedAppendSystemPrompt).toBe('the spawn prompt of 3')
+    expect(reads() - mid, 'whole reads for an ask of one').toBe(1)
+    const none = await ownSessionRows(HOST, new Set(['not-here']))
+    expect(none).toEqual([])
+  })
+
+  it('hand out rows of their own: a change to one is not the store\'s', async () => {
+    const [a] = await ownSessionRows(HOST, new Set(['own-1']))
+    a!.title = 'changed by a reader'
+    const [b] = await ownSessionRows(HOST, new Set(['own-1']))
+    expect(b!.title).not.toBe('changed by a reader')
   })
 
   it('give the loop a turn whenever the start budget is spent, before each row', async () => {
