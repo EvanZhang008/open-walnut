@@ -1307,8 +1307,14 @@ export function statusOf(
   // The experiment: a leader's status follows its workers (worker-status.ts). Main and a VP keep
   // their own rule (orgNodeNeverNeeds, their Threads); a worker not derived yet reads its phase.
   if (!facts.followWorkers || task.org_role || !children.length) return { input, status: withActions(task, facts, own, nowMs, input) };
-  const workers = children.map((c): UserStatus => c.phase === 'COMPLETE' || c.status === 'done'
-    ? { state: 'done' } : c.user_status ?? { state: fallbackUserState(c.phase, c.status) });
+  // A worker not derived yet that handed back (NEED_ACTION) has a result to read: a bare Needs you
+  // names no ask, and only an ask that rolls up makes its leader Needs you.
+  const workers = children.map((c): UserStatus => {
+    if (c.phase === 'COMPLETE' || c.status === 'done') return { state: 'done' };
+    if (c.user_status) return c.user_status;
+    const state = fallbackUserState(c.phase, c.status);
+    return state === 'needs' ? { state: 'read', toRead: 'result' } : { state };
+  });
   return { input, status: withActions(task, facts, workerStatus(own, workers, { hasLeader: !!task.parent_task_id }), nowMs, input), own };
 }
 

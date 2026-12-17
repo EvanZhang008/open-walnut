@@ -8,8 +8,12 @@
  *  1. Its own status stands when it has no workers, is Completed or snoozed, asks the user
  *     itself, answered the user's message (To read, `answer`), or holds a same-ask fold or an
  *     answer given above (same-ask.ts: `sameAsk`, `answeredFor`), whose memory lives on it.
- *  2. An ask of the user anywhere below (rolled up into `asks`, or a worker that needs the user):
- *     Needs you, the asks naming their owners.
+ *  2. An ask of the user anywhere below, rolled up into `asks` (rollUpAsks, askRollsUp): Needs
+ *     you, the asks naming their owners. A worker's approval or a Needs you with no ask is no
+ *     question for the leader: it never makes the leader Needs you, so the leader's own report
+ *     stands (2026-12-17: a leader read Needs you with no ask over its own Working while a worker
+ *     waited on an approval). A worker whose approval came up mid-turn still works (approvalAtWork);
+ *     one idle on it is named in the leader's wait.
  *  3. The leader itself, or any worker, is Working: Working.
  *  4. Every worker finished (Completed, or reported done for its lead to close): a leader with a
  *     lead of its own waits on that lead to check and close it, as a finished worker does; one
@@ -21,7 +25,7 @@
  * words are the more exact ones). Only the display changes: phases and worker rows are untouched,
  * and a routine run's self-close is judged on the leader's own status (user-status-sync.ts).
  */
-import { LEAD_CLOSE_WAIT, type UserStatus, type WaitKind } from './user-status.js';
+import { LEAD_CLOSE_WAIT, approvalAtWork, type UserStatus, type WaitKind } from './user-status.js';
 
 /** A wait of the leader's own that its workers finishing does not end. */
 const OWN_WAITS: ReadonlySet<WaitKind> = new Set<WaitKind>(['outside', 'machine', 'own', 'time']);
@@ -38,12 +42,12 @@ export function workerStatus(own: UserStatus, workers: readonly UserStatus[], op
   const keep = (next: UserStatus): UserStatus => (next.state === own.state && next.kind === own.kind ? own : next);
   // No `ask` of its own: the asks stay their owners' (`asks`), or the leader above would carry
   // each one twice (rollUpAsks reads a needs row's own ask too).
-  if (own.asks?.length || workers.some((s) => !s.snoozed && s.state === 'needs')) {
+  if (own.asks?.length) {
     return keep({ ...words(own), state: 'needs' });
   }
   if (own.state === 'working') return own;
   const open = workers.filter((s) => !finished(s));
-  if (open.some((s) => !s.snoozed && s.state === 'working')) {
+  if (open.some((s) => !s.snoozed && (s.state === 'working' || approvalAtWork(s)))) {
     return keep({ ...words(own), state: 'working', waitingOn: 'Its workers are working' });
   }
   if (!open.length) {
@@ -54,6 +58,9 @@ export function workerStatus(own: UserStatus, workers: readonly UserStatus[], op
   }
   if (open.some((s) => s.state === 'read')) {
     return keep({ ...words(own), state: 'read', toRead: 'result', category: 'look', waitingOn: 'A worker has a result to read' });
+  }
+  if (open.some((s) => !s.snoozed && s.state === 'needs' && s.source === 'approval')) {
+    return keep({ ...words(own), state: 'waiting', kind: 'task', waitingOn: 'A worker waits on your approval' });
   }
   return keep({ ...words(own), state: 'waiting', kind: 'task', waitingOn: 'Its open workers are waiting or snoozed' });
 }

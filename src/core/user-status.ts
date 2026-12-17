@@ -616,6 +616,23 @@ export interface RolledAsk {
 export const ROLLED_ASKS_MAX = 12;
 
 /**
+ * Whether a subtask's own status is a question its leader carries up (rollUpAsks) and so makes the
+ * leader read Needs you (worker-status.ts): a real ask of the user, not snoozed. An approval is the
+ * person's own yes (action-needed.ts), never a decision a leader carries; a Needs you with no ask
+ * names nothing to answer (2026-12-17: a worker's pending approval turned its leader into Needs you
+ * with no ask, and the leader's own Working report could not change it). One rule for both.
+ */
+export function askRollsUp<S extends Pick<UserStatus, 'state' | 'ask' | 'source' | 'snoozed'>>(s: S | null | undefined): s is S & { ask: string } {
+  return !!s && !s.snoozed && s.state === 'needs' && !!s.ask?.trim() && s.source !== 'approval';
+}
+
+/** An approval asked while its turn runs (action-needed.ts): the person's yes, shown with its
+ *  buttons on his own screens; for its leader and the org above it the task still works. */
+export function approvalAtWork(s: Pick<UserStatus, 'state' | 'source' | 'working'> | null | undefined): boolean {
+  return s?.state === 'needs' && s.source === 'approval' && s.working === true;
+}
+
+/**
  * The questions under a task: each direct subtask's own ask (when it asks the user and is not
  * snoozed), then the ones it carries itself, never one twice and never a finished one. Pure.
  */
@@ -630,10 +647,9 @@ export function rollUpAsks(
   for (const c of children) {
     const s = c.user_status;
     if (c.phase === 'COMPLETE' || c.status === 'done' || !s || s.snoozed) continue;
-    // An approval is the person's own yes (action-needed.ts): no leader carries it as a decision.
-    if (s.state === 'needs' && s.ask && s.source !== 'approval') {
+    if (askRollsUp(s)) {
       push({
-        id: c.id, title: c.title, ask: s.ask, ...(s.askForm ? { form: s.askForm } : {}),
+        id: c.id, title: c.title, ask: s.ask.trim(), ...(s.askForm ? { form: s.askForm } : {}),
         ...(s.checkedAt ? { checkedAt: s.checkedAt } : {}), ...(s.decision ? { decision: s.decision } : {}),
       });
     }

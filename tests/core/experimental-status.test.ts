@@ -4,7 +4,7 @@ import { HELP_MAX } from '../web/ui-words-scan.js';
 import { workerStatus } from '../../src/core/worker-status.js';
 import { childrenByParent, completeStatusFacts, statusOf, type StatusFacts } from '../../src/core/user-status-sync.js';
 import type { Task } from '../../src/core/types.js';
-import type { UserStatus } from '../../src/core/user-status.js';
+import { rollUpAsks, type UserStatus } from '../../src/core/user-status.js';
 
 const NOW = Date.parse('2026-11-11T01:00:00Z');
 const waiting: UserStatus = { state: 'waiting', kind: 'task', waitingOn: 'Its worker' };
@@ -135,7 +135,9 @@ describe('leader status follows workers', () => {
     ['new worker has not started', [{ state: 'waiting', kind: 'not-started' }], 'waiting'],
     ['worker asks while another works', [{ state: 'needs', ask: 'Choose a release' }, { state: 'working' }], 'needs'],
   ] as [string, UserStatus[], UserStatus['state']][])('%s', (_name, workers, expected) => {
-    expect(workerStatus(waiting, workers).state).toBe(expected);
+    // The sync rolls a worker's ask up into the leader's `asks` (rollUpAsks) before this rule reads it.
+    const asks = rollUpAsks(workers.map((s, i) => ({ id: `w${i}`, title: `W${i}`, user_status: s })));
+    expect(workerStatus(asks.length ? { ...waiting, asks } : waiting, workers).state).toBe(expected);
   });
 
   it('keeps own requests, explicitly completed tasks, no-worker tasks and snoozes', () => {
@@ -168,9 +170,11 @@ describe('leader status follows workers', () => {
   });
 
   it('a Needs you from below leaves the ask with its owner', () => {
-    const next = workerStatus(waiting, [{ state: 'needs', ask: 'Choose a release' }]);
+    const asks = rollUpAsks([{ id: 'w', title: 'Worker', user_status: { state: 'needs', ask: 'Choose a release' } }]);
+    const next = workerStatus({ ...waiting, asks }, [{ state: 'needs', ask: 'Choose a release' }]);
     expect(next.state).toBe('needs');
     expect(next.ask).toBeUndefined();
+    expect(next.asks).toEqual(asks);
   });
 
   it('Main and a VP keep their own rule with the experiment on', () => {

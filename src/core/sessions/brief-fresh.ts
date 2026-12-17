@@ -19,7 +19,7 @@
  * letter stored before marks existed is read by its sections the same way: a line that left or
  * joined Needs you, or finished, moved.
  */
-import { fallbackUserState, needsLineText, type BriefSectionTask, type TaskBrief, type UserState } from '../user-status.js';
+import { approvalAtWork, fallbackUserState, needsLineText, type BriefSectionTask, type TaskBrief, type UserState } from '../user-status.js';
 import { briefAskScope, briefAsksUser, briefSectionOf, headingSection, type BriefSectionKey } from './brief-structure.js';
 import { askShape, sameAskShape } from '../same-ask.js';
 import { statusDecision } from '../ask-decision.js';
@@ -59,7 +59,7 @@ export function briefMark(task: MarkTask): string {
   // A node's Thread waiting on the user is his own request, no move of the letter (2026-11-03).
   if (state === 'needs' && task.user_status?.source === 'thread') return 'open';
   // An approval asked while its turn runs is no move of the Brief either (action-needed.ts).
-  if (state === 'needs' && task.user_status?.source === 'approval' && task.user_status.working) return 'open';
+  if (state === 'needs' && approvalAtWork(task.user_status)) return 'open';
   if (state !== 'needs') return state === 'done' ? 'done' : 'open';
   const decision = statusDecision(task.user_status);
   return decision ? `needs|#${decision.key}` : `needs|${clip(task.user_status?.ask)}`;
