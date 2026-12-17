@@ -420,6 +420,8 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
         const his = (t - inputAt < INPUT_SCROLL_MS && inputAt > shownAt.current)
           || (runDir !== 0 && dir === runDir && t - boxInputAt < MOMENTUM_MAX_MS && boxInputAt > shownAt.current)
           || fromWheel;
+        // A momentum goes on from his scroll, which came late: its window counts from here.
+        if (fromWheel) boxInputAt = t;
         if (!his || el.clientWidth !== inputWidth) {
           runDir = 0;
           // Moved since by something else: what the box shows is no longer his.

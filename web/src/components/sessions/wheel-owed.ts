@@ -14,7 +14,8 @@
  * a scroll is the wheel's while anything is owed, for WHEEL_OWED_MS after the wheel. A scroll the
  * other way, one past what was asked, one after a press or a key (what scrolls after a click is
  * the click's doing), or one after the page shown now was shown, is not. A wheel a scroller inside
- * the box takes (a code block, a wide table) asks the box for nothing.
+ * the box takes (a code block, a wide table) asks the box for nothing. A fling's momentum after
+ * such a late scroll counts its window from that scroll, not from the wheel event.
  */
 
 /** How long a wheel's scroll can still arrive. */

@@ -84,5 +84,7 @@ describe('the scroll his wheel asked for is his, however late it comes', () => {
     expect(src).toMatch(/if \(e\.type === 'pointerdown' \|\| e\.type === 'keydown'\) \{ runDir = 0; owed\.clear\(\); \}/)
     expect(src).toMatch(/const fromWheel = owed\.takes\(by, t, shownAt\.current\);/)
     expect(src).toMatch(/\|\| fromWheel;/)
+    // A fling goes on from his late scroll: the momentum window counts from it.
+    expect(src).toMatch(/if \(fromWheel\) boxInputAt = t;/)
   })
 })
