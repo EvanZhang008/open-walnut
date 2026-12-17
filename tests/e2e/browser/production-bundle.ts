@@ -33,10 +33,11 @@ if (process.env.PW_BUNDLE_DIR && process.env.PW_BUILT_SPA === '1') {
 export const BUNDLE_DIR = process.env.PW_BUNDLE_DIR ? path.resolve(process.env.PW_BUNDLE_DIR) : path.join(REPO, 'dist/web/static')
 // What the bundle is built from: the SPA, the build's own modules beside it (every
 // web/*.ts: vite.config.ts and the plugins it loads, the one that rewrites the style
-// sheets among them), and the server modules its aliases (web/vite.config.ts
-// `@open-walnut/*`) compile in.
+// sheets among them), what decides which packages go in and how (the package list,
+// the lock file, the patches, the compiler's settings), and the server modules its
+// aliases (web/vite.config.ts `@open-walnut/*`) compile in.
 const BUILD_MODULES = fs.readdirSync(path.join(REPO, 'web')).filter((f) => f.endsWith('.ts')).map((f) => `web/${f}`)
-const SOURCES = ['web/src', 'web/index.html', 'web/public', 'src/core', 'src/lib', ...BUILD_MODULES].map((p) => path.join(REPO, p))
+const SOURCES = ['web/src', 'web/index.html', 'web/public', 'web/package.json', 'web/bun.lock', 'web/tsconfig.json', 'web/patches', 'src/core', 'src/lib', ...BUILD_MODULES].map((p) => path.join(REPO, p))
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -76,7 +77,7 @@ export function productionBundleProblem(): string | null {
     return `no production build at ${BUNDLE_DIR}: run \`cd web && bun x vite build\` first`
   }
   const sources = Math.max(...SOURCES.map(newestMtime))
-  if (sources > built) return `the production build at ${BUNDLE_DIR} is older than what it is built from (web/src, web/*.ts, src/core, src/lib): run \`cd web && bun x vite build\` again`
+  if (sources > built) return `the production build at ${BUNDLE_DIR} is older than what it is built from (web/src, web/*.ts, the web package list, lock file and patches, src/core, src/lib): run \`cd web && bun x vite build\` again`
   return null
 }
 

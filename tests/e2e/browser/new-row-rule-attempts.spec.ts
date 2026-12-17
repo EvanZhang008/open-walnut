@@ -24,17 +24,27 @@
  * such count.
  *
  * The second test holds in both engines: every selector the build rewrote matches exactly the
- * elements the selector it was written as matches, on this page, and the weight the rewrite makes
- * up with `:is(*, P)` is the weight the engine counts.
+ * elements the selector it was written as matches, on this page, and a chat's code block and reply
+ * paint their selection as they did.
  *
- * The third reads the build's own style sheets, the ones of packages included: the selectors filed
+ * The third, in both engines, has the engine judge what the rewrite writes, not the reader the
+ * rewrite is built on (selector-judge.ts): as written and as shipped the engine keeps the rule or
+ * drops it alike, applies it to the same elements and pseudo-elements, and weighs it the same. It
+ * judges web/src's own selectors, selectors at the edge of what the rewrite reads, and selectors
+ * written in every form the rewrite's reader takes (tests/web/css-subject-forms.ts, some 2,700 of
+ * them taken apart). What the rewrite once wrote wrongly goes to the judge too, and it must fault
+ * each one.
+ *
+ * The fourth reads the build's own style sheets, the ones of packages included: the selectors filed
  * under no key are no more than were counted, and no rule on a highlight pseudo-element stands
  * under a selector but a package's own, named. tests/web/css-subject-keys.test.ts names a new one
  * of web/src; this one also sees a package's, and a build that stopped rewriting.
  *
- * The fourth, in both engines, reads the rules the page itself holds, under each of the three
+ * The fifth, in both engines, reads the rules the page itself holds, under each of the four
  * themes, with every highlight name registered: the linked sheets, the ::highlight rules the
- * installer put in, and what packages put in at run time.
+ * installer put in, and what packages put in at run time. Under each theme it also reads the
+ * colour a selection is painted in on a code block, on a PDF's text layer and anywhere else: the
+ * one bare ::selection rule reads it from the element the text is in (--selection-wash).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -45,7 +55,9 @@ import { answerPanelCount, loadHome, REAL_PANEL, seedColumns } from './draft-hel
 import { HEAVY_HOME_SESSIONS, HEAVY_PIN_SESSIONS } from './heavy-page-fixture'
 import { census } from './heavy-page'
 import { insertClonedRows, traceSelectorStats } from './new-row-style'
-import { highlightRulePlace, keySubject, sheetSelectors, splitTop, subjectKey } from '../../../web/css-subject-keys'
+import { JUDGE_PAGE, judgeRewrites, type FaultKind, type Judgement, type RewrittenPair } from './selector-judge'
+import { READER_FORMS, declaresNamespace, highlightRulePlace, keySubject, sheetSelectors, splitTop, subjectKey } from '../../../web/css-subject-keys'
+import { FORMS, generated } from '../../web/css-subject-forms'
 
 test.use({ viewport: { width: 1600, height: 900 } })
 test.describe.configure({ mode: 'default' })
@@ -91,18 +103,28 @@ const PAGE_HIGHLIGHT_UNDER: Record<string, string> = {
   ':root:not([data-theme]) [data-find-boxes] ::highlight(walnut-find)': 'WebKit\'s boxed find on a page that follows a dark system',
 }
 
-/** The themes a page wears: light, dark by the person's pick (`data-theme` on <html>), and a dark system followed. */
-const THEMES = ['light', 'dark picked', 'dark system'] as const
+/**
+ * The themes a page wears: light, dark by the person's pick (`data-theme` on <html>), a dark system
+ * followed, and light by the person's pick on a dark system (the one page the system's dark rules
+ * must stay out of).
+ */
+const THEMES = ['light', 'dark picked', 'dark system', 'light picked'] as const
 type Theme = (typeof THEMES)[number]
+const WORN: Record<Theme, { system: 'light' | 'dark'; picked: 'light' | 'dark' | null }> = {
+  light: { system: 'light', picked: null },
+  'dark picked': { system: 'light', picked: 'dark' },
+  'dark system': { system: 'dark', picked: null },
+  'light picked': { system: 'dark', picked: 'light' },
+}
 async function wear(page: Page, theme: Theme): Promise<void> {
-  await page.emulateMedia({ colorScheme: theme === 'dark system' ? 'dark' : 'light' })
+  await page.emulateMedia({ colorScheme: WORN[theme].system })
   await page.evaluate(async (picked) => {
-    if (picked) document.documentElement.dataset.theme = 'dark'
+    if (picked) document.documentElement.dataset.theme = picked
     else delete document.documentElement.dataset.theme
     // The theme's own work first (the highlight sheet follows <html>, the page is styled again): two frames.
     await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
     void document.body.offsetHeight
-  }, theme === 'dark picked')
+  }, WORN[theme].picked)
 }
 
 async function openHeavyHome(page: Page): Promise<void> {
@@ -132,7 +154,7 @@ test('a chat\'s new rows are styled within the rule attempts per element', async
   const sum = (list: typeof stats.selectors, of: (s: (typeof stats.selectors)[number]) => number) => list.reduce((n, s) => n + of(s), 0)
   // Matched in full: tried and not turned away at once by the ancestor filter.
   const inFull = (s: (typeof stats.selectors)[number]) => s.attempts - s.fastRejects
-  // The styles one new element costs under each theme: the light page above, then the two dark ones (a count needs no selector list).
+  // The styles one new element costs under each theme: the light page above, then the others (a count needs no selector list).
   const styles: Record<string, number> = { light: perNew(stats.elements, 2) }
   for (const theme of THEMES.slice(1)) {
     await wear(page, theme)
@@ -161,8 +183,11 @@ test('a chat\'s new rows are styled within the rule attempts per element', async
   expect(facts.attemptsPerNewElement, `rules tried per new element (limit ${LIMIT.attemptsPerNewElement}): ${JSON.stringify(facts)}`).toBeLessThanOrEqual(LIMIT.attemptsPerNewElement)
 })
 
+/** True when the rewrite wrote this selector otherwise than it stood. */
+const takenApart = (source: string, shipped: string[]) => shipped.length > 1 || shipped[0] !== source.trim()
+
 /** The selectors the build rewrites (web/src's style sheets): as written, and as shipped. */
-function rewrittenSelectors(): Array<{ source: string; shipped: string[] }> {
+function rewrittenSelectors(): RewrittenPair[] {
   const src = path.resolve(import.meta.dirname, '../../../web/src')
   const files = (dir: string): string[] => fs.readdirSync(dir).flatMap((f) => {
     const p = path.join(dir, f)
@@ -170,13 +195,73 @@ function rewrittenSelectors(): Array<{ source: string; shipped: string[] }> {
   })
   const out = new Map<string, string[]>()
   for (const file of files(src)) {
-    for (const s of sheetSelectors(fs.readFileSync(file, 'utf8'))) {
+    const css = fs.readFileSync(file, 'utf8')
+    // The build leaves a sheet that declares a namespace as written.
+    if (declaresNamespace(css)) continue
+    for (const s of sheetSelectors(css)) {
       const shipped = keySubject(s.selector)
-      if (shipped.length > 1 || shipped[0] !== s.selector.trim()) out.set(s.selector.trim(), shipped)
+      if (takenApart(s.selector, shipped)) out.set(s.selector.trim(), shipped)
     }
   }
   return [...out].map(([source, shipped]) => ({ source, shipped }))
 }
+
+/**
+ * Selectors at the edge of what the rewrite reads, by what it does with each.
+ * LEFT_AS_WRITTEN comes back as it stood: the ones the rewrite once wrote wrongly (an escape, a
+ * namespace, an attribute with one, a list after a pseudo-element, an `:nth-*()` formula with a
+ * space in it), malformed ones, and forms its reader does not take.
+ * TAKEN_APART is rewritten, one of each shape, and each engine judges what was written out.
+ * A selector that changes sides fails here: move it knowingly.
+ */
+const LEFT_AS_WRITTEN = [
+  '.x :is(.\\31 0, .b)', '.x :is(.a\\,b, .c)',
+  '*|*:is(.a,.b)', 'ns|*:is(.a,.b)', '.x *|*:is(.a, .b)', '.x |*:is(.a,.b)',
+  '.x :is([foo|bar], .b)', '.x :is([lang|=en], .b)',
+  '.a :is(.b, [x)', '.a :is(.b, .c', '.a :is(.b,, .c)',
+  '.x ::before:is(.a, .b)', '.x :before:is(.a, .b)', '.x ::after:is(.a, .b)', '.x ::first-line:is(.a, .b)', '.x ::marker:is(.a, .b)', '.x ::selection:is(.a, .b)',
+  '.x :is(.a, .b)::before:hover', '.x :is(.a, .b)::after:hover', '.x :is(.a, .b)::selection:window-inactive', '.x :is(.a::before, .b)',
+  '.x :is(li:nth-child(+ 5), .b)', '.x :is(.a:nth-child(+ n), .b)', '.x :is(.a:nth-child( + 5 ), .b)', '.x :is(.a:nth-child(2n + 1), .b)', '.x :is(.a:nth-child(2n+ 1), .b)', '.x :is(.a:nth-child(ODD), .b)',
+  '.x :is(.a, *)', '.x :is(:nth-child(2n+1 of .a), .b)', '.x :is(:unknown-thing, .b)', '.x :is(:is(.a, .b), .c)',
+  '.x :is(.a, .b)::part(p)', '.x :is(.a, .b)::slotted(.c)',
+]
+const TAKEN_APART = [
+  '.x :is(a:visited, .b)', '.x :is(a:link, .b)',
+  '.x :is(.a, #b)', '.x :is(.a, .b.c, #d .e)', '.x :is(a b c, .d)', '.x :is(span, br)', '.x > :is(h1, h2, h3)',
+  '.x :is(.a, .b)::before', '.x :is(.a, .b):before', '.x :is(.a, .b)::selection', '.x :is(.a, .b)::highlight(h)', '.x :is(.a, .b):hover', '.x :is(.a, .b):not(.c)',
+  '.x :is(.a:has(.b), .c)', '.x :is(.a:focus-visible, .b)',
+  '.x :is(.a:nth-child(2n+1), .b)', '.x :is(li:nth-child(+5), .b)', '.x :is(.a:nth-child(-n+3), .b)', '.x :is(.a:nth-last-child(odd), li)',
+  '.x :where(.a, .b)', '.x :IS(.a, .b)', '.x :is([data-a="b,c"], .d)', '.x :is(.a, .b) :is(.c, .d)',
+]
+/**
+ * Rewrites that are wrong, each with the faults the judge must find in it (`null`: some fault,
+ * which one is the engine's business). First what the rewrite itself wrote before it left these
+ * selectors alone: an escape read as a tag, a namespace bar and an attribute's prefix dropped, a
+ * list moved in front of the pseudo-element it followed, and the weight of an `:nth-*()` argument
+ * the engine forgives away given to the others. Then one plain wrong rewrite of each kind, so the
+ * judge is known to tell each apart: heavier, lighter, an argument lost, a pseudo-element lost and
+ * one added.
+ */
+const WRONGLY_WRITTEN: Array<RewrittenPair & { faults: FaultKind[] | null }> = [
+  { source: '.x :is(.\\31 0, .b)', shipped: ['.x 0:where(.\\31 0):is(*, ._)', '.x .b:is(*, _)'], faults: ['kept'] },
+  { source: '*|*:is(.a,.b)', shipped: ['.a|*', '.b|*'], faults: ['kept'] },
+  { source: '.x *|*:is(.a, .b)', shipped: ['.x .a|*', '.x .b|*'], faults: ['kept'] },
+  { source: '.x :is([foo|bar], .b)', shipped: ['.x [foo|bar]', '.x .b'], faults: ['kept'] },
+  { source: '.x ::before:is(.a, .b)', shipped: ['.x .a::before', '.x .b::before'], faults: null },
+  { source: '.x :before:is(.a, .b)', shipped: ['.x .a:before', '.x .b:before'], faults: null },
+  { source: '.x ::selection:is(.a, .b)', shipped: ['.x .a::selection', '.x .b::selection'], faults: null },
+  { source: '.x :is(li:nth-child(+ 5), .b)', shipped: ['.x li:where(li:nth-child(+ 5)):is(*, ._)', '.x .b:is(*, _)'], faults: ['weighs'] },
+  { source: '.x :is(.a:nth-child(+ n), .b)', shipped: ['.x .a:where(.a:nth-child(+ n)):is(*, ._)', '.x .b:is(*, ._)'], faults: ['weighs'] },
+  { source: '.x :is(li:unknown-thing, .b)', shipped: ['.x li:where(li:unknown-thing):is(*, ._)', '.x .b:is(*, _)'], faults: ['weighs'] },
+  { source: '.x :is(.a, .b)', shipped: ['.x .a.a', '.x .b.b'], faults: ['weighs'] },
+  { source: '.x :is(.a, #i)', shipped: ['.x .a', '.x #i'], faults: ['weighs'] },
+  { source: '.x :is(.a, .b)', shipped: ['.x .a'], faults: ['applies'] },
+  { source: '.x :is(.a, .b)::before', shipped: ['.x .a::before'], faults: ['applies'] },
+  { source: '.x :is(.a, .b)::before', shipped: ['.x .a', '.x .b'], faults: ['applies', 'ends'] },
+  { source: '.x :is(.a, .b)', shipped: ['.x .a::after', '.x .b::after'], faults: ['applies', 'ends'] },
+]
+/** The selection colour of a code block (web/src/styles/code-block.css). */
+const CODE_WASH = 'rgba(56, 139, 253, 0.45)'
 
 test('every selector the build rewrote matches the elements its source matches', async ({ page, browserName }) => {
   await openHeavyHome(page)
@@ -199,6 +284,30 @@ test('every selector the build rewrote matches the elements its source matches',
     }
     return { bad, matched, compared }
   }, pairs)
+  // A chat's own rows: a selection in a code block is painted in the code block's colour, one in a reply in the page's.
+  const selection = await page.evaluate((panel) => {
+    const wash = (el: Element) => getComputedStyle(el, '::selection').backgroundColor
+    const code = [...document.querySelectorAll(`${panel} .md-code pre, ${panel} .md-code pre *`)]
+    const reply = document.querySelector(`${panel} .markdown-body > p`)
+    const probe = document.createElement('i')
+    probe.style.backgroundColor = `color-mix(in srgb, ${reply ? getComputedStyle(reply).getPropertyValue('--accent') : 'red'} 28%, transparent)`
+    document.body.append(probe)
+    const accentMix = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    return { codeElements: code.length, codeWashes: [...new Set(code.map(wash))], reply: reply ? wash(reply) : 'no reply paragraph', accentMix }
+  }, PANEL)
+  console.log('REWRITE-MATCHES ' + JSON.stringify({ browserName, selectors: pairs.length, shipped: pairs.reduce((n, p) => n + p.shipped.length, 0), compared: result.compared, elementsMatched: result.matched, differing: result.bad.length, selection }))
+  expect(result.compared, 'the engine parsed the selectors as written').toBeGreaterThan(pairs.length * 0.9)
+  expect(result.matched, 'some rewritten selectors match elements of this page').toBeGreaterThan(0)
+  expect(result.bad).toEqual([])
+  expect(selection.codeElements, `the chat shows a code block: ${JSON.stringify(selection)}`).toBeGreaterThan(0)
+  expect(selection.codeWashes, 'a selection in a code block, on the block and on everything in it').toEqual([CODE_WASH])
+  expect(selection.reply, `a selection in a reply paragraph is painted in the page's colour: ${JSON.stringify(selection)}`).toBe(selection.accentMix)
+  expect(selection.accentMix, JSON.stringify(selection)).not.toBe(CODE_WASH)
+})
+
+test('each engine keeps, applies and weighs what the build writes out as it does the selector written', async ({ page, browserName }) => {
+  await page.setContent(JUDGE_PAGE)
   // The weight the rewrite makes up with `:is(*, P)` is P's, as this engine counts it: a selector
   // written that way ties with a plain one of the weight claimed, so whichever rule comes later wins.
   const weights = await page.evaluate(() => {
@@ -227,11 +336,53 @@ test('every selector the build rewrote matches the elements its source matches',
     sheet.remove()
     return { cases: cases.length, bad }
   })
-  console.log('REWRITE-MATCHES ' + JSON.stringify({ browserName, selectors: pairs.length, compared: result.compared, elementsMatched: result.matched, differing: result.bad.length, weightCases: weights.cases, weightsOff: weights.bad.length }))
-  expect(result.compared, 'the engine parsed the selectors as written').toBeGreaterThan(pairs.length * 0.9)
-  expect(result.matched, 'some rewritten selectors match elements of this page').toBeGreaterThan(0)
-  expect(result.bad).toEqual([])
+  // web/src's own selectors, the ones the build takes apart.
+  const pairs = rewrittenSelectors()
+  const sheets = await judgeRewrites(page, pairs)
+  // The edge of what the rewrite reads.
+  const apart = TAKEN_APART.map((source) => ({ source, shipped: keySubject(source) }))
+  const edge = await judgeRewrites(page, apart)
+  // Every form the rewrite's reader takes, written at every place of a list subject (tests/web/css-subject-forms.ts).
+  const made = generated().map((g) => ({ form: g.form, source: g.selector, shipped: keySubject(g.selector) })).filter((g) => takenApart(g.source, g.shipped))
+  const distinct = [...new Map(made.map((g) => [g.source, { source: g.source, shipped: g.shipped }])).values()]
+  const forms = await judgeRewrites(page, distinct)
+  // The judge itself: it faults every wrong rewrite, in the way named.
+  const wrong = await judgeRewrites(page, WRONGLY_WRITTEN)
+  const found = (n: number) => [...new Set(wrong.faults.filter((f) => f.pair === n).map((f) => f.kind))].sort()
+  const wrongly = (n: number, faults: string) => `${WRONGLY_WRITTEN[n]!.source} written as ${WRONGLY_WRITTEN[n]!.shipped.join(' , ')}: ${faults}`
+
+  const said = (j: Judgement) => j.faults.slice(0, 30).map((f) => `[${f.kind}] ${f.source}: ${f.says}`)
+  const facts = (j: Judgement, list: RewrittenPair[]) => ({ pairs: j.pairs, compared: j.compared, droppedAlike: j.droppedAlike.slice(0, 60).map((n) => list[n]!.source), applying: j.applying, applyingToPseudo: j.applyingToPseudo, shipped: j.shipped, shippedMatching: j.shippedMatching, weighed: j.weighed, elements: j.elements, faults: j.faults.length, ms: j.ms })
+  console.log('REWRITE-JUDGED ' + JSON.stringify({
+    browserName, weightCases: weights.cases, weightsOff: weights.bad.length,
+    sheets: facts(sheets, pairs), edge: facts(edge, apart), forms: { ...facts(forms, distinct), readerForms: READER_FORMS.length, generated: made.length },
+    wrong: WRONGLY_WRITTEN.map((_, n) => wrongly(n, found(n).join(', ') || 'no fault')),
+  }))
   expect(weights.bad, 'the weight of :is(*, P) as this engine counts it').toEqual([])
+  // The judge is not blind: each wrong rewrite is faulted, and in its own way.
+  expect(
+    WRONGLY_WRITTEN.map((w, n) => wrongly(n, found(n).length === 0 ? 'no fault' : w.faults === null ? 'some fault' : found(n).join(', '))),
+    'a wrong rewrite, and the faults the judge finds in it',
+  ).toEqual(WRONGLY_WRITTEN.map((w, n) => wrongly(n, w.faults === null ? 'some fault' : [...w.faults].sort().join(', '))))
+  // web/src: every selector the build takes apart.
+  expect(pairs.length, 'the build rewrites list subjects').toBeGreaterThan(100)
+  expect(said(sheets), 'a selector of web/src as the build ships it: this engine keeps it or drops it, ends it and weighs it as it does the selector written').toEqual([])
+  expect(sheets.droppedAlike.map((n) => pairs[n]!.source), 'a selector of web/src this engine drops whole as written: its rule is dead here, and the rewrite must leave such a rule alone').toEqual([])
+  expect(sheets.weighed, 'the engine weighed the shipped selectors').toBeGreaterThan(pairs.reduce((n, p) => n + p.shipped.length, 0) * 0.9)
+  // The edge: what must come back as written does, and what is taken apart is judged.
+  expect(LEFT_AS_WRITTEN.filter((source) => takenApart(source, keySubject(source))), 'a selector the rewrite must leave as written').toEqual([])
+  expect(apart.filter((p) => !takenApart(p.source, p.shipped)).map((p) => p.source), 'a selector of a shape the rewrite takes apart, left as written').toEqual([])
+  expect(said(edge), 'a selector at the edge of what the rewrite reads, as shipped against as written').toEqual([])
+  expect(edge.droppedAlike.map((n) => apart[n]!.source), 'a selector at the edge that this engine drops as written: nothing was compared').toEqual([])
+  // The forms: the table names what the reader takes, every form has selectors the rewrite took apart, and each is judged.
+  expect([...new Set(FORMS.map((row) => row.form))].sort(), 'tests/web/css-subject-forms.ts names the forms the strict reader takes (web/css-subject-keys.ts READER_FORMS), no more and no fewer').toEqual([...READER_FORMS].sort())
+  expect(READER_FORMS.filter((form) => !made.some((g) => g.form === form)), 'a form the reader takes with no generated selector the rewrite took apart: no engine judges it').toEqual([])
+  expect(distinct.length, 'selectors generated and taken apart').toBeGreaterThan(2_000)
+  expect(said(forms), 'a generated selector as shipped against as written').toEqual([])
+  expect(forms.droppedAlike.map((n) => distinct[n]!.source), 'a generated selector this engine drops whole as written: the rewrite must leave such a rule alone (outside :is() and :where() the reader takes only what every engine reads)').toEqual([])
+  expect(forms.applying, `the judge's document holds elements the generated selectors apply to: ${JSON.stringify(facts(forms, distinct))}`).toBeGreaterThan(forms.compared * 0.8)
+  expect(forms.applyingToPseudo, 'and a ::before or an ::after one of them applies to').toBeGreaterThan(0)
+  expect(forms.shippedMatching, 'and elements most of the shipped selectors match').toBeGreaterThan(forms.shipped * 0.7)
 })
 
 test('the build\'s style sheets hold no more selectors filed under no key than counted', async ({ browserName }) => {
@@ -262,6 +413,32 @@ test('the build\'s style sheets hold no more selectors filed under no key than c
   expect(universal.size, `selectors the browser tries on every element (their subject has no id, class, attribute or tag): ${universal.size}, counted ${BUILT_UNIVERSAL_SELECTORS}. tests/web/css-subject-keys.test.ts names a new one of web/src; \`bun scripts/css-universal-rules.ts ${dir}\` lists them all`).toBeLessThanOrEqual(BUILT_UNIVERSAL_SELECTORS)
 })
 
+/**
+ * The colour a selection is painted in, read from the engine on elements with the app's own class
+ * names: a reply's paragraph, a code block and what is in it, a PDF's text layer and what is in it
+ * (a span and a line break, which pdf.js makes; another element, which it does not). `accentMix`
+ * and `pdfWash` are what the two colours of the sheets come to in this engine, read off an element
+ * painted with them (globals.css, pdf-preview.css).
+ */
+async function selectionWashes(page: Page): Promise<Record<'reply' | 'pre' | 'code' | 'pdfSpan' | 'pdfBreak' | 'pdfLayer' | 'pdfOther' | 'accentMix' | 'pdfWash', string>> {
+  return page.evaluate(() => {
+    const box = document.createElement('div')
+    box.innerHTML = '<div class="markdown-body"><p>reply</p><div class="md-code"><pre><code><span>code</span></code></pre></div></div><div class="fv-pdf-text"><span>pdf</span><br><div>other</div></div><i></i><i></i>'
+    document.body.append(box)
+    const [accent, pdf] = [...box.querySelectorAll<HTMLElement>(':scope > i')]
+    accent!.style.backgroundColor = 'color-mix(in srgb, var(--accent) 28%, transparent)'
+    pdf!.style.backgroundColor = '#4080ff55'
+    const wash = (selector: string) => getComputedStyle(box.querySelector(selector)!, '::selection').backgroundColor
+    const out = {
+      reply: wash('.markdown-body > p'), pre: wash('.md-code pre'), code: wash('.md-code pre span'),
+      pdfSpan: wash('.fv-pdf-text > span'), pdfBreak: wash('.fv-pdf-text > br'), pdfLayer: wash('.fv-pdf-text'), pdfOther: wash('.fv-pdf-text > div'),
+      accentMix: getComputedStyle(accent!).backgroundColor, pdfWash: getComputedStyle(pdf!).backgroundColor,
+    }
+    box.remove()
+    return out
+  })
+}
+
 test('no rule of the page stands under a selector before a highlight pseudo-element, in any theme', async ({ page, browserName }) => {
   await serveProductionBundle(page)
   await isolateUiPrefs(page)
@@ -280,8 +457,10 @@ test('no rule of the page stands under a selector before a highlight pseudo-elem
   const named = new Set(Object.keys(PAGE_HIGHLIGHT_UNDER).map(written))
   // installed: the rules the installer put in; of them the ones that stand alone, outside and inside the system's dark media query.
   const read: Record<string, { rules: number; highlightRules: number; installed: number; aloneBare: number; aloneInDarkMedia: number; under: string[] }> = {}
+  const washes: Record<string, Awaited<ReturnType<typeof selectionWashes>>> = {}
   for (const theme of THEMES) {
     await wear(page, theme)
+    washes[theme] = await selectionWashes(page)
     const rules = await page.evaluate(() => {
       const out: Array<{ sheet: string; selector: string; darkMedia: boolean }> = []
       const walk = (owner: { cssRules?: CSSRuleList }, sheet: string, darkMedia: boolean) => {
@@ -307,14 +486,26 @@ test('no rule of the page stands under a selector before a highlight pseudo-elem
     for (const r of under) if (!named.has(written(r.selector))) bad.push(`${theme} page, ${r.sheet}: ${r.selector}`)
   }
   await wear(page, 'light')
-  console.log('PAGE-HIGHLIGHT-RULES ' + JSON.stringify({ browserName, names: names.length, read, bad: bad.length }))
+  console.log('PAGE-HIGHLIGHT-RULES ' + JSON.stringify({ browserName, names: names.length, read, bad: bad.length, washes }))
   // The check saw the installed rules: the light ones under every theme, and the dark ones where their theme has them: in the
   // system's dark media query while the page follows the system, bare and outside it once dark is picked, as many either way.
-  const [light, picked, system] = [read.light!, read['dark picked']!, read['dark system']!]
+  const [light, picked, system, lightPicked] = [read.light!, read['dark picked']!, read['dark system']!, read['light picked']!]
   expect(light.installed, JSON.stringify(read)).toBeGreaterThanOrEqual(names.length)
   expect(light.aloneInDarkMedia, JSON.stringify(read)).toBeGreaterThan(0)
   expect(picked.aloneInDarkMedia, JSON.stringify(read)).toBe(0)
   expect(picked.aloneBare - light.aloneBare, JSON.stringify(read)).toBe(light.aloneInDarkMedia)
   expect({ aloneBare: system.aloneBare, aloneInDarkMedia: system.aloneInDarkMedia }, JSON.stringify(read)).toEqual({ aloneBare: light.aloneBare, aloneInDarkMedia: light.aloneInDarkMedia })
+  // Light picked on a dark system: the light rules alone, none of the system's dark ones.
+  expect({ aloneBare: lightPicked.aloneBare, aloneInDarkMedia: lightPicked.aloneInDarkMedia }, JSON.stringify(read)).toEqual({ aloneBare: light.aloneBare, aloneInDarkMedia: 0 })
   expect(bad, 'a rule on a highlight pseudo-element under a selector: the browser resolves every highlight style again (::selection and each ::highlight name with a rule) for each element it matches and for its children, on every style recalc (web/css-subject-keys.ts highlightRulePlace)').toEqual([])
+  // The one bare ::selection rule paints what the rules under a selector painted: the colour is read from the element the text is in.
+  for (const theme of THEMES) {
+    const wash = washes[theme]!
+    const said = `${theme} page: ${JSON.stringify(wash)}`
+    expect.soft(wash.accentMix, `the page's own selection colour is a colour, and not the code block's or the PDF's. ${said}`).not.toMatch(/^$|^rgba\(0, 0, 0, 0\)$/)
+    expect.soft([wash.accentMix === CODE_WASH, wash.accentMix === wash.pdfWash, wash.pdfWash === CODE_WASH], said).toEqual([false, false, false])
+    expect.soft({ pre: wash.pre, code: wash.code }, `a selection in a code block (--selection-wash, code-block.css). ${said}`).toEqual({ pre: CODE_WASH, code: CODE_WASH })
+    expect.soft({ span: wash.pdfSpan, lineBreak: wash.pdfBreak }, `a selection in a PDF's text, on a run of text and on a line break (--selection-wash, pdf-preview.css). ${said}`).toEqual({ span: wash.pdfWash, lineBreak: wash.pdfWash })
+    expect.soft({ reply: wash.reply, pdfLayer: wash.pdfLayer, pdfOther: wash.pdfOther }, `a selection anywhere else, the text layer itself and an element in it pdf.js does not make included, is painted in the page's colour. ${said}`).toEqual({ reply: wash.accentMix, pdfLayer: wash.accentMix, pdfOther: wash.accentMix })
+  }
 })

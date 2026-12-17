@@ -53,8 +53,11 @@ show inline after the open ones, other completed hits that show the query fold i
   `tests/web/css-subject-keys.test.ts` (the list of the rest only shrinks: a record run takes
   entries out and puts none in); on the built page
   `tests/e2e/browser/new-row-rule-attempts.spec.ts`, which counts packages' sheets too and has
-  each engine parse and weigh every selector written out. Seen by neither: CSS a plugin injects
-  at run time, CSS in a TSX string, `index.html`'s own `<style>`.
+  each engine judge what is written out against what was written: the rule kept or dropped
+  alike, the same elements, the same weight, for web/src and for a selector in every form the
+  rewrite reads (`tests/web/css-subject-forms.ts`; a form the reader learns goes into that table,
+  or the unit test fails). Seen by neither: CSS a plugin injects at run time, CSS in a TSX
+  string, `index.html`'s own `<style>`.
 - **A rule on a highlight is the pseudo-element alone**: `::selection`, `::highlight(x)`, never
   `.box ::selection` or `[data-theme="dark"] ::highlight(x)`. With anything before the
   pseudo-element Blink resolves every highlight style again (::selection and one for each
