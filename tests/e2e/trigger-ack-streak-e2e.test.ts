@@ -64,6 +64,9 @@ beforeAll(async () => {
   server = await startServer({ port: 0, dev: true })
   const addr = server.address()
   port = typeof addr === 'object' && addr ? addr.port : 0
+  // The note rides a fire only with its experiment on (src/core/experimental.ts trigger_ack_streak_note).
+  const put = await fetch(`http://localhost:${port}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { trigger_ack_streak_note: true } }) })
+  expect(put.status).toBe(200)
   setTriggerDaemonLookupForTest(() => fakeDaemon)
   bus.subscribe('trigger-ack-streak-e2e', (e) => {
     const m = (e.data as { message?: unknown }).message

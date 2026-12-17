@@ -1181,6 +1181,13 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'While the Mac runs on battery, Walnut reads its charge every minute. At 15% (or when macOS estimates 30 minutes or less, twice in a row) you get one letter and a phone notification saying to plug it in, and a second notification at 5% (or 10 minutes). macOS puts the Mac to sleep at about 1%, and Walnut on it stops there: its scheduled jobs, alerts and sessions wait until it is back. This notification goes out while quiet holds the others, since after quiet it would come too late, and it is marked time-sensitive, so your phone\'s Focus settings decide whether it rings. The letter archives itself once the Mac is on power. Off: nothing is read or sent, as before.',
     default: false,
   },
+  {
+    id: 'trigger_ack_streak_note',
+    name: 'A trigger that keeps waking an agent for nothing says so',
+    summary: 'After three fires in a row that its agent answered with nothing to do, the next fire asks the agent to fix the check.',
+    description: 'Walnut notes how the agent ended each turn a trigger fire started. When three fires in a row ended with only the agent\'s acknowledgement line (nothing needed doing), the next fire carries one more line asking the agent to move what it checked into the trigger\'s own check script, so it fires only when something is found, or to delete the trigger; it says so again at six, then every 12th fire while it lasts. The count also shows on each trigger in trigger_list. Off: the counting goes on, and no fire carries the line.',
+    default: false,
+  },
 ] as const;
 
 /**

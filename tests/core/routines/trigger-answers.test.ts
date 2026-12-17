@@ -98,7 +98,7 @@ describe('every trigger message a session gets goes through the brake', () => {
       // A host's own delivery while no server claims the fire: it holds no fire log.
       "src/providers/daemon-trigger-runs.ts:        : buildTriggerMessage({ name: entry.def.name }, batch.fires, spec.prompt, { deliveredAtMs: now })": 'built on a host',
     }
-    const unlisted = hits.map((l) => l.replace(/:\d+:/, ':')).filter((l) => !l.includes('withAckStreakNote(job, buildTriggerMessage(') && !(l in EXEMPT))
+    const unlisted = hits.map((l) => l.replace(/:\d+:/, ':')).filter((l) => !l.includes('await withAckStreakNote(job, buildTriggerMessage(') && !(l in EXEMPT))
     expect(unlisted, 'a new place builds a trigger message for a session: wrap it with withAckStreakNote (trigger-events.ts) or list why it cannot').toEqual([])
     const events = fs.readFileSync('src/core/routines/trigger-events.ts', 'utf8')
     expect(events).toContain('if (!head.clock) noteFireRow(messageId, job.id, head.epoch, fresh.map((e) => e.seq));')

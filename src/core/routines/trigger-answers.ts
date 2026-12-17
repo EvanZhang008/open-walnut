@@ -15,6 +15,7 @@
  *      (cron/trigger-fire-answer.ts). A turn that took anything else as well records nothing.
  *   3. The next fire of that trigger counts its newest answered fires (ackStreak): at
  *      ACK_STREAK_LINE in a row, at twice that, then every 12th fire while it lasts, its message carries one
+ *      (with the experiment trigger_ack_streak_note on)
  *      more line (ackStreakNote) asking the session to move what it ran to judge into the check, or
  *      to delete the trigger. The count also shows on trigger_list (`ackStreak`), where a lead sees it.
  * Rows and turns are kept in memory (bounded): a restart between a fire and its turn's end loses that
