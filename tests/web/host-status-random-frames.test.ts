@@ -11,7 +11,11 @@
  * because each carried the server's clock), or a moment of its verdict passed (the store wakes
  * its readers then: host-clock-moments.ts); and a plain reader's dot shows what hostDotOf says of
  * the entry now, also once a checking window, a flap or a reconnect's first two minutes ended
- * with no frame. A failing seed prints its steps.
+ * with no frame; a reader of the notification panel's host row and the folder picker's give-up
+ * shows what those rules say now. The page's clock is not kind: a frame's server clock is off the
+ * local one by up to 300 ms either way (the skew estimate moves with it), and the machine sleeps
+ * (the wall clock jumps while timers keep their own delay, so they run late). A failing seed
+ * prints its steps.
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -19,7 +23,7 @@ import type { HostStatus } from '@/api/hosts'
 import { HOST_STATUS_CLOCK_FIELDS } from '@/hooks/useHostStatus'
 
 /** The server answers a read with each host's frame built at that moment, as it does. */
-const api = vi.hoisted(() => ({ build: (() => []) as () => HostStatus[] }))
+const api = vi.hoisted(() => ({ build: (() => []) as () => HostStatus[], skew: 0 }))
 vi.mock('@/api/hosts', () => ({
   fetchHostStatus: vi.fn(async () => api.build().map((h) => structuredClone(h))),
   connectHost: vi.fn(),
@@ -63,7 +67,7 @@ type Content =
 
 /** The frame the server builds of `c` at `at` (its clock fields measured at `at`). */
 function build(host: Host, c: Content, at: number): HostStatus {
-  const base = { host, label: host, hostname: `${host}.example.com`, at, serverNow: at, phaseElapsedMs: 0, connectElapsedMs: 0 }
+  const base = { host, label: host, hostname: `${host}.example.com`, at, serverNow: at + api.skew, phaseElapsedMs: 0, connectElapsedMs: 0 }
   if (c.s === 'up') {
     return { ...base, connected: true, phase: 'connected', phaseLabel: `Connected to ${host}`, steps: [], connectedAt: c.connectedAt, drops: c.drops,
       ...(c.checked ? { readiness: { checkedAt: c.connectedAt + 2_000, claude: { found: true, version: '2.1.0', auth: 'ok' }, problems: [] } } : {}) } as unknown as HostStatus
@@ -106,6 +110,9 @@ async function run(seed: number, steps = 45): Promise<{ ok: true } | { ok: false
   const hosts = await import('../../web/src/hooks/useHostStatus')
   const { hostDotOf } = await import('@open-walnut/host-problem')
   const { hostClockMoment } = await import('../../web/src/hooks/host-clock-moments')
+  const { hostRowFor } = await import('../../web/src/utils/attention-banner-model')
+  const { connectGaveUp } = await import('../../web/src/components/sessions/path-selector/host-status-merge')
+  api.skew = 0
   const act = (fn: () => unknown) => React.act(async () => { await fn() })
   const h = React.createElement
 
@@ -140,6 +147,25 @@ async function run(seed: number, steps = 45): Promise<{ ok: true } | { ok: false
     drawn[host] = title
     return h('i', { 'data-dot': host }, title)
   })
+  // The notification panel's row for the host (a reconnect takes one at two minutes) and the
+  // folder picker's give-up at five: the two moments a dot does not show.
+  const rowOf = (s: HostStatus | undefined, now: number) => s
+    ? `${hostRowFor(s, { now, replica: false })?.type ?? 'line'}|${connectGaveUp(s, now) ? 'gave up' : 'waits'}`
+    : 'none'
+  const rowShown: Record<string, string> = {}
+  const Row = React.memo(function Row({ host }: { host: Host }) {
+    const s = hosts.useHostStatus(host)
+    rowShown[host] = rowOf(s, hosts.serverNow())
+    return null
+  })
+  // A reader of every host that is not memoised (the picker tabs, the quick chips, the problem
+  // rows): it draws on any host's change, whatever the skew estimate says then.
+  const allShown: Record<string, string> = {}
+  function All() {
+    const all = hosts.useAllHostStatus()
+    for (const s of all) allShown[s.host] = hostDotOf(s, { now: hosts.serverNow(), label: s.host }).title
+    return null
+  }
   let setTyped: (n: number) => void = () => {}
   let setPage: (p: number) => void = () => {}
   function App() {
@@ -149,6 +175,8 @@ async function run(seed: number, steps = 45): Promise<{ ok: true } | { ok: false
     return h('div', { 'data-typed': typed },
       ...HOSTS.map((x) => h(One, { key: `home-${x}`, host: x, page: 'home' })),
       ...HOSTS.map((x) => h(Dot, { key: `dot-${x}`, host: x })),
+      ...HOSTS.map((x) => h(Row, { key: `row-${x}`, host: x })),
+      h(All, { key: 'all' }),
       ...(page === 1 ? HOSTS.map((x) => h(One, { key: `org-${x}`, host: x, page: 'org' })) : []))
   }
   const el = document.createElement('div')
@@ -169,6 +197,8 @@ async function run(seed: number, steps = 45): Promise<{ ok: true } | { ok: false
       const x = pick(HOSTS)
       const r = rnd()
       let mounted = ''
+      // Each frame's server clock is off the local one by up to 300 ms either way.
+      api.skew = Math.floor(rnd() * 601) - 300
       if (r < 0.2) {
         // The host changes: up, a new connect, a failure, a link that drops and comes back.
         vi.advanceTimersByTime(200 + Math.floor(rnd() * 3_000))
@@ -222,6 +252,16 @@ async function run(seed: number, steps = 45): Promise<{ ok: true } | { ok: false
       } else if (r < 0.9) {
         log.push('typing')
         for (let i = 0; i < 4; i++) { vi.advanceTimersByTime(90); await act(() => setTyped(step * 10 + i)) }
+      } else if (r < 0.95) {
+        // The machine sleeps: the wall clock jumps and the timers keep their delay, so they run
+        // late. On waking a frame comes (the server pushes, the page reads again on focus).
+        const ms = pick([200, 1_000, 20_000, 3 * 60_000, 31 * 60_000])
+        log.push(`sleep ${ms / 1000} s`)
+        vi.setSystemTime(now() + ms)
+        const f = current(x)
+        sent.get(x)!.push(f)
+        await act(() => ws.emit('host:status', f))
+        await act(() => { vi.advanceTimersByTime(100) })
       } else {
         // Time passes with no frame: a checking window ends, a countdown runs.
         const ms = pick([5_000, 20_000, 60_000, 130_000, 31 * 60_000, 40 * 60_000])
@@ -235,19 +275,31 @@ async function run(seed: number, steps = 45): Promise<{ ok: true } | { ok: false
       }
       const changed = changedBy(before)
       for (const y of HOSTS) {
-        // A moment of its verdict passed in this step (the store woke and drew its readers then).
+        // A moment of its verdict passed in this step, early enough for the store's timer (50 ms
+        // after it) to have run: the store woke and drew its readers. One within a step's edge may
+        // be drawn in this step or the one before.
         const moment = hostClockMoment(entryBefore.get(y), startNow)
-        const woke = moment !== null && moment <= hosts.serverNow()
+        const woke = moment !== null && moment <= hosts.serverNow() - 400
+        const edge = hostClockMoment(entryBefore.get(y), startNow - 400)
+        const mayWake = edge !== null && edge <= hosts.serverNow()
         const want = changed.has(y) ? 1 : 0
-        const ok = (n: number) => (woke ? n >= Math.max(1, want) : n === want)
-        if (!woke && hosts.getHostStatus(y) !== entryBefore.get(y) && !changed.has(y)) return fail(`step ${step}: ${y}'s entry is a new object with nothing changed and no moment passed`)
+        // At most a frame's draw and a moment's or two (a skew moved back brings one round again).
+        const ok = (n: number) => n <= want + 2 && (woke ? n >= Math.max(1, want) : mayWake ? n >= want : n === want)
+        if (!mayWake && hosts.getHostStatus(y) !== entryBefore.get(y) && !changed.has(y)) return fail(`step ${step}: ${y}'s entry is a new object with nothing changed and no moment passed`)
         if (!ok(draws[`home:${y}`] ?? 0)) return fail(`step ${step}: home reader of ${y} drew ${draws[`home:${y}`] ?? 0}, its host changed: ${want === 1}, a moment passed: ${woke}`)
         if (mounted !== 'org' && page === 1 && !ok(draws[`org:${y}`] ?? 0)) return fail(`step ${step}: org reader of ${y} drew ${draws[`org:${y}`] ?? 0}, its host changed: ${want === 1}, a moment passed: ${woke}`)
         const shown = drawn[y]
         const truth = hostDotOf(hosts.getHostStatus(y), { now: hosts.serverNow(), label: y }).title
-        // The wake fires 50 ms after the moment: a step that lands inside those 50 ms may still show the verdict before it.
-        const justBefore = hostDotOf(hosts.getHostStatus(y), { now: hosts.serverNow() - 100, label: y }).title
+        // The wake fires 50 ms after the moment, and the skew estimate moves by up to 600 ms with a
+        // frame: a step that ends inside that may still show the verdict of just before. What is
+        // wrong is a verdict a second or more out of date (it never moves on by itself).
+        const SLACK = 1_000
+        const justBefore = hostDotOf(hosts.getHostStatus(y), { now: hosts.serverNow() - SLACK, label: y }).title
         if (shown !== truth && shown !== justBefore) return fail(`step ${step}: ${y}'s dot shows "${shown}", hostDotOf says "${truth}" of ${JSON.stringify(hosts.getHostStatus(y))} at ${hosts.serverNow() - T0}`)
+        if (allShown[y] !== truth && allShown[y] !== justBefore) return fail(`step ${step}: the every-host reader shows ${y} as "${allShown[y]}", hostDotOf says "${truth}" at ${hosts.serverNow() - T0}`)
+        const row = rowOf(hosts.getHostStatus(y), hosts.serverNow())
+        const rowBefore = rowOf(hosts.getHostStatus(y), hosts.serverNow() - SLACK)
+        if (rowShown[y] !== row && rowShown[y] !== rowBefore) return fail(`step ${step}: ${y}'s row shows "${rowShown[y]}", the rules say "${row}" at ${hosts.serverNow() - T0}`)
       }
     }
     return { ok: true }

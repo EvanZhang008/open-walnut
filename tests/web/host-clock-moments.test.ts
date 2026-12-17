@@ -17,7 +17,7 @@ import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from 'vite
 import { parseHTML } from 'linkedom'
 import type { HostStatus } from '@/api/hosts'
 import { FLAP_WINDOW_MS, READINESS_ANSWER_GRACE_MS, RECONNECT_BANNER_AFTER_MS } from '@open-walnut/host-problem'
-import { PICKER_GIVE_UP_MS, hostClockMoment, nextHostClockChange } from '@/hooks/host-clock-moments'
+import { PICKER_GIVE_UP_MS, hostClockMoment } from '@/hooks/host-clock-moments'
 
 const api = vi.hoisted(() => ({ answer: [] as HostStatus[] }))
 vi.mock('@/api/hosts', () => ({
@@ -60,12 +60,6 @@ describe('the moments', () => {
     const s = up({ connected: false, phase: 'reconnecting', reconnectSince: since, lastKind: 'unreachable' })
     expect(hostClockMoment(s, T0)).toBe(since + RECONNECT_BANNER_AFTER_MS)
     expect(hostClockMoment(s, since + RECONNECT_BANNER_AFTER_MS)).toBe(since + PICKER_GIVE_UP_MS)
-  })
-  it('the earliest over several hosts; none for none', () => {
-    const a = up({ host: 'a', connectedAt: T0 - 1_000, readiness: undefined })
-    const b = up({ host: 'b', connectedAt: T0 - 15_000, readiness: undefined })
-    expect(nextHostClockChange([a, b, undefined], T0)).toBe(T0 - 15_000 + READINESS_ANSWER_GRACE_MS)
-    expect(nextHostClockChange([], T0)).toBeNull()
   })
 })
 
@@ -133,10 +127,120 @@ describe('the store wakes at a moment and draws only that host', () => {
     expect(draws.beta).toBe(0)
   })
 
+  // The timer does not always run on time (a hidden tab, a Mac that slept, a long task), the skew
+  // estimate moves with each frame, and other hosts' frames land in between: the moment still counts.
+  const checking = () => ws.emit('host:status', up({ connectedAt: T0, readiness: undefined, at: T0 + 1, serverNow: T0 + 1 }))
+  const MOMENT = T0 + READINESS_ANSWER_GRACE_MS
+
+  it('a timer that runs long after the moment (the Mac slept) still turns it Connected', async () => {
+    await act(checking)
+    expect(shown.alpha).toBe('alpha: Checking Claude Code')
+    // The wall clock jumps a minute; the timer keeps its own delay, so it runs well past the moment.
+    vi.setSystemTime(T0 + 60_000)
+    await act(() => { vi.advanceTimersByTime(READINESS_ANSWER_GRACE_MS + 100) })
+    expect(shown.alpha).toBe('alpha: Connected')
+  })
+
+  it('a clock frame that moves the skew forward between arming and the moment', async () => {
+    await act(checking)
+    await act(() => { vi.advanceTimersByTime(5_000) })
+    // The same host, nothing new but a server clock 300 ms ahead of the last estimate.
+    await act(() => ws.emit('host:status', up({ connectedAt: T0, readiness: undefined, at: T0 + 5_000, serverNow: T0 + 5_300 })))
+    await act(() => { vi.advanceTimersByTime(READINESS_ANSWER_GRACE_MS - 5_000) })
+    expect(shown.alpha).toBe('alpha: Connected')
+  })
+
+  it("another host's frame landing just after the moment, before the timer", async () => {
+    await act(checking)
+    vi.setSystemTime(MOMENT + 20)
+    await act(() => ws.emit('host:status', up({ host: 'beta', label: 'beta', at: MOMENT + 20, serverNow: MOMENT + 20 })))
+    await act(() => { vi.advanceTimersByTime(READINESS_ANSWER_GRACE_MS + 100) })
+    expect(shown.alpha).toBe('alpha: Connected')
+    expect(draws.beta).toBe(0)
+  })
+
+  it('the skew moving back after the moment: a reader of every host that draws then moves on again', async () => {
+    await act(checking)
+    // A reader of every host (the picker tabs, the quick chips, the problem rows) draws on any change.
+    // (Subscribed now, inside the list's 15 s freshness: a subscribe past it reads the list again.)
+    let all = ''
+    const off = hosts.subscribeHostStatus(() => {
+      all = dotOf(hosts.getAllHostStatus().find((s) => s.host === 'alpha'), { now: hosts.serverNow(), label: 'alpha' }).title
+    })
+    await act(() => { vi.advanceTimersByTime(READINESS_ANSWER_GRACE_MS + 100) })
+    expect(all).toBe('alpha: Connected')
+    // beta changes, in a frame the page took 600 ms late: the skew estimate goes back before alpha's moment.
+    const late = Date.now() - 600
+    await act(() => ws.emit('host:status', up({ host: 'beta', label: 'beta', phaseLabel: 'Connected (2)', at: late, serverNow: late })))
+    expect(all).toBe('alpha: Checking Claude Code')
+    await act(() => { vi.advanceTimersByTime(1_000) })
+    expect(all).toBe('alpha: Connected')
+    off()
+  })
+
+  it('a moment weeks ahead arms one timer, not a spin', async () => {
+    const spy = vi.spyOn(globalThis, 'setTimeout')
+    await act(() => ws.emit('host:status', up({ connectedAt: T0 + 30 * 86_400_000, readiness: undefined, at: T0 + 1, serverNow: T0 + 1 })))
+    const armed = spy.mock.calls.length
+    await act(() => { vi.advanceTimersByTime(1_000) })
+    expect(spy.mock.calls.length - armed).toBe(0)
+    spy.mockRestore()
+  })
+
   it('a frame that moves only the clock still draws nothing', async () => {
     await act(() => { vi.advanceTimersByTime(20_000) })
     await act(() => ws.emit('host:status', up({ at: T0 + 20_000, serverNow: T0 + 20_000 })))
     expect(draws).toEqual({ alpha: 0, beta: 0 })
+  })
+})
+
+describe('between two moments, nothing drawn from a host changes', () => {
+  // The rules themselves, however they are written: for a random frame and two times with no moment
+  // between them, every verdict the views draw from the frame and the time is the same at both.
+  // A new time rule (or a moment taken out of hostClockMoment) makes some seed differ.
+  function mulberry32(seed: number): () => number {
+    let a = seed >>> 0
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0
+      let t = a
+      t = Math.imul(t ^ (t >>> 15), t | 1)
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+  }
+  it('20,000 random frames and pairs of times', async () => {
+    const { hostDotOf, hostProblemOf, hostFlapOf } = await import('@open-walnut/host-problem')
+    const { hostRowFor } = await import('../../web/src/utils/attention-banner-model')
+    const { connectGaveUp, pickerNoteOf } = await import('../../web/src/components/sessions/path-selector/host-status-merge')
+    const rnd = mulberry32(17)
+    const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)]!
+    const ago = (max: number) => Math.floor(rnd() * max)
+    const verdicts = (s: HostStatus, now: number) => JSON.stringify([
+      hostDotOf(s, { now, label: 'alpha' }), hostProblemOf(s)?.type ?? null, hostFlapOf(s, now),
+      (() => { const r = hostRowFor(s, { now, replica: false }); return r && { ...r, frameAt: 0 } })(),
+      connectGaveUp(s, now), pickerNoteOf({ host: 'alpha', label: 'alpha', status: s, now }),
+    ])
+    const misses: string[] = []
+    for (let i = 0; i < 20_000 && misses.length < 3; i++) {
+      const t = T0
+      const phase = pick(['connected', 'ssh', 'tunnel', 'reconnecting', 'failed'] as const)
+      const connected = phase === 'connected'
+      const drops = Array.from({ length: Math.floor(rnd() * 5) }, () => t - ago(40 * 60_000) + (rnd() < 0.1 ? ago(3 * 60_000) : 0))
+      const s = up({
+        connected, phase, at: t - ago(5_000), serverNow: t,
+        connectedAt: connected ? t - ago(60_000) : undefined,
+        readiness: connected && rnd() < 0.5 ? up().readiness : undefined,
+        drops: rnd() < 0.7 ? drops : undefined,
+        ...(phase === 'reconnecting' ? { reconnectSince: rnd() < 0.8 ? t - ago(6 * 60_000) : undefined, lastKind: rnd() < 0.7 ? pick(['unreachable', 'timeout']) : undefined } : {}),
+        ...(phase === 'ssh' || phase === 'tunnel' || phase === 'reconnecting' ? { attemptStartedAt: rnd() < 0.8 ? t - ago(6 * 60_000) : undefined } : {}),
+        ...(phase === 'failed' ? { kind: pick(['unreachable', 'auth']), error: 'timed out', retryable: true } : {}),
+      })
+      const t2 = t + 1 + ago(pick([1_000, 30_000, 5 * 60_000, 40 * 60_000]))
+      const m = hostClockMoment(s, t)
+      if (m !== null && m <= t2) continue
+      if (verdicts(s, t) !== verdicts(s, t2)) misses.push(`${JSON.stringify(s)} at +0 and +${t2 - t} ms (moment ${m === null ? 'none' : m - t})`)
+    }
+    expect(misses, 'a verdict changed with no moment between: hostClockMoment is missing a rule').toEqual([])
   })
 })
 

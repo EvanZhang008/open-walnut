@@ -43,12 +43,3 @@ export function hostClockMoment(s: HostStatusInput | undefined, now: number): nu
   return next.length ? Math.min(...next) : null;
 }
 
-/** The earliest such moment over these hosts, or null. */
-export function nextHostClockChange(statuses: Iterable<HostStatusInput | undefined>, now: number): number | null {
-  let next: number | null = null;
-  for (const s of statuses) {
-    const t = hostClockMoment(s, now);
-    if (t !== null && (next === null || t < next)) next = t;
-  }
-  return next;
-}

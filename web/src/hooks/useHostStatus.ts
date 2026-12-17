@@ -193,24 +193,49 @@ function noteChange(host: string, prev: HostStatus | undefined, next: HostStatus
  * notifies, so every view that reads it draws then, as it did for a frame. A frame that moves only
  * the clock draws nothing (keptAsSame), and it was such frames that used to move these views on.
  * Re-armed on every change and every frame taken, one timer for all hosts.
+ *
+ * A moment counts from the server time each object was first stored at (`seenFrom`), not from the
+ * time the timer runs: a timer that runs late (a hidden tab, a Mac that slept, a long task), a skew
+ * estimate that moved, or another host's frame landing between the moment and the timer still finds
+ * the moment passed, and the host's readers draw then.
  */
 let clockTimer: ReturnType<typeof setTimeout> | null = null;
 let clockTimerAt: number | null = null;
+/** Local time the pending timer runs at, to re-arm when only the skew estimate moved. */
+let clockTimerDue = 0;
+/** The server time each stored object was first seen at: what its readers last drew from. */
+let seenFrom = new WeakMap<HostStatus, number>();
+/** setTimeout runs a delay over 2^31 - 1 ms at once. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/**
+ * The time readers drew this object from. It comes down when the skew estimate moves back (a frame
+ * the page took late): a reader that draws then draws from before a moment already swept, and that
+ * moment must come round again.
+ */
+function seenAt(s: HostStatus, now: number): number {
+  let t = seenFrom.get(s);
+  if (t === undefined || now < t) { t = now; seenFrom.set(s, t); }
+  return t;
+}
 
 function armClock(): void {
   let next: number | null = null;
   const now = serverNow();
   for (const s of statuses.values()) {
-    const t = hostClockMoment(s, now);
+    const t = hostClockMoment(s, seenAt(s, now));
     if (t !== null && (next === null || t < next)) next = t;
   }
-  if (next === clockTimerAt) return;
+  // 50 ms past the moment: the verdict is read with serverNow() and must be past it by then.
+  const delay = next === null ? 0 : Math.min(MAX_TIMER_MS, Math.max(0, next - now + 50));
+  const due = Date.now() + delay;
+  if (next === clockTimerAt && (next === null || Math.abs(due - clockTimerDue) < 25)) return;
   if (clockTimer) clearTimeout(clockTimer);
   clockTimer = null;
   clockTimerAt = next;
   if (next === null) return;
-  // 50 ms past the moment: the verdict is read with serverNow() and must be past it by then.
-  clockTimer = setTimeout(clockMoment, Math.max(0, next - serverNow()) + 50);
+  clockTimerDue = due;
+  clockTimer = setTimeout(clockMoment, delay);
 }
 
 function clockMoment(): void {
@@ -219,10 +244,11 @@ function clockMoment(): void {
   const now = serverNow();
   let moved = false;
   for (const [host, s] of statuses) {
-    // Passed: the moment it had a little before now is not after now.
-    const t = hostClockMoment(s, now - 100);
+    // Passed: a moment after the time its readers drew from is not after now.
+    const t = hostClockMoment(s, seenAt(s, now));
     if (t === null || t > now) continue;
     const next = { ...s };
+    seenFrom.set(next, now);
     noteChange(host, s, next);
     statuses.set(host, next);
     moved = true;
@@ -548,4 +574,5 @@ export function __resetHostStatusForTests(): void {
   if (clockTimer) clearTimeout(clockTimer);
   clockTimer = null;
   clockTimerAt = null;
+  seenFrom = new WeakMap();
 }
