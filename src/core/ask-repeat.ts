@@ -39,11 +39,16 @@
  * good for that writer and that answer: a wrong match costs the writer one more call, a miss asks him
  * a thing he answered. The decision id reaches this check only from a report (the other doors pass
  * none), so a card, a letter and a Board choice are read by their words and their meaning.
- * The same holds for a decision waiting on him now in another team (ask-open.ts: a card in needs, a
- * task's own question on his Needs you; `open` on the record, nothing chosen yet, any age): the later
- * asker is told where it is asked already and leaves it to that place, by the same words, alike
- * words or the model's word (its own list, under the rule for open requests), never by an id. The
- * asks of the writer's own tree and team are left out: same-ask-tree.ts refuses and folds those.
+ * A decision waiting on him now in another place (ask-open.ts: a card in needs, a task's own question
+ * on his Needs you; `open` on the record, nothing chosen yet) is held the same way, by the same or
+ * alike words or the model's word (its own list, under the rule for open requests), never by an id:
+ * the later asker is told where it is asked already and leaves it to that place. The op doors refuse
+ * such a write every time, until it says how its decision differs (`same_ask_reason`, the escape of
+ * every same-ask refusal): nothing is chosen yet, so two cards would be in front of him at once. The
+ * one that asked first keeps its ask: an ask the task already shows, written again, is never read
+ * against the open ones (ask-open.ts askedFirst). Walnut does not wake the task that gave way when
+ * he answers: it is told to ask that place for his answer (a request that place owes a reply to),
+ * and asking again after he answered tells it his choice.
  * Never an answer on the writer's own Threads: its own record and the task's own rules cover those
  * (a task that asks the same question each day is not held back each day).
  * The turn-end door (sessions/status-question.ts, a task's status answer and an org node's question in
@@ -84,13 +89,13 @@ import type { ProjectRecord, Task } from './types.js';
 import type { OrgThread } from './org/threads-model.js';
 import { hisOwnMessage } from './org/thread-answer-facts.js';
 import { holdsDecisionId, holdsDecisionIdCertainly, wordsOnlyAskId } from './org/ask-id-words.js';
-import { ASK_ANSWER_HOLD_MS, SameAskError, askKey, askWords, outletVerb, sameAskText, type AskOutlet, type TreeAsk } from './same-ask.js';
+import { ASK_ANSWER_HOLD_MS, SAME_ASK_REASON_MIN, SameAskError, askKey, askWords, outletVerb, sameAskText, type AskOutlet, type TreeAsk } from './same-ask.js';
 import type { StatusReport } from './user-status.js';
 import { sameTaskArea } from './router/same-area.js';
 import { keptFromProviders } from './private-tasks/visibility.js';
 import { isInboxProject } from './inbox-project.js';
 import { experimentCache } from './experimental-cache.js';
-import { openOn, openStatusAsks } from './ask-open.js';
+import { OPEN_ASK_MAX_MS, askedFirst, openKey, openOn, openStatusAsks, openWordsCount } from './ask-open.js';
 import { treeAround } from './task-tree-index.js';
 
 const flag = experimentCache('asks_once_across_org');
@@ -118,6 +123,8 @@ export interface HisAnswer {
   tasks: readonly string[];
   /** Not answered: the decision waits on him there now (ask-open.ts); `chose` is empty, `at` is since when, and `threadId` is empty for a task's own question. */
   open?: true;
+  /** An open card with no question of its own, known by its title: read by the model only. */
+  byTitle?: true;
 }
 
 export type RepeatLevel = 'id' | 'words' | 'alike' | 'meaning';
@@ -186,22 +193,21 @@ export function answersOn(node: string, threads: readonly OrgThread[]): HisAnswe
 export function repeatLevel(ask: AskWords, a: HisAnswer): Exclude<RepeatLevel, 'meaning'> | null {
   if (ask.decisionId && a.certain && (ask.decisionId === a.decision || (/^ask-/i.test(a.decision) && ask.decisionId.toLowerCase() === a.decision.toLowerCase()))) return 'id';
   // New choices that leave his out are another decision by the words, however alike the question: the model's to judge.
-  if (!a.open && ask.options?.length && !ask.options.some((o) => norm(o) === norm(a.chose))) return null;
+  if (a.open ? !openWordsCount(ask.text, a) : !!ask.options?.length && !ask.options.some((o) => norm(o) === norm(a.chose))) return null;
   if (norm(ask.text) && norm(ask.text) === norm(a.ask)) return 'words';
   return !ask.exact && sameAskText(ask.text, a.ask) ? 'alike' : null;
 }
 
-/** An answer of the last 7 days, or a decision still waiting on him (any age); never one dated ahead. */
+/** An answer of the last 7 days, or a decision waiting on him for at most OPEN_ASK_MAX_MS; never one dated ahead. */
 function inWindow(a: HisAnswer, nowMs: number): boolean {
   const at = Date.parse(a.at);
-  return Number.isFinite(at) && at <= nowMs + 60_000 && (!!a.open || nowMs - at <= ASK_ANSWER_HOLD_MS);
+  return Number.isFinite(at) && at <= nowMs + 60_000 && nowMs - at <= (a.open ? OPEN_ASK_MAX_MS : ASK_ANSWER_HOLD_MS);
 }
 
 /** The answer `ask` repeats, the surest first, then the newest; none older than ASK_ANSWER_HOLD_MS. Pure. */
 export function repeatIn(ask: AskWords, answers: readonly HisAnswer[], nowMs = Date.now()): Repeat | null {
   let best: Repeat | null = null;
   for (const a of answers) {
-    const at = Date.parse(a.at);
     if (!inWindow(a, nowMs)) continue;
     const level = repeatLevel(ask, a);
     if (!level) continue;
@@ -254,7 +260,7 @@ export function repeatLine(r: Repeat, nodeTitle: string): string {
   if (a.open) {
     const where = a.threadId ? `on the card "${clip(a.title, 60)}" (${a.threadId}) of ${clip(nodeTitle, 40)} (${a.node})` : `on the Needs you of ${clip(nodeTitle, 40)} (${a.node})`;
     return `${sure ? 'The user is already asked this' : 'The user is already asked what looks like this decision'} ${where}, since ${a.at.slice(5, 16).replace('T', ' ')} UTC: "${clip(a.ask, LINE_ASK_MAX)}". `
-      + `${sure ? '' : `Read it first (${a.threadId ? 'thread_get' : 'task_get'}). `}If yours is that decision, do not ask it again: his answer there is yours too, so tell that task you wait on it (task_send) and read its answer there. `
+      + `${sure ? '' : `Read it first (${a.threadId ? 'thread_get' : 'task_get'}). `}If yours is that decision, do not ask it again: his answer there is yours too. Ask that task for it (task_send: it owes you a reply once he answers) and wait on that. `
       + 'If yours is another decision, ask it and say how it differs.';
   }
   return `The user ${sure ? 'already answered this' : 'answered what looks like this decision'} on the card "${clip(a.title, 60)}" of ${clip(nodeTitle, 40)} (${a.node}) at ${a.at.slice(5, 16).replace('T', ' ')} UTC: asked "${clip(a.ask, LINE_ASK_MAX)}", he chose "${clip(a.chose, 80)}". `
@@ -263,7 +269,7 @@ export function repeatLine(r: Repeat, nodeTitle: string): string {
 }
 
 /** The once-only key of a writer and an answer. */
-const spentKey = (writer: string, a: HisAnswer) => `${writer}:${a.threadId || a.node}:${a.decision}`;
+const spentKey = (writer: string, a: HisAnswer) => `${writer}:${a.threadId || a.node}:${a.open ? openKey(a) : a.decision}`;
 /** Writer and answer pairs already refused (in memory: see the file's comment). */
 const spent = new Map<string, number>();
 const SPENT_MAX = 2000;
@@ -282,16 +288,17 @@ async function withDeadline<T>(p: Promise<T>, ms: number): Promise<T | null> {
 /** What the lookup found, with what the line needs. */
 export interface RepeatFound extends Repeat { nodeTitle: string; writer: Task }
 
-/** The writer and the answers it may be told of, as the store and the thread records hold them now. */
-interface Lookup { writer: Task; answers: HisAnswer[]; byId: ReadonlyMap<string, Task> }
+/** The writer, the answers it may be told of and its own open asks, as the store and the thread records hold them now. */
+interface Lookup { writer: Task; answers: HisAnswer[]; own: HisAnswer[]; byId: ReadonlyMap<string, Task> }
 
 /**
  * The decision he answered in the last 7 days that `ask` from `writerId` repeats, or null: the
  * experiment off, a private writer, nothing found, or the deadline (REPEAT_DEADLINE_MS) missed.
- * `everything`: the store's rows the caller holds. `meaning: false`: by id and words only. Never throws.
+ * `everything`: the store's rows the caller holds. `standing`: the ask the task already shows, written
+ * again: his answers by id and words only, and never an open ask of another place. Never throws.
  */
 export async function repeatOf(
-  writerId: string, ask: AskWords | readonly AskWords[], opts: { everything?: readonly Task[]; deadlineMs?: number; nowMs?: number; meaning?: boolean } = {},
+  writerId: string, ask: AskWords | readonly AskWords[], opts: { everything?: readonly Task[]; deadlineMs?: number; nowMs?: number; standing?: boolean } = {},
 ): Promise<RepeatFound | null> {
   const list: readonly AskWords[] = Array.isArray(ask) ? (ask as readonly AskWords[]) : [ask as AskWords];
   const asks = list.filter((a) => !!a.text?.trim());
@@ -306,12 +313,15 @@ export async function repeatOf(
       return null;
     }
     // The surest over every wording the write carries (a card's title and its question), the first wording on a tie.
+    // The one that asked first keeps its ask: no open ask of another place is held against it.
+    const texts = asks.map((a) => a.text);
+    const answers = read.answers.filter((a) => !a.open || (!opts.standing && !askedFirst(texts, read.own, a)));
     let hit: Repeat | null = null;
     for (const a of asks) {
-      const r = repeatIn(a, read.answers, opts.nowMs);
+      const r = repeatIn(a, answers, opts.nowMs);
       if (r && (!hit || RANK[r.level] < RANK[hit.level])) hit = r;
     }
-    if (!hit && opts.meaning !== false) hit = await repeatByMeaning(read, asks, opts.nowMs);
+    if (!hit && !opts.standing) hit = await repeatByMeaning({ ...read, answers }, asks, opts.nowMs);
     if (!hit) return null;
     return { ...hit, nodeTitle: read.byId.get(hit.answer.node)?.title ?? hit.answer.node, writer: read.writer };
   } catch (err) {
@@ -330,15 +340,20 @@ async function lookup(writerId: string, opts: { everything?: readonly Task[] }):
   if (keptFromProviders(writer, projects)) return null;
   const nodes = await threadTaskIds();
   const found: HisAnswer[] = [];
+  const own: HisAnswer[] = [];
   // A few nodes at a time: a cold read of every node's file never opens them all at once.
   for (let i = 0; i < nodes.length; i += READ_BATCH) {
     const part = await Promise.all(nodes.slice(i, i + READ_BATCH).map((n) => readThreads(n).then((f) => [...answersOn(n, f.threads), ...openOn(n, f.threads)]).catch(() => [] as HisAnswer[])));
     found.push(...part.flat());
   }
   found.push(...openStatusAsks(everything));
-  // What waits on him in the writer's own tree and team is refused and folded by same-ask-tree.ts: not read here.
+  for (const a of found) if (a.open && a.node === writerId) own.push(a);
+  // An open ask counts while its task is at work; never a card about the writer itself (its ask, retold
+  // above it); and a status question of the writer's own tree is same-ask-tree.ts's to refuse and fold.
   const near = new Set(treeAround(writerId, everything).map((r) => r.task.id));
-  return { writer, answers: answersFor(writer, found.filter((a) => !a.open || (!near.has(a.node) && !a.tasks.includes(writerId))), byId, projects), byId };
+  const atWork = (id: string) => { const t = byId.get(id); return !!t && t.phase !== 'COMPLETE' && t.status !== 'done'; };
+  const counts = (a: HisAnswer) => !a.open || (atWork(a.node) && !a.tasks.includes(writerId) && (!!a.threadId || !near.has(a.node)));
+  return { writer, answers: answersFor(writer, found.filter(counts), byId, projects), own, byId };
 }
 
 /**
@@ -398,13 +413,17 @@ export async function refuseRepeat(
   // (a summary, a reply) by the same words only: a summary shares most words of the question it explains.
   const found = await repeatOf(taskId, texts.map((t, i) => ({
     text: t, ...(options.length ? { options } : {}), decisionId: i === 0 ? decision?.id ?? null : null, ...(i > 0 && !QUESTION_BACK.test(t) ? { exact: true } : {}),
-  })), { everything, meaning: !standing });
+  })), { everything, standing });
   if (!found) return;
   const key = spentKey(taskId, found.answer);
   if (spent.has(key)) { log.task.info('ask-repeat: asked again after it was refused, let through', { taskId, threadId: found.answer.threadId, what }); return; }
-  spend(key);
-  log.task.info(found.answer.open ? 'ask-repeat: refused once, it waits on him elsewhere already' : 'ask-repeat: refused once, he answered it already', { taskId, node: found.answer.node, threadId: found.answer.threadId, level: found.level, what });
-  throw new SameAskError(`${outletVerb(what)}: ${repeatLine(found, found.nodeTitle)} Sent again as it is, it goes through.`, {
+  // An answer of his is told once. A decision still in front of him is refused each time, until the
+  // write says how it differs (same_ask_reason: refuseSameAsk never comes here with one).
+  const open = !!found.answer.open;
+  if (!open) spend(key);
+  log.task.info(open ? 'ask-repeat: refused, it waits on him elsewhere already' : 'ask-repeat: refused once, he answered it already', { taskId, node: found.answer.node, threadId: found.answer.threadId, level: found.level, what });
+  const tail = open ? `To ask it all the same, send it again with same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying how your decision differs from that one.` : 'Sent again as it is, it goes through.';
+  throw new SameAskError(`${outletVerb(what)}: ${repeatLine(found, found.nodeTitle)} ${tail}`, {
     taskId: found.answer.node, title: found.nodeTitle, ask: found.answer.ask, relation: 'elsewhere',
     ...(found.answer.threadId ? { where: 'thread' as const, threadId: found.answer.threadId, threadTitle: found.answer.title } : { where: 'status' as const }),
     ...(found.level === 'meaning' ? { byMeaning: true } : {}),
@@ -424,12 +443,12 @@ export function repeatAskRetry(prompt: string, line: string, firstLines = ''): s
  * without this it would not know his choice nor act on it. A Walnut note that starts a turn while its
  * CLI is alive (sessions/ask-answer.ts noteToLiveSession); else a line on its next message. Never throws.
  */
-async function tellAnswered(taskId: string, sessionId: string, ask: string, line: string, key: string): Promise<'sent' | 'riding' | 'none'> {
+async function tellAnswered(taskId: string, sessionId: string, ask: string, line: string, key: string, open = false): Promise<'sent' | 'riding' | 'none'> {
   const body = `At the end of your last turn you asked the user: "${clip(ask, 200)}". It is not on him: asked your status again, you left it out. ${line}`;
   try {
     const [{ getTask }, { noteToLiveSession }] = await Promise.all([import('./task-manager.js'), import('./sessions/ask-answer.js')]);
     const self = await getTask(taskId).catch(() => null);
-    if (self && await noteToLiveSession(self, 'the user already answered what your turn asked', body)) return 'sent';
+    if (self && await noteToLiveSession(self, open ? 'the user is already asked what your turn asked' : 'the user already answered what your turn asked', body)) return 'sent';
     const { rideLine } = await import('./sessions/status-riding.js');
     return rideLine(sessionId, `ask-repeat:${key}`, `- ${body}`) ? 'riding' : 'none';
   } catch (err) {
@@ -468,7 +487,7 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     const found = await repeatOf(opts.taskId, [
       { text: r.ask, ...(options.length ? { options } : {}), decisionId: r.ask_id ?? null },
       ...(r.ask_more?.trim() ? [{ text: r.ask_more, exact: true as const }] : []),
-    ], { meaning: !standing });
+    ], { standing });
     if (!found) return keep;
     const key = spentKey(opts.taskId, found.answer);
     if (spent.has(key)) return keep;
@@ -498,7 +517,7 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     // It left the ask out: a native session heard that only in a side question, so it is told in its
     // conversation, once the report is stored (the turn that note starts reads the stored status).
     const tells = !stillAsks && !opts.inConversation;
-    return { report: adopted, lines: again, ...(tells ? { after: async () => { await tellAnswered(opts.taskId, opts.sessionId, r.ask!, line, key); } } : {}) };
+    return { report: adopted, lines: again, ...(tells ? { after: async () => { await tellAnswered(opts.taskId, opts.sessionId, r.ask!, line, key, !!found.answer.open); } } : {}) };
   } catch (err) {
     log.session.debug('ask-repeat: the turn-end check failed, the answer is kept', { taskId: opts.taskId, error: err instanceof Error ? err.message : String(err) });
     return keep;

@@ -86,7 +86,8 @@ describe('every door that asks him a decision reads what he answered', () => {
     expect(src.slice(src.indexOf('export function answersFor('), src.indexOf('export function repeatLine('))).toMatch(/privacyAllows\(writer, a, byId, projects\)/)
     // Every reader of answers (the word levels, the model's list, the line) reads the filtered ones only.
     expect(src.match(/\banswersOn\(/g)?.length, 'answersOn is called by the lookup only').toBe(2)
-    expect(src).toMatch(/repeatIn\(a, read\.answers/)
+    expect(src, 'the word levels read the filtered answers, less the open ones the writer asked first').toMatch(/const answers = read\.answers\.filter\([^\n]*\n(?:[^\n]*\n){0,3}[^\n]*repeatIn\(a, answers, /)
+    expect(src).toMatch(/repeatByMeaning\(\{ \.\.\.read, answers \}/)
     expect(src).toMatch(/meaningCandidates\(asks, read\.answers/)
   })
 

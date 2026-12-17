@@ -325,7 +325,7 @@ describe('a turn ends asking a decision he answered in another team', () => {
     expect(side).toHaveBeenCalledTimes(2)
     expect(side.mock.calls[1][0] as string).toContain('The user is already asked this on the card "Compost heap turning" (th-feed0103) of Greenhouse pump')
     expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
-    expect(JSON.stringify(await getQueue(w.sid))).toContain('tell that task you wait on it (task_send)')
+    expect(JSON.stringify(await getQueue(w.sid))).toContain('Ask that task for it (task_send: it owes you a reply once he answers)')
   })
 
   it('another decision: asked once, stored as said', async () => {
