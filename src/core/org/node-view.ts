@@ -28,9 +28,9 @@ import { withReadScope } from '../read-scope.js';
 import { computeNodeView, personWroteAt, prefetchPointerReads, threadsForPointers, type NodeViewOf, type NodeViewOpts, type ViewInputs } from './node-view-compute.js';
 import { clockFactsHold } from './view-clock.js';
 import { switchEpoch } from '../switch-epoch.js';
-import { sameTreeShape, taskByIdIn, treeShapeIdOf } from '../task-tree-index.js';
+import { sameTreeShape, taskByIdIn, treeShapeBuilds, treeShapeIdOf } from '../task-tree-index.js';
 import { markThreadsReadOnly } from './thread-kept.js';
-import { registerMemoryHolder } from '../observability/memory-ledger.js';
+import { registerMemoryHolder, registerSampleNote } from '../observability/memory-ledger.js';
 import { keptViewsReading } from './node-view-memory.js';
 
 export type NodeThreadsView = NodeViewOf<OrgThread>;
@@ -89,7 +89,26 @@ function noteList(list: readonly Task[]): void {
   if (recent[0]?.id !== id) recent = [{ id, list }, ...recent.filter((r) => r.id !== id)].slice(0, RECENT_LISTS);
 }
 
-const stats = { reads: 0, hits: 0, joined: 0, computed: 0, rowsChecked: 0 };
+const stats = { reads: 0, hits: 0, joined: 0, computed: 0, rowsChecked: 0, aroundDiff: 0, aroundPlace: 0, aroundTree: 0, aroundTreeMs: 0 };
+/**
+ * How a kept view's rows around its node were checked since the last memory sample (aroundHolds):
+ * by the one row diff from a recent list, row by row at their places on a tree of the same shape, or
+ * by the whole tree read again (treeAround, the long one), with its time. 2026-12-17 on the Mac the
+ * loop's long holds named treeAround under aroundHolds 21 times in 2 h 14 min (7.1 s), against 4 in
+ * 2 h 32 min the day before; which way the views were checked is what this line says.
+ */
+let sampled = { aroundDiff: 0, aroundPlace: 0, aroundTree: 0, aroundTreeMs: 0, reads: 0, computed: 0, shapes: 0 };
+registerSampleNote('nodeViewAround', () => {
+  const d = {
+    reads: stats.reads - sampled.reads, computed: stats.computed - sampled.computed,
+    diff: stats.aroundDiff - sampled.aroundDiff, place: stats.aroundPlace - sampled.aroundPlace,
+    tree: stats.aroundTree - sampled.aroundTree, treeMs: Math.round(stats.aroundTreeMs - sampled.aroundTreeMs),
+    shapes: treeShapeBuilds() - sampled.shapes,
+  };
+  sampled = { aroundDiff: stats.aroundDiff, aroundPlace: stats.aroundPlace, aroundTree: stats.aroundTree, aroundTreeMs: stats.aroundTreeMs, reads: stats.reads, computed: stats.computed, shapes: treeShapeBuilds() };
+  // shapes: task-list tree shapes built (a task write that moved the tree makes the next list build one).
+  return `reads=${d.reads} computed=${d.computed} diff=${d.diff} place=${d.place} tree=${d.tree}/${d.treeMs}ms shapes=${d.shapes}`;
+});
 /** Tests: the task lists this file holds now (at most RECENT_LISTS, and the ones of computations running). */
 export function _nodeViewListsHeldForTesting(): number {
   return new Set([...recent.map((r) => r.list), ...[...computing.values()].map((c) => c.all)]).size;
@@ -220,18 +239,23 @@ async function aroundHolds(hit: Kept, around: readonly Task[], list: { id: numbe
   const from = recent.find((r) => r.id === list.id)?.list;
   const changed = from ? changedRows(list.id, from, all) : null;
   if (changed) {
+    stats.aroundDiff++;
     // One tree shape: the rows around are the same unless one of them is a new row.
     const ids = hit.aroundIds ??= new Set(around.map((t) => t.id));
     for (const id of changed) if (ids.has(id)) return false;
     return true;
   }
   if (shape === list.shape) {
+    stats.aroundPlace++;
     stats.rowsChecked += around.length;
     for (const row of around) if (taskByIdIn(all, row.id) !== row) return false;
     return true;
   }
   const { treeAround } = await import('../same-ask-tree.js');
+  const startedAt = performance.now();
   const now = treeAround(taskId, all, { allOpen: true });
+  stats.aroundTree++;
+  stats.aroundTreeMs += performance.now() - startedAt;
   stats.rowsChecked += now.length;
   if (now.length !== around.length) return false;
   for (let i = 0; i < now.length; i++) if (now[i]!.task !== around[i]) return false;

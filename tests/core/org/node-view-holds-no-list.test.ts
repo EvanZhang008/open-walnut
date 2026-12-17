@@ -105,6 +105,9 @@ describe('a kept Threads view holds no task list', () => {
     expect(nodeViewStats().computed - before.computed, 'views computed').toBe(0)
     expect(treeShapeBuilds() - before.shapes, 'tree shapes built').toBe(0)
     expect(nodeViewStats().rowsChecked - before.rowsChecked, 'rows compared: its own rows around, never the board').toBeLessThanOrEqual(5)
+    // Checked row by row at their places (the memory sample's nodeViewAround `place`), no tree read again.
+    expect(nodeViewStats().aroundPlace - before.aroundPlace, 'checked by place').toBe(1)
+    expect(nodeViewStats().aroundTree - before.aroundTree, 'trees read again').toBe(0)
 
     // A write to a task around it, many lists after: computed again, from the new row.
     await nodeThreadsView('vp-grove')
@@ -130,8 +133,11 @@ describe('a kept Threads view holds no task list', () => {
       await updateTaskRaw('far-plot', { title: `A fourth plot ${i}` } as never)
       await nodeThreadsView('vp-mill')
     }
-    const c1 = nodeViewStats().computed
+    const c1 = nodeViewStats()
     expect(await nodeThreadsView('vp-grove'), 'a view of the new tree').not.toBe(changed)
-    expect(nodeViewStats().computed - c1, 'views computed after the tree moved').toBe(1)
+    expect(nodeViewStats().computed - c1.computed, 'views computed after the tree moved').toBe(1)
+    // The one way that reads the tree again, counted with its time (nodeViewAround `tree`).
+    expect(nodeViewStats().aroundTree - c1.aroundTree, 'trees read again after the tree moved').toBe(1)
+    expect(nodeViewStats().aroundTreeMs).toBeGreaterThanOrEqual(c1.aroundTreeMs)
   })
 })
