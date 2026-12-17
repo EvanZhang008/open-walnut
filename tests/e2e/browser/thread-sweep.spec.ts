@@ -989,7 +989,13 @@ async function hostWalk(p: Page, where: Host): Promise<void> {
   const marked = p.locator('.org-thread.is-focused, .org-thread[data-focused="true"]')
   // What the scroller says a header covers of its top (Threads only: the see-through session header).
   const cover = await scroller.evaluate((el) => parseFloat(getComputedStyle(el).scrollPaddingTop) || 0)
-  if (where === 'only') expect(cover, 'Threads only has a header over its top').toBeGreaterThan(20)
+  // The session header stands over no more of the view than the view says: its first `cover` px, or none of it where the search field sits between the two (threads-view-search.css).
+  if (where === 'only') {
+    const head = await p.locator(`${panelSel()} .session-panel-header`).first().boundingBox()
+    const view = await scroller.boundingBox()
+    expect(head && view, 'Threads only has its header and its view').toBeTruthy()
+    expect(head!.y + head!.height, 'the header covers no more of the view than the view says').toBeLessThanOrEqual(view!.y + cover + 1)
+  }
   const stuckAt: number[] = []
   const seen = new Set<string>()
   for (let n = 0; n < all.length; n++) {
@@ -1063,7 +1069,8 @@ test('a waiting place\'s dot never paints over the bar, and the dot at the view\
   const last = rail(p).locator('[data-testid="org-thread-group"][data-group="read"] [data-testid="org-thread"]:not([data-copy])').last()
   await last.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await framesDrawn(p, 6)
-  await last.hover({ position: { x: 30, y: 12 } })
+  // The pointer at the card's middle, which centring put in view: in this short window its top can stand under the bar.
+  await last.hover({ position: { x: 30, y: Math.round((await last.boundingBox())!.height / 2) } })
   await send(request, 'post', `/api/v1/tasks/${lead2.task}/threads/open`, { title: `Slug traps ${STAMP}`, text: 'The slug traps are set.', from: 'node', state: 'answered', reply: 'The slug traps are set along the lettuce row, six of them.' })
   const place = p.locator(`${RAIL} .thread-feed-dot:not(.is-top)`)
   await expect(place.first()).toBeVisible({ timeout: 30_000 })

@@ -346,7 +346,13 @@ async function hostWalk(p: Page, where: Host, id: string): Promise<void> {
   const scroller = p.locator(hostScroller(where))
   // What the scroller says a header covers of its top (Threads only: the see-through session header).
   const cover = await scroller.evaluate((el) => parseFloat(getComputedStyle(el).scrollPaddingTop) || 0)
-  if (where === 'only') expect(cover, 'Threads only has a header over its top').toBeGreaterThan(20)
+  // The session header stands over no more of the view than the view says: its first `cover` px, or none of it where the search field sits between the two (threads-view-search.css).
+  if (where === 'only') {
+    const head = await p.locator(`${panelSel()} .session-panel-header`).first().boundingBox()
+    const view = await scroller.boundingBox()
+    expect(head && view, 'Threads only has its header and its view').toBeTruthy()
+    expect(head!.y + head!.height, 'the header covers no more of the view than the view says').toBeLessThanOrEqual(view!.y + cover + 1)
+  }
   const b = await boxOf(row(p, root)), s = await boxOf(scroller)
   expect(b.y, 'the row is below what a header covers of the view').toBeGreaterThanOrEqual(s.y + cover - 1)
   expect(b.y + b.height, 'the row is inside the scroller').toBeLessThanOrEqual(s.y + s.height)
