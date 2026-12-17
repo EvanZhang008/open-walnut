@@ -69,6 +69,16 @@ export const COMPACT_AT_ONCE = 3;
 /** One read's budget, and how long a run goes on starting reads (a route's caller cuts both shorter: fast-model-call.ts fitToCaller). */
 export const COMPACT_READ_MS = 20_000;
 export const COMPACT_RUN_MS = 45_000;
+/**
+ * The tokens one read may write: the model's own thinking (the small model thinks by default, and
+ * its thinking counts in this cap) and then words up to COMPACT_TEXT_MAX characters, which in
+ * Chinese or Japanese is about a token a character. 2026-12-17: at 1500 the thinking took the whole
+ * cap on production (3 of 10 combined replies after a deploy were "empty") and cut 3 of 8 long
+ * made-up reads before their end; at 6000 every one of 12 ended by itself, the slowest in 13 s.
+ */
+export const COMPACT_READ_TOKENS = 6000;
+/** Room the small model's thinking takes before its words, at most, in the reads measured. */
+export const COMPACT_THINKING_ROOM = 1500;
 
 const flag = experimentCache(COMPACT_ID);
 /** The node decides first (thread-unseen-ask.ts): Walnut's own run leaves a batch it holds for the node (`asked`). */
@@ -282,7 +292,7 @@ async function compactOne(taskId: string, x: Todo, c: { system: string; by: Thre
 async function modelWords(taskId: string, x: Todo, system: string): Promise<ReturnType<typeof compactWords> | 'later'> {
   // What the caller's deadline leaves this read (fast-model-call.ts fitToCaller): its whole budget with no caller waiting.
   const left = fitToCaller(COMPACT_READ_MS);
-  const read = await auditRead('compact', { system, input: compactInput(x.thread.title, x.parts, newMarker()), taskId, maxTokens: 1500, capMs: COMPACT_READ_MS });
+  const read = await auditRead('compact', { system, input: compactInput(x.thread.title, x.parts, newMarker()), taskId, maxTokens: COMPACT_READ_TOKENS, capMs: COMPACT_READ_MS });
   // A leader switch's stop began (no read starts then): nothing more is written into its final batch.
   if (read.miss === 'stopped' || homeWritesStopped()) return 'later';
   // The caller's time ran out before the model could answer (no read started, or one cut shorter than

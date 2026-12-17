@@ -14,9 +14,16 @@
  */
 import { describe, expect, it } from 'vitest'
 import { COMPACT_TEXT_MAX, compactWords, compactWordsMiss } from '../../../src/core/org/thread-compact'
-import { compactInput } from '../../../src/core/org/thread-compact-run'
+import { COMPACT_READ_TOKENS, COMPACT_THINKING_ROOM, compactInput } from '../../../src/core/org/thread-compact-run'
 
 const part = (text: string, i: number) => ({ id: `tm-${'abcdef'[i]}`, at: '2026-12-17T09:40:00.000Z', text, kind: 'answer' as const })
+
+describe('the read has room for the longest words it may write', () => {
+  // 2026-12-17: a cap of 1500 tokens held the model's thinking and no words (why "empty").
+  it('its token cap holds the thinking and COMPACT_TEXT_MAX characters at a token each', () => {
+    expect(COMPACT_READ_TOKENS).toBeGreaterThanOrEqual(COMPACT_THINKING_ROOM + COMPACT_TEXT_MAX)
+  })
+})
 
 describe('the input the model writes from', () => {
   it('adds no number of its own: every digit in it comes from the title, a reply or the marker', () => {
