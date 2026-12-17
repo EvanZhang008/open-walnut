@@ -10,8 +10,10 @@
  *
  * It is the THREAD's menu (a box has its own, thread-card-box-menu.tsx), so what else is done to the
  * whole thread is a row of it too: with threads_compact on, "Compact replies" and "Undo compact"
- * (thread-compact-menu.tsx), after the layer rows, or alone where the list draws no layers. With no
- * row of either kind the card has no menu.
+ * (thread-compact-menu.tsx), after the layer rows, or alone where the list draws no layers and on a
+ * card of a task below (PoppedThreadCard.tsx: a thread kept on that task, which the layers never
+ * move). With no row of either kind the card has no menu. Every card that draws a combined box has
+ * this menu (tests/web/thread-compact-menu-guard.test.ts).
  */
 import { useEffect, useMemo, useRef } from 'react';
 import { ContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu';

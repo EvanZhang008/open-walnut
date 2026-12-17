@@ -37,7 +37,13 @@
  *      line stays while the menu is open, the menu's row is not left busy, opening the menu again
  *      takes the line away, and a second press combines;
  *  12. the card of a task below on the lead's list, three unread replies and a record: one box, the
- *      fold, and the card's key reads the three;
+ *      fold, its own menu offers "Undo compact", and the card's key reads the three;
+ *  12b. the card of a task below, two unread replies and no record: its own menu's "Compact replies"
+ *      combines them on that task (a call the server fails first: said on the card in plain words,
+ *      nothing combined, nothing read), "Undo compact" draws two boxes again, nothing read by either;
+ *      stills at 1440 light with the menu open;
+ *  12c. the same card at 390 px wide and dark, the list full screen: its menu opens inside the window,
+ *      "Undo compact" combined back apart; a still with the menu open;
  *  13. Undo of a record the server replaced since (409 `stale`, the real answer: the page's reads are
  *      held while the server writes a newer record): the card says in plain words that the replies
  *      were combined again and shows the newer version, nothing was undone, and a second Undo works;
@@ -67,13 +73,15 @@ const V: View = { width: 1440, height: 900, theme: 'light' }
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_compact: true }
 const made: string[] = []
 const lead = { task: '', sid: '' }
+/** The task below the lead whose threads the lead's list holds (threads_pop_up). */
+const below = { task: '' }
 let walnutHomeOfRun = ''
 let releaseServer: RestoreServerFlags | undefined
 
 // Ids the server accepts: a prefix and hex digits only.
 const tid = (k: string) => `th-c0${k}`.padEnd(15, '0')
 const mid = (k: string, i: number) => `tm-c0${k}${i}`.padEnd(15, '0')
-const K = { heat: 'a1', menu: 'a2', later: 'a3', decide: 'a4', read: 'a5', auto: 'a6', still: 'a7', press: 'a8', twin: 'a9', fill1: 'b1', fill2: 'b2', fill3: 'b3', fill4: 'b4', fail: 'b5', light: 'b6', below: 'b7', newest: 'b8', anew: 'b9', follow: 'c1', stale: 'c2', apart: 'c3' } as const
+const K = { heat: 'a1', menu: 'a2', later: 'a3', decide: 'a4', read: 'a5', auto: 'a6', still: 'a7', press: 'a8', twin: 'a9', fill1: 'b1', fill2: 'b2', fill3: 'b3', fill4: 'b4', fail: 'b5', light: 'b6', below: 'b7', newest: 'b8', anew: 'b9', follow: 'c1', stale: 'c2', apart: 'c3', belowMenu: 'c4', belowNarrow: 'c5' } as const
 const ASKS = ['Why does the heater trip at night?', 'Is it the thermostat?', 'Is it fixed now?']
 const SAID = [
   'It trips at about 3 am. I think the old thermostat is at fault.',
@@ -115,8 +123,8 @@ function four(k: string, title: string, minAgo: number) {
 const filler = (k: string, title: string, minAgo: number) => ({ ...thread(k, title, 1, minAgo), messages: [{ id: mid(k, 1), at: at(minAgo + 60), text: 'Are the seed trays ready?', via: 'chat', readsNothing: true, answer: { text: FILL.repeat(6), at: at(minAgo + 30), part: true } }] })
 
 interface Stored { id: string; state: string; closed?: unknown; ackedAt?: string; compact?: { text: string; parts: Array<{ id: string; at: string; h?: string }>; at: string; auto?: boolean; undone?: boolean; apart?: Array<{ id: string; at: string }> }; entriesRead?: { description?: string }; messages: Array<{ id: string; text: string; readAt?: string }> }
-async function stored(request: APIRequestContext, k: string): Promise<Stored> {
-  const list = (await (await request.get(`/api/v1/tasks/${lead.task}/threads`)).json()) as { threads?: Stored[] }
+async function stored(request: APIRequestContext, k: string, node = lead.task): Promise<Stored> {
+  const list = (await (await request.get(`/api/v1/tasks/${node}/threads`)).json()) as { threads?: Stored[] }
   const t = list.threads?.find((x) => x.id === tid(k))
   if (!t) throw new Error(`thread ${tid(k)} is not listed`)
   return t
@@ -169,13 +177,20 @@ test.beforeAll(async ({ request }) => {
   await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${lead.task}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads?.some((t) => t.id === tid(K.heat)) ?? false, { timeout: 30_000 }).toBe(true)
   // A task below the lead with a thread of its own: three unread replies, a record, and a question of
   // his on its way to it, so the lead's list holds its card (thread-popup.ts) and a read of the three leaves it listed.
-  const below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Check the heater wiring ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead.task })).task.id
-  made.push(below)
-  await send(request, 'patch', `/api/tasks/${below}`, { threads_on: true })
-  const wiring = { ...thread(K.below, 'Heater wiring below', 3, 28), ...record(K.below, 3, 28) }
-  const sent = { id: mid(K.below, 4), at: at(2), text: 'Is the earth wire sound?', via: 'chat', readsNothing: true, delivery: { state: 'pending' } }
-  fs.writeFileSync(`${walnutHome}/org/threads/${below}.json`, JSON.stringify({ version: 1, taskId: below, threads: [{ ...wiring, messages: [...wiring.messages.map((m) => ({ ...m, via: 'follow-up' })), sent] }] }))
-  await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${below}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads?.some((t) => t.id === tid(K.below)) ?? false, { timeout: 30_000 }).toBe(true)
+  below.task = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Check the heater wiring ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead.task })).task.id
+  made.push(below.task)
+  await send(request, 'patch', `/api/tasks/${below.task}`, { threads_on: true })
+  /** A thread of the task below: its replies came from follow-ups of his, and a question of his is on its way to it. */
+  const belowThread = (t: ReturnType<typeof thread>, k: string, n: number) => ({ ...t, messages: [...t.messages.map((m) => ({ ...m, via: 'follow-up' })), { id: mid(k, n + 1), at: at(2), text: 'Is the earth wire sound?', via: 'chat', readsNothing: true, delivery: { state: 'pending' } }] })
+  const belowThreads = [
+    belowThread({ ...thread(K.below, 'Heater wiring below', 3, 28), ...record(K.below, 3, 28) }, K.below, 3),
+    // Two unread replies and no record: combined from the card's own menu on the lead's list.
+    belowThread(thread(K.belowMenu, 'Heater cable below', 2, 30), K.belowMenu, 2),
+    // A record of three: its Undo at 390 px and dark.
+    belowThread({ ...thread(K.belowNarrow, 'Heater socket below', 3, 31), ...record(K.belowNarrow, 3, 31) }, K.belowNarrow, 3),
+  ]
+  fs.writeFileSync(`${walnutHome}/org/threads/${below.task}.json`, JSON.stringify({ version: 1, taskId: below.task, threads: belowThreads }))
+  await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${below.task}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads?.filter((t) => belowThreads.some((b) => b.id === t.id)).length ?? 0, { timeout: 30_000 }).toBe(belowThreads.length)
   // The record went through the server's own read of the file, with its parts.
   expect((await stored(request, K.heat)).compact?.parts.length).toBe(3)
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
@@ -781,8 +796,14 @@ test('the card of a task below: one combined box, its fold, and the card\'s key 
     await expect(ackKeys(card)).toHaveText([ackRepliesLabel(3)])
     await expect(card.getByTestId('org-thread-ack-all')).toHaveText(ackRepliesLabel(3))
     await expect(card.getByTestId('org-thread-compact-ack')).toHaveCount(0)
-    // This card has no thread menu, so no Compact and no Undo here (they are on the task's own card).
-    await expect(card.getByTestId('org-thread-layer-menu-btn')).toHaveCount(0)
+    // Its own menu, as on the lead's own cards: nothing left to combine, the record can be undone.
+    const menu = await openMenu(page, card)
+    await expect(menu.getByRole('menuitem', { name: COMPACT_WORDS })).toHaveCount(0)
+    await expect(menu.getByRole('menuitem', { name: UNDO_COMPACT_WORDS })).toHaveCount(1)
+    // Nothing of the layers: they move only the lead's own threads.
+    await expect(menu.getByRole('menuitem', { name: /Move under|Take out/ })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
     // The fold: the three replies whole, newest first, nothing to press inside.
     await fold(card).click()
     await expect(parts(card)).toHaveCount(3)
@@ -804,6 +825,124 @@ test('the card of a task below: one combined box, its fold, and the card\'s key 
     await expect(combinedOf(card)).toHaveAttribute('data-combined', '3')
     await expect(parts(card)).toHaveCount(3)
     await expect(card.getByTestId('org-thread-compact-part-acked')).toHaveCount(3)
+  } finally {
+    await release(request)
+  }
+})
+
+test('the card of a task below: its own menu combines its replies on that task and undoes it; a failed call is said on the card', async ({ page, request }) => {
+  const release = await holdServerFlags(request, walnutHomeOfRun, { threads_pop_up: true })
+  try {
+    const id = tid(K.belowMenu)
+    await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${lead.task}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads?.some((t) => t.id === id) ?? false, { timeout: 30_000 }).toBe(true)
+    await openList(page)
+    const card = await openCard(page, id)
+    await expect(card).toHaveClass(/\bis-popped\b/)
+    // Its two replies, then his question on its way: a box of its own, which no compact takes.
+    await expect(boxesOf(card)).toHaveCount(3)
+    await expect(card.getByTestId('org-thread-entry-ack')).toHaveCount(2)
+    const line = card.getByTestId('org-thread-write-failed')
+    await expect(line).toHaveCount(0)
+    // The first call is failed by the test (500): the card says so in plain words, and nothing changes.
+    const run = '**/api/v1/org/threads-compact/run'
+    await page.route(run, (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'The server could not do that.' }) }))
+    let menu = await openMenu(page, card)
+    await expect(menu.getByRole('menuitem', { name: UNDO_COMPACT_WORDS })).toHaveCount(0)
+    await menu.getByRole('menuitem', { name: COMPACT_WORDS }).click()
+    await expect(line).toHaveText(COMPACT_FAILED_WORDS)
+    await expect(line).toHaveAttribute('role', 'alert')
+    expect(await line.textContent()).not.toMatch(/500|error|\{|_/i)
+    await expect(combinedOf(card)).toHaveCount(0)
+    await expect(boxesOf(card)).toHaveCount(3)
+    expect((await stored(request, K.belowMenu, below.task)).compact).toBeUndefined()
+    await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await page.mouse.move(0, 0)
+    await framesDrawn(page, 6)
+    await card.screenshot({ path: `${STILLS}/compact-below-failed-line-1440-light.png` })
+    const c = (await card.boundingBox())!
+    const l = (await line.boundingBox())!
+    expect(l.x, 'the line starts inside the card').toBeGreaterThanOrEqual(c.x)
+    expect(l.x + l.width, 'the line ends inside the card').toBeLessThanOrEqual(c.x + c.width + 1)
+    await page.unroute(run)
+    // Opening the menu again takes the line away; the second press combines the two on the task below.
+    menu = await openMenu(page, card)
+    await expect(line).toHaveCount(0)
+    const ran = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/v1/org/threads-compact/run'), { timeout: 30_000 })
+    await menu.getByRole('menuitem', { name: COMPACT_WORDS }).click()
+    const answer = await ran
+    expect(answer.status()).toBe(200)
+    // The call names the task that keeps the thread, never the lead.
+    expect(answer.request().postDataJSON()).toEqual({ node: below.task, thread: id })
+    // The record comes with the lead's next read (the task below's change is told to the lists above it).
+    await expect(combinedOf(card)).toHaveAttribute('data-combined', '2', { timeout: 30_000 })
+    await expect(boxesOf(card)).toHaveCount(2)
+    // No model on the test server: the words are the newest reply's own.
+    await expect(combinedOf(card).getByTestId('org-thread-compact-words')).toHaveText(SAID[1]!)
+    await expect(card.getByTestId('org-thread-ack-all')).toHaveText(ackRepliesLabel(2))
+    await expect(line).toHaveCount(0)
+    const combined = await stored(request, K.belowMenu, below.task)
+    expect(combined.compact?.parts.map((p) => p.id)).toEqual([mid(K.belowMenu, 1), mid(K.belowMenu, 2)])
+    expect(readIds(combined)).toEqual([])
+    // Its menu now: nothing left to combine, Undo offered (a still with the menu open).
+    menu = await openMenu(page, card)
+    await expect(menu.getByRole('menuitem', { name: COMPACT_WORDS })).toHaveCount(0)
+    await expect(menu.getByRole('menuitem', { name: UNDO_COMPACT_WORDS })).toHaveCount(1)
+    await framesDrawn(page, 6)
+    await page.screenshot({ path: `${STILLS}/compact-below-menu-open-1440-light.png` })
+    const undone = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/v1/org/threads-compact/undo'), { timeout: 30_000 })
+    await menu.getByRole('menuitem', { name: UNDO_COMPACT_WORDS }).click()
+    const back = await undone
+    expect(back.status()).toBe(200)
+    expect(back.request().postDataJSON()).toMatchObject({ node: below.task, thread: id })
+    await expect(combinedOf(card)).toHaveCount(0, { timeout: 30_000 })
+    await expect(boxesOf(card)).toHaveCount(3)
+    await expect(card.getByTestId('org-thread-entry-ack')).toHaveCount(2)
+    const after = await stored(request, K.belowMenu, below.task)
+    expect(after.compact?.undone).toBe(true)
+    expect(readIds(after)).toEqual([])
+  } finally {
+    await release(request)
+  }
+})
+
+test('the card of a task below at 390 px wide and dark: its menu opens inside the window and its Undo works', async ({ page, request }) => {
+  const release = await holdServerFlags(request, walnutHomeOfRun, { threads_pop_up: true })
+  try {
+    const id = tid(K.belowNarrow)
+    await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${lead.task}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads?.some((t) => t.id === id) ?? false, { timeout: 30_000 }).toBe(true)
+    await openList(page, [], { ...V, theme: 'dark' })
+    const card = await openCard(page, id)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await framesDrawn(page, 10)
+    await page.getByTestId('org-rail-fullscreen').click()
+    await expect(page.getByTestId('org-rail')).toHaveAttribute('data-fullscreen', '1')
+    await framesDrawn(page, 10)
+    await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await expect(card).toHaveClass(/\bis-popped\b/)
+    await expect(combinedOf(card)).toHaveAttribute('data-combined', '3')
+    const button = card.getByTestId('org-thread-layer-menu-btn')
+    const b = (await button.boundingBox())!
+    const c = (await card.boundingBox())!
+    expect(b.x + b.width, 'the menu button is inside the card').toBeLessThanOrEqual(c.x + c.width + 1)
+    const menu = await openMenu(page, card)
+    const m = (await menu.boundingBox())!
+    expect(m.x, 'the menu starts inside the window').toBeGreaterThanOrEqual(0)
+    expect(m.x + m.width, 'the menu ends inside the window').toBeLessThanOrEqual(390 + 1)
+    await expect(menu.getByRole('menuitem', { name: UNDO_COMPACT_WORDS })).toBeVisible()
+    await framesDrawn(page, 6)
+    await page.screenshot({ path: `${STILLS}/compact-below-menu-open-390-dark.png` })
+    const undone = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/v1/org/threads-compact/undo'), { timeout: 30_000 })
+    await menu.getByRole('menuitem', { name: UNDO_COMPACT_WORDS }).click()
+    expect((await undone).status()).toBe(200)
+    await expect(combinedOf(card)).toHaveCount(0, { timeout: 30_000 })
+    // Its three replies apart again, each with its own key, and his question on its way.
+    await expect(boxesOf(card)).toHaveCount(4)
+    await expect(card.getByTestId('org-thread-entry-ack')).toHaveCount(3)
+    expect((await stored(request, K.belowNarrow, below.task)).compact?.undone).toBe(true)
+    await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    await page.mouse.move(0, 0)
+    await framesDrawn(page, 6)
+    await card.screenshot({ path: `${STILLS}/compact-below-undone-390-dark.png` })
   } finally {
     await release(request)
   }

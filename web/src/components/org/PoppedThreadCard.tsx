@@ -21,6 +21,12 @@
  * It leaves its list as the node's own cards do, with the same close (experiment
  * threads_close_motion): its row is a card the list's run finds (CARD_ROWS), and his answer and
  * Acknowledge go through useLeaveCard (tests/web/thread-close-motion-guard.test.ts CARD_KINDS).
+ *
+ * Its replies combine as the node's own card's do (experiment threads_compact): the thread is kept on
+ * the task below, so its boxes name that task to the server, and its tools row carries the thread's
+ * menu with "Compact replies" and "Undo compact" (ThreadLayerMenu.tsx; nothing of the layers, which
+ * move only the node's own threads); a call that did not go is said on the card's write-failure line
+ * (tests/web/thread-compact-menu-guard.test.ts).
  */
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AskCardFrame } from '@/components/actions/AskCard';
@@ -66,6 +72,9 @@ import { DECISION_FIELD, heldDecisionOf } from './thread-decision-words';
 import type { DecisionParts } from './thread-decision-box';
 import { cardView, decidesHere, hasUnreadReply, isInterim, replyIsCardIn, unreadReplyAbove } from '@open-walnut/thread-view';
 import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
+import { ThreadLayerMenu } from './ThreadLayerMenu';
+import { useCompactFailure } from './useThreadCompact';
+import { CardWriteFailure } from './thread-write-failure';
 import { STAY_LIVE } from '@/utils/stay-live';
 
 /** A thread of a task below shares no reply with this node's threads (thread-view.ts sharedAnswers). */
@@ -168,6 +177,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   }, images?.length ?? 0); };
   // A box's own refusal is said in that box (thread-write-failure.tsx); every other one here, on the card.
   const shownFailure = failed ?? (leave.failure && !leave.failure.box ? leave.failure.why : null);
+  // A Compact call from its menu that did not go (threads_compact, useThreadCompact.ts): said as the node's own card says it.
+  const compactFailed = useCompactFailure();
   // Its ×: one line in this list, the thread as it is (it never acknowledges, snoozes or closes it).
   // A chat's thread link opens it only where cards start folded by their word (off: as before).
   const fold = useThreadFold(t, badge, foldable, { focused: focused && foldByState, place: foldPlace });
@@ -214,7 +225,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         // Else its decision says its question in its own box (boxed), or the card's question line.
         {...(names ? { question: <><CardHeadName t={t} title {...(t.heldAsk?.ask ? { ask: t.heldAsk.ask } : {})} shown={decision ? null : askRow} />{askRow && !decision ? <AgentText compact inline {...threadSummarySource(t)} text={askRow} shortLinks testId="org-thread-popped-ask" /> : null}</> } : decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={askRow || t.title} shortLinks testId="org-thread-popped-ask" /> })}
         detail={boxed
-          ? <ThreadCardBoxes t={t} boxes={boxes} decides={decides} name={below.title} now={now} state={state} leave={leave} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
+          ? <ThreadCardBoxes t={t} boxes={boxes} decides={decides} name={below.title} now={now} state={state} leave={leave} node={owner.task_id} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
           : replyCard && card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole)
           ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={below.title} now={now} state={state} leave={leave} ackEach={unreadReplyAbove(t, now)} cardAck={carriedAck} decision={decidesHere(t)} tasks={tasks} />
           : detail?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detail} shortLinks testId="org-thread-popped-summary" /> : undefined}
@@ -231,7 +242,11 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         </>)}
         // A thread holding a decision letter is answered by the letter (its buttons, its box).
         // Greyed with a decision box, the box says the stay's word (DecisionStayLabel): never a second one here.
-        answer={<>{boxed && decision ? null : <AckStayLabel m={stays} threadId={t.id} writers={{ name, node, tasks }} />}{decision ? null : letter ? <ThreadLetterAnswer t={t} leave={leave} /> : (<>
+        answer={<>{boxed && decision ? null : <AckStayLabel m={stays} threadId={t.id} writers={{ name, node, tasks }} />}
+          {/* A Compact call from its menu that did not go, on its own line of the answer row, where the node's own card says it:
+              always, so a press after an earlier failed reply is never silent. */}
+          <CardWriteFailure failure={compactFailed} />
+          {decision ? null : letter ? <ThreadLetterAnswer t={t} leave={leave} /> : (<>
           <ThreadOptions thread={t} onAnswer={reply('choice')} />
           {/* A result it holds for his thread here (core/org/thread-subject-pairs.ts): Acknowledge, as on his own cards, closes it on its task.
               Boxed, it stays while no box carries an Acknowledge of its own (review round 1, M2): never beside one,
@@ -253,7 +268,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           />
           {boxed && cardAckKept(boxed, boxes) && carriedAck && <CardBoxFootAck onAck={() => void leave.patch({ close: 'acked' })} />}
         </>)}</>}
-        tools={<><CardStayTools threadId={t.id} /><OrgThreadSnooze title={t.title} current={until} onSnooze={(until) => void leave.patch({ snooze: until })} /></>}
+        tools={<><CardStayTools threadId={t.id} /><OrgThreadSnooze title={t.title} current={until} onSnooze={(until) => void leave.patch({ snooze: until })} /><ThreadLayerMenu t={t} /></>}
       />
       </AtPressRoot>
     </li>
