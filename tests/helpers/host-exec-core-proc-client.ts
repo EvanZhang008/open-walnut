@@ -1,0 +1,58 @@
+/**
+ * The test's side of tests/helpers/host-exec-core-proc.ts: starts that process (a host-exec core as
+ * a process manager runs it), asks it one op at a time, and kills it as a crash would.
+ */
+import readline from 'node:readline'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+
+const PROC = fileURLToPath(new URL('./host-exec-core-proc.ts', import.meta.url))
+
+export interface CoreProc {
+  pid: number
+  /** The process itself: the test's cleanup kills what is still there (only this one, by its handle). */
+  proc: ChildProcess
+  ask<T = Record<string, unknown>>(op: string, req?: unknown): Promise<T>
+  /** SIGKILL, and its exit. */
+  kill(): Promise<void>
+  /** Settled once the process is gone, whoever ended it (HOST_EXEC_PROC_DIE_AT: itself). */
+  exited: Promise<void>
+}
+
+/** Starts one on `stateDir`; resolves once it said it is ready. An ask it never answered rejects when it is gone. */
+export async function startCoreProc(o: { stateDir: string; taskDirRoot: string; home: string; env: NodeJS.ProcessEnv }): Promise<CoreProc> {
+  const p = spawn(process.execPath, [PROC, o.stateDir, o.taskDirRoot, o.home], { stdio: ['pipe', 'pipe', 'inherit'], env: o.env })
+  const waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
+  let ready: () => void = () => {}
+  const up = new Promise<void>((r) => { ready = r })
+  const exited = new Promise<void>((r) => p.once('exit', () => r()))
+  void exited.then(() => {
+    for (const w of waiting.values()) w.reject(new Error('the process manager process is gone'))
+    waiting.clear()
+    // One that died before it was ready: the caller's wait ends, and its first ask says why.
+    ready()
+  })
+  readline.createInterface({ input: p.stdout! }).on('line', (line) => {
+    const m = JSON.parse(line) as { id?: number; ready?: boolean; ok: boolean; value?: unknown; error?: string; code?: string }
+    if (m.ready) return ready()
+    const w = waiting.get(m.id!)
+    if (!w) return
+    waiting.delete(m.id!)
+    if (m.ok) w.resolve(m.value)
+    else w.reject(Object.assign(new Error(m.error), m.code ? { code: m.code } : {}))
+  })
+  await up
+  let n = 0
+  return {
+    pid: p.pid!,
+    proc: p,
+    exited,
+    ask: <T = Record<string, unknown>>(op: string, req: unknown = {}): Promise<T> => new Promise<T>((resolve, reject) => {
+      if (p.exitCode !== null || p.signalCode !== null) return reject(new Error('the process manager process is gone'))
+      const id = ++n
+      waiting.set(id, { resolve: resolve as (v: unknown) => void, reject })
+      p.stdin!.write(JSON.stringify({ id, op, req }) + '\n')
+    }),
+    kill: async () => { p.kill('SIGKILL'); await exited },
+  }
+}

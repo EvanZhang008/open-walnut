@@ -857,8 +857,15 @@ the safer side or says it does not know:
   status to a file (`detached-run.ts`); the output goes straight to its log. The next daemon adopts it
   from its registry entry (`host-exec-adopt.ts`), so deadline, stop, `wait_for` and the exit code work as
   before. The audit only records: a run whose start line left the audit's 1 MB tail is still adopted.
+  A run, detached or not, reads ended only once its end line is in the audit (`endJob` in
+  `host-exec-core.ts`), so a daemon that reads the audit never finds a run already answered as ended
+  without the line that says how it ended. An append that fails, or does not come back in 10 s, ends
+  the run in memory with a warning.
 - **Plugin scripts** (`host-script-detach-v1`): the server asks again with the same `scriptId` after a
   lost link and gets that run's result (`host-script-detached.ts`, `src/core/hosts/host-script.ts`).
+  A run's files are never there half written (`writeWhole` in `detached-registry.ts`: a temp file, then
+  a rename; the run's folder itself appears whole), so a daemon killed inside a write leaves a run the
+  next one reads back.
 - **ACP workers** (`acp-survive-v1`): stdin is a FIFO, stdout and stderr are files, request ids never
   repeat and the read offset is saved (`acp-survive.ts`). A lost command is asked again with the same
   command id, which the worker answers once; when no daemon answers in time the caller gets

@@ -10,6 +10,14 @@
  * later daemon needs: the deadline, the output cap, the mark, the wrapper's pid) and, once ended,
  * `result.json`. A daemon starts by following every run with no result (its deadline holds).
  *
+ * The next process manager reads these back, whenever this one is killed, so none of them is ever
+ * there half written (detached-registry.ts writeWhole: a temp file, then a rename): a run's folder
+ * appears whole, its script and its first meta.json in it (made under a temp name beside it, then
+ * renamed), and meta.json and result.json are replaced whole. So a folder is a run that can be
+ * read back, and one that is not there never started: asked again, it starts. What a killed
+ * process leaves is a temp (`*.t`): a file in a run's folder, gone with the folder; a folder in
+ * `<root>`, removed by the next prune.
+ *
  * The answer is the one runBoundedScript gives a run with pipes (host-script-core.ts): stdout after
  * the mark the login shell prints, at most `maxOutputBytes` (more ends the run, `truncated`), the end
  * of stderr, `timedOut` past the deadline.
@@ -20,7 +28,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import { detachedChild, exitOf, readExitFile, wrapperArgv } from './detached-run.js'
-import { ROLLBACK_NOTE, installStopScript, registerRun, registryFile, unregisterRun } from './detached-registry.js'
+import { ROLLBACK_NOTE, installStopScript, registerRun, registryFile, removeStaleTemps, tempBeside, unregisterRun, writeWhole } from './detached-registry.js'
 import { SCRIPT_STDERR_TAIL, type ScriptResult } from './host-script-core.js'
 
 export const SCRIPT_ID_RE = /^hs-[A-Za-z0-9_-]{4,64}$/
@@ -112,6 +120,8 @@ function stdoutStart(outFile: string, mark: string): number | null {
 export function createDetachedScripts(deps: DetachedScriptDeps) {
   const now = deps.now ?? Date.now
   const runs = new Map<string, Run>()
+  // The starts under way here, by id, each until its run ended or its start failed (start).
+  const starting = new Map<string, Promise<ScriptResult>>()
   let scriptPut = false
 
   function resultOf(run: Run, status: number | null, signal: string | null): ScriptResult {
@@ -184,7 +194,7 @@ export function createDetachedScripts(deps: DetachedScriptDeps) {
       if (killTimer) clearTimeout(killTimer)
       void (async () => {
         const result = resultOf(run, await readExitFile(f.exit), signal)
-        try { await fs.promises.writeFile(f.result, JSON.stringify({ ...result, endedAt: now() }), { mode: 0o600 }) } catch { /* kept in memory */ }
+        try { await writeWhole(f.result, JSON.stringify({ ...result, endedAt: now() })) } catch { /* kept in memory */ }
         settle(result)
         for (const file of [f.script, f.exit, `${f.exit}.t`]) { try { await fs.promises.unlink(file) } catch { /* gone */ } }
         await unregisterRun(deps.registryDir, 'host-script', run.id)
@@ -199,7 +209,7 @@ export function createDetachedScripts(deps: DetachedScriptDeps) {
     if (!lstart || run.ended) return
     // The start a later daemon checks before it adopts or signals this pid (fromDisk).
     run.meta.lstart = lstart
-    await fs.promises.writeFile(files(run.dir).meta, JSON.stringify(run.meta), { mode: 0o600 }).catch(() => {})
+    await writeMeta(run)
     await registerRun(deps.registryDir, { kind: 'host-script', id: run.id, pid: run.pid, pgid: run.pid, lstart, noteFile: files(run.dir).err, note: `walnut: ${ROLLBACK_NOTE}` })
     if (run.ended) await unregisterRun(deps.registryDir, 'host-script', run.id)
   }
@@ -254,23 +264,53 @@ export function createDetachedScripts(deps: DetachedScriptDeps) {
     return run.done
   }
 
-  async function start(s: DetachedStart): Promise<ScriptResult> {
+  /** meta.json again, whole: the run's pid, then its start time (a later daemon reads it back). Never rejects. */
+  const writeMeta = (run: Run): Promise<void> => writeWhole(files(run.dir).meta, JSON.stringify(run.meta)).catch(() => {})
+
+  /**
+   * The run a folder of this id holds, asked again (its first answer was lost): its result, never a
+   * second run. A folder nothing can be read back from (one a process manager older than writeWhole
+   * was killed in) fails the ask, as it did.
+   */
+  async function earlier(id: string, dir: string): Promise<ScriptResult> {
+    const result = runs.get(id)?.done ?? await fromDisk(id)
+    if (result) return result
+    throw Object.assign(new Error(`EEXIST: the run ${id} left files that cannot be read back (no result.json, no meta.json) in ${dir}`), { code: 'EEXIST' })
+  }
+
+  function start(s: DetachedStart): Promise<ScriptResult> {
+    // The same id asked again while its run is here or still starting: that run, never one beside it.
+    const here = runs.get(s.scriptId)?.done ?? starting.get(s.scriptId)
+    if (here) return here
+    const started = startNew(s)
+    starting.set(s.scriptId, started)
+    const over = () => { if (starting.get(s.scriptId) === started) starting.delete(s.scriptId) }
+    void started.then(over, over)
+    return started
+  }
+
+  async function startNew(s: DetachedStart): Promise<ScriptResult> {
     const dir = path.join(deps.root, s.scriptId)
-    const f = files(dir)
     await fs.promises.mkdir(deps.root, { recursive: true, mode: 0o700 })
+    if (await fs.promises.access(dir).then(() => true, () => false)) return earlier(s.scriptId, dir)
+    const meta: Meta = { scriptId: s.scriptId, startedAt: now(), timeoutMs: s.timeoutMs, maxOutputBytes: s.maxOutputBytes, mark: s.mark, daemonPid: process.pid }
+    // The run's folder appears whole: made beside its place with its script and meta.json in it,
+    // then renamed there. Killed before the rename, nothing of the run is in its place, and the
+    // same id asked of the next process manager starts it; after, that one reads it back.
+    const made = tempBeside(dir)
     try {
-      await fs.promises.mkdir(dir, { mode: 0o700 })
+      await fs.promises.mkdir(made, { mode: 0o700 })
+      await writeWhole(files(made).script, s.script)
+      await writeWhole(files(made).meta, JSON.stringify(meta))
+      await fs.promises.rename(made, dir)
     } catch (err) {
-      // The same run asked again (its first answer was lost): its result, never a second run.
-      if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
-        const earlier = runs.get(s.scriptId)?.done ?? await fromDisk(s.scriptId)
-        if (earlier) return earlier
-      }
+      await fs.promises.rm(made, { recursive: true, force: true }).catch(() => {})
+      // Another process manager here put the run's folder there first (two at once in a handover): its run.
+      const code = (err as NodeJS.ErrnoException).code
+      if (code === 'ENOTEMPTY' || code === 'EEXIST') return earlier(s.scriptId, dir)
       throw err
     }
-    const meta: Meta = { scriptId: s.scriptId, startedAt: now(), timeoutMs: s.timeoutMs, maxOutputBytes: s.maxOutputBytes, mark: s.mark, daemonPid: process.pid }
-    await fs.promises.writeFile(f.script, s.script, { mode: 0o600 })
-    await fs.promises.writeFile(f.meta, JSON.stringify(meta), { mode: 0o600 })
+    const f = files(dir)
     const [scriptFh, outFh, errFh] = await Promise.all([fs.promises.open(f.script, 'r'), fs.promises.open(f.out, 'a', 0o600), fs.promises.open(f.err, 'a', 0o600)])
     const run = newRun(s.scriptId, dir, meta)
     runs.set(s.scriptId, run)
@@ -294,15 +334,16 @@ export function createDetachedScripts(deps: DetachedScriptDeps) {
     run.pid = typeof child.pid === 'number' ? child.pid : null
     if (run.pid !== null) {
       meta.pid = run.pid
-      void fs.promises.writeFile(f.meta, JSON.stringify(meta), { mode: 0o600 }).catch(() => {})
+      void writeMeta(run)
       void list(run)
     }
     follow(run, detachedChild({ exitFile: f.exit, wrapper: child, signalled: () => run.signalled }))
     return run.done
   }
 
-  /** Results past RESULT_KEEP_MS go, with their files. */
+  /** Results past RESULT_KEEP_MS go, with their files; and the folder of a start a killed process manager never finished. */
   async function prune(): Promise<void> {
+    await removeStaleTemps(deps.root, deps.pidAlive, RESULT_KEEP_MS, now())
     let names: string[] = []
     try { names = await fs.promises.readdir(deps.root) } catch { return }
     for (const name of names) {

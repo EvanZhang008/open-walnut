@@ -13,10 +13,10 @@ import { afterAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import readline from 'node:readline'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { guardedPath } from '../setup/exec-guard.js'
+import { startCoreProc } from '../helpers/host-exec-core-proc-client.js'
 import { createHostExec, READ_BACK_FINISHED_MS, type HostExecDeps } from '../../src/providers/host-exec-core.js'
 import { STOP_SCRIPT, processStart, registerRun, registryFile } from '../../src/providers/detached-registry.js'
 import { detachedChild, exitFileOf, exitOf } from '../../src/providers/detached-run.js'
@@ -26,7 +26,6 @@ const home = path.join(root, 'home')
 const taskDirRoot = path.join(root, 'tasks')
 const TASK = 'detach-task-1'
 const PATH = guardedPath([], '/usr/bin:/bin')
-const PROC = fileURLToPath(new URL('../helpers/host-exec-core-proc.ts', import.meta.url))
 fs.mkdirSync(home, { recursive: true })
 const cores: Array<ReturnType<typeof createHostExec>> = []
 const procs: ChildProcess[] = []
@@ -50,27 +49,9 @@ function core(stateDir: string, extra: Partial<HostExecDeps> = {}) {
 
 /** A daemon in its own process: ask(op, req), and kill() it as a crash would. */
 async function daemonProc(stateDir: string, extraEnv: Record<string, string> = {}) {
-  const p = spawn(process.execPath, [PROC, stateDir, taskDirRoot, home], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, PATH, ...extraEnv } })
-  procs.push(p)
-  const waiting = new Map<number, (m: { ok: boolean; value?: unknown; error?: string }) => void>()
-  let ready: () => void = () => {}
-  const up = new Promise<void>((r) => { ready = r })
-  readline.createInterface({ input: p.stdout! }).on('line', (line) => {
-    const m = JSON.parse(line) as { id?: number; ready?: boolean; ok: boolean }
-    if (m.ready) return ready()
-    waiting.get(m.id!)?.(m)
-  })
-  await up
-  let n = 0
-  return {
-    pid: p.pid!,
-    ask: <T = Record<string, unknown>>(op: string, req: unknown = {}): Promise<T> => new Promise((resolve, reject) => {
-      const id = ++n
-      waiting.set(id, (m) => (m.ok ? resolve(m.value as T) : reject(new Error(m.error))))
-      p.stdin!.write(JSON.stringify({ id, op, req }) + '\n')
-    }),
-    kill: async () => { p.kill('SIGKILL'); await new Promise((r) => p.once('exit', r)) },
-  }
+  const d = await startCoreProc({ stateDir, taskDirRoot, home, env: { ...process.env, PATH, ...extraEnv } })
+  procs.push(d.proc)
+  return d
 }
 
 async function until<T>(f: () => Promise<T> | T, ok: (v: T) => boolean, ms = 20_000): Promise<T> {

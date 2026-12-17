@@ -111,7 +111,7 @@ export async function readRegistry(dir: string, kind: DetachedKind): Promise<Arr
   return out
 }
 
-// Writes of one entry go one after another (the last one asked wins); each through its own temp file.
+// Writes of one file go one after another (the last one asked wins); each through its own temp file.
 const chains = new Map<string, Promise<unknown>>()
 let tmpSeq = 0
 function inTurn<T>(file: string, work: () => Promise<T>): Promise<T> {
@@ -121,22 +121,73 @@ function inTurn<T>(file: string, work: () => Promise<T>): Promise<T> {
   return next
 }
 
+/**
+ * The temp a write of `file` goes through before it is renamed into place: beside it, named by this
+ * process and a count, so no two writes share one (writeWhole; a detached script's folder is made
+ * under such a name too, host-script-detached.ts).
+ */
+export function tempBeside(file: string): string {
+  return `${file}.${process.pid}.${++tmpSeq}.t`
+}
+const TEMP_RE = /^.+\.(\d+)\.\d+\.t$/
+
+/**
+ * Writes `text` as the whole of `file`: into a temp file beside it, then a rename over it. A file
+ * the next process manager reads back (a run's entry here, a detached script's meta.json and
+ * result.json, host-script-detached.ts) is written only this way: whoever reads it, at any moment
+ * and after this process was killed at any point of the write, finds the last whole content or the
+ * new one, never an empty or cut file. 2026-12-16: meta.json was rewritten where it stood
+ * (writeFile: a truncate, then the write); a process manager killed between the two left it empty,
+ * and the next one answered the same script asked again with EEXIST instead of its run.
+ *
+ * Writes of one file take turns in the order they were asked, so the last one asked is the content
+ * that stays. `mkdir` makes the file's directory first (recursive, 0700); without it a directory
+ * that is gone fails the write (a run's folder removed meanwhile is never made again). Rejects when
+ * the write failed, its temp file removed. A killed process leaves its temp file: `*.t`, which no
+ * reader takes for the file, removed by removeStaleTemps or with the folder it is in.
+ *
+ * Class guard: tests/providers/whole-state-writes-ratchet.test.ts.
+ */
+export function writeWhole(file: string, text: string, o: { mode?: number; mkdir?: boolean } = {}): Promise<void> {
+  return inTurn(file, async () => {
+    const tmp = tempBeside(file)
+    try {
+      if (o.mkdir) await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
+      await fs.promises.writeFile(tmp, text, { mode: o.mode ?? 0o600 })
+      await fs.promises.rename(tmp, file)
+    } catch (err) {
+      try { await fs.promises.unlink(tmp) } catch { /* gone */ }
+      throw err
+    }
+  })
+}
+
+/**
+ * Removes the temps a killed process left in `dir` (tempBeside's names, files and folders): one
+ * whose process is gone, or, its pid being some live program's by now, one older than
+ * `olderThanMs`. Never one of this process: its own writes are under way. Returns how many went.
+ */
+export async function removeStaleTemps(dir: string, alive: (pid: number) => boolean, olderThanMs: number, now: number = Date.now()): Promise<number> {
+  let names: string[] = []
+  try { names = await fs.promises.readdir(dir) } catch { return 0 }
+  let n = 0
+  for (const name of names) {
+    const pid = Number(TEMP_RE.exec(name)?.[1])
+    if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) continue
+    const p = path.join(dir, name)
+    if (alive(pid)) {
+      const at = await fs.promises.stat(p).then((st) => st.mtimeMs, () => null)
+      if (at === null || now - at <= olderThanMs) continue
+    }
+    try { await fs.promises.rm(p, { recursive: true, force: true }); n++ } catch { /* the next look */ }
+  }
+  return n
+}
+
 /** Lists a run (or writes its entry again, a changed `line`); never throws: a run with no entry still runs. */
 export async function registerRun(dir: string, e: RegistryEntry): Promise<boolean> {
   if (!ID_RE.test(e.id) || !Number.isInteger(e.pid) || e.pid <= 1 || !Number.isInteger(e.pgid) || e.pgid <= 1) return false
-  const file = registryFile(dir, e.kind, e.id)
-  return inTurn(file, async () => {
-    const tmp = `${file}.${process.pid}.${++tmpSeq}.t`
-    try {
-      await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 })
-      await fs.promises.writeFile(tmp, registryText(e), { mode: 0o600 })
-      await fs.promises.rename(tmp, file)
-      return true
-    } catch {
-      try { await fs.promises.unlink(tmp) } catch { /* gone */ }
-      return false
-    }
-  })
+  return writeWhole(registryFile(dir, e.kind, e.id), registryText(e), { mkdir: true }).then(() => true, () => false)
 }
 
 export async function unregisterRun(dir: string, kind: DetachedKind, id: string): Promise<void> {
@@ -223,11 +274,7 @@ export async function installStopScript(dir: string): Promise<string | null> {
     await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 })
     let same = false
     try { same = (await fs.promises.readFile(file, 'utf8')) === STOP_SCRIPT } catch { /* none yet */ }
-    if (!same) {
-      const tmp = `${file}.${process.pid}.t`
-      await fs.promises.writeFile(tmp, STOP_SCRIPT, { mode: 0o700 })
-      await fs.promises.rename(tmp, file)
-    }
+    if (!same) await writeWhole(file, STOP_SCRIPT, { mode: 0o700 })
     return file
   } catch {
     return null
@@ -255,17 +302,7 @@ export const ROLLBACK_NOTE = 'Walnut on this host was put back to an older versi
 export const ADOPTS_FILE = 'adopts'
 
 export async function writeAdopts(dir: string, kinds: readonly DetachedKind[]): Promise<boolean> {
-  const file = path.join(dir, ADOPTS_FILE)
-  const tmp = `${file}.${process.pid}.${++tmpSeq}.t`
-  try {
-    await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 })
-    await fs.promises.writeFile(tmp, kinds.map((k) => `${k}\n`).join(''), { mode: 0o600 })
-    await fs.promises.rename(tmp, file)
-    return true
-  } catch {
-    try { await fs.promises.unlink(tmp) } catch { /* gone */ }
-    return false
-  }
+  return writeWhole(path.join(dir, ADOPTS_FILE), kinds.map((k) => `${k}\n`).join(''), { mkdir: true }).then(() => true, () => false)
 }
 
 export const DETACHED_KINDS: readonly DetachedKind[] = ['host-exec', 'host-script', 'acp']
