@@ -127,8 +127,9 @@ const WALL_QUIET_TIMERS: Record<string, number> = {
   // When an open task's clones were last looked at (task-dir-sweep pickRepoPrunable): a record's grace, it stops nothing.
   'src/core/task-dir-sweep.ts': 1,
   'src/lib/hybrid-search/index.ts': 1,
-  // Trusted clients' quiet (2) and a test server's isolated process manager with no server (1).
-  'src/providers/daemon-standalone.ts': 3,
+  // Trusted clients' quiet (1; the tiers' own reading moved to relay-link-core.ts linkTier, 2026-12-17)
+  // and a test server's isolated process manager with no server (1).
+  'src/providers/daemon-standalone.ts': 2,
   'src/providers/daemon-stream-compaction.ts': 1,
   'src/providers/offline-journal-core.ts': 1,
   // Moved from task-dir-core.ts with the build-output code (2026-12-12).

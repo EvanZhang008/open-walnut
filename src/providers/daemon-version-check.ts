@@ -101,6 +101,8 @@ export const DAEMON_SOURCE_FILES = [
   // happens, this entry and scripts/build-daemon.sh must move in ONE commit or
   // the two hashes disagree and the version guard can never converge.)
   'src/providers/gateway-core.ts',
+  // Which of a leader's links a relay rides, by what each said lately (relay-link-core.ts).
+  'src/providers/relay-link-core.ts',
   // Which open relays hold a plain handover, and the words naming them (cmdServiceHandover).
   'src/providers/daemon-relay-hold.ts',
   'src/providers/wn-cli.ts',

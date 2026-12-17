@@ -209,6 +209,7 @@ import {
   type GatewayRequest,
   type GatewayResponse,
 } from './gateway-core.js'
+import { linkTier, relayMovesOffSilentLink, type LinkTier } from './relay-link-core.js'
 import type { DaemonRuntimeOptions, DaemonFrame, DaemonClient, DaemonRuntime, FollowerSeat } from './daemon-runtime-types.js'
 import { daemonMemoryReading } from './daemon-memory.js'
 import { createRuntimeTimers } from './daemon-runtime-timers.js'
@@ -1366,8 +1367,11 @@ function heardFrom(ws: ServerWebSocket<WsData>, readThrough?: number): void {
 const TRUSTED_CLIENT_FRESH_MS = Math.round(TRUSTED_CLIENT_BEAT_MS * 4 / 3)
 const TRUSTED_CLIENT_QUIET_MS = TRUSTED_CLIENT_BEAT_MS * 3
 function isQuietTrustedClient(client: ServerWebSocket<WsData>): boolean {
-  const at = client.data?.lastHeardAt
-  return typeof at === 'number' && Date.now() - at > TRUSTED_CLIENT_QUIET_MS
+  return trustedTier(client) === 'quiet'
+}
+/** A trusted client's tier now (relay-link-core.ts linkTier): the one reading of fresh, suspect and quiet. */
+function trustedTier(client: ServerWebSocket<WsData>, now = Date.now()): LinkTier {
+  return linkTier(client.data?.lastHeardAt, now, TRUSTED_CLIENT_FRESH_MS, TRUSTED_CLIENT_QUIET_MS)
 }
 /**
  * A suspect client (past one beat, not yet quiet) of a Walnut the companion
@@ -1397,11 +1401,11 @@ function pickTrustedClient(home = ''): { client: ServerWebSocket<WsData> | null;
     if (!isServerClient(client)) continue
     if (!servesBridgeHome(client, home)) continue
     const at = typeof client.data?.lastHeardAt === 'number' ? client.data.lastHeardAt : now
-    const silentMs = now - at
-    if (silentMs > TRUSTED_CLIENT_QUIET_MS) {
+    const tier = trustedTier(client, now)
+    if (tier === 'quiet') {
       quiet += 1
       if (quietAt === null || at > quietAt) quietAt = at
-    } else if (silentMs <= TRUSTED_CLIENT_FRESH_MS) {
+    } else if (tier === 'fresh') {
       if (!fresh) fresh = client
     } else if (!suspect && !ledAway(client)) {
       suspect = client
@@ -2959,6 +2963,13 @@ const leaderBook = createLeaderBook({
   log: (level, msg, data) => logMsg(level, msg, data),
   takeoverMs: LEADER_TAKEOVER_MS,
   bootAt: DAEMON_START_TS,
+  // The primary leads again (it took the lead back, or the companion may lead no more): the calls
+  // waiting for it go now, not when their wait runs out. 2026-12-17 03:09Z: the Mac took the lead
+  // back and a task_send waiting for it went 16 s later, 8 s before its end (GATEWAY_MIN_RELAY_MS).
+  onPrimaryLeads: (home) => {
+    logMsg('info', 'gateway: the primary leads again; the calls waiting for it go now', { walnut: walnutScope.label(home), waiting: gatewayWaiting.size })
+    setTimeout(wakeGatewayCalls, 0)
+  },
 })
 
 // Model and effort changes the companion makes while it leads (live-settings-core.ts).
@@ -4636,7 +4647,7 @@ function gatewayCandidates(withQuiet: boolean): Array<GatewaySocketFacts<ServerW
     const connectedAt = client.data?.connectedAt
     const pending = !bound && !!run && helloAt !== undefined && now - helloAt < GATEWAY_BIND_GRACE_MS
     const fresh = !bound && !run && connectedAt !== undefined && now - connectedAt < GATEWAY_BIND_GRACE_MS
-    out.push({ socket: client, bound, run, ...(pending ? { pending } : {}), ...(fresh ? { fresh } : {}) })
+    out.push({ socket: client, bound, run, ...(pending ? { pending } : {}), ...(fresh ? { fresh } : {}), tier: trustedTier(client, now) })
   }
   return out
 }
@@ -5137,13 +5148,31 @@ function releaseGatewayRelays(): void {
   }
 }
 
-/** A server may take calls now: the waiting ones go, and relays whose socket closed go again. */
+/**
+ * A server may take calls now: the waiting ones go, relays whose socket closed go again, and so does
+ * a relay in flight on a link that has said nothing since it went while a link of the same server run
+ * that may take it has (relay-link-core.ts relayMovesOffSilentLink): that server runs it once by its
+ * relay id on whichever link it comes (gateway-answer.ts). 2026-12-17 03:09Z: a task_send sat 16.6 s
+ * on the Mac's link from before its sleep while its new link was up, and came back hub_timeout.
+ */
 function wakeGatewayCalls(): void {
   wakeWaitingCalls()
+  const now = Date.now()
   for (const [relayId, entry] of gatewayRelayPending) {
-    if (!entry.call || entry.call.sentOn) continue
-    const next = relayResendTarget(entry.call)
-    if (next) sendRelayAttempt(relayId, next)
+    const call = entry.call
+    if (!call) continue
+    const next = relayResendTarget(call)
+    if (!next) continue
+    if (!call.sentOn) { sendRelayAttempt(relayId, next); continue }
+    const moves = relayMovesOffSilentLink({
+      sentAt: call.sentAt, sentOnHeardAt: call.sentOn.data?.lastHeardAt, nextHeardAt: next.data?.lastHeardAt,
+      sameLink: next === call.sentOn, leftMs: call.deadline - now, minMs: GATEWAY_RESEND_MIN_MS,
+    })
+    if (!moves) continue
+    logMsg('info', 'gateway: a relay leaves a link silent since it went for one that answers', {
+      relayId, callerSid: call.callerSid, op: call.payload.name, from: wsId(call.sentOn), to: wsId(next), silentMs: now - (call.sentAt ?? now),
+    })
+    sendRelayAttempt(relayId, next)
   }
 }
 

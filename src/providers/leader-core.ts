@@ -81,6 +81,11 @@ export interface LeaderBookDeps {
    * importLegacy() (the boot migration); a record there that wins is copied here.
    */
   legacyDirs?: string[]
+  /**
+   * The companion's lead of `home` ended and its primary leads again (primaryClaim took it back, or
+   * a configure took the companion's permission away): the calls waiting for that primary go now.
+   */
+  onPrimaryLeads?: (home: string) => void
 }
 
 export function createLeaderBook(deps: LeaderBookDeps) {
@@ -232,6 +237,8 @@ export function createLeaderBook(deps: LeaderBookDeps) {
     const rec: LeaderRecord = drains ? { ...rest, drains } : rest
     records.set(input.home, rec)
     noteHeard(input.home)
+    // The companion held the lead and may hold it no more: its primary is the leader again.
+    if (prev && prev.holder === 'backup' && prev.backup && !rec.backup) deps.onPrimaryLeads?.(input.home)
     const drainsChanged = (prev?.drains ?? []).join(',') !== (rec.drains ?? []).join(',') || !!prev?.drains !== !!rec.drains
     if (!prev || prev.backup !== rec.backup || prev.walnutId !== rec.walnutId || drainsChanged) persist(rec)
     return rec
@@ -247,6 +254,7 @@ export function createLeaderBook(deps: LeaderBookDeps) {
     records.set(home, next)
     persist(next)
     deps.log('info', 'leader: the primary took the lead back', { home, epoch: next.epoch, backupLedMs: deps.now() - rec.since })
+    deps.onPrimaryLeads?.(home)
     return next
   }
 

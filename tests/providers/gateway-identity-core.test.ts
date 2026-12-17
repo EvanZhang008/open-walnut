@@ -196,3 +196,34 @@ describe('gateway identity: whose call one from outside any session is', () => {
     expect(g.externalOwner([A, B], [], facts(['s1', A, 'r1']))).toBeUndefined()
   })
 })
+
+describe('gateway identity: a link that missed a beat gives way to one of its run that answers', () => {
+  const tiered = (...rows: Array<[S, string | undefined, string | undefined, 'fresh' | 'suspect' | 'quiet' | undefined]>) =>
+    rows.map(([socket, bound, run, tier]) => ({ socket, bound, run, ...(tier ? { tier } : {}) }))
+  const pick = (rows: ReturnType<typeof tiered>) => {
+    const g = createGatewayIdentity()
+    g.noteRun('run-a', A)
+    g.noteRun('run-b', B)
+    // Another run of A's server that also spoke for A (its next run, while the old one's link lingers).
+    g.noteRun('run-next', A)
+    return g.pick(rows, A, { pinned: true, allowUnidentified: true }).target
+  }
+
+  it('the incident: the old link, bound and silent past a beat, gives way to the new link of the same run', () => {
+    expect(pick(tiered(['old', A, 'run-a', 'suspect'], ['new', undefined, 'run-a', 'fresh']))).toBe('new')
+    // The newest of the run that answers, when several do.
+    expect(pick(tiered(['old', A, 'run-a', 'suspect'], ['bulk', undefined, 'run-a', 'fresh'], ['new', undefined, 'run-a', 'fresh']))).toBe('new')
+  })
+
+  it('a picked link that answers, or one with nothing of its run answering, stays the pick', () => {
+    expect(pick(tiered(['old', A, 'run-a', 'fresh'], ['new', undefined, 'run-a', 'fresh']))).toBe('old')
+    expect(pick(tiered(['old', A, 'run-a', 'suspect'], ['new', undefined, 'run-a', 'suspect']))).toBe('old')
+    expect(pick(tiered(['old', A, 'run-a', undefined], ['new', undefined, 'run-a', 'fresh']))).toBe('old')
+  })
+
+  it('never another Walnut\'s socket, nor another run of the same Walnut, nor a socket that names none', () => {
+    expect(pick(tiered(['old', A, 'run-a', 'suspect'], ['otherB', B, 'run-b', 'fresh']))).toBe('old')
+    expect(pick(tiered(['old', A, 'run-a', 'suspect'], ['next', undefined, 'run-next', 'fresh']))).toBe('old')
+    expect(pick(tiered(['old', A, 'run-a', 'suspect'], ['legacy', undefined, undefined, 'fresh']))).toBe('old')
+  })
+})

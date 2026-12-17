@@ -59,6 +59,8 @@ import { armAwake, awakeSinceMs, awakeStopwatch, sleptSince, type AwakeMark } fr
  */
 export const LOST_FOLLOW_MS = 30_000
 const LOST_POLL_MS = 1_000
+/** While op_result says `unknown`, it is read again at LOST_POLL_MS, doubling up to this. */
+export const LOST_UNKNOWN_POLL_MAX_MS = 4_000
 
 /** How far another host's clock may be off when `held_since` is judged against when a call left. */
 export const RESEND_SKEW_MS = 10_000
@@ -79,21 +81,43 @@ export interface LostFollowDeps {
   sleep?: (ms: number) => Promise<void>
   /** An op_result read that itself got no answer ends the follow (the CLI: its own wait is spent by then). */
   stopOnNoAnswer?: boolean
+  /**
+   * An `unknown` read ends the follow at once when this says so (recoverLostCall: the call would be
+   * sent again now). Otherwise op_result is read again within the follow: the relay may still be on
+   * its way to the server.
+   */
+  unknownEnds?: (read: LostEnded) => boolean
 }
+
+/** A follow that ended with no answer kept. */
+export type LostEnded = Extract<NonNullable<LostRead>, { kind: 'ended' }>
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-/** What a call whose answer was lost did, read with op_result until it ended or the follow ran its time. */
+/**
+ * What a call whose answer was lost did, read with op_result until it ended or the follow ran its time.
+ *
+ * `unknown` (the server holds nothing of it) is not the end while the call may still reach that
+ * server: a relay can sit on a stalled link to it for many seconds after its caller was told
+ * hub_timeout. 2026-12-17 03:09Z: op_result said `unknown` at once, the follow ended there, and the
+ * Mac ran the task_send 8.6 s later. So an `unknown` is read again (LOST_POLL_MS, doubling up to
+ * LOST_UNKNOWN_POLL_MAX_MS) within the follow, unless `unknownEnds` says it ends now; a follow that
+ * runs out on it answers that `unknown`.
+ */
 export async function followLostCall(callId: string, deps: LostFollowDeps): Promise<LostRead> {
   const followMs = deps.followMs ?? LOST_FOLLOW_MS
   const pollMs = deps.pollMs ?? LOST_POLL_MS
   const sleep = deps.sleep ?? pause
   const waited = awakeStopwatch()
+  let unknownPollMs = pollMs
+  // The last answer that counts at the follow's end: an `unknown`, or nothing (still running).
+  let last: LostRead = null
   for (;;) {
     let read: GatewayResponse | null = null
     // A read ends within what is left of the follow, and waits for a server only inside it.
     try { read = await deps.read(callId, Math.max(1, followMs - waited.ms())) } catch { /* the daemon away: read as lost */ }
-    if (!read) return null
+    if (!read) return last
+    let nextPollMs = pollMs
     if (read.ok) {
       const b = (read.result ?? {}) as { state?: unknown; ok?: unknown; result?: unknown; message?: unknown; answer_withheld?: unknown; writes_sent?: unknown; writes_unanswered?: unknown; held_since?: unknown; resend_ids?: unknown }
       // Its answer is not ours to read: only where it stands.
@@ -107,12 +131,16 @@ export async function followLostCall(callId: string, deps: LostFollowDeps): Prom
       if (b.state === 'lost') return { kind: 'ended', state: 'lost', ...keeps, ...(typeof b.writes_sent === 'number' ? { sent: b.writes_sent } : {}), ...(typeof b.writes_unanswered === 'number' ? { unanswered: b.writes_unanswered } : {}) }
       if (b.state === 'unknown') {
         const at = typeof b.held_since === 'string' ? Date.parse(b.held_since) : NaN
-        return { kind: 'ended', state: 'unknown', ...keeps, ...(Number.isFinite(at) ? { heldSince: at } : {}) }
-      }
-      if (b.state !== 'running') return null
-    } else if (read.error.code !== 'hub_timeout' || deps.stopOnNoAnswer) return null
-    if (waited.ms() + pollMs > followMs) return null
-    await sleep(pollMs)
+        const unknown: LostEnded = { kind: 'ended', state: 'unknown', ...keeps, ...(Number.isFinite(at) ? { heldSince: at } : {}) }
+        if (deps.unknownEnds?.(unknown)) return unknown
+        last = unknown
+        nextPollMs = unknownPollMs
+        unknownPollMs = Math.min(unknownPollMs * 2, Math.max(pollMs, LOST_UNKNOWN_POLL_MAX_MS))
+      } else if (b.state === 'running') last = null
+      else return null
+    } else if (read.error.code !== 'hub_timeout' || deps.stopOnNoAnswer) return last
+    if (waited.ms() + nextPollMs > followMs) return last
+    await sleep(nextPollMs)
   }
 }
 
@@ -198,14 +226,12 @@ export async function recoverLostCall(c: LostCallInput): Promise<LostCallEnd | n
   const slept = sleptSince(c.startedAt)
   let why: ResendWhy = 'read'
   if (!c.readOnly) {
-    const read = await followLostCall(c.callId, c)
+    // An `unknown` ends the follow when the call can no longer reach that server run, or would go again now.
+    const read = await followLostCall(c.callId, { ...c, unknownEnds: (r) => !mayStillLand(r, c.startedAt) || (writeResendWhy(r, c) !== null && resendWaitMs(c.startedAt, c.waitMs) >= LOST_RESEND_MIN_MS) })
     if (read?.kind === 'done') return { kind: 'answered', resp: read.resp }
-    // An idempotent write also goes after any ended read: its own id answers the run it started.
-    if (resendIsSafe(read, c.startedAt)) why = 'nothing_applied'
-    // ...but only to a server that says it keeps run ids (op_result's `resend_ids`): one rolled back to a build
-    // without them would start the run again, so its loss is told as before.
-    else if (c.idempotent && read?.kind === 'ended' && read.resendIds === true && (read.state === 'lost' || read.heldSince !== undefined)) why = 'own_run_id'
-    else return null
+    const writeWhy = writeResendWhy(read, c)
+    if (!writeWhy) return null
+    why = writeWhy
   } else if (resendWaitMs(c.startedAt, c.waitMs, slept) >= LOST_RESEND_MIN_MS) {
     // A moment first, spread: the reads a starved server lost together do not all come back at once.
     await (c.sleep ?? pause)((c.pauseMs ?? readResendPauseMs)())
@@ -214,6 +240,30 @@ export async function recoverLostCall(c: LostCallInput): Promise<LostCallEnd | n
   if (leftMs < LOST_RESEND_MIN_MS) return null
   c.note?.(`a lost call sent again under its id ${c.callId} (${RESEND_REASON[why]}; ${slept ? 'the machine slept under it' : 'awake'}; waits ${Math.round(leftMs / 1000)}s)`)
   try { return { kind: 'resent', resp: await c.resend(leftMs, c.waitMs - leftMs), why, slept } } catch { return null }
+}
+
+/**
+ * An `unknown` call may still reach the server that answered it: that server run held every call
+ * since before this one left (`held_since` earlier), so the relay, if it is still on its way (a link
+ * that stalled under it), goes to this run. One whose `held_since` is later than the call left is
+ * answered by a run that started after it: the run the relay went to is gone, and a host sends a
+ * write again only to the run it first went to. With no `held_since` (an older server) nothing says,
+ * and the follow ends as it always did.
+ */
+function mayStillLand(read: LostEnded, startedAt: AwakeMark): boolean {
+  return read.heldSince !== undefined && read.heldSince <= startedAt.wall
+}
+
+/**
+ * Why a lost write may go again after its follow, or null. Nothing of it can apply twice
+ * (resendIsSafe), or, for a write its caller made idempotent by its own run id, any ended read: its
+ * own id answers the run it started, but only from a server that says it keeps run ids (op_result's
+ * `resend_ids`): one rolled back to a build without them would start the run again.
+ */
+function writeResendWhy(read: LostRead, c: Pick<LostCallInput, 'startedAt' | 'idempotent'>): ResendWhy | null {
+  if (resendIsSafe(read, c.startedAt)) return 'nothing_applied'
+  if (c.idempotent && read?.kind === 'ended' && read.resendIds === true && (read.state === 'lost' || read.heldSince !== undefined)) return 'own_run_id'
+  return null
 }
 
 /** Before a lost read goes again: this, and up to as much again at random. */

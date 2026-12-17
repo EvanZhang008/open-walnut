@@ -32,11 +32,17 @@
  *   older client) wait for them a little, within its time, instead of failing it at once
  *   (2026-11-23: a task_create failed 13 s after the server started, its socket connected
  *   and not yet bound).
+ * - Of the sockets of the call's Walnut, the one picked (the newest bound, else the first of its
+ *   run) gives way to the newest socket of the same server run that answers now (`tier` fresh)
+ *   when it has itself missed a beat (`tier` suspect): a link left from before its server's sleep,
+ *   open on the host's side with nobody behind it (2026-12-17: a task_send sat on such a link while
+ *   the server's new link was up). Only the same run: the same server, which answers on all of them.
  * - A result for a call whose Walnut is known is taken only from a socket of that
  *   Walnut (`mayAnswer`).
  *
  * Imported by daemon-standalone.ts (createGatewayIdentity). The factory body references NOTHING at module scope.
  */
+import type { LinkTier } from './relay-link-core.js'
 
 /** One server socket as the pick sees it: bound home, server run. */
 export interface GatewaySocketFacts<S> {
@@ -54,6 +60,8 @@ export interface GatewaySocketFacts<S> {
   pending?: boolean
   /** It opened moments ago (within the same grace) and has named no run yet: a server between its connect and its hello, maybe. */
   fresh?: boolean
+  /** How lately it was heard (relay-link-core.ts linkTier); absent reads as answering now. */
+  tier?: LinkTier
 }
 
 export interface GatewayPick<S> {
@@ -135,6 +143,9 @@ export function createGatewayIdentity(): GatewayIdentity {
     let bound: S | null = null
     let linked: S | null = null
     let unidentified: S | null = null
+    // Of the call's Walnut: each socket's facts, and the newest answering socket of each server run.
+    const ofWalnut = new Map<S, GatewaySocketFacts<S>>()
+    const answeringOfRun = new Map<string, S>()
     let unidentifiedCount = 0
     let identifying = 0
     let otherWalnut = 0
@@ -150,6 +161,8 @@ export function createGatewayIdentity(): GatewayIdentity {
         continue
       }
       if (home && norm(walnut) === home) {
+        ofWalnut.set(c.socket, c)
+        if (c.run && (c.tier ?? 'fresh') === 'fresh') answeringOfRun.set(c.run, c.socket)
         // The newest bound socket wins (a redial replaces the one before), as before.
         if (norm(c.bound) === home) bound = c.socket
         else if (linked === null) linked = c.socket
@@ -159,7 +172,13 @@ export function createGatewayIdentity(): GatewayIdentity {
     }
     // A call no Walnut owns takes any socket that names none, a pending one included: with no target there was none.
     if (!home) return { target: unidentified, otherWalnut, unidentified: 0, identifying: 0 }
-    if (bound !== null || linked !== null) return { target: bound !== null ? bound : linked, otherWalnut, unidentified: 0, identifying: 0 }
+    if (bound !== null || linked !== null) {
+      const chosen = (bound !== null ? bound : linked) as S
+      const facts = ofWalnut.get(chosen)
+      // A socket that missed a beat gives way to one of its run that answers now (the header's rule).
+      const answering = facts?.tier === 'suspect' && facts.run ? answeringOfRun.get(facts.run) : undefined
+      return { target: answering ?? chosen, otherWalnut, unidentified: 0, identifying: 0 }
+    }
     if (!opts.pinned && opts.allowUnidentified) {
       return unidentified !== null
         ? { target: unidentified, otherWalnut, unidentified: 0, identifying: 0 }
