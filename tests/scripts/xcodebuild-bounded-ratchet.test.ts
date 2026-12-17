@@ -132,7 +132,7 @@ describe('xcodebuild builds and tests go through the bounded wrapper', () => {
     for (const s of [
       'subprocess.run(["xcodebuild", "test", "-scheme", "Walnut"])',
       "spawnSync('xcodebuild', ['build-for-testing', '-scheme', 'Walnut'])",
-      'execSync(`xcrun xcodebuild test -scheme ${scheme}`)',
+      'subprocess.run(f"xcrun xcodebuild test -scheme {scheme}", shell=True)',
       "subprocess.check_call(['/usr/bin/xcodebuild', *args])",
     ]) expect(spawnsXcodebuild(s), s).toBe(true)
     for (const s of [

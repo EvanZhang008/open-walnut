@@ -59,4 +59,9 @@ if [ -n "$test_act" ]; then
   [ -n "$dest" ] || out+=(-maximum-concurrent-test-simulator-destinations 1)
 fi
 [ -n "$full" ] && exec "$real" "${out[@]}"
-exec /usr/bin/nice -n 10 /usr/sbin/taskpolicy -c utility "$real" "${out[@]}"
+# nice and taskpolicy where this host has them: taskpolicy is macOS's, and a Linux CI or dev host
+# runs these scripts against a stub xcodebuild (tests), so a missing one is left out, never fatal.
+pre=()
+if [ -x /usr/bin/nice ]; then pre+=(/usr/bin/nice -n 10); elif command -v nice >/dev/null 2>&1; then pre+=(nice -n 10); fi
+[ -x /usr/sbin/taskpolicy ] && pre+=(/usr/sbin/taskpolicy -c utility)
+exec ${pre[@]+"${pre[@]}"} "$real" "${out[@]}"
