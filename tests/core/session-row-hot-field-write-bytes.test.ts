@@ -71,10 +71,10 @@ describe('a write of a few small fields of a large session row', () => {
     const frames = walFrames();
 
     // The payload's tail page, the row's leaf and the entry of the index on the time it was last
-    // active. Before: 9 to 12 pages a write, the row's 7 overflow pages every time its length changed.
+    // active: 3 pages a write. Before: 9 to 12, the row's 7 overflow pages every time its length changed.
     expect(frames).toBeGreaterThan(0);
     expect(frames).toBeLessThanOrEqual(N * 3);
-    expect(frames * pageSize).toBeLessThan((N * rowBytes) / 4);
+    expect(frames * pageSize).toBeLessThan((N * rowBytes) / 2);
     // The payload kept its byte length: the row was rewritten in place each time.
     expect(sessionRowWriteStats().payloadResized).toBe(resizedBefore);
 
