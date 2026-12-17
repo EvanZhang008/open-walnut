@@ -195,9 +195,10 @@ describe('every listed command reads as Walnut\'s notice', () => {
     // update this pin. (18: a reply sent back for its language left the rows, the notices unchanged.
     // 19: an assistant row keeps its reply as written for the raw view, the notices unchanged.
     // 20: a row keeps the lines no chat draws that stand before it, the notices unchanged.
-    // 21: a count of the engine's state lines keeps what each holds, the notices unchanged.)
+    // 21: a count of the engine's state lines keeps what each holds, the notices unchanged.
+    // 22: a sent-back reply's row names why it was sent back, the notices unchanged.)
     expect({ schema: HISTORY_CACHE_SCHEMA, notices: [...WALNUT_COMMANDS.map((c) => c.notice), WALNUT_COMMAND_HISTORY_TEXT] }).toEqual({
-      schema: 21,
+      schema: 22,
       notices: [
         'Walnut sent /compact while the session was idle, before its prompt cache would expire, so the next message reads a summary instead of the whole conversation.',
         'Claude Code answered "Prompt is too long", so Walnut asked it to compact this conversation.',
