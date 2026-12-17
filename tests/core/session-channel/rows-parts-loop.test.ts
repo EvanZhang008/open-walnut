@@ -844,11 +844,12 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       await new Promise<void>((resolve) => wss.close(() => resolve()))
       expect(caught, name).toBe(true)
       expect(loadChannelCursor(REPLICA_HOST)?.logId, name).not.toBe('old-log')
-      // What the case judges was there: every row came in parts, and the log's rows applied as facts.
-      expect(partRows, `${name}: the rows the parts' batches took`).toBe(own.length)
-      expect(factsTo, `${name}: the read-back applied up to the host log's head`).toBe(head)
-      expect(factRows, `${name}: every row of the log applied as a fact`).toBe(head)
-      expect(m.steppedMs, `${name}: a turn had a step`).toBeGreaterThan(0)
+      // What the case judges was there (verdict 1, so the run's turns are still judged and said):
+      // every row came in parts, and the log's rows applied as facts.
+      if (partRows !== own.length) problems.push(`${name}: the parts' batches took ${partRows} of ${own.length} rows`)
+      if (factsTo !== head) problems.push(`${name}: the read-back applied up to ${factsTo}, the host log's head ${head}`)
+      if (factRows !== head) problems.push(`${name}: ${factRows} of the log's ${head} rows applied as facts`)
+      if (!(m.steppedMs > 0)) problems.push(`${name}: no turn had a step`)
       const report = runLine(name, m, wallMs, `, ${partBatches} part batches, ${factBatches} facts batches of ${factRows} rows, work: at most ${most.part} rows a part's batch, ${most.end} rows in the batch settling the rows, ${most.facts} records a facts batch, ${mostFactBytes} bytes of rows a facts batch of more than one`)
       results.push({ name, steppedMs: m.steppedMs, unsteppedWork: m.unsteppedWork, report, judged, scenario })
     }
