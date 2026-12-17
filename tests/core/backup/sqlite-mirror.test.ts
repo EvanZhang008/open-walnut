@@ -19,7 +19,7 @@ import { runRepoBackup } from '../../../src/core/backup/repo/backup-run.js';
 import { restoreRepoSnapshot } from '../../../src/core/backup/repo/restore.js';
 import { Repository } from '../../../src/core/backup/repo/repository.js';
 import { StoreNotFoundError, type BackupStore, type StoredObject } from '../../../src/core/backup/stores/types.js';
-import { MIRROR_DIR, _setMirrorRacyMsForTesting, refreshMirror } from '../../../src/core/backup/sqlite-mirror.js';
+import { MIRROR_DIR, _setMirrorRacyMsForTesting, refreshMirror, syncMirrorOffThread } from '../../../src/core/backup/sqlite-mirror.js';
 import { mirrorSqliteDbs } from '../../../src/core/backup/sqlite-snapshot.js';
 
 const W = { id: 'd'.repeat(32), name: 'mac-test' };
@@ -325,3 +325,59 @@ describe('refreshMirror', () => {
     expect((await refreshMirror(home, 'a.sqlite', mroot())).mode).toBe('incremental');
   });
 });
+
+describe('the sync never writes the database, on any way out', () => {
+  const mroot = (): string => path.join(root, 'copies');
+
+  /** A WAL database with frames in its -wal and no connection open on it, as a crash leaves one, and its kept copy. */
+  async function leftOpenNowhere(rel: string, schema: string): Promise<{ file: string; mirror: string }> {
+    const live = wal(`live-${rel}`, schema);
+    live.exec("INSERT INTO t (v) VALUES ('one'), ('two'), ('three')");
+    const file = path.join(home, rel);
+    await fsp.copyFile(path.join(home, `live-${rel}`), file);
+    await fsp.copyFile(path.join(home, `live-${rel}-wal`), `${file}-wal`);
+    await refreshMirror(home, rel, mroot());
+    return { file, mirror: path.join(mroot(), rel) };
+  }
+
+  const bytes = async (file: string): Promise<string[]> => Promise.all(['', '-wal'].map(async (s) => {
+    const b = await fsp.readFile(`${file}${s}`).catch(() => null);
+    return b ? b.toString('hex') : 'gone';
+  }));
+
+  const cases: Array<[string, string, (mirror: string) => void, Parameters<typeof syncMirrorOffThread>[2], RegExp]> = [
+    ['the schema changed', 'CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)',
+      (m) => { const c = new Database(m); c.exec('CREATE INDEX t_v ON t(v)'); c.close(); }, {}, /^schema changed$/],
+    ['a virtual table', 'CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT); CREATE VIRTUAL TABLE box USING rtree(id, x0, x1)',
+      () => {}, {}, /^has virtual tables$/],
+    ['generated columns', 'CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT, w TEXT GENERATED ALWAYS AS (v || v))',
+      () => {}, {}, /^generated or hidden columns in t$/],
+    ['too many changed rows', 'CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)',
+      (m) => { const c = new Database(m); c.exec("UPDATE t SET v = 'other' WHERE id = 1"); c.close(); }, { maxChanged: 0 }, /^too many changed rows in t$/],
+    ['a throw after the attach (another writer holds the copy)', 'CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)',
+      (m) => { const c = new Database(m); c.exec("UPDATE t SET v = 'other' WHERE id = 1"); c.close(); }, { busyTimeout: 0 }, /^sync failed: /],
+    ['a worker ended mid-statement at its deadline', 'CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)',
+      () => {}, { stallForTesting: true, timeoutMs: 1_000 }, /^the sync took over 1 s$/],
+  ];
+
+  it.each(cases)('%s: the database and its -wal stay byte for byte', async (_name, schema, alter, opts, reason) => {
+    const { file, mirror } = await leftOpenNowhere('b.sqlite', schema);
+    alter(mirror);
+    let lock: Database | null = null;
+    if (opts?.busyTimeout === 0) {
+      lock = new Database(mirror);
+      lock.exec('BEGIN IMMEDIATE');
+    }
+    const before = await bytes(file);
+    expect(before[1], 'the -wal holds frames').not.toBe('gone');
+    try {
+      const r = await syncMirrorOffThread(file, mirror, opts);
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.reason).toMatch(reason);
+    } finally {
+      if (lock) { lock.exec('ROLLBACK'); lock.close(); }
+    }
+    expect(await bytes(file)).toEqual(before);
+  }, 60_000);
+});
+

@@ -25,6 +25,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import Database, { sqliteWorker, UTILITY_QOS_WORKER_PRELUDE } from '../../lib/sqlite.js';
+import { readHeld } from '../../lib/held-file-handle.js';
 import { setAwakeTimeout } from '../../lib/awake-deadline.js';
 import { log } from '../../logging/index.js';
 import { writeFileAtomic } from '../config-file-io.js';
@@ -93,29 +94,29 @@ function isRacy(s: SourceStamp, takenAtMs: number): boolean {
 
 const sameStamp = (a: SourceStamp, b: SourceStamp): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-async function readState(file: string): Promise<MirrorState | null> {
+async function readState(stateFile: string): Promise<MirrorState | null> {
   try {
-    const s = JSON.parse(await fs.readFile(file, 'utf8')) as MirrorState;
+    const s = JSON.parse(await fs.readFile(stateFile, 'utf8')) as MirrorState;
     return s && s.v === STATE_VERSION && s.source && s.mirror ? s : null;
   } catch {
     return null;
   }
 }
 
-/** A WAL database's header says so (bytes 18 and 19 are 2); a file too short to say is not one. */
+/**
+ * A WAL database's header says so (bytes 18 and 19 are 2); a file too short to say is not one.
+ * Read through readHeld, never a plain open: this process holds the database open through SQLite,
+ * and closing any descriptor of it drops every fcntl lock the process holds on it (src/lib/sqlite.ts
+ * fileConnections, the 2026-12-05 SIGBUS).
+ */
 async function isWalFile(file: string): Promise<boolean> {
-  const fh = await fs.open(file, 'r');
-  try {
-    const buf = Buffer.alloc(2);
-    const { bytesRead } = await fh.read(buf, 0, 2, 18);
-    return bytesRead === 2 && buf[0] === 2 && buf[1] === 2;
-  } finally {
-    await fh.close();
-  }
+  const head = await readHeld(file, 20, 0);
+  return !!head && head.length === 20 && head[18] === 2 && head[19] === 2;
 }
 
-async function fsyncFile(file: string): Promise<void> {
-  const fh = await fs.open(file, 'r+');
+/** The kept copy to disk. Only the copy: nothing in this process holds it open through SQLite now. */
+async function fsyncCopy(copy: string): Promise<void> {
+  const fh = await fs.open(copy, 'r+');
   try {
     await fh.sync();
   } finally {
@@ -142,11 +143,12 @@ export async function refreshMirror(root: string, rel: string, mirrorRoot: strin
     return { file: mirror, size: state.mirror.size, mtimeMs: state.mirror.mtimeMs, mode: 'unchanged' };
   }
 
+  // A failure here (the header unread) leaves the copy and its state as they are: the next run may still sync.
+  let copyReason: string | undefined = !state ? 'no kept copy' : !mirrorIntact ? 'kept copy changed or missing'
+    : !await isWalFile(src) ? 'not a WAL database' : undefined;
   // From here the copy is being changed: no state until it is whole again.
   await fs.rm(stateFile, { force: true });
   let mode: MirrorMode = 'copy';
-  let copyReason: string | undefined = !state ? 'no kept copy' : !mirrorIntact ? 'kept copy changed or missing'
-    : !await isWalFile(src) ? 'not a WAL database' : undefined;
   let rowsWritten: number | undefined;
   try {
     if (!copyReason) {
@@ -171,7 +173,7 @@ export async function refreshMirror(root: string, rel: string, mirrorRoot: strin
         db.close();
       }
     }
-    await fsyncFile(mirror);
+    await fsyncCopy(mirror);
   } catch (err) {
     await fs.rm(mirror, { force: true }).catch(() => {});
     throw err;
@@ -214,10 +216,12 @@ export async function pruneMirrors(mirrorRoot: string, keep: readonly string[]):
 export type SyncResult = { ok: true; rowsWritten: number } | { ok: false; reason: string };
 
 /**
- * One connection on the copy (journal off: the state file, not a journal, says whether it is
- * whole) with the database attached. Everything runs in one transaction, so every read of the
- * database sees one snapshot of it. The database is only read: every statement names `src.` in
- * its FROM clause alone. Per table: rows of the copy whose key the database lacks are deleted,
+ * One connection on the copy (a rollback journal; the state file says whether the copy is whole)
+ * with the database attached READ-ONLY by URI (`file:...?mode=ro`), so nothing on this connection,
+ * not a statement nor a close nor a worker ended mid-statement, can write the database or its -wal.
+ * Every statement is finalized after its one use, and every way out rolls back and detaches before
+ * the close. Everything runs in one transaction, so every read of the database sees one snapshot of
+ * it. Per table: rows of the copy whose key the database lacks are deleted,
  * then rows of the database the copy lacks or holds otherwise (any column of another type or other
  * bytes) are written with INSERT OR REPLACE. A REPLACE that removed another row through a UNIQUE
  * index shows as a row count that differs, and the table goes round again. The copy's row count of
@@ -231,7 +235,20 @@ const { parentPort, workerData } = require('node:worker_threads')
 const DQ = String.fromCharCode(34)
 const q = (name) => DQ + String(name).split(DQ).join(DQ + DQ) + DQ
 const MAX_CHANGED = workerData.maxChanged
+// One statement, used once and finalized: a statement left alive keeps its connection open past close().
+const once = (db, sql, args, how) => {
+  const st = db.prepare(sql)
+  try { return how === 'all' ? st.all(...args) : how === 'get' ? st.get(...args) : st.run(...args) } finally { st.finalize() }
+}
+// The database's path as a read-only URI: each segment percent-encoded, so ? # % in a name stay a name.
+const readOnlyUri = (file) => 'file:' + file.split('/').map(encodeURIComponent).join('/') + '?mode=ro'
 function sync(db) {
+  const all = (sql, ...a) => once(db, sql, a, 'all')
+  const get = (sql, ...a) => once(db, sql, a, 'get')
+  const run = (sql, ...a) => once(db, sql, a, 'run')
+  db.exec('PRAGMA busy_timeout = ' + workerData.busyTimeout)
+  // First, so every way out below (a refused pragma on a locked copy too) leaves with the database attached.
+  run('ATTACH DATABASE ? AS src', readOnlyUri(workerData.src))
   // Schema-named: an unnamed journal_mode or secure_delete also applies to databases attached later.
   // A rollback journal: bun's SQLite refuses OFF (defensive mode), and MEMORY holds the old bytes of
   // every changed page in memory (245 MB at peak on the 2.1 GB usage store).
@@ -240,28 +257,31 @@ function sync(db) {
   db.exec('PRAGMA main.secure_delete = ON')
   db.exec('PRAGMA foreign_keys = OFF')
   db.exec('PRAGMA temp_store = MEMORY')
-  db.exec('PRAGMA busy_timeout = ' + workerData.busyTimeout)
-  db.prepare('ATTACH DATABASE ? AS src').run(workerData.src)
   db.exec('BEGIN')
-  if (String(db.query('PRAGMA src.journal_mode').get().journal_mode).toLowerCase() !== 'wal') return { ok: false, reason: 'not a WAL database' }
-  const schemaOf = (s) => JSON.stringify(db.query('SELECT type, name, tbl_name, sql FROM ' + s + '.sqlite_schema ORDER BY type, name').all())
+  if (String(get('PRAGMA src.journal_mode').journal_mode).toLowerCase() !== 'wal') return { ok: false, reason: 'not a WAL database' }
+  const schemaOf = (s) => JSON.stringify(all('SELECT type, name, tbl_name, sql FROM ' + s + '.sqlite_schema ORDER BY type, name'))
   const schema = schemaOf('main')
   if (schemaOf('src') !== schema) return { ok: false, reason: 'schema changed' }
   for (const p of ['page_size', 'auto_vacuum', 'encoding']) {
-    if (JSON.stringify(db.query('PRAGMA src.' + p).get()) !== JSON.stringify(db.query('PRAGMA main.' + p).get())) return { ok: false, reason: p + ' changed' }
+    if (JSON.stringify(get('PRAGMA src.' + p)) !== JSON.stringify(get('PRAGMA main.' + p))) return { ok: false, reason: p + ' changed' }
   }
-  const objects = db.query("SELECT type, name, sql FROM src.sqlite_schema WHERE type IN ('table', 'trigger')").all()
+  const objects = all('SELECT type, name, sql FROM src.sqlite_schema WHERE type IN (?, ?)', 'table', 'trigger')
   // A virtual table's rows are in its shadow tables, which this SQLite refuses to write (defensive mode).
   if (objects.some((o) => /^\s*CREATE\s+VIRTUAL\s/i.test(o.sql || ''))) return { ok: false, reason: 'has virtual tables' }
   const tables = objects.filter((o) => o.type === 'table')
+  if (workerData.stallForTesting) {
+    // Tests: a write, then one long statement, so the parent's deadline ends the worker in the middle.
+    db.exec('PRAGMA main.user_version = 99')
+    get('WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 30000000) SELECT count(*) AS n FROM c')
+  }
   // A trigger would fire on the sync's own writes (and one may refuse them): gone while the rows go, made again after.
   const triggers = objects.filter((o) => o.type === 'trigger')
   for (const tr of triggers) db.exec('DROP TRIGGER main.' + q(tr.name))
-  const tableList = db.query("SELECT name, wr FROM pragma_table_list WHERE schema = 'src' AND type = 'table'").all()
+  const tableList = all('SELECT name, wr FROM pragma_table_list WHERE schema = ? AND type = ?', 'src', 'table')
   const withoutRowid = new Map(tableList.map((t) => [t.name, t.wr === 1]))
   let rowsWritten = 0
   for (const { name } of tables) {
-    const cols = db.query('SELECT name, hidden, pk FROM pragma_table_xinfo(?, ?)').all(name, 'src')
+    const cols = all('SELECT name, hidden, pk FROM pragma_table_xinfo(?, ?)', name, 'src')
     if (cols.some((c) => c.hidden !== 0)) return { ok: false, reason: 'generated or hidden columns in ' + name }
     const names = cols.map((c) => c.name)
     let key
@@ -277,27 +297,27 @@ function sync(db) {
     const keyEq = (a, b) => key.map((k) => a + '.' + k + ' = ' + b + '.' + k).join(' AND ')
     const same = names.map((n) => 'typeof(m.' + q(n) + ') = typeof(s.' + q(n) + ') AND m.' + q(n) + ' IS s.' + q(n) + ' COLLATE BINARY').join(' AND ')
     const keyList = key.join(', ')
-    const count = (s) => db.query('SELECT count(*) AS n FROM ' + s + '.' + t).get().n
+    const count = (s) => get('SELECT count(*) AS n FROM ' + s + '.' + t).n
     for (let pass = 0; ; pass++) {
       if (pass === 3) return { ok: false, reason: 'did not converge on ' + name }
-      rowsWritten += db.prepare('DELETE FROM main.' + t + ' WHERE NOT EXISTS (SELECT 1 FROM src.' + t + ' s WHERE ' + keyEq('s', 'main.' + t) + ')').run().changes
+      rowsWritten += run('DELETE FROM main.' + t + ' WHERE NOT EXISTS (SELECT 1 FROM src.' + t + ' s WHERE ' + keyEq('s', 'main.' + t) + ')').changes
       db.exec('DROP TABLE IF EXISTS temp.mirror_changed')
       // Named k0, k1...: a rowid read as s.rowid would take its alias's name, and a bare rowid of the temp table is its own.
       db.exec('CREATE TEMP TABLE mirror_changed AS SELECT ' + key.map((k, i) => 's.' + k + ' AS k' + i).join(', ') + ' FROM src.' + t + ' s WHERE NOT EXISTS (SELECT 1 FROM main.' + t + ' m WHERE ' + keyEq('m', 's') + (same ? ' AND ' + same : '') + ') LIMIT ' + (MAX_CHANGED + 1))
-      const changed = db.query('SELECT count(*) AS n FROM temp.mirror_changed').get().n
+      const changed = get('SELECT count(*) AS n FROM temp.mirror_changed').n
       if (changed > MAX_CHANGED) return { ok: false, reason: 'too many changed rows in ' + name }
       if (changed > 0) {
         const where = key.length === 1 ? key[0] + ' IN (SELECT k0 FROM temp.mirror_changed)' : '(' + keyList + ') IN (SELECT ' + key.map((_, i) => 'k' + i).join(', ') + ' FROM temp.mirror_changed)'
         const sel = (withoutRowid.get(name) ? [] : [key[0]]).concat(names.map(q)).join(', ')
-        rowsWritten += db.prepare('INSERT OR REPLACE INTO main.' + t + ' (' + sel + ') SELECT ' + sel + ' FROM src.' + t + ' WHERE ' + where).run().changes
+        rowsWritten += run('INSERT OR REPLACE INTO main.' + t + ' (' + sel + ') SELECT ' + sel + ' FROM src.' + t + ' WHERE ' + where).changes
       }
       db.exec('DROP TABLE temp.mirror_changed')
       if (count('main') === count('src')) break
     }
   }
   for (const p of ['user_version', 'application_id']) {
-    const v = Object.values(db.query('PRAGMA src.' + p).get())[0]
-    if (Object.values(db.query('PRAGMA main.' + p).get())[0] !== v) db.exec('PRAGMA main.' + p + ' = ' + Number(v))
+    const v = Object.values(get('PRAGMA src.' + p))[0]
+    if (Object.values(get('PRAGMA main.' + p))[0] !== v) db.exec('PRAGMA main.' + p + ' = ' + Number(v))
   }
   db.exec('COMMIT')
   db.exec('DETACH DATABASE src')
@@ -308,32 +328,25 @@ function sync(db) {
     db.exec('COMMIT')
   }
   if (schemaOf('main') !== schema) return { ok: false, reason: 'schema not the same after the sync' }
-  const pages = db.query('PRAGMA main.page_count').get().page_count
-  const free = db.query('PRAGMA main.freelist_count').get().freelist_count
+  const pages = get('PRAGMA main.page_count').page_count
+  const free = get('PRAGMA main.freelist_count').freelist_count
   if (free > 1024 && free > pages / 4) return { ok: false, reason: 'kept copy mostly free pages' }
   return { ok: true, rowsWritten }
 }
-// Both connections are closed before the answer: the parent ends the worker on it.
+// The connection is closed before the answer (the parent ends the worker on it), after a rollback
+// of anything left open and a detach of the database, on every way out.
 let db
-let guard
 let answer
 try {
-  // The database is attached read-write (this SQLite has no URIs, so no mode=ro). A read-only
-  // connection holding a read transaction until the attached one is closed keeps that one from
-  // being the database's last connection, which would checkpoint its WAL into it and delete the -wal.
-  guard = new Database(workerData.src, { readonly: true })
-  guard.exec('BEGIN')
-  guard.query('SELECT count(*) AS n FROM sqlite_schema').get()
-  db = new Database(workerData.mirror, { readwrite: true, create: false })
+  db = new Database(workerData.mirror, sqliteConstants.SQLITE_OPEN_READWRITE | sqliteConstants.SQLITE_OPEN_URI)
   answer = sync(db)
 } catch (error) {
   answer = { ok: false, reason: 'sync failed: ' + (error && error.message ? error.message : String(error)) }
 }
+try { db && db.inTransaction && db.exec('ROLLBACK') } catch {}
+try { db && db.exec('DETACH DATABASE src') } catch {}
 try { db && db.close() } catch {}
 db = null
-// The guard only after the attached connection: never the database's last one while it could checkpoint.
-try { guard && guard.close() } catch {}
-guard = null
 parentPort.postMessage(answer)
 `;
 
@@ -344,13 +357,23 @@ export const MAX_CHANGED_ROWS = 1_000_000;
  * Make the copy `mirror` equal to the database `src` (MIRROR_WORKER above) on a worker thread.
  * Not ok: the copy may be part way and must be replaced whole.
  */
-export function syncMirrorOffThread(src: string, mirror: string, opts: { busyTimeout?: number; maxChanged?: number } = {}): Promise<SyncResult> {
+export function syncMirrorOffThread(
+  src: string,
+  mirror: string,
+  /** Tests: `stallForTesting` makes the worker write, then run one long statement, so `timeoutMs` ends it there. */
+  opts: { busyTimeout?: number; maxChanged?: number; timeoutMs?: number; stallForTesting?: boolean } = {},
+): Promise<SyncResult> {
+  const timeoutMs = opts.timeoutMs ?? SYNC_TIMEOUT_MS;
   return new Promise((resolve) => {
     const worker = sqliteWorker(MIRROR_WORKER, {
-      workerData: { src, mirror, busyTimeout: opts.busyTimeout ?? 5_000, maxChanged: opts.maxChanged ?? MAX_CHANGED_ROWS },
+      workerData: {
+        src, mirror, busyTimeout: opts.busyTimeout ?? 5_000, maxChanged: opts.maxChanged ?? MAX_CHANGED_ROWS,
+        stallForTesting: opts.stallForTesting === true,
+      },
     });
     let settled = false;
     // Answered once the worker has ended: a whole copy must never start while a sync cut short still writes.
+    // bun:sqlite has no sqlite3_interrupt, so a statement running at the deadline ends when it ends.
     const settle = (r: SyncResult): void => {
       if (settled) return;
       settled = true;
@@ -359,7 +382,7 @@ export function syncMirrorOffThread(src: string, mirror: string, opts: { busyTim
       void worker.terminate().catch(() => {}).finally(() => resolve(r));
     };
     // Awake time: a Mac that slept through a sync has not had it run that long.
-    const timer = setAwakeTimeout(() => settle({ ok: false, reason: `the sync took over ${SYNC_TIMEOUT_MS / 60_000} min` }), SYNC_TIMEOUT_MS).unref();
+    const timer = setAwakeTimeout(() => settle({ ok: false, reason: `the sync took over ${Math.round(timeoutMs / 1000)} s` }), timeoutMs).unref();
     worker.once('message', (m: SyncResult) => settle(m));
     worker.once('error', (err) => settle({ ok: false, reason: `sync failed: ${err instanceof Error ? err.message : String(err)}` }));
     worker.once('exit', (code) => settle({ ok: false, reason: `the sync's worker exited with code ${code}` }));
