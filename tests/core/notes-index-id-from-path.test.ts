@@ -166,7 +166,14 @@ describe('every write of an id into a note asks noteIdFromPath', () => {
     return out;
   }
 
-  const all = () => walk(SRC).flatMap((f) => sites(path.relative(SRC, f).replace(/\\/g, '/'), fs.readFileSync(f, 'utf8')));
+  // Only a file whose text names one of the two calls is parsed (parsing every file under src took
+  // this case 18 s on a loaded host, past its 15 s). A file with a \u escape is parsed too: an
+  // identifier may be spelled with one, so its text does not show its names.
+  const mayCall = (text: string): boolean => text.includes('stampId') || text.includes('withNoteId') || text.includes('\\u');
+  const all = () => walk(SRC).flatMap((f) => {
+    const text = fs.readFileSync(f, 'utf8');
+    return mayCall(text) ? sites(path.relative(SRC, f).replace(/\\/g, '/'), text) : [];
+  });
 
   it('each call site asks it, or is listed with why it may not', () => {
     const found = all();
@@ -191,5 +198,10 @@ describe('every write of an id into a note asks noteIdFromPath', () => {
     expect(sites('x.ts', src).filter((s) => s.lacks).map((s) => s.at)).toEqual([
       'x.ts#b:2 stampId', 'x.ts#c:3 stampId', 'x.ts#d:4 withNoteId',
     ]);
+    // No file that holds such a call is skipped unparsed, however the call is spelled.
+    for (const text of [src, 'function f(rel) { return stamp\\u0049d(b, id) }', 'const g = (rel) => o.withNoteId(t, cur)']) {
+      expect(sites('y.ts', text).length, text).toBeGreaterThan(0);
+      expect(mayCall(text), text).toBe(true);
+    }
   });
 });
