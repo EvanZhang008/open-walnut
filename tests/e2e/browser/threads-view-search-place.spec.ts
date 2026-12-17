@@ -35,7 +35,7 @@ import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { PHONE } from './phone-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
-import { CARDS_PAGE, FLAGS, TEST_PORT, answered, call, removeMade, stubThreadLane, taskWithThreads, type Doc } from './threads-view-search-helpers'
+import { CARDS_PAGE, FLAGS, TEST_PORT, answered, call, removeMade, showThreadsPane, stubThreadLane, taskWithThreads, type Doc } from './threads-view-search-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const WORD = `quincebloom${STAMP}`
@@ -86,10 +86,8 @@ async function paneView(page: Page, width: number): Promise<View> {
   await seedColumns(page, [bed.sid])
   await loadHome(page)
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${bed.sid}"]`)
-  const chip = panel.getByTestId('session-threads-chip')
-  await expect(chip).toBeVisible({ timeout: 30_000 })
-  if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
-  const pane = panel.getByTestId('session-threads-pane')
+  await expect(panel).toBeVisible({ timeout: 30_000 })
+  const pane = await showThreadsPane(page, panel)
   await expect(pane.getByTestId('org-threads')).toBeVisible({ timeout: 30_000 })
   return { scope: pane, scroller: pane.locator('.session-threads-body') }
 }

@@ -8,6 +8,7 @@
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
+import { pressHeaderTool } from './header-tool-helpers'
 import { pinPageFlags } from './page-flags'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
@@ -92,6 +93,22 @@ export async function removeMade(request: APIRequestContext, made: string[]): Pr
   }
 }
 
+/**
+ * Presses a panel's Threads key the way its header offers it: on the row, or in the header's "..."
+ * menu when the row folded it (at 800 wide the key is in the menu since 2026-12-16, and a wait for
+ * the key on the row failed every test of the file after the first).
+ */
+export const pressThreadsKey = (page: Page, panel: Locator) => pressHeaderTool(page, panel, 'threads')
+
+/** Shows a panel's Threads pane, whichever place its key has. */
+export async function showThreadsPane(page: Page, panel: Locator): Promise<Locator> {
+  const chip = panel.getByTestId('session-threads-chip')
+  await expect(chip).toHaveCount(1, { timeout: 30_000 })
+  if ((await chip.getAttribute('aria-pressed')) !== 'true') await pressThreadsKey(page, panel)
+  await expect(chip).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
+  return panel.getByTestId('session-threads-pane')
+}
+
 export const panelOf = (page: Page, sid: string) => page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
 
 /** A task's Threads pane beside its chat, its list drawn. `flags`: what the page pins (the cards list by default). */
@@ -103,10 +120,7 @@ export async function openPane(page: Page, sid: string, width = 1440, flags: Rec
   await loadHome(page)
   const panel = panelOf(page, sid)
   await expect(panel).toBeVisible({ timeout: 30_000 })
-  const chip = panel.getByTestId('session-threads-chip')
-  await expect(chip).toBeVisible({ timeout: 30_000 })
-  if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
-  const pane = panel.getByTestId('session-threads-pane')
+  const pane = await showThreadsPane(page, panel)
   await expect(pane.getByTestId('org-threads')).toBeVisible({ timeout: 30_000 })
   return pane
 }

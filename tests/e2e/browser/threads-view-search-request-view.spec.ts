@@ -29,7 +29,7 @@ import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { PHONE } from './phone-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
-import { TEST_PORT, call, removeMade, stubThreadLane, type Doc } from './threads-view-search-helpers'
+import { TEST_PORT, call, removeMade, showThreadsPane, stubThreadLane, type Doc } from './threads-view-search-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const WORD = `medlarblush${STAMP}`
@@ -126,10 +126,8 @@ async function paneView(page: Page): Promise<View> {
   await prepare(page, 800)
   await seedColumns(page, [ids.sid])
   await loadHome(page)
-  const chip = panelOf(page).getByTestId('session-threads-chip')
-  await expect(chip).toBeVisible({ timeout: 30_000 })
-  if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
-  const pane = panelOf(page).getByTestId('session-threads-pane')
+  await expect(panelOf(page)).toBeVisible({ timeout: 30_000 })
+  const pane = await showThreadsPane(page, panelOf(page))
   return { scope: pane, scroller: pane.locator('.session-threads-body') }
 }
 

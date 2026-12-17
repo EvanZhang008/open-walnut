@@ -24,7 +24,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { isolateUiPrefs } from './todo-panel-helpers'
-import { TEST_PORT, call, removeMade, stubThreadLane, type Doc } from './threads-view-search-helpers'
+import { TEST_PORT, call, pressThreadsKey, removeMade, showThreadsPane, stubThreadLane, type Doc } from './threads-view-search-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const WORD = `quincebloom${STAMP}`
@@ -140,16 +140,14 @@ async function leadView(page: Page): Promise<View> {
   return { scope: rail, scroller: rail.locator('.threads-search-host > .org-rail-body') }
 }
 
-const chipOf = (page: Page) => page.locator(`.main-page-session-column .session-panel[data-session-id="${ids.sid}"]`).getByTestId('session-threads-chip')
+const panelOf = (page: Page) => page.locator(`.main-page-session-column .session-panel[data-session-id="${ids.sid}"]`)
 
 async function paneView(page: Page): Promise<View> {
   await prepare(page)
   await seedColumns(page, [ids.sid])
   await loadHome(page)
-  const chip = chipOf(page)
-  await expect(chip).toBeVisible({ timeout: 30_000 })
-  if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
-  const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${ids.sid}"]`).getByTestId('session-threads-pane')
+  await expect(panelOf(page)).toBeVisible({ timeout: 30_000 })
+  const pane = await showThreadsPane(page, panelOf(page))
   return { scope: pane, scroller: pane.locator('.session-threads-body') }
 }
 
@@ -266,9 +264,9 @@ test('the pane opened again mid-search still gives the list back when the search
   await hit(v, target.threadId).click()
   await expect(pageOf(v, target.threadId)).toBeVisible({ timeout: 15_000 })
   // Closed and opened again: the view mounts anew, the words and the page kept.
-  await chipOf(page).click()
+  await pressThreadsKey(page, panelOf(page))
   await expect(v.scope).toHaveCount(0)
-  await chipOf(page).click()
+  await pressThreadsKey(page, panelOf(page))
   await expect(field(v)).toHaveValue(WORD, { timeout: 15_000 })
   await expect(pageOf(v, target.threadId)).toHaveCount(1)
   await v.scope.getByTestId('threads-search-clear').click()
