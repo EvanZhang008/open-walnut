@@ -259,16 +259,21 @@ export function noteLinesDue(threads: readonly OrgThread[], ctx: NoteReasonConte
  * What one note names, MAX_PER_NOTE threads in all, one line per thread: the lines of the other
  * reasons first (`lines`), then the overdue threads none of them names (`shown`). A thread that owes
  * him an answer (his message with no reply, his question on holding words) keeps its overdue line:
- * no other reason's line stands in for it, and that reason stays due, unmarked. `woke`: the overdue
- * threads whose stretch this note records as woken: the ones shown, and a quiet one another reason's
- * line names (that line asks for its write too); one past the cap waits for the next pass, unmarked. Pure.
+ * no other reason's line stands in for it. `covered`: those other lines whose thread the note does
+ * name by its overdue line: the node is asked for the same answer there, so their reason is marked
+ * told with the note (unmarked, the next pass would wake the node again for the same message, past
+ * the reply clock's own gap). `woke`: the overdue threads whose stretch this note records as woken:
+ * the ones shown, and a quiet one another reason's line names (that line asks for its write too);
+ * one past the cap waits for the next pass, unmarked. Pure.
  */
-export function noteNames(due: readonly DueThread[], extra: readonly NoteLine[]): { lines: NoteLine[]; shown: DueThread[]; woke: DueThread[] } {
+export function noteNames(due: readonly DueThread[], extra: readonly NoteLine[]): { lines: NoteLine[]; covered: NoteLine[]; shown: DueThread[]; woke: DueThread[] } {
   const owed = new Set(due.filter((d) => d.overdue.unanswered || d.overdue.holding).map((d) => d.thread.id));
   const lines = extra.filter((l) => !owed.has(l.thread.id)).slice(0, MAX_PER_NOTE);
   const named = new Set(lines.map((l) => l.thread.id));
   const shown = due.filter((d) => !named.has(d.thread.id)).slice(0, MAX_PER_NOTE - lines.length);
-  return { lines, shown, woke: due.filter((d) => named.has(d.thread.id) || shown.includes(d)) };
+  const overdueShown = new Set(shown.map((d) => d.thread.id));
+  const covered = extra.filter((l) => owed.has(l.thread.id) && overdueShown.has(l.thread.id));
+  return { lines, covered, shown, woke: due.filter((d) => named.has(d.thread.id) || shown.includes(d)) };
 }
 
 /** The marks of these lines, each reason's in one write. */
@@ -385,6 +390,19 @@ export async function sendThreadNote(sessionId: string, message: string, taskId:
   await sendMessageToSession(sessionId, message, { source: THREAD_RECHECK_SOURCE, taskId, ...(opts.afterTurn ? { afterTurn: true } : {}) });
 }
 
+/**
+ * The node's session is in a turn of its own now. Running only for its background work (a
+ * command, a subagent, a monitor it left behind) is no turn: the foreground one is over, and a
+ * node with a long background job would otherwise never be found between turns
+ * (sessions/queue-after-turn.ts turnRunning asks the same). Never throws.
+ */
+async function inTurnNow(session: { claudeSessionId: string; process_status?: string }): Promise<boolean> {
+  if (session.process_status !== 'running') return false;
+  const onlyBackground = await import('../../providers/claude-code-session.js')
+    .then((m) => m.sessionRunner.onlyBackgroundRuns(session.claudeSessionId)).catch(() => false);
+  return !onlyBackground;
+}
+
 let timer: ReturnType<typeof setInterval> | null = null;
 let passRunning = false;
 
@@ -439,7 +457,7 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
       // The node is in a turn now, often the one the same event started (a subtask's notice): that turn
       // writes its threads at its end, and a note queued behind it would arrive stale and cost a turn
       // more. Such a line waits, unmarked, for the first pass that finds the node between turns.
-      if (extra.length && target.process_status === 'running') {
+      if (extra.length && await inTurnNow(target)) {
         log.task.info('org threads: lines beside the overdue ones wait for the node\'s turn to end', { taskId: node.id, lines: extra.map((l) => `${l.reason}:${l.thread.id}`) });
         extra = [];
         if (!due.length) continue;
@@ -457,7 +475,9 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
         }
       }
       // A thread another reason names gets that line only; its overdue stretch is still recorded as woken.
-      const { lines, shown, woke } = noteNames(due, extra);
+      const { lines, covered, shown, woke } = noteNames(due, extra);
+      // A reason's line the overdue line stands in for is told with this note too (noteNames `covered`).
+      const told = [...lines, ...covered];
       const at = new Date(nowMs).toISOString();
       const mark = (pending: boolean) => new Map<string, ThreadRecheck>(woke.map((d) => {
         const repeats = nextRepeats(d.thread, d.overdue, shared);
@@ -466,11 +486,11 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
       // Recorded first, as on its way: a pass after a failed send (or a restart before it went in)
       // tries again once RETRY_MS passed, never every pass, and the card says "reminded" only once it went in.
       await store.noteThreadsRechecked(node.id, mark(true)).catch(() => {});
-      await markNoteLines(node.id, lines, at, true);
+      await markNoteLines(node.id, told, at, true);
       try {
         await sendThreadNote(target.claudeSessionId, threadRecheckMessage(shown, nowMs, lines), node.id);
         await store.noteThreadsRechecked(node.id, mark(false)).catch(() => {});
-        await markNoteLines(node.id, lines, at, false);
+        await markNoteLines(node.id, told, at, false);
         woken.push(node.id);
         log.task.info('org threads: overdue threads re-check sent', { taskId: node.id, sessionId: target.claudeSessionId, threads: shown.map((d) => d.thread.id), ...(lines.length ? { lines: lines.map((l) => `${l.reason}:${l.thread.id}`) } : {}) });
       } catch (err) {

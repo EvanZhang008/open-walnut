@@ -2802,8 +2802,8 @@ open (a change merged while its task runs on), or with no task, it asks for one 
 and what still runs. Ended lines come first in the note, which still names at most 8 threads. A
 quiet working thread that is both overdue and ended gets the ended line only; a thread the reply
 clock names in the same note for an answer it owes him keeps that overdue line alone, and the end
-stays unmarked. While the node's session is in a
-turn, the lines beside the overdue ones wait, unmarked, for the first pass that finds it between
+is marked told with it (the same answer is asked for there). While the node's session is in a
+turn of its own (running only for background work is no turn), the lines beside the overdue ones wait, unmarked, for the first pass that finds it between
 turns: that turn is often the one the same event started, and it writes its threads at its end.
 The lines that are not overdue ones are a table, `NOTE_REASONS` in `thread-recheck.ts`: one entry
 per reason with its switch, its due rule, its line and its mark.

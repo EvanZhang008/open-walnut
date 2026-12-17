@@ -268,7 +268,7 @@ describe('the note', () => {
     expect(threadRecheckBody([], NOW, [line(1), line(2)])).toBe([NOTE_REASONS.ended.head, line(1).text, line(2).text, THREADS_WRITE_END].join('\n'))
   })
 
-  it('a thread that owes him an answer keeps its overdue line: no other reason\'s line stands in for it, and that reason stays unmarked', () => {
+  it('a thread that owes him an answer keeps its overdue line: no other reason\'s line stands in for it, and that reason is told with the note', () => {
     const asked = askedAgain(4)
     const held = onHold(5)
     const due = threadsDueRecheck([asked, held], NOW)
@@ -287,9 +287,14 @@ describe('the note', () => {
     }
     expect(noteLinesDue([answered(4), answered(5)], ended, ['ended']).map((l) => [l.thread.id, (l.fact as WorkEnd).owed])).toEqual([['th-trellis04', false], ['th-trellis05', false]])
     // ...and while the reply clock names such a thread in the same note, its overdue line stands alone:
-    // the other reason's line is dropped, and the marks are written for `lines` only, so it stays due.
+    // the other reason's line is dropped from the note and comes back as `covered`, marked told with
+    // it (the overdue line asks for the same answer; unmarked, the next pass would wake the node again).
     const names = noteNames(due, [lineOf(asked, 4), lineOf(held, 5), line(1)])
     expect(names.lines.map((l) => l.thread.id)).toEqual(['th-trellis01'])
+    expect(names.covered.map((l) => l.thread.id)).toEqual(['th-trellis04', 'th-trellis05'])
+    // One past the note's cap is not shown by its overdue line either: its other line is not covered, and stays due.
+    const crowd = Array.from({ length: 8 }, (_, i) => line(10 + i))
+    expect(noteNames(due, [...crowd, lineOf(asked, 4)]).covered).toEqual([])
     expect(names.shown).toEqual(due)
     expect(names.woke).toEqual(due)
     const named = threadRecheckBody(names.shown, NOW, names.lines).split('\n').filter((l) => l.startsWith('- th-'))
@@ -312,6 +317,7 @@ describe('the note', () => {
     expect(extra.map((l) => l.thread.id)).toEqual(['th-trellis03'])
     const names = noteNames(due, extra)
     expect(names.lines).toEqual(extra)
+    expect(names.covered).toEqual([])
     expect(names.shown.map((d) => d.thread.id)).toEqual(['th-water00001'])
     expect(names.woke.map((d) => d.thread.id)).toEqual(['th-trellis03', 'th-water00001'])
     const body = threadRecheckBody(names.shown, NOW, names.lines)
@@ -335,6 +341,6 @@ describe('the note', () => {
     expect(nine.shown).toEqual([])
     expect(nine.woke).toEqual([])
     // Nothing of another reason: the overdue threads as they were.
-    expect(noteNames(due, [])).toEqual({ lines: [], shown: due, woke: due })
+    expect(noteNames(due, [])).toEqual({ lines: [], covered: [], shown: due, woke: due })
   })
 })

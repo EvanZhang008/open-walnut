@@ -161,6 +161,24 @@ describe('a thread whose child task completed', () => {
     expect((await readThreads(lead.id)).threads.find((t) => t.id === thread)!.endedTold).toEqual({ end: new Date(endedAt).toISOString(), at: new Date(endedAt + 16 * MIN).toISOString() });
   });
 
+  it('a lead running only for its background work is in no turn: the line goes', async () => {
+    await flag(true);
+    const { lead, thread, endedAt } = await handedAndDone('Net the cherry trees');
+    // Its foreground turn is over; a background command it left behind keeps the record "running".
+    await inTurn(lead, true);
+    const { sessionRunner } = await import('../../src/providers/claude-code-session.js');
+    const background = vi.spyOn(sessionRunner, 'onlyBackgroundRuns').mockImplementation((sid: string) => sid === lead.sid);
+    try {
+      expect(await runThreadRecheck(endedAt + 6 * MIN)).toContain(lead.id);
+    } finally {
+      background.mockRestore();
+    }
+    const sent = await notes(lead);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].message).toContain(`- ${thread} "Net the cherry trees": task `);
+    expect((await readThreads(lead.id)).threads.find((t) => t.id === thread)!.endedTold).toMatchObject({ end: new Date(endedAt).toISOString() });
+  });
+
   it('an overdue thread is still named while the lead is in a turn; only the line beside it waits for the turn to end', async () => {
     await flag(true);
     const lead = await newLead();
