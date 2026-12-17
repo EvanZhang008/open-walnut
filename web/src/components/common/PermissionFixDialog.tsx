@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import {
   getPermissions,
   openPermissionSettings,
@@ -39,6 +40,8 @@ interface PermissionFixDialogProps {
 const VERIFY_POLL_MS = 2_000;
 
 export function PermissionFixDialog({ permission, launcherName, onClose, onGranted }: PermissionFixDialogProps) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   useModalOverlay(onClose);
   const [state, setState] = useState(permission.state);
   const [requesting, setRequesting] = useState(false);
@@ -132,7 +135,7 @@ export function PermissionFixDialog({ permission, launcherName, onClose, onGrant
     : permission.label;
 
   return createPortal(
-    <div className="app-modal-overlay wn-scrim" role="dialog" aria-modal="true" aria-label={`${permission.label} permission`} onMouseDown={onClose}>
+    <div className={`app-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} role="dialog" aria-modal="true" aria-label={`${permission.label} permission`} onMouseDown={onClose}>
       <div className="app-modal permission-fix-modal wn-dialog" onMouseDown={(e) => e.stopPropagation()}>
         <div className="app-modal-title">
           {state === 'granted'

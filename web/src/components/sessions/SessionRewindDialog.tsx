@@ -4,6 +4,7 @@ import { previewRewind, rewindSession, type RewindPreview, type RewindResult } f
 import { fetchRewindGuard, type RewindGuardResult } from '@/api/session-turns';
 import { RewindGuardStep } from './RewindGuardStep';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { log } from '@/utils/log';
 import { Checkbox } from '@/components/controls';
 
@@ -83,6 +84,8 @@ function describeDrop(preview: RewindPreview, intoCopy: boolean, otherThreads = 
 export function SessionRewindDialog({
   sessionId, msgId, label, otherThreadsDropped, onClose, onRewound,
 }: SessionRewindDialogProps) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const [preview, setPreview] = useState<RewindPreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [restoreFiles, setRestoreFiles] = useState(false);
@@ -192,7 +195,7 @@ export function SessionRewindDialog({
 
   return createPortal(
     <div
-      className="app-modal-overlay rewind-dialog-overlay wn-scrim"
+      className={`app-modal-overlay rewind-dialog-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`}
       role="dialog"
       aria-modal="true"
       aria-label="Rewind to this message"

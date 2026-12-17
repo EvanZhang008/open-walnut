@@ -7,6 +7,7 @@
 import { useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { diffSpeech, diffStats } from '@/utils/stt-diff';
 import type { VoiceRecording } from '@/api/stt';
 import { ICON_CLOSE } from './Icons';
@@ -21,6 +22,8 @@ interface SttDiffModalProps {
 const fmtLatency = (ms?: number) => (typeof ms === 'number' ? `${(ms / 1000).toFixed(1)}s` : '—');
 
 export function SttDiffModal({ rec, onInsert, onClose }: SttDiffModalProps) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   useModalOverlay(onClose);
 
   const primaryText = rec.result?.text ?? '';
@@ -31,7 +34,7 @@ export function SttDiffModal({ rec, onInsert, onClose }: SttDiffModalProps) {
   const time = pointInTime(rec.timestamp);
 
   return createPortal(
-    <div className="app-modal-overlay wn-scrim" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className={`app-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="app-modal stt-diff-modal wn-dialog" role="dialog" aria-label="Compare transcriptions">
         <div className="app-modal-title stt-diff-title wn-dialog-head">
           <span>Voice A/B · {time}</span>

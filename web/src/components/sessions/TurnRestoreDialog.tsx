@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { restoreTurn, type TurnRestoreResult, type TurnSnapshot } from '@/api/session-turns';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { ApiError } from '@/api/client';
 import { log } from '@/utils/log';
 
@@ -50,6 +51,8 @@ function FileRows({ paths, verb }: { paths: string[]; verb: string }) {
 }
 
 export function TurnRestoreDialog({ sessionId, snapshot, label, turnRunning, onClose, onRestored }: TurnRestoreDialogProps) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const [plan, setPlan] = useState<TurnRestoreResult | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -79,7 +82,7 @@ export function TurnRestoreDialog({ sessionId, snapshot, label, turnRunning, onC
   }, [sessionId, snapshot.n, onRestored]);
 
   return createPortal(
-    <div className="app-modal-overlay rewind-dialog-overlay wn-scrim" role="dialog" aria-modal="true" aria-label="Restore files" onMouseDown={onClose}>
+    <div className={`app-modal-overlay rewind-dialog-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} role="dialog" aria-modal="true" aria-label="Restore files" onMouseDown={onClose}>
       <div className="app-modal rewind-dialog turn-restore-dialog wn-dialog" onMouseDown={(e) => e.stopPropagation()}>
         <div className="app-modal-title">Restore files to {label}</div>
         <div className="app-modal-message">

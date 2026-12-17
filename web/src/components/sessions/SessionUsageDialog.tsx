@@ -5,6 +5,7 @@ import { ApiError } from '@/api/client';
 import type { SessionUsage } from '@/api/session-usage';
 import type { SessionUsageView } from '@/hooks/useSessionBudgetUsage';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useDraft } from '@/hooks/useDraft';
 import { draftKey, shownDraft } from '@/utils/drafts';
@@ -36,6 +37,8 @@ export function SessionBudgetStatus({ data, onOpen }: { data: SessionUsage | nul
 }
 
 export function SessionUsageDialog({ sessionId, title, usage, onClose }: SessionUsageDialogProps) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const data = usage.data?.sessionId === sessionId ? usage.data : null;
   const [panel, setPanel] = useState<HTMLDivElement | null>(null);
   // The unsaved limit is also kept in the draft store, so it survives closing the
@@ -108,7 +111,7 @@ export function SessionUsageDialog({ sessionId, title, usage, onClose }: Session
   const parsed = draft ? parseBudgetLimit(draft.text) : null;
   const pauseLabel = budgetPauseLabel(data);
   return createPortal(
-    <div className="app-modal-overlay session-usage-overlay wn-scrim" onPointerDown={event => { event.stopPropagation(); if (event.target === event.currentTarget) onClose(); }}>
+    <div className={`app-modal-overlay session-usage-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onPointerDown={event => { event.stopPropagation(); if (event.target === event.currentTarget) onClose(); }}>
       <div ref={setPanel} className="app-modal session-usage-dialog wn-dialog" role="dialog" aria-modal="true" aria-labelledby={labelId} tabIndex={-1} onPointerDown={event => event.stopPropagation()}>
         <header className="session-usage-heading wn-dialog-head">
           <div>

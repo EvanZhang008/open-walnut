@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import { createPortal } from 'react-dom';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { keepKeysInside } from '@/utils/keep-keys-inside';
 import {
   fetchCommitJobs, fetchCommitPlan, startCommitJob, suggestCommitMessage,
@@ -36,6 +37,8 @@ export function SessionCommitDialog({ sessionId, onClose, onCommitted }: {
   onClose: () => void;
   onCommitted?: () => void;
 }) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const [plan, setPlan] = useState<CommitPlan | null>(null);
   const [jobs, setJobs] = useState<CommitJob[]>([]);
   const [loading, setLoading] = useState(true);
@@ -125,7 +128,7 @@ export function SessionCommitDialog({ sessionId, onClose, onCommitted }: {
 
   return createPortal(
     <div
-      className="app-modal-overlay wn-scrim"
+      className={`app-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`}
       onMouseDown={onClose}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}

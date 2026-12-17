@@ -99,7 +99,7 @@ function DrawingAppDialog({ draftId, taskId, sessionId, onClose, onAttach, canAt
     else keepKeysInside(e);
   };
   return createPortal(
-    <div className="drawing-app-overlay wn-scrim" onKeyDown={onKeyDown}
+    <div className={`drawing-app-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onKeyDown={onKeyDown}
       // The overlay itself is the outside: a press inside a portal of the editor (its menus and
       // modals) reaches here through React with another target, so it counts as inside.
       onPointerDown={(e) => { e.stopPropagation(); press.down(e.target === e.currentTarget); if (e.target === e.currentTarget) e.preventDefault(); }}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ModalOverlayOwner, useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useDraft } from '@/hooks/useDraft';
 import { draftHash, draftKey } from '@/utils/drafts';
 import { MicInput, type BoxMicHandle } from '@/components/common/BoxMic';
@@ -47,6 +48,8 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const modalOwner = useModalOverlay(onCancel);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -92,7 +95,7 @@ export function ConfirmDialog({
   return createPortal(
     <ModalOverlayOwner.Provider value={modalOwner}>
       <div
-        className="app-modal-overlay wn-scrim"
+        className={`app-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}

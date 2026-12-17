@@ -68,6 +68,12 @@
   min-width: 0;
 }
 .scd-file-head:hover { background: var(--bg-hover); border-radius: var(--radius-sm); }
+/* On a phone (the dialog is a phone layer) a file's row is a finger tall, and the box's 44 px
+   target, 14 px each side of it, ends where the fold key starts. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .is-phone-layer .scd-file-head { min-height: 44px; }
+  .is-phone-layer .scd-file-head > .wn-check { margin-inline-end: 8px; }
+}
 .scd-disclose { flex: none; }
 .scd-disclose-spacer { width: 20px; flex: none; }
 .scd-status-letter { font-family: var(--font-mono); font-size: var(--font-size-xs); width: 12px; flex: none; color: var(--fg-muted); }

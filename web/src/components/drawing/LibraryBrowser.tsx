@@ -11,6 +11,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { SearchField } from '@/components/common/SearchField';
 import { addCatalogLibrary, drawingLibraryApi, searchCatalog, tabLibrary, type CatalogItem, type DrawingLibraryApi, type LibraryStore } from './drawing-library';
@@ -31,6 +32,8 @@ export interface LibraryBrowserProps {
 type RowState = { state: 'adding' } | { state: 'added'; count: number } | { state: 'error'; message: string };
 
 export function LibraryBrowser({ onClose, onAdded, api = drawingLibraryApi, store = tabLibrary }: LibraryBrowserProps) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const [items, setItems] = useState<CatalogItem[] | null>(null);
   const [stale, setStale] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,7 +79,7 @@ export function LibraryBrowser({ onClose, onAdded, api = drawingLibraryApi, stor
   const outside = (target: EventTarget | null) => !!panel.current && target instanceof Node && !panel.current.contains(target);
 
   return createPortal(
-    <div className="drawing-library-overlay wn-scrim"
+    <div className={`drawing-library-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`}
       onPointerDown={(e) => { e.stopPropagation(); press.down(outside(e.target)); }}
       onPointerUp={(e) => { if (press.up(outside(e.target))) onClose(); }}
       onPointerCancel={() => press.cancel()}
