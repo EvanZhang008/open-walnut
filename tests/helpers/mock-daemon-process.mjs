@@ -8,7 +8,9 @@
  * handleSendCommand / handleSendRawCommand, daemon-standalone cmdStop), the same
  * ones tests/helpers/mock-daemon.ts mirrors. It does not answer `hello`, so the
  * server treats it as a daemon without the optional capabilities: no snapshots,
- * and session status comes from the server's own (legacy) path.
+ * and session status comes from the server's own (legacy) path. A start's args come
+ * to it in full, as the caller built them (no hello: no refs, and no refusal for a
+ * daemon from before hook files, which only a daemon that said what it has gets).
  *
  * Usage: node mock-daemon-process.mjs
  * Prints: PORT=<number>\n
@@ -130,6 +132,14 @@ function cmdStart(ws, id, cmd) {
   const cliArgs = Array.isArray(cmd.args) ? cmd.args.slice(1) : ['-p', '--output-format', 'stream-json', '--verbose']
   if (resume && sid && !cliArgs.includes('--resume')) cliArgs.push('--resume', sid)
   if (message) cliArgs.push(message)
+  // Like the real daemon (cli-argv-files-core.ts), the settings ride a file: a session's hooks are
+  // past the 128 KB Linux gives one argv string, and such a spawn fails (E2BIG).
+  const settingsAt = cliArgs.indexOf('--settings')
+  if (settingsAt >= 0 && String(cliArgs[settingsAt + 1] ?? '').trimStart().startsWith('{')) {
+    const settingsFile = path.join(streamsDir, `${sid}.settings.json`)
+    fs.writeFileSync(settingsFile, cliArgs[settingsAt + 1], { mode: 0o600 })
+    cliArgs[settingsAt + 1] = settingsFile
+  }
 
   const proc = spawn(process.execPath, [MOCK_CLI, ...cliArgs], {
     stdio: [pipeFd, outputFd, stderrFd],

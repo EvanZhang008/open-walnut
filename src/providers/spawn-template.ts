@@ -19,7 +19,8 @@ import type { ClaudeLaunchMode } from './claude-launch-mode.js'
 import type { AgentTools, EffortRules, SpawnSlot, SpawnTemplate } from './host-start-core.js'
 import { buildClaudeArgv } from './claude-session-argv.js'
 import { buildSessionSettings } from './claude-session-settings.js'
-import { hookArgsFor } from './hook-files.js'
+import { HOOK_FILES_CAPABILITY, compactHookArgs } from './hook-files.js'
+import { needCapability, type CapabilityLink } from './daemon-capability-need.js'
 import { walnutApiEnvForSession } from '../lib/self-api-root.js'
 import {
   DEFAULT_SESSION_MODE, MODEL_EFFORT_FAMILY_DEFAULTS, MODEL_EFFORT_OVERRIDES, SESSION_EFFORT_IDS, SESSION_MODELS,
@@ -180,7 +181,7 @@ export function _resetLaunchChoicesForTesting(): void { lastRealLaunchChoice.cle
  * SSH path ended). A daemon without it, or a probe that fails, holds nothing: the push goes out.
  */
 async function daemonHoldsTemplate(
-  host: { hasCapability(cap: string): boolean; send(cmd: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>> },
+  host: TemplateHost,
   home: string, use: 'ask' | 'routine', hash: string,
 ): Promise<boolean> {
   if (!host.hasCapability('push-probe-v1')) return false
@@ -192,18 +193,33 @@ async function daemonHoldsTemplate(
   }
 }
 
+/** A link to a host's daemon as a template push uses it: what it has, a need to note (daemon-capability-need.ts), and a send. */
+export type TemplateHost = CapabilityLink & { send(cmd: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>> }
+
+/**
+ * A daemon from before hook files (hook-files.ts) gets no new template: a session's hooks no longer
+ * fit the one settings string it takes. It keeps the template an older leader pushed (on its disk,
+ * host-start-core.ts), and starts its own runs from that one, with the hooks of the day it was
+ * pushed, until it updates: the need starts that update past the gap (daemon-capability-need.ts).
+ */
+function takesHookFiles(host: CapabilityLink): boolean {
+  return needCapability(host, HOOK_FILES_CAPABILITY)
+}
+
 /**
  * Push this Mac's routine template to a host's daemon (`leader.spawnTemplate
  * {use:'routine'}`, trusted socket, after leader.configure). Returns the template's
  * hash (its content without the build time), and sends nothing when that is
  * `unlessHash` (the daemon holds it already); null for a daemon that cannot start a
- * routine run (no 'replica-start-v1' or no 'clock-host-start-v1'). Throws on a refusal.
+ * routine run (no 'replica-start-v1' or no 'clock-host-start-v1') or take a session's hooks (no
+ * 'hook-files-v1'). Throws on a refusal.
  */
 export async function pushRoutineSpawnTemplate(
-  host: { hasCapability(cap: string): boolean; send(cmd: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>> },
+  host: TemplateHost,
   o: { home: string; hostKey: string; unlessHash?: string | null },
 ): Promise<string | null> {
   if (!host.hasCapability('replica-start-v1') || !host.hasCapability('clock-host-start-v1') || !host.hasCapability('implicit-mode-v1')) return null
+  if (!takesHookFiles(host)) return null
   const [{ getConfig }, { createHash }] = await Promise.all([import('../core/config-manager.js'), import('node:crypto')])
   const config = await getConfig()
   const choice = launchChoice(o.hostKey, '', await (await import('./claude-launch-mode.js')).resolveClaudeLaunchMode(o.hostKey))
@@ -212,8 +228,8 @@ export async function pushRoutineSpawnTemplate(
     defaultMode, implicitModeCli: choice.cli ?? null, home: o.home, hostKey: o.hostKey,
     streamPartialMessages: config.session?.stream_partial_messages, permissionPrompt: config.session?.permission_prompt,
   })
-  // Long hook scripts ride files on a daemon that reads them, and packed inline on an older one (hook-files.ts); the hash covers that form.
-  template.argv = hookArgsFor(host, template.argv)
+  // Long hook scripts ride strings of their own beside the settings (hook-files.ts); the hash covers that form.
+  template.argv = compactHookArgs(template.argv)
   const { builtAt: _at, ...content } = template
   const hash = createHash('sha256').update(JSON.stringify(content)).digest('hex').slice(0, 16)
   if (hash === o.unlessHash) return hash
@@ -227,15 +243,16 @@ export async function pushRoutineSpawnTemplate(
  * Push this Mac's template to a host's daemon (`leader.spawnTemplate`, trusted socket,
  * after leader.configure), so a new ask can start there while the Mac is away. Called by
  * the host-server manager when it configures the replica program (it knows the replica's
- * data dir, where asks run). A daemon without 'replica-start-v1' is never asked (false).
+ * data dir, where asks run). A daemon without 'replica-start-v1' or 'hook-files-v1' is never asked (false).
  * Answers the template's hash (its content without the build time) and whether it went:
  * nothing is sent when that is `unlessHash` (the daemon process holds it already).
  */
 export async function pushHostSpawnTemplate(
-  host: { hasCapability(cap: string): boolean; send(cmd: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>> },
+  host: TemplateHost,
   o: { home: string; hostKey: string; cwd: string; bypassAllowed?: boolean; unlessHash?: string | null },
 ): Promise<false | { hash: string; sent: boolean }> {
   if (!host.hasCapability('replica-start-v1') || !host.hasCapability('implicit-mode-v1')) return false
+  if (!takesHookFiles(host)) return false
   const [{ getConfig }, { createHash }] = await Promise.all([import('../core/config-manager.js'), import('node:crypto')])
   const config = await getConfig()
   const choice = launchChoice(o.hostKey, o.cwd, await (await import('./claude-launch-mode.js')).resolveClaudeLaunchMode(o.hostKey, o.cwd))
@@ -246,8 +263,8 @@ export async function pushHostSpawnTemplate(
     streamPartialMessages: config.session?.stream_partial_messages, permissionPrompt: config.session?.permission_prompt,
     agents: await hostAgentTools(),
   })
-  // Long hook scripts ride files on a daemon that reads them, and packed inline on an older one (hook-files.ts); the hash covers that form.
-  template.argv = hookArgsFor(host, template.argv)
+  // Long hook scripts ride strings of their own beside the settings (hook-files.ts); the hash covers that form.
+  template.argv = compactHookArgs(template.argv)
   const { builtAt: _at, ...content } = template
   const hash = createHash('sha256').update(JSON.stringify(content)).digest('hex').slice(0, 16)
   if (hash === o.unlessHash) return { hash, sent: false }

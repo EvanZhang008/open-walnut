@@ -12,12 +12,13 @@
  * hook-files-v1. The daemon puts the texts back before a start records its args (inlineArgs),
  * so its registry never holds this form.
  *
- * An older daemon takes the settings as one string, hooks inline. There each long hook rides
- * gzipped and in base64, unpacked by the shell that runs it (packHookArgs): the scripts as they
- * are no longer fit that string (2026-12-03: 124 KB of 120), and a guard must not be left out of
- * a session because its daemon is old. A session start to such a daemon packs them the same way
- * (startParamsFor): it hands the CLI the settings as one argv string, and Linux refuses one over
- * 128 KB, so the session would not start at all.
+ * A daemon from before hook-files-v1 takes the settings as one string, hooks inline. Until
+ * 2026-12-17 each long hook rode there gzipped and in base64 (packHookArgs), and that one string,
+ * 120 KB at most, was the ceiling of every hook of every team: the hooks stood at 113.6 KB of it.
+ * The leader starts no session on such a daemon now, and pushes it no template: the start is
+ * refused with how that host updates, and the refusal starts the update (daemon-connection.ts
+ * startNeedsNewerServer, spawn-template.ts). Until it updates, such a daemon starts its own runs
+ * from the packed template an older leader left it, with the hooks of that day.
  */
 import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
@@ -63,55 +64,14 @@ export function compactHookArgs<T>(argv: ReadonlyArray<string | T>): Array<strin
   return [...argv.slice(0, at), '--settings', JSON.stringify(settings), ...pairs, ...argv.slice(at + 2)]
 }
 
-/** A command this long or longer is packed for a daemon that takes hooks inline: under it, packing saves little. */
-export const HOOK_PACK_MIN_CHARS = 2048
-
 /**
- * A hook command gzipped and in base64, as a command that unpacks and runs it in the same shell:
- * the script reads the hook's stdin and exits as it would alone. macOS before 13 decodes with -D,
+ * A hook command gzipped and in base64, as a command that unpacks and runs it in the same shell
+ * (an engine whose hooks show in a process list: acp-transcript-guard.ts): the script reads the
+ * hook's stdin and exits as it would alone. macOS before 13 decodes with -D,
  * every other base64 with -d. A shell that cannot unpack it (no gzip, no base64) runs nothing and
  * exits 0, as a hook that fails does.
  */
 export function packedHookCommand(command: string): string {
   const b = gzipSync(Buffer.from(command, 'utf8'), { level: 9 }).toString('base64')
   return `walnut_hook='${b}'\neval "$( (printf '%s' "$walnut_hook" | base64 -d 2>/dev/null || printf '%s' "$walnut_hook" | base64 -D 2>/dev/null) | gzip -dc 2>/dev/null)"`
-}
-
-/** argv with the long hook commands of its `--settings <json>` packed in place (packedHookCommand). */
-export function packHookArgs<T>(argv: ReadonlyArray<string | T>): Array<string | T> {
-  const at = argv.findIndex((a, i) => a === '--settings' && typeof argv[i + 1] === 'string')
-  if (at < 0) return argv.slice()
-  let settings: { hooks?: Record<string, unknown> }
-  try { settings = JSON.parse(argv[at + 1] as string) } catch { return argv.slice() }
-  const hooks = settings && typeof settings === 'object' ? settings.hooks : undefined
-  if (!hooks || typeof hooks !== 'object') return argv.slice()
-  let packed = 0
-  for (const groups of Object.values(hooks)) {
-    if (!Array.isArray(groups)) continue
-    for (const group of groups as Group[]) {
-      for (const hook of Array.isArray(group?.hooks) ? group.hooks : []) {
-        if (typeof hook?.command !== 'string' || hook.command.length < HOOK_PACK_MIN_CHARS) continue
-        hook.command = packedHookCommand(hook.command)
-        packed++
-      }
-    }
-  }
-  if (packed === 0) return argv.slice()
-  return [...argv.slice(0, at), '--settings', JSON.stringify(settings), ...argv.slice(at + 2)]
-}
-
-/**
- * A session start's params for the daemon they go to. One that files a start's settings and hooks
- * (hook-files-v1) gets them as they are. Any other passes the settings to the CLI as one argv
- * string, and Linux refuses a string over 128 KB (E2BIG: the session never starts), so its long
- * hooks go packed. A daemon whose capabilities are not known yet counts as one that does not.
- */
-export function startParamsFor<P extends Record<string, unknown>>(daemon: { hasCapability(cap: string): boolean }, params: P): P {
-  if (!Array.isArray(params.args) || daemon.hasCapability(HOOK_FILES_CAPABILITY)) return params
-  return { ...params, args: packHookArgs(params.args as unknown[]) }
-}
-
-/** compactHookArgs when the daemon reads hook files, else the hooks inline and packed. */
-export function hookArgsFor<T>(daemon: { hasCapability(cap: string): boolean } | null | undefined, argv: ReadonlyArray<string | T>): Array<string | T> {
-  return daemon?.hasCapability(HOOK_FILES_CAPABILITY) ? compactHookArgs(argv) : packHookArgs(argv)
 }

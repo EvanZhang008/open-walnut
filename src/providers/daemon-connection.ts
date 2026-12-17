@@ -21,7 +21,7 @@
  */
 
 import { sendStartWithRefs, START_ARG_REFS_CAPABILITY } from './start-arg-refs.js'
-import { HOOK_FILES_CAPABILITY, startParamsFor } from './hook-files.js'
+import { HOOK_FILES_CAPABILITY } from './hook-files.js'
 import { LEADER_STOPPING_COMMAND, LEADER_STOP_NOTICE_CAPABILITY, stopNoticeGoesOn } from './leader-restart-hold.js'
 import { armAwake, awakeLeftMs, setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
 
@@ -3089,7 +3089,7 @@ export class DaemonConnection {
       const { pushRoutineSpawnTemplate } = await import('./spawn-template.js')
       const instance = this._daemonInstanceId
       const hash = await pushRoutineSpawnTemplate(
-        { hasCapability: (cap) => this.hasCapability(cap), send: (cmd, params, timeoutMs) => this.send(cmd, params, timeoutMs) },
+        { hasCapability: (cap) => this.hasCapability(cap), noteCapabilityNeed: (cap) => this.noteCapabilityNeed(cap), send: (cmd, params, timeoutMs) => this.send(cmd, params, timeoutMs) },
         { home: WALNUT_HOME, hostKey: this.hostKey, unlessHash: this.routineTemplateHash },
       )
       // Another daemon process answered the link meanwhile: it holds nothing of this push.
@@ -4047,8 +4047,12 @@ export class DaemonConnection {
         const conn = current()
         const refs = !!withoutRefs && conn.hasCapability(START_ARG_REFS_CAPABILITY) && conn.hasCapability(HOOK_FILES_CAPABILITY)
         const params = withoutRefs && !refs ? withoutRefs : traced
-        // A daemon that hands the CLI its settings inline gets the long hooks packed (hook-files.ts).
-        return conn.sendOnce(cmd, cmd === 'start' ? startParamsFor(conn, params) : params, budget)
+        // A daemon from before hook files takes a session's hooks in one argv string, which they no longer
+        // fit: no session starts there, and the need starts its update past the gap (hook-files.ts). A link
+        // whose hello got no answer (this machine's own daemon or a direct URL under load, which go on
+        // without one) gets the start as built: it is not known to be old, and nothing is left out of it.
+        if (cmd === 'start' && conn.capabilitiesKnown && !needCapability(conn, HOOK_FILES_CAPABILITY)) return Promise.reject(new Error(conn.startNeedsNewerServer()))
+        return conn.sendOnce(cmd, params, budget)
       },
       failure: (err) => { const kind = linkFailureKind(err); return kind === 'no-link' || kind === 'lost' ? kind : null },
       swapUnderway: () => current().swapUnderway,
@@ -5603,6 +5607,8 @@ export class DaemonConnection {
       // The machine its hello named: the same id as this server's own makes the row this computer (manager.ts onThisMachine).
       get helloMachineId() { return conn.helloMachineId },
       hasCapability: (cap: string) => conn.hasCapability(cap),
+      // A feature that refuses without a capability says so here too (daemon-capability-need.ts): the update gap gives way.
+      noteCapabilityNeed: (cap: string) => conn.noteCapabilityNeed(cap),
       send: (cmd: string, params?: Record<string, unknown>, timeoutMs?: number) => conn.send(cmd, params, timeoutMs),
       runRemoteScript: (script: string, timeoutMs?: number) => conn.runRemoteScript(script, timeoutMs),
       uploadFile: (remotePath: string, data: Buffer, opts?: { sha256?: string; onProgress?: (sent: number, total: number) => void }) => conn.uploadFile(remotePath, data, opts),
@@ -9653,6 +9659,17 @@ export class DaemonConnection {
   /** How this Mac reaches a link host, in words. */
   private get linkWords(): string {
     return this.isCloudTunnel ? 'through the cloud companion' : 'over the host network'
+  }
+
+  /**
+   * Why no session starts on this host now: its daemon is from before hook files (hook-files.ts), and
+   * how that daemon gets the update, in the one wording of its kind of link (daemon-update-paths.ts).
+   */
+  startNeedsNewerServer(): string {
+    const kind = this.linkKind
+    const name = this.linkName
+    const where = kind === 'local' ? 'this machine needs a newer Walnut server here' : `${kind === 'cloud-tunnel' ? 'the cloud companion' : name} needs a newer Walnut server there`
+    return `Starting a session on ${where}: the one running is too old to run a session's safety hooks. ${daemonUpdateHowSentence(kind, name, { host: this.hostKey })}`
   }
 
   /**

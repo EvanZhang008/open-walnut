@@ -1099,8 +1099,8 @@ const RUN = [AWK, SWAP, 'exit 0'].join('\n')
  * The PostToolUse command: it writes the program into the state folder when it is not there yet, then
  * runs it. awk reads its program from a file, never its argv: macOS checks every new process's
  * argv, and a 20 KB one cost each call about 80 ms where the file costs 7 (measured 2026-12-04).
- * The program rides this one command only: an older daemon gets every hook inline in one argv
- * string (hook-files.ts packHookArgs), with no room for three copies.
+ * The program rides this one command only: the others read the file it wrote, and a session's
+ * settings carry one copy of 60 KB, not four.
  */
 const MKDIR = '[ -d "$d" ] || (umask 077; mkdir -p "$d" && chmod 700 "$d") 2>/dev/null'
 /** Prompts that came before this version's program was on this host (READBACK_PROMPT_COMMAND), read now, at their own time, before this call. */
@@ -1149,7 +1149,7 @@ export function readbackGuardHooks(env: NodeJS.ProcessEnv = process.env): Record
     PreToolUse: [{ matcher: 'Bash|mcp__walnut__.*', hooks: [{ ...check, command: READBACK_PRE_COMMAND }] }],
     PostToolUse: [{ matcher: '*', hooks: [{ ...check, command: READBACK_GUARD_COMMAND }] }],
     Stop: [{ hooks: [check] }],
-    // From the file too: a second copy of the program does not fit an older daemon's one argv string.
+    // From the file too: the program rides the PostToolUse command alone.
     UserPromptSubmit: [{ hooks: [{ ...check, command: READBACK_PROMPT_COMMAND }] }],
   }
 }

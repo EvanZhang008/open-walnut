@@ -54,7 +54,7 @@ BEGIN { RS = "\001" }
 /**
  * The hook command: record (PreToolUse), then settle what is pending (both events). With record
  * false, PostToolUse's: the settling alone, without the git command parser it never runs there
- * (2026-12-09: the same 14 KB twice took 6 KB of an older daemon's packed settings for nothing).
+ * (2026-12-09: the same 14 KB twice took 6 KB of a session's settings for nothing).
  */
 function cloneIdentityCommand(record: boolean): string {
   return [

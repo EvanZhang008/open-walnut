@@ -32,7 +32,7 @@ import path from 'node:path'
 import { testBun } from '../helpers/bun-runtime.js'
 import type { HostSlice } from '../../src/providers/offline-host-core.js'
 import { JOURNAL_V2_DRAINS } from '../../src/providers/offline-journal-core.js'
-import { hookArgsFor } from '../../src/providers/hook-files.js'
+import { compactHookArgs } from '../../src/providers/hook-files.js'
 import { buildRoutineSpawnTemplate as builtRoutineSpawnTemplate } from '../../src/providers/spawn-template.js'
 import { START_TASK_TOKEN } from '../../src/providers/trigger-clock-core.js'
 import { scheduledSlotLine } from '../../src/providers/trigger-envelope-core.js'
@@ -40,7 +40,7 @@ import { scheduledSlotLine } from '../../src/providers/trigger-envelope-core.js'
 /** The routine template as the Mac pushes it to this daemon (spawn-template.ts pushRoutineSpawnTemplate): its long hooks as files. */
 function buildRoutineSpawnTemplate(i: Parameters<typeof builtRoutineSpawnTemplate>[0]) {
   const t = builtRoutineSpawnTemplate(i)
-  return { ...t, argv: hookArgsFor({ hasCapability: () => true }, t.argv) }
+  return { ...t, argv: compactHookArgs(t.argv) }
 }
 
 const ROOT = path.resolve(__dirname, '../..')

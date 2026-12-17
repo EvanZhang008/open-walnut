@@ -33,13 +33,12 @@ vi.mock('../../src/constants.js', () => createMockConstants())
 import { ClaudeCodeSession } from '../../src/providers/claude-code-session.js'
 import { createHostStart } from '../../src/providers/host-start-core.js'
 import { buildHostSpawnTemplate, buildRoutineSpawnTemplate, hostEffortRules } from '../../src/providers/spawn-template.js'
-import { HOOK_PACK_MIN_CHARS, compactHookArgs, hookArgsFor, packHookArgs, packedHookCommand } from '../../src/providers/hook-files.js'
-import { HOOK_ROOM_CHARS, PACKED_HOOKS_MAX_CHARS } from '../helpers/hook-pack-budget.js'
+import { compactHookArgs, packedHookCommand } from '../../src/providers/hook-files.js'
+import { HOOK_ROOM_CHARS } from '../helpers/hook-room.js'
 import { TRANSCRIPT_READ_GUARD_MATCHER } from '../../src/providers/transcript-read-guard-hook.js'
 import type { SpawnTemplate } from '../../src/providers/host-start-core.js'
 import { createCliArgvFiles } from '../../src/providers/cli-argv-files-core.js'
 import crypto from 'node:crypto'
-import { ADVERTISED_DAEMON_CAPABILITIES } from '../../src/providers/daemon-capabilities.js'
 import { START_TASK_TOKEN } from '../../src/providers/trigger-clock-core.js'
 import { modelSupportsEffort } from '../../src/core/types.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
@@ -101,7 +100,7 @@ const asStarted = (args: string[]) => createCliArgvFiles({ fs, path, crypto, dir
 
 /** A template as the push sends it to this daemon (spawn-template.ts push*SpawnTemplate): its hook scripts as files when it reads them. */
 function pushed<T extends { argv: unknown[] }>(t: T): T {
-  return { ...t, argv: hookArgsFor({ hasCapability: (c: string) => (ADVERTISED_DAEMON_CAPABILITIES as readonly string[]).includes(c) }, t.argv) }
+  return { ...t, argv: compactHookArgs(t.argv) }
 }
 
 async function startPayload(sid: string, from: MockDaemon = daemon): Promise<Record<string, unknown>> {
@@ -273,11 +272,12 @@ describe('a filled routine template equals what claude-code-session.ts builds fo
   }
 })
 
-describe('the hooks of a template, for either kind of daemon (hook-files.ts)', () => {
+describe('the hooks of a template and of a start (hook-files.ts)', () => {
   const settingsOf = (argv: SpawnTemplate['argv']) => argv[argv.indexOf('--settings') + 1] as string
-  // The room of one argv string and what the packed hooks may take of it: tests/helpers/hook-pack-budget.ts.
+  // The room of one template string: tests/helpers/hook-room.ts.
   const ROOM = HOOK_ROOM_CHARS
-  const PACKED_MAX = PACKED_HOOKS_MAX_CHARS
+  /** A hook this long is one of the guards' programs, never a one-line call. */
+  const LONG_HOOK_CHARS = 2048
   type Hooks = Record<string, Array<{ hooks: Array<{ command: string }> }>>
   const commands = (settings: string) => Object.values(JSON.parse(settings).hooks as Hooks).flatMap((groups) => groups.flatMap((g) => g.hooks.map((h) => h.command)))
   const template = () => buildHostSpawnTemplate({ home: HOME, hostKey: 'marina', cwd: dir, env: {}, now: 1 })
@@ -290,43 +290,22 @@ describe('the hooks of a template, for either kind of daemon (hook-files.ts)', (
     for (const a of compactHookArgs(t.argv)) if (typeof a === 'string') expect(a.length).toBeLessThan(ROOM)
   })
 
-  it('an older daemon gets the same hooks packed in its one settings string, with room to spare: no guard is left out', () => {
-    const t = template()
-    const plain = commands(settingsOf(t.argv))
-    const sent = hookArgsFor({ hasCapability: () => false }, t.argv)
-    const packed = commands(settingsOf(sent as SpawnTemplate['argv']))
-    expect(packed).toEqual(plain.map((c) => (c.length >= HOOK_PACK_MIN_CHARS ? packedHookCommand(c) : c)))
-    expect(plain.filter((c) => c.length >= HOOK_PACK_MIN_CHARS).length).toBeGreaterThan(8)
-    // As they are, the hooks no longer fit (2026-12-03); packed, they stay within their budget.
-    for (const a of sent) if (typeof a === 'string') expect(a.length).toBeLessThan(PACKED_MAX)
-    expect(packHookArgs(['claude', '-p'])).toEqual(['claude', '-p'])
-  })
-
   // 2026-12-03: the screen gate's hooks took a session's settings past 128 KB, the most one argv
-  // string holds on Linux. A daemon that files a start's settings never notices; one that hands them
-  // to the CLI inline (an older daemon, the standalone mock daemon of the e2e tests) could start no
-  // session at all (E2BIG), and the start fell through to a real CLI.
-  it('a start to a daemon that hands the CLI its settings inline has the long hooks packed, each string well under one argv string of Linux; a daemon that files them gets them as they are', async () => {
-    const older = await createMockDaemon()
-    older.omitCapabilities(['hook-files-v1', 'start-arg-refs-v1'])
-    const startArgs = async (to: MockDaemon, sid: string, host: string) => {
-      const session = new ClaudeCodeSession('task-ask-9', 'Ask Walnut', MOCK_CLI)
-      ;(session as unknown as { _testDaemonUrl?: string })._testDaemonUrl = `ws://127.0.0.1:${to.port}`
-      session.send('plan my week', dir, undefined, undefined, undefined, CONTEXT, host, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
-        { preassignedSessionId: sid, profile: { systemPrompt: PERSONA, systemPromptMode: 'append' } })
-      const args = (await startPayload(sid, to)).args as string[]
-      try { session.detach() } catch { /* the mock daemon reaps its CLIs at stop */ }
-      return args
-    }
-    try {
-      const filed = await startArgs(daemon, '11111111-2222-4333-8444-5555555555c1', 'marina')
-      const inline = await startArgs(older, '11111111-2222-4333-8444-5555555555c2', 'marina-older')
-      const plain = commands(settingsOf(filed))
-      expect(plain.filter((c) => c.length >= HOOK_PACK_MIN_CHARS).length).toBeGreaterThan(8)
-      expect(plain.some((c) => c.startsWith('walnut_hook='))).toBe(false)
-      expect(commands(settingsOf(inline))).toEqual(plain.map((c) => (c.length >= HOOK_PACK_MIN_CHARS ? packedHookCommand(c) : c)))
-      for (const a of inline) expect(a.length).toBeLessThan(PACKED_MAX)
-    } finally { await older.stop() }
+  // string holds on Linux. A daemon that files a start's settings never notices. One from before
+  // hook files handed them to the CLI inline: it got them packed until 2026-12-17, and gets no start
+  // now (tests/providers/daemon-connection-start-arg-refs.test.ts, hook-files-required-ratchet.test.ts).
+  it('a start to a daemon that files its settings carries every hook as it is', async () => {
+    const session = new ClaudeCodeSession('task-ask-9', 'Ask Walnut', MOCK_CLI)
+    ;(session as unknown as { _testDaemonUrl?: string })._testDaemonUrl = `ws://127.0.0.1:${daemon.port}`
+    const sid = '11111111-2222-4333-8444-5555555555c1'
+    session.send('plan my week', dir, undefined, undefined, undefined, CONTEXT, 'marina', undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      { preassignedSessionId: sid, profile: { systemPrompt: PERSONA, systemPromptMode: 'append' } })
+    const filed = (await startPayload(sid, daemon)).args as string[]
+    try { session.detach() } catch { /* the mock daemon reaps its CLIs at stop */ }
+    const plain = commands(settingsOf(filed))
+    expect(plain.filter((c) => c.length >= LONG_HOOK_CHARS).length).toBeGreaterThan(8)
+    expect(plain.some((c) => c.startsWith('walnut_hook='))).toBe(false)
+    expect(plain).toEqual(commands(settingsOf(template().argv)))
   })
 
   // 2026-12-03: the built template outgrew one string, and three test files that handed a daemon the
@@ -337,13 +316,14 @@ describe('the hooks of a template, for either kind of daemon (hook-files.ts)', (
     const files = (fs.readdirSync(root, { recursive: true }) as string[]).filter((f) => /\.test\.ts$/.test(f)).map((f) => path.join(root, f))
     const hands = /\.setTemplate\(|leader\.spawnTemplate/
     const builds = /\bbuild(Host|Routine)SpawnTemplate\b/
-    const sends = /\b(hookArgsFor|packHookArgs|compactHookArgs)\(/
+    const sends = /\bcompactHookArgs\(/
     const handing = files.filter((f) => { const text = fs.readFileSync(f, 'utf8'); return hands.test(text) && builds.test(text) })
     expect(handing.length).toBeGreaterThanOrEqual(4)
     expect(handing.filter((f) => !sends.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(root, f))).toEqual([])
   })
 
-  // The packed form must be the same hook: each long hook of a template, run plain and packed under
+  // The packed form (packedHookCommand: an engine whose hooks show in a process list rides it,
+  // acp-transcript-guard.ts) must be the same hook: each long hook of a template, run plain and packed under
   // every shell here, on a call it lets through and on calls a guard refuses. MACHINE SAFETY: a hook
   // only reads its stdin; the commands below are data in that JSON, and the PATH holds no real tools
   // but the ones a hook needs.
@@ -370,7 +350,7 @@ describe('the hooks of a template, for either kind of daemon (hook-files.ts)', (
       c.stdin!.on('error', () => {})
       c.stdin!.end(input)
     })
-    const long = [...new Set(commands(settingsOf(template().argv)).filter((c) => c.length >= HOOK_PACK_MIN_CHARS))]
+    const long = [...new Set(commands(settingsOf(template().argv)).filter((c) => c.length >= LONG_HOOK_CHARS))]
     const pairs = long.flatMap((command) => PAYLOADS.map((input) => ({ command, input })))
     let refusals = 0
     let next = 0

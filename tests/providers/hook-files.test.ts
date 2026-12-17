@@ -24,7 +24,7 @@ import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { createCliArgvFiles } from '../../src/providers/cli-argv-files-core.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
-import { compactHookArgs, hookArgsFor, packHookArgs, HOOK_FILE_FLAG, HOOK_FILE_TOKEN, HOOK_FILE_MIN_CHARS, HOOK_FILES_CAPABILITY } from '../../src/providers/hook-files.js'
+import { compactHookArgs, HOOK_FILE_FLAG, HOOK_FILE_TOKEN, HOOK_FILE_MIN_CHARS, HOOK_FILES_CAPABILITY } from '../../src/providers/hook-files.js'
 import { createCliArgvFiles as createBeforeHookFiles } from '../fixtures/argv-files/cli-argv-files-core-before-hooks.js'
 import { ADVERTISED_DAEMON_CAPABILITIES } from '../../src/providers/daemon-capabilities.js'
 import { guardedPath } from '../setup/exec-guard.js'
@@ -75,24 +75,6 @@ describe('hook files: the server half', () => {
     expect(out.slice(0, 2)).toEqual(['claude', '-p'])
     expect(out.slice(-2)).toEqual(['--input-format', 'stream-json'])
     expect(JSON.parse(settings).env).toEqual({ OPEN_WALNUT_API_URL: 'http://127.0.0.1:1' })
-  })
-
-  it('an older daemon gets the inline form, its long hooks packed (spawn-template-parity.test.ts runs them); a template keeps its slots', () => {
-    const inline = hookArgsFor({ hasCapability: () => false }, ARGS)
-    expect(inline).toEqual(packHookArgs(ARGS))
-    expect(inline).toHaveLength(ARGS.length)
-    expect(commands(valueOf(inline as string[], '--settings')).map((c) => c.event + c.matcher)).toEqual(commands(SETTINGS).map((c) => c.event + c.matcher))
-    expect(hookArgsFor(null, ARGS)).toEqual(packHookArgs(ARGS))
-    expect(hookArgsFor({ hasCapability: (c) => c === HOOK_FILES_CAPABILITY }, ARGS)).toEqual(compactHookArgs(ARGS))
-    expect(ADVERTISED_DAEMON_CAPABILITIES).toContain(HOOK_FILES_CAPABILITY)
-    const slot = { slot: 'sid' }
-    const template = compactHookArgs<typeof slot>(['claude', slot, '--settings', SETTINGS, slot])
-    expect(template[1]).toBe(slot)
-    expect(template[template.length - 1]).toBe(slot)
-    // Nothing to move: no settings, a path, settings with no long hook.
-    for (const argv of [['claude', '-p'], ['claude', '--settings', '/x.json'], ['claude', '--settings', '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"true"}]}]}}']]) {
-      expect(compactHookArgs(argv)).toEqual(argv)
-    }
   })
 
   it('the daemon factory reads the same flag and token (it can import nothing)', () => {

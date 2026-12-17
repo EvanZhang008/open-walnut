@@ -571,8 +571,8 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // (`@walnut-hook-file:<hash>`) with their texts beside it as `--walnut-hook-file <text>`, one
   // template string each: a start puts them back before it records its args, and every start
   // runs long hooks from `<streams>/argv/hooks/<hash>.sh` (cli-argv-files-core.ts, hook-files.ts).
-  // Optional: without it the server pushes the inline
-  // template.
+  // Without it the leader starts no session there and pushes no template: a session's hooks no longer fit
+  // the one settings string such a daemon takes, and the need updates it past the gap (hook-files.ts).
   'hook-files-v1',
   'changes-v1',
   // 'ledger-v1' (session-ledger-core.ts): `ledger.scan {sid, cwd?, from?: {epoch, at}, stepBytes?}`

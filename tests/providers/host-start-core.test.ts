@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createHostStart, type HostStart } from '../../src/providers/host-start-core.js'
-import { compactHookArgs, packHookArgs } from '../../src/providers/hook-files.js'
+import { compactHookArgs, packedHookCommand } from '../../src/providers/hook-files.js'
 import { buildHostSpawnTemplate, buildRoutineSpawnTemplate, hostRoutineModes, hostAskModes } from '../../src/providers/spawn-template.js'
 import { START_TASK_TOKEN } from '../../src/providers/trigger-clock-core.js'
 
@@ -33,14 +33,14 @@ function make(): HostStart {
   })
 }
 
-/** A built template as the Mac sends it to a daemon that takes its hooks in the one settings string (hook-files.ts hookArgsFor): the long hooks packed. As built, that string is over the 120 KB a template string may hold. */
-const inline = <T extends { argv: unknown[] }>(t: T): T => ({ ...t, argv: packHookArgs(t.argv) })
+/** A built template as the Mac sends it (hook-files.ts compactHookArgs): each long hook a string of its own beside the settings. As built, the settings string is over the 120 KB a template string may hold. */
+const asSent = <T extends { argv: unknown[] }>(t: T): T => ({ ...t, argv: compactHookArgs(t.argv) })
 
 function builtTemplate(o: { bypassAllowed?: boolean; agents?: Record<string, { allowedTools?: string[]; tools?: string[] }> } = {}) {
   return buildHostSpawnTemplate({ home: HOME, hostKey: 'marina', cwd: dir, bypassAllowed: o.bypassAllowed, env: {}, now, ...(o.agents ? { agents: o.agents } : {}) })
 }
 function template(o: Parameters<typeof builtTemplate>[0] = {}) {
-  return inline(builtTemplate(o))
+  return asSent(builtTemplate(o))
 }
 
 function fields(over: Record<string, unknown> = {}): Record<string, unknown> {
@@ -77,7 +77,7 @@ describe('no template', () => {
 
   it('a daemon restarted while the Mac sleeps reads the saved template back (0600)', () => {
     make().setTemplate(HOME, template())
-    const file = path.join(dir, 'spawn-template-k1.json')
+    const file = path.join(dir, 'spawn-template-hf-k1.json')
     expect(fs.statSync(file).mode & 0o777).toBe(0o600)
     const r = make().plan(HOME, fields(), 'marina')
     expect(r.ok).toBe(true)
@@ -443,7 +443,7 @@ describe('a start kept on disk until its session record is (a daemon death in be
 describe('a routine run (planRoutine, clock-host-start-v1)', () => {
   const RSID = 'dddddddd-4444-4444-8444-000000000001'
   function routineTemplate() {
-    return inline(buildRoutineSpawnTemplate({ home: HOME, hostKey: 'marina', env: {}, now }))
+    return asSent(buildRoutineSpawnTemplate({ home: HOME, hostKey: 'marina', env: {}, now }))
   }
   function run(over: Record<string, unknown> = {}) {
     return {
@@ -458,10 +458,10 @@ describe('a routine run (planRoutine, clock-host-start-v1)', () => {
     hs.setTemplate(HOME, template({ bypassAllowed: true }))
     expect(hs.planRoutine(HOME, run(), 'marina')).toMatchObject({ ok: false, code: 'needs_leader', detail: { why: 'no_spawn_template' } })
     const hs2 = make()
-    fs.rmSync(path.join(dir, 'spawn-template-k1.json'))
+    fs.rmSync(path.join(dir, 'spawn-template-hf-k1.json'))
     hs2.setTemplate(HOME, routineTemplate(), 'routine')
     expect(hs2.plan(HOME, fields(), 'marina')).toMatchObject({ ok: false, code: 'needs_leader', detail: { why: 'no_spawn_template' } })
-    expect(fs.statSync(path.join(dir, 'spawn-template-routine-k1.json')).mode & 0o777).toBe(0o600)
+    expect(fs.statSync(path.join(dir, 'spawn-template-hf-routine-k1.json')).mode & 0o777).toBe(0o600)
     // A restarted daemon reads it back.
     expect(make().planRoutine(HOME, run(), 'marina').ok).toBe(true)
   })
@@ -570,12 +570,19 @@ describe('a template with hook texts (hook-files-v1) is never read by a daemon f
   // A daemon from before hook files reads spawn-template-<key>.json and spawn-template-routine-<key>.json only,
   // and would hand the CLI --walnut-hook-file (a rollback while the Mac is away): it must find nothing and refuse.
   const compact = <T extends { argv: unknown[] }>(t: T): T => ({ ...t, argv: compactHookArgs(t.argv) })
+  /** The form a leader from before 2026-12-17 pushed to a daemon from before hook files: every hook in the one settings string, the long ones gzipped. */
+  const olderForm = <T extends { argv: unknown[] }>(t: T): T => {
+    const at = t.argv.indexOf('--settings') + 1
+    const settings = JSON.parse(t.argv[at] as string) as { hooks: Record<string, Array<{ hooks: Array<{ command: string }> }>> }
+    for (const groups of Object.values(settings.hooks)) for (const g of groups) for (const h of g.hooks) if (h.command.length >= 2048) h.command = packedHookCommand(h.command)
+    return { ...t, argv: [...t.argv.slice(0, at), JSON.stringify(settings), ...t.argv.slice(at + 1)] }
+  }
   const names = () => fs.readdirSync(dir).filter((f) => f.startsWith('spawn-template')).sort()
 
   it('is kept under its own name, read back after a restart, and each save removes the other name', () => {
     for (const f of names()) fs.rmSync(path.join(dir, f))
     const hs = make()
-    hs.setTemplate(HOME, template())
+    hs.setTemplate(HOME, olderForm(builtTemplate()))
     expect(names()).toEqual(['spawn-template-k1.json'])
     const t = compact(builtTemplate())
     expect(t.argv).toContain('--walnut-hook-file')
@@ -588,7 +595,7 @@ describe('a template with hook texts (hook-files-v1) is never read by a daemon f
     expect(r.ok).toBe(true)
     if (r.ok) expect(r.plan.args).toContain('--walnut-hook-file')
     // An inline template again (a Mac that pushes the older form) takes the old name back.
-    again.setTemplate(HOME, template())
+    again.setTemplate(HOME, olderForm(builtTemplate()))
     expect(names()).toEqual(['spawn-template-hf-routine-k1.json', 'spawn-template-k1.json'])
   })
 })

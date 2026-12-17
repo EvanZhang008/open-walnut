@@ -636,9 +636,8 @@ export const SOUND_AWK_PROGRAM = SOUND_AWK.replace(/^[ \t]*#.*\n/gm, '').replace
 
 /**
  * The program as it is, a shell single-quoted word. Long hook scripts ride files of their own
- * (hook-files.ts) and an older daemon gets them gzipped whole (packedHookCommand): a program packed
- * here too was packed twice there, its base64 gzipped again, 1.3 KB more of that daemon's one
- * settings string (2026-12-05), and each refused-word check ran base64 and gzip first.
+ * (hook-files.ts): a program packed here ran base64 and gzip before each refused-word check, and
+ * where a whole hook rides gzipped (packedHookCommand) it was packed twice, its base64 gzipped again.
  */
 const PROGRAM_WORD = `'${SOUND_AWK_PROGRAM.replace(/'/g, `'\\''`)}'`
 
