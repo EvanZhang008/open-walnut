@@ -78,12 +78,12 @@ try {
   db.exec('PRAGMA busy_timeout = ' + workerData.busyTimeout)
   for (const ix of workerData.indexes) {
     // Built already (only an index it replaces came back): the drops alone, no read of the table.
-    const built = db.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?").get(ix.name)
+    const built = db.query('SELECT 1 FROM sqlite_master WHERE name = ?').get(ix.name)
     if (!built) {
       db.query(ix.warm).all()
       db.exec(ix.sql)
     }
-    for (const old of ix.replaces || []) db.exec('DROP INDEX IF EXISTS "' + old + '"')
+    for (const old of ix.replaces || []) db.exec('DROP INDEX IF EXISTS ' + old)
     done.push(ix.name)
   }
   // Closed before the answer, on which the parent ends this worker (tests/lib/sqlite-worker-close-before-answer-ratchet.test.ts).
@@ -141,7 +141,7 @@ export function ensureLateIndexes(
       const empty = !db.prepare(`SELECT 1 AS one FROM ${ix.table} LIMIT 1`).get()
       if (empty || !file || file === ':memory:') {
         db.exec(ix.sql)
-        for (const old of stale) { db.exec(`DROP INDEX IF EXISTS "${old}"`); forgetIndex(db, old) }
+        for (const old of stale) { db.exec(`DROP INDEX IF EXISTS ${old}`); forgetIndex(db, old) }
       } else later.push(ix)
     } catch { /* the next open asks again */ }
   }
