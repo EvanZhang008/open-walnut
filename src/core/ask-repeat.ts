@@ -385,7 +385,7 @@ async function repeatByMeaning(read: Lookup, asks: readonly AskWords[], nowMs?: 
     const listed = meaningCandidates(asks, read.answers.filter((a) => !!a.open === open), MEANING_LIST_MAX, nowMs);
     if (!listed.length) continue;
     const list: TreeAsk[] = listed.map((a) => ({
-      taskId: a.node, title: read.byId.get(a.node)?.title ?? a.node, ask: a.ask, where: a.threadId ? 'thread' : 'status', ...(a.threadId ? { threadId: a.threadId, threadTitle: a.title } : {}), at: a.at, relation: 'elsewhere',
+      taskId: a.node, title: read.byId.get(a.node)?.title ?? a.node, ask: a.ask, ...(a.threadId ? { where: 'thread' as const, threadId: a.threadId, threadTitle: a.title } : { where: 'status' as const }), at: a.at, relation: 'elsewhere',
       ...(open ? {} : { answered: a.chose }),
     }));
     const hit = await sameAskByMeaning(read.writer.id, words, list);

@@ -593,6 +593,7 @@ describe('every path that tells an ask changed compares the decision', () => {
       'src/core/ask-decision.ts': 'keeps the id when the session said nothing and the words still say the same',
       'src/core/same-ask-tree.ts': 'two TASKS asking the same: each has its own decision, so only the words can tell (a refusal names the other task, it hides nothing)',
       'src/core/ask-repeat.ts': 'another TASK asking a decision he answered on a card elsewhere: each has its own decision, so the id is compared first and then only the words can tell (a refusal names that card once, it hides nothing and tells no ask change)',
+      'src/core/ask-open.ts': 'another TASK asking a decision that waits on him in another place now: each has its own decision, so only the words can tell whether it is the same and which asked first (a refusal names that place, it hides nothing and tells no ask change)',
       'src/core/user-status-sync.ts': 'the fold between two tasks (stillAsks) and a watch armed before decisions existed',
       'src/core/sessions/ask-withdraw.ts': 'an answer taken back is found by the words it answered, and the report still asking it by the same words',
       'src/core/sessions/ask-answer.ts': 'an answer from above recorded against the words it answered',
