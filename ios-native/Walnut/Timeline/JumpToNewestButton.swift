@@ -25,6 +25,8 @@ struct JumpToNewestButton: View {
     let jump: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var scheme
     /// Optional, as everywhere the dock is read: a root that injects none has no seat to clear.
     @Environment(FilePreviewDock.self) private var dock: FilePreviewDock?
 
@@ -52,6 +54,21 @@ struct JumpToNewestButton: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: shown)
     }
 
+    /// The circle's ground: thin material, and in light mode a grey tint over it, since over a
+    /// white page the material alone reads as white on white (`NoticeCard`, the same tint). Solid
+    /// with Reduce Transparency on.
+    @ViewBuilder
+    private var glass: some View {
+        if reduceTransparency {
+            Circle().fill(Color(uiColor: .secondarySystemGroupedBackground))
+        } else {
+            Circle().fill(.thinMaterial)
+            if scheme == .light {
+                Circle().fill(Color(uiColor: .systemGray5).opacity(0.55))
+            }
+        }
+    }
+
     private func button(failed: Bool) -> some View {
         Button(action: jump) {
             Image(systemName: "arrow.down")
@@ -59,9 +76,9 @@ struct JumpToNewestButton: View {
                 // The grey of the composer's keys under it: a quiet tool, not the page's main action.
                 .foregroundStyle(.secondary)
                 .frame(width: Self.size, height: Self.size)
-                // The app's glass (`NoticeCard`, the composer card), a hairline and a soft shadow:
-                // it floats over white page and grey bubbles alike and reads on both.
-                .background(.thinMaterial, in: Circle())
+                // The app's glass as a notice draws it (`NoticeCard`), a hairline and a soft shadow: it
+                // floats over white page and grey bubbles alike and reads on both.
+                .background { glass }
                 .overlay(Circle().strokeBorder(Color(uiColor: .separator).opacity(0.6), lineWidth: 0.5))
                 .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
                 .overlay(alignment: .topTrailing) {

@@ -215,7 +215,10 @@ describe('a send on the phone pins a conversation to its end only by the one rul
     expect(button).not.toContain('.padding(.trailing')
     // Drawn as the composer's round keys are, of the app's glass.
     expect(button).toContain('private static let size = MessageBox.keySize')
-    expect(button).toContain('.background(.thinMaterial, in: Circle())')
+    expect(button).toContain('.background { glass }')
+    expect(button).toContain('Circle().fill(.thinMaterial)')
+    // Light mode: the grey tint a notice card lays over its glass, so the circle reads on a white page.
+    expect(button).toContain('Circle().fill(Color(uiColor: .systemGray5).opacity(0.55))')
   })
 
   it('the jump stands above the collapsed preview\'s seat while it is drawn, by the seat\'s own height', () => {
