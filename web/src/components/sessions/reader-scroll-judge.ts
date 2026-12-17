@@ -15,10 +15,12 @@
  * afterwards: on a busy page the box's new scrollTop came 1.5 to 2.3 s after the wheel event
  * (WebKit trace of session-reading-place.spec.ts, 2026-12-16), past the second, so his place was
  * not kept and the page came back to the place before his wheel. A fling that goes on from such a
- * late scroll counts its window from that scroll, but only while it slows down: each part no
- * larger than the part of his before it (DECAY_SLACK_PX). A layout move the same way in that
- * window (a streaming row that shrinks and clamps the box, 2026-12-17 review) is a jump, not a
- * coast, and is not his.
+ * late scroll counts its window from that scroll, but only for parts no larger than the largest
+ * part of his run (DECAY_SLACK_PX): a coast never outruns the scroll that launched it, while a
+ * layout move the same way in that window (a streaming row that shrinks and clamps the box,
+ * 2026-12-17 review) is a jump, and is not his. The largest, not the last: WebKit eases a wheel's
+ * own scroll out in shrinking parts, and the coast that follows is larger than its last one
+ * (2026-12-17, the spec's 6 px coast after a wheel whose scroll ended in parts of a pixel or two).
  *
  * His run ends with a press or a key anywhere (what scrolls after a click is the click's doing: a
  * page it opens, a send's landing), a scroll not his, a turn of direction, another width, or
@@ -35,7 +37,7 @@ export const WHEEL_OWED_MS = 5000;
 const LINE_PX = 40;
 /** A late scroll may bring a little more than the deltas added up to (rounding, a row's late px). */
 const SLACK_PX = 4;
-/** A coast's part after a late scroll may be this much larger than the part before it (frames skipped). */
+/** A coast's part after a late scroll may be this much larger than his run's largest part. */
 const DECAY_SLACK_PX = 2;
 
 /** A wheel event's vertical delta in px (`deltaMode` 1 is lines, 2 is pages of `pagePx`). */
@@ -132,14 +134,14 @@ export function readerScrollJudge(): ReaderScrollJudge {
   let lastTop: number | null = null;
   /** His last wheel or touch on the box. */
   let boxInputAt = -Infinity;
-  /** His wheel's last late scroll, and the size of his last part since (a coast from it only slows). */
+  /** His wheel's last late scroll, and the largest part of his run (a coast from it never outruns it). */
   let lateAt = -Infinity;
-  let lastPart = 0;
+  let runMax = 0;
   const owed = wheelOwed();
   return {
     seat(top) { if (lastTop === null) lastTop = top; },
     input(e) {
-      if (e.type === 'pointerdown' || e.type === 'keydown') { runDir = 0; owed.clear(); }
+      if (e.type === 'pointerdown' || e.type === 'keydown') { runDir = 0; runMax = 0; owed.clear(); }
       if (e.typing) return;
       inputAt = e.at;
       inputWidth = e.width;
@@ -147,7 +149,7 @@ export function readerScrollJudge(): ReaderScrollJudge {
       if (e.type === 'wheel' || e.type === 'touchstart' || e.type === 'touchmove') boxInputAt = e.at;
       if (e.type === 'wheel') owed.asked(e.asks ?? 0, e.at);
     },
-    endRun() { runDir = 0; },
+    endRun() { runDir = 0; runMax = 0; },
     scrolled(top, at, width, shownAt) {
       const by = lastTop === null ? 0 : top - lastTop;
       const dir = Math.sign(by);
@@ -157,13 +159,14 @@ export function readerScrollJudge(): ReaderScrollJudge {
       const run = runDir !== 0 && dir === runDir;
       const his = (at - inputAt < INPUT_SCROLL_MS && inputAt > shownAt)
         || (run && at - boxInputAt < MOMENTUM_MAX_MS && boxInputAt > shownAt)
-        || (run && at - lateAt < MOMENTUM_MAX_MS && lateAt > shownAt && Math.abs(by) <= lastPart + DECAY_SLACK_PX)
+        || (run && at - lateAt < MOMENTUM_MAX_MS && lateAt > shownAt && Math.abs(by) <= runMax + DECAY_SLACK_PX)
         || fromWheel;
-      if (!his || width !== inputWidth) { runDir = 0; return false; }
+      if (!his || width !== inputWidth) { runDir = 0; runMax = 0; return false; }
       // A coast goes on from his wheel's scroll, which came late: its window counts from here.
       if (fromWheel) lateAt = at;
+      if (dir !== 0 && dir !== runDir) runMax = 0;
       if (dir !== 0) runDir = dir;
-      lastPart = Math.abs(by);
+      runMax = Math.max(runMax, Math.abs(by));
       return true;
     },
   };

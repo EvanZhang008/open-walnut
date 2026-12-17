@@ -346,8 +346,9 @@ test.describe('every chat pane keeps the reader\'s place', () => {
     await expect(leftHalf(panel).locator('.session-history')).toContainText('About the point I am reading')
     await page.waitForTimeout(2500)
     expectSamePlace(await settledPlace(page, leftHalf(panel)), main, 'Main, after a send from its composer at its kept place')
-    // His own way down still goes to what he sent.
-    await wheel(page, leftHalf(panel), 20_000)
+    // His own way down still goes to what he sent: in five turns of 4000 px, not 34 of 600 (each
+    // turn is a round trip to a busy browser, and this test ran out of its two minutes at load 120).
+    await wheelOver(page, scrollBoxOf(leftHalf(panel)), 20_000, 4_000)
     await expect.poll(async () => (await placeOf(leftHalf(panel))).fromBottom, { timeout: 15_000 }).toBeLessThan(40)
     await expect(leftHalf(panel).locator('.session-history .session-msg-user').getByText('About the point I am reading').first()).toBeInViewport()
     // At the end, a send from the page's composer shows what he sent, as before (the page's own

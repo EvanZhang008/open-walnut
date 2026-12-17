@@ -156,6 +156,16 @@ describe('a scroll of the box is his only by the rule', () => {
     expect(all, 'every part of the coast').toBe(true)
   })
 
+  it('a coast after a late scroll that WebKit eased out in shrinking parts is his', () => {
+    const b = box()
+    b.wheel(1000, -120)
+    // The wheel's scroll comes 2 s late, in parts that ease out to a pixel.
+    expect([b.scroll(3000, -70), b.scroll(3016, -35), b.scroll(3032, -12), b.scroll(3048, -2), b.scroll(3064, -1)]).toEqual([true, true, true, true, true])
+    let all = true
+    for (let t = 3080; t <= 4900; t += 16) all &&= b.scroll(t, -6)
+    expect(all, 'the 6 px coast that follows').toBe(true)
+  })
+
   it('after a late scroll, a jump the same way is no coast: a layout clamp seconds later is not his (the 8 s chain)', () => {
     const b = box(4000)
     // Wheel up near the end; its scroll comes 2 s late; then the turn ends and the streaming row
