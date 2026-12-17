@@ -74,9 +74,8 @@ const FILES = walk('web/src')
 const code = (f: string) => blankComments(fs.readFileSync(f, 'utf8'))
 
 type Kind = 'ThreadCard' | 'PoppedThreadCard'
-/** Every file that draws a card's boxes, and the kind of card they are drawn in. */
+/** Every file that draws a card's boxes, and the kind of card they are drawn in (a ThreadCard draws them through CardDecisionBoxes alone, for every decision kind and none). */
 const BOXES_IN: Record<string, Kind> = {
-  'web/src/components/org/OrgThreads.tsx': 'ThreadCard',
   'web/src/components/org/thread-card-decision.tsx': 'ThreadCard',
   'web/src/components/org/PoppedThreadCard.tsx': 'PoppedThreadCard',
 }
