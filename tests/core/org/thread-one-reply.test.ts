@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, normalizeThreads, openThread, setAnswers, splitThreadMessage, threadIdNow, updateThread, type OrgThread, type ThreadAnswer, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { mergeOneReply, titledForAll } from '../../../src/core/org/thread-one-reply.js'
 import { setEachQuestion } from '../../../src/core/org/thread-question.js'
-import { setAgentFilesForTest } from '../../../src/core/org/thread-agent-files.js'
+import { setAgentFiles } from '../../../src/core/org/thread-agent-files.js'
 import { listedForHim } from '../../../src/core/org/thread-view.js'
 
 const NODE = 'orchard-one-reply-node'
@@ -81,11 +81,11 @@ describe('two questions one reply answered become one thread', () => {
     const s = three()
     const lined = lines(s)
     const both = answers(s, lined)
-    setAgentFilesForTest(true)
+    setAgentFiles(true)
     try {
       expect(mergeOneReply(both, at(105), lined).merged).toEqual([{ into: s.hinge, from: [s.order] }])
     } finally {
-      setAgentFilesForTest(false)
+      setAgentFiles(false)
     }
   })
 

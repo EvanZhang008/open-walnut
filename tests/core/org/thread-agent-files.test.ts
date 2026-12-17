@@ -127,7 +127,7 @@ describe('a bare reaction joins only the one answer he has not reacted to', () =
 
   it('on, he wrote a newer request on another card after an answer: that answer reads as read, node-wide (reactedSince)', () => {
     // Review 2026-12-16, F3: compost answered, then his basil question, then the basil answer; his "ok" is about basil.
-    setAgentFilesForTest(true)
+    setAgentFiles(true)
     const { f, compost, basil } = twoCards(false)
     expect(find(f, compost).messages.some((m) => m.at > find(f, compost).replyAt!)).toBe(false)
     expect(reactionHomeClear(f, at(15 * 60), find(f, basil), DAY)).toBe(true)
@@ -149,7 +149,7 @@ describe('a bare reaction joins only the one answer he has not reacted to', () =
 
   it('on, only cards in his sight count: a working card\'s fresh summary, a snoozed or a closed answer never hold the join back', () => {
     // Review 2026-12-16, F2: a busy node's status line rewrites a working card's summary every turn.
-    setAgentFilesForTest(true)
+    setAgentFiles(true)
     const { f: base, compost, basil } = twoCards(true, false)
     const working = updateThread(base, basil, { state: 'working', reply: 'Checking how much light the sill gets.' }, NODE, at(13 * 60)).file
     expect(find(working, basil).replyAt).toBe(at(13 * 60))
@@ -208,12 +208,12 @@ describe('a remembered join the node did not ask is given up', () => {
   })
 
   it('on, a join the node asked outside a reply turn, kept by this release: made (review 2026-12-16, F4)', () => {
-    setAgentFilesForTest(true)
+    setAgentFiles(true)
     expect(due(false).made).toEqual([expect.objectContaining({ from: HIS, into: DEC })])
   })
 
   it('on, a lead\'s thread_update merge_into outside a reply turn: made, as the refusal promised', () => {
-    setAgentFilesForTest(true)
+    setAgentFiles(true)
     expect(due(false, { by: LEAD }).made).toEqual([expect.objectContaining({ from: HIS, into: DEC })])
   })
 

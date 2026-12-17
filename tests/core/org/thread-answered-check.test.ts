@@ -15,7 +15,7 @@ import {
 } from '../../../src/core/org/thread-answered-check.js'
 import { cardView, listedForHim, sharedAnswers } from '../../../src/core/org/thread-view.js'
 import type { AnswerRow } from '../../../src/core/org/thread-answers.js'
-import { setAgentFilesForTest } from '../../../src/core/org/thread-agent-files.js'
+import { setAgentFiles } from '../../../src/core/org/thread-agent-files.js'
 import { linesSpokenSince, noteLinesSpoken, resetLinesSpoken } from '../../../src/core/org/lines-spoken.js'
 
 const NODE = 'orchard-answered-node'
@@ -413,7 +413,7 @@ describe('the write', () => {
     const both = `${REAL} The bike ride to the north fence takes about forty minutes.`
     const w = working()
     const b = ask(w.f, Q_BIKE, 5)
-    setAgentFilesForTest(true)
+    setAgentFiles(true)
     try {
       const r = markAnsweredGroup(b.file, [w.thread, b.thread.id], reply(both, 20), at(21), at(19))
       expect(r.out).toEqual({ marked: w.thread, merged: [], left: [b.thread.id] })
@@ -422,7 +422,7 @@ describe('the write', () => {
       expect(r.file.threads.find((t) => t.id === b.thread.id)!.messages.map((m) => m.answer?.text)).toEqual([undefined])
       expect(sharedAnswers(r.file.threads).size).toBe(0)
     } finally {
-      setAgentFilesForTest(false)
+      setAgentFiles(false)
     }
   })
 
