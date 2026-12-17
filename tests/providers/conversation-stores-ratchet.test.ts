@@ -16,6 +16,8 @@ import type { OutsideRoot } from '../../src/core/home-manifest/index.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 import { TRANSCRIPT_READ_GUARD_COMMAND } from '../../src/providers/transcript-read-guard-hook.js'
 import { guardedPath } from '../setup/exec-guard.js'
+import path from 'node:path'
+import { serviceSet } from '../../src/providers/service-set.js'
 
 const MAY_HOLD = /transcript|stream|conversation|chat|thread|history|session|journal|message|answer|replica|search|voice|recording|ask/i
 
@@ -25,8 +27,24 @@ const HOLDS_CONVERSATIONS = [
   'conversations', 'chat-history', 'conversation-bodies', 'search-index', 'cache.search-replica-db', 'cache.thread-search-db',
   'cache.history', 'cache.host-answers', 'cache.history-tail-windows', 'cache.projections', 'cache.transcripts', 'cache.replica',
   'local.ai', 'tmp.stt-recordings', 'tmp.stt-takes', 'tmp.recordings', 'recordings-legacy', 'stt-debug-legacy', 'tmp.streams', 'tmp.offline-host', 'tmp.host-replica',
-  'claude.projects', 'log-dir.streams', 'home.host-replica',
+  'claude.projects', 'log-dir.streams',
 ]
+
+/**
+ * Manifest ids that are a root holding Walnut stores below it, beside files of their own (a program,
+ * config, logs): a recursive read of the root and a bulk read of each store below it are refused,
+ * and its own files stay open (12-16: a blanket entry for the host root refused an agent's grep of
+ * the host server's config, program and log).
+ */
+const SET = '0123456789abcdef'
+// Where a service set's Walnut server writes its session streams (daemon-standalone.ts STREAMS_DIR: its state dir's streams).
+const SET_STREAMS = path.relative('/home/u/.open-walnut-host', path.join(serviceSet('linux', '/home/u', SET).installRoot, 'streams'))
+const PARENTS_OF_STORES: Record<string, { stores: string[]; own: string[] }> = {
+  'home.host-replica': {
+    stores: ['data/sessions', 'data/conversation-bodies', 'data/org/threads', 'run/streams', `walnuts/${SET}/data/sessions`, `walnuts/${SET}/run/streams`, SET_STREAMS],
+    own: ['config.yaml', 'app/0.6.39-a675fa9fc/walnut', 'logs/server.log', 'run/open-walnut-2026-12-16.log', 'walnuts/0123456789abcdef/logs/server.log', 'incoming/walnut-1.gz', 'companion/current'],
+  },
+}
 
 /** Manifest ids that match MAY_HOLD but hold no conversation records an agent must not read in bulk. */
 const NO_CONVERSATIONS: Record<string, string> = {
@@ -94,9 +112,9 @@ describe('conversation stores ratchet', () => {
   it('every manifest entry that may hold conversation text is judged', () => {
     const all = entries()
     expect(all.length).toBeGreaterThan(150)
-    const unjudged = all.filter((e) => MAY_HOLD.test(e.text) && !HOLDS_CONVERSATIONS.includes(e.id) && !(e.id in NO_CONVERSATIONS)).map((e) => e.id)
+    const unjudged = all.filter((e) => MAY_HOLD.test(e.text) && !HOLDS_CONVERSATIONS.includes(e.id) && !(e.id in PARENTS_OF_STORES) && !(e.id in NO_CONVERSATIONS)).map((e) => e.id)
     expect(unjudged, 'a manifest entry may hold conversations: add it to CONVERSATION_STORES (src/providers/conversation-stores.ts) and HOLDS_CONVERSATIONS, or to NO_CONVERSATIONS with why').toEqual([])
-    const gone = [...HOLDS_CONVERSATIONS, ...Object.keys(NO_CONVERSATIONS)].filter((id) => !all.some((e) => e.id === id))
+    const gone = [...HOLDS_CONVERSATIONS, ...Object.keys(PARENTS_OF_STORES), ...Object.keys(NO_CONVERSATIONS)].filter((id) => !all.some((e) => e.id === id))
     expect(gone, 'listed here but no longer in the manifest').toEqual([])
   })
 
@@ -115,4 +133,55 @@ describe('conversation stores ratchet', () => {
       }
     })
   }
+
+  for (const [id, { stores, own }] of Object.entries(PARENTS_OF_STORES)) {
+    it(`refuses a recursive read of ${id} and a bulk read of each store below it, and opens its own files`, () => {
+      const e = entries().find((x) => x.id === id)
+      expect(e?.kind, id).toBe('dir')
+      expect(refused('Bash', { command: `grep -rn x ${e!.abs}` }), `grep -rn x ${e!.abs}`).toBe(true)
+      for (const sub of stores) {
+        expect(refused('Bash', { command: `cat ${e!.abs}/${sub}/*` }), `cat ${e!.abs}/${sub}/*`).toBe(true)
+        const above = `${e!.abs}/${sub.split('/').slice(0, -1).join('/')}`
+        expect(refused('Bash', { command: `grep -rn x ${above}` }), `grep -rn x ${above}`).toBe(true)
+      }
+      for (const file of own) {
+        expect(refused('Bash', { command: `grep -n x ${e!.abs}/${file}` }), `grep -n x ${e!.abs}/${file}`).toBe(false)
+        expect(refused('Read', { file_path: `${e!.abs}/${file}` }), `Read ${e!.abs}/${file}`).toBe(false)
+      }
+      // Its program folders searched whole, and a glob over its own names.
+      expect(refused('Bash', { command: `grep -rn x ${e!.abs}/app/0.6.39-a675fa9fc/dist` })).toBe(false)
+      expect(refused('Bash', { command: `ls -la ${e!.abs}/app*` })).toBe(false)
+    })
+  }
+
+  // The other side of the ratchet: a place that holds no conversations is never refused (a false
+  // refusal teaches an agent to rewrite its command around the guard).
+  const NAMED_LIKE_A_STORE: Record<string, string> = {
+    'sessions-db-legacy': 'the old sessions database name, refused as a database of sessions: an empty leftover, so nothing is lost',
+  }
+  /** Folders that hold no conversations themselves but have a store below them: a recursive read of each is refused. */
+  const ABOVE_A_STORE: Record<string, string> = {
+    claude: 'Claude Code transcripts in projects/', 'daemon-dir': "the Walnut server's session streams",
+    'log-dir': 'session streams in streams/',
+  }
+  it('refuses a recursive read of every folder with a store below it', () => {
+    for (const id of Object.keys(ABOVE_A_STORE)) {
+      const e = entries().find((x) => x.id === id)
+      expect(e?.kind, id).toBe('dir')
+      expect(refused('Bash', { command: `grep -rn x ${e!.abs}` }), id).toBe(true)
+    }
+  })
+  it('reads one file of every manifest entry that holds no conversations', () => {
+    const wrong: string[] = []
+    for (const e of entries()) {
+      if (HOLDS_CONVERSATIONS.includes(e.id) || e.id in PARENTS_OF_STORES || e.id in NAMED_LIKE_A_STORE) continue
+      const file = e.kind === 'dir' ? `${e.abs}/notes.yaml` : e.abs
+      const cmd = e.kind === 'sqlite' ? `sqlite3 ${file} .tables` : `grep -n x ${file}`
+      if (refused('Bash', { command: cmd })) wrong.push(`${e.id}: ${cmd}`)
+      if (refused('Read', { file_path: file })) wrong.push(`${e.id}: Read ${file}`)
+      // A whole folder searched: open unless a store lies below it (12-16: grep -rn over a host's app/).
+      if (e.kind === 'dir' && !(e.id in ABOVE_A_STORE) && refused('Bash', { command: `grep -rn x ${e.abs}` })) wrong.push(`${e.id}: grep -rn x ${e.abs}`)
+    }
+    expect(wrong, 'refused although it holds no conversations: narrow CONVERSATION_STORES, or say in NAMED_LIKE_A_STORE why').toEqual([])
+  })
 })

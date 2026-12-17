@@ -11,6 +11,8 @@
  * (a path built in code), or at the start of a word in the home directory; one that starts with
  * `$` (a variable) or a quote counts anywhere.
  */
+import path from 'node:path'
+import { serviceSet } from './service-set.js'
 
 export interface ConversationStore {
   id: string
@@ -32,12 +34,18 @@ export interface ConversationStore {
   joined?: boolean
 }
 
+/** The name of a service set's install root (`walnuts/<id>/<name>`), where its Walnut server keeps its session streams. */
+export const SET_SERVER_DIR = path.basename(serviceSet('linux', '/h', '0123456789abcdef', { runtimeDir: '/h/rt', uid: 0 }).installRoot)
+
 /**
  * A Walnut home or log dir: ~/.open-walnut, /tmp/open-walnut, ~/.cache/open-walnut, a test or
- * ephemeral copy (/tmp/open-walnut-eph-1), $OPEN_WALNUT_HOME, and the copy of another machine's
- * Walnut a host keeps (~/.open-walnut-host/walnuts/<id>/data).
+ * ephemeral copy (/tmp/open-walnut-eph-1), $OPEN_WALNUT_HOME, and a host server's data and run dirs
+ * (~/.open-walnut-host/data, run, and walnuts/<id>/data, run: core/host-server/install.ts), and a
+ * service set's Walnut server dir (walnuts/<id>/ plus its install root's name, with its streams:
+ * service-set.ts). The rest
+ * of ~/.open-walnut-host is the host server's own program, config, logs and uploads: never a store.
  */
-const W = String.raw`([.]?open-walnut[^/ ]*|[$][{]?OPEN_WALNUT_HOME[}]?|[.]open-walnut-host/walnuts/[^/ ]+/data)`
+const W = String.raw`([.]?open-walnut[^/ ]*|[$][{]?OPEN_WALNUT_HOME[}]?|[.]open-walnut-host/(walnuts/[^/ ]+/(data|run|${SET_SERVER_DIR})|data|run))`
 
 export const CONVERSATION_STORES: readonly ConversationStore[] = [
   // Claude Code.
@@ -72,7 +80,6 @@ export const CONVERSATION_STORES: readonly ConversationStore[] = [
   { id: 'walnut-host-journals', re: `${W}(/tmp)?/offline-host` },
   // Copies of a whole Walnut's stores: a follower's, a host's, another machine's.
   { id: 'walnut-replicas', re: `${W}/(cache/replica|tmp/host-replica)` },
-  { id: 'walnut-host-copies', re: String.raw`[.]open-walnut-host` },
 ]
 
 /**

@@ -66,6 +66,12 @@ describe('transcript read guard: Bash', () => {
     expect(await growth(input, (text) => bash(text), 400)).toBeLessThan(3)
   })
 
+  it('lets a search of a Walnut memory folder by once it leaves out the session summaries', () => {
+    expect(bash(`grep -rn x ${HOME}/.open-walnut/memory`)).not.toBe('')
+    expect(bash(`grep -rn x --exclude-dir=sessions ${HOME}/.open-walnut/memory`)).toBe('')
+    expect(bash(`grep -rn x ${HOME}/.open-walnut/memory/MEMORY.md`)).toBe('')
+  })
+
   it('tells the agent what to do instead', () => {
     const reason = bash(`cat ${P}/*/*.jsonl`)
     expect(reason).toContain('make the data up')

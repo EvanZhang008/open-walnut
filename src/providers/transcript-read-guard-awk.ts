@@ -38,7 +38,7 @@
  * again whenever the one at a call site changes, so one combined regex screens every word first.
  */
 import { JSON_AWK } from './tmp-path-awk.js'
-import { CONVERSATION_STORES, STORE_TAILS } from './conversation-stores.js'
+import { CONVERSATION_STORES, SET_SERVER_DIR, STORE_TAILS } from './conversation-stores.js'
 
 const STORES_AWK = CONVERSATION_STORES.map((s, i) => {
   const k = i + 1
@@ -59,7 +59,15 @@ const INTERP = 'python pypy node bun bunx deno tsx ts-node npx uv uvx perl ruby 
 const PREFIXES = 'sudo doas env nice nohup time command exec builtin then do else elif if ! stdbuf ionice caffeinate unbuffer chronic timeout walnut-dev run'
 const GREPS = 'grep egrep fgrep zgrep rgrep rg ripgrep ag ack'
 
-export const TRANSCRIPT_GUARD_AWK = JSON_AWK + String.raw`
+/**
+ * The program as it rides the hook: whole-line comments and indentation left out. It rides every
+ * session's settings, packed, inside the room an older Walnut server gives them (hook-files.ts).
+ */
+function minifyAwk(src: string): string {
+  return src.split('\n').map((l) => l.replace(/^[ \t]+/, '')).filter((l) => l !== '' && !l.startsWith('#')).join('\n') + '\n'
+}
+
+export const TRANSCRIPT_GUARD_AWK = minifyAwk(JSON_AWK + String.raw`
 function strip(p) { while (length(p) > 1 && substr(p, length(p)) == "/") p = substr(p, 1, length(p) - 1); return p }
 function rank(k) { return (k == "whole" || k == "glob" || k == "dir") ? 2 : (k == "file" ? 1 : 0) }
 # The worst a word names: "" (nothing), "skip" (memory notes), "file", or bulk ("dir", "glob", "whole").
@@ -117,7 +125,9 @@ function ancestor(w,   t) {
   t = strip(expand_home(w)); if (t == "") return 0
   if (t ~ /^[$][{]?(OPEN_WALNUT_HOME|CLAUDE_CONFIG_DIR)[}]?$/) return 2
   if (t == "/" || t == "/tmp" || t == "/private/tmp" || t ~ /^\/(home|Users|local\/home)$/) return 2
-  if (t ~ /\/[.](claude|codex|open-walnut|open-walnut-host|gemini|pi)$/ || t ~ /^(\/private)?\/tmp\/open-walnut[^\/]*$/ || t ~ /\/[.](cache|local|local\/share)(\/open-walnut)?$/) return 2
+  # A Walnut home (~/.open-walnut, a host server's data dir) and its folders that hold stores; a
+  # host server's root, its sets and run dirs. The rest of the host root (app, logs, incoming) is not.
+  if (t ~ /\/[.](claude|codex|open-walnut|open-walnut-host|gemini|pi)$/ || t ~ /\/[.]open-walnut-host\/(walnuts(\/[^\/]+(\/(data|run|${SET_SERVER_DIR}))?)?|data|run)$/ || t ~ /\/[.]open-walnut(-host(\/walnuts\/[^\/]+)?\/data)?\/(org|cache|tmp|memory|local)$/ || t ~ /^(\/private)?\/tmp\/open-walnut[^\/]*$/ || t ~ /\/[.](cache|local|local\/share)(\/open-walnut)?$/) return 2
   if (t == HOME || t ~ /^\/(home|Users|local\/home)\/[^\/]+$/) return 1
   return 0
 }
@@ -240,6 +250,8 @@ function recursive(s, ci, c,   j, w) {
 # Only a ~/.claude search can leave its transcripts out (--exclude-dir=projects, -g '!projects'), or
 # name only other files (--include='*.md'); a Walnut home holds too many stores to exclude one by one.
 function excluded(s, ci, w) {
+  # A Walnut memory folder holds one store, sessions/: left out, the rest (MEMORY.md, notes) is open.
+  if (w ~ /\/memory\/?$/) return opt(s, ci, "(exclude|ignore|^!).*sessions")
   if (w !~ /[.]claude\/?$/) return 0
   if (opt(s, ci, "(exclude|ignore|^!).*projects")) return 1
   return opt(s, ci, "^--include=") && !opt(s, ci, "^--include=.*(jsonl|json[*]|[*]$)")
@@ -398,7 +410,7 @@ BEGIN {
     "Claude Code's and other engines' transcripts (~/.claude/projects, ~/.codex/sessions) and Walnut's session, stream, thread, search and voice stores hold the user's private conversations, so an agent never reads them in bulk and never copies them into a file. " \
     "For a test, probe or comparison, make the data up: write a few fake sessions of your own into a temp folder (a fake home such as /tmp/<slug>/home/.claude/projects is fine; a Walnut data copy such as an ephemeral server's holds real conversations) and point the code at it. " \
     "To look at one session, read that one file by its full path (memory notes under ~/.claude/projects/*/memory stay open), or ask Walnut (task_history, search). " \
-    "To search your own config, name its folder (~/.claude/skills) or add --exclude-dir=projects. " \
+    "To search your own config, name its folder (~/.claude/skills) or add --exclude-dir=projects (--exclude-dir=sessions over a Walnut memory folder). " \
     "If the user asked in their own words for this, tell them this guard stopped it.")
 }
-`
+`)
