@@ -20,7 +20,7 @@ import { reopenIfWiped } from '../../lib/sqlite-wiped.js'
 import { WALNUT_HOME } from '../../constants.js'
 import { withoutOpeningTagsIn } from './thread-open-tags.js'
 import { withLiveRe } from './thread-box-follow-up.js'
-import { CLOSED_KEEP_MS, closedKept, liftLegacyWatch, ThreadError, withoutErrorAnswer, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js'
+import { CLOSED_KEEP_MS, closedKept, closedSinceMs, liftLegacyWatch, ThreadError, withoutErrorAnswer, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js'
 import { expandAnswerRefs, storedMessages } from './thread-answer-refs.js'
 
 /**
@@ -246,11 +246,7 @@ export function readNodeForCheck(node: string): ThreadsFile {
  * his on its way, or one its node closed as finished that he has not read (closedKept), so no read
  * leaves it out and no sweep deletes it past its week until his words went or he read it; the next write of it, when they did, stores its time again (writeNode).
  */
-const closedAt = (t: OrgThread): number | null => {
-  if (!t.closed || closedKept(t)) return null
-  const ms = Date.parse(t.closed.at)
-  return Number.isFinite(ms) ? ms : null
-}
+const closedAt = closedSinceMs
 
 type Statements = ReturnType<typeof prepareStatements>
 const prepared = new WeakMap<DatabaseType, Statements>()

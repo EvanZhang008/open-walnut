@@ -124,6 +124,31 @@ for (const store of ['database', 'json'] as const) {
       expect(new Set(reads).size).toBe(1)
     })
 
+    it('a node holding a kept closed thread past its week is parsed once for a burst of reads, as any node', async () => {
+      // 2026-12-17 05:00Z on the Mac: the store kept such a thread (closedKept) but the cache took its
+      // close time as its expiry, so every read loaded the node again: 854 loads in ten minutes, 417 MB.
+      // Every close time the store or its cache reads goes through closedSinceMs (threads-model.ts).
+      await twoThreads()
+      const weekAgo = new Date(Date.now() - 8 * 24 * 3600_000).toISOString()
+      await writeThreadsFor(NODE, (cur) => ({
+        file: {
+          ...cur,
+          threads: [...cur.threads, {
+            id: 'th-0000beds01', title: 'Mulch the beds', state: 'answered' as const, createdAt: weekAgo, updatedAt: weekAgo, by: NODE,
+            closed: { how: 'acked' as const, at: weekAgo, by: NODE, why: 'The beds are mulched.' },
+            messages: [{ id: 'tm-0000beds01', at: weekAgo, text: 'Mulch the beds?', via: 'chat' as const, answer: { text: 'The beds are mulched with straw.', at: weekAgo } }],
+          }],
+        },
+        out: null,
+      }))
+      await settle()
+      const first = await readThreads(NODE)
+      expect(first.threads.map((t) => t.id)).toContain('th-0000beds01')
+      const parses = countNodeParses()
+      for (let i = 0; i < 10; i++) await readThreads(NODE)
+      expect(parses.count()).toBe(0)
+    })
+
     it("a write's step that changes the node in place, then throws, leaves every reader's view as it was", async () => {
       const { a } = await twoThreads()
       const held = await readThreads(NODE)

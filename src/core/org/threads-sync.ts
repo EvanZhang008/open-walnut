@@ -26,7 +26,7 @@ import { withFileLock } from '../../utils/file-lock.js'
 import { writeTextFile } from '../../utils/fs.js'
 import { dbNodes, dirtyNodes, dropExpired, loadNode, markDirty, nodeRow, replaceNode, setJsonMark, snapshotOf, threadsDb, threadsDbGeneration, positionsOf, unchangedText, writeNode, type NodeSnapshot } from './threads-db.js'
 import { mergeThreadsConflict } from './threads-merge.js'
-import { CLOSED_KEEP_MS, normalizeThreads, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js'
+import { CLOSED_KEEP_MS, closedSinceMs, normalizeThreads, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js'
 import { registerMemoryHolder, OBJECT_BYTES, jsonCellCount } from '../observability/memory-ledger.js'
 import { freezeReadForTests } from './frozen-read.js'
 import { forgetLooks, lookIsRecent, noteListed, noteLook, recentListing, recentLook } from './threads-file-looks.js'
@@ -408,9 +408,10 @@ function dropCache(node: string): void {
 /** `texts`: each thread's JSON, when the caller has it already. */
 function keepCache(node: string, file: ThreadsFile, pos: number[], texts = file.threads.map((t) => JSON.stringify(t))): void {
   let until = Infinity
+  // A kept closed thread (closedKept) is read past its week, so it never expires the entry.
   for (const t of file.threads) {
-    const at = t.closed ? Date.parse(t.closed.at) : NaN
-    if (Number.isFinite(at)) until = Math.min(until, at + CLOSED_KEEP_MS)
+    const at = closedSinceMs(t)
+    if (at !== null) until = Math.min(until, at + CLOSED_KEEP_MS)
   }
   dropCache(node)
   const chars = texts.reduce((n, t) => n + t.length, 0)

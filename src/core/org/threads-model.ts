@@ -334,6 +334,19 @@ export function closedKept(t: OrgThread): boolean {
 }
 
 /**
+ * When a closed thread's week (CLOSED_KEEP_MS) runs from, or null: open, kept (closedKept) or no
+ * readable close time. The stored close time (threads-db.ts) and the database cache's expiry
+ * (threads-sync.ts keepCache) both read it: 2026-12-17 05:00Z on the Mac a node holding a kept thread
+ * closed over a week before expired its cache at every read, and its threads were loaded from the
+ * store 854 times in ten minutes (417 MB of text). Pure.
+ */
+export function closedSinceMs(t: OrgThread): number | null {
+  if (!t.closed || closedKept(t)) return null;
+  const ms = Date.parse(t.closed.at);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
  * His reply the owner has not read yet: on its way and not `seen` in a thread_get that showed his
  * words whole. What a reader of "he waits on the task" asks (the reply_pending gate, a thread's
  * close by quiet, its card's "Sent, not read yet"); the delivery itself still asks deliveryOpen, as
