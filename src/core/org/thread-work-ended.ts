@@ -250,6 +250,7 @@ export const WORK_END_EVENTS: Readonly<Record<string, { is: WorkEndEvent; why: s
   'held-notes': { is: 'none', why: 'notes that asked for no reply, handed over late: each was placed when it was sent' },
   'org-reflection': { is: 'none', why: 'a correction or a tidy note of the org\'s reflection' },
   'direction-notice': { is: 'none', why: 'another leader directed a worker of this one: it asks nothing' },
+  'organize-stale': { is: 'none', why: 'his Organize asks an agent to bring its stale cards up to date: no work ended' },
   'background-work-ended': { is: 'turn', why: 'a background command of the session ended, on an engine that does not wake itself' },
   'health-alarm': { is: 'turn', why: 'a real-use watch or a health alarm on what the task shipped, sent into its own session' },
   'machine-recovered': { is: 'none', why: 'the session is told its machine came back: nothing ended' },
