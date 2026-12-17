@@ -37,7 +37,7 @@ const hx = (n: number) => n.toString(16).padStart(12, '0')
 const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString()
 /** The new screen's threads: two updates he has not read on one request, and one on another. */
 const R = { two: `th-${hx(0xf7a1)}`, one: `th-${hx(0xf7a2)}` }
-const ids = { two: '', one: '', below: `th-${hx(0xf7b1)}`, filler: `th-${hx(0xf7c1)}` }
+const ids = { two: '', one: `th-${hx(0xf7c2)}`, below: `th-${hx(0xf7b1)}`, filler: `th-${hx(0xf7c1)}` }
 const made: string[] = []
 const lead = { task: '' }
 const leadNew = { task: '' }
@@ -65,15 +65,16 @@ test.beforeAll(async ({ request }) => {
   const threadsOf = async (task: string) => ((await (await request.get(`/api/v1/tasks/${task}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads ?? []
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   releaseServer = await holdServerFlags(request, walnutHome, SERVER_ON)
-  // The Threads list's lead: a card of one box, and (posted below) cards of the node's opener and its update.
+  // The Threads list's lead: cards of one box (his question and its one answer: a box's own press greys the
+  // whole card only when it reads the card's last unread word, useAckStay.tsx `last`), and (posted below) a
+  // card of the node's opener and its update, two boxes, read by its "Acknowledge 2 replies".
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Dig the beds ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
-  fs.writeFileSync(fileOf(lead.task), JSON.stringify({ version: 1, taskId: lead.task, threads: [answered(ids.filler, 'Compost heap', 20, ['The compost heap is turned and covered.'])] }))
-  await expect.poll(async () => (await threadsOf(lead.task)).some((t) => t.id === ids.filler), { timeout: 30_000 }).toBe(true)
+  fs.writeFileSync(fileOf(lead.task), JSON.stringify({ version: 1, taskId: lead.task, threads: [answered(ids.filler, 'Compost heap', 20, ['The compost heap is turned and covered.']), answered(ids.one, 'Bed one', 18, ['Bed one is dug over and raked.'])] }))
+  await expect.poll(async () => (await threadsOf(lead.task)).filter((t) => t.id === ids.filler || t.id === ids.one).length === 2, { timeout: 30_000 }).toBe(true)
   const post = async (title: string, text: string) => (await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${lead.task}/threads/open`, { title: `${title} ${STAMP}`, text, from: 'node', state: 'answered', reply: `${text} All of it, as asked.` })).thread.id
   ids.two = await post('Bed two', 'Bed two: is it dug over and raked?')
-  ids.one = await post('Bed one', 'Bed one is dug over.')
   // A task below the lead, whose card the lead's list holds (thread-popup.ts): two follow-ups answered and
   // unread, then his newest message still on its way, so his press reads the two and the card stays.
   const below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Graft the rows ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead.task })).task.id
