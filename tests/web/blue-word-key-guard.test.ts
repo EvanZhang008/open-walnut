@@ -37,7 +37,6 @@ export function accentWordKeys(sheets: [string, string][], keys: Set<string>): s
  *   chat's grey there, so the key would lose its blue; it moves when that card gives `--accent-text` back.
  */
 const KEEPS_ACCENT: Record<string, 'icon' | 'hue card'> = {
-  'styles/globals.css .vd-has-filter': 'icon',
   'styles/topics.css .topic-chip.is-host .topic-chip-host': 'icon',
   'styles/globals.css .permission-note-draft-clear': 'hue card',
   'styles/globals.css .permission-why > summary': 'hue card',

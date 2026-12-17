@@ -71,7 +71,7 @@ const STILL_HAND_MADE: string[] = [
   'session-msg-retry-btn', 'session-notes-action', 'stale-build-pill-action',
   'task-kebab-walnut-pick', 'thread-asked-inline-btn', 'thread-stack-back',
   'thread-toast-action', 'thread-tree-text-btn', 'top-thread-whole', 'topic-chip-host',
-  'trigger-jobs-link', 'unpaired-notice-text-btn', 'vd-has-filter',
+  'trigger-jobs-link', 'unpaired-notice-text-btn',
   'wt-crumb',
 ]
 

@@ -271,10 +271,14 @@ export function ViewDropdown({
   return (
     <div className="vd" ref={containerRef}>
       <button
-        className={`vd-trigger vd-trigger-icon${hasActiveFilter ? ' vd-has-filter' : ''}`}
+        type="button"
+        // The family's icon key; open, it is drawn on (aria-expanded). A set filter shows the dot.
+        className="btn btn-icon vd-trigger"
         onClick={() => setOpen(!open)}
         title="Filter, sort, and group tasks"
         aria-label="View options"
+        aria-haspopup="dialog"
+        aria-expanded={open}
       >
         {ICON_SLIDERS}
         {hasActiveFilter && <span className="vd-dot" />}

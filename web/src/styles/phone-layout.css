@@ -310,13 +310,6 @@
   select {
     font-size: var(--input-phone-text) !important;
   }
-
-  /* Finger-sized targets for the task toolbar's icon buttons (24px on desktop). */
-  .app-shell.app-shell-navigation .todo-panel-toolbar .vd-trigger-icon,
-  .app-shell.app-shell-navigation .todo-panel-toolbar .vd-trigger-icon.vd-has-filter {
-    width: 36px;
-    height: 34px;
-  }
 }
 
 /* Shell chrome (spec 4.1, 4.2, 4.7): the bar's buttons and right slot, the

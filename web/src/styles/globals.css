@@ -8513,35 +8513,9 @@ body.walnut-dragging {
 
 /* ── ViewDropdown v2 — wide panel, 2-col categories, compact controls ── */
 .vd { position: relative; flex-shrink: 0; }
-.vd-trigger {
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 4px 10px; font-size: var(--font-size-sm); font-weight: 500;
-  color: var(--fg-secondary); background: var(--bg-secondary);
-  border: 1px solid var(--border); border-radius: var(--radius-full);
-  cursor: pointer; white-space: nowrap;
-  transition: border-color 0.15s, background 0.15s;
-}
-.vd-trigger:hover:where(:not(.vd-has-filter)) { border-color: var(--border-strong); background-image: linear-gradient(var(--bg-hover), var(--bg-hover)); }
-.vd-has-filter { color: var(--accent); border-color: var(--accent); }
-/* Icon-only variant — GHOST icon (no border/box; toolbar icons stay quiet).
-   Active filter = accent glyph + corner dot, still no box. */
-.vd-trigger-icon {
-  width: 28px; height: 28px;
-  padding: 0; gap: 0;
-  align-items: center; justify-content: center;
-  color: var(--fg-muted);
-  background: transparent;
-  border: none;
-  border-radius: 50%;
-  transition: color 0.15s, background 0.15s;
-}
-.vd-trigger-icon:hover { color: var(--fg); background: var(--bg-hover); }
-.vd-trigger-icon svg { display: block; }
-.vd-trigger-icon.vd-has-filter { color: var(--accent); border: none; }
-.vd-trigger-icon .vd-dot {
-  position: absolute; top: 2px; right: 2px; margin: 0;
-}
-.vd-trigger-icon { position: relative; }
+/* The key is the family's icon key (`btn btn-icon`); a set filter shows the dot at its corner. */
+.vd-trigger { position: relative; }
+.vd-trigger .vd-dot { position: absolute; top: 2px; right: 2px; margin: 0; }
 .vd-dot {
   display: inline-block; width: 6px; height: 6px;
   border-radius: 50%; background: var(--accent); margin-left: 2px;
@@ -18120,7 +18094,7 @@ a.tag-chip:hover .tag-chip-value,
 
 /* ── New task button (TodoPanel toolbar) ──
    The task is the product object; starting a session is one path through its
-   shared draft. A quiet .btn-sm (28px, as .vd-trigger-icon) so the toolbar remains
+   shared draft. A quiet .btn-sm (28px, as the toolbar's icon keys) so the toolbar remains
    one row. Keep the verb explicit while the search input can retain ~100px: below
    a 275px content box, collapse the label but never hide the create action. */
 /* A key of the button family (.btn.btn-ghost.btn-sm): the toolbar is one quiet row. */

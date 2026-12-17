@@ -68,7 +68,7 @@ const STILL_HAND_MADE: string[] = [
   'pw-ext-addr',
   'qb-to', 'session-taskbar-more', 'thread-card-quote', 'thread-half-swap',
   'thread-stack-done', 'thread-stack-done-caret', 'thread-stack-not-yet', 'thread-stack-reopen',
-  'topic-thread-open', 'vd-trigger',
+  'topic-thread-open',
 ]
 
 describe("a plain key of words is the family's", () => {
