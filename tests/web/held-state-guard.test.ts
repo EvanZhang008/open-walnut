@@ -1,18 +1,20 @@
 /**
  * Guard: state a history read's answer writes, and the next read builds on, is never mirrored into
- * a ref at render. Its setter writes the ref (useHeldState, web/src/hooks/held-state.ts).
+ * a ref after the fact (in the render body or in an effect). Its setter writes the ref
+ * (useHeldState, web/src/hooks/held-state.ts).
  *
- * 2026-12-17 (tests/e2e/browser/codex-stream-retry.spec.ts, its persisted-prefix case in the
- * known failures since 2026-10-31, red 3 runs in 4 on the built page): a delta's answer wrote the
- * cursor at once and the rows through setMessages, mirrored into messagesRef only at the next
- * render. A turn's second bump started its read before that render, so the delta named the new
- * cursor (since=2) with the anchor of the rows before (the prompt, tail 0). The server sent the
- * new row again, the merge saw the overlap and rebuilt the whole history, and the retry notice's
- * revision read (the held row's `revise` id) never went out.
+ * 2026-12-17, found in a trace of tests/e2e/browser/codex-stream-retry.spec.ts: a delta's answer
+ * wrote the cursor at once and the rows through setMessages, mirrored into messagesRef only at the
+ * next render. A read started between that answer and its render named the new cursor (since=2)
+ * with the anchor of the rows before (the prompt, tail 0); the server sent the new row again, the
+ * merge saw the overlap and rebuilt the whole history, and the held unsettled row's revise id was
+ * not asked. That spec's own red was its selector (persisted-row-locator-guard.test.ts); this is a
+ * separate race, reproduced by tests/web/history-read-before-render.test.ts.
  *
- * The class: a render-time `<x>Ref.current = <state>` in a file that reads session history
- * (calls fetchSessionHistory), where <state> is that file's own useState value. Members are found
- * from the source, so a new history reader or a new mirror joins by itself.
+ * The class, in a file that reads session history (calls fetchSessionHistory): a write of
+ * `<x>.current = <state>` where <state> is that file's own state (useState, React.useState or
+ * useHeldState), in the render body or in a one-line useEffect / useLayoutEffect. Members are
+ * found from the source, so a new history reader or a new mirror joins by itself.
  */
 import { describe, it, expect, beforeAll, afterEach } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -34,12 +36,22 @@ function sourceFiles(dir: string): string[] {
   return out;
 }
 
-/** Render-time writes of a ref from the file's own useState value (`  fooRef.current = foo;`). */
+/** A file's own state names: `const [x, setX] = (React.)useState`, `const [x, xRef, setX] = useHeldState`. */
+export function stateNames(src: string): Set<string> {
+  const names = new Set<string>();
+  for (const m of src.matchAll(/const\s*\[\s*(\w+)\s*,\s*set\w+\s*\]\s*=\s*(?:React\.)?useState\b/g)) names.add(m[1]);
+  for (const m of src.matchAll(/const\s*\[\s*(\w+)\s*,\s*\w+\s*,\s*set\w+\s*\]\s*=\s*useHeldState\b/g)) names.add(m[1]);
+  return names;
+}
+
+/** Writes of a ref from the file's own state: in the render body, or in a one-line effect. */
 export function stateMirrors(src: string): string[] {
-  const states = new Set([...src.matchAll(/const\s*\[\s*(\w+)\s*,\s*set\w+\s*\]\s*=\s*useState\b/g)].map((m) => m[1]));
+  const states = stateNames(src);
   const hits: string[] = [];
   src.split('\n').forEach((line, i) => {
-    const m = /^\s+(\w+)\.current\s*=\s*(\w+)\s*;?\s*$/.exec(line);
+    const body = /^\s+(\w+)\.current\s*=\s*(\w+)\s*;?\s*$/.exec(line);
+    const effect = /\buse(?:Layout)?Effect\(\s*\(\)\s*=>\s*\{?\s*(\w+)\.current\s*=\s*(\w+)\s*;?\s*\}?\s*[,)]/.exec(line);
+    const m = body ?? effect;
     if (m && states.has(m[2])) hits.push(`${i + 1}: ${line.trim()}`);
   });
   return hits;
@@ -47,27 +59,53 @@ export function stateMirrors(src: string): string[] {
 
 const historyReaders = () => sourceFiles(WEB_SRC).filter((f) => /\bfetchSessionHistory\s*\(/.test(readFileSync(f, 'utf8')));
 
-describe('history reads build on held state, never on a render-time mirror', () => {
+/** The state a read's answer writes in useSessionHistory, with its ref. */
+const HELD = [['messages', 'messagesRef'], ['forkBoundaryIndex', 'forkBoundaryRef'], ['olderWindowed', 'olderWindowedRef'], ['phase2Pending', 'phase2PendingRef']] as const;
+
+/** What the held-state rule finds wrong in useSessionHistory's source (empty when it holds). */
+export function heldStateProblems(src: string): string[] {
+  const out: string[] = [];
+  for (const [state, ref] of HELD) {
+    if (!new RegExp(`const \\[${state}, ${ref}, set\\w+\\] = useHeldState\\b`).test(src)) out.push(`${state} is not held state`);
+    // The setter in held-state.ts is the only writer of a held ref.
+    if (new RegExp(`\\b${ref}\\.current\\s*=[^=]`).test(src)) out.push(`${ref} is written outside its setter`);
+  }
+  return out;
+}
+
+describe('history reads build on held state, never on a mirror written after the fact', () => {
   it('finds the history readers (the scan is live)', () => {
     expect(historyReaders().map((f) => relative(ROOT, f))).toContain('web/src/hooks/useSessionHistory.ts');
   });
 
-  it('no history reader mirrors its own state into a ref at render', () => {
+  it('no history reader mirrors its own state into a ref', () => {
     const offenders = historyReaders().flatMap((f) => stateMirrors(readFileSync(f, 'utf8')).map((h) => `${relative(ROOT, f)}:${h}`));
     expect(offenders, 'write the ref in the setter: useHeldState (web/src/hooks/held-state.ts)').toEqual([]);
   });
 
-  it('the rows, fork boundary and window flag a read answers are held state in useSessionHistory', () => {
-    const src = readFileSync(join(WEB_SRC, 'hooks/useSessionHistory.ts'), 'utf8');
-    for (const [state, ref] of [['messages', 'messagesRef'], ['forkBoundaryIndex', 'forkBoundaryRef'], ['olderWindowed', 'olderWindowedRef']]) {
-      expect(src, state).toMatch(new RegExp(`const \\[${state}, ${ref}, set\\w+\\] = useHeldState\\b`));
-    }
-    expect(src, 'messagesRef is written only by its setter').not.toMatch(/messagesRef\.current\s*=[^=]/);
+  it('the rows, fork boundary, window flag and pending full read a read answers are held state in useSessionHistory', () => {
+    expect(heldStateProblems(readFileSync(join(WEB_SRC, 'hooks/useSessionHistory.ts'), 'utf8'))).toEqual([]);
   });
 
-  it('the scan sees a mirror', () => {
-    expect(stateMirrors('  const [rows, setRows] = useState([]);\n  rowsRef.current = rows;\n')).toEqual(['2: rowsRef.current = rows;']);
-    expect(stateMirrors('  const [rows, setRows] = useState([]);\n  sessionIdRef.current = sessionId;\n')).toEqual([]);
+  it('the scan sees every form of a mirror', () => {
+    const declare = '  const [rows, setRows] = useState([]);\n';
+    expect(stateMirrors(`${declare}  rowsRef.current = rows;\n`)).toEqual(['2: rowsRef.current = rows;']);
+    expect(stateMirrors('  const [rows, setRows] = React.useState([]);\n  rowsRef.current = rows;\n')).toHaveLength(1);
+    expect(stateMirrors('  const [rows, rowsRef, setRows] = useHeldState([]);\n  rowsRef.current = rows;\n')).toHaveLength(1);
+    expect(stateMirrors(`${declare}  useEffect(() => { rowsRef.current = rows; }, [rows]);\n`)).toHaveLength(1);
+    expect(stateMirrors(`${declare}  useEffect(() => { rowsRef.current = rows; });\n`)).toHaveLength(1);
+    expect(stateMirrors(`${declare}  useLayoutEffect(() => { rowsRef.current = rows }, [rows]);\n`)).toHaveLength(1);
+    // A prop or a value that is not the file's state is not a mirror of it.
+    expect(stateMirrors(`${declare}  sessionIdRef.current = sessionId;\n`)).toEqual([]);
+    expect(stateMirrors(`${declare}  useEffect(() => { sessionIdRef.current = sessionId; }, [sessionId]);\n`)).toEqual([]);
+  });
+
+  it('the held-state rule sees a plain state and a write outside the setter', () => {
+    const held = HELD.map(([s, r]) => `  const [${s}, ${r}, set${s}] = useHeldState(null);`).join('\n');
+    expect(heldStateProblems(held)).toEqual([]);
+    expect(heldStateProblems(held.replace('const [phase2Pending, phase2PendingRef, setphase2Pending] = useHeldState(null);', 'const [phase2Pending, setPhase2Pending] = useState(false);')))
+      .toEqual(['phase2Pending is not held state']);
+    expect(heldStateProblems(`${held}\n        forkBoundaryRef.current = 3;`)).toEqual(['forkBoundaryRef is written outside its setter']);
   });
 });
 

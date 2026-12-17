@@ -7,12 +7,14 @@ import { useLeanCallback } from './useLeanCallback';
  * that runs between a write and its render (a read an effect of the commit before starts, a later
  * answer) reads what was written.
  *
- * A ref mirrored at render (`ref.current = value` in the hook's body) lags its setter until that
- * render. 2026-12-17, useSessionHistory: a read's answer wrote the rows and the cursor; the next
- * read started before the rows were drawn, so it named the new cursor with the anchor of the rows
- * before, the server sent those rows again, the overlap rebuilt the whole history, and a Codex
- * retry notice's revision read never went out (tests/e2e/browser/codex-stream-retry.spec.ts).
- * Guard: tests/web/held-state-guard.test.ts.
+ * A ref mirrored at render (`ref.current = value` in the hook's body, or in an effect) lags its
+ * setter until that render. 2026-12-17, useSessionHistory, found in a trace of
+ * tests/e2e/browser/codex-stream-retry.spec.ts (whose own red was its selector, a separate cause):
+ * a read's answer wrote the cursor at once and the rows through the state; a read started before
+ * the rows were drawn named the new cursor with the anchor of the rows before, the server sent
+ * those rows again, the overlap rebuilt the whole history, and the held unsettled row's revise id
+ * was not asked. Tests: tests/web/history-read-before-render.test.ts (the race),
+ * tests/web/held-state-guard.test.ts (the class).
  *
  * `keep(held, next)` picks what is stored (keepEqual keeps the rows equal to the ones held). Never
  * read the ref during render for what the page shows: it can be ahead of the render.
