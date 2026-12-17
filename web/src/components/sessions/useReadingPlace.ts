@@ -3,11 +3,8 @@
  * Runs in SessionChatHistory for every box that shows a page: the panel's own
  * timeline and each Tree Mode page beside it.
  *
- * Records only a box the reader moved (a scroll within a second of his wheel or
- * touch on it, or a press or key anywhere, at the width the box had then, the
- * momentum that goes on from his scroll the same way, and the scroll his wheel
- * asked for however late WebKit brings it, wheel-owed.ts; a
- * scroll the layout made never writes):
+ * Records only a box the reader moved (his scroll, reader-scroll-judge.ts has the
+ * rule; a scroll the layout made never writes):
  * 150ms after that scroll stops, at once on a
  * pointer or key press in the box (the click that opens another page comes
  * next), and when the box unmounts (its rows are still in the document then).
@@ -33,7 +30,7 @@ import { afterLayout } from '@/utils/after-layout';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { applyPlace, flushPlaces, getPlace, placeDrift, readPlace, setPlace, type ReadingPlace } from './reading-place';
 import { READER_SCROLL_EVENT } from './phone-session-layer';
-import { wheelAsks, wheelOwed } from './wheel-owed';
+import { readerScrollJudge, wheelAsks, type ReaderInput } from './reader-scroll-judge';
 
 const RECORD_QUIET_MS = 150;
 const HOLD_MS = 1500;
@@ -53,19 +50,7 @@ const HOLD_LATE_MAX_MS = 10_000;
  *  rows that arrive in time are always tried first. */
 const PENDING_MS = 30_000;
 const HOLD_STOPPERS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
-/** A scroll this soon after the reader's input in the box is his. */
-const INPUT_SCROLL_MS = 1000;
 const BOX_INPUTS = ['wheel', 'touchstart', 'touchmove'] as const;
-/**
- * A scroll that goes on from his own, the same way, is his: a fling's momentum, which a phone and
- * a trackpad run on for seconds after the finger left (2026-11-25: a fling that coasted past
- * INPUT_SCROLL_MS was kept where the second ran out, mid-way). Read by direction, not by the gap
- * between frames: a busy page (a recording, a headless WebKit) skips frames. The run ends with a
- * press or a key anywhere (what scrolls after a click is the click's doing: a page it opens, a send's
- * landing), a scroll not his, a turn of direction, another page shown, or MOMENTUM_MAX_MS after his
- * own wheel or touch on the box.
- */
-const MOMENTUM_MAX_MS = 3000;
 const PAGE_INPUTS = ['pointerdown', 'keydown'] as const;
 
 export interface UseReadingPlaceArgs {
@@ -373,69 +358,43 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     const el = containerRef.current;
     if (!el) return;
     return whileShown(shownSignal, () => {
-      let inputAt = -Infinity;
-      let inputWidth = -1;
-      /** The way his own run moves (1 down, -1 up), 0 when none goes on; the box's last scrollTop
-       *  (null until read). Read once the frame has laid the page out (after-layout.ts), not as the
-       *  page is shown: this runs before the frame on a switch, and its read laid out the whole page
-       *  the switch drew (2026-12-13: one forced layout per Home > Org switch). */
-      let runDir = 0;
-      let lastTop: number | null = null;
-      afterLayout(() => { if (lastTop === null) lastTop = el.scrollTop; });
-      let boxInputAt = -Infinity;
-      // What his wheel asked and the box has not moved yet: WebKit can bring that scroll seconds
-      // after the wheel, and it is still his (wheel-owed.ts).
-      const owed = wheelOwed();
+      // Was a scroll his? One rule, fed his input and the box's scrolls (reader-scroll-judge.ts).
+      // The box's scrollTop is read once the frame has laid the page out (after-layout.ts), not
+      // as the page is shown: this runs before the frame on a switch, and its read laid out the
+      // whole page the switch drew (2026-12-13: one forced layout per Home > Org switch).
+      const judge = readerScrollJudge();
+      afterLayout(() => judge.seat(el.scrollTop));
       // His input: a wheel or a finger on the box, a press or a key anywhere (a
       // jump he clicks moves the box too: the outline, a pin, the find bar), except
       // typing into the composer. A click that shows another page in this box
       // starts a new showing (`shownAt`), so the landing it causes is not his.
       const onInput = (e: Event) => {
         if (!shown()) return;
-        // A press or a key anywhere ends his scroll's run, the composer's too (a send's landing
-        // that follows is not his momentum).
-        if (e.type === 'pointerdown' || e.type === 'keydown') { runDir = 0; owed.clear(); }
-        if (e.type === 'keydown') {
-          const t = e.target as HTMLElement | null;
-          if (t && t.closest('textarea, [contenteditable="true"], [contenteditable=""]')) return;
-        }
-        inputAt = performance.now();
-        inputWidth = el.clientWidth;
-        // His wheel or finger on the box: the momentum window counts from it, never from a press.
-        if (e.type === 'wheel' || e.type === 'touchstart' || e.type === 'touchmove') boxInputAt = inputAt;
-        if (e.type === 'wheel') owed.asked(wheelAsks(el, e as WheelEvent), inputAt);
+        const t = e.target as HTMLElement | null;
+        judge.input({
+          type: e.type as ReaderInput['type'],
+          at: performance.now(),
+          width: el.clientWidth,
+          typing: e.type === 'keydown' && !!t?.closest?.('textarea, [contenteditable="true"], [contenteditable=""]'),
+          asks: e.type === 'wheel' ? wheelAsks(el, e as WheelEvent) : 0,
+        });
       };
       const onScroll = () => {
         if (!shown()) return;
         // Only his scroll writes. A scroll the layout made (a list opening narrows
         // the box and the text rewraps) is no place of his, even right after a click.
-        // A fling's momentum goes on from his own scroll, the same way (MOMENTUM_MAX_MS).
-        const t = performance.now();
-        const top = el.scrollTop;
-        const by = lastTop === null ? 0 : top - lastTop;
-        const dir = Math.sign(by);
-        lastTop = top;
-        // Taken first: what his wheel's own scroll moved is no longer owed, whichever rule hears it.
-        const fromWheel = owed.takes(by, t, shownAt.current);
-        const his = (t - inputAt < INPUT_SCROLL_MS && inputAt > shownAt.current)
-          || (runDir !== 0 && dir === runDir && t - boxInputAt < MOMENTUM_MAX_MS && boxInputAt > shownAt.current)
-          || fromWheel;
-        // A momentum goes on from his scroll, which came late: its window counts from here.
-        if (fromWheel) boxInputAt = t;
-        if (!his || el.clientWidth !== inputWidth) {
-          runDir = 0;
+        if (!judge.scroll(el.scrollTop, performance.now(), el.clientWidth, shownAt.current)) {
           // Moved since by something else: what the box shows is no longer his.
           if (dirty.current && recordTimer.current === undefined) moved.current = true;
           return;
         }
-        if (dir !== 0) runDir = dir;
         dirty.current = true;
         moved.current = false;
         clearTimeout(recordTimer.current);
         recordTimer.current = setTimeout(record, RECORD_QUIET_MS);
       };
       // Capture phase: before the click's own handler opens another page.
-      const now = () => { runDir = 0; if (dirty.current && !moved.current && !hold.current) record(); };
+      const now = () => { judge.endRun(); if (dirty.current && !moved.current && !hold.current) record(); };
       // A page leaving runs no timer: his last scroll is written before it goes (flushPlaces).
       // A phone hides a page before it throws it away and seldom says pagehide, and a hidden
       // page's timers stop: hidden is a leave too.

@@ -78,7 +78,7 @@ export async function wheelLanded(page: Page, box: Locator, dy: number, opts: { 
   // seconds after the one before it (1.7 s after its wheel event while the box stood still for 1.2 s,
   // 2026-12-17 trace on trunk): a still box says nothing until the whole way came. Short of it, only
   // a box still for WHEEL_LATE_MS (the time the reading place still counts a wheel's late scroll as
-  // his, wheel-owed.ts WHEEL_OWED_MS) is one the page itself stopped (a hold, a window step).
+  // his, reader-scroll-judge.ts WHEEL_OWED_MS) is one the page itself stopped (a hold, a window step).
   let last = NaN
   let since = Date.now()
   await expect.poll(async () => {
