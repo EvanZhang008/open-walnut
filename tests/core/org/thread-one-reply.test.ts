@@ -77,17 +77,16 @@ describe('two questions one reply answered become one thread', () => {
     expect(listed(one.file).sort()).toEqual([s.paint, s.hinge].sort())
   })
 
-  it('threads_agent_files on: Walnut merges none of his cards; the node\'s own line does (review 2026-12-16, F1)', () => {
+  it('threads_agent_files on: cards the node\'s own lines gave one reply still become one, so the reply is not hidden on both', () => {
     const s = three()
     const lined = lines(s)
     const both = answers(s, lined)
     setAgentFilesForTest(true)
     try {
-      expect(mergeOneReply(both, at(105), lined).merged).toEqual([])
+      expect(mergeOneReply(both, at(105), lined).merged).toEqual([{ into: s.hinge, from: [s.order] }])
     } finally {
       setAgentFilesForTest(false)
     }
-    expect(mergeOneReply(both, at(105), lined).merged).toEqual([{ into: s.hinge, from: [s.order] }])
   })
 
   it('never merges what the node kept apart: a pair either side names, or a thread carrying the node\'s own apart', () => {

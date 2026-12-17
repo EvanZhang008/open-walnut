@@ -25,15 +25,15 @@
  * oldest question's thread keeps; it still reads answered and is titled by every question it holds.
  * Never what the node kept apart (walnutMayMerge; review 2026-12-16: this merge, and the answered
  * check's, joined threads of his as Walnut with no look at the node's `apart`). With threads_agent_files
- * on, none of this merges: each card holds his question, and only the agent files his words
- * (thread-agent-files.ts holdsHisWords); the node merges them by its own line.
+ * on it still merges: the node's own lines put this one reply on every card of the group (the answered
+ * check, a model's read, attaches a reply to one card only with that switch), and two cards holding one
+ * reply hide it on both (thread-view.ts sharedAnswers; 2026-11-26), so the merge follows the node's word.
  */
 import { eachQuestionFilingNow, ownQuestionOf } from './thread-question.js';
 import { mergeThreads, ThreadError, THREAD_TITLE_MAX, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { heldOpen } from './thread-answer-facts.js';
 import { seenFrom } from './thread-view.js';
 import { keptApartPair } from './thread-one-matter.js';
-import { holdsHisWords } from './thread-agent-files.js';
 
 const TITLE_JOIN = ' \u00b7 ';
 
@@ -131,8 +131,6 @@ export function mergeOneReply(file: ThreadsFile, at: string, since?: ThreadsFile
     const [into, ...rest] = [...g].sort((a, b) => a.question.at.localeCompare(b.question.at));
     const from: SaysReply[] = [];
     for (const s of rest) {
-      // threads_agent_files: a card of his words moves only by the agent's word (thread-agent-files.ts).
-      if (holdsHisWords(s.thread)) continue;
       if (!walnutMayMerge(s.thread, into.thread)) continue;
       try {
         next = mergeThreads(next, s.thread.id, into.thread.id, 'agent', at).file;

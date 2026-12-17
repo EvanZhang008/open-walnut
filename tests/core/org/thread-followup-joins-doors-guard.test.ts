@@ -124,7 +124,7 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     'src/core/org/thread-followup-joins.ts': { calls: 3, word: 'the session\'s two doors (its under= line, thread_update branch_of), checked above' },
     'src/core/org/thread-join-due.ts': { calls: 1, word: 'a join the node itself asked that waited on his decision (markJoinLater keeps a task writer\'s only; with threads_agent_files only one with its reply turn or `asked` mark, checked below)' },
     'src/core/org/thread-join-check.ts': { calls: 1, word: 'a node\'s own split with merge_into, of a message already alone where the check put it' },
-    'src/core/org/thread-one-reply.ts': { calls: 1, word: 'Walnut, on the node\'s one reply for several cards (listed above with its apart check; with threads_agent_files none of his, below)' },
+    'src/core/org/thread-one-reply.ts': { calls: 1, word: 'Walnut, on the node\'s one reply for several cards (listed above with its apart check; with threads_agent_files too: its cards hold one reply the node\'s lines put there)' },
     'src/core/org/thread-answered-check.ts': { calls: 1, word: 'Walnut, on the node\'s answer covering several messages (listed above with its apart check; with threads_agent_files none of his, below)' },
     'src/core/org/thread-audit-merge.ts': { calls: 4, word: 'Walnut, threads_auto_merge (listed above with its apart check; with threads_agent_files none of his, below)' },
     'src/core/org/thread-audit-rules.ts': { calls: 1, word: 'a pure trial (mergeTakes) on a copy: nothing written' },
@@ -271,7 +271,7 @@ describe('only the agent files his messages (threads_agent_files)', () => {
   const WALNUT_MOVES: Record<string, { gate: true } | { exempt: string }> = {
     'src/core/org/thread-audit-merge.ts#losesNothing': { exempt: 'a pure trial on a copy (would the merge lose anything of his): nothing is written' },
     'src/core/org/thread-audit-merge.ts#mergePair': { gate: true },
-    'src/core/org/thread-one-reply.ts#mergeOneReply': { gate: true },
+    'src/core/org/thread-one-reply.ts#mergeOneReply': { exempt: 'the node\'s own lines put one reply on every card it merges (the answered check attaches a model-read reply to one card only with the switch on); two cards holding one reply hide it on both' },
     'src/core/org/thread-answered-check.ts#markAnsweredGroup': { gate: true },
     'src/core/org/thread-join-check.ts#moveRemark': { gate: true },
     'src/core/org/thread-join-check.ts#splitJoined': { exempt: 'splits his message out of the thread a timing join put it in, to a card of its own: it moves his words into no other thread' },
