@@ -162,6 +162,40 @@ describe('a turn ends asking a decision he answered in another team', () => {
     expect(note).toContain('the user already answered what your turn asked')
     expect(note).toContain('It is not on him: asked your status again, you left it out. The user already answered this on the card')
     expect(note).toContain(`he chose \\"${CHOSE}\\"`)
+    // The turn that note starts ends asking it again: stored as said, asked about no more, and no second note.
+    const notes = async () => (await getQueue(w.sid)).filter((m) => JSON.stringify(m).includes('the user already answered what your turn asked')).length
+    expect(await notes()).toBe(1)
+    const woken = w.answer([asking(ASK)])
+    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
+    expect(woken).toHaveBeenCalledTimes(1)
+    expect(await notes()).toBe(1)
+  })
+
+  it('an engine asked in its own conversation heard the line there: no note, no extra turn', async () => {
+    const w = await asker('West greenhouse watering', 'Mint')
+    const { readStatusReport } = await import('../../src/core/session-hooks/builtins.js')
+    const { askAgainIfRepeat } = await import('../../src/core/ask-repeat.js')
+    const out = await askAgainIfRepeat({ sessionId: w.sid, taskId: w.id, report: readStatusReport(asking(ASK))!, answer: asking(ASK), prompt: 'Where does this task stand?', ask: async () => WORKING, read: readStatusReport, inConversation: true })
+    expect(out?.report.state).not.toBe('needs')
+    expect(out?.after).toBeUndefined()
+    expect(await getQueue(w.sid)).toEqual([])
+  })
+
+  it('a turn starts while the status is asked again: nothing stored, nothing spent, that turn\'s end is asked and checked', async () => {
+    const w = await asker('Dawn watering', 'Thyme')
+    let calls = 0
+    const running = vi.spyOn(sessionRunner, 'isTurnRunning').mockImplementation(() => calls >= 2)
+    const side = w.answer([asking(ASK), WORKING])
+    side.mockImplementation(async () => { calls += 1; return calls === 1 ? asking(ASK) : WORKING })
+    try {
+      expect(await askStatus(w.id, w.sid, Date.now())).toBe(false)
+    } finally { running.mockRestore() }
+    expect(side).toHaveBeenCalledTimes(2)
+    expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
+    expect(await getQueue(w.sid)).toEqual([])
+    const next = w.answer([asking(ASK), WORKING])
+    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
+    expect(next).toHaveBeenCalledTimes(2)
   })
 
   it('a session with no CLI alive is never started for it: the same words ride its next message', async () => {
@@ -201,12 +235,22 @@ describe('a turn ends asking a decision he answered in another team', () => {
     expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: ASK })
   })
 
-  it('a second answer that asks something else was read by no check: the first is kept', async () => {
+  it('a second answer whose ask he could not read on its own keeps the first (its pick is not the first choice)', async () => {
     const w = await asker('Bed watering', 'Kale')
-    const side = w.answer([asking(ASK), asking(OTHER, 'Order forty new trays (recommended) | Reuse the cracked ones')])
+    const side = w.answer([asking(ASK), asking(OTHER, 'Reuse the cracked ones | Order forty new trays (recommended)')])
     expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
     expect(side).toHaveBeenCalledTimes(2)
     expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: ASK })
+  })
+
+  it('a second answer that asks it again saying how it differs is stored in those words', async () => {
+    const w = await asker('Pump log', 'Parsnips')
+    const DIFFERS = 'Restart the greenhouse pump by hand now? Its timer failed twice since you chose to wait for it, and the seedlings wilt by evening.'
+    const side = w.answer([asking(ASK), asking(DIFFERS, 'Restart it by hand now (recommended) | Keep waiting for the timer')])
+    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
+    expect(side).toHaveBeenCalledTimes(2)
+    expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: DIFFERS })
+    expect(await getQueue(w.sid)).toEqual([])
   })
 
   it('an ask the task already showed when he answered it on another team\'s card: asked once more at its next turn end', async () => {

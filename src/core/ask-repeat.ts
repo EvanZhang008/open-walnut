@@ -48,9 +48,10 @@
  * read is asked again, unclear-ask.ts), and its second answer is kept: no ask when his answer covers
  * it, the same ask when it is another decision. That question is a side question for a native
  * session and never enters its conversation, so a session that left the ask out is then told in its
- * conversation where he answered (a Walnut note that starts a turn while its CLI is alive, else a
- * line on its next message): it carries on with his choice. Nothing is dropped: a second answer that
- * does not parse, or asks something else, keeps the first. The ask the task already shows, said
+ * conversation where he answered, once its report is stored (a Walnut note that starts a turn while
+ * its CLI is alive, else a line on its next message; never an engine asked in its own conversation):
+ * it carries on with his choice. Nothing is dropped: a second answer that does not parse, or asks in
+ * words he could not read on their own, keeps the first. The ask the task already shows, said
  * again, is read by id and words only. An answer given while a turn runs (a watch, or a turn started
  * meanwhile) that asks such a decision is not stored: that turn's own end is asked. What he reads in
  * the chat itself is not held back: the reply's own words were sent before the question. The summary
@@ -421,7 +422,9 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
   midTurn?: boolean;
   /** A new turn started meanwhile. */
   turnRunning?: () => boolean;
-}): Promise<{ report: R; lines?: string } | null> {
+  /** The status question is asked in the session's own conversation (an ACP engine): it heard the line there. */
+  inConversation?: boolean;
+}): Promise<{ report: R; lines?: string; /** Run once the report is stored: tells the session what the side question could not. */ after?: () => Promise<void> } | null> {
   const r = opts.report;
   const keep = { report: r };
   try {
@@ -442,15 +445,26 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     spend(key);
     const line = repeatLine(found, found.nodeTitle);
     const again = (await opts.ask(repeatAskRetry(opts.prompt, line, opts.answer)).catch(() => '')).trim();
-    const reread = again && !opts.turnRunning?.() ? opts.read(again) : null;
+    // A turn started while it was asked: nothing is stored and nothing is spent, that turn's own end is asked.
+    if (opts.turnRunning?.()) {
+      spent.delete(key);
+      log.session.info('ask-repeat: a turn started while the status was asked again, not stored', { taskId: opts.taskId, sessionId: opts.sessionId });
+      return null;
+    }
+    const reread = again ? opts.read(again) : null;
     const stillAsks = !!reread && reread.state === 'needs' && !!reread.ask?.trim();
-    // The second answer leaves the ask out or keeps it; another ask in it was read by no check, so the first is kept.
-    const adopted = reread && (!stillAsks || askKey(reread.ask) === askKey(r.ask)) ? reread : null;
-    const told = adopted && !stillAsks ? await tellAnswered(opts.taskId, opts.sessionId, r.ask, line, key) : null;
+    // The second answer leaves the ask out, keeps it, or asks it in words that say how it differs: words
+    // the user could not read on their own (org/ask-clarity.ts, the free check) keep the first answer.
+    const { turnEndAskRefusal } = await import('./org/ask-clarity.js');
+    const adopted = reread && (!stillAsks || askKey(reread.ask) === askKey(r.ask) || !turnEndAskRefusal(reread)) ? reread : null;
     log.session.info('ask-repeat: the status answer asks a decision he answered, asked once more', {
-      taskId: opts.taskId, sessionId: opts.sessionId, node: found.answer.node, threadId: found.answer.threadId, level: found.level, standing, kept: adopted ? (stillAsks ? 'the ask' : 'no ask') : 'the first answer', told,
+      taskId: opts.taskId, sessionId: opts.sessionId, node: found.answer.node, threadId: found.answer.threadId, level: found.level, standing, kept: adopted ? (stillAsks ? 'the ask' : 'no ask') : 'the first answer',
     });
-    return adopted ? { report: adopted, lines: again } : keep;
+    if (!adopted) return keep;
+    // It left the ask out: a native session heard that only in a side question, so it is told in its
+    // conversation, once the report is stored (the turn that note starts reads the stored status).
+    const tells = !stillAsks && !opts.inConversation;
+    return { report: adopted, lines: again, ...(tells ? { after: async () => { await tellAnswered(opts.taskId, opts.sessionId, r.ask!, line, key); } } : {}) };
   } catch (err) {
     log.session.debug('ask-repeat: the turn-end check failed, the answer is kept', { taskId: opts.taskId, error: err instanceof Error ? err.message : String(err) });
     return keep;

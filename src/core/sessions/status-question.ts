@@ -374,6 +374,8 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     }
     if (owed.listed.length) await applyOwedAnswer(taskId, owed.listed, answer);
     let read = readStatusReport(answer);
+    // What the session is told once its report is stored (ask-repeat.ts: an ask he answered, left out when asked again).
+    let afterStore: (() => Promise<void>) | undefined;
     // An ask the user could not read on its own is asked once more, with what to fix (unclear-ask.ts).
     if (read) {
       const { askAgainIfUnclear } = await import('./unclear-ask.js');
@@ -386,12 +388,13 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
       // where he answered and what he chose (ask-repeat.ts, experiment asks_once_across_org).
       const again = await (await import('../ask-repeat.js')).askAgainIfRepeat({ sessionId, taskId, report: read, answer: said, prompt, prev: task.status_report,
         ask: (p) => sessionRunner.requestTurnCompleteSelfReport(sessionId, p, STATUS_TIMEOUT_MS), read: readStatusReport,
-        midTurn: askedMidTurn, turnRunning: () => sessionRunner.isTurnRunning(sessionId) });
+        midTurn: askedMidTurn, turnRunning: () => sessionRunner.isTurnRunning(sessionId), inConversation: !sideOnly });
       // Given while a turn runs: not stored, that turn's own end is asked and checked.
       if (!again) return false;
       read = again.report;
       // The second answer, kept: its thread lines are the ones true without the ask, when it wrote any.
-      if (again.lines && /^\s*FOR_USER_THREAD/m.test(again.lines)) answer = again.lines;
+      if (again.lines && (await import('./status-marker.js')).markerRe('FOR_USER_THREAD(?:_NEW)?', 'm').test(again.lines)) answer = again.lines;
+      afterStore = again.after;
     }
     const full = await import('../org/card-full.js');
     const max = await full.lineSummaryMax();
@@ -403,6 +406,7 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     }
     stored = await applyStatusAnswer(taskId, sessionId, report, turnEndedMs, { midTurn: why === 'watch' && sessionRunner.isTurnRunning(sessionId), askedAtMs: askedAt, bound, ...(turn ? { turn } : {}) });
     if (max && cuts.length) await full.tellLineCuts({ taskId, sessionId, cuts, max });
+    if (stored) await afterStore?.();
     log.session.info('status question answered', { sessionId, taskId, why, state: report.state, elapsedMs: Date.now() - askedAt });
     return stored;
   } catch (err) {

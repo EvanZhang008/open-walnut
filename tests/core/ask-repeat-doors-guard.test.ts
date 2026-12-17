@@ -96,7 +96,8 @@ describe('every door that asks him a decision reads what he answered', () => {
     // An answer given while a turn runs is told so, and one not to be stored is not stored.
     expect(src).toMatch(/askAgainIfRepeat\(\{[\s\S]*midTurn: askedMidTurn[\s\S]*if \(!again\) return false[\s\S]*applyStatusAnswer\(/)
     // A session that left the ask out hears where he answered in its conversation (a side question never enters it).
-    expect(code('src/core/ask-repeat.ts')).toMatch(/adopted && !stillAsks \? await tellAnswered\(/)
+    expect(code('src/core/ask-repeat.ts')).toMatch(/const tells = !stillAsks && !opts\.inConversation;[\s\S]*await tellAnswered\(/)
+    expect(src).toMatch(/afterStore = again\.after[\s\S]*applyStatusAnswer\([\s\S]*if \(stored\) await afterStore\?\.\(\)/)
     expect(filesWith(/\baskAgainIfRepeat\(/).filter((f) => f !== 'src/core/ask-repeat.ts')).toEqual([TURN_END])
     expect(filesWith(/\brepeatOf\(/)).toEqual(['src/core/ask-repeat.ts'])
   })
