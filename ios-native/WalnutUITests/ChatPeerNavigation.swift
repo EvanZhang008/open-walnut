@@ -22,11 +22,12 @@ extension XCUIApplication {
     }
 
     /// Main's chat (the org's CEO node) with its Threads, Tasks and Brief bar, opened from the
-    /// chat drawer's Org view, or already open from a last run. A failure says what was on screen
+    /// chat drawer's Org view, or already open from a last run. The bar is known by its Tasks
+    /// button: with Threads off as a whole it has no Threads one. A failure says what was on screen
     /// instead: the open's own notice, or the chat that opened without its bar.
     func openMainOrgChat(file: StaticString = #filePath, line: UInt = #line) {
-        let threads = descendants(matching: .any)["org.bar.threads"].firstMatch
-        if threads.waitForExistence(timeout: 8) { return }
+        let bar = descendants(matching: .any)["org.bar.tasks"].firstMatch
+        if bar.waitForExistence(timeout: 8) { return }
         leaveChatPeerForTheChat(file: file, line: line)
         let menu = buttons["chat.menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 60), "the chat never appeared", file: file, line: line)
@@ -36,7 +37,7 @@ extension XCUIApplication {
         let ceo = buttons["chat.drawer.org.ceo"]
         XCTAssertTrue(ceo.waitForExistence(timeout: 30), "no Main row in the drawer's Org view", file: file, line: line)
         ceo.tap()
-        guard !threads.waitForExistence(timeout: 30) else { return }
+        guard !bar.waitForExistence(timeout: 30) else { return }
         let notice = descendants(matching: .any)["chat.orgOpenNotice"].firstMatch
         let title = buttons["session.title"]
         let seen = notice.exists ? "the open said \"\(notice.label)\""
