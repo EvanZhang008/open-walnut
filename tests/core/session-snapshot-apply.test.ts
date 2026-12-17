@@ -1383,6 +1383,31 @@ describe('applySnapshot — streamEpoch reset (incident 019a7fe5)', () => {
     expect(after?.consumedOffset).toBe(16_225_380)
   })
 
+  // macOS gives the data volume a new st.dev at every mount: after a reboot the
+  // SAME file reads another dev (2026-12-17: 16777234 -> 16777232, 31 sessions
+  // took a false reset and mid-turn ones lost their watermark to 0).
+  it('a reboot remount (same inode and birth, new st.dev) is NOT an epoch change: the watermark holds', async () => {
+    setSnapshotModeForTests('enforce')
+    const warnSpy = vi.spyOn(log.session, 'warn')
+    const sid = 'epoch-remount'
+    const REMOUNT_EPOCH = '16777232:111:1754000000000'
+    await seedSession(sid, {
+      process_status: 'idle', consumedOffset: 85_688_560, streamEpoch: OLD_EPOCH,
+    })
+    const res = await applySnapshot(sid, snap({
+      v: 85_700_000, cliState: 'running', turnActive: true, streamEpoch: REMOUNT_EPOCH,
+    }), 'daemon-push')
+    expect(res).toMatchObject({ outcome: 'applied', projected: 'running' })
+    const after = await getSessionByClaudeId(sid)
+    expect(after?.consumedOffset).toBe(85_688_560)
+    // The spy is shared with earlier tests: only this session's lines count.
+    const warned = warnSpy.mock.calls
+      .filter(([, data]) => (data as { sessionId?: string } | undefined)?.sessionId === sid)
+      .map(([msg]) => msg)
+    expect(warned).not.toContain('snapshot stream-epoch changed — resetting watermarks')
+    expect(warned).not.toContain('consumedOffset epoch reset accepted')
+  })
+
   it('enforce: epoch change on a MID-TURN snapshot resets consumedOffset to 0 (no mid-turn adoption)', async () => {
     setSnapshotModeForTests('enforce')
     const sid = 'epoch-midturn'
@@ -1479,6 +1504,16 @@ describe('applyUpdateToSession — epoch-gated consumedOffset arbitration', () =
     expect(after?.consumedOffset).toBe(500)
     expect(after?.streamEpoch).toBe('e2')
     expect(warnSpy.mock.calls.find(([msg]) => msg === 'consumedOffset epoch reset accepted')).toBeTruthy()
+  })
+
+  it('rejects a watermark regression when only st.dev changed (the same file after a reboot)', async () => {
+    const warnSpy = vi.spyOn(log.session, 'warn')
+    const sid = 'arb-remount'
+    await seedSession(sid, { consumedOffset: 10_000, streamEpoch: '16777234:2582261370:1797163603826' })
+    await updateSessionRecord(sid, { consumedOffset: 0, streamEpoch: '16777232:2582261370:1797163603826' } as never)
+    expect((await getSessionByClaudeId(sid))?.consumedOffset).toBe(10_000)
+    expect(warnSpy.mock.calls.find(([msg, data]) => msg === 'consumedOffset epoch reset accepted'
+      && (data as { sessionId?: string } | undefined)?.sessionId === sid)).toBeUndefined()
   })
 
   it('an epoch change never excuses an INVALID offset (sentinel still rejected)', async () => {

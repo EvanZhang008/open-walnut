@@ -60,6 +60,7 @@ import {
   getOrphanFinishedAgentIds, markOrphanFinishedAgentIds, NO_QUEUE_DEAD_KEYS, parseSessionMessages, parseSessionMessageLines, parseSessionMessagesYielding, rewindCutsKey, setHistoryParseHooks,
   type PaginationMeta, type ParseSessionMessagesOptions, type RawJsonlLine, type SessionHistoryMessage,
 } from './history-parse.js';
+import { sameStreamEpoch } from '../providers/stream-epoch-core.js';
 setHistoryParseHooks({
   warn: (message, fields) => log.session.warn(message, fields),
   debug: (message, fields) => log.session.debug(message, fields),
@@ -2073,7 +2074,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
           // size of a window or two, as the window entry's always was. It is dropped
           // too when the file is another incarnation (replaced, then grown past it).
           if (cached?.inc?.window && (statResult.size - cached.inc.window.startByte > WINDOW_STATE_GROWTH * cached.inc.window.bytes
-              || (cached.inc.window.epoch !== undefined && statResult.epoch !== undefined && statResult.epoch !== cached.inc.window.epoch))) {
+              || (cached.inc.window.epoch !== undefined && statResult.epoch !== undefined && !sameStreamEpoch(statResult.epoch, cached.inc.window.epoch)))) {
             cached.inc = undefined;
           }
           if (cached?.inc && options?.skipSubagents && windowedEntryServes(cached, options) && statResult.size >= cached.inc.parsedBytes) {

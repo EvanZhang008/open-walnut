@@ -14,6 +14,7 @@ import fs from 'node:fs'
 import { foldLine, assembleSnapshot, settleCronAges, snapshotDiffers, streamBirthMs, type SessionSnapshot } from './daemon-fold.js'
 import type { SessionData, TaskState } from './daemon-session-types.js'
 import type { DaemonLog } from './daemon-module-deps.js'
+import { streamEpochOf as epochOfStat } from './stream-epoch-core.js'
 
 export interface DaemonSessionSnapshotDeps<W extends { readyState: number }> {
   /** The read size of a fold over a stream (daemon-standalone.ts). */
@@ -135,7 +136,7 @@ export function createDaemonSessionSnapshot<W extends { readyState: number }>(de
     if (session.streamEpoch) return session.streamEpoch
     try {
       const st = fs.statSync(session.jsonlPath)
-      session.streamEpoch = `${st.dev}:${st.ino}:${Math.floor(st.birthtimeMs)}`
+      session.streamEpoch = epochOfStat(st)
     } catch {
       session.streamEpoch = null
     }

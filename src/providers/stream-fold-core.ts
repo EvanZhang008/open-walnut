@@ -30,8 +30,10 @@
  *     2026-10-31: the old rule kept such a file instead, and a session with two
  *     loops armed had a 2.6 GB stream file that grew from August on.
  *
- * Imported by daemon-standalone.ts (createStreamFold). The factory body references NOTHING at module scope; every helper arrives through deps.
+ * Imported by daemon-standalone.ts (createStreamFold). The factory body references nothing at module scope but the pure stream-epoch helpers; every helper arrives through deps.
  */
+
+import { streamEpochOf } from './stream-epoch-core.js'
 
 export interface StreamFoldCheckpoint<F, T> {
   load(jsonlPath: string): { boundary: number; fold: F; task: T | null } | null
@@ -129,7 +131,7 @@ export function createStreamFold<F extends SpanningFold, T>(deps: StreamFoldDeps
     let epoch: string | null = null
     try {
       const st = await fh.stat()
-      epoch = st.dev + ':' + st.ino + ':' + Math.floor(st.birthtimeMs)
+      epoch = streamEpochOf(st)
       const buf = Buffer.alloc(CHUNK)
       let filePos = from
       // The line still being assembled, as copied pieces: a newline is looked

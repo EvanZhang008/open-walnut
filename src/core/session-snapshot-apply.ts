@@ -47,6 +47,7 @@ import { assertsHostUnreachable } from './session-error-kind.js'
 import { engineCaps } from './agents/engine-registry.js'
 import { outlivingOf } from './sessions/outliving-work.js'
 import { execHostOf } from './sessions/session-row-owner.js'
+import { sameStreamEpoch } from '../providers/stream-epoch-core.js'
 
 // Re-export the gate surface so consumers can treat this module as the C2
 // entry point (the gate stays import-free for session-tracker's sake).
@@ -299,7 +300,7 @@ export async function captureSnapshotReadGuard(sessionId: string): Promise<(curr
   const turn = live?.turnGen
   return (current) => !!record && !current.archived
     && current.statusRevision === revision
-    && current.streamEpoch === epoch
+    && sameStreamEpoch(current.streamEpoch, epoch)
     && current.pid === pid
     && sessionRunner.findSessionByClaudeId(sessionId) === live
     && live?.turnGen === turn
@@ -379,7 +380,7 @@ export async function applySnapshot(
   // arbitration (see applyUpdateToSession), so this is the sanctioned path.
   const bothEpochsDiffer = typeof snapshot.streamEpoch === 'string' && snapshot.streamEpoch.length > 0
     && typeof record.streamEpoch === 'string' && record.streamEpoch.length > 0
-    && snapshot.streamEpoch !== record.streamEpoch
+    && !sameStreamEpoch(snapshot.streamEpoch, record.streamEpoch)
   // EPOCH-LESS RECORD + PROVABLY-STALE WATERMARK (incident 267a4b68): records
   // that predate epoch stamping have streamEpoch NULL, so the two-sided compare
   // above can never fire — and stamping only happens on an enforce WRITE, which
@@ -557,7 +558,7 @@ export async function applySnapshot(
   if (!recoveringConnection && record.activity === 'Reconnecting to remote host...') {
     const cleared = await updateSessionRecordConditionally(sessionId, { activity: undefined }, (current) =>
       !current.archived && current.statusRevision === record.statusRevision
-      && current.streamEpoch === record.streamEpoch
+      && sameStreamEpoch(current.streamEpoch, record.streamEpoch)
       && current.activity === record.activity
       && getAppliedV(sessionId) === snapshot.v,
     { preserveLastActiveAt: true })
@@ -604,7 +605,7 @@ export async function applySnapshot(
   // A stream compaction's copy names the file it replaced (rewrittenFrom): the
   // same turns at new offsets, so like a reap it is not a new turn either.
   const sameTurnsRewrite = epochChanged && typeof snapshot.rewrittenFrom === 'string'
-    && snapshot.rewrittenFrom === record.streamEpoch
+    && sameStreamEpoch(snapshot.rewrittenFrom, record.streamEpoch)
   if ((!epochChanged || sameTurnsRewrite) && (actual === 'idle' || TERMINAL.has(actual))) {
     handbackCutoff = settledPhaseCutoff(record)
   }
@@ -631,7 +632,7 @@ export async function applySnapshot(
             const latest = getSessionsForTaskSync(handbackTask.id).find(member => member.claudeSessionId === sessionId)
             return !!latest && sameTurn() && getAppliedV(sessionId) === snapshot.v
               && latest.statusRevision === settled.statusRevision
-              && latest.streamEpoch === settled.streamEpoch && latest.process_status === projected
+              && sameStreamEpoch(latest.streamEpoch, settled.streamEpoch) && latest.process_status === projected
               && (!duplicate || !canRecoverConnection || canRecoverConnection(latest))
               && latest.consumedOffset === snapshot.v
               && !latest.pendingPermission && !latest.stopRequest
@@ -787,7 +788,7 @@ export async function applySnapshot(
       // under the lock (a concurrent applier may have already stamped it).
       if (epochChanged) {
         return typeof current.streamEpoch !== 'string'
-          || current.streamEpoch !== snapshot.streamEpoch
+          || !sameStreamEpoch(current.streamEpoch, snapshot.streamEpoch)
           || current.process_status !== projected
       }
 
@@ -836,7 +837,7 @@ export async function applySnapshot(
         || (snapshot.cliState === 'dead' ? current.pid != null
           : projected === 'error' && snapshot.pid != null && snapshot.pid !== current.pid)
         || (adoptWatermark && currentOffset < snapshot.v)
-        || (typeof updates.streamEpoch === 'string' && current.streamEpoch !== updates.streamEpoch)
+        || (typeof updates.streamEpoch === 'string' && !sameStreamEpoch(current.streamEpoch, updates.streamEpoch))
     },
     rewriteOnly ? { preserveLastActiveAt: true } : undefined,
   )

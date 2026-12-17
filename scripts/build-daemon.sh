@@ -96,6 +96,7 @@ SOURCES=(
   src/providers/daemon-core.ts
   src/providers/daemon-fold.ts
   src/providers/fold-checkpoint-core.ts
+  src/providers/stream-epoch-core.ts
   src/providers/daemon-capabilities.ts
   src/providers/gateway-core.ts
   src/providers/daemon-relay-hold.ts

@@ -326,7 +326,9 @@ async function refreshFile(prev: IndexEntry | undefined, file: ScanLogFile, keep
     const stat = await handle.stat();
     if (!stat.isFile()) { diag.skipped_non_regular_files++; return undefined; }
     stats.files++;
-    const same = prev && prev.dev === stat.dev && prev.ino === stat.ino;
+    // Not st.dev: macOS gives the volume a new device number at every mount, and this index
+    // outlives a reboot (stream-epoch-core.ts). The mark below still proves the bytes are the same.
+    const same = prev && prev.ino === stat.ino;
     // The bytes just before where the last scan stopped: one small read per file
     // catches a rewrite inside the clock tick a size and ctime check would miss.
     const markStart = prev ? Math.max(0, prev.offset - MARK_BYTES) : 0;
@@ -337,7 +339,7 @@ async function refreshFile(prev: IndexEntry | undefined, file: ScanLogFile, keep
     // An archived transcript (transcript-archive.ts) never changes: read whole through gunzip
     // once, and again only when it is another file. Offsets count decompressed bytes.
     if (F.isArchivedLog(file.path)) {
-      if (prev && prev.dev === stat.dev && prev.ino === stat.ino && prev.size === stat.size && prev.ctimeMs === stat.ctimeMs) {
+      if (prev && prev.ino === stat.ino && prev.size === stat.size && prev.ctimeMs === stat.ctimeMs) {
         stats.filesUnchanged++;
         return { entry: { ...prev, file } };
       }

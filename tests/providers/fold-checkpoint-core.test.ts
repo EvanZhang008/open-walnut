@@ -84,6 +84,21 @@ describe('fold checkpoint', () => {
     expect(fs.existsSync(jsonl + '.fold')).toBe(false)
   })
 
+  it('keeps a checkpoint of the same file read on a remounted volume (a new st.dev after a reboot)', () => {
+    fs.writeFileSync(jsonl, content(20))
+    const fold = foldText(fs.readFileSync(jsonl, 'utf8'))
+    const st = fs.statSync(jsonl)
+    const otherDev = `${st.dev + 2}:${st.ino}:${Math.floor(st.birthtimeMs)}`
+    // The caller's epoch still carries the device number of the boot before.
+    expect(make().write(jsonl, fold, task(2), otherDev)).toBe(true)
+    // The checkpoint on disk was written before the reboot: another dev, same inode and birth.
+    const written = JSON.parse(fs.readFileSync(jsonl + '.fold', 'utf8'))
+    fs.writeFileSync(jsonl + '.fold', JSON.stringify({ ...written, epoch: otherDev }))
+    const loaded = make().load<FoldState, ReturnType<typeof task>>(jsonl)
+    expect(loaded?.boundary).toBe(fold.v)
+    expect(loaded?.task).toEqual(task(2))
+  })
+
   it('refuses a fold that claims more bytes than the file holds', () => {
     fs.writeFileSync(jsonl, content(20))
     const fold = { ...foldText(fs.readFileSync(jsonl, 'utf8')) }

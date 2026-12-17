@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import type { SessionCronMetadata } from '../core/types.js'
+import { sameStreamEpoch, streamEpochOf } from './stream-epoch-core.js'
 
 /** Every cron tool name shares this prefix, so one byte scan covers all three. */
 const CRON_LINE_MARKER = Buffer.from('"Cron')
@@ -61,7 +62,7 @@ export async function readCronMetadataStream(file: string, start: number, end: n
   try {
     const before = await handle.stat()
     if (!before.isFile() || before.size < end) throw new Error('Cron metadata stream was truncated')
-    if (options.expectedEpoch && `${before.dev}:${before.ino}:${Math.floor(before.birthtimeMs)}` !== options.expectedEpoch) {
+    if (options.expectedEpoch && !sameStreamEpoch(streamEpochOf(before), options.expectedEpoch)) {
       throw new Error('Cron metadata stream changed')
     }
     if (end === start) return

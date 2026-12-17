@@ -25,6 +25,7 @@
 import { BudgetLru } from './budget-lru.js'
 import { registerMemoryHolder } from './observability/memory-ledger.js'
 import { dropDiskTailWindow, dropDiskTailWindows, newTailLineage, readDiskTailWindow, saveDiskTailWindow, saveDiskTailWindowNow } from './history-tail-window-disk.js'
+import { sameStreamEpoch } from '../providers/stream-epoch-core.js'
 
 /** What the reader must answer (DaemonFileReader): bytes [start, EOF), undecoded. */
 export interface TailReader {
@@ -223,7 +224,7 @@ export async function readTailWindowRead<R>(
   let held = key === null ? undefined : windows.peek(key)
   // A one-off reader (keep false) holds no window it did not find held, a copy on disk included.
   if (key !== null && !held && opts.persist && opts.keep !== false) held = await restore(key, path, st.epoch, window)
-  if (key !== null && held && held.path === path && held.epoch === st.epoch) {
+  if (key !== null && held && held.path === path && sameStreamEpoch(held.epoch, st.epoch)) {
     const unchanged = held.mtimeMs === st.mtimeMs && held.end === st.size
     if (unchanged && !held.restored) {
       touch(key)
@@ -264,7 +265,7 @@ function widerHeld(key: string, path: string, st: { mtimeMs: number; size: numbe
     const size = Number(k.slice(base.length))
     if (!Number.isFinite(size) || size <= window || (best && best.size >= size)) continue
     const w = windows.peek(k)
-    if (!w || w.restored || w.path !== path || w.epoch !== st.epoch) continue
+    if (!w || w.restored || w.path !== path || !sameStreamEpoch(w.epoch, st.epoch)) continue
     const unchanged = w.mtimeMs === st.mtimeMs && w.end === st.size
     if (unchanged || (st.size > w.end && st.size - w.end < window)) best = { w, size }
   }

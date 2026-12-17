@@ -35,8 +35,10 @@
  * exactly the output, so the server knows the new epoch holds the same turns,
  * not a new incarnation that ran one.
  *
- * Imported by daemon-standalone.ts (createStreamCompact). The factory body references NOTHING at module scope; every side effect arrives through deps.
+ * Imported by daemon-standalone.ts (createStreamCompact). The factory body references nothing at module scope but the pure stream-epoch helpers; every side effect arrives through deps.
  */
+
+import { streamEpochOf } from './stream-epoch-core.js'
 
 export interface StreamCompactDeps {
   fs: typeof import('node:fs')
@@ -106,8 +108,7 @@ export function createStreamCompact(deps: StreamCompactDeps) {
   const tmpPathFor = (jsonlPath: string): string => jsonlPath + TMP_INFIX + deps.pid
   const markPathFor = (jsonlPath: string): string => jsonlPath + '.compact'
   // The daemon's streamEpoch (streamEpochOf): dev:ino:birthtimeMs.
-  const epochOf = (st: { dev: number; ino: number; birthtimeMs: number }): string =>
-    st.dev + ':' + st.ino + ':' + Math.floor(st.birthtimeMs)
+  const epochOf = streamEpochOf
 
   /** A session's stream file (not an ACP journal, which has no turns to drop). */
   function isStreamFile(name: string): boolean {
@@ -126,8 +127,14 @@ export function createStreamCompact(deps: StreamCompactDeps) {
   }
 
   // Inode reuse can preserve the floored epoch, so identity compares the full birth time.
+  // A mark outlives a reboot, and macOS gives the volume a new st.dev at every mount, so a
+  // mark is matched without the device number (stream-epoch-core.ts).
   function sameFile(a: { dev?: unknown; ino?: unknown; birthtimeMs?: unknown }, b: { dev: number; ino: number; birthtimeMs: number }): boolean {
-    return a.dev === b.dev && a.ino === b.ino && a.birthtimeMs === b.birthtimeMs
+    return a.ino === b.ino && a.birthtimeMs === b.birthtimeMs
+  }
+  // Within one run the device number cannot change for the same file: a commit checks it too.
+  function sameFileNow(a: { dev?: unknown; ino?: unknown; birthtimeMs?: unknown }, b: { dev: number; ino: number; birthtimeMs: number }): boolean {
+    return a.dev === b.dev && sameFile(a, b)
   }
 
   function readMark(jsonlPath: string): { dev?: unknown; ino?: unknown; birthtimeMs?: unknown; size?: unknown; from?: unknown; skipped?: unknown } | null {
@@ -322,7 +329,7 @@ export function createStreamCompact(deps: StreamCompactDeps) {
     let from: string
     try {
       const st = fs.statSync(jsonlPath)
-      if (st.size !== prepared.size || st.mtimeMs !== prepared.mtimeMs || !sameFile(prepared, st)) {
+      if (st.size !== prepared.size || st.mtimeMs !== prepared.mtimeMs || !sameFileNow(prepared, st)) {
         discard(jsonlPath)
         return false
       }

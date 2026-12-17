@@ -33,6 +33,7 @@ import { log } from '../../logging/index.js'
 import type { KeptSection } from '../kept-cache-file.js'
 import { daemonStreamPathCandidates } from '../session-reconcile.js'
 import type { DaemonFileReader } from '../daemon-file-reader.js'
+import { sameStreamEpoch } from '../../providers/stream-epoch-core.js'
 
 export interface RecoveredCliSlashCommands {
   /** `slash_commands` minus `terminal_slash_commands`, in the CLI's order. */
@@ -194,7 +195,7 @@ export async function recoverCliSlashCommandsFromStream(
     return answer(look)
   }
 
-  const same = prev !== undefined && prev.path === streamPath && prev.epoch === epoch && size >= prev.scannedTo
+  const same = prev !== undefined && prev.path === streamPath && sameStreamEpoch(prev.epoch, epoch) && size >= prev.scannedTo
   if (same && size === prev.fileSize) return answer(prev)
   if (same && size - prev.scannedTo <= MAX_WINDOW) {
     // Only what was appended since the last look.

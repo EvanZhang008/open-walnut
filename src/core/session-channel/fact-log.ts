@@ -60,6 +60,7 @@ import { SNAPSHOT_FACTS, TURN_END_FACT, TURN_SUMMARY_FACTS } from './event-class
 import { comparePermit, isPermitPair, type PermitPair } from './permit-pair.js'
 import { startLoopBudget } from './start-budget.js'
 import { keepRecordText } from './record-text.js'
+import { sameStreamEpoch } from '../../providers/stream-epoch-core.js'
 
 export interface FactRef { epoch?: string; v?: number; bytes: number }
 
@@ -121,7 +122,7 @@ export function foldTold(seen: ToldLine | undefined, line: ToldLine | undefined,
   if (!line || !Number.isSafeInteger(line.v) || line.v < 0) return seen
   const end = name === TURN_END
   const make = (e: boolean): ToldLine => ({ ...(line.epoch ? { epoch: line.epoch } : {}), v: line.v, ...(e ? { end: true as const } : {}) })
-  if (!seen || (line.epoch && seen.epoch && line.epoch !== seen.epoch) || line.v > seen.v) return make(end)
+  if (!seen || (line.epoch && seen.epoch && !sameStreamEpoch(line.epoch, seen.epoch)) || line.v > seen.v) return make(end)
   // Another fact of the same line: a turn end from it stays one.
   if (line.v === seen.v && end && !seen.end) return { ...seen, end: true }
   return seen
@@ -132,7 +133,7 @@ export function foldSaid(seen: ToldLine | undefined, r: { line?: { epoch?: strin
   if (!r.line) return seen
   const v = typeof r.src === 'number' && Number.isSafeInteger(r.src) && r.src > r.line.v ? r.src : r.line.v
   if (!Number.isSafeInteger(v) || v < 0) return seen
-  if (!seen || (r.line.epoch && seen.epoch && r.line.epoch !== seen.epoch) || v > seen.v) return { ...(r.line.epoch ? { epoch: r.line.epoch } : {}), v }
+  if (!seen || (r.line.epoch && seen.epoch && !sameStreamEpoch(r.line.epoch, seen.epoch)) || v > seen.v) return { ...(r.line.epoch ? { epoch: r.line.epoch } : {}), v }
   return seen
 }
 

@@ -13,6 +13,7 @@ import { viaJudgingHost } from '../core/sessions/host-history-reads.js'
 import { noteTranscriptLinesParsed } from './line-parse-count.js'
 import { readHostOf } from '../core/sessions/session-row-owner.js'
 import { threadListHiddenNow } from '../core/sessions/thread-list-switch.js'
+import { sameStreamEpoch } from './stream-epoch-core.js'
 
 interface JournalReader {
   readFile(filePath: string): Promise<string | null>
@@ -264,7 +265,7 @@ async function readJournalStreaming(
   const wantFull = !options.maxColdReadBytes
 
   const cached = foldCache.get(key)
-  const epochValid = !cached?.epoch || !st.epoch || cached.epoch === st.epoch
+  const epochValid = !cached?.epoch || !st.epoch || sameStreamEpoch(cached.epoch, st.epoch)
   if (cached && cached.offset <= size && epochValid && !(cached.windowed && wantFull)) {
     // Valid prefix. Legacy entries can't extend — serve while the file size the
     // legacy fold was computed AT is unchanged (`offset` stops before a torn

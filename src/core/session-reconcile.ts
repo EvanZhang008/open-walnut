@@ -67,6 +67,7 @@ import { log } from '../logging/index.js'
 import type { SessionRecord, ProcessStatus } from './types.js'
 import { isProductionDaemonDir } from '../lib/daemon-dir.js'
 import { isSelfHost } from '../replica/self-host.js'
+import { sameStreamEpoch } from '../providers/stream-epoch-core.js'
 
 // ── Stream-file tail fold (pure) ──
 
@@ -894,7 +895,7 @@ export function isStaleWatermark(
   if (record.consumedOffset > evidence.fileSize) return true
   return typeof evidence.streamEpoch === 'string' && evidence.streamEpoch.length > 0
     && typeof record.streamEpoch === 'string' && record.streamEpoch.length > 0
-    && evidence.streamEpoch !== record.streamEpoch
+    && !sameStreamEpoch(evidence.streamEpoch, record.streamEpoch)
 }
 
 // ── Convergence ──

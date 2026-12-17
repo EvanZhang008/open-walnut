@@ -24,6 +24,7 @@ import type { FileGitCommit } from './file-history-git.js'
 // which re-exports the same values, so a mocked module carries every export.
 import { DaemonNeedsUpgradeError, STREAM_EVIDENCE_MAX_BYTES, streamTextHeldConversation } from './daemon-file-reader-shared.js'
 import { needCapability } from '../providers/daemon-capability-need.js'
+import { streamEpochOf } from '../providers/stream-epoch-core.js'
 export { DaemonNeedsUpgradeError, streamTextHeldConversation }
 
 /** A file as one stat saw it: which file (epoch, when the daemon says), its size and mtime. */
@@ -696,7 +697,7 @@ export class DaemonFileReader implements SessionFileReader {
       // formula as the daemon's streamEpochOf. Absent on pre-epoch daemons.
       const epoch = typeof result.dev === 'number' && typeof result.ino === 'number'
         && typeof result.birthtimeMs === 'number'
-        ? `${result.dev}:${result.ino}:${Math.floor(result.birthtimeMs)}`
+        ? streamEpochOf({ dev: result.dev, ino: result.ino, birthtimeMs: result.birthtimeMs })
         : undefined
       return {
         mtimeMs: result.mtimeMs as number, size: result.size as number,

@@ -28,6 +28,7 @@ import { firstHeldOrKept, prefixFirst } from './fs-find-core.js';
 import { openForRead, readdirPlain, statForRead, type ReadHandle, type ReadStat } from './transcript-read-through.js';
 import { loadChangesCheckpoint, saveChangesCheckpoint } from './changes-checkpoint.js';
 import { leaderHomeMarkAt, readOnlyGitEnv } from '../lib/leader-home-gate.js';
+import { sameStreamEpoch, streamEpochOf } from './stream-epoch-core.js';
 
 /**
  * Version of what a saved parse state means: the ops collectOpsFromJsonl and
@@ -36,7 +37,7 @@ import { leaderHomeMarkAt, readOnlyGitEnv } from '../lib/leader-home-gate.js';
  * they produce; tests/providers/changes-parser-version.test.ts pins their
  * source so a change without a bump fails.
  */
-export const CHANGES_PARSER_VERSION = 'changes-parser-3';
+export const CHANGES_PARSER_VERSION = 'changes-parser-4';
 
 // ── Public result types (the wire + frontend shape) ──
 
@@ -619,7 +620,7 @@ export interface MainParseState {
   savedOffset?: number;
 }
 
-const epochOf = (st: Pick<ReadStat, 'dev' | 'ino' | 'birthtimeMs'>): string => `${st.dev}:${st.ino}:${Math.floor(st.birthtimeMs)}`;
+const epochOf = (st: Pick<ReadStat, 'dev' | 'ino' | 'birthtimeMs'>): string => streamEpochOf(st);
 
 async function tailHashAt(fh: Pick<ReadHandle, 'read'>, offset: number): Promise<string> {
   const len = Math.min(TAIL_HASH_BYTES, offset);
@@ -706,7 +707,7 @@ async function streamParseHostLocal(
   try {
     const st = await fh.stat();
     const epoch = epochOf(st);
-    const resumed = !!resume && resume.epoch === epoch && st.size >= resume.offset
+    const resumed = !!resume && sameStreamEpoch(resume.epoch, epoch) && st.size >= resume.offset
       && await tailHashAt(fh, resume.offset) === resume.tail;
     const fileMap = resumed ? cloneFileMap(resume!.fileMap) : new Map<string, FileAccum>();
     let headBlock = resumed ? resume!.headBlock : '';
@@ -1052,7 +1053,7 @@ export async function computeHostLocalChanges(opts: HostLocalComputeOptions): Pr
     let sst: ReadStat;
     try { sst = await statForRead(p); } catch { subCache.delete(name); continue; }
     const cached = subCache.get(name) as { size: number; mtimeMs?: number; ctimeMs?: number; epoch?: string; tail?: string; fileMap: Map<string, FileAccum> } | undefined;
-    if (cached && cached.size === sst.size && cached.mtimeMs === sst.mtimeMs && cached.ctimeMs === sst.ctimeMs && cached.epoch === epochOf(sst) && cached.tail) {
+    if (cached && cached.size === sst.size && cached.mtimeMs === sst.mtimeMs && cached.ctimeMs === sst.ctimeMs && sameStreamEpoch(cached.epoch, epochOf(sst)) && cached.tail) {
       // An archived file does not change: its tail is not read again (that would decompress it whole).
       if (sst.archived || await optionalTailHash(p, sst.size) === cached.tail) continue;
     }

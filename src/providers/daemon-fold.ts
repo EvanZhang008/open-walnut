@@ -683,6 +683,7 @@ export function snapshotDiffers(a: SessionSnapshot, b: SessionSnapshot): boolean
     || (a.cronUntil ?? null) !== (b.cronUntil ?? null)
     || (a.wakeupAt ?? null) !== (b.wakeupAt ?? null)
     || a.pid !== b.pid || a.exitCode !== b.exitCode
+    // raw-epoch-ok: a change detector; any new string (a new st.dev too) is worth pushing.
     || (a.streamEpoch ?? null) !== (b.streamEpoch ?? null)) return true
   const ap = a.pendingPermission, bp = b.pendingPermission
   if (!!ap !== !!bp) return true

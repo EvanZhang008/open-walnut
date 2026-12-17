@@ -14,6 +14,7 @@
  * same file, by its deadline hands over nothing: the wait goes on as it did before.
  */
 import { mayTouchCalls, OpenCallFold, type OpenCall } from './person-line-wait.js'
+import { sameStreamEpoch } from './stream-epoch-core.js'
 
 /** The longest stretch between the fold's end and the attach's cursor read on (one range read). */
 export const CALL_GAP_MAX_BYTES = 512 * 1024
@@ -86,7 +87,7 @@ async function readOn(calls: OpenCall[], tail: FoldedTail, end: number, cursor: 
   const file = await r.stat()
   if (typeof file === 'string' || file.size < Math.max(cursor, end)) return null
   // Another file (a rewrite, a new incarnation): its offsets are not the fold's.
-  if (tail.streamEpoch !== undefined && file.epoch !== undefined && file.epoch !== tail.streamEpoch) return null
+  if (tail.streamEpoch !== undefined && file.epoch !== undefined && !sameStreamEpoch(file.epoch, tail.streamEpoch)) return null
   if (!gap) return calls
   const length = cursor - end
   const res = await r.read(file.path, end, length)

@@ -253,9 +253,10 @@ describe('stream compaction', () => {
     const mark = JSON.parse(fs.readFileSync(sc.markPathFor(file), 'utf-8'))
     fs.writeFileSync(sc.markPathFor(file), JSON.stringify({ ...mark, ...same }))
     expect(sc[method](file, same)).toBe(method === 'due' ? false : mark.from)
+    // The same file after a reboot: macOS gave the volume another st.dev (stream-epoch-core.ts).
+    expect(sc[method](file, { ...same, dev: same.dev + 1 })).toBe(method === 'due' ? false : mark.from)
     for (const changed of [
       { ...same, birthtimeMs: 1000.75 }, // Same official epoch, different precise identity.
-      { ...same, dev: same.dev + 1 },
       { ...same, ino: same.ino + 1 },
     ]) {
       expect(sc[method](file, changed)).toBe(method === 'due' ? true : null)

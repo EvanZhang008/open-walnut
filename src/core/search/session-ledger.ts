@@ -38,6 +38,7 @@ import {
   MAX_NAMES, MIN_STEP_BYTES, STEP_BYTES, ledgerCursorArg,
   type LedgerCursor, type LedgerMissing, type LedgerStep,
 } from '../../providers/session-ledger-core.js';
+import { sameStreamEpoch } from '../../providers/stream-epoch-core.js';
 
 export {
   MAX_NAMES, STEP_BYTES, fileNameOf, fileNamesOfLines, fileNamesOfTool, scanLines,
@@ -203,8 +204,9 @@ async function advanceOnce(index: SearchIndex, sid: string, session: Pick<Sessio
     if (typeof n !== 'string' || have.has(n) || names.length >= MAX_NAMES) continue;
     have.add(n); names.push(n); added.push(n);
   }
-  const moved = !kept || kept.epoch !== step.epoch || kept.at !== step.at;
-  const changed = moved || kept.size !== step.size || kept.missingAt !== undefined;
+  const moved = !kept || !sameStreamEpoch(kept.epoch, step.epoch) || kept.at !== step.at;
+  // The same file under a new st.dev still rewrites the cursor: an older host compares it whole.
+  const changed = moved || kept.epoch !== step.epoch || kept.size !== step.size || kept.missingAt !== undefined; // raw-epoch-ok
   const ok = keep(index, () => {
     if (added.length) index.writeHostMeta(NAMES_KEY(sid), JSON.stringify(names));
     if (changed) index.writeHostMeta(AT_KEY(sid), JSON.stringify({ epoch: step.epoch, at: step.at, size: step.size, ...(kept?.pending ? { pending: true } : {}) }));

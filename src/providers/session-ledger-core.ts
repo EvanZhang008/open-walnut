@@ -8,6 +8,7 @@
  * Node built-ins only: the process manager's bundle carries it (scripts/build-daemon.sh).
  */
 import fsp from 'node:fs/promises'
+import { sameStreamEpoch, streamEpochOf } from './stream-epoch-core.js';
 
 /** Tool-input keys that carry a file path across the built-in tool set
  *  (Read/Edit/Write/NotebookEdit use file_path; Glob/Grep use path). */
@@ -193,7 +194,7 @@ export interface LedgerReader { readRangeBytes(path: string, start: number, leng
  * cursor, is read from its start.
  */
 export async function ledgerStep(reader: LedgerReader, filePath: string, size: number, epoch: string | null, from: LedgerCursor | null, stepBytes: number): Promise<LedgerStep> {
-  const start = from && from.epoch === epoch && from.at <= size ? from.at : 0;
+  const start = from && sameStreamEpoch(from.epoch, epoch) && from.at <= size ? from.at : 0;
   const names = new Set<string>();
   const at = await scanLines(reader, filePath, start, Math.min(size, start + stepBytes), (lines) => fileNamesOfLines(lines, names));
   return { epoch, at, size, names: [...names].slice(0, MAX_NAMES) };
@@ -214,7 +215,7 @@ export async function ledgerStepOfFile(filePath: string, from: LedgerCursor | nu
       },
     };
     // The file's incarnation as the process manager names it everywhere (session-changes-core.ts).
-    return await ledgerStep(reader, filePath, st.size, `${st.dev}:${st.ino}:${Math.floor(st.birthtimeMs)}`, from, stepBytes);
+    return await ledgerStep(reader, filePath, st.size, streamEpochOf(st), from, stepBytes);
   } finally {
     await fh.close().catch(() => {});
   }

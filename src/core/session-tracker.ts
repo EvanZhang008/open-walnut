@@ -76,6 +76,7 @@ import { OrgError } from './org/org-store.js';
 import { hasUnstoredRows, unstoredSessions } from './unstored-rows.js';
 import { copyCallerCounter, registerBurstContext, registerMemoryHolder, registerSampleNote, sampledStringChars } from './observability/memory-ledger.js';
 import type { MaskedStore } from './credential-originals.js';
+import { sameStreamEpoch } from '../providers/stream-epoch-core.js';
 import {
   assertOutsideHistoryImport, assertSessionHistoryWrite, isHistoryRefusal, sessionHistoryWriteNeedsCheck,
   taskDbHandle, type SessionHistoryFields,
@@ -3112,11 +3113,15 @@ function applyUpdateToSession(
     // check must yield or the stale watermark from the dead file is permanent.
     // Validity still applies — an epoch change never excuses NaN/negative/
     // MAX_SAFE_INTEGER.
+    // Same file read on a remounted volume (a new st.dev after a reboot) is not a
+    // reset: sameStreamEpoch compares inode and birth time only (stream-epoch-core.ts).
     const epochReset = typeof updates.streamEpoch === 'string'
-      && updates.streamEpoch !== session.streamEpoch;
+      && !sameStreamEpoch(updates.streamEpoch, session.streamEpoch);
     const regression = typeof session.consumedOffset === 'number' && !invalid
       && !epochReset && next <= session.consumedOffset;
-    if (epochReset && !invalid) {
+    // Logged only when the reset lets a LOWER offset through: a first stamp or an
+    // offset that moves forward anyway is no reset worth a warning.
+    if (epochReset && !invalid && typeof session.consumedOffset === 'number' && next < session.consumedOffset) {
       log.session.warn('consumedOffset epoch reset accepted', {
         sessionId: session.claudeSessionId,
         prevOffset: session.consumedOffset, nextOffset: next,

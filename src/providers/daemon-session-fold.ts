@@ -15,6 +15,7 @@ import { boundCarriedCrons, foldLine, initialFoldState, streamBirthMs, type Fold
 import { createFoldCheckpoint } from './fold-checkpoint-core.js'
 import type { SessionData, TaskState, TaskStateEntry } from './daemon-session-types.js'
 import type { DaemonEnv, DaemonLog } from './daemon-module-deps.js'
+import { streamEpochOf as epochOfStat } from './stream-epoch-core.js'
 
 // Result of a fold rebuild: the folded state PLUS the byte offset of the last
 // COMPLETE-line boundary it stopped at. Every adopt/attach/resume site must seed
@@ -326,7 +327,7 @@ export function createDaemonSessionFold(deps: DaemonSessionFoldDeps) {
     let epoch: string
     try {
       const st = fs.fstatSync(fd)
-      epoch = st.dev + ':' + st.ino + ':' + Math.floor(st.birthtimeMs)
+      epoch = epochOfStat(st)
     } catch { try { fs.closeSync(fd) } catch {} return 'failed' }
     const deadline = foldPrewarmDeadline()
     let cut = false

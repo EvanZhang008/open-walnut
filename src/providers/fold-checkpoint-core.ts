@@ -33,8 +33,10 @@
  * write goes to `.fold`, so it can never overwrite the prepared one. A load
  * reads both and takes the valid one that reaches further.
  *
- * Imported by daemon-standalone.ts (createFoldCheckpoint). The factory body references NOTHING at module scope.
+ * Imported by daemon-standalone.ts (createFoldCheckpoint). The factory body references nothing at module scope but the pure stream-epoch helpers.
  */
+
+import { sameStreamEpoch, streamEpochOf } from './stream-epoch-core.js'
 
 /**
  * Checkpoint format, which also names the fold LOGIC that produced it. A
@@ -84,8 +86,7 @@ export function createFoldCheckpoint(deps: FoldCheckpointDeps) {
 
   const pathFor = (jsonlPath: string): string => jsonlPath + '.fold'
   const nextPathFor = (jsonlPath: string): string => jsonlPath + '.fold.next'
-  const epochOf = (st: { dev: number; ino: number; birthtimeMs: number }): string =>
-    st.dev + ':' + st.ino + ':' + Math.floor(st.birthtimeMs)
+  const epochOf = streamEpochOf
 
   function tailHash(fd: number, boundary: number): string {
     const len = Math.min(TAIL_BYTES, boundary)
@@ -117,7 +118,7 @@ export function createFoldCheckpoint(deps: FoldCheckpointDeps) {
       const st = fs.fstatSync(fd)
       const epoch = epochOf(st)
       // The fold must describe THIS file: a recreated stream restarts offsets at 0.
-      if (expectedEpoch && expectedEpoch !== epoch) return false
+      if (expectedEpoch && !sameStreamEpoch(expectedEpoch, epoch)) return false
       if (st.size < boundary) return false
       const payload = JSON.stringify({ v: FORMAT, epoch, boundary, tail: tailHash(fd, boundary), fold, task, ...(deps.onLoad ? { adjusted: true } : {}) })
       fs.writeFileSync(tmp, payload, { mode: 0o600 })
@@ -191,7 +192,8 @@ export function createFoldCheckpoint(deps: FoldCheckpointDeps) {
       if (!ck.fold || typeof ck.fold !== 'object' || ck.fold.v !== boundary) return null
       fd = fs.openSync(jsonlPath, 'r')
       const st = fs.fstatSync(fd)
-      if (epochOf(st) !== ck.epoch || st.size < boundary) return null
+      // The same file after a reboot (a new st.dev) keeps its checkpoint (stream-epoch-core.ts).
+      if (!sameStreamEpoch(epochOf(st), ck.epoch) || st.size < boundary) return null
       if (tailHash(fd, boundary) !== ck.tail) {
         log('warn', 'fold checkpoint does not match its stream file; folding from the start', { jsonlPath, ckPath, boundary })
         return null

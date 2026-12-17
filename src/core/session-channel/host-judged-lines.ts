@@ -37,6 +37,7 @@
  */
 import { log } from '../../logging/index.js'
 import type { ToldLine } from './fact-log.js'
+import { sameStreamEpoch } from '../../providers/stream-epoch-core.js'
 
 type Attach = (sid: string, path: string) => Promise<void>
 let attach: Attach | null = null
@@ -87,7 +88,7 @@ export interface SaidWindow { upTo: number; last: number }
  * yet was never said), past the floor.
  */
 export function openSaidWindow(said: ToldLine | undefined, file: { epoch?: string; size: number } | undefined, floor: number): SaidWindow | undefined {
-  if (!said || !file?.epoch || said.epoch !== file.epoch || !Number.isSafeInteger(file.size)) return undefined
+  if (!said || !file?.epoch || !sameStreamEpoch(said.epoch, file.epoch) || !Number.isSafeInteger(file.size)) return undefined
   return said.v > floor && said.v <= file.size ? { upTo: said.v, last: floor } : undefined
 }
 

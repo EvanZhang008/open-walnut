@@ -36,6 +36,7 @@ import { withDeadline } from '../../lib/with-deadline.js';
 import { WaitsApart } from './patch-check.js';
 import { isHostAwayError } from '../hosts/remote-read-error.js';
 import { HELD_CLOSE_UNCHECKED } from './conflict-log.js';
+import { sameStreamEpoch } from '../../providers/stream-epoch-core.js';
 
 /** What the ship check could not know: the close waits apart, then is not run and only its session is told. */
 export class ShipsUnknown extends WaitsApart {
@@ -129,7 +130,7 @@ async function readStretch(w: Where, fromHostMs: number, halt: () => void): Prom
     const begin = Math.floor((at - 1) / size) * size;
     const range = await h.readSessionHistoryRange(w.sid, w.cwd, w.host, begin, at);
     // Unreadable, or the file was replaced since its tail was read: the stretch is not known.
-    if (!range || (start?.epoch !== undefined && range.epoch !== undefined && range.epoch !== start.epoch)) return { rows: all, found, covers: false };
+    if (!range || (start?.epoch !== undefined && range.epoch !== undefined && !sameStreamEpoch(range.epoch, start.epoch))) return { rows: all, found, covers: false };
     if (range.messages.length) { all = [...range.messages, ...all]; earliest = Math.min(earliest, firstStamp(range.messages)); }
     back += at - begin;
     at = begin;

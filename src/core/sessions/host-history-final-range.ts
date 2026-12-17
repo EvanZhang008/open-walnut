@@ -25,6 +25,7 @@ import { kept, heldFromDisk, hostReadKey, usedLately, vouchedCopy, type KeptAnsw
 import { countForPage, currentPageProbe } from '../hosts/read-progress.js'
 import { isUnsettledRow } from '../history-delta.js'
 import { rowPlace } from '../transcript-row-place.js'
+import { sameStreamEpoch } from '../../providers/stream-epoch-core.js'
 
 /** How long a size probe the host answered stands for the file it names. */
 export const RANGE_PROBE_FRESH_MS = 60_000
@@ -94,7 +95,7 @@ export function recentRangeCopy(sid: string, start: number, end: number, epoch: 
 export interface RangeCopy { messages: SessionHistoryMessage[]; fileSize: number; epoch?: string; firstTimestamp?: string }
 function rangeCopyOf(value: unknown, epoch: string): RangeCopy | undefined {
   const v = value as { messages?: unknown; fileSize?: unknown; epoch?: unknown } | undefined
-  if (!v || !Array.isArray(v.messages) || typeof v.fileSize !== 'number' || v.epoch !== epoch) return undefined
+  if (!v || !Array.isArray(v.messages) || typeof v.fileSize !== 'number' || typeof v.epoch !== 'string' || !sameStreamEpoch(v.epoch, epoch)) return undefined
   return v as RangeCopy
 }
 
@@ -213,7 +214,7 @@ export async function finalRangeAnswer(host: string, sid: string, key: string, e
   if (v.final !== true) return missed('not-final')
   // Answered while the file ended inside the range: the window was still being written then.
   if (typeof v.fileSize !== 'number' || v.fileSize <= end) return missed('copy-short')
-  if (v.epoch !== probe.epoch) return missed('epoch-differs')
+  if (typeof v.epoch !== 'string' || !sameStreamEpoch(v.epoch, probe.epoch)) return missed('epoch-differs')
   // A rewind in place since (this side's record of it): the host answers such a session's ranges null now.
   if (await rewoundInPlace(sid)) return missed('rewound')
   kept.get(key)

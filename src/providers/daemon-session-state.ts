@@ -22,6 +22,7 @@ import type { createFoldCheckpoint } from './fold-checkpoint-core.js'
 import type { createStreamCompact } from './stream-compact-core.js'
 import type { createCronMetadataTracker } from './daemon-cron-metadata.js'
 import type { DaemonLog, DaemonReplies } from './daemon-module-deps.js'
+import { streamEpochOf } from './stream-epoch-core.js'
 
 export interface DaemonSessionStateDeps<W extends { data: WsData }> extends DaemonReplies<W> {
   STREAMS_DIR: string
@@ -210,7 +211,7 @@ export function createDaemonSessionState<W extends { data: WsData }>(deps: Daemo
       dead: true,
       pid: null,
       exitCode: null,
-      streamEpoch: st.dev + ':' + st.ino + ':' + Math.floor(st.birthtimeMs),
+      streamEpoch: streamEpochOf(st),
       rewrittenFrom: streamCompact.rewrittenFrom(jsonlPath, st),
     })
     return sendOk(ws, id, { exists: true, alive: false, state: 'dead', taskState, snapshot, cronSupervision })

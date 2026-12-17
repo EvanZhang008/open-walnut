@@ -35,6 +35,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { log } from '../logging/index.js'
 import { writeFileAtomic } from './config-file-io.js'
+import { sameStreamEpoch } from '../providers/stream-epoch-core.js'
 
 const VERSION = 1
 /**
@@ -266,7 +267,7 @@ export async function readDiskTailWindow(key: string, filePath: string, epoch: s
   if (!dir) return null
   const kept = index.get(key)
   if (!kept) return null
-  if (kept.meta.path !== filePath || kept.meta.epoch !== epoch) { forget(key); return null }
+  if (kept.meta.path !== filePath || !sameStreamEpoch(kept.meta.epoch, epoch)) { forget(key); return null }
   const running = reading.get(key)
   if (running) return running
   const work = (async (): Promise<DiskTailWindow | null> => {
@@ -348,7 +349,7 @@ async function write(key: string, w: DiskTailWindow, admitAll: boolean, gen: num
   const linesStart = w.end - w.lines.length
   const compactAt = COMPACT_FACTOR * Math.max(w.lines.length, COMPACT_MIN_BYTES)
   const appendable = kept !== undefined && w.lineage !== undefined && kept.lineage === w.lineage
-    && kept.meta.path === w.path && kept.meta.epoch === w.epoch
+    && kept.meta.path === w.path && sameStreamEpoch(kept.meta.epoch, w.epoch)
     && w.end >= kept.meta.end && kept.meta.end >= linesStart && w.end - kept.meta.base <= compactAt
   let next = appendable ? await append(key, kept, w) : false
   if (!next) {

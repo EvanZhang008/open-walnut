@@ -200,6 +200,6 @@ describe('a cron tracker that takes a snapshot back', () => {
     const basis = printed('src/providers/daemon-cron-replay.ts', 'cronAttribution')
     const format = Number(/export const CRON_CURSOR_FORMAT = (\d+)\n/.exec(basis.text)?.[1])
     expect({ format, code: crypto.createHash('sha256').update([reader.code, tracker.code, basis.code].join('\n')).digest('hex').slice(0, 16) })
-      .toEqual({ format: 1, code: 'd75c39b2f399fabb' })
+      .toEqual({ format: 1, code: '2c25f09775d7370f' })
   })
 })

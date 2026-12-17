@@ -16,6 +16,7 @@ import { rowPlace } from './transcript-row-place.js';
 import { countForPage, runWithPageProbe } from './hosts/read-progress.js';
 import { lastWordRow, spanEndsInAnswer } from '../lib/turn-end-marker.js';
 import { EDGE_ROWS } from './sessions/turn-end-transcript.js';
+import { sameStreamEpoch } from '../providers/stream-epoch-core.js';
 
 export const WINDOW_BYTES = 4 * 1024 * 1024;
 /** Most windows one page reads, so a tap costs at most this many bounded reads. */
@@ -60,7 +61,7 @@ const indexes = new Map<string, WindowIndex>();
 
 function indexFor(key: string, epoch: string | undefined): WindowIndex {
   let idx = indexes.get(key);
-  if (!idx || idx.epoch !== epoch) {
+  if (!idx || !sameStreamEpoch(idx.epoch, epoch)) {
     idx = { epoch, firstTs: new Map(), placed: new Map() };
     indexes.set(key, idx);
     if (indexes.size > MAX_INDEXED_SESSIONS) {
@@ -235,7 +236,7 @@ async function pageBefore(
   let last: { n: number; messages: SessionHistoryMessage[] } | null = null;
   // A start naming its file's incarnation holds only for that one (a file read with none since may be
   // another: a host that stopped saying). One naming none is a read of moments ago (the open's tail).
-  const sameFile = held?.epoch === undefined || held.epoch === probe.epoch;
+  const sameFile = held?.epoch === undefined || sameStreamEpoch(held.epoch, probe.epoch);
   const cutAt = held && sameFile && held.byte > 0 && held.byte < probe.fileSize ? held.byte : undefined;
   // The caller's window starts past what the recent probe saw (or in another file): ask it again.
   if (fromRecent && held && (!sameFile || held.byte >= probe.fileSize)) return STALE_PROBE;
@@ -257,7 +258,7 @@ async function pageBefore(
       })
       : undefined;
     const got = copy ?? await readSessionHistoryRange(sessionId, cwd, host, n * WINDOW_BYTES, end, want.lean ? { lean: true } : undefined);
-    if (!got || got.epoch !== idx.epoch) return null; // unreadable, or replaced mid-page
+    if (!got || !sameStreamEpoch(got.epoch, idx.epoch)) return null; // unreadable, or replaced mid-page
     // The held row's window still being written: asked again with the session's kept size probe, so
     // a click after a pause finds it "moments ago" too (host-history-probe-keep.ts; 2026-12-12: after
     // 70 s that window crossed the link again on the first older page).
@@ -279,7 +280,7 @@ async function pageBefore(
     if (known !== undefined) return known;
     // Lean too for such a caller: a head is read for its first stamp, and parsed whole it moved more than a lean window.
     const got = await readSessionHistoryRange(sessionId, cwd, host, n * WINDOW_BYTES, Math.min(n * WINDOW_BYTES + HEAD_BYTES, stopAt), want.lean ? { lean: true } : undefined);
-    if (!got || got.epoch !== idx.epoch) return 'unreadable';
+    if (!got || !sameStreamEpoch(got.epoch, idx.epoch)) return 'unreadable';
     // A head with no timestamp says nothing about the window: read it whole.
     if (got.firstTimestamp) {
       idx.firstTs.set(n, got.firstTimestamp);

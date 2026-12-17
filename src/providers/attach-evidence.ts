@@ -31,6 +31,7 @@ import { DaemonFileReader } from '../core/daemon-file-reader.js'
 import type { SessionRecord } from '../core/types.js'
 import { log } from '../logging/index.js'
 import { readHostOf } from '../core/sessions/session-row-owner.js'
+import { sameStreamEpoch } from './stream-epoch-core.js'
 
 /** How long a send waits, in all, for an on-demand attach's optional host reads. */
 export const ON_DEMAND_ATTACH_EVIDENCE_MS = 5_000
@@ -150,7 +151,7 @@ export async function readAttachEvidence(
 
 /** Does `told` name a position in this file (its epoch, when both know one; else not after the stale-watermark heal)? */
 function toldInFile(told: { epoch?: string } | null | undefined, at: { streamEpoch?: string } | null, healed: boolean): boolean {
-  return !!told && !!at && (told.epoch && at.streamEpoch ? told.epoch === at.streamEpoch : !healed)
+  return !!told && !!at && (told.epoch && at.streamEpoch ? sameStreamEpoch(told.epoch, at.streamEpoch) : !healed)
 }
 
 /**
@@ -223,7 +224,7 @@ export function judgedReplayFloor(
   const end = evidence.fold.lastResult?.endOffset
   const resultPast = typeof end === 'number' && end > watermark
   if (!leader) return resultPast ? { floor: watermark, from: 'judged', atTurnEnd: true } : null
-  if (leader.recordEpoch && evidence.streamEpoch && leader.recordEpoch !== evidence.streamEpoch) return null
+  if (leader.recordEpoch && evidence.streamEpoch && !sameStreamEpoch(leader.recordEpoch, evidence.streamEpoch)) return null
   if (!resultPast && evidence.fold.turnEnded) return null
   const span = evidence.fileSize - watermark
   if (watermark === 0) { leader.skipped?.('zero-watermark', span); return null }
@@ -391,7 +392,7 @@ export async function readOnPastTailWindow(
     return null
   }
   if (!Number.isSafeInteger(watermark) || watermark <= 0 || watermark > file.size) return skip('not-a-position-of-this-file', { fileSize: file.size })
-  if (!record.streamEpoch || !file.epoch || record.streamEpoch !== file.epoch) {
+  if (!record.streamEpoch || !file.epoch || !sameStreamEpoch(record.streamEpoch, file.epoch)) {
     return skip('epoch', { recordEpoch: record.streamEpoch ?? null, fileEpoch: file.epoch ?? null })
   }
   const span = file.size - watermark
