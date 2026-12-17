@@ -77,8 +77,12 @@ try {
   db = new Database(workerData.file, { create: false })
   db.exec('PRAGMA busy_timeout = ' + workerData.busyTimeout)
   for (const ix of workerData.indexes) {
-    db.query(ix.warm).all()
-    db.exec(ix.sql)
+    // Built already (only an index it replaces came back): the drops alone, no read of the table.
+    const built = db.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?").get(ix.name)
+    if (!built) {
+      db.query(ix.warm).all()
+      db.exec(ix.sql)
+    }
     for (const old of ix.replaces || []) db.exec('DROP INDEX IF EXISTS "' + old + '"')
     done.push(ix.name)
   }

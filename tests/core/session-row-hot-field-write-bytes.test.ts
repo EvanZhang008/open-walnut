@@ -39,8 +39,12 @@ const record = (sid: string, extra: Partial<SessionRecord> = {}): SessionRecord 
 
 const inTx = <T>(fn: () => T): T => getDb()!.transaction(fn)();
 /** The frames in the store's WAL: none after `restart`, else those written since. */
-const walFrames = (restart = false): number =>
-  Number((getDb()!.prepare(`PRAGMA wal_checkpoint(${restart ? 'TRUNCATE' : 'PASSIVE'})`).get() as { log: number }).log);
+const walFrames = (restart = false): number => {
+  const r = getDb()!.prepare(`PRAGMA wal_checkpoint(${restart ? 'TRUNCATE' : 'PASSIVE'})`).get() as { busy: number; log: number };
+  // A checkpoint another reader held back would leave old frames in the count.
+  expect(r.busy).toBe(0);
+  return Number(r.log);
+};
 const storedPayload = (sid: string): string =>
   (getDb()!.prepare('SELECT payload FROM sessions WHERE claude_session_id = ?').get(sid) as { payload: string }).payload;
 const at = (n: number) => new Date(Date.parse('2026-12-17T00:00:00.000Z') + n * 1000).toISOString();
@@ -65,6 +69,7 @@ describe('a write of a few small fields of a large session row', () => {
     for (let n = 0; n < 4; n++) await updateSessionRecord('s1', hotUpdate(n));
     walFrames(true);
     const resizedBefore = sessionRowWriteStats().payloadResized;
+    const columnsBefore = sessionRowWriteStats().columnsResized;
 
     const N = 40;
     for (let n = 4; n < 4 + N; n++) await updateSessionRecord('s1', hotUpdate(n));
@@ -77,6 +82,10 @@ describe('a write of a few small fields of a large session row', () => {
     expect(frames * pageSize).toBeLessThan((N * rowBytes) / 2);
     // The payload kept its byte length: the row was rewritten in place each time.
     expect(sessionRowWriteStats().payloadResized).toBe(resizedBefore);
+    expect(sessionRowWriteStats().columnsResized).toBe(columnsBefore);
+    // A column before the payload that changes its length moves the row: counted, so the share shows in the log.
+    await updateSessionRecord('s1', { activity: 'reading files' });
+    expect(sessionRowWriteStats().columnsResized).toBe(columnsBefore + 1);
 
     // The newest value of each field, through the store, a plain JSON parse (an older build's
     // read) and SQLite's JSON functions.
@@ -93,9 +102,10 @@ describe('a write of a few small fields of a large session row', () => {
   it('a row an older build wrote is read whole, laid out on its next write, then written in place', async () => {
     const legacy = record('s1', { summary: 'old summary', consumedOffset: 5 } as Partial<SessionRecord>);
     inTx(() => putSessionRow(getDb()!, legacy));
-    // An older build's text: JSON.stringify in the record's own key order, no trailing spaces.
-    const { claudeSessionId: _sid, taskId: _t, project: _p, process_status: _ps, mode: _m, startedAt: _sa, lastActiveAt: _la, messageCount: _mc, ...payload } = legacy;
+    // An older build's text: JSON.stringify in the order the fields came, small ones first, no trailing spaces.
+    const payload = { consumedOffset: 5, summary: 'old summary', tools: legacy.tools };
     getDb()!.prepare('UPDATE sessions SET payload = ? WHERE claude_session_id = ?').run(JSON.stringify(payload), 's1');
+    expect(storedPayload('s1').indexOf('"tools"')).toBeGreaterThan(storedPayload('s1').indexOf('"consumedOffset"'));
     expect((await getSessionByClaudeId('s1'))).toMatchObject({ summary: 'old summary', consumedOffset: 5 });
 
     await updateSessionRecord('s1', { consumedOffset: 6 });
@@ -111,8 +121,14 @@ describe('a write of a few small fields of a large session row', () => {
 
   it('a write that changes nothing is no write, whatever spaces the stored payload ends in', async () => {
     inTx(() => putSessionRow(getDb()!, record('s1', { summary: 'x' } as Partial<SessionRecord>)));
+    const text = storedPayload('s1');
+    expect(text.endsWith(' ')).toBe(true);
     const before = sessionRowWriteStats();
-    for (let i = 0; i < 3; i++) inTx(() => putSessionRow(getDb()!, record('s1', { summary: 'x' } as Partial<SessionRecord>)));
+    for (const spaces of [0, 1, 3_000]) {
+      getDb()!.prepare('UPDATE sessions SET payload = ? WHERE claude_session_id = ?').run(text.trimEnd() + ' '.repeat(spaces), 's1');
+      inTx(() => putSessionRow(getDb()!, record('s1', { summary: 'x' } as Partial<SessionRecord>)));
+      expect(Buffer.byteLength(storedPayload('s1'))).toBe(Buffer.byteLength(text.trimEnd()) + spaces);
+    }
     expect(sessionRowWriteStats()).toMatchObject({ writes: before.writes, rowsSame: before.rowsSame + 3 });
   });
 });
@@ -163,8 +179,17 @@ describe('the indexes on payload fields', () => {
     const names = (getDb()!.prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'sessions'`).pluck().all() as string[]);
     for (const name of old) expect(names).not.toContain(name);
     for (const name of old) expect(names).toContain(`${name}_set`);
-    const plan = getDb()!.prepare(`EXPLAIN QUERY PLAN SELECT claude_session_id FROM sessions WHERE json_valid(payload) AND ${exprs[1]} = 'pending'`).all() as Array<{ detail: string }>;
-    expect(plan.map((p) => p.detail).join(' ')).toMatch(/USING INDEX sessions_payload_stop_request_set/);
+    // Each shape the store's queries of these fields take (session-tracker.ts): a literal, a bound value, a range.
+    const shapes: Array<[string, unknown[], string]> = [
+      [`json_valid(payload) AND ${exprs[1]} = 'pending'`, [], 'stop_request'],
+      [`payload IS NOT NULL AND json_valid(payload) AND ${exprs[2]} = ?`, ['turn_end'], 'task_complete_stop'],
+      [`payload IS NOT NULL AND payload != '' AND json_valid(payload) AND ${exprs[0]} = ? AND (archived IS NULL OR archived = 0)`, ['chat:general:c1'], 'lane'],
+      [`payload IS NOT NULL AND payload != '' AND json_valid(payload) AND ${exprs[0]} >= 'CHAT:' AND ${exprs[0]} < 'chat;' AND ${exprs[0]} LIKE 'chat:%'`, [], 'lane'],
+    ];
+    for (const [where, args, name] of shapes) {
+      const plan = getDb()!.prepare(`EXPLAIN QUERY PLAN SELECT claude_session_id FROM sessions WHERE ${where}`).all(...args) as Array<{ detail: string }>;
+      expect(plan.map((p) => p.detail).join(' '), where).toMatch(new RegExp(`USING INDEX sessions_payload_${name}_set`));
+    }
     expect(getDb()!.prepare(`SELECT claude_session_id FROM sessions WHERE json_valid(payload) AND ${exprs[0]} = ?`).pluck().all('chat:general:c1')).toEqual(['s1']);
   });
 });
