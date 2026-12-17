@@ -455,8 +455,8 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     const stillAsks = !!reread && reread.state === 'needs' && !!reread.ask?.trim();
     // The second answer leaves the ask out, keeps it, or asks it in words that say how it differs: words
     // the user could not read on their own (org/ask-clarity.ts, the free check) keep the first answer.
-    const { turnEndAskRefusal } = await import('./org/ask-clarity.js');
-    const adopted = reread && (!stillAsks || askKey(reread.ask) === askKey(r.ask) || !turnEndAskRefusal(reread)) ? reread : null;
+    const { turnEndAskReadable } = await import('./sessions/unclear-ask.js');
+    const adopted = reread && (!stillAsks || askKey(reread.ask) === askKey(r.ask) || turnEndAskReadable(reread)) ? reread : null;
     log.session.info('ask-repeat: the status answer asks a decision he answered, asked once more', {
       taskId: opts.taskId, sessionId: opts.sessionId, node: found.answer.node, threadId: found.answer.threadId, level: found.level, standing, kept: adopted ? (stillAsks ? 'the ask' : 'no ask') : 'the first answer',
     });
