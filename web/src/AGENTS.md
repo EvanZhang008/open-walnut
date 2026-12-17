@@ -47,9 +47,14 @@ show inline after the open ones, other completed hits that show the query fold i
   `.x ~ *`) is filed under no key: the browser tries it on every element it styles, on every page
   (459 such selectors of the build on 2026-12-16, none about a chat row, each tried on every new
   row). Write `.box > .box-item`. A list is fine, `.box :is(.a, .b)`: the build writes it out per
-  argument (`keyedSubjects`, `web/vite.config.ts`), same elements, same weight. Ratchet:
-  `tests/web/css-subject-keys.test.ts` (the list of the rest only shrinks); on the built page
-  `tests/e2e/browser/new-row-rule-attempts.spec.ts`.
+  argument (`keyedSubjects`, `web/vite.config.ts`), same elements, same weight, in the sheets under
+  `web/src` only and only where it reads the selector whole (one with an escape or a namespace,
+  and a sheet with `@namespace`, ship as written). Ratchet:
+  `tests/web/css-subject-keys.test.ts` (the list of the rest only shrinks: a record run takes
+  entries out and puts none in); on the built page
+  `tests/e2e/browser/new-row-rule-attempts.spec.ts`, which counts packages' sheets too and has
+  each engine parse and weigh every selector written out. Seen by neither: CSS a plugin injects
+  at run time, CSS in a TSX string, `index.html`'s own `<style>`.
 - **A rule on a highlight is the pseudo-element alone**: `::selection`, `::highlight(x)`, never
   `.box ::selection` or `[data-theme="dark"] ::highlight(x)`. With anything before the
   pseudo-element Blink resolves every highlight style again (::selection and one for each

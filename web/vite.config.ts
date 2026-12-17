@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import fs from 'fs';
 import path from 'path';
 import { restateOwnOrigin } from './dev-proxy-origin';
 import { excalidrawAssets, pdfAssets } from './vendor-assets';
@@ -10,7 +11,7 @@ import { bundleTrim } from './bundle-trim';
 import { ensureBuildHeap } from './build-heap';
 import { bootPreload } from './boot-preload';
 import { testInputs } from './test-inputs';
-import { keyedSubjects } from './css-subject-keys';
+import { keyedSubjects, keyedSubjectsReach } from './css-subject-keys';
 
 // Before anything is read: a build on a small default heap reruns itself with room (see the module).
 ensureBuildHeap();
@@ -24,15 +25,19 @@ const testInputsRoot = process.env.WALNUT_TEST_INPUTS_ROOT;
 if (testHooks && !testInputsRoot) {
   throw new Error('WALNUT_TEST_HOOKS=1 is for the browser specs\' build alone (tests/e2e/browser/test-spa.ts), which also sets WALNUT_TEST_INPUTS_ROOT');
 }
+// The style sheets of web/src, by the name the file system gives them too: Vite hands PostCSS real paths.
+const keyedSheets = keyedSubjects({ under: path.resolve(__dirname, 'src'), real: fs.realpathSync });
 
 export default defineConfig({
   define: { __WALNUT_TEST_HOOKS__: JSON.stringify(testHooks) },
   // bundleTrim: code of bundled packages Walnut never reaches stays out of the build (see the module).
   // bootPreload: index.html asks for the console's chunks at once, not one import after another.
-  plugins: [bundleTrim(), excalidrawEdits([...LIST_WRAP_EDITS, ...CANVAS_REUSE_EDITS]), react(), pdfAssets(), excalidrawAssets(), bootPreload(), ...(testHooks && testInputsRoot ? [testInputs(testInputsRoot)] : [])],
+  plugins: [bundleTrim(), excalidrawEdits([...LIST_WRAP_EDITS, ...CANVAS_REUSE_EDITS]), react(), pdfAssets(), excalidrawAssets(), bootPreload(), ...(testHooks && testInputsRoot ? [testInputs(testInputsRoot)] : []), keyedSubjectsReach(keyedSheets, 'web/src')],
   // keyedSubjects: a rule whose subject is a list (`X :is(.a, .b)`) is written out per argument, so the
   // browser files it under each argument's key instead of trying it on every element (see the module).
-  css: { postcss: { plugins: [keyedSubjects()] } },
+  // Only the app's own sheets: a package's CSS is shipped as its authors wrote it.
+  // A build that hands it no sheet of web/src fails (keyedSubjectsReach, above).
+  css: { postcss: { plugins: [keyedSheets] } },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'src'),
