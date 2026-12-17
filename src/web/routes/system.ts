@@ -4,7 +4,7 @@
 
 import { Router, type Request, type Response } from 'express'
 import { getSystemHealth } from '../server.js'
-import { getDaemonPoolStatus, getConnectedDaemonConnection } from '../../providers/daemon-connection.js'
+import { getConnectedDaemonConnection } from '../../providers/daemon-connection.js'
 import { isOnThisMachine } from './expose.js'
 import { log } from '../../logging/index.js'
 import { getConfig } from '../../core/config-manager.js'
@@ -19,7 +19,7 @@ import { webWindowBundles } from '../ws/handler.js'
 import { memoryReport, writeHeapSnapshot } from '../../core/observability/memory-ledger.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
 import { isPersonCaller } from './person-caller.js'
-import { withoutOwnRows } from '../../core/hosts/this-machine-row.js'
+import { daemonHealthRows } from '../system-health-daemons.js'
 
 export const systemRouter = Router()
 
@@ -79,23 +79,11 @@ async function systemHealth(req: Request, res: Response): Promise<void> {
   }
 
   try {
-    const config = await getConfig()
-    const hosts = config.hosts
-    if (hosts && Object.keys(hosts).length > 0) {
-      let activeMap = new Map<string, { connected: boolean; bridgeConnected: boolean | null }>()
-      try {
-        activeMap = new Map(getDaemonPoolStatus().map(d => [d.host, d]))
-      } catch { /* pool not ready */ }
-
-      // Not the leading machine's own row: it is this machine, never a daemon to reach (hosts/this-machine-row.ts).
-      response.daemons = withoutOwnRows(config, Object.entries(hosts)).map(([key, def]) => ({
-        host: key,
-        label: def.label ?? def.hostname,
-        connected: activeMap.get(key)?.connected ?? false,
-        // null = unknown / no cloud bridge configured for this host.
-        bridgeConnected: activeMap.get(key)?.bridgeConnected ?? null,
-      }))
-    }
+    // The same rows every system:health push carries (system-health-daemons.ts), never the
+    // shared state's copy: with no host in Settings there is no list at all.
+    const daemons = await daemonHealthRows()
+    if (daemons.length > 0) response.daemons = daemons
+    else delete response.daemons
   } catch { /* config not ready */ }
 
   res.json(response)

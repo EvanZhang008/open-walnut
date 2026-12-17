@@ -82,7 +82,7 @@ describe('the class: every list of hosts to pick from goes through pickableHosts
     'src/web/routes/console-v1.ts': "the phone's copy of the settings (drops twins itself)",
     'src/web/routes/files-locate.ts': 'searches the other hosts for a file',
     'src/web/routes/hosts-net.ts': 'the joined rows themselves',
-    'src/web/routes/system.ts': 'daemon status of every row',
+    'src/web/system-health-daemons.ts': 'daemon status of every row, for system:health',
     'src/web/server.ts': 'warms and checks every row',
     'src/web/terminal/dtach-lifecycle.ts': 'terminal upkeep on every row',
     'src/web/routes/host-servers.ts': 'every row a server may run on: a server on the found row must stay visible to stop it',

@@ -16,7 +16,7 @@ import { flushInProcessDaemonSync, reopenInProcessDaemon } from '../providers/in
 import { decideLauncherEnd } from '../providers/launcher-leaving.js'
 import { serverBindAddress } from './bind-address.js'
 import * as handover from './handover/server-glue.js'
-import { ownRowsOf, withoutOwnRows } from '../core/hosts/this-machine-row.js'
+import { ownRowsOf } from '../core/hosts/this-machine-row.js'
 import { createServer, type Server as HttpServer } from 'node:http'
 import { attachClientErrorAnswer } from './client-error-answer.js'
 import fs from 'node:fs'
@@ -242,6 +242,7 @@ import { enqueueMainAgentTurn, getQueueStatus, recordLastTurnTokens, recordLaneW
 import { activeRelayedTurnCount } from './routes/chat-turn-relay.js'
 import { setPrivacyModelReady } from '../core/private-tasks/privacy-judge.js'
 import { clause } from '../utils/format.js'
+import { daemonHealthRows } from './system-health-daemons.js'
 
 /**
  * Who a job turned off by the boot policy is off for, in its skip line: the
@@ -1269,11 +1270,24 @@ export function getGitAutoCommitHealth(): Readonly<GitAutoCommitHealth> {
   return off ? { protected: false, consecutiveFailures: 0, off } : { protected: false, error: 'not started', consecutiveFailures: 0 }
 }
 
+/**
+ * The one way system:health leaves this server: with its host list read now
+ * (system-health-daemons.ts), the list GET /api/system/health answers. The web app takes a push
+ * whole, so a list kept from an older moment dropped or revived a host on every push.
+ * Ratchet: tests/web/system-health-daemons.test.ts.
+ */
+export async function broadcastSystemHealth(): Promise<void> {
+  try {
+    systemHealth.daemons = await daemonHealthRows()
+  } catch { /* config not ready yet: the last list */ }
+  broadcastEvent('system:health', systemHealth)
+}
+
 /** Re-run all health checks, update shared state, and broadcast to clients. */
 export async function refreshSystemHealth(): Promise<SystemHealthState> {
   systemHealth.claudeCliAvailable = checkClaudeCliAvailable()
   await refreshCredentialHealth()
-  broadcastEvent('system:health', systemHealth)
+  await broadcastSystemHealth()
   return systemHealth
 }
 
@@ -2357,10 +2371,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       onChange: (status) => {
         systemHealth.localClaude = status
         systemHealth.claudeCliAvailable = checkClaudeCliAvailable()
-        broadcastEvent('system:health', systemHealth)
-        void refreshCredentialHealth().then(() => {
-          broadcastEvent('system:health', systemHealth)
-        }).catch(err => log.web.warn('local setup: provider health could not be refreshed', { error: String(err) }))
+        void broadcastSystemHealth()
+        void refreshCredentialHealth().then(() => broadcastSystemHealth()).catch(err => log.web.warn('local setup: provider health could not be refreshed', { error: String(err) }))
       },
     })
   }
@@ -5915,8 +5927,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // every DaemonConnection state-change into a system:health broadcast so the UI reflects
   // live connected/disconnected transitions without a page reload.
   {
-    const { setOnDaemonStatusChange, getDaemonPoolStatus, addOnDaemonHostConnected } = await import('../providers/daemon-connection.js')
-    const { getConfig } = await import('../core/config-manager.js')
+    const { setOnDaemonStatusChange, addOnDaemonHostConnected } = await import('../providers/daemon-connection.js')
     // Host link restored → retire every error card that outage produced, across
     // conditions (`task:…` session-start failures, `route:…` 5xx cards,
     // `session:…` delivery failures all share the `host:<alias>` causeKey).
@@ -5954,25 +5965,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // boot (or a test) may be writing it.
     const broadcastDaemonStatus = async () => {
       if (laneOwner !== localDaemonLaneOwner) return
-      try {
-        const config = await getConfig()
-        const hosts = config.hosts
-        if (!hosts || Object.keys(hosts).length === 0) return
-
-        const activeMap = new Map(getDaemonPoolStatus().map(d => [d.host, d]))
-        // Not the leading machine's own row: it is this machine, its daemon is `__local__` (this-machine-row.ts).
-        const daemons = withoutOwnRows(config, Object.entries(hosts)).map(([key, def]) => ({
-          host: key,
-          label: def.label ?? def.hostname,
-          connected: activeMap.get(key)?.connected ?? false,
-          // null = unknown / no cloud bridge configured for this host.
-          bridgeConnected: activeMap.get(key)?.bridgeConnected ?? null,
-        }))
-
-        // Persist daemons onto systemHealth so all subsequent broadcasts include it.
-        systemHealth.daemons = daemons
-        broadcastEvent('system:health', systemHealth)
-      } catch { /* config not ready yet */ }
+      await broadcastSystemHealth()
     }
     setOnDaemonStatusChange(broadcastDaemonStatus)
     // Once now: an edge before this line found no callback (the lane links the Mac's own daemon
@@ -6267,9 +6260,12 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       const prevProvider = systemHealth.mainProvider
       const prevNeeded = systemHealth.claudeCodeNeeded
       await refreshCredentialHealth()
+      // A change that carries the hosts (a host added, edited or removed in Settings) changes the
+      // health's host list, which the bell reads (system-health-daemons.ts).
+      const hostsChanged = Object.hasOwn((event.data as { config?: object } | undefined)?.config ?? {}, 'hosts')
       if (systemHealth.hasReadyProvider !== prev || systemHealth.credentialSource !== prevSource || systemHealth.mainProvider !== prevProvider
-        || systemHealth.claudeCodeNeeded !== prevNeeded) {
-        broadcastEvent('system:health', systemHealth)
+        || systemHealth.claudeCodeNeeded !== prevNeeded || hostsChanged) {
+        await broadcastSystemHealth()
       }
       // A different model may need a newer Claude Code (claude-version-floor.ts).
       if (bootPolicy('local-claude-probe')) void import('../core/hosts/local-readiness.js').then((m) => m.localClaudeConfigChanged()).catch(() => {})
@@ -6294,7 +6290,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       if (!prov || !isLocalModelProvider(prov)) return
       if ((await probeLocalProvider(prov)).ok === systemHealth.hasReadyProvider) return
       await refreshCredentialHealth()
-      broadcastEvent('system:health', systemHealth)
+      await broadcastSystemHealth()
     })().catch(() => { /* non-critical */ })
   }, LOCAL_PROVIDER_RECHECK_MS)
   localProviderTimer.unref?.()
