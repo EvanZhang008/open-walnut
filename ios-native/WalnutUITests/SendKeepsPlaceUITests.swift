@@ -5,7 +5,7 @@ import XCTest
 /// 2026-12-15, the user: reading a point earlier in a conversation, writing about it, and the send
 /// threw him to the newest message. With the experiment on, a message sent while reading earlier
 /// leaves the conversation where it is, a round "Jump to newest message" button
-/// (`timeline.jumpToNewest`) stands at the timeline's bottom trailing corner meanwhile, and one tap
+/// (`timeline.jumpToNewest`) stands centred at the timeline's bottom meanwhile, and one tap
 /// on it goes to the newest message. A send made at the end still follows. With the experiment off
 /// nothing changes: the send goes to the end and the button never shows.
 ///

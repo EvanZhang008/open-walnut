@@ -1319,7 +1319,7 @@ private struct MessageListView: View {
             repin: { scrollToBottom() }
         ))
         // The way down after a send that stayed where he reads (`SendKeepsPlace`); draws only then.
-        .overlay(alignment: .bottomTrailing) {
+        .overlay(alignment: .bottom) {
             JumpToNewestButton(
                 readsEarlier: { chat.readsEarlier },
                 hasFailedSend: { chat.hasFailedSend },

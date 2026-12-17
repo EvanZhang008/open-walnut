@@ -8,10 +8,12 @@ import SwiftUI
 /// not pinned, the end more than `SendKeepsPlace.nearEnd` under what he sees). A send of his own
 /// that failed sits at that end, out of sight: the button then carries a red dot and says so.
 ///
-/// Place it as an overlay of the timeline, bottom trailing: the timeline ends where the composer
-/// begins (the composer is the page's bottom inset), so the button rides above the composer and
-/// the keyboard with it. The collapsed file preview's seat (`FilePreviewDockBar`) is full width and
-/// drawn over the page there, so while it is drawn the button stands above it (`FilePreviewDock.seatRoom`).
+/// Place it as an overlay of the timeline, at the bottom and centred, as the web's jump button is
+/// (the user, 2026-11-22, of a jump button at the lower right: "need to be round and in middle, and
+/// glass"): the timeline ends where the composer begins (the composer is the page's bottom inset),
+/// so the button rides above the composer and the keyboard with it. The collapsed file preview's
+/// seat (`FilePreviewDockBar`) is drawn over the page there, so while it is drawn the button stands
+/// above it (`FilePreviewDock.seatRoom`).
 /// Both inputs are closures on purpose: they are read inside THIS body, so a
 /// store's observed field redraws this button alone, never the page that hosts it.
 struct JumpToNewestButton: View {
@@ -29,11 +31,14 @@ struct JumpToNewestButton: View {
     /// How far the seat takes up the page's bottom edge while it is drawn; 0 otherwise.
     private var seatRoom: CGFloat { dock?.seatRoom ?? 0 }
 
-    /// The drawn circle; the touch is grown to a finger by `walnutTouchTarget`.
-    private static let size: CGFloat = 36
-    /// How far in from the timeline's trailing and bottom edges the circle sits.
-    private static let inset: CGFloat = 12
-    private static let dot: CGFloat = 10
+    /// The drawn circle: the size of the composer's round keys under it (`MessageBox.keySize`);
+    /// the touch is grown to a finger by `walnutTouchTarget`.
+    private static let size = MessageBox.keySize
+    /// How far above the composer the circle sits.
+    private static let inset = Theme.Space.md
+    private static let dot = Theme.Space.sm
+    /// The ring that keeps the dot apart from the circle and from a bubble under it.
+    private static let dotRing: CGFloat = 1.5
 
     var body: some View {
         let shown = SendKeepsPlace.isOn && readsEarlier()
@@ -51,19 +56,27 @@ struct JumpToNewestButton: View {
         Button(action: jump) {
             Image(systemName: "arrow.down")
                 .font(Theme.Glyph.md.font(.semibold))
-                .foregroundStyle(.primary)
+                // The grey of the composer's keys under it: a quiet tool, not the page's main action.
+                .foregroundStyle(.secondary)
                 .frame(width: Self.size, height: Self.size)
-                .background(.regularMaterial, in: Circle())
-                .overlay(Circle().strokeBorder(Color(.separator), lineWidth: 0.5))
+                // The app's glass (`NoticeCard`, the composer card), a hairline and a soft shadow:
+                // it floats over white page and grey bubbles alike and reads on both.
+                .background(.thinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(Color(uiColor: .separator).opacity(0.6), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
                 .overlay(alignment: .topTrailing) {
                     if failed {
-                        Circle().fill(Theme.danger).frame(width: Self.dot, height: Self.dot)
+                        // On the circle's corner, ringed in the page's colour so it stays a dot over anything.
+                        Circle().fill(Theme.danger)
+                            .frame(width: Self.dot, height: Self.dot)
+                            .padding(Self.dotRing)
+                            .background(Color(uiColor: .systemBackground), in: Circle())
+                            .offset(x: Self.dotRing, y: -Self.dotRing)
                     }
                 }
                 .walnutTouchTarget()
         }
         .buttonStyle(.plain)
-        .padding(.trailing, Self.inset)
         .padding(.bottom, Self.inset + seatRoom)
         .animation(reduceMotion ? nil : .snappy(duration: 0.26), value: seatRoom)
         .accessibilityLabel(failed ? "Jump to newest message. A message was not sent" : "Jump to newest message")

@@ -206,7 +206,16 @@ describe('a send on the phone pins a conversation to its end only by the one rul
     expect(src('Views/Sessions/SessionConversationView.swift')).toContain('readsEarlier: { store.readsEarlier },')
     expect(src('Views/Chat/ChatView.swift')).toContain('hasFailedSend: { chat.hasFailedSend },')
     expect(src('Views/Sessions/SessionConversationView.swift')).toContain('hasFailedSend: { store.hasFailedSend },')
-    for (const rel of users) expect(src(rel), rel).toContain('.overlay(alignment: .bottomTrailing) {')
+    // At the bottom and centred, as the web's jump button is (the user, 2026-11-22: "need to be round and in middle").
+    for (const rel of users) {
+      const lines = codeLines(src(rel))
+      const at = lines.findIndex((l) => l.startsWith('JumpToNewestButton('))
+      expect(lines[at - 1], rel).toBe('.overlay(alignment: .bottom) {')
+    }
+    expect(button).not.toContain('.padding(.trailing')
+    // Drawn as the composer's round keys are, of the app's glass.
+    expect(button).toContain('private static let size = MessageBox.keySize')
+    expect(button).toContain('.background(.thinMaterial, in: Circle())')
   })
 
   it('the jump stands above the collapsed preview\'s seat while it is drawn, by the seat\'s own height', () => {
