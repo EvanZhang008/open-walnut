@@ -59,7 +59,7 @@ function deps(over: Partial<NoteDrainDeps> = {}): NoteDrainDeps {
     lock: (_abs, fn) => fn(),
     written: (rel, _content, created) => { events.push(`${created ? 'create' : 'write'} ${rel}`) },
     remove: async (rel) => { fs.rmSync(path.join(root, rel)); events.push(`remove ${rel}`) },
-    ensureId: (content, current) => withNoteId(content, current).content,
+    ensureId: (content, current, rel) => withNoteId(content, current, rel).content,
     stamp: () => '2026-10-17 1200',
     ...over,
   }

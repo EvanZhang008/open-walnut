@@ -43,7 +43,7 @@ function deps(): NoteDrainDeps {
     lock: (_abs, fn) => fn(),
     written: (rel) => { written.push(rel) },
     remove: async (rel) => { fs.rmSync(path.join(root, rel)) },
-    ensureId: (content, current) => withNoteId(content, current).content,
+    ensureId: (content, current, rel) => withNoteId(content, current, rel).content,
     stamp: () => '2026-11-20 1200',
   }
 }

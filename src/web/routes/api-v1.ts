@@ -4844,7 +4844,7 @@ async function writeNote(filePath: string, notePath: string, content: string): P
   if (!readId(parseFrontmatter(content).data)) {
     try { current = await fsp.readFile(filePath, 'utf-8') } catch { /* a create */ }
   }
-  const { content: finalContent } = withNoteId(content, current)
+  const { content: finalContent } = withNoteId(content, current, noteRelOf(filePath))
   // Only Walnut's Lock writes a locked note's file (docs/reference/locked-notes.md): checked on
   // the bytes that land too, after the id went in (400 locked_note_text).
   assertNotLockedText(finalContent)

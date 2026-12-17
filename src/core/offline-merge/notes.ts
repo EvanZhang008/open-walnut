@@ -93,9 +93,10 @@ export interface NoteDrainDeps {
   remove: (rel: string) => Promise<void>;
   /**
    * The text with an id: its own when it has one, else `current`'s, else a fresh one
-   * (withNoteId on the Mac, what its own save routes do with every body).
+   * (withNoteId on the Mac, what its own save routes do with every body). `rel` is the
+   * note's vault-relative path: a note ided by its path takes no id (noteIdFromPath).
    */
-  ensureId: (content: string, current: string | null) => string;
+  ensureId: (content: string, current: string | null, rel: string) => string;
   /** Format a time for a copy's name (local `YYYY-MM-DD HHmm`). */
   stamp?: (at: number) => string;
 }
@@ -210,7 +211,7 @@ async function writeCopy(deps: NoteDrainDeps, rel: string, label: string, at: nu
       if (sameNote(withoutIdLine(existing), body)) return copyRel;
       continue;
     }
-    const content = deps.ensureId(body, null);
+    const content = deps.ensureId(body, null, copyRel);
     await writeWhole(abs, content);
     await deps.written(copyRel, content, true);
     return copyRel;
@@ -491,7 +492,7 @@ async function settle(
   if (out.entries.length) hooks.conflicts(out.entries);
   // The note keeps the id it has on the Mac (a body saved without one keeps the note's, as the save routes do).
   // The same note, the id line aside, is not written: the Mac's bytes stay.
-  let text = deps.ensureId(r.text, s.mac);
+  let text = deps.ensureId(r.text, s.mac, s.rel);
   const write = s.mac === null || !sameNote(text, s.mac);
   if (!write) text = s.mac!;
   const at = versions.reduce((n, v) => Math.max(n, v.at), 0);
@@ -550,6 +551,6 @@ export async function macNoteDeps(hostKey: string, conn: { send(cmd: string, par
       await notesRoute.deleteNoteFile(path.join(root, rel));
       events.bus.emit(events.EventNames.NOTES_TREE_CHANGED, { path: rel }, ['web-ui']);
     },
-    ensureId: (content, current) => frontmatter.withNoteId(content, current).content,
+    ensureId: (content, current, rel) => frontmatter.withNoteId(content, current, rel).content,
   };
 }

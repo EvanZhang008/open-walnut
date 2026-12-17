@@ -13,6 +13,7 @@
  *   a new minimal block, preserving the rest byte-for-byte (no reformat).
  */
 import yaml from 'js-yaml'
+import { noteIdFromPath, pathNoteId } from './notes/vault-files.js'
 
 export interface ParsedFrontmatter {
   /** Parsed YAML object (always an object; `{}` when absent/malformed). */
@@ -123,11 +124,20 @@ export function stampId(bytes: string, id: string): string {
  * id is written as sent. Otherwise it gets the id of the note already on disk
  * (`current`), and a NEW id only when there is no such note or it has none
  * (IMPL-CONTRACT §1.2 #3): inbound links key on the id, so a body saved without
- * its frontmatter must not re-identify the note.
+ * its frontmatter must not re-identify the note. A note ided by its path
+ * (vault-files.ts noteIdFromPath: the global notes, a memory folder, a skill) that
+ * has no id on disk takes none: it is written as sent and keeps its path's id, as
+ * the notes index ids it (2026-12-16: a /notes page save gave the global notes a
+ * random id the index had never written). `rel` is the note's vault-relative path.
  */
-export function withNoteId(content: string, current: string | null): { content: string; id: string } {
+export function withNoteId(content: string, current: string | null, rel: string): { content: string; id: string } {
+  const byPath = noteIdFromPath(rel)
   const own = readId(parseFrontmatter(content).data)
   if (own) return { content, id: own }
-  const id = (current !== null ? readId(parseFrontmatter(current).data) : undefined) ?? generateNoteId()
+  // The id the note has on disk is kept, a path-ided note's too: an id never changes.
+  const kept = current !== null ? readId(parseFrontmatter(current).data) : undefined
+  if (kept) return { content: stampId(content, kept), id: kept }
+  if (byPath) return { content, id: pathNoteId(rel) }
+  const id = generateNoteId()
   return { content: stampId(content, id), id }
 }

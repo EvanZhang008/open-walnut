@@ -85,7 +85,7 @@ export async function syncDrawingCompanion(sceneRel: string, facts: SceneFacts, 
       const merge = mergeCompanion(current, { scenePath: sceneRel, title: titleOfScenePath(sceneRel), revision: facts.revision, texts: facts.texts })
       if (merge.kind === 'foreign') return { warning: merge.reason }
       if (merge.kind === 'unchanged') return {}
-      const { content } = withNoteId(merge.content, current)
+      const { content } = withNoteId(merge.content, current, mdRel)
       if (merge.created) {
         if (!(await createExclusively(mdAbs, content))) throw new Error(`${mdRel} appeared while Walnut was writing it; the next save tries again`)
       } else {

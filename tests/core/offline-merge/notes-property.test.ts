@@ -138,7 +138,7 @@ async function drain(rnd: () => number, sc: Scenario): Promise<Drained> {
       lock: (_abs, fn) => fn(),
       written: () => undefined,
       remove: async (rel) => { fs.rmSync(path.join(root, rel)) },
-      ensureId: (c, cur) => withNoteId(c, cur).content,
+      ensureId: (c, cur, rel) => withNoteId(c, cur, rel).content,
       stamp: (at) => new Date(at).toISOString().slice(0, 16).replace('T', ' ').replace(':', ''),
     })
     const next = sc.sources.map(() => 0)

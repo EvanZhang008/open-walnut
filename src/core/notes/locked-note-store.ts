@@ -125,7 +125,7 @@ export async function lockNote(notePath: unknown, expectedHash: unknown): Promis
     checkNoteHash(text, expectedHash)
     if (text.length > LOCKED_NOTE_MAX) throw new LockedNoteError(`Note too large to lock (max ${LOCKED_NOTE_MAX} bytes)`, 413, 'too_large')
     // The id goes into the text too, so removing the lock gives back the note with the same id.
-    const stamped = withNoteId(text, text)
+    const stamped = withNoteId(text, text, rel)
     const next = buildLockedNoteText({ id: stamped.id, envelope: await sealText(key, stamped.content) })
     // The new file must open before it replaces the plain one: a wrong key here would lose the note.
     const check = await openEnvelope(envelopeOf(next).envelope)

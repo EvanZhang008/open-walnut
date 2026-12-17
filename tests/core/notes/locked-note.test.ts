@@ -114,7 +114,7 @@ describe('the mark is read in the first frontmatter block only (X2)', () => {
     expect(doc).toContain('walnut_locked: 1')
     expect(doc).toContain('walnut_hidden: 1')
     expect(doc).toContain('<!-- walnut-locked-note v1')
-    const stamped = withNoteId(doc, null).content
+    const stamped = withNoteId(doc, null, 'Private/Diary.md').content
     for (const t of [doc, stamped, stamped.replace(/\n/g, '\r\n'), `---\nid: n_doc\ntags: [docs]\n---\n${doc}`]) plainEverywhere(t)
   })
 })

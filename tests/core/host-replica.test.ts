@@ -598,7 +598,7 @@ describe('away notes: held on the host, merged on the Mac, copied after the ack'
       root: NOTES_DIR, cacheDir: path.join(WALNUT_HOME, 'cache'), hostLabel: 'devbox', hostKey: 'devbox',
       fetchBlob: async (sha) => Buffer.from(blobs.get(sha)!, 'utf8'),
       merge: async (b, v, o) => mergeVersions(b, v, o), pathOfId: () => undefined, lock: (_a, fn) => fn(),
-      written: () => undefined, remove: async () => undefined, ensureId: (c, cur) => withNoteId(c, cur).content,
+      written: () => undefined, remove: async () => undefined, ensureId: (c, cur, rel) => withNoteId(c, cur, rel).content,
     }, { conflicts: () => undefined }, { seq: 1, at: Date.now(), opId: 'op-r1', path: 'Projects/Retro.md', mode: 'put', baseBlob: sha256Full(base), oursBlob: sha256Full(away) }, Date.now())
     expect(out.action).toBe('merged')
     const merged = fs.readFileSync(path.join(NOTES_DIR, 'Projects/Retro.md'), 'utf8')

@@ -277,7 +277,7 @@ async function run(d: Daemon): Promise<void> {
       root: vault, cacheDir: path.join(base, 'cache'), hostLabel: 'devbox', hostKey: 'devbox',
       fetchBlob: (sha) => fetchOfflineBlob(conn, sha), merge: async (b, v, o) => mergeVersions(b, v, o),
       pathOfId: () => undefined, lock: (_a, fn) => fn(), written: () => undefined, remove: async () => undefined,
-      ensureId: (c, cur) => withNoteId(c, cur).content,
+      ensureId: (c, cur, rel) => withNoteId(c, cur, rel).content,
     }, { conflicts: (e) => { letters.push(...e) } }, r, r.at)
   }
   const merged = fs.readFileSync(path.join(vault, KEY), 'utf8')

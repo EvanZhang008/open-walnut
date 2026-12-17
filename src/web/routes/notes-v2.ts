@@ -723,7 +723,7 @@ export async function writeNoteContent(
       if (currentHash !== expected) return currentHash
     }
     if (!id) {
-      const stamped = withNoteId(content, currentContent)
+      const stamped = withNoteId(content, currentContent, noteRelOf(filePath))
       finalContent = stamped.content
       id = stamped.id
     }

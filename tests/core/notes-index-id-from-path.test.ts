@@ -30,6 +30,8 @@ import { stampAllIds } from '../../src/core/notes-identity.js';
 import { noteAbs } from '../../src/core/notes/note-paths.js';
 import { GLOBAL_NOTES_KEY, noteIdFromPath, pathNoteId } from '../../src/core/notes/vault-files.js';
 import { bus, EventNames } from '../../src/core/event-bus.js';
+import { triageRunsNotePath } from '../../src/core/triage/runs.js';
+import ts from 'typescript';
 
 const NOTES_DIR = path.join(WALNUT_HOME, 'notes');
 /** Notes the index ids by their path, each with no id of its own: no bytes, and a body. */
@@ -100,20 +102,94 @@ describe('notes the index ids by their path', () => {
   });
 });
 
-describe('every background id back-write asks noteIdFromPath', () => {
-  // A note's own writer may give it an id as it writes (a route, the triage runs note); a pass
-  // that writes ids into notes it did not write must skip those noteIdFromPath names.
+describe('every write of an id into a note asks noteIdFromPath', () => {
+  // A pass that splices an id into a note (stampId) asks noteIdFromPath first, in the same
+  // function and before it, unless it is listed below with why it may not. withNoteId asks it
+  // itself, so each call passes the note's path. Read with TypeScript's parser, call by call:
+  // one checked site does not cover a second in the same file.
   const SRC = path.resolve(import.meta.dirname, '..', '..', 'src');
-  const BACKGROUND = ['core/notes-indexer.ts', 'core/notes-identity.ts'];
-  const WRITERS = ['core/parse-frontmatter.ts', 'core/triage/runs.ts'];
+  const UNCHECKED: Record<string, string> = {
+    // Admin tooling and the cross-machine id merge: it rewrites the id line a note already has
+    // to the winner's, so a note without an id never reaches it.
+    'core/notes-identity.ts#mergeNoteIds': 'rewrites an id the note already has',
+    // Inbox Triage's monthly Runs note, written by its own writer; noteIdFromPath never names it
+    // (asserted below).
+    'core/triage/runs.ts#appendToRunsNote': 'the triage runs note, never ided by its path',
+  };
   const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = path.join(dir, e.name);
     return e.isDirectory() ? walk(p) : p.endsWith('.ts') ? [p] : [];
   });
+  const calleeName = (n: ts.CallExpression): string | null => {
+    const e = n.expression;
+    if (ts.isIdentifier(e)) return e.text;
+    if (ts.isPropertyAccessExpression(e)) return e.name.text;
+    return null;
+  };
+  const fnName = (fn: ts.Node): string => {
+    if ((ts.isFunctionDeclaration(fn) || ts.isMethodDeclaration(fn)) && fn.name) return fn.name.getText();
+    const parent = fn.parent;
+    if (parent && (ts.isVariableDeclaration(parent) || ts.isPropertyAssignment(parent)) && parent.name) return parent.name.getText();
+    return '<anonymous>';
+  };
+  const isFn = (n: ts.Node): n is ts.FunctionLikeDeclaration =>
+    ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n);
 
-  it('the files that splice an id into a note are the known ones, and the background ones ask it', () => {
-    const stampers = walk(SRC).filter((f) => /\bstampId\(/.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(SRC, f).replace(/\\/g, '/')).sort();
-    expect(stampers).toEqual([...BACKGROUND, ...WRITERS].sort());
-    for (const rel of BACKGROUND) expect(fs.readFileSync(path.join(SRC, rel), 'utf8'), rel).toMatch(/\bnoteIdFromPath\(relPath\)/);
+  /** Each stampId / withNoteId call: where it is, and what it lacks (null when it is fine). */
+  function sites(rel: string, text: string): Array<{ at: string; lacks: string | null }> {
+    const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const out: Array<{ at: string; lacks: string | null }> = [];
+    const visit = (n: ts.Node, fn: ts.FunctionLikeDeclaration | null): void => {
+      // An unnamed callback (a lock's body) is part of the named function around it.
+      const inner = isFn(n) && fnName(n) !== '<anonymous>' ? n : fn;
+      if (ts.isCallExpression(n)) {
+        const name = calleeName(n);
+        if (name === 'stampId' || name === 'withNoteId') {
+          const where = `${rel}#${inner ? fnName(inner) : '<top>'}`;
+          const at = `${where}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1} ${name}`;
+          if (name === 'withNoteId') {
+            out.push({ at, lacks: n.arguments.length === 3 ? null : 'the note path withNoteId asks noteIdFromPath with' });
+          } else {
+            let asked = false;
+            const look = (m: ts.Node): void => {
+              if (ts.isCallExpression(m) && calleeName(m) === 'noteIdFromPath' && m.getStart(sf) < n.getStart(sf)) asked = true;
+              ts.forEachChild(m, look);
+            };
+            if (inner) look(inner);
+            out.push({ at, lacks: asked || UNCHECKED[where] ? null : 'a noteIdFromPath check before it in its function' });
+          }
+        }
+      }
+      ts.forEachChild(n, (c) => visit(c, inner));
+    };
+    visit(sf, null);
+    return out;
+  }
+
+  const all = () => walk(SRC).flatMap((f) => sites(path.relative(SRC, f).replace(/\\/g, '/'), fs.readFileSync(f, 'utf8')));
+
+  it('each call site asks it, or is listed with why it may not', () => {
+    const found = all();
+    expect(found.length).toBeGreaterThan(5);
+    expect(found.filter((s) => s.lacks).map((s) => `${s.at}: needs ${s.lacks}`)).toEqual([]);
+    // Every listed site still exists (a stale entry would let a new one in under its name).
+    for (const where of Object.keys(UNCHECKED)) expect(found.some((s) => s.at.startsWith(`${where}:`)), where).toBe(true);
+  });
+
+  it('the triage runs note it lists is one noteIdFromPath never names', () => {
+    expect(noteIdFromPath(triageRunsNotePath(Date.UTC(2026, 11, 16)))).toBe(false);
+  });
+
+  it('names a second unchecked stamp in a file whose other one is checked, and a withNoteId without its path', () => {
+    const src = [
+      "function a(rel) { if (noteIdFromPath(rel)) return; return stampId(b, id) }",
+      "function b(rel) { return stampId(b, id) }",
+      "function c(rel) { const x = stampId(b, id); noteIdFromPath(rel); return x }",
+      "const d = (rel) => withNoteId(t, cur)",
+      "const e = (rel) => frontmatter.withNoteId(t, cur, rel)",
+    ].join('\n');
+    expect(sites('x.ts', src).filter((s) => s.lacks).map((s) => s.at)).toEqual([
+      'x.ts#b:2 stampId', 'x.ts#c:3 stampId', 'x.ts#d:4 withNoteId',
+    ]);
   });
 });
