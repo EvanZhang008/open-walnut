@@ -28,8 +28,11 @@
  * reads the plain file.
  *
  * A gzip stream only reads forward. Ranges of one file that go forward (a reader taking a
- * large transcript 1 MB at a time) continue one kept stream instead of starting over; a
- * range before it starts a new one. A kept stream closes after CURSOR_IDLE_MS.
+ * large transcript 1 MB at a time) continue one kept stream instead of starting over. A
+ * stream that is asked to seek (a range ahead of where it is, or one behind it) keeps what it
+ * passes (transcript-seek-store.ts), and a range behind a stream is answered from that; only
+ * a range that was never passed, or is no longer kept, starts a new stream. A kept stream
+ * closes after CURSOR_IDLE_MS.
  */
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
@@ -40,6 +43,7 @@ import { createGunzip } from 'node:zlib'
 import { ARCHIVE_SUFFIX, MANIFEST_SUFFIX } from './transcript-archive-names.js'
 import { RemoteHistoryError, archiveInternals as A, archivedSessionOf, underAny, type ManifestFile, type RemoteFile } from './transcript-archive.js'
 import { clearRemoteFailure, noteRemoteFailure, recentRemoteFailure } from './transcript-remote-retry.js'
+import { SeekRecorder, resetSeekStore, seekRead } from './transcript-seek-store.js'
 import type { FsLsEntry } from './fs-ls-core.js'
 
 /**
@@ -100,17 +104,32 @@ export interface ArchivedFile {
   stream(): Promise<Readable>
 }
 
+/** What readThrough answers. `seen`: the plain file was there at the look. */
+export interface ReadSource { at: string; archived?: ArchivedFile; seen?: true }
+
+/**
+ * The file a look answered is not there at the open, though the look saw one: it was renamed in
+ * between. A restore renames the original set aside back to the plain path and removes the
+ * archive; a pass sets the plain file aside, and an hour later removes what it set aside (the
+ * archive answers then). The file is under another of its names now: look again. A path the
+ * look saw nothing at (no file, no archive) is simply missing, and is not looked at twice.
+ */
+export const movedSinceLook = (e: unknown, looked: ReadSource, asked: string): boolean =>
+  (e as NodeJS.ErrnoException | null)?.code === 'ENOENT' && (looked.at !== asked || looked.seen === true || !!looked.archived)
+/** How many times a read looks before it answers what the last look found. */
+export const READ_LOOKS = 3
+
 /**
  * Where a read of `p` gets its bytes. `at` is the path to open as an ordinary file (`p`, or
  * its original set aside); `archived` is set instead when they come from the archive. With
  * `roots`, a path outside them costs one prefix check. Never throws, never writes.
  */
-export async function readThrough(p: unknown, roots?: readonly string[]): Promise<{ at: string; archived?: ArchivedFile }> {
+export async function readThrough(p: unknown, roots?: readonly string[]): Promise<ReadSource> {
   if (typeof p !== 'string' || !p) return { at: String(p ?? '') }
   if (roots && !underAny(p, roots)) return { at: p }
   const abs = path.resolve(p)
   for (let tries = 0; tries < 3; tries++) {
-    if (await A.exists(abs)) return { at: p }
+    if (await A.exists(abs)) return { at: p, seen: true }
     const at = await archivedSessionOf(abs)
     if (!at) return { at: p }
     const m = await A.readManifest(at.dir, at.sid)
@@ -163,7 +182,7 @@ function archivedFileOf(abs: string, dir: string, sid: string, f: ManifestFile):
   return {
     path: abs, dir, sid, rel: f.rel, size: f.size, mtimeMs: f.mtimeMs, sha256: f.sha256, ino: f.ino ?? 0,
     read: (start, length) => sharedRead(key, open, start, length),
-    cursor: () => new Cursor(open),
+    cursor: () => new Cursor(open, key),
     async stream() {
       const src = await open()
       const gun = createGunzip({ chunkSize: GUNZIP_CHUNK })
@@ -185,10 +204,16 @@ function archivedFileOf(abs: string, dir: string, sid: string, f: ManifestFile):
   }
 }
 
+/** Plain bytes that came out of a gzip stream since the process started (a test and a measurement read it). */
+let streamedBytes = 0
+export const streamedBytesSoFar = (): number => streamedBytes
+
 /**
  * One forward read of a file's plain bytes out of its gzip stream. `readAt` answers a range
- * at or after where the stream is (or within the LOOK_BEHIND_BYTES just before it); a range
- * further back starts the stream over.
+ * at or after where the stream is (or within the LOOK_BEHIND_BYTES just before it). A range
+ * further back is answered from what a stream of this file kept (`key`, transcript-seek-store.ts),
+ * and starts the stream over only when that does not hold it. The stream keeps what it passes
+ * from its first seek on: a range ahead of where it is, or a start over.
  */
 class Cursor {
   /** Plain offset of the next byte the stream gives. */
@@ -200,12 +225,28 @@ class Cursor {
   private src: Readable | null = null
   private gun: ReturnType<typeof createGunzip> | null = null
   private ended = false
-  constructor(private readonly open: () => Promise<Readable>) {}
+  private readonly rec: SeekRecorder | null
+  private recording = false
+  /** `key` names the file and its content for what is kept of it; without one (a whole read) nothing is kept. */
+  constructor(private readonly open: () => Promise<Readable>, private readonly key?: string) {
+    this.rec = key ? new SeekRecorder(key) : null
+  }
 
   canServe(start: number): boolean { return start >= this.pos - this.behindLen }
 
   async readAt(start: number, length: number): Promise<Buffer> {
-    if (!this.canServe(start)) this.close()
+    const back = !this.canServe(start)
+    // A range this stream cannot give without work (behind it, or ahead of one not yet open): kept bytes first.
+    if (this.key && (back || (!this.it && start > 0))) {
+      const have = await seekRead(this.key, start, length)
+      if (have) return have
+    }
+    if (back) this.close()
+    if (!this.recording && (back || start > this.pos)) {
+      this.recording = true
+      // What it just passed is still here: a reader that took the file's head and now seeks keeps the head too.
+      if (this.rec && this.behindLen > 0) await this.rec.add(this.pos - this.behindLen, Buffer.concat(this.behind))
+    }
     const out: Buffer[] = []
     let at = start
     let need = Math.max(0, length)
@@ -219,12 +260,18 @@ class Cursor {
     }
     while (need > 0) {
       const chunk = await this.next()
-      if (!chunk) break
+      if (!chunk) {
+        if (this.recording) await this.rec?.end()
+        break
+      }
       const skip = Math.min(chunk.length, at - this.pos)
       const take = Math.min(chunk.length - skip, need)
       if (take > 0) { out.push(chunk.subarray(skip, skip + take)); at += take; need -= take }
+      const from = this.pos
       this.consumed(chunk, skip + take)
+      if (this.recording) await this.rec?.add(from, chunk.subarray(0, skip + take))
     }
+    if (this.recording) await this.rec?.settle()
     return Buffer.concat(out)
   }
 
@@ -244,6 +291,7 @@ class Cursor {
     }
     const r = await this.it.next()
     if (r.done) { this.ended = true; return null }
+    streamedBytes += r.value.length
     return r.value
   }
 
@@ -263,6 +311,7 @@ class Cursor {
     try { this.src?.destroy() } catch { /* closed */ }
     this.src = null; this.gun = null; this.it = null
     this.pending = null; this.behind = []; this.behindLen = 0; this.pos = 0; this.ended = false
+    this.rec?.drop()
   }
 }
 
@@ -286,7 +335,13 @@ function keep(key: string, e: KeptCursor): void {
 /** A range read that continues the file's kept stream when it can (one consumer at a time), else starts one. */
 async function sharedRead(key: string, open: () => Promise<Readable>, start: number, length: number): Promise<Buffer> {
   const held = cursors.get(key)
-  const mine: KeptCursor = held && !held.busy && held.c.canServe(start) ? held : { c: new Cursor(open), busy: true }
+  const free = held && !held.busy && held.c.canServe(start) ? held : null
+  if (!free) {
+    // Behind the kept stream, or no stream to continue: what a stream kept answers it, and the kept stream stays where it is.
+    const have = await seekRead(key, start, length)
+    if (have) return have
+  }
+  const mine: KeptCursor = free ?? { c: new Cursor(open, key), busy: true }
   mine.busy = true
   clearTimeout(mine.timer)
   try {
@@ -311,6 +366,7 @@ export function resetReadThrough(): void {
   partBytes = REMOTE_READ_PART_BYTES
   for (const e of cursors.values()) { clearTimeout(e.timer); e.c.close() }
   cursors.clear()
+  resetSeekStore()
   for (const k of kept.values()) clearTimeout(k.timer)
   kept.clear()
   fetching.clear()
@@ -498,12 +554,6 @@ export interface ReadHandle {
   close(): Promise<void>
 }
 
-/**
- * The original set aside answered the look and was gone at the open: a restore renamed it back
- * to the plain path in between, so the plain file is there now. Look again.
- */
-const asideGone = (e: unknown, at: string, asked: string): boolean => at !== asked && (e as NodeJS.ErrnoException | null)?.code === 'ENOENT'
-
 /** Open `p` for reading, archived or not. Throws as `open` does when there is no such file. */
 export async function openForRead(p: string): Promise<ReadHandle> {
   for (let tries = 0; ; tries++) {
@@ -511,7 +561,7 @@ export async function openForRead(p: string): Promise<ReadHandle> {
     if (!r.archived) {
       let fh: fsp.FileHandle
       try { fh = await fsp.open(r.at, 'r') } catch (e) {
-        if (asideGone(e, r.at, p) && tries < 2) continue
+        if (movedSinceLook(e, r, p) && tries < READ_LOOKS - 1) continue
         throw e
       }
       return {
@@ -528,7 +578,7 @@ export async function openForRead(p: string): Promise<ReadHandle> {
       await c.readAt(0, 1)
     } catch (e) {
       c.close()
-      if (isArchiveGone(e) && tries < 2) continue
+      if (isArchiveGone(e) && tries < READ_LOOKS - 1) continue
       throw e
     }
     return {
@@ -550,7 +600,7 @@ export async function streamForRead(p: string): Promise<Readable> {
     const r = await readThrough(p)
     if (!r.archived) {
       try { await fsp.stat(r.at) } catch (e) {
-        if (asideGone(e, r.at, p) && tries < 2) continue
+        if (movedSinceLook(e, r, p) && tries < READ_LOOKS - 1) continue
         throw e
       }
       return fs.createReadStream(r.at)
@@ -559,7 +609,7 @@ export async function streamForRead(p: string): Promise<Readable> {
       return await r.archived.stream()
     } catch (e) {
       // A restore took the archive between the look and the open: the plain file is there now.
-      if (isArchiveGone(e) && tries < 2) continue
+      if (isArchiveGone(e) && tries < READ_LOOKS - 1) continue
       throw e
     }
   }
@@ -573,7 +623,7 @@ export async function statForRead(p: string): Promise<ReadStat> {
     try {
       return plainStat(await fsp.stat(r.at), r.at === p)
     } catch (e) {
-      if (asideGone(e, r.at, p) && tries < 2) continue
+      if (movedSinceLook(e, r, p) && tries < READ_LOOKS - 1) continue
       throw e
     }
   }

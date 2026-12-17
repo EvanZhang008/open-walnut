@@ -43,7 +43,7 @@ export { createSweepGate, sweepBudgetMs, sweepBusyWords, sweepStop, SWEEP_COMMAN
 export { bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, pruneCacheEntries, pruneHostCaches, type CachePruneResult } from './host-cache-prune.js'
 export { archiveTranscripts, liveTranscriptIdsFromPs, restoreForStart, resumeSourceId, setArchiveInfo, setArchiveLog, setRemoteFetcher, RemoteHistoryError, plainFindResults, findNameMatch, type ArchiveReport } from './transcript-archive.js'
 // A read of an archived session answers from the archive, restoring nothing (transcript-read-through.ts).
-export { readThrough, isArchiveGone, plainListing, openForRead, statForRead, readdirPlain, setRemoteReader, RemoteReadUnsupportedError, REMOTE_READ_PART_BYTES, type ArchivedFile, type ReadHandle, type RemoteReader } from './transcript-read-through.js'
+export { readThrough, isArchiveGone, movedSinceLook, READ_LOOKS, plainListing, openForRead, statForRead, readdirPlain, setRemoteReader, RemoteReadUnsupportedError, REMOTE_READ_PART_BYTES, type ArchivedFile, type ReadHandle, type RemoteReader } from './transcript-read-through.js'
 // The page silencer's preload rides this sidecar to the source twin (pw-silence-core.ts).
 export { ensurePwSilencePreloadAsync, pwSilenceDir, pwSilenceSessionEnv } from './pw-silence-core.js'
 

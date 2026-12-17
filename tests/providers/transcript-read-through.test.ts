@@ -454,6 +454,65 @@ describe('a read of an archived session answers from the archive and restores no
     expect(Buffer.concat(chunks).toString('utf8')).toBe(body.main)
   })
 
+  it('the same inside every file command: the file is renamed between the command\'s look and its open, and it answers the file, never "missing"', async () => {
+    const body = makeSession()
+    expect((await archiveTranscripts([madeUp], OLD)).sessions).toBe(1)
+    const main = path.join(proj, `${SID}.jsonl`)
+    const aside = main + '.walnut-orig'
+    const size = Buffer.byteLength(body.main)
+    // What a restore does to the original set aside (it is the plain file again), what a pass does to
+    // a plain file (it is set aside), and what a pass does an hour later (the original is removed, the archive answers).
+    const putBack = () => { if (fs.existsSync(aside)) fs.renameSync(aside, main) }
+    const setAside = () => { if (fs.existsSync(main)) fs.renameSync(main, aside) }
+    const removeAside = () => fs.rmSync(aside, { force: true })
+    const realStat = fsp.stat.bind(fsp)
+    const realRealpath = fsp.realpath.bind(fsp)
+    /** `move` happens once, just before the command's first stat (or realpath) of the file its look answered. */
+    const inTheGap = (move: () => void) => {
+      const stat = vi.spyOn(fsp, 'stat').mockImplementationOnce(((p: string) => { move(); return realStat(p) }) as typeof fsp.stat)
+      const real = vi.spyOn(fsp, 'realpath').mockImplementationOnce(((p: string) => { move(); return realRealpath(p) }) as typeof fsp.realpath)
+      return () => { stat.mockRestore(); real.mockRestore() }
+    }
+    const commands: Array<[string, () => Promise<Record<string, unknown>>, Record<string, unknown>]> = [
+      ['fs.stat', () => run('fs.stat', { path: main }), { ok: true, exists: true, size }],
+      ['fs.read', () => run('fs.read', { path: main, encoding: 'utf-8' }), { ok: true, data: body.main }],
+      ['fs.readRange', () => run('fs.readRange', { path: main, start: 100, length: 50 }), { ok: true, data: Buffer.from(body.main).subarray(100, 150).toString('base64'), fileSize: size }],
+      ['fs.readBounded', () => run('fs.readBounded', { path: main, range: true, offset: 100, length: 50 }), { ok: true, data: Buffer.from(body.main).subarray(100, 150).toString('base64'), size }],
+    ]
+    const moves: Array<[string, () => void, () => void]> = [
+      ['a restore puts the original back', setAside, putBack],
+      ['a pass sets the plain file aside', putBack, setAside],
+      ['a pass removes the original it set aside', setAside, removeAside],
+    ]
+    const got: string[] = []
+    const want: string[] = []
+    for (const [moveName, arrange, move] of moves) {
+      for (const [name, call, answer] of commands) {
+        // The original is put back from the archive's copy when the move before removed it.
+        if (!fs.existsSync(main) && !fs.existsSync(aside)) fs.writeFileSync(aside, gunzipSync(fs.readFileSync(main + '.gz')))
+        arrange()
+        const restore = inTheGap(move)
+        const a = await call()
+        restore()
+        want.push(`${moveName}, ${name}: ok`)
+        got.push(`${moveName}, ${name}: ${Object.entries(answer).every(([k, v]) => a[k] === v) ? 'ok' : JSON.stringify({ ok: a.ok, exists: a.exists, error: a.error, size: a.size, fileSize: a.fileSize })}`)
+      }
+    }
+    expect(got).toEqual(want)
+    expect(restores).toEqual([])
+  })
+
+  it('a file that is simply missing is looked at once, and answers as missing', async () => {
+    makeSession()
+    const looks = vi.spyOn(fsp, 'lstat')
+    const none = path.join(proj, 'no-such.jsonl')
+    expect(await run('fs.stat', { path: none })).toEqual({ ok: true, exists: false })
+    const perLook = looks.mock.calls.filter((c) => String(c[0]) === none).length
+    expect(perLook).toBe(1)
+    expect((await run('fs.readRange', { path: none, start: 0, length: 10 })).error).toMatch(/ENOENT/)
+    expect(looks.mock.calls.filter((c) => String(c[0]) === none).length).toBe(2)
+  })
+
   it('a plain file a writer put there always wins over the archive', async () => {
     makeSession()
     await archive()

@@ -781,7 +781,7 @@ A read answers the real content from the archive (`src/providers/transcript-read
 | Command | An archived file answers |
 |---|---|
 | `fs.stat` | the plain file's size and mtime from the manifest (`archived: true`); nothing is fetched |
-| `fs.read`, `fs.readBounded`, `fs.readRange` | the bytes, decompressed as a stream out of the local `.gz`: a range skips to its start and keeps only what was asked. Each command keeps its own ceilings and error words. Ranges of one file that go forward continue one stream |
+| `fs.read`, `fs.readBounded`, `fs.readRange` | the bytes, decompressed as a stream out of the local `.gz`: a range skips to its start and keeps only what was asked. Each command keeps its own ceilings and error words. Ranges of one file that go forward continue one stream. A stream that is asked to seek keeps what it passes, packed again in segments, at most 32 MB for all files (`transcript-seek-store.ts`), so a reader paging backward decompresses the file once, not once per page. A file renamed between a command's look and its open (a pass sets it aside, a restore puts it back) is looked for again, never answered as missing |
 | `fs.ls` | archived files under their plain names, with their plain sizes, in a project folder and in a session's `<sid>/...` folders; the archive's own files (`.gz`, manifest, lock, temp, set-aside) are left out |
 | `fs.find` | the plain path for a `<sid>.jsonl.gz` or manifest hit, nothing restored |
 

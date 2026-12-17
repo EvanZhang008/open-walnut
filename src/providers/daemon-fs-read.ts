@@ -5,6 +5,10 @@
  *
  * A read of an archived session's file (transcript-archive.ts) answers its real bytes from the
  * archive and restores nothing (transcript-read-through.ts): each command asks readThrough first.
+ * No lock is held between that look and the open, and a pass or a restore renames the file in
+ * between (plain to set aside, set aside back to plain, set aside removed): a command whose file
+ * the look saw and the open did not find looks again (movedSinceLook), up to READ_LOOKS times,
+ * and never answers such a file as missing.
  *
  * Created once per runtime by createDaemonRuntime (daemon-standalone.ts), whose command table
  * takes the returned answers by name. The code is the runtime's as it was; deps carry the runtime's
@@ -17,7 +21,7 @@ import crypto from 'node:crypto'
 import { createFsLs } from './fs-ls-core.js'
 import { CREDENTIAL_FILE_NAMES, refusedWithCopies } from './credential-files-core.js'
 import { resolvePathHostLocal } from './path-resolve-core.js'
-import { findNameMatch, isArchiveGone, plainFindResults, plainListing, readThrough, type ArchivedFile } from './task-dir-core.js'
+import { READ_LOOKS, findNameMatch, isArchiveGone, movedSinceLook, plainFindResults, plainListing, readThrough, type ArchivedFile } from './task-dir-core.js'
 import { findWalk } from './fs-find-core.js'
 import { grepReferencesHostLocal } from './search-grep-core.js'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
@@ -55,48 +59,54 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
     if (filePath === '~' || filePath.startsWith('~/')) {
       filePath = HOME_DIR + filePath.slice(1)
     }
-    // An archived session's file is read from its archive, nothing restored (transcript-read-through.ts).
-    const through = await readThrough(filePath, CLAUDE_PROJECTS_DIRS)
-    if (through.archived) {
-      const f = through.archived
-      if (f.size > FS_READ_MAX_BYTES) {
-        return fail('fs.read failed: file is ' + f.size + ' bytes, over the '
-          + FS_READ_MAX_BYTES + '-byte ceiling for one read (EFBIG)')
-      }
-      try {
-        const data = await f.readAll()
-        const enc = !encoding || encoding === 'base64' ? 'base64' : 'utf-8'
-        return ok({ data: data.toString(enc), encoding: enc })
-      } catch (err: unknown) {
-        // Restored under this read (a start): the plain file is there now, read below.
-        if (!isArchiveGone(err)) return fail('fs.read failed: ' + (err as Error).message)
-      }
-    } else filePath = through.at
+    const asked = filePath
+    for (let look = 1; ; look++) {
+      // An archived session's file is read from its archive, nothing restored (transcript-read-through.ts).
+      const through = await readThrough(asked, CLAUDE_PROJECTS_DIRS)
+      filePath = asked
+      if (through.archived) {
+        const f = through.archived
+        if (f.size > FS_READ_MAX_BYTES) {
+          return fail('fs.read failed: file is ' + f.size + ' bytes, over the '
+            + FS_READ_MAX_BYTES + '-byte ceiling for one read (EFBIG)')
+        }
+        try {
+          const data = await f.readAll()
+          const enc = !encoding || encoding === 'base64' ? 'base64' : 'utf-8'
+          return ok({ data: data.toString(enc), encoding: enc })
+        } catch (err: unknown) {
+          // Restored under this read (a start): the plain file is there now, read below.
+          if (!isArchiveGone(err)) return fail('fs.read failed: ' + (err as Error).message)
+        }
+      } else filePath = through.at
 
-    try {
-      // Regular files ONLY, checked BEFORE open: open() on a FIFO with no writer
-      // blocks a fs-pool thread FOREVER (2026-08-15: 14 wedged threads = every
-      // local fs RPC timing out for hours). stat() never blocks on a FIFO.
-      const st = await fs.promises.stat(filePath)
-      if (!st.isFile()) {
-        return fail('fs.read failed: not a regular file (ENOTFILE)')
+      try {
+        // Regular files ONLY, checked BEFORE open: open() on a FIFO with no writer
+        // blocks a fs-pool thread FOREVER (2026-08-15: 14 wedged threads = every
+        // local fs RPC timing out for hours). stat() never blocks on a FIFO.
+        const st = await fs.promises.stat(filePath)
+        if (!st.isFile()) {
+          return fail('fs.read failed: not a regular file (ENOTFILE)')
+        }
+        if (st.size > FS_READ_MAX_BYTES) {
+          return fail('fs.read failed: file is ' + st.size + ' bytes, over the '
+            + FS_READ_MAX_BYTES + '-byte ceiling for one read (EFBIG)')
+        }
+        const enc = encoding || 'base64'
+        const data = await fs.promises.readFile(filePath)
+        if (enc === 'base64') {
+          return ok({ data: data.toString('base64'), encoding: 'base64' })
+        } else {
+          return ok({ data: data.toString('utf-8'), encoding: 'utf-8' })
+        }
+      } catch (err: unknown) {
+        // Renamed between the look and the open (a pass, a restore): look again.
+        if (look < READ_LOOKS && movedSinceLook(err, through, asked)) continue
+        const e = err as NodeJS.ErrnoException
+        // Tag ENOENT so the server can distinguish "file not found" from transport failure.
+        const code = e.code ?? ''
+        return fail('fs.read failed: ' + e.message + (code ? ' (' + code + ')' : ''))
       }
-      if (st.size > FS_READ_MAX_BYTES) {
-        return fail('fs.read failed: file is ' + st.size + ' bytes, over the '
-          + FS_READ_MAX_BYTES + '-byte ceiling for one read (EFBIG)')
-      }
-      const enc = encoding || 'base64'
-      const data = await fs.promises.readFile(filePath)
-      if (enc === 'base64') {
-        return ok({ data: data.toString('base64'), encoding: 'base64' })
-      } else {
-        return ok({ data: data.toString('utf-8'), encoding: 'utf-8' })
-      }
-    } catch (err: unknown) {
-      const e = err as NodeJS.ErrnoException
-      // Tag ENOENT so the server can distinguish "file not found" from transport failure.
-      const code = e.code ?? ''
-      return fail('fs.read failed: ' + e.message + (code ? ' (' + code + ')' : ''))
     }
   }
 
@@ -200,76 +210,82 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
     }
     if (filePath.includes('..')) return fail('fs.readBounded: invalid path (EDENIED)')
     if (!path.isAbsolute(filePath)) return fail('fs.readBounded: path must be absolute (EDENIED)')
-    // An archived session's file is read from its archive, nothing restored, under the same rules.
-    const through = await readThrough(filePath, CLAUDE_PROJECTS_DIRS)
-    if (through.archived) {
-      const answer = await readBoundedArchived(through.archived, cmd).catch((err: unknown) =>
-        isArchiveGone(err) ? null : fail('fs.readBounded failed: ' + (err as Error).message))
-      // Null: restored under this read (a start), so the plain file is there now, read below.
-      if (answer) return answer
-    } else filePath = through.at
-    try {
-      // realpath BEFORE the denylist: a symlink at an innocent path must not
-      // serve ~/.ssh bytes. ENOENT here doubles as the not-found check.
-      const resolved = await fs.promises.realpath(filePath)
-      if (fsReadBoundedDenied(resolved)) {
-        return fail('fs.readBounded: path not permitted (EDENIED)')
-      }
-      // Regular files ONLY, stat BEFORE open: open() on a FIFO with no writer
-      // wedges an fs-pool thread forever (same guard as fs.read).
-      const st = await fs.promises.stat(resolved)
-      if (!st.isFile()) return fail('fs.readBounded: not a regular file (ENOTFILE)')
-      if (cmd.range === true) {
-        const { offset, length, expectedVersion } = cmd
-        if (!Number.isSafeInteger(offset) || (offset as number) < 0
-          || !Number.isSafeInteger(length) || (length as number) < 0
-          || (length as number) > FS_READ_BOUNDED_RANGE_BYTES
-          || (expectedVersion !== undefined && typeof expectedVersion !== 'string')) {
-          return fail('fs.readBounded: invalid range (EINVAL)')
+    const asked = filePath
+    for (let look = 1; ; look++) {
+      // An archived session's file is read from its archive, nothing restored, under the same rules.
+      const through = await readThrough(asked, CLAUDE_PROJECTS_DIRS)
+      filePath = asked
+      if (through.archived) {
+        const answer = await readBoundedArchived(through.archived, cmd).catch((err: unknown) =>
+          isArchiveGone(err) ? null : fail('fs.readBounded failed: ' + (err as Error).message))
+        // Null: restored under this read (a start), so the plain file is there now, read below.
+        if (answer) return answer
+      } else filePath = through.at
+      try {
+        // realpath BEFORE the denylist: a symlink at an innocent path must not
+        // serve ~/.ssh bytes. ENOENT here doubles as the not-found check.
+        const resolved = await fs.promises.realpath(filePath)
+        if (fsReadBoundedDenied(resolved)) {
+          return fail('fs.readBounded: path not permitted (EDENIED)')
         }
-        const version = fsReadBoundedVersion(resolved, st)
-        if (expectedVersion !== undefined && expectedVersion !== version) {
-          return fail('fs.readBounded: file changed (ESTALE)')
-        }
-        // Open only the guarded realpath, then verify the opened file and the
-        // path again before releasing bytes. A replacement is never a new chunk.
-        const fh = await fs.promises.open(resolved, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW)
-        try {
-          const opened = await fh.stat()
-          if (!opened.isFile()) return fail('fs.readBounded: not a regular file (ENOTFILE)')
-          if (fsReadBoundedVersion(resolved, opened) !== version) {
+        // Regular files ONLY, stat BEFORE open: open() on a FIFO with no writer
+        // wedges an fs-pool thread forever (same guard as fs.read).
+        const st = await fs.promises.stat(resolved)
+        if (!st.isFile()) return fail('fs.readBounded: not a regular file (ENOTFILE)')
+        if (cmd.range === true) {
+          const { offset, length, expectedVersion } = cmd
+          if (!Number.isSafeInteger(offset) || (offset as number) < 0
+            || !Number.isSafeInteger(length) || (length as number) < 0
+            || (length as number) > FS_READ_BOUNDED_RANGE_BYTES
+            || (expectedVersion !== undefined && typeof expectedVersion !== 'string')) {
+            return fail('fs.readBounded: invalid range (EINVAL)')
+          }
+          const version = fsReadBoundedVersion(resolved, st)
+          if (expectedVersion !== undefined && expectedVersion !== version) {
             return fail('fs.readBounded: file changed (ESTALE)')
           }
-          const data = Buffer.alloc(Math.min(length as number, Math.max(0, st.size - (offset as number))))
-          let read = 0
-          while (read < data.length) {
-            const { bytesRead } = await fh.read(data, read, data.length - read, (offset as number) + read)
-            if (bytesRead === 0) break
-            read += bytesRead
+          // Open only the guarded realpath, then verify the opened file and the
+          // path again before releasing bytes. A replacement is never a new chunk.
+          const fh = await fs.promises.open(resolved, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW)
+          try {
+            const opened = await fh.stat()
+            if (!opened.isFile()) return fail('fs.readBounded: not a regular file (ENOTFILE)')
+            if (fsReadBoundedVersion(resolved, opened) !== version) {
+              return fail('fs.readBounded: file changed (ESTALE)')
+            }
+            const data = Buffer.alloc(Math.min(length as number, Math.max(0, st.size - (offset as number))))
+            let read = 0
+            while (read < data.length) {
+              const { bytesRead } = await fh.read(data, read, data.length - read, (offset as number) + read)
+              if (bytesRead === 0) break
+              read += bytesRead
+            }
+            const after = await fh.stat()
+            const current = await fs.promises.realpath(filePath)
+            if (fsReadBoundedDenied(current)) return fail('fs.readBounded: path not permitted (EDENIED)')
+            const currentStat = await fs.promises.stat(current)
+            if (read !== data.length || fsReadBoundedVersion(resolved, after) !== version
+              || fsReadBoundedVersion(current, currentStat) !== version) {
+              return fail('fs.readBounded: file changed (ESTALE)')
+            }
+            return ok({ data: data.toString('base64'), encoding: 'base64', size: st.size,
+              offset, mtimeMs: st.mtimeMs, version })
+          } finally {
+            await fh.close()
           }
-          const after = await fh.stat()
-          const current = await fs.promises.realpath(filePath)
-          if (fsReadBoundedDenied(current)) return fail('fs.readBounded: path not permitted (EDENIED)')
-          const currentStat = await fs.promises.stat(current)
-          if (read !== data.length || fsReadBoundedVersion(resolved, after) !== version
-            || fsReadBoundedVersion(current, currentStat) !== version) {
-            return fail('fs.readBounded: file changed (ESTALE)')
-          }
-          return ok({ data: data.toString('base64'), encoding: 'base64', size: st.size,
-            offset, mtimeMs: st.mtimeMs, version })
-        } finally {
-          await fh.close()
         }
+        if (st.size > FS_READ_BOUNDED_MAX_BYTES) {
+          return fail('fs.readBounded: too large (EFBIG)')
+        }
+        const data = await fs.promises.readFile(resolved)
+        return ok({ data: data.toString('base64'), encoding: 'base64', size: data.length })
+      } catch (err: unknown) {
+        // Renamed between the look and the open (a pass, a restore): look again.
+        if (look < READ_LOOKS && movedSinceLook(err, through, asked)) continue
+        const e = err as NodeJS.ErrnoException
+        const code = e.code ?? ''
+        return fail('fs.readBounded failed: ' + e.message + (code ? ' (' + code + ')' : ''))
       }
-      if (st.size > FS_READ_BOUNDED_MAX_BYTES) {
-        return fail('fs.readBounded: too large (EFBIG)')
-      }
-      const data = await fs.promises.readFile(resolved)
-      return ok({ data: data.toString('base64'), encoding: 'base64', size: data.length })
-    } catch (err: unknown) {
-      const e = err as NodeJS.ErrnoException
-      const code = e.code ?? ''
-      return fail('fs.readBounded failed: ' + e.message + (code ? ' (' + code + ')' : ''))
     }
   }
 
@@ -417,30 +433,35 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
     // An archived session's file answers the plain file's size and mtime from its manifest, nothing
     // restored (and nothing fetched: one kept only in remote storage answers the same). Its identity
     // is the inode it had, which holds while it is archived; a restore makes a new file, a new epoch.
-    const through = await readThrough(filePath, CLAUDE_PROJECTS_DIRS)
-    if (through.archived) {
-      const f = through.archived
-      return ok({ exists: true, mtimeMs: f.mtimeMs, size: f.size, dev: 0, ino: f.ino, birthtimeMs: f.mtimeMs, archived: true })
-    }
-    filePath = through.at
-
-    try {
-      const st = await fs.promises.stat(filePath)
-      // dev/ino/birthtimeMs let walnut compute the stream-file epoch
-      // (dev:ino:birthtimeMs) for a file it only sees through this RPC —
-      // required to durably reset a consumedOffset watermark that belongs to a
-      // dead file incarnation (incident inc-1786428350008: a 37.9 MB legacy-path
-      // watermark suppressed every result in the 6 MB successor file).
-      return ok({
-        exists: true, mtimeMs: st.mtimeMs, size: st.size,
-        dev: st.dev, ino: st.ino, birthtimeMs: st.birthtimeMs,
-      })
-    } catch (err: unknown) {
-      const e = err as NodeJS.ErrnoException
-      if (e.code === 'ENOENT') {
-        return ok({ exists: false })
+    const asked = filePath
+    for (let look = 1; ; look++) {
+      const through = await readThrough(asked, CLAUDE_PROJECTS_DIRS)
+      if (through.archived) {
+        const f = through.archived
+        return ok({ exists: true, mtimeMs: f.mtimeMs, size: f.size, dev: 0, ino: f.ino, birthtimeMs: f.mtimeMs, archived: true })
       }
-      return fail('fs.stat failed: ' + e.message)
+      filePath = through.at
+
+      try {
+        const st = await fs.promises.stat(filePath)
+        // dev/ino/birthtimeMs let walnut compute the stream-file epoch
+        // (dev:ino:birthtimeMs) for a file it only sees through this RPC —
+        // required to durably reset a consumedOffset watermark that belongs to a
+        // dead file incarnation (incident inc-1786428350008: a 37.9 MB legacy-path
+        // watermark suppressed every result in the 6 MB successor file).
+        return ok({
+          exists: true, mtimeMs: st.mtimeMs, size: st.size,
+          dev: st.dev, ino: st.ino, birthtimeMs: st.birthtimeMs,
+        })
+      } catch (err: unknown) {
+        // Renamed between the look and the stat (a pass, a restore): look again, never "missing".
+        if (look < READ_LOOKS && movedSinceLook(err, through, asked)) continue
+        const e = err as NodeJS.ErrnoException
+        if (e.code === 'ENOENT') {
+          return ok({ exists: false })
+        }
+        return fail('fs.stat failed: ' + e.message)
+      }
     }
   }
 
@@ -546,44 +567,51 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
     if (filePath === '~' || filePath.startsWith('~/')) {
       filePath = HOME_DIR + filePath.slice(1)
     }
-    // An archived session's file: the range is decompressed out of its archive, nothing restored.
-    // Ranges that go forward continue one stream (transcript-read-through.ts).
-    const through = await readThrough(filePath, CLAUDE_PROJECTS_DIRS)
-    if (through.archived) {
-      const f = through.archived
-      if (start >= f.size) return { ok: true, bytes: Buffer.alloc(0), fileSize: f.size, eof: true }
-      try {
-        const bytes = await f.read(start, Math.min(length, f.size - start))
-        if (bytes.length === 0) return { ok: false, error: 'fs.readRange failed: the archived copy of ' + f.rel + ' is shorter than its manifest says' }
-        return { ok: true, bytes, fileSize: f.size, eof: start + bytes.length >= f.size }
-      } catch (err: unknown) {
-        // Restored under this read (a start): the plain file is there now, read below.
-        if (!isArchiveGone(err)) return { ok: false, error: 'fs.readRange failed: ' + (err as Error).message }
-      }
-    } else filePath = through.at
+    const asked = filePath
+    for (let look = 1; ; look++) {
+      // An archived session's file: the range is decompressed out of its archive, nothing restored.
+      // Ranges that go forward continue one stream, and ones that go back are answered from what
+      // a stream already passed (transcript-read-through.ts).
+      const through = await readThrough(asked, CLAUDE_PROJECTS_DIRS)
+      filePath = asked
+      if (through.archived) {
+        const f = through.archived
+        if (start >= f.size) return { ok: true, bytes: Buffer.alloc(0), fileSize: f.size, eof: true }
+        try {
+          const bytes = await f.read(start, Math.min(length, f.size - start))
+          if (bytes.length === 0) return { ok: false, error: 'fs.readRange failed: the archived copy of ' + f.rel + ' is shorter than its manifest says' }
+          return { ok: true, bytes, fileSize: f.size, eof: start + bytes.length >= f.size }
+        } catch (err: unknown) {
+          // Restored under this read (a start): the plain file is there now, read below.
+          if (!isArchiveGone(err)) return { ok: false, error: 'fs.readRange failed: ' + (err as Error).message }
+        }
+      } else filePath = through.at
 
-    let fh: fs.promises.FileHandle | null = null
-    try {
-      // Same FIFO guard as fs.read: stat BEFORE open (see cmdFsRead).
-      const pre = await fs.promises.stat(filePath)
-      if (!pre.isFile()) {
-        return { ok: false, error: 'fs.readRange failed: not a regular file (ENOTFILE)' }
+      let fh: fs.promises.FileHandle | null = null
+      try {
+        // Same FIFO guard as fs.read: stat BEFORE open (see cmdFsRead).
+        const pre = await fs.promises.stat(filePath)
+        if (!pre.isFile()) {
+          return { ok: false, error: 'fs.readRange failed: not a regular file (ENOTFILE)' }
+        }
+        fh = await fs.promises.open(filePath, 'r')
+        const st = await fh.stat()
+        if (start >= st.size) {
+          return { ok: true, bytes: Buffer.alloc(0), fileSize: st.size, eof: true }
+        }
+        const toRead = Math.min(length, st.size - start)
+        const buf = Buffer.alloc(toRead)
+        const { bytesRead } = await fh.read(buf, 0, toRead, start)
+        return { ok: true, bytes: buf.subarray(0, bytesRead), fileSize: st.size, eof: start + bytesRead >= st.size }
+      } catch (err: unknown) {
+        // Renamed between the look and the open (a pass, a restore): look again.
+        if (look < READ_LOOKS && movedSinceLook(err, through, asked)) continue
+        const e = err as NodeJS.ErrnoException
+        const code = e.code ?? ''
+        return { ok: false, error: 'fs.readRange failed: ' + e.message + (code ? ' (' + code + ')' : '') }
+      } finally {
+        try { await fh?.close() } catch { /* already closed */ }
       }
-      fh = await fs.promises.open(filePath, 'r')
-      const st = await fh.stat()
-      if (start >= st.size) {
-        return { ok: true, bytes: Buffer.alloc(0), fileSize: st.size, eof: true }
-      }
-      const toRead = Math.min(length, st.size - start)
-      const buf = Buffer.alloc(toRead)
-      const { bytesRead } = await fh.read(buf, 0, toRead, start)
-      return { ok: true, bytes: buf.subarray(0, bytesRead), fileSize: st.size, eof: start + bytesRead >= st.size }
-    } catch (err: unknown) {
-      const e = err as NodeJS.ErrnoException
-      const code = e.code ?? ''
-      return { ok: false, error: 'fs.readRange failed: ' + e.message + (code ? ' (' + code + ')' : '') }
-    } finally {
-      try { await fh?.close() } catch { /* already closed */ }
     }
   }
 

@@ -67,7 +67,7 @@ const SITES: Record<string, string> = {
   'src/providers/path-resolve-core.ts': 'resolveJsonlPathHostLocal, then openForRead: an archived transcript\'s tail is read from the archive',
   'src/providers/transcript-rewind-core.ts': 'resolveJsonlPathHostLocal, then statForRead / streamForRead: an archived transcript is streamed from the archive',
   'src/core/subagents/on-host.ts': 'fs.find of its own session\'s transcript, a few minutes old (never archived), to remove it',
-  'src/core/team-reader.ts': 'a plain local session by its own files; an archived local session and a remote one through the daemon file commands (teamFilesHost), which read through',
+  'src/core/team-reader.ts': 'a plain local session in the folder its cwd names by its own files; an archived local session, one in another folder (a long cwd\'s hashed name) and a remote one through the daemon file commands (teamFilesHost), which read through',
   // Live sessions only: never older than the archive age.
   'src/providers/stream-fold-core.ts': 'live or resuming sessions; a resume restores before the fold reads the transcript',
   'src/providers/daemon-cron-host.ts': 'a session with an armed cron, which expires after 7 days',
@@ -178,7 +178,9 @@ describe('transcript archive: every transcript site is listed', () => {
     // fs.readRange's read is readRangeBytes, which its command and the server in this process call (daemon-fs-read.ts).
     for (const fn of ['cmdFsRead', 'cmdFsStat', 'readRangeBytes', 'cmdFsReadBounded']) {
       const body = sa.slice(sa.indexOf(`async function ${fn}(`), sa.indexOf('\n}\n', sa.indexOf(`async function ${fn}(`)))
-      expect(body, fn).toMatch(/await readThrough\(filePath, CLAUDE_PROJECTS_DIRS\)/)
+      expect(body, fn).toMatch(/await readThrough\(asked, CLAUDE_PROJECTS_DIRS\)/)
+      // And looks again when the file its look saw was renamed before the open (a pass, a restore).
+      expect(body, fn).toMatch(/look < READ_LOOKS && movedSinceLook\(err, through, asked\)\) continue/)
     }
     const ls = sa.slice(sa.indexOf('async function cmdFsLs('))
     expect(ls.slice(0, ls.indexOf('\n}\n')), 'cmdFsLs').toMatch(/await plainListing\(dirPath, /)
