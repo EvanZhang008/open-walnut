@@ -88,18 +88,62 @@ let hydration: HostStatusHydration = 'never';
 function setHydration(next: HostStatusHydration): void {
   if (hydration === next) return;
   hydration = next;
-  notify();
+  notify(`hydration:${next}`);
 }
 
 function rebuildAll(): void {
   allCache = Array.from(statuses.values());
 }
 
+/** One notify, for a page that asked to record them (`globalThis.__hostStatusTrace`, an array). */
+export interface HostStatusNotifyNote {
+  at: number;
+  why: string;
+  /** The hosts whose entry is a new object, with the fields whose value differs from the entry before. */
+  hosts?: { host: string; changed: string[] }[];
+  /** How long the listeners took, and until the microtask after them (React draws what they woke there). */
+  listenersMs?: number;
+  drawnMs?: number;
+}
+
+/** The fields of two frames of one host whose values differ (a new host: every field). */
+export function changedFields(prev: HostStatus | undefined, next: HostStatus | undefined): string[] {
+  if (!prev || !next) return ['*'];
+  const keys = new Set([...Object.keys(prev), ...Object.keys(next)]);
+  const a = prev as unknown as Record<string, unknown>;
+  const b = next as unknown as Record<string, unknown>;
+  return [...keys].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).sort();
+}
+
+let pendingNote: HostStatusNotifyNote['hosts'] | undefined;
+
+function traceNotify(why: string): HostStatusNotifyNote | undefined {
+  const trace = (globalThis as { __hostStatusTrace?: HostStatusNotifyNote[] }).__hostStatusTrace;
+  const hosts = pendingNote;
+  pendingNote = undefined;
+  if (!Array.isArray(trace) || trace.length >= 2_000) return undefined;
+  const note: HostStatusNotifyNote = { at: performance.now(), why, ...(hosts ? { hosts } : {}) };
+  trace.push(note);
+  return note;
+}
+
+/** Notes a host's entry changing identity, for the next notify's record (only while a page records). */
+function noteChange(host: string, prev: HostStatus | undefined, next: HostStatus | undefined): void {
+  if (!Array.isArray((globalThis as { __hostStatusTrace?: unknown }).__hostStatusTrace)) return;
+  (pendingNote ??= []).push({ host, changed: changedFields(prev, next) });
+}
+
 /** Every listener hears every change: one that throws keeps it from none after it (logged). */
-function notify(): void {
+function notify(why = 'change'): void {
+  const note = traceNotify(why);
   for (const l of listeners) {
     try { l(); } catch (err) { log.warn('host-status', 'a listener failed', { error: String(err) }); }
   }
+  if (!note) return;
+  const at = note.at;
+  note.at = Math.round(at);
+  note.listenersMs = Math.round(performance.now() - at);
+  queueMicrotask(() => { note.drawnMs = Math.round(performance.now() - at); });
 }
 
 /**
@@ -122,11 +166,13 @@ function upsert(next: HostStatus | null | undefined): boolean {
     if (hydrating) removedDuringHydrate.set(next.host, at);
     tombstones.set(next.host, { at, until: Date.now() + TOMBSTONE_MEMORY_MS });
     if (!prev) return false;
+    noteChange(next.host, prev, undefined);
     statuses.delete(next.host);
     rebuildAll();
     return true;
   }
   noteClock(next);
+  noteChange(next.host, prev, next);
   statuses.set(next.host, next);
   rebuildAll();
   return true;
@@ -157,6 +203,8 @@ function replaceAll(hosts: HostStatus[]): boolean {
   removedDuringHydrate.clear();
   const changed = next.size !== statuses.size || Array.from(next).some(([k, v]) => statuses.get(k) !== v);
   if (!changed) return false;
+  for (const [k, v] of next) if (statuses.get(k) !== v) noteChange(k, statuses.get(k), v);
+  for (const k of statuses.keys()) if (!next.has(k)) noteChange(k, statuses.get(k), undefined);
   statuses.clear();
   for (const [k, v] of next) statuses.set(k, v);
   rebuildAll();
@@ -181,7 +229,7 @@ export function hydrateHostStatus(opts?: { force?: boolean }): Promise<void> {
   hydrating = fetchHostStatus()
     .then((hosts) => {
       lastHydrateAt = Date.now();
-      if (replaceAll(hosts)) notify();
+      if (replaceAll(hosts)) notify('hydrate-answer');
       setHydration('done');
     })
     .catch((err) => {
@@ -224,7 +272,7 @@ wsClient.onEvent('host:status', (data: unknown) => {
   // a different build (or a race with a deploy): allow hydrating again.
   unsupported = false;
   hydration = 'done';
-  notify();
+  notify('push');
 });
 
 /** True once at least one host:status push has arrived on this socket. */
@@ -367,7 +415,7 @@ export function useAllHostStatus(): HostStatus[] {
  * lands second a no-op.
  */
 export function seedHostStatus(status: HostStatus | null | undefined): void {
-  if (upsert(status)) notify();
+  if (upsert(status)) notify('seed');
 }
 
 /** Test hook. */
