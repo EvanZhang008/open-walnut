@@ -66,7 +66,7 @@ describe('Main and a VP never do the work themselves', () => {
     expect(SOURCE_CHECK_RULE).toMatch(/tell its conclusion in your own words, and end with one line naming its source \(which task, the file path or link\) and that you have not checked it/)
     expect(SOURCE_CHECK_RULE).toMatch(/Label no sentence as someone's word/)
     expect(SOURCE_CHECK_RULE).not.toMatch(/whose word it is|each source's own words/)
-    expect(WORD_TO_USER_RULE).toMatch(/in your own words, and end with one line naming the source/)
+    expect(WORD_TO_USER_RULE).toMatch(/use your own words, end with one line on the source of what you did not check/)
     expect(SOURCE_CHECK_RULE).toMatch(/a risk says who it hits and how much/)
     // 2026-11-19: the kinds of claim the 11-18 misses were made of, and every surface the user reads.
     for (const kind of ['a status label Walnut shows', 'a test result', 'your own memory of how something works', 'never merge two sources',

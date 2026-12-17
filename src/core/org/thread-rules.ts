@@ -384,6 +384,5 @@ export const THREADS_BRANCH_TAG_RULE = `A separate question of an open thread ($
  * label on each sentence (the user: "you are the leader, you own all of it").
  */
 export const WORD_TO_USER_RULE =
-  'The user reads this without your session, as your word: write it in your own words, and end with one line naming the source of '
-  + 'anything you did not check yourself (another task\'s claim, a status label, your own memory) and that it is not checked; '
-  + 'name the commit a test result ran on.'
+  'The user reads this without your session, as your word: use your own words, end with one line on the source of what you did not '
+  + 'check (another task\'s claim, a status label, your own memory), and name the commit a test result ran on.'
