@@ -26,6 +26,7 @@ import fs from 'node:fs/promises'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 import { REAL_PANEL } from './draft-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
+import { taskRowFromSearch } from './home-search-open'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const API = `http://localhost:${PORT}`
@@ -88,9 +89,7 @@ async function openHome(page: Page) {
 }
 
 async function openTaskSession(page: Page, taskId: string, sessionId: string, search: string): Promise<Locator> {
-  await page.locator('.todo-search-input').fill(search)
-  const row = page.locator(`.todo-panel-item[data-task-id="${taskId}"]`)
-  await expect(row).toBeVisible({ timeout: 30_000 })
+  const row = await taskRowFromSearch(page, search, taskId)
   await row.locator('.todo-item-title').click()
   const panel = page.locator(`${REAL_PANEL}[data-session-id="${sessionId}"]`)
   await expect(panel).toBeVisible({ timeout: 45_000 })

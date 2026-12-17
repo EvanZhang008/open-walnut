@@ -13,6 +13,7 @@
  */
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { goToSessionFolder } from './todo-panel-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -22,9 +23,7 @@ const SCREENSHOT_DIR = process.env.PW_EVIDENCE_DIR ?? 'test-results/file-html-pr
 const shot = (name: string) => `${SCREENSHOT_DIR}/${test.info().project.name}-${name}.png`
 
 async function openSessionPanel(page: Page): Promise<Locator> {
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(task).toBeVisible({ timeout: 20_000 })
+  const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   await task.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)
   await expect(panel).toBeVisible({ timeout: 20_000 })

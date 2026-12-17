@@ -22,6 +22,7 @@ import fs from 'node:fs/promises'
 import { devices, expect, test, type Locator, type Page } from '@playwright/test'
 import { usePluginFixture } from './plugin-fixture'
 import { openKebabGroup } from './kebab-group-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 if (process.env.PW_WEBKIT) test.use({ browserName: 'webkit', userAgent: devices['Desktop Safari'].userAgent })
 
@@ -54,8 +55,7 @@ async function openSession(page: Page): Promise<{ panel: Locator; errors: string
   await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 60_000 })
   const panel = page.locator('.main-page-session-column .session-panel[data-session-id="pw-home-session"]')
   if (!(await panel.isVisible())) {
-    await page.locator('.todo-search-input').fill('Home column round')
-    await page.locator('.todo-panel-item[data-task-id="pw-task-home-session"] .todo-item-title').click()
+    await (await taskRowFromSearch(page, 'Home column round', 'pw-task-home-session')).locator('.todo-item-title').click()
   }
   await expect(panel).toBeVisible({ timeout: 30_000 })
   return { panel, errors }

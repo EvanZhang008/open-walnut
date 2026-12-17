@@ -16,6 +16,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 
@@ -88,9 +89,7 @@ async function taskDueDate(taskId: string): Promise<string | undefined> {
 
 /** Open the board row's ⋮ menu; returns the visible menu. */
 async function openRowKebab(page: Page, task: { id: string; title: string }): Promise<Locator> {
-  await page.locator('.todo-search-input').fill(task.title)
-  const row = page.locator(`.todo-panel-item[data-task-id="${task.id}"]`)
-  await expect(row).toBeVisible()
+  const row = await taskRowFromSearch(page, task.title, task.id)
   await row.getByRole('button', { name: 'More actions' }).click()
   const menu = page.locator('.task-kebab-menu:visible')
   await expect(menu).toBeVisible()

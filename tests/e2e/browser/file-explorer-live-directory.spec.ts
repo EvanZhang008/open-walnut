@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { goToSessionFolder } from './todo-panel-helpers'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION = 'pw-vscode-session'
 const TASK = 'pw-task-vscode'
@@ -9,8 +10,7 @@ const EVIDENCE = '/tmp/files-directory-refresh'
 const row = (tree: Locator, name: string) => tree.locator('.sfe-name').filter({ hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) })
 
 async function openFiles(page: Page) {
-  await page.locator('.todo-search-input').fill(SESSION)
-  await page.locator(`.todo-panel-item[data-task-id="${TASK}"] .todo-item-title`).click()
+  await (await taskRowFromSearch(page, SESSION, TASK)).locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${SESSION}"]`)
   await panel.getByRole('button', { name: 'Files', exact: true }).click()
   const tree = panel.locator('.session-file-explorer')

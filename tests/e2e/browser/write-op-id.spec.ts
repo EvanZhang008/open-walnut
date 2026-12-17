@@ -10,6 +10,7 @@
  */
 import { expect, test } from '@playwright/test'
 import { waitForBoardList } from './home-navigation-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const OP_ID = /^op-[0-9a-f]{16}$/
 
@@ -32,9 +33,7 @@ test('a retried board write keeps its op id; the next action gets a new one', as
 
   await page.goto('/')
   await waitForBoardList(page)
-  await page.locator('.todo-search-input').fill(title)
-  const row = page.locator(`.todo-panel-item[data-task-id="${id}"]`)
-  await expect(row).toBeVisible()
+  const row = await taskRowFromSearch(page, title, id)
   const circle = row.locator('.task-phase-icon-btn')
 
   // 1. Complete: the first attempt is dropped, the retry gets through under the same id.

@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture, installBrowserAudit } from './codex-test-audit'
 import { waitForBoardList } from './home-navigation-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SCREENSHOT_DIR = '/tmp/codex-customer-matrix-gap-final'
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -80,9 +81,7 @@ test('keeps mixed tool/text order on the Homepage at 1024x768', async ({ page })
 
   await page.goto('/')
   await waitForBoardList(page)
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(task).toBeVisible()
+  const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   await task.locator('.todo-item-title').click()
 
   const homePanel = page.locator('.main-page-session-column .session-panel')

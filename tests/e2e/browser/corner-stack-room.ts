@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import { expect, type Locator, type Page, type TestInfo, type WebSocketRoute } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 /** Where the room specs put their screenshots. */
 export const SHOTS = process.env.CORNER_ROOM_SHOTS || 'test-results/corner-stack-room'
@@ -297,8 +298,7 @@ export async function openHome(page: Page, sock: () => WebSocketRoute | null, ba
 
 /** The VS Code fixture task's session, open in a column beside the task panel. */
 export async function openSession(page: Page) {
-  await page.locator('.todo-search-input').fill('pw-vscode-session')
-  await page.locator('.todo-panel-item[data-task-id="pw-task-vscode"] .todo-item-title').click()
+  await (await taskRowFromSearch(page, 'pw-vscode-session', 'pw-task-vscode')).locator('.todo-item-title').click()
   await expect(page.locator('.main-page-session-column .session-panel[data-session-id="pw-vscode-session"]')).toBeVisible({ timeout: 20_000 })
   await page.locator('.todo-search-input').fill('')
   await expect(page.locator('.todo-panel-item[data-task-id="pw-task-vscode"]')).toBeVisible()

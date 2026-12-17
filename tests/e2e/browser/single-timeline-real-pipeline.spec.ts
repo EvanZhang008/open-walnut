@@ -26,6 +26,7 @@
  * session opens the way a person opens it, from its task row on Home.
  */
 import { test, expect, type Page, type APIRequestContext, type Locator } from '@playwright/test'
+import { taskRowFromSearch } from './home-search-open'
 
 const MARKER = 'Hello, world!'
 
@@ -97,9 +98,7 @@ async function waitForSessionId(request: APIRequestContext, taskId: string): Pro
 
 /** The task's row on Home, found through the task search. */
 async function findTaskRow(page: Page, taskId: string): Promise<Locator> {
-  await page.locator('.todo-search-input').fill(taskId)
-  const row = page.locator(`.todo-panel-item[data-task-id="${taskId}"]`)
-  await expect(row).toBeVisible({ timeout: 20_000 })
+  const row = await taskRowFromSearch(page, taskId, taskId)
   return row
 }
 

@@ -18,6 +18,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
 import { openOutline } from './outline-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-outline-window-session'
 const TASK_ID = 'pw-task-outline-window'
@@ -39,9 +40,7 @@ async function shot(page: Page, name: string): Promise<void> {
 async function openSession(page: Page): Promise<Locator> {
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)
   if (await panel.count() === 0) {
-    await page.locator('.todo-search-input').fill(SESSION_ID)
-    const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-    await expect(task).toBeVisible()
+    const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
     await task.locator('.todo-item-title').click()
   }
   await expect(panel).toBeVisible()

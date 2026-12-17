@@ -18,6 +18,7 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { boxSettled, pinWindowBound, WHALE_SESSION, WHALE_TASK, WHALE_TURNS } from './whale-history-fixture';
 import { openOutline } from './outline-helpers';
+import { taskRowFromSearch } from './home-search-open';
 
 test.use({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 1 });
 // Serial on one fixture record; the budget is wide because a 2,800-row transcript is real DOM work on a loaded machine.
@@ -33,13 +34,7 @@ async function openWhale(page: Page, baseURL: string): Promise<Locator> {
   await page.getByRole('link', { name: 'Open Walnut' }).click();
   await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.todo-search-input')).toBeVisible({ timeout: 60_000 });
-  const task = page.locator(`.todo-panel-item[data-task-id="${WHALE_TASK}"]`);
-  // The task list can draw its search box again while it loads (seen in WebKit): type again until
-  // the box holds the words and the task is listed.
-  await expect(async () => {
-    await page.locator('.todo-search-input').fill(WHALE_SESSION);
-    await expect(task).toBeVisible({ timeout: 5_000 });
-  }).toPass({ timeout: 60_000 });
+  const task = await taskRowFromSearch(page, WHALE_SESSION, WHALE_TASK, { readyMs: 60_000 });
   await task.locator('.todo-item-title').click();
   const panel = page.locator(`.main-page-session-column [data-session-id="${WHALE_SESSION}"]`);
   await expect(panel).toBeVisible();
@@ -346,11 +341,9 @@ test('the pages survive leaving the session and coming back', async ({ page, bas
   expect(first, 'a page of older turns landed').toBeLessThanOrEqual(tailFirst - 20);
 
   // Another session's column, then back to this one.
-  await page.locator('.todo-search-input').fill('Outline window fixture task');
-  await page.locator('.todo-panel-item[data-task-id="pw-task-outline-window"] .todo-item-title').click();
+  await (await taskRowFromSearch(page, 'Outline window fixture task', 'pw-task-outline-window')).locator('.todo-item-title').click();
   await expect(page.locator('.main-page-session-column [data-session-id="pw-outline-window-session"]')).toBeVisible();
-  await page.locator('.todo-search-input').fill(WHALE_SESSION);
-  await page.locator(`.todo-panel-item[data-task-id="${WHALE_TASK}"] .todo-item-title`).click();
+  await (await taskRowFromSearch(page, WHALE_SESSION, WHALE_TASK)).locator('.todo-item-title').click();
   const back = page.locator(`.main-page-session-column [data-session-id="${WHALE_SESSION}"]`);
   await expect(back.locator('.session-history')).toContainText(`whale reply ${WHALE_TURNS - 1}`, { timeout: 60_000 });
   await page.waitForTimeout(2500);
@@ -368,11 +361,9 @@ test('once the start is reached, leaving and coming back shows no Load earlier a
   await readToTheStart(panel);
   expect(await earlierBtn(panel).count()).toBe(0);
 
-  await page.locator('.todo-search-input').fill('Outline window fixture task');
-  await page.locator('.todo-panel-item[data-task-id="pw-task-outline-window"] .todo-item-title').click();
+  await (await taskRowFromSearch(page, 'Outline window fixture task', 'pw-task-outline-window')).locator('.todo-item-title').click();
   await expect(page.locator('.main-page-session-column [data-session-id="pw-outline-window-session"]')).toBeVisible();
-  await page.locator('.todo-search-input').fill(WHALE_SESSION);
-  await page.locator(`.todo-panel-item[data-task-id="${WHALE_TASK}"] .todo-item-title`).click();
+  await (await taskRowFromSearch(page, WHALE_SESSION, WHALE_TASK)).locator('.todo-item-title').click();
   const back = page.locator(`.main-page-session-column [data-session-id="${WHALE_SESSION}"]`);
   // Its kept place is the start: with the window's end the box lands there, drawing the rows around it.
   await expect(back.locator('.session-history')).toContainText(BOUND ? 'whale ask 0' : `whale reply ${WHALE_TURNS - 1}`, { timeout: 60_000 });

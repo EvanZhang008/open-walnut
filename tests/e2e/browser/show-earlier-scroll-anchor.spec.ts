@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { openAskWalnutDrawer, openChatOnLoad } from './draft-helpers';
+import { taskRowFromSearch } from './home-search-open';
 
 const SESSION_ID = 'pw-vscode-session';
 const TASK_ID = 'pw-task-vscode';
@@ -43,9 +44,7 @@ async function openSession(page: Page, baseURL: string, sessionId = SESSION_ID, 
   await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
   await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
-  await page.locator('.todo-search-input').fill(sessionId);
-  const task = page.locator(`.todo-panel-item[data-task-id="${taskId}"]`);
-  await expect(task).toBeVisible();
+  const task = await taskRowFromSearch(page, sessionId, taskId);
   await task.locator('.todo-item-title').click({ timeout: 10_000 });
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sessionId}"]`);
   await expect(panel).toBeVisible();

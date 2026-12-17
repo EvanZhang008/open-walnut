@@ -12,6 +12,7 @@ import { holdPanelCountLock } from './panel-count-lock'
 import { waitForBoardList } from './home-navigation-helpers'
 import { pinTaskbarConfig } from './taskbar-settings-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 // Sets the fixture's panel count to 2; the lock puts it back after each test.
 holdPanelCountLock('test')
@@ -43,9 +44,7 @@ async function threeTasks(page: Page): Promise<Array<{ taskId: string; sid: stri
 
 /** Open a task's session from the task list, found by its task id (the search matches ids). */
 async function openFromList(page: Page, t: { taskId: string; sid: string }) {
-  await page.locator('.todo-search-input').fill(t.taskId)
-  const row = page.locator(`.todo-panel-item[data-task-id="${t.taskId}"]`)
-  await expect(row).toBeVisible({ timeout: 20_000 })
+  const row = await taskRowFromSearch(page, t.taskId, t.taskId)
   // The list settles after the search narrows it; a click on a row still moving is retried.
   await expect(async () => {
     await row.locator('.todo-item-title').click({ timeout: 5_000 })

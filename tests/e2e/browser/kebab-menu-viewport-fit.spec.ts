@@ -28,6 +28,7 @@ import { expect, test, type APIRequestContext, type Page, type Locator } from '@
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 import { openKebabGroup, type KebabGroupId } from './kebab-group-helpers'
 import { waitForBoardList } from './home-navigation-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -58,9 +59,7 @@ async function ensureTaskInProgress(request: APIRequestContext) {
 
 /** The session panel's kebab carries BOTH sections — the tallest menu we render. */
 async function openHomepageSession(page: Page) {
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(task).toBeVisible()
+  const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   // Click the row's title: the task menu has no open-session row.
   await task.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)
@@ -206,9 +205,7 @@ test('a task-row kebab fits the viewport, opened by click and by right-click', a
   await page.goto('/')
   await waitForBoardList(page)
 
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const row = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(row).toBeVisible()
+  const row = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
 
   // Click path.
   await row.getByRole('button', { name: 'More actions' }).click()
@@ -246,9 +243,7 @@ test('the kebab containing an inline calendar still fits the viewport', async ({
   await page.goto('/')
   await waitForBoardList(page)
 
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const row = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(row).toBeVisible()
+  const row = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
 
   await row.getByRole('button', { name: 'More actions' }).click()
   const kebab = page.locator('.task-kebab-menu:visible')
@@ -278,9 +273,7 @@ test('a menu whose trigger disappears closes instead of stranding off-screen', a
   await page.goto('/')
   await waitForBoardList(page)
 
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const row = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(row).toBeVisible()
+  const row = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   await row.getByRole('button', { name: 'More actions' }).click()
   const menu = page.locator('.task-kebab-menu')
   await expect(menu).toBeVisible()

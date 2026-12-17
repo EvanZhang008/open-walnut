@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { ARCHIVED_LAST_ANSWER, ARCHIVED_SESSION, ARCHIVED_TASK, ARCHIVED_TITLE } from './archived-history-fixture'
 import { waitForBoardList } from './home-navigation-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 test('an archived session opens with its whole history and stays archived on disk', async ({ page }) => {
   const res = await page.request.get(`/api/sessions/${ARCHIVED_SESSION}`)
@@ -25,9 +26,7 @@ test('an archived session opens with its whole history and stays archived on dis
 
   await page.goto('/')
   await waitForBoardList(page)
-  await page.locator('.todo-search-input').fill(ARCHIVED_TITLE)
-  const row = page.locator(`.todo-panel-item[data-task-id="${ARCHIVED_TASK}"]`)
-  await expect(row).toBeVisible()
+  const row = await taskRowFromSearch(page, ARCHIVED_TITLE, ARCHIVED_TASK)
   await row.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${ARCHIVED_SESSION}"]`)
   await expect(panel).toBeVisible()

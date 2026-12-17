@@ -14,6 +14,7 @@
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { test, expect, type Page } from '@playwright/test'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -25,9 +26,7 @@ const SHOTS = process.env.INITIAL_PROMPT_SHOT_DIR ?? '/tmp/initial-prompt-links'
 async function openSessionPanel(page: Page) {
   const search = page.locator('.todo-search-input')
   await expect(search).toBeVisible({ timeout: 30_000 })
-  await search.fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(task).toBeVisible({ timeout: 20_000 })
+  const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   await task.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)
   await expect(panel).toBeVisible({ timeout: 20_000 })

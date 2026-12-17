@@ -23,6 +23,7 @@ import {
   REAL_PANEL, closeModelPicker, draftEngineButton, draftModelPicker, draftModelPill, openDraft, openDraftOnCwd,
   pinLocalHostTab,
 } from './draft-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SCREENSHOT_DIR = '/tmp/codex-customer-matrix-ui-final'
 const ENGINE_LABEL_SCREENSHOT_DIR = '/tmp/session-engine-labels'
@@ -374,9 +375,7 @@ test('persisted Codex session uses its engine name on Homepage', async ({ page }
 
   await page.goto('/')
   await expect(page.locator('.main-page')).toBeVisible({ timeout: 45_000 })
-  await page.locator('.todo-search-input').fill(sessionId)
-  const task = page.locator('.todo-panel-item[data-task-id="pw-task-codex-customer"]')
-  await expect(task).toBeVisible()
+  const task = await taskRowFromSearch(page, sessionId, 'pw-task-codex-customer')
   await task.locator('.todo-item-title').click()
 
   const panel = page.locator('.main-page-session-column .session-panel')

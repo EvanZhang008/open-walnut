@@ -17,6 +17,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { openAllTurnFolds } from './turn-fold-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-opcards-session'
 const TASK_ID = 'pw-task-opcards'
@@ -30,11 +31,7 @@ test.beforeAll(async () => { await fs.mkdir(SHOTS, { recursive: true }) })
 async function openSession(page: Page): Promise<Locator> {
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)
   if (await panel.count() === 0) {
-    const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-    await expect(async () => {
-      await page.locator('.todo-search-input').fill(TASK_ID)
-      await expect(task).toBeVisible({ timeout: 3_000 })
-    }).toPass({ timeout: 30_000 })
+    const task = await taskRowFromSearch(page, TASK_ID, TASK_ID)
     await task.locator('.todo-item-title').click()
   }
   await expect(panel).toBeVisible({ timeout: 15_000 })

@@ -29,6 +29,7 @@ import { railButton } from './host-attention-helpers'
 import { pinPageFlags } from './page-flags'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { dropFakes } from './route-teardown'
+import { taskRowFromSearch } from './home-search-open'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
@@ -185,9 +186,7 @@ async function sessionInError(page: Page, words: () => string): Promise<void> {
 async function openFixtureSession(page: Page) {
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${SESSION_ID}"]`)
   if (await panel.isVisible()) return panel
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${SESSION_TASK}"]`)
-  await expect(task).toBeVisible()
+  const task = await taskRowFromSearch(page, SESSION_ID, SESSION_TASK)
   await task.locator('.todo-item-title').click()
   await expect(panel).toBeVisible()
   return panel

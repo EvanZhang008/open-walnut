@@ -21,6 +21,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { goToSessionFolder } from './todo-panel-helpers'
 import { expectNotShown } from './home-navigation-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -35,14 +36,7 @@ const FILE_ERRORS = '.file-viewer-error, [data-testid="file-viewer-error"], [dat
  * one-click way in (the same click a user makes).
  */
 async function openFilesPanel(page: Page) {
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  // The list is filtered asynchronously (debounced search → re-render), so the
-  // row appears a beat after fill(). The default 5s expect timeout is enough on
-  // an idle box but not on a loaded one, where a whole-file run queues behind
-  // other agents' vitest/Playwright — that's what made this flake at the tail of
-  // a full-file run while passing in isolation.
-  await expect(task).toBeVisible({ timeout: 30_000 })
+  const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   // Click the row's title: the task menu has no open-session row.
   await task.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)

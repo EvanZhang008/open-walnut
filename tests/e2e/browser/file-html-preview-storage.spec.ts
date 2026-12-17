@@ -21,6 +21,7 @@ import { test, expect, type Browser, type FrameLocator, type Locator, type Page 
 import { writeFile } from 'node:fs/promises'
 import { goToSessionFolder } from './todo-panel-helpers'
 import { STORAGE_APIS, STORAGE_API_PATTERN } from '../../../src/web/preview-storage-apis'
+import { taskRowFromSearch } from './home-search-open'
 
 test.use({ viewport: { width: 1280, height: 860 } })
 
@@ -114,9 +115,7 @@ async function openFiles(page: Page): Promise<Locator> {
   const explorer = panel.locator('.session-file-explorer')
   await page.waitForTimeout(1000)
   if (!(await panel.isVisible())) {
-    await page.locator('.todo-search-input').fill(SESSION_ID)
-    const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-    await expect(task).toBeVisible()
+    const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
     await task.locator('.todo-item-title').click()
     await expect(panel).toBeVisible()
   }

@@ -15,6 +15,7 @@
  * still rode the server round-trip would fail the sub-second assertions.
  */
 import { expect, test, type Page } from '@playwright/test'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-store-sync-session'
 const TASK_ID = 'pw-task-store-sync'
@@ -24,9 +25,7 @@ const HOLD_MS = 3000
 const INSTANT_MS = 700
 
 async function openHomepageSession(page: Page) {
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const row = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(row).toBeVisible()
+  const row = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   // Click the row's title: the task menu has no open-session row.
   await row.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)

@@ -23,6 +23,7 @@ import { holdPanelCountLock } from './panel-count-lock'
 import { locateFromHeader } from './session-kebab-helpers'
 import { endRunningTurn, interruptTurn, startRunningTurn } from './status-section-helpers'
 import { openAllTurnFolds, revealCard } from './turn-fold-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 test.use({ viewport: { width: 1440, height: 900 } })
 test.describe.configure({ mode: 'default' })
@@ -222,11 +223,7 @@ test('the last column closing draws the panel without writing its flag; the next
   await expect(nav(page)).not.toHaveAttribute('inert', '')
 
   // A task opened from it: its column takes the panel's place, as the person left things.
-  const row = page.locator(`.todo-panel-item[data-task-id="${task}"]`)
-  await expect(async () => {
-    await page.locator('.todo-search-input').fill(title)
-    await expect(row).toBeVisible({ timeout: 3_000 })
-  }).toPass({ timeout: 30_000 })
+  const row = await taskRowFromSearch(page, title, task)
   await row.locator('.todo-item-title').click()
   await expect(column(page, sid)).toBeVisible({ timeout: 30_000 })
   await expectStaysHidden(page)

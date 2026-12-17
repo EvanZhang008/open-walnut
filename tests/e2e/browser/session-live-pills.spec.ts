@@ -17,6 +17,7 @@ import { test, expect, type Browser, type Locator, type Page, type Route, type T
 import { specLock } from './spec-lock'
 import { reservePort as freePort } from './fixture-port'
 import { waitForBoardList } from './home-navigation-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-servers-session'
 const TASK_ID = 'pw-task-servers'
@@ -125,9 +126,7 @@ test('servers and the browser show only as header pills, their details in popove
 
   await page.goto('/')
   await waitForBoardList(page)
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(task).toBeVisible({ timeout: 20_000 })
+  const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   await press(page, task.locator('.todo-item-title'))
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)
   await expect(panel).toBeVisible({ timeout: 20_000 })

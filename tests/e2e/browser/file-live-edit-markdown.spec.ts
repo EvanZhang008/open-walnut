@@ -15,6 +15,7 @@ import { test, expect, type Page, type Locator } from '@playwright/test'
 import { goToSessionFolder } from './todo-panel-helpers'
 import { readFile, writeFile } from 'node:fs/promises'
 import { pressBarTool } from './doc-bar-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 test.use({ viewport: { width: 1200, height: 800 } })
 
@@ -70,8 +71,7 @@ async function open(p: Page, text: string, ext = 'md') {
   const name = `matrix-${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`
   const abs = `${cwd}/${name}`
   await writeFile(abs, text)
-  await p.locator('.todo-search-input').fill(SID)
-  const row = p.locator(`.todo-panel-item[data-task-id="${TASK}"]`)
+  const row = await taskRowFromSearch(p, SID, TASK)
   await row.locator('.todo-item-title').click()
   const panel = p.locator(`.session-panel[data-session-id="${SID}"]`)
   await panel.getByRole('button', { name: 'Files', exact: true }).click()

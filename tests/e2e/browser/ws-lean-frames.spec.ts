@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { captureWs, waitForWs } from './ws-capture-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 test('large task fields arrive once while repeated edits and reconnects keep the board current', async ({ page, request }) => {
   const errors: string[] = []
@@ -28,9 +29,7 @@ test('large task fields arrive once while repeated edits and reconnects keep the
     await loadHome(page)
     await waitForWs(page)
     expect(connections[0]).toContain('lean=')
-    await page.locator('.todo-search-input').fill('Lean transport')
-    const row = page.locator(`.todo-panel-item[data-task-id="${id}"]`)
-    await expect(row).toBeVisible()
+    const row = await taskRowFromSearch(page, 'Lean transport', id)
     const note = 'A dense task note with preserved history.\n'.repeat(1000)
     const saved = await request.put(`/api/tasks/${id}/note`, { data: { content: note } })
     expect(saved.ok()).toBe(true)

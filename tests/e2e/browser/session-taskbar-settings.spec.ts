@@ -10,6 +10,7 @@
  */
 import { test, expect, type Page } from '@playwright/test'
 import { pinTaskbarConfig } from './taskbar-settings-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -45,9 +46,7 @@ async function home(page: Page) {
 async function openTask(page: Page, taskId: string, query: string): Promise<string> {
   const sids = () => page.locator('.main-page-session-column .session-panel').evaluateAll((els) => els.map((e) => e.getAttribute('data-session-id') ?? ''))
   const before = new Set(await sids())
-  await page.locator('.todo-search-input').fill(query)
-  const row = page.locator(`.todo-panel-item[data-task-id="${taskId}"]`)
-  await expect(row).toBeVisible()
+  const row = await taskRowFromSearch(page, query, taskId)
   await row.locator('.todo-item-title').click()
   let sid = ''
   await expect.poll(async () => { sid = (await sids()).find((s) => s && !before.has(s) && !s.startsWith('draft')) ?? ''; return sid }, { timeout: 20_000 }).not.toBe('')

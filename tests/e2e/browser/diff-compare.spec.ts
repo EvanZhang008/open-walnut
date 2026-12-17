@@ -14,6 +14,7 @@ import { execFileSync } from 'node:child_process'
 import { test, expect, type Page } from '@playwright/test'
 import { leaveFullscreen } from './draft-helpers'
 import { waitForBoardList } from './home-navigation-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-compare-session'
 const TASK_ID = 'pw-task-compare'
@@ -32,8 +33,7 @@ async function openChanged(page: Page) {
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)
   // After a reload the app reopens the panel it last showed, over the task list.
   if (!(await panel.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false))) {
-    await page.locator('.todo-search-input').fill(SESSION_ID)
-    await page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"] .todo-item-title`).click()
+    await (await taskRowFromSearch(page, SESSION_ID, TASK_ID)).locator('.todo-item-title').click()
   }
   await expect(panel).toBeVisible()
   // The Changed button toggles; a restored panel may already show the tab.

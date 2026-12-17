@@ -33,6 +33,7 @@
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { goToSessionFolder } from './todo-panel-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -57,9 +58,7 @@ async function fixtureCwd(page: Page): Promise<string> {
 
 /** Open the fixture session's panel from the homepage and switch to the Files tab. */
 async function openFilesPanel(page: Page): Promise<Locator> {
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(task).toBeVisible()
+  const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   // Click the row's title: the task menu has no open-session row.
   await task.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)

@@ -9,6 +9,7 @@ import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { pinHiddenLines } from './hidden-lines-helpers'
 import { RL_SESSION_ID, RL_TASK_ID } from './reply-language-fixture'
+import { taskRowFromSearch } from './home-search-open'
 
 const SHOTS = path.join(process.env.WALNUT_TASK_DIR || '/tmp/wn-reply-language', 'reply-language-shots')
 const MARK = 'Walnut note for you only'
@@ -20,11 +21,7 @@ test.setTimeout(120_000)
 async function openSession(page: Page) {
   await page.goto('/')
   await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })
-  const row = page.locator(`.todo-panel-item[data-task-id="${RL_TASK_ID}"]`)
-  await expect(async () => {
-    await page.locator('.todo-search-input').fill(RL_TASK_ID)
-    await expect(row).toBeVisible({ timeout: 3_000 })
-  }).toPass({ timeout: 30_000 })
+  const row = await taskRowFromSearch(page, RL_TASK_ID, RL_TASK_ID)
   await row.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${RL_SESSION_ID}"]`)
   const hist = panel.locator('.session-history')

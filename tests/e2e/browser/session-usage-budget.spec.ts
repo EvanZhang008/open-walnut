@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { isolateUiPrefs } from './todo-panel-helpers';
 import { openKebabGroup } from './kebab-group-helpers';
+import { taskRowFromSearch } from './home-search-open';
 
 test.setTimeout(180_000);
 test('session budget keeps dirty edits, conflicts, pauses and recovery honest', async ({ page }, testInfo) => {
@@ -59,9 +60,7 @@ test('session budget keeps dirty edits, conflicts, pauses and recovery honest', 
       reason: body.limitUsd === null ? null : (current.budget.spentUsd ?? 0) >= body.limitUsd ? 'limit' : null } };
     await route.fulfill({ json: current });
   });
-  await page.locator('.todo-search-input').fill(taskId);
-  const task = page.locator(`.todo-panel-item[data-task-id="${taskId}"]`);
-  await expect(task).toBeVisible({ timeout: 30_000 });
+  const task = await taskRowFromSearch(page, taskId, taskId);
   await expect.poll(async () => {
     const response = await page.request.get(`/api/tasks/${taskId}`);
     const body = await response.json();

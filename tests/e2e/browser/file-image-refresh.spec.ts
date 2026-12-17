@@ -29,6 +29,7 @@ import { EDITOR_IMG } from './prosemirror-caret'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
+import { taskRowFromSearch } from './home-search-open'
 
 test.use({ browserName: 'webkit', userAgent: devices['Desktop Safari'].userAgent })
 
@@ -84,9 +85,7 @@ async function fixtureCwd(page: Page): Promise<string> {
 }
 
 async function openFilesPanel(page: Page): Promise<Locator> {
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(task).toBeVisible()
+  const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   // Click the row's title: the task menu has no open-session row.
   await task.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)

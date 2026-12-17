@@ -18,6 +18,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { goToSessionFolder } from './todo-panel-helpers'
 import { copyEditorSelection, selectTextInEditor } from './prosemirror-caret'
 import { readFile, writeFile } from 'node:fs/promises'
+import { taskRowFromSearch } from './home-search-open'
 
 const SID = 'pw-vscode-session'
 const TASK = 'pw-task-vscode'
@@ -50,8 +51,7 @@ async function open(p: Page, text: string) {
   const name = `angles-${Date.now()}-${Math.random().toString(36).slice(2)}.md`
   const abs = `${cwd}/${name}`
   await writeFile(abs, text)
-  await p.locator('.todo-search-input').fill(SID)
-  const row = p.locator(`.todo-panel-item[data-task-id="${TASK}"]`)
+  const row = await taskRowFromSearch(p, SID, TASK)
   await row.locator('.todo-item-title').click()
   const panel = p.locator(`.session-panel[data-session-id="${SID}"]`)
   await panel.getByRole('button', { name: 'Files', exact: true }).click()

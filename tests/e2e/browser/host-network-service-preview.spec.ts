@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import { test, expect } from '@playwright/test'
 import { openKebabGroup } from './kebab-group-helpers'
 import { waitForBoardList } from './home-navigation-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const shots = '/tmp/walnut-network-preview'
 test('preview flow keeps working after the transport gains network port streams', async ({ page, baseURL }) => {
@@ -13,8 +14,7 @@ test('preview flow keeps working after the transport gains network port streams'
   await page.getByRole('link', { name: 'Open Walnut' }).click()
   await page.waitForLoadState('load')
   await waitForBoardList(page)
-  await page.locator('.todo-search-input').fill('pw-service-session')
-  await page.locator('.todo-panel-item[data-task-id="pw-task-service"] .todo-item-title').click()
+  await (await taskRowFromSearch(page, 'pw-service-session', 'pw-task-service')).locator('.todo-item-title').click()
   const panel = page.locator('.main-page-session-column .session-panel[data-session-id="pw-service-session"]')
   await expect(panel).toBeVisible()
   const report = panel.locator('.session-panel-chat-col a[href*="/report"]')

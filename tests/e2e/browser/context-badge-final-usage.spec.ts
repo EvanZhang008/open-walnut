@@ -13,6 +13,7 @@
  */
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import fs from 'node:fs/promises'
+import { taskRowFromSearch } from './home-search-open'
 
 const SHOTS = '/tmp/context-badge-final-usage'
 
@@ -44,11 +45,7 @@ async function waitForSessionId(request: APIRequestContext, taskId: string): Pro
 }
 
 async function openTask(page: Page, taskId: string, sessionId: string) {
-  const task = page.locator(`.todo-panel-item[data-task-id="${taskId}"]`)
-  await expect(async () => {
-    await page.locator('.todo-search-input').fill(taskId)
-    await expect(task).toBeVisible({ timeout: 3_000 })
-  }).toPass({ timeout: 30_000 })
+  const task = await taskRowFromSearch(page, taskId, taskId)
   await task.locator('.todo-item-title').click()
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sessionId}"]`)
   await expect(panel).toBeVisible({ timeout: 20_000 })

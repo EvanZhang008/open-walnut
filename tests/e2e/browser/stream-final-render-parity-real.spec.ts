@@ -18,6 +18,7 @@ import {
   countIslandLoads, diffSnaps, disableTransitions, dumpRows, islandLoads, replyNodesReplaced, snapReply,
   startFrameSampler, stopFrameSampler, tagReplyNodes,
 } from './render-parity-helpers';
+import { taskRowFromSearch } from './home-search-open';
 
 const MARKER = 'PARITYREAL';
 let rpcSeq = 0;
@@ -69,9 +70,7 @@ async function waitForSessionId(request: APIRequestContext, taskId: string): Pro
 }
 
 async function openFromTaskRow(page: Page, taskId: string, sid: string): Promise<Locator> {
-  await page.locator('.todo-search-input').fill(taskId);
-  const row = page.locator(`.todo-panel-item[data-task-id="${taskId}"]`);
-  await expect(row).toBeVisible({ timeout: 20_000 });
+  const row = await taskRowFromSearch(page, taskId, taskId);
   await expect(row.locator('.task-start-btn')).toHaveCount(0, { timeout: 20_000 });
   await row.locator('.todo-item-title').click();
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`);

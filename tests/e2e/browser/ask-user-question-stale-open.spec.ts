@@ -23,6 +23,7 @@
 import fs from 'node:fs/promises'
 import { test, expect, type Page } from '@playwright/test'
 import { showEverything } from './todo-panel-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-question-stale-session'
 const REQUEST_ID = 'req-question-stale'
@@ -40,9 +41,7 @@ const PANEL = `.main-page-session-column .session-panel[data-session-id="${SESSI
  *  in which case the panel is already there. */
 async function openSession(page: Page): Promise<void> {
   if (await page.locator(PANEL).count() > 0) return
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(task).toBeVisible({ timeout: 15_000 })
+  const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   await task.dispatchEvent('click')
   await page.locator('.todo-search-input').fill('')
 }

@@ -12,6 +12,7 @@
  * shape, pointing at the fixture's lazy-grammar.go with a `#L6` anchor.
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -20,9 +21,7 @@ const SHOTS = '/tmp/walnut-link-to-local-path'
 test.setTimeout(120_000)
 
 async function openSessionPanel(page: Page): Promise<Locator> {
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(task).toBeVisible({ timeout: 20_000 })
+  const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   await task.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)
   await expect(panel).toBeVisible({ timeout: 20_000 })

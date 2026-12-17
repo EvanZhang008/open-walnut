@@ -20,6 +20,7 @@ import { openThreadsSession, sessionPanel } from './threads-helpers'
 import { waitForBoardList } from './home-navigation-helpers'
 import { pinPageFlags } from './page-flags'
 import { wheelOver } from './wheel-seen'
+import { taskRowFromSearch } from './home-search-open'
 
 const T = PLACE_TITLES
 
@@ -377,8 +378,7 @@ test.describe('every chat pane keeps the reader\'s place', () => {
     }, [SID, ask6] as const)
     await page.reload()
     await waitForBoardList(page)
-    await page.locator('.todo-search-input').fill(SID)
-    await page.locator('.todo-panel-item[data-task-id="pw-task-outline-window"] .todo-item-title').click()
+    await (await taskRowFromSearch(page, SID, 'pw-task-outline-window')).locator('.todo-item-title').click()
     const panel = sessionPanel(page, SID)
     const row = panel.locator(`.session-history [data-message-id="${ask6}"]`)
     await expect(row).toBeInViewport({ timeout: 30_000 })

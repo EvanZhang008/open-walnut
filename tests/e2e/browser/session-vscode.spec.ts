@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { openKebabGroup } from './kebab-group-helpers'
 import { selectSection } from './todo-panel-helpers'
 import { sessionComposer } from './session-composer'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -38,9 +39,7 @@ async function expectCapturedUri(page: Page): Promise<void> {
 }
 
 async function openHomepageSession(page: Page): Promise<ReturnType<Page['locator']>> {
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(task).toBeVisible()
+  const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   // Click the row's title: the task menu has no open-session row.
   await task.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)

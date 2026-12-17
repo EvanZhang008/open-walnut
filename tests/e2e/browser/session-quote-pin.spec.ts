@@ -24,6 +24,7 @@
 import { expect, test, type Page, type Locator } from '@playwright/test'
 import fs from 'node:fs/promises'
 import { openOutline } from './outline-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 /** Own fixture record (test-server.ts): the outline transcript under a second
  *  session id, so this spec's pins never land on the record the outline spec counts
@@ -50,9 +51,7 @@ async function openSession(page: Page): Promise<Locator> {
   // Open columns are persisted, so after a reload the panel is already there —
   // clicking the kebab row again would TOGGLE it shut.
   if (await panel.count() === 0) {
-    await page.locator('.todo-search-input').fill(SESSION_ID)
-    const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-    await expect(task).toBeVisible()
+    const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
     // Click the row's title: the task menu has no open-session row.
     await task.locator('.todo-item-title').click()
   }

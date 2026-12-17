@@ -22,6 +22,7 @@ import { expect, test, type Locator, type Page, type Route } from '@playwright/t
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
 import { openMoreMenu } from './engine-settings-popover-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -69,9 +70,7 @@ async function openSourcePanel(page: Page) {
   await isolateUiPrefs(page)
   await page.setViewportSize({ width: 1280, height: 860 })
   await page.goto('/')
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const row = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(row).toBeVisible({ timeout: 30_000 })
+  const row = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   await row.locator('.todo-item-title').click()
   const panel = panelOf(page, SESSION_ID)
   await expect(panel).toBeVisible({ timeout: 30_000 })
@@ -289,9 +288,7 @@ test('the task kebab has Transfer for a task with a session, and the dialog read
   await isolateUiPrefs(page)
   await page.setViewportSize({ width: 1280, height: 860 })
   await page.goto('/')
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const row = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(row).toBeVisible({ timeout: 30_000 })
+  const row = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   await row.hover()
   await row.locator('.task-kebab-btn').click()
   // Transfer is one of the task's moves, inside Move & transfer (TaskMenuRows.tsx).

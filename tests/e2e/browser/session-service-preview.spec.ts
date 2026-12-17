@@ -16,6 +16,7 @@ import http from 'node:http'
 import fs from 'node:fs'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { openKebabGroup } from './kebab-group-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-service-session'
 const TASK_ID = 'pw-task-service'
@@ -25,9 +26,7 @@ test.setTimeout(120_000)
 test.beforeAll(() => fs.mkdirSync(SHOTS, { recursive: true }))
 
 async function openSessionPanel(page: Page): Promise<Locator> {
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(task).toBeVisible({ timeout: 20_000 })
+  const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   await task.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)
   await expect(panel).toBeVisible({ timeout: 20_000 })

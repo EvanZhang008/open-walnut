@@ -5,6 +5,7 @@ import { openKebabGroup } from './kebab-group-helpers'
 import type { SessionCronJob, SessionCronMetadata } from '../../../src/core/types'
 import type { SessionSupervision } from '../../../web/src/api/sessions'
 import { dropFakes } from './route-teardown'
+import { taskRowFromSearch } from './home-search-open'
 
 const SID = 'pw-vscode-session'
 const TASK = 'pw-task-vscode'
@@ -176,10 +177,7 @@ function taskRow(page: Page): Locator {
 }
 
 async function findTask(page: Page): Promise<Locator> {
-  await page.locator('.todo-search-input').fill(SID)
-  const row = taskRow(page)
-  await expect(row).toBeVisible()
-  return row
+  return taskRowFromSearch(page, SID, TASK)
 }
 
 async function openColumn(page: Page): Promise<Locator> {

@@ -10,6 +10,7 @@
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { menuShapeProblems, type MenuShapeRow } from '../../../web/src/utils/menu-shape'
+import { taskRowFromSearch } from './home-search-open'
 
 const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 const SID = (browserName: string) => `pw-background-bar-${browserName}`
@@ -145,9 +146,7 @@ test('the task row menu, by its ⋮ and by right-click: one menu, the same shape
   const { task } = (await res.json()) as { task: { id: string; title: string } }
   try {
     await page.evaluate((url) => { location.assign(url) }, API)
-    await page.locator('.todo-search-input').fill(task.title)
-    const row = page.locator(`.todo-panel-item[data-task-id="${task.id}"]`)
-    await expect(row).toBeVisible({ timeout: 60_000 })
+    const row = await taskRowFromSearch(page, task.title, task.id, { readyMs: 60_000 })
     const shapes: Record<string, Drawn> = {}
     for (const [id, open] of [
       ['row-kebab', () => row.getByRole('button', { name: 'More actions' }).click()],

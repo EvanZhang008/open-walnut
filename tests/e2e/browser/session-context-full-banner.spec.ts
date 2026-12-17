@@ -12,6 +12,7 @@
 import fs from 'node:fs/promises'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { dropFakes } from './route-teardown'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -61,9 +62,7 @@ async function fullContext(page: Page, recovery?: Record<string, unknown>): Prom
 }
 
 async function openSessionPanel(page: Page): Promise<Locator> {
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(task).toBeVisible()
+  const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   await task.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)
   await expect(panel).toBeVisible()

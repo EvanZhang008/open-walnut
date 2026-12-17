@@ -13,6 +13,7 @@
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { boxSettled, pinWindowBound, WHALE_SESSION, WHALE_TASK, WHALE_TURNS } from './whale-history-fixture';
+import { taskRowFromSearch } from './home-search-open';
 
 test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
 // One fixture record, shared with whale-history.spec.ts; paging a 17 MB transcript is real work.
@@ -47,13 +48,7 @@ async function openHome(page: Page, baseURL: string): Promise<void> {
 }
 
 async function openTask(page: Page, query: string, taskId: string): Promise<void> {
-  const task = page.locator(`.todo-panel-item[data-task-id="${taskId}"]`);
-  // The task list can draw its search box again while it loads (seen in WebKit): type again until
-  // the task is listed.
-  await expect(async () => {
-    await page.locator('.todo-search-input').fill(query);
-    await expect(task).toBeVisible({ timeout: 5_000 });
-  }).toPass({ timeout: 60_000 });
+  const task = await taskRowFromSearch(page, query, taskId, { readyMs: 60_000 });
   await task.locator('.todo-item-title').click();
 }
 

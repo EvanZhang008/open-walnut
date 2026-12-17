@@ -11,6 +11,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { paintedElements, summarize } from './chat-quiet-palette-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SHOTS = path.join(process.env.WALNUT_TASK_DIR || '/tmp/wn-chat-palette', 'palette-shots')
 const INVENTORY = !!process.env.CHAT_PALETTE_INVENTORY
@@ -36,11 +37,7 @@ const SESSIONS = [
 
 async function openSession(page: Page, task: string, sid: string): Promise<Locator> {
   const panel = page.locator(`.session-panel[data-session-id="${sid}"]`)
-  const row = page.locator(`.todo-panel-item[data-task-id="${task}"]`)
-  await expect(async () => {
-    await page.locator('.todo-search-input').fill(task)
-    await expect(row).toBeVisible({ timeout: 3_000 })
-  }).toPass({ timeout: 30_000 })
+  const row = await taskRowFromSearch(page, task, task)
   await row.locator('.todo-item-title').click()
   await expect(panel).toBeVisible({ timeout: 15_000 })
   await expect(panel.locator('.session-history .session-msg').first()).toBeVisible({ timeout: 20_000 })

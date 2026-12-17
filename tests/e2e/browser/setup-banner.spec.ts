@@ -11,6 +11,7 @@ import { openAskWalnutDrawer, openChatOnLoad } from './draft-helpers'
 import { showEverything } from './todo-panel-helpers'
 import { openBell } from './host-problems-fixture-helpers'
 import { closePanel, panelLocalCard, pickRail } from './host-attention-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const ready = { hasReadyProvider: true, claudeCliAvailable: true }
 
@@ -80,9 +81,7 @@ test('ready Claude Code stays quiet through an existing session, new chat, and r
   await screenshot(page, testInfo, 'home')
   await expectQuiet(page)
 
-  await page.locator('.todo-search-input').fill('pw-quote-session')
-  const task = page.locator('.todo-panel-item[data-task-id="pw-task-quote"]')
-  await expect(task).toBeVisible()
+  const task = await taskRowFromSearch(page, 'pw-quote-session', 'pw-task-quote')
   await task.locator('.todo-item-title').click()
   const session = page.locator('.main-page-session-column .session-panel[data-session-id="pw-quote-session"]')
   await expect(session).toBeVisible()

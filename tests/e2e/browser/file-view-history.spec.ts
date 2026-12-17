@@ -19,6 +19,7 @@
  */
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { goToSessionFolder } from './todo-panel-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -36,11 +37,9 @@ test.use({ viewport: { width: 1920, height: 900 } })
  * one-click way in (the same click a user makes).
  */
 async function openSessionPanel(page: Page): Promise<Locator> {
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  // Generous timeouts throughout: search is debounced and this machine runs several
-  // agent sessions, so the default 5s expect budget is a coin flip under load.
-  await expect(task).toBeVisible({ timeout: 20_000 })
+  const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
+  // Generous timeouts throughout: this machine runs several agent sessions, so the default
+  // 5s expect budget is a coin flip under load.
   // Click the row's title: the task menu has no open-session row.
   await task.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)

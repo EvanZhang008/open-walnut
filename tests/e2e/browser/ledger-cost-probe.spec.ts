@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { keepTaskFramesTo } from './task-list-stub'
+import { taskRowFromSearch } from './home-search-open'
 
 const SID = 'pw-store-sync-session'
 const TID = 'pw-task-store-sync'
@@ -69,9 +70,7 @@ test('measure visible and hidden session costs across repeated Org visits', asyn
   const errors: string[] = []
   page.on('pageerror', e => errors.push(e.message))
   await loadHome(page)
-  await page.locator('.todo-search-input').fill(SID)
-  const row = page.locator(`.todo-panel-item[data-task-id="${TID}"]`)
-  await expect(row).toBeVisible()
+  const row = await taskRowFromSearch(page, SID, TID)
   await row.locator('.todo-item-title').click()
   const history = page.locator(`.main-page-session-column .session-panel[data-session-id="${SID}"] .session-history`)
   await expect(history).toContainText('Dense transcript row 399')

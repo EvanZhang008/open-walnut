@@ -7,6 +7,7 @@ import fs from 'node:fs/promises'
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { REAL_PANEL_IN_COLUMN } from './draft-helpers'
 import { pressHeaderTool } from './header-tool-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 export const FULLSCREEN_SESSION = 'pw-vscode-session'
 export const FULLSCREEN_TASK = 'pw-task-vscode'
@@ -116,9 +117,7 @@ export const columnPanel = (page: Page, sessionId: string): Locator =>
 
 /** Open the fixture session's panel from the homepage (real clicks, no page.goto). */
 export async function openSessionPanel(page: Page): Promise<Locator> {
-  await page.locator('.todo-search-input').fill(FULLSCREEN_SESSION)
-  const task = page.locator(`.todo-panel-item[data-task-id="${FULLSCREEN_TASK}"]`)
-  await expect(task).toBeVisible()
+  const task = await taskRowFromSearch(page, FULLSCREEN_SESSION, FULLSCREEN_TASK)
   await task.locator('.todo-item-title').click()
   const panel = columnPanel(page, FULLSCREEN_SESSION)
   await expect(panel).toBeVisible()

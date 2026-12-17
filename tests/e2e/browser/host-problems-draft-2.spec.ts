@@ -29,6 +29,7 @@ import {
 import { hostRowsOutsidePanel, openProblems, problemRow } from './host-attention-helpers'
 import { dropFakes } from './route-teardown'
 import { SERVER_MACHINE } from './machine-words'
+import { taskRowFromSearch } from './home-search-open'
 
 const SHOTS = '/tmp/walnut-host-problems-slice/fix2'
 const REMOTE_OFF = 'Remote hosts are off on this test server.'
@@ -294,9 +295,7 @@ test.describe('a session on a reconnecting host', () => {
 
   async function openFixtureSession(page: Page) {
     await loadApp(page)
-    await page.locator('.todo-search-input').fill(SESSION_ID)
-    const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-    await expect(task).toBeVisible()
+    const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
     await task.locator('.todo-item-title').click()
     const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)
     return { panel, banner: panel.locator('.session-error-banner').first() }
@@ -352,9 +351,7 @@ test.describe('a session reconnects its host in one click', () => {
 
   async function openSession(page: Page) {
     await loadApp(page)
-    await page.locator('.todo-search-input').fill(SESSION_ID)
-    const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-    await expect(task).toBeVisible()
+    const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
     await task.locator('.todo-item-title').click()
     return page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)
   }

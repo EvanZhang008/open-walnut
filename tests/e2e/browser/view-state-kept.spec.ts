@@ -25,6 +25,7 @@ import { devices, expect, test, type BrowserContext, type Locator, type Page } f
 import { bunRuntime } from '../../helpers/bun-runtime.js'
 import { goToSessionFolder } from './todo-panel-helpers'
 import { reservePort } from './fixture-port'
+import { taskRowFromSearch } from './home-search-open'
 
 if (process.env.PW_WEBKIT) test.use({ browserName: 'webkit', userAgent: devices['Desktop Safari'].userAgent })
 
@@ -229,8 +230,7 @@ test("the plugin's own pane toggle comes back too (walnut.ui.useView)", async ({
 test('a home column comes back as it was left after a reload; one place per host and session; the plugin page is its own', async ({ page }) => {
   await forgetViews(page)
   const errors = await boot(page)
-  await page.locator('.todo-search-input').fill('Home column round')
-  await page.locator('.todo-panel-item[data-task-id="pw-task-home-session"] .todo-item-title').click()
+  await (await taskRowFromSearch(page, 'Home column round', 'pw-task-home-session')).locator('.todo-item-title').click()
   const home = page.locator('.main-page-session-column .session-panel[data-session-id="pw-home-session"]')
   await expect(home).toBeVisible({ timeout: 30_000 })
   await openFile(home)

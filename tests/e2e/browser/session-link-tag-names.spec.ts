@@ -21,6 +21,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 import { closeHeaderLabels, expectHeaderLabel, headerLabelsButton, openHeaderLabels, openLabelsFlyout } from './session-header-labels-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SHOT_DIR = '/tmp/session-link-tag-names'
 const TASK = 'pw-task-links'
@@ -32,9 +33,7 @@ async function openSession(page: Page, task = TASK, session = SESSION, title = '
   await page.getByRole('link', { name: 'Open Walnut' }).click()
   await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.main-page')).toBeVisible({ timeout: 30_000 })
-  await page.locator('.todo-search-input').fill(title)
-  const row = page.locator(`.todo-panel-item[data-task-id="${task}"]`)
-  await expect(row).toBeVisible({ timeout: 15_000 })
+  const row = await taskRowFromSearch(page, title, task)
   await row.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${session}"]`)
   await expect(panel).toBeVisible()

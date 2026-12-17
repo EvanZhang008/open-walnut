@@ -12,6 +12,7 @@ import { mkdirSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -31,9 +32,7 @@ async function openMoveRow(page: Page) {
   await isolateUiPrefs(page)
   await page.setViewportSize({ width: 1280, height: 860 })
   await page.goto('/')
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const row = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(row).toBeVisible({ timeout: 30_000 })
+  const row = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   await row.locator('.todo-item-title').click()
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${SESSION_ID}"]`)
   await expect(panel).toBeVisible({ timeout: 30_000 })

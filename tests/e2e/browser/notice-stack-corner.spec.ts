@@ -12,6 +12,7 @@
  */
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test'
 import { pausePageClock } from './page-clock'
+import { taskRowFromSearch } from './home-search-open'
 
 const SHOTS = process.env.NOTICE_CORNER_SHOTS || '/tmp/notice-stack-corner'
 
@@ -65,8 +66,7 @@ for (const width of [1280, 1100]) {
     await page.screenshot({ path: `${SHOTS}/${info.project.name}-${width}-no-column.png` })
 
     // A session column open on the right.
-    await page.locator('.todo-search-input').fill('pw-vscode-session')
-    await page.locator('.todo-panel-item[data-task-id="pw-task-vscode"] .todo-item-title').click()
+    await (await taskRowFromSearch(page, 'pw-vscode-session', 'pw-task-vscode')).locator('.todo-item-title').click()
     await expect(page.locator('.main-page-session-column .session-panel[data-session-id="pw-vscode-session"]')).toBeVisible({ timeout: 20_000 })
     await page.locator('.todo-search-input').fill('')
     await expect(toast).toBeVisible()

@@ -12,17 +12,14 @@
  */
 import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
+import { taskRowFromSearch } from './home-search-open'
 
 async function openTaskSession(page: Page, sessionId: string, taskId: string) {
   await page.route('**/api/search/agent?*', route => route.fulfill({
     json: { summary: '', results: [], model: 'fixture', tookMs: 0 },
   }))
   await page.goto('/')
-  const task = page.locator(`.todo-panel-item[data-task-id="${taskId}"]`)
-  await expect(async () => {
-    await page.locator('.todo-search-input').fill(taskId)
-    await expect(task).toBeVisible({ timeout: 3_000 })
-  }).toPass({ timeout: 30_000 })
+  const task = await taskRowFromSearch(page, taskId, taskId)
   await task.locator('.todo-item-title').click()
   return page.locator(`.session-panel[data-session-id="${sessionId}"]`)
 }

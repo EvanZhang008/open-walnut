@@ -30,6 +30,7 @@
  */
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { goToSessionFolder } from './todo-panel-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 test.use({ viewport: { width: 1200, height: 800 } })
 
@@ -50,9 +51,7 @@ async function fixtureCwd(page: Page): Promise<string> {
 }
 
 async function openFilesPanel(page: Page): Promise<Locator> {
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(task).toBeVisible()
+  const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   await task.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)
   await expect(panel).toBeVisible()

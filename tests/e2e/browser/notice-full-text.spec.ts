@@ -12,6 +12,7 @@ import { PHONE } from './phone-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
 import { STACK_WIDTH_PX } from '../../../web/src/components/common/corner-stack-width'
 import { BOTTOM_LEFT, stackPlace } from './corner-stack-place'
+import { taskRowFromSearch } from './home-search-open'
 
 const SHOTS = '/tmp/notice-full-text'
 const COMMAND = 'walnut daemon install --yes --executable <daemon binary>'
@@ -255,8 +256,7 @@ test('the toast sits at the bottom left beside the rail, on Home and on the Org 
 
 /** The fixture's session, opened in a column and then full screen from its menu, as the user does. */
 async function openFullScreen(page: Page): Promise<Locator> {
-  await page.locator('.todo-search-input').fill('pw-vscode-session')
-  await page.locator('.todo-panel-item[data-task-id="pw-task-vscode"] .todo-item-title').click()
+  await (await taskRowFromSearch(page, 'pw-vscode-session', 'pw-task-vscode')).locator('.todo-item-title').click()
   const panel = page.locator('.main-page-session-column .session-panel[data-session-id="pw-vscode-session"]')
   await expect(panel).toBeVisible()
   await page.locator('.todo-search-input').fill('')

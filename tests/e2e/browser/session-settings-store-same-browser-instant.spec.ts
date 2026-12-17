@@ -17,6 +17,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { openChatOnLoad } from './draft-helpers'
 import { pickMode } from './permission-mode-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 // Both tests drive the same fixture session's mode; serial keeps the second from
 // starting on a mode the first left behind mid-flight.
@@ -30,9 +31,7 @@ const HOLD_MS = 8000
 const INSTANT_MS = 700
 
 async function openHomepageSession(page: Page) {
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const row = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(row).toBeVisible()
+  const row = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)
   // The title click is INERT until the row's task payload carries a session slot
   // (the row can render from a slim list payload first), so retry instead of

@@ -20,6 +20,7 @@
 import fs from 'node:fs/promises';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { openKebabGroup } from './kebab-group-helpers';
+import { taskRowFromSearch } from './home-search-open';
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457);
 const SHOTS = '/tmp/background-placement';
@@ -333,12 +334,7 @@ test.describe('Session background work placement', () => {
       json: { summary: '', results: [], model: 'fixture', tookMs: 0 },
     }));
     await page.goto('/');
-    const task = page.locator('.todo-panel-item[data-task-id="pw-task-workflow"]');
-    // A fill that lands while the board is still hydrating can be reset; type again until it holds.
-    await expect(async () => {
-      await page.locator('.todo-search-input').fill('pw-task-workflow');
-      await expect(task).toBeVisible({ timeout: 3_000 });
-    }).toPass({ timeout: 30_000 });
+    const task = await taskRowFromSearch(page, 'pw-task-workflow', 'pw-task-workflow');
     await task.locator('.todo-item-title').click();
     const panel = page.locator('.session-panel[data-session-id="pw-workflow-session"]');
     const card = panel.locator('.wf-card');

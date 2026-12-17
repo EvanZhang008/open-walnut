@@ -4,6 +4,7 @@ import path from 'node:path'
 import { loadHome } from './draft-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
 import { useDrawingFixture } from './plugin-fixture'
+import { taskRowFromSearch } from './home-search-open'
 
 // Its own server with the real Drawing plugin linked (plugin-mic-server.ts, PW_PLUGIN_FIXTURE=drawing),
 // one per worker: the file's tests run in order on it.
@@ -157,9 +158,7 @@ test.describe('Drawing real plugin acceptance', () => {
     })
     expect(seeded.ok(), await seeded.text()).toBe(true)
     const { sessionId, taskId } = await seeded.json() as { sessionId: string; taskId: string }
-    await page.locator('.todo-search-input').fill(taskId)
-    const task = page.locator(`.todo-panel-item[data-task-id="${taskId}"]`)
-    await expect(task).toBeVisible({ timeout: 30_000 })
+    const task = await taskRowFromSearch(page, taskId, taskId)
     await task.locator('.todo-item-title').click()
     const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sessionId}"]`)
     await expect(panel).toBeVisible({ timeout: 30_000 })

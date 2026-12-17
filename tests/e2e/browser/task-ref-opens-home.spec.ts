@@ -18,6 +18,7 @@ import { loadHome } from './draft-helpers'
 import { endRunningTurn, interruptTurn, startRunningTurn } from './status-section-helpers'
 import { openAllTurnFolds, revealCard } from './turn-fold-helpers'
 import { openTaskFromRail } from './org-view-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 test.setTimeout(240_000)
 test.describe.configure({ mode: 'default' })
@@ -200,11 +201,7 @@ test('a session\'s notice: its sender chip opens that task\'s session on Home, t
   const PEER_TASK_SESSION = 'pw-mode-test-session'
   await isolateUiPrefs(page)
   await loadHome(page)
-  const row = page.locator('.todo-panel-item[data-task-id="pw-task-provenance"]')
-  await expect(async () => {
-    await page.locator('.todo-search-input').fill('pw-task-provenance')
-    await expect(row).toBeVisible({ timeout: 3_000 })
-  }).toPass({ timeout: 30_000 })
+  const row = await taskRowFromSearch(page, 'pw-task-provenance', 'pw-task-provenance')
   await row.locator('.todo-item-title').click()
   const panel = column(page, SESSION)
   await expect(panel).toBeVisible({ timeout: 15_000 })

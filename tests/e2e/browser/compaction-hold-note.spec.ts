@@ -14,6 +14,7 @@ import { sessionComposer } from './session-composer'
 import { holdServerFlags } from './server-flags'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { gateFiles } from './gate-files'
+import { taskRowFromSearch } from './home-search-open'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 
@@ -64,11 +65,7 @@ test('a message written while the session compacts says it waits for the compact
   const sid = await waitForSessionId(request, taskId)
 
   // Open the task from the list, as he does.
-  const task = page.locator(`.todo-panel-item[data-task-id="${taskId}"]`)
-  await expect(async () => {
-    await page.locator('.todo-search-input').fill(taskId)
-    await expect(task).toBeVisible({ timeout: 3_000 })
-  }).toPass({ timeout: 30_000 })
+  const task = await taskRowFromSearch(page, taskId, taskId)
   await task.locator('.todo-item-title').click()
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
   await expect(panel).toBeVisible({ timeout: 20_000 })

@@ -14,6 +14,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { draftComposer, loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 test.use({ viewport: { width: 1440, height: 900 } })
 
@@ -87,9 +88,7 @@ test('typing, Cmd+N, a chat opening, a send and a page switch reach the server l
   await expect(draftComposer(page)).toBeFocused()
 
   // A chat opened from its task row, to its first messages on screen.
-  await page.locator('.todo-search-input').fill('pw-vscode-session')
-  const row = page.locator('.todo-panel-item[data-task-id="pw-task-vscode"]')
-  await expect(row).toBeVisible({ timeout: 20_000 })
+  const row = await taskRowFromSearch(page, 'pw-vscode-session', 'pw-task-vscode')
   await row.locator('.todo-item-title').click()
   await expect(page.locator('.session-panel[data-session-id="pw-vscode-session"] .markdown-body').first()).toBeVisible({ timeout: 20_000 })
   // The open is recorded a drawn frame after its content shows.

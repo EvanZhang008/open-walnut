@@ -16,6 +16,7 @@ import { expect, test } from './shortcut-test-fixture'
 import { type Locator, type Page } from '@playwright/test'
 import { dayDate } from '../../../web/src/utils/time'
 import { waitForBoardList } from './home-navigation-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 /** The spec's own task, made for the run. The fixture's store-sync task belongs to
  *  task-store-same-browser-instant, which renames and completes it mid-run (CI 2026-11-07:
@@ -61,9 +62,7 @@ test('an edit in the task details popup reaches the board row before the server 
   await waitForBoardList(page)
 
   await page.locator('#home-task-navigation .todo-search-input').click()
-  await page.locator('.todo-search-input').fill(TITLE)
-  const boardRow = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(boardRow).toBeVisible()
+  const boardRow = await taskRowFromSearch(page, TITLE, TASK_ID)
 
   const modal = await openDetails(page, boardRow)
   // The popup sits over Home: the row stays mounted behind it.

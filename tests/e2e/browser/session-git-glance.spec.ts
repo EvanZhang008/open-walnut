@@ -12,6 +12,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { GIT_GLANCE_BRANCH, GIT_GLANCE_SESSION, GIT_GLANCE_TASK } from './git-glance-fixture'
+import { taskRowFromSearch } from './home-search-open'
 
 // One repo shared by every case, and the last case edits it.
 test.describe.configure({ mode: 'serial' })
@@ -26,9 +27,7 @@ async function repoPath(page: Page): Promise<string> {
 }
 
 async function taskRow(page: Page) {
-  await page.locator('.todo-search-input').fill('Git glance fixture')
-  const row = page.locator(`.todo-panel-item[data-task-id="${GIT_GLANCE_TASK}"]`)
-  await expect(row).toBeVisible()
+  const row = await taskRowFromSearch(page, 'Git glance fixture', GIT_GLANCE_TASK)
   return row
 }
 

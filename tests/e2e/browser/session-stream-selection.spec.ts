@@ -31,6 +31,7 @@
 import { expect, test, type Page, type Locator } from '@playwright/test'
 import fs from 'node:fs/promises'
 import { dragPhrase, selectionAnchorNodeType } from './selection-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 /** This session has no question yet, so it reads as Conversation Mode and Ask
  *  here asks there (the view on screen, 2026-11-03): the question's card opens
@@ -74,9 +75,7 @@ async function shot(page: Page, name: string): Promise<void> {
 async function openSession(page: Page, sid = SESSION_ID, taskId = TASK_ID): Promise<Locator> {
   const panel = page.locator(`.session-panel[data-session-id="${sid}"]`)
   if (await panel.count() === 0) {
-    await page.locator('.todo-search-input').fill(sid)
-    const task = page.locator(`.todo-panel-item[data-task-id="${taskId}"]`)
-    await expect(task).toBeVisible()
+    const task = await taskRowFromSearch(page, sid, taskId)
     // Click the row's title: the task menu has no open-session row.
     await task.locator('.todo-item-title').click()
   }

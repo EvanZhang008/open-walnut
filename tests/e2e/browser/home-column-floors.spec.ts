@@ -11,6 +11,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { waitForBoardList } from './home-navigation-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -43,9 +44,7 @@ async function boot(page: Page, baseURL: string) {
 test('Home at 1280 with the Scratchpad, Quick question and a session: every column at its floor, no header tool cut', async ({ page, baseURL }) => {
   test.setTimeout(120_000)
   await boot(page, baseURL!)
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(task).toBeVisible()
+  const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   await task.locator('.todo-item-title').click()
   await expect(page.locator(`.main-page-session-column .session-panel[data-session-id="${SESSION_ID}"]`)).toBeVisible()
   await expect(page.locator('.main-page-chat')).not.toHaveClass(/collapsed/)

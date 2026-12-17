@@ -28,6 +28,7 @@ import { keepTaskFramesTo } from './task-list-stub'
 import { chromiumCpuClock, longTaskBudget, machineQuiet, referenceDrawMs, traceTaskTimes, type TaskTime } from './cpu-reference'
 import { AI_SESSION, NO_THREAD_SESSION } from './threads-fixture'
 import { WHALE_SESSION, WHALE_TASK, WHALE_TURNS } from './whale-history-fixture'
+import { taskRowFromSearch } from './home-search-open'
 
 test.use({ viewport: { width: 1440, height: 900 } })
 // One at a time, in one worker: the sends below go to the chat the draw guard holds open, and a send in another
@@ -351,9 +352,7 @@ test('typing, Cmd+N, a send and a chat opening stay within budget while agents w
   }
 
   // A chat opened from its task row, to its first message on screen.
-  await page.locator('.todo-search-input').fill('pw-vscode-session')
-  const row = page.locator('.todo-panel-item[data-task-id="pw-task-vscode"]')
-  await expect(row).toBeVisible({ timeout: 20_000 })
+  const row = await taskRowFromSearch(page, 'pw-vscode-session', 'pw-task-vscode')
   seen.chatOpen = [await traced('chatOpen', () => timed(page, '.session-panel[data-session-id="pw-vscode-session"] .markdown-body', undefined, () => row.locator('.todo-item-title').click()))]
 
   // The budgets were set on a fast desktop core. Measured after the steps they judge, the reference
@@ -459,9 +458,7 @@ test('Home to Org and back, a move between open columns and a big chat opening s
 
   // A chat of the user's size (WHALE_TURNS turns, heavy tool output) opened from its task row, to
   // its first message on screen.
-  await page.locator('.todo-search-input').fill(WHALE_SESSION)
-  const row = page.locator(`.todo-panel-item[data-task-id="${WHALE_TASK}"]`)
-  await expect(row).toBeVisible({ timeout: 20_000 })
+  const row = await taskRowFromSearch(page, WHALE_SESSION, WHALE_TASK)
   seen.bigChatOpen = [await traced('bigChatOpen', () => timed(page, `.session-panel[data-session-id="${WHALE_SESSION}"] .session-history .markdown-body`, undefined, () => row.locator('.todo-item-title').click()))]
 
   const reference = await referenceDrawMs(page, await chromiumCpuClock(page))

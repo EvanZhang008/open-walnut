@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { goToSessionFolder, isolateUiPrefs } from './todo-panel-helpers'
 import { dragPhrase } from './selection-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-vscode-session'
 const PANEL = `.session-panel[data-session-id="${SESSION_ID}"]`
@@ -51,8 +52,7 @@ test.beforeEach(async ({ page, baseURL }) => {
   await page.getByRole('link', { name: 'Open Walnut' }).click()
   await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.todo-search-input')).toBeVisible({ timeout: 30_000 })
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator('.todo-panel-item[data-task-id="pw-task-vscode"]')
+  const task = await taskRowFromSearch(page, SESSION_ID, 'pw-task-vscode')
   // Click the row's title: the task menu has no open-session row.
   await task.locator('.todo-item-title').click()
   await page.locator(PANEL).getByRole('button', { name: 'Files', exact: true }).click()

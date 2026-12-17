@@ -25,6 +25,7 @@ import fs from 'node:fs/promises'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import type { SessionCronJob, SessionCronMetadata } from '../../../src/core/types'
+import { taskRowFromSearch } from './home-search-open'
 
 export const SID = 'pw-vscode-session'
 export const TASK = 'pw-task-vscode'
@@ -477,9 +478,7 @@ export async function startFixture(page: Page, baseURL: string): Promise<CronFix
   // cold fixture server this setup measured 31s, and the default 5s expect
   // timeout turned a busy machine into eight red tests that pass warm.
   await openHome(page, baseURL)
-  await page.locator('.todo-search-input').fill(SID)
-  const row = page.locator(`.todo-panel-item[data-task-id="${TASK}"]`)
-  await expect(row).toBeVisible({ timeout: 30_000 })
+  const row = await taskRowFromSearch(page, SID, TASK)
   await row.locator('.todo-item-title').click()
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${SID}"]`)
   await expect(panel).toBeVisible({ timeout: 30_000 })

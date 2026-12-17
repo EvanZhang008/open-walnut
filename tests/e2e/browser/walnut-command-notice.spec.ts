@@ -11,6 +11,7 @@
  */
 import fs from 'node:fs/promises'
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
+import { taskRowFromSearch } from './home-search-open'
 
 const SHOTS = process.env.WALNUT_COMMAND_SHOTS ?? '/tmp/walnut-command-notice'
 const NOTICE = 'Claude Code answered "Prompt is too long", so Walnut asked it to compact this conversation.'
@@ -73,11 +74,7 @@ test('the recovery\'s /compact shows as Walnut\'s notice, never as the user\'s m
   const sid = await sessionOf(request, taskId)
   await expect.poll(async () => (await record(request, sid)).promptCache?.tokens ?? 0, { timeout: 30_000 }).toBeGreaterThan(170_000)
 
-  const task = page.locator(`.todo-panel-item[data-task-id="${taskId}"]`)
-  await expect(async () => {
-    await page.locator('.todo-search-input').fill(taskId)
-    await expect(task).toBeVisible({ timeout: 3_000 })
-  }).toPass({ timeout: 30_000 })
+  const task = await taskRowFromSearch(page, taskId, taskId)
   await task.locator('.todo-item-title').click()
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
   await expect(panel).toBeVisible({ timeout: 20_000 })

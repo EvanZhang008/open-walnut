@@ -16,6 +16,7 @@
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
 import { holdPanelCountLock } from './panel-count-lock';
 import { isolateUiPrefs } from './todo-panel-helpers';
+import { taskRowFromSearch } from './home-search-open';
 
 const SESSIONS = [
   { tag: 'Ash', sessionId: 'pw-vscode-session', taskId: 'pw-task-vscode' },
@@ -78,9 +79,7 @@ async function prepare(page: Page, baseURL: string, on: boolean): Promise<string
 
 /** Opens a session's task from the task list, the way a person does; returns its column's panel. */
 async function open(page: Page, s: Fixture): Promise<Locator> {
-  await page.locator('.todo-search-input').fill(s.sessionId);
-  const row = page.locator(`.todo-panel-item[data-task-id="${s.taskId}"]`);
-  await expect(row).toBeVisible();
+  const row = await taskRowFromSearch(page, s.sessionId, s.taskId);
   await row.locator('.todo-item-title').click({ timeout: 10_000 });
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${s.sessionId}"]`);
   await expect(panel).toBeVisible();

@@ -18,6 +18,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { cssColorToRgba } from './css-color'
 import { waitForBoardList } from './home-navigation-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-idref-session'
 const TASK_ID = 'pw-task-idref'
@@ -30,9 +31,7 @@ const SHOTS = process.env.PW_SHOT_DIR ?? '/tmp/walnut-bare-task-id-pills'
 test.setTimeout(120_000)
 
 async function openSessionPanel(page: Page): Promise<Locator> {
-  await page.locator('.todo-search-input').fill('Task id refs fixture')
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(task).toBeVisible({ timeout: 20_000 })
+  const task = await taskRowFromSearch(page, 'Task id refs fixture', TASK_ID)
   await task.locator('.todo-item-title').click()
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${SESSION_ID}"]`)
   await expect(panel).toBeVisible({ timeout: 20_000 })

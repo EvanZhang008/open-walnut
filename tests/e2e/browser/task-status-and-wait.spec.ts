@@ -35,6 +35,7 @@ import { DEFAULT_WAIT_HOURS } from '../../../src/core/types'
 import { TRIGGER_ACTION_LABEL } from '../../../web/src/components/sessions/trigger-picker-model'
 import { openKebabGroup } from './kebab-group-helpers'
 import { waitForBoardList } from './home-navigation-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 const SHOTS = '/tmp/waiting-status/shots'
@@ -87,9 +88,7 @@ async function taskOf(id: string): Promise<any> {
 }
 
 async function openRowKebab(page: Page, task: { id: string; title: string }): Promise<Locator> {
-  await page.locator('.todo-search-input').fill(task.title)
-  const row = page.locator(`.todo-panel-item[data-task-id="${task.id}"]`)
-  await expect(row).toBeVisible({ timeout: 15_000 })
+  const row = await taskRowFromSearch(page, task.title, task.id)
   await row.getByRole('button', { name: 'More actions' }).click()
   const menu = page.locator('.task-kebab-menu:visible')
   await expect(menu).toBeVisible()

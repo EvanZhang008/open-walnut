@@ -2,6 +2,7 @@ import { test, expect, type Route, type Page, type Locator } from '@playwright/t
 import { mkdirSync, writeFileSync, rmSync, unlinkSync } from 'node:fs';
 import { isolateUiPrefs } from './todo-panel-helpers';
 import { withCssColor } from './css-color';
+import { taskRowFromSearch } from './home-search-open';
 
 test.use({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
 
@@ -449,9 +450,7 @@ test('Files starts at the host home and preserves a chosen file across reopening
   await page.getByRole('link', { name: 'Open Walnut' }).click();
   await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.todo-search-input')).toBeVisible({ timeout: 60_000 });
-  await page.locator('.todo-search-input').fill(SESSION);
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK}"]`);
-  await expect(task).toBeVisible();
+  const task = await taskRowFromSearch(page, SESSION, TASK);
   await task.locator('.todo-item-title').click();
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${SESSION}"]`);
   await expect(panel).toBeVisible();
@@ -509,9 +508,7 @@ test('Files reopens HOME and its expanded folders from cache during a host outag
   await page.getByRole('link', { name: 'Open Walnut' }).click();
   await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.todo-search-input')).toBeVisible({ timeout: 60_000 });
-  await page.locator('.todo-search-input').fill(SESSION);
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK}"]`);
-  await expect(task).toBeVisible();
+  const task = await taskRowFromSearch(page, SESSION, TASK);
   await task.locator('.todo-item-title').click();
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${SESSION}"]`);
   await expect(panel).toBeVisible();

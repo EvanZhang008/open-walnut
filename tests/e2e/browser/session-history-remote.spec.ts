@@ -11,6 +11,7 @@ import path from 'node:path'
 import { ARCHIVED_LAST_ANSWER } from './archived-history-fixture'
 import { REMOTE_IDS } from './remote-history-fixture'
 import { waitForBoardList } from './home-navigation-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 test('a session kept in remote storage shows a loading line, then its whole history, and nothing comes back to disk', async ({ page }) => {
   const res = await page.request.get(`/api/sessions/${REMOTE_IDS.sid}`)
@@ -28,9 +29,7 @@ test('a session kept in remote storage shows a loading line, then its whole hist
 
   await page.goto('/')
   await waitForBoardList(page)
-  await page.locator('.todo-search-input').fill(REMOTE_IDS.title)
-  const row = page.locator(`.todo-panel-item[data-task-id="${REMOTE_IDS.task}"]`)
-  await expect(row).toBeVisible()
+  const row = await taskRowFromSearch(page, REMOTE_IDS.title, REMOTE_IDS.task)
   await row.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${REMOTE_IDS.sid}"]`)
   await expect(panel).toBeVisible()

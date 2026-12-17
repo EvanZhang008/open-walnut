@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import { discoverBrowserFixture, installBrowserAudit } from './codex-test-audit'
 import { expectPanelRunning } from './session-header-labels-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SCREENSHOT_DIR = '/tmp/codex-customer-matrix-ui-final'
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -17,9 +18,7 @@ test.beforeAll(async () => {
 })
 
 async function openHomepageSession(page: Page): Promise<void> {
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(task).toBeVisible()
+  const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   await task.locator('.todo-item-title').click()
   await expect(page.locator('.main-page-session-column .session-panel')).toBeVisible()
 }

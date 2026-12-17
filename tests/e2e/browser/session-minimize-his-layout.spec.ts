@@ -12,6 +12,7 @@ import { holdPanelCountLock } from './panel-count-lock'
 import { waitForBoardList } from './home-navigation-helpers'
 import { pinTaskbarConfig } from './taskbar-settings-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 holdPanelCountLock('test')
 test.describe.configure({ timeout: 300_000 })
@@ -42,9 +43,7 @@ async function taskList(page: Page, shown: boolean) {
 
 async function openFromList(page: Page, t: T) {
   await taskList(page, true)
-  await page.locator('.todo-search-input').fill(t.taskId)
-  const row = page.locator(`.todo-panel-item[data-task-id="${t.taskId}"]`)
-  await expect(row).toBeVisible({ timeout: 20_000 })
+  const row = await taskRowFromSearch(page, t.taskId, t.taskId)
   await expect(async () => {
     await row.locator('.todo-item-title').click({ timeout: 5_000 })
     await expect(column(page, t.sid)).toBeVisible({ timeout: 10_000 })

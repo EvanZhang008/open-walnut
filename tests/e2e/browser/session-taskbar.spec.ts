@@ -13,6 +13,7 @@ import { closeSessionKebab, openSessionKebab, sessionLocateButton, sessionWatchB
 import { pinTaskbarConfig } from './taskbar-settings-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { waitForBoardList } from './home-navigation-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 // One test sets the fixture's panel count (a full strip pushes a column out).
 holdPanelCountLock('test')
@@ -25,9 +26,7 @@ const TASK_ID = 'pw-task-vscode'
 async function openSessionPanel(page: Page) {
   await page.goto('/')
   await waitForBoardList(page)
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(task).toBeVisible()
+  const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   await task.locator('.todo-item-title').click()
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${SESSION_ID}"]`)
   await expect(panel).toBeVisible()
@@ -140,10 +139,7 @@ test('a column pushed out by a full strip never makes a chip: it goes to Recent'
   await openSessionPanel(page)
   await beat(page)
   // Opening another task's session on a one-panel strip pushes this column out.
-  await page.locator('.todo-search-input').fill('')
-  const other = page.locator('.todo-panel-item[data-task-id="pw-task-001"]')
-  await page.locator('.todo-search-input').fill('pw-task-001')
-  await expect(other).toBeVisible()
+  const other = await taskRowFromSearch(page, 'pw-task-001', 'pw-task-001')
   await other.locator('.todo-item-title').click()
   await expect(page.locator(`.main-page-session-column .session-panel[data-session-id="${SESSION_ID}"]`)).toHaveCount(0)
   await expect(page.locator('.main-page-session-column .session-panel')).toHaveCount(1)

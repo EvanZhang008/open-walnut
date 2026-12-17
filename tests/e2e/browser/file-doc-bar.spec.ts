@@ -26,6 +26,7 @@ import { mkdir } from 'node:fs/promises'
 import { goToSessionFolder, isolateUiPrefs } from './todo-panel-helpers'
 import { docBarSettled, pressBarTool as pressTool, type BarTool } from './doc-bar-helpers'
 import { withCssColor } from './css-color'
+import { taskRowFromSearch } from './home-search-open'
 
 test.use({ viewport: { width: 1280, height: 820 } })
 
@@ -63,9 +64,7 @@ async function externalWrite(page: Page, abs: string, content: string): Promise<
 }
 
 async function openFilesPanel(page: Page): Promise<Locator> {
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(task).toBeVisible({ timeout: 30_000 })
+  const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   await task.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)
   await expect(panel).toBeVisible()

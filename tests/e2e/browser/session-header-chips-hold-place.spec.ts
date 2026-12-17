@@ -61,6 +61,7 @@ import fs from 'node:fs/promises'
 import { test, expect, type Locator, type Page, type Request, type Route, type WebSocketRoute } from '@playwright/test'
 import { closeSessionKebab, openSessionKebab } from './session-kebab-helpers'
 import { leadForPage, openSubtaskRow } from './board-view-helpers'
+import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -156,9 +157,7 @@ async function socketThroughTest(page: Page): Promise<TestSocket> {
 
 /** Open the fixture session's column from its task row, as a person does. */
 async function openFromTaskRow(page: Page): Promise<Locator> {
-  await page.locator('.todo-search-input').fill(SESSION_ID)
-  const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
-  await expect(task).toBeVisible()
+  const task = await taskRowFromSearch(page, SESSION_ID, TASK_ID)
   await task.locator('.todo-item-title').click()
   const panel = column(page, SESSION_ID)
   await expect(panel).toBeVisible()
@@ -588,9 +587,7 @@ async function seedTaskSession(page: Page, label: string): Promise<{ sid: string
 
 /** Open a seeded session's column from its task row. */
 async function openSeededFromTaskRow(page: Page, seeded: { sid: string; taskId: string }): Promise<Locator> {
-  await page.locator('.todo-search-input').fill(seeded.taskId)
-  const task = page.locator(`.todo-panel-item[data-task-id="${seeded.taskId}"]`)
-  await expect(task).toBeVisible({ timeout: 20_000 })
+  const task = await taskRowFromSearch(page, seeded.taskId, seeded.taskId)
   await task.locator('.todo-item-title').click()
   const panel = column(page, seeded.sid)
   // The seed made the task through the API, and the page hears that its session was attached a

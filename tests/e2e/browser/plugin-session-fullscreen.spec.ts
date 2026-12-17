@@ -18,6 +18,7 @@ import fs from 'node:fs/promises'
 import { devices, expect, test, type Locator, type Page } from '@playwright/test'
 import { bunRuntime } from '../../helpers/bun-runtime.js'
 import { reservePort } from './fixture-port'
+import { taskRowFromSearch } from './home-search-open'
 
 if (process.env.PW_WEBKIT) test.use({ browserName: 'webkit', userAgent: devices['Desktop Safari'].userAgent })
 
@@ -148,8 +149,7 @@ test("a plugin's session panel opens in its normal place, and its other page lea
 
 test('leaving full screen on the plugin page leaves it everywhere; a home column keeps it only while nobody left it', async ({ page }) => {
   const errors = await openHome(page)
-  await page.locator('.todo-search-input').fill('Home column round')
-  await page.locator('.todo-panel-item[data-task-id="pw-task-home-session"] .todo-item-title').click()
+  await (await taskRowFromSearch(page, 'Home column round', 'pw-task-home-session')).locator('.todo-item-title').click()
   const home = page.locator('.main-page-session-column .session-panel[data-session-id="pw-home-session"]')
   await expect(home).toBeVisible({ timeout: 30_000 })
 

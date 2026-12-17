@@ -21,6 +21,7 @@ import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 import { headerLabelsButton, openHeaderLabels, openLabelsFlyout } from './session-header-labels-helpers'
 import { timeAgo } from '../../../web/src/utils/time'
 import { serverFlags } from './server-flags'
+import { taskRowFromSearch } from './home-search-open'
 
 const SHOT_DIR = process.env.CHANGE_STATUS_SHOTS ?? (process.env.WALNUT_TASK_DIR ? path.join(process.env.WALNUT_TASK_DIR, 'shots') : '')
 const TASK = 'pw-task-changes'
@@ -52,9 +53,7 @@ async function openSession(page: Page): Promise<Locator> {
   await page.getByRole('link', { name: 'Open Walnut' }).click()
   await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.main-page')).toBeVisible({ timeout: 30_000 })
-  await page.locator('.todo-search-input').fill('Change status fixture')
-  const row = page.locator(`.todo-panel-item[data-task-id="${TASK}"]`)
-  await expect(row).toBeVisible({ timeout: 15_000 })
+  const row = await taskRowFromSearch(page, 'Change status fixture', TASK)
   await row.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${SESSION}"]`)
   await expect(panel).toBeVisible()

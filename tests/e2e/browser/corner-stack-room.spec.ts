@@ -26,6 +26,7 @@ import {
 } from './corner-stack-room'
 import { BOTTOM_LEFT, stackPlace, taskbarLift } from './corner-stack-place'
 import { foreignTaskFrame } from './task-list-stub'
+import { taskRowFromSearch } from './home-search-open'
 
 const NO_TASKS: ReadonlySet<string> = new Set()
 
@@ -98,8 +99,7 @@ for (const height of [800, 560]) {
 
     // Picking tasks: the selection bar sits right under the toolbar (2026-11-16 review: as a footer
     // under the list, the stack covered Group, the batch verbs and Cancel). Its verbs take real clicks.
-    await page.locator('.todo-search-input').fill('pw-vscode-session')
-    const row = page.locator('.todo-panel-item[data-task-id="pw-task-vscode"]')
+    const row = await taskRowFromSearch(page, 'pw-vscode-session', 'pw-task-vscode')
     await row.locator('.task-kebab-btn').click()
     await page.locator('.task-kebab-menu').getByText('Select…').click()
     const bar = page.locator('.task-selection-bar')
