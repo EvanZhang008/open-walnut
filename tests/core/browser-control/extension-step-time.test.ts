@@ -70,6 +70,8 @@ describe('the step says where its time went', () => {
     const clk = st.startClock()
     const work = turns.inTurn(9, async () => { if (clk.gaveUp) throw new Error('never runs late'); return 'done' }, 60_000, 'click')
     const answer = st.inTime(work, 10_000, clk, 9, (a) => Object.assign(new Error(a.message), a))
+    // It rejects while the clock moves, before the expects below hold it: held now, or vitest counts an unhandled rejection.
+    answer.catch(() => undefined)
     // A tenth of a 10 s wait before it runs out (0.5 to 2.5 s).
     expect(st.earlyMs(10_000)).toBe(1000)
     // Async: the turns start (a microtask) before the clock moves, as they do in the browser.
