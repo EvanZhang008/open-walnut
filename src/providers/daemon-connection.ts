@@ -11816,7 +11816,10 @@ export class DaemonConnection {
       })
       if (!superseded) this._silentVerdict = { at: Date.now(), heard: this._heardBytes, mainBytes: socketBytesRead(ws) }
       if (confirm) {
+        // Closing unless it answers in this window (or held after it): a host op's check whose time
+        // ends meanwhile hears 'judging', and its dial waits for the verdict within its time.
         confirming = true
+        judging = true
         tell(false)
         try { this.timedPing(ws) } catch { /* closing: the window's judge sees it */ }
         cancel = watchedDeadline(Math.min(deadlineMs, DaemonConnection.PROBE_DEADLINE_MAX_MS), judge, (v, ext) => {
@@ -11848,6 +11851,12 @@ export class DaemonConnection {
         // A redial would ride the same walnut-net connection while walnut-net keeps it: held, not
         // closed (net-link-hold.ts). The callers hear "no answer" now, as before. A link whose
         // connection is not known closes now, as before, so its callers see it dropped.
+        // A host op's check (recheckQuiet with its own time) hears 'judging', as in the wake bound:
+        // the hold ends by itself (answered, or closed and redialled), so its dial waits for that
+        // within its time instead of answering 503 (2026-12-17 03:09:39 and :47Z: two host_exec calls
+        // refused 'silent' during a 10 s hold that ended with the link redialled 2 s later).
+        confirming = true
+        judging = true
         tell(false)
         void this.holdSilentNetLinkOr(ws, probe, () => alive !== null).catch((): NetHoldEnd => 'unknown').then((end) => {
           if (alive !== null) return
@@ -11903,7 +11912,8 @@ export class DaemonConnection {
    * pong can wait behind a busy daemon, and so can a host network machine's when this machine's own
    * daemon, its relay, is not answering either). A link with no SSH (the cloud box, a host network
    * machine) the probe closes itself: 'dropped'. 'judging': after a wake, no answer yet, kept up only
-   * by its other sockets' bytes, and closed at the wake bound unless it answers (net-wake-silence.ts).
+   * by its other sockets' bytes, and closed at the wake bound unless it answers (net-wake-silence.ts);
+   * or a host network link held while walnut-net keeps its connection, ended by the hold (net-link-hold.ts).
    * 'down': it closed by itself meanwhile. A socket
    * that took the probed one's place is new and answered its handshake: 'alive', never closed.
    * Whatever answered, 'alive' only while the link has answered a ping of the current signal

@@ -198,8 +198,9 @@ async function dialOn<T extends HostLink>(open: (host: string) => Promise<T>, ho
     } catch (err) {
       // A link on its way back (a reconnect after a wake or a drop) is waited for within this dial's
       // time, instead of the first failed reconnect being the answer. A link still up that did not
-      // answer its check ('silent') is refused as before; one a check still judges after a wake
-      // ('judging') closes within seconds and is waited for.
+      // answer its check ('silent') is refused as before; one a check still judges after a wake, or
+      // a host network link held while walnut-net keeps its connection ('judging'), answers or closes
+      // within seconds and is waited for.
       if (!remote || !stillComing(err)) throw err
       first = err
     }
@@ -314,7 +315,7 @@ async function quietCheck(conn: { recheckQuiet?: (o: { quietMs: number; deadline
 function quietRefusal(name: string, v: 'dropped' | 'silent' | 'judging' | 'down'): string {
   const kept = 'what an earlier call started there keeps running'
   if (v === 'down') return `Walnut cannot reach ${name} right now: its link went down just now, so this call sent nothing there (${kept}). Walnut reconnects by itself: call again in a moment.`
-  if (v === 'judging') return `Walnut cannot reach ${name} right now: its link has not answered since this machine woke, so this call sent nothing there (${kept}). Walnut closes and redials it within a few seconds: call again in a moment.`
+  if (v === 'judging') return `Walnut cannot reach ${name} right now: its link has not answered since this machine woke or its network changed, so this call sent nothing there (${kept}). Walnut closes and redials it within a few seconds: call again in a moment.`
   if (v === 'dropped') return `Walnut cannot reach ${name} right now: its link had been quiet and did not answer a check, so Walnut closed it and this call sent nothing there (${kept}). Walnut is reconnecting to it: call again in a moment.`
   return `Walnut cannot reach ${name} right now: its link had been quiet and did not answer a check just now, so this call sent nothing there (${kept}). Call again in a moment.`
 }

@@ -15,7 +15,10 @@
  * heard nothing for NET_HOLD_MAX_SILENT_MS (the ping loop's own bound on a dead link, about 45 s).
  * Whether the link answered is asked every NET_HOLD_HEARD_MS, so a link that is back ends the hold
  * within a quarter second, not at the next look at walnut-net.
- * The probe's callers are told "no answer" at once either way: a read still fails fast.
+ * The probe's callers are told "no answer" at once either way: a read still fails fast. A host op's
+ * dial (host-exec.ts dialOn) hears 'judging' from its check and waits within its own time for the
+ * hold's end: the link answered, or closed and redialled (2026-12-17 03:09Z: two host_exec calls
+ * refused at once during a 10 s hold, the link back 2 s after it).
  */
 
 export const NET_HOLD_POLL_MS = 2_000

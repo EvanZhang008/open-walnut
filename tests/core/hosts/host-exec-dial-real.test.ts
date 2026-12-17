@@ -239,8 +239,10 @@ describe('after a wake or network signal, and with the main socket dead', () => 
     void reply.then(() => { landed = Date.now() })
     noteHostSignal(Date.now()) // a wake, before any recheck ran
     // Heard under a second ago, and the old reply lands inside the check: neither proves the path.
+    // The check, closing the link unless it answers in one more window, says 'judging': the dial
+    // waits for the verdict within its time and sends nothing, the link not back by then.
     const checkedAt = Date.now()
-    expect(await outcome(dial('pcbox', 15_000))).toBe('refused 503 silent')
+    expect(await outcome(dial('pcbox', 15_000))).toBe('refused 503 judging')
     expect(landed).toBeGreaterThan(checkedAt)
     expect(await reply).toBe('answered')
     // Its check closes the link one window after its deadline, not at it (review 6).
