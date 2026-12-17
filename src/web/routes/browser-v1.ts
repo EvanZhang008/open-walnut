@@ -198,6 +198,8 @@ browserV1Router.post('/browser/result', (req, res, next) => {
   void run(res, next, async () => {
     const b = (req.body ?? {}) as { id?: unknown; ok?: unknown; result?: unknown; error?: { message?: string; code?: string; extra?: Record<string, unknown> } }
     const taken = (await hub()).answer(device, String(b.id ?? ''), b.ok === true, b.result, b.error)
+    // A step out of time says where its time went: kept in the log, for the next slow site.
+    if (b.ok !== true && typeof b.error?.extra?.phase === 'string') log.web.info('browser step out of time', { device, taken, code: b.error.code, extra: b.error.extra })
     return { ok: taken }
   })
 })

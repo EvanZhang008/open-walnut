@@ -26,6 +26,7 @@ import { endShot, liveState, replayShot } from './agent-live'
 import { lingersIn } from './agent-debugger'
 import { endMark } from './cdp'
 import { shrink } from './agent-view'
+import { waitingSince } from './tab-turn'
 
 /** A replay picture at most this wide: text stays readable, a step is 50 to 200 KB. */
 export const REPLAY_MAX_W = 1280
@@ -91,9 +92,12 @@ export async function replayPicture(tabId: number, walnut: string[] | undefined)
 }
 
 type Post = (body: Record<string, unknown>) => Promise<unknown>
-type InTurn = <T>(tab: number, work: () => Promise<T>, limitMs?: number) => Promise<T>
+type InTurn = <T>(tab: number, work: () => Promise<T>, limitMs?: number, label?: string) => Promise<T>
 /** The picture's part of the tab's turn at most: the agent's next step waits behind it. */
 export const REPLAY_TURN_MS = 15_000
+/** How often a picture in progress looks for a step waiting behind it, and how long that step waits at most for it. */
+export const YIELD_CHECK_MS = 100
+export const REPLAY_YIELD_MS = 3000
 
 /**
  * After a step's answer went back: its picture to Walnut with the step's token. Only the picture
@@ -105,9 +109,15 @@ export async function replayStep(token: string, tabId: number, answer: { ok: boo
     // The picture's time runs from its own turn, never from its queueing.
     const pic = await inTurn(tabId, () => {
       let timer: ReturnType<typeof setTimeout> | undefined
-      const late = new Promise<null>((r) => { timer = setTimeout(() => r(null), REPLAY_TURN_MS) })
-      return Promise.race([replayPicture(tabId, walnut), late]).finally(() => clearTimeout(timer))
-    }, REPLAY_TURN_MS)
+      let watch: ReturnType<typeof setInterval> | undefined
+      const late = new Promise<null>((r) => {
+        timer = setTimeout(() => r(null), REPLAY_TURN_MS)
+        // An agent's next step for this tab has waited REPLAY_YIELD_MS: the picture gives its turn up
+        // (the step's time is Walnut's wait for it; the picture is only for the replay).
+        watch = setInterval(() => { const since = waitingSince(tabId); if (since !== undefined && Date.now() - since >= REPLAY_YIELD_MS) r(null) }, YIELD_CHECK_MS)
+      })
+      return Promise.race([replayPicture(tabId, walnut), late]).finally(() => { clearTimeout(timer); clearInterval(watch) })
+    }, REPLAY_TURN_MS, 'replay')
     if (!pic) return
     await post({
       token, tab: tabId, ok: answer.ok, at: new Date().toISOString(),

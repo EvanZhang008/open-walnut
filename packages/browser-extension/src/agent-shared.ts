@@ -8,6 +8,7 @@ import { groupPersonTab, restorePersonTab } from './agent-groups-person'
 import { ext, type Tab } from './ext'
 import { siteKey } from '../../../src/core/vault/url-match'
 import { tabStore } from './tab-store'
+import { noteWait } from './step-time'
 import { keptReady } from './agent-keep'
 import { walnutAddress } from './walnut-address'
 import { injectContent, pageCheck, reachPage, toPage, type ReachError } from './page-reach'
@@ -19,7 +20,8 @@ import { popupsLive } from './agent-popups'
 import { passkeysOff } from './agent-passkey'
 
 /** `allow.record`: Walnut keeps a picture of this step for the Browser replay; post it with this token (agent-replay.ts). */
-export interface WireCommand { id: string; action: string; args: Record<string, unknown>; allow: { any: boolean; sites: string[]; walnut?: string[]; record?: string } }
+/** `ms`: the time Walnut still waits for the step's answer as it hands it over (step-time.ts); an older Walnut sends none. */
+export interface WireCommand { id: string; action: string; args: Record<string, unknown>; allow: { any: boolean; sites: string[]; walnut?: string[]; record?: string }; ms?: number }
 
 export class AgentError extends Error {
   constructor(message: string, readonly code: string, readonly extra: Record<string, unknown> = {}) { super(message) }
@@ -217,7 +219,9 @@ export async function checkPage(allow: WireCommand['allow'], url: string): Promi
 export function loaded(tabId: number, ms = 30_000): Promise<void> {
   return new Promise((resolve) => {
     let done = false
-    const finish = () => { if (done) return; done = true; ext.tabs.onUpdated.removeListener(on); clearTimeout(t); resolve() }
+    // The step running in the tab says what it waits on if it runs out of time (step-time.ts).
+    const unwait = noteWait(tabId, 'page_load')
+    const finish = () => { if (done) return; done = true; unwait(); ext.tabs.onUpdated.removeListener(on); clearTimeout(t); resolve() }
     const on = (id: number, change: { status?: string }) => { if (id === tabId && change.status === 'complete') finish() }
     const t = setTimeout(finish, ms)
     ext.tabs.onUpdated.addListener(on)

@@ -38,5 +38,7 @@ export function tabStore<T>(key: string, ready?: () => Promise<void>) {
       return done
     },
     async keys(): Promise<number[]> { await chain; return Object.keys(await all()).map(Number) },
+    /** Every entry in one read (a list of many tabs reads the store once, not once per tab). */
+    async snapshot(): Promise<Map<number, T>> { await chain; return new Map(Object.entries(await all()).map(([k, v]) => [Number(k), v])) },
   }
 }

@@ -63,6 +63,18 @@ export interface WireCommand {
   /** The sites agents may use, and Walnut's own addresses (`host` or `host:port`), never theirs. */
   /** `record`: the Browser replay's one-use token for this step's picture (replay-store.ts). */
   allow: { any: boolean; sites: string[]; walnut?: string[]; record?: string }
+  /**
+   * The time Walnut still waits for the answer as the browser takes the command: the extension
+   * answers before it runs out and says where the step's time went (packages/browser-extension/src/step-time.ts).
+   */
+  ms?: number
+}
+
+/** When each command's wait ends (send), so the time left goes with it when a poll hands it over. */
+const dueAt = new WeakMap<WireCommand, number>()
+function withLeft(cmds: WireCommand[], now = Date.now()): WireCommand[] {
+  for (const c of cmds) { const due = dueAt.get(c); if (due !== undefined) c.ms = Math.max(0, due - now) }
+  return cmds
 }
 
 interface Pending {
@@ -286,7 +298,7 @@ export function poll(info: ControllerInfo, waitMs = POLL_MAX_MS): Promise<WireCo
   }
   // A second poll (the background restarted) takes over: the first one gets nothing.
   if (c.waiter) { clearTimeout(c.waiter.timer); c.waiter.resolve([]); c.waiter = undefined }
-  if (c.queue.length) return Promise.resolve(c.queue.splice(0))
+  if (c.queue.length) return Promise.resolve(withLeft(c.queue.splice(0)))
   let waiter!: NonNullable<Controller['waiter']>
   const promise = new Promise<WireCommand[]>((resolve) => {
     const timer = setTimeout(() => {
@@ -319,7 +331,8 @@ export function answer(device: string, id: string, ok: boolean, result: unknown,
     const code = error?.code || 'browser_error'
     // The extension no longer holds that tab (the person took it back, or closed it).
     if (code === 'not_your_tab' && typeof p.tab === 'number') releaseTab(device, p.tab, 'gone')
-    p.reject(new BrowserError(error?.message || 'The browser could not do that.', code === 'not_your_tab' ? 403 : 409, code, error?.extra ?? {}))
+    // A step out of time answers so itself, with where its time went (step-time.ts): a timeout, as Walnut's own.
+    p.reject(new BrowserError(error?.message || 'The browser could not do that.', code === 'not_your_tab' ? 403 : code === 'browser_timeout' ? 504 : 409, code, error?.extra ?? {}))
   }
   return true
 }
@@ -384,7 +397,7 @@ export function requeue(device: string, cmds: WireCommand[]): void {
   const c = controllers.get(device)
   if (!c || !cmds.length) return
   const live = cmds.filter((x) => pending.has(x.id))
-  if (c.waiter) { const w = c.waiter; c.waiter = undefined; clearTimeout(w.timer); w.resolve(live) } else c.queue.unshift(...live)
+  if (c.waiter) { const w = c.waiter; c.waiter = undefined; clearTimeout(w.timer); w.resolve(withLeft(live)) } else c.queue.unshift(...live)
 }
 
 /**
@@ -450,6 +463,7 @@ export function send(device: string, action: string, args: Record<string, unknow
   if (!c) return Promise.reject(new BrowserError('That browser is not connected.', 409, 'browser_not_connected'))
   const id = crypto.randomUUID()
   const cmd: WireCommand = { id, action, args, allow }
+  dueAt.set(cmd, Date.now() + timeoutMs)
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id)
@@ -459,7 +473,7 @@ export function send(device: string, action: string, args: Record<string, unknow
     }, timeoutMs)
     timer.unref?.()
     pending.set(id, { device, resolve, reject, timer, ...(typeof args.tab === 'number' ? { tab: args.tab } : {}) })
-    if (c.waiter) { const w = c.waiter; c.waiter = undefined; clearTimeout(w.timer); w.resolve([cmd]) } else c.queue.push(cmd)
+    if (c.waiter) { const w = c.waiter; c.waiter = undefined; clearTimeout(w.timer); w.resolve(withLeft([cmd])) } else c.queue.push(cmd)
   })
 }
 

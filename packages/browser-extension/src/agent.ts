@@ -52,7 +52,8 @@ import { keptReady, startKeep } from './agent-keep'
 import { refuseWhileDialog } from './agent-dialog'
 import { backAct, closeAct, navigateAct } from './agent-leave'
 import { closeTab } from './tab-close'
-import { inTurn, STALE_MS } from './tab-turn'
+import { inTurn, STALE_MS, TURN_MS } from './tab-turn'
+import { bindClock, clockOf, endClock, enter, inTime, startClock, trackClock } from './step-time'
 import { replayStep } from './agent-replay'
 
 export { setTrustedInput, trustedInputState } from './trusted-switch'
@@ -109,10 +110,12 @@ async function allTabs(): Promise<Array<Record<string, unknown>>> {
   const out: Array<Record<string, unknown>> = []
   // Popup windows too: a page's window.open makes one.
   const found = [...await more.tabs.query({ windowType: 'normal' }).catch(() => []), ...await more.tabs.query({ windowType: 'popup' }).catch(() => [])]
+  // One read of the holdings for every tab (a person with 200 tabs: one read, not 200).
+  const held = await agentTabs.snapshot()
   for (const t of found) {
     // A private window's tabs are never listed, nor taken.
     if (t.id === undefined || t.incognito) continue
-    const rec = await agentTabs.get(t.id)
+    const rec = held.get(t.id)
     out.push({ id: t.id, title: t.title, url: t.url, active: t.active === true, windowId: t.windowId, ...(rec ? { owner: rec.owner } : {}) })
   }
   return out.slice(0, 500)
@@ -204,6 +207,8 @@ async function act(cmd: WireCommand): Promise<unknown> {
       // have started before the tab was this task's (agent-opened.ts puts it into each later one).
       void watchPasskeys(t.id, { at: 'open', owner }).catch(() => false)
       await sleep(100)
+      // Its load is this step's wait (step-time.ts): an open out of time says it waited for the page.
+      bindClock(t.id, clockOf(c.id))
       await loaded(t.id)
       // What loaded may be Walnut itself under another address (its tunnel, a host's own server).
       if ((await pageCheck(t.id))?.walnut) {
@@ -393,6 +398,8 @@ async function beforeStep(action: string, tabId: number, allow: WireCommand['all
 
 async function run(c: WireCommand): Promise<void> {
   let body: Record<string, unknown>
+  // The step's time runs from here (Walnut's `ms` was counted to this hand-over): the checks below count too.
+  const arrived = Date.now()
   try {
     if (VIEW_ACTS.has(c.action)) {
       body = { id: c.id, ok: true, result: await viewAct(c) }
@@ -412,28 +419,39 @@ async function run(c: WireCommand): Promise<void> {
     const groupOwner = typeof c.args.tab === 'number' ? (await agentTabs.get(c.args.tab).catch(() => undefined))?.owner
       : c.action === 'open' && typeof c.args.owner === 'string' ? c.args.owner : undefined
     if (groupOwner) ownerRuns.set(groupOwner, (ownerRuns.get(groupOwner) ?? 0) + 1)
-    try {
-      const queued = Date.now()
-      body = { id: c.id, ok: true, result: await inTurn(c.args.tab, async () => {
-        // Waited past the server's wait for it (a turn before it hung): the agent was told it failed, so it never runs late.
-        if (Date.now() - queued > STALE_MS) throw new AgentError('The tab was busy past the time this step had: it was not done. Call it again.', 'page_not_ready')
-        // Taken over while this command waited for its turn.
-        const late = typeof c.args.tab === 'number' ? drivingRefusal(await agentTabs.get(c.args.tab)) : null
-        if (late) throw late
-        // A click or a key acts on the tab in front: a folded group left the agent window's page there.
-        if (screenTab !== undefined && c.action !== 'screenshot' && c.action !== 'zoom') await bringUpForCommand(screenTab)
-        // A page Chrome counts as hidden (the agent window behind the person's) keeps running while the agent works there (agent-awake.ts).
-        const wake = await wakeForStep(c).catch(() => ({ awake: false, why: 'refused' as const }))
-        // Whatever the step is (a click, a key, an evaluate, a dialog's answer), a tab or window the
-        // page opens now is this tab's (agent-opened.ts), and in an agent's own tab it
-        // opens as a tab of the agent window, never a popup over the person's (agent-popups.ts).
-        if (typeof c.args.tab === 'number') await beforeStep(c.action, c.args.tab, c.allow)
-        // An acting step says what it changed on the page (agent-change.ts).
-        const out = await (CHANGE_ACTS.has(c.action) && typeof c.args.tab === 'number' ? withChange(c.args.tab, c.action, c.args, async () => (await act(c)) as Record<string, unknown>) : act(c))
-        // A page Chrome counted as hidden: the answer says whether it runs now, and why not.
-        return !QUIET_WHYS.has(wake.why) && out && typeof out === 'object' && !Array.isArray(out) ? { ...(out as Record<string, unknown>), awake: wake } : out
-      }) }
-    } finally {
+    const queued = Date.now()
+    const clk = startClock(arrived)
+    const untrack = trackClock(c.id, clk)
+    const work = inTurn(c.args.tab, async () => {
+      // Waited past the server's wait for it (a turn before it hung): the agent was told it failed, so it never runs late.
+      if (clk.gaveUp || Date.now() - queued > STALE_MS) throw new AgentError('The tab was busy past the time this step had: it was not done. Call it again.', 'page_not_ready')
+      bindClock(c.args.tab, clk)
+      enter(clk, 'prepare')
+      // Taken over while this command waited for its turn.
+      const late = typeof c.args.tab === 'number' ? drivingRefusal(await agentTabs.get(c.args.tab)) : null
+      if (late) throw late
+      // A click or a key acts on the tab in front: a folded group left the agent window's page there.
+      if (screenTab !== undefined && c.action !== 'screenshot' && c.action !== 'zoom') await bringUpForCommand(screenTab)
+      enter(clk, 'wake')
+      // A page Chrome counts as hidden (the agent window behind the person's) keeps running while the agent works there (agent-awake.ts).
+      const wake = await wakeForStep(c).catch(() => ({ awake: false, why: 'refused' as const }))
+      enter(clk, 'prepare')
+      // Whatever the step is (a click, a key, an evaluate, a dialog's answer), a tab or window the
+      // page opens now is this tab's (agent-opened.ts), and in an agent's own tab it
+      // opens as a tab of the agent window, never a popup over the person's (agent-popups.ts).
+      if (typeof c.args.tab === 'number') await beforeStep(c.action, c.args.tab, c.allow)
+      // Out of time before it acted (its answer said it was not done): it never acts late.
+      if (clk.gaveUp) throw new AgentError('The step ran out of time before it acted: it was not done. Call it again.', 'page_not_ready')
+      enter(clk, 'act')
+      // An acting step says what it changed on the page (agent-change.ts).
+      const out = await (CHANGE_ACTS.has(c.action) && typeof c.args.tab === 'number' ? withChange(c.args.tab, c.action, c.args, async () => (await act(c)) as Record<string, unknown>) : act(c))
+      // A page Chrome counted as hidden: the answer says whether it runs now, and why not.
+      return !QUIET_WHYS.has(wake.why) && out && typeof out === 'object' && !Array.isArray(out) ? { ...(out as Record<string, unknown>), awake: wake } : out
+    }, TURN_MS, c.action)
+    // The step's bookkeeping ends with its work, even when its answer went first (out of time).
+    void work.then(() => undefined, () => undefined).then(() => {
+      untrack()
+      endClock(c.args.tab, clk)
       if (typeof c.args.tab === 'number') { noteWorked(c.args.tab); opening.set(c.args.tab, Date.now() + ACTING_MS) }
       if (screenTab !== undefined) {
         const n = (onScreen.get(screenTab) ?? 1) - 1
@@ -447,7 +465,8 @@ async function run(c: WireCommand): Promise<void> {
         // Its group again, if the sweep ended it while the task was quiet.
         if (typeof c.args.tab === 'number') void regroupQuietTab(c.args.tab).catch(() => undefined)
       }
-    }
+    }).catch(() => undefined)
+    body = { id: c.id, ok: true, result: await inTime(work, c.ms, clk, typeof c.args.tab === 'number' ? c.args.tab : undefined, (a) => new AgentError(a.message, a.code, a.extra)) }
   } catch (err) {
     body = { id: c.id, ok: false, error: { message: err instanceof Error ? err.message : String(err), code: err instanceof AgentError ? err.code : 'browser_error', ...(err instanceof AgentError ? { extra: err.extra } : {}) } }
   }
@@ -467,10 +486,9 @@ const replayPost = (body: Record<string, unknown>) => call('POST', '/browser/vie
 /** The agent tabs, who holds each, and where each is (a restarted Walnut shows them in the task's Browser view at once). */
 async function report(): Promise<Array<{ id: number; owner: string; grant?: string; url?: string; title?: string; window?: string; windowState?: string; handed?: boolean; driving?: boolean }>> {
   const out: Array<{ id: number; owner: string; grant?: string; url?: string; title?: string; window?: string; windowState?: string; handed?: boolean; driving?: boolean }> = []
-  for (const id of await agentTabs.keys()) {
-    const o = await agentTabs.get(id)
-    const t = o ? await ext.tabs.get(id).catch(() => null) : null
-    if (o && t) out.push({ id, owner: o.owner, ...(o.grant ? { grant: o.grant } : {}), url: t.url, title: t.title, ...(await windowOf(ext, t.windowId)), ...(personsTab(o) ? { handed: true } : {}), ...(typeof o.driving === 'number' ? { driving: true } : {}) })
+  for (const [id, o] of await agentTabs.snapshot()) {
+    const t = await ext.tabs.get(id).catch(() => null)
+    if (t) out.push({ id, owner: o.owner, ...(o.grant ? { grant: o.grant } : {}), url: t.url, title: t.title, ...(await windowOf(ext, t.windowId)), ...(personsTab(o) ? { handed: true } : {}), ...(typeof o.driving === 'number' ? { driving: true } : {}) })
     else await agentTabs.delete(id)
   }
   return out
