@@ -15,8 +15,12 @@
  *            most. Then compactNode with COMPACT_AUTO_MIN, as Walnut.
  *
  * Nothing on an ephemeral server (its threads are a copy) unless WALNUT_THREAD_COMPACT_AUTO=1 asks,
- * and nothing with WALNUT_THREAD_COMPACT_AUTO=0. A start replaces a listener left running; a
- * handle's stop stops only its own.
+ * and nothing with WALNUT_THREAD_COMPACT_AUTO=0. On an ephemeral server the turn end's answers are
+ * heard only from the reply card (threads_reply_is_card: `answered`; threads_card_stream:
+ * `cards-read`), since the chat reader (thread-answers.ts) does not run there; Compact needs the first
+ * anyway. Each run that does not happen says why in the log (CompactNotRun): the hold while he is in
+ * the chat every time, every other reason once until it changes for that node. A start replaces a
+ * listener left running; a handle's stop stops only its own.
  */
 import { log } from '../../logging/index.js';
 import { bus, EventNames } from '../event-bus.js';
@@ -39,7 +43,8 @@ export const COMPACT_QUIET_MAX_MS = 30 * 60_000;
 /** The kinds of the change that file no reply at a turn's end: skipped (a compact's own `updated` among them). */
 const SKIPPED_KINDS: ReadonlySet<string> = new Set(['filed', 'opened', 'updated', 'merged', 'split', 'swept', 'moved', 'below']);
 
-let waits = { soon: COMPACT_SOON_MS, floor: COMPACT_FLOOR_MS };
+const REAL_WAITS = { soon: COMPACT_SOON_MS, floor: COMPACT_FLOOR_MS, quiet: COMPACT_QUIET_MS, quietMax: COMPACT_QUIET_MAX_MS };
+let waits = REAL_WAITS;
 const soon = new Map<string, ReturnType<typeof setTimeout>>();
 const ranAt = new Map<string, number>();
 const heldSince = new Map<string, number>();
@@ -68,28 +73,51 @@ async function heIsInChat(taskId: string, now: number): Promise<boolean> {
   return userInTaskChat(taskId, await getSessionsForTask(taskId).catch(() => [] as SessionRecord[]), COMPACT_QUIET_MS, now);
 }
 
+/** Why a node's run by itself did not happen: each its own line in the log, with the node's full id. */
+export type CompactNotRun = 'follower' | 'writes_stopped' | 'compact_off' | 'org_off' | 'no_task' | 'no_threads' | 'in_chat';
+
+/** The last reason logged per node, so a switch left off is said once, not at every turn end. */
+const saidWhy = new Map<string, CompactNotRun>();
+
+function notRun(taskId: string, why: CompactNotRun, extra: Record<string, unknown> = {}): null {
+  if (why === 'in_chat' || saidWhy.get(taskId) !== why) log.task.info('thread compact: the run by itself did not happen for a node', { taskId, why, ...extra });
+  saidWhy.set(taskId, why);
+  return null;
+}
+
+/** At most this many skipped threads are named in the log line of a run that combined nothing. */
+const SKIPS_LOGGED = 5;
+
 /**
  * The run of one node, under the conditions above. Null when it was not run (off, a follower, a
- * switch's stop, a node that keeps no Threads, or he is in its chat: asked again). Never throws.
+ * switch's stop, a node that keeps no Threads, or he is in its chat: asked again), each said in the
+ * log with its reason (CompactNotRun). Never throws.
  */
 export async function runCompactSoon(taskId: string, now: number = Date.now()): Promise<CompactRun | null> {
   try {
     const [{ isFollower }, { isOrgEnabled }, run] = await Promise.all([import('../server-role.js'), import('./org-enabled.js'), import('./thread-compact-run.js')]);
-    if (isFollower() || homeWritesStopped() || !(await run.compactOn()) || !(await isOrgEnabled())) return null;
+    if (isFollower()) return notRun(taskId, 'follower');
+    if (homeWritesStopped()) return notRun(taskId, 'writes_stopped');
+    if (!(await run.compactOn())) return notRun(taskId, 'compact_off');
+    if (!(await isOrgEnabled())) return notRun(taskId, 'org_off');
     const task = (await (await import('../task-manager.js')).listTasks()).find((t) => t.id === taskId);
+    if (!task) return notRun(taskId, 'no_task');
     const { keepsThreads } = await import('./keeps-threads.js');
-    if (!task || !keepsThreads(task)) return null;
+    if (!keepsThreads(task)) return notRun(taskId, 'no_threads');
     // He is in this chat: a combined reply would change the card under his eyes. Asked again shortly, for so long.
     const since = heldSince.get(taskId) ?? now;
-    if (now - since < COMPACT_QUIET_MAX_MS && await heIsInChat(taskId, now)) {
+    if (now - since < waits.quietMax && await heIsInChat(taskId, now)) {
       heldSince.set(taskId, since);
-      arm(taskId, COMPACT_QUIET_MS);
-      return null;
+      arm(taskId, waits.quiet);
+      return notRun(taskId, 'in_chat', { heldMs: now - since, againInMs: waits.quiet });
     }
     heldSince.delete(taskId);
+    saidWhy.delete(taskId);
     ranAt.set(taskId, now);
     runs += 1;
-    return await run.compactNode(taskId, { min: COMPACT_AUTO_MIN, by: 'agent', auto: true, now });
+    const out = await run.compactNode(taskId, { min: COMPACT_AUTO_MIN, by: 'agent', auto: true, now });
+    if (!out.compacted.length) log.task.info('thread compact: the run by itself combined nothing on a node', { taskId, skippedCount: out.skipped.length, skipped: out.skipped.slice(0, SKIPS_LOGGED) });
+    return out;
   } catch (err) {
     log.task.warn('thread compact: the run by itself failed for a node', { taskId, error: err instanceof Error ? err.message : String(err) });
     return null;
@@ -130,14 +158,15 @@ export function compactSoonWaiting(): string[] {
 }
 export const compactAutoRuns = (): number => runs;
 
-/** Tests: shorter waits (null: the real ones), and forget every wait, run time and count. */
-export function setCompactAutoWaitsForTests(w: { soon: number; floor: number } | null): void {
-  waits = w ?? { soon: COMPACT_SOON_MS, floor: COMPACT_FLOOR_MS };
+/** Tests: shorter waits (null: the real ones; `quiet`, `quietMax`: the hold while he is in the chat), and forget every wait, run time and count. */
+export function setCompactAutoWaitsForTests(w: { soon: number; floor: number; quiet?: number; quietMax?: number } | null): void {
+  waits = w ? { ...REAL_WAITS, ...w } : REAL_WAITS;
 }
 export function resetCompactAutoForTests(): void {
   for (const t of soon.values()) clearTimeout(t);
   soon.clear();
   ranAt.clear();
   heldSince.clear();
+  saidWhy.clear();
   runs = 0;
 }

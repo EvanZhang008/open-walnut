@@ -5041,16 +5041,6 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // ends, and closed threads are deleted after their week (core/org/thread-answers.ts).
       const { startThreadAnswers } = await import('../core/org/thread-answers.js')
       threadAnswersHandle = startThreadAnswers()
-      // The thread check (experiment threads_audit): a small model reads each node's open threads every few hours (core/org/thread-audit.ts).
-      // Awaited, as the jobs beside it are: a start left to a promise could land after stopServer and keep its clock.
-      threadAuditHandle?.stop()
-      threadAuditHandle = (await import('../core/org/thread-audit.js')).startThreadAudit({ ephemeral: IS_EPHEMERAL })
-      // Compact by itself (experiment threads_compact): a thread with three or more unread replies after a turn's end gets them combined (core/org/thread-compact-auto.ts).
-      threadCompactHandle?.stop()
-      threadCompactHandle = (await import('../core/org/thread-compact-auto.js')).startThreadCompactAuto({ ephemeral: IS_EPHEMERAL })
-      // The Threads benchmark (experiment threads_benchmark): each node's day is counted every few hours, one row a day (core/org/thread-benchmark.ts).
-      threadBenchmarkHandle?.stop()
-      threadBenchmarkHandle = (await import('../core/org/thread-benchmark.js')).startThreadBenchmark({ ephemeral: IS_EPHEMERAL })
       // Ids of threads merged on another task before a merge kept them go onto the threads they joined, once after the start (core/org/thread-merged-ids.ts).
       const { startKeepMergedIds } = await import('../core/org/thread-merged-ids.js')
       mergedIdsHandle?.stop()
@@ -5369,6 +5359,23 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       setTimeout(() => { void attemptCompaction() }, 75_000)
       setInterval(() => { if (!homeWritesStopped()) void attemptCompaction() }, 24 * 60 * 60 * 1000).unref?.()
     }
+  }
+
+  // The Threads jobs, primary only. Outside the block above on purpose: an ephemeral server comes
+  // here too, and each job decides itself what it does there (`ephemeral`; Compact by itself runs on
+  // one when WALNUT_THREAD_COMPACT_AUTO=1 asks). A start given `ephemeral` inside that block could
+  // never see it true (tests/core/ephemeral-start-reach-guard.test.ts).
+  if (bootPolicy('primary-store-jobs')) {
+    // The thread check (experiment threads_audit): a small model reads each node's open threads every few hours (core/org/thread-audit.ts).
+    // Awaited, as the jobs beside it are: a start left to a promise could land after stopServer and keep its clock.
+    threadAuditHandle?.stop()
+    threadAuditHandle = (await import('../core/org/thread-audit.js')).startThreadAudit({ ephemeral: IS_EPHEMERAL })
+    // Compact by itself (experiment threads_compact): a thread with three or more unread replies after a turn's end gets them combined (core/org/thread-compact-auto.ts).
+    threadCompactHandle?.stop()
+    threadCompactHandle = (await import('../core/org/thread-compact-auto.js')).startThreadCompactAuto({ ephemeral: IS_EPHEMERAL })
+    // The Threads benchmark (experiment threads_benchmark): each node's day is counted every few hours, one row a day (core/org/thread-benchmark.ts).
+    threadBenchmarkHandle?.stop()
+    threadBenchmarkHandle = (await import('../core/org/thread-benchmark.js')).startThreadBenchmark({ ephemeral: IS_EPHEMERAL })
   }
 
   // Usage-limit wait: a turn the subscription's usage limit stopped continues once the window

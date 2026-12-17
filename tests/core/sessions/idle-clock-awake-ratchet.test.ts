@@ -105,9 +105,6 @@ const WALL_QUIET_TIMERS: Record<string, number> = {
   'src/core/org/thread-answer-row-cache.ts': 1,
   'src/core/org/thread-audit.ts': 1,
   'src/core/org/thread-complete-close.ts': 1,
-  // How long Compact's automatic run keeps waiting while he is in the node's chat (runCompactSoon):
-  // it puts a run off, it stops nothing.
-  'src/core/org/thread-compact-auto.ts': 1,
   'src/core/org/thread-ended.ts': 1,
   'src/core/plugins/backend-leader-writes.ts': 1,
   'src/core/push/thread-push.ts': 1,
