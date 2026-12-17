@@ -12,6 +12,12 @@
  *    answer kept out) the session is told once on its next message or the next status question's
  *    row of that card, whichever comes first (tellAlikeAfterAnswer, run by sessions/status-question.ts
  *    after the store): the card asks him, so FOR_USER_ASK leaves it out.
+ *  - a card the task's own session puts in needs by an op (thread_create, thread_update) alike its
+ *    report's open ask: told once the same way (tellAlikeCard) and, with `asks_once_across_org` on,
+ *    refused at the door (ownAlikeCardRefusal: a 2026-12-16 walk with real sessions, told once, saw
+ *    neither write the line that joins them, and he read the decision in two places) until the card
+ *    says the ask word for word (one place, thread-report-ask.ts ownCardAsks) or the write says how
+ *    its decision differs (same_ask_reason).
  * Never braked: other choices, a line asking its card's own decision again (asksItsOwnAgain, the
  * test cardDecision keeps that card's id by), a line saying decision="new" or naming an id, and the
  * same question with the same choices word for word (after case and spaces), which IS the same
@@ -28,6 +34,7 @@
 import type { OrgThread } from './threads-model.js';
 import { isDecisionId, readDeclared, sameOwnDecision, type AskMemory, type DecisionWords } from '../ask-decision.js';
 import { threadAskText } from './thread-task-ask.js';
+import { holdsDecisionId } from './ask-id-words.js';
 import { log } from '../../logging/index.js';
 
 /** What of a decision line this rule reads. */
@@ -167,6 +174,35 @@ export async function tellAlikeCard(taskId: string, sessionId: string, thread: s
   if (!(await tellAlikeAsk(taskId, sessionId, thread, '', Date.now(), { id: open.id, ask: open.ask }))) return false;
   log.session.info('own card: alike the task\'s open ask, with no id joining them: told once, both show', { taskId, threadId: thread });
   return true;
+}
+
+/**
+ * The thread door's part (threads-store.ts refuseSameAskThread, for the task's own session putting a
+ * card in needs): the refusal when `card` (as the write would leave it) asks, in other words with nothing certain joining them, the
+ * decision the task's report asks now (sameOwnDecision, never the same words exactly: those are one
+ * place already), else null. `on`: the card being changed; one that holds that decision already (its
+ * own id, or the task's ask Walnut placed on it) is the ask's own place. Never throws.
+ */
+export async function ownAlikeCardRefusal(taskId: string, card: OrgThread, on?: OrgThread): Promise<string | null> {
+  try {
+    const words = threadWords(card);
+    if (!words.ask?.trim()) return null;
+    const [{ asksOnceOn }, { replyTagOn }, { getTask }, cards] = await Promise.all([
+      import('../ask-repeat.js'), import('./reply-card-switch.js'), import('../task-manager.js'), import('./card-decision.js'),
+    ]);
+    if (!(await asksOnceOn()) || !(await replyTagOn())) return null;
+    const r = (await getTask(taskId).catch(() => null))?.status_report;
+    if (!cards.asksOwn(r) || !isDecisionId(r.ask_id) || (on && (holdsDecisionId(on, r.ask_id) || on.reportAsk?.id === r.ask_id))) return null;
+    const open = cards.reportWords(r, r.ask_id);
+    if (!sameOwnDecision(words, open) || sameDecisionExactly(words, open)) return null;
+    log.task.info('own card: alike the task\'s open ask, with no id joining them: refused at the door', { taskId, askId: r.ask_id });
+    const w = (r.ask ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    return `Not handed to the user: your own Needs you asks this decision already, in other words with the same choices ("${w}"), so he would read it in two places. `
+      + 'If the card is that decision, give it that question and those choices word for word: the two become one place. '
+      + 'If it is another decision, send it again with same_ask_reason: one line (at least 10 characters) saying how it differs.';
+  } catch {
+    return null;
+  }
 }
 
 /** Tests: forget what was told. */

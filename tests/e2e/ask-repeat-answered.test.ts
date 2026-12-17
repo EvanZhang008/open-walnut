@@ -35,6 +35,7 @@ import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { asksOnceOn, repeatOf } from '../../src/core/ask-repeat.js'
+import { replyTagOn } from '../../src/core/org/reply-card-switch.js'
 import { clearMeaningCache, meaningCheckOn, setMeaningJudgeOverride } from '../../src/core/same-ask-meaning.js'
 
 const ASK = 'Restart the greenhouse pump now, or wait for the timer to restart it tonight?'
@@ -89,6 +90,8 @@ async function openCard(w: { id: string; sid: string }, title: string): Promise<
 }
 const toNeeds = (w: { id: string; sid: string }, tid: string, ask = ASK) =>
   call('PATCH', `/api/v1/tasks/${w.id}/threads/${tid}`, { state: 'needs', ask, reply: REPLY, options: OPTIONS, ...KIND }, w.sid)
+const card2 = (w: { id: string; sid: string }, tid: string, ask: string, options: Array<{ label: string }>) =>
+  call('PATCH', `/api/v1/tasks/${w.id}/threads/${tid}`, { state: 'needs', ask, reply: REPLY, options, ...KIND }, w.sid)
 const report = (w: { id: string; sid: string }, ask: string) =>
   call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask, ask_more: REPLY, ...KIND }, w.sid)
 /** A team of its own (a top-level task leading its project), so no ask of another case meets the team check of today. */
@@ -400,6 +403,54 @@ describe('another team asks the decision he answered', () => {
     const tid = await openCard(w, 'Barrels')
     const r = await toNeeds(w, tid, ask)
     expect(r.status, r.text).toBe(200)
+  })
+
+  it('its own card for the decision its Needs you already asks, in other words with the same choices: refused until it says the ask word for word, or how it differs', async () => {
+    await setSwitches({ threads_reply_tag: true })
+    await vi.waitFor(async () => expect(await replyTagOn()).toBe(true), { timeout: 5000 })
+    try {
+      const w = await taskWithSession('Tomato planting', 'Tomatoes', await teamOf('Tomatoes'))
+      const ask = 'Raised bed or planting straight in the ground for the tomatoes?'
+      const reworded = 'Pick where the tomatoes go: in a raised bed, or planted straight in the ground?'
+      const beds = [{ label: 'Raised bed' }, { label: 'In the ground' }]
+      const put = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask, ask_more: REPLY, ask_kind: 'single', ask_options: beds, ...KIND }, w.sid)
+      expect(put.status, put.text).toBe(200)
+      expect((await getTask(w.id)).status_report?.ask_id).toMatch(/^ask-/)
+      // A new card in needs, by its own session (thread_create: its question is its summary's first sentence), and a card of its made earlier moved to needs (thread_update).
+      const make = (title: string, words: string, more: Record<string, unknown> = {}) =>
+        call('POST', `/api/v1/tasks/${w.id}/threads/open`, { title, text: 'The tomato seedlings have four true leaves.', from: 'task', state: 'needs', reply: `${words} ${REPLY}`, options: beds, ...KIND, ...more }, w.sid)
+      const card = (tid: string, words: string, more: Record<string, unknown> = {}) =>
+        call('PATCH', `/api/v1/tasks/${w.id}/threads/${tid}`, { state: 'needs', ask: words, reply: REPLY, options: beds, ...KIND, ...more }, w.sid)
+      const before = (await readThreads(w.id)).threads.length
+      const first = await make('Where the tomatoes go', reworded)
+      expect(first.status, first.text).toBe(409)
+      expect(first.text).toContain('same_ask')
+      expect(first.text).toContain(`your own Needs you asks this decision already, in other words with the same choices (\\"${ask}\\")`)
+      // Not once only: the same write again would still put the decision in two places.
+      expect((await make('Where the tomatoes go', reworded)).status).toBe(409)
+      expect((await readThreads(w.id)).threads.length).toBe(before)
+      // A card made earlier, not the place Walnut keeps the task's ask on, moved to needs with those words: the same.
+      const a1 = await openCard(w, 'Tomato seedlings')
+      const a2 = await openCard(w, 'Tomato stakes')
+      const place = (await readThreads(w.id)).threads.find((t) => t.reportAsk)?.id
+      const free = [a1, a2].find((id) => id !== place)!
+      const moved = await card(free, reworded)
+      expect(moved.status, moved.text).toBe(409)
+      expect(moved.text).toContain('your own Needs you asks this decision already')
+      // Other choices are another decision by this rule, and a write that says how it differs goes through.
+      const others = await call('PATCH', `/api/v1/tasks/${w.id}/threads/${free}`, { state: 'needs', ask: reworded, reply: REPLY, options: [{ label: 'Greenhouse' }, { label: 'Polytunnel' }], ...KIND }, w.sid)
+      expect(others.text).not.toContain('your own Needs you asks this decision already')
+      expect((await make('The second tomato bed', reworded, { same_ask_reason: 'This card is about the second bed, by the shed, another bed.' })).text).not.toContain('your own Needs you asks this decision already')
+      // Word for word, the card is that decision: not refused by this rule (the two are one place).
+      expect((await make('Tomato bed choice', ask)).text).not.toContain('your own Needs you asks this decision already')
+      // Another task's session is not this rule's: its card is read by the team's and the org's checks only.
+      const other = await taskWithSession('Tomato feed', 'Tomatoes', w.id)
+      const theirs = await card2(other, await openCard(other, 'Tomato beds'), reworded, beds)
+      expect(theirs.text).not.toContain('your own Needs you asks this decision already')
+    } finally {
+      await setSwitches({ threads_reply_tag: false })
+      await vi.waitFor(async () => expect(await replyTagOn()).toBe(false), { timeout: 5000 })
+    }
   })
 
   it('the switch off: today\'s behaviour, nothing checked', async () => {

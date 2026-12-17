@@ -748,10 +748,19 @@ function owedAfter(taskId: string, threadId: string, judged: JudgedCard | undefi
  * them (same-ask.ts): 409 `same_ask` with that task named, unless same_ask_reason says why. The user's
  * own writes are never asked. Checked before the write: a race only lets one through.
  */
-async function refuseSameAskThread(taskId: string, text: string | undefined, by: ThreadWriter, input: { same_ask_reason?: unknown; supersedes?: unknown }, card: ReadonlyArray<unknown> = []): Promise<void> {
+async function refuseSameAskThread(
+  taskId: string, text: string | undefined, by: ThreadWriter, input: { same_ask_reason?: unknown; supersedes?: unknown }, card: ReadonlyArray<unknown> = [],
+  /** The card as the write would leave it, and as it is now (a change): read against the task's own open ask (ask-alike.ts). */
+  own?: { card: OrgThread; on?: OrgThread },
+): Promise<void> {
   if (by === 'human') return;
   const { refuseSameAsk } = await import('../same-ask-tree.js');
-  const { SameAskError } = await import('../same-ask.js');
+  const { SameAskError, sameAskReasonOf } = await import('../same-ask.js');
+  // Its own session's card for the decision its Needs you already asks, in other words: two places for one decision.
+  if (own && by === `task:${taskId}` && !sameAskReasonOf(input)) {
+    const refusal = await (await import('./ask-alike.js')).ownAlikeCardRefusal(taskId, own.card, own.on);
+    if (refusal) throw new ThreadError('same_ask', 409, refusal);
+  }
   // The meaning check reads the whole card: its title, its question and its summary (same-ask-meaning.ts).
   const words = [...new Set(card.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim()))].join('\n');
   await refuseSameAsk(taskId, text, 'thread', input, [], null, words || undefined).catch((err) => {
@@ -859,7 +868,7 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   }
   // The thread's own refusals (a missing kind, an unclear card): a dry run on the file as it is, before a model is asked.
   const dry = needs && by !== 'human' ? openThread(await readThreads(taskId), input, by, new Date().toISOString(), source).thread : null;
-  if (needs) await refuseSameAskThread(taskId, input.title, by, input, [input.title, input.ask, input.reply, input.text]);
+  if (needs) await refuseSameAskThread(taskId, input.title, by, input, [input.title, input.ask, input.reply, input.text], dry ? { card: dry } : undefined);
   // A close-only ask on his cited words stands on words of his in the record (close-only-ask.ts).
   if (dry) await refuseCloseAskWords(taskId, input, input.title, input.ask);
   // The task's other asks: named as replaced, or said to be other decisions (thread-supersede.ts).
@@ -1008,7 +1017,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       // Its own refusals first (a missing kind, a summary that sends him elsewhere, a return with no
       // word on his message): a dry run, before any model is asked.
       const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, door.author ? { author: true } : {}).thread;
-      await refuseSameAskThread(taskId, rest.ask?.trim() || cur.ask || rest.title?.trim() || cur.title, by, rest, [rest.title ?? cur.title, rest.ask ?? cur.ask, rest.reply ?? cur.reply]);
+      await refuseSameAskThread(taskId, rest.ask?.trim() || cur.ask || rest.title?.trim() || cur.title, by, rest, [rest.title ?? cur.title, rest.ask ?? cur.ask, rest.reply ?? cur.reply],
+        { card: dry, on: cur });
       await refuseCloseAskWords(taskId, rest, rest.title ?? cur.title, rest.ask ?? cur.ask);
       // A task around already asks him this subject on a thread of its own: one decision, one card.
       await (await import('./thread-same-subject.js')).refuseSameSubjectAsk(taskId, rest.title?.trim() || cur.title, [...(cur.tasks ?? []), ...(rest.add_tasks ?? [])], by, rest);
