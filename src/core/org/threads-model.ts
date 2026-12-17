@@ -3141,10 +3141,19 @@ export function markEndedTold(file: ThreadsFile, marks: ReadonlyMap<string, Thre
   return { ...file, threads: file.threads.map((t) => { const m = marks.get(t.id); return m ? { ...t, endedTold: m } : t; }) };
 }
 
-/** Walnut asked the node how these threads' unread replies are shown (thread-unseen-ask.ts). Moves no clock, as markEndedTold. */
+/**
+ * Walnut asked the node how these threads' unread replies are shown (thread-unseen-ask.ts). Moves no
+ * clock, as markEndedTold. A mark for the batch already marked keeps the first ask's time, so the
+ * node's answer time runs from it and a send that keeps failing never holds the batch for good.
+ */
 export function markUnseenTold(file: ThreadsFile, marks: ReadonlyMap<string, ThreadUnseenTold>): ThreadsFile {
   if (!marks.size) return file;
-  return { ...file, threads: file.threads.map((t) => { const m = marks.get(t.id); return m ? { ...t, unseenTold: m } : t; }) };
+  return { ...file, threads: file.threads.map((t) => {
+    const m = marks.get(t.id);
+    if (!m) return t;
+    const prev = t.unseenTold;
+    return { ...t, unseenTold: prev && prev.batch === m.batch ? { ...m, at: prev.at } : m };
+  }) };
 }
 
 /** The node was told these closes (the threads hint). */

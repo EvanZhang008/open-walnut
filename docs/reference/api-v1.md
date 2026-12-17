@@ -1375,7 +1375,9 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   row means they lost a fact of the newest reply and the newest reply's words stand in.
   `"combined"` without `text` is the plain run. `"apart"`: every unread reply stays a reply of its
   own, recorded as an Undo is (`undone: true`), and the answer is `{ compacted: [], skipped: [],
-  apart }`. `text` without `keep: "combined"` is `400 bad_request`. Nothing is marked read.
+  apart }`; a combined reply he asked for himself stays (`skipped: [{ thread, why: "his" }]`). A
+  `"latest"` or `"combined"` goes over a combined reply Walnut made by itself. `text` is read only
+  with `keep: "combined"` (empty or too long there: `400 bad_request`). Nothing is marked read.
   Walnut's own run (never this route) also skips a thread as `asked` while its agent has the question.
 - Organize (additive, 2026-12-14, experiment `threads_organize`): the key at the top of a node's
   Threads and its four actions (`compact`, `close`, `merge`, `stale`).

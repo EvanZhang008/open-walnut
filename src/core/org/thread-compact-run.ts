@@ -167,7 +167,10 @@ export function compactRunCounts(threads: readonly OrgThread[], now: number, min
 export async function compactNode(taskId: string, opts: { min: number; by: ThreadWriter; only?: string; own?: boolean; auto?: boolean; prompt?: string; now?: number; guard?: CompactGuard; words?: { text: string | null } }): Promise<CompactRun> {
   const now = opts.now ?? Date.now();
   const own = !!opts.own && !!opts.only;
-  const holdsForNode = opts.auto && await askFirst.on();
+  // Only for a node a reminder's pass can tell; any other node gets the run by itself as before.
+  const holdsForNode = opts.auto && await askFirst.on() && await import('./thread-recheck.js').then((m) => m.nodeTellable(taskId));
+  // A node's own words go over a combined reply Walnut made by itself (it answered after the fallback ran).
+  const overAuto = !!opts.words && !!opts.only;
   const store = await import('./threads-store.js');
   const file = await store.readThreads(taskId);
   const shared = sharedAnswers(file.threads);
@@ -179,7 +182,7 @@ export async function compactNode(taskId: string, opts: { min: number; by: Threa
   for (const t of file.threads) {
     if (opts.only && t.id !== opts.only) continue;
     const unread = compactParts(t, shared, now);
-    const plan = compactPlanOf(unread, t, opts.min, own);
+    const plan = compactPlanOf(unread, overAuto ? withoutAutoRecord(t) : t, opts.min, own);
     const why: CompactSkip | null = plan.why;
     if (why) {
       if (compactWithoutSpentUndo(t, unread) !== t.compact) spent.push(t.id);
@@ -198,7 +201,7 @@ export async function compactNode(taskId: string, opts: { min: number; by: Threa
     const batch = todo.slice(i, i + COMPACT_AT_ONCE);
     // Out of time: the threads not reached stay as they are, for the next run.
     if (Date.now() >= until) { for (const x of todo.slice(i)) out.skipped.push({ thread: x.thread.id, why: 'later' }); break; }
-    const done = await Promise.all(batch.map((x) => compactOne(taskId, x, { system, by: opts.by, auto: !!opts.auto, own, now, min: opts.min, ...(opts.guard ? { guard: opts.guard } : {}), ...(opts.words ? { words: opts.words } : {}) })));
+    const done = await Promise.all(batch.map((x) => compactOne(taskId, x, { system, by: opts.by, auto: !!opts.auto, own, now, min: opts.min, ...(opts.guard ? { guard: opts.guard } : {}), ...(opts.words ? { words: opts.words } : {}), overAuto })));
     done.forEach((r, j) => {
       const t = batch[j]!.thread;
       if (r.ok) out.compacted.push({ thread: t.id, title: t.title, parts: batch[j]!.parts.length, model: r.model, at: r.at });
@@ -242,7 +245,7 @@ async function dropSpentUndos(taskId: string, ids: readonly string[], now: numbe
 }
 
 /** One thread: its words read, then its record written if its parts are still the same unread replies. */
-async function compactOne(taskId: string, x: Todo, c: { system: string; by: ThreadWriter; auto: boolean; own: boolean; now: number; min: number; guard?: CompactGuard; words?: { text: string | null } }): Promise<{ ok: true; model: boolean; at: string } | { ok: false; why: CompactSkip }> {
+async function compactOne(taskId: string, x: Todo, c: { system: string; by: ThreadWriter; auto: boolean; own: boolean; now: number; min: number; guard?: CompactGuard; words?: { text: string | null }; overAuto?: boolean }): Promise<{ ok: true; model: boolean; at: string } | { ok: false; why: CompactSkip }> {
   const id = x.thread.id;
   try {
     const words = c.words ? compactWords(x.parts, c.words.text, [x.thread.title]) : await modelWords(taskId, x, c.system);
@@ -256,7 +259,7 @@ async function compactOne(taskId: string, x: Todo, c: { system: string; by: Thre
       const t = cur.threads.find((y) => y.id === id);
       // On the file as it is now: still open, still worth combining, and the same unread replies the
       // words were written from (the same ones outside what he undid, when the run is not his own ask).
-      const plan = t ? compactPlan(t, sharedAnswers(cur.threads), c.now, c.min, c.own) : null;
+      const plan = t ? compactPlan(c.overAuto ? withoutAutoRecord(t) : t, sharedAnswers(cur.threads), c.now, c.min, c.own) : null;
       if (!t || !plan || plan.why || !sameParts(plan.parts.map(partRef), refs)) return { file: cur, out: false };
       const record: ThreadCompact = { text: words.text, parts: refs, at, by: c.by, ...(c.auto ? { auto: true as const } : {}), model: words.model, ...(plan.apart.length ? { apart: plan.apart } : {}) };
       const next = { ...cur, threads: cur.threads.map((y) => (y.id === id ? { ...y, compact: record } : y)) };
@@ -296,17 +299,25 @@ async function modelWords(taskId: string, x: Todo, system: string): Promise<Retu
   return words;
 }
 
+/** The thread as a run sees it when a combined reply Walnut made by itself does not count (a node's own answer goes over it). */
+function withoutAutoRecord(t: OrgThread): OrgThread {
+  return t.compact?.auto && !t.compact.undone ? withoutCompact(t) : t;
+}
+
 /**
  * A node's "apart" (thread-unseen-ask.ts): the thread's unread replies stay a box each, recorded as
  * the memory of an Undo is (undoneRecord), so Walnut's own run and the Organize key leave them apart
- * and only his own ask for this thread combines them. A combined reply that stands is taken off; the
- * replies an earlier Undo kept apart stay in the memory. `none`: nothing on the thread to keep apart.
+ * and only his own ask for this thread combines them. A combined reply Walnut made by itself is taken
+ * off; one he asked for himself stays (`his`): only he takes it off. The replies an earlier Undo kept
+ * apart stay in the memory. `none`: nothing on the thread to keep apart, or a leader switch stops writes.
  */
-export async function keepApart(taskId: string, threadId: string, by: ThreadWriter, now: number = Date.now()): Promise<'apart' | 'none'> {
+export async function keepApart(taskId: string, threadId: string, by: ThreadWriter, now: number = Date.now()): Promise<'apart' | 'none' | 'his'> {
+  if (homeWritesStopped()) return 'none';
   const store = await import('./threads-store.js');
-  const did = await store.writeThreadsFor(taskId, (cur): { file: ThreadsFile; out: 'apart' | 'none'; changed?: { kind: 'updated'; threadId: string } } => {
+  const did = await store.writeThreadsFor(taskId, (cur): { file: ThreadsFile; out: 'apart' | 'none' | 'his'; changed?: { kind: 'updated'; threadId: string } } => {
     const t = cur.threads.find((y) => y.id === threadId);
     if (!t || t.closed) return { file: cur, out: 'none' };
+    if (by !== 'human' && t.compact && !t.compact.undone && t.compact.by === 'human') return { file: cur, out: 'his' };
     const unread = compactParts(t, sharedAnswers(cur.threads), now);
     if (unread.length < 2) return { file: cur, out: 'none' };
     const at = new Date(now).toISOString();

@@ -23,7 +23,8 @@
  * caller's own words, checked as the model's are (`model: false` in the row: they lost a fact of the
  * newest reply and the newest reply's words stand in); `combined` without `text` is the plain run;
  * `apart` keeps each unread reply a box of its own (thread-compact-run.ts keepApart) and answers
- * `{ compacted: [], skipped: [], apart: true|false }`.
+ * `{ compacted: [], skipped: [], apart: true|false }`; a combined reply he asked for himself stays
+ * (skipped `his`). A node's `latest` or `combined` goes over a combined reply Walnut made by itself.
  */
 import { Router, type Request } from 'express'
 import { log } from '../../logging/index.js'
@@ -71,15 +72,16 @@ orgThreadsCompactV1Router.post('/org/threads-compact/run', route(async (req, res
   const keep = b.keep === undefined ? undefined : KEEPS.find((k) => k === b.keep)
   if (b.keep !== undefined && !keep) throw new RouteError(400, 'bad_request', 'keep must be "latest", "combined" or "apart"')
   if (keep && !only) throw new RouteError(400, 'bad_request', 'keep needs thread (the th-... it is for)')
-  if (b.text !== undefined && (keep !== 'combined' || typeof b.text !== 'string' || !b.text.trim() || b.text.length > COMPACT_TEXT_MAX)) throw new RouteError(400, 'bad_request', `text goes only with keep "combined": your combined words, at most ${COMPACT_TEXT_MAX} characters`)
+  // `text` is read only with keep "combined" (a body that carried it before `keep` existed is answered as it was).
+  if (keep === 'combined' && b.text !== undefined && (typeof b.text !== 'string' || !b.text.trim() || b.text.length > COMPACT_TEXT_MAX)) throw new RouteError(400, 'bad_request', `text must be your combined words, at most ${COMPACT_TEXT_MAX} characters`)
   const { by } = await callerOf(req)
   if (keep === 'apart') {
     const apart = await keepApart(task.id, only!, by)
-    log.task.info('org threads compact: kept apart', { taskId: task.id, by, threadId: only, apart: apart === 'apart' })
-    res.json({ compacted: [], skipped: [], apart: apart === 'apart' })
+    log.task.info('org threads compact: kept apart', { taskId: task.id, by, threadId: only, apart })
+    res.json({ compacted: [], skipped: apart === 'his' ? [{ thread: only, why: 'his' }] : [], apart: apart === 'apart' })
     return
   }
-  const words = keep === 'latest' ? { words: { text: null } } : typeof b.text === 'string' ? { words: { text: b.text } } : {}
+  const words = keep === 'latest' ? { words: { text: null } } : keep === 'combined' && typeof b.text === 'string' ? { words: { text: b.text } } : {}
   // Only his own ask for one thread goes over a compact he undid: a session's ask and a run of the whole node leave those replies apart.
   const out = await compactNode(task.id, { min: COMPACT_ASKED_MIN, by, ...(only ? { only, own: by === 'human' } : {}), ...words })
   log.task.info('org threads compact: asked', { taskId: task.id, by, threadId: only, compacted: out.compacted.length, skipped: out.skipped.length })

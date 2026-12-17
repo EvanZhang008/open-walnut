@@ -13,6 +13,8 @@ vi.mock('../../../src/core/org/thread-compact.js', async (orig) => ({
   compactPlan: () => ({ why: plan.why, parts: plan.parts, apart: [] }),
 }))
 
+import { markUnseenTold } from '../../../src/core/org/threads-model.js'
+import { noteNames } from '../../../src/core/org/thread-recheck.js'
 import { UNSEEN_ANSWER_MS, UNSEEN_UNTOLD_MS, askFallbackDue, askHolds, batchOf, unseenAskDue, unseenBatchOf, unseenLine, unseenToldMark } from '../../../src/core/org/thread-unseen-ask.js'
 
 const NODE = 'task-orchard'
@@ -100,5 +102,25 @@ describe('the line', () => {
     const b = unseenBatchOf(thread(), NODE, shared, T0)!
     expect(unseenLine({ id: 'th-00000000a001', title: 'Prune the pear trees' }, b, '5 minutes ago'))
       .toBe('- th-00000000a001 "Prune the pear trees": 3 replies he has not read, the newest 5 minutes ago. Body: {"node":"task-orchard","thread":"th-00000000a001","keep":"..."}')
+  })
+})
+
+describe('the mark and the note', () => {
+  it('a retry of the same batch keeps the first ask\'s time, so a send that keeps failing never holds it for good', () => {
+    const file = { version: 1, taskId: NODE, threads: [{ id: 'th-00000000a001', unseenTold: { batch: 'b1', at: iso(T0), pending: true } }] } as never
+    const again = markUnseenTold(file, new Map([['th-00000000a001', { batch: 'b1', at: iso(T0 + RETRY), pending: true }]]))
+    expect((again as { threads: Array<{ unseenTold: unknown }> }).threads[0]!.unseenTold).toEqual({ batch: 'b1', at: iso(T0), pending: true })
+    const next = markUnseenTold(file, new Map([['th-00000000a001', { batch: 'b2', at: iso(T0 + RETRY) }]]))
+    expect((next as { threads: Array<{ unseenTold: unknown }> }).threads[0]!.unseenTold).toEqual({ batch: 'b2', at: iso(T0 + RETRY) })
+  })
+
+  it('an overdue line of the same thread does not stand in for the ask: it stays unmarked for a later pass', () => {
+    const t = thread() as unknown as { id: string }
+    const due = [{ thread: t, overdue: { why: 'reply', since: iso(T0), dueAt: iso(T0), unanswered: true } }] as never
+    const line = { thread: t, reason: 'unseen', fact: {}, text: '- line' } as never
+    const named = noteNames(due, [line])
+    expect(named.lines).toHaveLength(0)
+    expect(named.covered).toHaveLength(0)
+    expect(named.shown).toHaveLength(1)
   })
 })

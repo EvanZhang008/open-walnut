@@ -218,6 +218,11 @@ export interface NoteReason<F> {
   switch: ExperimentalFeatureId;
   /** What else it needs to be in force, read once per pass with the switches (absent: nothing). */
   ready?: () => Promise<boolean>;
+  /**
+   * false: an overdue line of the same thread does not stand in for it (noteNames `covered`): its
+   * line asks for something else, so it stays unmarked for a later pass. Absent: it does.
+   */
+  coveredByOverdue?: false;
   /** What the note's head line says when it carries such a line, and the envelope's `note`. */
   head: string;
   about: string;
@@ -246,6 +251,7 @@ export const NOTE_REASONS = {
     switch: 'threads_compact_ask',
     // The answers are Compact's records: only while Compact itself is in force.
     ready: async () => (await import('./thread-compact-run.js')).compactOn(),
+    coveredByOverdue: false,
     head: UNSEEN_HEAD,
     about: 'threads with several replies he has not read',
     due: (t, ctx) => unseenAskDue(t, ctx.node.id, ctx.shared ?? new Set(), ctx.nowMs, RETRY_MS),
@@ -294,7 +300,7 @@ export function noteNames(due: readonly DueThread[], extra: readonly NoteLine[])
   const named = new Set(lines.map((l) => l.thread.id));
   const shown = due.filter((d) => !named.has(d.thread.id)).slice(0, MAX_PER_NOTE - lines.length);
   const overdueShown = new Set(shown.map((d) => d.thread.id));
-  const covered = extra.filter((l) => owed.has(l.thread.id) && overdueShown.has(l.thread.id));
+  const covered = extra.filter((l) => owed.has(l.thread.id) && overdueShown.has(l.thread.id) && reasonOf(l.reason).coveredByOverdue !== false);
   return { lines, covered, shown, woke: due.filter((d) => named.has(d.thread.id) || shown.includes(d)) };
 }
 
@@ -429,22 +435,39 @@ export async function inTurnNow(session: { claudeSessionId: string; process_stat
 
 /**
  * The threads of one node whose batch of unread replies waited out its node's answer (thread-unseen-ask.ts
- * askFallbackDue): each combined by Compact, as Walnut, the way its run by itself would have. Returns
- * their ids: none of them is asked about in this pass's note. Never throws.
+ * askFallbackDue): Compact's own run by itself is asked for the node (thread-compact-auto.ts compactSoon),
+ * with every rule it keeps (its wait, his being in the chat, its floor). Returns their ids: none of them
+ * is asked about in this pass's note. Never throws.
  */
 async function combineUndecided(nodeId: string, threads: readonly OrgThread[], nowMs: number): Promise<Set<string>> {
   const shared = sharedAnswers(threads);
   const ids = threads.filter((t) => askFallbackDue(t as OwnedThread, nodeId, shared, nowMs)).map((t) => t.id);
   if (!ids.length) return new Set();
-  const { homeWritesStopped } = await import('../../lib/leader-clocks.js');
-  if (homeWritesStopped()) return new Set(ids);
-  const { compactNode } = await import('./thread-compact-run.js');
-  const { COMPACT_AUTO_MIN } = await import('./thread-compact.js');
-  for (const id of ids) {
-    const out = await compactNode(nodeId, { min: COMPACT_AUTO_MIN, by: 'agent', auto: true, only: id, now: nowMs }).catch(() => null);
-    log.task.info('org threads: unread replies its node did not decide on combined by Walnut', { taskId: nodeId, threadId: id, compacted: !!out?.compacted.length });
-  }
+  const armed = await import('./thread-compact-auto.js').then((m) => m.compactSoon(nodeId)).catch(() => false);
+  log.task.info('org threads: unread replies its node did not decide on go to Compact by itself', { taskId: nodeId, threads: ids, armed });
   return new Set(ids);
+}
+
+/**
+ * A thread reminder's pass can tell this node now: it keeps Threads, is not complete, not a plugin's,
+ * not in a team the user stopped, and has a session he did not stop. Walnut's own Compact holds a batch
+ * for its node only then (thread-compact-run.ts); a node no pass reaches gets the run by itself as
+ * before. Never throws (false).
+ */
+export async function nodeTellable(taskId: string): Promise<boolean> {
+  try {
+    const { listTasks } = await import('../task-manager.js');
+    const all = await listTasks();
+    const node = all.find((t) => t.id === taskId);
+    if (!node || !keepsThreads(node) || node.phase === 'COMPLETE' || node.plugin_only) return false;
+    const { teamOf } = await import('../sessions/team-stop.js');
+    if (all.some((root) => root.team_stop && teamOf(root, all).some((m) => m.id === taskId))) return false;
+    const [{ getSessionsForTask }, { pickDeliverySession }] = await Promise.all([import('../session-tracker.js'), import('../routines/session-target.js')]);
+    const target = pickDeliverySession(await getSessionsForTask(taskId).catch(() => [] as SessionRecord[]));
+    return !!target && !personStopped(target);
+  } catch {
+    return false;
+  }
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;

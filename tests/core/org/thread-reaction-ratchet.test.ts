@@ -105,6 +105,10 @@ describe('a reaction is durable news provenance, not a state', () => {
     const told = model.markEndedTold(marked, new Map([['th-aaaaaa', { end: at(5), at: at(6) }]]));
     expect(shownToHim(told.threads[0], new Set(), Date.parse(at(7)))).toBe(false);
     expect(told.threads[0].updatedAt).toBe(marked.threads[0].updatedAt);
+    // Nor the mark of an ask about his unread replies (thread-unseen-ask.ts).
+    const asked = model.markUnseenTold(told, new Map([['th-aaaaaa', { batch: 'tm-aaaaaa@x#y', at: at(6) }]]));
+    expect(shownToHim(asked.threads[0], new Set(), Date.parse(at(7)))).toBe(false);
+    expect(asked.threads[0].updatedAt).toBe(marked.threads[0].updatedAt);
     const flipped = model.updateThread(marked, 'th-aaaaaa', { state: 'answered' }, by, at(7));
     expect(shownToHim(flipped.thread)).toBe(false);
   });
@@ -253,8 +257,9 @@ describe('a reaction is durable news provenance, not a state', () => {
       // sentToSession writes a message's sid alone (the session his relayed reply went to).
       // closeQuoteOf writes nothing: where the words a close quoted are, for the close updateThread writes (ThreadClosed.quoted).
       // markEndedTold writes `endedTold` alone (Walnut told the node its work ended: no clock moves, checked above).
+      // markUnseenTold writes `unseenTold` alone (Walnut asked the node about his unread replies: no clock moves, checked above).
       'addMovedMessages', 'carryHisWords', 'closeQuoteOf', 'credentialFreeTitles', 'emptyThreads', 'enteredNeeds', 'fileMessage', 'keepMergedIds', 'lastReactionAt', 'lastUserAt', 'linesNow', 'markClosesTold',
-      'markEndedTold', 'markRechecked', 'mergeThreads', 'moveThreadIn', 'moveThreadOut', 'normalizeThreads', 'openThread',
+      'markEndedTold', 'markRechecked', 'markUnseenTold', 'mergeThreads', 'moveThreadIn', 'moveThreadOut', 'normalizeThreads', 'openThread',
       'reactedSince', 'recentConversation', 'relocateThreadOut', 'sentToSession', 'setAnswers', 'sortedThreads', 'splitMessageInto', 'splitThreadMessage',
       'stampLegacyReplyAt', 'sweepClosed', 'threadIdNow', 'updateThread',
     ].sort());

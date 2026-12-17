@@ -51,6 +51,8 @@ import { compactParts } from '../../src/core/org/thread-compact.js'
 import { sharedAnswers } from '../../src/core/org/thread-view.js'
 import { setJoinJudgeOverride } from '../../src/core/org/thread-join-check.js'
 import { compactNode, compactOn } from '../../src/core/org/thread-compact-run.js'
+import { compactSoonWaiting, resetCompactAutoForTests, runCompactSoon } from '../../src/core/org/thread-compact-auto.js'
+import { completeTask } from '../../src/core/task-manager.js'
 import { runThreadRecheck, THREAD_RECHECK_SOURCE } from '../../src/core/org/thread-recheck.js'
 import { UNSEEN_ANSWER_MS, UNSEEN_HEAD } from '../../src/core/org/thread-unseen-ask.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
@@ -256,18 +258,56 @@ describe('a thread with three replies he has not read', () => {
     expect((await stored(n)).compact).toMatchObject({ undone: true })
   }, 240_000)
 
-  it('no answer: past the answer time the pass combines them itself, none read', async () => {
+  it('no answer: past the answer time the pass hands them to Compact by itself, none read; a late answer still goes over it', async () => {
     await flag(true)
     const n = await threeReplies('Heat the greenhouse (no answer)')
     await toldOnce(n)
+    // The turn ends themselves asked for Compact's run (it skips the batch as `asked`): forget those.
+    resetCompactAutoForTests()
     await runThreadRecheck(Date.now() + UNSEEN_ANSWER_MS - 60_000)
+    expect(compactSoonWaiting()).not.toContain(n.taskId)
     expect((await stored(n)).compact).toBeUndefined()
-    await runThreadRecheck(Date.now() + UNSEEN_ANSWER_MS + 60_000)
+    const later = Date.now() + UNSEEN_ANSWER_MS + 60_000
+    await runThreadRecheck(later)
+    // Compact's own run is asked for, with its own rules; run here at that time.
+    expect(compactSoonWaiting()).toContain(n.taskId)
+    resetCompactAutoForTests()
+    const ran = await runCompactSoon(n.taskId, later)
+    expect(ran?.compacted.map((c) => c.thread)).toEqual([n.thread])
     const t = await stored(n)
     expect(t.compact).toMatchObject({ auto: true, by: 'agent' })
     expect(t.compact!.parts).toHaveLength(n.boxes)
     expect(asksTo(n.sid)).toHaveLength(1)
     expect(await unread(n)).toBe(n.boxes)
+    // The node answers late: its choice goes over the combined reply Walnut made by itself.
+    const late = await answer(n, { keep: 'latest' })
+    expect(late.compacted).toMatchObject([{ thread: n.thread, model: false }])
+    expect((await stored(n)).compact).toMatchObject({ text: NEWEST })
+    expect((await stored(n)).compact!.auto).toBeUndefined()
+  }, 240_000)
+
+  it('a node no pass can tell (its task completed) gets Compact by itself as before, never held', async () => {
+    await flag(true)
+    const n = await threeReplies('Heat the greenhouse (completed)')
+    await completeTask(n.taskId)
+    const own = await compactNode(n.taskId, { min: 3, by: 'agent', auto: true })
+    expect(own.compacted.map((c) => c.thread)).toEqual([n.thread])
+  }, 240_000)
+
+  it('apart never takes off a combined reply he asked for; the route refuses a bad keep', async () => {
+    await flag(true)
+    const n = await threeReplies('Heat the greenhouse (his own compact)')
+    // He asks for it himself (no session): his record.
+    const his = await api('POST', '/api/v1/org/threads-compact/run', { node: n.taskId, thread: n.thread })
+    expect(his.status).toBe(200)
+    expect((await stored(n)).compact).toMatchObject({ by: 'human' })
+    const out = await answer(n, { keep: 'apart' })
+    expect(out).toMatchObject({ apart: false, skipped: [{ thread: n.thread, why: 'his' }] })
+    expect((await stored(n)).compact).toMatchObject({ by: 'human' })
+    expect((await stored(n)).compact!.undone).toBeUndefined()
+    expect((await api('POST', '/api/v1/org/threads-compact/run', { node: n.taskId, keep: 'latest' })).status).toBe(400)
+    expect((await api('POST', '/api/v1/org/threads-compact/run', { node: n.taskId, thread: n.thread, keep: 'newest' })).status).toBe(400)
+    expect((await api('POST', '/api/v1/org/threads-compact/run', { node: n.taskId, thread: n.thread, keep: 'combined', text: '' })).status).toBe(400)
   }, 240_000)
 
   it('a task below\'s card: its own session is told, never its lead\'s', async () => {
