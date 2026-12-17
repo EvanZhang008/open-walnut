@@ -7,10 +7,19 @@
   flex-direction: column;
   gap: 16px;
   min-width: 0;
-  overflow-x: hidden;
+  /* Nothing of the list shows past its sides (lists scroll up and down only). `clip`, never `hidden`:
+     `hidden` makes this root a scroll box of its own, one that never scrolls, and a row kept at the
+     top (the list's bar row, thread-list-bar.css) or at the bottom (an old card's "Acknowledge n
+     replies") would stick to it and so never stick; clipped, they stick to the pane's scroller, and
+     every reader of "the box that scrolls this list" finds that one (utils/open-at-newest.ts scrollBoxOf). */
+  overflow-x: clip;
   /* The side panel's room around the list and the thread page, as the old screen's (org-threads.css .org-threads). */
   padding: 12px 16px 16px;
 }
+/* While the list draws its bar row (thread-list-bar.css, kept at the top of the pane's scroller, one
+   layer above the list): each group, the old cards' among them, keeps the layers its cards raise to
+   itself, so nothing of a card is painted over the bar. The Threads list's own rule is beside the row's. */
+.org-requests:has(> [data-thread-list-bar]) > .org-request-group { isolation: isolate; }
 .org-request-group { display: flex; flex-direction: column; gap: 8px; }
 .org-request-group-head {
   display: flex;

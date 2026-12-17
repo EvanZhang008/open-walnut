@@ -1,27 +1,34 @@
 /**
- * The one bar row at the top of a Threads list. At its left, what the sweep says (experiment
- * threads_sweep: ThreadSweepBar.tsx, the count key and the lines under it); at its right, the list's
- * keys: "Clear all (n)" (experiment threads_ack_clear), the list's own Clear all, the one a greyed
- * card's foot offers (stay-label.tsx), so he finds it without hunting for a greyed card. More keys
- * of the list go in the same slot as children, after Clear all (the Organize key, experiment
+ * The one bar row at the top of a Threads list, on both Threads screens (the Threads list,
+ * OrgThreads.tsx; the new Threads screen, OrgRequestView.tsx). At its left, what the sweep says
+ * (experiment threads_sweep: ThreadSweepBar.tsx, the count key and the lines under it); at its right,
+ * the list's keys: "Clear all (n)" (experiment threads_ack_clear), the list's own Clear all, the one a
+ * greyed card's foot offers (stay-label.tsx), so he finds it without hunting for a greyed card. More
+ * keys of the list go in the same slot as children, after Clear all (the Organize key, experiment
  * threads_organize: ThreadOrganize.tsx): Clear all comes and goes with the greyed cards, so a key
- * that is always there keeps its place at the row's right end. Drawn when anything is in it, else
- * nothing: never an empty bar.
+ * that is always there keeps its place at the row's right end.
  *
- * `sticky` (the Threads list, OrgThreads.tsx): the row stays at the top of the list's own scroller,
- * marked LIST_BAR, the one mark every reader of "what covers the list's top" looks for
- * (thread-focus.ts listBarOf), with an edge at its bottom while cards are scrolled under it. Not
- * sticky (the new Threads screen, OrgRequestView.tsx, whose root clips its own overflow and so is
- * the box a sticky row would stick to): a plain first row, never marked, since it covers nothing.
+ * With something in it the row stays at the top of the list's own scroller, marked LIST_BAR, the one
+ * mark every reader of "what covers the list's top" looks for (thread-focus.ts listBarOf), with an
+ * edge at its bottom while cards are scrolled under it. With nothing in it, in a list where the key
+ * may come (`kept`), its room is kept, empty and unmarked (the same element, named as the room and
+ * not as the bar), so the key's coming and going moves no card; else there is no row
+ * (thread-list-bar-model.ts barRow).
+ *
+ * After a press on the key the focus follows one rule (thread-list-bar-model.ts focusAfterClear): the
+ * key keeps it while it is still drawn, else the first card that stays takes it, in his view; placed
+ * again when what took it leaves while the list settles (keepFocusAfterClear).
  */
-import { Children, useRef, type ReactNode } from 'react';
+import { Children, useLayoutEffect, useReducer, useRef, type ReactNode } from 'react';
+import { useExperimental } from '@/hooks/useExperimental';
+import { LIST_ONWARD } from './ack-stay-focus';
 import type { StayClear } from './ack-stay-release';
 import { clearAllName } from './stay-words';
 import { LIST_BAR } from './thread-focus';
-import { BAR_ROW, barDrawn, clearFrom, clearKeyWords } from './thread-list-bar-model';
+import { BAR_ROW, barRow, clearKeyWords, keepFocusAfterClear, keyMayCome, type ClearDoor } from './thread-list-bar-model';
 import { useBarStuck } from './thread-sweep-stuck';
 import { ThreadSweepBar, sweepDrawn } from './ThreadSweepBar';
-import { useStayClear } from './useAckStay';
+import { useHoldsPresses, useStayClear } from './useAckStay';
 import type { ThreadSweep } from './useThreadSweep';
 import '@/styles/thread-list-bar.css';
 
@@ -30,42 +37,63 @@ export interface ThreadListBarProps {
   sweep?: ThreadSweep;
   /** The list's own Clear all (null: nothing greyed, or the switch off): the same one its cards' keys call. */
   clear: StayClear | null;
-  sticky?: boolean;
+  /** The list's Clear all may come (thread-list-bar-model.ts keyMayCome): the row's room is kept while nothing is in it. */
+  kept?: boolean;
+  /** The list's cards and what of a card takes the focus, for the focus after a press on Clear all (the Threads list's own when none). */
+  door?: ClearDoor;
   /** More keys of the list, after Clear all (a key that is not there is passed as null, never as an empty element). */
   children?: ReactNode;
 }
 
-export function ThreadListBar({ sweep, clear, sticky = true, children }: ThreadListBarProps) {
+/** A row with nothing in it: watched by nothing (thread-sweep-stuck.ts reads the ref it is given once per ref). */
+const NO_ROW = { current: null };
+
+export function ThreadListBar({ sweep, clear, kept = false, door = LIST_ONWARD, children }: ThreadListBarProps) {
   const swept = !!sweep && sweepDrawn(sweep);
   const more = Children.toArray(children);
-  if (!barDrawn(swept, more.length + (clear ? 1 : 0))) return null;
+  const row = barRow(swept, more.length + (clear ? 1 : 0), kept);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const keyRef = useRef<HTMLButtonElement>(null);
+  // Cards scrolled under it: only a row with something in it stays at the top and has any.
+  useBarStuck(row === 'bar' ? rowRef : NO_ROW);
+  // His press on Clear all: the list it was pressed in, read once the press is drawn (the key gone or still there).
+  const pressedIn = useRef<HTMLElement | null>(null);
+  const [, drawn] = useReducer((n: number) => n + 1, 0);
+  // The focus after that press (keepFocusAfterClear), until it ends by itself, the next press, or the row's end.
+  const stopFocus = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    const list = pressedIn.current;
+    pressedIn.current = null;
+    if (!list) return;
+    stopFocus.current?.();
+    stopFocus.current = keepFocusAfterClear(list, () => keyRef.current, door);
+  });
+  useLayoutEffect(() => () => stopFocus.current?.(), []);
+  if (row === 'none') return null;
+  const press = (key: HTMLButtonElement) => {
+    pressedIn.current = key.closest<HTMLElement>(`.${BAR_ROW}`)?.parentElement ?? null;
+    // The key is in no card: the list's own rule for a card's Clear all moves no focus, this row's does (above).
+    clear?.run(key);
+    drawn();
+  };
   return (
-    <BarRow sticky={sticky}>
+    <div ref={rowRef} className={BAR_ROW} {...(row === 'bar' ? { 'data-testid': 'thread-list-bar', [LIST_BAR]: '' } : { 'data-testid': 'thread-list-bar-room' })}>
       {swept && sweep && <ThreadSweepBar sweep={sweep} />}
       {(more.length > 0 || clear) && (
         <div className="thread-list-bar-keys" data-testid="thread-list-bar-keys">
-          {clear && <ClearAllKey clear={clear} />}
+          {clear && <button ref={keyRef} type="button" className="btn btn-sm" data-testid="thread-list-clear" aria-label={clearAllName(clear.n)} onClick={(e) => press(e.currentTarget)}>{clearKeyWords(clear.n)}</button>}
           {more}
         </div>
       )}
-    </BarRow>
+    </div>
   );
 }
 
-/** The bar of a list that greys (useAckStay.tsx): its Clear all is the list's own, read where its cards read theirs (AckClearContext). */
-export function StayListBar(props: Omit<ThreadListBarProps, 'clear'>) {
-  return <ThreadListBar {...props} clear={useStayClear()} />;
-}
-
-/** The row itself, mounted only while something is in it: its edge is watched from the moment it is drawn. */
-function BarRow({ sticky, children }: { sticky: boolean; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  // Cards scrolled under it: only a row that stays at the top has any (the ref is given to no other).
-  useBarStuck(ref);
-  return <div ref={sticky ? ref : undefined} className={BAR_ROW} data-testid="thread-list-bar" {...(sticky ? { [LIST_BAR]: '' } : {})}>{children}</div>;
-}
-
-/** "Clear all (n)": the list's own release, run now, for every greyed card and box it counts. */
-function ClearAllKey({ clear }: { clear: StayClear }) {
-  return <button type="button" className="btn btn-sm" data-testid="thread-list-clear" aria-label={clearAllName(clear.n)} onClick={(e) => clear.run(clearFrom(e.currentTarget))}>{clearKeyWords(clear.n)}</button>;
+/**
+ * The bar of a list that greys (useAckStay.tsx): its Clear all is the list's own, read where its cards
+ * read theirs (AckClearContext). `cards`: the list has a card to draw, so the key may come.
+ */
+export function StayListBar({ cards, ...props }: Omit<ThreadListBarProps, 'clear' | 'kept'> & { cards: boolean }) {
+  const clears = useExperimental('threads_ack_clear');
+  return <ThreadListBar {...props} clear={useStayClear()} kept={keyMayCome(useHoldsPresses() && clears, cards)} />;
 }

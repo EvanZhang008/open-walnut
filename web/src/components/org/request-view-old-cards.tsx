@@ -24,7 +24,7 @@ import { sharedAnswers } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import { useWaitingApprovals } from '@/components/approvals/ThreadApprovals';
 import { AtWorkProvider, useWorkingTasks } from './at-work-hooks';
-import { useAckStay, type AckStayList } from './useAckStay';
+import { AckClearContext, useAckStay, useStayClear, type AckStayList } from './useAckStay';
 import { ThreadLayersContext, useThreadLayersValue } from './thread-layers-context';
 import type { OrgThreadsState } from './useOrgThreads';
 import type { RequestGroups } from './request-view-model';
@@ -34,6 +34,7 @@ import { useWentOf } from './thread-went';
 import { StayKeysInViewContext } from './stay-label';
 import { stayPresses, type StayPresses } from './stay-press-place';
 import { oldCardsOnward } from './ack-stay-focus';
+import type { ScreenClear } from './request-view-clear';
 
 /** What one old card is drawn with: the node's threads, their shared answers, the stay's state, the clock. */
 export interface OldCardContext { all: readonly OrgThread[]; shared: ReadonlySet<string>; state: OrgThreadsState; now: number }
@@ -60,8 +61,11 @@ export interface OldCards { threads: OrgThread[]; waiting: ReadonlyMap<string, n
 interface Linger { last: { needs: boolean } | null; keep: (playing: boolean) => void; idle: () => void }
 type Kept = { needs: boolean } | false | null;
 
-/** Where a card that leaves the section may go (OrgRequestView): the request groups as drawn, and the way to a thread's page. */
-export interface OldCardsAt { groups: RequestGroups; go: (id: string) => void }
+/**
+ * Where a card that leaves the section may go (OrgRequestView): the request groups as drawn, and the way to a thread's page.
+ * `clear`: the screen's one Clear all, which the section's own is a part of (request-view-clear.tsx).
+ */
+export interface OldCardsAt { groups: RequestGroups; go: (id: string) => void; clear?: ScreenClear }
 /** Given by OrgRequestView around the section; none: no copy says where a card went (the plain leave). */
 export const OldCardsAtContext = createContext<OldCardsAt | null>(null);
 
@@ -108,6 +112,23 @@ export function useOldCards(given: OrgThreadsState, node: string, tasks: readonl
   return { threads, waiting, stay, key, shown: threads.length > 0 || !!keep, needs: threads.length ? needs : !!keep && keep.needs, linger, presses };
 }
 
+/**
+ * Inside the section's own keeper (useAckStay `provide`): tells the screen the section's Clear all, and
+ * gives the section's cards the screen's, so a card's "Clear all" here lets every greyed card of the
+ * screen go, as the key at the top does (request-view-clear.tsx). Outside the screen: the section's own.
+ */
+function OldCardsClear({ at, children }: { at: ScreenClear | undefined; children: ReactNode }) {
+  const own = useStayClear();
+  const tell = at?.tellOld;
+  useLayoutEffect(() => {
+    if (!tell) return undefined;
+    tell(own);
+    return () => tell(null);
+  }, [own, tell]);
+  // Until the screen has heard of it (the commit his first press here is drawn in), the section's own.
+  return <AckClearContext.Provider value={at ? at.all ?? own : own}>{children}</AckClearContext.Provider>;
+}
+
 export function RequestOldCards({ old, given, tasks, now, card }: {
   old: OldCards; given: OrgThreadsState; tasks: readonly Task[]; now: number; card: OldCard;
 }) {
@@ -132,6 +153,7 @@ export function RequestOldCards({ old, given, tasks, now, card }: {
   return provide(
     <ThreadLayersContext.Provider value={layers}>
       <AtWorkProvider value={working}>
+        <OldCardsClear at={at?.clear}>
         {/* A greyed card's Undo stays in his sight with no scroll, and a press none takes back says so (2026-12-12 UI review r2, blocker 2; 2026-12-14). */}
         <StayKeysInViewContext.Provider value={presses}>
         {/* His presses, by card: a label its place would draw out of his view is drawn there (stay-press-place.ts). */}
@@ -140,6 +162,7 @@ export function RequestOldCards({ old, given, tasks, now, card }: {
           <ul className="org-thread-list">{threads.map((t) => card(t, { all, shared, state, now }))}</ul>
         </section>
         </StayKeysInViewContext.Provider>
+        </OldCardsClear>
       </AtWorkProvider>
     </ThreadLayersContext.Provider>,
   );

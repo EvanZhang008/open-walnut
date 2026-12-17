@@ -175,8 +175,8 @@ export function focusAfterUndo(threadId: string, o: FocusOnward | undefined): vo
 /** A box's own Acknowledge. */
 const BOX_KEYS = '[data-testid="org-thread-entry-ack"]';
 
-/** Where the focus goes on in a Threads list (focusOnwardFrom). */
-const LIST_ONWARD: FocusOnward = { keys: BOX_KEYS, list: '[data-testid=org-threads]', cards: CARD_ROWS, head: '[data-testid=org-thread-head]' };
+/** Where the focus goes on in a Threads list (focusOnwardFrom), and what its bar's Clear all reads of it (thread-list-bar-model.ts ClearDoor). */
+export const LIST_ONWARD: FocusOnward = { keys: BOX_KEYS, list: '[data-testid=org-threads]', cards: CARD_ROWS, head: '[data-testid=org-thread-head]' };
 /**
  * The new Threads screen's old cards (request-view-old-cards.tsx, its useAckStay `onward`): a list of their
  * own, read in his view only (the task owner, 2026-12-14: QA saw the focus on the page after his Follow up

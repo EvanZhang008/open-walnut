@@ -50,7 +50,7 @@ import { useFocusedThread } from './thread-focus';
 import { showHitPage } from './threads-search-place';
 import { useThreadsSearchHolds } from './useThreadsViewSearch';
 import { useKeepCardPlace } from './useKeepCardPlace';
-import { ThreadListBar } from './ThreadListBar';
+import { RequestListBar, requestDoor, useScreenClear } from './request-view-clear';
 import '@/styles/notice-card.css';
 // The one card frame its reply cards share with the old screen's (.org-request-frame).
 import '@/styles/org-threads.css';
@@ -72,6 +72,8 @@ const ONWARD = {
   cards: '[data-testid=org-request-card], [data-testid=org-request-decision]',
   head: '[data-testid=org-request-ack], [data-testid=org-answer-option], [data-testid=org-request-reply-key]',
 };
+/** What the bar's Clear all reads of the list for the focus after its press: every card of the screen, the old ones too. */
+const DOOR = requestDoor(ONWARD);
 
 export interface OrgRequestViewProps {
   name: string;
@@ -190,8 +192,6 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
     moved.current = true;
     setThreadId(id);
   }, [setThreadId]);
-  // Where a card that leaves the old cards may go: the groups as drawn, and its page (request-view-old-cards.tsx).
-  const oldAtValue = useMemo<OldCardsAt>(() => ({ groups, go }), [groups, go]);
   // List or Tree (threads_layers on): one click shows every thread with its sub-threads (request-view-tree.tsx).
   const layersOn = useExperimental('threads_layers');
   const walnutOn = useExperimental('threads_layers_auto');
@@ -199,7 +199,12 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   const showTree = useLeanCallback(() => { setThreadId(''); setView('tree'); }, [setThreadId, setView]);
   const tree = useMemo(() => (layersOn && all ? treeActs({ all, walnutOn, state, go, showTree }) : null), [layersOn, all, walnutOn, state, go, showTree]);
   // Each control writes through the one way a card's control writes (useLeaveCard.ts, request-view-cards.tsx); the page greys it.
-  const acts = useMemo(() => requestActs({ state, onFollowUp, entriesFor, node, owner, stay, groups, now, go, rootRef, tree, reveal }), [onFollowUp, state, stay, groups, entriesFor, node, owner, now, go, tree, reveal]);
+  const ownActs = useMemo(() => requestActs({ state, onFollowUp, entriesFor, node, owner, stay, groups, now, go, rootRef, tree, reveal }), [onFollowUp, state, stay, groups, entriesFor, node, owner, now, go, tree, reveal]);
+  // One Clear all for the whole screen, its own requests' and the old cards' as one, on every key that offers it (request-view-clear.tsx).
+  const clears = useScreenClear(ownActs.clear);
+  const acts = useMemo(() => (clears.all === ownActs.clear ? ownActs : { ...ownActs, clear: clears.all }), [ownActs, clears.all]);
+  // Where a card that leaves the old cards may go: the groups as drawn, and its page; and the screen's Clear all (request-view-old-cards.tsx).
+  const oldAtValue = useMemo<OldCardsAt>(() => ({ groups, go, clear: clears }), [groups, go, clears]);
   // One list for the tree and the parent lines: every thread of the node, old-card ones too.
   const treeRows = useMemo(() => (tree && all ? threadTree(all, walnutOn) : []), [tree, all, walnutOn]);
 
@@ -337,9 +342,9 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   }
   return (
     <div ref={rootRef} className="org-requests" data-testid="org-requests" data-view="list" {...(stay.until ? { 'data-stay-until': String(stay.until) } : {})}>
+      {/* The list's bar row, its first row: the screen's one Clear all, kept at the top of the pane's scroller as on the Threads list. */}
+      <RequestListBar clear={clears.all} cards={!empty} door={DOOR} />
       {bar}
-      {/* The list's bar row: this screen's own Clear all, in sight without a greyed card (a plain first row here: this root clips its overflow, so nothing sticks in it). */}
-      <ThreadListBar clear={acts.clear} sticky={false} />
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
       {/* Watching first, as on the cards; each watched thread stands in its own groups below too. */}
       {watching?.(go)}

@@ -1,0 +1,322 @@
+/**
+ * The rules of a Threads list's bar row (web/src/components/org/thread-list-bar-model.ts), each as a table:
+ *  - barRow: the row is the list's bar with something in it, keeps its room where a key may come,
+ *    and is not drawn otherwise; keyMayCome: only a list that offers Clear all and has a card;
+ *  - sumClears: several lists' Clear all as one (the new Threads screen: its requests and its old
+ *    cards): the count is the sum, one press runs each once, given what was pressed;
+ *  - focusAfterClear: the key keeps the focus while it is still drawn; else the first card that stays
+ *    in his view takes it with no scroll; with none in view, the first that stays, through the list's jump;
+ *  - placeFocusAfterClear: the same on a drawn list: a greyed card, a leaving copy and a card under
+ *    the bar never take it;
+ *  - keepFocusAfterClear: placed a frame after the press, and again when what took it leaves the page
+ *    while the list settles; never once he moved the focus himself, never past its moment.
+ * Invented garden data.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+
+const jumps: Element[] = []
+vi.mock('../../web/src/utils/clip-ancestors', () => ({ viewOf: () => ({ left: 0, top: 100, right: 400, bottom: 700 }) }))
+vi.mock('../../web/src/components/org/thread-focus', async (actual) => ({ ...(await actual<typeof import('../../web/src/components/org/thread-focus')>()), scrollPartToTop: (_root: Element, part: Element) => { jumps.push(part); return () => {} } }))
+
+const { barRow, keyMayCome, clearKeyWords, sumClears, focusAfterClear, placeFocusAfterClear, keepFocusAfterClear } = await import('../../web/src/components/org/thread-list-bar-model')
+const { LIST_ONWARD } = await import('../../web/src/components/org/ack-stay-focus')
+
+describe('barRow: how the row is drawn', () => {
+  it.each([
+    // sweep, keys, kept, drawn as
+    [false, 0, false, 'none'],
+    [false, 0, true, 'place'],
+    [true, 0, false, 'bar'],
+    [true, 0, true, 'bar'],
+    [false, 1, false, 'bar'],
+    [false, 1, true, 'bar'],
+    [true, 2, true, 'bar'],
+  ] as const)('sweep %s, %i keys, a key may come %s: %s', (sweep, keys, kept, drawn) => {
+    expect(barRow(sweep, keys, kept)).toBe(drawn)
+  })
+
+  it('a key may come only in a list that offers Clear all and has a card', () => {
+    expect(keyMayCome(true, true)).toBe(true)
+    expect(keyMayCome(true, false)).toBe(false)
+    expect(keyMayCome(false, true)).toBe(false)
+    expect(keyMayCome(false, false)).toBe(false)
+  })
+
+  it('the key\'s words are the stay\'s word and the number', () => {
+    expect(clearKeyWords(1)).toBe('Clear all (1)')
+    expect(clearKeyWords(12)).toBe('Clear all (12)')
+  })
+})
+
+describe('sumClears: one Clear all for several lists that grey', () => {
+  const clear = (n: number) => ({ n, run: vi.fn() })
+
+  it.each([
+    // the lists' counts (null: no Clear all there), the sum's count (null: none)
+    [[], null],
+    [[null], null],
+    [[null, null], null],
+    [[0], null],
+    [[2], 2],
+    [[2, null], 2],
+    [[null, 1], 1],
+    [[2, 1], 3],
+    [[2, 0, 1], 3],
+    [[1, 1, 5], 7],
+  ] as const)('%j reads %s', (counts, n) => {
+    expect(sumClears(counts.map((c) => (c === null ? null : clear(c))))?.n ?? null).toBe(n)
+  })
+
+  it('one list alone is that list\'s own Clear all, the same object', () => {
+    const own = clear(2)
+    expect(sumClears([own, null])).toBe(own)
+    expect(sumClears([undefined, own, clear(0)])).toBe(own)
+  })
+
+  it('one press runs every list\'s once, each given what was pressed; a list with nothing greyed is not run', () => {
+    const [requests, old, none] = [clear(2), clear(1), clear(0)]
+    const all = sumClears([requests, none, old])!
+    const from = {} as HTMLElement
+    all.run(from)
+    expect(requests.run.mock.calls).toEqual([[from]])
+    expect(old.run.mock.calls).toEqual([[from]])
+    expect(none.run).not.toHaveBeenCalled()
+  })
+})
+
+describe('focusAfterClear: where the focus goes after a press on the bar\'s Clear all', () => {
+  const T = { takes: true, seen: true }
+  const below = { takes: true, seen: false }
+  const gone = { takes: false, seen: false }
+  const greyedInView = { takes: false, seen: true }
+
+  it.each([
+    ['the key is still drawn: it keeps the focus, whatever the cards', true, [T, below], { to: 'key' }],
+    ['the key is still drawn and no card is left: the key', true, [], { to: 'key' }],
+    ['the key gone, the first card stays in view: that card, no scroll', false, [T, T], { to: 'card', at: 0, jump: false }],
+    ['the first card that stays is out of view, a later one is in view: the one in view, no scroll', false, [below, T, T], { to: 'card', at: 1, jump: false }],
+    ['a card that takes no focus (greyed, no head) in view is passed over', false, [greyedInView, gone, T], { to: 'card', at: 2, jump: false }],
+    ['none that stays is in view: the first that stays, through the list\'s jump', false, [gone, below, below], { to: 'card', at: 1, jump: true }],
+    ['no card takes the focus: nowhere', false, [gone, greyedInView], { to: 'none' }],
+    ['no card at all: nowhere', false, [], { to: 'none' }],
+  ] as const)('%s', (_name, keyStays, cards, to) => {
+    expect(focusAfterClear(keyStays, cards)).toEqual(to)
+  })
+
+  // Read twice: while the cards the clear let go still play their leaving, and once the list stands still.
+  const has = { takes: true, seen: true, has: true }
+  const hasBelow = { takes: true, seen: false, has: true }
+  it.each([
+    ['the list still moves and none is in view: the first that stays takes it, and nothing jumps yet', [gone, below, below], false, { to: 'card', at: 1, jump: false }],
+    ['the list still moves and one is in view: that one, as when it stands still', [below, T], false, { to: 'card', at: 1, jump: false }],
+    ['the card that has the focus is still in view: it keeps it, even with a card in view before it', [T, has, T], true, { to: 'card', at: 1, jump: false }],
+    ['the card that has the focus went out of view: the first in view takes it', [hasBelow, T], true, { to: 'card', at: 1, jump: false }],
+    ['the card that has the focus is out of view and none is in view, the list still: it is brought up by the jump', [hasBelow, below], true, { to: 'card', at: 0, jump: true }],
+  ] as const)('%s', (_name, cards, settled, to) => {
+    expect(focusAfterClear(false, cards, settled)).toEqual(to)
+  })
+})
+
+describe('placeFocusAfterClear: the rule on a drawn list', () => {
+  let doc: Document
+  const focused: string[] = []
+
+  /** A card of the list at `top` (its head 20 px tall), `more`: its other attributes. */
+  const cardAt = (id: string, top: number, more = '') => `<div data-testid="org-thread" data-thread-id="${id}" ${more}><button data-testid="org-thread-head" data-top="${top}" id="${id}"></button></div>`
+  const draw = (rows: string, bar = ''): HTMLElement => {
+    const dom = parseHTML(`<!doctype html><html><body><div id="list" data-testid="org-threads">${bar}${rows}</div></body></html>`)
+    doc = dom.document as unknown as Document
+    const proto = dom.HTMLElement.prototype as unknown as { getBoundingClientRect: (this: Element) => unknown; focus: (this: Element) => void }
+    proto.getBoundingClientRect = function rect() { const top = Number(this.getAttribute('data-top') ?? 0); const height = Number(this.getAttribute('data-height') ?? 20); return { top, bottom: top + height, height, left: 0, right: 300, width: 300 } }
+    proto.focus = function focus() { focused.push(this.id) }
+    return doc.getElementById('list') as unknown as HTMLElement
+  }
+  beforeEach(() => { focused.length = 0; jumps.length = 0 })
+
+  it('the key still drawn keeps the focus: no card is read, nothing scrolls', () => {
+    const list = draw(cardAt('th-bean', 200), '<div class="thread-list-bar" data-thread-list-bar data-top="100" data-height="36"><button id="key"></button></div>')
+    placeFocusAfterClear(list, doc.getElementById('key') as unknown as HTMLElement, LIST_ONWARD)
+    expect(focused).toEqual(['key'])
+    expect(jumps).toEqual([])
+  })
+
+  it('the key gone: the head of the first card that stays in his view, with no scroll', () => {
+    const list = draw(cardAt('th-above', 40) + cardAt('th-bean', 200) + cardAt('th-pea', 400))
+    placeFocusAfterClear(list, null, LIST_ONWARD)
+    expect(focused).toEqual(['th-bean'])
+    expect(jumps).toEqual([])
+  })
+
+  it('a greyed card and a copy that plays a card\'s leaving never take it', () => {
+    const list = draw(cardAt('th-grey', 150, 'data-ack-stay') + cardAt('th-copy', 200, 'data-copy="leaving"') + `<div data-testid="thread-leaving">${cardAt('th-left', 250)}</div>` + cardAt('th-pea', 400))
+    placeFocusAfterClear(list, null, LIST_ONWARD)
+    expect(focused).toEqual(['th-pea'])
+  })
+
+  it('a card whose head is under the list\'s bar is not in his view', () => {
+    const bar = '<div class="thread-list-bar" data-thread-list-bar data-top="100" data-height="36"></div>'
+    const list = draw(cardAt('th-under', 120) + cardAt('th-bean', 136), bar)
+    placeFocusAfterClear(list, null, LIST_ONWARD)
+    expect(focused).toEqual(['th-bean'])
+    expect(jumps).toEqual([])
+  })
+
+  it('no card that stays is in view: the first that stays is brought up by the list\'s jump, then focused', () => {
+    const list = draw(cardAt('th-far', 900) + cardAt('th-farther', 1400))
+    placeFocusAfterClear(list, null, LIST_ONWARD)
+    expect(jumps.map((j) => (j as HTMLElement).getAttribute('data-thread-id'))).toEqual(['th-far'])
+    expect(focused).toEqual(['th-far'])
+  })
+
+  it('while the list still moves nothing jumps: the first card that stays takes the focus where it is', () => {
+    const list = draw(cardAt('th-far', 900) + cardAt('th-farther', 1400))
+    const took = placeFocusAfterClear(list, null, LIST_ONWARD, { settled: false, held: null })
+    expect(jumps).toEqual([])
+    expect(focused).toEqual(['th-far'])
+    // The list stands still: the same card, out of his view, is brought up now, and is not focused a second time.
+    placeFocusAfterClear(list, null, LIST_ONWARD, { settled: true, held: took })
+    expect(jumps.map((j) => (j as HTMLElement).getAttribute('data-thread-id'))).toEqual(['th-far'])
+    expect(focused).toEqual(['th-far'])
+  })
+
+  it('the card that has the focus keeps it while it is in his view; out of it, the first in view takes it', () => {
+    const list = draw(cardAt('th-bean', 200) + cardAt('th-pea', 400))
+    const pea = doc.getElementById('th-pea') as unknown as HTMLElement
+    expect(placeFocusAfterClear(list, null, LIST_ONWARD, { settled: true, held: pea })).toBe(pea)
+    expect(focused).toEqual([])
+    // The leaving took it under the view's top: the first card in view takes the focus, with no scroll.
+    pea.setAttribute('data-top', '40')
+    placeFocusAfterClear(list, null, LIST_ONWARD, { settled: true, held: pea })
+    expect(focused).toEqual(['th-bean'])
+    expect(jumps).toEqual([])
+  })
+
+  it('a key that has left the page counts as gone', () => {
+    const list = draw(cardAt('th-bean', 200), '<div class="thread-list-bar"><button id="key"></button></div>')
+    const key = doc.getElementById('key') as unknown as HTMLElement
+    key.remove()
+    placeFocusAfterClear(list, key, LIST_ONWARD)
+    expect(focused).toEqual(['th-bean'])
+  })
+
+  it('no card left: the focus is placed nowhere', () => {
+    placeFocusAfterClear(draw(''), null, LIST_ONWARD)
+    expect(focused).toEqual([])
+    expect(jumps).toEqual([])
+  })
+})
+
+describe('keepFocusAfterClear: the focus while the list settles after the press', () => {
+  const cardOf = (id: string, top: number) => `<div data-testid="org-thread" data-thread-id="${id}"><button data-testid="org-thread-head" data-top="${top}" id="${id}"></button></div>`
+  let list: HTMLElement
+  let body: HTMLElement
+  let active: Element | null
+  const focused: string[] = []
+  const g = globalThis as Record<string, unknown>
+  const kept = { document: g.document, raf: g.requestAnimationFrame, caf: g.cancelAnimationFrame }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    focused.length = 0
+    jumps.length = 0
+    const dom = parseHTML(`<!doctype html><html><body><div id="list" data-testid="org-threads">${cardOf('th-bean', 200)}${cardOf('th-pea', 300)}</div><input id="field"></body></html>`)
+    const proto = dom.HTMLElement.prototype as unknown as { getBoundingClientRect: (this: Element) => unknown; focus: (this: Element) => void }
+    proto.getBoundingClientRect = function rect() { const top = Number(this.getAttribute('data-top') ?? 0); return { top, bottom: top + 20, height: 20, left: 0, right: 300, width: 300 } }
+    proto.focus = function focus() { focused.push(this.id); active = this }
+    list = dom.document.getElementById('list') as unknown as HTMLElement
+    body = dom.document.body as unknown as HTMLElement
+    active = body
+    // The page's focus as the rule reads it: what the last focus() took, or the page itself.
+    g.document = { get activeElement() { return active }, body }
+    g.requestAnimationFrame = (cb: () => void) => setTimeout(cb, 16)
+    g.cancelAnimationFrame = (id: ReturnType<typeof setTimeout>) => clearTimeout(id)
+  })
+  afterEach(() => { vi.useRealTimers(); g.document = kept.document; g.requestAnimationFrame = kept.raf; g.cancelAnimationFrame = kept.caf })
+
+  const leaves = (id: string) => { list.querySelector(`[data-thread-id="${id}"]`)!.remove(); active = body }
+
+  it('places the focus a frame after the press, not before', () => {
+    keepFocusAfterClear(list, () => null, LIST_ONWARD)
+    expect(focused).toEqual([])
+    vi.advanceTimersByTime(20)
+    expect(focused).toEqual(['th-bean'])
+  })
+
+  it('what took it leaves the page while the list settles: placed again, on the first card that stays', () => {
+    keepFocusAfterClear(list, () => null, LIST_ONWARD)
+    vi.advanceTimersByTime(20)
+    leaves('th-bean')
+    vi.advanceTimersByTime(150)
+    expect(focused).toEqual(['th-bean', 'th-pea'])
+  })
+
+  it('a focus he moved himself ends it: nothing is pulled back, later either', () => {
+    keepFocusAfterClear(list, () => null, LIST_ONWARD)
+    vi.advanceTimersByTime(20)
+    active = body.querySelector('#field')
+    vi.advanceTimersByTime(150)
+    active = body
+    vi.advanceTimersByTime(1000)
+    expect(focused).toEqual(['th-bean'])
+  })
+
+  it('his press on the pane\'s ground (the focus on the page, the card that took it still drawn): nothing is pulled back', () => {
+    keepFocusAfterClear(list, () => null, LIST_ONWARD)
+    vi.advanceTimersByTime(20)
+    active = body
+    vi.advanceTimersByTime(1000)
+    expect(focused).toEqual(['th-bean'])
+  })
+
+  it('past its moment the focus is left where it fell', () => {
+    keepFocusAfterClear(list, () => null, LIST_ONWARD)
+    vi.advanceTimersByTime(4000)
+    leaves('th-bean')
+    vi.advanceTimersByTime(1000)
+    expect(focused).toEqual(['th-bean'])
+  })
+
+  it('no card in view while a copy still plays a leaving: nothing jumps until the copy is gone', () => {
+    for (const h of Array.from(list.querySelectorAll('[data-testid="org-thread-head"]'))) h.setAttribute('data-top', '900')
+    list.insertAdjacentHTML('afterbegin', '<div data-testid="thread-leaving" id="copy"></div>')
+    keepFocusAfterClear(list, () => null, LIST_ONWARD)
+    vi.advanceTimersByTime(1000)
+    expect(focused).toEqual(['th-bean'])
+    expect(jumps).toEqual([])
+    list.querySelector('#copy')!.remove()
+    vi.advanceTimersByTime(150)
+    expect(jumps.map((j) => (j as HTMLElement).getAttribute('data-thread-id'))).toEqual(['th-bean'])
+    expect(focused).toEqual(['th-bean'])
+  })
+
+  it('the card that took it is out of his view once the list stands still: the first in view takes it', () => {
+    list.insertAdjacentHTML('afterbegin', '<div data-testid="thread-leaving" id="copy"></div>')
+    keepFocusAfterClear(list, () => null, LIST_ONWARD)
+    vi.advanceTimersByTime(20)
+    expect(focused).toEqual(['th-bean'])
+    // The cards above it folded away: its head is above the view now, the next card's is in it.
+    list.querySelector('#th-bean')!.setAttribute('data-top', '40')
+    list.querySelector('#copy')!.remove()
+    vi.advanceTimersByTime(150)
+    expect(focused).toEqual(['th-bean', 'th-pea'])
+    expect(jumps).toEqual([])
+  })
+
+  it('a copy that stays past the moment: the rule is read once more at its end', () => {
+    for (const h of Array.from(list.querySelectorAll('[data-testid="org-thread-head"]'))) h.setAttribute('data-top', '900')
+    list.insertAdjacentHTML('afterbegin', '<div data-testid="thread-leaving" id="copy"></div>')
+    keepFocusAfterClear(list, () => null, LIST_ONWARD)
+    vi.advanceTimersByTime(2900)
+    expect(jumps).toEqual([])
+    vi.advanceTimersByTime(300)
+    expect(jumps.map((j) => (j as HTMLElement).getAttribute('data-thread-id'))).toEqual(['th-bean'])
+  })
+
+  it('stopped before its frame: nothing is placed', () => {
+    const stop = keepFocusAfterClear(list, () => null, LIST_ONWARD)
+    stop()
+    vi.advanceTimersByTime(500)
+    expect(focused).toEqual([])
+  })
+})

@@ -76,9 +76,9 @@ function letStayGo(box: HTMLElement): void {
 export interface LineFrom { box: HTMLElement; top: number; height: number }
 
 /**
- * From `b` up, the first box that scrolls now: a list that only clips sideways (overflow-x hidden makes
- * its overflow-y auto, so scrollBoxOf names it) never scrolls (the new Threads screen's .org-requests in
- * the side panel's body, 2026-12-12).
+ * From `b` up, the first box that scrolls now: a box that scrollBoxOf names may hold all it has and never
+ * scroll (the new Threads screen's .org-requests in the side panel's body clipped sideways with overflow-x
+ * hidden until 2026-12-17, which made its overflow-y auto; it clips now, and is no scroll box).
  */
 function scrollingBox(b: HTMLElement): HTMLElement {
   for (let p: HTMLElement | null = b; p; p = scrollBoxOf(p)) if (p.scrollHeight > p.clientHeight + 1) return p;

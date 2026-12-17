@@ -1000,8 +1000,11 @@ for (const name of ['clear', 'clear-dark']) {
       const now = await places(page)
       const order = Object.entries(was).sort((x, y) => x[1] - y[1]).map(([id]) => id)
       const room = (id: string) => was[order[order.indexOf(id) + 1]!]! - was[id]!
+      // With the switch on the list keeps the room of its bar row, key or no key (ThreadListBar.tsx: the key's coming
+      // and going moves no card), so every card stands that much lower than `was`, read with the switch off.
+      const kept = await rail.locator('.thread-list-bar').evaluateAll((rows) => rows.reduce((sum, el) => sum + ((el.nextElementSibling?.getBoundingClientRect().top ?? el.getBoundingClientRect().bottom) - el.getBoundingClientRect().top), 0))
       for (const id of order.filter((x) => ![a, b, d].includes(x))) {
-        const want = was[id]! - [a, b, d].filter((x) => was[x]! < was[id]!).reduce((sum, x) => sum + room(x), 0)
+        const want = was[id]! + kept - [a, b, d].filter((x) => was[x]! < was[id]!).reduce((sum, x) => sum + room(x), 0)
         expect(now[id]!, `card ${id} ends where the list without them puts it`).toBeCloseTo(want, 0)
       }
       await page.screenshot({ path: `${SHOTS}/${c.name}-after.png`, clip })

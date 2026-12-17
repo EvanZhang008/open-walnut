@@ -1,17 +1,28 @@
-/* The bar row of a Threads list (components/org/ThreadListBar.tsx): the first row of the list. At its
-   left what the sweep says (experiment threads_sweep, thread-sweep.css), at its right the list's keys
-   ("Clear all (n)", experiment threads_ack_clear). With neither there is no row: every rule here
-   hangs on the row. */
+/* The bar row of a Threads list (components/org/ThreadListBar.tsx), on both Threads screens: the first
+   row of the list. At its left what the sweep says (experiment threads_sweep, thread-sweep.css), at
+   its right the list's keys ("Clear all (n)", experiment threads_ack_clear). With neither, and no key
+   that may come, there is no row: every rule here hangs on the row. */
 
 /* Two columns: what is said takes the room, the keys keep theirs at the right and never move down. A
-   key's column is as wide as its keys, and no wider with none (the gap is the keys' own margin). */
+   key's column is as wide as its keys, and no wider with none (the gap is the keys' own margin).
+   One row, at least one key's line tall whatever is in it: a row with nothing in it (its room kept
+   for a key that may come, thread-list-bar-model.ts barRow) is exactly as tall as with the key, so
+   the key's coming and going moves nothing below. */
 .thread-list-bar {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(28px, auto); align-items: start;
   margin: 0 -4px; padding: 4px;
   font-size: var(--font-size-md);
 }
-/* The keys: one plain row, as tall as the count's line beside it. */
-.thread-list-bar-keys { grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 6px; min-height: 28px; margin-left: 8px; }
+/* The keys: one plain row, as tall as the count's line beside it, and never more than that one line
+   whatever the width (the keys do not wrap; each is a .btn, whose words do not wrap either). The grid
+   counts on it: what the sweep says is one item in row 1 that spans both columns, only its first line
+   (the count) keeps to column 1, and the keys are laid over column 2 of that same row. Keys taller
+   than the count's line would stand over the lines the sweep draws under its count. Held by
+   tests/e2e/browser/thread-clear-all-top.spec.ts (two keys at 390 px). */
+.thread-list-bar-keys { grid-column: 2; grid-row: 1; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-height: 28px; margin-left: 8px; }
+/* On the new Threads screen (org-requests.css) the list's rows stand 16 px apart: the row keeps the
+   Threads list's 8 px to what follows it, so the room it keeps is the same on both screens. */
+.org-requests > .thread-list-bar { margin-bottom: -8px; }
 
 /* Kept at the top of the list's own scroller while he reads (the row marked as the list's bar:
    thread-focus.ts LIST_BAR), on the pane's own ground so no card shows through it. The ground reaches

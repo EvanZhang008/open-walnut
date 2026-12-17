@@ -2613,21 +2613,50 @@ task below).
 
 ### The bar row of a Threads list: the count, and "Clear all" at the top
 
-2026-12-15. A Threads list has one bar row as its first row (`web/src/components/org/ThreadListBar.tsx`,
-`web/src/styles/thread-list-bar.css`), drawn only while something is in it. At its left, what the sweep
-says (`threads_sweep`: `ThreadSweepBar.tsx`). At its right, the list's keys: "Clear all (n)"
-(`threads_ack_clear`), there whenever a card or a box of the list is greyed, so he need not find a
-greyed card to press it. It is the list's own Clear all, the one a greyed card's foot offers (the same
-`StayClear`: one count, one `run`), and its press starts from the first greyed card of the list, so the
-focus goes on to a card that stays by the list's one rule. After it in the same keys, the Organize key
+2026-12-15, changed 2026-12-16. A Threads list has one bar row as its first row, on both Threads screens
+(`web/src/components/org/ThreadListBar.tsx`, `thread-list-bar-model.ts`, `web/src/styles/thread-list-bar.css`).
+At its left, what the sweep says (`threads_sweep`: `ThreadSweepBar.tsx`). At its right, the list's keys:
+"Clear all (n)" (`threads_ack_clear`), there whenever a card or a box of the list is greyed, so he need
+not find a greyed card to press it. It is the list's own Clear all, the one a greyed card's foot offers
+(the same `StayClear`: one count, one `run`). After it in the same keys, the Organize key
 (`threads_organize`, `ThreadOrganize.tsx`): Clear all comes and goes with the greyed cards, so the key
 that is always there keeps the row's right end; with only `threads_organize` on the row holds that key
-alone. On the Threads list the row stays at the top
-of the list's scroller, marked `data-thread-list-bar` (`thread-focus.ts` `listBarOf`, the one lookup of
-what covers the list's top). On the new Threads screen (`threads_request_view`) it is a plain first row
-of the list with that screen's own Clear all: the screen's root clips its own overflow, so nothing
-sticks in it. Tests: `tests/web/thread-list-bar.test.ts`, `tests/web/thread-sweep-bar-top-guard.test.ts`
-(the row's place and layer), `tests/e2e/browser/thread-clear-all-top.spec.ts`.
+alone.
+
+- **The row's three states** (`barRow`). With something in it, it is the list's bar: kept at the top of
+  the list's scroller, on the pane's ground, marked `data-thread-list-bar` (`thread-focus.ts`
+  `listBarOf`, the one lookup of what covers the list's top), with an edge at its bottom while cards are
+  scrolled under it. With nothing in it, in a list where Clear all may come (the switch on, the list
+  holds his presses and has a card: `keyMayCome`), its room is kept: one key's line tall, empty, no
+  ground, no edge, no mark, in its own place in the list. So the key's coming and going moves no card,
+  in a list too short to scroll too (2026-12-16 review: there no scroll could take the row's height up,
+  and the card under his pointer went down by it; on the new Threads screen it was 52 px). Else no row.
+- **The new Threads screen** (`threads_request_view`, `OrgRequestView.tsx`): the same row, kept at the
+  top too. Its root clips its sides with `overflow-x: clip`, never `hidden`: `hidden` made the root a
+  scroll box that never scrolls, and a row kept at the top stuck to that box, so it never stuck. That
+  screen greys in two lists, its own requests and the old cards among them (each under the old list's
+  keeper), so every Clear all on it, the bar's and each greyed card's, is their sum
+  (`request-view-clear.tsx`, `sumClears`): one count, and one press lets every greyed card of the screen
+  go. A key that says "all" never leaves a greyed card behind.
+- **The focus after a press on the bar's key** (`focusAfterClear`). The key still drawn (a card whose
+  press is on its way keeps its place, so the key counts it still) keeps the focus. The key gone: the
+  first card that stays and is in his view takes it, with no scroll; with none in view, the first card
+  that stays, brought up by the list's own jump (`thread-focus.ts` `scrollPartToTop`), below the bar.
+  The rule is read a frame after the press and once more when the list stands still (no copy plays a
+  leaving any more: `keepFocusAfterClear`): a card that took the focus and is still in his view keeps
+  it, and the jump waits for the second reading (a jump made while the cards above still fold lands
+  somewhere else). In between, a focus that fell to the page (what took it left) is placed again; a
+  focus he moved himself is left alone.
+- **The keys are one line.** The row's grid lays the keys over the count's line (the sweep's content is
+  one item spanning both columns, only its first line keeps to the left column), so the keys never wrap
+  and are never taller than that line; a second key goes in the same slot.
+
+Tests: `tests/web/thread-list-bar.test.ts`, `tests/web/thread-list-bar-model.test.ts` (the tables),
+`tests/web/thread-sweep-bar-top-guard.test.ts` (the row's place and layer),
+`tests/e2e/browser/thread-clear-all-top.spec.ts` (the Threads list),
+`tests/e2e/browser/thread-clear-all-top-keys.spec.ts` (one card alone read every frame for 4.5 s after
+the press; the focus after a press by Enter, Space and the mouse, the sweep off and on),
+`tests/e2e/browser/thread-clear-all-top-new.spec.ts` (the new Threads screen).
 
 ### threads_compact: several unread replies become one
 

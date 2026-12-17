@@ -2,13 +2,17 @@
  * The bar row of a Threads list (web/src/components/org/ThreadListBar.tsx, thread-list-bar-model.ts):
  * the sweep's count at its left (experiment threads_sweep), the list's keys at its right, "Clear all
  * (n)" first of them (experiment threads_ack_clear), rendered with real React on a DOM:
- *  - nothing in it draws no row at all; a key alone draws the row with only the key; the sweep and
- *    the key share one row;
+ *  - nothing in it and no key that may come draws no row at all; a key alone draws the row with only
+ *    the key; the sweep and the key share one row;
+ *  - where a key may come the row keeps its room while nothing is in it: the same element, empty and
+ *    unmarked, then the list's bar once the key is there, so nothing below it is ever drawn anew or moved;
  *  - the key's count is the list's own Clear all's (`clear.n`), its name the stay's own, and a press
- *    calls that same `run` once, from the first greyed card of the bar's own list;
- *  - a row that does not stay at the top is not marked as the list's bar;
- *  - in a list that greys, the key is the one its cards read (AckClearContext).
- * Invented garden data.
+ *    calls that same `run` once, given the key (no card: the list's own rule moves no focus);
+ *  - after the press the key, still drawn, has the focus;
+ *  - in a list that greys, the key is the one its cards read (AckClearContext), and the row's room is
+ *    kept only while the list has a card.
+ * The model's rules (the row's state, the sum of several lists' Clear all, the focus after a press)
+ * are tests/web/thread-list-bar-model.test.ts. Invented garden data.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -16,15 +20,16 @@ import { createElement, act, type ReactNode } from '../../web/node_modules/react
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
-vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: () => true, experimentalOn: () => true, experimentOnAt: () => undefined }))
+const flags = { clear: true }
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => (id === 'threads_ack_clear' ? flags.clear : true), experimentalOn: () => true, experimentOnAt: () => undefined }))
 vi.mock('../../web/src/api/org-threads-sweep', () => ({ startThreadSweep: async () => null, fetchSweepOlder: async () => ({ since: null, node: 0, all: 0 }), ackSweepOlder: async () => ({ batch: 'sb-1', cards: 0, answers: 0 }), undoSweepOlder: async () => ({ cards: 0, answers: 0 }) }))
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 vi.mock('../../web/src/hooks/useMenuPlacement', () => ({ useMenuPlacement: () => null, menuPlacementStyle: () => ({}) }))
 vi.mock('../../web/src/hooks/useOverlayLayer', () => ({ useOverlayLayer: () => {} }))
 
 const { ThreadListBar, StayListBar } = await import('../../web/src/components/org/ThreadListBar')
-const { barDrawn, clearFrom, clearKeyWords, BAR_ROW } = await import('../../web/src/components/org/thread-list-bar-model')
-const { AckClearContext } = await import('../../web/src/components/org/useAckStay')
+const { BAR_ROW } = await import('../../web/src/components/org/thread-list-bar-model')
+const { AckClearContext, AckStayDrawnContext } = await import('../../web/src/components/org/useAckStay')
 const { LIST_BAR, listBarOf } = await import('../../web/src/components/org/thread-focus')
 const { CLEAR_ALL_WORD, clearAllName } = await import('../../web/src/components/org/stay-words')
 
@@ -42,6 +47,7 @@ beforeEach(() => {
   const g = globalThis as Record<string, unknown>
   g.window = dom.window; g.document = dom.document; g.HTMLElement = dom.HTMLElement; g.Element = dom.Element; g.Node = dom.Node
   g.IS_REACT_ACT_ENVIRONMENT = true
+  flags.clear = true
   host = dom.document.getElementById('host') as unknown as HTMLElement
   root = createRoot(host)
 })
@@ -53,8 +59,10 @@ async function draw(bar: Record<string, unknown>, cards: ReactNode[] = [], keys:
   return host.querySelector('[data-testid="list"]') as HTMLElement
 }
 const q = (list: HTMLElement, id: string) => list.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+/** The row itself, the list's bar or only its room (the same element: named `thread-list-bar` only while it is the bar). */
+const rowOf = (list: HTMLElement) => list.querySelector(`.${BAR_ROW}`) as HTMLElement | null
 const click = async (el: Element | null) => { await act(async () => { el!.dispatchEvent(new dom.window.Event('click', { bubbles: true })) }) }
-const card = (id: string, greyed: boolean) => createElement('div', { key: id, className: 'org-thread', 'data-thread-id': id, ...(greyed ? { 'data-ack-stay': '' } : {}) }, `Card ${id}`)
+const card = (id: string, greyed: boolean) => createElement('div', { key: id, className: 'org-thread', 'data-testid': 'org-thread', 'data-thread-id': id, ...(greyed ? { 'data-ack-stay': '' } : {}) }, `Card ${id}`)
 
 describe('the row is drawn when anything is in it', () => {
   it('no sweep and no key: no row, nothing at all', async () => {
@@ -96,7 +104,7 @@ describe('the row is drawn when anything is in it', () => {
     expect(q(list, 'thread-list-clear')!.textContent).toBe('Clear all (1)')
   })
 
-  it('the key goes with the last greyed card, and the row with it when it held nothing else', async () => {
+  it('the key goes with the last greyed card, and the row with it when it held nothing else and no key may come', async () => {
     let list = await draw({ clear: { n: 1, run: () => {} } })
     expect(q(list, 'thread-list-bar')).not.toBeNull()
     list = await draw({ clear: null })
@@ -121,57 +129,70 @@ describe('the key at the top is the list\'s own Clear all', () => {
     }
   })
 
-  it('a press calls clear.run once, from the first greyed card of the bar\'s own list', async () => {
+  it('a press calls clear.run once, given the key itself: it is in no card, so the list\'s own rule for a card\'s key moves no focus', async () => {
     const run = vi.fn()
     const list = await draw({ clear: { n: 2, run } }, [card('th-live', false), card('th-grey-1', true), card('th-grey-2', true)])
-    await click(q(list, 'thread-list-clear'))
-    expect(run).toHaveBeenCalledTimes(1)
-    expect((run.mock.calls[0]![0] as HTMLElement).dataset.threadId).toBe('th-grey-1')
-  })
-
-  it('a greyed box of a card that stays is where it starts from too', async () => {
-    const run = vi.fn()
-    const boxed = createElement('div', { key: 'c', className: 'org-thread', 'data-thread-id': 'th-box' }, createElement('div', { 'data-ack-id': 'tm-1', 'data-ack-stay-box': '' }, 'A box'))
-    const list = await draw({ clear: { n: 1, run } }, [boxed])
-    await click(q(list, 'thread-list-clear'))
-    expect((run.mock.calls[0]![0] as HTMLElement).getAttribute('data-ack-id')).toBe('tm-1')
-  })
-
-  it('with no greyed card drawn in its list the press is given the key itself', async () => {
-    const run = vi.fn()
-    const list = await draw({ clear: { n: 1, run } }, [card('th-live', false)])
     const key = q(list, 'thread-list-clear')!
     await click(key)
     expect(run).toHaveBeenCalledTimes(1)
     expect(run.mock.calls[0]![0]).toBe(key)
+    expect((run.mock.calls[0]![0] as HTMLElement).closest('.org-thread')).toBeNull()
   })
 
-  it('a greyed card of another list is never where it starts from', () => {
-    const d = parseHTML(`<!doctype html><html><body>
-      <div id="other"><div class="org-thread" data-ack-stay id="other-card"></div></div>
-      <div id="list"><div class="${BAR_ROW}"><div><button id="key"></button></div></div><div class="org-thread" data-ack-stay id="own-card"></div></div>
-      <div id="bare"><div class="${BAR_ROW}"><button id="bare-key"></button></div></div>
-    </body></html>`).document
-    const el = (id: string) => d.getElementById(id) as unknown as HTMLElement
-    expect(clearFrom(el('key')).id).toBe('own-card')
-    expect(clearFrom(el('bare-key')).id).toBe('bare-key')
+  it('the key still drawn after the press (a card whose press is on its way keeps its place) has the focus', async () => {
+    const focused: Element[] = []
+    const proto = dom.HTMLElement.prototype as unknown as { focus: (this: Element) => void }
+    const was = proto.focus
+    proto.focus = function focus() { focused.push(this) }
+    try {
+      const list = await draw({ clear: { n: 2, run: () => {} } }, [card('th-live', false), card('th-grey-1', true)])
+      const key = q(list, 'thread-list-clear')!
+      await click(key)
+      expect(focused).toEqual([key])
+    } finally { proto.focus = was }
   })
 })
 
 describe('the row\'s place', () => {
-  it('the row of a Threads list is marked as the list\'s bar, the one its root finds', async () => {
+  it('with something in it the row is marked as the list\'s bar, the one its root finds', async () => {
     const list = await draw({ clear: { n: 1, run: () => {} } })
     const row = q(list, 'thread-list-bar')!
     expect(row.hasAttribute(LIST_BAR)).toBe(true)
     expect(listBarOf(list)).toBe(row)
   })
 
-  it('a row that does not stay at the top (the new Threads screen) is not marked: it covers nothing', async () => {
-    const list = await draw({ clear: { n: 1, run: () => {} }, sticky: false })
-    const row = q(list, 'thread-list-bar')!
+  it('where a key may come, the row keeps its room with nothing in it: drawn, empty, not the list\'s bar', async () => {
+    const list = await draw({ kept: true }, [card('th-live', false)])
+    const row = rowOf(list)!
+    expect(row.getAttribute('data-testid')).toBe('thread-list-bar-room')
+    expect(q(list, 'thread-list-bar')).toBeNull()
+    expect(row.children.length).toBe(0)
     expect(row.hasAttribute(LIST_BAR)).toBe(false)
     expect(listBarOf(list)).toBeNull()
+    expect(list.firstElementChild).toBe(row)
+  })
+
+  it('the key comes into that same row and goes from it: the row is never drawn anew, only marked and unmarked', async () => {
+    let list = await draw({ kept: true }, [card('th-live', false)])
+    const row = rowOf(list)!
+    const below = list.children[1]
+    list = await draw({ kept: true, clear: { n: 1, run: () => {} } }, [card('th-live', false)])
+    expect(q(list, 'thread-list-bar')).toBe(row)
+    expect(row.hasAttribute(LIST_BAR)).toBe(true)
     expect(q(list, 'thread-list-clear')!.textContent).toBe('Clear all (1)')
+    expect(list.children[1]).toBe(below)
+    list = await draw({ kept: true }, [card('th-live', false)])
+    expect(rowOf(list)).toBe(row)
+    expect(q(list, 'thread-list-bar')).toBeNull()
+    expect(row.hasAttribute(LIST_BAR)).toBe(false)
+    expect(row.children.length).toBe(0)
+  })
+
+  it('the sweep\'s count in a row whose room is kept: the same row, the list\'s bar', async () => {
+    const list = await draw({ kept: true, sweep: sweepOf() })
+    const row = q(list, 'thread-list-bar')!
+    expect(row.hasAttribute(LIST_BAR)).toBe(true)
+    expect(Array.from(row.children).map((c) => c.getAttribute('data-testid'))).toEqual(['thread-sweep'])
   })
 })
 
@@ -190,8 +211,11 @@ describe('more keys of the list', () => {
 })
 
 describe('in a list that greys', () => {
-  const inList = async (clear: Clear | null, sweep?: unknown): Promise<HTMLElement> => {
-    await act(async () => { root.render(createElement(AckClearContext.Provider, { value: clear }, createElement('div', { 'data-testid': 'list' }, createElement(StayListBar, (sweep ? { sweep } : {}) as never)))) })
+  /** A list under its keeper: `holds`, it holds his presses (threads_ack_stays on: useAckStay provides AckStayDrawnContext). */
+  const inList = async (clear: Clear | null, o: { sweep?: unknown; cards?: boolean; holds?: boolean } = {}): Promise<HTMLElement> => {
+    const bar = createElement('div', { 'data-testid': 'list' }, createElement(StayListBar, { cards: o.cards ?? false, ...(o.sweep ? { sweep: o.sweep } : {}) } as never))
+    const held = o.holds === false ? bar : createElement(AckStayDrawnContext.Provider, { value: () => {} }, bar)
+    await act(async () => { root.render(createElement(AckClearContext.Provider, { value: clear }, held)) })
     return host.querySelector('[data-testid="list"]') as HTMLElement
   }
 
@@ -203,24 +227,24 @@ describe('in a list that greys', () => {
     expect(run).toHaveBeenCalledTimes(1)
   })
 
-  it('none provided (the switch off, or nothing greyed): no key, and no row without the sweep', async () => {
+  it('none provided and no card in the list: no key, and no row without the sweep', async () => {
     expect((await inList(null)).innerHTML).toBe('')
-    const list = await inList(null, sweepOf())
+    const list = await inList(null, { sweep: sweepOf() })
     expect(q(list, 'thread-sweep')).not.toBeNull()
     expect(q(list, 'thread-list-clear')).toBeNull()
   })
-})
 
-describe('the row\'s model', () => {
-  it('is drawn for the sweep, for a key, for both; never for neither', () => {
-    expect(barDrawn(false, 0)).toBe(false)
-    expect(barDrawn(true, 0)).toBe(true)
-    expect(barDrawn(false, 1)).toBe(true)
-    expect(barDrawn(true, 2)).toBe(true)
+  it('a list with a card keeps the row\'s room while nothing is greyed', async () => {
+    const list = await inList(null, { cards: true })
+    const row = rowOf(list)!
+    expect(row.children.length).toBe(0)
+    expect(row.hasAttribute(LIST_BAR)).toBe(false)
   })
 
-  it('the key\'s words are the stay\'s word and the number', () => {
-    expect(clearKeyWords(1)).toBe('Clear all (1)')
-    expect(clearKeyWords(12)).toBe('Clear all (12)')
+  it('no room is kept where no Clear all can come: threads_ack_clear off, or a list that does not hold his presses', async () => {
+    flags.clear = false
+    expect((await inList(null, { cards: true })).innerHTML).toBe('')
+    flags.clear = true
+    expect((await inList(null, { cards: true, holds: false })).innerHTML).toBe('')
   })
 })

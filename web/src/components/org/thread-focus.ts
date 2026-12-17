@@ -149,13 +149,19 @@ export function scrollCardToTop(root: HTMLElement, id: string): () => void {
 /** A thread's own group's card, never its one-line copy in Watching (drawn first). */
 const cardOfThread = (id: string) => `[data-thread-id="${CSS.escape(id)}"]:not([data-copy])`;
 
-/** The same for any element of the list: the first match of `selector` in `root`. */
-function scrollToTop(root: HTMLElement, selector: string): () => void {
+/**
+ * The same for one drawn part of the list `root`, while it stays drawn: a card found by itself, not by
+ * its thread (a reply card of the new Threads screen has no thread of its own to be found by).
+ */
+export const scrollPartToTop = (root: HTMLElement, part: HTMLElement): (() => void) => scrollToTop(root, () => (part.isConnected ? part : null));
+
+/** The same for any element of the list: the first match of `find` in `root`, or what it returns. */
+function scrollToTop(root: HTMLElement, find: string | (() => HTMLElement | null)): () => void {
   let card: HTMLElement | null = null;
   let first = true;
   const his = untilHisInput(() => stop());
   const align = () => {
-    card = root.querySelector<HTMLElement>(selector);
+    card = typeof find === 'string' ? root.querySelector<HTMLElement>(find) : find();
     if (!card) return;
     // Below a bar the list keeps at its top (ThreadListBar.tsx): the card's top is never under it.
     card.style.scrollMarginTop = `${headRoomOf(root)}px`;
