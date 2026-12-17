@@ -11745,7 +11745,7 @@ export class ClaudeCodeSession {
         if (!walnut) return
         mcpServers = { ...(profile?.mcpServers ?? {}), walnut }
       }
-      mcpServers = await this.withListingKey(mcpServers)
+      mcpServers = await this.withListingKey(mcpServers, profile, host)
       const value = JSON.stringify({ mcpServers })
       const at = args.indexOf('--mcp-config')
       if (at >= 0) args[at + 1] = value
@@ -11766,13 +11766,16 @@ export class ClaudeCodeSession {
    */
   private async withListingKey(
     mcpServers: Record<string, import('../core/types.js').SessionMcpServer>,
+    profile: import('../core/types.js').SessionProfile | undefined,
+    host: string | null | undefined,
   ): Promise<Record<string, import('../core/types.js').SessionMcpServer>> {
     const walnut = mcpServers.walnut
     const sid = this.claudeSessionId
     const { isHostWalnutMount } = await sessionPort().launch.loadWalnutMcpMount()
     if (!walnut || !sid || !isHostWalnutMount(walnut)) return mcpServers
-    const { toolListingKeyForSession, WALNUT_MCP_LISTING_ENV } = await import('../core/sessions/tool-listing-key.js')
-    const key = await toolListingKeyForSession(sid)
+    const { toolListingKeyForSpawn, WALNUT_MCP_LISTING_ENV } = await sessionPort().launch.loadToolListingKey()
+    // From what this spawn holds (its task and profile), not a record that may not be written yet.
+    const key = await toolListingKeyForSpawn({ sid, taskId: this.taskId, profile, host })
     return key ? { ...mcpServers, walnut: { ...walnut, env: { ...(walnut.env ?? {}), [WALNUT_MCP_LISTING_ENV]: key } } } : mcpServers
   }
 

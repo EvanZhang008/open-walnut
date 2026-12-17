@@ -123,6 +123,8 @@ export const DAEMON_SOURCE_FILES = [
   // `walnut mcp-server` (the Walnut ops as an MCP stdio server over this gateway) and
   // the instructions it hands its client; both bundled into the CLI above.
   'src/providers/walnut-mcp-stdio.ts',
+  // The name of a session's tool list (its env and its form), imported by the one above.
+  'src/lib/tool-list-name.ts',
   'src/mcp/instructions.ts',
   // Its answer cap, how the CLI prints an answer, and its call ids, imported by the two above.
   'src/lib/tool-answer-fit.ts',

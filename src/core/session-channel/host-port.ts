@@ -345,6 +345,8 @@ export function createHostSessionPort(o: HostSessionPortOptions): SessionPort {
       },
       // The leader's list of the folders sessions start in: not this host's to write.
       loadFrequentDirs: async () => ({ recordDirectory: (async () => {}) as never }),
+      // A list's name is the answering hub's (tool-listing-key.ts): a host names none, so its session reads no host list.
+      loadToolListingKey: async () => ({ WALNUT_MCP_LISTING_ENV: (await import('../../lib/tool-list-name.js')).WALNUT_MCP_LISTING_ENV, toolListingKeyForSpawn: async () => null }),
     },
     messages: {
       ...base.messages,

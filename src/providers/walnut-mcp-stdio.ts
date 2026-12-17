@@ -35,6 +35,7 @@ import { withToolUseId } from '../lib/tool-use-id.js'
 import { NoAnswerLog, hubAnswered, spoolNoAnswer, tellSpooledNoAnswers } from '../lib/no-answer-report.js'
 import { callStarted, gatewayRelayOnLinkOf, recoverLostCall } from './lost-call-follow.js'
 import { argsWithWaitLeft, clientDefaultWaitMs } from '../ops/wait-args.js'
+import { HEX16_NAME } from '../lib/tool-list-name.js'
 
 /** MCP protocol versions this server speaks; the first is offered when the client's is unknown. */
 export const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const
@@ -169,8 +170,6 @@ export interface ToolListCache {
   readHost?(key: string): McpTool[] | null
 }
 
-/** A listing key as the hub writes it (tool-listing-key.ts): anything else names no file. */
-const LISTING_KEY = /^[0-9a-f]{16}$/
 
 /** How long a session's kept list is kept after its last write. */
 const LIST_CACHE_KEEP_MS = 14 * 24 * 3600_000
@@ -203,7 +202,7 @@ export function fileToolListCache(dir: string, sid: string): ToolListCache {
     try {
       if (!ownDir()) return null
       const hash = fs.readFileSync(file, 'utf-8').trim()
-      if (!/^[0-9a-f]{16}$/.test(hash)) return null
+      if (!HEX16_NAME.test(hash)) return null
       const tools = JSON.parse(fs.readFileSync(path.join(dir, `${hash}.json`), 'utf-8')) as unknown
       return Array.isArray(tools) && tools.length > 0 && tools.every((t) => !!t && typeof t === 'object' && typeof (t as McpTool).name === 'string')
         ? tools as McpTool[]
@@ -212,7 +211,7 @@ export function fileToolListCache(dir: string, sid: string): ToolListCache {
   }
   return {
     read: () => readRef(ref),
-    readHost: (key) => (LISTING_KEY.test(key) ? readRef(hostRef(key)) : null),
+    readHost: (key) => (HEX16_NAME.test(key) ? readRef(hostRef(key)) : null),
     write(tools, key) {
       try {
         const body = JSON.stringify(tools)
@@ -228,7 +227,7 @@ export function fileToolListCache(dir: string, sid: string): ToolListCache {
         // A list already there is touched, so no sweep takes it as one no ref names.
         if (fs.existsSync(list)) { const now = new Date(); fs.utimesSync(list, now, now) } else put(list, body)
         put(ref, hash)
-        if (key && LISTING_KEY.test(key)) put(hostRef(key), hash)
+        if (key && HEX16_NAME.test(key)) put(hostRef(key), hash)
         sweepToolListCache(dir, Date.now())
       } catch { /* a list not kept costs only the next cold start */ }
     },
@@ -400,7 +399,8 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     if (retry || !deps.notify) return
     const slow = deps.listRetryMs ?? MCP_LIST_RETRY_MS
     const backoff = Math.min(slow, MCP_LIST_RETRY_FIRST_MS * 2 ** Math.min(retries, 16))
-    retries += 1
+    // A hub loading its plugins answered: only a list that did not come moves the backoff on.
+    if (!partial) retries += 1
     retry = setTimeout(async () => {
       retry = null
       if (fullList) return

@@ -32,6 +32,7 @@ export const leaderSessionPort: SessionPort = {
     loadOrgOwnFolder: () => import('./org-own-folder.js'),
     loadProfiles: () => import('./profiles.js'),
     loadWalnutMcpMount: () => import('./walnut-mcp-mount.js'),
+    loadToolListingKey: () => import('./tool-listing-key.js'),
     loadHostModelCatalog: () => import('../host-model-catalog.js'),
     loadRouterAreas: () => import('../router/areas.js'),
     loadFrequentDirs: () => import('../frequent-dirs.js'),

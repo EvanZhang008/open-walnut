@@ -168,7 +168,10 @@ export function createHeldCatalogs(opts?: { max?: number; maxTotal?: number; wai
         held.set(sameAs, got)
         touch(key, sameAs)
         release(key)
-        return { result: got }
+        // The held catalog carries the list name of this answer, never the one it was first sent with
+        // (another caller's: walnut-mcp-stdio.ts keeps the host's list by it); none when none came.
+        const { listingKey: _first, ...catalog } = got
+        return { result: typeof result.listingKey === 'string' ? { ...catalog, listingKey: result.listingKey } : catalog }
       }
       if (Array.isArray(payload.have)) return { again: withoutHave(payload) }
       release(key)

@@ -15,10 +15,11 @@
  * heard nothing for NET_HOLD_MAX_SILENT_MS (the ping loop's own bound on a dead link, about 45 s).
  * Whether the link answered is asked every NET_HOLD_HEARD_MS, so a link that is back ends the hold
  * within a quarter second, not at the next look at walnut-net.
- * The probe's callers are told "no answer" at once either way: a read still fails fast. A host op's
- * dial (host-exec.ts dialOn) hears 'judging' from its check and waits within its own time for the
- * hold's end: the link answered, or closed and redialled (2026-12-17 03:09Z: two host_exec calls
- * refused at once during a 10 s hold, the link back 2 s after it).
+ * The probe's callers are told "no answer" at once either way: a read still fails fast. After a wake
+ * or a network change, a host op's dial (host-exec.ts dialOn) hears 'holding' from its check and
+ * waits within its own time, at most NET_HOLD_CALL_WAIT_MS of the hold, for the hold's end: the link
+ * answered, or closed and redialled (2026-12-17 03:09Z: two host_exec calls refused at once during
+ * a 10 s hold, the link back 2 s after it). A hold with no such signal is refused at once.
  */
 
 export const NET_HOLD_POLL_MS = 2_000
@@ -26,6 +27,12 @@ export const NET_HOLD_POLL_MS = 2_000
 export const NET_HOLD_HEARD_MS = 250
 /** Past this much silence the link is closed whatever walnut-net says (QUIC gives up a dead path in 30 s). */
 export const NET_HOLD_MAX_SILENT_MS = 45_000
+/**
+ * The longest a host op's dial waits on a hold after a wake or a network change (daemon-connection.ts
+ * startProbe 'holding'), from the hold's start: walnut-net dials a fresh connection within about 10 s
+ * after one, and a hold past that is refused 'silent'.
+ */
+export const NET_HOLD_CALL_WAIT_MS = 12_000
 /**
  * After this machine's wake, how long a host network link whose main socket has answered no ping
  * since is kept before it is closed and dialled again (daemon-connection.ts startProbe): past it,

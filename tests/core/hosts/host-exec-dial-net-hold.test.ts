@@ -37,7 +37,7 @@ import { clearReconnectCause, noteHostSignal, resetHostSignalForTest } from '../
 import { createMockDaemon, type MockDaemon } from '../../helpers/mock-daemon.js'
 import { startSilentLinkProxy } from '../../helpers/silent-link-proxy.js'
 
-const HOSTS = ['pchold1', 'pchold2']
+const HOSTS = ['pchold1', 'pchold2', 'pchold3', 'pchold4', 'pchold5']
 let daemon: MockDaemon
 const cleanups: Array<() => Promise<void> | void> = []
 
@@ -108,5 +108,44 @@ describe('a host_exec while a silent host network link is confirmed and held aft
     expect(await call).toBe('sent')
     expect(redials.n).toBe(0)
     expect(conn.connected).toBe(true)
+  }, 40_000)
+
+  it('a link that went quiet with no wake or network change (its host down while this machine is awake) is refused silent at once, not waited on', async () => {
+    const { conn, proxy, redials } = await heldLink(HOSTS[2])
+    // Quiet 30 s, as a host gone dark leaves it: the dial's check asks it.
+    const recheck = conn.recheckQuiet.bind(conn)
+    conn.recheckQuiet = (o) => {
+      const old = Date.now() - 30_000
+      Object.assign(conn as unknown as Record<string, number>, { lastPongAt: old, _lastFrameAt: old, _lastMainByteAt: old })
+      return recheck(o)
+    }
+    proxy.setMode('blackhole')
+    // Answered by its check's own time (3 s): the wrong path waits the dial's whole 15 s, past this
+    // test's own time, and says 'holding' or 'judging'. The hold can run 45 s and is no wake's.
+    expect(await outcome(dial(HOSTS[2], 15_000))).toBe('refused 503 silent')
+    expect(redials.n).toBe(0)
+  }, 13_000)
+
+  it('after a wake, walnut-net still on the old connection: the dial waits through the hold to its wake bound and goes on the redial', async () => {
+    // The hold ends at its wake bound (net-wake-silence.ts), not at a look of walnut-net: a dial
+    // checked right at that bound waits for the close and the redial, never refused a moment before.
+    const { conn, proxy, redials } = await heldLink(HOSTS[3])
+    proxy.setMode('blackhole')
+    noteHostSignal(Date.now(), 'wake')
+    void recheckQuietLinks({ quietMs: 0, deadlineMs: 3_000, signalNoted: true })
+    expect(await outcome(dial(HOSTS[3], 15_000))).toBe('sent')
+    expect(redials.n).toBe(1)
+    expect(conn.connected).toBe(true)
+  }, 40_000)
+
+  it('after a network change, a hold longer than the call may wait on it is refused silent at its cap', async () => {
+    // walnut-net keeps the old connection and the network never comes back: the hold runs to its
+    // 45 s of silence, and a read that may wait 25 s for the link stops waiting on it at the cap.
+    const { proxy, redials } = await heldLink(HOSTS[4])
+    proxy.setMode('blackhole')
+    noteHostSignal(Date.now(), 'network')
+    void recheckQuietLinks({ quietMs: 0, deadlineMs: 3_000, signalNoted: true })
+    expect(await outcome(dial(HOSTS[4], 60_000, 'host-exec-v1', 'run commands', 25_000))).toBe('refused 503 silent')
+    expect(redials.n).toBe(0)
   }, 40_000)
 })

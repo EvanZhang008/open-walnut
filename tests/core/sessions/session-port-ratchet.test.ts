@@ -43,6 +43,7 @@ const BANNED: Record<string, string> = {
   'src/core/sessions/org-own-folder': 'launch.loadOrgOwnFolder()',
   'src/core/sessions/profiles': 'launch.loadProfiles()',
   'src/core/sessions/walnut-mcp-mount': 'launch.loadWalnutMcpMount()',
+  'src/core/sessions/tool-listing-key': 'launch.loadToolListingKey()',
   'src/core/host-model-catalog': 'launch.loadHostModelCatalog()',
   'src/core/router/areas': 'launch.loadRouterAreas()',
   'src/core/frequent-dirs': 'launch.loadFrequentDirs()',

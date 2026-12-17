@@ -12,6 +12,7 @@
  * longer holds (it restarted, or an hour went by) is listed as `gone`.
  */
 import { answerMarginMs } from './host-answer-margin.js'
+import { armAwake, awakeSinceMs } from '../../lib/awake-deadline.js'
 import {
   HOST_WAIT_MAX_MS, LIST_MS, REPLY_MARGIN_MS, ask, budgetLeft, callerOf, daemonError, dial, grantFor, HostExecError, hostName, jobAnswer, readJob, redact, targetHost,
   type Caller,
@@ -161,13 +162,14 @@ async function readOn(params: { job_id: string; offset?: number; limit?: number;
   // The host's answer needs a moment to get back: the wait leaves it 2 s. With wait_for the wait
   // is relayed in reads of at most HOST_WAIT_MAX_MS, so it may be as long as host_exec's.
   const askedMs = typeof params.wait_ms === 'number' && params.wait_ms >= 0 ? params.wait_ms : waitFor ? HOST_WAIT_MAX_MS : 0
-  // A read that waits (a resumable poll) waits for a link on its way back within its own wait too,
-  // and its wait on the host is what is left of it (2026-12-17 17:33:46Z: two reads with wait_ms
-  // 20 s answered 503 3 s before the link to their host came back).
-  const dialAt = Date.now()
-  const conn = await dial(host, budgetLeft(caller, t0) - 2_000, 'host-exec-v1', 'run commands', askedMs)
-  const asked = askedMs > 0 ? Math.max(0, askedMs - (Date.now() - dialAt)) : 0
   const most = waitFor ? waits.WAIT_MAX_MS : HOST_WAIT_MAX_MS
+  // A read that waits (a resumable poll) waits for a link on its way back within its own wait too
+  // (at most what a read may hold), and its wait on the host is what is left of it, counted awake as
+  // the dial counts it: a sleep in the dial takes none of it (2026-12-17 17:33:46Z: two reads with
+  // wait_ms 20 s answered 503 3 s before the link to their host came back).
+  const dialMark = armAwake()
+  const conn = await dial(host, budgetLeft(caller, t0) - 2_000, 'host-exec-v1', 'run commands', Math.min(askedMs, most))
+  const asked = askedMs > 0 ? Math.max(0, askedMs - awakeSinceMs(dialMark)) : 0
   // The time this host's answers take to come back is left out of the wait (host-answer-margin.ts).
   const margin = answerMarginMs(host, budgetLeft(caller, t0))
   const wait = asked > 0 ? Math.max(0, Math.min(asked, most, budgetLeft(caller, t0) - margin)) : 0

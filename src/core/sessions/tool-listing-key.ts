@@ -4,26 +4,39 @@
  *
  * What decides a session's list there: a router's own ops (router/gateway-policy.ts areaOpsForCaller),
  * else its role's listing with its task's plugin and the threads switch (tool-listing-role.ts), else
- * everything; and the host (a local-only op is refused off this Mac), which is the same for every
- * session of one host server. So the key is made of the first two only.
+ * everything; and whether the session runs on the Walnut's own machine (a local-only op is refused
+ * on any other). The key is made of all three, and of the Walnut that answers (its home and its release version): one host server serves several Walnuts (prod, an ephemeral
+ * server, a sandbox, tests), and a new release may list other tools.
  *
  * The hub stamps each whole list with it, and the spawner hands it to the session's host MCP server
  * (WALNUT_MCP_LISTING_ENV), so a new session that the leader cannot answer yet (a cold start, a
  * restart, a deploy) starts with the host's last whole list OF ITS OWN KEY, never another session's
- * (walnut-mcp-stdio.ts fileToolListCache readHost). Pure, and never read by the host server itself,
- * which treats the key as an opaque name.
+ * (walnut-mcp-stdio.ts fileToolListCache readHost). The host server treats the key as an opaque name.
+ * The list is not the permission boundary: the hub refuses on call what a caller may not run.
  */
 import { createHash } from 'node:crypto'
+import { WALNUT_HOME } from '../../constants.js'
+import { getVersion } from '../version.js'
 import type { ToolListing } from '../../ops/op-groups.js'
+import type { SessionProfile } from '../types.js'
 
-/** The env the host MCP server reads its session's listing key from (wn-cli.ts runMcpServer). */
-export const WALNUT_MCP_LISTING_ENV = 'WALNUT_MCP_LISTING'
+export { WALNUT_MCP_LISTING_ENV } from '../../lib/tool-list-name.js'
 
-/** The key: 16 hex characters, the same for the same router ops or the same listing. */
-export function toolListingKey(areaOps: ReadonlySet<string> | undefined, listing: ToolListing | undefined): string {
+/**
+ * Where the list is answered: the Walnut's home and release version (getVersion; tests name their own), and whether the
+ * session's host is that Walnut's own machine (`__local__`).
+ */
+export interface ListingWalnut { home: string; build: string; local?: boolean }
+
+export function thisWalnut(local = false): ListingWalnut {
+  return { home: WALNUT_HOME, build: getVersion(), local }
+}
+
+/** The key: 16 hex characters, the same for the same Walnut and the same router ops or listing. */
+export function toolListingKey(areaOps: ReadonlySet<string> | undefined, listing: ToolListing | undefined, walnut: ListingWalnut = thisWalnut()): string {
   // Every field of a listing is part of its name, a field added later too (a set in any order is one).
   const named = areaOps ? { area: [...areaOps].sort() } : listing ? { listing: canonical(listing) } : { all: true }
-  return createHash('sha256').update(JSON.stringify(named)).digest('hex').slice(0, 16)
+  return createHash('sha256').update(JSON.stringify({ walnut: canonical({ ...walnut, local: walnut.local === true }), ...named })).digest('hex').slice(0, 16)
 }
 
 /** A value with its keys sorted and its arrays of strings sorted, so equal listings name one key. */
@@ -34,17 +47,35 @@ function canonical(v: unknown): unknown {
 }
 
 /**
- * The key of a session the hub knows, read as the gateway reads it for `listing: 'role'` (the
- * experiment's switch included); null when it cannot be read: the session then starts with no
- * host list, as before.
+ * The key of a session its spawner starts, from what the spawner holds (its task and profile), read
+ * as the gateway reads them for `listing: 'role'` (the experiment's switch, the task's role and
+ * plugin, a router's marks). Null with no task, or when anything cannot be read: the session then
+ * starts with no host list, as before.
  */
-export async function toolListingKeyForSession(sid: string): Promise<string | null> {
+export async function toolListingKeyForSpawn(
+  input: { sid: string; taskId: string | null | undefined; profile?: SessionProfile | null; host?: string | null },
+  over: {
+    policy?: Partial<import('../router/gateway-policy.js').GatewayPolicyDeps>
+    listing?: Partial<import('./tool-listing-role.js').ToolListingDeps>
+    walnut?: ListingWalnut
+    /** The legacy task an older record of this session names (default: the tracker's record, when there is one). */
+    legacyOf?: (sid: string) => Promise<string | undefined>
+  } = {},
+): Promise<string | null> {
+  const { sid, taskId } = input
+  if (!sid || !taskId) return null
   try {
-    const [{ areaOpsForCaller }, { listingRoleForCaller }] = await Promise.all([
+    const [{ areaOpsForCaller, GATEWAY_POLICY_DEPS }, { listingRoleForCaller, TOOL_LISTING_DEPS }] = await Promise.all([
       import('../router/gateway-policy.js'), import('./tool-listing-role.js'),
     ])
-    const areaOps = await areaOpsForCaller(sid)
-    return toolListingKey(areaOps, areaOps ? undefined : await listingRoleForCaller(sid))
+    // The session's record as the gateway will read it once written: this spawn's task and profile,
+    // and the legacy task an older record names (a router known only by it gets the hub's key).
+    const legacyOf = over.legacyOf ?? (async (id: string) => (await (await import('../session-tracker.js')).getSessionByClaudeId(id))?.legacyTaskId)
+    const legacyTaskId = await legacyOf(sid).catch(() => undefined)
+    const record = { taskId, profile: input.profile ?? undefined, ...(legacyTaskId ? { legacyTaskId } : {}) }
+    const areaOps = await areaOpsForCaller(sid, { ...GATEWAY_POLICY_DEPS, ...over.policy, session: async () => record })
+    const listing = areaOps ? undefined : await listingRoleForCaller(sid, { ...TOOL_LISTING_DEPS, ...over.listing, session: async () => ({ taskId }) })
+    return toolListingKey(areaOps, listing, over.walnut ?? thisWalnut(!input.host || input.host === '__local__'))
   } catch {
     return null
   }

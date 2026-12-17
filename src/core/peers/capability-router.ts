@@ -282,14 +282,15 @@ async function handleToolsList(payload: Record<string, unknown>, host: string, c
     // holds (`have`); when it holds this caller's, only the hash goes back, not ~130 KB.
     // An older daemon sends no `have` and reads past `catalogHash`.
     const catalogHash = catalogHashOf(ops);
-    if (Array.isArray(payload.have) && payload.have.includes(catalogHash)) {
-      return { ok: true, result: { sameAs: catalogHash } };
-    }
     // The list's name (tool-listing-key.ts): a host MCP server keeps the host's last whole list
-    // under it, for a new session of the same key. A held catalog answered by `sameAs` carries the
-    // key it was first sent with; the same ops are the same list, whatever key named it.
-    const { toolListingKey } = await import('../sessions/tool-listing-key.js');
-    return { ok: true, result: { ops, catalogHash, listingKey: toolListingKey(areaOps, listing) } };
+    // under it, for a new session of the same key. A `sameAs` carries this caller's own name: the
+    // host's daemon puts it on the catalog it holds (held-catalogs-core.ts settle).
+    const { thisWalnut, toolListingKey } = await import('../sessions/tool-listing-key.js');
+    const listingKey = toolListingKey(areaOps, listing, thisWalnut(host === '__local__'));
+    if (Array.isArray(payload.have) && payload.have.includes(catalogHash)) {
+      return { ok: true, result: { sameAs: catalogHash, listingKey } };
+    }
+    return { ok: true, result: { ops, catalogHash, listingKey } };
   }
   const ops = (wanted ? listOps({ includeDeprecated: true }).filter((o) => o.name === wanted) : listOps())
     .filter((o) => !areaOps || areaOps.has(o.name));

@@ -130,4 +130,24 @@ describe("a session's Walnut tools while the leader is briefly away or slow", ()
     // Well inside the slow pace the gap was before.
     expect(3 * MCP_LIST_RETRY_FIRST_MS).toBeLessThan(MCP_LIST_RETRY_MS / 5)
   })
+
+  it('a partial answer between short ones is asked again soon, and moves the backoff on not at all', async () => {
+    vi.useFakeTimers()
+    const askedAt: number[] = []
+    const t0 = Date.now()
+    const partial = { ok: true, result: { ops: [tool('task_get')], partial: true } } as GatewayResponse
+    const handle = createWalnutMcpHandler({
+      formatError, notify: () => {}, partialRetryMs: 100, listCache: { read: () => null, write: () => {} },
+      request: async (_op, args) => {
+        if (args.report) return { ok: true, result: { recorded: true } } as GatewayResponse
+        askedAt.push(Date.now() - t0)
+        // short, partial, short, then the whole list
+        return [tooSlow, partial, tooSlow][askedAt.length - 1] ?? ({ ok: true, result: { ops: [tool('task_get'), tool('task_send')] } } as GatewayResponse)
+      },
+    })
+    await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+    await vi.advanceTimersByTimeAsync(MCP_LIST_RETRY_FIRST_MS + 100 + 2 * MCP_LIST_RETRY_FIRST_MS)
+    // The ask after the partial one waits the second step (2 x), not a third (4 x).
+    expect(askedAt).toEqual([0, MCP_LIST_RETRY_FIRST_MS, MCP_LIST_RETRY_FIRST_MS + 100, MCP_LIST_RETRY_FIRST_MS + 100 + 2 * MCP_LIST_RETRY_FIRST_MS])
+  })
 })

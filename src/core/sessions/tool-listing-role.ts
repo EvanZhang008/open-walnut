@@ -24,7 +24,7 @@ export interface ToolListingDeps {
   task(id: string): Promise<ListingTask | undefined>;
 }
 
-const defaultDeps: ToolListingDeps = {
+export const TOOL_LISTING_DEPS: ToolListingDeps = {
   async flagOn() {
     const [{ getConfig }, { experimentalEnabled }, { ROLE_LISTING_EXPERIMENT }] = await Promise.all([
       import('../config-manager.js'), import('../experimental.js'), import('../../ops/op-groups.js'),
@@ -65,7 +65,7 @@ export function toolListingOfTask(task: ListingTask): ToolListing | undefined {
 }
 
 /** The caller's listing, or undefined to list everything. Never throws. */
-export async function listingRoleForCaller(callerSid: string, deps: ToolListingDeps = defaultDeps): Promise<ToolListing | undefined> {
+export async function listingRoleForCaller(callerSid: string, deps: ToolListingDeps = TOOL_LISTING_DEPS): Promise<ToolListing | undefined> {
   try {
     if (!callerSid || callerSid === 'external' || !(await deps.flagOn())) return undefined;
     const record = await deps.session(callerSid);

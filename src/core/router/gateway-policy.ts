@@ -37,7 +37,7 @@ export interface GatewayPolicyDeps {
   sessionsForTask(taskId: string): Promise<Array<Pick<SessionRecord, 'profile'>>>;
 }
 
-const defaultDeps: GatewayPolicyDeps = {
+export const GATEWAY_POLICY_DEPS: GatewayPolicyDeps = {
   readAreas: () => readRouterAreas(WALNUT_HOME),
   async session(sid) {
     const { getSessionByClaudeId } = await import('../session-tracker.js');
@@ -70,7 +70,7 @@ const isRouterProfile = (profile: Profile): boolean => profile?.areaRole === 'ro
  * router hands items to is ordinary work: an older build's area mark or receiver ('work') profile
  * on it is not read. A router trace naming two areas, or a trace that cannot be read, allows nothing.
  */
-export async function areaOpsForCaller(callerSid: string, deps: GatewayPolicyDeps = defaultDeps): Promise<ReadonlySet<string> | undefined> {
+export async function areaOpsForCaller(callerSid: string, deps: GatewayPolicyDeps = GATEWAY_POLICY_DEPS): Promise<ReadonlySet<string> | undefined> {
   if (!callerSid || callerSid === 'external') return undefined;
   const record = await deps.session(callerSid);
   // An unknown id is an outside caller: provenance, not a sandbox.

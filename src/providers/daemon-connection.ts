@@ -182,7 +182,7 @@ import {
 } from './daemon-reconnect-cause.js'
 import { NETWORK_SETTLE_WHY, networkSettleHoldMs } from './daemon-update-settle.js'
 import { clearLinkDrops, noteLinkDrop, recentLinkDrops } from './daemon-link-drops.js'
-import { holdEndCloses, holdSilentNetLink, type NetHoldEnd } from './net-link-hold.js'
+import { holdEndCloses, holdSilentNetLink, NET_HOLD_CALL_WAIT_MS, type NetHoldEnd } from './net-link-hold.js'
 import { DialCutError, MAX_CUTS_PER_ATTEMPT, openDialCut, type DialCut } from './dial-cut.js'
 import { UnprovenClock, wakeSilence, type WakeSilence } from './net-wake-silence.js'
 import { noteHostLinkDialing, noteHostLinkDown, noteHostLinkUp } from './host-link-ledger.js'
@@ -550,6 +550,8 @@ interface LivenessProbe {
   confirming: () => boolean
   /** After a wake, kept up only by its other sockets' bytes until the wake bound, when it closes the link unless answered. */
   judging: () => boolean
+  /** Held after a wake or a network change while walnut-net keeps its connection: until when a host op's check waits for it (epoch ms), else null. */
+  holdingUntil: () => number | null
   /** The probe closed the link itself (no SSH, no answer). */
   dropped: boolean
 }
@@ -11737,6 +11739,8 @@ export class DaemonConnection {
     let confirming = false
     // Kept up past its deadline after a wake, only by its other sockets' bytes, until the wake bound.
     let judging = false
+    // Held after a signal while walnut-net keeps its connection: a host op's check may wait until then (epoch ms).
+    let holdingUntil: number | null = null
     // On a host network machine the lane's bytes count too: it is another stream of the one walnut-net
     // connection, and walnut-net closes every stream of a connection it loses, the session socket's too.
     const anyByte = () => this._heardBytes > heardAtStart || socketBytesRead(ws) > mainAtStart || socketBytesRead(this.sharedBulkWs) > bulkAtStart || this.laneHeardAt() > startedAt
@@ -11749,6 +11753,7 @@ export class DaemonConnection {
       dropped: false,
       confirming: () => confirming,
       judging: () => judging,
+      holdingUntil: () => holdingUntil,
       superseded: () => kind === 'check' && probe.gen !== linkSignalGeneration(),
       answered: () => kind === 'read'
         ? alive === true || ponged || anyByte()
@@ -11762,6 +11767,7 @@ export class DaemonConnection {
       alive = v
       confirming = false
       judging = false
+      holdingUntil = null
       cancel()
       ws.off('pong', onPong)
       if (v) this._silentVerdict = null
@@ -11851,12 +11857,22 @@ export class DaemonConnection {
         // A redial would ride the same walnut-net connection while walnut-net keeps it: held, not
         // closed (net-link-hold.ts). The callers hear "no answer" now, as before. A link whose
         // connection is not known closes now, as before, so its callers see it dropped.
-        // A host op's check (recheckQuiet with its own time) hears 'judging', as in the wake bound:
-        // the hold ends by itself (answered, or closed and redialled), so its dial waits for that
-        // within its time instead of answering 503 (2026-12-17 03:09:39 and :47Z: two host_exec calls
-        // refused 'silent' during a 10 s hold that ended with the link redialled 2 s later).
-        confirming = true
-        judging = true
+        // After a wake or a network change (the link has answered nothing since), a host op's check
+        // (recheckQuiet with its own time) hears 'holding': walnut-net is likely to dial afresh, the
+        // hold then ends by itself (answered, or closed and redialled), and the dial waits for it, at
+        // most NET_HOLD_CALL_WAIT_MS of the hold, instead of answering 503 (2026-12-17 03:09:39 and
+        // :47Z: two host_exec calls refused 'silent' during a 10 s hold, the link redialled 2 s after
+        // it). A link that went quiet with no such signal (its host down while this machine is awake)
+        // is refused 'silent' at once, as before: its hold can run 45 s. The confirm window's
+        // 'judging' ends here: what follows is the hold.
+        judging = false
+        // Only the call's own cap ends the wait: the hold's own ends (its wake bound, its 45 s of
+        // silence) close the link, and the dial then hears 'dropped' and waits for the redial. A
+        // second clock for them would refuse a dial a moment before the hold closes and redials.
+        if (!this.provenSinceSignal()) {
+          confirming = true
+          holdingUntil = Date.now() + NET_HOLD_CALL_WAIT_MS
+        }
         tell(false)
         void this.holdSilentNetLinkOr(ws, probe, () => alive !== null).catch((): NetHoldEnd => 'unknown').then((end) => {
           if (alive !== null) return
@@ -11923,7 +11939,7 @@ export class DaemonConnection {
    * round trip (or one already running) goes on. Without it, the probe's final word: after a signal
    * that may be one window past its deadline (startProbe), as for the signal's own recheck.
    */
-  async recheckQuiet(o: { quietMs: number; deadlineMs: number; withinMs?: number }): Promise<'heard' | 'alive' | 'dropped' | 'silent' | 'judging' | 'down'> {
+  async recheckQuiet(o: { quietMs: number; deadlineMs: number; withinMs?: number }): Promise<'heard' | 'alive' | 'dropped' | 'silent' | 'judging' | 'holding' | 'down'> {
     if (!this._connected || !this.ws) return 'down'
     const heard = Math.max(this.lastHeardAt(), this._lastMainByteAt)
     // Heard lately, unless a probe found it silent after that (2026-11-05 review: a link a probe had
@@ -11933,8 +11949,11 @@ export class DaemonConnection {
     let probe = this.startProbe(o.deadlineMs, false, 'check')
     if (!probe) return 'down'
     // The caller's time: its own; a caller with none takes the probe's final word, and is not asked again.
-    const until = o.withinMs !== undefined ? Date.now() + o.withinMs : 0
+    const asked = o.withinMs !== undefined ? Date.now() + o.withinMs : 0
     for (;;) {
+      // A hold is waited for at most to its own bound (holdingUntil), then answered 'silent'.
+      const held = probe.holdingUntil()
+      const until = held !== null ? Math.min(asked, held) : asked
       const alive = o.withinMs === undefined ? await probe.settled : await this.answerBy(probe, until)
       if (alive && this.provenSinceSignal()) return 'alive'
       if (!this._connected || !this.ws) return probe.dropped ? 'dropped' : 'down'
@@ -11942,7 +11961,11 @@ export class DaemonConnection {
       if (replaced && this.provenSinceSignal()) return 'alive'
       // Silent on the current generation's terms: the answer stands. One the probe still judges after a
       // wake (its other sockets heard bytes) is closed by the wake bound unless it answers: 'judging'.
-      if (!replaced && !probe.superseded()) return probe.judging() ? 'judging' : 'silent'
+      if (!replaced && !probe.superseded()) {
+        if (probe.judging()) return 'judging'
+        const holding = probe.holdingUntil()
+        return holding !== null && Date.now() < holding ? 'holding' : 'silent'
+      }
       if (until - Date.now() <= 0) return 'silent'
       // A signal came after its ping (or a socket opened before it took the place): asked again.
       probe = this.startProbe(o.deadlineMs, false, 'check')

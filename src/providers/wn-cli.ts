@@ -1398,6 +1398,7 @@ async function runMcpServer(argv: string[]): Promise<number> {
   }
   const { socketPath, sid } = endpoint
   const { runWalnutMcpStdio, fileToolListCache } = await import('./walnut-mcp-stdio.js')
+  const { WALNUT_MCP_LISTING_ENV } = await import('../lib/tool-list-name.js')
   return runWalnutMcpStdio({
     // Beside the daemon's own socket (its owner-only dir): the list a process of this session started
     // while the hub was away or loading its plugins answers with, instead of none. Only a session's:
@@ -1405,7 +1406,7 @@ async function runMcpServer(argv: string[]): Promise<number> {
     ...(endpoint.external ? {} : { listCache: fileToolListCache(path.join(path.dirname(socketPath), 'mcp-tool-lists'), sid) }),
     // The name of the session's list its spawner gave (core/sessions/tool-listing-key.ts): a new session
     // starts with the host's last whole list of that name while the leader cannot answer.
-    ...(!endpoint.external && process.env.WALNUT_MCP_LISTING ? { listingKey: process.env.WALNUT_MCP_LISTING } : {}),
+    ...(!endpoint.external && process.env[WALNUT_MCP_LISTING_ENV] ? { listingKey: process.env[WALNUT_MCP_LISTING_ENV] } : {}),
     // The session's one no-answer spool, shared with its CLI and its next processes (lib/no-answer-report.ts).
     ...(endpoint.external ? {} : { noAnswerSpool: noAnswerSpoolFile(socketPath, sid) }),
     // A call carries WALNUT_TEST_RUN the way `walnut tools call` does, so a test run through

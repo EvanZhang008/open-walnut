@@ -111,7 +111,8 @@ export type TaskDirPlacePort = Pick<typeof import('./task-dir-place.js'), 'local
 export type OrgOwnFolderPort = Pick<typeof import('./org-own-folder.js'), 'moveToOwnFolderBeforeSpawn'>;
 export type ProfilesPort = Pick<typeof import('./profiles.js'), 'walnutMcpProfile'>;
 export type WalnutMcpMountPort = Pick<typeof import('./walnut-mcp-mount.js'),
-  'WALNUT_MCP_CAPABILITY' | 'currentHubMounts' | 'liveWalnutMcpServers' | 'withWalnutMcpMount'>;
+  'WALNUT_MCP_CAPABILITY' | 'currentHubMounts' | 'isHostWalnutMount' | 'liveWalnutMcpServers' | 'withWalnutMcpMount'>;
+export type ToolListingKeyPort = Pick<typeof import('./tool-listing-key.js'), 'WALNUT_MCP_LISTING_ENV' | 'toolListingKeyForSpawn'>;
 export type HostModelCatalogPort = Pick<typeof import('../host-model-catalog.js'),
   'getHostModelCatalog' | 'saveHostModelCatalog'>;
 export type RouterAreasPort = Pick<typeof import('../router/areas.js'), 'readRouterAreas' | 'taskArea'>;
@@ -156,6 +157,7 @@ export interface SessionPort {
     loadOrgOwnFolder(): Promise<OrgOwnFolderPort>;
     loadProfiles(): Promise<ProfilesPort>;
     loadWalnutMcpMount(): Promise<WalnutMcpMountPort>;
+    loadToolListingKey(): Promise<ToolListingKeyPort>;
     loadHostModelCatalog(): Promise<HostModelCatalogPort>;
     loadRouterAreas(): Promise<RouterAreasPort>;
     loadFrequentDirs(): Promise<FrequentDirsPort>;
@@ -184,7 +186,7 @@ export const SESSION_PORT_MEMBERS = [
   'tasks.loadTaskManager', 'tasks.loadPhase', 'tasks.loadStartLink',
   'config.loadConfigManager',
   'launch.loadSessionContext', 'launch.loadLaunchPlace', 'launch.loadTaskDirPlace', 'launch.loadOrgOwnFolder',
-  'launch.loadProfiles', 'launch.loadWalnutMcpMount', 'launch.loadHostModelCatalog', 'launch.loadRouterAreas',
+  'launch.loadProfiles', 'launch.loadWalnutMcpMount', 'launch.loadToolListingKey', 'launch.loadHostModelCatalog', 'launch.loadRouterAreas',
   'launch.loadFrequentDirs',
   'messages.queue', 'messages.loadMessageQueue', 'messages.loadHintSend',
   'recovery.loadRecordRecovery', 'recovery.loadSessionStop', 'recovery.loadFolderGone', 'recovery.loadPromptRefresh',

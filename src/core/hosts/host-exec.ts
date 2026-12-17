@@ -200,9 +200,10 @@ async function dialOn<T extends HostLink>(open: (host: string) => Promise<T>, ho
     } catch (err) {
       // A link on its way back (a reconnect after a wake or a drop) is waited for within this dial's
       // time, instead of the first failed reconnect being the answer. A link still up that did not
-      // answer its check ('silent') is refused as before; one a check still judges after a wake, or
-      // a host network link held while walnut-net keeps its connection ('judging'), answers or closes
-      // within seconds and is waited for.
+      // answer its check ('silent') is refused as before; one a check still judges after a wake or a
+      // network change ('judging'), or a host network link held after one while walnut-net keeps its
+      // connection ('holding', for a bounded part of the hold), answers or closes within seconds and
+      // is waited for.
       if (!remote || !stillComing(err)) throw err
       first = err
     }
@@ -299,7 +300,7 @@ async function nothingSent(err: unknown, host: string): Promise<HostExecError | 
   return null
 }
 
-type QuietVerdict = 'heard' | 'alive' | 'dropped' | 'silent' | 'judging' | 'down'
+type QuietVerdict = 'heard' | 'alive' | 'dropped' | 'silent' | 'judging' | 'holding' | 'down'
 
 /**
  * A quiet link's check, answered within `ms` on the probe's own clock (recheckQuiet `withinMs`: judged
@@ -307,16 +308,17 @@ type QuietVerdict = 'heard' | 'alive' | 'dropped' | 'silent' | 'judging' | 'down
  * here: one fired after a held loop called a link silent while its pong was already in (review 3).
  * Null when it may carry work.
  */
-async function quietCheck(conn: { recheckQuiet?: (o: { quietMs: number; deadlineMs: number; withinMs?: number }) => Promise<QuietVerdict> }, ms: number): Promise<'dropped' | 'silent' | 'judging' | 'down' | null> {
+async function quietCheck(conn: { recheckQuiet?: (o: { quietMs: number; deadlineMs: number; withinMs?: number }) => Promise<QuietVerdict> }, ms: number): Promise<'dropped' | 'silent' | 'judging' | 'holding' | 'down' | null> {
   if (!conn.recheckQuiet) return null
   const v = await conn.recheckQuiet({ quietMs: QUIET_LINK_MS, deadlineMs: ms, withinMs: ms })
   return v === 'heard' || v === 'alive' ? null : v
 }
 
 /** Said of this call only: what an earlier call started there runs on (a retry of a job is no new run). */
-function quietRefusal(name: string, v: 'dropped' | 'silent' | 'judging' | 'down'): string {
+function quietRefusal(name: string, v: 'dropped' | 'silent' | 'judging' | 'holding' | 'down'): string {
   const kept = 'what an earlier call started there keeps running'
   if (v === 'down') return `Walnut cannot reach ${name} right now: its link went down just now, so this call sent nothing there (${kept}). Walnut reconnects by itself: call again in a moment.`
+  if (v === 'holding') return `Walnut cannot reach ${name} right now: its link went quiet after this machine's network changed or it woke, and Walnut is holding it while the host network keeps its connection, so this call sent nothing there (${kept}). Call again in a moment.`
   if (v === 'judging') return `Walnut cannot reach ${name} right now: its link has not answered since this machine woke or its network changed, so this call sent nothing there (${kept}). Walnut closes and redials it within a few seconds: call again in a moment.`
   if (v === 'dropped') return `Walnut cannot reach ${name} right now: its link had been quiet and did not answer a check, so Walnut closed it and this call sent nothing there (${kept}). Walnut is reconnecting to it: call again in a moment.`
   return `Walnut cannot reach ${name} right now: its link had been quiet and did not answer a check just now, so this call sent nothing there (${kept}). Call again in a moment.`

@@ -19,6 +19,19 @@ describe('held catalogs', () => {
     expect(held.settle('/home/b/.open-walnut', 'tools.list', { schemas: true, have: [] }, { sameAs: 'aaaa' })).toEqual({ again: { schemas: true } })
   })
 
+  it('a held catalog answers a sameAs with that answer\'s list name, never the one it was first sent with', () => {
+    // 2026-12-17 review: the name a host MCP server keeps the host's list by (walnut-mcp-stdio.ts)
+    // was the first caller's, so a second listing with the same ops never got a ref of its own.
+    const held = createHeldCatalogs()
+    held.settle('w', 'tools.list', { schemas: true }, { ...full('aaaa'), listingKey: '1111111111111111' })
+    const second = held.settle('w', 'tools.list', { schemas: true, have: ['aaaa'] }, { sameAs: 'aaaa', listingKey: '2222222222222222' })
+    expect(second).toEqual({ result: { ...full('aaaa'), listingKey: '2222222222222222' } })
+    // An answer naming none (an older server) carries none.
+    expect(held.settle('w', 'tools.list', { schemas: true, have: ['aaaa'] }, { sameAs: 'aaaa' })).toEqual({ result: full('aaaa') })
+    // The first caller's still reads as it was sent.
+    expect(held.settle('w', 'tools.list', { schemas: true, have: ['aaaa'] }, { sameAs: 'aaaa', listingKey: '1111111111111111' })).toEqual({ result: { ...full('aaaa'), listingKey: '1111111111111111' } })
+  })
+
   it('touch only a schemas tools.list', () => {
     const held = createHeldCatalogs()
     const r = full('aaaa')

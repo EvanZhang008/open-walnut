@@ -108,6 +108,7 @@ SOURCES=(
   src/ops/op-help.ts
   src/providers/mcp-cli-args.ts
   src/providers/walnut-mcp-stdio.ts
+  src/lib/tool-list-name.ts
   src/mcp/instructions.ts
   src/lib/tool-answer-fit.ts
   src/lib/tool-answer-size.ts

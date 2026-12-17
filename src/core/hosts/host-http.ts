@@ -91,12 +91,17 @@ export async function httpOnHost(params: HttpParams, callerSid: string | undefin
     const conn = await dial(host, left - timeoutMs, 'host-http-v1', 'make web requests')
     // The dial took time: a revoke or the host's stop since the grant sends nothing.
     used = await assertStillGranted(caller.taskId, host, grantId)
+    // Nor does a dial that waited for the link (its grace after a wake, a hold) past what the caller
+    // has left: it has given up, and a send now would be a second request it never reads (as
+    // host_exec's and host_mcp's starts check). The request's own time shrinks to what is left.
+    const sendMs = Math.min(timeoutMs, budgetLeft(caller, t0) - 5_000)
+    if (sendMs < 1_000) throw new HostExecError(`${host} answered too slowly to send the request in time; nothing was sent. Try again.`, 503, 'host_offline')
     sent = { conn, heard: heardMark(conn) }
     reply = await conn.send('http.request', {
       url: params.url, method, headers,
       ...(typeof params.body === 'string' ? { body: params.body } : {}), ...(typeof params.body_base64 === 'string' ? { bodyBase64: params.body_base64 } : {}),
-      timeoutMs,
-    }, timeoutMs + 3_000) as Record<string, unknown>
+      timeoutMs: sendMs,
+    }, sendMs + 3_000) as Record<string, unknown>
   } catch (err) {
     if (err instanceof HostExecError) throw err
     throw hostLostError(host, err, { tail: '; the request may have been sent.', ...(sent ? { linked: heardSince(sent.conn, sent.heard) } : {}) })
