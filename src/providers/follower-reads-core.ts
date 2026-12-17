@@ -111,6 +111,8 @@ export function createFollowerReads(deps: FollowerReadsDeps) {
     'git.diff', 'git.refs', 'git.fileShow', 'git.fileLog', 'changes.compute', 'changes.file', 'ledger.scan',
     'replica.list', 'replica.read', 'replica.readMany', 'fs.find',
     'attachments.list', 'attachments.read',
+    // The engine's own cost record of an owned session (a host replica's resume restores it).
+    'usage.costState',
   ]
   const MAX_ANSWER_BYTES = 4 * 1024 * 1024
   const MAX_REAL_CACHE = 5000
@@ -403,10 +405,13 @@ export function createFollowerReads(deps: FollowerReadsDeps) {
     }
     if (c === 'replica.list' || c === 'replica.read' || c === 'replica.readMany') return replicaAnswer(home, c, cmd)
     if (c === 'attachments.list' || c === 'attachments.read') return attachmentAnswer(home, c, cmd)
-    if (c === 'changes.compute' || c === 'changes.file' || c === 'ledger.scan') {
+    if (c === 'changes.compute' || c === 'changes.file' || c === 'ledger.scan' || c === 'usage.costState') {
       // The answer is the owned session's own change list (or one file of it), or the
       // file names its transcript names (ledger.scan, the search ledger of a host
-      // replica's own sessions): that Walnut's data wherever the session edited, so no path check.
+      // replica's own sessions), or the cost its transcript records (usage.costState, the
+      // replica's resume of its own session; 2026-12-17: refused as leader-only, 11 of 11
+      // resumes on clouddev lost their restored cost): that Walnut's data wherever the
+      // session edited, so no path check.
       if (!owns(home, cmd.sid)) return refuse(home, c, cmd.sid)
       if (cmd.cwd !== undefined && !inScope(home, cmd.cwd)) return refuse(home, c, cmd.sid)
       return { pass: true }

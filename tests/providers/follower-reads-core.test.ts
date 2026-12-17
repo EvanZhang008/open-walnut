@@ -118,11 +118,12 @@ describe('sessions: owned by the slice, else by the spawn journal', () => {
     expect(journalReads).toBe(reads + 1)
   })
 
-  it('attach, status, markers, history and changes: own sessions pass (status without its argv), others are not_found', () => {
+  it('attach, status, markers, history, changes and cost: own sessions pass (status without its argv), others are not_found', () => {
     journalHomes = { sj: A }
     const r = make()
     // ledger.scan: a host replica's search ledger of its own sessions (src/core/search/session-ledger.ts).
-    for (const c of ['attach', 'status', 'markers.find', 'read-history', 'changes.compute', 'ledger.scan']) {
+    // usage.costState: a host replica's resume restores its own session's cost (2026-12-17).
+    for (const c of ['attach', 'status', 'markers.find', 'read-history', 'changes.compute', 'ledger.scan', 'usage.costState']) {
       expect(passes(r.gate(A, { cmd: c, sid: 'sa' })), c).toBe(true)
       expect(passes(r.gate(A, { cmd: c, sid: 'sj' })), c).toBe(true)
       expect(refused(r.gate(A, { cmd: c, sid: 'sb' })), c).toBe(true)
@@ -138,6 +139,7 @@ describe('sessions: owned by the slice, else by the spawn journal', () => {
     expect(refused(r.gate(A, { cmd: 'changes.file', sid: 'sb', path: path.join(base, 'work', 'src', 'a.ts') }))).toBe(true)
     expect(refused(r.gate(A, { cmd: 'changes.compute', sid: 'sa', cwd: path.join(base, 'work', 'acme-sub') }))).toBe(true)
     expect(refused(r.gate(A, { cmd: 'ledger.scan', sid: 'sa', cwd: path.join(base, 'work', 'acme-sub') }))).toBe(true)
+    expect(refused(r.gate(A, { cmd: 'usage.costState', sid: 'sa', cwd: path.join(base, 'work', 'acme-sub') }))).toBe(true)
     // The slice wins over the journal: a session another Walnut's copy lists is that Walnut's.
     journalHomes.sb = A
     expect(refused(r.gate(A, { cmd: 'status', sid: 'sb' }))).toBe(true)
