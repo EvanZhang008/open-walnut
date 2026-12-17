@@ -85,6 +85,8 @@ export interface ThreadHintState {
   chatNote?: boolean;
   /** A new thread his question opened (threads_each_question, thread-question.ts): no merge is offered. */
   question?: boolean;
+  /** An open thread waiting on his decision, read from every thread (`open` is capped): his words may answer it. */
+  waits?: string;
   /** Typed in one box of its card (threads_box_input): the question it follows, in a few words (thread-box-follow-up.ts). */
   box?: { kind: 'his' | 'opener' | 'description'; words: string };
   /**
@@ -237,8 +239,11 @@ export async function prepareThreadCapture(input: {
   // His answer from a card names no thread: it goes under the one that asked it, never a new one (card-answer-thread.ts).
   const cardThread = !input.threadId && !letterThread && words.via === 'chat' ? cardAnswerThread(cur.threads.filter((t) => !movedAway(t)), words.text) : null;
   const named = input.threadId ?? letterThread?.id ?? cardThread?.id;
+  // Its session ends its reply with card lines (threads_reply_tag): the note asks for one, and with threads_chat_first the store marks his new thread chat only (asksLines).
+  const card = await cardLineAsked(task);
   const draft: FileMessageInput = {
     text: words.text, images: words.images, via: input.threadId ? 'follow-up' : words.via,
+    ...(card ? { asksLines: true } : {}),
     ...(words.about ? { about: words.about } : {}),
     ...(words.letter ? { letter: words.letter } : {}),
     ...(named ? { threadId: named, reopenWithin: windowMs('WALNUT_THREAD_REOPEN_SECS', FOLLOW_UP_REOPENS_MS) } : { joinRecent: windowMs('WALNUT_THREAD_JOIN_SECS', SAME_CONVERSATION_MS) }),
@@ -307,7 +312,10 @@ export async function prepareThreadCapture(input: {
   const closed = cur.threads.filter((t) => t.closed && !t.closed.told && t.id !== planned.thread.id && nowMs - Date.parse(t.closed.at) < CLOSE_NEWS_MS);
   // A Branch out: his words are a sub-thread by his own press, so no open or related thread is offered to merge it into.
   const branched = planned.branchedOut;
-  const open = branched ? [] : sortedThreads(planned.file.threads).filter((t) => isOpen(t) && t.id !== planned.thread.id).slice(0, HINT_OPEN_MAX);
+  const others = branched ? [] : sortedThreads(planned.file.threads).filter((t) => isOpen(t) && t.id !== planned.thread.id);
+  const open = others.slice(0, HINT_OPEN_MAX);
+  // Before the cap: an older decision past HINT_OPEN_MAX is still named (review 2026-12-17 N6).
+  const waits = others.find((t) => t.state === 'needs');
   const follows = planned.thread.follows ? cur.threads.find((t) => t.id === planned.thread.follows) : undefined;
   // threads_chat_first: a chat-only thread's note offers its id alone, so no related threads are looked up for it.
   const related = planned.created && !planned.duplicate && !branched && !planned.thread.chatOnly && input.related !== false ? await relatedOf(task.id, words.text, planned.thread.id, nowMs, cur.threads) : [];
@@ -316,7 +324,6 @@ export async function prepareThreadCapture(input: {
   // thread as the plan resolved it (an id merged away names its target, whose record holds the box).
   const boxThread = cur.threads.find((t) => t.id === (branched ? branched.id : planned.thread.id)) ?? planned.thread;
   const about = planned.message.re && !planned.duplicate ? boxQuestionOf(boxThread, planned.message.re) : null;
-  const card = await cardLineAsked(task);
   const said = card ? await saidNoteOf(task.id, cur, planned.file, planned.message.id, at) : undefined;
   const hint: ThreadHintState = {
     threadId: planned.thread.id, title: planned.thread.title, created: planned.created, duplicate: planned.duplicate,
@@ -329,6 +336,7 @@ export async function prepareThreadCapture(input: {
     ...(related.length ? { related } : {}),
     ...(card ? { card: true, ...(planned.thread.titled ? {} : { untitled: true }), ...(said ? { said } : {}) } : {}),
     ...(planned.created && planned.thread.chatOnly ? { chatNote: true } : {}),
+    ...(waits ? { waits: waits.id } : {}),
     ...(planned.created && isQuestionThread(planned.thread) ? { question: true } : {}),
     ...(about ? { box: about } : {}),
     ...(branched ? { branchedOut: { id: branched.id, title: branched.title } } : {}),
@@ -451,8 +459,8 @@ export function threadHintText(s: ThreadHintState): string {
     // threads_chat_first: his message is chat until a line takes it; the id is an offer, never a placement ask (thread-chat-first.ts).
     text = `his message${nNew} is chat until a thread takes it; ${s.threadId} if you open one for it.`;
     // A decision waiting on him: his words may answer it, and only the node's line there says so.
-    const waits = s.open.find((t) => t.state === 'needs');
-    if (waits) text += ` ${waits.id} waits on him: if this answers it, say so there.`;
+    const waits = s.waits ?? s.open.find((t) => t.state === 'needs')?.id;
+    if (waits) text += ` ${waits} waits on him: if this answers it, say so there.`;
   } else if (s.created) {
     // threads_one_matter: the new thread is his message's for now; the reply that answers it judges its subject (thread-one-matter.ts).
     const one = !!s.card && oneMatterNow();
@@ -470,8 +478,8 @@ export function threadHintText(s: ThreadHintState): string {
       : kept ? '' : ' Give it a short title (thread_update).';
     // His question opened its own thread while another waits on him: his words may answer that one too,
     // and nothing else moves it (a question typed in the chat is never read as an answer by itself).
-    const waits = s.question ? s.open.find((t) => t.state === 'needs') : undefined;
-    if (waits) text += ` ${waits.id} waits on him: if this answers it, say so there.`;
+    const waits = s.question ? s.waits ?? s.open.find((t) => t.state === 'needs')?.id : undefined;
+    if (waits) text += ` ${waits} waits on him: if this answers it, say so there.`;
     if (s.related?.length) text += relatedThreadsText(s.related, s.threadId, new Set(s.open.map((t) => t.id)), s.question && !oneMatterNow() ? 'own' : s.card ? 'line' : 'op');
   } else text = `filed under thread ${s.threadId} ${q(s.title)}${n}.`;
   if (s.closed.length) text += ` Closed since: ${s.closed.map((t) => `${t.id}${t.by === 'human' ? ' (by him)' : ''}`).join(', ')}.`;

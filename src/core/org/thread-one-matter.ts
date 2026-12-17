@@ -98,14 +98,16 @@ export function fileRefusal(into: Pick<OrgThread, 'id' | 'state' | 'options' | '
 
 /**
  * The mark a new thread of his chat words gets at filing, with the switch on (thread-for-now.ts A): Walnut
- * opened it for his message and it is still unplaced. With threads_chat_first too it is chat only
- * (`chatOnly`, thread-chat-first.ts): the one place that mark is set (thread-followup-joins-doors-guard).
- * Pure but for the switches.
+ * opened it for his message and it is still unplaced. With threads_chat_first too, and its session asked
+ * card lines (`asksLines`: the condition its turn end settles under, reply-card.ts turnEndedWith), it is
+ * chat only (`chatOnly`, thread-chat-first.ts): the one place that mark is set
+ * (thread-followup-joins-doors-guard). A node asked no lines gets no such mark, so none lingers for a
+ * later switch to remove in bulk (review 2026-12-17 N3). Pure but for the switches.
  */
-export function forNowMark(input: { via: string; threadId?: string }, at: string): { forNow?: string; chatOnly?: string } {
+export function forNowMark(input: { via: string; threadId?: string; asksLines?: boolean }, at: string): { forNow?: string; chatOnly?: string } {
   // Only where a reply's card lines place it (threads_reply_tag): with none, nothing would.
   if (!(oneMatterNow() && replyTagNow() && input.via === 'chat' && !input.threadId)) return {};
-  return chatFirstInForce() ? { forNow: at, chatOnly: at } : { forNow: at };
+  return chatFirstInForce() && input.asksLines ? { forNow: at, chatOnly: at } : { forNow: at };
 }
 
 /**

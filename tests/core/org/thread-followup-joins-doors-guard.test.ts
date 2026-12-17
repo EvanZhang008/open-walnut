@@ -337,7 +337,7 @@ describe('his chat message is chat until the node tracks it (threads_chat_first)
       if (n) found[rel(f)] = n
     }
     expect(found, 'a new place that marks a thread chat only: only forNowMark does').toEqual({ 'src/core/org/thread-one-matter.ts': 1 })
-    expect(read('src/core/org/thread-one-matter.ts')).toMatch(/export function forNowMark\([\s\S]{0,500}return chatFirstInForce\(\) \? \{ forNow: at, chatOnly: at \} : \{ forNow: at \};/)
+    expect(read('src/core/org/thread-one-matter.ts')).toMatch(/export function forNowMark\([\s\S]{0,500}return chatFirstInForce\(\) && input\.asksLines \? \{ forNow: at, chatOnly: at \} : \{ forNow: at \};/)
   })
 
   it('only thread-chat-first.ts removes a thread, and only one still chat only as read', () => {
@@ -355,7 +355,9 @@ describe('his chat message is chat until the node tracks it (threads_chat_first)
     expect(chat).toMatch(/const places = placeTurn\(threads, placementLines\(\{ threads: \[\.\.\.threads\] \}, reads\), marked\);/)
     // A turn end with no reply words places and removes nothing (thread-chat-first.ts hadWords).
     expect(chat).toMatch(/if \(!hadWords\(input\)\) \{ for \(const t of marked\) row\(t\.id, \{ by: 'none', how: 'next_end', kept: t\.id \}\); return; \}/)
-    expect(chat).toMatch(/else if \(place\.how === 'join' && await joinTurn\(input, t, place\.into\)\)/)
+    expect(chat).toMatch(/else if \(place\.how === 'join'\) \{\n\s*if \(await joinTurn\(input, t, place\.into\)\) \{/)
+    // A join the store refuses is a card, never chat (2026-12-17 QA: his question refused as his own was removed).
+    expect(chat).toMatch(/\} else \{ opened\.push\(t\.id\); row\(t\.id, \{ by: 'none', how: 'join_refused', kept: t\.id \}\); \}\n\s*\} else chat\.push\(t\);/)
     // The pure rule reads only the turn's lines: no clock, no reading of his words.
     const place = chat.slice(chat.indexOf('export function placeTurn('), chat.indexOf('\n}\n', chat.indexOf('export function placeTurn(')))
     expect(place).not.toMatch(/Date\.|\.at\b|\.text\b|messages/)
@@ -374,7 +376,7 @@ describe('his chat message is chat until the node tracks it (threads_chat_first)
     const fixture = () => {
       let f = emptyThreads('garden-sweep')
       const mk = (text: string, sec: number, more: Record<string, unknown>) => {
-        const r = fileMessage(f, { text, via: 'chat', sid: 's1', at: iso(sec) })
+        const r = fileMessage(f, { text, via: 'chat', sid: 's1', at: iso(sec), asksLines: true })
         f = { ...f, threads: r.file.threads.map((t) => (t.id === r.thread.id ? (({ forNow: _f, chatOnly: _c, ...rest }) => ({ ...rest, ...more }))(t) : t)) }
         return r.thread.id
       }
@@ -391,7 +393,7 @@ describe('his chat message is chat until the node tracks it (threads_chat_first)
       const misfiled: string[] = []
       for (const s of subjects) for (const form of forms) for (const sec of [1, 5, 60, 600]) {
         const text = form(s)
-        const r = fileMessage(fixture(), { text, via: 'chat', sid: 's1', at: iso(60 + sec), joinRecent: SAME_CONVERSATION_MS })
+        const r = fileMessage(fixture(), { text, via: 'chat', sid: 's1', at: iso(60 + sec), joinRecent: SAME_CONVERSATION_MS, asksLines: true })
         if (!r.created || !r.thread.chatOnly) misfiled.push(`${JSON.stringify(text)} +${sec}s -> ${r.created ? 'no chatOnly mark' : r.joined ?? 'an existing thread'}`)
       }
       expect(misfiled, 'a filing path put a chat message of his into an existing thread: it is the node\'s to place').toEqual([])

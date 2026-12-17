@@ -38,17 +38,19 @@ describe('forNowMark: chat only with both switches on', () => {
     expect(chatFirstNow(), 'threads_chat_first alone is not in force').toBe(false)
     expect(forNowMark({ via: 'chat' }, AT)).toEqual({ forNow: AT })
     setAgentFiles(true)
-    expect(forNowMark({ via: 'chat' }, AT)).toEqual({ forNow: AT, chatOnly: AT })
+    expect(forNowMark({ via: 'chat', asksLines: true }, AT)).toEqual({ forNow: AT, chatOnly: AT })
+    // A session asked no card lines (Main or a lead without threads_kept_by_walnut): no end would settle the mark, so none is set (review N3).
+    expect(forNowMark({ via: 'chat' }, AT)).toEqual({ forNow: AT })
     // His Follow up names its thread, and a letter is no chat: never marked.
-    expect(forNowMark({ via: 'chat', threadId: 'th-compost' }, AT)).toEqual({})
-    expect(forNowMark({ via: 'letter' }, AT)).toEqual({})
+    expect(forNowMark({ via: 'chat', threadId: 'th-compost', asksLines: true }, AT)).toEqual({})
+    expect(forNowMark({ via: 'letter', asksLines: true }, AT)).toEqual({})
     setReplyTag(false)
-    expect(forNowMark({ via: 'chat' }, AT)).toEqual({})
+    expect(forNowMark({ via: 'chat', asksLines: true }, AT)).toEqual({})
   })
 
   it('the filing itself makes a chat-only thread, and the Stop check owes no line for it', () => {
     setOneMatter(true); setReplyTag(true); both(true)
-    const r = fileMessage(emptyThreads('garden'), { text: 'Which compost suits the tomato beds?', via: 'chat', at: AT, sid: 's1' })
+    const r = fileMessage(emptyThreads('garden'), { text: 'Which compost suits the tomato beds?', via: 'chat', at: AT, sid: 's1', asksLines: true })
     expect(r.created).toBe(true)
     expect(r.thread).toMatchObject({ forNow: AT, chatOnly: AT })
     expect(owesNoLine(r.thread)).toBe(true)

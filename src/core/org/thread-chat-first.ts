@@ -9,13 +9,17 @@
  * (placeTurn, below):
  *  - a line names it: opened, its marks go and it is a card;
  *  - the turn's lines write one thread: it joins that one, as the node's merge line would
- *    (threads-store.ts mergeThread), with no reply turn: his words read as his open request there;
+ *    (threads-store.ts mergeThread) in the turn's reply: that reply answered them, so the card keeps
+ *    the state the node's line gave it, and the reminder tells the node where they went; a join the
+ *    store refuses (his own question still waiting...) keeps it as a card, never chat;
  *  - else it is chat: the thread is removed (his words stay in the chat and, for Main and a lead too,
  *    in the unanswered-message record: sessions/user-asks.ts). A thread that gained anything since
  *    (his Follow up, the node's line or summary, another thread joined or hung under it) only loses its marks.
  * The session's next message says once where this end put his messages (chatLeftLine). A message the
  * turn never read, and every message of an end with no reply words (cut off, failed, settled only),
- * keeps its mark for the next end that has them. Any other write that changes a chat-only thread (the
+ * keeps its mark for the next end that has them. A thread with no message of the session's (filed
+ * with no session id) is never removed or joined: the first end with words after it makes it a card.
+ * Any other write that changes a chat-only thread (the
  * node's thread_update, a line, a merge into it...) takes its mark off in the store's one write path
  * (thread-chat-only-write.ts), so it is a card from then on.
  * Only a thread with the `chatOnly` mark is ever removed, and only here
@@ -145,11 +149,20 @@ export async function settleChatFirst(input: ForNowTurn, threads: readonly OrgTh
     for (const t of marked) {
       const place = places.get(t.id) ?? { how: 'chat' as const };
       if (place.how === 'opened') { opened.push(t.id); row(t.id, { by: 'session', how: 'opened', kept: t.id }); }
+      // No message of this session's (filed with no session id: an engine switch, session-chat.ts fileSwitchedRequest):
+      // no end can tell it read them, so none removes or joins it. After its words came, it is a card; before, it keeps its mark.
+      else if (!t.messages.some((m) => m.sid === input.turn.sid)) {
+        if (t.messages.every((m) => m.at > input.turn.upTo)) row(t.id, { by: 'none', how: 'unread', kept: t.id });
+        else { opened.push(t.id); row(t.id, { by: 'none', how: 'card', kept: t.id }); }
+      }
       // Still queued, or filed after the end, whenever its mark was set: the turn that reads it places it.
       else if (unreadByTurn(t, input.turn)) row(t.id, { by: 'none', how: 'unread', kept: t.id });
-      else if (place.how === 'join' && await joinTurn(input, t, place.into)) {
-        row(t.id, { by: 'session', how: 'turn', kept: place.into });
-        put.set(place.into, [...(put.get(place.into) ?? []), ...saidIn(t)]);
+      else if (place.how === 'join') {
+        if (await joinTurn(input, t, place.into)) {
+          row(t.id, { by: 'session', how: 'turn', kept: place.into });
+          put.set(place.into, [...(put.get(place.into) ?? []), ...saidIn(t)]);
+        // The store refused it (his own question still waiting, the way rule...): the turn wrote a thread for it, so it is a card, never chat (2026-12-17 QA).
+        } else { opened.push(t.id); row(t.id, { by: 'none', how: 'join_refused', kept: t.id }); }
       } else chat.push(t);
     }
     if (opened.length) await clear(opened);
@@ -164,18 +177,20 @@ export async function settleChatFirst(input: ForNowTurn, threads: readonly OrgTh
 }
 
 /**
- * `t` joins `into`, the one thread the turn's lines write, as a merge line of the node's would, but
- * with no reply turn: no line of the node's named his messages, so they read as his open request
- * there (thread-question.ts mergedState: an answered thread is the node's turn again), and the
- * reminder names them. Checked inside the write: `t` still chat only with the messages read, `into`
- * still joinable, so the store never refuses it (a refused join would be kept as a join for later:
- * thread-join-due.ts). Answers whether it joined.
+ * `t` joins `into`, the one thread the turn's lines write, as a merge line of the node's would, in
+ * the turn's reply (`replyTurn`): that reply read and answered his messages, so `into` keeps the
+ * state the node's line gave it (thread-question.ts mergedState; with no reply turn an answered card
+ * turned working and stayed so, review 2026-12-17 N1). The reminder names them, so the node can
+ * reopen one it did not finish. Checked inside the write: `t` still chat only with the messages read,
+ * `into` still joinable, so the store never refuses it (a refused join would be kept as a join for
+ * later: thread-join-due.ts). Answers whether it joined.
  */
 async function joinTurn(input: ForNowTurn, t: OrgThread, into: string): Promise<boolean> {
   const ids = t.messages.map((m) => m.id);
   try {
     const store = await import('./threads-store.js');
     await store.mergeThread(input.taskId, t.id, into, `task:${input.taskId}`, {
+      replyTurn: input.turn,
       when: (cur) => {
         const p = cur.threads.find((x) => x.id === t.id);
         return !!p && !!p.chatOnly && !!p.forNow && p.messages.length === ids.length && p.messages.every((m, i) => m.id === ids[i]) && joinable(cur.threads.find((y) => y.id === into));

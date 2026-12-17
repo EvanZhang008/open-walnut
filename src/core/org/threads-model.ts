@@ -844,7 +844,7 @@ export function newThreadId(): string { return `th-${crypto.randomBytes(6).toStr
  * thread is still unplaced until the turn that answers it places it (forNowMark, thread-for-now.ts).
  * `split`: the node took the message out of another thread, which placed it. Pure but for the switch.
  */
-export function hisMessageThread(message: ThreadMessage, t: { id?: string; title: string; createdAt: string; updatedAt: string; by: ThreadWriter }, how: { filed: { via: string; threadId?: string } } | { split: string }): OrgThread {
+export function hisMessageThread(message: ThreadMessage, t: { id?: string; title: string; createdAt: string; updatedAt: string; by: ThreadWriter }, how: { filed: { via: string; threadId?: string; asksLines?: boolean } } | { split: string }): OrgThread {
   return {
     id: t.id && THREAD_ID_RE.test(t.id) ? t.id : newThreadId(),
     title: t.title, state: 'new', messages: [message], createdAt: t.createdAt, updatedAt: t.updatedAt, by: t.by,
@@ -1355,6 +1355,12 @@ export interface FileMessageInput {
   key?: string;
   /** The node session it goes to (its answer is read there). */
   sid?: string;
+  /**
+   * Its session ends its reply with card lines for its threads (reply-card.ts tagsReplies, the same
+   * condition its turn end settles under): only then is a new thread of his chat words chat only
+   * (threads_chat_first, thread-one-matter.ts forNowMark). The send path sets it (thread-capture.ts).
+   */
+  asksLines?: boolean;
   /**
    * Filed after the fact, as its caller states (a send the leader files when it drains its record:
    * delivered-send-filing.ts): a message older than the node's newer writes, or than

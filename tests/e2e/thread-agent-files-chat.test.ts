@@ -4,8 +4,11 @@
  *
  *   (a) his compost question; the reply opens it with a line on the id the note offered: one thread "Compost".
  *   (b) "also fix the tomato label" and "and the acme order" in one turn; the reply writes one Compost
- *       line: both go on Compost as his open requests (no line named them: the card is the node's turn
- *       again), still one card in GET /api/v1/tasks/:id/threads, and the next message names them once.
+ *       line: both go on Compost in that reply's turn (the card keeps the state its line gave it), still
+ *       one card in GET /api/v1/tasks/:id/threads, and the next message names them once.
+ *   (b2) his follow-up question in a turn of its own, the reply's one line on the open, answered Compost
+ *       card: it joins Compost, never left as chat (2026-12-17 QA: with threads_each_question the join
+ *       with no reply turn was refused as his own question, so it fell to chat).
  *   (c) "thanks, how is the weather"; the reply writes no line: no new thread in the list, the session's
  *       next message carries the reminder once, and the lead's unanswered-message record holds it.
  *
@@ -43,7 +46,7 @@ beforeAll(async () => {
       return (await api('POST', '/api/v1/org/contact', { to: PROJECT })).task.id
     },
   })
-  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_agent_files: true, threads_chat_first: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_agent_files: true, threads_chat_first: true, threads_each_question: true })
   await vi.waitFor(() => expect(chatFirstNow()).toBe(true), { timeout: 5000 })
   // No judge runs with the switch on: a call is counted.
   setAuditReadOverride('join', async () => { judged += 1; return '' })
@@ -71,7 +74,7 @@ describe('his chat message is chat until the agent tracks it', () => {
     expect((await listed()).map((c) => c.id)).toEqual([compost])
   }, 60_000)
 
-  it('(b) two messages in one turn and one Compost line: both on Compost as his open requests, still one card', async () => {
+  it('(b) two messages in one turn and one Compost line: both on Compost, the line\'s state kept, still one card', async () => {
     await say('also fix the tomato label')
     await say('and the acme order')
     const rows = await cliTakesAndAnswers()
@@ -82,8 +85,21 @@ describe('his chat message is chat until the agent tracks it', () => {
     await vi.waitFor(async () => expect((await thread(fresh[1]!))?.mergedInto?.id).toBe(compost), { timeout: 20_000, interval: 100 })
     const c = (await thread(compost))!
     expect(c.messages.map((m) => m.text)).toEqual(['How often should I turn the compost heap?', 'also fix the tomato label', 'and the acme order'])
-    // Joined with no reply turn (review F4): his words read as his open request, never as answered by a line that did not name them.
-    expect(c.state).toBe('working')
+    // Joined in the reply's turn, which answered them (review N1): the card keeps the state the node's line gave it.
+    expect(c.state).toBe('answered')
+    expect((await listed()).map((x) => x.id)).toEqual([compost])
+  }, 60_000)
+
+  it('(b2) his follow-up question in a later turn, one line on the answered Compost card: it joins Compost', async () => {
+    const q = await asks('What if my heap is only one metre wide?')
+    expect(q.id).not.toBe(compost)
+    // (b)'s end named where his two messages went, once, on this next message.
+    expect(q.rows[0]!.message).toContain(`Put on ${compost}: "also fix the tomato label"; "and the acme order".`)
+    await questionAfter(await turnEnds(q.rows, `Still every week or two.\n\n<walnut-card thread="${compost}" state="answered" summary="A one metre heap: turn every week or two."/>`))
+    await vi.waitFor(async () => expect((await thread(q.id))?.mergedInto?.id, 'joined, never removed as chat').toBe(compost), { timeout: 20_000, interval: 100 })
+    const c = (await thread(compost))!
+    expect(c.messages.map((m) => m.text)).toContain('What if my heap is only one metre wide?')
+    expect(c.state).toBe('answered')
     expect((await listed()).map((x) => x.id)).toEqual([compost])
   }, 60_000)
 
@@ -91,8 +107,8 @@ describe('his chat message is chat until the agent tracks it', () => {
     const r = await asks('thanks, how is the weather')
     const p = r.id
     expect(p).not.toBe(compost)
-    // (b)'s end named where his two messages went, once, on this next message.
-    expect(r.rows[0]!.message).toContain(`Put on ${compost}: "also fix the tomato label"; "and the acme order".`)
+    // (b2)'s end named where his question went, once, on this next message.
+    expect(r.rows[0]!.message).toContain(`Put on ${compost}: "What if my heap is only one metre wide?"`)
     await questionAfter(await turnEnds(r.rows, 'Sunny all week.'))
     await vi.waitFor(async () => expect(await thread(p)).toBeUndefined(), { timeout: 20_000, interval: 100 })
     expect((await listed()).map((x) => x.id)).toEqual([compost])
