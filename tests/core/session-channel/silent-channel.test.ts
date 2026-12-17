@@ -13,7 +13,7 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { FactLog } from '../../../src/core/session-channel/fact-log.js'
-import { HostChannel, isChannelFrame, type ChannelCursor, type ChannelFrame } from '../../../src/core/session-channel/channel.js'
+import { HostChannel, isChannelFrame, READS_RESYNC_ACK, type ChannelCursor, type ChannelFrame } from '../../../src/core/session-channel/channel.js'
 import { createLeaderSide, type ChannelSocket, type LeaderSide } from '../../../src/core/session-channel/leader-side.js'
 import { silentBackoff, watchSilentChannel, type SilentStuck } from '../../../src/core/session-channel/silent-channel.js'
 import type { HostChannelBatch } from '../../../src/core/session-tracker.js'
@@ -42,15 +42,15 @@ async function openLog(): Promise<FactLog> {
   return log
 }
 
-/** A link in this process: the leader's socket on one side, the host's attach on the other. */
-function linkTo(channel: HostChannel): ChannelSocket {
+/** A link in this process: the leader's socket on one side, the host's attach on the other. `older`: a host of a build that sends no `resynced`. */
+function linkTo(channel: HostChannel, o: { older?: boolean } = {}): ChannelSocket {
   let open = true
   let onMsg: ((t: string) => void) | null = null
   let onCl: (() => void) | null = null
   const early: string[] = []
   const toLeader = (t: string): void => { if (onMsg) onMsg(t); else early.push(t) }
   const h = channel.attach({
-    send: (f) => { if (open) { const t = JSON.stringify(f); queueMicrotask(() => { if (open) toLeader(t) }) } },
+    send: (f) => { if (o.older && f.op === 'resynced') return; if (open) { const t = JSON.stringify(f); queueMicrotask(() => { if (open) toLeader(t) }) } },
     close: () => { if (open) { open = false; queueMicrotask(() => onCl?.()) } },
   })
   return {
@@ -146,13 +146,26 @@ describe('a session channel that is open and delivers nothing', () => {
     expect(relinks(store)).toHaveLength(1)
   })
 
-  it('an idle host asked again and again for a row it does not have: its link is closed once at most, never in a loop', async () => {
+  it('an idle host asked again and again for a row it does not have answers each ask (resynced): its link is never closed', async () => {
     const host = await hostOf()
     let dials = 0
     const { side, store } = leaderOf(async () => { dials++; return linkTo(host.channel) })
     await side.noteHost(HOST, { connected: true, judges: true })
     await until(() => side.linked(HOST), 'the link')
-    // As answered-rows.ts asks while the hand stands, past the rate limit.
+    // As answered-rows.ts asks while the hand stands, past the rate limit; past the bound, the asks' gap many times over.
+    for (let i = 0; i < 12; i++) { side.resyncNow(HOST, ['gone-1']); await tick(150) }
+    await tick(600)
+    expect(relinks(store)).toEqual([])
+    expect(dials).toBe(1)
+    expect(host.resyncs.length).toBe(12)
+  })
+
+  it('an older host that answers no resync: asked again and again for a row it lacks, its link is closed once at most, never in a loop', async () => {
+    const host = await hostOf()
+    let dials = 0
+    const { side, store } = leaderOf(async () => { dials++; return linkTo(host.channel, { older: true }) })
+    await side.noteHost(HOST, { connected: true, judges: true })
+    await until(() => side.linked(HOST), 'the link')
     for (let i = 0; i < 12; i++) { side.resyncNow(HOST, ['gone-1']); await tick(150) }
     await tick(600)
     expect(relinks(store).length, 'one close for the unanswered asks, none after the asks went unanswered again').toBeLessThanOrEqual(1)
@@ -282,6 +295,52 @@ describe('a host send waiting on a link that writes nothing', () => {
     h.onFrame(resume(log))
     await until(() => channel.leaderLive(), 'caught up', 5000)
     expect(closed).toBeUndefined()
+  })
+
+  // Other frames on the same socket (door replies on a host-dialed link) grow what it holds between
+  // looks: a link that writes is seen by any drop, not only by a new low.
+  it('control: a link whose held bytes drop between looks while other frames add to them is never cut', async () => {
+    const log = await openLog()
+    for (let i = 0; i < 3; i++) log.append('own-1', 'session:tool-use', { sessionId: 'own-1', i })
+    await log.flush()
+    const channel = new HostChannel({ log, walnutId: 'w1', hostId: HOST, ownRows: async () => [], sendStall: { ms: 150, bytesPerMs: 1e6 } })
+    let closed: string | undefined
+    const began = Date.now()
+    // Each look alternates: written down by 100 KB, then grown by 200 KB (never a new low), for 600 ms.
+    let held = 2 * 1024 * 1024
+    let looks = 0
+    const h = channel.attach({ send: () => {}, close: (why) => { closed = why }, buffered: () => {
+      if (Date.now() - began >= 600) return 0
+      held += looks++ % 2 === 0 ? 200 * 1024 : -100 * 1024
+      return held
+    } })
+    h.onFrame(resume(log))
+    await until(() => channel.leaderLive(), 'caught up', 5000)
+    expect(closed).toBeUndefined()
+    expect(looks, 'the send looked many times while the bytes moved').toBeGreaterThan(10)
+  })
+
+  it('a caught-up leader hears a resynced frame for every resync it asks, also for rows this host lacks', async () => {
+    const log = await openLog()
+    const channel = new HostChannel({ log, walnutId: 'w1', hostId: HOST, ownRows: async () => [], onResync: () => {} })
+    const frames: ChannelFrame[] = []
+    const h = channel.attach({ send: (f) => { frames.push(f) }, close: () => {} })
+    h.onFrame({ ...resume(log), reads: [READS_RESYNC_ACK] } as ChannelFrame)
+    await until(() => channel.leaderLive(), 'caught up')
+    h.onFrame({ ch: 'sf', op: 'resync', sids: ['gone-2'] })
+    await until(() => frames.some((f) => f.op === 'resynced'), 'the ack')
+    expect(frames.find((f) => f.op === 'resynced')).toEqual({ ch: 'sf', op: 'resynced', sids: ['gone-2'] })
+  })
+
+  it('control: a leader that does not read the ack (an older build) is never sent one', async () => {
+    const log = await openLog()
+    const channel = new HostChannel({ log, walnutId: 'w1', hostId: HOST, ownRows: async () => [], onResync: () => {} })
+    const frames: ChannelFrame[] = []
+    const h = channel.attach({ send: (f) => { frames.push(f) }, close: () => {} })
+    h.onFrame(resume(log))
+    await until(() => channel.leaderLive(), 'caught up')
+    h.onFrame({ ch: 'sf', op: 'resync', sids: ['gone-3'] })
+    expect(frames.map((f) => f.op)).not.toContain('resynced')
   })
 
   it('an ask that comes while the resume still passes its checks is kept for it, never dropped', async () => {

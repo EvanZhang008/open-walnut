@@ -195,6 +195,7 @@ export const FIXED_SLEEP_ALLOWLIST: readonly FixedSleepAllowed[] = [
   { file: "tests/core/session-channel/silent-channel.test.ts", sleep: "await tick(150)", reason: "time under test: the second ask must come past the silence watch's gap after the first" },
   { file: "tests/core/session-channel/silent-channel.test.ts", sleep: "await tick(600)", reason: "negative: a link that says its hello and answers is not closed for silence again" },
   { file: "tests/core/session-channel/silent-channel.test.ts", sleep: "await tick(600)", reason: "negative: asks a host leaves unanswered after a relink close no further link" },
+  { file: "tests/core/session-channel/silent-channel.test.ts", sleep: "await tick(600)", reason: "negative: asks a host answers with resynced (rows it lacks) close no link" },
   { file: "tests/core/session-channel/silent-channel.test.ts", sleep: "await tick(150)", reason: "time under test: the second ask must come past the silence watch's gap after the first" },
   { file: "tests/core/session-channel/silent-channel.test.ts", sleep: "await tick(700)", reason: "negative: a link that answers its asks is never closed for silence past the bound" },
   { file: "tests/providers/start-status-before-row.test.ts", sleep: "await new Promise((r) => setTimeout(r, 100))", reason: "negative: the status commits chained behind the persist log no failed commit" },

@@ -16,8 +16,11 @@
  *   stuck     a second ask while pending, at least `minMs` after the pending began, or `ms` with
  *             no frame at all since it began (a timer: no further ask needed)
  *   backoff   each stuck link doubles the next link's bounds, up to MAX_MS; a frame that answers a
- *             pending ask puts them back, so a host that never answers one kind of ask (a row it
- *             does not have, host-emitter.ts resync) is not dialed again and again
+ *             pending ask puts them back
+ *
+ * A host of this build answers every resync with a `resynced` frame (channel.ts READS_RESYNC_ACK),
+ * rows it lacks too; an older host answers only with the rows it has, so leader-side.ts lets a row
+ * asked again after a stuck link judge no link for a while (`reasked`), never a loop of redials.
  */
 
 /** No channel frame this long after the link opened or an ask: the link is stuck. */

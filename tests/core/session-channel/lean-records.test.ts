@@ -22,7 +22,7 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { FactLog } from '../../../src/core/session-channel/fact-log.js'
-import { HostChannel, attachLeaderChannel, type AppliedFact, type ChannelCursor, type ChannelFrame, type ChannelLink } from '../../../src/core/session-channel/channel.js'
+import { HostChannel, READS_HELD_TURN_ENDS, READS_RESYNC_ACK, attachLeaderChannel, type AppliedFact, type ChannelCursor, type ChannelFrame, type ChannelLink } from '../../../src/core/session-channel/channel.js'
 import { LEAN_RECORD_RULES, READS_LEAN_RECORDS, type LeanRecordRules } from '../../../src/core/session-channel/lean-records.js'
 import type { SessionRecord } from '../../../src/core/types.js'
 
@@ -190,7 +190,7 @@ describe('the cost: a ledger change crosses as what changed', () => {
     const whole = await drive('cost-whole', { olderLeader: true })
     const lean = await drive('cost-lean')
     expect(lean.closed).toEqual([])
-    expect(lean.resumes).toEqual([[expect.any(String), READS_LEAN_RECORDS]])
+    expect(lean.resumes).toEqual([[READS_HELD_TURN_ENDS, READS_RESYNC_ACK, READS_LEAN_RECORDS]])
     expect(said(lean.applied)).toEqual(said(whole.applied))
     expect(lean.chars).toBeLessThan(whole.chars / 10)
   }, 120_000)
@@ -246,7 +246,7 @@ describe('older ends, other rules and broken links', () => {
     ] as Array<[string, LeanRecordRules]>) {
       const run = await drive(hostId, { leanRules, keepFacts: true }, 30)
       // The leader asked for its own build's lean records; the host did not lean to it.
-      expect(run.resumes).toEqual([[expect.any(String), READS_LEAN_RECORDS]])
+      expect(run.resumes).toEqual([[READS_HELD_TURN_ENDS, READS_RESYNC_ACK, READS_LEAN_RECORDS]])
       expect(run.closed).toEqual([])
       expect(run.facts.join('')).not.toMatch(LEAN_BLOCK)
       expect(said(run.applied)).toEqual(said(reference.applied))

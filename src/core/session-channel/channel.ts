@@ -55,6 +55,9 @@
  *   leader -> host  resync {sids}             rows the leader could not apply as sent (no base row, a
  *                         refused write): the host appends each one's whole row again (a `row`
  *                         record marked `resync`: applied whole, a repair, never a start)
+ *   host -> leader  resynced {sids}           a resync was taken (its rows, if this host has them, come
+ *                         as `row` records): only to a leader that reads READS_RESYNC_ACK and is caught
+ *                         up, so an ask for rows the host lacks still gets a frame back (silent-channel.ts)
  *   host -> reader  refuse {why}              and the host closes the link
  *
  * Only the leader confirms, and only it decides what the host may trim. A listener holds no
@@ -89,6 +92,7 @@ export type ChannelFrame =
   | { ch: 'sf'; op: 'flow'; sid: string; name: string; data: unknown; to?: string[] }
   | { ch: 'sf'; op: 'ack'; logId: string; upTo: number }
   | { ch: 'sf'; op: 'resync'; sids: string[] }
+  | { ch: 'sf'; op: 'resynced'; sids: string[] }
   | { ch: 'sf'; op: 'refuse'; why: string }
 
 export interface ChannelLink {
@@ -121,7 +125,9 @@ export const READS_HELD_TURN_ENDS = 'stand-down-held-v1'
 /** A reader takes a host's rows as rows-part frames and a rows-end (channel header), never the one rows frame. */
 export const READS_ROWS_PARTS = 'rows-parts-v1'
 /** What this build's leader names on its resume (`reads`): rows-parts-v1 only when it applies parts (LeaderChannelOptions). */
-export const LEADER_READS: readonly string[] = [READS_HELD_TURN_ENDS, READS_ROWS_PARTS]
+/** A leader takes a `resynced` frame for each resync the host took (a frame back even for rows it lacks). */
+export const READS_RESYNC_ACK = 'resync-ack-v1'
+export const LEADER_READS: readonly string[] = [READS_HELD_TURN_ENDS, READS_ROWS_PARTS, READS_RESYNC_ACK]
 
 /**
  * Records per facts frame when the log is read back, and about the most UTF-8 bytes one frame holds:
@@ -313,6 +319,7 @@ export class HostChannel {
           if (reader !== this.leaderReader || !Array.isArray(frame.sids)) return noteDroppedRecords({ where: 'host-channel', reason: reader !== this.leaderReader ? 'resync_from_no_leader' : 'resync_without_sids', hostId: this.o.hostId, sids: Array.isArray(frame.sids) ? frame.sids.filter((x): x is string => typeof x === 'string' && x !== '').slice(0, 500) : [], level: 'warn', ...(this.o.onLog ? { say: this.o.onLog } : {}) })
           const sids = frame.sids.filter((x): x is string => typeof x === 'string' && x !== '').slice(0, 500)
           try { this.o.onResync?.(sids) } catch (err) { this.o.onLog?.('warn', 'session channel: a resync failed', { error: err instanceof Error ? err.message : String(err) }) }
+          this.ackResync(reader, sids)
         }
       },
       onClose: () => {
@@ -349,6 +356,17 @@ export class HostChannel {
   private anyCaughtUp(): boolean {
     for (const r of this.readers) if (r.caughtUp && r.alive) return true
     return false
+  }
+
+  /**
+   * A resync taken, said back to a leader that reads it, once caught up (never between a rows send's
+   * parts; a reader still reading back hears its replay instead), behind the live facts already queued.
+   */
+  private ackResync(r: Reader, sids: string[]): void {
+    if (!r.alive || !r.caughtUp || !r.reads.has(READS_RESYNC_ACK)) return
+    const frame: ChannelFrame = { ch: 'sf', op: 'resynced', sids }
+    if (r.outbox.length > 0 || r.draining) r.outbox.push(frame)
+    else r.link.send(frame)
   }
 
   private sendFlow(sid: string, name: string, data: unknown, to?: string[]): void {
@@ -480,10 +498,14 @@ export class HostChannel {
   private async drained(reader: Reader): Promise<boolean> {
     let waitMs = 2
     let held = 0
-    let least = Number.POSITIVE_INFINITY
+    let last = Number.POSITIVE_INFINITY
     let since = Date.now()
     while (reader.alive && (held = reader.link.buffered?.() ?? 0) > ROWS_SEND_HIGH_BYTES) {
-      if (held < least) { least = held; since = Date.now() }
+      // Progress is any drop since the last look: other frames on the same socket (door replies) can
+      // grow what it holds between looks, so a new low alone would miss a link that writes.
+      const wrote = held < last
+      last = held
+      if (wrote) since = Date.now()
       // Closed: the reader is gone, so the wait answers false below.
       else if (Date.now() - since >= this.stallBoundMs(held)) { this.stalled(reader, held, Date.now() - since); break }
       await new Promise<void>((resolve) => setTimeout(resolve, waitMs))
@@ -912,6 +934,8 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
           // A rows frame comes first when the leader asked for them (-1), whatever the position.
           if (after >= 0) noteCaughtUp()
         })
+      } else if (frame.op === 'resynced') {
+        // A resync taken (READS_RESYNC_ACK): its frame is what the silence watch hears (leader-side.ts); nothing applies.
       } else if (parts && frame.op !== 'rows-part' && frame.op !== 'rows-end' && frame.op !== 'refuse') {
         // Nothing comes between a send's parts and its end: a fact here would apply before the end
         // and move the position past rows the end never settled.
