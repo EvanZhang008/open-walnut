@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 // @ts-expect-error plain .mjs without types
-import { runVitest, judge } from '../../scripts/test-layers.mjs'
+import { runVitest, judge, parseArgs } from '../../scripts/test-layers.mjs'
 // @ts-expect-error plain .mjs without types
 import { vitestCommand } from '../../scripts/bun-vitest.mjs'
 
@@ -61,9 +61,27 @@ describe('runVitest and judge', () => {
     } finally {
       if (saved !== undefined) process.env.WALNUT_DIFF_BASE = saved
     }
-    const runner = fs.readFileSync(path.join(REPO, 'scripts/test-layers.mjs'), 'utf8')
-    expect(runner.match(/runTier\([^\n]*, o\.base\)/g)?.length, 'scripts/test-layers.mjs run: both tiers are handed the run\'s base').toBe(2)
   }, 60_000)
+
+  // Review r3 R3-I2. A run that was given no base works one out for its own diff (defaultBase),
+  // and handed that on too: in a clone far from origin/main that is the word HEAD, which a ratchet
+  // reads as "HEAD's first parent", so on a branch of several commits it compared the tip with the
+  // commit before it. A ratchet that is handed nothing finds where the branch left the main line
+  // itself (tests/helpers/key-draws-scan.ts atBase), which is the whole branch.
+  it('only a base the run was given by name is handed to the tests, never the one it worked out itself', () => {
+    const found = () => 'HEAD'
+    const none = parseArgs(['run', 'local'], {}, found)
+    expect(none.base, 'the run\'s own diff still has a base').toBe('HEAD')
+    expect(none.testBase, 'no base given: the tests are handed none').toBeNull()
+    expect(parseArgs(['run', 'land', '--base', 'HEAD^'], {}, found)).toMatchObject({ base: 'HEAD^', testBase: 'HEAD^' })
+    expect(parseArgs(['run', 'local'], { WALNUT_DIFF_BASE: 'abc123' }, found)).toMatchObject({ base: 'abc123', testBase: 'abc123' })
+    expect(parseArgs(['run', 'local', '--base', 'HEAD^'], { WALNUT_DIFF_BASE: 'abc123' }, found).testBase, 'the flag wins').toBe('HEAD^')
+    // A registration, read off the runner's source as text: both tiers of a run are handed that
+    // base. Red when the line is reworded; what a tier does with it is the case above this one.
+    const runner = fs.readFileSync(path.join(REPO, 'scripts/test-layers.mjs'), 'utf8')
+    expect(runner.match(/runTier\([^\n]*, o\.testBase\)/g)?.length, 'scripts/test-layers.mjs run: both tiers are handed the base the run was given').toBe(2)
+    expect(runner, 'and neither the one it worked out').not.toMatch(/runTier\([^\n]*, o\.base\)/)
+  })
 
   it('judge: failing again is a failure, passing alone is flaky', () => {
     const first = { failed: ['a.test.ts :: x', 'b.test.ts :: y'], crashed: [], ms: 0, runError: null }

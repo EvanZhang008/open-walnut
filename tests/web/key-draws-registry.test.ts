@@ -47,8 +47,10 @@
  * Where the ratchet compares, and where it only prints (what it compares with: atBase in
  * tests/helpers/key-draws-scan.ts; each run prints the commit, or NOTHING COMPARED):
  *  - compares: a clone that holds a ref of the main line; a land's gate, on the dev host and on
- *    GitHub (the layer runner hands the tests its base, scripts/test-layers.mjs); the full tiers
- *    of a push to main in push-gate.yml (a checkout of two commits: HEAD's first parent);
+ *    GitHub (the layer runner hands the tests the base it was given by name,
+ *    scripts/test-layers.mjs; given none it hands none, and the ratchet finds where the branch
+ *    left the main line itself); the full tiers of a push to main in push-gate.yml (a checkout
+ *    of two commits: HEAD's first parent);
  *  - only prints: the two test jobs of ci.yml (a checkout of one commit: no parent, no ref of the
  *    main line). They pass having compared nothing. Every commit reaches the main line through a
  *    land's gate, which compares; ci.yml would need its workflow to fetch a base.
@@ -145,6 +147,21 @@ describe('background draws: what a key typed meanwhile does to each', () => {
 
   it('every file that starts one is listed with as many as it starts, in a spelling the scan can follow', () => {
     expect(backgroundOff(scan), HOW_BACKGROUND).toEqual([])
+  })
+
+  // Review r3 R3-M5: `held` was a word, and the ratchet counts only what is not listed so. A file
+  // with a row listed held holds for the typing itself: it calls the hold, or reads the typing.
+  // (That the draw it lists is the one held is still the lister's word; what runs is the tests
+  // the header names.)
+  it('a row listed held is in a file that holds for the typing', () => {
+    const holds = (file: string, all: Record<string, string>) => /\buse(HeldWhileTyping|Typing)\(/.test(all[file] ?? '')
+    const listedHeld = (reg: Registry) => Object.entries(reg.background).filter(([, rows]) => rows.some((e) => e.key === 'held')).map(([file]) => file)
+    expect(listedHeld(REGISTRY).length).toBeGreaterThanOrEqual(3)
+    expect(listedHeld(REGISTRY).filter((file) => !holds(file, sources)), 'listed held, and the file neither calls useHeldWhileTyping nor reads useTyping').toEqual([])
+    // A new background draw listed held in a file that holds nothing is caught.
+    const made = { ...sources, 'components/New.tsx': 'export function New() { startTransition(() => setRows(next)); }' }
+    const more = { ...REGISTRY, background: { ...REGISTRY.background, 'components/New.tsx': [{ sites: 1, key: 'held', what: 'said to be held' }] } } as Registry
+    expect(listedHeld(more).filter((file) => !holds(file, made))).toEqual(['components/New.tsx'])
   })
 
   it('each entry says what it draws, and a wrapper is one the scan follows to its callers', () => {
@@ -258,8 +275,10 @@ describe('what the largest page bodies read', () => {
  * The ratchet. What is still unread, what a key still restarts, and how many background draws are
  * not held may only shrink, and that is judged against the registry where this change started: a
  * number pinned in this file could be raised by the change that needed it raised (review r1).
- * Every run prints the commit it compared with. A run that was named a base it cannot read fails;
- * a checkout with no commit to compare with judges nothing and says so (the header lists where).
+ * Every run prints the commit it compared with. A run that was named a base it cannot read fails,
+ * and so does one whose base holds the registry and gives no text for it (review r3 R3-M4: that
+ * read as "new there" and printed "compared with"); a checkout with no commit to compare with
+ * judges nothing and says so (the header lists where).
  */
 describe('what is unread, what restarts and what is not held only shrink', () => {
   const before = atBase(REGISTRY_FILE)
@@ -267,7 +286,7 @@ describe('what is unread, what restarts and what is not held only shrink', () =>
 
   it('against the main line', () => {
     console.info(`[key-draws-registry] ${baseLine(REGISTRY_FILE, before)}`)
-    expect(before.unreadable, 'this run was named a base (WALNUT_DIFF_BASE) and no commit of that name is here: the ratchet would compare nothing. Fetch it, or name one that is here').toBeNull()
+    expect(before.unreadable, 'the ratchet would compare nothing: this run was named a base (WALNUT_DIFF_BASE) and no commit of that name is here (fetch it, or name one that is here), or the base holds the registry and git gave no text for it').toBeNull()
     expect(grewSince(base), 'only what the main line already lists so may stay so').toEqual([])
   })
 
@@ -307,6 +326,14 @@ describe('what is unread, what restarts and what is not held only shrink', () =>
       expect(atBase(FILE, bySha, null)).toMatchObject({ commit: 'parent', from: 'the first parent of HEAD (no ref of the main line is here)' })
       const asHead = clone({ 'rev-parse HEAD': 'head', 'rev-parse --verify --quiet HEAD^': 'parent', 'rev-parse --verify --quiet HEAD^{commit}': 'head', 'merge-base HEAD head': 'head', ...holds('parent') })
       expect(atBase(FILE, asHead, 'HEAD').commit, 'named HEAD itself').toBe('parent')
+    })
+
+    // Review r3 R3-M4: the tree held the file and `git show` gave nothing.
+    it('a file the base holds and git gives no text for is said, never passed over as new there', () => {
+      const dev = clone({ 'rev-parse HEAD': 'head', 'merge-base HEAD origin/main': 'fork', [`ls-tree --name-only fork -- ${FILE}`]: FILE })
+      const read = atBase(FILE, dev, null)
+      expect(read).toMatchObject({ commit: 'fork', text: null, unreadable: `fork:${FILE}` })
+      expect(baseLine(FILE, read)).toBe(`NOTHING COMPARED: fork (where HEAD left origin/main) holds ${FILE} and git gave no text for it`)
     })
 
     it('a checkout of one commit compares nothing and says so; a commit without the file is the first land', () => {

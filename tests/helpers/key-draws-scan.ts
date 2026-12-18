@@ -177,7 +177,9 @@ export interface BaseRead {
   from: string;
   /** The file at that commit; null when the commit holds no such file, or there is no commit. */
   text: string | null;
-  /** The base this run was named (WALNUT_DIFF_BASE) when no commit of that name is here: a failure wherever it runs. */
+  /** What could not be read, a failure wherever it runs: the base this run was named
+   *  (WALNUT_DIFF_BASE) when no commit of that name is here, or `<commit>:<file>` when the
+   *  commit's tree holds the file and git gave no text for it. */
   unreadable: string | null;
 }
 
@@ -204,7 +206,10 @@ export function atBase(file: string, git: (args: string[]) => string = realGit, 
   const read = (commit: string, from: string): BaseRead => {
     // Its tree holds the file or not; a commit whose tree cannot be read holds nothing either.
     const there = git(['ls-tree', '--name-only', commit, '--', file]) !== '';
-    return { commit, from, text: there ? git(['show', `${commit}:${file}`]) : null, unreadable: null };
+    if (!there) return { commit, from, text: null, unreadable: null };
+    const text = git(['show', `${commit}:${file}`]);
+    // In the tree and no text (a `git show` that failed): neither "new there" nor an empty file to compare with.
+    return text ? { commit, from, text, unreadable: null } : { commit, from, text: null, unreadable: `${commit}:${file}` };
   };
   const firstParent = (why: string): BaseRead => (parent
     ? read(parent, `the first parent of HEAD (${why})`)
@@ -227,6 +232,7 @@ export function atBase(file: string, git: (args: string[]) => string = realGit, 
 export function baseLine(file: string, base: BaseRead): string {
   if (!base.commit) return `NOTHING COMPARED: ${base.from}`;
   const at = `${base.commit.slice(0, 12)} (${base.from})`;
+  if (base.unreadable) return `NOTHING COMPARED: ${at} holds ${file} and git gave no text for it`;
   return base.text === null ? `${at} holds no ${file}: it is new there, nothing to compare` : `compared with ${file} at ${at}`;
 }
 

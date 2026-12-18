@@ -357,8 +357,16 @@ export function defaultBase(run = git) {
   return 'HEAD'
 }
 
-function parseArgs(argv) {
-  const o = { cmd: argv[0], layer: argv[1], base: process.env.WALNUT_DIFF_BASE || null, json: null, all: false, extra: [] }
+/**
+ * A run's arguments. `base`: where the change starts, for the run's own diff: the one it was given
+ * (`--base`, else WALNUT_DIFF_BASE), else the one it works out (`findBase`). `testBase`: what the
+ * tests are handed (testEnv): only the one it was given. The one it works out is for choosing
+ * files; in a clone far from origin/main it is the word HEAD, which a ratchet reads as "HEAD's
+ * first parent", so on a branch of several commits the ratchet compared the tip with the commit
+ * before it (2026-12-18). Handed nothing, a ratchet finds where the branch left the main line.
+ */
+export function parseArgs(argv, env = process.env, findBase = defaultBase) {
+  const o = { cmd: argv[0], layer: argv[1], base: env.WALNUT_DIFF_BASE || null, json: null, all: false, extra: [] }
   for (let i = 2; i < argv.length; i++) {
     if (argv[i] === '--base') o.base = argv[++i]
     else if (argv[i] === '--json') o.json = argv[++i]
@@ -367,12 +375,14 @@ function parseArgs(argv) {
     else if (argv[i] === '--part') o.part = argv[++i]
     else o.extra.push(argv[i])
   }
-  o.base ??= defaultBase()
+  o.testBase = o.base
+  o.base ??= findBase()
   return o
 }
 
 /**
- * What a test run inherits: this process's own, and the base the run was given as WALNUT_DIFF_BASE.
+ * What a test run inherits: this process's own, and the base the run was given as WALNUT_DIFF_BASE
+ * (parseArgs `testBase`: never one the runner worked out itself).
  * A ratchet test compares with the tree at that commit (tests/helpers/key-draws-scan.ts atBase);
  * until 2026-12-18 the runner knew the base (`--base HEAD^` in the land's gate) and the tests did
  * not, so in a checkout with no ref of the main line such a test compared nothing and passed.
@@ -463,11 +473,11 @@ function run(o, files, slowFiles = []) {
   if (!files.length && !slowFiles.length) { console.log('[test-layers] nothing to run'); return 0 }
   console.log(`[test-layers] ${o.layer}: ${files.length} file(s)${slowFiles.length ? `, and ${slowFiles.length} of the change's own outside the quick tier` : ''}`)
   const tiers = []
-  if (files.length) tiers.push(runTier(files, o.extra, 'vitest.quick.config.ts', o.base))
+  if (files.length) tiers.push(runTier(files, o.extra, 'vitest.quick.config.ts', o.testBase))
   // Files outside the quick tier start real processes: one at a time, as CI runs them, each under
   // its own tier's config (a file a config does not include is "No test files found" there).
   const oneAtATime = ['--maxWorkers=1', ...o.extra.filter((a) => !a.startsWith('--maxWorkers'))]
-  for (const [config, group] of Map.groupBy(slowFiles, slowTierConfig)) tiers.push(runTier(group, oneAtATime, config, o.base))
+  for (const [config, group] of Map.groupBy(slowFiles, slowTierConfig)) tiers.push(runTier(group, oneAtATime, config, o.testBase))
   const fails = tiers.flatMap((t) => t.fails), flaky = tiers.flatMap((t) => t.flaky)
   const n = files.length + slowFiles.length
   const verdict = { layer: o.layer, base: o.base, files: n, ms: tiers.reduce((s, t) => s + t.ms, 0), fails, flaky, ok: fails.length === 0 }
