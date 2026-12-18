@@ -635,7 +635,7 @@ test('pressing and dragging inside the folder menu never drags the folder chip',
 
   await presetPanelView(page, { section: 'all', project: '' })
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
 
   const zone = page.locator('[data-drop-zone="focus-drop-zone"]')
   const chip = tierChip(page, groupId)

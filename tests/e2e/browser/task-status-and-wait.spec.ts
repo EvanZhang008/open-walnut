@@ -599,11 +599,19 @@ test('the status sections count the current view: a tier tab counts its own tier
   await api('PATCH', `/api/tasks/${parkedFocus.id}`, { phase: 'WAITING' })
   await api('PATCH', `/api/tasks/${doneFocus.id}`, { phase: 'COMPLETE' })
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
 
   const tab = (name: string) => page.locator('.todo-section-tabs [role="tab"]', { hasText: name }).first()
   // The board shares the fixture with other specs, so the assertions are relative:
   // All counts both parked tasks, the tiers count only their own.
+  // The count is kept only once Waiting draws the two tasks parked above. A task parked a moment
+  // ago is held out of Waiting for its exit grace (TodoPanel.tsx GRACE_MS, about 3 s; a page that
+  // never drew it holds it under Working), so a count read as soon as the list was in came out
+  // two short of the one this test ends on whenever the page loaded inside that grace (2026-12-18).
+  await setStatusSectionOpen(page, 'waiting', true)
+  await showSectionCard(page, 'waiting', parkedSat.id)
+  await showSectionCard(page, 'waiting', parkedFocus.id)
+  await setStatusSectionOpen(page, 'waiting', false)
   const allWaiting = await statusSectionCountOf(page, 'waiting')
   expect(allWaiting).toBeGreaterThanOrEqual(2)
 
