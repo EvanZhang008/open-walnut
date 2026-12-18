@@ -37,6 +37,7 @@ import { installSessionPort, type SessionPort, type SessionTrackerPort } from '.
 import { leaderSessionPort } from '../../src/core/sessions/session-port-leader.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 import type { SessionRecord } from '../../src/core/types.js'
 
 const SID = '7a000000-0000-4000-8000-0000000000a1'
@@ -133,6 +134,7 @@ let session: ClaudeCodeSession
 let inner: Internals
 
 beforeEach(async () => {
+  await endKeptWork()
   calls = []
   waiters = []
   events = []
@@ -158,6 +160,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await endKeptWork()
   inner._clearAllPermissionReEmitTimers()
   await allSettled()
   installSessionPort(null)
