@@ -55,7 +55,7 @@ beforeEach(() => {
 
 describe('a read has room for the model\'s thinking, and an answer cut at its cap is seen', () => {
   const capOf = (n: number) => (sendMessageMock.mock.calls[n]![0] as { config: { maxTokens?: number } }).config.maxTokens;
-  const read = (maxTokens?: number) => callFastModel({ system: 's', input: 'i', source: 'thread-audit', taskId: 'task-garden', directMs: 4_000, capMs: 6_000, ...(maxTokens ? { maxTokens } : {}) });
+  const read = (maxTokens?: number) => callFastModel({ system: 's', input: 'i', source: 'thread-audit', read: 'propose', taskId: 'task-garden', directMs: 4_000, capMs: 6_000, ...(maxTokens ? { maxTokens } : {}) });
 
   it('a caller\'s smaller cap is raised to the floor, a larger one is kept', async () => {
     sendMessageMock.mockResolvedValue(text('NONE'));
@@ -96,8 +96,8 @@ describe('a read has room for the model\'s thinking, and an answer cut at its ca
       sendMessageMock.mockResolvedValueOnce({ content: [{ type: 'thinking', thinking: 'the cards are about pruning' }], stopReason: 'max_tokens' });
       expect((await read()).text).toBe('');
       expect(cuts()).toMatchObject([
-        { source: 'thread-audit', taskId: 'task-garden', provider: 'bedrock', maxTokens: 6000, textChars: 38 },
-        { source: 'thread-audit', taskId: 'task-garden', provider: 'bedrock', maxTokens: FAST_READ_MIN_TOKENS, textChars: 0 },
+        { source: 'thread-audit', read: 'propose', taskId: 'task-garden', provider: 'bedrock', maxTokens: 6000, textChars: 38 },
+        { source: 'thread-audit', read: 'propose', taskId: 'task-garden', provider: 'bedrock', maxTokens: FAST_READ_MIN_TOKENS, textChars: 0 },
       ]);
       // Numbers only: no word of the answer or of the model's thinking.
       expect(JSON.stringify(cuts())).not.toMatch(/pear|pruning/);

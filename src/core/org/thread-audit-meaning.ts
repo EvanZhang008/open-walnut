@@ -22,6 +22,13 @@ import { auditRead, newMarker } from './thread-audit-call.js';
 export const MEANING_CARDS_MAX = 60;
 export const MEANING_GROUP_MAX = 6;
 export const MEANING_PAIRS_MAX = 20;
+/**
+ * The tokens one proposal may write, the model's thinking included. 2026-12-18: at 2,048 the model
+ * spent the whole cap thinking over a pool of related cards and wrote nothing (production: 125 answers
+ * with no text in nine hours, each 5 to 20 s; made-up pools of 30 and 60 related cards: 2 of 8 each);
+ * with room it wrote at most 2,900, the slowest in 12 s.
+ */
+export const MEANING_READ_TOKENS = 6000;
 const TASK_TITLE_MAX = 60;
 
 /** The last proposal of a node: what its cards read as (`sig`), when, and the pairs it made (thread ids). */
@@ -123,9 +130,10 @@ export async function proposeByMeaning(taskId: string, tree: readonly TreeThread
   const sig = poolSig(pool);
   if (prev?.sig === sig || !canCall) return kept;
   const marker = newMarker();
-  const r = await auditRead('propose', { system: MEANING_SYSTEM, input: meaningInput(pool, taskId, marker), taskId });
-  // No answer: the stored proposal stands and the next pass asks again.
-  if (r.text === null) return { ...kept, called: r.called, ms: r.ms };
+  const r = await auditRead('propose', { system: MEANING_SYSTEM, input: meaningInput(pool, taskId, marker), taskId, maxTokens: MEANING_READ_TOKENS });
+  // No answer, or one with no words at all (the model stopped while still thinking): the stored proposal
+  // stands and the next pass asks again. Stored as read, it said "no card repeats another" until a card changed.
+  if (r.text === null || !r.text.trim()) return { ...kept, called: r.called, ms: r.ms };
   const pairs = groupPairs(readGroups(r.text, pool.length), pool, taskId);
   return { pairs, proposal: { sig, at: new Date(now).toISOString(), pairs }, called: r.called, ms: r.ms };
 }

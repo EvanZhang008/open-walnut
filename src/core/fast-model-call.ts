@@ -27,6 +27,8 @@ export interface FastModelCall {
   /** The usage source (and agent id) the call is recorded under. */
   source: UsageSource;
   taskId?: string;
+  /** Which read of its source this is (thread-audit-call.ts AuditRead), for the cut log only: one source makes many kinds of read. */
+  read?: string;
   /** The budget of a direct API call; a CLI or a local model gets more (fastCallBudgetMs). */
   directMs: number;
   /** A ceiling on what the model writes, its own thinking included (the call keeps thinking on:
@@ -121,7 +123,7 @@ export async function callFastModel(c: FastModelCall): Promise<{ text: string; m
       // Cut at the cap: what came back is the start of an answer, or nothing. Its caller reads what it can; the log says it happened.
       // (Seen on a route that reports why it stopped; the Claude Code CLI always reports a whole answer.)
       if ((result as { stopReason?: string | null }).stopReason === 'max_tokens') {
-        (await logger()).task.info(CUT_LOG, { source: c.source, ...(c.taskId ? { taskId: c.taskId } : {}), provider: route?.provider ?? 'main', maxTokens, textChars: text.length, ms: Date.now() - tried });
+        (await logger()).task.info(CUT_LOG, { source: c.source, ...(c.read ? { read: c.read } : {}), ...(c.taskId ? { taskId: c.taskId } : {}), provider: route?.provider ?? 'main', maxTokens, textChars: text.length, ms: Date.now() - tried });
       }
       return text;
     } finally { clearTimeout(timer); }

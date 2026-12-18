@@ -7,7 +7,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  MEANING_CARDS_MAX, MEANING_GROUP_MAX, MEANING_PAIRS_MAX, groupPairs, meaningInput, meaningPool, poolSig, proposeByMeaning, readGroups,
+  MEANING_CARDS_MAX, MEANING_GROUP_MAX, MEANING_PAIRS_MAX, MEANING_READ_TOKENS, groupPairs, meaningInput, meaningPool, poolSig, proposeByMeaning, readGroups,
 } from '../../../src/core/org/thread-audit-meaning.js'
 import { pairKey, repeatCandidates } from '../../../src/core/org/thread-audit-rules.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
@@ -142,6 +142,29 @@ describe('when it calls', () => {
     expect(failed).toMatchObject({ called: true, pairs: prev.pairs })
     expect(failed.proposal).toBeUndefined()
   })
+  it('an answer with no words at all is no answer: the last proposal stands and the next pass asks again; NONE is an answer', async () => {
+    const prev = { sig: 'older', at: at(H), pairs: [['th-a1', 'th-a2']] as Array<[string, string]> }
+    let n = 0
+    setAuditReadOverride('propose', async () => { n++; return ' \n' })
+    const empty = await proposeByMeaning(NODE, cards(), prev, NOW, true)
+    expect(empty).toMatchObject({ called: true, pairs: prev.pairs })
+    expect(empty.proposal).toBeUndefined()
+    // Nothing was stored, so the same cards are read again.
+    await proposeByMeaning(NODE, cards(), prev, NOW + H, true)
+    expect(n).toBe(2)
+    // The model's own "none" is a proposal: stored, and not asked again while the cards read the same.
+    setAuditReadOverride('propose', async () => { n++; return 'NONE' })
+    const none = await proposeByMeaning(NODE, cards(), prev, NOW, true)
+    expect(none.pairs).toEqual([])
+    expect(none.proposal?.pairs).toEqual([])
+    expect((await proposeByMeaning(NODE, cards(), none.proposal, NOW + H, true)).called).toBe(false)
+    expect(n).toBe(3)
+  })
+
+  it('the read has room for the model to think over a full pool', () => {
+    expect(MEANING_READ_TOKENS).toBeGreaterThanOrEqual(6000)
+  })
+
   it('without a seam a test run makes no call', async () => {
     expect(await proposeByMeaning(NODE, cards(), undefined, NOW, true)).toMatchObject({ called: false, pairs: [] })
   })
