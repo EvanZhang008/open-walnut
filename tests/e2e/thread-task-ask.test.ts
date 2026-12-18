@@ -15,7 +15,8 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-task-
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
-import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { readStatusFacts, settleUserStatusSync, stopUserStatusSync } from '../../src/core/user-status-sync.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -47,14 +48,9 @@ async function asks(id: string, ask: string | null, decision = 'ask-aaaaaa'): Pr
       user_status: { state: 'needs', source: 'session', ask, decision: { id: decision, key: `${decision}|` } },
     }
     : { phase: 'IN_PROGRESS', status_report: { state: 'working', now: 'Back on the image build', at }, user_status: { state: 'working' } } as never, { source: 'test' })
-  // The status sync may derive it again from the report; wait until it reads as set.
-  const { getTask } = await import('../../src/core/task-manager.js')
-  for (let i = 0; i < 50; i++) {
-    const s = (await getTask(id)).user_status
-    if (ask ? s?.state === 'needs' && s.ask === ask && s.decision?.id === decision : s?.state !== 'needs') return
-    await new Promise((r) => setTimeout(r, 100))
-  }
-  throw new Error(`task ${id} status never settled: ${JSON.stringify((await getTask(id)).user_status)}`)
+  const s = (await getTask(id)).user_status
+  if (ask ? s?.state === 'needs' && s.ask === ask && s.decision?.id === decision : s?.state !== 'needs') return
+  throw new Error(`task ${id} did not store its fixture status: ${JSON.stringify(s)}`)
 }
 
 type Read = { threads: Array<OrgThread & { shown: boolean; askedIn?: { task: string; via: string } }>; shown_count: number }
@@ -67,7 +63,6 @@ beforeAll(async () => {
   lead = (await ensureProjectLead(PROJECT)).id
   owner = (await addTask({ title: 'Talos image review', project: PROJECT, parent_task_id: lead })).task.id
   idle = (await addTask({ title: 'Quiet task', project: PROJECT, parent_task_id: lead })).task.id
-  await asks(owner, ASK)
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
   await fs.mkdir(dir, { recursive: true })
   await fs.writeFile(path.join(dir, `${lead}.json`), JSON.stringify({ version: 1, taskId: lead, threads: [
@@ -80,6 +75,10 @@ beforeAll(async () => {
   ] }))
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  // The route and facts reader must see the decision this test puts on the task.
+  await settleUserStatusSync()
+  stopUserStatusSync()
+  await asks(owner, ASK)
 }, 60_000)
 
 afterAll(async () => {
@@ -97,8 +96,6 @@ describe('a thread whose decision a task asks him', () => {
     expect(byId.get('th-b00003')).toMatchObject({ state: 'needs', shown: true })
     expect(r.shown_count).toBe(2)
     expect(r.threads.filter((t) => t.shown).length).toBe(r.shown_count)
-    const { readStatusFacts } = await import('../../src/core/user-status-sync.js')
-    const { getTask } = await import('../../src/core/task-manager.js')
     const facts = await readStatusFacts([await getTask(lead)])
     expect(facts.threads?.get(lead)?.needs).toBe(2)
     const stored = (await readThreads(lead)).threads.find((t) => t.id === 'th-b00001')!
@@ -171,12 +168,11 @@ describe('a thread whose decision a task asks him', () => {
     expect((await list()).threads.find((t) => t.id === 'th-b00004')).toMatchObject({ state: 'pending', askedIn: { task: other, via: 'words' } })
     // Its turn ran on his answer: the report remembers the decision it asked, and asks nothing now.
     const askedAt = new Date(Date.now() - 60_000).toISOString()
-    const { getTask } = await import('../../src/core/task-manager.js')
     await updateTaskRaw(other, {
       phase: 'IN_PROGRESS', user_status: { state: 'working' },
       status_report: { state: 'working', now: 'Rolling out', at: new Date().toISOString(), last_ask: { id: 'ask-eeeeee', ask: ROLL, at: askedAt } },
     } as never, { source: 'test' })
-    for (let i = 0; i < 50 && (await getTask(other)).user_status?.state === 'needs'; i++) await new Promise((r) => setTimeout(r, 100))
+    expect((await getTask(other)).user_status?.state).not.toBe('needs')
     // No word of his: the thread asks again.
     expect((await list()).threads.find((t) => t.id === 'th-b00004')).toMatchObject({ state: 'needs', shown: true })
     const { createSessionRecord, updateSessionRecord } = await import('../../src/core/session-tracker.js')

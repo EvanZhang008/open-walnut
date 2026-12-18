@@ -7,7 +7,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('request-still-worki
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
-import { settleUserStatusSync } from '../../src/core/user-status-sync.js'
+import { settleUserStatusSync, stopUserStatusSync } from '../../src/core/user-status-sync.js'
 import { createSessionRequest, getSessionRequest } from '../../src/core/session-requests.js'
 import { notifyRequesterFallback } from '../../src/core/sessions/session-request-notify.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
@@ -19,6 +19,9 @@ beforeAll(async () => {
   daemon = await createMockDaemon()
   sessionRunner.setTestDaemonUrl(`ws://127.0.0.1:${daemon.port}`)
   await startServer({ port: 0, dev: true })
+  // The fallback reads the states this test writes, not states inferred from the mock turns.
+  await settleUserStatusSync()
+  stopUserStatusSync()
 })
 afterAll(async () => {
   sessionRunner.setTestDaemonUrl(undefined)
@@ -45,9 +48,6 @@ describe('a real request stays open when its target carries on', () => {
   it('sends no fallback at turn end while Working or parked on its own land, then settles at a real stop', async () => {
     const asker = await startOn('Release lead')
     const target = await startOn('Release build')
-    // The two starts' turn ends queue a status pass on a debounce: let it run now, or it rewrites the
-    // status set next (a loaded host: it fired after the write, and the fallback read the task done).
-    await settleUserStatusSync()
     await updateTaskRaw(target.taskId, { phase: 'NEED_ACTION', user_status: { state: 'working', carriesOn: 'watch' } })
     const r = await createSessionRequest({ fromSessionId: asker.sid, toTaskId: target.taskId, toSessionId: target.sid, text: 'Build and report when landed.' })
     expect(await notifyRequesterFallback(r, 'completed')).toBe(false)

@@ -24,6 +24,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-tree-
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { settleUserStatusSync, stopUserStatusSync } from '../../src/core/user-status-sync.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { fileThreadMessage, readThreads } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -94,6 +95,9 @@ beforeAll(async () => {
   await writeThreads(outsider, [asked('th-c00004', 'maple image')])
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  // The ask_owner cases supply their own decision snapshots without running a session.
+  await settleUserStatusSync()
+  stopUserStatusSync()
 }, 60_000)
 
 afterAll(async () => {
@@ -219,7 +223,7 @@ describe('ask_owner from a task with Threads on', () => {
       status_report: { state: 'needs', ask, ask_id: decision, ask_own: { kind: 'user_own', why: 'Only he signs off on this release.' }, at },
       user_status: { state: 'needs', source: 'session', ask, decision: { id: decision, key: `${decision}|` } },
     } as never, { source: 'test' })
-    for (let i = 0; i < 50 && (await getTask(id)).user_status?.decision?.id !== decision; i++) await new Promise((r) => setTimeout(r, 100))
+    expect((await getTask(id)).user_status?.decision?.id).toBe(decision)
   }
 
   it('names one of its own subtasks', async () => {

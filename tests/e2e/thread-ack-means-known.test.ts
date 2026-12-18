@@ -45,7 +45,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, listTasks, updateTaskRaw } from '../../src/core/task-manager.js'
-import { settleUserStatusSync } from '../../src/core/user-status-sync.js'
+import { settleUserStatusSync, stopUserStatusSync } from '../../src/core/user-status-sync.js'
 import { updateConfig } from '../../src/core/config-manager.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { fileThreadMessage, patchThread, readThreads, setThreadAnswers } from '../../src/core/org/threads-store.js'
@@ -128,6 +128,9 @@ beforeAll(async () => {
   daemon.setCliCommand(MOCK_CLI)
   const server = await startServer({ port: 0, dev: true })
   port = (server.address() as { port: number }).port
+  // The placement rules read fixture statuses for tasks that have no running session here.
+  await settleUserStatusSync()
+  stopUserStatusSync()
   // One phone, so a buzz would have somewhere to go.
   await updateConfig({ push_tokens: [{ token: 'a'.repeat(64), platform: 'ios' }] } as never)
   lead = (await ensureProjectLead('Bakery')).id
@@ -166,10 +169,7 @@ describe('his Acknowledge means he knows', () => {
   it('on: the card goes to Acknowledged at once, out of his view; the node hears it once with Walnut\'s reading', async () => {
     await flag(true)
     const proof = await newTask('Prove the oven holds 180', 'Run the oven for an hour and log the temperature every minute.')
-    // It reads as working on the subject. Its own status is written on the sync's debounce, and with
-    // no session the sync reads it as not started: let that pass run now, then say it works, or the
-    // reading below depends on whether the debounce fired first (a quiet host: it did).
-    await settleUserStatusSync()
+    // The placement and riding line read this task as working on the subject.
     await updateTaskRaw(proof, { user_status: { state: 'working' } } as never)
     const id = await runningThread('Keep the oven at 180 degrees', [proof])
     const before = await shownCount()
@@ -259,10 +259,7 @@ describe('his Acknowledge means he knows', () => {
     sendApns.mockClear()
     const proving = await newTask('Proof the rye dough')
     const cooling = await newTask('Cool the rye loaves')
-    // The statuses their sessions would have (at work, waiting on a time), written once the status
-    // sync is done with the new tasks and without an event, so no later pass derives them again
-    // from this test's facts (no session runs them here: it would read "not started").
-    await settleUserStatusSync()
+    // The statuses their sessions would have: at work, or waiting on a time.
     await updateTaskRaw(proving, { status_report: { state: 'working', now: 'Kneading', at: new Date().toISOString() }, user_status: { state: 'working' } } as never, { emitEvent: false })
     await updateTaskRaw(cooling, { phase: 'WAITING', user_status: { state: 'waiting', waitingOn: 'the loaves to cool', until: new Date(Date.now() + 3_600_000).toISOString() } } as never, { emitEvent: false })
     const ids = {

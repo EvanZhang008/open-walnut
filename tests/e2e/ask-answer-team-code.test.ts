@@ -9,6 +9,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-ask-answer-t
 import { WALNUT_HOME } from '../../src/constants.js';
 import { startServer, stopServer } from '../../src/web/server.js';
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js';
+import { settleUserStatusSync, stopUserStatusSync } from '../../src/core/user-status-sync.js';
 import { userWrote } from '../helpers/user-wrote.js';
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js';
 import { ensureProjectLead } from '../../src/core/org/org-store.js';
@@ -48,6 +49,9 @@ async function answer(id: string, words?: string): Promise<{ status: number; bod
 beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true });
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  // These cases control the shown ask separately from the report; the sweep must not combine them.
+  await settleUserStatusSync();
+  stopUserStatusSync();
   lead = (await ensureProjectLead(PROJECT)).id;
   await createSessionRecord(LEAD_SID, lead, PROJECT, WALNUT_HOME);
   await updateSessionRecord(LEAD_SID, { process_status: 'idle' } as never);
