@@ -241,8 +241,8 @@ export async function fromWire(wire: HistoryWire): Promise<unknown> {
 export function keptHostHistoryOf(sid: string, o: { confirmed?: boolean } = {}): SessionHistoryMessage[] | undefined {
   let found: SessionHistoryMessage[] | undefined
   for (const k of kept.keys()) {
-    const e = kept.peek(k)!
-    if (o.confirmed && e.diskUsedAt !== undefined) continue
+    const e = kept.peek(k)
+    if (!e || (o.confirmed && e.diskUsedAt !== undefined)) continue
     if (e.sid === sid && e.member === 'readSessionHistory' && Array.isArray(e.value) && servesWhileAway(e)) found = e.value as SessionHistoryMessage[]
   }
   return found

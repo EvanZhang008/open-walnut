@@ -157,11 +157,11 @@ export interface HostAsk {
   held: { version: string; value: unknown } | undefined
   asides: { asides?: true }
   call: (m: string, args: unknown[], read?: HistoryReadTag) => Promise<HistoryAnswer>
-  /** Whether the kept answer is still kept. */
+  /** Whether the kept answer is still kept, as the version asked about. */
   stillKept: () => boolean
   /**
    * Keep `held` again after the host's `same` found it evicted (the budget dropped it while the ask
-   * was out): false when it cannot, and the read is asked again whole.
+   * was out): true only when it is kept now, else false and the read is asked again whole.
    */
   keepHeld?: () => boolean
   /** Drop the kept answer (a rebuild that is not the host's version). */

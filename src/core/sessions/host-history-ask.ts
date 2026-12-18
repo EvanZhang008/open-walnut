@@ -11,7 +11,7 @@ import type { SessionHistoryMessage } from '../session-history.js'
 import type { HistoryAnswer, HistoryReadTag } from './host-history-answer.js'
 import { HOST_READ_SLOW_MS, askHostRead, logSlowRead, newReadSteps } from './host-history-delta.js'
 import { forgetKeptAnswer, keptOnDisk, saveKeptAnswer, touchKeptAnswer } from './host-history-kept-disk.js'
-import { fromWire, heldForAsk, keep, kept, staleLoad, type PendingKept } from './host-history-kept.js'
+import { fromWire, heldForAsk, keep, kept, staleLoad, type KeptAnswer, type PendingKept } from './host-history-kept.js'
 import { linkFailureKind, markLinkFailure, type LinkFailureKind } from '../../providers/link-failure.js'
 import { isHostAwayError } from '../hosts/remote-read-error.js'
 import { requestNotSent } from '../session-channel/leader-links.js'
@@ -87,11 +87,17 @@ export async function readOnHost(sid: string, host: string, member: HostHistoryR
     const e = kept.peek(key)
     if (e && e.version === pending!.version) Object.assign(pending!, { value: e.value, chars: e.chars, diskUsedAt: e.diskUsedAt })
   }
-  // What is kept is the version the host was asked about: a copy that loaded as another version is
-  // not the answer to its `same` (the read asks again whole).
+  // The kept answer a `same` is about, taken when askHostRead checks for it (keptAsAsked): the read
+  // answers with it even when the store lets go of it before the read resumes. 2026-12-18: the read
+  // looked it up in the store again, sure it was there, a turn of the queue after the check; another read's
+  // answer kept under a full budget had dropped it in between, and the history route threw.
+  let sameCopy: KeptAnswer | undefined
+  // What is kept is the version the host was asked about: a copy that loaded as another version, or
+  // another read's answer kept meanwhile, is not the answer to its `same` (the read asks again whole).
   const keptAsAsked = (): boolean => {
     const e = kept.peek(key)
-    return !!e && (!pending || e.version === pending.version)
+    sameCopy = e && held && e.version === held.version ? e : undefined
+    return sameCopy !== undefined
   }
   const call = (m: string, args: unknown[], read?: HistoryReadTag) =>
     (withDeadline(io.caller()!(host, { sid, target: 'history', member: m, args, ...(read ? { read } : {}) }, deadlineMs), deadlineMs) as Promise<HistoryAnswer>)
@@ -110,7 +116,8 @@ export async function readOnHost(sid: string, host: string, member: HostHistoryR
         if (!held || held.chars === undefined || kept.has(key)) return keptAsAsked()
         // A pending copy is kept as a plain answer (its load is over).
         keep(key, pending ? { sid: pending.sid, member: pending.member, version: pending.version, value: pending.value, ...(pending.diskUsedAt !== undefined ? { diskUsedAt: pending.diskUsedAt } : {}) } : held, held.chars)
-        return true
+        // Kept only if the store holds it now, and taken as the `same` copy from there.
+        return keptAsAsked()
       },
     }, steps)
   } catch (err) {
@@ -134,8 +141,12 @@ export async function readOnHost(sid: string, host: string, member: HostHistoryR
   countForPage((t) => { countAsk(t, member, extra, ms); countAnswer(t, answer.k) })
   if (ms >= HOST_READ_SLOW_MS) logSlowRead(host, sid, member, ms, steps, answer)
   if (answer.k === 'same') {
+    const e = sameCopy
+    // A `same` with no copy taken (one to a read asked whole): not an answer this read can use.
+    if (!e) return unavailable(sid, host, key, member, `the host ${host} answered same with no copy of the version asked`)
     noteHostConfirmed(key)
-    const e = kept.get(key)!
+    // A read of it while it is still the one kept (`get`): the budget lets go of it last.
+    if (kept.peek(key) === e) kept.get(key)
     // The host's word that the copy is still its answer: a copy from disk is as good as one held here now.
     if (e.diskUsedAt !== undefined) delete e.diskUsedAt
     touchKeptAnswer(host, key)
