@@ -122,10 +122,14 @@ export function registerMicStallScenarios(): void {
     lane.phase = 'recovered'
     await d.mic.click()
     await expect(d.mic).not.toHaveClass(/mic-recording/, { timeout: 15_000 })
-    // The next press starts grey again.
+    // The next press starts grey again. The headset's first sound comes once its microphone is
+    // open, as above: the starting look is on from the press, a frame or two before the microphone
+    // is asked for (capture-open.ts), and `__micGain` sets the level of the newest stream only.
     await setGain(page, 0)
     await d.mic.click()
     await expect(d.mic).toHaveClass(/mic-starting/, { timeout: 15_000 })
+    await expect(d.mic).toHaveClass(/mic-recording/, { timeout: 15_000 })
+    await expect(d.mic).toHaveClass(/mic-starting/)
     await setGain(page, 0.3)
     await expect(d.mic).not.toHaveClass(/mic-starting/, { timeout: 3000 })
     await d.mic.click()
