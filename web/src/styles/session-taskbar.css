@@ -84,22 +84,24 @@
 .session-taskbar-close svg { width: 11px; height: 11px; }
 
 .session-taskbar-keep svg { width: 10px; height: 10px; }
-/* Where a dragged Recent session lands: a blue line before the chip it would take the place of,
-   or after the last chip; a chip-sized dashed slot while there is no chip. */
+/* Where a dragged Recent session lands: a blue dot in the gap before the chip it would take the
+   place of, or after the last chip; a chip-sized dashed slot while there is no chip. A dot, never
+   a line down the chip's side (tests/web/no-side-bars.test.ts). */
 .session-taskbar-chip { position: relative; }
-/* The line is the bar's drop mark on the edge of one of its own children, not a look of the chip. */
+/* The dot is the bar's drop mark beside one of its own children, not a look of the chip: it fills
+   the 6 px gap between two chips, level with their middle. */
 .session-taskbar > .is-landing-before::before,
 .session-taskbar > .is-landing-after::after {
   content: '';
   position: absolute;
-  left: -5px;
-  top: 2px;
-  bottom: 2px;
-  width: 2px;
+  left: -7px;
+  top: calc(50% - 3px);
+  width: 6px;
+  height: 6px;
   border-radius: var(--radius-full);
   background: var(--accent);
 }
-.session-taskbar > .is-landing-after::after { left: auto; right: -5px; }
+.session-taskbar > .is-landing-after::after { left: auto; right: -7px; }
 .session-taskbar-landing {
   flex: 0 0 auto;
   width: 96px;
