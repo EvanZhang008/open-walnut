@@ -26,7 +26,7 @@ import { eachQuestionOn, isQuestionThread } from './thread-question.js';
 import { matterHomeOn } from './thread-matter-home-switch.js';
 import { HOME_WHY, type MatterHome } from './thread-matter-home.js';
 import { oneMatterNow } from './thread-one-matter.js';
-import { chatFirstOn, explicitOpenNow, heldAsChat } from './thread-agent-files-switch.js';
+import { chatFirstOn, explicitOpenNow, heldAsChat, joinWords } from './thread-agent-files-switch.js';
 import { cardTagLine } from '../../lib/card-tag.js';
 import { letterThreadId } from './letter-thread-model.js';
 import { cardAnswerThread } from './card-answer-thread.js';
@@ -481,7 +481,7 @@ export function threadHintText(s: ThreadHintState): string {
     // and nothing else moves it (a question typed in the chat is never read as an answer by itself).
     const waits = s.question ? s.waits ?? s.open.find((t) => t.state === 'needs')?.id : undefined;
     if (waits) text += ` ${waits} waits on him: if this answers it, say so there.`;
-    if (s.related?.length) text += relatedThreadsText(s.related, s.threadId, new Set(s.open.map((t) => t.id)), s.question && !oneMatterNow() ? 'own' : s.card ? 'line' : 'op');
+    if (s.related?.length) text += relatedThreadsText(s.related, s.threadId, new Set(s.open.map((t) => t.id)), s.question && !oneMatterNow() ? 'own' : s.card && !explicitOpenNow() ? 'line' : 'op');
   } else text = `filed under thread ${s.threadId} ${q(s.title)}${n}.`;
   if (s.closed.length) text += ` Closed since: ${s.closed.map((t) => `${t.id}${t.by === 'human' ? ' (by him)' : ''}`).join(', ')}.`;
   // threads_reply_tag: the line his reply ends with, its thread filled in (the rule is in the prompt); none for a chat-only note.
@@ -509,11 +509,11 @@ function cardLineWords(s: Pick<ThreadHintState, 'threadId' | 'created' | 'untitl
   if (s.created && oneMatterNow()) {
     // threads_layers: an ask that serves an open thread's work joins it; a separate question of it goes under it (thread-under.ts).
     const join = !s.open.length ? '' : threadsLayersNow()
-      ? `; serves its work: ${line.replace(/ state="[a-z]+"\/>$/, ' merge="th-..."/>')}; a separate question of one: add under="th-..."`
-      : `; same subject as one: ${line.replace(/ state="[a-z]+"\/>$/, ' merge="th-..."/>')}`;
+      ? `; serves its work: ${joinWords(line, s.threadId)}; a separate question of one: add under="th-..."`
+      : `; same subject as one: ${joinWords(line, s.threadId)}`;
     return ` End with: ${line.replace(/\/>$/, ' title="..."/>')}${join}.`;
   }
-  const merge = s.created && s.open.length && !s.question ? ` Same subject as an open one: ${line.replace(/ state="[a-z]+"\/>$/, ' merge="th-..."/>')} alone instead.${threadsLayersNow() ? ' A separate question of one: add under="th-...".' : ''}` : '';
+  const merge = s.created && s.open.length && !s.question ? ` Same subject as an open one: ${joinWords(line, s.threadId)} alone instead.${threadsLayersNow() ? ' A separate question of one: add under="th-...".' : ''}` : '';
   return ` End your reply with: ${line.replace(/\/>$/, ' title="..."/>')} (${states}; title: a short one of your own).${merge}`;
 }
 

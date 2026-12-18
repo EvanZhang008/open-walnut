@@ -899,9 +899,10 @@ async function projected(taskId: string, thread: OrgThread): Promise<OrgThread> 
 
 orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) => {
   const task = await nodeTask(req)
-  const id = await threadNowOf(req, task.id)
   const b = body(req)
   const { by, source } = await callerOf(req)
+  // threads_explicit_open: a merged thread's own TL;DR or description is written on it, never on the thread it went into (thread-latest-write.ts labelOwnId).
+  const id = (await import('../../core/org/thread-latest-write.js')).labelOwnId(await readThreads(task.id), threadIdOf(req), b, by) ?? await threadNowOf(req, task.id)
   const mergeInto = await mergeIntoNow(task.id, str(b, 'merge_into'))
   const patch: ThreadPatch = {}
   for (const k of ['title', 'ask', 'reply', 'state', 'close', 'known', 'ack_answer', 'ack_answer_at', 'snooze', 'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'design_review', 'same_ask_reason', 'ask_owner', 'user_words', 'close_why', 'place', 'place_why', 'since_you_wrote', 'decision', 'separate_reason', 'answer_off', 'branch_of', 'branch_name', 'latest', 'description'] as const) {

@@ -161,12 +161,33 @@ describe('a thread for his chat is opened by one call', () => {
     const id = leaves.json.thread.id as string
     const mulch = (await readThreads(flow.taskId)).threads.find((t) => t.title === 'Mulch' && !t.closed)!.id
     await questionAfter(await turnEnds(rows, `<walnut-card open="${id}"/>\nYes, rake them on as mulch.\n<walnut-card thread="${id}" merge="${mulch}" latest="Rake them onto the beds as mulch."/>`))
-    await vi.waitFor(async () => expect((await thread(id))?.state).not.toBe('working'), { timeout: 20_000, interval: 100 }).catch(() => {})
+    // The turn's answer is filed on Leaves, under his question (review 6dc082bae6 r1: the refusal alone filed it nowhere).
+    const asked = async () => (await thread(id))?.messages.find((m) => m.text === 'should I rake the leaves onto the beds?')
+    await vi.waitFor(async () => expect((await asked())?.answer?.text).toBe('Yes, rake them on as mulch.'), { timeout: 20_000, interval: 100 })
     const t = (await thread(id))!
     expect(t.closed, 'not merged by a line').toBeUndefined()
     expect(t.mergedInto).toBeUndefined()
-    expect(t.messages.map((m) => m.text)).toContain('should I rake the leaves onto the beds?')
+    expect((await thread(mulch))!.messages.some((m) => m.mergedFrom === id)).toBe(false)
   }, 90_000)
+
+  it('(e4) his own ask to combine them still merges by the line (words=)', async () => {
+    const ask = 'put the leaves question together with mulch'
+    await say(ask)
+    const rows = await cliTakesAndAnswers()
+    const leaves = (await readThreads(flow.taskId)).threads.find((t) => t.title === 'Leaves' && !t.closed)!.id
+    const mulch = (await readThreads(flow.taskId)).threads.find((t) => t.title === 'Mulch' && !t.closed)!.id
+    await questionAfter(await turnEnds(rows, `Done.\n<walnut-card thread="${leaves}" merge="${mulch}" words="${ask}"/>`))
+    await vi.waitFor(async () => expect((await thread(leaves))?.mergedInto?.id).toBe(mulch), { timeout: 20_000, interval: 100 })
+  }, 90_000)
+
+  it('(e5) a merged thread\'s own TL;DR is written on it, never on the thread it went into', async () => {
+    const leaves = (await readThreads(flow.taskId)).threads.find((t) => t.title === 'Leaves' && t.mergedInto)!
+    const mulch = (await thread(leaves.mergedInto!.id))!
+    const r = await asSession('PATCH', `/tasks/${flow.taskId}/threads/${leaves.id}`, { latest: 'Leaves: raked onto the beds, joined Mulch.' })
+    expect(r.status, JSON.stringify(r.json)).toBe(200)
+    expect((await thread(leaves.id))!.latest).toBe('Leaves: raked onto the beds, joined Mulch.')
+    expect((await thread(mulch.id))!.latest).toBe(mulch.latest)
+  }, 30_000)
 
   it('(f) with the switch off, from "chat" is refused in words', async () => {
     await setTag(true, { threads_explicit_open: false })

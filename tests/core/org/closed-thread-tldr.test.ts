@@ -4,11 +4,14 @@
  *  - A node's write of a closed thread's tldr and description alone goes on whoever closed it, and
  *    reopens nothing, moves no state, keeps its change time (src/core/org/thread-latest-write.ts closedLabelOnly).
  *  - A node's close by a call names a TL;DR when the thread has none (closeNeedsTldr).
- * Off: both as before. Invented garden data.
+ *  - A merged thread's own TL;DR names that thread itself, never the one it went into (labelOwnId; 2026-12-18:
+ *    such writes landed on the open parents and overwrote 8 of their TL;DRs).
+ * Off: as before. Invented garden data.
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import { emptyThreads, fileMessage, updateThread, ThreadError, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { setAgentFiles, setChatFirst, setExplicitOpen } from '../../../src/core/org/thread-agent-files-switch.js'
+import { labelOwnId } from '../../../src/core/org/thread-latest-write.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 18, 9, min)).toISOString()
 const BY = 'task:node-1' as const
@@ -45,6 +48,33 @@ describe('a closed thread\'s own TL;DR', () => {
     on(false)
     const { f, id } = closedByHim()
     expect(() => updateThread(f, id, { latest: 'Garlic: lifted.' }, BY, at(9))).toThrow(ThreadError)
+  })
+})
+
+describe('a merged thread\'s own TL;DR', () => {
+  /** Garlic (open) and a second card merged into it. */
+  const merged = (): { f: ThreadsFile; parent: string; gone: string } => {
+    const { f, id } = closedByHim()
+    const parent = { ...f.threads[0]!, closed: undefined, latest: 'Garlic: lift when the lower leaves brown.' }
+    const gone = { ...f.threads[0]!, id: 'th-9a71c0000002', title: 'Garlic again', latest: undefined, mergedInto: { id, at: at(3), by: BY } }
+    return { f: { ...f, threads: [parent, gone] } as ThreadsFile, parent: id, gone: gone.id }
+  }
+  it('is written on the merged thread itself; the thread it went into keeps its own', () => {
+    on(true)
+    const { f, parent, gone } = merged()
+    expect(labelOwnId(f, gone, { latest: 'Garlic again: the same question, joined Garlic.' }, BY)).toBe(gone)
+    const out = updateThread(f, gone, { latest: 'Garlic again: the same question, joined Garlic.' }, BY, at(9)).file
+    expect(out.threads.find((t) => t.id === gone)!.latest).toBe('Garlic again: the same question, joined Garlic.')
+    expect(out.threads.find((t) => t.id === parent)!.latest).toBe('Garlic: lift when the lower leaves brown.')
+  })
+  it('anything more, his own write, or the switch off: the id resolves as before', () => {
+    on(true)
+    const { f, parent, gone } = merged()
+    expect(labelOwnId(f, gone, { latest: 'x', state: 'answered' }, BY)).toBeUndefined()
+    expect(labelOwnId(f, gone, { latest: 'x' }, 'human')).toBeUndefined()
+    expect(labelOwnId(f, parent, { latest: 'x' }, BY)).toBeUndefined()
+    on(false)
+    expect(labelOwnId(f, gone, { latest: 'x' }, BY)).toBeUndefined()
   })
 })
 

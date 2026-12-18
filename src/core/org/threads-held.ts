@@ -86,8 +86,8 @@ const tldrAsk = (rows: readonly HeldRow[], on: boolean): string => {
   const n = rows.filter((r) => !r.latest).length;
   // A line written before (an old status line, a line from before a combine) can say where it stood then:
   // the node reads each and rewrites what no longer holds (QA 2026-12-18: three cards kept "not started yet" after the work).
-  const stale = ' The line after each title is its TL;DR: rewrite any that no longer says what it is and where it stands now.';
-  return n ? `${stale} ${n} of yours ${n === 1 ? 'has' : 'have'} no TL;DR: write each now in your own words, never a reply's sentence, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.` : `${stale} thread_update {"id":"<id>","tldr":"..."}.`;
+  const stale = ' The line after each title of yours is its TL;DR: rewrite any that no longer says what it is and where it stands now.';
+  return n ? `${stale} ${n} of yours ${n === 1 ? 'has' : 'have'} no TL;DR: write each now in your own words, never a reply's sentence, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.` : `${stale} Rewrite one by thread_update {"id":"<id>","tldr":"..."}.`;
 };
 
 const GROUPS: ReadonlyArray<{ head: string; has: (s: ThreadState) => boolean }> = [
@@ -264,7 +264,8 @@ export function createdAnswer(newId: string, rows: readonly HeldRow[], line: boo
     used += l.length;
   }
   if (all.length > out.length) out.push(`and ${all.length - out.length} more: thread_list`);
-  const join = line ? `end your reply with <walnut-card thread="${newId}" merge="<that id>"/> alone` : `thread_update {"id":"${newId}","merge_into":"<that id>"}`;
+  // threads_explicit_open: merges are calls, a card line's merge= merges nothing (thread-agent-files-switch.ts mergeLineRefused).
+  const join = line && !explicitOpenNow() ? `end your reply with <walnut-card thread="${newId}" merge="<that id>"/> alone` : `thread_update {"id":"${newId}","merge_into":"<that id>"}`;
   // threads_layers: another question of one's matter hangs under it, never merged (thread-under.ts; a branch is node-local).
   // threads_followup_joins: a bare branch_of of his message's thread joins it, so only a separate piece of work named goes under (thread-followup-joins.ts).
   const under = followUpJoinsNow() ? `a separate piece of work of one: thread_update {"id":"${newId}","branch_of":"<that id>","separate_reason":"<why>"}` : `a separate question of one: thread_update {"id":"${newId}","branch_of":"<that id>"}`;

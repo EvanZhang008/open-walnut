@@ -51,9 +51,24 @@ export function applyDescription(next: OrgThread, description: string | undefine
  * merged or moved away lives on elsewhere and is written there. Pure but for the switch.
  */
 export function closedLabelOnly(cur: OrgThread, patch: { latest?: unknown; description?: unknown } & Record<string, unknown>, by: ThreadWriter): boolean {
-  if (!explicitOpenNow() || by === 'human' || !cur.closed || cur.mergedInto || cur.movedTo) return false;
-  const keys = Object.keys(patch).filter((k) => patch[k] !== undefined);
+  if (!explicitOpenNow() || by === 'human' || !cur.closed || cur.movedTo) return false;
+  return labelKeysOnly(patch);
+}
+const labelKeysOnly = (patch: Record<string, unknown>): boolean => {
+  const keys = Object.keys(patch).filter((k) => patch[k] !== undefined && patch[k] !== null);
   return keys.length > 0 && keys.every((k) => k === 'latest' || k === 'description');
+};
+
+/**
+ * The thread a node's write of only a TL;DR or description names: a thread merged into another is its own card in his
+ * closed list ("Merged into ..."), so the write is its own label, never the thread it went into, which every other
+ * write of a merged id reaches (threadIdNow). Undefined: resolve the id as usual. mug2hgcj-8252 2026-12-18: 22 such
+ * writes for merged threads overwrote 8 open parents' TL;DRs. Pure.
+ */
+export function labelOwnId(file: Pick<ThreadsFile, 'threads'>, id: string, body: Record<string, unknown>, by: ThreadWriter): string | undefined {
+  if (!explicitOpenNow() || by === 'human' || !labelKeysOnly(body)) return undefined;
+  const t = file.threads.find((x) => x.id === id);
+  return t?.closed && t.mergedInto && !t.movedTo ? id : undefined;
 }
 
 /** That write: the TL;DR and the description, its change time and close kept (no news). Pure. */

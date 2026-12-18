@@ -36,6 +36,19 @@ export function notOnHeldChat<T extends { id: string }>(threads: ReadonlyArray<{
   return held.size ? items.filter((l) => !held.has(l.id)) : [...items];
 }
 /** All three read from the config now; answers explicitOpenNow. */
+/**
+ * How Walnut tells a session to join thread `id` into `into`: its card line's merge= (`line`: that thread's card line), or
+ * with threads_explicit_open the call, as every merge is then (2026-12-18, the user: the hidden line only files while
+ * chatting, the rest are calls). Every hint, Stop check and proposal that names a join says it through this
+ * (tests/core/org/explicit-open-no-merge-line-guard.test.ts).
+ */
+export const joinWords = (line: string, id: string, into = 'th-...'): string =>
+  explicitOpenNow() ? `thread_update {"id":"${id}","merge_into":"${into}"}` : line.replace(/ state="[a-z]+"\/>$/, () => ` merge="${into}"/>`);
+/** A card line's merge= with no words of his: with threads_explicit_open it merges nothing (reply-card-merged.ts mergesAsked). */
+export const mergeLineRefused = (c: { merge?: string; words?: string }): boolean => explicitOpenNow() && !!c.merge && !c.words;
+/** What the session is told of such a line: nothing merged, and the one way that does. */
+export const mergeLineRefusal = (id: string, into: string): string =>
+  `Thread ${id}: a card line's merge= merges nothing, ${id} stays open with his message on it; only when it is the same matter as ${into} and his question there has its answer, join them by thread_update {"id":"${id}","merge_into":"${into}"}`;
 export const explicitOpenOn = async (): Promise<boolean> => { await chatFirstOn(); return explicitOpenNow(); };
 /** Each switch as the config reads it (session prompt-inputs.ts readSwitches), and as a test sets it: one setter per switch. */
 export const setAgentFiles = (on: boolean): void => flag.set(on);

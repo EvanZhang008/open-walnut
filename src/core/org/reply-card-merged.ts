@@ -17,8 +17,8 @@ import type { ReplyTurn } from './thread-question.js';
 import { joinTurnWords, pieceOf } from '../../lib/card-turn.js';
 import { REPLY_PART_MAX, replyPartText } from './reply-part.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
-import { threadIdNow, ThreadError, type ThreadsFile } from './threads-model.js';
-import { explicitOpenNow } from './thread-agent-files-switch.js';
+import { threadIdNow, type ThreadsFile } from './threads-model.js';
+import { mergeLineRefused, mergeLineRefusal } from './thread-agent-files-switch.js';
 import { lineSlot, mergeDoneAlready } from './reply-card-decision.js';
 import { plainStateLine } from '../../lib/card-merge-line.js';
 
@@ -140,6 +140,25 @@ export function withCarriers(lines: ReadonlyArray<{ c: CardTag; at: number }>, c
     out[k]!.c = { ...into, part: joinTurnWords(out[k]!.at < at ? pieces : pieces.reverse(), { max: REPLY_PART_MAX }).words, ...(carried ? { carriedState: carried } : {}) };
   }
   return { cards: out.map((x) => x.c), dropped };
+}
+
+/**
+ * threads_explicit_open: a card line's merge= with no words of his merges nothing (mergeLineRefused); merges are calls.
+ * Its words go on its own thread, which stays, as that thread's answer (carrierOf, joined to the thread's own line of the
+ * turn as a merge's are: withCarriers), and the session is told once where they went (QA 2026-12-18: a node merged two
+ * threads by a line, unasked, and his next message there went unanswered; review 6dc082bae6 r1: the refusal alone filed
+ * the turn's answer nowhere). With the switch off the lines come back as given. Pure but for `refuse`.
+ */
+export function mergesAsked(cards: CardTag[], refuse: (...rs: LineRefusal[]) => void): CardTag[] {
+  if (!cards.some(mergeLineRefused)) return cards;
+  const rest = cards.flatMap((c, i) => (mergeLineRefused(c) ? [] : [{ c, at: i }]));
+  const carriers = cards.flatMap((c, i) => (mergeLineRefused(c) && replyPartText(c.part) ? [{ c: carrierOf(c, c.thread), at: i, from: c.thread }] : []));
+  const joined = withCarriers(rest, carriers);
+  for (const c of cards.filter(mergeLineRefused)) {
+    const filed = !replyPartText(c.part) ? '' : joined.dropped.some((d) => d.thread === c.thread) ? `; its words were filed on no card: give them on a line of ${c.thread}` : `; its words were filed as ${c.thread}'s answer`;
+    refuse(refusal.merge(c, new Error(mergeLineRefusal(c.thread, c.merge!) + filed)));
+  }
+  return joined.cards;
 }
 
 /**
@@ -273,10 +292,6 @@ export async function writeMerges(x: { task: Task; sessionId: string; cards: rea
       // `words`: he asked to combine them (thread_update's merge_into with user_words). This reply
       // answers his question on the thread it merges (thread-question.ts questionAnswered).
       const opts = { replyTurn: x.turn, ...(c.words ? { userWords: c.words } : {}) };
-      // threads_explicit_open: a card line merges nothing unless he asked for it (its words): merges are
-      // thread_update merge_into. The refusal below lands the line's words and tells the session (QA 2026-12-18:
-      // a node merged two threads of one opening question by a line, and his next message went unanswered).
-      if (explicitOpenNow() && !c.words) throw new ThreadError('bad_input', 409, `Thread ${c.thread}: merge= on a card line merges nothing now; merge with thread_update {"id":"${c.thread}","merge_into":"${c.merge}"}.`);
       const across = await mergeAcrossTree({ from: task, threadId: c.thread, intoId: c.merge!, by, opts });
       // Across the tree: the words above the line, and a decision it carried, are told once, never filed there (wordsAcrossTree).
       if (across) { x.refuse(...wordsAcrossTree(c, across.on, !!rider)); if (rider) x.unridden?.add(c.thread); } else await store.mergeThread(task.id, c.thread, c.merge!, by, opts);

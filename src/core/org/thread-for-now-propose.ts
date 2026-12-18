@@ -24,6 +24,7 @@
  */
 import { CARD_STATES, cardTagLine, type CardState, type CardTag } from '../../lib/card-tag.js';
 import { ownQuestionRefusal } from './thread-question.js';
+import { joinWords } from './thread-agent-files-switch.js';
 import type { OrgThread } from './threads-model.js';
 
 /** The longest judge's reason a proposal carries. */
@@ -48,7 +49,7 @@ export function proposalWords(t: Pick<OrgThread, 'id' | 'title' | 'state'>, into
   const state: CardState = (CARD_STATES as readonly string[]).includes(t.state) && t.state !== 'needs' ? t.state as CardState : 'answered';
   const line = cardTagLine(t.id, state);
   // Replaced by function, so the text goes in literally (tests/unit/literal-replacement-ratchet.test.ts).
-  const join = line.replace(/ state="[a-z]+"\/>$/, () => ` merge="${into.id}"/>`);
+  const join = joinWords(line, t.id, into.id);
   const apart = line.replace(/\/>$/, () => ' apart="<why>"/>');
   const reason = why.trim().replace(/\s+/g, ' ').slice(0, PROPOSAL_WHY_MAX);
   const head = `- Walnut filed his message in ${t.id} ${JSON.stringify(t.title)}; its check reads it as the subject of the open thread ${into.id} ${JSON.stringify(into.title)}${reason ? ` (${reason})` : ''}. It stays its own card until you say. `;

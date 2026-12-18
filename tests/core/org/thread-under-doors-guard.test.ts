@@ -61,12 +61,10 @@ const RULE_BESIDE = 'an always-loaded rule: with threads_layers on, session-cont
 
 const WORDS: Record<string, string> = {
   'src/core/org/thread-followup-joins.ts keptUnderWords': 'told after a line\'s under= was written as a branch (threads_followup_joins kept it under because the reply gives the parent its own words): it names the branch it left and offers merge_into as the next step, never another under',
-  'src/core/org/thread-for-now-propose.ts proposalWords': 'the turn end\'s judge read SAME (that thread\'s own subject, not another question of it: that is BRANCH, which is never proposed), so the node is offered the merge line or the apart line only',
-  'src/core/org/reply-card-stop.ts CARD_STOP_LINES.forNow': KNOWS,
+  'src/core/org/thread-agent-files-switch.ts joinWords': 'the one form of a join each door that knows the layers names (forNowStopLine, cardLineWords, proposalWords, CARD_STOP_LINES.nothing): the merge line, or with threads_explicit_open the call; the door says the branch beside it',
+  'src/core/org/thread-agent-files-switch.ts mergeLineRefusal': 'threads_explicit_open: told when a card line\'s merge= with no words of his merged nothing; it names only the same two threads\' merge, which goes once his question there has its answer (never a new place for a matter)',
   'src/core/org/reply-card-stop.ts CARD_STOP_LINES.merge': KNOWS,
-  'src/core/org/reply-card-stop.ts CARD_STOP_LINES.nothing': KNOWS,
   'src/core/org/thread-audit-rules.ts findingLine': KNOWS,
-  'src/core/org/thread-capture.ts cardLineWords': KNOWS,
   'src/core/org/threads-model.ts mergeThreads': 'the join refusal naming the merge that states his words are that decision, for the same two cards, only once a try of it goes: never a branch, his words join the decision card',
   'src/core/org/thread-merge-way.ts mergeCall': 'the merge a refusal names for the same two cards (the same merge reversed, or saying they are one decision), tried first with the same rule: never a new place for a matter, so no branch is named',
   'src/ops/org-threads.ts UPDATE_INPUT.decision': 'decision "same" beside merge_into says two cards ask him one decision: the same pair, no new place for a matter, so no branch fits',
