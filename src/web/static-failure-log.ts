@@ -8,12 +8,17 @@
  *
  * Mounted before the static roots; each root passes the error it could not serve through
  * `noteStaticError` (static-root.ts), so the one line carries the file, the status and the
- * error's code. It changes no response. Of the file only its name is written, the last part of
+ * error's code. The line is about the answer that went out: a file handed over whole writes
+ * none, whatever a root noted on the way to it (server.ts ends at a root's error today; a chain
+ * that went on to a root that has the file must not write "not served" for a 200). It changes
+ * no response. Of the file only its name is written, the last part of
  * the address: any address that ends like a file is a static one here, and the parts before the
  * name can be a person's folders.
  *
- * At most LINES_PER_MINUTE lines a minute, with the count of the ones left out on the next:
- * a reload in the middle of a start drops a couple of hundred requests at once.
+ * At most LINES_PER_MINUTE lines a minute of each kind (a file not served; a connection that
+ * went away with a file half sent), with the count of the ones left out on the next of its
+ * kind. A reload in the middle of a start drops every transfer in flight at once: counted apart,
+ * those cannot use up the minute of the failure that caused the reload.
  */
 import type { NextFunction, Request, RequestHandler, Response } from 'express'
 import { log } from '../logging/index.js'
@@ -30,7 +35,7 @@ export interface StaticFailure {
   /** The connection closed before the whole answer was written. */
   aborted: boolean
   ms: number
-  /** Lines left out since the last one written. */
+  /** Lines of its kind left out since the last one written. */
   suppressed?: number
 }
 
@@ -41,16 +46,19 @@ export function noteStaticError(res: Response, err: unknown): void {
   errors.set(res, err)
 }
 
+/** The connection went away while a file was being sent: the client's doing more often than not (a reload, a closed tab). */
+const cutShort = (status: number, aborted: boolean): boolean => aborted && status < 400
+
 function writeLine(failure: StaticFailure): void {
-  // A dropped connection is the client's doing more often than not (a reload, a closed tab).
-  if (failure.aborted && failure.status < 400) log.web.info('a static file was not sent whole', { ...failure })
+  if (cutShort(failure.status, failure.aborted)) log.web.info('a static file was not sent whole', { ...failure })
   else log.web.warn('a static file was not served', { ...failure })
 }
 
+interface Budget { windowStart: number; written: number; suppressed: number }
+
 export function staticFailureLog(write: (failure: StaticFailure) => void = writeLine, now: () => number = Date.now): RequestHandler {
-  let windowStart = 0
-  let written = 0
-  let suppressed = 0
+  const failed: Budget = { windowStart: 0, written: 0, suppressed: 0 }
+  const cut: Budget = { windowStart: 0, written: 0, suppressed: 0 }
   return (req: Request, res: Response, next: NextFunction): void => {
     if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.startsWith('/api/') || !isStaticAssetPath(req.path)) { next(); return }
     const started = now()
@@ -58,22 +66,24 @@ export function staticFailureLog(write: (failure: StaticFailure) => void = write
     const end = (): void => {
       if (done) return
       done = true
-      const err = errors.get(res) as { code?: unknown } | undefined
       const aborted = !res.writableFinished
-      if (res.statusCode < 400 && !err && !aborted) return
+      // Handed over whole: not a failure, even where a root before the one that served it noted an error.
+      if (res.statusCode < 400 && !aborted) return
+      const err = errors.get(res) as { code?: unknown } | undefined
       const at = now()
-      if (at - windowStart >= 60_000) { windowStart = at; written = 0 }
-      if (written >= LINES_PER_MINUTE) { suppressed++; return }
-      written++
+      const budget = cutShort(res.statusCode, aborted) ? cut : failed
+      if (at - budget.windowStart >= 60_000) { budget.windowStart = at; budget.written = 0 }
+      if (budget.written >= LINES_PER_MINUTE) { budget.suppressed++; return }
+      budget.written++
       write({
         file: req.path.slice(req.path.lastIndexOf('/') + 1).slice(0, 200),
         status: res.statusCode,
         code: typeof err?.code === 'string' ? err.code : null,
         aborted,
         ms: at - started,
-        ...(suppressed ? { suppressed } : {}),
+        ...(budget.suppressed ? { suppressed: budget.suppressed } : {}),
       })
-      suppressed = 0
+      budget.suppressed = 0
     }
     // `finish`: the answer was written whole. `close` alone: the connection went first.
     res.once('finish', end)

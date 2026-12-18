@@ -2,6 +2,7 @@
  * A static file the server did not hand over writes one line (src/web/static-failure-log.ts),
  * mounted as server.ts mounts it: before the static roots (static-root.ts), each root noting the error it passed on.
  */
+import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import http from 'node:http'
 import net, { type AddressInfo } from 'node:net'
@@ -14,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { LINES_PER_MINUTE, staticFailureLog, type StaticFailure } from '../../src/web/static-failure-log.js'
 import { isStaticAssetPath } from '../../src/web/static-asset-path.js'
 import { staticRoot } from '../../src/web/static-root.js'
+import { stripComments } from './scroll-box-scan'
 
 let root: string
 beforeAll(() => {
@@ -80,9 +82,45 @@ describe('the static failure line', () => {
     }
   })
 
+  it('a file a later root handed over whole writes none, though the root before it could not read its copy', async () => {
+    // Not how server.ts chains its roots today (a root's error ends there, see the last case): a
+    // chain that tried the next root after an error. The line must follow the answer, a 200.
+    const second = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-static-log-second-'))
+    fs.mkdirSync(path.join(second, 'assets'))
+    fs.writeFileSync(path.join(second, 'assets', 'app-1.css'), 'body { color: red }')
+    const onDisk = path.join(root, 'assets', 'app-1.css')
+    const open = fs.createReadStream
+    const spy = vi.spyOn(fs, 'createReadStream').mockImplementation(((target: fs.PathLike, options?: unknown) => {
+      if (String(target) !== onDisk) return open(target, options as never)
+      const stream = new Readable({ read() {} })
+      process.nextTick(() => stream.destroy(Object.assign(new Error(`EMFILE: too many open files, open '${onDisk}'`), { code: 'EMFILE', syscall: 'open' })))
+      return stream as unknown as fs.ReadStream
+    }) as typeof fs.createReadStream)
+    try {
+      const lines: StaticFailure[] = []
+      const app = express()
+      app.use(staticFailureLog((failure) => { lines.push(failure) }))
+      const first = staticRoot(root)
+      const next = staticRoot(second)
+      app.use((req, res, done) => { first(req, res, () => { next(req, res, done) }) })
+      const res = await request(app).get('/assets/app-1.css')
+      expect(res.status).toBe(200)
+      expect(res.text).toBe('body { color: red }')
+      // The file's own headers, not what the first root left on the response for its error.
+      expect(res.headers['cache-control']).toBe('public, max-age=31536000, immutable')
+      expect(lines, 'a line for a file that was served').toEqual([])
+    } finally {
+      spy.mockRestore()
+      fs.rmSync(second, { recursive: true, force: true })
+    }
+  })
+
   it('a connection that went away with the file half sent writes the file, the status it had, and that it was cut', async () => {
-    // Larger than what the sockets between the two ends hold, so the answer cannot be written whole.
-    fs.writeFileSync(path.join(root, 'assets', 'big-1.js'), Buffer.alloc(24 * 1024 * 1024, 0x2f))
+    // Far more than the sockets between the two ends hold, however large their buffers are set,
+    // so the answer cannot be written whole. A length with no bytes on disk.
+    const big = path.join(root, 'assets', 'big-1.js')
+    fs.writeFileSync(big, '')
+    fs.truncateSync(big, 256 * 1024 * 1024)
     const { app, lines } = server()
     const listening = http.createServer(app)
     await new Promise<void>((resolve) => { listening.listen(0, '127.0.0.1', resolve) })
@@ -97,6 +135,7 @@ describe('the static failure line', () => {
       expect(lines[0]).toMatchObject({ file: 'big-1.js', status: 200, code: null, aborted: true })
     } finally {
       await new Promise<void>((resolve) => { listening.close(() => resolve()); listening.closeAllConnections() })
+      fs.rmSync(big, { force: true })
     }
   })
 
@@ -125,8 +164,36 @@ describe('the static failure line', () => {
     expect(lines[LINES_PER_MINUTE]).toMatchObject({ file: 'gone-later.js', suppressed: 7 })
   })
 
+  it('connections cut short do not use up the lines of the files that were not served', () => {
+    let now = 9_000_000
+    const lines: StaticFailure[] = []
+    const line = staticFailureLog((failure) => { lines.push(failure) }, () => now)
+    /** One static request ended: answered whole with `status`, or the connection gone while a 200 was being sent. */
+    const ended = (file: string, status: number, whole: boolean): void => {
+      const res = Object.assign(new EventEmitter(), { statusCode: status, writableFinished: whole })
+      line({ method: 'GET', path: `/assets/${file}` } as express.Request, res as unknown as express.Response, () => {})
+      res.emit(whole ? 'finish' : 'close')
+    }
+    // A reload in the middle of a start cuts every transfer in flight, more than a minute's lines of them.
+    for (let i = 0; i < LINES_PER_MINUTE + 15; i++) ended(`chunk-${i}.js`, 200, false)
+    // Then the file whose failure the page reloaded for is asked again and is still not there.
+    ended('global-styles-1.css', 404, true)
+    expect(lines.filter((l) => l.aborted)).toHaveLength(LINES_PER_MINUTE)
+    expect(lines.at(-1), 'the failure was left out behind the cut connections').toMatchObject({ file: 'global-styles-1.css', status: 404, aborted: false })
+    expect(lines.at(-1)!.suppressed, 'the cut connections left out are counted on a line of their kind').toBeUndefined()
+    // The files not served have their own minute too.
+    for (let i = 0; i < LINES_PER_MINUTE + 2; i++) ended(`gone-${i}.js`, 404, true)
+    expect(lines.filter((l) => !l.aborted)).toHaveLength(LINES_PER_MINUTE)
+    now += 60_000
+    ended('chunk-later.js', 200, false)
+    expect(lines.at(-1)).toMatchObject({ file: 'chunk-later.js', aborted: true, suppressed: 15 })
+    ended('gone-later.js', 404, true)
+    expect(lines.at(-1)).toMatchObject({ file: 'gone-later.js', aborted: false, suppressed: 3 })
+  })
+
   it('server.ts mounts it before the static roots, and every root is a static-root.ts root', () => {
-    const src = fs.readFileSync(new URL('../../src/web/server.ts', import.meta.url), 'utf8')
+    // Read as code: a comment that names one of these is not a mount.
+    const src = stripComments(fs.readFileSync(new URL('../../src/web/server.ts', import.meta.url), 'utf8'), 'server.ts')
     const log = src.indexOf('app.use(staticFailureLog())')
     const primary = src.indexOf('app.use(staticRoot(staticDir))')
     expect(log).toBeGreaterThan(0)
@@ -134,5 +201,8 @@ describe('the static failure line', () => {
     // A kept build's root too: a bare express.static would pass its error on unnoted, the file's headers still on it.
     expect(src).toContain('serve = staticRoot(root)')
     expect(src).not.toContain('express.static(')
+    // And a root's error ends the chain of kept builds: no later root answers after it
+    // (tests/web/static-mirror-previous-build.test.ts reads that through the server).
+    expect(src).toMatch(/const tryNext = \(err\?: unknown\): void => \{\s*if \(err\) \{ next\(err\); return \}/)
   })
 })

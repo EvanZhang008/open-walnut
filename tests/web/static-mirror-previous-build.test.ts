@@ -15,7 +15,9 @@
  *  - a name no build ever had still 404s (the loud path the client's reload
  *    recovery depends on, and the reason a missing asset never becomes HTML),
  *  - an answer that is not the file (that 404, a file the disk would not open) is
- *    one no cache may keep: the reload that follows it reaches the server again.
+ *    one no cache may keep: the reload that follows it reaches the server again,
+ *  - a root's read error is the answer even where a kept build holds a copy of the
+ *    file, and its one failure line says the status that went out.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'node:fs';
@@ -161,6 +163,13 @@ describe('serving a previous build after a deploy', () => {
     expect(served.status).toBe(200);
     expect(served.cache).toBe('public, max-age=31536000, immutable');
     const onDisk = path.join(staticDir, 'assets', 'index-NEWBUILD.js');
+    // A kept build holds a copy of this file (the mirror took the current build at the start),
+    // which no read below refuses: the primary's error must be the answer all the same, never
+    // "an error, then a 200 from the next root".
+    const copies = fs.readdirSync(mirrorDir, { recursive: true }).map(String).filter((f) => path.basename(f) === 'index-NEWBUILD.js');
+    expect(copies.length, 'no kept build holds the file: the case below would prove nothing about the chain').toBeGreaterThanOrEqual(1);
+    const { log } = await import('../../src/logging/index.js');
+    const warned = vi.spyOn(log.web, 'warn');
     const open = fs.createReadStream;
     const spy = vi.spyOn(fs, 'createReadStream').mockImplementation(((target: fs.PathLike, options?: unknown) => {
       if (String(target) !== onDisk) return open(target, options as never);
@@ -177,13 +186,79 @@ describe('serving a previous build after a deploy', () => {
       expect.soft(failed.ranges).toBeNull();
       expect.soft(failed.type, "the error's body went out as the file's type").toContain('application/json');
       expect(failed.body).toContain('EMFILE');
+      // One failure line, for the 500 that went out (static-failure-log.ts): none says a file
+      // was not served under a status that served it.
+      const lines = warned.mock.calls.filter((c) => c[0] === 'a static file was not served').map((c) => c[1] as { file: string; status: number; code: string | null });
+      expect(lines.filter((l) => l.file === 'index-NEWBUILD.js')).toEqual([expect.objectContaining({ status: 500, code: 'EMFILE', aborted: false })]);
     } finally {
       spy.mockRestore();
+      warned.mockRestore();
     }
     // The next ask is answered with the file, as before.
     const again = await headersOf(file);
     expect(again.status).toBe(200);
     expect(again.body).toBe(served.body);
+    expect(again.cache).toBe('public, max-age=31536000, immutable');
+  });
+
+  it('a HEAD that misses is answered as the GET is: a 404 no cache may keep', async () => {
+    const res = await fetch(`http://localhost:${port}/assets/index-NEVEREXISTED.js`, { method: 'HEAD' });
+    expect(res.status).toBe(404);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('etag')).toBeNull();
+  });
+
+  // Everything that goes wrong once send has found the file comes after send wrote the file's
+  // headers. serve-static passes each of these on as an error (it goes on silently only for a
+  // name the root does not hold), so the answer is the error handler's: read here, GET and HEAD.
+  it('a file found and not handed over (a precondition, a range past its end, gone before the open) is an error with nothing of the file on it', async () => {
+    const file = '/assets/index-NEWBUILD.js';
+    const ask = async (init: RequestInit) => {
+      const res = await fetch(`http://localhost:${port}${file}`, init);
+      const h = (name: string) => res.headers.get(name);
+      await res.text();
+      return { status: res.status, cache: h('cache-control'), etag: h('etag'), modified: h('last-modified'), ranges: h('accept-ranges'), length: h('content-range') };
+    };
+    const served = await ask({});
+    expect(served.status).toBe(200);
+    expect(served.etag).toBeTruthy();
+    const onDisk = path.join(staticDir, 'assets', 'index-NEWBUILD.js');
+    const size = fs.statSync(onDisk).size;
+    const clean = (what: string, answer: Awaited<ReturnType<typeof ask>>) => {
+      expect.soft(answer.cache, `${what}: a cache may keep it`).toBe('no-store');
+      expect.soft(answer.etag, `${what}: the file's ETag rode on it`).not.toBe(served.etag);
+      expect.soft(answer.modified, `${what}: the file's Last-Modified rode on it`).toBeNull();
+      expect.soft(answer.ranges, `${what}: the file's Accept-Ranges rode on it`).toBeNull();
+    };
+    for (const method of ['GET', 'HEAD']) {
+      const precondition = await ask({ method, headers: { 'If-Match': '"not-this-one"' } });
+      expect(precondition.status, `${method} with a precondition that does not hold`).toBe(412);
+      clean(`${method} 412`, precondition);
+      const pastTheEnd = await ask({ method, headers: { Range: `bytes=${size + 10}-` } });
+      expect(pastTheEnd.status, `${method} with a range past the file's end`).toBe(416);
+      clean(`${method} 416`, pastTheEnd);
+      // The one thing of the file a 416 does say: how long it is.
+      expect.soft(pastTheEnd.length, `${method} 416: the answer does not say how long the file is`).toBe(`bytes */${size}`);
+    }
+    // Gone between the stat and the open: a deploy, or a sweep of the folder.
+    const open = fs.createReadStream;
+    const spy = vi.spyOn(fs, 'createReadStream').mockImplementation(((target: fs.PathLike, options?: unknown) => {
+      if (String(target) !== onDisk) return open(target, options as never);
+      const stream = new Readable({ read() {} });
+      process.nextTick(() => stream.destroy(Object.assign(new Error(`ENOENT: no such file or directory, open '${onDisk}'`), { code: 'ENOENT', syscall: 'open' })));
+      return stream as unknown as fs.ReadStream;
+    }) as typeof fs.createReadStream);
+    try {
+      const gone = await ask({});
+      expect(gone.status).toBe(404);
+      clean('gone before the open', gone);
+    } finally {
+      spy.mockRestore();
+    }
+    // And the file is itself again for the next ask.
+    const again = await ask({});
+    expect(again.status).toBe(200);
+    expect(again.etag).toBe(served.etag);
     expect(again.cache).toBe('public, max-age=31536000, immutable');
   });
 });

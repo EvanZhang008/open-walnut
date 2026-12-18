@@ -31,13 +31,29 @@ export function neverCached(res: express.Response): void {
   res.setHeader('Cache-Control', 'no-store')
 }
 
-/** Serves `root`. A file it found and could not read goes on to the error handler, noted for the failure line. */
+/**
+ * Serves `root`. A file it found and could not hand over goes on to the error handler, noted
+ * for the failure line, with nothing of the file left on the response.
+ *
+ * serve-static passes an error on for everything that goes wrong once send has found the file,
+ * which is after send wrote the file's headers: a read that failed, a file gone between the
+ * stat and the open (404), a precondition that does not hold (412), a range past the file's end
+ * (416). A name the root does not hold goes on with no error, and with no header written.
+ * Guard: tests/web/static-mirror-previous-build.test.ts reads each of these through the server.
+ */
 export function staticRoot(root: string): express.RequestHandler {
   const serve = express.static(root, {
     setHeaders: (res, filePath) => { res.setHeader('Cache-Control', staticCacheControl(path.relative(root, filePath))) },
   })
   return (req, res, next) => serve(req, res, (err?: unknown) => {
-    if (err) { noteStaticError(res, err); neverCached(res) }
+    if (err) {
+      noteStaticError(res, err)
+      neverCached(res)
+      // A range the file cannot satisfy: the answer still says how long the file is, as send put it.
+      const told = err as { status?: number; headers?: Record<string, unknown> }
+      const length = told.status === 416 ? told.headers?.['Content-Range'] : undefined
+      if (typeof length === 'string' && !res.headersSent) res.setHeader('Content-Range', length)
+    }
     next(err)
   })
 }

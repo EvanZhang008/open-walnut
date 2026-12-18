@@ -4094,15 +4094,17 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     setStaticRootReporter(() => ({ staticDir, ok: staticRootWatch.ok(), mirrorDir, mirrorReady: mirrorReady(), bundle }))
     // SPA fallback: serve index.html for non-API routes
     app.use((req, res, next) => {
-      if (req.method !== 'GET' || req.path.startsWith('/api/')) return next()
+      if (req.path.startsWith('/api/')) return next()
       // A build artifact NO root could find is a chunk from a build older than
       // the mirror's retention. Answering it with index.html made the browser
       // parse HTML as a module — a failure the app could only see as "this
       // lazily-loaded feature does nothing" (a .go file with no syntax colors
       // for the rest of the tab's life). 404 keeps it loud, and lets the
       // client's vite:preloadError recovery reload onto the current build. No
-      // cache keeps the miss: that reload, or a retry in place, asks here again.
-      if (isStaticAssetPath(req.path)) { neverCached(res); return next() }
+      // cache keeps the miss, a HEAD's either: that reload, or a retry in place,
+      // asks here again.
+      if ((req.method === 'GET' || req.method === 'HEAD') && isStaticAssetPath(req.path)) { neverCached(res); return next() }
+      if (req.method !== 'GET') return next()
       // Fall back through the send itself rather than stat-ing per request: no
       // sync fs work on the hot path, and no window where a break that happened
       // seconds ago is still being answered with an errno.
