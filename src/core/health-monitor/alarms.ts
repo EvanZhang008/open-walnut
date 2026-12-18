@@ -10,7 +10,7 @@
 
 import type { AlarmDef } from './types.js'
 import {
-  HISTOGRAM_STALL_MESSAGE, PROBE_LATE_MESSAGE, SHORT_HOLD_RECORD_MESSAGE, SHORT_HOLDS_CAPPED_MESSAGE, STALL_LOG_SUBSYSTEM, STALL_MACHINE_METRIC,
+  HISTOGRAM_STALL_MESSAGE, MACHINE_STALL_RECORD_MESSAGE, PROBE_LATE_MESSAGE, SHORT_HOLD_RECORD_MESSAGE, SHORT_HOLDS_CAPPED_MESSAGE, STALL_LOG_SUBSYSTEM, STALL_MACHINE_METRIC,
   STALL_OWN_METRIC,
 } from '../stall-cause.js'
 import { signatureKey } from './signature.js'
@@ -26,13 +26,15 @@ import { HOST_BUSY_METRIC } from '../hosts/busy-count.js'
  * 5 s window; one it sees and the probe misses is under the probe's 1 s interval, so
  * under the stall alarms' 1 s threshold too. The flight recorder's records of those short
  * holds (up to 30 an hour and, on macOS, 10 more of gaps that read starved, then one counting
- * line) are the histogram line's detail.
+ * line) are the histogram line's detail. The flight record of a stall the machine caused is the
+ * detail of what `eventloop.starved` measures (stall-cause.ts MACHINE_STALL_RECORD_MESSAGE).
  */
 const STALL_LOG_LINES = [
   signatureKey(STALL_LOG_SUBSYSTEM, PROBE_LATE_MESSAGE),
   signatureKey(STALL_LOG_SUBSYSTEM, HISTOGRAM_STALL_MESSAGE),
   signatureKey(STALL_LOG_SUBSYSTEM, SHORT_HOLD_RECORD_MESSAGE),
   signatureKey(STALL_LOG_SUBSYSTEM, SHORT_HOLDS_CAPPED_MESSAGE),
+  signatureKey(STALL_LOG_SUBSYSTEM, MACHINE_STALL_RECORD_MESSAGE),
 ]
 
 /**

@@ -88,6 +88,7 @@ import { log } from '../logging/index.js';
 import { setProbeObserver, type ProbeObserver, type StallReport } from './event-loop-monitor.js';
 import { closedSectionsSince, describeOpenSections } from './event-loop-sections.js';
 import { memoryPressureSnapshot } from './memory-pressure.js';
+import { MACHINE_STALL_RECORD_MESSAGE, STALL_RECORD_MESSAGE, stallRecordMessageOf } from './stall-cause.js';
 import {
   captureHold, gcWithin, holdVerdict, mb, pickHoldSpan, readLoad1, readLoopCpuUs, readLoopIdleMs, readTick,
   startGcRing, stopGcRing, type HoldContext, type ProfileHold, type TickSample,
@@ -647,7 +648,7 @@ async function emitRecord(
     // The final verdict can be starved where the hold's first read was not: ask then.
     const top = topSamples.get(s) ?? startTopSample(s, hold);
     const topCpu = top?.done ? top.value : null;
-    log.web.warn('event-loop stall flight record', {
+    const record = {
       lateByMs: s.lateByMs,
       holdStart,
       suspectSection: s.suspectSection,
@@ -659,7 +660,11 @@ async function emitRecord(
       profile: file,
       ...(reason ? { reason } : {}),
       ...(topCpu ? { topCpu } : {}),
-    });
+    };
+    // The machine's stalls under a name of their own, left to the stall alarms (stall-cause.ts). Both
+    // calls name their constant, so tests/core/health-monitor/log-line-owners.test.ts sees each line.
+    if (stallRecordMessageOf(hold) === MACHINE_STALL_RECORD_MESSAGE) log.web.warn(MACHINE_STALL_RECORD_MESSAGE, record);
+    else log.web.warn(STALL_RECORD_MESSAGE, record);
     // Not back yet: the record is never held for it; the sample follows as its own line.
     if (top && !top.done) followTopSample(top, holdStart);
   }

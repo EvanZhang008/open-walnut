@@ -29,6 +29,7 @@ import {
 import { cutSlice, indexProfile, sliceName, sliceUrl, SLICE_NAME_MAX, SLICE_URL_MAX, SLICE_WINDOW_MAX_NODES } from '../../src/core/stall-recorder-slice.js'
 import { readLoopCpuUs } from '../../src/core/stall-recorder-hold.js'
 import { log } from '../../src/logging/index.js'
+import { MACHINE_STALL_RECORD_MESSAGE, STALL_RECORD_MESSAGE } from '../../src/core/stall-cause.js'
 import { mono, NODES, samplerOnTheRealClock, turns, waitInACall, type SliceFile } from './stall-recorder-slice-fakes.js'
 
 /** What the process counted in a gap. */
@@ -96,7 +97,7 @@ describe('the slices of short holds', () => {
     // The record is logged once the file is written: waited for, so it is this case's and no later one's.
     await vi.waitFor(() => expect(records()).toHaveLength(1), { timeout: 30_000, interval: 20 })
     // It has a line of its own: whoever reads the stall's line (the log alarms, a drill) takes each for a stall of a second or more.
-    expect(warns.filter(([m]) => m === 'event-loop stall flight record')).toEqual([])
+    expect(warns.filter(([m]) => (m === STALL_RECORD_MESSAGE || m === MACHINE_STALL_RECORD_MESSAGE))).toEqual([])
     const [f] = sliceFiles()
     expect(Object.keys(f!).sort()).toEqual(['endTime', 'name', 'nodes', 'samples', 'startTime', 'timeDeltas', 'walnutSlice'])
     // The nodes on the samples' stacks, each rebuilt from five fields: the function no sample was in is not there.

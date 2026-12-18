@@ -18,6 +18,9 @@ import {
 } from '../../src/core/stall-recorder.js'
 import type { ProbeObserver, StallReport } from '../../src/core/event-loop-monitor.js'
 import { log } from '../../src/logging/index.js'
+import { MACHINE_STALL_RECORD_MESSAGE, STALL_RECORD_MESSAGE } from '../../src/core/stall-cause.js'
+
+const isStallRecord = (m: string): boolean => m === STALL_RECORD_MESSAGE || m === MACHINE_STALL_RECORD_MESSAGE
 
 /** The observer the running recorder installed on the probe. */
 const observerOf = (): ProbeObserver => _recorderObserverForTest()
@@ -90,9 +93,12 @@ describe('the flight record verdict weighs the kept profile', () => {
     } as StallReport
     observerOf().reported(r)
     await _rotateNowForTest()
-    for (let i = 0; i < 250 && !warns.some(([m]) => m === 'event-loop stall flight record'); i++) await new Promise((res) => setTimeout(res, 20))
-    return warns.find(([m]) => m === 'event-loop stall flight record')![1]
+    for (let i = 0; i < 250 && !warns.some(([m]) => isStallRecord(m)); i++) await new Promise((res) => setTimeout(res, 20))
+    const [message, data] = warns.find(([m]) => isStallRecord(m))!
+    lastMessage = message
+    return data
   }
+  let lastMessage = ''
 
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-verdict-'))
@@ -134,6 +140,29 @@ describe('the flight record verdict weighs the kept profile', () => {
   it('the same hold at load 200 stays starved: the loop thread may have waited for a core', async () => {
     const rec = await record(steady(WRITE), { mainCpuMs: 134, procCpuMs: 300, invCtxSwitches: 3_897, volCtxSwitches: 497 })
     expect((rec.hold as Record<string, unknown>).verdict).toBe('starved')
+  })
+
+  // 2026-12-18: 27 starved records in 4 minutes rang the log spike alarm (stall-cause.ts). The record's
+  // name follows its final verdict, so the log alarms count only Walnut's own stalls.
+  it('writes a record under the name its final cause gives: the machine\'s apart from Walnut\'s', async () => {
+    const shapes: Array<[ProfilerDriver, Record<string, unknown>]> = [
+      [steady(CODE), {}],
+      [steady(WRITE), { mainCpuMs: 134, procCpuMs: 300, invCtxSwitches: 3_897, volCtxSwitches: 497, load1: 5 }],
+      [steady(IDLE), {}],
+      [steady(IDLE), { majorFaults: 400, invCtxSwitches: 0 }],
+    ]
+    const seen: string[] = []
+    for (const [driver, over] of shapes) {
+      warns.length = 0
+      const verdict = (await record(driver, over)).hold as { verdict: string }
+      seen.push(`${verdict.verdict}:${lastMessage}`)
+      await stopStallRecorder()
+      for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f), { recursive: true, force: true })
+    }
+    expect(seen).toEqual([
+      `cpu:${STALL_RECORD_MESSAGE}`, `off-cpu:${STALL_RECORD_MESSAGE}`,
+      `starved:${MACHINE_STALL_RECORD_MESSAGE}`, `paging:${MACHINE_STALL_RECORD_MESSAGE}`,
+    ])
   })
 
   it('stays starved when the profile shows the thread parked', async () => {

@@ -30,6 +30,7 @@ import path from 'node:path'
 import { ADVERTISED_DAEMON_CAPABILITIES } from '../../src/providers/daemon-capabilities.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
 import { BUN, HOST_KEY, ROOT, stallsOutsidePause, startReplicaCluster, waitFor, type ReplicaCluster, type SeedMac, type SignalWindow, type Twin } from '../helpers/replica-cluster.js'
+import { MACHINE_STALL_RECORD_MESSAGE, STALL_RECORD_MESSAGE } from '../../src/core/stall-cause.js'
 
 const TASKS = 6_500
 const SESSIONS = 5_000
@@ -232,7 +233,8 @@ describe(`R17: a host replica at real density (${TWIN} twin)`, () => {
       // The Mac drained 5 MB of notes with its event loop answering throughout.
       // The recorder reports the intentional SIGSTOP only after waking. A real CPU/GC
       // hold, or any hold starting after wake, still fails this drain check.
-      const records = macLines(c, 'event-loop stall flight record').filter((l) => Date.parse(String(l.time)) >= stopped.before
+      // A stall the machine caused is written under its own name (stall-cause.ts); the drill counts both.
+      const records = [...macLines(c, STALL_RECORD_MESSAGE), ...macLines(c, MACHINE_STALL_RECORD_MESSAGE)].filter((l) => Date.parse(String(l.time)) >= stopped.before
         && !(Date.parse(String(l.holdStart)) < woke.after
           && l.hold?.verdict === 'off-cpu' && l.hold?.holdCpuMs < 250))
       const stalls = stallsOutsidePause(records, stopped, woke)

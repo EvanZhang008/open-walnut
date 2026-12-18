@@ -124,7 +124,10 @@ scripts/walnut-logs.sh req <id> | task <id> | errors [n] | tail [n]
 (`src/core/stall-recorder.ts`) keeps a CPU profile of every hold of 2 s or more and tags it with a
 verdict; `bun scripts/stall-profile-summary.mjs` (newest profile, or a path) prints the functions
 the loop was in during the hold, with file:line. `cpu` means Walnut code held the loop, also on a
-busy machine (`loadStretched: true` then says the load made it longer). Fix that code first. The
+busy machine (`loadStretched: true` then says the load made it longer). Fix that code first. A
+record whose verdict is the machine's (`starved`, `paging`) is written as `event-loop stall flight
+record (machine)`: the `eventloop.starved` alarm judges those, so the log alarms count only Walnut's
+own (`src/core/stall-cause.ts`). The
 hold itself (`holdCpuMs`, `holdFromMs` to `holdToMs` around the deadline) runs from the last CPU
 checkpoint before the deadline to the first one after it; checkpoints are the previous probe tick and a
 100 ms timer, so a stop is a gap between two of them. The rules (`holdVerdict` in `src/core/stall-recorder-hold.ts`): the thread ran a

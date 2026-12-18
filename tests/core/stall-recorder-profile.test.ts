@@ -14,6 +14,7 @@ import { startStallRecorder, stopStallRecorder, _stallRecorderStats } from '../.
 import { cpuCheckpoints } from '../../src/core/stall-recorder-checkpoints.js'
 import { startEventLoopMonitor, stopEventLoopMonitor } from '../../src/core/event-loop-monitor.js'
 import { log } from '../../src/logging/index.js'
+import { MACHINE_STALL_RECORD_MESSAGE, STALL_RECORD_MESSAGE } from '../../src/core/stall-cause.js'
 import { eventually, withTimersStopped } from '../helpers/wall-clock-cures.js'
 import { loadScaled } from '../helpers/load-timeout-scale.js'
 
@@ -78,7 +79,7 @@ describe('stall flight recorder with the real profiler', () => {
     // Complete = the .json beside the profile and the flight record logged
     // (the record waits on the memory context, so it can trail the files). Both must come: no deadline of its own.
     let files: string[] = []
-    const recorded = () => warns.some(([m]) => m === 'event-loop stall flight record')
+    const recorded = () => warns.some(([m]) => (m === STALL_RECORD_MESSAGE || m === MACHINE_STALL_RECORD_MESSAGE))
     await eventually('the kept profile and its flight record', () => {
       const names = fs.readdirSync(dir)
       files = names.filter((f) => f.endsWith('.cpuprofile') && names.includes(f.replace(/\.cpuprofile$/, '.json')))
@@ -95,7 +96,7 @@ describe('stall flight recorder with the real profiler', () => {
     // The second before the hold was quiet, so nearly all of it is the hold's.
     expect(hold.holdCpuMs as number).toBeLessThanOrEqual(hold.mainCpuMs as number)
     expect(['cpu', 'starved', 'off-cpu']).toContain(hold.verdict)
-    const record = warns.find(([m]) => m === 'event-loop stall flight record')?.[1]
+    const record = warns.find(([m]) => (m === STALL_RECORD_MESSAGE || m === MACHINE_STALL_RECORD_MESSAGE))?.[1]
     expect(record?.profile).toBe(path.join(dir, files[0]))
     // The flight record weighs the profile: the loop was in our function for
     // most of the hold, so the verdict is code, however busy the machine was

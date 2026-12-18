@@ -17,6 +17,7 @@ import {
 import { startStallRecorder, stopStallRecorder, _recorderObserverForTest } from '../../src/core/stall-recorder.js'
 import type { StallReport } from '../../src/core/event-loop-monitor.js'
 import { log } from '../../src/logging/index.js'
+import { MACHINE_STALL_RECORD_MESSAGE, STALL_RECORD_MESSAGE } from '../../src/core/stall-cause.js'
 
 const SELF = 5000
 /** Look like credentials; must never reach a parsed sample or a log line. */
@@ -301,7 +302,7 @@ describe('the flight record names who had the CPU', () => {
       suspectSection: null, hold,
     } as StallReport
   }
-  const records = () => warns.filter(([m]) => m === 'event-loop stall flight record').map(([, d]) => d)
+  const records = () => warns.filter(([m]) => (m === STALL_RECORD_MESSAGE || m === MACHINE_STALL_RECORD_MESSAGE)).map(([, d]) => d)
   const followUps = () => warns.filter(([m]) => m === 'event-loop stall top processes').map(([, d]) => d)
   const until = async (ok: () => boolean, ms = 5_000) => {
     for (let t = 0; t < ms && !ok(); t += 10) await new Promise((r) => setTimeout(r, 10))

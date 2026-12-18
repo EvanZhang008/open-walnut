@@ -48,6 +48,26 @@ export const HISTOGRAM_STALL_MESSAGE = 'event-loop stall detected (histogram)'
  * and a drill fails on one outside its pause (tests/helpers/replica-cluster.ts stallsOutsidePause).
  */
 export const SHORT_HOLD_RECORD_MESSAGE = 'event-loop short hold flight record'
+
+/**
+ * The flight record of a stall of a second or more. One the machine caused (its final verdict
+ * `starved` or `paging`) is written under a name of its own, so the log alarms leave it to the
+ * stall alarms (`eventloop.starved` is the one that measures those holds); one that was Walnut's, or has no verdict,
+ * keeps the line the log alarms count, since that line is how they find Walnut's own stalls
+ * (2026-11-20, the board scan). 2026-12-18 08Z on the Mac: an Instruments trace another task ran
+ * filled the machine's memory (36 GB in the compressor of 48, 60 MB free, 3 GB a minute swapped
+ * out); 43 flight records came in 4 minutes, 27 of them `starved`, and the log spike opened a
+ * "fix Walnut" task for them while the stall alarm, which splits them by cause, read OK.
+ *
+ * Both names start alike, so a reader that greps the first finds both (scripts/walnut-logs.sh stalls).
+ */
+export const STALL_RECORD_MESSAGE = 'event-loop stall flight record'
+export const MACHINE_STALL_RECORD_MESSAGE = `${STALL_RECORD_MESSAGE} (machine)`
+
+/** The name a stall's flight record is written under, by its final hold context. */
+export function stallRecordMessageOf(hold: Record<string, unknown> | undefined): string {
+  return stallCauseOf(hold) === 'machine' ? MACHINE_STALL_RECORD_MESSAGE : STALL_RECORD_MESSAGE
+}
 export const SHORT_HOLDS_CAPPED_MESSAGE = 'event-loop short holds past the hourly slice cap'
 
 /** Every verdict, classified. A new verdict fails to compile until it is listed here. */

@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { stallRecordMessageOf } from '../../src/core/stall-cause.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 
@@ -43,8 +44,9 @@ const slicePath = (): string => path.join(dir, 'stall-profiles', 'slice-20261009
 beforeAll(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-readers-'))
   fs.mkdirSync(path.join(dir, 'stall-profiles'))
-  const record = (min: string, lateByMs: number, hold: object, extra: object, name: string) => JSON.stringify({
-    time: `2026-10-09T01:${min}:00.000Z`, level: 'warn', subsystem: 'web', message: 'event-loop stall flight record',
+  // A starved hold's record is written under the machine's name (stall-recorder.ts emitRecord): the readers show both.
+  const record = (min: string, lateByMs: number, hold: { verdict: string }, extra: object, name: string) => JSON.stringify({
+    time: `2026-10-09T01:${min}:00.000Z`, level: 'warn', subsystem: 'web', message: stallRecordMessageOf(hold),
     lateByMs, hold, ...extra, profile: profilePath(name),
   })
   // `stalls 0` reads the newest two log files whatever their date, from the start of time.
