@@ -66,15 +66,15 @@ describe('a kept call names its caller\'s label and its store', () => {
 })
 
 describe('outermost SQLite calls under the keep threshold', () => {
-  /** Calls made before this are in counting buckets of their own (they are 100 ms wide). */
-  const pastTheBucket = () => new Promise((r) => setTimeout(r, 250))
+  /** The ledger anew, its counts empty: the calls that opened and set up the stores are not counted. */
+  const freshLedger = () => { _resetBlockingCallsForTesting(); installBlockingCallTiming() }
 
-  it('are counted per store with their summed time, and a transaction\'s own statements are not counted again', async () => {
+  it('are counted per store with their summed time, and a transaction\'s own statements are not counted again', () => {
     installBlockingCallTiming()
     const a = Database(path.join(tmp, 'a.sqlite'))
     const b = Database(path.join(tmp, 'b.sqlite'))
     a.exec('CREATE TABLE t (x INTEGER)')
-    await pastTheBucket()
+    freshLedger()
     const from = performance.now()
     for (let i = 0; i < 300; i++) a.prepare('SELECT 1').get()
     for (let i = 0; i < 40; i++) b.prepare('SELECT 2').get()
@@ -93,12 +93,13 @@ describe('outermost SQLite calls under the keep threshold', () => {
     expect(got!.every((s) => !s.otherCopy)).toBe(true)
   })
 
-  it('leaves out the calls outside the span, and never counts a call it kept', async () => {
+  it('leaves out the calls outside the span, and never counts a call it kept', () => {
     installBlockingCallTiming()
     const db = Database(':memory:')
     for (let i = 0; i < 20; i++) db.prepare('SELECT 1').get()
-    await pastTheBucket()
-    expect(shortSqliteWithin(performance.now() - 50, performance.now())).toBeNull()
+    const later = performance.now() + 60_000
+    expect(shortSqliteWithin(later, later + 1_000)).toBeNull()
+    expect(shortSqliteWithin(performance.now() - 1_000, performance.now())?.[0]?.n).toBeGreaterThanOrEqual(20)
     // One statement sized to run 25 ms or more on this machine.
     const stmt = db.prepare(SLOW_SQL)
     let n = 50_000
@@ -108,7 +109,7 @@ describe('outermost SQLite calls under the keep threshold', () => {
       if (performance.now() - t >= 25) break
       n *= 2
     }
-    await pastTheBucket()
+    freshLedger()
     const from = performance.now()
     stmt.get(n)
     const to = performance.now()
@@ -133,13 +134,12 @@ describe('outermost SQLite calls under the keep threshold', () => {
     installBlockingCallTiming()
     startEventLoopMonitor()
     const db = Database(path.join(tmp, 'busy.sqlite'))
-    await new Promise((r) => setTimeout(r, 50))
+    // The probe's timer is armed once the loop has turned.
+    await new Promise<void>((r) => setImmediate(r))
     const stmt = db.prepare('SELECT 1')
     const start = performance.now()
     while (performance.now() - start < 1_600) stmt.get()
-    for (let i = 0; i < 100 && !warn.mock.calls.some((c) => c[0] === 'event-loop blocked (probe late)'); i++) {
-      await new Promise((r) => setTimeout(r, 30))
-    }
+    await vi.waitFor(() => expect(warn.mock.calls.some((c) => c[0] === 'event-loop blocked (probe late)')).toBe(true), { timeout: 10_000, interval: 20 })
     db.close()
     const line = warn.mock.calls.find((c) => c[0] === 'event-loop blocked (probe late)')?.[1] as
       { lateByMs: number; sqliteUnderThreshold?: Array<{ store: string; n: number; ms: number }> } | undefined

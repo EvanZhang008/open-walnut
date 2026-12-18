@@ -146,7 +146,6 @@ describe('a session write section in the blocking-call ledger', () => {
     const holder = await holdWriteLock()
     const waited = sessionDb.transactionWhenFree('test.waited-write', write('waited'))
     expect(waited).toBeInstanceOf(Promise)
-    await new Promise((r) => setTimeout(r, 50))
     await holder.release()
     await waited
     const calls = blockingCallsWithin(from, performance.now(), 100)!.calls
