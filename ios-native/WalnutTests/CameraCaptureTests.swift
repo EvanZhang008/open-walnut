@@ -369,12 +369,69 @@ final class CameraCaptureTests: XCTestCase {
         camera.mode = .video
         await camera.shutter()
         try await Task.sleep(for: .seconds(1))
-        source.onInterruption?(.began("The microphone is in use by a call or another app."))
-        for _ in 0..<100 where log.clips.isEmpty || camera.notice == nil { try await Task.sleep(for: .milliseconds(100)) }
+        let why = "The microphone is in use by a call or another app."
+        source.onInterruption?(.began(why))
+        // The reason is read when the recording stops, not once any notice is up:
+        // the recording's own "without sound" notice is up before it.
+        for _ in 0..<100 where camera.stage == .recording { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(camera.notice, why)
+        for _ in 0..<100 where log.clips.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertEqual(log.clips.count, 1)
         XCTAssertNotEqual(camera.stage, .recording)
-        XCTAssertEqual(camera.notice, "The microphone is in use by a call or another app.")
         log.removeClips()
+        camera.close()
+    }
+
+    /// Guard for the order of the camera's notices: a reason known before awaited
+    /// work is said before it. With the stop held, a notice already up (the
+    /// recording's "without sound"; the fake camera never has a microphone unless
+    /// told) is replaced by the reason while the clip is still being finished,
+    /// never only after it went in.
+    func testAnInterruptionSaysWhyBeforeTheStoppedRecordingIsFinished() async throws {
+        let log = Log()
+        let source = CountingSource()
+        source.stopDelay = .seconds(1)
+        let camera = model(log, source: source)
+        await camera.appear()
+        camera.mode = .video
+        await camera.shutter()
+        XCTAssertEqual(camera.notice, "Recording without sound: the microphone is off for Walnut.", "a notice is up before the interruption")
+        try await Task.sleep(for: .milliseconds(300))
+        let why = "Another app is using the camera."
+        source.onInterruption?(.began(why))
+        for _ in 0..<100 where camera.stage == .recording { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(camera.stage, .finishing, "the stop is still held")
+        XCTAssertTrue(log.clips.isEmpty, "the clip is not in yet")
+        XCTAssertEqual(camera.notice, why, "the reason shows the moment the camera is taken")
+        for _ in 0..<100 where log.clips.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertEqual(log.clips.count, 1, "the recording still goes in")
+        XCTAssertEqual(camera.stage, .live)
+        log.removeClips()
+        camera.close()
+    }
+
+    /// The same order when the camera fails while it records and the recording is
+    /// lost: "could not be saved" replaces the notice already up before the camera
+    /// has started again (held here), never only once the picture is back.
+    func testAFailedCameraSaysTheVideoIsLostBeforeItStartsAgain() async throws {
+        let log = Log()
+        let source = CountingSource()
+        let camera = model(log, source: source)
+        await camera.appear()
+        camera.mode = .video
+        await camera.shutter()
+        XCTAssertEqual(camera.notice, "Recording without sound: the microphone is off for Walnut.", "a notice is up before the failure")
+        source.stopFails = true
+        source.startDelay = .seconds(1)
+        source.onInterruption?(.failed("The camera stopped."))
+        for _ in 0..<100 where camera.stage != .starting { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(camera.stage, .starting, "the camera is still starting again")
+        XCTAssertEqual(source.starts, 1, "its second start is still held")
+        XCTAssertEqual(camera.notice, "The video could not be saved.")
+        for _ in 0..<100 where camera.stage != .live { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertEqual(camera.stage, .live)
+        XCTAssertEqual(source.starts, 2)
+        XCTAssertTrue(log.clips.isEmpty, "nothing was added")
         camera.close()
     }
 
@@ -517,13 +574,21 @@ final class CameraCaptureTests: XCTestCase {
         /// How long a stop takes to hand over its file, and a photo to come.
         var stopDelay: Duration = .zero
         var photoDelay: Duration = .zero
+        /// How long a start takes before it counts (a failed camera opening again).
+        var startDelay: Duration = .zero
+        /// The stop hands over no file (the recording was lost with the camera).
+        var stopFails = false
         /// The stop's wait was cancelled (the clip was dropped while it was made).
         var stopCancelled = false
         var onInterruption: ((CameraInterruption) -> Void)?
         var previewView: UIView { fake.previewView }
         var canFlip: Bool { fake.canFlip }
         var position: AVCaptureDevice.Position { fake.position }
-        func start() async throws { starts += 1; try await fake.start() }
+        func start() async throws {
+            if startDelay > .zero { try await Task.sleep(for: startDelay) }
+            starts += 1
+            try await fake.start()
+        }
         func stop() { stops += 1; fake.stop() }
         func flip() async throws { try await fake.flip() }
         func takePhoto() async throws -> UIImage {
@@ -533,6 +598,7 @@ final class CameraCaptureTests: XCTestCase {
         func startRecording(to url: URL, sound: Bool) async throws -> Bool { try await fake.startRecording(to: url, sound: sound) }
         func stopRecording() async throws -> URL {
             do { try await Task.sleep(for: stopDelay) } catch { stopCancelled = true; throw error }
+            if stopFails { throw CameraSourceError.failed("The recording was lost.") }
             return try await fake.stopRecording()
         }
     }

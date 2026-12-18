@@ -211,9 +211,13 @@ final class CameraCaptureModel {
         case .began(let why):
             // Leaving the screen stopped the camera already (`sceneLeft`).
             guard !away else { return }
+            // Why, the moment the camera is taken: making the stopped recording's clip
+            // (its stills and words) takes seconds, and a notice from before (the
+            // recording's "without sound") must not stand in for it meanwhile. A
+            // later notice of that clip ("could not be saved") still replaces it.
+            say(why)
             // A call or another app: the recording ends (and is added), never on with a stopped camera.
             if stage == .recording { await stopRecording() }
-            say(why)
         case .ended:
             // The session starts again by itself.
             break
@@ -343,8 +347,9 @@ final class CameraCaptureModel {
             AppLog.info("camera", "video finished", ["writeMs": Self.ms(written - stopped), "makeMs": Self.ms(.now - written)])
         } catch {
             guard !closed else { return }
-            await backToLive()
+            // Said before the camera starts again, which can take seconds after it failed.
             say("The video could not be saved.")
+            await backToLive()
             return
         }
         let asked = ContinuousClock.now
