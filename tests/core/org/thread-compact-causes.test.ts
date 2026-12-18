@@ -8,6 +8,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { causesNoReplyGave } from '../../../src/core/org/thread-compact-causes.js'
+import { growth } from '../../helpers/wall-clock-cures.js'
 
 const PUMP = [{ text: 'The pump stopped.' }, { text: 'It stopped because its filter was clogged with leaves.' }, { text: 'Cleaned the filter; it runs again.' }]
 const ROSE = [{ text: 'The rose looks weak.' }, { text: 'The soil was dry.' }, { text: 'Aphids were on the stems too; soap spray on them.' }]
@@ -83,12 +84,12 @@ describe('a cause the replies gave, or none', () => {
 })
 
 describe('a long text', () => {
-  it('is read in a few milliseconds, even full of cause words', () => {
+  // Review 2026-12-18: each cause word read to its sentence's end made one long sentence of them grow with its
+  // square (4000 characters, 20 s). One text ten times longer takes about as long as ten short ones.
+  it('grows with its length, not its square, even one sentence full of cause words', async () => {
     const replies = Array.from({ length: 50 }, (_, i) => ({ text: `Reply ${i}: the pump at bed ${i} stopped because its filter was clogged with leaves and twigs.` }))
-    const text = ('It stopped because of leaves because of twigs because of a filter '.repeat(60)).slice(0, 4000)
-    const t0 = performance.now()
-    causesNoReplyGave(text, replies, ['Pump'])
-    expect(performance.now() - t0).toBeLessThan(500)
+    const input = (n: number): string => 'It stopped because of leaves because of twigs because of a filter '.repeat(Math.ceil(n / 66)).slice(0, n)
+    expect(await growth(input, (text) => causesNoReplyGave(text, replies, ['Pump']), 400)).toBeLessThan(3)
   })
 })
 
