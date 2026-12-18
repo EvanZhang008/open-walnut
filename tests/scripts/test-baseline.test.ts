@@ -298,6 +298,11 @@ describe('test-baseline.mjs check', () => {
       // Baselined, it passes like any known failure.
       expect((await run('check', { report: r, baseline: baseline([`${file} :: <file failed outside its tests>`]) })).code).toBe(0)
     }
+    // A failed file with no error anywhere still gets a reason, never a bare key.
+    const silent = report([A, C]) as { testResults: FileResult[] }
+    silent.testResults[1] = { name: `/runner/work/repo/${C}`, status: 'failed', message: '', assertionResults: [{ fullName: 'suite ok', status: 'passed' }] }
+    const bare = await run('check', { report: silent, baseline: baseline([]) })
+    expect(bare.out).toMatch(new RegExp(`${C} :: <file failed outside its tests>\\n\\s+↳ vitest recorded no error for this file`))
     // A file with a failed test gets that test's key, never a second one.
     const both = report([A, B], { [B]: ['suite broke'] }) as { testResults: FileResult[] }
     const out = await run('check', { report: both, baseline: baseline([]) })

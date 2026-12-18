@@ -31,6 +31,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { vitestCommand } from './bun-vitest.mjs';
 import { nameTestTimeout } from './lib/test-timeout-message.mjs';
 import { judgeRun, offenderText, record as recordFlaky, standingText } from './flaky-log.mjs';
@@ -107,6 +108,11 @@ if (expected.total < MIN_FILES) {
 }
 
 console.log(`Running ${CONFIG}: ${expected.files.length} of its ${expected.total} test files …`);
+// The JSON report keeps only the first error vitest put on a FILE, so a hook of a
+// describe, a stack-only error and an uncaught one left a failed file with no
+// text; this reporter keeps them all (scripts/lib/file-errors-reporter.mjs).
+const ERRORS_REPORTER = fileURLToPath(new URL('./lib/file-errors-reporter.mjs', import.meta.url));
+const errorsFile = path.join(TMP, `walnut-baseline-errors-${process.pid}.json`);
 const vitestRun = vitestCommand([
   'run',
   '--config',
@@ -115,9 +121,10 @@ const vitestRun = vitestCommand([
   // this gate so its verdict cannot be accidentally bypassed.
   ...vitestArgs,
   '--reporter=json',
+  `--reporter=${ERRORS_REPORTER}`,
   `--outputFile=${reportFile}`,
 ]);
-const run = spawnSync(vitestRun.cmd, vitestRun.args, { stdio: ['inherit', 'ignore', 'inherit'], env: process.env });
+const run = spawnSync(vitestRun.cmd, vitestRun.args, { stdio: ['inherit', 'ignore', 'inherit'], env: { ...process.env, WALNUT_FILE_ERRORS_OUT: errorsFile } });
 
 if (!fs.existsSync(reportFile)) {
   console.error(`No JSON report produced (vitest exited ${run.status}) — cannot evaluate the baseline.`);
@@ -165,6 +172,26 @@ const wholeMessage = (msgs) => {
     .join('\n\n');
   return text.length > MESSAGE_CAP ? `${text.slice(0, MESSAGE_CAP / 2)}\n… (${text.length - MESSAGE_CAP} characters cut) …\n${text.slice(-MESSAGE_CAP / 2)}` : text;
 };
+/** The errors file-errors-reporter.mjs wrote for a run, keyed like the report's files; empty when it wrote none. */
+function readFileErrors(file) {
+  let raw = null;
+  try { raw = JSON.parse(fs.readFileSync(file, 'utf-8')); } catch { /* no file: the JSON message is all there is */ }
+  fs.rmSync(file, { force: true });
+  const byFile = new Map(Object.entries(raw?.files ?? {}).map(([f, texts]) => [fileKey(f), texts]));
+  return { byFile, unhandled: raw?.unhandled ?? [] };
+}
+/**
+ * What a file that failed outside its tests failed with: every error the reporter kept for it,
+ * else the JSON report's message. Never empty: a gate that names a failure without its cause
+ * sends someone to reproduce a Linux-only failure blind.
+ */
+const NO_ERROR = 'vitest recorded no error for this file (no hook, import or uncaught error): run it alone with the default reporter to see its output';
+function outsideMessages(file, byFile) {
+  const kept = byFile.get(fileKey(file.name)) ?? [];
+  if (kept.length) return kept;
+  return typeof file.message === 'string' && file.message.trim() ? [file.message] : [NO_ERROR];
+}
+const fileErrors = readFileErrors(errorsFile);
 const report = JSON.parse(fs.readFileSync(reportFile, 'utf-8'));
 for (const file of report.testResults ?? []) {
   const rel = fileKey(file.name);
@@ -187,9 +214,10 @@ for (const file of report.testResults ?? []) {
   // Synthesize a per-file key so those DO surface and can be baselined.
   if (file.status === 'failed' && asserts.length === 0) {
     const key = `${rel} :: <file failed to load or collect>`;
+    const why = outsideMessages(file, fileErrors.byFile);
     failures.add(key);
-    reasons.set(key, firstLine(file.message));
-    fullMessages.set(key, wholeMessage(file.message));
+    reasons.set(key, firstLine(why));
+    fullMessages.set(key, wholeMessage(why));
   } else if (file.status === 'failed' && !asserts.some((a) => a.status === 'failed')) {
     // The same hole one step later: a beforeAll that throws marks every test of the
     // file skipped, and an afterAll that throws fails a file whose tests all passed.
@@ -197,10 +225,16 @@ for (const file of report.testResults ?? []) {
     // read green over four e2e files that had not run a test in weeks (2026-11-04:
     // session-budget, session-budget-acp, task-cli-lifecycle, replica-console-static).
     const key = `${rel} :: <file failed outside its tests>`;
+    const why = outsideMessages(file, fileErrors.byFile);
     failures.add(key);
-    reasons.set(key, firstLine(file.message));
-    fullMessages.set(key, wholeMessage(file.message));
+    reasons.set(key, firstLine(why));
+    fullMessages.set(key, wholeMessage(why));
   }
+}
+// An uncaught error or rejection fails no file by itself, but it made vitest exit non-zero: name each.
+if (fileErrors.unhandled.length) {
+  console.log(`\nvitest reported ${fileErrors.unhandled.length} uncaught error(s) outside the tests:`);
+  fileErrors.unhandled.slice(0, 10).forEach(({ file, text }) => console.log(`    ${file ? fileKey(file) : '(no file)'}: ${firstLine(text)}`));
 }
 const filesInRun = new Set((report.testResults ?? []).map((file) => fileKey(file.name)));
 const testsRun = report.numTotalTests ?? 0;
@@ -297,23 +331,34 @@ function passAlone(keys) {
   const files = [...new Set(keys.map(fileOf))];
   const again = path.join(TMP, `walnut-baseline-again-${process.pid}.json`);
   console.log(`\n${keys.length} new failure(s): running their ${files.length} file(s) once more, alone …`);
-  const cmd = vitestCommand(['run', '--config', CONFIG, ...rerunArgs(vitestArgs), ...files, '--reporter=json', `--outputFile=${again}`]);
-  spawnSync(cmd.cmd, cmd.args, { stdio: ['inherit', 'ignore', 'inherit'], env: process.env });
+  const againErrors = path.join(TMP, `walnut-baseline-again-errors-${process.pid}.json`);
+  const cmd = vitestCommand(['run', '--config', CONFIG, ...rerunArgs(vitestArgs), ...files, '--reporter=json', `--reporter=${ERRORS_REPORTER}`, `--outputFile=${again}`]);
+  spawnSync(cmd.cmd, cmd.args, { stdio: ['inherit', 'ignore', 'inherit'], env: { ...process.env, WALNUT_FILE_ERRORS_OUT: againErrors } });
   const passed = new Set();
+  const { byFile } = readFileErrors(againErrors);
   if (!fs.existsSync(again)) return passed;
   const r = JSON.parse(fs.readFileSync(again, 'utf-8'));
   fs.rmSync(again, { force: true });
   for (const file of r.testResults ?? []) {
     const rel = fileKey(file.name);
     const asserts = file.assertionResults ?? [];
-    for (const a of asserts) if (a.status === 'passed') passed.add(`${rel} :: ${a.fullName}`);
+    for (const a of asserts) {
+      if (a.status === 'passed') passed.add(`${rel} :: ${a.fullName}`);
+      else if (a.status === 'failed') againReasons.set(`${rel} :: ${a.fullName}`, firstLine(a.failureMessages));
+    }
     if (file.status === 'passed' && asserts.length) {
       passed.add(`${rel} :: <file failed to load or collect>`);
       passed.add(`${rel} :: <file failed outside its tests>`);
+    } else if (file.status === 'failed' && !asserts.some((a) => a.status === 'failed')) {
+      const why = firstLine(outsideMessages(file, byFile));
+      againReasons.set(`${rel} :: <file failed to load or collect>`, why);
+      againReasons.set(`${rel} :: <file failed outside its tests>`, why);
     }
   }
   return passed;
 }
+/** Why a new failure failed again when its file ran alone (it may differ from the full run's). */
+const againReasons = new Map();
 
 const flaky = regressions.length && process.env.WALNUT_BASELINE_RERUN !== '0'
   ? (() => { const ok = passAlone(regressions); return regressions.filter((k) => ok.has(k)); })()
@@ -346,6 +391,8 @@ console.log(`\n✗ ${regressions.length} NEW failure(s) — not in the baseline,
 regressions.forEach((f) => {
   console.log(`    ${f}`);
   if (reasons.get(f)) console.log(`        ↳ ${reasons.get(f)}`);
+  const alone = againReasons.get(f);
+  if (alone && alone !== reasons.get(f)) console.log(`        ↳ alone: ${alone}`);
 });
 // Each one's whole message, folded on GitHub so the list above stays short.
 const ci = process.env.GITHUB_ACTIONS === 'true';
