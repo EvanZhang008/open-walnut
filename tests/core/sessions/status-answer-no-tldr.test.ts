@@ -1,7 +1,7 @@
 /**
  * threads_explicit_open: a thread's one line (`latest`) is its TL;DR, the node's own to write
  * (thread_create, thread_update tldr, its reply's own line). The status question Walnut asks after a
- * turn writes none, whatever its answer says (src/core/sessions/status-thread-line.ts withoutTldr).
+ * turn writes none, nor the card's words: it moves the state alone (src/core/sessions/status-thread-line.ts stateOnlyLine).
  * QA 2026-12-18, six real-session runs: the answer's words put a reason the reply never gave under
  * eight cards' subjects, and one run wrote one unrelated line on 12 threads. A reply's own card lines
  * still write it. Off: a status answer writes the line as before. Invented garden data.
@@ -17,7 +17,7 @@ import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setAgentFiles, setChatFirst, setExplicitOpen } from '../../../src/core/org/thread-agent-files-switch.js'
 import { planThreadWrites } from '../../../src/core/sessions/status-thread-line.js'
-import { emptyThreads, fileMessage, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, setAnswers, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 18, 9, min)).toISOString()
 const BY = 'task:lead-1' as const
@@ -39,21 +39,41 @@ function twelve(): ThreadsFile {
 }
 const lines = (f: ThreadsFile, state: 'working' | 'answered') => f.threads.map((t) => ({ id: t.id, title: t.title, state, progress: INVENTED }))
 
-describe('the status answer writes no thread\'s one line', () => {
+/** One thread of his question, its answer under his message (nothing of his waits), no words on its card yet. */
+function answeredNoWords(): ThreadsFile {
+  let f = fileMessage(emptyThreads('lead-1'), { text: 'why are there holes in the lettuce?', via: 'chat', at: at(0) }).file
+  const id = f.threads[0]!.id
+  f = updateThread(f, id, { title: 'Lettuce holes', state: 'working', latest: TLDR }, BY, at(1)).file
+  return setAnswers(f, new Map([[f.threads[0]!.messages[0]!.id, { text: 'Beer traps are set around the bed.', at: at(1) }]])).file
+}
+
+describe('the status answer writes no thread\'s one line, nor its card\'s words', () => {
+  it('answered on a card with nothing to read: its words reach neither the one line nor the card', () => {
+    const f = answeredNoWords()
+    const id = f.threads[0]!.id
+    const say = [{ id, title: 'Lettuce holes', state: 'answered' as const, progress: INVENTED }]
+    // Off, the case is real: the words go on the card.
+    on(false)
+    expect(JSON.stringify(planThreadWrites(f, say, [], {}, true, OP).writes)).toContain(INVENTED)
+    on(true)
+    const plan = planThreadWrites(f, say, [], {}, true, OP)
+    expect(JSON.stringify(plan.writes)).not.toContain(INVENTED)
+    // Nothing it planned to write is told as written when it wrote nothing.
+    for (const o of plan.outcomes) if (o.why === 'written') expect(plan.writes.some((w) => w.id === o.id)).toBe(true)
+  })
+
   for (const state of ['working', 'answered'] as const) {
     it(`${state}: none of twelve threads takes its words as its TL;DR`, () => {
       on(true)
       const f = twelve()
       const plan = planThreadWrites(f, lines(f, state), [], {}, true, OP)
       // Off, the same answer writes that line on every one of them: the case is real.
-      // (an answered line with nothing under his message writes nothing either way: answeredReadable)
+      // (answered: his question waits with no answer under it, so a line writes nothing either way: answerInReply)
       on(false)
       if (state === 'working') expect(planThreadWrites(f, lines(f, state), [], {}, true, OP).writes.filter((w) => w.patch.latest === INVENTED).length).toBe(12)
       on(true)
-      for (const w of plan.writes) {
-        expect(w.patch.latest, w.id).toBeUndefined()
-        expect(w.fallback?.latest, w.id).toBeUndefined()
-      }
+      expect(JSON.stringify(plan.writes)).not.toContain(INVENTED)
+      for (const o of plan.outcomes) if (o.why === 'written') expect(plan.writes.some((w) => w.id === o.id)).toBe(true)
     })
   }
   it('a reply\'s own card lines still write it', () => {

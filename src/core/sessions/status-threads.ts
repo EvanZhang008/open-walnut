@@ -109,10 +109,10 @@ const LATEST_LINE_FORMAT = 'One line per thread, which Walnut writes as its stat
 /**
  * The same with threads_explicit_open on: Walnut writes the state alone. The one line under the subject
  * is the thread's own TL;DR, the node's to keep with thread_update, never written from this answer
- * (status-thread-line.ts withoutTldr; QA 2026-12-18: reasons the reply never gave, one line on 12 threads).
+ * (status-thread-line.ts stateOnlyLine; QA 2026-12-18: reasons the reply never gave, one line on 12 threads).
  */
-const TLDR_LINE_FORMAT = 'One line per thread, of which Walnut writes only the state (the line under its subject is the thread\'s own TL;DR: keep it with thread_update tldr): '
-  + 'FOR_USER_THREAD: <ref> | <working | waiting | answered | done> | <what your reply said of it, in a few words; nothing it did not say>'
+const TLDR_LINE_FORMAT = 'One line per thread, of which Walnut writes the state alone (its TL;DR under the subject and its words are yours, by thread_update or your reply\'s own lines): '
+  + 'FOR_USER_THREAD: <ref> | <working | waiting | answered | done>'
 
 /** How the question marks a thread whose title still asks him (staleAskTitle). */
 export const RETITLE_WORDS = 'its title still asks him, though nothing on it waits on him now';

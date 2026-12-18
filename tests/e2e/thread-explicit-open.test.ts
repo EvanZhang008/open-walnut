@@ -140,6 +140,19 @@ describe('a thread for his chat is opened by one call', () => {
     expect(r.json.took).toEqual([])
   }, 30_000)
 
+  it('(e2) a closed thread takes its own TL;DR; a close by a call with none names one', async () => {
+    // He closes the compost thread himself (Acknowledge: no session header).
+    const acked = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${compost}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ close: 'acked' }) })
+    expect(acked.status).toBe(200)
+    const before = (await thread(compost))!
+    const label = await asSession('PATCH', `/tasks/${flow.taskId}/threads/${compost}`, { latest: 'Compost: turn weekly, one metre wide.' })
+    expect(label.status, JSON.stringify(label.json)).toBe(200)
+    const after = (await thread(compost))!
+    expect(after.latest).toBe('Compost: turn weekly, one metre wide.')
+    expect(after.closed).toEqual(before.closed)
+    expect(after.updatedAt).toBe(before.updatedAt)
+  }, 30_000)
+
   it('(f) with the switch off, from "chat" is refused in words', async () => {
     await setTag(true, { threads_explicit_open: false })
     await vi.waitFor(() => { expect(explicitOpenNow()).toBe(false) }, { timeout: 5000 })

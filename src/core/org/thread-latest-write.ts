@@ -43,6 +43,38 @@ export function applyDescription(next: OrgThread, description: string | undefine
   if (description.trim()) next.description = clipTo(description, THREAD_DESCRIPTION_MAX); else delete next.description;
 }
 
+/**
+ * threads_explicit_open: a node's write of a closed thread's TL;DR and description alone (`latest`,
+ * `description`, nothing else) goes on whoever closed it, as the thread's own label: it reopens
+ * nothing, moves no state, says nothing new to him (2026-12-18: of 56 closed threads of one task,
+ * 1 held its own line, and every rule of a closed card refused the node's write of one). A thread
+ * merged or moved away lives on elsewhere and is written there. Pure but for the switch.
+ */
+export function closedLabelOnly(cur: OrgThread, patch: { latest?: unknown; description?: unknown } & Record<string, unknown>, by: ThreadWriter): boolean {
+  if (!explicitOpenNow() || by === 'human' || !cur.closed || cur.mergedInto || cur.movedTo) return false;
+  const keys = Object.keys(patch).filter((k) => patch[k] !== undefined);
+  return keys.length > 0 && keys.every((k) => k === 'latest' || k === 'description');
+}
+
+/** That write: the TL;DR and the description, its change time and close kept (no news). Pure. */
+export function writeClosedLabel(cur: OrgThread, patch: { latest?: string; description?: string }, at: string): OrgThread {
+  const next = { ...cur };
+  applyLatest(next, cur, patch.latest, at);
+  applyDescription(next, patch.description);
+  return next;
+}
+
+/**
+ * threads_explicit_open: a node's close by a call (not a card line, which carries its latest= anyway)
+ * of a thread with no TL;DR names one, so every closed thread keeps a line of its own: the refusal
+ * says how, or null. Walnut's own closes and his are never held. Pure but for the switch.
+ */
+export function closeNeedsTldr(cur: OrgThread, patch: { close?: unknown; latest?: unknown }, by: ThreadWriter, opts: { line?: boolean; author?: boolean }): string | null {
+  if (!explicitOpenNow() || !patch.close || by === 'human' || opts.line || (by === 'agent' && !opts.author) || cur.closed) return null;
+  if (cur.latest?.trim() || (typeof patch.latest === 'string' && patch.latest.trim())) return null;
+  return `Thread ${cur.id} has no TL;DR yet: close it with its tldr in the same call (one line: what it was and how it ended).`;
+}
+
 /** Where a head may end: a line's end, or a sentence's (a CJK full stop too). */
 const HEAD_END = /\n|[.!?](?=\s)|\u3002/g;
 

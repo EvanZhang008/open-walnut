@@ -120,7 +120,7 @@ import { closedByHim, closeStillOpens, opensForLine, reopened, reopenedState, se
 import { withoutOpeningTagsIn } from './thread-open-tags.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused, type BranchVia, type ThreadBranchOf, type ThreadBranchRefused } from './thread-layers.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
-import { applyDescription, applyLatest, noteTitleTaken, onlyLatestMoved, titleKept } from './thread-latest-write.js';
+import { applyDescription, applyLatest, closeNeedsTldr, closedLabelOnly, noteTitleTaken, onlyLatestMoved, titleKept, writeClosedLabel } from './thread-latest-write.js';
 import { asideStale, carriedNote, descriptionOf, replyKeyOf } from './thread-reply-view.js';
 import { answeredReadable, nothingToReadText } from './thread-answered-readable.js';
 import { replyEarlierOf, replyWithEarlier } from './reply-earlier.js';
@@ -2260,6 +2260,13 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   }
   file = stampLegacyReplyAt(file);
   const cur = find(file, id);
+  // threads_explicit_open: a closed thread's own TL;DR and description, written on it as its label (thread-latest-write.ts).
+  if (closedLabelOnly(cur, patch as Record<string, unknown>, by)) {
+    const next = writeClosedLabel(cur, patch as { latest?: string; description?: string }, at);
+    return { file: replace(file, next, cur.updatedAt), thread: next };
+  }
+  const tldrAsked = closeNeedsTldr(cur, patch, by, opts);
+  if (tldrAsked) throw new ThreadError('bad_input', 422, tldrAsked);
   // A node's finished close (close with close_why, thread-node-close.ts) of a thread that is closed already.
   // A closed thread still reads its last state (answered), so a node may well close it again (2026-12-17:
   // such a close of a thread the node had dropped an hour before went down the reaction path, was refused

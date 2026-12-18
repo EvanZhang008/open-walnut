@@ -437,14 +437,15 @@ export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' 
 }
 
 /**
- * threads_explicit_open: a thread's one line (`latest`) is its TL;DR, what it is and where it stands,
- * the node's own to write (thread_create, thread_update tldr, its reply's own line). The status
- * question Walnut asks after a turn writes none: its words were read as fact they never were (QA
- * 2026-12-18: a reason the reply never gave on 8 cards in 6 runs, one line on 12 threads). Pure.
+ * threads_explicit_open: a thread's one line (`latest`) is its TL;DR and its card's words are the
+ * reply's, both the node's own to write (thread_create, thread_update, its reply's own lines). A status
+ * answer Walnut asks after a turn moves the state alone: its words are taken off before the line is
+ * planned (QA 2026-12-18: a reason the reply never gave under eight cards' subjects in six runs, one
+ * line on 12 threads in one run; review r1: the words reached the card as its words too). Pure.
  */
-export function withoutTldr(w: OwnThreadWrite): OwnThreadWrite {
-  const drop = (p: ThreadPatch): ThreadPatch => { const { latest: _l, ...rest } = p; return rest; };
-  return { id: w.id, patch: drop(w.patch), ...(w.fallback ? { fallback: drop(w.fallback) } : {}) };
+export function stateOnlyLine(line: StatusThreadLine): StatusThreadLine {
+  const { progress: _p, latest: _l, ...rest } = line;
+  return rest;
 }
 
 /** A line the Done check read `handed`, its words and its state left off: what else it writes, or nothing to read (told). Pure. */
@@ -544,7 +545,11 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
   }
   const seen = new Set((marks.seen ?? []).filter((m) => !!open(m) && !wroteSinceQuestion(file, m.hisAt)).map((m) => m.id));
   for (const id of seen) writes.push({ id, patch: { known: 'all' } });
-  for (const given of lines) {
+  // threads_explicit_open: the status answer's words are written nowhere, neither the one line nor the
+  // card's words: it moves a thread's state alone (stateOnlyLine). The reply's own lines (side false) write theirs.
+  const stateOnly = side && explicitOpenNow();
+  for (const said of lines) {
+    const given = stateOnly ? stateOnlyLine(said) : said;
     const found = file.threads.find((x) => x.id === given.id);
     // threads_reply_is_card: a status answer's words are the latest line, never the description (org/reply-part.ts).
     const line = withDoneHeld(file.taskId, replyIsCard && side && found ? statusLineWords(given) : given);
@@ -594,7 +599,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     const state = TARGET[n.state];
     return { title: n.title, text: words ?? n.title, state, ...(state === 'answered' && words ? { reply: words } : {}) };
   });
-  const kept = side ? withoutRestated(file.threads, side && explicitOpenNow() ? writes.map(withoutTldr).filter((w) => Object.keys(w.patch).length) : writes) : { writes, restated: [] };
+  const kept = side ? withoutRestated(file.threads, writes) : { writes, restated: [] };
   // A line whose write the restated brake took off wrote nothing: said so.
   const left = new Set(kept.writes.filter((w) => lineWrite(w.patch)).map((w) => w.id));
   const out = kept.restated.length ? outcomes.map((o) => (o.why === 'written' && kept.restated.includes(o.id) && !left.has(o.id) ? { ...o, why: 'restated' as const } : o)) : outcomes;
