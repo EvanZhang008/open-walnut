@@ -56,14 +56,17 @@ function random(seed: number): () => number {
   }
 }
 
-// The document first (React reads it as it loads), then the app's modules, here where the file
-// is collected: no hook limit applies to their first import.
+// The clock's date stands still from before the app loads (its minute clock takes its first
+// reading as it loads): a new minute draws the parts of every panel that show a time (the cron
+// card), in whichever step it happens to fall.
+vi.useFakeTimers({ toFake: ['Date'] })
+// The document next (React reads it as it loads), then the app's modules, here where the file is
+// collected: no hook limit applies to their first import.
 installPanelDom()
 const { loadPanelModules, mountPanelRig } = await import('./helpers/panel-rig')
 const leaveFullscreen: (reason: string) => void = (await loadPanelModules()).yieldFullscreen
 
 beforeAll(async () => {
-  vi.useFakeTimers({ toFake: ['Date'] })
   resetNet()
   ;[...HOME, ...ORG].forEach((sid, i) => addSession(sid, BEDS[i]!))
   rig = await mountPanelRig({ columns: HOME.slice(0, 2) })

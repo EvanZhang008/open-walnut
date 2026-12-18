@@ -36,7 +36,7 @@ vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: ()
 
 import { installPanelDom } from './helpers/panel-dom'
 import { addSession, resetNet } from './helpers/panel-net'
-import { drawers, readsOf, stopWatchingDraws, traceDrawers, watchDraws } from './helpers/draw-cause'
+import { causesSince, drawMark, drawers, propsChanged, readsOf, resetDraws, stopWatchingDraws, traceDrawers, watchDraws } from './helpers/draw-cause'
 import type { PanelRig } from './helpers/panel-rig'
 import { drawsLine, judge, newWorld, panelKey, STEPS, type Step, type World } from './helpers/panel-actions'
 
@@ -52,16 +52,17 @@ let rig: PanelRig
 let world: World
 const log: string[] = []
 
-// The document first (React reads it as it loads), then the app's modules, here where the file
-// is collected: no hook limit applies to their first import.
+// The clock's date stands still from before the app loads (its minute clock takes its first
+// reading as it loads): a new minute draws the parts of every panel that show a time (the cron
+// card), in whichever step it happens to fall.
+vi.useFakeTimers({ toFake: ['Date'] })
+// The document next (React reads it as it loads), then the app's modules, here where the file is
+// collected: no hook limit applies to their first import.
 installPanelDom()
 const { loadPanelModules, mountPanelRig } = await import('./helpers/panel-rig')
 const leaveFullscreen: (reason: string) => void = (await loadPanelModules()).yieldFullscreen
 
 beforeAll(async () => {
-  // The clock's date stands still: a new minute draws the parts of every panel that show a time
-  // (its cron card), in whichever step it happens to fall.
-  vi.useFakeTimers({ toFake: ['Date'] })
   resetNet()
   addSession(A, 'tomato'); addSession(B, 'bean'); addSession(C, 'kale'); addSession(N1, 'leek'); addSession(N2, 'onion')
   rig = await mountPanelRig({ columns: [A, B] })
@@ -74,6 +75,13 @@ afterAll(async () => {
   console.log(`\n=====PANEL-DRAWS=====\n${log.join('\n')}\n=====END=====`)
 })
 
+/**
+ * PANEL_DRAWS_WHY=1 logs, for every body that ran in a step, the hook values that differ from its
+ * draw before and the props its memo saw change: to read why a body ran, not to judge.
+ */
+const WHY = !!process.env.PANEL_DRAWS_WHY
+if (WHY) watchDraws(/^(SessionPanelBody|SessionChatHistory)\d*$/)
+
 /** Runs the steps in turn; what each broke of the rule. A step that does not apply now is a fault of the test. */
 async function walk(steps: Array<() => Step | null>): Promise<string[]> {
   const broken: string[] = []
@@ -83,10 +91,16 @@ async function walk(steps: Array<() => Step | null>): Promise<string[]> {
     rig.take()
     // Every component that runs during the step is noted, to name what drew under a bystander.
     traceDrawers(true)
+    const mark = WHY ? drawMark() : 0
+    if (WHY) resetDraws()
     let ran: Record<string, number>
     try { await step.run() } finally { ran = drawers(); traceDrawers(false) }
     const draws = rig.take()
     log.push(drawsLine(step, draws, rig))
+    if (WHY) {
+      for (const c of causesSince(mark)) log.push(`  why ${c.component}: ${c.changed.join(' ; ') || '(no hook value changed)'}`)
+      for (const c of propsChanged()) log.push(`  props ${c.component}: ${c.changed.join(', ')}`)
+    }
     const said = judge(step, draws, rig, ran)
     // Named in the log whenever a bystander drew at all (but for a mount, which runs everything).
     const bystanderDrew = rig.panels().some((k) => !step.own.includes(k) && (draws.commits[k] ?? 0) > 0)
