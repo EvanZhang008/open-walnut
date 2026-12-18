@@ -70,7 +70,8 @@ const MOUNTED_NOT_A_CAPABILITY: Record<string, string> = {
   'compression({ threshold: 1024 })': 'gzip of responses',
   "express.json({ limit: '15mb' })": 'the JSON body parser',
   "(await import('../core/companion-forward.js')).companionUnkeptKindReads": "the companion's reads of a copy it does not keep, forwarded to the Mac",
-  'staticFrom(staticDir)': 'the web app bundle',
+  'staticFailureLog()': 'one log line for each static file the server did not hand over',
+  'staticRoot(staticDir)': 'the web app bundle',
   fileRawRefererRedirect: 'a redirect for files a page links to',
   // Two mounts start so: the mirrored older bundles (each mirror root tried in turn), and the
   // web app fallback (index.html for a GET outside /api).

@@ -30,8 +30,10 @@ import { emitConfigChanged } from '../core/config-broadcast.js'
 import { attachWss, broadcastEvent, sendStreamEvent, closeWss } from './ws/handler.js'
 import { sessionStreamBuffer } from './session-stream-buffer.js'
 import { isFolderGoneReason } from '../core/sessions/folder-gone-words.js'
-import { isStaticAssetPath, staticCacheControl } from './static-asset-path.js'
+import { isStaticAssetPath } from './static-asset-path.js'
 import { refreshStaticMirror, bundleIdInHtml, mirrorHoldsBuild } from './static-mirror.js'
+import { staticFailureLog } from './static-failure-log.js'
+import { neverCached, staticRoot } from './static-root.js'
 import { createStaticRootWatch } from './static-root-watch.js'
 import { resolveStaticDir } from './static-dir.js'
 import { notFoundHandler, errorHandler } from './middleware/error-handler.js'
@@ -3999,12 +4001,12 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     await Promise.race([firstListing, refresh])
     const mirrorReady = () => mirrorRoots.length > 0
 
-    // Hashed assets are cached for a year, everything else revalidates
-    // (static-asset-path.ts). Each root judges a path relative to itself.
-    const staticFrom = (root: string) => express.static(root, {
-      setHeaders: (res, filePath) => { res.setHeader('Cache-Control', staticCacheControl(path.relative(root, filePath))) },
-    })
-    app.use(staticFrom(staticDir))
+    // A static file that was not handed over (a 404, a read error, a connection cut short) writes
+    // one line: the request logger covers /api only (static-failure-log.ts).
+    app.use(staticFailureLog())
+    // Hashed assets are cached for a year, everything else revalidates, and an error answer is
+    // never cached (static-root.ts). Each root judges a path relative to itself.
+    app.use(staticRoot(staticDir))
     // Fallthrough roots, newest build first, consulted only for what the primary
     // could not answer: zero cost while the stage is intact, and the app stays up
     // when it is not.
@@ -4016,7 +4018,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         const root = roots[i++]
         if (!root) { next(); return }
         let serve = mirrorHandlers.get(root)
-        if (!serve) { serve = staticFrom(root); if (mirrorRoots.includes(root)) mirrorHandlers.set(root, serve) }
+        if (!serve) { serve = staticRoot(root); if (mirrorRoots.includes(root)) mirrorHandlers.set(root, serve) }
         serve(req, res, tryNext)
       }
       tryNext()
@@ -4098,8 +4100,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // parse HTML as a module — a failure the app could only see as "this
       // lazily-loaded feature does nothing" (a .go file with no syntax colors
       // for the rest of the tab's life). 404 keeps it loud, and lets the
-      // client's vite:preloadError recovery reload onto the current build.
-      if (isStaticAssetPath(req.path)) return next()
+      // client's vite:preloadError recovery reload onto the current build. No
+      // cache keeps the miss: that reload, or a retry in place, asks here again.
+      if (isStaticAssetPath(req.path)) { neverCached(res); return next() }
       // Fall back through the send itself rather than stat-ing per request: no
       // sync fs work on the hot path, and no window where a break that happened
       // seconds ago is still being answered with an errno.

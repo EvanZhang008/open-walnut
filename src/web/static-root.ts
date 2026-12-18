@@ -1,0 +1,43 @@
+/**
+ * One root of the static stack (server.ts mounts the build's folder, then each kept build).
+ *
+ * A file under `assets/` is cached for a year and everything else revalidates
+ * (static-asset-path.ts). An answer that is not the file is one no cache may keep:
+ *
+ *  - send writes a file's headers once it has found the file and before it opens it. A read that
+ *    then failed (too many open files, a permission, a disk error) went on to the error handler
+ *    with the file's `Cache-Control: public, max-age=31536000, immutable`, its ETag,
+ *    Last-Modified and Content-Type still on the response: a 500 that said "keep me for a year
+ *    under this name", sent as the file's type.
+ *  - a name no root holds is a 404 (the page is never sent in its place); server.ts marks that
+ *    answer with `neverCached` too.
+ *
+ * 2026-12-18: a window whose start failed on one file asks for it again, then reloads
+ * (web/src/boot-guard-inline.ts). Both must reach the server; neither may be handed the error
+ * a cache kept. Guard: tests/web/static-mirror-previous-build.test.ts.
+ */
+import path from 'node:path'
+import express from 'express'
+import { staticCacheControl } from './static-asset-path.js'
+import { noteStaticError } from './static-failure-log.js'
+
+/** What send wrote for the file it then could not hand over. */
+const FILE_HEADERS = ['Accept-Ranges', 'Content-Length', 'Content-Range', 'Content-Type', 'ETag', 'Last-Modified'] as const
+
+/** Marks an answer that is not the file asked for (a miss, a read error): no cache keeps it. */
+export function neverCached(res: express.Response): void {
+  if (res.headersSent) return
+  for (const name of FILE_HEADERS) res.removeHeader(name)
+  res.setHeader('Cache-Control', 'no-store')
+}
+
+/** Serves `root`. A file it found and could not read goes on to the error handler, noted for the failure line. */
+export function staticRoot(root: string): express.RequestHandler {
+  const serve = express.static(root, {
+    setHeaders: (res, filePath) => { res.setHeader('Cache-Control', staticCacheControl(path.relative(root, filePath))) },
+  })
+  return (req, res, next) => serve(req, res, (err?: unknown) => {
+    if (err) { noteStaticError(res, err); neverCached(res) }
+    next(err)
+  })
+}

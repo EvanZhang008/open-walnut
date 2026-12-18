@@ -13,12 +13,15 @@
  *  - the previous build's entry AND chunk answer 200 with their real bytes,
  *  - the current build is served for `/` and its own assets,
  *  - a name no build ever had still 404s (the loud path the client's reload
- *    recovery depends on, and the reason a missing asset never becomes HTML).
+ *    recovery depends on, and the reason a missing asset never becomes HTML),
+ *  - an answer that is not the file (that 404, a file the disk would not open) is
+ *    one no cache may keep: the reload that follows it reaches the server again.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { Readable } from 'node:stream';
 import type { Server } from 'node:http';
 import { refreshStaticMirror } from '../../src/web/static-mirror';
 
@@ -134,5 +137,53 @@ describe('serving a previous build after a deploy', () => {
     const route = await get('/sessions?id=whatever');
     expect(route.status).toBe(200);
     expect(route.body).toContain('index-NEWBUILD.js');
+  });
+
+  // 2026-12-18: a window whose start failed on one file reloads to get past it
+  // (web/src/boot-guard-inline.ts). An error answer a cache kept would be handed
+  // to that reload in place of the file.
+  it('an answer that is not the file is never one a cache may keep', async () => {
+    const headersOf = async (p: string) => {
+      const res = await fetch(`http://localhost:${port}${p}`);
+      const body = await res.text();
+      const h = (name: string) => res.headers.get(name);
+      return { status: res.status, cache: h('cache-control'), etag: h('etag'), modified: h('last-modified'), ranges: h('accept-ranges'), type: h('content-type') ?? '', body };
+    };
+    const missing = await headersOf('/assets/index-NEVEREXISTED.js');
+    expect(missing.status).toBe(404);
+    expect.soft(missing.cache, 'a miss a cache may keep').toBe('no-store');
+
+    // A file the root found and then could not open (too many open files): send
+    // had written the file's own headers, a year of `immutable` among them, before
+    // the read failed, and they rode on the 500.
+    const file = '/assets/index-NEWBUILD.js';
+    const served = await headersOf(file);
+    expect(served.status).toBe(200);
+    expect(served.cache).toBe('public, max-age=31536000, immutable');
+    const onDisk = path.join(staticDir, 'assets', 'index-NEWBUILD.js');
+    const open = fs.createReadStream;
+    const spy = vi.spyOn(fs, 'createReadStream').mockImplementation(((target: fs.PathLike, options?: unknown) => {
+      if (String(target) !== onDisk) return open(target, options as never);
+      const stream = new Readable({ read() {} });
+      process.nextTick(() => stream.destroy(Object.assign(new Error(`EMFILE: too many open files, open '${onDisk}'`), { code: 'EMFILE', syscall: 'open' })));
+      return stream as unknown as fs.ReadStream;
+    }) as typeof fs.createReadStream);
+    try {
+      const failed = await headersOf(file);
+      expect(failed.status).toBe(500);
+      expect.soft(failed.cache, "the file's year of immutable rode on the error").toBe('no-store');
+      expect.soft(failed.etag, "the file's ETag rode on the error").not.toBe(served.etag);
+      expect.soft(failed.modified, "the file's Last-Modified rode on the error").toBeNull();
+      expect.soft(failed.ranges).toBeNull();
+      expect.soft(failed.type, "the error's body went out as the file's type").toContain('application/json');
+      expect(failed.body).toContain('EMFILE');
+    } finally {
+      spy.mockRestore();
+    }
+    // The next ask is answered with the file, as before.
+    const again = await headersOf(file);
+    expect(again.status).toBe(200);
+    expect(again.body).toBe(served.body);
+    expect(again.cache).toBe('public, max-age=31536000, immutable');
   });
 });

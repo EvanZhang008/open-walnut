@@ -30,6 +30,7 @@ const SCAN_DIRS = ['src/web', 'src/host-server', 'src/replica']
 /** Files that serve such content without the helper, and why that is safe. */
 const SAFE: Record<string, string> = {
   'src/web/server.ts': 'Walnut\'s own built web app (static roots and index.html), not a file\'s content',
+  'src/web/static-root.ts': 'one root of Walnut\'s own built web app (server.ts mounts them), not a file\'s content',
   'src/web/routes/apps.ts': 'a plugin\'s app assets: code the user installed (a plugin already runs in the server), framed without allow-same-origin (PluginAppPage)',
   'src/web/routes/human-inbox-body.ts': 'a letter body under its own stricter CSP (BODY_CSP: sandbox, no scripts)',
   'src/web/routes/plugin-icon-route.ts': 'a plugin icon SVG under ICON_CSP (sandbox, no scripts)',
