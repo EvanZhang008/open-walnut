@@ -104,6 +104,7 @@ class Wrapper extends EventEmitter {
   readonly line: string
   private gate: number | null = null
   private timer: ReturnType<typeof setInterval> | undefined
+  private started_ = false
 
   constructor(readonly world: World, readonly pm: Pm, cmd: string, args: string[], stdin: unknown) {
     super()
@@ -125,8 +126,11 @@ class Wrapper extends EventEmitter {
       // No gate in front of it: its command runs as it is started.
       setImmediate(() => this.tell())
     }
-    setImmediate(() => this.say('spawn'))
+    setImmediate(() => this.spawned())
   }
+
+  /** It started: its starter closes its own ends of what it handed over. Said once. */
+  private spawned(): void { if (!this.started_) { this.started_ = true; this.say('spawn') } }
 
   private say(event: string, ...a: unknown[]): void { who.run(this.pm, () => { this.emit(event, ...a) }) }
   private look(): void {
@@ -183,8 +187,12 @@ class Wrapper extends EventEmitter {
   signal(signal: string): void { this.end(null, signal) }
   /** By its handle: its own process manager's, while that one lives. */
   kill(signal: string = 'SIGTERM'): boolean { if (this.over || this.pm.dead) return false; this.end(null, signal); return true }
-  /** Its process manager is gone: nobody listens to it, and one not told reads the end of its pipe. */
-  orphan(): void { this.removeAllListeners(); this.refuse() }
+  /**
+   * Its process manager is gone: what that one held open for it is closed with it (here: by its
+   * own `spawn` handlers, the one thing they do), nobody listens to it from then on, and one not
+   * told reads the end of its pipe.
+   */
+  orphan(): void { this.spawned(); this.removeAllListeners(); this.refuse() }
 }
 
 // ── The disk, as each process manager sees it ───────────────────────────────
@@ -246,8 +254,11 @@ beforeAll(() => {
       if (then.hang) return new Promise((_, reject) => { pm.hung.push(() => reject(gone(method))) })
       const value = await real(...a)
       then.after?.()
-      // Made, and its process manager died right after: it never learns.
-      if (pm.dead) throw gone(method)
+      // Made, and its process manager died right after: it never learns, and a file it opened is closed with it.
+      if (pm.dead) {
+        if (method === 'open') await (value as fs.promises.FileHandle).close().catch(() => {})
+        throw gone(method)
+      }
       return value
     }) as never)
   }
