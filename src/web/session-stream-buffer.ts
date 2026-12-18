@@ -583,16 +583,18 @@ class SessionStreamBuffer {
    * What the held turn took and did, read the moment it ends (its blocks stay until the next turn's
    * first data, so a finished turn still answers): the rows of each line it took (undefined for a line
    * that named none), whether a line came before any output (else something else began the turn, or
-   * the buffer lost its start), and every tool it called, subagents' too. Undefined with no buffer.
+   * the buffer lost its start), every tool it called, subagents' too, and all its main-lane text.
+   * Undefined with no buffer.
    * For core/routines/trigger-answers.ts.
    */
-  turnTookAndDid(sessionId: string): { lines: (string[] | undefined)[]; startsWithLine: boolean; tools: { name: string; input?: Record<string, unknown> }[] } | undefined {
+  turnTookAndDid(sessionId: string): { lines: (string[] | undefined)[]; startsWithLine: boolean; tools: { name: string; input?: Record<string, unknown> }[]; text: string } | undefined {
     const entry = this.buffers.get(sessionId)
     if (!entry) return undefined
     const lines: (string[] | undefined)[] = []
     const tools: { name: string; input?: Record<string, unknown> }[] = []
     let startsWithLine = false
     let output = false
+    const text: string[] = []
     for (const b of entry.blocks) {
       if (b.type === 'user_line') {
         if (!output && !lines.length) startsWithLine = true
@@ -600,9 +602,10 @@ class SessionStreamBuffer {
       } else if (b.type === 'text' || b.type === 'thinking' || b.type === 'tool_call') {
         output = true
         if (b.type === 'tool_call') tools.push({ name: b.name, ...(b.input ? { input: b.input } : {}) })
+        if (b.type === 'text' && !b.parentToolUseId) text.push(b.content)
       }
     }
-    return { lines, startsWithLine, tools }
+    return { lines, startsWithLine, tools, text: text.join('\n') }
   }
 
   /** The text of the turn's last main-lane reply (dropSentBackReply's: every block of its message), or undefined. */

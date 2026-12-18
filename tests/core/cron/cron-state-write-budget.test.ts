@@ -267,6 +267,8 @@ describe('the writers of the routines store are enumerated', () => {
     'src/core/cron/timer.ts': 10,
     // A clock routine taken back or settled (a placement's handover writes through keptSection).
     'src/core/cron/clock-handover.ts': 4,
+    // How the turn that took one fire ended, on its History row (routines/trigger-answers.ts): one write per answered fire turn.
+    'src/core/cron/trigger-fire-answer.ts': 1,
     // ensureLoaded's migration of what an older version wrote.
     'src/core/cron/store.ts': 1,
   }

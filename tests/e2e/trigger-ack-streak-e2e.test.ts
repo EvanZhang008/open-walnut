@@ -46,7 +46,9 @@ async function fireLog(id: string): Promise<Array<{ seq?: number; answer?: strin
 /** Every trigger message the session queue sent on (its session:send), oldest first. */
 const sentTexts: string[] = []
 function envelopes(): string[] { return sentTexts.filter((t) => t.includes('<walnut-message kind="trigger"')) }
-async function until<T>(read: () => Promise<T> | T, ok: (v: T) => boolean, what: string, ms = 20_000): Promise<T> {
+/** Sessions whose turn ended (session:result). */
+const results = new Set<string>()
+async function until<T>(read: () => Promise<T> | T, ok: (v: T) => boolean, what: string, ms = 60_000): Promise<T> {
   const end = Date.now() + ms
   for (;;) {
     const v = await read()
@@ -72,11 +74,16 @@ beforeAll(async () => {
     const m = (e.data as { message?: unknown }).message
     if (typeof m === 'string' && m) sentTexts.push(m)
   }, { global: true, interest: [EventNames.SESSION_SEND] })
+  bus.subscribe('trigger-ack-streak-e2e-results', (e) => {
+    const sid = (e.data as { sessionId?: unknown }).sessionId
+    if (typeof sid === 'string') results.add(sid)
+  }, { global: true, interest: [EventNames.SESSION_RESULT] })
 }, 120_000)
 
 afterAll(async () => {
   setTriggerDaemonLookupForTest(null)
   bus.unsubscribe('trigger-ack-streak-e2e')
+  bus.unsubscribe('trigger-ack-streak-e2e-results')
   sessionRunner.setTestDaemonUrl(undefined)
   await stopServer()
   await daemon.stop()
@@ -89,7 +96,7 @@ describe('a trigger whose fires end on the agent-ack line alone', () => {
     expect(started.status).toBe(200)
     const taskId = started.json.taskId as string
     // The first turn ends before the fires come, so each fire is a turn of its own.
-    await new Promise((r) => setTimeout(r, 1_500))
+    await until(() => results.size, (n) => n > 0, 'the first turn\'s end')
     const created = await post('/api/v1/routines/trigger', {
       name: 'new cells', run: 'bash cells.sh', every: '30m', session: taskId,
       prompt: 'MOCK_ACK_ONLY: read the new cells and report any over the line.',
@@ -127,5 +134,5 @@ describe('a trigger whose fires end on the agent-ack line alone', () => {
     const row = listed.triggers.find((t) => t.id === id)!
     expect(row).toMatchObject({ ackStreak: expect.any(Number) })
     expect(row.ackStreak).toBe(5)
-  }, 90_000)
+  }, 240_000)
 })

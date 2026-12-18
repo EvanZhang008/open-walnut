@@ -325,7 +325,7 @@ export function mergeFireAttempt(
   max: number,
 ): TriggerAuditEntry[] {
   const base = Array.isArray(list) ? list : [];
-  const at = base.findIndex((e) => e.outcome === 'fired' && e.seq === entry.seq && (e.epoch ?? '') === (entry.epoch ?? ''));
+  const at = base.findIndex((e) => isFireRowOf(e, entry));
   // A first attempt is a fire's own row: a run that ended while it was being delivered (a clock
   // routine's session that answered at once) left its outcome waiting for it.
   if (at < 0) return appendFireRow(base, entry, max);
@@ -341,4 +341,30 @@ export function mergeFireAttempt(
   // A retry that delivered names the run's task for the first time: an outcome that came while
   // the failed attempt's row named none is folded in now.
   return foldEarlyOutcome(merged.slice(0, Math.max(1, max)), merged[at].outcome === 'fired' ? merged[at].delivery?.summary : undefined, max);
+}
+
+/** The fired row of fire (epoch, seq): a batch's row carries its first fire's seq (trigger-apply.ts identity). Pure. */
+export function isFireRowOf(e: TriggerAuditEntry, fire: { epoch?: string; seq?: number }): boolean {
+  return e.outcome === 'fired' && e.seq === fire.seq && (e.epoch ?? '') === (fire.epoch ?? '');
+}
+
+/** Why fire's row takes no answer now: not written yet, or answered already; null when it does. Pure. */
+export function fireAnswerRefusal(list: TriggerAuditEntry[] | undefined, fire: { epoch?: string; seq: number }): 'no-row' | 'answered' | null {
+  const row = Array.isArray(list) ? list.find((e) => isFireRowOf(e, fire)) : undefined;
+  return !row ? 'no-row' : row.answer ? 'answered' : null;
+}
+
+/**
+ * How the turn that took fire ended, set on its row (and `ackNote` when its message carried the
+ * noisy-trigger line: routines/trigger-ack-streak.ts). Never adds a row, so no early outcome waits
+ * on it; a row already answered keeps its answer. Pure.
+ */
+export function withFireAnswer(
+  list: TriggerAuditEntry[] | undefined,
+  fire: { epoch?: string; seq: number },
+  answer: 'ack' | 'words',
+  ackNote = false,
+): TriggerAuditEntry[] {
+  const base = Array.isArray(list) ? list : [];
+  return base.map((e) => (isFireRowOf(e, fire) && !e.answer ? { ...e, answer, ...(ackNote ? { ackNote: true } : {}) } : e));
 }

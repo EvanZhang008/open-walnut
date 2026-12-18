@@ -441,6 +441,8 @@ const TURN_READERS: Record<string, { lines: number; drops?: string; fine?: strin
   },
   // Read only to tell whether the turn's words are the agent-ack line alone; nothing shows them.
   'src/core/sessions/ack-on-person.ts': { lines: 1, drops: 'stripInternalLines' },
+  // Read only to tell whether a fire's turn ended on the agent-ack line alone (isAckOnly); nothing shows them.
+  'src/core/routines/trigger-answers.ts': { lines: 2, fine: 'reads the turn\'s words only through isAckOnly (ack-on-person.ts, which drops Walnut\'s lines first) to tell whether a fire\'s turn ended on the ack line alone; nothing shows them' },
   'src/core/sessions/context-full-recovery.ts': { lines: 3, fine: ERROR_TEXT },
   'src/core/sessions/endpoint-wait.ts': { lines: 1, fine: ERROR_TEXT },
   'src/core/sessions/lane-turn.ts': { lines: 2, fine: 'a Personal AI lane\'s answer: a lane is a conversation, not a task, so it keeps no Threads and is never told the line' },

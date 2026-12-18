@@ -44,7 +44,7 @@ import { WALNUT_HOME } from '../../constants.js';
 import type { CronJob } from '../cron/types.js';
 import type { DeliverAt, DeliverResult } from '../cron/trigger-apply.js';
 import { buildScheduledMessage, buildTriggerMessage } from './trigger-envelope.js';
-import { ackRun, ackStreakDue, ackStreakNoteText, fireWasNoted, noteFireRow } from './trigger-answers.js';
+import { ACK_STREAK_LINE, ackRun, ackStreakDue, ackStreakNoteText, fireWasNoted, noteFireRow } from './trigger-answers.js';
 import { experimentCache } from '../experimental-cache.js';
 import { findTriggerDaemon } from './trigger-daemon.js';
 import { promptOf } from './trigger-push.js';
@@ -114,7 +114,8 @@ async function withAckStreakNote(job: CronJob, text: string): Promise<{ text: st
   const run = ackRun(job.state?.fireLog, { sinceMs: job.updatedAtMs, noted: fireWasNoted(job.id) });
   if (!ackStreakDue(run)) return { text, noted: false };
   const on = await ackStreakNoteFlag.on();
-  log.cron.warn('trigger fires keep ending on the ack line alone', { jobId: job.id, streak: run.streak, note: on });
+  // With the line off, no fire is marked as having said it: logged once, where the run reaches the line.
+  if (on || run.streak === ACK_STREAK_LINE) log.cron.warn('trigger fires keep ending on the ack line alone', { jobId: job.id, streak: run.streak, note: on });
   if (!on) return { text, noted: false };
   const note = ackStreakNoteText(run.streak, job.id);
   const { addToEnvelopeBody, buildWalnutNote } = await import('../peers/walnut-message-tag.js');

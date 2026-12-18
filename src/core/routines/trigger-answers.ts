@@ -22,11 +22,14 @@
  * Fire rows are kept in memory (bounded): a restart between a fire and its turn's end loses that one
  * answer (the run starts over), never a count already written. A host's own delivery while no server
  * claims the fire is noted only when its report comes, so a turn that ended before it records
- * nothing. Leader only, where fires are delivered and the stream buffer lives.
+ * nothing. A session whose engine never says which line it took (session:user-line: Claude Code's
+ * stream sessions only, not the ACP engines) has no lines in the buffer and records nothing.
+ * Leader only, where fires are delivered and the stream buffer lives.
  */
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
 import { eventData } from '../event-types.js';
 import { log } from '../../logging/index.js';
+import { intermediateResult } from '../sessions/outliving-work.js';
 import type { AnsweredEntry } from './trigger-ack-streak.js';
 export { ACK_STREAK_LINE, ackRun, ackStreak, ackStreakDue, ackStreakNoteText } from './trigger-ack-streak.js';
 
@@ -57,27 +60,48 @@ export function fireWasNoted(jobId: string): (e: AnsweredEntry) => boolean {
   return (e) => notedFires.has(fireKey(jobId, e.epoch, e.seq));
 }
 
-/** Walnut ops that change something; every other op reads. */
-const CHANGE_OP = /^(task_(send|create|update|complete|start|stop|note_write|report_set|not_done_settle)|trigger_(create|update|delete|pause|resume)|human_inbox_(send|reply|answer|mark)|thread_(create|update|split|move|file|parent)|board_(set|edit|post|post_delete|card_set|lanes_set|project_set|remind)|note_(write|edit|attach)|(agent_)?memory_write|agent_skill_write|usage_watch|host_copy|subagent_(run|send|stop)|locked_note_save|password_save)$/;
-const BASH_CHANGE = new RegExp(`\\bwalnut\\s+tools\\s+call\\s+['"]?(${CHANGE_OP.source.slice(1, -1)})\\b|\\bgit\\s+(commit|push)\\b|\\bwalnut-dev\\s+land\\b`);
+/**
+ * Walnut ops the registry does not tag readonly that still only look or wait: what a check could
+ * have run. Every other untagged op changes something. A name here that leaves the registry or gains
+ * the readonly tag fails tests/core/routines/trigger-answers.test.ts.
+ */
+export const LOOK_OPS: ReadonlySet<string> = new Set([
+  'host_exec', 'host_exec_pinned', 'trigger_test', 'password_use', 'approval_wait', 'password_wait',
+  'locked_note_wait', 'task_watch', 'thread_audit', 'thread_benchmark',
+]);
+/** The registry's readonly ops (src/ops/registry.ts tags.readonly), loaded with the watch. */
+let readonlyOps: ReadonlySet<string> = new Set();
+
+function walnutOpChanges(op: string, input?: Record<string, unknown>): boolean {
+  if (readonlyOps.has(op) || LOOK_OPS.has(op)) return false;
+  // The api op reads with GET (its default).
+  if (op === 'api') return typeof input?.method === 'string' && input.method.toUpperCase() !== 'GET';
+  return true;
+}
 
 /**
- * A tool call that changed something: a file edit, a Walnut op that writes (a message, a task, a
- * trigger), or a shell command that runs one or commits. Reads, searches and analysis commands
- * change nothing: they are what a check should have run. Pure.
+ * A tool call that changed something: a file edit, a Walnut op that is not a read (the registry's
+ * readonly tag) or a look (LOOK_OPS), any other MCP server's tool (unknown, so counted as a change),
+ * or a shell command that runs a Walnut write op, commits or lands. Claude Code's own reads,
+ * searches and shell analysis change nothing: they are what a check should have run.
  */
 export function isChangeCall(name: string, input?: Record<string, unknown>): boolean {
   if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(name)) return true;
-  const op = /^mcp__walnut__(.+)$/.exec(name)?.[1];
-  if (op) return CHANGE_OP.test(op);
-  if (name === 'Bash') return typeof input?.command === 'string' && BASH_CHANGE.test(input.command);
+  if (name.startsWith('mcp__')) {
+    const [, server, ...op] = name.split('__');
+    return server === 'walnut' ? walnutOpChanges(op.join('__'), input) : true;
+  }
+  if (name !== 'Bash' || typeof input?.command !== 'string') return false;
+  const cmd = input.command;
+  if (/\bgit\s+(commit|push)\b|\bwalnut-dev\s+land\b/.test(cmd)) return true;
+  for (const m of cmd.matchAll(/\bwalnut\s+tools\s+call\s+['"]?([a-z_]+)/g)) if (walnutOpChanges(m[1]!)) return true;
   return false;
 }
 
-type TurnTook = { lines: (string[] | undefined)[]; startsWithLine: boolean; tools: { name: string; input?: Record<string, unknown> }[] };
+type TurnTook = { lines: (string[] | undefined)[]; startsWithLine: boolean; tools: { name: string; input?: Record<string, unknown> }[]; text?: string };
 
 /** The fires a turn that ended took, when every line it took was one, the first before any output. Pure. */
-export function fireTurnOf(took: TurnTook | undefined): { fires: FireRow[]; changed: boolean } | null {
+export function fireTurnOf(took: TurnTook | undefined): { fires: FireRow[]; changed: boolean; text?: string } | null {
   if (!took?.startsWithLine || !took.lines.length) return null;
   const fires = new Map<string, FireRow>();
   for (const ids of took.lines) {
@@ -88,7 +112,7 @@ export function fireTurnOf(took: TurnTook | undefined): { fires: FireRow[]; chan
       fires.set(fireKey(row.jobId, row.epoch, row.seq), row);
     }
   }
-  return { fires: [...fires.values()], changed: took.tools.some((t) => isChangeCall(t.name, t.input)) };
+  return { fires: [...fires.values()], changed: took.tools.some((t) => isChangeCall(t.name, t.input)), text: took.text };
 }
 
 /** Waits before another try for a fire whose row was not written yet (its delivery still running). */
@@ -121,7 +145,7 @@ export async function onTriggerAnswerEvent(event: BusEvent): Promise<void> {
   if (event.late || event.name !== EventNames.SESSION_RESULT) return;
   const d = eventData<'session:result'>(event);
   // Not the turn's end yet (its team or a background command still runs), or it failed or stopped.
-  if (!d.sessionId || d.teamActive || d.backgroundActive || d.isError || d.interrupted || d.processDied) return;
+  if (!d.sessionId || intermediateResult(d) || d.isError || d.interrupted || d.processDied) return;
   // Read now, in the result's tick, before anything awaits: the next turn's first data replaces these blocks.
   const turn = fireTurnOf(buffer?.turnTookAndDid(d.sessionId));
   if (!turn) return;
@@ -129,7 +153,10 @@ export async function onTriggerAnswerEvent(event: BusEvent): Promise<void> {
   // imports this module, and the session modules stay out of its imports.
   const [{ isQuietTurn }, { isAckOnly }] = await Promise.all([import('../sessions/quiet-turn.js'), import('../sessions/ack-on-person.js')]);
   if (isQuietTurn(d.sessionId)) return;
-  const answer = isAckOnly(d.result) && !turn.changed ? 'ack' : 'words';
+  // Everything the turn wrote on its main lane, not only its last message: words to anyone, then the
+  // ack line, is an answer in words.
+  const said = turn.text?.trim() ? turn.text : d.result;
+  const answer = isAckOnly(said) && isAckOnly(d.result) && !turn.changed ? 'ack' : 'words';
   for (const fire of turn.fires) {
     fireRows.forEach((r, id) => { if (r === fire) fireRows.delete(id); });
     await record(fire, answer, d.sessionId);
@@ -140,10 +167,13 @@ const SUBSCRIBER = 'trigger-answers';
 
 export async function startTriggerAnswerWatch(): Promise<{ stop: () => void }> {
   buffer = (await import('../../web/session-stream-buffer.js')).sessionStreamBuffer;
+  const { listOps } = await import('../../ops/index.js');
+  readonlyOps = new Set(listOps().filter((op) => op.tags.readonly).map((op) => op.name));
   bus.subscribe(SUBSCRIBER, (event) => { void onTriggerAnswerEvent(event); }, { global: true, interest: [EventNames.SESSION_RESULT] });
   return { stop: () => bus.unsubscribe(SUBSCRIBER) };
 }
 
 /** Test seams. */
 export function _setStreamBufferForTest(b: StreamBuffer | null): void { buffer = b; }
+export function _setReadonlyOpsForTest(names: Iterable<string>): void { readonlyOps = new Set(names); }
 export function _clearTriggerAnswersForTest(): void { fireRows.clear(); notedFires.clear(); }

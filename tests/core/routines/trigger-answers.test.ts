@@ -10,18 +10,21 @@ vi.mock('../../../src/web/routes/cron.js', () => ({ getCronService: () => ({ rec
 
 import { EventNames, type BusEvent } from '../../../src/core/event-bus.js'
 import {
-  ACK_STREAK_LINE, ackRun, ackStreak, ackStreakDue, ackStreakNoteText, fireWasNoted, isChangeCall, noteFireRow,
-  onTriggerAnswerEvent, _clearTriggerAnswersForTest, _setStreamBufferForTest,
+  ACK_STREAK_LINE, ackRun, ackStreak, ackStreakDue, ackStreakNoteText, fireWasNoted, isChangeCall, LOOK_OPS, noteFireRow,
+  onTriggerAnswerEvent, _clearTriggerAnswersForTest, _setReadonlyOpsForTest, _setStreamBufferForTest,
 } from '../../../src/core/routines/trigger-answers.js'
-import { withFireAnswer } from '../../../src/core/cron/trigger-fire-answer.js'
+import { fireAnswerRefusal, withFireAnswer } from '../../../src/core/cron/trigger-audit.js'
 import type { TriggerAuditEntry } from '../../../src/core/cron/types.js'
+import { listOps } from '../../../src/ops/index.js'
 
-type Took = { lines: (string[] | undefined)[]; startsWithLine: boolean; tools: { name: string; input?: Record<string, unknown> }[] }
+const READONLY = listOps().filter((op) => op.tags.readonly).map((op) => op.name)
+
+type Took = { lines: (string[] | undefined)[]; startsWithLine: boolean; tools: { name: string; input?: Record<string, unknown> }[]; text?: string }
 const turns = new Map<string, Took>()
 const ev = (name: string, data: Record<string, unknown>) => ({ name, data } as unknown as BusEvent)
 /** A turn that took `lines` (each a line's rows) and called `tools`, ended on `text`. */
-const turn = (sessionId: string, lines: (string[] | undefined)[], text: string, more: Record<string, unknown> = {}, tools: Took['tools'] = [], startsWithLine = true) => {
-  turns.set(sessionId, { lines, startsWithLine, tools })
+const turn = (sessionId: string, lines: (string[] | undefined)[], text: string, more: Record<string, unknown> = {}, tools: Took['tools'] = [], startsWithLine = true, said = text) => {
+  turns.set(sessionId, { lines, startsWithLine, tools, text: said })
   return onTriggerAnswerEvent(ev(EventNames.SESSION_RESULT, { sessionId, result: text, ...more }))
 }
 const ACK = '<walnut-turn status="agent-ack"/>'
@@ -30,6 +33,7 @@ const fired = (answer?: 'ack' | 'words', seq = 1, more: Partial<TriggerAuditEntr
 beforeEach(() => {
   _clearTriggerAnswersForTest(); recordFireAnswer.mockClear(); turns.clear()
   _setStreamBufferForTest({ turnTookAndDid: (sid) => turns.get(sid) })
+  _setReadonlyOpsForTest(READONLY)
 })
 afterEach(() => { _clearTriggerAnswersForTest(); _setStreamBufferForTest(null) })
 
@@ -99,8 +103,27 @@ describe('the answer of a fire\'s own turn', () => {
       expect(recordFireAnswer, name).toHaveBeenLastCalledWith('mx-1', expect.objectContaining({ seq: 10 + i }), 'words', false)
     }
     // Reads and analysis commands change nothing: they are what the check should have run.
-    for (const [name, input] of [['Read'], ['Grep'], ['Bash', { command: 'python3 fleet_anchor.py --cells new' }], ['mcp__walnut__task_get'], ['mcp__walnut__host_exec'], ['mcp__walnut__trigger_list']] as const) {
+    for (const [name, input] of [['Read'], ['Grep'], ['Bash', { command: 'python3 fleet_anchor.py --cells new' }], ['mcp__walnut__task_get'],
+      ['mcp__walnut__host_exec'], ['mcp__walnut__trigger_list'], ['mcp__walnut__api', { method: 'GET' }], ['Bash', { command: "walnut tools call task_list '{}'" }]] as const) {
       expect(isChangeCall(name, input as Record<string, unknown> | undefined), name).toBe(false)
+    }
+    // Every untagged op of the registry writes, and any other server's tool is unknown, so a change.
+    for (const [name, input] of [['mcp__walnut__org_send'], ['mcp__walnut__task_update_bulk'], ['mcp__walnut__message_send_now'], ['mcp__walnut__browser'],
+      ['mcp__walnut__api', { method: 'POST' }], ['mcp__slack__post_message'], ['Bash', { command: "walnut tools call org_send '{}'" }]] as const) {
+      expect(isChangeCall(name, input as Record<string, unknown> | undefined), name).toBe(true)
+    }
+    // Words to anyone before the ack line answered the fire in words.
+    noteFireRow('qm-trigger-w', 'mx-1', { seq: 30 })
+    await turn('s3', [['qm-trigger-w']], ACK, {}, [], true, `Cell c01 is over the line.\n${ACK}`)
+    expect(recordFireAnswer).toHaveBeenLastCalledWith('mx-1', expect.objectContaining({ seq: 30 }), 'words', false)
+  })
+
+  // The class guard of the look list: each name is a registry op the registry does not call readonly.
+  it('every look op is in the registry and not tagged readonly', () => {
+    const all = new Map(listOps().map((op) => [op.name, op]))
+    for (const name of LOOK_OPS) {
+      expect(all.has(name), `${name} left the registry: drop it from LOOK_OPS`).toBe(true)
+      expect(all.get(name)!.tags.readonly, `${name} is tagged readonly now: drop it from LOOK_OPS`).not.toBe(true)
     }
   })
 
@@ -123,11 +146,12 @@ describe('the answer of a fire\'s own turn', () => {
 
   it('the History row takes an answer once, on the fire it names', () => {
     const list = [fired(undefined, 2), { atMs: 1, outcome: 'fired' as const, seq: 1, epoch: 'e' }]
-    const next = withFireAnswer(list, { seq: 1, epoch: 'e' }, 'ack', true)
-    expect(Array.isArray(next) && next[1]).toMatchObject({ seq: 1, answer: 'ack', ackNote: true })
-    expect(withFireAnswer(list, { seq: 1 }, 'ack')).toBe('no-row')
-    expect(withFireAnswer([fired('words', 3)], { seq: 3 }, 'ack')).toBe('answered')
-    expect(withFireAnswer(undefined, { seq: 3 }, 'ack')).toBe('no-row')
+    expect(fireAnswerRefusal(list, { seq: 1, epoch: 'e' })).toBeNull()
+    expect(withFireAnswer(list, { seq: 1, epoch: 'e' }, 'ack', true)[1]).toMatchObject({ seq: 1, answer: 'ack', ackNote: true })
+    expect(fireAnswerRefusal(list, { seq: 1 })).toBe('no-row')
+    expect(fireAnswerRefusal([fired('words', 3)], { seq: 3 })).toBe('answered')
+    expect(withFireAnswer([fired('words', 3)], { seq: 3 }, 'ack')[0]).toMatchObject({ answer: 'words' })
+    expect(fireAnswerRefusal(undefined, { seq: 3 })).toBe('no-row')
   })
 })
 

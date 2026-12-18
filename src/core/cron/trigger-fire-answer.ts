@@ -4,29 +4,13 @@
  * agent-ack line alone. Inside locked() + persist() like every write of the cron store, and it
  * emits no cron event: an audit field is not a lifecycle change.
  */
-import type { CronServiceState, TriggerAuditEntry } from './types.js';
+import type { CronServiceState } from './types.js';
+import { fireAnswerRefusal, withFireAnswer } from './trigger-audit.js';
 import { ensureLoaded, persist } from './store.js';
 import { locked } from './timer.js';
 
 /** What one try to record an answer found. */
 export type FireAnswerWrite = 'recorded' | 'no-row' | 'answered' | 'no-trigger';
-
-/**
- * The fire row `fire` names, by (epoch, seq): a batch's row carries its first fire's seq
- * (trigger-apply.ts `identity`). Pure: the new list with the answer set (and `ackNote` when that
- * fire carried the streak's line), or why not: no such row yet, or it has an answer already.
- */
-export function withFireAnswer(
-  list: TriggerAuditEntry[] | undefined,
-  fire: { epoch?: string; seq: number },
-  answer: 'ack' | 'words',
-  ackNote = false,
-): TriggerAuditEntry[] | 'no-row' | 'answered' {
-  const at = Array.isArray(list) ? list.findIndex((e) => e.outcome === 'fired' && e.seq === fire.seq && (e.epoch ?? '') === (fire.epoch ?? '')) : -1;
-  if (at < 0) return 'no-row';
-  if (list![at]!.answer) return 'answered';
-  return list!.map((e, i) => (i === at ? { ...e, answer, ...(ackNote ? { ackNote: true } : {}) } : e));
-}
 
 export async function recordFireAnswer(
   state: CronServiceState,
@@ -39,9 +23,9 @@ export async function recordFireAnswer(
     await ensureLoaded(state, { forceReload: true, skipRecompute: true });
     const job = state.store?.jobs.find((j) => j.id === id);
     if (!job) return 'no-trigger';
-    const next = withFireAnswer(job.state?.fireLog, fire, answer, ackNote);
-    if (typeof next === 'string') return next;
-    job.state = { ...(job.state ?? {}), fireLog: next };
+    const refused = fireAnswerRefusal(job.state?.fireLog, fire);
+    if (refused) return refused;
+    job.state = { ...(job.state ?? {}), fireLog: withFireAnswer(job.state?.fireLog, fire, answer, ackNote) };
     await persist(state);
     return 'recorded';
   });
