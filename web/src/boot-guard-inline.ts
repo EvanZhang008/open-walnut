@@ -99,14 +99,18 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
   // 2026-12-18): a reload asked for at the rejection would refresh nothing. So the links still
   // loading are waited for first, briefly.
   const endedLinks = new WeakSet<Element>();
-  // A link whose file came in has its resource timing entry (a browser that does not know
-  // modulepreload never fires its events, so the entry is how it is told apart from one loading).
-  const loaded = (href: string): boolean => {
-    try { return w.performance?.getEntriesByName?.(href)?.some((x) => (x as PerformanceResourceTiming).responseEnd > 0) ?? false; } catch { return false; }
+  // A browser that does not know a link's rel (modulepreload before Safari 17) never fires its
+  // events: such a link counts as ended once its file came in (its resource timing entry). Only
+  // then: an error answer (a 503 from a relay) has an entry too, before the link's error.
+  const silent = (l: HTMLLinkElement): boolean => {
+    try {
+      if (l.relList?.supports?.(l.rel) !== false) return false;
+      return w.performance?.getEntriesByName?.(l.href)?.some((x) => (x as PerformanceResourceTiming).responseEnd > 0) ?? false;
+    } catch { return false; }
   };
   const linksSettled = (): Promise<void> => {
     const open = [...doc.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"], link[rel="stylesheet"]')]
-      .filter((l) => !endedLinks.has(l) && sameOrigin(l.href) && !loaded(l.href));
+      .filter((l) => !endedLinks.has(l) && sameOrigin(l.href) && !silent(l));
     if (!open.length) return Promise.resolve();
     const ended = Promise.all(open.map((l) => new Promise<void>((r) => {
       l.addEventListener('load', () => r(), { once: true });
@@ -243,7 +247,9 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
         reloading = true;
         const wait = RELOAD_WAITS_MS[times.length];
         console.warn('[boot] loading the page again', { attempt: times.length + 1, waitMs: wait });
-        reloadTimer = w.setTimeout(() => { void refreshFailed().then(reload, reload); }, wait);
+        // The console may come up while the files are asked for: it then keeps the page (done()).
+        const go = () => { if (!done) reload(); };
+        reloadTimer = w.setTimeout(() => { void refreshFailed().then(go, go); }, wait);
         return;
       }
     }

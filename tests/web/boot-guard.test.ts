@@ -257,6 +257,54 @@ describe('boot guard: a start whose code did not load', () => {
     expect(done).toBe(true)
   })
 
+  it('a link with an answer but no event yet is waited for: an error answer (a 503 from a relay) has its timing entry before the link\'s error', async () => {
+    // WebKit rejects the import first; a refresh that did not wait asked for nothing (review, 9 of 12 reloads failed again).
+    const p = page(new Map())
+    const pre = new FakeEl('link') as FakeEl & { relList?: unknown }
+    pre.rel = 'stylesheet'; pre.href = 'http://walnut.test/assets/App-abcdefgh.css'
+    pre.relList = { supports: () => true }
+    p.doc.head.append(pre)
+    ;(p.w as unknown as { performance: unknown }).performance = { getEntriesByName: () => [{ responseEnd: 12 }] }
+    let settled = false
+    void p.guard.refreshFailed().then(() => { settled = true })
+    await tick()
+    expect(settled).toBe(false)
+    // The browser's error: to the window's capture listeners, then to the link's own.
+    p.emit('error', pre); pre.fire('error')
+    await tick(); await tick()
+    expect(settled).toBe(true)
+    expect(p.fetched.map((f) => f.url)).toEqual([pre.href])
+  })
+
+  it('a link whose rel the browser does not know counts as ended once its file came in (it never fires an event)', async () => {
+    const p = page(new Map())
+    const pre = new FakeEl('link') as FakeEl & { relList?: unknown }
+    pre.rel = 'stylesheet'; pre.href = 'http://walnut.test/assets/App-abcdefgh.css'
+    pre.relList = { supports: () => false }
+    p.doc.head.append(pre)
+    ;(p.w as unknown as { performance: unknown }).performance = { getEntriesByName: () => [{ responseEnd: 12 }] }
+    let settled = false
+    void p.guard.refreshFailed().then(() => { settled = true })
+    await tick()
+    expect(settled).toBe(true)
+  })
+
+  it('a reload whose wait is over but whose files are still being asked for is dropped once the console comes up', async () => {
+    const p = page(new Map())
+    const pre = new FakeEl('link'); pre.rel = 'modulepreload'; pre.href = 'http://walnut.test/assets/App-abcdefgh.js'
+    p.emit('error', pre)
+    let answer: (v: unknown) => void = () => {}
+    p.setFetch((() => new Promise((r) => { answer = r })) as never)
+    p.guard.failed(LOST_CHUNK)
+    p.runTimers()
+    await tick()
+    p.guard.done()
+    answer({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) })
+    await tick(); await tick(); await tick()
+    expect(p.reloads()).toBe(0)
+    expect(p.dispatched.filter((e) => e.type === 'walnut:file-gone')).toHaveLength(1)
+  })
+
   it('forgets reloads older than three minutes', () => {
     const store = new Map<string, string>()
     const clock = { t: 1_000_000 }

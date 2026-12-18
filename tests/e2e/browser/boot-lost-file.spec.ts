@@ -210,7 +210,16 @@ test('a file opened after the start whose chunk is lost once loads the page agai
   // The reloaded page gets the chunk (WebKit keeps a failed one failed across a reload unless it was
   // asked for past the cache first, boot-guard-inline.ts).
   const chunk = new URL(`/assets/${js[0]!}`, page.url()).href
-  await expect.poll(() => page.evaluate((u) => import(/* @vite-ignore */ u).then(() => 'loaded', (e: unknown) => String(e)), chunk), { timeout: SHOWN_MS }).toBe('loaded')
+  // A module script of that address goes through the page's module map, as the app's own import does.
+  const asModule = (u: string) => new Promise<string>((done) => {
+    const s = document.createElement('script')
+    s.type = 'module'
+    s.onload = () => done('loaded')
+    s.onerror = () => done('failed')
+    s.src = u
+    document.head.append(s)
+  })
+  await expect.poll(() => page.evaluate(asModule, chunk), { timeout: SHOWN_MS }).toBe('loaded')
   expect(lost.asked()).toBeGreaterThanOrEqual(2)
   expect(loads()).toBe(2)
 })

@@ -97,6 +97,9 @@ installOpenLinks();
 // state, until the reload that follows a right one.
 // A code kept from a trade that got no answer before a reload counts too.
 const pairing = hasPendingPairCode();
+// The stale-build backstop listens from the first moment, not from the console's start: a file the
+// start's guard gave up on under the sign-in page (its walnut:file-gone at done()) still reloads.
+initStaleAssetRecovery();
 /**
  * The sign-in page is drawn once the app's code and stylesheets are in, as the console is. A file
  * of the app that did not load goes to the start's guard (it reloads, then offers Try again,
@@ -279,8 +282,8 @@ function bootApp(start: BootStart): void {
   // chunks servable so nothing breaks under a click; this pair moves the tab onto
   // the new build at a quiet moment (hidden tab after the reconnect a deploy
   // causes) and, as the backstop, reloads if a chunk is genuinely gone — never
-  // on top of unsaved text either way.
-  initStaleAssetRecovery();
+  // on top of unsaved text either way. (The backstop, initStaleAssetRecovery, starts with the
+  // module, next to the sign-in gate.)
   initStaleBuildUpgrade();
   // The Mac app shell asks this before it swaps the page process for a fresh one
   // (memory watchdog / newer bundle), so it applies the same unsaved-text rule.
