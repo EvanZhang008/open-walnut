@@ -578,6 +578,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_cards_tree',
+    name: 'List or Tree on the Threads list',
+    description: 'With "Say which thread a thread belongs to" on, the bar at the top of the Threads list gets a List / Tree switch. Tree shows every thread of this task once, each sub-thread under its parent with its counts, and closed threads with no sub-thread folded under one Closed line; a row opens its card in the list. List is the cards, as before. It keeps its own switch: "Every experiment on" does not turn it on. Off: no switch, the list as before.',
+    summary: 'A List / Tree switch on the Threads list: Tree shows each sub-thread under its parent.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_followup_joins',
     name: 'Your follow-ups join the card they are about',
     description: 'With "Say which thread a thread belongs to" on, a chat message of yours that follows up on an open thread\'s matter becomes one more request on that card, never a sub-thread under it: when the agent would put the thread your message opened under an open thread, it joins that thread instead, and the agent is told once, with how to take it back out. Walnut\'s own reading never turns a sub-thread into a join: at most it hangs the thread under, which the agent\'s word that it is another matter takes back off. A sub-thread stays for a separate piece of work the agent names, under a card waiting on your decision (a join would read your words as your answer), and for cards you or an agent move later. Off: your follow-ups may hang under the card as sub-threads, as before. "Every experiment on" does not turn this on: it changes where your messages go, so it keeps its own switch.',
