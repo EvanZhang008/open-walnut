@@ -19,6 +19,7 @@ import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterD
 import { Checkbox, MenuCaret } from '@/components/controls';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { DatePicker } from '@/components/common/DatePicker';
 import { clockLabel, longDayLabel } from '@/utils/calendar-date';
 import type { CreateSeed } from './QuickCreatePopover';
@@ -395,6 +396,8 @@ function TimeField({ value, onChange, onKeyDown, label }: {
 
 /** One day of the when-line: reads as text ("today", "Nov 16"), opens a month flyout. */
 function DayButton({ day, onChange, label }: { day: string; onChange: (day: string) => void; label: string }) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const [open, setOpen] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
   const flyRef = useRef<HTMLDivElement>(null);
@@ -410,7 +413,7 @@ function DayButton({ day, onChange, label }: { day: string; onChange: (day: stri
           <FlyoutBackdrop onClose={() => setOpen(false)} />
           <div
             ref={flyRef}
-            className="dp-popover cal-day-flyout wn-overlay wn-glass"
+            className={`dp-popover cal-day-flyout wn-overlay wn-glass${phone ? ' is-phone-layer' : ''}`}
             style={menuPlacementStyle(placement)}
             onPointerDown={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}

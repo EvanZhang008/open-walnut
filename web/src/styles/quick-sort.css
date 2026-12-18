@@ -71,7 +71,9 @@ html .snooze-rows-head.wn-menu-heading {
 }
 .snooze-row-hint { margin-left: auto; padding-left: 12px; flex: none; color: var(--fg-muted); font-size: var(--font-size-xs); white-space: nowrap; }
 .board-move-done { margin-top: 4px; border-top: 1px solid var(--border); padding-top: 7px; color: var(--success); }
-.snooze-date-flyout { min-width: 260px; max-width: 320px; padding: 4px 8px 8px; }
+/* Both classes: the flyout family's own box rule (globals.css, .task-kebab-project-flyout) has one
+   class, and which of the two won used to depend on the order their sheets loaded in. */
+.task-kebab-project-flyout.snooze-date-flyout { min-width: 260px; max-width: 320px; padding: 4px 8px 8px; }
 html .snooze-date-flyout .snooze-rows-head.wn-menu-heading {
   padding-left: 4px;
 }

@@ -12728,6 +12728,20 @@ html .task-kebab-section-label.wn-menu-heading {
 .dp-month-day.is-blank { display: block; height: 26px; }
 .dp-month-day:hover { background: var(--bg-hover); color: var(--fg); }
 .dp-month-day.is-past { color: var(--fg-muted); }
+/* On a phone the picker takes a finger: a pill's target is 44 px tall, so the rows of pills, the
+   hour row and the month stand 16 px apart; a day is 44 px tall; the hour's field is 44 px tall
+   with its label; the month's two steps stand 2 px in, so their 44 px target stays inside the
+   layer's 8 px of padding. Seven 44 px days and their six 1 px gaps need 314 px: each layer that
+   holds the picker is 348 px wide, or the window less its 8 px margins on a narrower phone (its
+   days are narrower there, never cut off). */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :is(.app-shell-navigation, .is-phone-layer) :is(.dp-content, .dp-pills, .dp-time-row) { row-gap: 16px; }
+  :is(.app-shell-navigation, .is-phone-layer) :is(.dp-time-row, .dp-time-label) { min-height: 44px; }
+  :is(.app-shell-navigation, .is-phone-layer) .dp-month-head { padding-inline: 2px; }
+  :is(.dp-popover, .org-snooze-menu, .task-kebab-project-flyout.snooze-date-flyout).is-phone-layer { box-sizing: border-box; width: min(348px, calc(100vw - 16px)); max-width: none; }
+  :is(.app-shell-navigation, .is-phone-layer) .dp-month-day { height: 44px; font-size: var(--font-size-md); }
+  :is(.app-shell-navigation, .is-phone-layer) .dp-month-dow { font-size: var(--font-size-sm); }
+}
 .dp-month-day.is-today { border-color: var(--border); font-weight: 600; color: var(--fg); }
 .dp-month-day.is-selected, .dp-month-day.is-selected:hover { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
 /* Off last, at the weight of every state above: an off day (today, picked) never reads pressable. */

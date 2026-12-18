@@ -18,6 +18,7 @@ import { createPortal } from 'react-dom';
 import { DatePicker } from '@/components/common/DatePicker';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import '@/styles/org-rail.css';
 import { MenuCaret } from '@/components/controls';
 import { pointInTime } from '@/utils/time';
@@ -51,6 +52,8 @@ export function OrgThreadSnooze({ title, current, onSnooze }: {
   /** The ISO time it comes back, or '' to take the snooze off. */
   onSnooze: (until: string) => void;
 }) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState('');
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -90,7 +93,7 @@ export function OrgThreadSnooze({ title, current, onSnooze }: {
       {open && createPortal(
         <div
           ref={menuRef}
-          className="org-answer-menu org-snooze-menu wn-overlay"
+          className={`org-answer-menu org-snooze-menu wn-overlay${phone ? ' is-phone-layer' : ''}`}
           role="dialog"
           aria-label={`Snooze "${title}" until`}
           data-testid="org-thread-snooze-menu"

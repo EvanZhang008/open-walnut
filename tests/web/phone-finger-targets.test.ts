@@ -123,6 +123,23 @@ describe('each shared control has its phone finger rule at its definition', () =
     expect(px44(list.find((d) => d.prop === 'min-width' && d.selectors.some((x) => /:where\(input:not/.test(x)))?.value)).toBe(true);
   });
 
+  // 2026-12-18, the task detail's Due picker at 393 px: its pills were 28 px tall with 6 px between
+  // rows, a day 45x26, a month step 24x24 (44 controls under a finger's size). The browser walk is
+  // tests/e2e/browser/phone-date-picker.spec.ts.
+  it('the date picker: a day is 44 px tall, its rows of keys stand 16 px apart, the hour row is 44 px', () => {
+    const list = phoneDecls('styles/globals.css');
+    // Each in both phone scopes (the app shell and a phone layer), never a rule of every window.
+    const scoped = (d: Decl | undefined) => !!d && d.selectors.every((s) => /^:is\(\.app-shell-navigation,\s*\.is-phone-layer\)\s/.test(s));
+    const day = find(list, /\.dp-month-day$/, 'height');
+    expect(px44(day?.value) && scoped(day), 'a day: 44 px tall').toBe(true);
+    const rows = find(list, /\.dp-pills(?![\w-])/, 'row-gap');
+    expect(rows?.value === '16px' && scoped(rows), 'rows of pills: 16 px apart').toBe(true);
+    const hour = find(list, /\.dp-time-row(?![\w-])/, 'min-height');
+    expect(px44(hour?.value) && scoped(hour), 'the hour row: 44 px').toBe(true);
+    // The picker's own layers are wide enough for seven 44 px days, and never wider than the window.
+    expect(find(list, /\.dp-popover\b.*\.is-phone-layer$/, 'width')?.value).toBe('min(348px, calc(100vw - 16px))');
+  });
+
   it('no other stylesheet sizes the switch for a phone again', () => {
     const copies = walk(WEB_SRC, ['.css'])
       .map((f) => path.relative(WEB_SRC, f))
@@ -233,7 +250,6 @@ describe('a key draws no ::before of its own', () => {
  * and still miss it: the list only shrinks (a fixed one leaves it, a new one fails).
  */
 const PORTAL_WITHOUT_PHONE_LAYER = new Set([
-  'components/org/OrgThreadSnooze.tsx',
   'components/sessions/QuotePinSelectionBar.tsx',
 ]);
 
@@ -249,7 +265,9 @@ function portalCalls(text: string): string[] {
   return out;
 }
 const FAMILY_KEY = /className=(?:"btn[\s"]|\{`btn[\s`$]|\{['"]btn[\s'"])/;
-const missesPhoneLayer = (call: string) => /\bwn-(overlay|scrim)\b/.test(call) && FAMILY_KEY.test(call) && !/is-phone-layer/.test(call);
+/** The date picker draws family keys of its own (its pills, the month's steps). */
+const HOLDS_PICKER = /<DatePicker(Content)?\b/;
+const missesPhoneLayer = (call: string) => /\bwn-(overlay|scrim)\b/.test(call) && (FAMILY_KEY.test(call) || HOLDS_PICKER.test(call)) && !/is-phone-layer/.test(call);
 
 describe('an overlay portalled to the body joins the phone layer', () => {
   const missing = () => walk(WEB_SRC, ['.tsx']).map((f) => path.relative(WEB_SRC, f).split(path.sep).join('/')).sort()
@@ -265,6 +283,24 @@ describe('an overlay portalled to the body joins the phone layer', () => {
     const on = "createPortal(<div className={`x-pop wn-overlay${phone ? ' is-phone-layer' : ''}`}><button className=\"btn\">Save</button></div>, document.body)";
     expect(portalCalls(off).some(missesPhoneLayer)).toBe(true);
     expect(portalCalls(on).some(missesPhoneLayer)).toBe(false);
+    // Keys a child draws are not in the call's text: the date picker is named.
+    expect(portalCalls('createPortal(<div className="x-pop wn-overlay"><DatePicker inline date={day} /></div>, document.body)').some(missesPhoneLayer)).toBe(true);
+  });
+  // A flyout whose body is its caller's (`{children}`) shows no key in its own text either: the
+  // layers that hold the date picker are named, each with the class of its portalled root.
+  it('every layer that holds the date picker joins it', () => {
+    const hosts: Record<string, RegExp> = {
+      'components/common/DatePicker.tsx': /dp-popover/,
+      'components/calendar/EventCreateForm.tsx': /cal-day-flyout/,
+      'components/org/OrgThreadSnooze.tsx': /org-snooze-menu/,
+      'components/org/OrgAlertSnooze.tsx': /org-snooze-menu/,
+      'components/tasks/SnoozeChoices.tsx': /task-kebab-project-flyout/,
+    };
+    for (const [rel, root] of Object.entries(hosts)) {
+      const calls = portalCalls(read(rel)).filter((c) => root.test(c));
+      expect(calls.length, `${rel}: its portalled layer`).toBeGreaterThan(0);
+      for (const c of calls) expect(/is-phone-layer/.test(c), `${rel}: add is-phone-layer on a phone`).toBe(true);
+    }
   });
 });
 

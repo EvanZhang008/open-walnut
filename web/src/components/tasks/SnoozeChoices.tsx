@@ -8,6 +8,7 @@ import { useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject }
 import { createPortal } from 'react-dom';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { DatePicker } from '@/components/common/DatePicker';
 import { flyoutAnchoring, type CursorPoint } from './CursorFlyout';
 import { snoozePresets, soonSnoozePresets, todayIso } from './quick-sort-model';
@@ -51,6 +52,8 @@ function PointFlyout({ anchorPoint, anchorRef, label, className, onClose, childr
   anchorPoint?: CursorPoint; anchorRef: RefObject<HTMLElement | null>; label: string; className?: string;
   onClose: () => void; children: ReactNode;
 }) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const ref = useRef<HTMLDivElement>(null);
   const placement = useMenuPlacement(true, anchorRef, ref, { minHeight: 120, ...flyoutAnchoring(anchorPoint), onAnchorLost: onClose });
   useOverlayLayer({
@@ -71,7 +74,7 @@ function PointFlyout({ anchorPoint, anchorRef, label, className, onClose, childr
     buttons[(at + step + buttons.length) % buttons.length]?.focus({ preventScroll: true });
   };
   return createPortal(
-    <div ref={ref} className={`task-kebab-project-flyout wn-overlay${className ? ` ${className}` : ''}`} role="dialog" aria-label={label}
+    <div ref={ref} className={`task-kebab-project-flyout wn-overlay${phone ? ' is-phone-layer' : ''}${className ? ` ${className}` : ''}`} role="dialog" aria-label={label}
       style={menuPlacementStyle(placement)} onKeyDown={onKeyDown} onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}>
       {children}
     </div>,

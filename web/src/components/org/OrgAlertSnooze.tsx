@@ -16,6 +16,7 @@ import { useTasksContext } from '@/contexts/TasksContext';
 import { DatePicker } from '@/components/common/DatePicker';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { log } from '@/utils/log';
 import type { AnswerSettle } from './OrgInlineAnswer';
 import type { OrgAlertView } from './org-channels-model';
@@ -35,6 +36,8 @@ export function OrgAlertSnooze({ alert, current, onStart }: {
   current: string | undefined;
   onStart: () => AnswerSettle;
 }) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const { update } = useTasksContext();
   const [open, setOpen] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -81,7 +84,7 @@ export function OrgAlertSnooze({ alert, current, onStart }: {
       {open && createPortal(
         <div
           ref={menuRef}
-          className="org-answer-menu org-snooze-menu wn-overlay"
+          className={`org-answer-menu org-snooze-menu wn-overlay${phone ? ' is-phone-layer' : ''}`}
           role="dialog"
           aria-label={`Snooze ${alert.title} until`}
           data-testid="org-snooze-menu"

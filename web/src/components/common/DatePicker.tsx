@@ -10,6 +10,7 @@ import { useState, useRef, useEffect, useCallback, type KeyboardEvent as ReactKe
 import { createPortal } from 'react-dom';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { keepKeysInside } from '@/utils/keep-keys-inside';
 import { MonthGrid } from './MonthGrid';
 import { hourPickerMin, localDateTimeIso, parseClock, timeTarget, tomorrowTimePills } from './date-time-pick';
@@ -301,6 +302,8 @@ function DatePickerContent({ date, onChange, minDate, withTime }: Pick<DatePicke
 }
 
 export function DatePicker({ date, onChange, inline, label, ghostWhenEmpty, bare, minDate, withTime }: DatePickerProps) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -372,7 +375,7 @@ export function DatePicker({ date, onChange, inline, label, ghostWhenEmpty, bare
       {open && createPortal(
         <div
           ref={menuRef}
-          className="dp-popover wn-overlay"
+          className={`dp-popover wn-overlay${phone ? ' is-phone-layer' : ''}`}
           style={menuPlacementStyle(menuPos)}
           onPointerDown={(e) => e.stopPropagation()}
         >
