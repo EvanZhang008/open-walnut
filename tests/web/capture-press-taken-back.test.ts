@@ -15,18 +15,23 @@
  * and the same press is then made again, and asked for after its frame, once.
  * Dictation's presses in any order are tests/web/mic-press-fuzz.test.ts.
  *
- * The class: CASES holds one case for every press that reaches a device, counted from the source
- * (capture-open-scan.ts: each call of the opener, and each use of a wrapper around it). A case is
- * a function that runs: `proves` makes its press, takes it back, makes it again, and writes down
- * what the device's stand-in saw; a case that wrote nothing, or one line short, fails. So a new
- * opener, a second call in a file, and a new caller of a wrapper each fail until a case here
- * really drives them.
+ * The class: CASES holds one case for every place a press reaches a device from, and the places
+ * are read from the source (capture-open-scan.ts pressSites: each call of the opener by the
+ * function it is written in, and for a wrapper around it each place that calls the wrapper). A
+ * case is a function that runs: `proves` makes its press, takes it back, makes it again, and
+ * writes down what the device's stand-in saw, the place that asked among it. The stand-in knows
+ * the place from the stack where the opener was called (the opener is used as it is, behind a thin
+ * cover that notes its caller). So a case that drives nothing fails, and so does a case that
+ * stands for one place and presses another: a new opener, a second call in a file, and a new
+ * caller of a wrapper each fail until a case here really drives them.
+ * Not seen: who calls a wrapper that was handed on (the Drawing recorder gets openBrowserMic as
+ * `openMic`). That is one place however many hand it on; those are listed in capture-open.test.ts.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
-import { WRAPPERS, captureCalls, captureOpeners, pluginCaptureCalls, wrapperUses } from './capture-open-scan'
+import { pressSites, productFrames, siteAskedFrom } from './capture-open-scan'
 
 // The page reads a frame as drawn in a posted task (client-budgets.ts): run by the test, apart from its timers.
 let tasks: Array<() => void> = []
@@ -35,6 +40,27 @@ class FakeChannel {
   port2 = { postMessage: () => { tasks.push(() => this.port1.onmessage?.()) } }
 }
 vi.stubGlobal('MessageChannel', FakeChannel)
+
+/**
+ * The page's opener as it is, with one thing added: where it was called from is noted, and handed
+ * to the device's stand-in when the opener asks (`wanted` is the last thing it reads before it
+ * does). A tree without the opener imports none, and the stand-in reads its own stack.
+ */
+let asking: ReturnType<typeof productFrames> | null = null
+vi.mock('@/utils/capture-open', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../web/src/utils/capture-open')>()
+  return {
+    ...real,
+    openCapture: (constraints: MediaStreamConstraints, wanted: () => boolean) => {
+      const from = productFrames(new Error().stack)
+      return real.openCapture(constraints, () => {
+        const still = wanted()
+        asking = still ? from : null
+        return still
+      })
+    },
+  }
+})
 
 const holds = { live: 0 }
 vi.mock('@/api/media-hold', () => ({
@@ -120,8 +146,20 @@ class FakeAudioContext {
 let frames: Array<() => void> = []
 /** What the case that is running proved: written by `proves` from what the stand-in saw, never by a case. */
 let proof: string[] = []
-/** Every call of getUserMedia: what it asked for, and the stream it gave. */
-let asked: Array<{ constraints: unknown; stream: FakeStream }> = []
+/** Every call of getUserMedia: what it asked for, the stream it gave, and the product frames it was asked from, nearest first. */
+let asked: Array<{ constraints: unknown; stream: FakeStream; from: ReturnType<typeof productFrames> }> = []
+/** The places the scan finds, read once. */
+const SITES = pressSites()
+/**
+ * Notes one call of getUserMedia. Asked from: the opener's caller (noted by the cover above), or,
+ * for a plugin, which asks the browser itself, this call's own stack.
+ */
+const noteAsk = (constraints: unknown): FakeStream => {
+  const stream = new FakeStream()
+  asked.push({ constraints, stream, from: asking ?? productFrames(new Error().stack) })
+  asking = null
+  return stream
+}
 const live = () => asked.filter((a) => a.stream.track.readyState === 'live').length
 
 beforeAll(() => {
@@ -135,6 +173,7 @@ beforeEach(() => {
   frames = []
   tasks = []
   asked = []
+  asking = null
   proof = []
   holds.live = 0
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
@@ -145,11 +184,7 @@ beforeEach(() => {
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
   vi.stubGlobal('navigator', {
     mediaDevices: {
-      getUserMedia: (constraints: unknown) => {
-        const stream = new FakeStream()
-        asked.push({ constraints, stream })
-        return Promise.resolve(stream)
-      },
+      getUserMedia: (constraints: unknown) => Promise.resolve(noteAsk(constraints)),
     },
   })
 })
@@ -191,11 +226,11 @@ async function mountHook<P, R>(use: (props: P) => R, props: P): Promise<{ api: {
 /** A device that is asked for and never answers: the case ends before anything is recorded. */
 const neverAnswers = () => {
   vi.stubGlobal('navigator', {
-    mediaDevices: { getUserMedia: (constraints: unknown) => { asked.push({ constraints, stream: new FakeStream() }); return new Promise(() => {}) } },
+    mediaDevices: { getUserMedia: (constraints: unknown) => { noteAsk(constraints); return new Promise(() => {}) } },
   })
 }
 
-/** What every case must leave behind. */
+/** What every case must leave behind, and after it the place that asked. */
 const PROVEN = [
   'taken back: asked for 0 in the press\'s own task, 0 in all',
   'pressed again: asked for 0 before its frame was read as drawn, 1 once it was',
@@ -204,7 +239,8 @@ const PROVEN = [
 /**
  * Makes `press`, takes it back before any frame, and lets everything be drawn and every limit pass;
  * then makes the same `press` again and draws its frame. Writes down how often the device was asked
- * for at each point. `takenBack` is what else a case holds once its press was taken back.
+ * for at each point, and which place asked. `takenBack` is what else a case holds once its press
+ * was taken back.
  */
 async function proves(c: { press: () => Promise<void>; takeBack: () => Promise<void>; takenBack?: () => void }): Promise<void> {
   let from = asked.length
@@ -222,6 +258,7 @@ async function proves(c: { press: () => Promise<void>; takeBack: () => Promise<v
   const early = asked.length - from
   await drawFrame()
   proof.push(`pressed again: asked for ${early} before its frame was read as drawn, ${asked.length - from} once it was`)
+  proof.push(`asked from: ${asked.length > from ? siteAskedFrom(asked[asked.length - 1].from, SITES) : 'nowhere'}`)
 }
 
 // ── the cases: one for every press that reaches a device ──
@@ -345,51 +382,30 @@ async function drawingWalkthrough(): Promise<void> {
   recorder.dispose()
 }
 
-/** `opener` is the file the scan finds asking for the device (through the page's opener, or for a plugin the browser itself). */
-const CASES: Array<{ opener: string; press: string; run: () => Promise<void> }> = [
-  { opener: 'web/src/hooks/useSpeechToText.ts', press: 'dictation: the mic pressed, and pressed again', run: dictation },
-  { opener: 'web/src/components/chat/camera/useCameraStream.ts', press: 'the camera panel: opened, and closed', run: cameraPanel },
-  { opener: 'web/src/components/chat/camera/useClipRecorder.ts', press: 'the video\'s sound: Record, and cancelled', run: clipSound },
-  { opener: 'web/src/voice/voice-mic.ts', press: 'the voice conversation: Talk, and Keyboard', run: voiceTalk },
-  { opener: 'web/src/voice/voice-mic.ts', press: 'the voice conversation: a tap to talk, and a tap again', run: voiceTap },
-  { opener: 'plugin-store/walnut-drawing/src/narration/recorder.ts', press: 'the Drawing walkthrough: Record, and stopped', run: drawingWalkthrough },
+/** `site` is the place the case drives, as the scan names it: the call that asks, and for a wrapper the place that calls the wrapper. */
+const CASES: Array<{ site: string; press: string; run: () => Promise<void> }> = [
+  { site: 'web/src/hooks/useSpeechToText.ts toggleRecording', press: 'dictation: the mic pressed, and pressed again', run: dictation },
+  { site: 'web/src/components/chat/camera/useCameraStream.ts useCameraStream', press: 'the camera panel: opened, and closed', run: cameraPanel },
+  { site: 'web/src/components/chat/camera/useClipRecorder.ts start', press: 'the video\'s sound: Record, and cancelled', run: clipSound },
+  { site: 'web/src/voice/voice-mic.ts open < web/src/hooks/useVoiceConversation.ts start', press: 'the voice conversation: Talk, and Keyboard', run: voiceTalk },
+  { site: 'web/src/voice/voice-mic.ts open < web/src/hooks/useVoiceConversation.ts reopenMic', press: 'the voice conversation: a tap to talk, and a tap again', run: voiceTap },
+  { site: 'plugin-store/walnut-drawing/src/narration/recorder.ts openBrowserMic < handed on', press: 'the Drawing walkthrough: Record, and stopped', run: drawingWalkthrough },
 ]
 
-/**
- * How many presses reach a device through each file that asks for one: its own calls of the opener,
- * or, for a wrapper that opens the device for its callers, the places that use the wrapper.
- */
-function pressesByOpener(): Record<string, number> {
-  const uses = wrapperUses()
-  const count: Record<string, number> = {}
-  const add = (file: string, calls: number) => {
-    const wrapper = WRAPPERS.find((w) => w.home === file)
-    count[file] = wrapper ? uses.filter((u) => u.wrapper === wrapper.name).length : calls
-  }
-  const page = captureCalls().filter((c) => c.fn === 'openCapture')
-  for (const file of captureOpeners(page)) add(file, page.filter((c) => c.file === file).length)
-  const plugin = pluginCaptureCalls().filter((c) => c.fn !== 'openCapture')
-  for (const file of new Set(plugin.map((c) => c.file))) add(file, plugin.filter((c) => c.file === file).length)
-  return count
-}
-
 describe('a press taken back before its look is drawn opens no device', () => {
-  it('every press that reaches a device has its case here', () => {
-    const cases: Record<string, number> = {}
-    for (const c of CASES) cases[c.opener] = (cases[c.opener] ?? 0) + 1
-    expect(cases, 'a new opener, a second call, or a new caller of a wrapper: write its case (a function that calls `proves`) and add it to CASES').toEqual(pressesByOpener())
+  it('every place a press reaches a device from has its case here', () => {
+    expect(CASES.map((c) => c.site).sort(), 'a new opener, a second call, or a new caller of a wrapper: write its case (a function that calls `proves`) and add it to CASES under the place\'s name').toEqual(SITES.map((s) => s.label).sort())
   })
 
-  it.each(CASES)('$press before its look is drawn: never asked for; made again: asked for once, after its frame', async ({ run }) => {
+  it.each(CASES)('$press before its look is drawn: never asked for; made again: asked for once, after its frame, from $site', async ({ site, run }) => {
     await run()
-    expect(proof, 'the case made its press, took it back and made it again through `proves`').toEqual(PROVEN)
+    expect(proof, 'the case made its press, took it back and made it again through `proves`, and the device was asked for from the place the case stands for').toEqual([...PROVEN, `asked from: ${site}`])
   })
 
   it('a case that drives nothing proves nothing', async () => {
     // What a case added to CASES without a press of its own would leave behind.
     await proves({ press: async () => {}, takeBack: async () => {} })
-    expect(proof).not.toEqual(PROVEN)
-    expect(proof[1]).toBe('pressed again: asked for 0 before its frame was read as drawn, 0 once it was')
+    expect(proof).toEqual([PROVEN[0], 'pressed again: asked for 0 before its frame was read as drawn, 0 once it was', 'asked from: nowhere'])
   })
 
   it('the voice conversation: Keyboard while a tap\'s microphone waits for its frame, and nothing is asked for', async () => {
@@ -399,7 +415,7 @@ describe('a press taken back before its look is drawn opens no device', () => {
     expect(api.current.state?.phase).toBe('listening')
     await act(async () => { api.current.stop() })
     await everythingDrawn()
-    expect(asked.length - before, 'only the first open asked').toBe(0)
+    expect(asked.length - before, 'the tap that Keyboard overtook asked for nothing').toBe(0)
     expect(live()).toBe(0)
     expect(holds.live).toBe(0)
   })

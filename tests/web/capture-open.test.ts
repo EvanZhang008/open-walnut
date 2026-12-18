@@ -19,8 +19,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  CAPTURE_OPEN_MODULE, captureCalls, captureCallsIn, captureOpeners, computedImports, computedImportsIn, pluginCaptureCalls, rawCaptureMentions,
-  wrapperUses, wrapperUsesIn,
+  CAPTURE_OPEN_MODULE, WRAPPERS, captureCalls, captureCallsIn, captureOpeners, computedImports, computedImportsIn, isPluginTest, pluginCaptureCalls,
+  pluginTestImports, pluginTestImportsIn, pressSites, productFrames, rawCaptureMentions, scannedFiles, siteAskedFrom, wrapperUses, wrapperUsesIn,
 } from './capture-open-scan'
 
 const holds = { live: 0 }
@@ -459,13 +459,27 @@ describe('every capture the page opens goes through openCapture', () => {
     ['the call written in a template with no holes, for eval', 'eval(`navigator.mediaDevices.getDisplayMedia ( { video: true } )`)', 'getDisplayMedia'],
     ['the call written in a string, for new Function', 'const open = new Function("return navigator.mediaDevices?.getUserMedia?.({ video: true })")', 'getUserMedia'],
     ['the call written as markup text', 'const page = <script>navigator.mediaDevices.getUserMedia()</script>', 'getUserMedia'],
+    ['the call written in a string with the name in brackets', 'frame.srcdoc = "<script>navigator.mediaDevices[\'getUserMedia\']({ audio: true })</script>"', 'getUserMedia'],
+    ['the call written in a string through .call', 'const open = new Function("return navigator.mediaDevices.getUserMedia.call(navigator.mediaDevices, { audio: true })")', 'getUserMedia'],
+    ['the call written in a string through .apply, the name in brackets', 'const code = `md["getDisplayMedia"].apply(md, [{ video: true }])`', 'getDisplayMedia'],
+    ['the call bound in a string', 'const code = \'const open = md.getUserMedia.bind(md)\'', 'getUserMedia'],
   ])('reports %s as a use it cannot read', (_what, source, fn) => {
     const found = captureCallsIn('x.tsx', source)
     expect(found.filter((c) => c.how === 'indirect').map((c) => c.fn), said(found).join('; ')).toContain(fn)
   })
 
-  it('words about the call in a string are not the call', () => {
+  it('words about the call in a string are not the call, as long as they leave out the parentheses', () => {
     expect(captureCallsIn('x.ts', 'throw new Error(\'getUserMedia is not there: this page is not served over https\')')).toEqual([])
+    // Written like the call itself, words cannot be told from code: reported, and the note says what to do.
+    expect(captureCallsIn('x.ts', 'log.warn(\'getUserMedia() is not available over http\')').map((c) => c.note)).toEqual([expect.stringContaining('leave out the parentheses')])
+  })
+
+  it('reads the page\'s sources and the build\'s own files, and each plugin\'s folder but its build output and its tests', () => {
+    const { page, plugins } = scannedFiles()
+    expect(page).toEqual(expect.arrayContaining([CAPTURE_OPEN_MODULE, 'web/src/hooks/useSpeechToText.ts', 'web/boot-preload.ts', 'web/vite.config.ts']))
+    expect(plugins).toEqual(expect.arrayContaining(['plugin-store/walnut-drawing/src/narration/recorder.ts', 'plugin-store/walnut-drawing/src/web.tsx']))
+    expect(plugins.some((f) => f.startsWith('examples/plugins/')), 'the example plugins are read too').toBe(true)
+    expect(plugins.filter((f) => /^(plugin-store|examples\/plugins)\/[^/]+\/dist\//.test(f) || f.includes('node_modules'))).toEqual([])
   })
 
   it('finds the known openers (the scan itself works)', () => {
@@ -484,7 +498,7 @@ describe('every capture the page opens goes through openCapture', () => {
 
   it('every opener is a plain call: nothing kept, passed on, re-exported or imported at run time', () => {
     const hidden = [...calls, ...pluginCaptureCalls()].filter((c) => c.how === 'indirect').map((c) => `${c.file}:${c.line} ${c.fn}: ${c.note}`)
-    expect(hidden, 'write it as openCapture(constraints, wanted) where the device is opened, so the ratchets can read what it opens, who ends it and whether the music is held off').toEqual([])
+    expect(hidden, 'code that opens a device: write it as openCapture(constraints, wanted) where the device is opened, so the ratchets can read what it opens, who ends it and whether the music is held off. A string that only talks about the call (an error message, help text): leave out the parentheses').toEqual([])
   })
 
   it('every opener says whether its press still stands: a press taken back opens no device', () => {
@@ -506,6 +520,20 @@ describe('every capture the page opens goes through openCapture', () => {
     expect(wrapperUsesIn('x.tsx', 'import { openBrowserMic } from \'./narration/recorder\'\nconst deps = { openMic: openBrowserMic }\nvoid openBrowserMic(feed, wanted)')
       .map((u) => `${u.wrapper} ${u.how} :${u.line}`)).toEqual(['openBrowserMic passed on :2', 'openBrowserMic call :3'])
 
+    // Under another name, behind a namespace import, exported again, re-exported, imported at run time, the parent of a class.
+    const uses = (file: string, lines: string[]) => wrapperUsesIn(file, lines.join('\n')).map((u) => `${u.wrapper} ${u.how} :${u.line}`)
+    expect(uses('web/src/hooks/x.ts', ['import { VoiceMic as Mic } from \'../voice/voice-mic\'', 'await Mic.open(ctx, wanted)'])).toEqual(['VoiceMic.open call :2'])
+    expect(uses('web/src/hooks/x.ts', ['import * as voice from \'@/voice/voice-mic\'', 'await voice.VoiceMic.open(ctx, wanted)', 'start(voice)'])).toEqual(['VoiceMic.open call :2', 'VoiceMic.open passed on :3'])
+    expect(uses('web/src/voice/index.ts', ['export * from \'./voice-mic\''])).toEqual(['VoiceMic.open passed on :1'])
+    expect(uses('web/src/voice/index.ts', ['export { VoiceMic as Mic } from \'./voice-mic\''])).toEqual(['VoiceMic.open passed on :1'])
+    expect(uses('web/src/voice/x.ts', ['import { VoiceMic } from \'./voice-mic\'', 'export { VoiceMic }'])).toEqual(['VoiceMic.open passed on :2'])
+    expect(uses('web/src/voice/x.ts', ['const m = await import(\'./voice-mic\')'])).toEqual(['VoiceMic.open passed on :1'])
+    expect(uses('web/src/voice/x.ts', ['import { VoiceMic } from \'./voice-mic\'', 'export class LoudMic extends VoiceMic {}'])).toEqual(['VoiceMic.open passed on :2'])
+    expect(uses('plugin-store/walnut-drawing/src/x.tsx', ['import { openBrowserMic as open } from \'./narration/recorder\'', 'void open(feed, wanted)'])).toEqual(['openBrowserMic call :2'])
+    // A type alone uses nothing, and a file of the same name elsewhere is not the wrapper's home.
+    expect(uses('web/src/voice/x.ts', ['import type { VoiceMic } from \'./voice-mic\'', 'let mic: VoiceMic | null = null', 'class Box<T extends VoiceMic> {}'])).toEqual([])
+    expect(uses('web/src/other/index.ts', ['export * from \'./voice-mic\''])).toEqual([])
+
     expect(wrapperUses().map((u) => `${u.wrapper} ${u.how} ${u.file}`).sort(), 'a new use of a wrapper opens a device for a press of its own: give it a case in tests/web/capture-press-taken-back.test.ts (pressed, taken back before its frame, never asked for), then list it here').toEqual([
       // The reopen inside a tap, and the first open behind the warm-up.
       'VoiceMic.open call web/src/hooks/useVoiceConversation.ts',
@@ -513,6 +541,64 @@ describe('every capture the page opens goes through openCapture', () => {
       // Handed to the walkthrough recorder, which calls it from its Record press.
       'openBrowserMic passed on plugin-store/walnut-drawing/src/web.tsx',
     ])
+  })
+
+  it('names every place a press reaches a device from by the function it is written in, and tells which one asked', () => {
+    // Plain calls of the opener: one place each, a second one in the same function told apart.
+    const page = captureCallsIn('web/src/a.ts', [
+      'import { openCapture } from \'@/utils/capture-open\'',
+      'const start = useCallback(async () => {',
+      '  await openCapture(c, wanted)',
+      '  await openCapture(',
+      '    d, wanted)',
+      '}, [])',
+      'function other() { return openCapture(c, wanted) }',
+    ].join('\n'))
+    const plain = pressSites(page, [], [])
+    expect(plain.map((s) => s.label)).toEqual(['web/src/a.ts start', 'web/src/a.ts start #2', 'web/src/a.ts other'])
+    expect(siteAskedFrom([{ file: 'web/src/a.ts', line: 3 }], plain)).toBe('web/src/a.ts start')
+    expect(siteAskedFrom([{ file: 'web/src/a.ts', line: 5 }, { file: 'web/src/b.ts', line: 1 }], plain)).toBe('web/src/a.ts start #2')
+    expect(siteAskedFrom([{ file: 'web/src/a.ts', line: 9 }], plain)).toBe('asked from web/src/a.ts:9, which is no call the scan found')
+    expect(siteAskedFrom([], plain)).toBe('asked from no source of the page or a plugin')
+
+    // A call in a wrapper's home: one place for each call of the wrapper, one more when it is also handed on.
+    const home = captureCallsIn('web/src/voice/voice-mic.ts', [
+      'import { openCapture } from \'@/utils/capture-open\'',
+      'export class VoiceMic { static async open(ctx, wanted) { return openCapture(c, wanted) } }',
+    ].join('\n'))
+    const called = wrapperUsesIn('web/src/hooks/h.ts', 'import { VoiceMic } from \'../voice/voice-mic\'\nconst reopen = () => VoiceMic.open(ctx, wanted)')
+    const kept = wrapperUsesIn('web/src/hooks/k.ts', 'import { VoiceMic } from \'../voice/voice-mic\'\nconst keep = VoiceMic.open')
+    const through = pressSites(home, [], called)
+    expect(through.map((s) => s.label)).toEqual(['web/src/voice/voice-mic.ts open < web/src/hooks/h.ts reopen'])
+    expect(siteAskedFrom([{ file: 'web/src/voice/voice-mic.ts', line: 2 }, { file: 'web/src/hooks/h.ts', line: 2 }], through)).toBe('web/src/voice/voice-mic.ts open < web/src/hooks/h.ts reopen')
+    expect(siteAskedFrom([{ file: 'web/src/voice/voice-mic.ts', line: 2 }, { file: 'web/src/x.ts', line: 5 }], through)).toBe('web/src/voice/voice-mic.ts open < a caller the scan does not list (web/src/x.ts:5)')
+    const both = pressSites(home, [], [...called, ...kept])
+    expect(both.map((s) => s.label)).toEqual(['web/src/voice/voice-mic.ts open < web/src/hooks/h.ts reopen', 'web/src/voice/voice-mic.ts open < handed on'])
+    expect(siteAskedFrom([{ file: 'web/src/voice/voice-mic.ts', line: 2 }, { file: 'web/src/x.ts', line: 5 }], both)).toBe('web/src/voice/voice-mic.ts open < handed on')
+
+    // A stack's product frames, nearest first: the runner's and the tests' own are left out.
+    const root = path.resolve(__dirname, '../..')
+    expect(productFrames([
+      'Error: here',
+      `    at openCapture (${root}/tests/web/x.test.ts:9:26)`,
+      `    at open (${root}/web/src/voice/voice-mic.ts:86:22)`,
+      `    at ${root}/web/src/hooks/useVoiceConversation.ts:129:55`,
+      `    at ${root}/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26`,
+      `    at ask (${root}/plugin-store/walnut-drawing/src/narration/recorder.ts:365:9)`,
+    ].join('\n'))).toEqual([
+      { file: 'web/src/voice/voice-mic.ts', line: 86 },
+      { file: 'web/src/hooks/useVoiceConversation.ts', line: 129 },
+      { file: 'plugin-store/walnut-drawing/src/narration/recorder.ts', line: 365 },
+    ])
+  })
+
+  it('a wrapper\'s home opens its device in one call, written as listed', () => {
+    const homes = WRAPPERS.map((w) => w.home).filter((home) => home.startsWith('web/'))
+    const found: Record<string, string[]> = {}
+    for (const c of calls.filter((c) => homes.includes(c.file))) (found[c.file] ??= []).push(`${c.fn} ${c.how} ${c.firstArg}`)
+    expect(found, 'a wrapper opens one device for each press of its callers. A second call in its file is a second place that opens a device: open it where it is pressed, or list it here and give it its cases in tests/web/capture-press-taken-back.test.ts').toEqual({
+      'web/src/voice/voice-mic.ts': ['openCapture call { audio: DICTATION_AUDIO_CONSTRAINTS }'],
+    })
   })
 
   it('every dynamic import of a computed path is listed: what it loads cannot be read here', () => {
@@ -541,6 +627,13 @@ describe('a plugin of the store opens a device after the press has drawn, too', 
     const found: Record<string, string[]> = {}
     for (const c of calls.filter((c) => c.fn !== 'openCapture')) (found[c.file] ??= []).push(`${c.fn} ${c.how} ${c.firstArg}`)
     expect(found, 'a plugin\'s press draws first as well: ask in the frame after the one that draws its look (one call, inside its afterDrawn), then list the call here and add its opener to OPENERS').toEqual(PLUGIN_OPENERS)
+  })
+
+  it('a plugin\'s own tests are left out by their path, and nothing a plugin ships imports one', () => {
+    expect(['tests/recorder.ts', 'src/tests/stubs.ts', 'src/narration/recorder.test.ts', 'src/x.test.tsx'].map(isPluginTest)).toEqual([true, true, true, true])
+    expect(['src/narration/recorder.ts', 'src/latest.ts', 'src/contests/a.ts', 'src/test.ts'].map(isPluginTest)).toEqual([false, false, false, false])
+    expect(pluginTestImportsIn('src/web.tsx', 'import { stub } from \'./recorder.test\'\nimport { a } from \'./recorder\'\nconst m = await import(\'../tests/mic\')')).toEqual(['./recorder.test', '../tests/mic'])
+    expect(pluginTestImports(), 'a plugin\'s test file is not read by the scan, so what it ships may not import one: move what it needs into a source file').toEqual([])
   })
 
   it('every listed plugin file has its opener among the ones the order is tested against', () => {

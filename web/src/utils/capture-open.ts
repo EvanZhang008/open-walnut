@@ -35,13 +35,19 @@
  *
  * How long it waits. A shown page is asked once its frame is drawn, however late that frame comes: a
  * press that also starts a heavy redraw gets its look first, like any other. The one limit is
- * GIVE_UP_MS after the press, counted from the press event's own time and read from the clock: then
- * the device is asked for, drawn or not. A stuck page must not keep the mic shut, and after WebKit's
- * second the call would no longer be the press's. A page whose thread is held past that second is
- * asked without the gesture, and nothing done here can change that. A hidden page draws no frame: it
- * is asked at once. Nothing else is: a call that comes after a wait of its own (the voice
+ * GIVE_UP_MS, read from the clock: then the device is asked for, drawn or not. It counts from the
+ * time of the event being handled when this is called, which for a press is the press's own time.
+ * A stuck page must not keep the mic shut, and after WebKit's second the call would no longer be
+ * the press's. A page whose thread is held past that second is asked without the gesture, and
+ * nothing done here can change that. A hidden page draws no frame: it is asked at once.
+ *
+ * Nothing else is asked at once: a call that comes after a wait of its own (the voice
  * conversation's first open, behind its warm-up) waits for a frame like a press, because that wait
- * may be over before the press's first frame is out (the warm-up is answered by this machine).
+ * may be over before the press's first frame is out (the warm-up is answered by this machine). No
+ * event is being handled at such a call, so its limit counts from the call: the conversation's
+ * first microphone is asked for a frame or two after the warm-up answers, and on a shown page that
+ * draws no frame then, GIVE_UP_MS after that answer, however long ago Talk was pressed. No gesture
+ * is at stake on that path: it had none before either.
  *
  * Known limits. A page hidden during the wait is not asked at the moment it hides: its frames stop
  * and it is asked at the limit, later still where a hidden page's timers are slowed. Asking as it
@@ -55,14 +61,16 @@
 import { clientBudgets, eventStart } from './client-budgets';
 
 /**
- * The device is asked for this long after the press at the latest, drawn or not: inside the second
- * WebKit keeps a press's gesture for, with room for a timer that fires late.
+ * The device is asked for this long after the press at the latest, drawn or not (after the call,
+ * when no event is being handled then): inside the second WebKit keeps a press's gesture for, with
+ * room for a timer that fires late.
  */
 export const GIVE_UP_MS = 800;
 
 /**
  * `ask` in the first frame callback after the frame about to be drawn has been drawn (see above), or
- * from the timer GIVE_UP_MS after the press. Always inside a frame callback or a timer, for the gesture.
+ * from the timer GIVE_UP_MS after the press (eventStart: the event being handled, else now). Always
+ * inside a frame callback or a timer, for the gesture.
  */
 function afterDrawn(ask: () => void): void {
   const pressedAt = eventStart();

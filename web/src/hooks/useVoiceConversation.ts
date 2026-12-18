@@ -266,7 +266,9 @@ export function useVoiceConversation(
       let mic: VoiceMic | null;
       try {
         // After a frame, like a press: the warm-up above is answered by this machine, so it may be
-        // over before the Talk press's first frame, with the opening look not drawn yet.
+        // over before the Talk press's first frame, with the opening look not drawn yet. So the
+        // microphone opens a frame or two after the warm-up answers; Keyboard pressed in those frames
+        // opens none, and a refusal's message comes that much later.
         mic = await VoiceMic.open(ctx, current);
       } catch (err) {
         if (!current()) return;
