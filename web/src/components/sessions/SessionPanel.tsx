@@ -135,6 +135,8 @@ import { clearSessionCaches } from '@/cache/session-cache';
 import { runWhenVisible } from '@/utils/page-visibility';
 import { buildInvestigationClip } from '@/utils/investigation-clipboard';
 import { fetchTask, updateTask } from '@/api/tasks';
+import { readTaskRecord, taskViewState } from './task-view-state';
+import { TaskViewWaiting } from './TaskViewWaiting';
 import { EditableSessionTitle } from './EditableSessionTitle';
 import { useFocusBarActions, useTaskPinTier } from '@/contexts/FocusBarContext';
 import { useStoreTask, useTaskStoreActions } from '@/contexts/TasksContext';
@@ -924,6 +926,13 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // the fallback for a task the list does not carry, and the donor of the heavy
   // fields (`ext`) the minimal list payload drops.
   const [fetchedTask, setFetchedTask] = useState<import('@open-walnut/core').Task | null>(null);
+  // How this mount's own reads stand, for a view that draws from the task (task-view-state.ts):
+  // the session's record (a kept copy is shown meanwhile, and may be a step behind), and the
+  // task's own record. Retry there starts both over.
+  const [recordRead, setRecordRead] = useState<'reading' | 'read' | 'failed'>('reading');
+  const [taskReadFailed, setTaskReadFailed] = useState(false);
+  const [recordReadRound, setRecordReadRound] = useState(0);
+  const readRecordAgain = useCallback(() => setRecordReadRound((n) => n + 1), []);
   const storeTask = useStoreTask(session?.taskId);
   // Writers and a row lookup only: the whole list would draw this panel again for every task's update.
   const taskStore = useTaskStoreActions();
@@ -976,6 +985,16 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const threadsOn = (threadsMenu || threadsChoice) && threadsKept && !threadsOnly;
   // Set while the menu's turn-on is on its way to the task (the view opens before the row shows it).
   const threadsOpening = useRef(false);
+  // What a Threads or Board view kept for this place does while its task is not in hand: its
+  // pane, a state that says what it waits for, or it closes (task-view-state.ts). Never nothing.
+  const taskView = taskViewState({
+    view: activeView,
+    record: recordRead,
+    namesTask: !!session?.taskId,
+    task: sessionTask ? 'read' : taskReadFailed ? 'failed' : 'reading',
+    threadsKept: threadsKept || threadsOpening.current,
+    threadsKnown,
+  });
   // The session ran in its task's workspace and that was removed: the terminal's folder is gone.
   const terminalFolderGone = useMemo(() => {
     const ws = workspaceOf(sessionTask as never);
@@ -1082,6 +1101,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     setLoading(!known);
     setMissing(false);
     setFetchedTask(null);
+    setRecordRead('reading');
+    setTaskReadFailed(false);
+    let stopTaskRead: (() => void) | undefined;
     const load = (attempt: number) => {
       fetchSession(sessionId, { lane: recordReadLane(), signal: letGo.signal }).then((s) => {
         if (!cancelled) {
@@ -1104,6 +1126,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           // — a dead column otherwise re-runs this 30-retry loop on every reload
           // and reads as "new sessions are broken".
           if (s === null) setMissing(true);
+          setRecordRead(s ? 'read' : 'failed');
           // The server accepts a unique id PREFIX (the UI displays only 8 chars,
           // so prefixes reach us via deep links). Adopt the canonical id so the
           // column — and the WS stream/RPCs keyed off it — use the full id from
@@ -1124,11 +1147,21 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           if (s?.host) {
             terminalPrewarm(sessionId).catch(() => { /* best-effort; open will still work */ });
           }
-          // Fetch associated task title + pin state
+          // The task's own record (title, pin state, what the board's list leaves out), tried
+          // again when it fails: a read that failed once used to leave the panel without its
+          // task for good when the list had not brought it either.
           if (s?.taskId) {
-            fetchTask(s.taskId).then((t) => {
-              if (!cancelled) setFetchedTask(t);
-            }).catch(() => {});
+            const taskId = s.taskId;
+            stopTaskRead?.();
+            stopTaskRead = readTaskRecord(
+              () => fetchTask(taskId),
+              (t) => { if (!cancelled) setFetchedTask(t); },
+              (err) => {
+                if (cancelled) return;
+                log.warn('session-panel', 'task record read failed after retries', { sessionId, taskId, error: String(err) });
+                setTaskReadFailed(true);
+              },
+            );
           }
         }
       }).catch((err) => {
@@ -1146,12 +1179,13 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             sessionId, error: String(err),
           });
           setLoading(false);
+          setRecordRead('failed');
         }
       });
     };
     load(0);
-    return () => { cancelled = true; letGo.abort(); if (retryTimer) clearTimeout(retryTimer); };
-  }, [sessionId, recordReadLane]);
+    return () => { cancelled = true; letGo.abort(); if (retryTimer) clearTimeout(retryTimer); stopTaskRead?.(); };
+  }, [sessionId, recordReadLane, recordReadRound]);
 
   // A task the store does not hold (a plugin's own task, Task.plugin_only, opened in its
   // plugin's view): the REST copy follows the task's own events instead.
@@ -2067,19 +2101,22 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   useEffect(() => {
     if (threadsOnly && activeView === 'threads') { toggleView('threads'); return; }
     if (threadsKept) { threadsOpening.current = false; return; }
-    // Not before the page knows whether Threads are on at all: a first load reads them off until its config answers.
-    if (activeView !== 'threads' || !sessionTask || threadsOpening.current || !threadsKnown) return;
-    log.info('session-panel', 'threads view closed: threads are off', { sessionId, taskId: sessionTask.id });
+    // Not before the page knows whether Threads are on at all (a first load reads them off until
+    // its config answers), nor before the task is in hand: until then the view says what it waits for.
+    if (activeView !== 'threads' || threadsOpening.current || taskView !== 'closes') return;
+    log.info('session-panel', 'threads view closed: threads are off', { sessionId, taskId: sessionTask?.id ?? '' });
     toggleView('threads');
-  }, [activeView, threadsKept, threadsOnly, sessionTask, toggleView, sessionId, threadsKnown]);
+  }, [activeView, threadsKept, threadsOnly, sessionTask, toggleView, sessionId, taskView]);
   // A Board view open for a task that does not lead (one restored from an earlier visit)
   // closes back to the chat instead of leaving a pane behind a tab that is gone. One the
   // user opened while the task led is held above (boardHeld) until they leave it.
   useEffect(() => {
-    if (activeView !== 'board' || boardTab !== 'hidden' || !session?.taskId) return;
+    if (activeView !== 'board') return;
+    // A session with no task has no Board either (its record is read: task-view-state.ts).
+    if (taskView !== 'closes' && (boardTab !== 'hidden' || !session?.taskId)) return;
     log.info('session-panel', 'board view closed: the task no longer leads', { sessionId, taskId: session?.taskId ?? '' });
     toggleView('board');
-  }, [activeView, boardTab, toggleView, sessionId, session?.taskId]);
+  }, [activeView, boardTab, toggleView, sessionId, session?.taskId, taskView]);
   // Keep-alive for the Code view: once opened, it stays MOUNTED (css-hidden)
   // for the panel's lifetime. Unmounting destroys the iframe, and remounting
   // reboots the whole VS Code workbench (seconds, worse over a tunnel) — the
@@ -4247,12 +4284,17 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                     )}
                     {/* Board: the page the task's leader keeps. A task chip on it opens
                         that task on Home, as every task link does (useOpenTask). */}
-                    {activeView === 'threads' && sessionTask && (threadsKept || threadsOpening.current) && (
+                    {activeView === 'threads' && taskView === 'draws' && sessionTask && (
                       <SessionThreadsPane
                         task={sessionTask}
                         sessionId={sessionId}
                         barRightSlot={chatBarSlot}
                       />
+                    )}
+                    {/* Threads or Board kept for this place while the task is not in hand: what the
+                        column waits for, or that the read failed, never an empty column. */}
+                    {(activeView === 'threads' || activeView === 'board') && (taskView === 'waits' || taskView === 'failed') && (
+                      <TaskViewWaiting view={activeView} failed={taskView === 'failed'} onRetry={readRecordAgain} barRightSlot={chatBarSlot} />
                     )}
                     {activeView === 'board' && session?.taskId && (
                       <TaskBoardPane

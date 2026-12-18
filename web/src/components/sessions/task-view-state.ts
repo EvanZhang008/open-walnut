@@ -1,0 +1,80 @@
+/**
+ * What a view that needs the session's task (Threads, Board) does while that task is not in
+ * hand, so the column beside the chat never stands empty.
+ *
+ * A panel keeps its view per place (panel-view.ts) and shows it again after a reload. Threads
+ * and Board draw from the session's task, which the page learns in two reads: the session's
+ * record names it, then the board's list or the task's own record brings it. Until both are in
+ * the view had nothing to draw and nothing said so: 2026-12-18, on a copy of the user's data,
+ * a panel reopened on its Threads view showed a blank column beside the chat for over 16 s. A
+ * failed read of the task was never tried again, so the column could stay blank for good.
+ *
+ * Every other view draws from the session alone and brings its own states: null here.
+ */
+import type { SessionSplitView } from './sessionSplitView';
+
+/** draws: its pane; waits: a read is on its way; failed: a read gave up (Retry); closes: it can never draw here. */
+export type TaskViewState = 'draws' | 'waits' | 'failed' | 'closes';
+
+export interface TaskViewFacts {
+  view: SessionSplitView | null;
+  /** The session's record: on its way, read, or not readable. */
+  record: 'reading' | 'read' | 'failed';
+  /** The record names a task. */
+  namesTask: boolean;
+  /** The task itself (from the board's list or its own record): in hand, on its way, or every try failed. */
+  task: 'read' | 'reading' | 'failed';
+  /** Threads: the task keeps them, or their turn-on is on its way. */
+  threadsKept: boolean;
+  /** Threads: the page knows whether Threads are on at all (a first load reads them off until its config answers). */
+  threadsKnown: boolean;
+}
+
+/** The views that draw from the session's task. */
+export const TASK_VIEWS: readonly SessionSplitView[] = ['threads', 'board'];
+
+export function taskViewState(f: TaskViewFacts): TaskViewState | null {
+  if (f.view !== 'threads' && f.view !== 'board') return null;
+  if (f.record === 'reading') return 'waits';
+  if (f.record === 'failed') return 'failed';
+  // A session with no task has neither view: one kept from an earlier visit closes.
+  if (!f.namesTask) return 'closes';
+  // Board reads its page by the task's id alone (TaskBoardPane).
+  if (f.view === 'board') return 'draws';
+  if (f.task === 'reading') return 'waits';
+  if (f.task === 'failed') return 'failed';
+  if (f.threadsKept) return 'draws';
+  return f.threadsKnown ? 'closes' : 'waits';
+}
+
+/** The waits between tries of a task read that failed. */
+export const TASK_READ_RETRY_MS: readonly number[] = [1000, 2000, 4000];
+
+/**
+ * Read a task's record, again after each of TASK_READ_RETRY_MS while the read fails. `onTask`
+ * hears the record; `onFailed` hears that every try failed (a later `again()` starts over).
+ * Returns the stop: nothing is heard after it.
+ */
+export function readTaskRecord<T>(
+  read: () => Promise<T>,
+  onTask: (task: T) => void,
+  onFailed: (err: unknown) => void,
+  wait: (fn: () => void, ms: number) => unknown = setTimeout,
+  unwait: (timer: unknown) => void = (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+): () => void {
+  let stopped = false;
+  let timer: unknown;
+  const attempt = (n: number): void => {
+    read().then(
+      (task) => { if (!stopped) onTask(task); },
+      (err) => {
+        if (stopped) return;
+        const ms = TASK_READ_RETRY_MS[n];
+        if (ms === undefined) { onFailed(err); return; }
+        timer = wait(() => { if (!stopped) attempt(n + 1); }, ms);
+      },
+    );
+  };
+  attempt(0);
+  return () => { stopped = true; if (timer !== undefined) unwait(timer); };
+}
