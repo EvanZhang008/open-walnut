@@ -137,7 +137,7 @@ afterAll(async () => {
 /**
  * The decision as the server keeps it: the thread's state and options, and where it waits: #2's status
  * with no decision reply acted on (the node's own decision is a reply of #2), or the task's question
- * held on the thread (it is no reply of #2, which reads fyi).
+ * held on the thread (it is no reply of #2; a decision held on the thread reads Needs you all the same).
  */
 async function decisionOf(id: string): Promise<{ state: string; options: number; status: string; acted: boolean; held: string | null }> {
   const t = (await all()).find((x) => x.id === id)! as OrgThread & { heldAsk?: { ask: string } }
@@ -146,7 +146,7 @@ async function decisionOf(id: string): Promise<{ state: string; options: number;
 }
 
 describe.each([['the node\'s own thread_update', 'thread'], ['the task\'s own question on the card', 'report']] as const)('a decision asked by %s', (_, how) => {
-  const WAITS = how === 'thread' ? { state: 'needs', options: 2, status: 'needs', acted: false, held: null } : { state: 'needs', options: 2, status: 'fyi', acted: false, held: 'Straw or bark?' }
+  const WAITS = how === 'thread' ? { state: 'needs', options: 2, status: 'needs', acted: false, held: null } : { state: 'needs', options: 2, status: 'needs', acted: false, held: 'Straw or bark?' }
   it('his words from A1\'s Branch out open a sub-thread from #1 A1, and the decision still waits on him', async () => {
     SID = `77777777-6666-4777-8888-${String(++sids).padStart(12, 'd')}`
     taskId = (await addTask({ title: `Plan the tomato bed ${how}`, project: 'Garden', parent_task_id: leadId })).task.id

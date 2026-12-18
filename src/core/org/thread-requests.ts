@@ -401,10 +401,11 @@ export function openThreadStatus(s: RequestStatus, replies: readonly ThreadReply
   // The node says it waits on him: Needs you, or For your information while his words there are unread
   // (an older request holding the decision is the thread's Needs you: this one keeps its own status).
   if (t.state === 'needs' && olderNeeds) return s;
-  // A decision on it (its ask or choices) is Needs you, words unread there or not: a task's held ask is read
-  // onto the thread with no reply of its own (thread-report-ask.ts withHeldAsk), so no standing ask says it
-  // (2026-12-18: the task asked again after his answered question, and the card read For your information).
-  if (t.state === 'needs' && !(t.askedIn && !t.askedIn.answered)) return s === 'fyi' && !t.ask && !t.options?.length ? s : 'needs';
+  // A decision held on it (a task's held ask, or choices) is Needs you, words unread there or not: the held
+  // ask is read onto the thread with no reply of its own (thread-report-ask.ts withHeldAsk), so no standing
+  // ask says it (2026-12-18: the task asked again after his answered question, and the card read For your
+  // information). Not `ask`: that is the thread's request line, set on most threads, plain words included.
+  if (t.state === 'needs' && !(t.askedIn && !t.askedIn.answered)) return s === 'fyi' && !t.heldAsk && !t.options?.length ? s : 'needs';
   if (s === 'working') return s;
   if (t.askedIn && !t.askedIn.answered) return s === 'done' ? 'working' : s;
   if (t.state === 'new' || t.state === 'working') return s === 'done' ? 'working' : s;

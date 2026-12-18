@@ -512,16 +512,23 @@ describe('requestStatus, the one rule', () => {
 })
 
 describe('a decision read onto a thread with no reply of its own (a task\'s held ask)', () => {
-  // His question, numbered and answered (the answer unread); then the task asks again and the view reads
-  // its held ask onto the thread (thread-report-ask.ts withHeldAsk): needs, its ask and choices, no ask reply.
-  const answered = { id: 'th-peas00000001', title: 'Pea sticks', state: 'answered', createdAt: at(0), updatedAt: at(5), messages: [{ ...msg('tm-peas0001', 1, 'Hazel or birch for the pea sticks?'), req: 1, round: 'A', replies: [{ name: 'A1', at: at(4), filedAt: at(4), kind: 'answer', text: 'Hazel, it lasts longer.', from: 'answer' }] }] } as unknown as OrgThread
-  const asked = { ...answered, state: 'needs', askId: 'ak-peas1', ask: 'Which sticks for the peas?', options: [{ id: 'o-1', label: 'Hazel' }, { id: 'o-2', label: 'Birch' }] } as unknown as OrgThread
+  // His question, numbered and answered (the answer unread), with its request line (`ask`, set on most
+  // threads); then the task asks again and the view reads its held ask onto the thread (thread-report-ask.ts
+  // withHeldAsk): needs, `heldAsk`, its ask and maybe choices, no ask reply.
+  const answered = { id: 'th-peas00000001', title: 'Pea sticks', state: 'answered', ask: 'Hazel or birch for the pea sticks?', createdAt: at(0), updatedAt: at(5), messages: [{ ...msg('tm-peas0001', 1, 'Hazel or birch for the pea sticks?'), req: 1, round: 'A', replies: [{ name: 'A1', at: at(4), filedAt: at(4), kind: 'answer', text: 'Hazel, it lasts longer.', from: 'answer' }] }] } as unknown as OrgThread
+  const held = { id: 'ak-peas1', ask: 'Which sticks for the peas?', was: 'answered' }
+  const asked = { ...answered, state: 'needs', askId: 'ak-peas1', ask: held.ask, heldAsk: held, options: [{ id: 'o-1', label: 'Hazel' }, { id: 'o-2', label: 'Birch' }] } as unknown as OrgThread
   const newest = (t: OrgThread) => requestsOf(t as never).at(-1)!.status
   it('the task asking it is Needs you, his unread answer there or not', () => {
     expect(newest(answered)).toBe('fyi')
     expect(newest(asked)).toBe('needs')
   })
-  it('a thread that waits on him with no decision (a question in its words) keeps For your information while words there are unread', () => {
+  it('a held ask with no choices, or choices with no held ask, is a decision held on it: Needs you', () => {
+    expect(newest({ ...answered, state: 'needs', askId: 'ak-peas1', ask: held.ask, heldAsk: held } as unknown as OrgThread)).toBe('needs')
+    expect(newest({ ...answered, state: 'needs', options: [{ id: 'o-1', label: 'Hazel' }, { id: 'o-2', label: 'Birch' }] } as unknown as OrgThread)).toBe('needs')
+  })
+  it('a thread that waits on him in plain words (its request line, no decision) keeps For your information while words there are unread', () => {
     expect(newest({ ...answered, state: 'needs' } as OrgThread)).toBe('fyi')
+    expect(newest({ ...answered, state: 'needs', ask: 'Tell me which sticks you have.' } as OrgThread)).toBe('fyi')
   })
 })
