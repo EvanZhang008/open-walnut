@@ -74,24 +74,29 @@ async function ask(lead: { sid: string }, worker: Task, text: string, extra: Rec
  * The worker's turn the ask wakes has ended: a record that says running with no CLI process is
  * resumed by the send on the stand-in CLI (tests/setup/claude-stand-in.ts), which answers the turn
  * without a reply, and its result moves the task to NEED_ACTION (server.ts session-result). Resolves
- * on that write. Subscribe before the ask, so the write cannot come first.
+ * on that write. Subscribe before the ask, so the write cannot come first; `stop` in a finally ends
+ * the watch whatever the test did meanwhile.
  */
-function turnEnded(taskId: string): Promise<void> {
+function turnEnded(taskId: string): { ended: Promise<void>; stop: () => void } {
   const name = `held-request-close-turn-${taskId}`
-  return new Promise((resolve, reject) => {
+  let late: NodeJS.Timeout | undefined
+  const stop = () => { clearTimeout(late); bus.unsubscribe(name) }
+  const ended = new Promise<void>((resolve, reject) => {
     // Named, inside the test's own 60 s: a turn that never wrote its phase says so.
-    const late = setTimeout(() => {
-      bus.unsubscribe(name)
+    late = setTimeout(() => {
+      stop()
       reject(new Error(`the turn the ask woke on ${taskId} never wrote its phase (server.ts session-result)`))
     }, 45_000)
     bus.subscribe(name, (event) => {
       const d = event.data as { task?: { id?: string }; source?: string }
       if (d.task?.id !== taskId || d.source !== 'server.ts:session-result') return
-      clearTimeout(late)
-      bus.unsubscribe(name)
+      stop()
       resolve()
     }, { global: true, interest: [EventNames.TASK_PHASE_CHANGED] })
   })
+  // A test that fails before it awaits this must not leave a rejection nobody handles.
+  ended.catch(() => {})
+  return { ended, stop }
 }
 
 async function refusedNaming(route: Route, res: Response, rq: string): Promise<void> {
@@ -125,10 +130,15 @@ describe('its own session completing a task that holds an unanswered request', (
       const lead = await withSession('Lead', 'idle')
       const { task, sid } = await withSession('Worker', 'running')
       const woke = turnEnded(task.id)
-      const rq = await ask(lead, task, 'Stage two: port the fix to the phone app, then reply.')
-      // The ask resumes the worker on the stand-in CLI, whose turn moves the phase to NEED_ACTION
-      // at a time of its own: read the phase the close must keep after that write, never across it.
-      await woke
+      let rq: string
+      try {
+        rq = await ask(lead, task, 'Stage two: port the fix to the phone app, then reply.')
+        // The ask resumes the worker on the stand-in CLI, whose turn moves the phase to NEED_ACTION
+        // at a time of its own: read the phase the close must keep after that write, never across it.
+        await woke.ended
+      } finally {
+        woke.stop()
+      }
       const before = (await getTask(task.id)).phase
       await refusedNaming(route, await route.close(task, sid), rq)
       const kept = await getTask(task.id)

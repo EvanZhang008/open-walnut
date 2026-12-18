@@ -141,15 +141,16 @@ async function projectSessionRow(sessionId: string): Promise<Record<string, unkn
  *  connection gets a fresh snapshot on attach, and replaying pre-snapshot
  *  history would overwrite that newer snapshot on the phone (completed tasks
  *  flipping back to todo, ended sessions showing running).
- *  A connection hears a task is gone once until it is shown the task again (`once` / `clears`,
- *  sse-channels.ts): every write of a hidden task (a plugin's own, or a test task to people) is
- *  a `task-delete`, and 2026-12-17 one PATCH of a test task (the route's task:updated and the
- *  user-status pass's) sent each person's stream two. Here, so the frames the bridge brings the
- *  companion are told once on its connections too, while the bridge itself gets every one. */
-function fanOut(event: string, data: unknown, audience: SseAudience = 'all'): void {
+ *  `hiddenWrite`: the `task-delete` a write of a hidden task becomes (a plugin's own, or a test
+ *  task to people). A connection hears that once until it is shown the task again (`once` /
+ *  `clears`, sse-channels.ts): 2026-12-17 one PATCH of a test task (the route's task:updated and
+ *  the user-status pass's) sent each person's stream two. A real deletion, and every frame the
+ *  bridge brings a companion, always goes out and clears the mark: a mark gone stale (an upsert
+ *  the connection missed) must never swallow a delete that removes a row. */
+function fanOut(event: string, data: unknown, audience: SseAudience = 'all', hiddenWrite = false): void {
   const id = event === 'task-delete' || event === 'task-upsert' ? (data as { id?: unknown } | null)?.id : undefined
   const mark = typeof id === 'string' ? `task-gone:${id}` : undefined
-  const told = mark === undefined ? {} : event === 'task-delete' ? { once: mark } : { clears: mark }
+  const told = mark === undefined ? {} : hiddenWrite && event === 'task-delete' ? { once: mark } : { clears: mark }
   emitSse(EVENTS_CHANNEL, event, data, { buffer: false, audience, ...told })
 }
 
@@ -191,8 +192,8 @@ export async function forwardMobileEventToBridge(kind: string, data: unknown): P
 
 /** `audience`: a test task's frames (src/core/test-run.ts) go to a test run's own phone only; the
  *  companion's phones are people's, so the bridge never carries those. */
-function emitFeedEvent(event: string, data: unknown, audience: SseAudience = 'all'): void {
-  fanOut(event, data, audience)
+function emitFeedEvent(event: string, data: unknown, audience: SseAudience = 'all', hiddenWrite = false): void {
+  fanOut(event, data, audience, hiddenWrite)
   if (!isFollower() && audience !== 'test-viewers') forwardToBridge(event, bridgeCopy(event, data))
 }
 
@@ -317,7 +318,7 @@ async function handleBusEvent(name: string, data: unknown): Promise<void> {
     // test task stays on a test run's own phone, unmarked (core/test-run.ts).
     if (d.task.plugin_only) {
       const test = isTestRunTask(d.task)
-      emitFeedEvent('task-delete', { id: d.task.id }, test ? 'people' : 'all')
+      emitFeedEvent('task-delete', { id: d.task.id }, test ? 'people' : 'all', true)
       if (test) emitFeedEvent('task-upsert', withLiveActivity(projectTask(unmarkForTestViewer(d.task))), 'test-viewers')
       return
     }

@@ -21,6 +21,8 @@ interface Channel { events: SseEvent[]; conns: Set<SseConn>; lastActiveAt: numbe
 
 /** Ring cap per channel — a turn rarely exceeds a few hundred events. */
 const RING_MAX = 512
+/** Marks one connection keeps (emitSse `once`); past it they are dropped, which only repeats an event. */
+const MARKS_MAX = 4096
 const PING_INTERVAL_MS = 25_000
 /** Drop a channel's replay window after this long with no subscribers AND no
  *  emits. Long enough for a page reload / brief tunnel blip to still replay;
@@ -76,12 +78,16 @@ function writeSseEvent(res: Response, ev: SseEvent): void {
  * feed): replaying stale history there would OVERWRITE the newer snapshot.
  * `once: <mark>`: a connection already holding the mark skips the event, one it is written to takes
  * it; `clears: <mark>`: each connection the event is written to drops it. Per connection, so one
- * that attaches later is told on the next event (live fan-out only: `buffer: false`).
+ * that attaches later is told on the next event. Live fan-out only: a replayed ring knows no marks,
+ * so either needs `buffer: false`.
  */
 export function emitSse(
   key: string, event: string, data: unknown,
   opts?: { reset?: boolean; buffer?: boolean; audience?: SseAudience; once?: string; clears?: string },
 ): void {
+  if ((opts?.once !== undefined || opts?.clears !== undefined) && opts.buffer !== false) {
+    throw new TypeError('emitSse: once and clears need buffer: false')
+  }
   const ch = getChannel(key)
   if (opts?.reset) ch.events = []
   const ev: SseEvent = { seq: nextSeq++, event, data }
@@ -96,6 +102,7 @@ export function emitSse(
     if (audience === 'test-viewers' && !conn.testViewer) continue
     if (opts?.once !== undefined) {
       if (conn.marks.has(opts.once)) continue
+      if (conn.marks.size >= MARKS_MAX) conn.marks.clear()
       conn.marks.add(opts.once)
     }
     if (opts?.clears !== undefined) conn.marks.delete(opts.clears)

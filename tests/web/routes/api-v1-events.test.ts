@@ -374,17 +374,15 @@ describe('GET /api/v1/events', () => {
 })
 
 /**
- * A connection hears ONCE that a task is gone, until it is shown the task again (events-v1.ts fanOut,
- * sse-channels.ts `once` / `clears`). Every write of a hidden task is a `task-delete`: a plugin's own
- * task is hidden from everyone, a test task from people (src/core/test-run.ts).
+ * A connection hears ONCE that a hidden task is gone, until it is shown it again (events-v1.ts fanOut,
+ * sse-channels.ts `once` / `clears`): a plugin's own task is hidden from all, a test task from people.
  *
  * 2026-12-17: one PATCH of a test task is two task:updated (the route's, the user-status pass's), so
  * a person's stream got two deletes and tests/e2e/test-run-objects.test.ts (asserting one) went red.
  *
- * Class guard: every task:* event the feed listens to (FEED_INTEREST, so a new one is covered the day
- * it joins) is sent twice for a hidden task and each stream hears exactly one delete; a task shown
- * again and hidden again is told again; a stream that opens later is told on the next write; and the
- * feed's channel is written only through fanOut, so frames the bridge brings a companion are too.
+ * Class guard: every task:* event in FEED_INTEREST (a new one is covered the day it joins), sent twice
+ * for a hidden task, gives each stream one delete; shown and hidden again, or a stream opened later,
+ * is told again; a real deletion is always told (no ghost row); only fanOut writes the channel.
  */
 describe('GET /api/v1/events: a stream is told a hidden task is gone once', () => {
   let template: Task
@@ -456,7 +454,7 @@ describe('GET /api/v1/events: a stream is told a hidden task is gone once', () =
     }
   })
 
-  it('a stream that opens later is told on the next write; a deletion tells no stream twice', async () => {
+  it('a stream that opens later is told on the next write; a real deletion is always told', async () => {
     const first = await open()
     let later: SseConn | undefined
     try {
@@ -466,8 +464,7 @@ describe('GET /api/v1/events: a stream is told a hidden task is gone once', () =
       later = await open()
       send(EventNames.TASK_UPDATED, own)
       await settled(first, later)
-      expect(about(first, own.id)).toEqual(['task-delete'])
-      expect(about(later, own.id)).toEqual(['task-delete'])
+      expect([about(first, own.id), about(later, own.id)]).toEqual([['task-delete'], ['task-delete']])
 
       const shown = taskWith({ title: 'Shown' })
       send(EventNames.TASK_UPDATED, shown)
@@ -476,8 +473,12 @@ describe('GET /api/v1/events: a stream is told a hidden task is gone once', () =
       bus.emit(EventNames.TASK_DELETED, { id: own.id }, ['*'], { source: 'told-once-test' })
       bus.emit(EventNames.TASK_DELETED, { id: shown.id }, ['*'], { source: 'told-once-test' })
       await settled(first, later)
-      expect(about(first, own.id)).toEqual(['task-delete'])
+      expect([about(first, own.id), about(later, own.id)]).toEqual([['task-delete', 'task-delete'], ['task-delete', 'task-delete']])
       expect(about(first, shown.id)).toEqual(['task-upsert', 'task-delete'])
+      // The deletion cleared the mark: a hidden write after it is told again.
+      send(EventNames.TASK_UPDATED, own)
+      await settled(first)
+      expect(about(first, own.id)).toEqual(['task-delete', 'task-delete', 'task-delete'])
     } finally {
       first.close(); later?.close()
     }
@@ -493,7 +494,7 @@ describe('GET /api/v1/events: a stream is told a hidden task is gone once', () =
     const others: string[] = []
     for (const file of await fs.readdir(root, { recursive: true }) as string[]) {
       if (!file.endsWith('.ts') || file === 'web/routes/events-v1.ts') continue
-      if ((await fs.readFile(new URL(file, root), 'utf8')).includes("'mobile-events'")) others.push(file)
+      if (/['"`]mobile-events['"`]/.test(await fs.readFile(new URL(file, root), 'utf8'))) others.push(file)
     }
     expect(others).toEqual([])
   })
