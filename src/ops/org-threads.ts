@@ -308,7 +308,7 @@ const UPDATE_INPUT = {
   ask_owner: z.string().max(128).optional().describe('A team task whose Needs you already asks him this decision: the thread reads pending (askedIn) and waits on him again once that task stops asking; "" takes it off'),
   reply: z.string().max(2000).optional().describe('The summary his card shows, latest first: what he must decide, then one or two sentences of background; Markdown ("" clears it)'),
   // threads_explicit_open: the thread's own one line and description (core/org/thread-explicit-open.ts); tldr is stored as `latest`.
-  tldr: z.string().max(LATEST_MAX * 4).optional().describe(`One short line (${LATEST_MAX} characters): where it stands`),
+  tldr: z.string().max(LATEST_MAX * 4).optional().describe(`The thread in one short line (${LATEST_MAX} characters): what it is, where it stands`),
   description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe('What it is about'),
   since_you_wrote: z.string().max(600).optional().describe('Back to needs after he wrote here: one line on what you did about his message (409 returned_ask)'),
   decision: z.enum(['same', 'new']).optional().describe('Back to needs after he wrote, or new options, on a thread that asked before: "same" asks it again; "new" is refused (thread_create it). With merge_into, "same": both cards ask him one decision'),
@@ -420,7 +420,7 @@ const CREATE_INPUT = {
   text: z.string().min(1).max(16000).optional().describe('The first post (not with chat): what reached you and what he needs to know or decide, Markdown'),
   reply: z.string().max(2000).optional().describe('The card\'s summary: first what he decides and your pick, then the key points and evidence paths. Required with answered; a needs card without it shows the post\'s first line (a long post is refused)'),
   from: z.enum(['mail', 'task', 'letter', 'trigger', 'node', 'chat']).describe('Where it came from: mail, task (a team\'s work), letter (your letter to him), trigger, node (your own finding), chat (his chat, where your rules say so)'),
-  tldr: z.string().max(LATEST_MAX * 4).optional().describe(`With chat: one short line (${LATEST_MAX} characters), where it stands`),
+  tldr: z.string().max(LATEST_MAX * 4).optional().describe(`With chat: the thread in one short line (${LATEST_MAX} characters): what it is, where it stands`),
   description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe('With chat: what it is about'),
   ref: z.string().max(120).optional().describe('What it points at: a task id, a letter id (lt-...), a mail subject'),
   state: z.enum(['needs', 'answered']).optional().describe('Default needs (it waits on him)'),

@@ -149,7 +149,7 @@ export const AGENT_FILES_TAG_RULE = AGENT_FILES_MARK + ' a note gives each its n
  */
 export const AGENT_OPENS_MARK = 'His messages are chat until a thread takes them;';
 export const AGENT_OPENS_TAG_RULE = AGENT_OPENS_MARK + ' a note gives each its number. Decide once per reply whether they are worth tracking. '
-  + 'A new matter: thread_create {from: "chat", title, tldr, description} (tldr: one short line, where it stands, as latest= keeps it), which answers its id and takes his messages of this turn; '
+  + 'A new matter: thread_create {from: "chat", title, tldr, description} (tldr: the thread in one short line, what it is and where it stands; the latest= of each of your lines rewrites it, so write it so), which answers its id and takes his messages of this turn; '
   + 'more of an open thread: your lines for it, which take his messages of this turn when they write one thread; neither: they stay chat. '
   + 'Keep tldr and description current (thread_update). Never a thread per message; time decides nothing; never his words on a thread waiting on his decision';
 /** The head's clause that AGENT_FILES_TAG_RULE says otherwise: it leaves with it. */

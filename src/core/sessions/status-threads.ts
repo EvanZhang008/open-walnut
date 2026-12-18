@@ -19,6 +19,7 @@
  * The refs live in memory between the question and its answer only, so a thread opened meanwhile
  * never shifts them.
  */
+import { explicitOpenNow } from '../org/thread-agent-files-switch.js';
 import { log } from '../../logging/index.js';
 import { newSubjectsOnly } from '../org/thread-same-subject.js';
 import type { Task } from '../types.js';
@@ -104,6 +105,9 @@ export function asksThreads(task: Pick<Task, 'org_role' | 'threads_on'> | null |
  */
 const LATEST_LINE_FORMAT = 'One line per thread, which Walnut writes as its state and the one line under its subject on his card (your reply is the card itself): '
   + 'FOR_USER_THREAD: <ref> | <working | waiting | answered | done> | <what is newest for him, at most 60 width units (a CJK character counts 2): his open question, else the result or what he must decide>'
+
+/** The same with threads_explicit_open on: the one line is the thread's own TL;DR (org/thread-explicit-open.ts), never a status sentence. */
+const TLDR_LINE_FORMAT = LATEST_LINE_FORMAT.split('what is newest for him').join('the thread in one line, what it is and where it stands').split(': his open question, else the result or what he must decide>').join('>')
 
 /** How the question marks a thread whose title still asks him (staleAskTitle). */
 export const RETITLE_WORDS = 'its title still asks him, though nothing on it waits on him now';
@@ -195,7 +199,7 @@ function keptBlock(listed: readonly string[], byRef: ReadonlyMap<string, ThreadR
     ...(listed.length ? [`This task's open threads (one per subject the user follows here): ${listed.join('; ')}.`] : []),
     ...(said ? [said] : []),
     ...(remind ? [remind] : []),
-    (replyIsCardNow() ? LATEST_LINE_FORMAT : `One line per thread, which Walnut writes as its state and the summary on his card: FOR_USER_THREAD: <ref> | <working | waiting | answered | done> | <where it stands for him, latest first, readable alone by someone who never saw this chat: the result or the question itself (name the task by its title and where it stands, never only that it was given, sent or told), then at most one sentence of background; a proof's path or URL when there is one>`) + `${words}.`
+    (replyIsCardNow() ? (explicitOpenNow() ? TLDR_LINE_FORMAT : LATEST_LINE_FORMAT) : `One line per thread, which Walnut writes as its state and the summary on his card: FOR_USER_THREAD: <ref> | <working | waiting | answered | done> | <where it stands for him, latest first, readable alone by someone who never saw this chat: the result or the question itself (name the task by its title and where it stands, never only that it was given, sent or told), then at most one sentence of background; a proof's path or URL when there is one>`) + `${words}.`
       + withDoneKinds(` working: you are on it now; waiting: a team or something outside has it (both hidden from him); answered: the result he asked for is in (shown to him); done: finished, or nothing left for him. ${CARD_KEEPS_LINE}`, settleNow()),
   ];
   // A thread his own question opened is never offered for a merge (threads_each_question).

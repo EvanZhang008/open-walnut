@@ -44,6 +44,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/held-threads.ts writeThreadsFor': [1, GAP],
   'src/core/org/done-turn-end.ts writeThreadsFor': [1, 'quiet: a late Done check verdict takes a line of the turn\'s end off its card again (undoLate); that line\'s own write, inside writtenByTurn, already linked the reply, and the undo only puts back what the card held before that line, never new words'],
   'src/core/org/turn-wrote.ts writeThreadsFor': [1, 'inside: markTurnLines, reached only from writeCards, which the turn\'s end runs inside writtenByTurn (outside a door it writes nothing)'],
+  'src/core/org/thread-explicit-open.ts writeThreadsFor': [1, INSIDE_OPEN],
   'src/core/org/reply-card-merged.ts mergeThread': [1, MERGE],
   'src/core/org/reply-card.ts patchThread': [1, PLACE],
   'src/core/org/thread-reply.ts fileThreadMessage': [1, HIS],
