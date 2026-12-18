@@ -29,6 +29,7 @@
  * Nothing here runs on a follower (it holds no threads), and nothing marks anything read.
  */
 import { log } from '../../logging/index.js';
+import { THREAD_SOURCE_LINE } from '../../lib/readback-kinds.js';
 import { experimentCache } from '../experimental-cache.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { readReplyIsCardOwn, replyIsCardOn } from './reply-is-card-switch.js';
@@ -257,6 +258,16 @@ async function dropSpentUndos(taskId: string, ids: readonly string[], now: numbe
   }
 }
 
+const THREAD_SOURCE_RE = new RegExp(THREAD_SOURCE_LINE, 'gi');
+/**
+ * A node's combined words without the source line that names the thread's own replies (readback-kinds.ts
+ * THREAD_SOURCE_LINE): it answers Walnut's readback check, not him, and the replies it names stay in the
+ * card's fold. Pure.
+ */
+export function withoutThreadSourceLine(text: string): string {
+  return text.replace(THREAD_SOURCE_RE, '').trim();
+}
+
 /** One thread: its words read, then its record written if its parts are still the same unread replies. */
 async function compactOne(taskId: string, x: Todo, c: { system: string; by: ThreadWriter; auto: boolean; own: boolean; now: number; min: number; until: number; guard?: CompactGuard; words?: { text: string | null }; overAuto?: boolean }): Promise<{ ok: true; model: boolean; at: string } | { ok: false; why: CompactSkip; miss?: CompactMiss }> {
   const id = x.thread.id;
@@ -264,12 +275,13 @@ async function compactOne(taskId: string, x: Todo, c: { system: string; by: Thre
     // A node's own combined words that miss (a fact of the newest reply lost, one no reply gave, too
     // long) are refused, not replaced by the newest reply's: the node is told what and may send them
     // again fixed, or keep latest or apart (2026-12-17: a fallback dropped the facts the node meant to keep).
-    const miss = c.words?.text ? compactWordsMiss(x.parts, c.words.text, [x.thread.title]) : null;
+    const given = c.words?.text ? withoutThreadSourceLine(c.words.text) : null;
+    const miss = given !== null ? compactWordsMiss(x.parts, given, [x.thread.title]) : null;
     if (miss) {
       log.task.info('thread compact: a node\'s own combined words were refused', { taskId, threadId: id, why: miss.why, kinds: miss.kinds, count: miss.count });
       return { ok: false, why: 'words', miss };
     }
-    const words = c.words ? compactWords(x.parts, c.words.text, [x.thread.title]) : await modelWords(taskId, x, c.system, c.until);
+    const words = c.words ? compactWords(x.parts, given, [x.thread.title]) : await modelWords(taskId, x, c.system, c.until);
     if (words === 'later') return { ok: false, why: 'later' };
     if (homeWritesStopped()) return { ok: false, why: 'later' };
     const refs = x.parts.map(partRef);

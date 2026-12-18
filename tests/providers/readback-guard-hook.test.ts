@@ -1454,8 +1454,16 @@ describe('readback check: tools and Walnut ops', () => {
       expect(s.pre(`mcp__walnut__${op}`, { thread: 'th-0000000c0d01', keep: 'combined', text: 'The drip kit cost 64 dollars and came on 9 May; it is laid out.' }), op).toBeUndefined()
       // Every other claim is still held: a done word with a write not read back, a cause.
       expect(s.pre(`mcp__walnut__${op}`, { thread: 'th-0000000c0d01', keep: 'combined', text: 'It is pushed and merged.' })?.permissionDecision, op).toBe('deny')
-      expect(session().pre(`mcp__walnut__${op}`, { thread: 'th-0000000c0d01', keep: 'combined', text: 'The pump stopped because the fuse blew.' })?.permissionDecision, op).toBe('deny')
+      const cause = session().pre(`mcp__walnut__${op}`, { thread: 'th-0000000c0d01', keep: 'combined', text: 'The pump stopped because the fuse blew.' })
+      expect(cause?.permissionDecision, op).toBe('deny')
+      // 2026-12-17: a cause the thread's own replies gave goes on with one line naming them (Walnut takes
+      // the line off his card: thread-compact-run.ts withoutThreadSourceLine); the refusal says which line.
+      expect(cause?.permissionDecisionReason).toContain('Source: this thread\'s replies; not checked by me')
+      const named = session()
+      expect(named.pre(`mcp__walnut__${op}`, { thread: 'th-0000000c0d01', keep: 'combined', text: 'The pump stopped because the fuse blew; a new fuse is in.\n\nSource: this thread\'s replies; not checked by me.' }), op).toBeUndefined()
     }
+    // Any other op: that line names no task it heard from, and the cause is still held.
+    expect(session().pre('mcp__walnut__task_send', { text: 'The pump stopped because the fuse blew.\n\nSource: this thread\'s replies; not checked by me.' })?.permissionDecision).toBe('deny')
     for (const op of REPORT_OPS) {
       expect(matcher.test(`mcp__walnut__${op}`), op).toBe(true)
       const s = session()

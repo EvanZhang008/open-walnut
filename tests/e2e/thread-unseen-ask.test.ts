@@ -251,6 +251,12 @@ describe('a thread with three replies he has not read', () => {
     expect((await stored(m)).compact).toBeUndefined()
     const fixed = await answer(m, { keep: 'combined', text: words })
     expect(fixed.compacted).toMatchObject([{ thread: m.thread, model: true }])
+    // A source line naming the thread's own replies (for Walnut's readback check) is taken off the words he reads.
+    const o = await threeReplies('Heat the greenhouse (combined, source line)')
+    await toldOnce(o)
+    const lined = await answer(o, { keep: 'combined', text: `${words}\n\nSource: this thread's replies; not checked by me.` })
+    expect(lined.compacted).toMatchObject([{ thread: o.thread, model: true }])
+    expect((await stored(o)).compact).toMatchObject({ text: words, model: true })
   }, 480_000)
 
   it('apart: each reply stays a box, and no run combines them', async () => {

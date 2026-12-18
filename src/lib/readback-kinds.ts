@@ -828,6 +828,16 @@ export const SOURCE_LINE_KINDS = ['reply', 'peer-note'] as const
 export const SOURCE_LINE_HEARD = ['from-task', 'from-session'] as const
 export const SOURCE_LINE_ASK = 'when it is what a task reported to you (or one whose report you read), tell it in your own words and end with one line such as "Source: task <id>, <its file path or link>; not checked by me": '
   + 'that line covers the causes and numbers that task reported, with no label on each sentence'
+/**
+ * A source line naming the thread's own replies, for an op whose words are written from them
+ * (user-text-ops.ts `numbersChecked`: thread_compact). In its words it covers the causes and numbers the
+ * replies gave, as a task's source line covers that task's report; Walnut takes it off the words he
+ * reads (thread-compact-run.ts), since the replies it names stay in the card's fold. 2026-12-17: a node
+ * restated a cause the replies gave, the hook held it, and the node's own "Source: ...; not checked by
+ * me" line stayed on his card. Lower case, as the hook reads.
+ */
+export const THREAD_SOURCE_LINE = `${SOURCE_LINE}[^\n]*(this thread|th-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f])[^\n]*`
+export const THREAD_SOURCE_LINE_ASK = 'when the cause is what this thread\'s own replies said, keep it as they said it and end with the line "Source: this thread\'s replies; not checked by me" (Walnut takes that line off the card he reads, where the replies stay in the fold)'
 /** How many ids a session keeps as heard from or read, the newest. */
 export const SOURCE_LINE_IDS_MAX = 100
 
