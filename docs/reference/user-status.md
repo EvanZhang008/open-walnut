@@ -57,10 +57,13 @@ question is a side question the session cannot act on, so a refusal there would 
 is not in needs but asks him in its body.
 
 - **The kind read**: `HIS`, `PRESS` (the choice is the agent's, only his Touch ID, passkey, phone code, QR scan or
-  approve click is left), or `YOURS` with a class: `CHOICE` (ways that can be changed back), `CHECK` (it can read or
-  try the answer), `OWN_STEP` (a draft kept for him, a subtask, a new item of a request he approved, its own pace),
+  approve click is left), or `YOURS` with a class: `CHOICE` (ways that can be changed back, a document kept, changed or how it is written), `CHECK` (it can read or
+  try the answer), `OWN_STEP` (a draft kept for him, a subtask, a new item of a request he approved, its own pace, a follow-up to
+  something shipped, a meeting action item made a task),
   `UNDO` (putting back what an agent changed), `DECLINED` (his own latest words on the card turned it down), `MIXED`
-  (its own choice bundled with a step of his). `YOURS` is sent back to decide, do and tell him after; `PRESS` to
+  (its own choice bundled with a step of his), `RESULT` (it only shows him a result, nothing of his kinds waits). Unsure
+  is read as the agent's own (2026-12-18, the Walnut VP: a card sent back costs a rewrite, a card he did not need costs
+  his attention). `YOURS` is sent back to decide, do and tell him after; `PRESS` to
   decide, then hand him only the press, as a card opening "Only your press is left:" (in Chinese, the same words).
 - **A refused close makes him no Needs you out of note lines** (`sessions/owed-to-user.ts` `noteLinesOnly`; 2026-12-18:
   a peer's close of a task was held because its note still had a `[TODO] You:` line done a month before, and the hold
@@ -80,17 +83,13 @@ is not in needs but asks him in its body.
   written, logged); a kind refusal comes first. No answer, an unreadable one or a failure lets the card go. Log rows
   `card kind: read` keep the read, verdict, class, whether it was used and the count, never words.
 
-Measured on the fast model (2026-12-18, rules sha `MEASURED_RULES_SHA`): the invented set
-`tests/helpers/card-kind-cases.ts` (35 cards) and a private replay of the real cards of 2026-12-16 and 12-17 (10
-cards, faces rebuilt from their writers' card lines), 5 runs a card: kind read right 225 of 225 runs, words read 221
-of 225 (the misses on a card the kind read had already sent back); p50 1.6 s, max 4.5 s for both reads side by side.
-The invented set again on the commit that landed, 3 runs a card: kind 103 of 105, words 102 of 105 (one card that
-is only a press read once as PRESS, one turned-down plan read once with no answer, one calendar day read once as
-missing words).
-A private replay of 100 real cards that waited on him (48 nodes, 3 runs a card): 282 of 300 kind reads let the card
-go, and the cards sent back two runs in three or more are 4 of 60 distinct titles (a meeting action item a subtask
-can take, a fact the agent can read, a flaky test's cause, a choice between two server layouts); the words read sent
-back 13 titles, cards asking his yes on a reply or post that showed only its points or no link. Guards:
+Measured on the fast model (2026-12-18, rules sha `MEASURED_RULES_SHA`, tightened the same day), 3 runs a card: the
+invented set `tests/helpers/card-kind-cases.ts` (40 cards) and a private replay of the real cards of 2026-12-16 and 12-17
+(10 cards, faces rebuilt from their writers' card lines): kind read right 150 of 150 runs, every card that is his kept;
+words read 148 of 150. A private replay of 100 real cards (48 nodes): of the 69 still in needs, two titles are sent back
+two runs in three or more (a meeting action item a task can take; a review request read as bundled with the agent's
+own choice, a rewrite); the rest sent back are cards answered or closed that only show a result. The 53 cards waiting
+on him on 2026-12-18 17:30Z: one sent back (the meeting action item), the rest each one of his kinds. Guards:
 `tests/core/org/card-kind-read.test.ts` (a new class needs its rule line, its fix and two invented cards; every kind
 of `USER_KINDS` needs a card that is his; a change to the rules fails until they are measured again) and
 `tests/core/org/ask-clarity-doors.test.ts` (a new caller of the door passes the kind its write names).

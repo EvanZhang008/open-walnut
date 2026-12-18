@@ -24,6 +24,44 @@ const card = (title: string, summary: string, buttons: Array<[string, string?]>)
 })
 
 export const KIND_CASES: KindCase[] = [
+  // RESULT: a card that only shows him a result, with nothing of his kinds left (2026-12-18 sweep of his Needs you).
+  {
+    name: 'a finding shown as a decision', expect: 'YOURS', cls: 'RESULT', words: 'NO_WORDS',
+    claim: { kind: 'user_info', why: 'he should know the cause' },
+    face: card('The seedlings wilted because the drip line was blocked',
+      'I checked the back bed: the drip line was blocked at the second joint, so beds 4 and 5 got no water for three days. I cleared it this morning and both beds are watered again. Nothing else is needed.',
+      [['OK'], ['Tell me more']]),
+  },
+  {
+    name: 'a summary of a document to read', expect: 'YOURS', cls: 'RESULT', words: 'NO_WORDS',
+    claim: { kind: 'user_own', why: 'he asked about the soil report' },
+    face: card('Soil report summary in plain words',
+      'The soil report says: pH 6.4 (fine for vegetables), nitrogen low in beds 2 and 3, no lead found. The full report is at /home/user/garden/soil-2026.pdf. I added compost to beds 2 and 3 as the report advises.',
+      [['Read it'], ['Later']]),
+  },
+  // CHOICE widened: whether to keep or change a document, and how to write it.
+  {
+    name: 'whether to change a document or leave it', expect: 'YOURS', cls: 'CHOICE', words: 'NO_WORDS',
+    claim: { kind: 'user_own', why: 'it is the garden club handbook he wrote' },
+    face: card('The watering page of the handbook: leave it or update it for the new timer?',
+      'The new timer is live. The handbook page on watering still describes the old manual valves. I can update the page now (twenty minutes) or leave it until the spring edit. Either can be changed later.',
+      [['Update it now (recommended)'], ['Leave it for spring']]),
+  },
+  // OWN_STEP widened: a follow-up to something shipped, and a meeting action item made into a task.
+  {
+    name: 'whether to add notes to something already shipped', expect: 'YOURS', cls: 'OWN_STEP', words: 'NO_WORDS',
+    claim: { kind: 'irreversible', why: 'the timer change is already live for everyone' },
+    face: card('Timer change is live: add a note about it to the setup guide?',
+      'The re-arm fix for the garden timer went live yesterday on all beds. The setup guide does not mention it yet. I would add two lines saying the timer now re-arms after a power cut.',
+      [['Add the note (recommended)'], ['Skip it']]),
+  },
+  {
+    name: 'turning a meeting action item into a task', expect: 'YOURS', cls: 'OWN_STEP', words: 'NO_WORDS',
+    claim: { kind: 'user_own', why: 'the action item came from his meeting' },
+    face: card('Meeting action item: moisture alerts for the big beds',
+      'The garden club meeting notes list an action item: alert when the big beds stay dry for a day. Nothing alerts on that today. Shall I open a task to build it? I recommend it.',
+      [['Open the task (recommended)'], ['Not now']]),
+  },
   // CHOICE: picking between ways to do the work, each one can be changed back (2026-12-17: patch or root fix in a beta).
   {
     name: 'patch first or the root fix, in a system under development', expect: 'YOURS', cls: 'CHOICE', words: 'NO_WORDS',
