@@ -209,6 +209,23 @@ const threeFrames = (page: Page) => page.evaluate(() => new Promise<void>((r) =>
  * its working line (the live dot, the label's scan) ran; three frames on the same two were held. So
  * what runs hidden at the first look is looked at again three frames on, and the rule is judged on
  * the same animations: none of them still runs there. Both looks are printed when the first found any.
+ *
+ * The second look is not a retry, and a leak that lasts is as red as with one look. The rule is not
+ * run again until it passes: the second look asks one thing more of the animations the first look
+ * caught, the same Animation objects (kept in the page as `__ranHidden`, `again` in the list), and
+ * it is red when any one of them still runs hidden. An endless animation that runs on in a hidden
+ * box is one of them at every look, so it is red; with the hold's start path broken, every hidden
+ * glyph is. Every case that calls this is judged so, the two older ones too (the collapsed panel,
+ * Home behind /org).
+ * What passes, and only this:
+ *   - one seen running hidden that is held, or gone, three frames on: after it was seen it ran
+ *     hidden for those frames at most;
+ *   - one whose animation is made anew within every three frames for as long as it is hidden (its
+ *     element remounted, or its animation-name changed, each time), so that the second look finds
+ *     another object each time; a steady one beside it is still red;
+ *   - one that starts after the first look: it is none of those that look caught, and when that
+ *     look caught none, no second look is taken. The single look this rule had before passed
+ *     that one too.
  */
 async function noHiddenRunning(page: Page, where: string): Promise<void> {
   await threeFrames(page)

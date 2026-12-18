@@ -1,3 +1,6 @@
+/** Whether `a` is a CSS transition: not a CSS animation, nor one script made with el.animate(). */
+export const isCssTransition = (a: Animation): boolean => (typeof CSSTransition !== 'undefined' ? a instanceof CSSTransition : 'transitionProperty' in a);
+
 /**
  * Run `fn` once the element's own CSS transitions are over, never on a guessed
  * timer alone. A timer of the transition's length fires mid-glide when frames
@@ -9,9 +12,6 @@
  * after, at most `maxMs` in all. Endless animations (a state's breathing edge) are not transitions and
  * never hold it. Returns a cancel.
  */
-/** Whether `a` is a CSS transition: not a CSS animation, nor one script made with el.animate(). */
-export const isCssTransition = (a: Animation): boolean => (typeof CSSTransition !== 'undefined' ? a instanceof CSSTransition : 'transitionProperty' in a);
-
 export function afterOwnTransitions(el: Element | null, fn: () => void, minMs: number, maxMs = 1000): () => void {
   let done = false;
   const run = () => {

@@ -13,13 +13,16 @@
  * to an animation the style started (a pause, a play, a seek, a rate: each write there is, is to an
  * animation the script made itself or to a transition, and is listed with why), the rule names the
  * module's mark, every endless animation of the stylesheets sits where that rule reaches it, and no
- * observer that watches every attribute works for the mark.
+ * observer that watches every attribute works for the mark (each observer judged for itself). The
+ * source is read as code: its comments are taken out by TypeScript's own parser, never by a pass
+ * over the text.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { HELD_ATTR, exceptMotionMarks, heldMotionCount, holdMotion, isMotionMark, resetHiddenMotionForTests } from '../../web/src/utils/hidden-motion';
 import { scanCss, walk } from './css-scan';
+import { stripComments } from './scroll-box-scan';
 
 class FakeAnimation {
   /** Its rule stopped applying: the engine ended it, and the page no longer lists it. */
@@ -200,60 +203,67 @@ describe('the hold is the style\'s, read in the source', () => {
   const WEB = path.resolve(__dirname, '../../web/src');
   const rel = (file: string) => path.relative(WEB, file);
 
-  /** A file's lines of code: a line of a comment block is blank, a comment at a line's end is cut. */
-  const code = (src: string) => src.split('\n').map((line) => (/^\s*(\/\*|\*)/.test(line) ? '' : line.replace(/\/\/.*$/, '')));
-  const sources = walk(WEB, ['.ts', '.tsx']).map((file) => ({ file: rel(file), lines: code(readFileSync(file, 'utf8')) }));
+  /**
+   * A file's code: its comments blanked by TypeScript's own parser (./scroll-box-scan), every place
+   * kept. A `//` inside a string, a template, a pattern or JSX text cuts nothing off its line, and a
+   * line of code that starts with `*` stays. A pass over the text lost both (2026-12-18, the second
+   * review: a write after 'https://...' on its line, or on a line that goes on a product, was not seen).
+   */
+  const codeOf = (file: string, raw: string) => stripComments(raw, file);
+  const raws = walk(WEB, ['.ts', '.tsx']).map((file) => ({ file: rel(file), raw: readFileSync(file, 'utf8') }));
+  /** The files whose text matches `hint` (comments and all, so none is missed), each with its code. */
+  const sourcesWith = (hint: RegExp) => raws.filter(({ raw }) => hint.test(raw)).map(({ file, raw }) => ({ file, code: codeOf(file, raw) }));
 
   /** What a file names when it handles animations at all: it reads the page's, makes its own, or is handed some. */
   const DEALS = /\bgetAnimations\s*(?:\?\.)?\s*\(|\.animate\s*\(|\b(?:CSS)?Animation\b|\bCSSTransition\b|\bKeyframeEffect\b|\bupdatePlaybackRate\b|\bupdateTiming\b|\bcommitStyles\b/;
   /** A write to an animation: a call that changes how it plays (by name, by bracket, off the prototype), or its clock or its rate set. */
   const WRITES = /(?:\.|\[\s*['"])(?:pause|play|reverse|finish|cancel|persist|commitStyles|updatePlaybackRate|updateTiming)(?:['"]\s*\])?\s*(?:\?\.)?\s*\(|\.(?:currentTime|startTime|playbackRate)\s*(?:[-+*/]|\?\?|\|\||&&)?=(?!=)|\bprototype\s*\.\s*(?:pause|play|reverse|finish|cancel|updatePlaybackRate)\b/;
+  const EVERY_WRITE = new RegExp(WRITES.source, 'g');
+  /** Each write to an animation in a file's code, with its place and its line: two on one line are two. */
+  const writesIn = (file: string, code: string) => code.split('\n').flatMap((line, i) => (line.match(EVERY_WRITE) ?? []).map(() => `${file}:${i + 1} ${line.trim()}`));
   /**
-   * Every file of web/src that handles animations and has such a line, how many it has, and why none
+   * Every file of web/src that handles animations and has such a write, how many it has, and why none
    * is a write to an animation the style started. `reads`: the file reads the page's animations too
    * (getAnimations), and this is the shape of every such read in it: what keeps a CSS animation out
    * of what it writes to.
    */
-  const WRITERS: Record<string, { lines: number; why: string; reads?: RegExp }> = {
-    'hooks/room-glide.ts': { lines: 3, why: 'ends and seeks the glides it is handed, which glideRows made with el.animate()' },
-    'hooks/useThreadLanding.ts': { lines: 1, why: 'persist() of a thread stack, not of an animation' },
-    'utils/layout-slide.ts': { lines: 2, why: 'cancels the slides it made with el.animate()' },
+  const WRITERS: Record<string, { writes: number; why: string; reads?: RegExp }> = {
+    'hooks/room-glide.ts': { writes: 3, why: 'ends and seeks the glides it is handed, which glideRows made with el.animate()' },
+    'hooks/useThreadLanding.ts': { writes: 1, why: 'persist() of a thread stack, not of an animation' },
+    'utils/layout-slide.ts': { writes: 2, why: 'cancels the slides it made with el.animate()' },
     'utils/selection-slide.ts': {
-      lines: 2,
+      writes: 2,
       why: 'seeks the running transitions of a tab strip to their end to read where an item rests, and puts them back: transitions only',
       reads: /\.getAnimations\(\{ subtree: true \}\)\.filter\(\(a\) => isCssTransition\(a\) && /,
     },
-    'utils/truncation-peek-row.ts': { lines: 2, why: 'one reverses an array of saved styles; one cancels the reveal it made with el.animate()' },
-    'components/org/leave-carry.ts': { lines: 2, why: 'pauses and plays the slides of a card\'s close, made with el.animate()' },
-    'components/org/leave-motion-parts.ts': { lines: 4, why: 'one cancels a row\'s slide, made with el.animate(); three reverse arrays of elements' },
+    'utils/truncation-peek-row.ts': { writes: 2, why: 'one reverses an array of saved styles; one cancels the reveal it made with el.animate()' },
+    'components/org/leave-carry.ts': { writes: 2, why: 'pauses and plays the slides of a card\'s close, made with el.animate()' },
+    'components/org/leave-motion-parts.ts': { writes: 4, why: 'one cancels a row\'s slide, made with el.animate(); three reverse arrays of elements' },
     'components/org/leave-motion-run.ts': {
-      lines: 7,
+      writes: 7,
       why: 'starts, keeps and cancels a close\'s own fades, timer and slides, made with el.animate(); of the page\'s animations it takes one clock\'s time',
       reads: /\.getAnimations\(\)\.find\([^\n]*\)\?\.currentTime;/,
     },
-    'components/org/leave-motion-settle.ts': { lines: 8, why: 'pauses, plays and seeks a close\'s own clocks, made with el.animate()' },
-    'components/org/leave-motion.ts': { lines: 4, why: 'starts and cancels a close\'s own timer, slides and fades, made with el.animate()' },
+    'components/org/leave-motion-settle.ts': { writes: 8, why: 'pauses, plays and seeks a close\'s own clocks, made with el.animate()' },
+    'components/org/leave-motion.ts': { writes: 4, why: 'starts and cancels a close\'s own timer, slides and fades, made with el.animate()' },
   };
 
-  it('no file of web/src writes to an animation the style started: each line that pauses, plays, ends, seeks or sets the rate of one is in a listed file, with why', () => {
-    const dealing = sources.filter(({ lines }) => lines.some((line) => DEALS.test(line)));
+  it('no file of web/src writes to an animation the style started: each write that pauses, plays, ends, seeks or sets the rate of one is in a listed file, with why', () => {
+    const dealing = sourcesWith(DEALS).filter(({ code }) => DEALS.test(code));
     // The class has members: the hold itself, the code that waits for transitions, the closes that run their own.
     expect(dealing.map(({ file }) => file)).toEqual(expect.arrayContaining(['utils/hidden-motion.ts', 'utils/after-transitions.ts', 'utils/selection-slide.ts']));
     expect(dealing.length).toBeGreaterThan(15);
-    const found = dealing
-      .map(({ file, lines }) => ({ file, lines, writes: lines.flatMap((line, i) => (WRITES.test(line) ? [`${file}:${i + 1} ${line.trim()}`] : [])) }))
-      .filter(({ writes }) => writes.length > 0);
+    const found = dealing.map(({ file, code }) => ({ file, code, writes: writesIn(file, code) })).filter(({ writes }) => writes.length > 0);
     const why = 'an animation the style started is the engine\'s to play and to end: one that script paused or played was not ended when its rule stopped applying. Hold it by the mark (utils/hidden-motion.ts); a write to an animation the script made with el.animate(), or to a transition, is listed in WRITERS with why';
     expect(found.filter(({ file }) => !WRITERS[file]).flatMap(({ writes }) => writes), why).toEqual([]);
-    expect(Object.fromEntries(found.map(({ file, writes }) => [file, writes.length])), `a line added or gone in a listed file (read it, then set its count): ${why}`)
-      .toEqual(Object.fromEntries(Object.entries(WRITERS).map(([file, { lines }]) => [file, lines])));
+    expect(Object.fromEntries(found.map(({ file, writes }) => [file, writes.length])), `a write added or gone in a listed file (read it, then set its count): ${why}`)
+      .toEqual(Object.fromEntries(Object.entries(WRITERS).map(([file, { writes }]) => [file, writes])));
     // A listed file that reads the page's animations: every read in it has the shape that keeps a CSS animation out.
-    const unproven = found.flatMap(({ file, lines }) => {
-      const src = lines.join('\n');
-      const reads = src.match(/\bgetAnimations\s*(?:\?\.)?\s*\(/g)?.length ?? 0;
+    const unproven = found.flatMap(({ file, code }) => {
+      const reads = code.match(/\bgetAnimations\s*(?:\?\.)?\s*\(/g)?.length ?? 0;
       const shape = WRITERS[file]?.reads;
       if (reads === 0 && !shape) return [];
-      const shaped = shape ? src.match(new RegExp(shape.source, 'g'))?.length ?? 0 : 0;
+      const shaped = shape ? code.match(new RegExp(shape.source, 'g'))?.length ?? 0 : 0;
       return shaped === reads ? [] : [`${file}: ${reads} read(s) of the page's animations, ${shaped} of the listed shape ${shape ?? '(none listed)'}`];
     });
     expect(unproven, `a file that reads the page's animations and writes to animations: ${why}`).toEqual([]);
@@ -267,6 +277,21 @@ describe('the hold is the style\'s, read in the source', () => {
     for (const line of [
       'if (a.playState === \'paused\') return;', 'const at = a.currentTime;', 'if (a.currentTime === 0) return;', 'return a.playbackRate == 0;', 'const startTime = useRef(0);', 'a.finished.then(run);', 'display?.focus();',
     ]) expect(WRITES.test(line), line).toBe(false);
+  });
+
+  // What the pass over the text lost, each put into a file of its own and read as the guard reads a file.
+  const writes = (raw: string) => writesIn('x.tsx', codeOf('x.tsx', raw)).map((w) => w.replace(/^x\.tsx:/, ''));
+
+  it('a write after a `//` that sits inside a string, a template or JSX text is seen', () => {
+    expect(writes('const docs = \'https://example.test/a\'; a.pause();')).toEqual(['1 const docs = \'https://example.test/a\'; a.pause();']);
+    expect(writes('const to = `${base}//${path}`; a.play();')).toEqual(['1 const to = `${base}//${path}`; a.play();']);
+    expect(writes('const link = <a onClick={() => a.finish()}>see http://example.test</a>; a.cancel();')).toHaveLength(2);
+  });
+
+  it('a write on a line of code that starts with `*` is seen, two writes on one line are two, and a write in a comment is none', () => {
+    expect(writes('const ms = base\n  * rate; a.pause();')).toEqual(['2 * rate; a.pause();']);
+    expect(writes('a.pause(); a.currentTime = 0;')).toHaveLength(2);
+    expect(writes('// a.pause();\n/* a.play(); */ run();\n/**\n * a.finish();\n */\nconst n = 1; // a.cancel()\n')).toEqual([]);
   });
 
   it('the stylesheet pauses a marked element, its ::before and its ::after, with the mark the module sets', () => {
@@ -290,15 +315,152 @@ describe('the hold is the style\'s, read in the source', () => {
 
   // The mark is an attribute written at every hide and every show. It moves no box and changes no
   // word, so an observer that watches every attribute, to measure or to read again, leaves it out.
-  it('every observer of web/src that watches all attributes leaves the mark out', () => {
-    const watchers = sources.flatMap(({ file, lines }) => {
-      const src = lines.join('\n');
-      const all = [...src.matchAll(/\.observe\s*\([^;{]*\{([^}]*)\}\s*\)/g)].filter(([, options]) => /\battributes\s*:\s*true\b/.test(options!) && !/\battributeFilter\b/.test(options!));
-      return all.length ? [{ file, skips: /\b(isMotionMark|exceptMotionMarks)\s*\(/.test(src) }] : [];
+
+  /** The first place from `from` where `stop` holds, strings skipped; `depth`: the brackets open there. -1 with none. */
+  function firstAt(code: string, from: number, stop: (c: string, depth: number) => boolean): number {
+    let depth = 0;
+    let quote = '';
+    for (let i = from; i < code.length; i++) {
+      const c = code[i]!;
+      if (quote) { if (c === '\\') i++; else if (c === quote) quote = ''; continue; }
+      if (c === '\'' || c === '"' || c === '`') { quote = c; continue; }
+      if (')}]'.includes(c)) depth--;
+      if (stop(c, depth)) return i;
+      if ('({['.includes(c)) depth++;
+    }
+    return -1;
+  }
+  /** Where the bracket that opens at `open` closes (the place after it); -1 when it does not. */
+  const closeOf = (code: string, open: number) => { const at = firstAt(code, open, (c, depth) => depth === 0 && ')}]'.includes(c)); return at < 0 ? -1 : at + 1; };
+
+  /** The name an observer made at `at` is kept under: the nearest `name =` before it in its statement ('' with none). */
+  function keptAs(code: string, at: number): string {
+    const before = code.slice(Math.max(0, at - 240), at).replace(/[!=]==?/g, (op) => '#'.repeat(op.length));
+    return before.match(/([A-Za-z_$][\w$]*)(?:\.current)?\s*(?:\?\?=|=)(?![=>])[^;{}=]*$/)?.[1] ?? '';
+  }
+
+  interface Watcher { at: string; name: string; wrapped: boolean; problem?: string }
+  /**
+   * Each MutationObserver of a file that watches all attributes (`attributes` or `attributeOldValue`
+   * true and no `attributeFilter`), one by one: where it starts to watch, the name it is kept under,
+   * and whether it was made with its callback wrapped in exceptMotionMarks. An observe call belongs
+   * to the nearest observer made before it under its name, and a call chained on
+   * `new MutationObserver(...)` to that one, so a second observer in a file is judged for itself.
+   * What the scan cannot read is a `problem`: options not written inline (held in a variable, built
+   * with a spread), or all attributes asked of an observer it cannot find.
+   * Not seen: an observer made in one file and started in another with options in a variable.
+   */
+  function allAttributeObservers(file: string, code: string): Watcher[] {
+    const made = [...code.matchAll(/\bnew\s+(?:[\w$]+\.)?(Mutation|Resize|Intersection|Performance)Observer\s*\(/g)].map((m) => {
+      const open = m.index + m[0].length - 1;
+      return { kind: m[1]!, at: m.index, close: closeOf(code, open), wrapped: /^\s*exceptMotionMarks\s*\(/.test(code.slice(open + 1)), name: keptAs(code, m.index) };
     });
+    return [...code.matchAll(/(?:\b([A-Za-z_$][\w$]*)(?:\.current)?|\))\s*\??\.observe\s*\(/g)].flatMap((call): Watcher[] => {
+      const open = call.index + call[0].length - 1;
+      const end = closeOf(code, open);
+      const args = end < 0 ? '' : code.slice(open + 1, end - 1);
+      const name = call[1] ?? '(chained)';
+      const at = `${file}:${code.slice(0, call.index).split('\n').length}`;
+      const observer = call[1] ? made.filter((m) => m.at < call.index && m.name === call[1]).pop() : made.find((m) => m.close === call.index + 1);
+      if (observer && observer.kind !== 'Mutation') return [];
+      // Its options: what follows the first comma at the top of the call.
+      const comma = firstAt(args, 0, (c, depth) => c === ',' && depth === 0);
+      const options = comma < 0 ? '' : args.slice(comma + 1).trim().replace(/,$/, '').trim();
+      const inline = /^\{[^{}]*\}$/.test(options) && !options.includes('...');
+      const all = /\battribute(?:s|OldValue)\s*:\s*true\b/.test(options) && !/\battributeFilter\b/.test(options);
+      if (!observer) return inline && all ? [{ at, name, wrapped: false, problem: 'the scan cannot find where this observer is made: make it in this file, under the name it is started by' }] : [];
+      if (!inline) return [{ at, name, wrapped: observer.wrapped, problem: `its options are not written inline, so the scan cannot read them: ${options.slice(0, 60)}` }];
+      return all ? [{ at, name, wrapped: observer.wrapped }] : [];
+    });
+  }
+
+  /**
+   * The observers of every attribute that are not wrapped, by file and name, each with why it needs
+   * no wrapper and what in its file's code shows it (`shows`).
+   */
+  const UNWRAPPED: Record<string, { why: string; shows: RegExp }> = {
+    'hooks/scroll-anchor-changes.ts changes': {
+      why: 'it judges its records one by one, the ones it takes itself too (takeRecords, which a wrapped callback never sees), and the judge leaves the mark out first',
+      shows: /const movesHeld = \(r: MutationRecord\): boolean => \{\s*if \(isMotionMark\(r\)\) return false;/,
+    },
+    'components/layout/RailItemPill.tsx watch': {
+      why: 'it watches the rail, the aside its row sits in, and no mark is ever written there: motion is held in Home and in Home\'s task panel only (HELD below), and the rail, which the shell draws beside the page (Sidebar.tsx in AppShell.tsx), is in neither',
+      shows: /const rail = item\.closest\('aside'\);[\s\S]{0,400}?\bwatch\.observe\(rail, /,
+    },
+  };
+  /** What is wrong with a file's observers of every attribute, one line each; none when each leaves the mark out. */
+  const unsafeObservers = (file: string, code: string): string[] => allAttributeObservers(file, code).flatMap((o) => {
+    if (o.problem) return [`${o.at} ${o.name}: ${o.problem}`];
+    if (o.wrapped) return [];
+    const own = UNWRAPPED[`${file} ${o.name}`];
+    if (!own) return [`${o.at} ${o.name}: not wrapped in exceptMotionMarks`];
+    return own.shows.test(code) ? [] : [`${o.at} ${o.name}: not wrapped in exceptMotionMarks, and its file no longer shows why it needs none (${own.shows})`];
+  });
+
+  it('every observer of web/src that watches all attributes leaves the mark out, each one judged for itself', () => {
+    const files = sourcesWith(/\.observe\s*\(/);
+    const found = files.flatMap(({ file, code }) => allAttributeObservers(file, code).map((o) => ({ ...o, key: `${file} ${o.name}` })));
     // The class has members: the chat list's scroll keeper, the header's folded items, the drawing's overlay, the rail's pill.
-    expect(watchers.map(({ file }) => file)).toEqual(expect.arrayContaining(['hooks/scroll-anchor-changes.ts', 'components/sessions/SessionHeaderMore.tsx', 'components/drawing/canvas-overlay.ts']));
-    expect(watchers.filter(({ skips }) => !skips).map(({ file }) => file), 'an observer of every attribute works at each hide and show of Home for the mark of held motion: wrap its callback in exceptMotionMarks, or judge each record with isMotionMark (utils/hidden-motion.ts), or give it an attributeFilter').toEqual([]);
+    expect(found.map(({ key }) => key)).toEqual(expect.arrayContaining([
+      'hooks/scroll-anchor-changes.ts changes', 'components/sessions/SessionHeaderMore.tsx mo', 'components/drawing/canvas-overlay.ts changes', 'components/layout/RailItemPill.tsx watch',
+    ]));
+    expect(files.flatMap(({ file, code }) => unsafeObservers(file, code)), 'an observer of every attribute works at each hide and show of Home for the mark of held motion: wrap its callback in exceptMotionMarks (utils/hidden-motion.ts) or give it an attributeFilter; one that judges each record itself with isMotionMark, or that watches where no mark is ever written, is listed in UNWRAPPED with why').toEqual([]);
+    // No entry outlives its observer.
+    expect(Object.keys(UNWRAPPED).filter((key) => !found.some((o) => o.key === key && !o.wrapped))).toEqual([]);
+  });
+
+  it('a second observer in a file is judged for itself: one wrapped and one not, in the same file, is red', () => {
+    const file = [
+      'const a = new MutationObserver(exceptMotionMarks(read));',
+      'a.observe(el, { subtree: true, attributes: true });',
+      'const b = new MutationObserver(read);',
+      'b.observe(el, { attributes: true, childList: true });',
+    ].join('\n');
+    expect(unsafeObservers('x.tsx', file)).toEqual(['x.tsx:4 b: not wrapped in exceptMotionMarks']);
+    // The other way round too, and with the same name in two functions: each call is its nearest observer's.
+    const twice = [
+      'function one() { const mo = new MutationObserver(read); mo.observe(el, { attributes: true }); }',
+      'function two() { const mo = new MutationObserver(exceptMotionMarks(read)); mo.observe(el, { attributes: true }); }',
+    ].join('\n');
+    expect(unsafeObservers('x.tsx', twice)).toEqual(['x.tsx:1 mo: not wrapped in exceptMotionMarks']);
+  });
+
+  it('the scan reads each way an observer of all attributes is written, and says what it cannot read', () => {
+    const judged = (code: string) => unsafeObservers('x.tsx', code).map((line) => line.replace(/^x\.tsx:\d+ /, '').replace(/(cannot read them|cannot find).*$/, '$1'));
+    // All attributes: `attributes` true, or `attributeOldValue` true alone; made under a ref, behind a test, or chained.
+    expect(judged('const mo = new MutationObserver(read);\nmo.observe(el, { attributeOldValue: true });')).toEqual(['mo: not wrapped in exceptMotionMarks']);
+    expect(judged('watch.current = new MutationObserver(read);\nwatch.current.observe(el, {\n  subtree: true,\n  attributes: true,\n});')).toEqual(['watch: not wrapped in exceptMotionMarks']);
+    expect(judged('const mo = typeof MutationObserver === \'undefined\' ? null : new MutationObserver(read);\nmo?.observe(el, { attributes: true });')).toEqual(['mo: not wrapped in exceptMotionMarks']);
+    expect(judged('new win.MutationObserver(() => read()).observe(root, { attributes: true });')).toEqual(['(chained): not wrapped in exceptMotionMarks']);
+    // Options the scan cannot read, and an observer it cannot find, are red, never passed over.
+    expect(judged('const mo = new MutationObserver(read);\nmo.observe(el, OPTIONS);')).toEqual(['mo: its options are not written inline, so the scan cannot read them']);
+    expect(judged('const mo = new MutationObserver(read);\nmo.observe(el, { ...base, childList: true });')).toEqual(['mo: its options are not written inline, so the scan cannot read them']);
+    expect(judged('start(mo => mo.observe(el, { attributes: true }));')).toEqual(['mo: the scan cannot find']);
+    // Left alone: a filter, no attributes at all, a wrapped one, another kind of observer under the same name.
+    expect(judged([
+      'const a = new MutationObserver(read);', 'a.observe(el, { attributes: true, attributeFilter: [\'class\'] });',
+      'const b = new MutationObserver(read);', 'b.observe(el, { childList: true, subtree: true });',
+      'const c = new MutationObserver(exceptMotionMarks(read));', 'c.observe(el, { attributes: true });',
+      'const mo = new MutationObserver(read);', 'mo.observe(el, { attributes: true, attributeFilter: FILTER });',
+      'function sizes() { const mo = new ResizeObserver(read); mo.observe(el, { box: \'border-box\' }); }',
+    ].join('\n'))).toEqual([]);
+  });
+
+  /**
+   * Where a box's motion is held: the boxes a mark can be written in. The rail's observer is listed
+   * in UNWRAPPED as outside them all, so a hold taken on another box brings that question back.
+   */
+  it('motion is held in Home and in its task panel only, the boxes the rail\'s unwrapped observer is outside of', () => {
+    const HELD = { 'App.tsx': ['homeRef'], 'pages/MainPage.tsx': ['todoPanel.panelRef'] };
+    const holds = Object.fromEntries(sourcesWith(/\buseMotionHeld\s*\(/)
+      .map(({ file, code }) => [file, [...code.matchAll(/(?<!function )\buseMotionHeld\s*\(\s*([^,()]+),/g)].map((m) => m[1]!.trim())] as const)
+      .filter(([, boxes]) => boxes.length > 0));
+    expect(holds, 'a box holds its motion somewhere new: read again each observer UNWRAPPED lists as watching where no mark is written (can a mark be written inside what it watches now?), then list the hold here').toEqual(HELD);
+    // Nothing takes a hold past that hook. The pill is the Sidebar's alone, and the Sidebar the shell's: beside the page, never in it.
+    const rendering = (tag: RegExp) => sourcesWith(tag).filter(({ code }) => tag.test(code)).map(({ file }) => file);
+    expect(sourcesWith(/\bholdMotion\s*\(/).filter(({ code }) => /(?<!function )\bholdMotion\s*\(/.test(code)).map(({ file }) => file)).toEqual(['hooks/useMotionHeld.ts']);
+    expect(rendering(/<RailItemPill\b/)).toEqual(['components/layout/Sidebar.tsx']);
+    expect(rendering(/<Sidebar\b/)).toEqual(['components/layout/AppShell.tsx']);
   });
 });
 
