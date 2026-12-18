@@ -350,6 +350,7 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   'src/core/hosts/host-exec-jobs.ts': { max: 0, why: CLEAN },
   'src/core/hosts/host-exec-keep.ts': { max: 0, why: CLEAN },
   'src/core/hosts/host-exec-legacy.ts': { max: 0, why: CLEAN },
+  'src/core/hosts/host-exec-line.ts': { max: 0, why: CLEAN },
   'src/core/hosts/host-exec-prompts.ts': { max: 0, why: CLEAN },
   'src/core/hosts/host-exec-redact.ts': { max: 0, why: CLEAN },
   'src/core/hosts/host-exec-resend.ts': { max: 0, why: CLEAN },
