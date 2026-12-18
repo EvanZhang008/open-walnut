@@ -318,6 +318,11 @@ const queuedUserLines = [];
 // Hands the lines the first stdin read took beyond its first user message to the stdin listener
 // now (set where that read is; a no-op once they are replayed or where there is none).
 let replayUnreadLines = () => {};
+// Set once a plain turn has its result and decides whether to exit: a user line no turn hook takes
+// from then on is queued and run next on this process, as the real CLI (alive between turns) does.
+let plainTurnEnding = false;
+// A queued line was named started and takes the turn hook on the next tick (armSnapshotNextTurn).
+let queuedTurnPending = false;
 // A clean turn is "thinking" between its user line and its output. The real CLI
 // queues a user line that lands then and runs it next; this mock used to drop
 // it. Opt-in (MOCK_CLAUDE_QUEUE_MIDTURN=1) so suites written against the old
@@ -329,29 +334,6 @@ let mockCompacting = false;
 // The partial answer a long turn has streamed so far. On an interrupt the real CLI
 // consolidates it into an `assistant` message before its interrupted marker.
 let streamedPartial = null;
-
-/**
- * Read now what already waits in stdin's pipe (Linux: a second, non-blocking open of it) and hand
- * it to the stdin listener as a read would. A plain turn calls it before it exits, so a line written
- * just before is this process's next turn, never a line it left unread. A no-op where it cannot.
- */
-function drainStdinNow() {
-  if (process.platform !== 'linux' || inputFormat !== 'stream-json') return;
-  try { if (!fs.fstatSync(0).isFIFO()) return; } catch { return; }
-  let fd;
-  try { fd = fs.openSync('/proc/self/fd/0', fs.constants.O_RDONLY | fs.constants.O_NONBLOCK); } catch { return; }
-  try {
-    const buf = Buffer.alloc(64 * 1024);
-    for (;;) {
-      let n = 0;
-      try { n = fs.readSync(fd, buf, 0, buf.length, null); } catch { return; }
-      if (n <= 0) return;
-      process.stdin.emit('data', buf.toString('utf8', 0, n));
-    }
-  } finally {
-    try { fs.closeSync(fd); } catch { /* closed */ }
-  }
-}
 
 // Orphan guard (opt-in: MOCK_CLAUDE_EXIT_WITH_PARENT=1, set by the in-process
 // MockDaemon, whose process is the test worker itself). The FIFO stdin is our own
@@ -400,8 +382,12 @@ if (inputFormat === 'stream-json') {
   // CLI never drops a line, and dropping one here made an early stop go unACKed.
   const leftoverLines = [];
   let adoptedFirstMessage = false;
-  if (stdinData.trim()) {
-    for (const line of stdinData.trim().split('\n')) {
+  // A line the first read took only part of: its start waits for the rest in the listener's buffer
+  // below, never parsed (and dropped) as a whole line.
+  const firstTail = stdinData.includes('\n') ? stdinData.slice(stdinData.lastIndexOf('\n') + 1) : '';
+  const firstWhole = stdinData.includes('\n') ? stdinData.slice(0, stdinData.lastIndexOf('\n')) : stdinData;
+  if (firstWhole.trim()) {
+    for (const line of firstWhole.trim().split('\n')) {
       try {
         const parsed = JSON.parse(line);
         if (!adoptedFirstMessage && parsed.message?.content) {
@@ -428,7 +414,7 @@ if (inputFormat === 'stream-json') {
   //     adopts the first FIFO user message as its turn.
   process.stdin.resume();
   process.stdin.on('error', () => {});
-  let ctlBuf = '';
+  let ctlBuf = firstTail;
   process.stdin.on('data', (chunk) => {
     ctlBuf += chunk;
     let nl;
@@ -586,7 +572,7 @@ if (inputFormat === 'stream-json') {
           resolve(typeof c === 'string' ? c : JSON.stringify(c));
         } else if (parsed.type === 'user' && parsed.message?.content !== undefined && onInterrupt && takeMidTurn) {
           takeLineMidTurn(parsed);
-        } else if (parsed.type === 'user' && parsed.message?.content !== undefined && (onInterrupt || mockCompacting || (QUEUE_MIDTURN && cleanTurnThinking))) {
+        } else if (parsed.type === 'user' && parsed.message?.content !== undefined && (onInterrupt || mockCompacting || queuedTurnPending || (QUEUE_MIDTURN && cleanTurnThinking))) {
           queuedUserLines.push(parsed);
           if (parsed.uuid) process.stdout.write(JSON.stringify({ type: 'command_lifecycle', command_uuid: parsed.uuid, state: 'queued', session_id: outputSessionId }) + '\n');
         } else if (parsed.type === 'user' && parsed.message?.content !== undefined && onUserLine) {
@@ -595,13 +581,13 @@ if (inputFormat === 'stream-json') {
           announceStarted(parsed);
           const c = parsed.message.content;
           onUserLine(typeof c === 'string' ? c : JSON.stringify(c));
-        } else if (parsed.type === 'user' && parsed.message?.content !== undefined) {
-          // A user line no turn hook takes (one turn being taken, or ending): the real CLI, which never
+        } else if (parsed.type === 'user' && parsed.message?.content !== undefined && plainTurnEnding) {
+          // A user line no turn hook takes as a plain turn ends: the real CLI, which never
           // exits between turns, queues it and runs it next. Dropped here, it stayed unread while this
           // process exited, and Walnut wrote it again into the next one (2026-12-18,
           // thread-reply-sender-frame.test.ts: two replies gathered in one wake, the second written twice).
           queuedUserLines.push(parsed);
-          if (parsed.uuid) process.stdout.write(JSON.stringify({ type: 'command_lifecycle', command_uuid: parsed.uuid, state: 'queued', session_id: outputSessionId }) + '\n');
+          if (parsed.uuid && process.env.MOCK_CLAUDE_NO_LIFECYCLE_CAPS !== '1') process.stdout.write(JSON.stringify({ type: 'command_lifecycle', command_uuid: parsed.uuid, state: 'queued', session_id: outputSessionId }) + '\n');
         }
       } catch { /* not JSON — ignore */ }
     }
@@ -1098,6 +1084,7 @@ if (outputFormat === 'stream-json') {
     let announced = false;
     onUserLine = (content) => {
       onUserLine = null;
+      queuedTurnPending = false;
       // A line that came after the arm starts its turn with its init too.
       if (opts.announce && !announced) { announced = true; announceInit(); }
       // A plain turn after a `/compact` stays on this process, as the real CLI does, instead of exiting.
@@ -1115,6 +1102,9 @@ if (outputFormat === 'stream-json') {
       if (queued.uuid) process.stdout.write(JSON.stringify({ type: 'command_lifecycle', command_uuid: queued.uuid, state: 'started', session_id: outputSessionId }) + '\n');
       if (opts.announce) { announced = true; announceInit(); }
       const c = queued.message.content;
+      // The hook is this line's from here: a line that comes before the tick is queued behind it,
+      // never run in its place while this one, already named started, is skipped.
+      queuedTurnPending = true;
       setTimeout(() => onUserLine?.(typeof c === 'string' ? c : JSON.stringify(c)), 0);
     }
   }
@@ -3396,20 +3386,23 @@ if (outputFormat === 'stream-json') {
     // the real CLI runs its queue after a turn. Exiting here dropped it: Walnut then gave it back to
     // its queue and wrote it again to the next process, so every line written into a running plain
     // turn reached the CLI twice in a test's eyes (2026-12-03, thread-reply-busy-owner.test.ts).
-    // A second line of the chunk the first read took is such a line too (2026-12-18).
+    // A second line of the chunk the first read took is such a line too, and so is one that comes
+    // while the result flushes (2026-12-18).
+    plainTurnEnding = true;
     replayUnreadLines();
     if (plainStaysAlive || queuedUserLines.length > 0) {
       plainStaysAlive = false;
+      plainTurnEnding = false;
       process.stdout.write(JSON.stringify(resultEvent) + '\n');
       process.stdout.write(JSON.stringify({ type: 'system', subtype: 'session_state_changed', session_id: outputSessionId, state: 'idle' }) + '\n');
       armSnapshotNextTurn();
       return;
     }
-    // Flush stdout before exiting to prevent truncated output. A line that came while it flushed,
-    // or still waits unread in the pipe, is this process's next turn, as above.
+    // Flush stdout before exiting to prevent truncated output. A line that came while it flushed is
+    // this process's next turn, as above.
     process.stdout.write(JSON.stringify(resultEvent) + '\n', () => {
-      drainStdinNow();
       if (queuedUserLines.length === 0) process.exit(0);
+      plainTurnEnding = false;
       process.stdout.write(JSON.stringify({ type: 'system', subtype: 'session_state_changed', session_id: outputSessionId, state: 'idle' }) + '\n');
       armSnapshotNextTurn();
     });

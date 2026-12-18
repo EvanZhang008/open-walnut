@@ -35,7 +35,8 @@ async function run(write: (stdin: NodeJS.WritableStream) => void) {
   let text = ''
   child.stdout!.setEncoding('utf8')
   child.stdout!.on('data', (chunk: string) => { text += chunk })
-  const exited = new Promise<number | null>((resolve) => child.once('exit', (code) => resolve(code)))
+  // `close`, not `exit`: stdout's last chunk may come after the exit.
+  const exited = new Promise<number | null>((resolve) => child.once('close', (code) => resolve(code)))
   write(child.stdin!)
   // The real event: the process ends by itself once it has nothing left to run.
   const code = await exited
