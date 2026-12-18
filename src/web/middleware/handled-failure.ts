@@ -152,8 +152,11 @@ export function markHostRefusalRepeat(req: HostCallRequest, res: Response, err: 
 
 type HostCallRequest = Pick<Request, 'method' | 'path' | 'headers'> & { body?: unknown; params?: Record<string, unknown> }
 
-/** What a busy call's resends share, for counting it once: its op id, else the run or copy id its caller gave it. */
-function busyCallId(req: HostCallRequest): string | undefined {
+/**
+ * What a busy call's resends share, for counting it once: its op id, else the run or copy id its caller gave it.
+ * host_exec's line keeps a relayed refused call's turn for its resend under the same id (host-exec-line.ts).
+ */
+export function busyCallId(req: HostCallRequest): string | undefined {
   const opId = req.headers['x-walnut-op-id']
   if (typeof opId === 'string' && opId) return `op\u0000${opId.slice(0, 80)}`
   const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body as Record<string, unknown> : {}

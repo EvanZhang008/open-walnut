@@ -69,9 +69,9 @@ export { HostExecError, callerOf, hostAwayError, hostLostError, hostName, sameMa
 export { assertStillGranted, grantFor, isOwnHost }
 
 // The places the caps count (host-exec-slots.ts): a run that only waits takes none of its host's.
-import { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, BESIDE_MAX_MS, besideMarks, besideSaid, capPlaces, ownPace, durationSaid, type Place, holdersOf, holdersSaid, ownerSaid, placeOwner, lookGeneration, noteSeen, refreshHostOnce, release, resetRefreshesForTest, running, sendBegins, adoptRun, confirmPlace, wakeWaiters, type Slot } from './host-exec-slots.js'
+import { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, BESIDE_MAX_MS, besideMarks, besideSaid, capPlaces, ownPace, type Place, holdersOf, holdersSaid, ownerSaid, placeOwner, lookGeneration, noteSeen, refreshHostOnce, release, resetRefreshesForTest, running, sendBegins, adoptRun, confirmPlace, wakeWaiters, type Slot } from './host-exec-slots.js'
 // The calls waiting at a full cap, served in the order they came (host-exec-line.ts).
-import { resetLineForTest, waitInLine } from './host-exec-line.js'
+import { LeftLineError, resetLineForTest, waitInLine, type LineAnswer } from './host-exec-line.js'
 export { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST }
 /** The longest a call that names no deadline of its own waits at a cap for a slot (an older client). */
 const SLOT_WAIT_MAX_MS = 20_000
@@ -494,7 +494,7 @@ async function refreshRunning(pred: (r: Slot) => boolean, within: number): Promi
  * or a quick one (`quick`: the caller's word that it usually ends in seconds; for BESIDE_MAX_MS), may take one of the places beside a full cap, once a look at the hosts found the cap still full (a
  * background job nobody read may have ended), so long runs never refuse short commands.
  */
-async function takeSlot(caller: Caller, host: string, jobId: string, since: number, waitOnly: boolean, background: boolean, short: boolean, quick: boolean, runMs: number, recheck: () => Promise<unknown>): Promise<{ ms: number; place: Place }> {
+async function takeSlot(caller: Caller, host: string, jobId: string, since: number, waitOnly: boolean, background: boolean, short: boolean, quick: boolean, runMs: number, line: ExecCall, recheck: () => Promise<unknown>): Promise<{ ms: number; place: Place }> {
   const t0 = Date.now()
   // A refresh may use at most half of what is left, so the run itself still fits.
   const share = () => Math.min(DIAL_MS + LIST_MS, (budgetLeft(caller, since) - START_MIN_LEFT_MS) / 2)
@@ -508,18 +508,30 @@ async function takeSlot(caller: Caller, host: string, jobId: string, since: numb
   const most = Number.isFinite(left0) ? LINE_WAIT_MAX_MS : SLOT_WAIT_MAX_MS
   const waitUntil = Date.now() + Math.max(0, Math.min(most, slotShare))
   const owner = placeOwner(caller)
-  const got = await waitInLine({
-    jobId, taskId: caller.taskId, owner, host, waitOnly, short, quick, inCall: !background && !waitOnly, runMs, waitUntil,
-    pendingMs: DIAL_MS + 2 * REPLY_MARGIN_MS,
-  }, {
-    // A revoke or the host's hard stop while it waits answers as that at once (403), never as a
-    // full host after the whole wait, and asks the host nothing more.
-    recheck,
-    look: (full) => refreshRunning(capPlaces(full, owner, host), share()),
-    lookEveryMs: SLOT_REFRESH_MS, pollMs: SLOT_POLL_MS,
-  })
+  let got: LineAnswer
+  try {
+    got = await waitInLine({
+      jobId, taskId: caller.taskId, owner, host, waitOnly, short, quick, inCall: !background && !waitOnly, runMs, waitUntil,
+      pendingMs: DIAL_MS + 2 * REPLY_MARGIN_MS,
+      // The caller left (its request closed): out of the line, nothing runs. A call through a host's
+      // gateway is asked again under its op id, and keeps its turn for that ask.
+      ...(line.signal ? { signal: line.signal } : {}), relayed: caller.host !== LOCAL, ...(line.callId ? { callId: line.callId } : {}),
+    }, {
+      // A revoke or the host's hard stop while it waits answers as that at once (403), never as a
+      // full host after the whole wait, and asks the host nothing more.
+      recheck,
+      look: (full) => refreshRunning(capPlaces(full, owner, host), share()),
+      lookEveryMs: SLOT_REFRESH_MS, pollMs: SLOT_POLL_MS,
+    })
+  } catch (err) {
+    if (err instanceof LeftLineError) {
+      log.session.info('host exec: the caller left while its call waited for a place, nothing ran', { taskId: caller.taskId, host, jobId, waitedMs: Date.now() - t0 })
+      throw new HostExecError('The call was gone before a place came free; nothing ran.', 499, 'caller_gone')
+    }
+    throw err
+  }
   if ('place' in got) return { ms: got.waitedMs, place: got.place }
-  const { full, retryAfterMs } = got
+  const { full, retryAfterMs, firstRetryMs } = got
   // Worded for both callers: one that hears this at once, and one whose host's gateway
   // asked again until its call's time ran out (gateway-core.ts busyRelayAgainMs).
   const late = `and no slot came free in time for this call${got.ahead ? ` (${got.ahead} earlier ${got.ahead === 1 ? 'call waits' : 'calls wait'} for it in line ahead of this one)` : ''}; nothing ran`
@@ -530,9 +542,10 @@ async function takeSlot(caller: Caller, host: string, jobId: string, since: numb
   const holders = holdersOf(capPlaces(full, owner, host), jobId)
   // A long run or a wait at its caller's own full places, or a long run at its host's, all live, is told so (ownPace): the alarm counts it apart.
   const paced = ownPace(full, waitOnly, short, quick, holders) ? { ownPace: true } : undefined
-  // retry_after_ms: when this call's turn comes (host-exec-line.ts turnAt), so its caller sends it
-  // again once, then, not in rounds (2026-12-18: 810 refusals of one task's subagents in a day).
-  const data: Record<string, unknown> = { cap: full, ...paced, ...(holders.length ? { running: holders } : {}), retry_after_ms: retryAfterMs }
+  // retry_after_ms: when this call's turn comes at the latest (every run ahead to its deadline,
+  // host-exec-line.ts turnAt); retry_first_ms: a realistic first try (recent runs' median hold).
+  // So its caller sends it again once or twice, not in rounds (2026-12-18: 810 refusals in a day).
+  const data: Record<string, unknown> = { cap: full, ...paced, ...(holders.length ? { running: holders } : {}), retry_after_ms: retryAfterMs, retry_first_ms: firstRetryMs }
   // The request log's 429 line names neither the caller's task nor who held the places, and
   // its repeats log at info (handled-failure.ts busyKey): this line keeps both for the
   // investigation (2026-12-11: a full clouddev's refusals could not be traced to their holders).
@@ -542,11 +555,11 @@ async function takeSlot(caller: Caller, host: string, jobId: string, since: numb
   // polls arrived as long runs and waited at clouddev's full cap, and no line said so.
   const run = waitOnly ? 'wait' : short ? 'short' : quick ? 'quick' : 'long'
   log.session.info('host exec: cap full, nothing ran', {
-    taskId: caller.taskId, ...ownerField, host, jobId, cap: full, ...paced, run, background, waitedMs: Date.now() - t0, retryAfterMs, ahead: got.ahead,
+    taskId: caller.taskId, ...ownerField, host, jobId, cap: full, ...paced, run, background, waitedMs: Date.now() - t0, retryAfterMs, firstRetryMs, ahead: got.ahead,
     holders: holders.slice(0, 12).map((h) => `${h.jobId} ${h.taskId} on ${h.host}${h.waitOnly ? ' waits' : ''}${h.ranMs !== undefined ? ` ${Math.round(h.ranMs / 1000)}s` : ''}`),
     ...(holders.length > 12 ? { moreHolders: holders.length - 12 } : {}),
   })
-  const again = retrySaid(retryAfterMs, got.retryCapped)
+  const again = retrySaid(firstRetryMs, retryAfterMs, got.retryCapped)
   if (full === 'task') {
     const beside = (short || quick) && !waitOnly ? besideSaid('task', owner, host) : ''
     const how = holdersSaid(holders, caller.taskId, 8, owner) || ' Wait for one (host_exec_read) or stop one (host_exec_stop), then run it again.'
@@ -557,11 +570,20 @@ async function takeSlot(caller: Caller, host: string, jobId: string, since: numb
   throw new HostExecError(`${await hostName(host)} already runs ${MAX_RUNNING_PER_HOST} host_exec commands${beside}, the most it runs at once for all tasks, ${late}.${holdersSaid(holders, caller.taskId, 8, owner)}${again}`, 429, 'busy', data)
 }
 
-/** The refusal's last sentence: when to send the call again (retry_after_ms), and never sooner. */
-function retrySaid(ms: number, capped: boolean): string {
+/**
+ * The refusal's last sentence: when to try the call again (retry_first_ms, the recent runs' median
+ * hold), and by when its turn comes at the latest (retry_after_ms, every run ahead to its deadline).
+ */
+function retrySaid(firstMs: number, latestMs: number, capped: boolean): string {
+  const first = firstMs < latestMs ? ` Try it again in about ${waitSaid(firstMs)} (retry_first_ms: recent runs held their places about that long), not sooner;` : ` Try it again in ${waitSaid(firstMs)}, not sooner;`
   return capped
-    ? ` No place is due for it within ${durationSaid(ms)} (retry_after_ms: the runs ahead of it have long deadlines, and may end sooner); do not send it again before then.`
-    : ` Its turn comes in ${durationSaid(ms)} at the latest (retry_after_ms: when the runs ahead of it reach their deadlines; they may end sooner); do not send it again before then.`
+    ? `${first} the runs ahead of it have long deadlines, so no turn is sure within ${waitSaid(latestMs)} (retry_after_ms).`
+    : `${first} its turn comes at the latest by ${waitSaid(latestMs)} from now (retry_after_ms: when the runs ahead of it reach their deadlines; they usually end sooner).`
+}
+
+/** A wait as a refusal names it, never shorter than it is: whole seconds under two minutes, else whole minutes. */
+function waitSaid(ms: number): string {
+  return ms < 120_000 ? `${Math.max(1, Math.ceil(ms / 1000))} s` : `${Math.ceil(ms / 60_000)} min`
 }
 
 /**
@@ -691,21 +713,32 @@ async function screenForPrompts(host: string, line: string, allowed: boolean, cw
  * that (budgetLeft): a retry after a lost answer would run the command twice. A run still
  * going comes back `running` with its jobId.
  */
-export async function execOnHost(params: ExecParams, callerSid: string | undefined): Promise<Record<string, unknown>> {
+export async function execOnHost(params: ExecParams, callerSid: string | undefined, line: ExecCall = {}): Promise<Record<string, unknown>> {
   const t0 = Date.now()
   // A call whose job_id this server already sent to a host is a resend (a lost answer, a restart between):
   // that host may hold its run, so a refusal that could not ask it never says "nothing ran" (host-exec-resend.ts).
   // Decided on entry: this call's own send writes the id down, and must not make it a resend.
   const asked = typeof params.job_id === 'string' && JOB_ID_RE.test(params.job_id) ? params.job_id : ''
-  const resend = asked ? !!((await import('./host-exec-jobs.js')).startedRun(asked) ?? await (await import('./host-exec-sent-ids.js')).sentIdOf(asked)) : false
+  // The same job_id while its first call still waits for a place or its start: that call's answer, never a second run.
+  const first = asked ? inFlight.get(asked) : undefined
+  if (first) return sameCallAgain(first, asked, params, callerSid, t0)
   const call: Call = {}
+  const answer = (async () => {
+    const resend = asked ? !!((await import('./host-exec-jobs.js')).startedRun(asked) ?? await (await import('./host-exec-sent-ids.js')).sentIdOf(asked)) : false
+    try {
+      return await execOnHostOnce(params, callerSid, t0, call, line)
+    } catch (err) {
+      // The earlier send's run never started, the host said (call.first): there is none it may still hold.
+      if (!resend || call.first || !(err instanceof HostExecError)) throw err
+      throw (await import('./host-exec-resend.js')).withHeldJobLineIfRefused(err, asked, String(params.host ?? ''))
+    }
+  })()
+  // Set before anything here awaits, so a second call with this id finds it.
+  if (asked) inFlight.set(asked, { taskId: callerOf(callerSid).then((c) => c.taskId, () => null), host: String(params.host ?? ''), answer })
   try {
-    return await execOnHostOnce(params, callerSid, t0, call)
-  } catch (err) {
-    // The earlier send's run never started, the host said (call.first): there is none it may still hold.
-    if (!resend || call.first || !(err instanceof HostExecError)) throw err
-    throw (await import('./host-exec-resend.js')).withHeldJobLineIfRefused(err, asked, String(params.host ?? ''))
+    return await answer
   } finally {
+    if (asked && inFlight.get(asked)?.answer === answer) inFlight.delete(asked)
     // The call answered, or failed: a run of it that goes on is no longer one a call waits on. A
     // place beside a full cap stays taken until the run ends, so those places stay bounded (host-exec-slots.ts).
     const slot = call.jobId ? running.get(call.jobId) : undefined
@@ -722,7 +755,36 @@ export async function execOnHost(params: ExecParams, callerSid: string | undefin
  */
 interface Call { jobId?: string; first?: true; over?: () => void }
 
-async function execOnHostOnce(params: ExecParams, callerSid: string | undefined, t0: number, call: Call): Promise<Record<string, unknown>> {
+/** What the route knows of a call beyond its arguments: its caller left (`signal`), and the id its gateway resends it under (`callId`). */
+export interface ExecCall { signal?: AbortSignal; callId?: string }
+
+/**
+ * The calls in flight under a job_id their caller chose. A place is counted only once a call has one
+ * (host-exec-line.ts), so before this a resend with the same job_id while the first still waited in
+ * the line joined it too, and both ran under one id: the cap counted one, and either one's end freed
+ * the other's place (2026-12-18 review).
+ */
+const inFlight = new Map<string, { taskId: Promise<string | null>; host: string; answer: Promise<Record<string, unknown>> }>()
+
+/** The same job_id again while its first call is in flight: that call's answer, within this call's own time. */
+async function sameCallAgain(first: { taskId: Promise<string | null>; host: string; answer: Promise<Record<string, unknown>> }, jobId: string, params: ExecParams, callerSid: string | undefined, t0: number): Promise<Record<string, unknown>> {
+  const caller = await callerOf(callerSid)
+  if (await first.taskId !== caller.taskId || first.host !== String(params.host ?? '')) throw jobTaken(jobId)
+  const left = budgetLeft(caller, t0) - START_MIN_LEFT_MS
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const out = await Promise.race([
+    first.answer.then((v) => ({ v }), (e: unknown) => ({ e })),
+    ...(Number.isFinite(left) ? [new Promise<null>((r) => { timer = setTimeout(() => r(null), Math.max(1, left)) })] : []),
+  ]).finally(() => clearTimeout(timer))
+  if (out === null) {
+    throw new HostExecError(`An earlier call with job_id ${jobId} still waits for a place or its start; this one ran nothing. Read that run with host_exec_read once it started (host_exec_list names it).`, 409, 'job_starting', { jobId })
+  }
+  if ('e' in out) throw out.e
+  return { ...out.v, sameJob: true }
+}
+
+
+async function execOnHostOnce(params: ExecParams, callerSid: string | undefined, t0: number, call: Call, lineCall: ExecCall): Promise<Record<string, unknown>> {
   const hasCommand = typeof params.command === 'string' && params.command.trim() !== ''
   const hasArgv = Array.isArray(params.argv) && params.argv.length > 0
   if (hasCommand === hasArgv) throw new HostExecError('Give exactly one of command (a shell line) or argv (a program and its arguments)', 400, 'bad_request')
@@ -780,7 +842,7 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
   const cap = background ? BACKGROUND_MAX_MS : FOREGROUND_MAX_MS
   const timeoutMs = Math.min(typeof params.timeout_ms === 'number' && params.timeout_ms > 0 ? params.timeout_ms : (background ? cap : 2 * 60_000), cap)
   // A run whose deadline is short, or one its caller calls quick, may go beside a full cap (host-exec-slots.ts placeFor).
-  const { ms: slotMs, place } = await takeSlot(caller, host, jobId, t0, waitOnly, background, timeoutMs <= BESIDE_MAX_MS, params.quick === true, timeoutMs + REPLY_MARGIN_MS, () => assertStillGranted(caller.taskId, host, grantId, pinned !== null))
+  const { ms: slotMs, place } = await takeSlot(caller, host, jobId, t0, waitOnly, background, timeoutMs <= BESIDE_MAX_MS, params.quick === true, timeoutMs + REPLY_MARGIN_MS, lineCall, () => assertStillGranted(caller.taskId, host, grantId, pinned !== null))
   // Too little time left to start it and get the answer back before the caller gives up: start nothing.
   const tooLate = async () => new HostExecError(`There was not time to start the command on ${await hostName(host)} and answer before your call gives up; nothing ran. Try again.`, 503, 'host_offline')
   let conn: HostLink
@@ -1058,4 +1120,5 @@ export function resetHostExecForTest(): void {
   resetLineForTest()
   resetRefreshesForTest()
   wakeWaiters()
+  inFlight.clear()
 }

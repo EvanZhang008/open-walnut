@@ -26,7 +26,7 @@
  * stamps it).
  */
 import { Router, type Request, type Response, type NextFunction } from 'express'
-import { markHostRefusalRepeat, noteHostAnswered } from '../middleware/handled-failure.js'
+import { busyCallId, markHostRefusalRepeat, noteHostAnswered } from '../middleware/handled-failure.js'
 import { isFollower } from '../../core/server-role.js'
 import { isPersonAtThisMachine } from './expose.js'
 import { ANSWER_MAX_HEADER } from '../../lib/answer-max.js'
@@ -73,8 +73,9 @@ async function answer(req: Request, res: Response, next: NextFunction, work: () 
   } catch (err) {
     if (err instanceof HostExecError) {
       const said = await note(true)
-      // A busy refusal says when the call's turn comes (host-exec-line.ts): as a header too, for any HTTP client.
-      if (typeof err.data.retry_after_ms === 'number') res.set('Retry-After', String(Math.ceil(err.data.retry_after_ms / 1000)))
+      // A busy refusal says when to try the call again (host-exec-line.ts): its realistic first try, as a header too.
+      const retry = typeof err.data.retry_first_ms === 'number' ? err.data.retry_first_ms : err.data.retry_after_ms
+      if (typeof retry === 'number') res.set('Retry-After', String(Math.ceil(retry / 1000)))
       // The same final answer again (a poll of a gone id, a busy call asked again): logged at info (handled-failure.ts).
       markHostRefusalRepeat(req, res, err)
       res.status(err.status).json({ error: err.message, code: err.code, ...err.data, ...(said ? { note: said } : {}) })
@@ -82,6 +83,18 @@ async function answer(req: Request, res: Response, next: NextFunction, work: () 
     }
     next(err)
   }
+}
+
+/**
+ * What a run's call tells host_exec's line (core/hosts/host-exec-line.ts): `signal` ends when the
+ * caller stops waiting (the response closed before it was sent), so a call it left never takes a
+ * place and runs later for nobody; `callId` is the id its gateway resends it under (busyCallId).
+ */
+function lineCall(req: Request, res: Response): { signal: AbortSignal; callId?: string } {
+  const gone = new AbortController()
+  res.on('close', () => { if (!res.writableFinished) gone.abort() })
+  const callId = busyCallId(req)
+  return { signal: gone.signal, ...(callId ? { callId } : {}) }
 }
 
 /** A route param as one string (express 5 types allow an array). */
@@ -132,7 +145,7 @@ hostExecV1Router.post('/hosts/:host/exec', (req: Request, res: Response, next: N
   }
   void answer(req, res, next, async () => (await import('../../core/hosts/host-exec.js')).execOnHost({
     host: param(req.params.host), ...runBody(b),
-  }, callerSid(req)))
+  }, callerSid(req), lineCall(req, res)))
 })
 
 /*
@@ -152,7 +165,7 @@ hostExecV1Router.post('/host-exec/grants/:id/exec', (req: Request, res: Response
   }
   void answer(req, res, next, async () => (await import('../../core/hosts/host-exec.js')).execOnHost({
     host, ...runBody(b), grant_id: param(req.params.id),
-  }, callerSid(req)), host)
+  }, callerSid(req), lineCall(req, res)), host)
 })
 
 hostExecV1Router.get('/hosts/:host/exec', (req: Request, res: Response, next: NextFunction) => {

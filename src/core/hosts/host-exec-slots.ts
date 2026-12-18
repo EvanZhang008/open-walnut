@@ -76,12 +76,16 @@ export interface Slot {
 }
 
 export const running = new Map<string, Slot>()
-/** Calls waiting at a cap, woken when a place frees. */
-const slotWaiters = new Set<() => void>()
+/** What a freed place wakes: the line (host-exec-line.ts), which wakes only the call whose turn it is at each cap. */
+const freedListeners = new Set<() => void>()
 
 /** A run's place is free again: the calls waiting at a cap look once more. */
 export function release(jobId: string): void {
-  if (running.delete(jobId)) wakeWaiters()
+  const r = running.get(jobId)
+  if (!r) return
+  running.delete(jobId)
+  if (!r.pending && r.at > 0) noteHeldMs(Date.now() - r.at)
+  wakeWaiters()
 }
 
 /**
@@ -109,16 +113,36 @@ export function sendUnderWay(jobId: string): boolean {
 }
 
 export function wakeWaiters(): void {
-  for (const wake of [...slotWaiters]) wake()
+  for (const wake of [...freedListeners]) wake()
 }
 
-/** Resolves when a place frees, or after `ms`. */
-export function slotFreed(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    const done = () => { clearTimeout(timer); slotWaiters.delete(done); resolve() }
-    const timer = setTimeout(done, Math.max(1, ms))
-    slotWaiters.add(done)
-  })
+/** Call `fn` each time a place frees. */
+export function onPlaceFreed(fn: () => void): void {
+  freedListeners.add(fn)
+}
+
+/**
+ * How long the last runs held their places, from their send to their end, for a refusal's realistic
+ * first retry (host-exec-line.ts): its worst case counts every run ahead to its deadline, a run of
+ * 2 hours for a test that ends in five minutes.
+ */
+const HELD_KEPT = 64
+const heldMs: number[] = []
+function noteHeldMs(ms: number): void {
+  heldMs.push(ms)
+  if (heldMs.length > HELD_KEPT) heldMs.shift()
+}
+
+/** The median of the recent runs' hold times, or null before any ended. */
+export function medianHeldMs(): number | null {
+  if (!heldMs.length) return null
+  const sorted = [...heldMs].sort((a, b) => a - b)
+  return sorted[Math.floor(sorted.length / 2)]
+}
+
+/** Tests: forget the hold times. */
+export function resetHeldMsForTest(): void {
+  heldMs.length = 0
 }
 
 /**

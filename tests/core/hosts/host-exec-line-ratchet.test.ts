@@ -14,7 +14,7 @@ const SRC = path.join(ROOT, 'src')
 /** The two modules that own the places: the caps and the line. */
 const OWNERS = new Set(['src/core/hosts/host-exec-slots.ts', 'src/core/hosts/host-exec-line.ts'])
 /** What takes or counts a place outside the line. */
-const RAW = ['placeFor', 'capReached', 'slotFreed']
+const RAW = ['placeFor', 'capReached', 'onPlaceFreed']
 
 function sources(dir: string): string[] {
   const out: string[] = []
