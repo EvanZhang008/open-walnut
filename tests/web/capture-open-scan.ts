@@ -6,13 +6,19 @@
  * The opener is known by the module it comes from, not by the name it is called by: an import
  * under another name and a namespace import are read as the calls they are. A way of writing it
  * that hides what is opened (the function kept in a variable or passed on, a re-export, a dynamic
- * import; the browser's call through .call, .apply, .bind, Reflect or a destructured name) is
- * reported as `indirect`, and capture-open.test.ts fails on any: a new opener is always a plain
- * call that the ratchets below can read.
+ * import; the browser's call through .call, .apply, .bind, Reflect or a destructured name; the
+ * call written inside a string, as code for a frame, a Blob, eval or new Function) is reported
+ * as `indirect`, and capture-open.test.ts fails on any: a new opener is always a plain call that
+ * the ratchets below can read.
  *
- * A plugin of the store runs in the same page and cannot import the page's module: its sources
- * are read the same way (pluginCaptureCalls), and capture-open.test.ts lists the one file of each
- * plugin that may ask the browser and holds it to the same order.
+ * A plugin of the store runs in the same page and cannot import the page's module: its whole
+ * folder is read the same way (pluginCaptureCalls), and capture-open.test.ts lists the one call
+ * of each plugin that may ask the browser and holds it to the same order.
+ *
+ * Around the calls themselves, also pinned by capture-open.test.ts: the uses of a wrapper (a
+ * function that opens a device for its caller: wrapperUses), every dynamic import whose path is
+ * computed (computedImports: the scan cannot tell what it loads), and the page's files that are
+ * not modules (rawCaptureMentions: web/index.html and web/public).
  *
  * Four ratchets judge the same members by it, so a new opener meets all four at once:
  *   tests/web/capture-open.test.ts                         no device is asked for in a press's own task
@@ -20,7 +26,9 @@
  *   tests/web/capture-ends-with-its-owner-ratchet.test.ts  each ends with its owner
  *   tests/core/stt-media-hold-ratchet.test.ts              each mic holds the music off
  *
- * What it cannot read: a property name built at run time (`devices[name]()`).
+ * What it cannot read: a property name built at run time (`devices[name]()`), a call whose text
+ * is put together from pieces ('getUser' + 'Media('), a wrapper reached under another name, and
+ * code that is not in this repository (a plugin from elsewhere, loaded by its address).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -35,8 +43,10 @@ const CAPTURE_OPEN_SPECIFIER = /(^|\/)capture-open(\.[cm]?[jt]sx?)?$/
 /** The opener's name in that module. */
 const OPENER = 'openCapture'
 const BROWSER_FNS: ReadonlySet<string> = new Set(['getUserMedia', 'getDisplayMedia'])
-/** Every kind of source a page can ship (the ratchets this scan took over read the same set). */
-const SOURCE_FILE = /\.(ts|tsx|js|jsx|mjs)$/
+/** Every kind of source a page can ship (the ratchets this scan took over read .ts, .tsx, .js, .jsx and .mjs). No name is left out: tests live under tests/. */
+const SOURCE_FILE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/
+/** The browser's call written as text: code inside a string runs once it is given to a frame, a Blob, eval or new Function. */
+const CALL_IN_TEXT = /\b(getUserMedia|getDisplayMedia)\s*(\?\.)?\s*\(/
 
 export type CaptureFn = 'openCapture' | 'getUserMedia' | 'getDisplayMedia'
 
@@ -54,18 +64,29 @@ export interface CaptureCall {
   line: number
 }
 
-function walk(dir: string, out: string[] = []): string[] {
+/** The source files under `dir`. `built` names a folder of build output to leave out (a plugin's dist, made from the sources read here). */
+function walk(dir: string, built: string | null = null, out: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === 'dist') continue
+    if (entry.name === 'node_modules' || entry.name === built) continue
     const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) walk(full, out)
-    else if (SOURCE_FILE.test(entry.name) && !/\.test\./.test(entry.name)) out.push(full)
+    if (entry.isDirectory()) walk(full, built, out)
+    else if (SOURCE_FILE.test(entry.name)) out.push(full)
   }
   return out
 }
 
 const scriptKind = (file: string): ts.ScriptKind =>
-  file.endsWith('.tsx') ? ts.ScriptKind.TSX : file.endsWith('.jsx') ? ts.ScriptKind.JSX : file.endsWith('.ts') ? ts.ScriptKind.TS : ts.ScriptKind.JS
+  file.endsWith('.tsx') ? ts.ScriptKind.TSX : file.endsWith('.jsx') ? ts.ScriptKind.JSX : /\.[cm]?ts$/.test(file) ? ts.ScriptKind.TS : ts.ScriptKind.JS
+
+const relative = (full: string): string => path.relative(ROOT, full).split(path.sep).join('/')
+/** The page's own sources, and each store plugin's whole folder but its build output. */
+const pageFiles = (): string[] => walk(path.join(ROOT, 'web/src'))
+const pluginFiles = (): string[] => {
+  const store = path.join(ROOT, 'plugin-store')
+  return fs.readdirSync(store, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .flatMap((entry) => walk(path.join(store, entry.name), 'dist'))
+}
 
 /** The expression itself, outside any parentheses, `!` after it, or cast around it. */
 function outer(n: ts.Node): ts.Node {
@@ -156,6 +177,11 @@ export function captureCallsIn(file: string, source: string): CaptureCall[] {
         else indirect('openCapture', access, 'kept or passed on instead of called')
       }
     }
+    // The browser's call written inside a string, a template or markup text: code for somewhere this scan cannot follow.
+    if (ts.isStringLiteralLike(n) || ts.isTemplateHead(n) || ts.isTemplateMiddle(n) || ts.isTemplateTail(n) || ts.isJsxText(n)) {
+      const written = CALL_IN_TEXT.exec(n.text)
+      if (written) indirect(written[1] as CaptureFn, n, 'written inside a string: code built at run time (a frame, a Blob, eval, new Function) is not read')
+    }
     // The browser's own calls, under their own names.
     if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && BROWSER_FNS.has(n.text)) {
       const fn = n.text as CaptureFn
@@ -173,46 +199,113 @@ export function captureCallsIn(file: string, source: string): CaptureCall[] {
 }
 
 const scan = (files: string[]): CaptureCall[] =>
-  files.flatMap((full) => captureCallsIn(path.relative(ROOT, full).split(path.sep).join('/'), fs.readFileSync(full, 'utf8')))
+  files.flatMap((full) => captureCallsIn(relative(full), fs.readFileSync(full, 'utf8')))
 
 /** Every capture use under web/src. */
 export function captureCalls(): CaptureCall[] {
-  return scan(walk(path.join(ROOT, 'web/src')))
+  return scan(pageFiles())
 }
 
-/** Every capture use in the sources of the store's plugins (plugin-store/<plugin>/src). */
+/** Every capture use in the store's plugins (each plugin's whole folder, its build output apart). */
 export function pluginCaptureCalls(): CaptureCall[] {
-  const store = path.join(ROOT, 'plugin-store')
-  return scan(fs.readdirSync(store, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && fs.existsSync(path.join(store, entry.name, 'src')))
-    .flatMap((entry) => walk(path.join(store, entry.name, 'src'))))
-}
-
-/** The opener's word for "asked at once, the look was drawn long ago" (CaptureWhen in capture-open.ts). */
-export const ASKED_AT_ONCE = 'already-drawn'
-
-/** Whether a source text says that word as a value (an argument, a constant), not as a type. */
-export function saysAskedAtOnce(file: string, source: string): boolean {
-  if (!source.includes(ASKED_AT_ONCE)) return false
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind(file))
-  let said = false
-  const visit = (n: ts.Node) => {
-    if (ts.isStringLiteralLike(n) && n.text === ASKED_AT_ONCE && !ts.isLiteralTypeNode(n.parent)) said = true
-    if (!said) ts.forEachChild(n, visit)
-  }
-  visit(sf)
-  return said
-}
-
-/** The files under web/src that ask for a device at once, with no frame to wait for, sorted. */
-export function askedAtOnceFiles(): string[] {
-  return walk(path.join(ROOT, 'web/src'))
-    .filter((full) => saysAskedAtOnce(full, fs.readFileSync(full, 'utf8')))
-    .map((full) => path.relative(ROOT, full).split(path.sep).join('/'))
-    .sort()
+  return scan(pluginFiles())
 }
 
 /** The files that open a device through the page's opener, however they write it, sorted. */
 export function captureOpeners(calls: CaptureCall[] = captureCalls()): string[] {
   return [...new Set(calls.filter((c) => c.fn === 'openCapture').map((c) => c.file))].sort()
+}
+
+/**
+ * A wrapper opens a device for its caller: it hands its caller's `wanted` on to the opener, so every
+ * place that uses one is a member of the class too, with a press of its own to take back. `home` is
+ * the file that defines it (an opener the scan already reads); its uses anywhere else are counted.
+ */
+export const WRAPPERS: ReadonlyArray<{ name: string; home: string; owner: string; member?: string }> = [
+  { name: 'VoiceMic.open', home: 'web/src/voice/voice-mic.ts', owner: 'VoiceMic', member: 'open' },
+  { name: 'openBrowserMic', home: 'plugin-store/walnut-drawing/src/narration/recorder.ts', owner: 'openBrowserMic' },
+]
+
+export interface WrapperUse {
+  wrapper: string
+  file: string
+  /** Called here, or kept, passed on or reached another way (whoever gets it may call it). */
+  how: 'call' | 'passed on'
+  line: number
+}
+
+const inTypePosition = (n: ts.Node): boolean => {
+  for (let at: ts.Node | undefined = n.parent; at && !ts.isStatement(at); at = at.parent) if (ts.isTypeNode(at)) return true
+  return false
+}
+
+/** The uses of a wrapper in one source text, as values (an import, a type and a comment use nothing). */
+export function wrapperUsesIn(file: string, source: string): WrapperUse[] {
+  const out: WrapperUse[] = []
+  const known = WRAPPERS.filter((w) => w.home !== file && source.includes(w.owner))
+  if (!known.length) return out
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind(file))
+  const visit = (n: ts.Node) => {
+    const w = ts.isIdentifier(n) ? known.find((k) => k.owner === n.text) : undefined
+    const p = n.parent
+    const named = w && !ts.isImportSpecifier(p) && !ts.isImportClause(p) && !ts.isNamespaceImport(p) && !ts.isExportSpecifier(p)
+      && !(ts.isPropertyAccessExpression(p) && p.name === n) && !(ts.isPropertyAssignment(p) && p.name === n) && !inTypePosition(n)
+    if (w && named) {
+      const subject = w.member && ts.isPropertyAccessExpression(p) && p.expression === n && p.name.text === w.member ? p : w.member ? null : n
+      const at = subject ? outer(subject) : null
+      const called = !!at && ts.isCallExpression(at.parent) && at.parent.expression === at
+      out.push({ wrapper: w.name, file, how: called ? 'call' : 'passed on', line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1 })
+    }
+    ts.forEachChild(n, visit)
+  }
+  visit(sf)
+  return out
+}
+
+/** Every use of a wrapper in the page and in the store's plugins, outside the file that defines it. */
+export function wrapperUses(): WrapperUse[] {
+  return [...pageFiles(), ...pluginFiles()].flatMap((full) => wrapperUsesIn(relative(full), fs.readFileSync(full, 'utf8')))
+}
+
+/** The lines of one source text that import a module by a computed path: what they load cannot be read. */
+export function computedImportsIn(file: string, source: string): number[] {
+  if (!/\bimport\s*\(/.test(source)) return []
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind(file))
+  const lines: number[] = []
+  const visit = (n: ts.Node) => {
+    if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && !(n.arguments[0] && ts.isStringLiteralLike(n.arguments[0]))) {
+      lines.push(sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1)
+    }
+    ts.forEachChild(n, visit)
+  }
+  visit(sf)
+  return lines
+}
+
+/** Every dynamic import of a computed path in the page and in the store's plugins: its file, once for each import, sorted. */
+export function computedImports(): string[] {
+  return [...pageFiles(), ...pluginFiles()]
+    .flatMap((full) => computedImportsIn(relative(full), fs.readFileSync(full, 'utf8')).map(() => relative(full)))
+    .sort()
+}
+
+/**
+ * The page's files that are not modules of web/src (web/index.html, and what web/public serves as
+ * it is) and name the browser's capture calls at all, sorted: read as text, since nothing there is
+ * a module this scan could follow.
+ */
+export function rawCaptureMentions(): string[] {
+  const served = (dir: string, out: string[] = []): string[] => {
+    if (!fs.existsSync(dir)) return out
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) served(full, out)
+      else if (/\.(html?|[cm]?js)$/.test(entry.name)) out.push(full)
+    }
+    return out
+  }
+  return [path.join(ROOT, 'web/index.html'), ...served(path.join(ROOT, 'web/public'))]
+    .filter((full) => fs.existsSync(full) && /getUserMedia|getDisplayMedia/.test(fs.readFileSync(full, 'utf8')))
+    .map(relative)
+    .sort()
 }

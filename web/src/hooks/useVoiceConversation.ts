@@ -265,9 +265,9 @@ export function useVoiceConversation(
       }, status?.byLanguage ?? {});
       let mic: VoiceMic | null;
       try {
-        // The opening look was drawn long ago (the warm-up above is a network call) and no press is
-        // in hand any more: asked at once, with no frame to wait for.
-        mic = await VoiceMic.open(ctx, current, 'already-drawn');
+        // After a frame, like a press: the warm-up above is answered by this machine, so it may be
+        // over before the Talk press's first frame, with the opening look not drawn yet.
+        mic = await VoiceMic.open(ctx, current);
       } catch (err) {
         if (!current()) return;
         setMicError(err instanceof Error && err.name === 'NotAllowedError'

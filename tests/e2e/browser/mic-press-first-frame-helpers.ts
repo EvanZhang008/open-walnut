@@ -17,6 +17,12 @@
  * machine with a core to spare (cpu-reference.ts machineQuiet, as the other budget specs judge a
  * wall clock). On a machine without one the wall clock counts the wait for a core, so those
  * scenarios end with no conclusion (skipped, with what was read), never as passed.
+ *
+ * What stops a change from landing is the order, not the 100 ms. A skipped scenario leaves the run's
+ * exit code at 0, and on a machine that is busy the whole run (a full suite beside other workers)
+ * the budget may never be judged at all. So the budget scenarios are a reading taken when the
+ * machine allows one, not a gate: a "passed" run of this spec says the order held, and says the
+ * 100 ms held only where these scenarios are listed as passed, not as skipped.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { CLIENT_BUDGETS } from '../../../src/core/usage-watch/client-budgets'

@@ -9,19 +9,24 @@
  *
  * Each place runs here through its own code (the real hook drawn by the real React, the real
  * recorder of the Drawing plugin) with frames, tasks and the clock run by the test:
- *   the camera panel closed, the video's sound cancelled, the voice conversation paused again,
- *   the Drawing walkthrough stopped, each before the frame that draws its starting look;
- * and each is then wanted again, and asked for after its frame, once.
- * Dictation's own presses, in any order, are tests/web/mic-press-fuzz.test.ts.
+ *   dictation pressed again, the camera panel closed, the video's sound cancelled, the voice
+ *   conversation left by Keyboard or paused again, the Drawing walkthrough stopped, each before the
+ *   frame that draws its starting look;
+ * and the same press is then made again, and asked for after its frame, once.
+ * Dictation's presses in any order are tests/web/mic-press-fuzz.test.ts.
  *
- * The class: SITES names every file the scan finds opening a device (capture-open-scan.ts). A new
- * opener fails the first test until its own case is here.
+ * The class: CASES holds one case for every press that reaches a device, counted from the source
+ * (capture-open-scan.ts: each call of the opener, and each use of a wrapper around it). A case is
+ * a function that runs: `proves` makes its press, takes it back, makes it again, and writes down
+ * what the device's stand-in saw; a case that wrote nothing, or one line short, fails. So a new
+ * opener, a second call in a file, and a new caller of a wrapper each fail until a case here
+ * really drives them.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
-import { captureOpeners, pluginCaptureCalls } from './capture-open-scan'
+import { WRAPPERS, captureCalls, captureOpeners, pluginCaptureCalls, wrapperUses } from './capture-open-scan'
 
 // The page reads a frame as drawn in a posted task (client-budgets.ts): run by the test, apart from its timers.
 let tasks: Array<() => void> = []
@@ -40,7 +45,22 @@ vi.mock('@/api/media-hold', () => ({
   },
 }))
 vi.mock('@/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } }))
-vi.mock('@/api/stt', () => ({ transcribeAudio: async () => ({ text: '' }), warmupStt: () => {} }))
+vi.mock('@/api/stt', () => ({
+  transcribeAudio: async () => ({ text: '' }),
+  draftTranscribe: async () => ({ text: '' }),
+  saveRecording: async () => ({ recordingId: 'rec-1', debugAudioPath: null }),
+  retranscribeRecording: async () => ({ text: '' }),
+  warmupStt: () => {},
+  isRetryableDraftFailure: () => true,
+  sttFailureMessage: (e: unknown) => String(e),
+  SttTranscribeError: class extends Error {},
+}))
+vi.mock('@/api/stt-take-ahead', () => ({
+  TakeAhead: class { finish() { return 'take-1' } drop() {} },
+  formatOfMime: () => 'webm',
+}))
+vi.mock('@/utils/blob-base64', () => ({ blobToBase64: async () => 'AAAA' }))
+vi.mock('@/utils/voice-status', () => ({ setVoiceStatus: () => {} }))
 vi.mock('@/api/voice', () => ({
   warmUpVoice: async () => ({ engine: 'device', byLanguage: {} }),
   voiceStatus: async () => ({ engine: 'device', byLanguage: {} }),
@@ -54,21 +74,13 @@ vi.mock('@/voice/voice-answer', () => ({
 }))
 vi.mock('@/hooks/useWebSocket', () => ({ useEvent: () => {} }))
 
+const { useSpeechToText } = await import('../../web/src/hooks/useSpeechToText')
 const { useCameraStream } = await import('../../web/src/components/chat/camera/useCameraStream')
 const { useClipRecorder } = await import('../../web/src/components/chat/camera/useClipRecorder')
 const { useVoiceConversation } = await import('../../web/src/hooks/useVoiceConversation')
 const { NarrationRecorder, openBrowserMic } = await import('../../plugin-store/walnut-drawing/src/narration/recorder')
 /** Longer than the opener waits for anything (its limit is under a second: capture-open.ts GIVE_UP_MS). */
 const LONG_PAST_ANY_LIMIT_MS = 3_000
-
-/** Every place that opens a device, and where its taken-back press is tested. */
-const SITES: Record<string, string> = {
-  'web/src/hooks/useSpeechToText.ts': 'tests/web/mic-press-fuzz.test.ts',
-  'web/src/components/chat/camera/useCameraStream.ts': 'the camera panel, below',
-  'web/src/components/chat/camera/useClipRecorder.ts': 'the video\'s sound, below',
-  'web/src/voice/voice-mic.ts': 'the voice conversation, below',
-  'plugin-store/walnut-drawing/src/narration/recorder.ts': 'the Drawing walkthrough, below',
-}
 
 // ── the stand-ins ──
 
@@ -106,6 +118,8 @@ class FakeAudioContext {
 }
 
 let frames: Array<() => void> = []
+/** What the case that is running proved: written by `proves` from what the stand-in saw, never by a case. */
+let proof: string[] = []
 /** Every call of getUserMedia: what it asked for, and the stream it gave. */
 let asked: Array<{ constraints: unknown; stream: FakeStream }> = []
 const live = () => asked.filter((a) => a.stream.track.readyState === 'live').length
@@ -121,6 +135,7 @@ beforeEach(() => {
   frames = []
   tasks = []
   asked = []
+  proof = []
   holds.live = 0
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
   vi.stubGlobal('MessageChannel', FakeChannel)
@@ -173,135 +188,231 @@ async function mountHook<P, R>(use: (props: P) => R, props: P): Promise<{ api: {
   return { api, render }
 }
 
+/** A device that is asked for and never answers: the case ends before anything is recorded. */
+const neverAnswers = () => {
+  vi.stubGlobal('navigator', {
+    mediaDevices: { getUserMedia: (constraints: unknown) => { asked.push({ constraints, stream: new FakeStream() }); return new Promise(() => {}) } },
+  })
+}
+
+/** What every case must leave behind. */
+const PROVEN = [
+  'taken back: asked for 0 in the press\'s own task, 0 in all',
+  'pressed again: asked for 0 before its frame was read as drawn, 1 once it was',
+]
+
+/**
+ * Makes `press`, takes it back before any frame, and lets everything be drawn and every limit pass;
+ * then makes the same `press` again and draws its frame. Writes down how often the device was asked
+ * for at each point. `takenBack` is what else a case holds once its press was taken back.
+ */
+async function proves(c: { press: () => Promise<void>; takeBack: () => Promise<void>; takenBack?: () => void }): Promise<void> {
+  let from = asked.length
+  await c.press()
+  const inTask = asked.length - from
+  await c.takeBack()
+  await everythingDrawn()
+  proof.push(`taken back: asked for ${inTask} in the press's own task, ${asked.length - from} in all`)
+  c.takenBack?.()
+
+  from = asked.length
+  await c.press()
+  await drawFrame()
+  await runTasks()
+  const early = asked.length - from
+  await drawFrame()
+  proof.push(`pressed again: asked for ${early} before its frame was read as drawn, ${asked.length - from} once it was`)
+}
+
+// ── the cases: one for every press that reaches a device ──
+
+async function dictation(): Promise<void> {
+  neverAnswers()
+  const { api } = await mountHook(() => useSpeechToText({ onTranscribe: () => {} }), null)
+  const press = async () => { await act(async () => { void api.current.toggleRecording() }) }
+  await proves({
+    press: async () => { await press(); expect(api.current.micOpening, 'the mic shows it is starting').toBe(true) },
+    takeBack: async () => { await press(); expect(api.current.micOpening, 'pressed again: the start is taken back').toBe(false) },
+    takenBack: () => { expect(holds.live, 'and the music is back').toBe(0) },
+  })
+  expect(asked.map((a) => !!(a.constraints as MediaStreamConstraints).audio), 'the microphone, once').toEqual([true])
+  await press()
+  expect(api.current.micOpening).toBe(false)
+  expect(holds.live).toBe(0)
+}
+
+async function cameraPanel(): Promise<void> {
+  const use = (active: boolean) => useCameraStream(active, { busy: false, onIdle: () => {}, onHidden: () => {} })
+  const { api, render } = await mountHook(use, false)
+  await proves({
+    press: async () => { await render(true); expect(api.current.state, 'the panel shows the camera starting').toBe('starting') },
+    takeBack: () => render(false),
+  })
+  expect(asked.map((a) => !!(a.constraints as MediaStreamConstraints).video), 'the camera, once').toEqual([true])
+  expect(api.current.state).toBe('live')
+  await render(false)
+  expect(live(), 'closed: the camera goes off').toBe(0)
+}
+
+async function clipSound(): Promise<void> {
+  // The panel goes away while the browser answers, so nothing records.
+  neverAnswers()
+  const { api } = await mountHook(() => useClipRecorder(() => {}), null)
+  const video = {} as HTMLVideoElement
+  const camera = new FakeStream() as unknown as MediaStream
+  let started: boolean | null = null
+  await proves({
+    press: async () => {
+      started = null
+      await act(async () => { void api.current.start(video, camera, { sound: true, base: 'clip' }).then((ok) => { started = ok }) })
+      expect(api.current.starting, 'Record shows it is starting').toBe(true)
+    },
+    takeBack: async () => { await act(async () => { api.current.cancel() }) },
+    takenBack: () => {
+      expect(started, 'the cancelled start answers that nothing records').toBe(false)
+      expect(api.current.starting).toBe(false)
+    },
+  })
+  expect(asked.map((a) => !!(a.constraints as MediaStreamConstraints).audio), 'the microphone, once').toEqual([true])
+}
+
+/** Talk: the voice warms up (answered at once here, as by a server on this machine), then the first microphone opens. */
+const talk = async (api: { current: ReturnType<typeof useVoiceConversation> }) => {
+  await act(async () => { api.current.start() })
+  await flush()
+}
+
+async function voiceTalk(): Promise<void> {
+  const { api } = await mountHook(() => useVoiceConversation('session-1', async () => true), null)
+  await proves({
+    press: async () => { await talk(api); expect(api.current.open, 'Talk shows the conversation opening').toBe(true) },
+    takeBack: async () => { await act(async () => { api.current.stop() }) },
+    takenBack: () => { expect(holds.live, 'Keyboard: the music is back').toBe(0) },
+  })
+  expect(api.current.state?.phase).toBe('listening')
+  expect(live()).toBe(1)
+  await act(async () => { api.current.stop() })
+  expect(live(), 'Keyboard: the microphone goes off').toBe(0)
+  expect(holds.live).toBe(0)
+}
+
+/** A conversation that is open and paused: the first microphone opened after its frame, and a tap with nothing said closed it. */
+async function pausedConversation() {
+  const mounted = await mountHook(() => useVoiceConversation('session-1', async () => true), null)
+  await talk(mounted.api)
+  await drawFrame()
+  await runTasks()
+  await drawFrame()
+  expect(mounted.api.current.state?.phase).toBe('listening')
+  await act(async () => { mounted.api.current.tap() })
+  await flush()
+  expect(mounted.api.current.state?.phase).toBe('paused')
+  expect(live(), 'paused: the microphone is off').toBe(0)
+  return mounted.api
+}
+
+async function voiceTap(): Promise<void> {
+  const api = await pausedConversation()
+  await proves({
+    press: async () => { await act(async () => { api.current.tap() }); expect(api.current.state?.phase).toBe('listening') },
+    takeBack: async () => { await act(async () => { api.current.tap() }); expect(api.current.state?.phase).toBe('paused') },
+    takenBack: () => { expect(holds.live, 'paused again: the music is back').toBe(0) },
+  })
+  expect(live(), 'the take has its microphone').toBe(1)
+  await act(async () => { api.current.stop() })
+  expect(live(), 'Keyboard: the microphone goes off').toBe(0)
+  expect(holds.live).toBe(0)
+}
+
+async function drawingWalkthrough(): Promise<void> {
+  const recorder = new NarrationRecorder({
+    transcribe: async () => ({ text: '' }),
+    save: async () => {},
+    openMic: openBrowserMic,
+    now: () => performance.now(),
+    warn: () => {},
+  })
+  let stopped: Promise<unknown> = Promise.resolve()
+  await proves({
+    press: async () => { void recorder.start('a.drawing'); expect(recorder.current.phase, 'Record shows "Starting…"').toBe('starting') },
+    takeBack: async () => { stopped = recorder.stop() },
+    takenBack: () => { expect(recorder.current.phase).toBe('idle') },
+  })
+  await stopped
+  expect(recorder.current.phase).toBe('recording')
+  await recorder.stop()
+  expect(live(), 'stopped: the microphone goes off').toBe(0)
+  recorder.dispose()
+}
+
+/** `opener` is the file the scan finds asking for the device (through the page's opener, or for a plugin the browser itself). */
+const CASES: Array<{ opener: string; press: string; run: () => Promise<void> }> = [
+  { opener: 'web/src/hooks/useSpeechToText.ts', press: 'dictation: the mic pressed, and pressed again', run: dictation },
+  { opener: 'web/src/components/chat/camera/useCameraStream.ts', press: 'the camera panel: opened, and closed', run: cameraPanel },
+  { opener: 'web/src/components/chat/camera/useClipRecorder.ts', press: 'the video\'s sound: Record, and cancelled', run: clipSound },
+  { opener: 'web/src/voice/voice-mic.ts', press: 'the voice conversation: Talk, and Keyboard', run: voiceTalk },
+  { opener: 'web/src/voice/voice-mic.ts', press: 'the voice conversation: a tap to talk, and a tap again', run: voiceTap },
+  { opener: 'plugin-store/walnut-drawing/src/narration/recorder.ts', press: 'the Drawing walkthrough: Record, and stopped', run: drawingWalkthrough },
+]
+
+/**
+ * How many presses reach a device through each file that asks for one: its own calls of the opener,
+ * or, for a wrapper that opens the device for its callers, the places that use the wrapper.
+ */
+function pressesByOpener(): Record<string, number> {
+  const uses = wrapperUses()
+  const count: Record<string, number> = {}
+  const add = (file: string, calls: number) => {
+    const wrapper = WRAPPERS.find((w) => w.home === file)
+    count[file] = wrapper ? uses.filter((u) => u.wrapper === wrapper.name).length : calls
+  }
+  const page = captureCalls().filter((c) => c.fn === 'openCapture')
+  for (const file of captureOpeners(page)) add(file, page.filter((c) => c.file === file).length)
+  const plugin = pluginCaptureCalls().filter((c) => c.fn !== 'openCapture')
+  for (const file of new Set(plugin.map((c) => c.file))) add(file, plugin.filter((c) => c.file === file).length)
+  return count
+}
+
 describe('a press taken back before its look is drawn opens no device', () => {
-  it('every place that opens a device has its case here', () => {
-    const plugins = [...new Set(pluginCaptureCalls().filter((c) => c.fn !== 'openCapture').map((c) => c.file))]
-    expect(Object.keys(SITES).sort(), 'a new opener: drive it here (pressed, taken back before its frame, never asked for), then name it in SITES').toEqual([...captureOpeners(), ...plugins].sort())
+  it('every press that reaches a device has its case here', () => {
+    const cases: Record<string, number> = {}
+    for (const c of CASES) cases[c.opener] = (cases[c.opener] ?? 0) + 1
+    expect(cases, 'a new opener, a second call, or a new caller of a wrapper: write its case (a function that calls `proves`) and add it to CASES').toEqual(pressesByOpener())
   })
 
-  it('the camera panel: closed before its frame, the camera is never asked for; opened again, it is asked for once', async () => {
-    const use = (active: boolean) => useCameraStream(active, { busy: false, onIdle: () => {}, onHidden: () => {} })
-    const { api, render } = await mountHook(use, true)
-    expect(api.current.state, 'the panel shows the camera starting').toBe('starting')
-    expect(asked, 'not asked for in the press\'s own task').toHaveLength(0)
-    await render(false)
-    await everythingDrawn()
-    expect(asked, 'the camera was never asked for').toHaveLength(0)
-
-    await render(true)
-    await drawFrame()
-    await runTasks()
-    expect(asked, 'not before its frame is drawn and read as drawn').toHaveLength(0)
-    await drawFrame()
-    expect(asked.map((a) => !!(a.constraints as MediaStreamConstraints).video), 'the camera, once').toEqual([true])
-    expect(api.current.state).toBe('live')
-    await render(false)
-    expect(live(), 'closed: the camera goes off').toBe(0)
+  it.each(CASES)('$press before its look is drawn: never asked for; made again: asked for once, after its frame', async ({ run }) => {
+    await run()
+    expect(proof, 'the case made its press, took it back and made it again through `proves`').toEqual(PROVEN)
   })
 
-  it('the video\'s sound: cancelled before its frame, the microphone is never asked for; started again, it is asked for once', async () => {
-    const { api } = await mountHook(() => useClipRecorder(() => {}), null)
-    const video = {} as HTMLVideoElement
-    const camera = new FakeStream() as unknown as MediaStream
-    let started: boolean | null = null
-    await act(async () => { void api.current.start(video, camera, { sound: true, base: 'clip' }).then((ok) => { started = ok }) })
-    expect(api.current.starting, 'Record shows it is starting').toBe(true)
-    expect(asked).toHaveLength(0)
-    await act(async () => { api.current.cancel() })
-    await everythingDrawn()
-    expect(asked, 'the microphone was never asked for').toHaveLength(0)
-    expect(started).toBe(false)
-    expect(api.current.starting).toBe(false)
-
-    // Wanted this time: asked for after its frame. (The panel goes away while the browser answers, so nothing records.)
-    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: (constraints: unknown) => { const stream = new FakeStream(); asked.push({ constraints, stream }); return new Promise(() => {}) } } })
-    await act(async () => { void api.current.start(video, camera, { sound: true, base: 'clip' }) })
-    await drawFrame()
-    await runTasks()
-    expect(asked).toHaveLength(0)
-    await drawFrame()
-    expect(asked.map((a) => !!(a.constraints as MediaStreamConstraints).audio), 'the microphone, once').toEqual([true])
-  })
-
-  it('the voice conversation: paused again before the listening look is drawn, the microphone is never asked for; a tap that stands is asked for once', async () => {
-    const { api } = await mountHook(() => useVoiceConversation('session-1', async () => true), null)
-    // Talk: the opening look is drawn while the voice warms up (a network call), so the first open asks at once.
-    await act(async () => { api.current.start() })
-    await flush()
-    expect(asked, 'the first open waits for no frame: its look was drawn during the warm-up').toHaveLength(1)
-    expect(api.current.state?.phase).toBe('listening')
-    expect(live()).toBe(1)
-
-    // A tap with nothing said pauses: the microphone goes off.
-    await act(async () => { api.current.tap() })
-    await flush()
-    expect(api.current.state?.phase).toBe('paused')
-    expect(live()).toBe(0)
-
-    // Tap to talk, and tap again before the listening look is drawn.
-    await act(async () => { api.current.tap() })
-    expect(api.current.state?.phase).toBe('listening')
-    expect(asked, 'not asked for in the tap\'s own task').toHaveLength(1)
-    await act(async () => { api.current.tap() })
-    expect(api.current.state?.phase).toBe('paused')
-    await everythingDrawn()
-    expect(asked, 'the microphone was not asked for again').toHaveLength(1)
-    expect(holds.live, 'and the music is back').toBe(0)
-
-    // A tap that stands: asked for after its frame, and the take starts.
-    await act(async () => { api.current.tap() })
-    await drawFrame()
-    await runTasks()
-    expect(asked).toHaveLength(1)
-    await drawFrame()
-    expect(asked).toHaveLength(2)
-    expect(live()).toBe(1)
-    await act(async () => { api.current.stop() })
-    expect(live(), 'Keyboard: the microphone goes off').toBe(0)
-    expect(holds.live).toBe(0)
+  it('a case that drives nothing proves nothing', async () => {
+    // What a case added to CASES without a press of its own would leave behind.
+    await proves({ press: async () => {}, takeBack: async () => {} })
+    expect(proof).not.toEqual(PROVEN)
+    expect(proof[1]).toBe('pressed again: asked for 0 before its frame was read as drawn, 0 once it was')
   })
 
   it('the voice conversation: Keyboard while a tap\'s microphone waits for its frame, and nothing is asked for', async () => {
-    const { api } = await mountHook(() => useVoiceConversation('session-1', async () => true), null)
-    await act(async () => { api.current.start() })
-    await flush()
-    await act(async () => { api.current.tap() })
-    await flush()
+    const api = await pausedConversation()
+    const before = asked.length
     await act(async () => { api.current.tap() })
     expect(api.current.state?.phase).toBe('listening')
     await act(async () => { api.current.stop() })
     await everythingDrawn()
-    expect(asked, 'only the first open asked').toHaveLength(1)
+    expect(asked.length - before, 'only the first open asked').toBe(0)
     expect(live()).toBe(0)
     expect(holds.live).toBe(0)
   })
 
-  it('the Drawing walkthrough: stopped while it shows "Starting…", the microphone is never asked for; recorded again, it is asked for once', async () => {
-    const recorder = new NarrationRecorder({
-      transcribe: async () => ({ text: '' }),
-      save: async () => {},
-      openMic: openBrowserMic,
-      now: () => performance.now(),
-      warn: () => {},
-    })
-    void recorder.start('a.drawing')
-    expect(recorder.current.phase).toBe('starting')
-    expect(asked).toHaveLength(0)
-    const stopped = recorder.stop()
-    await everythingDrawn()
-    await stopped
-    expect(asked, 'the microphone was never asked for').toHaveLength(0)
-    expect(recorder.current.phase).toBe('idle')
-
-    void recorder.start('a.drawing')
+  it('the voice conversation: a warm-up answered before any frame does not open the microphone ahead of the opening look', async () => {
+    const { api } = await mountHook(() => useVoiceConversation('session-1', async () => true), null)
+    await talk(api)
+    expect(asked, 'the warm-up has answered and no frame was drawn: not asked for yet').toHaveLength(0)
     await drawFrame()
     await runTasks()
-    expect(asked).toHaveLength(0)
+    expect(asked, 'not in the task that reads the frame as drawn').toHaveLength(0)
     await drawFrame()
-    expect(asked).toHaveLength(1)
-    expect(recorder.current.phase).toBe('recording')
-    await recorder.stop()
-    expect(live(), 'stopped: the microphone goes off').toBe(0)
-    recorder.dispose()
+    expect(asked, 'asked for in the next frame').toHaveLength(1)
+    expect(api.current.state?.phase).toBe('listening')
   })
 })

@@ -19,7 +19,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  ASKED_AT_ONCE, CAPTURE_OPEN_MODULE, askedAtOnceFiles, captureCalls, captureCallsIn, captureOpeners, pluginCaptureCalls, saysAskedAtOnce,
+  CAPTURE_OPEN_MODULE, captureCalls, captureCallsIn, captureOpeners, computedImports, computedImportsIn, pluginCaptureCalls, rawCaptureMentions,
+  wrapperUses, wrapperUsesIn,
 } from './capture-open-scan'
 
 const holds = { live: 0 }
@@ -32,12 +33,14 @@ vi.mock('@/api/media-hold', () => ({
 }))
 
 /**
- * A plugin of the store runs in the page and cannot import the page's opener, so the one file of a
- * plugin that asks the browser for a device is listed here, and its order is tested below. A new
- * one: wait for the frame the same way (see the Drawing plugin's openBrowserMic), list it, and
- * add it to OPENERS.
+ * A plugin of the store runs in the page and cannot import the page's opener, so the one call of a
+ * plugin that asks the browser for a device is listed here, as written, and its order is tested
+ * below. A new one: wait for the frame the same way (see the Drawing plugin's openBrowserMic), list
+ * it, and add its opener to OPENERS.
  */
-const PLUGIN_OPENERS = ['plugin-store/walnut-drawing/src/narration/recorder.ts']
+const PLUGIN_OPENERS: Record<string, string[]> = {
+  'plugin-store/walnut-drawing/src/narration/recorder.ts': ['getUserMedia call { audio: { channelCount: { ideal: 1 }, echoCancellation: false } }'],
+}
 
 /** Frames run only when the test draws one; tasks only when it runs them; timers only when it moves the clock. */
 let frames: Array<() => void> = []
@@ -75,7 +78,7 @@ let inFrameAskedFromFrame = false
 let inTimer = false
 const IN_NEXT_FRAME = 'asked in the next frame\'s callbacks'
 const IN_TIMER = 'asked in a timer'
-/** In the caller's own task: only a hidden page, or a call that says its look was drawn long ago. */
+/** In the caller's own task: only a hidden page, which draws no frame. */
 const AT_ONCE = 'asked at once'
 
 beforeEach(() => {
@@ -340,15 +343,8 @@ describe('the page\'s opener', () => {
     expect(askedFor).toEqual([AUDIO])
   })
 
-  it('asks at once for a call that says its look was drawn long ago, and still not for one nobody wants', async () => {
-    const { openCapture } = await loadPage()
-    const opened = openCapture(AUDIO, () => true, 'already-drawn')
-    expect(order, 'no frame to wait for').toEqual([AT_ONCE])
-    expect(vi.getTimerCount()).toBe(0)
-    await expect(opened).resolves.toBe(answer.stream)
-
-    await expect(openCapture(AUDIO, () => false, 'already-drawn')).resolves.toBeNull()
-    expect(order).toHaveLength(1)
+  it('exports the opener and its limit, and nothing else that could open a device another way', async () => {
+    expect(Object.keys(await loadPage()).sort()).toEqual(['GIVE_UP_MS', 'openCapture'])
   })
 })
 
@@ -420,7 +416,7 @@ describe('every capture the page opens goes through openCapture', () => {
   })
 
   it('reads every kind of source a page can ship, not only TypeScript', () => {
-    for (const file of ['x.js', 'x.jsx', 'x.mjs', 'x.tsx']) {
+    for (const file of ['x.js', 'x.jsx', 'x.mjs', 'x.cjs', 'x.tsx', 'x.mts', 'x.cts']) {
       expect(said(captureCallsIn(file, 'navigator.mediaDevices.getUserMedia({ audio: true })')), file).toEqual(['getUserMedia call { audio: true } :1'])
     }
   })
@@ -458,9 +454,18 @@ describe('every capture the page opens goes through openCapture', () => {
     ['getUserMedia destructured', 'const { getUserMedia } = navigator.mediaDevices', 'getUserMedia'],
     ['getUserMedia kept in a variable', 'const open = md.getUserMedia || legacy', 'getUserMedia'],
     ['getDisplayMedia kept in a variable', 'const share = navigator.mediaDevices[\'getDisplayMedia\']', 'getDisplayMedia'],
+    ['the call written in a string, for a frame', 'frame.srcdoc = \'<script>navigator.mediaDevices.getUserMedia({ audio: true })</script>\'', 'getUserMedia'],
+    ['the call written in a template, for a Blob script', 'const worker = new Blob([`const s = await navigator.mediaDevices.getUserMedia(${constraints})`])', 'getUserMedia'],
+    ['the call written in a template with no holes, for eval', 'eval(`navigator.mediaDevices.getDisplayMedia ( { video: true } )`)', 'getDisplayMedia'],
+    ['the call written in a string, for new Function', 'const open = new Function("return navigator.mediaDevices?.getUserMedia?.({ video: true })")', 'getUserMedia'],
+    ['the call written as markup text', 'const page = <script>navigator.mediaDevices.getUserMedia()</script>', 'getUserMedia'],
   ])('reports %s as a use it cannot read', (_what, source, fn) => {
-    const found = captureCallsIn('x.ts', source)
+    const found = captureCallsIn('x.tsx', source)
     expect(found.filter((c) => c.how === 'indirect').map((c) => c.fn), said(found).join('; ')).toContain(fn)
+  })
+
+  it('words about the call in a string are not the call', () => {
+    expect(captureCallsIn('x.ts', 'throw new Error(\'getUserMedia is not there: this page is not served over https\')')).toEqual([])
   })
 
   it('finds the known openers (the scan itself works)', () => {
@@ -488,10 +493,39 @@ describe('every capture the page opens goes through openCapture', () => {
     expect(bare, 'pass `wanted` as the second argument: it is asked just before the device is').toEqual([])
   })
 
-  it('only the voice conversation\'s first open asks at once, with no frame to wait for', () => {
-    expect(saysAskedAtOnce('x.ts', `VoiceMic.open(ctx, current, '${ASKED_AT_ONCE}')`)).toBe(true)
-    expect(saysAskedAtOnce('x.ts', `type When = 'after-frame' | '${ASKED_AT_ONCE}' // '${ASKED_AT_ONCE}'`), 'a type and a comment say nothing').toBe(false)
-    expect(askedAtOnceFiles(), 'a press draws its look before the device is asked for (capture-open.ts). Only a call with no press in hand, long after its look was drawn, may ask at once: say why in a comment there, and list the file here').toEqual(['web/src/hooks/useVoiceConversation.ts'])
+  it('every use of a wrapper is listed: a new one is a new place that opens a device', () => {
+    // The scan itself: a call, a function handed on, and what uses nothing.
+    expect(wrapperUsesIn('x.ts', [
+      'import { VoiceMic } from \'../voice/voice-mic\'',
+      'let mic: VoiceMic | null = null',
+      'mic = await VoiceMic.open(ctx, wanted)',
+      'const open = VoiceMic.open',
+      'start(VoiceMic)',
+      '// VoiceMic.open(ctx) in a comment',
+    ].join('\n')).map((u) => `${u.wrapper} ${u.how} :${u.line}`)).toEqual(['VoiceMic.open call :3', 'VoiceMic.open passed on :4', 'VoiceMic.open passed on :5'])
+    expect(wrapperUsesIn('x.tsx', 'import { openBrowserMic } from \'./narration/recorder\'\nconst deps = { openMic: openBrowserMic }\nvoid openBrowserMic(feed, wanted)')
+      .map((u) => `${u.wrapper} ${u.how} :${u.line}`)).toEqual(['openBrowserMic passed on :2', 'openBrowserMic call :3'])
+
+    expect(wrapperUses().map((u) => `${u.wrapper} ${u.how} ${u.file}`).sort(), 'a new use of a wrapper opens a device for a press of its own: give it a case in tests/web/capture-press-taken-back.test.ts (pressed, taken back before its frame, never asked for), then list it here').toEqual([
+      // The reopen inside a tap, and the first open behind the warm-up.
+      'VoiceMic.open call web/src/hooks/useVoiceConversation.ts',
+      'VoiceMic.open call web/src/hooks/useVoiceConversation.ts',
+      // Handed to the walkthrough recorder, which calls it from its Record press.
+      'openBrowserMic passed on plugin-store/walnut-drawing/src/web.tsx',
+    ])
+  })
+
+  it('every dynamic import of a computed path is listed: what it loads cannot be read here', () => {
+    expect(computedImportsIn('x.ts', 'const a = await import(\'./a\')\nconst b = await import(`./${name}.ts`)\nconst c = await import(/* @vite-ignore */ url)')).toEqual([2, 3])
+    expect(computedImports(), 'import a module that opens a device by its written path, so the scan reads it. A path that is only known at run time: say here what it loads and why that is read elsewhere').toEqual([
+      // A plugin's own module, loaded by its address (one import). A store plugin's source is read by
+      // pluginCaptureCalls; a plugin from elsewhere is not in this repository.
+      'web/src/plugins/generation.ts',
+    ])
+  })
+
+  it('the page\'s files that are not modules name no capture call', () => {
+    expect(rawCaptureMentions(), 'web/index.html and web/public are served as they are and read by no ratchet: open a device from a module under web/src, through openCapture').toEqual([])
   })
 
   it('capture-open.ts asks once, for what it was given', () => {
@@ -503,13 +537,14 @@ describe('every capture the page opens goes through openCapture', () => {
 describe('a plugin of the store opens a device after the press has drawn, too', () => {
   const calls = pluginCaptureCalls()
 
-  it('only the listed file of a plugin asks the browser for a device', () => {
-    const files = [...new Set(calls.filter((c) => c.fn !== 'openCapture').map((c) => c.file))].sort()
-    expect(files, 'a plugin\'s press draws first as well: ask in the frame after the one that draws its look, then list the file here and add its opener to OPENERS').toEqual(PLUGIN_OPENERS)
+  it('a plugin asks the browser for a device only in its listed call, written as listed', () => {
+    const found: Record<string, string[]> = {}
+    for (const c of calls.filter((c) => c.fn !== 'openCapture')) (found[c.file] ??= []).push(`${c.fn} ${c.how} ${c.firstArg}`)
+    expect(found, 'a plugin\'s press draws first as well: ask in the frame after the one that draws its look (one call, inside its afterDrawn), then list the call here and add its opener to OPENERS').toEqual(PLUGIN_OPENERS)
   })
 
   it('every listed plugin file has its opener among the ones the order is tested against', () => {
-    expect(OPENERS.length - 1, 'one opener of OPENERS for each file of PLUGIN_OPENERS').toBe(PLUGIN_OPENERS.length)
+    expect(OPENERS.length - 1, 'one opener of OPENERS for each file of PLUGIN_OPENERS').toBe(Object.keys(PLUGIN_OPENERS).length)
   })
 
   it('the Drawing plugin\'s limit is the page\'s', async () => {

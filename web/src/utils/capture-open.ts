@@ -39,8 +39,15 @@
  * the device is asked for, drawn or not. A stuck page must not keep the mic shut, and after WebKit's
  * second the call would no longer be the press's. A page whose thread is held past that second is
  * asked without the gesture, and nothing done here can change that. A hidden page draws no frame: it
- * is asked at once. So is a call that says its look was drawn long ago (it comes after a wait of its
- * own, with no press in hand: the voice conversation's first open, behind a network call).
+ * is asked at once. Nothing else is: a call that comes after a wait of its own (the voice
+ * conversation's first open, behind its warm-up) waits for a frame like a press, because that wait
+ * may be over before the press's first frame is out (the warm-up is answered by this machine).
+ *
+ * Known limits. A page hidden during the wait is not asked at the moment it hides: its frames stop
+ * and it is asked at the limit, later still where a hidden page's timers are slowed. Asking as it
+ * hides would race the owner's own answer to hiding (the camera panel closes itself then), and the
+ * camera would open for a moment on a page nobody sees. And a press that waited for a busy page
+ * loses that wait from its chance to draw first, since the limit counts from the event's time.
  *
  * Every caller of getUserMedia goes through here (tests/web/capture-open.test.ts fails on one that
  * does not).
@@ -52,9 +59,6 @@ import { clientBudgets, eventStart } from './client-budgets';
  * WebKit keeps a press's gesture for, with room for a timer that fires late.
  */
 export const GIVE_UP_MS = 800;
-
-/** When the device is asked for: after the press's frame is drawn, or at once (its look was drawn long ago). */
-export type CaptureWhen = 'after-frame' | 'already-drawn';
 
 /**
  * `ask` in the first frame callback after the frame about to be drawn has been drawn (see above), or
@@ -84,10 +88,9 @@ function afterDrawn(ask: () => void): void {
 /**
  * Opens what `constraints` ask for, once the frame about to be drawn has been. `wanted` is asked just
  * before the device is: false (the press was taken back meanwhile, its owner is gone) and the device
- * is never opened, and the answer is null. `when` is 'already-drawn' only for a call with no press in
- * hand (see above; tests/web/capture-open.test.ts lists who may say so).
+ * is never opened, and the answer is null.
  */
-export function openCapture(constraints: MediaStreamConstraints, wanted: () => boolean, when: CaptureWhen = 'after-frame'): Promise<MediaStream | null> {
+export function openCapture(constraints: MediaStreamConstraints, wanted: () => boolean): Promise<MediaStream | null> {
   return new Promise((resolve, reject) => {
     const ask = () => {
       try {
@@ -97,8 +100,8 @@ export function openCapture(constraints: MediaStreamConstraints, wanted: () => b
         reject(err);
       }
     };
-    // No frame to wait for (its look is on the screen already, a hidden page, or no page at all): asked at once.
-    const draws = when === 'after-frame' && typeof requestAnimationFrame === 'function' && typeof document !== 'undefined' && document.visibilityState !== 'hidden';
+    // No frame to wait for (a hidden page, or no page at all): asked at once.
+    const draws = typeof requestAnimationFrame === 'function' && typeof document !== 'undefined' && document.visibilityState !== 'hidden';
     if (draws) afterDrawn(ask);
     else ask();
   });
