@@ -87,6 +87,7 @@ import { usePreviewFrame } from '@/components/common/preview-frame';
 import { previewFrameName } from '@/components/common/preview-page-storage';
 import { openPopout } from '@/popout/openPopout';
 import { log } from '@/utils/log';
+import { releasePageSelection } from '@/utils/selection-guard';
 import { useHidesHighlights } from '@/hooks/useHidesHighlights';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { useLineClose, useNoticeDismiss } from '@/utils/notice-dismiss';
@@ -1615,7 +1616,7 @@ export function FileContentView({
     // move-to-the-chat action, so the reading overlay steps aside.
     setFullscreen(false);
     setSelection(null);
-    window.getSelection()?.removeAllRanges();
+    releasePageSelection();
     // An HTML-preview selection lives in the page: it clears it itself (preview-frame.ts).
     if (selection.inHtml) clearFrameSelectionRef.current?.();
   }, [selection, onSelectCode, filePath]);

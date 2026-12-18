@@ -18,7 +18,7 @@ import { registerVoiceInsertTarget } from '@/utils/voice-status';
 import { log } from '@/utils/log';
 import { useDraft } from '@/hooks/useDraft';
 import { draftKey } from '@/utils/drafts';
-import { KEEP_SELECTION_ATTR } from '@/utils/selection-guard';
+import { KEEP_SELECTION_ATTR, releasePageSelection } from '@/utils/selection-guard';
 import { notifyDictationActivity, type DictationControl } from '@/hooks/useSendAfterDictation';
 import { DisclosureChevron, MenuCaret } from '@/components/controls';
 import { ICON_PLUS, ICON_COPY, ICON_MORE } from './Icons';
@@ -158,7 +158,8 @@ export function MicButton({ onTranscribe, onDraft, onRefine, onTake, controlRef,
     sawLive.current = false;
     if (delivered.current) return;
     log.info('stt', 'recording ended with no text — releasing the selection it was holding');
-    window.getSelection()?.removeAllRanges();
+    // Not the caret of a box being typed in: releasePageSelection leaves that where it is.
+    releasePageSelection();
   }, [isRecording, isTranscribing, error]);
   // Hand the parent a stable way to abandon a live recording.
   useEffect(() => {

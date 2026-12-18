@@ -65,7 +65,7 @@ import {
   targetInEditable, type SelectionQuote,
 } from '@/utils/selection-quote';
 import { type TextQuote } from '@/utils/text-quote-anchor';
-import { pressKeepsSelection } from '@/utils/selection-guard';
+import { pressKeepsSelection, releasePageSelection } from '@/utils/selection-guard';
 import {
   SELECTION_HOLD_EVENT, SELECTION_RELEASE_EVENT, type SelectionHoldDetail,
 } from '@/utils/selection-hold';
@@ -687,7 +687,7 @@ export function QuotePinSelectionBar({ containerRef, sessionId, onPin, onAsk, as
     // Usually already collapsed by main.tsx's mousedown guard; clearing is still
     // right for the keyboard path, and it is what makes the paint the only mark
     // left on the passage.
-    window.getSelection()?.removeAllRanges();
+    releasePageSelection();
     dismiss();
   }, [onPin, sessionId, state, dismiss]);
 
@@ -704,7 +704,7 @@ export function QuotePinSelectionBar({ containerRef, sessionId, onPin, onAsk, as
     }, mode ? { mode } : undefined);
     // Same gesture-time capture as Pin (the quote is already in `state`); the
     // selection goes: the page the Ask opens carries the passage as its quote head.
-    window.getSelection()?.removeAllRanges();
+    releasePageSelection();
     dismiss();
   }, [onAsk, askMode, sessionId, state, dismiss]);
 
@@ -735,7 +735,7 @@ export function QuotePinSelectionBar({ containerRef, sessionId, onPin, onAsk, as
 
   const quoteInChat = useCallback(() => {
     if (!keepPassage('')) return;
-    window.getSelection()?.removeAllRanges();
+    releasePageSelection();
     dismiss();
   }, [keepPassage, dismiss]);
 
@@ -743,7 +743,7 @@ export function QuotePinSelectionBar({ containerRef, sessionId, onPin, onAsk, as
     const note = commentDraft.text.trim();
     if (!note || !keepPassage(note)) return;
     commentDraft.clear(commentDraft.key);
-    window.getSelection()?.removeAllRanges();
+    releasePageSelection();
     dismiss();
   }, [commentDraft, keepPassage, dismiss]);
 

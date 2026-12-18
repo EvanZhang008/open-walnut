@@ -49,6 +49,7 @@ import {
 import { FileQuestionRail } from '@/components/common/FileQuestionRail';
 import { rafThrottle } from '@/utils/thread-mark-hit';
 import { log } from '@/utils/log';
+import { releasePageSelection } from '@/utils/selection-guard';
 import { ContextMenu } from '@/components/common/ContextMenu';
 import type { PreviewChannel } from './preview-frame';
 import { FrameMarkGroup, toTop, unionOf, type FrameMarkSpec } from './preview-marks';
@@ -739,7 +740,7 @@ export const FileThreadLayer = forwardRef<FileThreadLayerHandle, FileThreadLayer
 
   const clearSelection = useCallback((inFrame: boolean) => {
     if (inFrame) channel?.send({ type: 'clear-selection' });
-    else document.getSelection()?.removeAllRanges();
+    else releasePageSelection(document.getSelection());
   }, [channel]);
 
   useImperativeHandle(ref, () => ({
@@ -765,7 +766,7 @@ export const FileThreadLayer = forwardRef<FileThreadLayerHandle, FileThreadLayer
     askPassage: ({ quote, line, inFrame }) => {
       const live = document.getSelection();
       if (!inFrame && live && live.rangeCount && rootRef.current?.contains(live.getRangeAt(0).commonAncestorContainer)) armPin(live.getRangeAt(0));
-      document.getSelection()?.removeAllRanges();
+      releasePageSelection(document.getSelection());
       if (inFrame) clearSelection(true);
       return askQuote(quote, line, argsRef.current.surface === 'diff' ? 'diff-selection' : 'file-selection');
     },

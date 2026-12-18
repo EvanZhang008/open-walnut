@@ -50,6 +50,7 @@ import {
   type PressSelection,
 } from '@/utils/context-menu';
 import { rowAnchorOf, scrollMovedRow, type RowAnchor } from '@/utils/cursor-menu-scroll';
+import { releasePageSelection } from '@/utils/selection-guard';
 import { Chip, MenuCaret } from '@/components/controls';
 
 export { normalizeContextMenuItems };
@@ -776,7 +777,7 @@ export function useContextMenu<T = undefined>(
     }
     // A gesture-created selection is also not something to leave lit up behind the menu.
     if (ignorePressSelection && live && !selectionForGesture(live, pressSelection, Date.now())) {
-      selection?.removeAllRanges();
+      releasePageSelection(selection);
     }
     event.preventDefault();
     // Don't let an ancestor row open its own menu for the same click — the

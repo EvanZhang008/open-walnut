@@ -27,7 +27,7 @@ import { installPressServed } from './utils/press-served';
 import { keepBootTimings, reportBootLoad } from './utils/boot-load-report';
 import { initMainThreadTracer, startPhase, endPhase, tracePhase } from './utils/main-thread-tracer';
 import { setLatePrefsHost } from './utils/ui-prefs-sync';
-import { pressKeepsSelection, selectionIntersects } from './utils/selection-guard';
+import { pressKeepsSelection, releasePageSelection, selectionIntersects } from './utils/selection-guard';
 import { initSessionStatusStore } from './stores/init-session-status-store';
 import { initRecapTipStore } from './stores/recap-tip-store';
 import { resendAfterResetWhen } from './api/client';
@@ -345,7 +345,7 @@ function bootApp(start: BootStart): void {
     // the press IS the user acting on the passage they just selected. This handler
     // was measured deselecting it the instant they reached for voice input.
     if (pressKeepsSelection(e.target)) return;
-    sel.removeAllRanges();
+    releasePageSelection(sel);
   }, true);
 
   // The mount waits for the app's own code only (shellReady, asked at the top of this file, so it

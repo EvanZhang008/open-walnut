@@ -1,0 +1,139 @@
+/**
+ * A take that ends without words leaves the box being typed in its caret, in a real engine. Shared
+ * by mic-typing-caret.spec.ts (Chromium) and mic-typing-caret.webkit.spec.ts (the Mac app's engine).
+ *
+ * 2026-12-18, WebKit: with the caret in the composer, a press on the mic that was refused left the
+ * composer focused and dead. Keys still reached it and nothing typed entered it until it was
+ * clicked again, so the words typed next were lost. When a take ended without words the mic
+ * removed the page's selection (to give back a passage it had kept), and in WebKit the caret of a
+ * focused text box is part of that selection. A take ends without words in five ways, and each is
+ * a scenario here: the microphone is refused, it fails to start, the take holds no sound, the
+ * transcription comes back empty, the transcription fails.
+ *
+ * What is judged is the text in the box: typed before the take, typed after it without a click,
+ * all of it there in the order typed. The class behind it (every place where script removes the
+ * page's selection) is held from the source by tests/web/selection-release.test.ts.
+ *
+ * The third way needs a microphone the page can hear as silent, so it runs where the engine has a
+ * recorder of its own (Chromium, and WebKit on a Mac): Playwright's Linux WebKit records through a
+ * stand-in (webkit-recorder.ts) whose take is not listened to and always goes to the engine. The
+ * other four run in every engine.
+ */
+import { expect, test, type Page } from '@playwright/test'
+import type { SyntheticMicOptions } from './fake-mic'
+import type { Dictation, EngineLane } from './stt-failure-helpers'
+import { openPressComposer, stopTake } from './mic-press-first-frame-helpers'
+
+const BEFORE = 'typed before '
+const AFTER = 'typed after'
+
+const recorderIsStandIn = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __standInRecorder?: boolean }).__standInRecorder === true)
+
+/** Two frames: the page has drawn the idle button and run what follows that draw. */
+const settled = (page: Page) =>
+  page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+
+/** The caret into the composer by a click, as a person puts it there, and the first words. */
+async function typeBefore(page: Page, d: Dictation): Promise<void> {
+  await d.textarea.click()
+  await page.keyboard.type(BEFORE)
+  await expect(d.textarea).toHaveValue(BEFORE)
+}
+
+/** The take is over and said why; then the person goes on typing, with no click in between. */
+async function expectTypingGoesOn(page: Page, d: Dictation): Promise<void> {
+  await expect(d.mic).not.toHaveClass(/mic-starting|mic-recording|mic-transcribing/, { timeout: 20_000 })
+  await expect(d.bubble, 'the take ended without words and says why').toBeVisible({ timeout: 20_000 })
+  await settled(page)
+  await page.keyboard.type(AFTER)
+  await expect(d.textarea, 'what is typed after a take that ended without words enters the box').toHaveValue(BEFORE + AFTER)
+}
+
+/** A take that starts, runs a moment and is stopped. */
+async function recordAndStop(page: Page, d: Dictation): Promise<void> {
+  await d.mic.click()
+  await expect(d.mic).toHaveClass(/mic-recording/, { timeout: 15_000 })
+  await page.waitForTimeout(700)
+  await stopTake(d.mic)
+}
+
+type Way = {
+  name: string
+  mic: SyntheticMicOptions
+  /** Needs the page to hear the microphone as silent: skipped where the recorder is a stand-in. */
+  heardAsSilent?: boolean
+  engine?: (page: Page, lane: EngineLane) => Promise<void>
+  take: (page: Page, d: Dictation) => Promise<void>
+}
+
+const press = async (_page: Page, d: Dictation): Promise<void> => { await d.mic.click() }
+
+const WAYS: Way[] = [
+  { name: 'a refused microphone', mic: { refuse: 'NotAllowedError' }, take: press },
+  { name: 'a microphone that fails to start', mic: { refuse: 'NotReadableError' }, take: press },
+  { name: 'a take with no sound in it', mic: { gain: 0 }, heardAsSilent: true, take: recordAndStop },
+  {
+    name: 'a transcription that comes back empty',
+    mic: {},
+    // Registered after the canned engine's routes, so these answer first: the engine hears nothing.
+    engine: async (page) => {
+      const nothing = { status: 200, contentType: 'application/json', body: JSON.stringify({ text: '', durationMs: 40 }) }
+      await page.route('**/api/stt/draft', (route) => route.fulfill(nothing))
+      await page.route('**/api/stt/transcribe**', (route) => route.fulfill(nothing))
+    },
+    take: recordAndStop,
+  },
+  {
+    name: 'a transcription that fails',
+    mic: {},
+    engine: async (_page, lane) => { lane.phase = 'failing' },
+    take: recordAndStop,
+  },
+]
+
+export function registerMicTypingCaretScenarios(): void {
+  for (const way of WAYS) {
+    test(`${way.name}, with the caret in the composer: what is typed after it enters the box`, async ({ page }) => {
+      test.setTimeout(90_000)
+      const d = await openPressComposer(page, way.mic)
+      test.skip(!!way.heardAsSilent && await recorderIsStandIn(page), 'the recorder here is a stand-in and its take is not listened to: this way runs where the engine records (Chromium, WebKit on a Mac)')
+      await way.engine?.(page, d.lane)
+      await typeBefore(page, d)
+      await way.take(page, d)
+      await expectTypingGoesOn(page, d)
+    })
+  }
+
+  // The order the browser fuzz found it in (seed 1219): the press first, then the box and the
+  // words at once. The refusal arrives while the words are being typed.
+  test('a refused microphone, then the box and words at once: every word typed enters the box', async ({ page }) => {
+    test.setTimeout(90_000)
+    const d = await openPressComposer(page, { refuse: 'NotAllowedError' })
+    const words = 'one two three four five six seven eight nine ten '
+    await d.mic.click()
+    await d.textarea.focus()
+    await page.keyboard.type(words)
+    await expect(d.bubble).toBeVisible({ timeout: 20_000 })
+    await settled(page)
+    await page.keyboard.type('eleven')
+    await expect(d.textarea).toHaveValue(`${words}eleven`)
+  })
+
+  // The same refusal again and again, the way the fuzz pressed: each one used to take the caret.
+  test('a refused microphone pressed five times while typing: every word typed enters the box', async ({ page }) => {
+    test.setTimeout(90_000)
+    const d = await openPressComposer(page, { refuse: 'NotAllowedError' })
+    await d.textarea.click()
+    let typed = ''
+    for (let n = 1; n <= 5; n++) {
+      await d.mic.click()
+      const word = `word${n} `
+      await page.keyboard.type(word)
+      typed += word
+      await expect(d.bubble).toBeVisible({ timeout: 20_000 })
+      await settled(page)
+    }
+    await expect(d.textarea).toHaveValue(typed)
+  })
+}

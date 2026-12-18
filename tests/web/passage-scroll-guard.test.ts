@@ -41,7 +41,9 @@ describe('bringing a passage on screen', () => {
     expect(ask.indexOf('armPin(')).toBeGreaterThan(-1);
     expect(ask.indexOf('armPin(')).toBeLessThan(ask.indexOf('clearSelection(inFrame)'));
     const passage = ask.slice(ask.indexOf('askPassage:'));
-    expect(passage.indexOf('armPin(')).toBeLessThan(passage.indexOf('removeAllRanges()'));
+    // The clear is the page's one way to release a selection (selection-guard.ts releasePageSelection).
+    expect(passage.indexOf('releasePageSelection(')).toBeGreaterThan(-1);
+    expect(passage.indexOf('armPin(')).toBeLessThan(passage.indexOf('releasePageSelection('));
     expect(s).toMatch(/const armed = armedPinRef\.current;[\s\S]{0,300}p\.nudge\?\.\(top - at\)/);
     // The send of a draft is a new key on the same passage: the hold starts over (2026-11-09).
     expect(s).toMatch(/if \(pin\.key !== openKey\) \{ pin\.key = openKey; pin\.until = Date\.now\(\) \+ PIN_PASSAGE_MS; \}/);

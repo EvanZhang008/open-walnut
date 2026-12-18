@@ -38,6 +38,7 @@ import {
 import { liveLineBars, overflowClipOf, paintLiveBars, textRectsOf, type BoxLike, type PaintedBar } from '@/utils/thread-live-lines';
 import { MARK_STATE_TIP, markStateRank, type ThreadMarkState } from '@/utils/thread-mark-state';
 import { log } from '@/utils/log';
+import { releasePageSelection } from '@/utils/selection-guard';
 
 export interface ThreadMarkSpec {
   key: string;
@@ -515,7 +516,7 @@ export function useThreadMarks(args: UseThreadMarksArgs): ThreadMarkTipStore {
       e.stopPropagation();
       e.preventDefault();
       // The engine's own word selection from this press is not the reader's.
-      if (!selectionIsEmpty(window.getSelection())) window.getSelection()?.removeAllRanges();
+      if (!selectionIsEmpty(window.getSelection())) releasePageSelection();
       setTip(null);
       menu(hit.key, { x: e.clientX, y: e.clientY });
     };

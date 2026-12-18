@@ -51,6 +51,7 @@ import {
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { ICON_REFRESH, ICON_WARNING, ICON_PANEL_LEFT, ICON_PANEL_LEFT_FILLED, ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT, ICON_CLOSE, ICON_ARROW_DOWN, ICON_ARROW_LEFT, ICON_ARROW_UP, ICON_ARROW_UP_DOWN, ICON_CHECK } from '@/components/common/Icons';
 import { log } from '@/utils/log';
+import { releasePageSelection } from '@/utils/selection-guard';
 import { pointerOwnedElsewhere } from '@/utils/find-scope';
 import { SessionCommitButton } from '@/components/sessions/SessionCommitDialog';
 import { Checkbox, SegmentedControl, type SegmentedOption, DisclosureChevron } from '@/components/controls';
@@ -2871,7 +2872,7 @@ export function SessionDiffView({ sessionId, sessionCwd, sessionHost, onSelectCo
       setAskNotice({ text: FILE_ASK_FAILURE_TEXT[res.reason] });
     } else setAskNotice(null);
     setSelection(null);
-    window.getSelection()?.removeAllRanges();
+    releasePageSelection();
   }, [selection, sessionId]);
 
   const commitSelection = useCallback(() => {
@@ -2879,7 +2880,7 @@ export function SessionDiffView({ sessionId, sessionCwd, sessionHost, onSelectCo
     const short = displayPath(selection.filePath, data);
     onSelectCode(short, selection.line, selection.text);
     setSelection(null);
-    window.getSelection()?.removeAllRanges();
+    releasePageSelection();
   }, [selection, onSelectCode, data]);
 
   // ── Pending review batch (the GitHub PR-review model) ──────────────────────
