@@ -43,7 +43,8 @@ describe('a session link waits out a swap of its host', () => {
     const link = pooled({ connected: false, swapUnderway: true })
     let settled: boolean | null = null
     const waiting = waitOutHostSwap(HOST, 30_000).then((v) => { settled = v })
-    await new Promise((r) => setTimeout(r, 50))
+    // A turn of the loop: the wait is still on until the link is up (it settles only on the link's own news).
+    await new Promise((r) => setImmediate(r))
     expect(settled).toBeNull()
     link.connected = true
     wakeHostLink(`daemon:${HOST}`)
@@ -63,7 +64,6 @@ describe('a session link waits out a swap of its host', () => {
   it('ends when the swap ends without a link (it failed): the caller meets the gap as before', async () => {
     const link = pooled({ connected: false, swapUnderway: true })
     const waiting = waitOutHostSwap(HOST, 30_000)
-    await new Promise((r) => setTimeout(r, 50))
     link.swapUnderway = false
     await expect(waiting).resolves.toBe(false)
   })
@@ -76,7 +76,8 @@ describe('a session link waits out a swap of its host', () => {
     expect(peekDaemonConnection(HOST)).toBe(link)
     // The start's link waits for the same link, and has it once it is up.
     const start = waitOutHostSwap(HOST, 30_000, TARGET).then(() => getDaemonConnection(HOST, TARGET))
-    await new Promise((r) => setTimeout(r, 50))
+    // A turn of the loop: the wait is still on until the link is up (it settles only on the link's own news).
+    await new Promise((r) => setImmediate(r))
     link.connected = true
     wakeHostLink(`daemon:${HOST}`)
     await expect(start).resolves.toBe(link)
