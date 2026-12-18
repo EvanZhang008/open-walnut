@@ -265,8 +265,8 @@ struct OrgThreadsView: View {
         let _ = ServerClientSettings.shared.heldReadFrom
         // Each greyed card as it stood at his press, in its group and place (`OrgAckStay`).
         let all = ackStaysOn ? ackStays.drawn(store.threads ?? []) : store.threads ?? []
-        let byServer = OrgThreadModel.sections(all, now: now, doneKinds: doneKinds, entry: feedOn)
         let shared = OrgThreadModel.sharedAnswers(all)
+        let byServer = OrgThreadModel.sections(all, now: now, doneKinds: doneKinds, entry: feedOn, shared: shared)
         // What the read brought, waiting cards included (threads_feed_stable holds some back from the draw).
         let broughtNone = OrgThreadRevealModel.broughtNone(
             threads: store.threads, sections: byServer, serverCount: store.shownCount, nodeCount: nodeShown)

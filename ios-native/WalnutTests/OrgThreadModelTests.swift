@@ -95,6 +95,30 @@ final class OrgThreadModelTests: XCTestCase {
         XCTAssertFalse(OrgThreadModel.shownToHim(a, shared: shared, now: Self.now))
     }
 
+    func testOnlyTheSameTimeAndTheSameWordsUnderTwoThreadsIsShared() throws {
+        func msg(_ id: String, _ text: String, _ at: String) -> String {
+            #"[{"id":"\#(id)","at":"2026-11-04T09:00:00Z","text":"q","answer":{"text":"\#(text)","at":"\#(at)"}}]"#
+        }
+        let at = "2026-11-04T09:05:00Z"
+        // One time, other words: two replies.
+        let a = try t("a", state: "working", messages: msg("m1", "first reply", at))
+        let b = try t("b", state: "working", messages: msg("m2", "second reply", at))
+        XCTAssertTrue(OrgThreadModel.sharedAnswers([a, b]).isEmpty)
+        // One reply's words at two times: two replies.
+        let c = try t("c", state: "working", messages: msg("m3", "first reply", "2026-11-04T09:06:00Z"))
+        XCTAssertTrue(OrgThreadModel.sharedAnswers([a, c]).isEmpty)
+        // One time with two replies, one of them under a third thread too: only that one is shared.
+        let d = try t("d", state: "working", messages: msg("m4", "second reply", at))
+        XCTAssertEqual(OrgThreadModel.sharedAnswers([a, b, d]), ["m2", "m4"])
+        // One reply to two messages of the same thread is not shared.
+        let both = try t("e", messages: #"[{"id":"m5","at":"2026-11-04T09:00:00Z","text":"one","answer":{"text":"both","at":"\#(at)"}},{"id":"m6","at":"2026-11-04T09:01:00Z","text":"two","answer":{"text":"both","at":"\#(at)"}}]"#)
+        XCTAssertTrue(OrgThreadModel.sharedAnswers([both]).isEmpty)
+        // Words that differ only in Unicode form are one reply, as Swift's String compares them.
+        let e1 = try t("f", state: "working", messages: msg("m7", "caf\u{E9}", at))
+        let e2 = try t("g", state: "working", messages: msg("m8", "cafe\u{301}", at))
+        XCTAssertEqual(OrgThreadModel.sharedAnswers([e1, e2]), ["m7", "m8"])
+    }
+
     func testWhatHisViewShows() throws {
         XCTAssertTrue(OrgThreadModel.shownToHim(try t("n", state: "needs"), now: Self.now))
         XCTAssertTrue(OrgThreadModel.shownToHim(try t("a", state: "answered"), now: Self.now))

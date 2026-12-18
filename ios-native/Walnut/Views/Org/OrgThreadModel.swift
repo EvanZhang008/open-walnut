@@ -113,20 +113,31 @@ enum OrgThreadModel {
     }
 
     /// The messages whose answer is one reply that also sits under a message of another thread.
+    /// Grouped by the answer's time first and its words compared only within one time: a key of the
+    /// whole answer hashed every answer's words on every draw (2026-12-17, a task of 334 threads and
+    /// 851 KB of answers: 8.8 ms a call, twice a draw, on a Mac in release).
     static func sharedAnswers(_ threads: [OrgThread]) -> Set<String> {
-        var byReply: [String: (threads: Set<String>, messages: [String])] = [:]
+        var byTime: [String: [(thread: String, message: String, text: String)]] = [:]
         for t in threads {
             for m in t.messages {
                 guard let a = m.answer else { continue }
-                let key = a.at + "\n" + a.text
-                var g = byReply[key] ?? ([], [])
-                g.threads.insert(t.id)
-                g.messages.append(m.id)
-                byReply[key] = g
+                byTime[a.at, default: []].append((t.id, m.id, a.text))
             }
         }
         var out = Set<String>()
-        for g in byReply.values where g.threads.count > 1 { out.formUnion(g.messages) }
+        for rows in byTime.values where rows.count > 1 {
+            // One reply is the same time and the same words; under more than one thread.
+            var groups: [(text: String, threads: Set<String>, messages: [String])] = []
+            for r in rows {
+                if let i = groups.firstIndex(where: { $0.text == r.text }) {
+                    groups[i].threads.insert(r.thread)
+                    groups[i].messages.append(r.message)
+                } else {
+                    groups.append((r.text, [r.thread], [r.message]))
+                }
+            }
+            for g in groups where g.threads.count > 1 { out.formUnion(g.messages) }
+        }
         // The server judged it over every thread (`shared`): a read of part of the list, or with
         // cut answers, cannot tell two copies of one reply apart by itself.
         for t in threads { for m in t.messages where m.shared == true { out.insert(m.id) } }
@@ -280,9 +291,11 @@ enum OrgThreadModel {
     /// `doneKinds`: the finished kind's switches (`OrgThreadDoneKind`): with both on, a done thread
     /// leaves the open cards for its own fold (`finished`); with only threads_close_settled on, it is
     /// drawn under Done (the web's drawnGroups). Off, as before.
-    static func sections(_ threads: [OrgThread], now: Date, doneKinds: OrgThreadDoneKind.Switches = .off, entry: Bool = false) -> Sections {
+    /// `shared`: `sharedAnswers(threads)` when the caller already has it (one draw works it out once).
+    static func sections(_ threads: [OrgThread], now: Date, doneKinds: OrgThreadDoneKind.Switches = .off, entry: Bool = false,
+                         shared: Set<String>? = nil) -> Sections {
         OrgThreadsPerf.count(.sections)
-        let shared = sharedAnswers(threads)
+        let shared = shared ?? sharedAnswers(threads)
         var s = Sections()
         // On his cards unless the server drew it in Working or Waiting (a thread of a task below
         // whose reply is on its way is sent shown, yet waits): those fold with the rest.
