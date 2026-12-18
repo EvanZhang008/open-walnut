@@ -30,7 +30,8 @@
  *    background draw, yet each push runs every reader's body in a task a key waits behind.
  *
  * What runs, not what is declared: tests/web/typing-holds-list-writes.test.ts (real React and the
- * real task store), its random twin and tests/web/typing-hold-wire.test.ts.
+ * real task store), its random twin, tests/web/typing-hold-wire.test.ts, and
+ * tests/e2e/browser/typing-holds-list.spec.ts (every box on show on a heavy Home).
  *
  * To see all three as the source has them now: node tests/helpers/key-draws-scan.ts
  */
@@ -50,7 +51,7 @@ import { boxSites, ownAttributes } from '../helpers/text-box-sites.ts'
  * What a key in a file's boxes draws, of the components that count their draws (render-count.ts):
  *  - own: read at the source. The key writes state of the component that draws the box.
  *  - a list of names: read at the source. The key draws these, and why is beside it.
- *  - unread: not read box by box yet.
+ *  - unread: not read box by box yet. The browser sweep types in each one it finds on show.
  */
 type KeyMeets = 'held' | 'own-box' | 'no-box' | 'restarts'
 type KeyDraws = 'own' | 'unread' | readonly string[]
@@ -65,7 +66,7 @@ const REGISTRY_FILE = 'tests/web/key-draws-registry.json'
 const REGISTRY = JSON.parse(readFileSync(join(ROOT, REGISTRY_FILE), 'utf8')) as Registry
 
 const HOW_BACKGROUND = 'A draw started in the background is dropped and started again by every key typed while it runs, its components\' bodies once more ahead of the key\'s frame. Hold what it shows for the typing (useHeldWhileTyping or useTyping, web/src/hooks/useHeldWhileTyping.ts) and list it `held` in tests/web/key-draws-registry.json; or list why no key can meet it (`own-box`, `no-box`). A hook that starts one for each caller goes in WRAPPERS (tests/helpers/key-draws-scan.ts). Write the call under its own name: an alias, or the function handed on as a value, hides it from this scan.'
-const HOW_BOX = 'Read what a key in the box writes: state of the component that draws it is `own`; anything a component that counts its draws reads (a parent\'s state, a context, a store) is listed by name with why. List it in tests/web/key-draws-registry.json.'
+const HOW_BOX = 'Read what a key in the box writes: state of the component that draws it is `own`; anything a component that counts its draws reads (a parent\'s state, a context, a store) is listed by name with why. Then add the box to the sweep (tests/e2e/browser/typing-holds-list.spec.ts DECLARED) when it draws one. List it in tests/web/key-draws-registry.json.'
 const HOW_READ = 'A hook that can draw this component again is one more way for a key, or for something that arrives while he types, to run its body ahead of the key\'s frame. Check a key typed in any box changes nothing it returns; if a server push changes it, hold it for the typing or read only what the body needs. Then list it in tests/web/key-draws-registry.json.'
 
 const sitesOf = (file: string, reg: Registry) => reg.background[file]?.reduce((n, e) => n + e.sites, 0)
