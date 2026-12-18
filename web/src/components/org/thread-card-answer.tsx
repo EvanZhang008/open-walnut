@@ -34,7 +34,7 @@ export type { OnFollowUp };
  *  (chat/ReplyComposer.tsx): @, /, pictures and the mic as in the chat, its words kept per thread
  *  until sent, and kept in the box when a send fails. It never takes the focus by itself: a page
  *  shows many of them. */
-export function FollowUp({ threadId, title, owner, onSend, failure, box, placeholder, draft, held }: {
+export function FollowUp({ threadId, title, owner, onSend, failure, box, placeholder, draft, held, stayLive = false }: {
   threadId: string; title: string;
   /** Its words while empty, where it is a field of its own kind (the decision's: DECISION_FIELD). */
   placeholder?: string;
@@ -52,6 +52,12 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box, placeho
   box?: { key: string; name: string };
   /** Its own part of the card stays greyed in place (a box, a decision): with the card greyed whole, the box keeps its height at his send. */
   held?: boolean;
+  /**
+   * The card's one reply place, drawn and usable on the card greyed in its stay (thread-ack-stay.css), as
+   * a white card's: he can still reply after his Acknowledge (the task owner, 2026-12-18). Marked live
+   * (utils/stay-live.ts), so the stay leaves its pointer and keyboard.
+   */
+  stayLive?: boolean;
 }) {
   // Not sent: true, or the words that say why (thread-follow-up-send.ts FollowUpRefused).
   const [failed, setFailed] = useState<boolean | string>(false);
@@ -62,7 +68,7 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box, placeho
   // A box of pictures alone has no words to name: its question, plainly.
   const named = box ? (box.name ? `Follow up on \u201c${box.name}\u201d` : 'Follow up on this question') : `Follow up on \u201c${title}\u201d`;
   return (
-    <div className={`org-thread-follow${box ? ' org-thread-box-follow' : ''}`} data-testid={box ? 'org-thread-box-follow' : 'org-thread-follow'} aria-label={named} role="group">
+    <div className={`org-thread-follow${box ? ' org-thread-box-follow' : ''}`} data-testid={box ? 'org-thread-box-follow' : 'org-thread-follow'} aria-label={named} role="group" {...(stayLive ? STAY_LIVE : {})}>
       <ReplyComposer
         placeholder={placeholder ?? (box ? 'Follow up\u2026' : 'Follow up on this request')}
         draftKey={draft ?? (box ? boxDraftKey(threadId, box.key) : cardDraftKey(threadId))}
@@ -82,6 +88,25 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box, placeho
       />
       {(failed || (!!failure && (failure.how === 'follow-up' || failure.how === 'reply'))) && <span className="org-thread-error" data-testid="org-thread-follow-failed">{typeof failed === 'string' ? failed : 'Not sent. Your words and pictures are still here.'}</span>}
     </div>
+  );
+}
+
+/**
+ * Where a card's reply place would be while its task has no session to take his words (no chat yet: a
+ * task below's card, a node's rail): why, and the task to open, where his first message starts one
+ * (the words a task's own answer row says: OrgInlineAnswer.tsx). Never a card with no place at all
+ * (2026-12-18 review, finding 2). Its key only goes somewhere, so it stays live on a greyed card.
+ */
+export function NoSessionReply({ owner }: { owner: Task | undefined }) {
+  const openTask = useOpenTask();
+  return (
+    <p className="org-answer-note org-thread-no-session" data-testid="org-thread-no-session" {...STAY_LIVE}>
+      {owner ? (<>
+        {'It has no session to answer. '}
+        <button type="button" className="btn btn-link btn-link-inline" data-testid="org-thread-no-session-open" {...STAY_LIVE} onClick={() => openTask(owner.id)}>Open it</button>
+        {' to start one.'}
+      </>) : 'It has no session to answer yet.'}
+    </p>
   );
 }
 
@@ -208,7 +233,7 @@ export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, opt
           if (ok) choice.markSent();
           return ok;
         }} />}
-      </>) : undefined}
+      </>) : field ? <NoSessionReply owner={owner} /> : undefined}
       tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />}
     />
   );
@@ -226,7 +251,7 @@ export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread;
   const choiceHeld = useChoiceHeld(t.id);
   // Before its composer first reads its draft: the card's one field's words, into the decision's own (C3).
   useState(() => { if (field) carryCardDraftToDecision(t.id); return null; });
-  if (!onFollowUp) return null;
+  if (!onFollowUp) return field ? <NoSessionReply owner={field.owner} /> : null;
   const { leave } = choice;
   // The decision box's answer (thread-decision-box.tsx, actions/ask-card.css): one row per option, the recommended one blue, then its own field.
   return (

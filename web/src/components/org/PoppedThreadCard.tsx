@@ -282,6 +282,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
             sendTestId="org-thread-popped-send"
             holdHeight={choiceHeld || cardHeld}
             holdOnSend={mayHold}
+            // His one reply place on the card, usable in its stay too (the task owner, 2026-12-18).
+            stayLive
             // Its words answer the card while it waits on him; else they are a Follow up, as the field says, and its stay says so ("Followed up", never "Replied").
             onSend={reply(group === 'needs' ? 'reply' : 'follow-up')}
           />

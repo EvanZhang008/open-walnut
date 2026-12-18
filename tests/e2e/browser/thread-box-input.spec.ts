@@ -13,9 +13,9 @@
  *     that does not say it takes a box (/api/config sendCapabilities) gets nothing, and the line says
  *     why ("Not sent: Walnut is updating. Try again in a minute.");
  *     After the send the focus is in a text field (the new box's own), never on a button: Enter once
- *     more acknowledges nothing. A greyed box keeps its field drawn, greyed and inert (no focus, no
- *     pointer, out of the accessibility tree), at its height; so does a card greyed whole by the
- *     Acknowledge of its last box;
+ *     more acknowledges nothing. A greyed box keeps its field drawn where it was, at its height, and he
+ *     can still type in it (2026-12-18: after his Acknowledge he can still reply); so does a card greyed
+ *     whole by the Acknowledge of its last box;
  *  4. switch off: the card's one field, as today, and no field in a box;
  *  5. at 800 and in the dark the parts of a box's foot (its time, its field, its Acknowledge) never
  *     overlap, and Tab goes the field, then that box's Acknowledge;
@@ -192,11 +192,14 @@ test('a two-box card: a field per box and none of the card\'s own; a send from t
   await expect(fieldOf(third)).toBeVisible()
   const now = await topsAbove(view, a)
   for (const [k, y] of Object.entries(before)) expect(now[k], `${k} stays where it was`).toBe(y)
-  // The greyed box keeps its field drawn, greyed and inert, at the height it had.
+  // The greyed box keeps its field drawn where it was, at the height it had, and he can still type there
+  // (the task owner, 2026-12-18: after he acknowledges he can still reply): never inert, out of no tree.
   const greyedField = first.locator('.org-thread-box-field')
   await expect(fieldOf(greyedField)).toBeVisible()
-  await expect(greyedField).toHaveAttribute('inert', '')
-  await expect(greyedField).toHaveAttribute('aria-hidden', 'true')
+  await expect(greyedField).not.toHaveAttribute('inert', '')
+  await expect(greyedField).not.toHaveAttribute('aria-hidden', 'true')
+  await expect(fieldOf(greyedField)).toBeEditable()
+  expect(await fieldOf(greyedField).evaluate((el) => getComputedStyle(el).pointerEvents)).not.toBe('none')
   expect((await first.boundingBox())!.height).toBe(firstHeight)
   // The focus went on to a text field (the new box's own), never to a button a second Enter would press.
   await expect(fieldOf(third)).toBeFocused()
@@ -209,15 +212,21 @@ test('a two-box card: a field per box and none of the card\'s own; a send from t
   const t = await stored(request, T.a)
   expect(t.messages.find((x) => x.id === 'tm-00000000b11a1')!.readAt).toBeTruthy()
   expect(t.messages.find((x) => x.id === 'tm-00000000b11a2')!.readAt).toBeUndefined()
-  // The last unread box acknowledged: the card greys whole, every box's field drawn and inert, nothing moved.
+  // The last unread box acknowledged: the card greys whole, every box's field drawn where it was and usable, nothing moved.
   const cardHeight = (await a.boundingBox())!.height
   await second.getByTestId('org-thread-entry-ack').click()
   await expect(a).toHaveAttribute('data-ack-stay', '')
   for (const b of await boxesOf(a).all()) {
-    // The field itself, not only its room: a card greyed whole hides its card-level Follow up, never a box's own.
+    // The field itself, not only its room: a card greyed whole keeps every box's own field to type in.
     await expect(fieldOf(b.locator('.org-thread-box-field'))).toBeVisible()
-    await expect(b.locator('.org-thread-box-field')).toHaveAttribute('inert', '')
+    await expect(b.locator('.org-thread-box-field')).not.toHaveAttribute('inert', '')
+    await expect(fieldOf(b.locator('.org-thread-box-field'))).toBeEditable()
   }
+  expect((await a.boundingBox())!.height).toBe(cardHeight)
+  // He types in the greyed card's field: his words go in, and nothing moves.
+  await fieldOf(boxesOf(a).nth(2).locator('.org-thread-box-field')).click()
+  await page.keyboard.type('And the crust?')
+  await expect(fieldOf(boxesOf(a).nth(2).locator('.org-thread-box-field'))).toHaveValue('And the crust?')
   expect((await a.boundingBox())!.height).toBe(cardHeight)
   await still(a, '3b-acknowledged-whole-1440-light')
 })

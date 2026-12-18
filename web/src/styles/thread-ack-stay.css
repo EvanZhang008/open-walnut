@@ -72,9 +72,17 @@
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-bubble { background-color: var(--ack-stay-line) !important; }
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.org-thread-state i, .task-unread-dot) { background-color: var(--ack-stay-words) !important; }
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) img { opacity: 0.55; }
-/* What he could do on it is gone, its room kept: no Follow up, no Acknowledge, no x. */
+/* What he could do on it is gone, its room kept: no Acknowledge, no x. */
 .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer, .org-thread-box-end, .org-thread-follow, .org-thread-close, .ask-card-close) {
   visibility: hidden;
+}
+/* Its one reply place stays: the card's Follow up field (thread-card-answer.tsx FollowUp stayLive, a task
+   below's card's field: ReplyComposer stayLive), a closed card's Reopen, or why it has none (NoSessionReply),
+   drawn where it was and usable, the grey a layer around it (the task owner, 2026-12-18: after he
+   acknowledges a card he can still reply to it). A box's own field: thread-card-boxes.css. Its weight passes
+   org-threads.css's rule that hides each part of a greyed card's row. */
+.org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > :is(.org-thread-follow, .org-answer-words, .org-thread-reopen, .org-thread-no-session)[data-stay-live] {
+  visibility: visible;
 }
 /* A greyed box hides only the keys "Acknowledged" stands over in their row, at that row's height: its own
    Acknowledge and its menu (at the side rail's narrowest the label needs that whole room:

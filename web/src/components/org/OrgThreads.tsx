@@ -102,7 +102,7 @@ import { ThreadOrganize } from './ThreadOrganize';
 import { ThreadOutdated } from './ThreadOutdated';
 import { MergedThreadRow } from './MergedThreadRow';
 import { Answer, CardWords } from './thread-card-text';
-import { AskedIn, FollowUp, NeedsAnswer, ThreadTools, type OnFollowUp } from './thread-card-answer';
+import { AskedIn, FollowUp, NeedsAnswer, NoSessionReply, ThreadTools, type OnFollowUp } from './thread-card-answer';
 import { CardDecisionBoxes, type DecisionKind } from './thread-card-decision';
 import { CardBoxFootAck, useCardBoxes } from './thread-card-boxes';
 import { cardAckKept, inputBoxes, storedOfHeld } from './thread-card-boxes-model';
@@ -130,6 +130,7 @@ import { useAckStay } from './useAckStay';
 import { newsShows } from './ack-stay';
 import { placedIds } from './ack-stay-draw';
 import { AtPressRoot, CardStayLabel, FoldStayHead } from './stay-label';
+import { STAY_LIVE } from '@/utils/stay-live';
 import { CARD_ROWS } from './leave-motion-names';
 import { CardWriteFailure } from './thread-write-failure';
 import { moveLineSaid, useWentOf } from './thread-went';
@@ -577,7 +578,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           {closed ? (<>
             <span className="org-thread-closed" data-testid="org-thread-closed">{closedWords(t, { name, node: owner?.id, tasks }, now)}</span>
             {everyAckKey}
-            <button type="button" className="btn btn-sm" data-testid="org-thread-reopen" onClick={() => void state.update(t.id, { reopen: true })}>Reopen</button>
+            <button type="button" className="btn btn-sm org-thread-reopen" data-testid="org-thread-reopen" {...STAY_LIVE} onClick={() => void state.update(t.id, { reopen: true })}>Reopen</button>
           </>) : (<>
             {/* Acknowledged already: the AI places it (core/org/thread-known.ts), no second button. */}
             {/* A done thread (thread-done-kind.ts) asks nothing of him: its Acknowledge is the quiet one. */}
@@ -588,9 +589,10 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             {everyAckKey}
             {/* While a reply is written its press would read an answer not stored yet: its room (card-live-words.tsx). */}
             {!boxed && cardAck && showsAcknowledge(t) && ackPatch && (live ? <LiveRoom primary={!quietAck}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</LiveRoom> : <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void leave.patch(ackPatch)}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</button>)}
+            {/* The card's one reply place, usable in its stay too (FollowUp stayLive); no session to take it: why. */}
             {onFollowUp && !letter && !boxFields ? (
-              <FollowUp threadId={t.id} title={t.title} owner={owner} failure={leave.failure} onSend={(text, images) => leave.words('follow-up', text, () => onFollowUp(t.id, text, images))} />
-            ) : null}
+              <FollowUp threadId={t.id} title={t.title} owner={owner} failure={leave.failure} stayLive onSend={(text, images) => leave.words('follow-up', text, () => onFollowUp(t.id, text, images))} />
+            ) : !onFollowUp && !letter ? <NoSessionReply owner={owner} /> : null}
             {/* Boxed: the box's own Acknowledge, after the box and before Snooze (CardBoxFootAck). */}
             {boxed && footAck && cardAck && showsAcknowledge(t) && ackPatch && <CardBoxFootAck room={!!live} onAck={() => void leave.patch(ackPatch)} />}
             <span className="ask-card-tools"><ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} /></span>

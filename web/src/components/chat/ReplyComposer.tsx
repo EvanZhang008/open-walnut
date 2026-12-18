@@ -13,6 +13,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ImageAttachment } from '@/api/chat';
 import { ChatInput } from './ChatInput';
 import { useSlashCommands } from '@/hooks/useSlashCommands';
+import { STAY_LIVE } from '@/utils/stay-live';
 
 export interface ReplyComposerProps {
   placeholder: string;
@@ -43,9 +44,11 @@ export interface ReplyComposerProps {
    * at the next tick, and the field, its two lines emptied, was 20 px shorter for four frames at 390 px).
    */
   holdOnSend?: boolean;
+  /** A thread card's one reply place: usable while its card stays greyed in place (utils/stay-live.ts STAY_LIVE, styles/thread-ack-stay.css). */
+  stayLive?: boolean;
 }
 
-export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId, testId = 'org-answer-input', sendTestId = 'org-answer-send', sendTitle = 'Send', label, holdHeight = false, holdOnSend = false }: ReplyComposerProps) {
+export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId, testId = 'org-answer-input', sendTestId = 'org-answer-send', sendTitle = 'Send', label, holdHeight = false, holdOnSend = false, stayLive = false }: ReplyComposerProps) {
   // The session's commands are read once the box is used, never for every card on a page.
   const [used, setUsed] = useState(false);
   const commands = useSlashCommands(undefined, undefined, sessionId ?? undefined, !!sessionId && used);
@@ -105,7 +108,7 @@ export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId
     return ok;
   };
   return (
-    <div ref={box} className="org-answer-words reply-composer" data-testid="reply-composer" style={styled ? { minHeight: styled } : undefined}
+    <div ref={box} className="org-answer-words reply-composer" data-testid="reply-composer" {...(stayLive ? STAY_LIVE : {})} style={styled ? { minHeight: styled } : undefined}
       onKeyDownCapture={(e) => { if (e.key === 'Enter') pin(); }}
       onClickCapture={(e) => { if (e.target instanceof Element && e.target.closest(`[data-testid="${sendTestId}"]`)) pin(); }}
       onPointerDownCapture={notePress} onFocusCapture={() => { if (!used) setUsed(true); }}>

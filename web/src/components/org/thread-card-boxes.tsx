@@ -75,11 +75,13 @@ import { AtPressRoot, DecisionStayLabel, useBoxStay } from './stay-label';
 import { ENTRY_ROWS } from './leave-motion-names';
 import { DECISION_BOX } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
+import { STAY_LIVE } from '@/utils/stay-live';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { boxFootOf, drawsBoxField, boxQuestionName, boxRefOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, cardDraftBox, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { FollowUp, type OnFollowUp } from './thread-card-answer';
-import { carryCardDraft } from './thread-box-draft';
+import { cardDraftKey, carryCardDraft, moveBoxDraftToCard } from './thread-box-draft';
+import { subscribeDraft } from '@/utils/drafts';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { CardWriteFailure } from './thread-write-failure';
 import { ackAnswersPatch } from './thread-card-ack';
@@ -139,15 +141,27 @@ interface BoxProps {
  * A live box's own Follow up field (threads_box_input): the card's composer, slim, its words kept
  * per box (thread-box-draft.ts; the card's one field's words move into its newest box), named by the
  * question it follows. A send names this box (boxRefOf) and reads it as its Acknowledge would
- * (useLeaveCard.ts boxWords). In a greyed box (or card) it stays drawn, greyed and inert: no focus,
- * no pointer, out of the accessibility tree, so the card keeps its height and nothing reads as gone.
+ * (useLeaveCard.ts boxWords). In a greyed box (or card) it stays where it was, on the grey ground, and
+ * stays a field he can type and send in (the task owner, 2026-12-18, from the user's words of 12-08:
+ * after he acknowledges a card he can still reply to it): the grey is a layer, never inert over it, so
+ * it is marked live (utils/stay-live.ts) and the stay's pointer and keyboard rules leave it be. A send
+ * from it is a Follow up as on a white box (useAckStay.tsx heard).
  */
 function BoxField({ b, t, leave, follow, greyed }: { b: Box; t: OrgThread; leave: CardLeave; follow: BoxFollow & { carry: boolean }; greyed: boolean }) {
   // Before its composer first reads its draft: the card's one field's words, into the newest box.
   useState(() => { if (follow.carry) carryCardDraft(t.id, b.key); return null; });
+  // While drawn, the newest box takes the card's words when they come: those another box's field handed on as it went.
+  useEffect(() => (follow.carry ? subscribeDraft(cardDraftKey(t.id), () => carryCardDraft(t.id, b.key)) : undefined), [follow.carry, t.id, b.key]);
+  // Gone while its card stays (the report flipped under his typing): its words go on to the field that remains.
+  // After the commit, so its composer's own last save (ChatInput's unmount flush) is in; a card that went takes nothing.
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const card = root.current?.closest('[data-testid="org-thread"]');
+    return () => { queueMicrotask(() => { if (card?.isConnected) moveBoxDraftToCard(t.id, b.key); }); };
+  }, [t.id, b.key]);
   const ref = boxRefOf(b);
   return (
-    <div className="org-thread-box-field" {...(greyed ? { inert: true, 'aria-hidden': true, 'data-greyed': '' } : {})}>
+    <div ref={root} className="org-thread-box-field" {...STAY_LIVE} {...(greyed ? { 'data-greyed': '' } : {})}>
       <FollowUp threadId={t.id} title={t.title} owner={follow.owner} box={{ key: b.key, name: boxQuestionName(b) }} held={greyed}
         onSend={(text, images) => leave.boxWords({ re: ref.re, seen: b.ack, key: b.key }, text, () => follow.onFollowUp(t.id, text, images, ref))} />
     </div>

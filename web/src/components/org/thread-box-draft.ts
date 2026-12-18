@@ -7,6 +7,8 @@
  * waiting on his decision keeps the decision's own field's words under a key of its own
  * (decisionDraftKey; 2026-12-08 review, C3: they went into the newest follow-up box, where a send is
  * never his answer); the card's one field's words from before go into the decision's field, once.
+ * And back: a box's field that goes while its card stays hands its words to the card's key
+ * (moveBoxDraftToCard), so they reach the field that remains (2026-12-18 review, finding 4).
  */
 import { clearDraft, draftKey, readDraft, shownDraft, writeDraft } from '@/utils/drafts';
 
@@ -26,6 +28,25 @@ export const chatCardDraftKey = (threadId: string, rowAt: string): string => dra
  */
 export function carryCardDraft(threadId: string, key: string): void {
   moveCardDraft(threadId, boxDraftKey(threadId, key));
+}
+
+/**
+ * Box `key`'s words, moved into the card's one field's key when that one holds none: the way back of
+ * carryCardDraft. Run once a box's field went while its card stays drawn (the thread's report flipped:
+ * that box is now a part, behind Earlier, or folded), so his words reach the field that remains: the
+ * card's own (it reads them when it is drawn), or the newest box's (it takes the card's words while it
+ * is drawn: thread-card-boxes.tsx BoxField). Never while he still has them: a send on its way is no
+ * draft (shownDraft). Idempotent.
+ */
+export function moveBoxDraftToCard(threadId: string, key: string): void {
+  const from = boxDraftKey(threadId, key);
+  const words = shownDraft(from);
+  if (!words) return;
+  const into = cardDraftKey(threadId);
+  // The card's field holds words of its own: his stay in the box's key, shown again where that box's field comes back.
+  if (readDraft(into)) return;
+  writeDraft(into, words);
+  clearDraft(from);
 }
 
 /** The decision's own field on a card waiting on his decision (thread-card-answer.tsx DecisionChoices). */

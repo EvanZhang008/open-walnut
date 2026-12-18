@@ -26,7 +26,7 @@ vi.hoisted(() => {
 })
 
 import { BOX_INPUT, BOX_KINDS, boxQuestionName, boxRefOf, cardBoxesOf, cardDraftBox, inputBoxes, type CardBox } from '../../web/src/components/org/thread-card-boxes-model'
-import { boxDraftKey, cardDraftKey, carryCardDraft, carryCardDraftToDecision, decisionDraftKey } from '../../web/src/components/org/thread-box-draft'
+import { boxDraftKey, cardDraftKey, carryCardDraft, carryCardDraftToDecision, decisionDraftKey, moveBoxDraftToCard } from '../../web/src/components/org/thread-box-draft'
 import { heardOn } from '../../web/src/components/org/useOrgThreads'
 import { ACK_STAY_MS, NO_STAYS, boxFollowed, boxGreyed, cardGreyed, stayAcked, stayBoxes, stayFollowed, type AckStays } from '../../web/src/components/org/ack-stay'
 import { drawStays, releaseBoxes, releaseIds, settleStays } from '../../web/src/components/org/ack-stay-draw'
@@ -133,6 +133,26 @@ describe('words wait per box', () => {
     markDraftSent(cardDraftKey('th-3'), 'Is the oven hot yet?')
     carryCardDraft('th-3', 'tm-b')
     expect(readDraft(boxDraftKey('th-3', 'tm-b'))).toBe('')
+  })
+  it('and back (review finding 4): a box\'s field gone while its card stays hands its words to the card\'s one field once, never over the card\'s own words, never a send on its way', () => {
+    writeDraft(boxDraftKey('th-6', 'tm-a'), 'Does the starter need feeding tonight?')
+    moveBoxDraftToCard('th-6', 'tm-a')
+    expect(readDraft(cardDraftKey('th-6'))).toBe('Does the starter need feeding tonight?')
+    expect(readDraft(boxDraftKey('th-6', 'tm-a'))).toBe('')
+    moveBoxDraftToCard('th-6', 'tm-a')
+    expect(readDraft(cardDraftKey('th-6'))).toBe('Does the starter need feeding tonight?')
+    // Then into the newest box that remains, as the card's words always go.
+    carryCardDraft('th-6', 'tm-c')
+    expect(readDraft(boxDraftKey('th-6', 'tm-c'))).toBe('Does the starter need feeding tonight?')
+    writeDraft(cardDraftKey('th-7'), 'The card\'s own words')
+    writeDraft(boxDraftKey('th-7', 'tm-a'), 'The box\'s words')
+    moveBoxDraftToCard('th-7', 'tm-a')
+    expect(readDraft(cardDraftKey('th-7'))).toBe('The card\'s own words')
+    expect(readDraft(boxDraftKey('th-7', 'tm-a'))).toBe('The box\'s words')
+    writeDraft(boxDraftKey('th-8', 'tm-a'), 'Is the proofing basket floured?')
+    markDraftSent(boxDraftKey('th-8', 'tm-a'), 'Is the proofing basket floured?')
+    moveBoxDraftToCard('th-8', 'tm-a')
+    expect(readDraft(cardDraftKey('th-8'))).toBe('')
   })
 })
 
