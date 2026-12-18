@@ -35,10 +35,10 @@ export const TASK_VIEWS: readonly SessionSplitView[] = ['threads', 'board'];
 
 export function taskViewState(f: TaskViewFacts): TaskViewState | null {
   if (f.view !== 'threads' && f.view !== 'board') return null;
-  if (f.record === 'reading') return 'waits';
-  if (f.record === 'failed') return 'failed';
-  // A session with no task has neither view: one kept from an earlier visit closes.
-  if (!f.namesTask) return 'closes';
+  // No task named: by the fresh read, a session with no task has neither view, and one kept from
+  // an earlier visit closes. A kept copy of the record may be a step behind, so it closes nothing
+  // (and one that names the task is enough to go on with).
+  if (!f.namesTask) return f.record === 'reading' ? 'waits' : f.record === 'failed' ? 'failed' : 'closes';
   // Board reads its page by the task's id alone (TaskBoardPane).
   if (f.view === 'board') return 'draws';
   if (f.task === 'reading') return 'waits';
