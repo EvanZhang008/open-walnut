@@ -92,6 +92,7 @@ import { doneKind, doneKindCounts, threadCounts, threadStateOf, backingNode, thr
 import { followerName, isFollower } from '../../core/server-role.js'
 import { body, header, param, resolveTask, RouteError } from './board-v1.js'
 import { sendV1Error as sendError } from './v1-control-relay.js'
+import { markRuleRefusal } from '../middleware/rule-refusal.js'
 import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js'
 import { keepsThreads, threadsForEveryTask, threadsLeader, threadsOnNow } from '../../core/org/keeps-threads.js'
 import { askThreadsOn, askThreadsServed, holdsAskThreadsOnly, isAskThread } from '../../core/org/ask-threads.js'
@@ -145,6 +146,8 @@ export function route(fn: (req: Request, res: Response) => Promise<void>) {
     shapeAnswer(req, res)
     const run = req.method === 'GET' ? () => withReadScope(() => fn(req, res)) : () => fn(req, res)
     withCallerAnswerBy(req.headers, run).catch((err: unknown) => {
+      // A 409 or 422 here is a Threads rule's answer, saying what to write instead (rule-refusal.ts).
+      if (err instanceof RouteError || err instanceof ThreadError) markRuleRefusal(res, err.status, err.code)
       if (err instanceof RouteError) return sendError(res, err.status, err.code, err.message, err.extra)
       if (err instanceof ThreadError) return sendError(res, err.status, err.code, err.message)
       if (sendOwnAnswer(req, res, err)) return

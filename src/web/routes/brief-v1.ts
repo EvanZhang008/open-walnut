@@ -19,6 +19,7 @@
  * write it, as may a person (2026-10-27, the user: "all human action can be done by agent also").
  */
 import { Router, type Request, type Response } from 'express'
+import { markRuleRefusal } from '../middleware/rule-refusal.js'
 import { role } from '../../core/server-role.js'
 import { BRIEF_MAX_CHARS } from '../../core/user-status.js'
 import { briefFreshness, freshnessWords, liveWords } from '../../core/sessions/brief-fresh.js'
@@ -44,6 +45,7 @@ function route(fn: (req: Request, res: Response) => Promise<void>) {
   return (req: Request, res: Response) => {
     fn(req, res).catch((err: unknown) => {
       if (err instanceof RouteError) return sendError(res, err.status, err.code, err.message, err.extra)
+      if (err instanceof BriefWriteError) markRuleRefusal(res, err.status, err.code)
       if (err instanceof BriefWriteError) return sendError(res, err.status, err.code, err.message, err.extra)
       if (sendOwnAnswer(req, res, err)) return
       sendError(res, 500, 'internal', err instanceof Error ? err.message : String(err))

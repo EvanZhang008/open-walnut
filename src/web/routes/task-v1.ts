@@ -39,6 +39,8 @@
  */
 
 import { Router, type Request, type Response, type NextFunction } from 'express'
+import { sendV1Error as sendError } from './v1-control-relay.js'
+import { markRuleRefusal } from '../middleware/rule-refusal.js'
 import { log } from '../../logging/index.js'
 import { matchParentRef, refNamesId } from '../../lib/id-ref.js'
 import { bus, EventNames } from '../../core/event-bus.js'
@@ -64,10 +66,6 @@ taskV1Router.use('/tasks', (_req: Request, res: Response, next: NextFunction) =>
   next()
 })
 
-// Same frozen error shape as api-v1.ts.
-function sendError(res: Response, status: number, code: string, message: string, extra?: Record<string, unknown>): void {
-  res.status(status).json({ error: { code, message }, ...(extra ?? {}) })
-}
 
 /** Express 5 params can be string[] on routers with wildcard routes. */
 function paramStr(v: string | string[] | undefined): string {
@@ -540,7 +538,7 @@ taskV1Router.put('/tasks/:id/report', async (req: Request, res: Response, next: 
       const { withCallerAnswerBy } = await import('../../lib/answer-by.js')
       res.json(await withCallerAnswerBy(req.headers, () => setTaskReport(paramStr(req.params.id), req.body, setter)))
     } catch (err) {
-      if (err instanceof ReportChangeError) { sendError(res, err.status, err.code, err.message); return }
+      if (err instanceof ReportChangeError) { markRuleRefusal(res, err.status, err.code); sendError(res, err.status, err.code, err.message); return }
       if (sendTaskManagerError(res, err)) return
       throw err
     }

@@ -44,6 +44,7 @@ import { CLOUD_MODE } from '../../constants.js'
 import { isCompanion, isFollower } from '../../core/server-role.js'
 import { log } from '../../logging/index.js'
 import { relayControlAction, sendV1Error as sendError } from './v1-control-relay.js'
+import { markRuleRefusal } from '../middleware/rule-refusal.js'
 import { isImageAttachError } from './images.js'
 import { callerSidHeader, wordsCallerSid } from './changed-by.js'
 import { withCallerAnswerBy } from '../../lib/answer-by.js'
@@ -164,6 +165,7 @@ async function guard(
   } catch (err) {
     const letterErr = asLetterError(err)
     if (letterErr && !res.headersSent) {
+      markRuleRefusal(res, letterErr.status, letterErr.code)
       sendError(res, letterErr.status, ERROR_CODES[letterErr.code] ?? 'bad_request', letterErr.message)
       return
     }

@@ -98,6 +98,7 @@ import {
 } from '../../core/boards/board-team.js'
 import { answerBoardChoice } from '../../core/boards/board-choice-answer.js'
 import { sendV1Error as sendError } from './v1-control-relay.js'
+import { markRuleRefusal } from '../middleware/rule-refusal.js'
 import { isImageAttachError } from './images.js'
 import { picturesHeader, saveAnswerPictures } from '../../core/answer-pictures.js'
 import { callerSidOrOutside } from './changed-by.js'
@@ -234,6 +235,8 @@ export function route(fn: Handler) {
         return
       }
       if (err instanceof RouteError) {
+        // A 409 here is a card rule's answer (not_on_card, same_ask, unclear_ask): rule-refusal.ts.
+        markRuleRefusal(res, err.status, err.code)
         sendError(res, err.status, err.code, err.message, err.extra)
         return
       }
