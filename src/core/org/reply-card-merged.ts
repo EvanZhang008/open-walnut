@@ -156,7 +156,8 @@ export function mergesAsked(cards: CardTag[], refuse: (...rs: LineRefusal[]) => 
   const joined = withCarriers(rest, carriers);
   for (const c of cards.filter(mergeLineRefused)) {
     const filed = !replyPartText(c.part) ? '' : joined.dropped.some((d) => d.thread === c.thread) ? `; its words were filed on no card: give them on a line of ${c.thread}` : `; its words were filed as ${c.thread}'s answer`;
-    refuse(refusal.merge(c, new Error(mergeLineRefusal(c.thread, c.merge!) + filed)));
+    const latest = c.latest ? `; its latest= was not written: give ${c.thread} a line with its state for it` : '';
+    refuse(refusal.merge(c, new Error(mergeLineRefusal(c.thread, c.merge!) + filed + latest)));
   }
   return joined.cards;
 }

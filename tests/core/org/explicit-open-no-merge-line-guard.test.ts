@@ -75,11 +75,12 @@ describe('with threads_explicit_open, a join is a call and a merge= line merges 
     on(true)
     const told: string[] = []
     const refuse = (...rs: Array<{ reason?: string }>) => { told.push(...rs.map((r) => r.reason ?? '')) }
-    const line: CardTag = { thread: LEAVES, merge: MULCH, part: 'Yes, rake them on as mulch.' } as CardTag
+    const line: CardTag = { thread: LEAVES, merge: MULCH, part: 'Yes, rake them on as mulch.', latest: 'Leaves: rake them on.' } as CardTag
     const out = mergesAsked([line], refuse as never)
     expect(out.map((c) => [c.thread, c.merge, c.part])).toEqual([[LEAVES, undefined, 'Yes, rake them on as mulch.']])
     expect(told.join()).toContain('merges nothing')
     expect(told.join()).toContain(`filed as ${LEAVES}'s answer`)
+    expect(told.join(), 'its latest= is told as not written').toContain('its latest= was not written')
     // Beside the thread's own wordless line: the words join that line, one line for the thread.
     const own: CardTag = { thread: LEAVES, state: 'answered' } as CardTag
     expect(mergesAsked([own, line], refuse as never).map((c) => [c.thread, c.state, c.part])).toEqual([[LEAVES, 'answered', 'Yes, rake them on as mulch.']])
