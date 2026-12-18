@@ -71,6 +71,9 @@ describe('decideReconnectStep', () => {
       const next = decideReconnectStep({ ...base, kind, delayMs, lastSignalAt: T0 - 50_000 }).nextDelayMs
       expect(linkBackStep({ everConnected: true, connected: false, inFlight: false, nextAt: T0 + next, downSince: T0 - 60_000, downAwakeMs: 60_000, standing: false }, { now: T0, leftMs: 7_500 })).toBe('wait')
     }
+    // A link down longer than the window while awake (a host really gone, a dark wake every minute
+    // keeping the signal fresh) backs off as before.
+    expect(decideReconnectStep({ ...base, kind: 'timeout', delayMs: 16_000, lastSignalAt: T0 - 1_000, downAwakeMs: WAKE_GRACE_MS }).nextDelayMs).toBe(30_000)
     // Past the window the backoff grows again; standing kinds keep their slow probe.
     expect(decideReconnectStep({ ...base, kind: 'unknown', delayMs: 16_000, lastSignalAt: T0 - WAKE_GRACE_MS - 1 }).nextDelayMs).toBe(30_000)
     expect(decideReconnectStep({ ...base, kind: 'auth', lastSignalAt: T0 - 1_000 }).nextDelayMs).toBe(SLOW)

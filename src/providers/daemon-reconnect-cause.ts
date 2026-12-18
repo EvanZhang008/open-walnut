@@ -17,7 +17,8 @@
  *  - dns / unreachable / timeout within WAKE_GRACE_MS of a wake or network
  *    change: NOT standing (Wi-Fi or VPN is still coming up after the lid opens).
  *  - anything else: plain exponential backoff, no promise of a time; within
- *    WAKE_GRACE_MS of a signal it never waits more than AFTER_SIGNAL_MAX_DELAY_MS.
+ *    WAKE_GRACE_MS of a signal, for a link down less than that awake, it never
+ *    waits more than AFTER_SIGNAL_MAX_DELAY_MS.
  */
 
 import type { HostConnectErrorKind } from '../core/sessions/host-connect-hint.js'
@@ -54,6 +55,13 @@ export interface ReconnectStepInput {
   credentialAttempt: number
   /** Epoch ms of the last wake / network-change signal (0 = none). */
   lastSignalAt: number
+  /**
+   * How long the link has been down while this machine was awake (DaemonConnection.disconnectedAwakeMs).
+   * Only a link down less than WAKE_GRACE_MS of it gets the short backoff after a signal: a Mac on
+   * battery dark-wakes every minute, so the signal window never closes, and a host really gone for an
+   * hour must not be dialled every 4 s (review).
+   */
+  downAwakeMs?: number
   standingDelayMs: number
   maxDelayMs: number
   credentialDelayMs: (attempt: number) => number
@@ -77,7 +85,7 @@ export function decideReconnectStep(i: ReconnectStepInput): ReconnectStep {
   if (SLOW_PROBE_KINDS.has(i.kind) && !afterWake) {
     return { standing: true, credentialWait: false, nextDelayMs: i.standingDelayMs, retryAt: i.now + i.standingDelayMs }
   }
-  const afterSignal = i.lastSignalAt > 0 && i.now - i.lastSignalAt < WAKE_GRACE_MS
+  const afterSignal = i.lastSignalAt > 0 && i.now - i.lastSignalAt < WAKE_GRACE_MS && (i.downAwakeMs ?? 0) < WAKE_GRACE_MS
   const max = afterSignal ? Math.min(i.maxDelayMs, AFTER_SIGNAL_MAX_DELAY_MS) : i.maxDelayMs
   return { standing: false, credentialWait: false, nextDelayMs: Math.min(Math.max(1, i.delayMs) * 2, max) }
 }

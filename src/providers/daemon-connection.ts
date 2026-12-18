@@ -10802,7 +10802,7 @@ export class DaemonConnection {
     // Which of these, and the cause every surface reads: daemon-reconnect-cause.ts.
     const now = Date.now()
     const step = decideReconnectStep({
-      kind, now, delayMs: chainDelayMs, credentialAttempt: this._credentialReconnects, lastSignalAt: lastHostSignalAt(),
+      kind, now, delayMs: chainDelayMs, credentialAttempt: this._credentialReconnects, lastSignalAt: lastHostSignalAt(), downAwakeMs: this.disconnectedAwakeMs(now),
       standingDelayMs: DaemonConnection.RECONNECT_STANDING_FAILURE_DELAY_MS,
       maxDelayMs: DaemonConnection.RECONNECT_MAX_DELAY_MS, credentialDelayMs: credentialRetryDelayMs,
     })
