@@ -418,6 +418,7 @@ for (const scheme of ['light', 'dark'] as const) {
     if (scheme === 'dark') expect(await contrastOf(detail.getByTestId('kanban-detail-ticket').locator('.tag-chip-value'))).toBeGreaterThanOrEqual(4.5)
     await page.screenshot({ path: `${SHOTS}/${engine}-narrow-detail-${scheme}.png` })
     await page.keyboard.press('Escape')
+    await expect(pane.getByTestId('kanban-detail-back').locator('.wn-dir-mark.is-lead svg'), 'Back draws the left chevron before its word').toHaveCount(1)
     await pane.getByTestId('kanban-detail-back').click()
     await expect(detail).toHaveCount(0)
   })

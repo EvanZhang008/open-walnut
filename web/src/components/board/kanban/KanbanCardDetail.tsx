@@ -13,7 +13,7 @@
  * session, its description and open subtasks (KanbanDetailTask).
  */
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ICON_CHAT, ICON_CHECK, ICON_NEW_TAB } from '@/components/common/Icons';
+import { ICON_CHAT, ICON_CHECK, ICON_CHEVRON_LEFT, ICON_NEW_TAB } from '@/components/common/Icons';
 import { TagChip } from '@/components/tasks/TagChip';
 import { AgentText } from '@/components/common/AgentText';
 import { useTagDisplay } from '@/stores/tag-display-store';
@@ -81,7 +81,7 @@ export function KanbanCardDetail({ card, laneName, readOnly, onBack, onOpenSessi
           actions held at its edges, so the chat keeps most of the pane (board-kanban.css). */}
       <div className="kanban-detail-block" data-testid="kanban-detail-head">
         <div className="kanban-detail-bar">
-          <button ref={backRef} type="button" className="btn btn-link kanban-detail-back" data-testid="kanban-detail-back" onClick={onBack}>Back</button>
+          <button ref={backRef} type="button" className="btn btn-link kanban-detail-back" data-testid="kanban-detail-back" onClick={onBack}><span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Back</button>
           <span className="kanban-detail-lane">{laneName}</span>
         </div>
         <h3 className="kanban-detail-title wn-title">{card.title}</h3>

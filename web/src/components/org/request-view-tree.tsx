@@ -19,7 +19,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { EmptyState } from '@/components/common/EmptyState';
 import { DisclosureButton } from '@/components/controls';
 import { usePageViewOf } from '@/utils/view-memory';
-import { ICON_ARROW_LEFT } from '@/components/common/Icons';
+import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
 import { entriesOf, REQUEST_VIEW_PAGE } from './request-view-model';
 import { pageCounts } from './request-view-watching';
 import { closedAlone, startedFrom, threadLabel, type MovedOut, type TreeNode } from './request-view-tree-model';
@@ -106,7 +106,7 @@ export function NamedParentPage({ n, nav, onBack }: { n: TreeNode; nav: TreeNav;
   return (
     <>
       <header className="org-request-page-head" data-thread-id={n.id}>
-        <button type="button" className="btn btn-link org-request-link" data-testid="org-request-back" onClick={onBack}><span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_LEFT}</span> All threads</button>
+        <button type="button" className="btn btn-link org-request-link" data-testid="org-request-back" onClick={onBack}><span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>All threads</button>
         <h3 className="org-request-page-title" data-testid="org-request-page-title" tabIndex={-1}>{n.title}</h3>
         <p className="org-request-note" data-testid="org-request-named-parent">A name for the threads under it: it holds no requests of its own.</p>
       </header>

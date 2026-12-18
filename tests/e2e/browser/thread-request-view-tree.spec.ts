@@ -269,6 +269,8 @@ test('on: Parent opens the parent, its page lists the sub-thread, the Tree opens
   await pause(page)
 
   // Back, then the Tree: the plan with Seed order under it; a row opens its page.
+  // The back key draws the one mark every back key of words draws: the left chevron, seated before its words.
+  await expect(plan.getByTestId('org-request-back').locator('.wn-dir-mark.is-lead svg')).toHaveCount(1)
   await plan.getByTestId('org-request-back').click()
   await expect(list).toBeVisible()
   await rail.getByTestId('org-request-view-tree').click()

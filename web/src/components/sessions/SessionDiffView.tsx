@@ -3219,7 +3219,7 @@ export function SessionDiffView({ sessionId, sessionCwd, sessionHost, onSelectCo
                       title="Open this file in the Files tab"
                     >Open in Files</button>
                   )}
-                  <button className="btn btn-sm" onClick={closeGhost} title="Back to the diff (⌘[)">Back to diff</button>
+                  <button className="btn btn-sm" onClick={closeGhost} title="Back to the diff (⌘[)"><span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Back to diff</button>
                   <NoticeClose onClose={closeGhost} label="Close this file: back to the diff" testId="session-diff-ghost-close" className="session-diff-ghost-close" />
                 </div>
                 <div className="session-diff-ghost-body">

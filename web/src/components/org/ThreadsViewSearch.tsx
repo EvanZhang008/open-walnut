@@ -95,7 +95,7 @@ export function ThreadsSearchRow({ search }: { search: ThreadsViewSearch }) {
           <span className="threads-search-count" data-testid="threads-search-count" aria-live="polite">{search.countLine}</span>
           {search.fromHit && (
             <button type="button" className="btn btn-ghost btn-sm threads-search-back" data-testid="threads-search-back" onClick={search.backToHits}>
-              {ICON_CHEVRON_LEFT}<span>Results</span>
+              <span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Results
             </button>
           )}
           {/* The family's on/off key, the one Home's search row uses for Threads (FilterBar.tsx). */}

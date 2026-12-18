@@ -257,6 +257,7 @@ async function walk(page: Page, v: View, name: string, node: string): Promise<vo
   await still(v.scope, `${name}-3-page`)
 
   // Results: the rows are back and the focus is in the field; the hit opens its page again.
+  await expect(v.scope.getByTestId('threads-search-back').locator('.wn-dir-mark.is-lead svg'), 'the back key seats its chevron as every back key of words').toHaveCount(1)
   await v.scope.getByTestId('threads-search-back').click()
   await expect(hits(v)).toHaveCount(mine.length)
   await expect(field(v)).toBeFocused()

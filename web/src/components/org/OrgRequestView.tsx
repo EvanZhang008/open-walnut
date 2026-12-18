@@ -28,7 +28,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { usePageViewOf } from '@/utils/view-memory';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
-import { ICON_ARROW_LEFT } from '@/components/common/Icons';
+import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
 import type { OrgThreadsState } from './useOrgThreads';
 import type { OnFollowUp } from './thread-card-answer';
 import { ThreadTools } from './thread-card-answer';
@@ -307,7 +307,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
         {bar}
         {organizeRun}
         <header className="org-request-page-head" data-thread-id={open.id}>
-          <button type="button" className="btn btn-link org-request-link" data-testid="org-request-back" onClick={() => go('')}><span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_LEFT}</span> All threads</button>
+          <button type="button" className="btn btn-link org-request-link" data-testid="org-request-back" onClick={() => go('')}><span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>All threads</button>
           <h3 className="org-request-page-title" data-testid="org-request-page-title" tabIndex={-1}>{tno ? `T${tno} ` : ''}{open.title}</h3>
           {tree && <RequestParentLine line={tree.parents.get(open.id)} from={startedFrom(open)} nav={tree.nav} />}
           {/* Walnut put it under a parent the screen does not draw now: why it stands alone with no Branch out. */}

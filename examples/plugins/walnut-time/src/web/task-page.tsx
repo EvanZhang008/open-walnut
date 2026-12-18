@@ -59,7 +59,7 @@ export function TaskTimePage({ page, store, paths, basePath, navigate }: TaskTim
           </p>
         </div>
         <div className="wt-task-actions">
-          <button type="button" className="btn btn-ghost" onClick={back} data-testid="time-task-back">Back</button>
+          <button type="button" className="btn btn-ghost" onClick={back} data-testid="time-task-back"><DirectionMark dir="left" />Back</button>
           {page.kind === 'task' && (
             <button type="button" className="btn" onClick={() => navigate(`/tasks/${encodeURIComponent(page.id)}`)}>
               Open task

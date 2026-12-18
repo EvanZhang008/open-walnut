@@ -217,7 +217,7 @@ function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, sea
   if (chatShown && narrow) {
     return (
       <div ref={rootRef} className="threads-only-view is-bar-only" data-testid="threads-only-view">
-        <button type="button" className="btn btn-ghost btn-sm threads-only-back" onClick={() => onShowChat(false)}>{ICON_CHEVRON_LEFT}<span>Threads</span></button>
+        <button type="button" className="btn btn-ghost btn-sm threads-only-back" onClick={() => onShowChat(false)}><span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Threads</button>
       </div>
     );
   }

@@ -204,6 +204,7 @@ test('the task details carry the time as one fact, and lead to the task\'s days'
   await expect(days).toHaveCount(2)
 
   // Back is where the click came from: Home, with the same details open again.
+  await expect(page.getByTestId('time-task-back').locator('.wn-dir-mark svg'), 'Back draws the left chevron before its word').toHaveCount(1)
   await page.getByTestId('time-task-back').click()
   await expect(page).toHaveURL(new RegExp(`/\\?task=${TASK}$`))
   await expect(page.locator('.task-detail-modal').getByTestId('time-task-fact')).toBeVisible({ timeout: 30_000 })
