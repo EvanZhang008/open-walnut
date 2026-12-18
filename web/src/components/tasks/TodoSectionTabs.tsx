@@ -10,7 +10,7 @@ import {
   TAB_BAR_HIDDEN_TABS_KEY, TAB_BAR_HIDE_EMPTY_KEY, TASK_SHORTCUTS_KEY,
   useNavigationList, useNavigationPreference,
 } from '@/hooks/useNavigationPreference';
-import { useNotifications } from '@/contexts/notifications/NotificationProvider';
+import { useNotificationActions } from '@/contexts/notifications/notification-context';
 import { DEFAULT_HIDDEN_TABS, ROOMY_TAB_LIMIT, WIDE_HIDDEN_TABS, tabBarTabs, tabCountTitle, tabMenuGroups, visibleTabBarTabs, wideHidden, type TabBarTab, type TabCountScope } from './tab-bar-model';
 
 /**
@@ -66,7 +66,7 @@ interface TodoSectionTabsProps {
 }
 
 export const TodoSectionTabs = memo(function TodoSectionTabs({ active, onChange, counts, heldCounts, countsReady = true, countScope = { search: false, waitingLeftOut: false }, customTiers, fixed = false, wide = false }: TodoSectionTabsProps) {
-  const { notify } = useNotifications();
+  const { notify } = useNotificationActions();
   const [storedHidden, setHidden] = useNavigationList(TAB_BAR_HIDDEN_TABS_KEY, wide ? WIDE_HIDDEN_TABS : DEFAULT_HIDDEN_TABS);
   const hidden = wide ? wideHidden(storedHidden) : storedHidden;
   const [hideEmpty, setHideEmpty] = useNavigationPreference(TAB_BAR_HIDE_EMPTY_KEY, true);

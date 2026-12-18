@@ -20,7 +20,7 @@ import { INBOX_PROJECT, isInboxProject, type Task as CoreTask } from '@open-waln
 import type { BatchTaskOutcome } from '@/api/tasks';
 import { useEvent } from '@/hooks/useWebSocket';
 import { useConfirm, usePrompt } from '@/hooks/useConfirm';
-import { useNotifications } from '@/contexts/notifications';
+import { useNotificationActions } from '@/contexts/notifications';
 import { useHeldReleases, useTaskStoreActions, useTasksContextSafe } from '@/contexts/TasksContext';
 import { useFocusBarContextSafe } from '@/contexts/FocusBarContext';
 import { useTaskUndo } from '@/undo/TaskUndoContext';
@@ -2432,7 +2432,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   // Ephemeral toast shown when a manual action (drag / move up / move left)
   // auto-switches the sort mode to 'manual'. Routed through the unified toaster
   // (kind:'sort', non-persistent, 3s lifetime) — no local toast state needed.
-  const { notify } = useNotifications();
+  const { notify } = useNotificationActions();
   const showSortToast = useLeanCallback((msg: string) => {
     notify({ kind: 'sort', toastReason: 'out-of-sight', severity: 'info', title: 'Sort', body: msg, persistent: false, dedupKey: 'sort' });
   }, [notify]);

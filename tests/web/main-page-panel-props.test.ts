@@ -267,7 +267,7 @@ const NAMES: Record<string, string> = {
   // Where the reading ends: another hook's value, a prop of the page.
   update: 'from useTasksContext() {}',
   showOperationError: 'from useTasksContext() {}',
-  notify: 'from useNotifications() {}',
+  notify: 'from useNotificationActions() {}',
   setPanelMode: 'from useSessionPanelMode() {}',
   setSessionsAreaAnimate: 'from useAutoAnimate() [1]',
   sessionPanel: 'from useResizablePanel()',

@@ -16,7 +16,7 @@ import { seedDraftComposer, waitUntilPrefix, WAIT_UNTIL_EVENT } from '@/utils/wa
 import { CONTENT_NEW_TASK_EVENT, type ContentNewTaskDetail } from '@/utils/content-actions';
 import { TasksHeldWhileAway, useStoreTask, useTasksContext, useTasksRefreshing } from '@/contexts/TasksContext';
 import { FirstListAfterPaint } from '@/components/tasks/FirstListAfterPaint';
-import { useNotifications } from '@/contexts/notifications';
+import { useNotificationActions } from '@/contexts/notifications';
 import { useFavorites } from '@/hooks/useFavorites';
 import { useFocusBarContext } from '@/contexts/FocusBarContext';
 import { useOrdering } from '@/hooks/useOrdering';
@@ -462,7 +462,7 @@ interface MainPageProps {
 export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   countRender('MainPage');
   const { health, loading: healthLoading } = useSystemHealth();
-  const { notify, dismissToast } = useNotifications();
+  const { notify, dismissToast } = useNotificationActions();
   const { tasks, loading, error: tasksError, refetch: refetchTasks, completedHidden, toggleComplete, setPhase, create, update, reorder, moveTask, reparentTask, deleteTask, batchSetPhase, batchDelete, bakeOrder, showOperationError, taskGroups, hiddenGroups, folderMeta, groupTasks, addToGroup, ungroupTasks, renameGroup, setGroupHidden, createFolder, deleteFolder, setFolderParent, moveFolderToProject } = useTasksContext();
   // A completed task's workspace cleanup says when its script runs and whether the workspace went.
   useCleanupNotices(tasks);

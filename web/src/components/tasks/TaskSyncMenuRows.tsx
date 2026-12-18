@@ -21,7 +21,7 @@ import { useIntegrations, getIntegrationMeta } from '@/hooks/useIntegrations';
 import { useProjectRegistry } from '@/hooks/useProjectRegistry';
 import { changeOutsideCopy, makeTaskLocal, syncTaskToProject, type OutsideCopyAction } from '@/api/private-tasks';
 import { log } from '@/utils/log';
-import { useOptionalNotifications } from '@/contexts/notifications/notification-context';
+import { useOptionalNotificationActions } from '@/contexts/notifications/notification-context';
 import { keptLine, syncStanding } from './private-task-model';
 import '@/styles/subtask-pill.css';
 
@@ -38,7 +38,7 @@ export function TaskSyncMenuRows({ task, afterAction, onError }: {
   const integrations = useIntegrations();
   const { sourceByName, loaded: registryLoaded } = useProjectRegistry();
   const [expanded, setExpanded] = useState(false);
-  const notify = useOptionalNotifications()?.notify;
+  const notify = useOptionalNotificationActions()?.notify;
   const standing = syncStanding(task, sourceByName.get((task.project ?? '').trim().toLowerCase()), registryLoaded);
   if (standing.kind === 'local') return null;
   const name = (source: string) => getIntegrationMeta(integrations, source)?.name ?? source;

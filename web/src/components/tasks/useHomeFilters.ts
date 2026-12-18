@@ -16,7 +16,7 @@ import type { Task } from '@open-walnut/core';
 import { projectGroupKey } from '@/utils/project-display';
 import { log } from '@/utils/log';
 import { pageShortcutBlocked } from '@/utils/page-shortcut';
-import { useNotifications } from '@/contexts/notifications';
+import { useNotificationActions } from '@/contexts/notifications';
 import { useShowPriority } from '@/hooks/useShowPriority';
 import { useTagDisplay } from '@/stores/tag-display-store';
 import { useTasksRefreshing } from '@/contexts/TasksContext';
@@ -130,7 +130,7 @@ export function useHomeFilters(opts: HomeFiltersOptions) {
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
   const listScrollRef = useRef<HTMLElement | null>(null);
-  const { notify, dismissToast, pinToast } = useNotifications();
+  const { notify, dismissToast, pinToast } = useNotificationActions();
   const clearToastRef = useRef<{ id: string; timer: ReturnType<typeof setTimeout> } | null>(null);
   const dropClearToast = useLeanCallback(() => {
     const t = clearToastRef.current;
@@ -282,7 +282,7 @@ interface ArchiveStore {
  * Returns true while the archive is loading.
  */
 export function useArchiveFetch(want: boolean, store: ArchiveStore | null | undefined): boolean {
-  const { notify } = useNotifications();
+  const { notify } = useNotificationActions();
   const [phase, setPhase] = useState<'idle' | 'loading' | 'failed'>('idle');
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
@@ -319,7 +319,7 @@ export function useCreatedOutsideToast(
   info: { task: Task; reasons: readonly HiddenReason[] } | undefined,
   showTask: (task: Task, dims: readonly FilterDim[], origin: FilterOrigin) => void,
 ): void {
-  const { notify, pinToast, dismissToast } = useNotifications();
+  const { notify, pinToast, dismissToast } = useNotificationActions();
   const toasted = useRef(new Set<string>());
   useEffect(() => {
     if (!info || toasted.current.has(info.task.id)) return;

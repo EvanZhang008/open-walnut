@@ -32,7 +32,7 @@ import { STATUS_OPTIONS } from '../../web/src/components/tasks/TaskStatusControl
 
 // The menu's display rows reach the toast context (useNavigationPreference), whose
 // provider pulls in the markdown renderer and DOMPurify, which need a real DOM.
-vi.mock('@/contexts/notifications', () => ({ useNotifications: () => ({ notify: () => {} }), useNotificationActions: () => ({ notify: () => {} }) }))
+vi.mock('@/contexts/notifications', () => ({ useNotificationActions: () => ({ notify: () => {} }) }))
 
 const CHECK_POINTS = 'points="3 8.5 6.5 12 13 4.5"'
 const TWO_SOURCES = [{ id: 'local', label: 'Local' }, { id: 'ms-todo', label: 'Microsoft To Do' }]

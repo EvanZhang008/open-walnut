@@ -91,7 +91,9 @@ import { boxSites, ownAttributes } from '../helpers/text-box-sites.ts'
  *  - unread: not read box by box yet. The browser sweep types in each one it finds on show.
  * What a timer does when it is due while he types:
  *  - after-typing: nothing until the typing ends or reaches its bound (laterWhenNotTyping).
- *  - no-draw: it sets no state of a component: the page itself, a ref, storage, the network.
+ *  - no-draw: it draws neither Home nor its task list. It sets no state of a component (the page
+ *    itself, a ref, storage, the network), or state that neither of the two reads (a toast taken
+ *    down: tests/web/notification-toast-home-draws.test.ts keeps them off the toast stack).
  *  - his-own: it draws, as part of the answer to what he just did (a drag, a press, a command, a
  *    held modifier), a moment after it.
  *  - own-box: it brings the answer to the keys of its own box, and must land while he types there.
@@ -263,7 +265,9 @@ describe('timers of Home and its task list: what each does when it is due while 
     expect(files).toContain('pages/MainPage.tsx')
     expect(files).toContain(PANEL)
     expect(files, 'the file of a hook Home calls').toContain('pages/useHomeKeyboard.ts')
-    expect(files, 'the provider behind a hook both call').toContain('contexts/notifications/NotificationProvider.tsx')
+    expect(files, 'the file of a hook both call').toContain('contexts/notifications/notification-context.ts')
+    // The provider's own timer takes a toast down; neither body reads what it sets any more.
+    expect(files, 'the notification provider is not a file of theirs').not.toContain('contexts/notifications/NotificationProvider.tsx')
     expect(scan[PANEL]!.later).toBeGreaterThanOrEqual(15)
     expect(scan['pages/MainPage.tsx']!.later).toBeGreaterThanOrEqual(8)
   })

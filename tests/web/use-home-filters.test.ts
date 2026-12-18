@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The hook module also wires React contexts and stores; only its pure helpers
 // are under test here, so the browser-only imports are stubbed.
-vi.mock('@/contexts/notifications', () => ({ useNotifications: () => ({}) }));
+vi.mock('@/contexts/notifications', () => ({ useNotificationActions: () => ({}) }));
 vi.mock('@/hooks/useShowPriority', () => ({ useShowPriority: () => false }));
 vi.mock('@/hooks/useIntegrations', () => ({ useIntegrations: () => [], getIntegrationMeta: () => undefined }));
 vi.mock('@/stores/tag-display-store', () => ({ useTagDisplay: () => ({ compiled: {} }) }));

@@ -2,7 +2,7 @@ import { Children, createContext, isValidElement, useContext, useEffect, useMemo
 import { ContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu';
 import { ICON_MORE } from '@/components/common/Icons';
 import { DisclosureChevron } from '@/components/controls';
-import { useNotifications } from '@/contexts/notifications';
+import { useNotificationActions } from '@/contexts/notifications';
 import { TASK_SHORTCUTS_KEY, useNavigationPreference } from '@/hooks/useNavigationPreference';
 import { useTaskUndo } from '@/undo/TaskUndoContext';
 
@@ -17,7 +17,7 @@ const NavigationOrder = createContext<OrderContext | null>(null);
 
 export function NavigationSections({ storageKey, children }: { storageKey: string; children: ReactNode }) {
   const nodes = Children.toArray(children).filter(isValidElement<{ navId: string }>);
-  const { notify } = useNotifications();
+  const { notify } = useNotificationActions();
   const undo = useTaskUndo();
   const [saved, setSaved] = useState<unknown>(() => {
     try { return JSON.parse(localStorage.getItem(storageKey) ?? 'null'); } catch { return null; }

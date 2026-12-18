@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Task } from '@open-walnut/core';
 import { useTasksContext } from '@/contexts/TasksContext';
 import { useFocusBarContext } from '@/contexts/FocusBarContext';
-import { useNotifications } from '@/contexts/notifications';
+import { useNotificationActions } from '@/contexts/notifications';
 import { undoKeyLabel } from '@/undo/undo-key';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { FocusTier } from '@/api/focus';
@@ -62,7 +62,7 @@ export function QuickSortView({ query, tiers, onOpen, active }: {
   const [replying, setReplying] = useState<string | null>(null);
   // The card a decision took leaves the queue (out of sight), so its Undo is on the app's one toast;
   // a reply cannot be taken back and the tally counts it, so it gets none (standard.md "Toasts").
-  const { notify, dismissToast } = useNotifications();
+  const { notify, dismissToast } = useNotificationActions();
   const toastRef = useRef<{ id: string; key: string } | null>(null);
   const toastSeq = useRef(0);
   const undoLastRef = useRef<() => void>(() => {});

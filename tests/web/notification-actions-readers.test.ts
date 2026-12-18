@@ -61,15 +61,7 @@ function otherFormReaders(): Record<string, number> {
 }
 
 /** Readers of the whole value that take actions alone, left as they were: how many calls, and why. */
-const KNOWN: Record<string, { calls: number; why: string }> = {
-  'components/tasks/NavigationSections.tsx:notify': { calls: 1, why: 'the task list, above no chat: left with the list\'s own redraw work' },
-  'components/tasks/QuickSortView.tsx:dismissToast,notify': { calls: 1, why: 'the task list, above no chat: left with the list\'s own redraw work' },
-  'components/tasks/TodoPanel.tsx:notify': { calls: 1, why: 'the task list, above no chat: left with the list\'s own redraw work' },
-  'components/tasks/TodoSectionTabs.tsx:notify': { calls: 1, why: 'the task list, above no chat: left with the list\'s own redraw work' },
-  'components/tasks/useHomeFilters.ts:dismissToast,notify,pinToast': { calls: 2, why: 'the task list, above no chat: left with the list\'s own redraw work' },
-  'components/tasks/useHomeFilters.ts:notify': { calls: 1, why: 'the task list, above no chat: left with the list\'s own redraw work' },
-  'pages/MainPage.tsx:dismissToast,notify': { calls: 1, why: 'the home page, above every home chat: left with the page\'s own redraw work. Its panels\' props hold through a draw of it (tests/web/main-page-panel-props.test.ts), so no chat draws for a toast' },
-}
+const KNOWN: Record<string, { calls: number; why: string }> = {}
 
 /** Calls whose names this cannot read: each takes a value that does change (the feed), not an action. */
 const OTHER_FORM: Record<string, number> = {

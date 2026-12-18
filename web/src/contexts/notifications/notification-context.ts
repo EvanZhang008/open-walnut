@@ -33,3 +33,8 @@ export function useNotificationActions(): NotificationActions {
 export function useOptionalNotifications(): NotificationContextValue | null {
   return useContext(NotificationContext);
 }
+
+/** The actions, or null outside a provider: for a menu that only raises a notice and may render where none is mounted. */
+export function useOptionalNotificationActions(): NotificationActions | null {
+  return useContext(NotificationActionsContext);
+}
