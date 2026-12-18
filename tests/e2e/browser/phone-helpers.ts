@@ -72,7 +72,11 @@ export async function findSmallTargets(page: Page, root = 'body', selector = TAR
       // defect of the box. Only past an edge the scroller can still scroll towards: a box that
       // only clips (overflow hidden, or nothing more to scroll) keeps the probe a defect.
       const scrolledAway: Array<(x: number, y: number) => boolean> = []
-      for (let a = el.parentElement; a; a = a.parentElement) {
+      // A key pinned to its place (sticky or fixed, or inside a box that is) does not move with the
+      // scroll: a probe of it past the edge stays a defect.
+      const pins = (n: Element) => /sticky|fixed/.test(getComputedStyle(n).position)
+      let pinned = pins(el)
+      for (let a = el.parentElement; a && !pinned; a = a.parentElement) {
         const ov = getComputedStyle(a)
         const ab = a.getBoundingClientRect()
         if (/auto|scroll/.test(ov.overflowY) && a.scrollHeight > a.clientHeight) {
@@ -83,6 +87,7 @@ export async function findSmallTargets(page: Page, root = 'body', selector = TAR
           const back = Math.abs(a.scrollLeft) > 0, on = Math.abs(a.scrollLeft) + a.clientWidth < a.scrollWidth - 1
           scrolledAway.push((x) => (back && x < ab.left) || (on && x >= ab.right))
         }
+        pinned = pins(a)
       }
       const hits = (x: number, y: number) => {
         if (x < 0 || y < 0 || x >= vw || y >= vh) return true // off screen: not a defect of the box
