@@ -38,7 +38,7 @@
  * and is kept in sync on scroll/resize via a rAF-throttled listener.
  */
 
-import { isPhoneLayout } from './usePhoneLayout';
+import { isPhoneLayout, phoneTopBar } from './usePhoneLayout';
 import { besidePlacement, sameArrow, verticalArrow, type PlacementArrow } from './menu-placement-beside';
 import { verticalAnchorOf } from './menu-vertical-anchor';
 import { useState, useRef, useLayoutEffect, type CSSProperties, type RefObject } from 'react';
@@ -187,7 +187,7 @@ export function visualBounds(): { top: number; height: number } {
   const cs = getComputedStyle(root);
   const px = (v: string) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
   const inset = px(cs.getPropertyValue('--wn-keyboard-inset'));
-  const bar = document.querySelector<HTMLElement>('.phone-topbar');
+  const bar = phoneTopBar();
   const top = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
   const vv = window.visualViewport;
   const visible = vv ? vv.height + vv.offsetTop : window.innerHeight;

@@ -26,7 +26,7 @@ import {
 } from '@/api/mail-groups';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
-import { usePhoneLayout } from '@/hooks/usePhoneLayout';
+import { phoneTopBar, usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { log } from '@/utils/log';
 import { LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import {
@@ -287,13 +287,21 @@ export function MailCorrectPopover({ request }: { request: MailCorrectRequest })
     if (fresh) await propose();
   };
 
+  // On a phone the card hangs under the top bar and takes at most the window under it: under its
+  // anchor (the reader's sort line, a row of the list) it had only the part of the window below it,
+  // where 5 of 15 choices showed. With no top bar on the page it stays under its anchor.
+  const topBar = useRef<HTMLElement | null>(null);
+  topBar.current = phone ? phoneTopBar() : null;
   const placement = useMenuPlacement(true, anchorRef, cardRef, {
     align: 'start', edgeOverflow: 'clamp', gap: 4, minHeight: 240, onAnchorLost: () => close(false),
+    verticalAnchorRef: topBar,
   });
 
-  // Outside press closes, Esc closes and hands focus back; neither while a save runs.
+  // Outside press closes, Esc closes and hands focus back; neither while a save runs. On a phone
+  // the press only closes: the card covers the window, so the outside is the top bar, and a click
+  // passed on would also press its Back or Menu.
   useOverlayLayer({
-    passOutsideClick: true,
+    passOutsideClick: !phone,
     open: true,
     refs: [cardRef],
     closeOnEscape: !saving,

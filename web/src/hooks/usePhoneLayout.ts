@@ -27,6 +27,11 @@ export function isPhoneLayout(): boolean {
   return window.matchMedia(PHONE_LAYOUT_QUERY).matches;
 }
 
+/** The phone's top bar, when the page shows one (the placement hook's visual bounds; a layer that hangs under it). */
+export function phoneTopBar(): HTMLElement | null {
+  return typeof document === 'undefined' ? null : document.querySelector<HTMLElement>('.phone-topbar');
+}
+
 /** True while the window is phone width; re-renders when it crosses the line. */
 export function usePhoneLayout(): boolean {
   return useSyncExternalStore(mediaQuerySubscribe(PHONE_LAYOUT_QUERY), isPhoneLayout, () => false);

@@ -82,6 +82,7 @@ const NAMED_ANCHORS: Record<string, string> = {
   'web/src/components/common/MicPopover.tsx': 'the field a bubble is drawn above; none for the retry list',
   'web/src/components/tasks/PrPill.tsx': 'its row, opening downward',
   'web/src/components/tasks/ChangePill.tsx': 'its list, opening downward',
+  'web/src/apps/mail/MailCorrectPopover.tsx': 'the phone top bar on a phone, so the card takes the window under it; empty on a wider window, where it stays at its anchor',
 }
 
 describe('every caller naming a vertical anchor is listed', () => {

@@ -9,7 +9,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { ALL_INBOXES, startGroupsFixture, waitLabeled } from './mail-grouping-helpers'
 import type { MailFixture, MailFixtureServer } from './mail-review-helpers'
-import { PHONE, findSmallTargets, menuButton, openDrawer } from './phone-helpers'
+import { PHONE, backButton, findSmallTargets, menuButton, openDrawer } from './phone-helpers'
 
 test.use({
   viewport: PHONE.viewport,
@@ -117,6 +117,14 @@ test('C19: the mail correction card on a phone gives every choice, key and sente
   await expect(card).toBeVisible({ timeout: 15_000 })
   await expect(card).toHaveClass(/is-phone-layer/)
   await expect(card.locator('[data-step="where"]')).toBeVisible({ timeout: 20_000 })
+  // The card hangs under the top bar and takes the window's height (under its anchor, the reader's
+  // sort line, it had 279 px of this 659 px window: 5 of 15 choices on show).
+  await expect.poll(async () => {
+    const bar = (await page.locator('.phone-topbar').boundingBox())!
+    const box = (await card.boundingBox())!
+    const windowHeight = await page.evaluate(() => window.innerHeight)
+    return { underBar: box.y >= bar.y + bar.height - 0.5 && box.y <= bar.y + bar.height + 16, tall: box.height >= 480, inWindow: box.y + box.height <= windowHeight + 0.5 }
+  }, { timeout: 15_000 }).toEqual({ underBar: true, tall: true, inWindow: true })
   // The card inside the window, never scrolling sideways.
   const reach = () => card.evaluate((el) => {
     const b = el.getBoundingClientRect()
@@ -159,4 +167,12 @@ test('C19: the mail correction card on a phone gives every choice, key and sente
   await card.getByTestId('mail-correct-cancel').scrollIntoViewIfNeeded()
   await card.getByTestId('mail-correct-cancel').tap()
   await expect(card).toHaveCount(0)
+
+  // The card covers the window, so what is outside it is the top bar. A tap there only closes the
+  // card: Back does not also leave the mail.
+  await fix.tap()
+  await expect(card).toBeVisible({ timeout: 15_000 })
+  await backButton(page).tap()
+  await expect(card).toHaveCount(0)
+  await expect(fix).toBeVisible()
 })
