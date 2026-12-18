@@ -207,6 +207,25 @@ export const ONE_BURST_MS = 800
  */
 export const oneBurst = async (page: Page): Promise<boolean> => (await page.evaluate(() => (window as unknown as { __widestKeyGap: () => number }).__widestKeyGap())) < ONE_BURST_MS
 
+/** A task row's title, in the list's rows and in its pinned cards (web/src/components/tasks/TodoPanel.tsx). */
+export const ROW_TITLE = '.todo-item-title, .todo-pinned-title'
+/**
+ * A row of the task list that is on screen and is one of the spec's own tasks (`own`: their ids):
+ * the first in the list's order, so the same row every run on this fixture. Its id, or null when
+ * the list shows none of them.
+ */
+export const ownRowOnScreen = (page: Page, own: readonly string[]): Promise<string | null> => page.evaluate(([ids, titleSel]) => {
+  const mine = new Set(ids)
+  for (const el of document.querySelectorAll('.todo-panel [data-task-id]')) {
+    const id = el.getAttribute('data-task-id') ?? ''
+    const title = el.querySelector(titleSel)
+    if (!mine.has(id) || !title) continue
+    const r = title.getBoundingClientRect()
+    if (r.width >= 4 && r.height >= 4 && r.top >= 0 && r.bottom <= innerHeight) return id
+  }
+  return null
+}, [own, ROW_TITLE] as const)
+
 export const boxState = (page: Page, sel: string, nth = 0) => page.locator(sel).nth(nth).evaluate((el) => {
   const b = el as HTMLTextAreaElement
   return { value: b.value, start: b.selectionStart, end: b.selectionEnd }

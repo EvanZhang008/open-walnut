@@ -27,6 +27,10 @@
  *
  *  A key with no time fails its round on any machine: every key typed has the frame after it.
  *
+ *  A row (judged on any machine; the last test). What waited is read off the page, not off a
+ *  count: a row of the spec's own on screen has its title written by the server while he types.
+ *  Inside the typing the row reads as it did; after the pause it reads what the server wrote.
+ *
  *  A round says nothing, and is typed again, when the runner stalled between two keys (the page
  *  saw two bursts), or when something the spec did not send reached the page's task list (a task
  *  event, or a list read; typing-hold-page.ts keeps both out): a round with no writes has none.
@@ -37,13 +41,14 @@
  * Each key's time is from the key's own event time to the task after the frame that follows it,
  * read inside the page, so the test process and its pipe are not in it.
  */
+import path from 'node:path'
 import { test, expect } from '@playwright/test'
 import { draftComposer, REAL_PANEL } from './draft-helpers'
 import { serveProductionBundle } from './production-bundle'
 import { FAST_CORE_ISOLATED_MS, isolatedReferenceWallMs, longTaskBudget, machineQuiet } from './cpu-reference'
 import {
   AFTER_PAUSE_MS, COUNTED, HOME_SHOWN, KEY_BUDGET_MS, KEY_GAP_MS, LETTERS, NEW_TASK, ONE_BURST_MS, WRITE_GAP_MS,
-  boxState, deliver, draws, keySummary, keyTimes, oneBurst, only, openHeavyHome, quiet, statusWrite, typeKeys, type Counts, type KeySummary,
+  ROW_TITLE, boxState, deliver, draws, keySummary, keyTimes, oneBurst, only, openHeavyHome, ownRowOnScreen, quiet, statusWrite, typeKeys, type Counts, type KeySummary,
 } from './typing-hold-page'
 
 test.use({ viewport: { width: 1312, height: 790 } })
@@ -85,8 +90,9 @@ test('keys typed while the server writes the task list draw neither Home nor the
   const line = Array.from({ length: 90 }, (_, i) => LETTERS[(i * 7) % LETTERS.length]!).join('')
   let n = 0
   const rounds: Round[] = []
-  // PW_BUNDLE_DIR serves another build (production-bundle.ts): the one before the hold, for a pair.
-  const build = process.env.PW_BUNDLE_DIR ? 'other-build' : 'this-build'
+  // PW_BUNDLE_DIR serves another build (production-bundle.ts), named here by its folder: the one
+  // before the hold, for a pair.
+  const build = process.env.PW_BUNDLE_DIR ? path.basename(path.resolve(process.env.PW_BUNDLE_DIR)) : 'this-build'
   const plan = [false, true, true, false, false, true]
   let typedAgain = 0
   for (let at = 0; at < plan.length; at++) {
@@ -340,3 +346,43 @@ for (const seed of SEEDS) {
     for (const which of [0, 1]) await page.locator(sel).nth(which).fill('')
   })
 }
+
+// What waited shows, read off a row and not off a count (review r2 R2-N2f): a build that lost what
+// waited and drew the list for another reason passes every count above. The row is the first of
+// the spec's own on screen, the same one every run on this fixture; when the list shows none, the
+// group of Project 1 is opened and its first row taken.
+test('a row on screen keeps its title while he types, and reads what the server wrote once he pauses', async ({ page }) => {
+  const { tasks } = await openHeavyHome(page)
+  // Plain tasks only: Main and the VPs show a title of their role's.
+  const own = tasks.filter((t) => !t.org_role).map((t) => String(t.id))
+  let id = await ownRowOnScreen(page, own)
+  if (!id) {
+    const group = page.locator('.todo-group-project').filter({ has: page.locator('.todo-group-project-name', { hasText: /^Project 1$/ }) }).first()
+    await group.scrollIntoViewIfNeeded()
+    await group.locator('.todo-group-name-btn').first().click()
+    await expect.poll(() => ownRowOnScreen(page, own), { timeout: 30_000, message: 'a row of the spec\'s own on screen, Project 1 opened' }).not.toBeNull()
+    id = await ownRowOnScreen(page, own)
+  }
+  const task = tasks.find((t) => t.id === id)!
+  const title = page.locator(`.todo-panel [data-task-id="${id}"]`).first().locator(ROW_TITLE).first()
+  const box = page.locator(`${REAL_PANEL} textarea.chat-input-textarea`).first()
+  console.log(`TYPING-HOLD row ${JSON.stringify({ id, title: await title.innerText() })}`)
+  let typedAsOne = false
+  for (let tries = 0; tries < 3 && !typedAsOne; tries++) {
+    const name = `Renamed while he typed, try ${tries}`
+    await box.click()
+    await quiet(page)
+    await oneBurst(page)
+    await typeKeys(page, 'xx', KEY_GAP_MS)
+    await deliver(page, [{ task: { ...task, title: name, updated_at: new Date(Date.now() + 60_000 + tries).toISOString() } }])
+    await typeKeys(page, 'xxx', KEY_GAP_MS)
+    await page.waitForTimeout(60)
+    const inside = await title.innerText()
+    typedAsOne = await oneBurst(page)
+    // Soft: on a build without the hold the test goes on, and the row still ends on the write.
+    if (typedAsOne) expect.soft(inside, 'the row inside the typing: as it read before the write').not.toContain(name)
+    await expect(title, 'the row after the pause: what the server wrote').toContainText(name, { timeout: AFTER_PAUSE_MS + 15_000 })
+    for (let k = 0; k < 5; k++) await page.keyboard.press('Backspace')
+  }
+  expect(typedAsOne, 'five keys typed as one burst within three tries').toBe(true)
+})
