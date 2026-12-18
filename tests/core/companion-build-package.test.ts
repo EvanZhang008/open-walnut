@@ -385,6 +385,18 @@ describe('a build kept while the update gate holds it', () => {
     expect((await cachedCompanionPackages(box)).map((c) => c.id).sort()).toEqual(['0.7.0-fff0002', '0.7.0-fff0003'])
   })
 
+  it('the build just stored stays whatever times the other files carry, and one tick of the clock orders by id, not by which stat answered first', async () => {
+    // 2026-12-18: three builds packed within one tick of the clock (a few ms on Linux) shared an
+    // mtime, the order came from which stat answered first, and a guard run kept fff0001 over fff0003.
+    _setCompanionCloneForTesting(async () => { throw Object.assign(new Error('clones not supported'), { code: 'ENOTSUP' }) })
+    for (const n of [7, 6, 8]) expect(await keepCompanionBuild(box, { source: plainSource(`0.7.0-fff000${n}`, `fff000${n}`) })).toBe('packed')
+    // The older builds all carry one time, and one later than the next build's own.
+    const later = new Date(Date.now() + 3_600_000)
+    for (const f of fs.readdirSync(cacheDir())) fs.utimesSync(path.join(cacheDir(), f), later, later)
+    expect(await keepCompanionBuild(box, { source: plainSource('0.7.0-fff0001', 'fff0001') })).toBe('packed')
+    expect((await cachedCompanionPackages(box)).map((c) => c.id).sort()).toEqual(['0.7.0-fff0001', '0.7.0-fff0008'])
+  })
+
   it('clones for real on a file system that has clones, and leaves nothing behind where it has none', async () => {
     const source = plainSource('0.7.0-aab0001', 'aab0001')
     const how = await keepCompanionBuild(box, { source })

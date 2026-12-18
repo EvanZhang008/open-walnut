@@ -139,7 +139,13 @@ async function packInto(file: string, walnut: Buffer): Promise<Buffer> {
 /** A pack a stopped server left half written is this old before it goes. */
 const PART_KEEP_MS = 60 * 60_000
 
-async function pruneCache(dir: string, keep: readonly string[] = []): Promise<void> {
+/**
+ * `stored`: the build just written, the newest whatever the files' times say. Why (2026-12-18): builds
+ * written within one tick of the file system's clock (a few ms on Linux) share an mtime, and their
+ * order came from which stat answered first, so a test that stored three builds in a row kept the
+ * oldest one now and then and dropped the newer.
+ */
+async function pruneCache(dir: string, keep: readonly string[] = [], stored?: string): Promise<void> {
   const all = await fs.promises.readdir(dir)
   // A server stopped while packing leaves `<package>.tmp` (up to the package's size), under a build
   // id no later pack writes over; one stopped while keeping a build leaves `<kept file>.tmp`.
@@ -155,7 +161,11 @@ async function pruneCache(dir: string, keep: readonly string[] = []): Promise<vo
     if (t !== undefined) newest.set(id, Math.max(newest.get(id) ?? 0, t))
   }))
   const kept = new Set(keep)
-  const byAge = [...newest].sort((a, b) => b[1] - a[1]).map(([id]) => id)
+  // Newest first: the build just stored, then by mtime, then (one tick, one mtime) by id, so the
+  // order never depends on which stat answered first.
+  const byAge = [...newest]
+    .sort((a, b) => Number(b[0] === stored) - Number(a[0] === stored) || b[1] - a[1] || (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0))
+    .map(([id]) => id)
   const filesOf = (id: string) => all.filter((name) => STORED_FILE.test(name) && name.replace(STORED_FILE, '') === id)
   const drop = async (id: string) => {
     for (const n of filesOf(id)) {
@@ -181,7 +191,7 @@ async function pruneCache(dir: string, keep: readonly string[] = []): Promise<vo
   const rank = (id: string) => keep.indexOf(id)
   for (const id of [...left].sort((a, b) => rank(b) - rank(a))) {
     if (total <= storeBudget) break
-    if (id === keep[0]) continue
+    if (id === keep[0] || id === stored) continue
     await drop(id)
     total -= sizes.get(id) ?? 0
   }
@@ -339,7 +349,7 @@ export async function keepCompanionBuild(
     return (await hasMeta(packed)) ? 'packed' : 'kept'
   }
   if (file.plainFile && await cloneKept(file.plainFile, kept, file)) {
-    await pruneCache(dir, opts.keep)
+    await pruneCache(dir, opts.keep, file.id)
     return 'kept'
   }
   // The file already read is the one packed: no second gzip of it.
@@ -395,7 +405,7 @@ export async function buildCompanionPackage(
     await fs.promises.rename(`${cached}.tmp`, cached)
     await fs.promises.writeFile(`${metaFile}.tmp`, JSON.stringify({ fileSha256: file.sha256, version: file.version, commit: file.commit }))
     await fs.promises.rename(`${metaFile}.tmp`, metaFile)
-    await pruneCache(dir, opts.keep)
+    await pruneCache(dir, opts.keep, file.id)
     return { ...facts, tgz }
   } finally {
     await fs.promises.rm(`${cached}.tmp`, { force: true })
