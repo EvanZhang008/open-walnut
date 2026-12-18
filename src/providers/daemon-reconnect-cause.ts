@@ -16,13 +16,23 @@
  *    login is seen (host-credential-signal.ts); `retryAt` = the scheduled one.
  *  - dns / unreachable / timeout within WAKE_GRACE_MS of a wake or network
  *    change: NOT standing (Wi-Fi or VPN is still coming up after the lid opens).
- *  - anything else: plain exponential backoff, no promise of a time.
+ *  - anything else: plain exponential backoff, no promise of a time; within
+ *    WAKE_GRACE_MS of a signal it never waits more than AFTER_SIGNAL_MAX_DELAY_MS.
  */
 
 import type { HostConnectErrorKind } from '../core/sessions/host-connect-hint.js'
 
 /** A dns / unreachable / timeout this soon after a wake or network change is the network waking up. */
 export const WAKE_GRACE_MS = 90_000
+/**
+ * The longest wait between two reconnects this soon after a wake or network change. A failure then is
+ * this machine's network (or its walnut-net) coming up, not the host going away, and a host call waits
+ * only for an attempt due within its own time (core/hosts/dial-wait.ts). 2026-12-17 23:53Z: after the
+ * Mac woke, clouddev's backoff grew to 8, 16 and 30 s while Wi-Fi and then walnut-net came back; a job
+ * read with 7.5 s of its time left answered 503 at 23:53:54.9 because the next attempt was 30 s away,
+ * and the link was up 1.4 s later.
+ */
+export const AFTER_SIGNAL_MAX_DELAY_MS = 4_000
 
 // cloud_update / cloud_exec_off / cloud_other_mac: the companion answered and said no; only a
 // change on the companion fixes it, so the loop probes slowly (cloud-box-host.ts).
@@ -67,7 +77,9 @@ export function decideReconnectStep(i: ReconnectStepInput): ReconnectStep {
   if (SLOW_PROBE_KINDS.has(i.kind) && !afterWake) {
     return { standing: true, credentialWait: false, nextDelayMs: i.standingDelayMs, retryAt: i.now + i.standingDelayMs }
   }
-  return { standing: false, credentialWait: false, nextDelayMs: Math.min(Math.max(1, i.delayMs) * 2, i.maxDelayMs) }
+  const afterSignal = i.lastSignalAt > 0 && i.now - i.lastSignalAt < WAKE_GRACE_MS
+  const max = afterSignal ? Math.min(i.maxDelayMs, AFTER_SIGNAL_MAX_DELAY_MS) : i.maxDelayMs
+  return { standing: false, credentialWait: false, nextDelayMs: Math.min(Math.max(1, i.delayMs) * 2, max) }
 }
 
 /** The last failure of the reconnect loop for one host. */

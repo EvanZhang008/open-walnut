@@ -20,8 +20,9 @@ import {
   DaemonConnection, cancelReconnectBackoff, clearDaemonFailureCache, getDaemonConnectState, getDaemonConnection, setPooledConnectionForTest,
 } from '../../src/providers/daemon-connection.js'
 import {
-  WAKE_GRACE_MS, clearReconnectCause, decideReconnectStep, noteHostSignal, resetHostSignalForTest,
+  AFTER_SIGNAL_MAX_DELAY_MS, WAKE_GRACE_MS, clearReconnectCause, decideReconnectStep, noteHostSignal, resetHostSignalForTest,
 } from '../../src/providers/daemon-reconnect-cause.js'
+import { linkBackStep } from '../../src/core/hosts/dial-wait.js'
 import { credentialRetryDelayMs } from '../../src/core/sessions/host-connect-hint.js'
 
 const SLOW = 10 * 60_000
@@ -53,6 +54,27 @@ describe('decideReconnectStep', () => {
   it('other kinds back off with no promise of a time', () => {
     const s = decideReconnectStep({ ...base, kind: 'unreachable' })
     expect(s).toEqual({ standing: false, credentialWait: false, nextDelayMs: 4_000 })
+  })
+  // 2026-12-17 23:53Z: after a wake clouddev's backoff grew to 8, 16 and 30 s while Wi-Fi and then
+  // walnut-net came back; a job read with 7.5 s left answered 503 (its next attempt 30 s away), and
+  // the link was up 1.4 s later.
+  it('soon after a wake or network change the backoff never passes AFTER_SIGNAL_MAX_DELAY_MS, so a call with seconds left waits for it', () => {
+    for (const kind of ['timeout', 'unknown', 'daemon', 'unreachable']) {
+      let delayMs = 2_000
+      for (let i = 0; i < 6; i++) {
+        const s = decideReconnectStep({ ...base, kind, delayMs, lastSignalAt: T0 - 50_000 })
+        expect(s.standing).toBe(false)
+        expect(s.nextDelayMs).toBeLessThanOrEqual(4_000)
+        delayMs = s.nextDelayMs
+      }
+      // The read's own step with 7.5 s left: the attempt is due within its time, so it waits.
+      const next = decideReconnectStep({ ...base, kind, delayMs, lastSignalAt: T0 - 50_000 }).nextDelayMs
+      expect(linkBackStep({ everConnected: true, connected: false, inFlight: false, nextAt: T0 + next, downSince: T0 - 60_000, downAwakeMs: 60_000, standing: false }, { now: T0, leftMs: 7_500 })).toBe('wait')
+    }
+    // Past the window the backoff grows again; standing kinds keep their slow probe.
+    expect(decideReconnectStep({ ...base, kind: 'unknown', delayMs: 16_000, lastSignalAt: T0 - WAKE_GRACE_MS - 1 }).nextDelayMs).toBe(30_000)
+    expect(decideReconnectStep({ ...base, kind: 'auth', lastSignalAt: T0 - 1_000 }).nextDelayMs).toBe(SLOW)
+    expect(AFTER_SIGNAL_MAX_DELAY_MS).toBe(4_000)
   })
 })
 
