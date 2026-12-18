@@ -2,7 +2,8 @@
  * 2026-12-18, Walnut VP (src/core/org/reflection/guidance-compact.ts, state.ts): with the team guidance full, waiting
  * lessons queued but never went in. Every line was one the node had rewritten in its daily tidy, held from the
  * compaction for a week, so no room was ever made, and a merge into a full hint may not grow its line. While lessons
- * wait, the compaction now holds the node's lines a day, as a merge does; a line it said shorter and the node put back
+ * wait, the compaction now holds the node's lines two hours, as a merge does (a day at first: on the lead's live file
+ * the node's tidy wrote six lines again every morning, before a day had passed); a line it said shorter and the node put back
  * word for word holds nothing for PUT_BACK_UNHELD_MS, so the two never trade the same line back and forth.
  *
  * Guard: a full guidance with lessons waiting takes in at least one lesson every day, and stays inside what the
@@ -21,7 +22,7 @@ import { guidanceFileOf, readGuidance, reflectionDayJsonOf, renderGuidance, type
 import { GUIDANCE_LINES_MAX } from '../../../src/core/org/reflection/guidance-budget.js'
 import { backfillDropped, type MergeDeps } from '../../../src/core/org/reflection/guidance-merge.js'
 import { compactGuidance, COMPACT_SYSTEM } from '../../../src/core/org/reflection/guidance-compact.js'
-import { localDate, noteTeamWrote, readReflectionState, teamKeptLines, updateReflectionState, PUT_BACK_UNHELD_MS } from '../../../src/core/org/reflection/state.js'
+import { localDate, noteTeamWrote, readReflectionState, teamKeptLines, updateReflectionState, PUT_BACK_UNHELD_MS, TEAM_LINE_KEPT_FULL_MS } from '../../../src/core/org/reflection/state.js'
 import { guidanceRoomLeft } from '../../../src/core/org/reflection/team-guidance-hint.js'
 import { normalizeForQuote } from '../../../src/core/org/reflection/judge.js'
 import { EDIT_CHECK_SYSTEM } from '../../../src/core/org/reflection/guidance-check.js'
@@ -146,6 +147,26 @@ describe('a full guidance the node tidied, with lessons waiting', () => {
     expect(guidanceRoomLeft(NAME, (await readGuidance(vp.id)).map((l) => l.text))).toBeGreaterThanOrEqual(0)
   })
 
+  it('takes a lesson in every day while the node says its lines again each morning (the lead\'s live file)', async () => {
+    await fullFile(2 * DAY_MS)
+    await waiting(LESSONS)
+    const deps = model()
+    let before = 0
+    for (let d = 0; d < 3 && before < LESSONS.length; d++) {
+      // The node's morning tidy, three hours before the passes: every line of the team's said again in other words.
+      const morning = NOW + d * DAY_MS - 3 * 3600_000
+      const redone = (await readGuidance(vp.id)).map((l) => ({ ...l, text: l.text.includes('say first') ? l.text.replace('say first', 'first say') : l.text.replace('first say', 'say first') }))
+      await fs.writeFile(guidanceFileOf(vp.id), renderGuidance(NAME, redone))
+      await noteTeamWrote(vp.id, redone.filter((l) => /say first|first say/.test(l.text)).map((l) => normalizeForQuote(l.text)), morning)
+      await updateReflectionState(vp.id, (st) => { st.guidanceSeen = { at: new Date(morning).toISOString(), lines: redone.map((l) => l.text) } }, morning)
+      await day(d, deps)
+      const now = (await placed()).length
+      expect(now, `day ${d}`).toBeGreaterThan(before)
+      before = now
+    }
+    expect(await placed()).toEqual(LESSONS)
+  })
+
   it('never gives a line it said shorter back its hold when the node puts it back word for word', async () => {
     const lines = await fullFile(2 * DAY_MS)
     await waiting(LESSONS)
@@ -161,13 +182,13 @@ describe('a full guidance the node tidied, with lessons waiting', () => {
     await noteTeamWrote(vp.id, back.map((l) => normalizeForQuote(l.text)), now)
     const kept = teamKeptLines(await readReflectionState(vp.id, now), now, (await readGuidance(vp.id)).map((l) => l.text), false)
     for (const l of back) expect(kept.has(normalizeForQuote(l.text))).toBe(false)
-    // A line put back in other words is the node's: held a day, then free to say shorter.
+    // A line put back in other words is the node's: held two hours, then free to say shorter.
     const reworded = `${back[0]!.text.replace(/\.$/, '')}, every time.`
     await fs.writeFile(guidanceFileOf(vp.id), renderGuidance(NAME, [...(await readGuidance(vp.id)), { text: reworded, from: 'reflection of 2026-12-08', date: '2026-12-08' }]))
     await noteTeamWrote(vp.id, [normalizeForQuote(reworded)], now)
     const st = await readReflectionState(vp.id, now)
     expect(teamKeptLines(st, now + 3600_000, [], true).has(normalizeForQuote(reworded))).toBe(true)
-    expect(teamKeptLines(st, now + DAY_MS + 60_000, [], true).has(normalizeForQuote(reworded))).toBe(false)
+    expect(teamKeptLines(st, now + TEAM_LINE_KEPT_FULL_MS + 60_000, [], true).has(normalizeForQuote(reworded))).toBe(false)
     // The node put back more than the hint holds. The next day's passes, with a new lesson waiting, say the put-back
     // lines shorter again; the lesson goes in, or waits to be tried again the next day, never dropped.
     const next = 'Keep the newest version on top and say which one was last shown to him.'

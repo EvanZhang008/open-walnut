@@ -497,14 +497,16 @@ function stampsOf(raw: readonly unknown[]): Array<{ key: string; at: string }> {
  */
 export const TEAM_LINE_KEPT_MS = 7 * 24 * 3600_000;
 /**
- * The hold of a merge while the file holds its most lines (records.ts GUIDANCE_LINES_MAX): a day, as the reflection's
- * own lines (OWN_LINE_KEPT_MS); the compaction, which says lines shorter, keeps the week. A full file takes no new
- * line, so a lesson goes in only by a merge; a
+ * The hold of a merge while the file holds its most lines (records.ts GUIDANCE_LINES_MAX), and of the compaction while
+ * lessons wait: two hours, enough not to undo a tidy still under way. A full file takes no new line, so a lesson goes
+ * in only by a merge; a
  * week's hold on every line the node touched left no line to merge into (2026-12-18, a lead: the node's daily tidy
  * stamped 13 of 15 lines, and every lesson of the week was not added). Lines holding the user's own words, his own
- * lines (no source note) and lines his rule let through stay as they are whatever the hold.
+ * lines (no source note) and lines his rule let through stay as they are whatever the hold. It was a day at first: on the
+ * lead's live file the node's daily tidy wrote six lines again each morning before the day had passed, so no line was
+ * ever free (2026-12-18, after the fix went live).
  */
-export const TEAM_LINE_KEPT_FULL_MS = 24 * 3600_000;
+export const TEAM_LINE_KEPT_FULL_MS = 2 * 3600_000;
 /**
  * How long a line the compaction said shorter for waiting lessons is no node's line when put back word for word: the
  * node may write it again, but it buys no hold, so the next pass may say it shorter again (2026-12-18, Walnut VP:

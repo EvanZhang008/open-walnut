@@ -213,7 +213,7 @@ export async function mergeGuidance(
   if (at) return { kind: 'same', line: at, text: lines[at - 1].text };
   // A line with its source note, or one the reflection remembers writing, is the reflection's; the rest are the user's.
   const written = new Set(state.written);
-  // A full file holds the node's lines a day, not a week: a lesson then goes in only by a merge (state.ts TEAM_LINE_KEPT_FULL_MS).
+  // A full file holds the node's lines two hours, not a week: a lesson then goes in only by a merge (state.ts TEAM_LINE_KEPT_FULL_MS).
   // A line merged into is the reflection's after that (written, ownWrote), so its compaction too holds it only a day.
   const teamKept = teamKeptLines(state, nowMs, lines.map((l) => l.text), lines.length >= GUIDANCE_LINES_MAX);
   // A line the step check let through only by his own rule keeps its words, as in the compaction: judged now when no

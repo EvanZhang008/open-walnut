@@ -189,7 +189,7 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
     // A line holding his own words, or one written lately, stays as it is (2026-12-08 audit: a line quoting him was
     // said as a paraphrase, and lessons a node had just put back were said shorter again; 2026-12-09 audit: one pass
     // merged its own merges twice more, and a lesson written 35 minutes before was said shorter).
-    // While lessons wait, a line the node wrote is held a day, as a merge holds it (state.ts TEAM_LINE_KEPT_FULL_MS):
+    // While lessons wait, a line the node wrote is held two hours, as a merge holds it (state.ts TEAM_LINE_KEPT_FULL_MS):
     // a full file the node keeps rewriting otherwise never makes room (2026-12-18, Walnut VP). One the compaction said
     // shorter and the node put back word for word holds nothing, waiting or not, here and in a merge (state.ts
     // PUT_BACK_UNHELD_MS), so the two never trade the same line back and forth; any other line of the node's keeps the

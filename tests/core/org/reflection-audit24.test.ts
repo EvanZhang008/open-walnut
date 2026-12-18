@@ -114,8 +114,8 @@ describe('a full guidance whose lines the node tidied', () => {
     expect(await lostOnes(LESSONS, NOW + DAY_MS)).toEqual([])
   })
 
-  it('holds the node\'s lines a day: the lessons wait, no try spent, and go in the next day', async () => {
-    await fullFile(2 * 3600_000)
+  it('holds the node\'s lines two hours: the lessons wait, no try spent, and go in once it passed', async () => {
+    await fullFile(30 * 60_000)
     await droppedOn(0, LESSONS)
     const { deps, calls } = merger()
     expect(await mergeGuidance(vp, 'Marina VP', { text: LESSONS[0]!, from: 'w', date: localDate(NOW) }, deps, NOW)).toEqual({ kind: 'failed', why: NO_OWN_LINE })
