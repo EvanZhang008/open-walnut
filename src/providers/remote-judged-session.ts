@@ -121,6 +121,8 @@ export class RemoteJudgedSession {
   get deliveryWait(): { reason: string; retryAt?: string } | null { return this.state.deliveryWait ?? null }
   /** A session its host holds has no pipe or process here. */
   get hasPipe(): boolean { return false }
+  /** Whether its CLI ended is the host's to say: its own runner writes that turn end (claude-code-session.ts). */
+  get processEnded(): boolean { return false }
   get active(): boolean { return this.state.processStatus === 'running' || this.state.processStatus === 'idle' }
   getPendingPermissionRequests(): unknown[] { return [...(this.state.pendingPermissionRequests ?? [])] }
   /** The host does not mirror its context windows (yet): what a session with no model facts shows. */

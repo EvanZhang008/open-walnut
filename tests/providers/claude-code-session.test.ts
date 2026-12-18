@@ -1118,6 +1118,8 @@ describe('End-to-end session flow', () => {
         .find((s) => s.taskId === 'e2e-task-001' && (!resultSid || s.claudeSessionId === resultSid));
       expect(found?.status_changed_by).toBe('session-runner');
       expect(found?.pid ?? null).toBeNull();
+      // The mock CLI's exit lands after its result: the record ends stopped either way.
+      expect(found?.process_status).toBe('stopped');
       return found;
     }, { timeout: 15_000, interval: 50 });
     expect(ours).toBeDefined();
@@ -1141,16 +1143,14 @@ describe('End-to-end session flow', () => {
     // completion, never an error. This still catches the failure this test exists to
     // catch (record persisted with a bogus/error status, or not persisted at all).
     //
-    // Which of the two the record holds is a race this test cannot pin: the mock
-    // exits right after its result, and a result that still finds it running takes
-    // the FIFO-alive branch ('idle', 'turn_completed'); its clean exit after that
-    // leaves the record idle, as for any daemon session whose CLI is gone. Either
-    // way the status and its reason must agree: 'idle' with 'normal_completion' is
-    // a stopped session that a later write described as live again. The reason is
-    // the record's own field, not status_history[0]: an unstamped status write can
-    // land before the stamped one and owns the transition entry ('unknown').
-    expect(['stopped', 'idle']).toContain(ours!.process_status);
-    expect(ours!.status_reason).toBe(ours!.process_status === 'stopped' ? 'normal_completion' : 'turn_completed');
+    // The mock exits right after its result, and a result that still finds it running
+    // takes the FIFO-alive branch ('idle', 'turn_completed'); its clean exit after that
+    // says 'stopped' on the record (handleQuietProcessExit), so the record never keeps
+    // describing a gone CLI as live (2026-12-18: task_start refused the task for 12 s).
+    // The reason is the record's own field, not status_history[0]: an unstamped status
+    // write can land before the stamped one and owns the transition entry ('unknown').
+    expect(ours!.process_status).toBe('stopped');
+    expect(ours!.status_reason).toBe('normal_completion');
     expect(ours!.errorMessage).toBeFalsy();
     expect(ours!.status_history?.some((t) => t.process_status === 'error')).toBe(false);
 

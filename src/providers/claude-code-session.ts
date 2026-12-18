@@ -2530,7 +2530,7 @@ export class ClaudeCodeSession {
     // A stop that lands after a failed command's own result ends only the work after it, as in daemon-fold.
     const isError = outcome?.isError === true && (!interrupted || (this._commandFailureHeld && this._failedLocalCommandThisTurn)) && !outcome.interrupted
     this._settledCommandFailure = this._failedLocalCommandThisTurn && isError
-    this._processStatus = detachedBgActive || wakeupPending ? 'running' : isError ? 'error' : 'idle'
+    this._processStatus = detachedBgActive || wakeupPending ? 'running' : isError ? 'error' : this.idleUnlessEnded()
     this._turnResultEmitted = true
     this._clearTurnOpenLine()
     // Idle is the CLI's authoritative turn-over signal, and this lane completes a
@@ -2942,7 +2942,7 @@ export class ClaudeCodeSession {
       if (this._commandFailureHeld) this._settledCommandFailure = isError
       this._failedLocalCommandThisTurn = false
       this._commandFailureHeld = false
-      this._processStatus = isError ? 'error' : 'idle'
+      this._processStatus = isError ? 'error' : this.idleUnlessEnded()
       this._activity = undefined
       this.emitStatusChanged('NEED_ACTION', isError ? resultText : undefined)
       bus.emit(EventNames.SESSION_RESULT, {
@@ -3782,7 +3782,7 @@ export class ClaudeCodeSession {
     // then landed inside the markDone dedup window and was SUPPRESSED, so the
     // UI showed a stuck "working…" indicator on a session that was never
     // going to produce output.
-    this._processStatus = initOnly ? 'idle' : 'running'
+    this._processStatus = initOnly ? this.idleUnlessEnded() : 'running'
     this._foregroundActive = !initOnly
     this._foregroundEvidenceV = 0
     this._exitCode = null
@@ -4325,7 +4325,7 @@ export class ClaudeCodeSession {
         if (initOnly) {
           // No turn runs until the user sends — park as idle. Set BEFORE persist
           // so the record lands with the truthful status.
-          this._processStatus = 'idle'
+          this._processStatus = this.idleUnlessEnded()
           this._activity = undefined
         }
         void keepStoreWork((async () => {
@@ -6505,7 +6505,7 @@ export class ClaudeCodeSession {
   private endSpawnTurnUnopened(): void {
     if (this._processStatus !== 'running' || this._turnResultEmitted) return
     log.session.info('spawn: no turn runs, the first line was settled without a write', { sessionId: this.claudeSessionId, pid: this.pid })
-    this._processStatus = 'idle'
+    this._processStatus = this.idleUnlessEnded()
     this._activity = undefined
     this._turnResultEmitted = true
     this._clearTurnOpenLine()
@@ -6582,6 +6582,26 @@ export class ClaudeCodeSession {
    */
   private statusAfterProcessEnd(failedLastTurn: boolean): 'error' | 'stopped' {
     return failedLastTurn && !this._expectedTeardown ? 'error' : 'stopped'
+  }
+
+  /**
+   * The status a turn's end (or a park with no turn) leaves when nothing failed: 'idle' only while
+   * this object's CLI process is up, 'stopped' once its end was seen. 'idle' names a live process:
+   * task_start refuses a task holding one (409 session_exists), so an exited CLI recorded 'idle'
+   * blocked its task until a liveness check repaired it. Every 'idle' this class sets goes through
+   * here (tests/providers/exited-session-never-idle.test.ts).
+   */
+  private idleUnlessEnded(): 'idle' | 'stopped' {
+    return this.processEnded ? 'stopped' : 'idle'
+  }
+
+  /**
+   * This object's CLI process was seen to end, no spawn has started another since, and its pipe
+   * was not found alive again (a re-discovered pipe without a spawn is a live CLI: see the
+   * "A pipe found alive again" path).
+   */
+  get processEnded(): boolean {
+    return this._processEnded && !this._transport?.hasPipe
   }
 
   /**
@@ -7903,16 +7923,31 @@ export class ClaudeCodeSession {
     this.resultEmitted = true
     this.pid = null
     this._active = false
-    // Only detached work kept a settled failure 'running'; with the process gone the failure is what remains.
-    // A session already 'stopped' stays stopped: its result saw the CLI gone and said so, and
-    // turning it back to 'idle' here made the next status write describe a dead CLI as live.
-    if (this._processStatus !== 'error' && this._processStatus !== 'stopped' && !this._expectedTeardown) {
-      this._processStatus = this._settledCommandFailure ? 'error' : 'idle'
+    const before = this._processStatus
+    // The process is gone, so the session is 'stopped' (it resumes on the next message), never
+    // 'idle', which names a live CLI. Only detached work kept a settled failure 'running'; with the
+    // process gone the failure is what remains. 2026-12-18: a CLI that exited quietly after a result
+    // that still saw it up left its record 'idle' until the health monitor's liveness check, 12 s
+    // later, and task_start refused the task as already started meanwhile.
+    if (before !== 'error' && before !== 'stopped' && !this._expectedTeardown) {
+      this._processStatus = this.statusAfterProcessEnd(this._settledCommandFailure)
     }
     this._activity = undefined
+    // Said on the record now, with the reason the result path gives the same clean end (a teardown
+    // Walnut asked for writes its own stop).
+    if (this._processStatus !== before && !this._expectedTeardown) {
+      this.emitStatusChanged('NEED_ACTION', undefined, this._processStatus === 'stopped'
+        ? { status_reason: 'normal_completion', status_changed_by: 'session-runner' } : undefined)
+    }
+    // A prompt the ended CLI asked can no longer be answered: drop it, as the other ends do.
+    const endedOnItsOwn = !this._expectedTeardown
+    if (endedOnItsOwn) {
+      this._pendingPermissionRequests.clear()
+      this._clearAllPermissionReEmitTimers()
+    }
     const sid = this.claudeSessionId
     if (sid) void trackerLater(({ updateSessionRecord }) =>
-      updateSessionRecord(sid, { pid: undefined }),
+      updateSessionRecord(sid, { pid: undefined, ...(endedOnItsOwn ? { pendingPermission: undefined } : {}) }),
     ).catch(() => {})
     this.stopLivenessMonitor()
   }
@@ -9104,7 +9139,7 @@ export class ClaudeCodeSession {
               } else {
                 // Already completed by result handler — just confirm idle status.
                 if (this._processStatus === 'running') {
-                  this._processStatus = 'idle'
+                  this._processStatus = this.idleUnlessEnded()
                   this._activity = undefined
                 }
               }
@@ -10142,7 +10177,7 @@ export class ClaudeCodeSession {
               log.session.info('followup result after settled turn — closing followup cycle to idle', {
                 sessionId: this.claudeSessionId, taskId: this.taskId,
               })
-              this._processStatus = this._settledCommandFailure ? 'error' : 'idle'
+              this._processStatus = this._settledCommandFailure ? 'error' : this.idleUnlessEnded()
               this._activity = undefined
               this.emitStatusChanged('NEED_ACTION', this._settledCommandFailure ? this._localCommandErrorText : undefined)
               this._idleDebt = Math.min(this._idleDebt + 1, 4)
@@ -10452,7 +10487,7 @@ export class ClaudeCodeSession {
             this._processStatus = 'running'
             this._activity = 'Waiting for scheduled wakeup'
           } else {
-            this._processStatus = effectiveIsError ? 'error' : 'idle'
+            this._processStatus = effectiveIsError ? 'error' : this.idleUnlessEnded()
             this._activity = undefined
           }
           this.resultEmitted = false  // Ready for next turn
@@ -10466,13 +10501,14 @@ export class ClaudeCodeSession {
         } else if (this._transport?.isRemote && !effectiveIsError) {
           // Remote daemon session: process exited (hasPipe was cleared by daemon exit
           // event or FIFO write failure), but daemon connection is still alive.
-          // Show 'idle' so user can send follow-up messages (triggers --resume).
+          // 'stopped', never 'idle': idle names a live CLI, and a stopped session still
+          // takes the user's next message (it resumes with --resume), as a local one does.
           // BUT: if onExit already set 'error' (non-zero exit code), don't overwrite —
           // the error state + errorMessage must reach the frontend.
           this.resultEmitted = true
           this._active = false
           if (this._processStatus !== 'error') {
-            this._processStatus = 'idle'
+            this._processStatus = this.statusAfterProcessEnd(false)
           }
           this._activity = undefined
           // Clear PID — the remote process exited. Prevents stale local PID checks.
@@ -14332,9 +14368,8 @@ export class SessionRunner {
 
           // Persist process_status to sessions.json.
           // Trust the in-memory processStatus that handleStreamEvent() already computed
-          // (idle for FIFO-alive and remote --resume, stopped for dead processes).
-          // Don't re-derive — that caused a bug where remote --resume sessions
-          // (active=false but processStatus='idle') were incorrectly written as 'stopped'.
+          // (idle for a FIFO-alive CLI, stopped once the CLI is gone, remote ones too: the next
+          // message resumes it from the session id the task keeps). Don't re-derive it here.
           {
             const isError = event.name === EventNames.SESSION_ERROR
               || (eventData<'session:result'>(event) as { isError?: boolean }).isError === true
@@ -14352,9 +14387,13 @@ export class SessionRunner {
             const workContinues = result?.teamActive === true || result?.backgroundActive === true
               || result?.detachedBgActive === true || result?.wakeupPending === true
             const liveStatus = acpSession ? 'idle' : (cliSession?.processStatus ?? 'stopped')
-            const status = isError && !(workContinues && liveStatus === 'running') ? 'error' : liveStatus
+            const turnStatus = isError && !(workContinues && liveStatus === 'running') ? 'error' : liveStatus
 
             trackerLater(({ updateSessionRecord }) => {
+              // The CLI may exit between this result and the write: its quiet exit already wrote
+              // 'stopped', and this turn's 'idle' or 'running' (background work, an armed wakeup)
+              // landing after it described the dead CLI as live again. Its own status since then wins.
+              const status = turnStatus !== 'error' && cliSession?.processEnded ? cliSession.processStatus : turnStatus
               return updateSessionRecord(sessionId, {
                 process_status: status,
                 ...(status === 'error' && cliSession?.hasPipe && cliSession.processPid ? { pid: cliSession.processPid } : {}),
