@@ -34,6 +34,12 @@
  * delta redraws them alone. Once the stored card takes their place (storedTookOver) the same box draws
  * the stored answer in the same commit.
  *
+ * With threads_conversation_status on (a formal thread: title, TLDR, Description, then its
+ * conversations; 2026-12-18) the conversations read as a chat: the Earlier row is the chat's "Load
+ * earlier" at their top, gone once the earlier ones show above the open boxes (the open ones keep
+ * their place on screen), and the summary he read is the Description row above the ground, never a
+ * box behind Earlier too (thread-description.ts). The card above a chat keeps today's look.
+ *
  * With threads_compact on, the open boxes a stored compact still names are drawn as ONE box, in the
  * place of the newest of them (ThreadCompactBox.tsx; which boxes: thread-compact-model.ts). The boxes
  * themselves are unchanged: the card's own "Acknowledge n replies" and the stay read them as before.
@@ -77,7 +83,11 @@ import { ackAnswersPatch } from './thread-card-ack';
 import { ThreadCompactBox } from './ThreadCompactBox';
 import { openWithFold } from './thread-compact-model';
 import { useThreadCompact } from './useThreadCompact';
-import { ConversationWord, useConversations } from './ConversationStatus';
+import { ConversationWord, useCardNames, useConversations } from './ConversationStatus';
+import { describedBoxes } from './thread-description';
+import { ThreadDescriptionRow } from './thread-description-row';
+import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
+import { scrollerOf, tellKeepers } from '@/hooks/scroll-jump';
 import { boxStatusOf } from './conversation-status';
 import type { RequestStatus } from '../../../../src/core/org/thread-requests';
 import '@/styles/thread-card-boxes.css';
@@ -185,7 +195,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, fo
   // The carried earlier note has no time of its own: when it was, before the summary it sits under (review round 2 of 2026-12-06, F2).
   const foot = boxFootOf(b, { earlier, state: t.state }, (at) => clock(at, now));
   return (
-    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...stay.attrs}>
+    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-at={b.asked ?? b.at ?? undefined} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...stay.attrs}>
       <AtPressRoot scope={ENTRY_ROWS}>
       {(label || status) && (
         <div className="org-thread-box-label" data-testid="org-thread-entry-head">
@@ -283,13 +293,38 @@ export function ThreadCardBoxes(props: CardBoxesProps) {
   return <BoxesGround {...props} />;
 }
 
-function BoxesGround({ t, boxes, name, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, follow, holds = false, node, decides }: CardBoxesProps) {
+function BoxesGround({ t, boxes: given, name, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, follow, holds = false, node, decides }: CardBoxesProps) {
   const earlierId = useId();
   const groundRef = useRef<HTMLDivElement>(null);
   // The bubble's "Show this message in the chat" is the app's own hover tip (data-hover-tip).
   useEffect(installHoverTip, []);
   // Opened for one look: a card drawn again starts with them folded (as the conversation's fold).
   const [earlierOpen, setEarlierOpen] = useState(false);
+  // A formal thread (threads_conversation_status; the card above a chat keeps its one bounded room as
+  // before): its Description row above the conversations, folded, taking the summary he read out of
+  // Earlier (thread-description.ts), and Earlier at the conversations' top as the chat's Load earlier.
+  const formal = useCardNames() && !compact;
+  const { description, boxes } = useMemo(() => (formal ? describedBoxes(t, given) : { description: null, boxes: given }), [formal, t, given]);
+  // Loading earlier ones above keeps what he reads where it was (WebKit has no scroll anchoring, and
+  // the list's keeper holds whole cards, not a box inside one): the first open box's top is read at
+  // his press, and the list's scroller moves by its drift: a scroll of his own press, so the keeper is
+  // told first (tellKeepers: it lets go and picks again at this scroll) and the write is marked. Told
+  // after it instead (tellKeepersMoved), the keeper held the card too and the boxes moved twice the
+  // drift (2026-12-18, measured: 355 px).
+  const keep = useRef<{ el: HTMLElement; top: number } | null>(null);
+  const loadEarlier = () => {
+    const el = groundRef.current?.querySelector<HTMLElement>(':scope > ol.org-thread-boxes:not(.is-earlier)');
+    keep.current = el ? { el, top: el.getBoundingClientRect().top } : null;
+    setEarlierOpen(true);
+  };
+  useLayoutEffect(() => {
+    const k = keep.current;
+    keep.current = null;
+    if (!k || !k.el.isConnected) return;
+    const drift = k.el.getBoundingClientRect().top - k.top;
+    const box = scrollerOf(k.el);
+    if (box && Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(); box.scrollTop += drift; }
+  }, [earlierOpen]);
   // A box he acknowledged, filed anew since, stays greyed as he saw it beside its new words (thread-box-pictures.ts).
   const stay = useAckStaysFor(t.id).stays.get(t.id);
   const decided = !!boxes.decision;
@@ -347,9 +382,21 @@ function BoxesGround({ t, boxes, name, now, state, leave, tasks = [], decision: 
   const lastDrawn = useRef<Box[] | null>(null);
   const drawn = holdAbove(inTime, holds && !compact ? heldAboveOf(stay, inTime, lastDrawn.current, decision?.key) : null);
   lastDrawn.current = drawn;
-  if (!drawn.length && !boxes.earlier.length) return null;
-  return (
-    <div ref={groundRef} className={decision ? 'org-thread-boxes-ground has-decision' : 'org-thread-boxes-ground'} data-testid="org-thread-boxes">
+  const descriptionRow = description ? <ThreadDescriptionRow threadId={t.id} description={description} source={threadSummarySource(t)} /> : null;
+  if (!drawn.length && !boxes.earlier.length) return descriptionRow;
+  return (<>
+    {descriptionRow}
+    <div ref={groundRef} className={decision ? 'org-thread-boxes-ground has-decision' : 'org-thread-boxes-ground'} data-testid="org-thread-boxes" {...(formal ? { 'data-formal': '' } : {})}>
+      {/* Load earlier at the top while earlier ones are hidden (the chat's words), the card's own fold control, its count and unread dot as the Earlier row's; gone once they show. */}
+      {formal && earlierRow && !earlierOpen && (
+        <div className="org-thread-boxes-earlier-row is-top">
+          <DisclosureButton expanded={false} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={earlierId} aria-label={earlierName(boxes.earlier.length, fresh)} onClick={loadEarlier}>
+            Load earlier {'\u00b7'} <span key={`${boxes.earlier.length}-${fresh}`}><span data-testid="org-thread-count">{boxes.earlier.length}</span>{fresh > 0 && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" />}</span>
+          </DisclosureButton>
+        </div>
+      )}
+      {/* On a formal thread the earlier ones show above the open ones (oldest at the top); else under the Earlier row. */}
+      {formal && earlierRow && earlierOpen && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{boxes.earlier.map((b) => row(b, true))}</ol>}
       {line && (
         <DisclosureButton expanded={false} className="org-thread-toggle" data-testid="org-thread-earlier-answers" title="Open the card whole, every answer in asking order" aria-label={line.label} onClick={compact!.onShowAll}>
           {line.text}{line.dot && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" />}
@@ -360,7 +407,7 @@ function BoxesGround({ t, boxes, name, now, state, leave, tasks = [], decision: 
       </ol>
       {/* Its count is a row of its own per number (key): what his own Acknowledge changes in it is a row
           drawn and one taken away, which the close motion holds until his copy leaves the flow (leave-own-rows.ts). */}
-      {earlierRow && (
+      {!formal && earlierRow && (
         <div className="org-thread-boxes-earlier-row">
           <DisclosureButton expanded={earlierOpen} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={earlierId} aria-label={earlierName(boxes.earlier.length, fresh)} onClick={() => setEarlierOpen(!earlierOpen)}>
             {/* The count and its unread dot are one row per pair of numbers: his Acknowledge takes the old one away whole.
@@ -369,7 +416,7 @@ function BoxesGround({ t, boxes, name, now, state, leave, tasks = [], decision: 
           </DisclosureButton>
         </div>
       )}
-      {earlierRow && earlierOpen && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{boxes.earlier.map((b) => row(b, true))}</ol>}
+      {!formal && earlierRow && earlierOpen && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{boxes.earlier.map((b) => row(b, true))}</ol>}
     </div>
-  );
+  </>);
 }

@@ -45,6 +45,7 @@ type Role = 'marked' | 'told' | 'held' | 'kept still' | 'own box'
 /** `file: the line as written (trimmed)` → what it is; `n`: how many times the file writes that very line (1 when left out);
  *  `within`: how many code lines before it its notice may be (1 when left out: the line before). */
 const WRITES: Record<string, { role: Role; why: string; n?: number; within?: number }> = {
+  'web/src/components/org/thread-card-boxes.tsx: if (box && Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(); box.scrollTop += drift; }': { role: 'marked', why: 'a formal thread\'s Load earlier: the earlier conversations open above the open ones, the list kept still by what they pushed the first open one, the keeper told first (tellKeepers)' },
   'web/src/components/tasks/FilterBar.tsx: if (el && el.scrollTop > 0) { markProgrammaticScroll(); el.scrollTop += delta; }': { role: 'marked', why: 'the list kept still as the filter row changes height' },
   'web/src/components/tasks/HomeBoardSheet.tsx: if (titleBox.top < top || titleBox.height > bottom - top) body.scrollTop += titleBox.top - top;': { role: 'own box', why: 'the board sheet\'s body brings its title into view' },
   'web/src/components/tasks/HomeBoardSheet.tsx: else if (titleBox.bottom > bottom) body.scrollTop += titleBox.bottom - bottom;': { role: 'own box', why: 'the board sheet\'s body brings its title into view' },

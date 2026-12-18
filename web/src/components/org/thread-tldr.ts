@@ -4,8 +4,8 @@
  * this belongs to ... the thread name needs to be carefully maintained, also the description or
  * TLDR"). Since 2026-12-18 (the user: a title and the line under it on every card, always) the line
  * is the thread's own maintained `latest`, else a fallback chain that is never empty while the
- * thread has words other than its title (headTldrOf). The card cuts it to one line with an ellipsis,
- * the whole on hover. Pure.
+ * thread has words other than its title (headTldrOf). The card draws it whole in body text, the
+ * one line under the title (org-threads.css .org-thread-tldr). Pure.
  *
  * It never says the title again, and a decision box never says the title again as its question
  * (questionSaysTitle). A line some box also starts with stays: the head sums the card up, the boxes are

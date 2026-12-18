@@ -48,8 +48,8 @@ export const useCardNames = (): boolean => useExperimental('threads_conversation
 /**
  * A card head's name of its thread with the switch on (amendment 1; thread-tldr.ts): `title` on a card
  * whose head draws none of its own (a thread of a task below), then its line (headTldrOf: its stored
- * `latest`, else the fallback; never empty while the thread has words besides its title), one line cut
- * with an ellipsis, the whole in place on hover (utils/truncation-peek.ts: no native title). `drawn`:
+ * `latest`, else the fallback; never empty while the thread has words besides its title), in body
+ * text, whole (org-threads.css .org-thread-tldr; the one line: no grey latest line beside it). `drawn`:
  * the words the card draws whole besides its title, from its kind's helper (drawnOnNodeCard,
  * drawnOnPoppedCard, drawnOnChatCard; only theirs is taken, never a list of the card's own making).
  * `desc`: the description the card draws (its time): a `latest` older than it is not the line

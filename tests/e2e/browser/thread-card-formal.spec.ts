@@ -1,0 +1,279 @@
+/**
+ * A thread card reads as a formal thread (experiment threads_conversation_status; 2026-12-18, the
+ * user: a thread is a formal thing like a task, a title, a TLDR and a description hidden by default,
+ * and under them the conversations, older at the top, newer at the bottom, earlier ones loaded on
+ * request). Looking at a card with a bold title, one small grey line and three old boxes, he asked
+ * what the difference was from what he asked for.
+ *
+ * On the Threads page (a lead's own cards and a thread of its task below) and on a task's own Threads
+ * tab beside its chat, for his opened FYI with several old boxes (the summary he read), a task-opened
+ * card waiting on his decision (a long opener and summary, its own description field) and a closed
+ * copy, every folded row first and then every card opened:
+ *  1. a folded row draws the title and a line under it;
+ *  2. an open card's head draws the title and ONE TLDR (never a second, grey latest line);
+ *  3. its Description row is folded by default, above the conversations, and its words, opened, are
+ *     no box's words (nothing read twice); his FYI has one, from the summary he read;
+ *  4. its conversations are oldest first with Load earlier above them; pressing it shows the earlier
+ *     ones above the open ones, the open ones where they were on screen, and the control goes.
+ * The chat card is covered by tests/web/thread-formal-guard.test.ts. Invented garden data.
+ *
+ * FORMAL_SHOTS names where the stills go (<FORMAL_LABEL>-<card>[-pane].png); each is taken before the
+ * checks, so a build without the change still leaves its "before" picture.
+ */
+import fs from 'node:fs'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome, seedColumns } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { pinPageFlags } from './page-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PROJECT = `Cold frame ${STAMP}`
+const SHOTS = process.env.FORMAL_SHOTS ?? 'test-results/formal'
+const LABEL = process.env.FORMAL_LABEL ?? 'after'
+/** Production's switches with every experiment on, as his Settings hold them. */
+const FLAGS = [
+  'every_experiment', 'threads_conversation_status', 'threads_ack_stays', 'threads_box_input', 'threads_card_boxes', 'threads_card_full', 'threads_card_whole',
+  'threads_decision_one_card', 'threads_fold_by_state', 'threads_layers', 'threads_modes', 'threads_one_card', 'threads_one_matter', 'threads_pop_up',
+  'threads_reply_is_card', 'threads_reply_tag', 'threads_ack_every_card',
+]
+const ON = Object.fromEntries(FLAGS.map((f) => [f, true]))
+const T = { fyi: 'th-00000000f101', decide: 'th-00000000f102', below: 'th-00000000f103', closed: 'th-00000000f104' }
+const T2 = { fyi: 'th-00000000f201', decide: 'th-00000000f202', below: 'th-00000000f203', closed: 'th-00000000f204' }
+const FYI = {
+  title: `Which tomatoes go in the cold frame ${STAMP}?`,
+  latest: 'Three kinds chosen for the cold frame',
+  summary: 'Three kinds go in the cold frame: two cherry and one plum. The frame gets its lid at night until the middle of May, and the plum one gets the warm corner by the wall.',
+}
+const ASK = `Should we net the strawberry bed before the blackbirds find it ${STAMP}?`
+const OPENER = 'The strawberries on the south bed are turning red, and the blackbirds came twice this week to look at them. '.repeat(3)
+  + 'Last June they took about half the crop in four days, so a net needs to go on before the first ripe ones.'
+const SUMMARY = 'Two nets fit the bed: a fine 2 cm mesh at 18 euros that also keeps the thrushes off, and a coarse 5 cm one at 9 euros. '
+  + 'The fine one is easier to lift for picking and lasts about five seasons. '.repeat(2) + 'I recommend the fine one.'
+const OWN_DESCRIPTION = 'Netting for the strawberry bed on the south side before the fruit ripens.'
+const CLOSED = { title: `Mend the cold frame lid ${STAMP}`, latest: 'The lid hinge is mended', summary: 'The lid hinge is mended with a new brass pin. It closes flat again.' }
+const made: string[] = []
+const ids = { lead: '', below: '', task: '', taskBelow: '', sid: '' }
+let releaseServer: RestoreServerFlags | undefined
+
+test.describe.configure({ mode: 'serial' })
+test.setTimeout(300_000)
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(400_000)
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  releaseServer = await holdServerFlags(request, walnutHome, ON)
+  // A project has a lead only once it holds work (org-store.ts resolve): one task in it first.
+  made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Sow the beans ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
+  ids.lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
+  made.push(ids.lead)
+  ids.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Strawberry crew ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: ids.lead })).task.id
+  made.push(ids.below)
+  ids.task = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Frame beds ${STAMP}`, project: `Frame beds ${STAMP}`, source: 'local' })).task.id
+  made.push(ids.task)
+  ids.taskBelow = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Berry crew ${STAMP}`, project: `Frame beds ${STAMP}`, source: 'local', parent_task_id: ids.task })).task.id
+  made.push(ids.taskBelow)
+  for (const id of [ids.lead, ids.below, ids.task, ids.taskBelow]) await send(request, 'patch', `/api/tasks/${id}`, { threads_on: true })
+  const now = Date.now()
+  const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
+  type A = { text: string; minAgo: number }
+  /** His message with its answer; `read`: he read it (behind Earlier on a boxed card). */
+  const m = (id: string, minAgo: number, text: string, a: A, read: boolean) => ({
+    id, at: at(minAgo), text, via: 'chat', answer: { text: a.text, at: at(a.minAgo) }, ...(read ? { readAt: at(a.minAgo - 1) } : { readsNothing: true }),
+  })
+  // His opened FYI: three old conversations he read, two new answers, and a summary he read (its own Acknowledge).
+  const fyi = (id: string, n: string) => ({
+    id, title: FYI.title, titled: true, state: 'answered', createdAt: at(200), updatedAt: at(30), reply: FYI.summary, replyAt: at(30), entriesRead: { description: at(30) },
+    latest: FYI.latest, latest_at: at(30),
+    messages: [
+      m(`tm-0000000${n}a1`, 180, 'Which tomato seeds came in the post?', { text: 'Two cherry kinds and a plum one.', minAgo: 178 }, true),
+      m(`tm-0000000${n}a2`, 160, 'Do they all fit in the frame?', { text: 'Yes, nine pots in three rows.', minAgo: 158 }, true),
+      m(`tm-0000000${n}a3`, 140, 'When do they go in?', { text: 'In the second week of April.', minAgo: 138 }, true),
+      m(`tm-0000000${n}a4`, 60, 'Is the frame lid tight?', { text: 'Tight on three sides; the front gap gets a strip of felt.', minAgo: 50 }, false),
+      m(`tm-0000000${n}a5`, 59, 'And the watering?', { text: 'A can every second morning, more once they flower.', minAgo: 40 }, false),
+    ],
+  })
+  // A task opened it, it waits on his decision: its title its ask, a long opener and summary, its own description field.
+  const decide = (id: string, title: string, min: number) => ({
+    id, title, titled: true, state: 'needs', ask: title, createdAt: at(min + 10), updatedAt: at(min), needsAt: at(min), reply: SUMMARY, replyAt: at(min),
+    description: OWN_DESCRIPTION, opener: { text: OPENER, at: at(min + 10), from: 'node', by: 'agent' }, messages: [], user_kind: 'user_own', user_kind_why: 'It spends his own money.',
+  })
+  // A closed copy, all read.
+  const closed = (id: string, n: string) => ({
+    id, title: CLOSED.title, titled: true, state: 'answered', createdAt: at(300), updatedAt: at(250), reply: CLOSED.summary, replyAt: at(250), entriesRead: { description: at(250) },
+    latest: CLOSED.latest, latest_at: at(250), closed: { how: 'acked', at: at(240), by: 'human' },
+    messages: [m(`tm-0000000${n}c1`, 290, 'Is the lid hinge broken?', { text: 'The pin fell out; a new one is on order.', minAgo: 280 }, true)],
+  })
+  fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+  for (const [own, below, x, n] of [[ids.lead, ids.below, T, '1'], [ids.task, ids.taskBelow, T2, '2']] as const) {
+    writeLeadThreads(walnutHome, own, [fyi(x.fyi, n), decide(x.decide, ASK, 20), closed(x.closed, n)])
+    writeLeadThreads(walnutHome, below, [decide(x.below, `Net the blueberries before the thrushes come ${STAMP}?`, 15)])
+  }
+  await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.task })
+  await expect.poll(async () => (ids.sid = (await (await request.get(`/api/tasks/${ids.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+})
+
+test.afterAll(async ({ request }) => {
+  await releaseServer?.(request)
+  for (const id of [...made].reverse()) await removeTask(request, id)
+})
+
+const cardIn = (root: Locator, id: string) => root.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+
+/** Every group opened, as he opens them; the folded "in progress" line too. */
+async function unfold(root: Locator): Promise<void> {
+  await expect(root.locator('section[data-testid="org-thread-group"]').first()).toBeVisible({ timeout: 30_000 })
+  for (let i = 0; i < 12; i++) {
+    const shut = root.locator('section[data-testid="org-thread-group"][data-open="false"] [data-testid="org-thread-group-head"]')
+    if (!(await shut.count())) break
+    await shut.first().click()
+  }
+  const hidden = root.getByTestId('org-threads-hidden')
+  if ((await hidden.count()) && (await hidden.first().getAttribute('aria-expanded')) !== 'true') await hidden.first().click()
+}
+
+const isFolded = async (card: Locator) => (await card.getAttribute('data-user-folded')) === 'true'
+
+/** A folded card opens with a click on its Show, as he opens it. */
+async function opened(card: Locator): Promise<void> {
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  if (!(await isFolded(card))) return
+  const show = card.getByRole('button', { name: 'Show', exact: true })
+  if (await show.count()) await show.first().click()
+  else await card.getByTestId('org-thread-folded-words').click()
+  await expect(card.getByTestId('org-thread-head').or(card.getByTestId('org-thread-popped')).first()).toBeVisible({ timeout: 15_000 })
+}
+
+/** A card folded to its one line, by his × when its word did not fold it. */
+async function folded(card: Locator): Promise<void> {
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  if (await isFolded(card)) return
+  await card.getByTestId('org-thread-close').first().click()
+  await expect(card).toHaveAttribute('data-user-folded', 'true', { timeout: 15_000 })
+}
+
+async function still(page: Page, card: Locator, name: string): Promise<void> {
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await card.scrollIntoViewIfNeeded()
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  await card.screenshot({ path: `${SHOTS}/${name}.png`, animations: 'disabled' })
+}
+
+/** 1. A folded row: the title and a line under it. */
+async function foldedRowOf(card: Locator, title: string): Promise<void> {
+  await expect(card.getByTestId('org-thread-title').first()).toHaveText(title)
+  const line = card.getByTestId('org-thread-latest')
+  await expect(line, 'a folded row draws a line under its title').toHaveCount(1)
+  expect((await line.innerText()).trim().length).toBeGreaterThan(0)
+}
+
+/** 2 to 4 on an open card. `description`: the words its Description must hold, or null to take any it has. */
+async function formalOf(card: Locator, title: string, opts: { description?: string | null; earlier?: boolean } = {}): Promise<void> {
+  await card.scrollIntoViewIfNeeded()
+  await expect(card.getByTestId('org-thread-title').first()).toHaveText(title)
+  // 2. One TLDR, not the title, and no grey latest line beside it.
+  const tldr = card.getByTestId('org-thread-tldr')
+  await expect(tldr, 'the head draws one TLDR').toHaveCount(1)
+  const line = (await tldr.innerText()).trim()
+  expect(line.length).toBeGreaterThan(0)
+  expect(line.toLowerCase()).not.toBe(title.toLowerCase())
+  await expect(card.getByTestId('org-thread-latest'), 'a second, grey line under the head').toHaveCount(0)
+  // 3. The Description: folded by default, above the conversations, its words no box's.
+  const flat = (s: string) => s.replace(/\s+/g, ' ').trim()
+  let said: string | null = null
+  const row = card.getByTestId('org-thread-description-row')
+  if (opts.description !== undefined && opts.description !== null) await expect(row, 'the card draws its Description row').toHaveCount(1)
+  if (await row.count()) {
+    const toggle = row.getByTestId('org-thread-description-toggle')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(card.getByTestId('org-thread-description'), 'the Description is open by default').toHaveCount(0)
+    const ground = card.getByTestId('org-thread-boxes')
+    if (await ground.count()) expect(await row.evaluate((r, g) => !!(r.compareDocumentPosition(g!) & Node.DOCUMENT_POSITION_FOLLOWING), await ground.elementHandle()), 'the Description is above the conversations').toBe(true)
+    await toggle.click()
+    const words = (await card.getByTestId('org-thread-description').innerText()).trim()
+    if (opts.description) expect(words).toBe(opts.description)
+    await toggle.click()
+    await expect(card.getByTestId('org-thread-description')).toHaveCount(0)
+    said = flat(words)
+    for (const b of (await card.getByTestId('org-thread-entry').allInnerTexts()).map(flat)) expect(b.includes(said), `the Description is drawn as a box too: ${b}`).toBe(false)
+  }
+  // 4. Oldest first, Load earlier above them.
+  const open = card.locator('[data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-testid="org-thread-entry"]')
+  const times = (await open.evaluateAll((els) => els.map((e) => e.getAttribute('data-at') ?? ''))).filter(Boolean)
+  expect(times, 'the open conversations are oldest first').toEqual([...times].sort())
+  const load = card.getByTestId('org-thread-history')
+  if (opts.earlier) await expect(load, 'the card hides its earlier conversations behind Load earlier').toHaveCount(1)
+  if (!(await load.count())) return
+  await expect(load).toContainText('Load earlier')
+  await expect(load).toHaveAttribute('aria-expanded', 'false')
+  if (await open.count()) expect(await load.evaluate((l, o) => !!(l.compareDocumentPosition(o!) & Node.DOCUMENT_POSITION_FOLLOWING), await open.first().elementHandle()), 'Load earlier is above the conversations').toBe(true)
+  // His press: the earlier ones above, the open ones where they were on screen, the control gone.
+  const before = (await open.count()) ? (await open.first().boundingBox())!.y : null
+  await load.click()
+  const earlier = card.getByTestId('org-thread-earlier-boxes')
+  await expect(earlier).toBeVisible()
+  await expect(load).toHaveCount(0)
+  if (before !== null) {
+    await card.page().evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    const after = (await open.first().boundingBox())!.y
+    expect(Math.abs(after - before), `the open conversations moved ${after - before} px when earlier ones loaded`).toBeLessThanOrEqual(1)
+    expect(await earlier.evaluate((e, o) => !!(e.compareDocumentPosition(o!) & Node.DOCUMENT_POSITION_FOLLOWING), await open.first().elementHandle()), 'the earlier ones are above the open ones').toBe(true)
+  }
+  const earlierTimes = (await earlier.locator('> [data-testid="org-thread-entry"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-at') ?? ''))).filter(Boolean)
+  expect(earlierTimes, 'the earlier conversations are oldest first').toEqual([...earlierTimes].sort())
+  if (said) for (const b of (await earlier.getByTestId('org-thread-entry').allInnerTexts()).map(flat)) expect(b.includes(said), `the Description is drawn behind Earlier too: ${b}`).toBe(false)
+}
+
+async function checkAll(page: Page, root: Locator, x: typeof T, suffix: string): Promise<void> {
+  await unfold(root)
+  // Folded first: the closed copy by its × (or its word), then its row's title and line.
+  const closedCard = cardIn(root, x.closed)
+  await folded(closedCard)
+  await still(page, closedCard, `${LABEL}-folded${suffix}`)
+  for (const id of Object.values(x)) if (await isFolded(cardIn(root, id))) await foldedRowOf(cardIn(root, id), id === x.fyi ? FYI.title : id === x.closed ? CLOSED.title : id === x.decide ? ASK : `Net the blueberries before the thrushes come ${STAMP}?`)
+  for (const id of Object.values(x)) await opened(cardIn(root, id))
+  await still(page, cardIn(root, x.fyi), `${LABEL}-fyi${suffix}`)
+  await still(page, cardIn(root, x.decide), `${LABEL}-decision${suffix}`)
+  await formalOf(cardIn(root, x.fyi), FYI.title, { description: FYI.summary, earlier: true })
+  await formalOf(cardIn(root, x.decide), ASK, { description: null })
+  await formalOf(cardIn(root, x.below), `Net the blueberries before the thrushes come ${STAMP}?`, { description: null })
+  await formalOf(cardIn(root, x.closed), CLOSED.title, { description: null })
+}
+
+test('the Threads page: every card a formal thread, title, TLDR, Description folded, then its conversations oldest first', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, ON, ['top_thread', 'threads_request_view'])
+  await loadHome(page)
+  await page.getByTestId('sidebar-org').click()
+  await expect(page.getByTestId('org-page')).toBeVisible()
+  await page.locator(`[data-testid="org-channel"][data-key="project:${PROJECT.trim().toLowerCase()}"]`).click()
+  const detail = page.getByTestId('org-detail')
+  if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
+  await checkAll(page, detail, T, '')
+  expect(errors).toEqual([])
+})
+
+test('a task\'s own Threads tab beside its chat (the side panel width): the same', async ({ page, request }) => {
+  await send(request, 'patch', `/api/tasks/${ids.task}`, { threads_only: false })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, ON, ['top_thread', 'threads_request_view'])
+  await seedColumns(page, [ids.sid])
+  await loadHome(page)
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${ids.sid}"]`)
+  await expect(panel).toBeVisible({ timeout: 30_000 })
+  const chip = panel.getByTestId('session-threads-chip')
+  await expect(chip).toBeVisible({ timeout: 30_000 })
+  if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
+  const pane = panel.getByTestId('session-threads-pane')
+  await expect(pane.getByTestId('org-threads')).toBeVisible({ timeout: 30_000 })
+  test.info().annotations.push({ type: 'pane-width', description: String(Math.round((await pane.boundingBox())?.width ?? 0)) })
+  await checkAll(page, pane, T2, '-pane')
+})

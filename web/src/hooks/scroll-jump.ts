@@ -61,7 +61,7 @@ export function tellKeepersMoved(box: Element): void {
 }
 
 /** The nearest box above `el` with a vertical range to scroll, or null. */
-function scrollerOf(el: Element): HTMLElement | null {
+export function scrollerOf(el: Element): HTMLElement | null {
   for (let n = el.parentElement; n; n = n.parentElement) {
     if (n.scrollHeight - n.clientHeight > 0.5 && /auto|scroll/.test(getComputedStyle(n).overflowY)) return n;
   }

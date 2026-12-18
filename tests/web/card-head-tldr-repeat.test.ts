@@ -140,7 +140,7 @@ describe('every card kind hands its head the words it draws', () => {
     expect(src).toMatch(/<CardHeadName t=\{t\} drawn=\{headDrawn\} desc=\{desc\} hold=\{fold\.nameHeld\} \/>/)
     const at = src.indexOf('const headDrawn = drawnOnNodeCard(')
     const made = src.slice(at, src.indexOf('});', at))
-    for (const part of ['folded,', 'body: bodyWhole', 'latest: fold.latestHeld ? null : headLatest?.text', 'boxes: boxed ? boxes : null', 'decision: decisionKind ? { detail: heldWords?.detail, summary: desc?.text }', 'held: held && !boxed ? heldText : null']) expect(made, part).toContain(part)
+    for (const part of ['folded,', 'body: bodyWhole', 'latest: names || fold.latestHeld ? null : headLatest?.text', 'boxes: boxed ? boxes : null', 'decision: decisionKind ? { detail: heldWords?.detail, summary: desc?.text }', 'held: held && !boxed ? heldText : null']) expect(made, part).toContain(part)
     // It reads the fold, made just before it: what a folded card and a held latest line draw.
     expect(src.indexOf('const fold = useThreadFold('), 'the fold is read before the list').toBeLessThan(at)
   })

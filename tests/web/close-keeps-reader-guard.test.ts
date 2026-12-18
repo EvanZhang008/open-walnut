@@ -52,6 +52,8 @@ const WRITES: Record<string, string> = {
     'his click on a count in the task rail\'s header: its section to the top of the rail',
   'threads-search-place.ts: if (Math.abs(to - scroller.scrollTop) >= 0.5) { markProgrammaticScroll(); scroller.scrollTop = to; }':
     'restorePlace, the Threads view search ending (cleared or closed): each card back at its y on screen, once, marked as the page\'s own (no close is running then)',
+  'thread-card-boxes.tsx: if (box && Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(); box.scrollTop += drift; }':
+    'his press on a formal thread\'s Load earlier (threads_conversation_status): the earlier conversations open above the open ones, and the list moves by what they pushed the first open one, so it stays where he read it; the keeper told first (tellKeepers) and the write marked; no close runs then',
   'thread-card-boxes-sight.ts: ground.scrollTop = to;':
     'the boxes\' own box of the card above a chat brings its newest answer to its top, once per card, page or answer, never after his own scroll (not the list\'s box)',
 }

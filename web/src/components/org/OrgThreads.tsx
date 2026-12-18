@@ -414,7 +414,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Every whole text the card draws besides its title: its head's line is none of them whole (thread-tldr.ts drawnOnNodeCard).
   // Folded in Watching it draws its head alone; its latest line counts only while the head draws it.
   const headDrawn = drawnOnNodeCard({
-    folded, body: bodyWhole, latest: fold.latestHeld ? null : headLatest?.text, boxes: boxed ? boxes : null,
+    folded, body: bodyWhole, latest: names || fold.latestHeld ? null : headLatest?.text, boxes: boxed ? boxes : null,
     decision: decisionKind ? { detail: heldWords?.detail, summary: desc?.text } : null,
     held: held && !boxed ? heldText : null,
   });
@@ -449,8 +449,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         <span className="org-thread-title" data-testid="org-thread-title">{t.title}</span>
         {/* Its TLDR under the title, whatever it holds (threads_conversation_status, amendment 1). */}
         <CardHeadName t={t} drawn={headDrawn} desc={desc} hold={fold.nameHeld} />
-        {/* Only a latest line of its own, and not the head's line above it again (the folded row keeps it). */}
-        {latestShown && headLatest ? <ThreadLatest text={headLatest.text} from={headLatest.from} /> : (!headLatest || fold.latestHeld) && fold.room && <LiveLatestRoom />}
+        {/* Only a latest line of its own, and not the head's line above it again (the folded row keeps it).
+            With the head naming its thread, its TLDR is the one line (its latest when it has one): no second, grey one, nor its room. */}
+        {!names && (latestShown && headLatest ? <ThreadLatest text={headLatest.text} from={headLatest.from} /> : (!headLatest || fold.latestHeld) && fold.room && <LiveLatestRoom />)}
       </button>
       {/* Its id (developer switch), beside the head, never inside it: the jump is its own control. */}
       <ThreadIdMark id={t.id} node={owner?.id} />

@@ -61,6 +61,15 @@
 
 /* Earlier: one quiet row under the boxes. */
 .org-thread-boxes-earlier-row { display: flex; align-items: center; min-height: 24px; margin: -2px 0; }
+/* With every card naming its thread (threads_conversation_status), the conversations read as a chat:
+   oldest at the top, newest at the bottom, and "Load earlier" (the chat's words, the card's own fold
+   control) at their top, gone once they are loaded. */
+.org-thread-boxes-earlier-row.is-top { margin: 0; }
+
+/* The thread's Description under its head (thread-description-row.tsx): one folded row, opened whole,
+   in the reply's own type, on the card's ground (it is the thread's, not a conversation's box). */
+.org-thread-description-row { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.org-thread-description { min-width: 0; font-size: var(--font-size-md); line-height: 1.5; overflow-wrap: break-word; }
 
 /* The card above a chat keeps its one bounded room (top-thread.css): the stack gives way there, as its entries did. */
 .top-thread-list > .org-thread > .org-thread-boxes-ground { flex: 0 1 auto; min-height: 1.25em; overflow-y: auto; overscroll-behavior: contain; }

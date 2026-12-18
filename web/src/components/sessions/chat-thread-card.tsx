@@ -68,6 +68,7 @@ import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState } from '@/components/org/ThreadState';
 import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge } from '@/components/org/ConversationStatus';
 import { drawnOnChatCard } from '@/components/org/thread-tldr';
+import { ChatCardDescription } from '@/components/org/thread-description-row';
 import { boxStatusOf } from '@/components/org/conversation-status';
 import { ThreadParentLine } from '@/components/org/ThreadParentLine';
 import { StayLabel } from '@/components/org/stay-label';
@@ -307,6 +308,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
       </div>
       {/* Its thread's TLDR under the head, on every card the chat reads here (threads_conversation_status, amendment 1). */}
       {t && <CardHeadName t={t} drawn={drawnOnChatCard({ words })} desc={headDesc} />}
+      {/* Its thread's Description under the TLDR, folded (thread-description-row.tsx), on a full card only. */}
+      {t && !folded && !light && <ChatCardDescription t={t} row={seenCard.row} words={words} />}
       {folded ? opened && <>
         {/* Its old words, read only, greyed with the card; his words sent from it under them. */}
         <div className="chat-thread-card-words" data-testid="chat-thread-card-fold-words">
