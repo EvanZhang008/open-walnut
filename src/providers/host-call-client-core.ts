@@ -7,7 +7,9 @@
  *
  *   answer      the entry's answer (its header says so): the call's answer, as the socket's
  *   not_taken   nothing ran: nothing listening, a server that is not the entry, the token refused,
- *               the entry unavailable. The caller sends the same line (same call id) on the socket.
+ *               the entry unavailable, or the entry closed with the line unread (unreadByEntry: a
+ *               service that ended or restarted with the call still in its socket). The caller
+ *               sends the same line (same call id) on the socket.
  *   lost        the line was sent and no answer came: it may have run. Never sent again blindly;
  *               the caller answers as for a socket call whose answer was lost (lostCallLines).
  *
@@ -27,6 +29,8 @@ export interface HostCallClientDeps {
   env: Record<string, string | undefined>
   setTimer?: (fn: () => void, ms: number) => unknown
   clearTimer?: (t: unknown) => void
+  /** Whose socket rules read a reset (unreadByEntry); process.platform by default. */
+  platform?: string
 }
 
 export type HostCallOutcome =
@@ -45,6 +49,23 @@ export function createHostCallClient(deps: HostCallClientDeps) {
   const SOCKET_MAX = 103
   const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms))
   const clearTimer = deps.clearTimer ?? ((t: unknown) => clearTimeout(t as ReturnType<typeof setTimeout>))
+  const platform = deps.platform ?? process.platform
+
+  /**
+   * The entry closed with the line unread, so nothing of the call ran: on Linux a unix socket tells
+   * its peer ECONNRESET (EPIPE on a write) only when the other side closed with data it never read,
+   * or before it accepted the connection, and the request is all this client sends. The kernel's
+   * error names its syscall; the runtime's own "socket hang up" (the entry read the line and closed
+   * without an answer: it may have run) carries the same code but no syscall. Not once the answer's
+   * head came (a reset then still means part of the line was unread, but the gateway socket's rule
+   * stops there too), and not on macOS, whose sockets promise no such thing: the gateway socket's rule
+   * (wn-cli.ts unreadReset). 2026-12-17: a board_post sent while the host's service was stopped,
+   * the service then restarted, failed as lost although the next service would have taken it.
+   */
+  function unreadByEntry(err: { code?: string; syscall?: string }, answered: boolean): boolean {
+    return platform === 'linux' && !answered && (err.code === 'ECONNRESET' || err.code === 'EPIPE')
+      && typeof err.syscall === 'string' && err.syscall !== ''
+  }
 
   /** The entry this process was given, or null: an absolute unix socket path and a token. */
   function entry(): { socketPath: string; token: string } | null {
@@ -64,6 +85,7 @@ export function createHostCallClient(deps: HostCallClientDeps) {
     return new Promise((resolve) => {
       let done = false
       let connected = false
+      let answered = false
       let connectTimer: unknown = null
       const finish = (o: HostCallOutcome) => {
         if (done) return
@@ -79,6 +101,7 @@ export function createHostCallClient(deps: HostCallClientDeps) {
         agent: false,
         headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), authorization: 'Bearer ' + e.token },
       }, (res) => {
+        answered = true
         const chunks: Buffer[] = []
         res.on('data', (c: Buffer) => { chunks.push(c) })
         res.on('error', () => finish({ kind: 'lost', timeout: false, message: 'the answer of this host\'s Walnut server broke off' }))
@@ -108,8 +131,9 @@ export function createHostCallClient(deps: HostCallClientDeps) {
         if (!s.connecting) { connected = true; return }
         s.once('connect', () => { connected = true; if (connectTimer) { clearTimer(connectTimer); connectTimer = null } })
       })
-      r.on('error', (err: Error & { code?: string }) => {
+      r.on('error', (err: Error & { code?: string; syscall?: string }) => {
         if (!connected || NOT_SENT.indexOf(err.code ?? '') !== -1) finish({ kind: 'not_taken', why: 'no entry listening (' + (err.code || err.message) + ')' })
+        else if (unreadByEntry(err, answered)) finish({ kind: 'not_taken', why: 'the entry closed with the line unread (' + err.code + ')' })
         else finish({ kind: 'lost', timeout: false, message: 'the link to this host\'s Walnut server broke: ' + (err.code || err.message) })
       })
       connectTimer = setTimer(() => { if (!connected) finish({ kind: 'not_taken', why: 'the entry did not accept the connection in time' }) }, Math.min(CONNECT_MS, timeoutMs))

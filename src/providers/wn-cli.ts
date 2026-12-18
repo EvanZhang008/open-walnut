@@ -48,7 +48,7 @@ import { CLIENT_REFUSAL_CODES, reportRefusedCheckCall } from './check-call-repor
 import { awayLines, callerRunId, catalogAwayLines, dropRunId, idempotentByRunId, linesOnSignal, lostRunLines, namedOnSignal, neverSent, refusedRunId } from './host-exec-run-id.js'
 import { NO_ANSWER_CODES, hubAnswered, noAnswerSpoolFile, spoolNoAnswer, tellSpooledNoAnswers } from '../lib/no-answer-report.js'
 import { CALL_ID_ARG, callIdFor, callIdInJsonText, isCallId, lostCallDetail, lostCallLines, newCallId } from '../lib/op-call-id.js'
-import { AFTER_WAKE_CALLER_GRACE_MS, setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
+import { AFTER_WAKE_CALLER_GRACE_MS, awakeStopwatch, setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
 import { callStarted, followWithinWaitMs, gatewayRelayOnLinkOf, recoverLostCall } from './lost-call-follow.js'
 import { argsWithWaitLeft, clientDefaultWaitMs } from '../ops/wait-args.js'
 import { PROGRAM_CLIENT, cliAnswerText } from '../lib/tool-answer-size.js'
@@ -504,7 +504,10 @@ const ENTRY_LOST = 'ENTRY_LOST'
 /**
  * One request line to this host's Walnut: the host call entry first when the daemon gave this
  * process one (WALNUT_CALL_SOCKET + WALNUT_CALL_TOKEN, host-call-client-core.ts), else, or when the
- * entry did not take it (nothing ran), the gateway socket with the very same line (same call id).
+ * entry did not take it (nothing ran: a line the entry closed on unread too, unreadByEntry), the
+ * gateway socket with the very same line (same call id), within what is left of its time: a line
+ * the entry closed on unread can come back late (a service stopped with it), and the caller's
+ * budget is the line's, never twice it.
  * A line the entry took whose answer was lost fails as a socket call whose answer was lost does
  * (a timeout, or a link that broke after the line left), never sent again. Same answers either way.
  * The line comes from gateway-request.ts, which names its wait and its socket time.
@@ -519,13 +522,17 @@ function requestOverSocket(
   // Its answer wait counted awake too, as the socket's (setAwakeTimeout).
   const entry = createHostCallClient({ http, env, setTimer: (fn, ms) => setAwakeTimeout(fn, ms, { graceMs: AFTER_WAKE_CALLER_GRACE_MS }), clearTimer: (t) => (t as AwakeTimer | undefined)?.clear() })
   if (!entry.entry()) return requestOverSocketOnly(socketPath, req, timeoutMs, signal)
+  const spent = awakeStopwatch()
   return entry.post(req as unknown as Record<string, unknown>, timeoutMs).then((o) => {
     if (o.kind === 'answer') return o.resp as GatewayResponse
     if (o.kind === 'lost') {
       if (o.timeout) throw new WalnutCliTimeoutError(o.message)
       throw Object.assign(new Error(o.message), { code: ENTRY_LOST, answerStarted: true })
     }
-    return requestOverSocketOnly(socketPath, req, timeoutMs, signal)
+    // A line that waits keeps its answer slack (gatewayLineAgain takes the wait left); any other the socket time left.
+    const leftMs = timeoutMs - spent.ms()
+    const rest = gatewayLineAgain(line, typeof req.waitMs === 'number' && req.waitMs > 0 ? leftMs - GATEWAY_ANSWER_SLACK_MS : leftMs)
+    return requestOverSocketOnly(socketPath, rest.req, rest.timeoutMs, signal)
   })
 }
 
