@@ -201,13 +201,18 @@ wall clock ran a second or more past the monotonic one) is counted as `shortHold
 256 KB) or `write-failed`. When the window of a short hold is kept whole anyway (a long stall in
 the same minute), its record names that file in `profile` and no slice is written.
 
-The same id is on the stall lines of the hold's span (`holds: [{ id, gapMs }]` on `event-loop
+The same id is on the stall lines of the hold's span (`holds: [{ id, gapMs, cap? }]` on `event-loop
 stall detected (histogram)` and `event-loop blocked (probe late)`) and in the slice's name. An id
 on a stall line may have no record. The gap was judged no hold (unseen or starved); or it came
 past the hourly cap, or past what one window keeps (60 holds, 240 gaps), and was only counted; or
 it lies inside a stall whose whole window was kept, and that stall's record is its record; or the
 process ended before the window rotated (records are written when the window ends, up to a minute
-after the hold).
+after the hold). `cap` says what the hourly cap did, per hold: `past`, the hold was cut and the cap
+kept no record of it; `full`, the hold was not cut yet when the line was written and the cap was
+full then, so it keeps no record unless a slot frees before its window rotates. No `cap` is not a
+promise of a record: a hold cut after the line was written may still go past the cap, and the cap
+line (`event-loop short holds past the hourly slice cap`) names the first 30 of those by id in
+`holdIds`.
 
 A slice holds function names, where each function is (a file's url, line and column) and sample
 times, and nothing else. Limits of their own: 200 files, 16 MB, 3 days, and 30 records or 2 MB in
@@ -228,6 +233,43 @@ a section that awaits 14 s on a loop busy half the time shows 7 s (2026-11-25: c
 stall) means no Walnut code burned the CPU to hold it that long, so it is the machine (`invCtxSwitches`) or a
 blocking call the kernel kept waiting (a synchronous fs call shows in the kept profile, not here) (`blocking`: the synchronous SQLite and child-process calls of 20 ms or more, with
 their call sites). `stalls` counts the `offCpu` windows.
+
+What `blocking` names, on both stall lines and on `loop thread sampled in a slow call`
+(`src/core/blocking-calls.ts`):
+
+- `kind`: `sqlite`, `spawn` (the synchronous part of a child start) or `runtime`: what Walnut asks
+  of the runtime on the loop itself, `what` `fullGC` (the memory ledger's collection),
+  `heapStats` (a walk of the heap by type) or `heapSnapshot` (the route that writes one).
+- `label`: the session write section the call ran in (`tracker.update-record`,
+  `prompt-jobs.pass-batch`; the caller of `transactionWhenFree` names it, literals only,
+  `tests/core/session-write-labels.test.ts`). The stack often cannot name that caller: bun drops
+  the frame of a call in tail position. `unlabelled` is a caller built before the label (a plugin
+  bundle is not type checked), said once by `session-db: a write section was called without its
+  label`. A few labels name a wrapper with several callers (`handed-sessions.in-store`,
+  `held-lines.write`), not the operation. The 10 minute `sqlite calls over the loop budget` line
+  gives each site's heaviest call's `label` too.
+- `store`: the database file's name, never its folder. `otherCopy: true`: the call came through
+  another copy of `src/lib/sqlite.ts` (a plugin bundle carries its own core); those calls also
+  count in the 10 minute `sqlite calls over the loop budget` line and the rows meter, and the
+  first 90 characters of their SQL are logged as the main copy's are, so a plugin that writes
+  values into its SQL text puts them in the log.
+
+`sqliteUnderThreshold: [{ store, n, ms, otherCopy? }]` counts the outermost SQLite calls under
+20 ms, per store, so a hold made of hundreds of short reads names them. Read it against the
+line's own length: on the histogram line it covers the whole 5 s window, so it is mostly the
+server's usual traffic (a 400 ms stall made by something else still shows the window's reads);
+on the probe line it covers the lateness rounded out to 100 ms buckets, so its `ms` can pass
+`lateByMs`, and a lateness over 12.8 s is cut to the last 12.8 s. `n` counts timed calls: each
+step of an iterate is one, and a session write section is five (two pragmas, BEGIN, the
+transaction, COMMIT). A store first seen after 32 others is counted under `(more stores)`.
+
+`sleep: { sleptMs?, wokeAgoS?, skewMs? }` marks a line near a sleep, its milliseconds kept as they
+were: `sleptMs` is the whole length of the sleeps that ended in the line's span or the two minutes
+before it (a night that ended 30 s ago reads its hours), `wokeAgoS` how long ago the machine last
+woke when that is within the two minutes (`src/lib/sleep-ledger.ts`), `skewMs` how far the span's
+wall clock ran past its monotonic one when that is 250 ms or more but under the 5 s that drop the
+span as sleep. A dark wake's catch-up of timers and polls reads as a stall of the loop; read such
+lines apart.
 
 **"Who overwrote my file?" starts with `file <path-substring>`.** Every read logs `file read`
 (status 200/304, the hash the client now holds, the token it quoted, `track`, size, ms), every
