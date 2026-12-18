@@ -22,6 +22,10 @@
  * A mark is an attribute on the few elements that animate, each a restyle of that element alone; no
  * rule sits under Home's away class, which would restyle what it names inside Home on every page
  * switch (home-away-kept-scrollers.test.ts allows none).
+ * It is also a change the page's observers see, at every hide and every show, and it moves no box
+ * and changes no word: an observer that watches every attribute leaves it out (isMotionMark,
+ * exceptMotionMarks; the list's scroll keeper would otherwise read the layout again in its next
+ * commit, tests/web/scroll-anchor-quiet-commit.test.ts).
  * What the mark also does: a marked element's animations that have an end stand still with its
  * endless one, and play on when the mark comes off.
  * Only CSS animations send the start event a hold catches, and only they follow the style; the app
@@ -32,6 +36,16 @@ import '@/styles/held-motion.css';
 
 /** The mark on an element whose animations are held (styles/held-motion.css pauses them). */
 export const HELD_ATTR = 'data-motion-held';
+
+/** Whether a mutation record is the mark going on an element or coming off it: nothing an observer measures or reads changed. */
+export function isMotionMark(r: MutationRecord): boolean {
+  return r.type === 'attributes' && r.attributeName === HELD_ATTR;
+}
+
+/** `fn` as an observer's callback that is not called for marks alone (an observer of every attribute). */
+export function exceptMotionMarks(fn: (records: MutationRecord[]) => void): MutationCallback {
+  return (records) => { if (!records.every(isMotionMark)) fn(records); };
+}
 
 /** Each hidden box, with how many holds it has (a box shows only when its last hold lets go). */
 const hiddenBoxes = new Map<Element, number>();

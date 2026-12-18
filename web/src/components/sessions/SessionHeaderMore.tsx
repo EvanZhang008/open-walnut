@@ -18,6 +18,7 @@ import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode, t
 import { createPortal } from 'react-dom';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { exceptMotionMarks } from '@/utils/hidden-motion';
 import { ICON_FILE, ICON_FOLDER_OUTLINE, ICON_MINIMIZE, ICON_MORE, ICON_SEARCH, ICON_TERMINAL } from '../common/Icons';
 import { MirroredIcon } from '../common/MirroredIcon';
 import { TAG_ICON } from './SessionHeaderLabels';
@@ -86,7 +87,8 @@ function useItemState(rowRef: RefObject<HTMLElement | null>, id: string): ItemSt
     const read = () => setState(stateOf(rowRef.current, id));
     read();
     if (!el || typeof MutationObserver === 'undefined') return;
-    const mo = new MutationObserver(read);
+    // Not for the mark of held motion (a chip's dot, at every hide and show of Home): it changes nothing read here.
+    const mo = new MutationObserver(exceptMotionMarks(read));
     mo.observe(el, { subtree: true, attributes: true, characterData: true, childList: true });
     return () => mo.disconnect();
   }, [rowRef, id]);

@@ -20,6 +20,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ICON_CLOSE } from '@/components/common/Icons';
+import { exceptMotionMarks } from '@/utils/hidden-motion';
 import '@/styles/sidebar-peek.css';
 
 // Marks that only decorate the row; the icon is the row's first other child.
@@ -122,7 +123,8 @@ export function RailItemPill({ item, grow, handlers, onGone }: {
     const rail = item.closest('aside');
     let frame = 0;
     const soon = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; refresh(); }); };
-    const watch = new MutationObserver(soon);
+    // Not for the mark of held motion (utils/hidden-motion.ts): it changes nothing the pill copies.
+    const watch = new MutationObserver(exceptMotionMarks(soon));
     if (rail) watch.observe(rail, { subtree: true, childList: true, attributes: true, characterData: true });
     rail?.addEventListener('scroll', soon, true);
     window.addEventListener('resize', soon);

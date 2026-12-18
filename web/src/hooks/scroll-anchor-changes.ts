@@ -6,7 +6,8 @@
  * at its top, where nothing is held). Nothing here reads the layout: the records and the order of the
  * nodes only. The row after the held one is the keeper's too: it tells a held row that moved in the
  * list by it (scroll-anchor-rows.ts stillInOrder), so a row added or taken between them, or that row
- * taken, is a change to keep for.
+ * taken, is a change to keep for. The mark of held motion (utils/hidden-motion.ts: an attribute
+ * written as Home hides and taken off as it shows) moves no box wherever it is, so it is no change.
  *
  * It holds while the box's order is the order its rows are laid out in, top to bottom: no
  * column-reverse and no `order` across rows (tests/web/scroll-anchor-order-ratchet.test.ts reads
@@ -21,6 +22,7 @@
  * back, so the keeper skips its keep there.
  */
 import { isTypingField } from '@/utils/focus-unless-typing';
+import { isMotionMark } from '@/utils/hidden-motion';
 import { SCROLLING_KEYS } from './scroll-anchor';
 import { pressOnScrollbar } from '@/utils/scrollbar-press';
 
@@ -51,6 +53,7 @@ export function watchRowChanges(box: HTMLElement, held: () => HeldRow | null): R
   // `a` itself, inside it, or after it.
   const from = (a: Node, n: Node) => n === a || (a.compareDocumentPosition(n) & (Node.DOCUMENT_POSITION_FOLLOWING | Node.DOCUMENT_POSITION_DISCONNECTED)) === Node.DOCUMENT_POSITION_FOLLOWING;
   const movesHeld = (r: MutationRecord): boolean => {
+    if (isMotionMark(r)) return false;
     const h = held();
     if (!h) return !top;
     const { el, next } = h;

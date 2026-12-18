@@ -9,6 +9,9 @@
  * after, at most `maxMs` in all. Endless animations (a state's breathing edge) are not transitions and
  * never hold it. Returns a cancel.
  */
+/** Whether `a` is a CSS transition: not a CSS animation, nor one script made with el.animate(). */
+export const isCssTransition = (a: Animation): boolean => (typeof CSSTransition !== 'undefined' ? a instanceof CSSTransition : 'transitionProperty' in a);
+
 export function afterOwnTransitions(el: Element | null, fn: () => void, minMs: number, maxMs = 1000): () => void {
   let done = false;
   const run = () => {
@@ -18,11 +21,10 @@ export function afterOwnTransitions(el: Element | null, fn: () => void, minMs: n
     fn();
   };
   const cap = window.setTimeout(run, Math.max(minMs, maxMs));
-  const isTransition = (a: Animation) => (typeof CSSTransition !== 'undefined' ? a instanceof CSSTransition : 'transitionProperty' in a);
   const check = () => {
     if (done) return;
     const running = el && typeof el.getAnimations === 'function'
-      ? el.getAnimations().filter((a) => isTransition(a) && a.playState === 'running')
+      ? el.getAnimations().filter((a) => isCssTransition(a) && a.playState === 'running')
       : [];
     // One frame more after the last one: WebKit settles `finished` a frame
     // before the final value is laid out.

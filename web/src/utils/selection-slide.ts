@@ -10,6 +10,7 @@
  * width lays out only itself, never the strip.
  */
 import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { isCssTransition } from './after-transitions';
 import { EASE, MOTION_MS, fullMotion } from './motion';
 
 export const SLIDE_SELECTION_MS = MOTION_MS.base;
@@ -22,9 +23,15 @@ const boxOf = (el: HTMLElement): Box => ({ left: el.offsetLeft, top: el.offsetTo
  * Where `el` comes to rest. A strip whose items change size with the pick (Home's task-list tabs
  * spell out only the picked tab's name, growing it over 180 ms) is read with its running
  * transitions held at their end, then put back where they were.
+ *
+ * Its transitions only. A tab can carry a CSS animation (a Working dot, without end), and an
+ * animation the style started is never written to from script: one that script paused or played
+ * was no longer ended by the engine when its rule stopped applying (utils/hidden-motion.ts,
+ * 2026-12-18), and a dot's animation moves no box anyway. tests/web/hidden-motion.test.ts lists
+ * every file that writes to an animation.
  */
 function restingBox(strip: HTMLElement, el: HTMLElement): Box {
-  const moving = strip.getAnimations({ subtree: true }).filter((a) => a.playState === 'running');
+  const moving = strip.getAnimations({ subtree: true }).filter((a) => isCssTransition(a) && a.playState === 'running');
   if (moving.length === 0) return boxOf(el);
   const at = moving.map((a) => a.currentTime);
   for (const a of moving) {

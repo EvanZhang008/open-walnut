@@ -8,6 +8,10 @@
  * Mounted for real (linkedom + the web app's own React) on a laid-out list of a box with no `reading`
  * (the home list's): 30 rows of 300 px in a box 900 px tall, every layout read counted. Each case is
  * one commit of the owner, and says what the keeper read in it and where the rows stand after it.
+ * The mark of held motion (web/src/utils/hidden-motion.ts: an attribute written on each element that
+ * animates without end as Home hides, and taken off as it shows) is a change that moves no box: the
+ * commit after it reads nothing (2026-12-18: on the first cut of that mark the commit after a hide,
+ * and the one after a show, each kept again).
  * linkedom's compareDocumentPosition orders nodes by depth, not by the tree: the DOM's own order is
  * put in its place.
  */
@@ -112,6 +116,7 @@ const { useScrollAnchor } = await import('../../web/src/hooks/useScrollAnchor')
 const { markProgrammaticScroll } = await import('../../web/src/utils/programmatic-scroll')
 const { watchRowChanges, watchScrollInput, SCROLL_INPUT_MS } = await import('../../web/src/hooks/scroll-anchor-changes')
 const { SCROLL_HELD_ATTR, SCROLL_RELEASED_EVENT } = await import('../../web/src/hooks/scroll-anchor')
+const { HELD_ATTR } = await import('../../web/src/utils/hidden-motion')
 
 beforeAll(() => {
   const real = performance.now.bind(performance)
@@ -194,6 +199,23 @@ describe('a commit of the owner with nothing in it that can move the row held', 
     expect(l.topOf('r10')).toBe(0)
     expect(await l.commit((d) => { d.shows.r11 = 'renamed' }), 'the row after it drawn anew').toEqual([])
     expect((await l.commit((d) => { d.shows.r10 = 'renamed' })).length, 'the row held drawn anew: it is r10 that is held').toBeGreaterThan(0)
+  })
+
+  // Home hides and shows: the hold of its endless motion marks a glyph in a row above the one held,
+  // then takes the mark off. Neither moves a box.
+  it('reads nothing after the mark of held motion went on an element above the row held, and nothing after it came off', async () => {
+    const l = await list({ at: 10 * ROW })
+    const glyph = l.row('r3').firstElementChild!
+    glyph.setAttribute(HELD_ATTR, '')
+    const afterHide = await l.commit()
+    glyph.removeAttribute(HELD_ATTR)
+    const afterShow = await l.commit()
+    expect({ afterHide: afterHide.length, afterShow: afterShow.length }, `layout reads in the commit after Home hid, and in the one after it showed again: ${[...afterHide, '|', ...afterShow].join(', ')}`).toEqual({ afterHide: 0, afterShow: 0 })
+    expect(l.topOf('r10')).toBe(0)
+    expect(S.top).toBe(10 * ROW)
+    // Any other attribute written there is still a change that can move the row.
+    glyph.setAttribute('data-anything', '')
+    expect((await l.commit()).length, 'another attribute of the same element').toBeGreaterThan(0)
   })
 
   // A row taken below, and text drawn anew: linkedom's records of those are not the DOM's (they name
@@ -549,6 +571,20 @@ describe('what can move the row held, judged on the DOM\'s records', () => {
     expect(t.judge({ target: t.row('b0') }, { target: t.row('a0') }), 'one of several above').toBe(true)
     // The row after it is the one the keeper tells a move of the held row by (stillInOrder).
     expect(t.judge({ type: 'childList', target: t.a, previousSibling: t.row('a2') }), 'a row added or taken between it and the row after it').toBe(true)
+  })
+
+  it('the mark of held motion going on or off, wherever it is: nothing moved; with another change beside it, that change is judged', () => {
+    const t = tree()
+    const mark = (target: Node) => ({ target, attributeName: HELD_ATTR })
+    expect(t.judge(mark(t.row('a2'))), 'on the row held').toBe(false)
+    expect(t.judge(mark(t.row('a0'))), 'on a row above').toBe(false)
+    expect(t.judge(mark(t.a), mark(t.box)), 'on its group and on the box').toBe(false)
+    expect(t.judge(mark(t.row('a0')), { target: t.row('b0'), attributeName: 'class' }), 'with an attribute of a later row').toBe(false)
+    expect(t.judge(mark(t.row('a0')), { target: t.row('a0'), attributeName: 'class' }), 'with another attribute of a row above').toBe(true)
+    // With no row to hold, away from the top, anything else may have moved the rows: the mark still does not.
+    t.hold(null)
+    expect(t.judge(mark(t.row('a0'))), 'with no row held').toBe(false)
+    expect(t.judge({ target: t.row('a0'), attributeName: 'class' }), 'another attribute with no row held').toBe(true)
   })
 
   // A keyed move is a node taken and the same node added elsewhere: two records, handed over after

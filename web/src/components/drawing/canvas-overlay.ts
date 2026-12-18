@@ -5,6 +5,7 @@
  * measured whenever they change or the canvas resizes; nothing shown is room 0.
  */
 import { useEffect, useState, type RefObject } from 'react';
+import { exceptMotionMarks } from '@/utils/hidden-motion';
 
 /** Where the selection's "Make a diagram" button sits: `y` is its bottom, or its top when `below`; `height` the canvas's. */
 export interface SelectionPill { x: number; y: number; below: boolean; height: number }
@@ -30,7 +31,8 @@ export function useOverlayRoom(overlay: RefObject<HTMLElement | null>, active: b
     if (!active || !el || !canvas) { setRoom(0); return undefined; }
     const measure = () => setRoom(overlayRoom(canvas.getBoundingClientRect(), Array.from(el.children, (c) => c.getBoundingClientRect())));
     measure();
-    const changes = new MutationObserver(measure);
+    // Not for the mark of held motion (at every hide and show of Home): it moves no box.
+    const changes = new MutationObserver(exceptMotionMarks(measure));
     changes.observe(el, { childList: true, subtree: true, characterData: true, attributes: true });
     const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     sizes?.observe(canvas);

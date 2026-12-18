@@ -25,6 +25,13 @@
  * still, a working chat's carries one. One fixed case (a stop before Home was ever away, a stop
  * after, a start), and a seeded random walk over the task panel's key, Settings and back, a chat
  * full screen, and sessions that stop and start (PW_MOTION_WALK_SEEDS, PW_MOTION_WALK_STEPS).
+ *
+ * The hold is a mark on the element (data-motion-held, web/src/utils/hidden-motion.ts) that one
+ * style rule turns into a pause. Read with the rule above, every time: each marked element sits in
+ * a hidden box and carries an endless animation (a mark left behind would stop what shows, or an
+ * animation with an end). And in the cases that watch for it, script wrote to no CSS animation at
+ * all: no pause, play, end, seek or rate (the tab strip's slide seeked every running animation of
+ * its strip, a Working dot in a tab too; its case puts such a dot in a real strip and moves the pick).
  */
 import { test, expect, type Page } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
@@ -135,6 +142,49 @@ async function playingIn(page: Page, where: string): Promise<void> {
   await expect.poll(async () => (await infiniteAnimations(page, where)).some((a) => a.state === 'running' && !a.why), { timeout: 30_000, message: `a Working glyph breathes again in ${where}` }).toBe(true)
 }
 
+/** The boxes whose motion is held: Home behind another page, and its task panel collapsed. */
+const HIDDEN_BOXES = '.main-page-wrapper-hidden, .main-page-todo.collapsed'
+const HELD = 'data-motion-held'
+
+/** The marks that break the mark's own rule: on an element outside every hidden box, or on one that carries no endless animation (its own, its ::before's, its ::after's). */
+const strayMarks = (page: Page) => page.evaluate(({ HELD, HIDDEN_BOXES }) => {
+  const desc = (e: Element) => `${e.tagName.toLowerCase()}${e.id ? `#${e.id}` : ''}.${String(e.className).split(' ').filter(Boolean).slice(0, 3).join('.')}`
+  return Array.from(document.querySelectorAll(`[${HELD}]`)).flatMap((el) => {
+    const endless = el.getAnimations({ subtree: true }).some((a) => (a.effect as KeyframeEffect | null)?.target === el && a.effect?.getComputedTiming().iterations === Infinity)
+    return [...(el.closest(HIDDEN_BOXES) ? [] : [`${desc(el)}: marked outside a hidden box`]), ...(endless ? [] : [`${desc(el)}: marked with no endless animation`])]
+  })
+}, { HELD, HIDDEN_BOXES })
+
+/** How many elements carry the mark now. */
+const markCount = (page: Page) => page.evaluate((HELD) => document.querySelectorAll(`[${HELD}]`).length, HELD)
+
+/**
+ * Records every write script makes to a CSS animation from the page's start: a call that changes how
+ * it plays, or its clock or its rate set. A transition, and an animation script made with
+ * el.animate(), are not CSS animations and are not recorded.
+ */
+async function watchAnimationWrites(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __animationWrites: string[] }
+    w.__animationWrites = []
+    const note = (a: Animation, what: string) => { if (typeof CSSAnimation !== 'undefined' && a instanceof CSSAnimation) w.__animationWrites.push(`${what} on ${a.animationName}`) }
+    const proto = Animation.prototype as unknown as Record<string, (...args: unknown[]) => unknown>
+    for (const name of ['pause', 'play', 'reverse', 'finish', 'cancel', 'updatePlaybackRate']) {
+      const real = proto[name]
+      if (typeof real !== 'function') continue
+      proto[name] = function (this: Animation, ...args: unknown[]) { note(this, `${name}()`); return real.apply(this, args) }
+    }
+    for (const name of ['currentTime', 'startTime', 'playbackRate']) {
+      const own = Object.getOwnPropertyDescriptor(Animation.prototype, name)
+      if (!own?.set || !own.get) continue
+      const { get, set } = own
+      Object.defineProperty(Animation.prototype, name, { configurable: true, enumerable: own.enumerable, get, set(this: Animation, v: unknown) { note(this, `${name} =`); set.call(this, v) } })
+    }
+  })
+}
+/** The writes recorded since the last look. */
+const animationWrites = (page: Page) => page.evaluate(() => (window as unknown as { __animationWrites?: string[] }).__animationWrites?.splice(0) ?? ['not watched'])
+
 /**
  * The rule: no hidden one running, and no shown one left stopped, with the full list in the message.
  * Two frames first: an animation that started before them has had its start event (the engine sends
@@ -149,6 +199,8 @@ async function noHiddenRunning(page: Page, where: string): Promise<void> {
   expect(hidden, `${where}: infinite animations running where nothing shows them (all of them: ${JSON.stringify(all)})`).toEqual([])
   const stopped: Endless[] = all.filter((a) => a.state === 'paused' && !a.why)
   expect(stopped, `${where}: infinite animations on show but stopped (all of them: ${JSON.stringify(all)})`).toEqual([])
+  // The mark's own rule. An animation that ended with its rule tells the page in a frame after it: until then, a little.
+  await expect.poll(() => strayMarks(page), { timeout: 10_000, message: `${where}: marks outside a hidden box, and marks on an element with no endless animation` }).toEqual([])
 }
 
 test('no animation without end runs inside Home\'s collapsed task panel, beside four chats', async ({ page }) => {
@@ -261,9 +313,10 @@ const strayAnimations = (page: Page) => page.evaluate(() => {
 })
 
 const HOME_AWAY = '.main-page-wrapper-hidden'
-const still = (g: Glyph | null): boolean => !!g && new Set(g.opacity).size === 1
+const still = (g: { opacity: number[] } | null): boolean => !!g && new Set(g.opacity).size === 1
 
 test('an endless animation ends with its rule after Home was away: a chat that stops keeps a still glyph with no animation, and one that works again has one', async ({ page }) => {
+  await watchAnimationWrites(page)
   await playableSocket(page)
   await serveProductionBundle(page)
   await openWorkingHome(page)
@@ -282,6 +335,7 @@ test('an endless animation ends with its rule after Home was away: a chat that s
   await expect(page.locator(HOME_AWAY)).toHaveCount(1, { timeout: 30_000 })
   await noHiddenRunning(page, 'Settings, Home hidden behind it')
   const away = (await infiniteAnimations(page)).filter((a) => a.state === 'paused').length
+  const marked = await markCount(page)
   await page.evaluate(() => document.querySelector<HTMLElement>('.sidebar a[href="/"]')?.click())
   await expect(page.locator(HOME_AWAY)).toHaveCount(0, { timeout: 30_000 })
   await playingIn(page, REAL_PANEL)
@@ -296,17 +350,118 @@ test('an endless animation ends with its rule after Home was away: a chat that s
   await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
   const again = await glyphOf(page, second)
   const pageAgain = await strayAnimations(page)
-  console.log(`HIDDEN-MOTION-LEFTOVER ${JSON.stringify({ start, neverAway, heldWhileAway: away, afterAway, pageStopped, again, pageAgain })}`)
+  const writes = await animationWrites(page)
+  console.log(`HIDDEN-MOTION-LEFTOVER ${JSON.stringify({ start, neverAway, heldWhileAway: away, markedWhileAway: marked, afterAway, pageStopped, again, pageAgain, writes })}`)
 
   expect(start?.animations, 'a working chat\'s glyph: one animation').toEqual(['task-working-pulse running'])
   expect(still(start), `a working chat's glyph breathes (its opacity over 0.9 s: ${start?.opacity})`).toBe(false)
   expect(away, 'endless animations held while Home was away (the case has members)').toBeGreaterThan(0)
+  expect(marked, 'elements that carried the mark while Home was away').toBeGreaterThan(0)
+  expect(await markCount(page), 'elements that carry the mark with Home on show').toBe(0)
+  expect(writes, 'writes script made to a CSS animation').toEqual([])
   expect(neverAway?.animations, 'the chat that stopped before Home was away: the animations on its glyph').toEqual([])
   expect(afterAway?.animations, 'the chat that stopped after Home was away: the animations on its glyph').toEqual([])
   expect(still(afterAway), `the chat that stopped after Home was away: its glyph stands still (its opacity over 0.9 s: ${afterAway?.opacity})`).toBe(true)
   expect(pageStopped, 'after the stop: animations no style asks for, and animations an element carries twice').toEqual({ stray: [], twice: [] })
   expect(again?.animations, 'the chat that works again: the animations on its glyph').toEqual(['task-working-pulse running'])
   expect(pageAgain, 'after the start: animations no style asks for, and animations an element carries twice').toEqual({ stray: [], twice: [] })
+})
+
+const TAB_STRIP = '.todo-section-tabs-list'
+const TAB_DOT = '#pw-tab-dot'
+/** The dot in a tab: the CSS animations on it, whether it carries the mark, and its opacity read four times over 0.9 s. */
+const tabDot = (page: Page) => page.evaluate(async ({ TAB_DOT, HELD }) => {
+  const el = document.querySelector(TAB_DOT)
+  if (!el) return null
+  const opacity: number[] = []
+  for (let i = 0; i < 4; i++) {
+    opacity.push(Number(Number(getComputedStyle(el).opacity).toFixed(3)))
+    if (i < 3) await new Promise((r) => setTimeout(r, 300))
+  }
+  return { animations: el.getAnimations().filter((a) => !!(a as CSSAnimation).animationName).map((a) => `${(a as CSSAnimation).animationName} ${a.playState}`), marked: el.hasAttribute(HELD), opacity }
+}, { TAB_DOT, HELD })
+
+/**
+ * A tab strip's slide reads where the new pick rests with the strip's running animations seeked to
+ * their end and put back (web/src/utils/selection-slide.ts): every running one, so a Working dot in
+ * a tab had its endless animation's clock written at each pick. Its transitions only now. The strip
+ * is Home's task-list tabs, the shared TabList; the dot is put into a tab by this case, with the
+ * classes a team member's tab gives a running agent's dot (TeamCard.tsx StatusDot: no fixture has a
+ * team), and it stops and works again as that dot does, by its class.
+ */
+test('a tab strip\'s slide writes to no CSS animation: a Working dot in a tab ends with its rule after the pick moved, carries one when it works again, and is held by the mark while Home is away', async ({ page }) => {
+  // The slide runs only with motion on; under automation it is off (web/src/utils/motion.ts).
+  await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* storage blocked */ } })
+  await watchAnimationWrites(page)
+  await serveProductionBundle(page)
+  await openWorkingHome(page)
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'full')
+  const tabs = page.locator(`${TAB_STRIP} > [role="tab"]`)
+  await expect.poll(() => tabs.count(), { timeout: 60_000, message: 'Home\'s task-list strip has tabs to move the pick between' }).toBeGreaterThan(1)
+  const from = await tabs.evaluateAll((els) => els.findIndex((e) => e.getAttribute('aria-selected') === 'true'))
+  expect(from, 'the tab picked at the start').toBeGreaterThanOrEqual(0)
+  const to = from === 0 ? 1 : 0
+  const setDot = (working: boolean) => page.evaluate(({ TAB_DOT, working }) => { document.querySelector(TAB_DOT)!.className = `team-tab-dot ${working ? 'team-tab-dot-running' : 'team-tab-dot-done'}` }, { TAB_DOT, working })
+  const frames = () => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+  // A running agent's dot in the picked tab, and a count of the capsules the strip slides.
+  await tabs.nth(from).evaluate((tab) => {
+    const dot = document.createElement('span')
+    dot.id = 'pw-tab-dot'
+    dot.className = 'team-tab-dot team-tab-dot-running'
+    dot.textContent = '\u25CF'
+    tab.appendChild(dot)
+    const w = window as unknown as { __thumbs: number }
+    w.__thumbs = 0
+    new MutationObserver((records) => { for (const r of records) for (const n of r.addedNodes) if (n instanceof HTMLElement && n.matches('.wn-slide-thumb')) w.__thumbs++ }).observe(tab.parentElement!, { childList: true })
+  })
+  await expect.poll(async () => (await tabDot(page))?.animations, { message: 'the dot breathes: its one endless animation' }).toEqual(['session-pulse running'])
+  const start = await tabDot(page)
+  await animationWrites(page)
+  // The pick moves: the capsule slides, and the strip is read at rest.
+  await tabs.nth(to).click()
+  await expect(tabs.nth(to)).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __thumbs: number }).__thumbs), { message: 'the strip slid its capsule (the read at rest ran)' }).toBeGreaterThan(0)
+  await expect(page.locator(`${TAB_STRIP} .wn-slide-thumb`)).toHaveCount(0, { timeout: 30_000 })
+  const writesBySlide = await animationWrites(page)
+  // The agent is done, then works again.
+  await setDot(false)
+  await frames()
+  const stopped = await tabDot(page)
+  const pageStopped = await strayAnimations(page)
+  await setDot(true)
+  await frames()
+  const again = await tabDot(page)
+  const pageAgain = await strayAnimations(page)
+  // Home goes away with the dot working: held by the mark; done while away, its animation ends and its mark comes off.
+  await page.evaluate(() => document.querySelector<HTMLElement>('.sidebar a[href^="/settings"]')?.click())
+  await expect(page.locator(HOME_AWAY)).toHaveCount(1, { timeout: 30_000 })
+  await noHiddenRunning(page, 'Settings, Home hidden behind it with the dot working')
+  const away = await tabDot(page)
+  await setDot(false)
+  await noHiddenRunning(page, 'Settings, the dot done while Home is away')
+  const doneAway = await tabDot(page)
+  await setDot(true)
+  await noHiddenRunning(page, 'Settings, the dot working again while Home is away')
+  const againAway = await tabDot(page)
+  await page.evaluate(() => document.querySelector<HTMLElement>('.sidebar a[href="/"]')?.click())
+  await expect(page.locator(HOME_AWAY)).toHaveCount(0, { timeout: 30_000 })
+  await noHiddenRunning(page, 'Home again')
+  const back = await tabDot(page)
+  const writesAfter = await animationWrites(page)
+  console.log(`HIDDEN-MOTION-TAB ${JSON.stringify({ start, writesBySlide, stopped, pageStopped, again, pageAgain, away, doneAway, againAway, back, writesAfter })}`)
+
+  expect(still(start), `the dot breathes at the start (its opacity over 0.9 s: ${start?.opacity})`).toBe(false)
+  expect(writesBySlide, 'writes the slide made to a CSS animation').toEqual([])
+  expect(stopped?.animations, 'the dot once its agent is done, after the pick moved: its animations').toEqual([])
+  expect(still(stopped), `the dot once its agent is done stands still (its opacity over 0.9 s: ${stopped?.opacity})`).toBe(true)
+  expect(pageStopped, 'after the stop: animations no style asks for, and animations an element carries twice').toEqual({ stray: [], twice: [] })
+  expect(again?.animations, 'the dot once its agent works again: its animations').toEqual(['session-pulse running'])
+  expect(pageAgain, 'after the start: animations no style asks for, and animations an element carries twice').toEqual({ stray: [], twice: [] })
+  expect({ animations: away?.animations, marked: away?.marked }, 'the working dot while Home is away').toEqual({ animations: ['session-pulse paused'], marked: true })
+  expect({ animations: doneAway?.animations, marked: doneAway?.marked }, 'the dot done while Home is away').toEqual({ animations: [], marked: false })
+  expect({ animations: againAway?.animations, marked: againAway?.marked }, 'the dot working again while Home is away').toEqual({ animations: ['session-pulse paused'], marked: true })
+  expect({ animations: back?.animations, marked: back?.marked }, 'the working dot with Home on show again').toEqual({ animations: ['session-pulse running'], marked: false })
+  expect(writesAfter, 'writes script made to a CSS animation after the slide').toEqual([])
 })
 
 /** mulberry32: the same numbers for the same seed, everywhere. */
@@ -327,8 +482,9 @@ const WALK_STEPS = Number(process.env.PW_MOTION_WALK_STEPS ?? 24)
 const ANY_SHEET = '.session-panel.open-walnut-fullscreen'
 
 for (const seed of WALK_SEEDS) {
-  test(`random use, seed ${seed}, ${WALK_STEPS} steps: after every step no endless animation runs in a hidden box, none on show is stopped, none outlives its rule, and each chat's glyph carries one while it works and none once it stopped`, async ({ page }) => {
+  test(`random use, seed ${seed}, ${WALK_STEPS} steps: after every step no endless animation runs in a hidden box, none on show is stopped, none outlives its rule, every mark sits in a hidden box on an endless animation, script wrote to no CSS animation, and each chat's glyph carries one while it works and none once it stopped`, async ({ page }) => {
     test.setTimeout(300_000 + WALK_STEPS * 30_000)
+    await watchAnimationWrites(page)
     await playableSocket(page)
     await serveProductionBundle(page)
     await openWorkingHome(page)
@@ -377,6 +533,7 @@ for (const seed of WALK_SEEDS) {
       await expect.poll(() => glyphAnimations(page), { timeout: 15_000, message: `${where}: how many animations each chat's glyph carries (1 while it works, 0 once it stopped)` }).toEqual(expected())
       await noHiddenRunning(page, where)
       expect(await strayAnimations(page), `${where}: animations no style asks for, and animations an element carries twice`).toEqual({ stray: [], twice: [] })
+      expect(await animationWrites(page), `${where}: writes script made to a CSS animation`).toEqual([])
       const held = (await infiniteAnimations(page)).filter((a) => a.state === 'paused').length
       seen.held = Math.max(seen.held, held)
       if (held > 0 && await has(HOME_AWAY)) seen.away++

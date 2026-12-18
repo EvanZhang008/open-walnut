@@ -17,7 +17,7 @@ import { parseHTML } from 'linkedom'
 import { walk, scanCss } from './css-scan'
 import { members, WEB_SRC } from './overlay-family-scan'
 import { decideMotion, EASE, MOTION_MS } from '../../web/src/utils/motion'
-import { slideFrames } from '../../web/src/utils/selection-slide'
+import { slideFrames, slideSelection } from '../../web/src/utils/selection-slide'
 
 const read = (rel: string) => fs.readFileSync(path.join(WEB_SRC, rel), 'utf8')
 
@@ -55,6 +55,42 @@ describe('slideFrames', () => {
     expect(slideFrames(box(10, 60), box(10, 60))).toBeNull()
     expect(slideFrames(box(10, 0), box(80, 60))).toBeNull()
     expect(slideFrames(box(10, 60), box(80, 0))).toBeNull()
+  })
+})
+
+/**
+ * Where the new pick comes to rest is read with the strip's running transitions at their end (Home's
+ * task-list tabs grow the picked tab's name). Only its transitions: a CSS animation in a tab (a
+ * Working dot, without end) is the style's, and one that script wrote to was not ended by the engine
+ * when its rule stopped applying (2026-12-18, web/src/utils/hidden-motion.ts). Before, every running
+ * animation of the strip had its clock written, endless ones too.
+ */
+describe('slideSelection reads where the new pick rests', () => {
+  /** An animation as the page lists it: a transition names its property, a CSS animation its keyframes. */
+  function listed(kind: 'transition' | 'animation', endTime: number) {
+    const writes: number[] = []
+    let at = 40
+    const a = {
+      writes,
+      playState: 'running',
+      effect: { getComputedTiming: () => ({ endTime }) },
+      get currentTime() { return at },
+      set currentTime(v: number) { at = v; writes.push(v) },
+    }
+    return Object.assign(a, kind === 'transition' ? { transitionProperty: 'max-width' } : { animationName: 'session-pulse' })
+  }
+
+  it('seeks the strip\'s transitions to their end and back, and writes to no CSS animation, endless or not', () => {
+    const grow = listed('transition', 180)
+    const dot = listed('animation', Infinity)
+    const flash = listed('animation', 600)
+    const strip = { getAnimations: () => [grow, dot, flash] }
+    // The two items stand at the same place: nothing slides, so the read is all that runs.
+    const item = () => ({ offsetParent: strip, offsetLeft: 10, offsetTop: 0, offsetWidth: 60, offsetHeight: 26 })
+    slideSelection(strip as unknown as HTMLElement, item() as unknown as HTMLElement, item() as unknown as HTMLElement)
+    expect(grow.writes, 'the transition: to its end, then back where it was').toEqual([179.99, 40])
+    expect(dot.writes, 'the Working dot\'s endless animation').toEqual([])
+    expect(flash.writes, 'a CSS animation with an end').toEqual([])
   })
 })
 
