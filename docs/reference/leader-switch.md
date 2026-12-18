@@ -755,8 +755,8 @@ Rehearsed with real servers and daemons and the mock CLI (`scripts/leader-switch
     and is answered once there. B's follower on A serves that console. The check turns the follower on, since B runs
     from source here and has no build to send, then turns it off again.
 - `--remote --only org-nodes-faults --in-process-daemon off`:
-  - A VP in an isolated workspace is refused before its old session is stopped (`workspace_task`). It stays on A, its
-    follow record and `--status` say why, and it answers through B. A plain VP moves beside it.
+  - A VP in an isolated workspace moves too (since 2026-12-18): its workspace rides whole, its task marks the
+    workspace left on A, and it answers on B. A plain VP moves beside it.
   - For a third VP, the answer to the new session's start is lost: B's own daemon is paused with SIGSTOP the moment
     the start writes its row. The move stays in flight, and the task's switch error says the start is in doubt. The
     old session is not started again, and a message sent meanwhile waits. After SIGCONT, the start in doubt is stopped

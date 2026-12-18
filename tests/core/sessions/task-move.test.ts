@@ -1897,7 +1897,8 @@ describe('task_move carrying Claude Code\'s own records (an org node following a
     W.stopRefused.delete(cutSid);
     await vi.waitFor(async () => { expect((await getTask(taskId)).engine_switch?.state).toBe('done'); }, { timeout: loadScaled(60_000), interval: 250 });
     expect(W.starts).toHaveLength(2);
-    expect(isSwitching(taskId)).toBe(false);
+    // The done write comes before the run lets the task go (a move still carries late rows then): waited for, not raced.
+    await vi.waitFor(() => { expect(isSwitching(taskId)).toBe(false); }, { timeout: loadScaled(10_000), interval: 50 });
     const done = (await getTask(taskId)).engine_switch!;
     expect(done.records?.memory?.verified).toBe(true);
     // Both messages went with the task, once each.
@@ -2090,5 +2091,120 @@ describe('task_move on a server that is not a Mac (a leader switch moved it to L
     } finally {
       __setHostLoadProberForTesting(null);
     }
+  }, 60_000);
+});
+
+describe('task_transfer keeps the task (2026-12-18: "the trasnfer shoudl always be the same task")', () => {
+  /** The task works in an isolated git worktree of the Mac's checkout (core/workspaces), outside its task directory. */
+  async function taskInWorkspace(): Promise<{ taskId: string; sid: string; wt: string; head: string }> {
+    const { task } = await addTask({ title: 'Speed up the parser', project: 'Marina' } as never);
+    const taskId = task.id;
+    world(taskId);
+    await recordRepoPath('cloud', repoKey(URL, 'marina'), targetBase);
+    fs.rmSync(`${W.homes.__local__}/tasks/${taskId}/marina`, { recursive: true, force: true });
+    const wt = path.join(W.root, 'world', 'mac-worktrees', 'marina-ws');
+    fs.mkdirSync(path.dirname(wt), { recursive: true });
+    git(shared, ['worktree', 'add', '-q', '-b', 'walnut/ws-task', wt, 'main']);
+    write(path.join(wt, 'ws-feature.txt'), 'the workspace commit\n');
+    git(wt, ['add', '-A']);
+    git(wt, ['commit', '-q', '-m', 'work in the workspace']);
+    write(path.join(wt, 'b.txt'), 'b edited in the workspace\n');
+    write(path.join(wt, 'ws-scratch.txt'), 'untracked in the workspace\n');
+    const sid = 'ws-sid';
+    await createSessionRecord(sid, taskId, 'Marina', wt);
+    await updateSessionRecord(sid, { process_status: 'idle', messageCount: 4 } as never);
+    W.history[sid] = [
+      { role: 'user', text: 'Build the parser in the workspace', timestamp: '2026-12-18T04:00:00Z' },
+      { role: 'assistant', text: 'Committed it on walnut/ws-task; the word is EGRET.', timestamp: '2026-12-18T04:10:00Z' },
+    ];
+    await updateTaskRaw(taskId, {
+      workspace: { provider: 'git-worktree', host: '__local__', state: 'ready', root: wt, cwd: wt, branch: 'walnut/ws-task', source_repo: shared, repos: [] },
+    } as never, { source: 'test' });
+    return { taskId, sid, wt, head: git(wt, ['rev-parse', 'HEAD']) };
+  }
+
+  it('a transfer to another host moves the task in its isolated workspace, whole, and the task leaves the workspace', async () => {
+    const { taskId, sid, wt, head } = await taskInWorkspace();
+    const { listTasks } = await import('../../../src/core/task-manager.js');
+    const before = (await listTasks()).length;
+    const { transferInTask } = await import('../../../src/core/transfer/in-task.js');
+
+    const res = await transferInTask({ taskId, host: 'cloud', cwd: 'auto' });
+
+    expect(res).toMatchObject({ taskId, sourceTaskId: taskId, sameTask: true, sourceCompleted: false, switchState: 'done', history: 'carried' });
+    expect((await listTasks()).length).toBe(before);
+    const dest = `${W.homes.cloud}/tasks/${taskId}/marina-ws`;
+    expect(W.starts[0]).toMatchObject({ taskIdPrefix: taskId, host: 'cloud', cwd: dest, engine: 'claude', source: 'engine-switch' });
+    const message = String(W.starts[0].message);
+    expect(message).toContain('the word is EGRET');
+    expect(message).toContain('the task\'s isolated workspace; it moved whole');
+    // All of the workspace's work: its commit, its edit, its untracked file; nothing of the shared checkout's other writers.
+    expect(git(dest, ['rev-parse', 'HEAD'])).toBe(head);
+    expect(fs.readFileSync(`${dest}/b.txt`, 'utf8')).toBe('b edited in the workspace\n');
+    expect(fs.readFileSync(`${dest}/ws-scratch.txt`, 'utf8')).toBe('untracked in the workspace\n');
+    expect(fs.existsSync(`${dest}/foreign.txt`)).toBe(false);
+    expect(fs.readFileSync(`${dest}/a.txt`, 'utf8')).toBe('a1\n');
+    // The workspace stays on the Mac as it was; the task no longer runs in it.
+    expect(git(wt, ['rev-parse', 'HEAD'])).toBe(head);
+    expect(fs.existsSync(path.join(wt, 'ws-scratch.txt'))).toBe(true);
+    const task = await getTask(taskId);
+    // Kept as a record (its completion cleans it up as before), marked left: no start, placement or prompt reads it.
+    expect(task.workspace).toMatchObject({ root: wt, state: 'ready', left: { to_host: 'cloud' } });
+    const { workspaceCwdOf, workspaceStartPlace } = await import('../../../src/core/workspaces/launch.js');
+    expect(workspaceCwdOf(task)).toBeUndefined();
+    expect(workspaceStartPlace(task, {})).toBeNull();
+    expect(task.engine_switch).toMatchObject({ state: 'done', move: true, from_host: '__local__', session_id: res.sessionId });
+    expect((await taskConversation(taskId))?.claudeSessionId).toBe(res.sessionId);
+    expect(await getSessionByClaudeId(sid)).toMatchObject({ taskId, archived: true, supersededBy: res.sessionId });
+  }, 120_000);
+
+  it('a workspace the session did not run in stays as it was, and the task leaves it all the same', async () => {
+    const { taskId, sid, wt, head } = await taskInWorkspace();
+    await updateSessionRecord(sid, { cwd: shared } as never);
+    const { transferInTask } = await import('../../../src/core/transfer/in-task.js');
+    const res = await transferInTask({ taskId, host: 'cloud' });
+    expect(res).toMatchObject({ taskId, switchState: 'done' });
+    expect(String(W.starts[0].message)).toContain(`${wt}: the task's isolated workspace stayed on this Mac as it was`);
+    expect((await getTask(taskId)).workspace).toMatchObject({ root: wt, left: { to_host: 'cloud' } });
+    expect(fs.existsSync(`${W.homes.cloud}/tasks/${taskId}/marina-ws`)).toBe(false);
+    expect(git(wt, ['rev-parse', 'HEAD'])).toBe(head);
+  }, 120_000);
+
+  it('a workspace move that fails keeps the task in its workspace', async () => {
+    const { taskId, wt } = await taskInWorkspace();
+    W.failStart = true;
+    const { transferInTask } = await import('../../../src/core/transfer/in-task.js');
+    await expect(transferInTask({ taskId, host: 'cloud' })).rejects.toMatchObject({ code: 'start_failed' });
+    const kept = (await getTask(taskId)).workspace;
+    expect(kept).toMatchObject({ state: 'ready', root: wt });
+    expect(kept?.left).toBeUndefined();
+    expect((await taskConversation(taskId))?.claudeSessionId).toBe('ws-sid');
+  }, 120_000);
+
+  it('another folder on the same host is a new session of the same engine in the same task, told where it runs', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    const other = path.join(W.root, 'world', 'mac-workplace', 'marina-b');
+    const { transferInTask } = await import('../../../src/core/transfer/in-task.js');
+
+    const res = await transferInTask({ taskId, cwd: other, message: 'Go on here.' });
+
+    expect(res).toMatchObject({ taskId, sameTask: true, switchState: 'done', history: 'carried' });
+    expect(W.starts).toHaveLength(1);
+    expect(W.starts[0]).toMatchObject({ taskIdPrefix: taskId, host: '__local__', cwd: other, engine: 'claude' });
+    expect(fs.existsSync(other)).toBe(true);
+    const message = String(W.starts[0].message);
+    expect(message).toContain('This task goes on in a new session: same task, same conversation');
+    expect(message).toContain(`You run in ${other}; the earlier session ran in ${shared}.`);
+    expect(message).toContain('the word is HERON');
+    expect(message).toContain('Go on here.');
+    expect(await getSessionByClaudeId(sid)).toMatchObject({ archived: true, supersededBy: res.sessionId });
+    expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'done', to: { engine: 'claude', cwd: other } });
+    expect(W.packs).toEqual([]);
+  }, 120_000);
+
+  it('the same folder again is no switch: a start names nothing new', async () => {
+    const { taskId } = await taskInSharedCheckout();
+    await expect(requestEngineSwitch({ taskId, engine: 'claude', cwd: `${shared}/`, source: 'test' })).rejects.toMatchObject({ code: 'same_engine' });
+    expect(W.starts).toEqual([]);
   }, 60_000);
 });

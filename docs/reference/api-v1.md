@@ -2565,25 +2565,31 @@ prefix → `400 bad_request`, unknown → `404 not_found`.
 ### Task transfer and host profiles (additive, 2026-10): `/tasks/:id/transfer`, `/transfers/:id`, `/hosts/:host/profile`
 
 A task holds ONE ACTIVE session at a time (a second active session for a task is
-`409 task_has_session`). Changing only the engine happens inside the task (the
-engine switch below). A transfer makes a NEW task beside the source, which
-completes unless `keep_source`; it is for work the user wants as a new task.
+`409 task_has_session`). A transfer keeps the task (since 2026-12-18): its id,
+conversation, requests and queue stay. Another host is a move (as `/tasks/:id/move`,
+an isolated workspace included: it rides whole and the task no longer runs in it),
+another engine an engine switch, another directory or `mode: "brief"` a new session
+of the same engine in the same task, and only `model`, `effort` or `permission_mode`
+are applied to the running session. A new task carrying the conversation is
+`POST /sessions/:id/fork`.
 
 - `GET /api/v1/tasks/:id/transfer-options` → `200 { taskId, source: { sessionId,
   engine, host, cwd } | null, engines: [{ id, displayName }], hosts: [{ alias,
   kind, probedAt }], options: [{ engine, host, blockedReason? }] }`. Engines other
   than Claude run on `__local__` only; those pairs carry `blockedReason`.
 - `POST /api/v1/tasks/:id/transfer { engine?, host?, cwd? | "auto", mode?:
-  "carry" | "brief", model?, message?, keep_source?, wait_ms? }` runs as a job and
-  waits up to `wait_ms` (default 20000, at most 25000): `200 { transferId, state:
-  "done", taskId, title, sessionId?, sourceTaskId, sourceCompleted, history:
-  "native-copy" | "replay" | "brief", target: { engine, host, cwd }, workspace?,
-  transcriptPath? }`, or `202 { transferId, state: "running" }`, or the refusal's
-  status with `{ error, code }` (`no_conversation`, `nothing_to_transfer`,
-  `unknown_host`, `engine_host_unsupported`, `bad_cwd`, `unknown_home`, and
-  `409 source_busy` while the source session is mid-turn). A second POST for a
-  task whose transfer is running joins that job. The writes here answer `501
-  not_supported_cloud` on the companion.
+  "carry" | "brief", model?, effort?, permission_mode?, message?, wait_ms? }` runs as
+  a job and waits up to `wait_ms` (default 20000, at most 25000): `200 { transferId,
+  state: "done" | "pending" | "switching", taskId, title, sessionId?, sourceTaskId,
+  sameTask: true, sourceCompleted: false, history: "carried" | "resumed" | "brief" |
+  "live", target: { engine, host, cwd }, moved?, transcriptPath? }` (`taskId` and
+  `sourceTaskId` are the same task; `pending`: an agent's transfer waits for the
+  running turn), or `202 { transferId, state: "running" }`, or the refusal's status
+  with `{ error, code }` (`no_conversation`, `nothing_to_transfer`, `unknown_host`,
+  `engine_host_unsupported`, `bad_cwd`, `control_refused`, and the move's and switch's
+  own codes). `keep_source` is ignored. A second POST for a task whose transfer is
+  running joins that job. The writes here answer `501 not_supported_cloud` on the
+  companion.
 - `GET /api/v1/transfers/:id?wait_ms=` → the same three answers; `404
   transfer_not_found` after an hour or a server restart (check the task instead).
 - `GET /api/v1/hosts/:host/profile` → `200 { profile, summary }`: what Walnut
@@ -3213,7 +3219,7 @@ directory on that host.
   `team: true` moves every open task under it too,
   one after another (`team: [{ taskId, title }]`). Refusals: `400 host_required`,
   `400 unknown_host`, `400 same_host`, `409 no_conversation` (start it with a host
-  instead), `409 workspace_task`, `409 engine_not_on_host`, `409
+  instead), `409 engine_not_on_host`, `409
   switch_in_progress`, `409 daemon_upgrade_required`, `502 target_task_dir`,
   `502 start_failed` (the task stays where it was), `409 sign_in_required` (as for
   switch-engine, its `error` then says where the copied work stays). `Task.engine_switch` carries

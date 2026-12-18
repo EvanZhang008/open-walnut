@@ -113,7 +113,7 @@ async function skipOf(
   if (given) return given;
   if (params.source && KEEP_SOURCES.has(params.source)) return params.source as PlacementSkip;
   // A task with an isolated workspace (ready or still being made) runs in it, wherever it is.
-  if (params.workspace || task.workspace) return 'workspace';
+  if (params.workspace || (task.workspace && !task.workspace.left)) return 'workspace';
   if (need?.stays) return 'tagged-here'; // a `host:local` tag on a server that is no Mac (mac-tools-place.ts)
   if (params.host !== undefined) return 'names-host';
   if (params.cwd !== undefined) return 'names-folder';

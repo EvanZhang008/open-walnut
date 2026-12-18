@@ -253,6 +253,10 @@ export interface CarryMeta {
   /** The old session's own transcript file, kept where its engine wrote it. */
   rawTranscriptPath?: string;
   compacted: boolean;
+  /** The new session runs in another folder of the same host than the earlier one (a transfer to another directory). */
+  folder?: { from?: string; to: string };
+  /** The new session starts from this handoff brief instead of the turns (a transfer's brief mode, transfer/brief.ts). */
+  brief?: string;
   /** A move to another host (task_move): the hosts, and what of the work came along. */
   move?: {
     fromHost: string; toHost: string; fromCwd?: string; cwd: string; work: string[]; steps: string[];
@@ -305,14 +309,18 @@ export async function renderCarriedContext(
   }
   const trimmedTurns = first;
   const from = `${engineCaps(meta.fromEngine as never).displayName}${meta.fromModel ? ` (${meta.fromModel})` : ''}`;
-  const opening = meta.move
+  const folder = meta.folder ? ` You run in ${meta.folder.to}${meta.folder.from ? `; the earlier session ran in ${meta.folder.from}` : ''}.` : '';
+  const sameEngine = engineCaps(meta.fromEngine as never).id === engineCaps(meta.toEngine as never).id;
+  const situation = meta.move
     ? `This task moved from ${meta.move.fromHost} to ${meta.move.toHost}: same task, same conversation, and you are its session now, on ${meta.move.toHost} in ${meta.move.cwd}. `
       + `${meta.move.fromCwd ? `The earlier session ran in ${meta.move.fromCwd} there. ` : ''}`
-      + 'Below is everything the earlier session had in its context, '
-    : `The user switched this task from ${from} to ${engineCaps(meta.toEngine as never).displayName}. You take the conversation over: below is everything the earlier session had in its context, `;
+    : sameEngine
+      ? `This task goes on in a new session: same task, same conversation, and you are its session now.${folder} `
+      : `The user switched this task from ${from} to ${engineCaps(meta.toEngine as never).displayName}. You take the conversation over.${folder} `;
   const lines: string[] = [
-    opening
-      + `${meta.compacted ? 'its compaction summary and then every turn after it' : 'every turn'}, in order (the newest last). `
+    situation + (meta.brief
+      ? 'The user chose to start you from a handoff brief: below is that brief of the earlier conversation, not its turns. '
+      : `Below is everything the earlier session had in its context, ${meta.compacted ? 'its compaction summary and then every turn after it' : 'every turn'}, in order (the newest last). `)
       + 'Continue from where it stands; do not redo work it already did. The user\'s new message, when there is one, follows the context.',
   ];
   if (meta.move?.lost) {
@@ -333,12 +341,16 @@ export async function renderCarriedContext(
     if (meta.move.steps.length) lines.push(`Set up what the move could not, first:\n${meta.move.steps.join('\n\n')}`);
     if (meta.move.records?.length) lines.push(...meta.move.records);
   }
-  if (trimmedTurns > 0) {
+  if (trimmedTurns > 0 && !meta.brief) {
     lines.push(`${trimmedTurns} older turn${trimmedTurns === 1 ? '' : 's'} after the summary did not fit your context window and ${trimmedTurns === 1 ? 'is' : 'are'} left out here.`);
   }
   if (meta.transcriptPath) lines.push(`The full transcript, from the very start, is at ${meta.transcriptPath}; read it (newest part first) when you need something older.`);
   if (meta.rawTranscriptPath) lines.push(`The earlier session's own transcript file is still at ${meta.rawTranscriptPath}.`);
   lines.push('Paths, branches and results in it are from this same task; check live state before relying on it.');
+  if (meta.brief) {
+    const text = `${lines.join(' ')}\n\n## Handoff brief\n\n${meta.brief}`;
+    return { text, carriedTurns: 0, trimmedTurns: 0, tokens: estimateTokens(text), budgetTokens };
+  }
   const body = [headKept, ...(trimmedTurns > 0 ? [`[${trimmedTurns} older turn${trimmedTurns === 1 ? '' : 's'} left out here]`] : []), ...kept]
     .filter((p) => p.trim());
   const text = `${lines.join(' ')}\n\n${body.length ? body.join('\n\n') : '[The earlier session held no conversation yet.]'}`;

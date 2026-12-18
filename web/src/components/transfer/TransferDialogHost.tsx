@@ -1,9 +1,9 @@
 /**
- * Owns a transfer from the menu click to the new task's column.
+ * Owns a transfer from the menu click to the task's session (the task stays the same: in-task.ts).
  *
  * The request lives here, not in the dialog: packing and copying a workspace
  * can take minutes, so the person may hide the dialog and keep working. The
- * answer still lands: success says "Moved to <title>" and opens the new task's
+ * answer still lands: success opens the task's
  * session on Home (the same path a fork's result takes); a refusal brings the
  * dialog back with the server's words and every choice as it was.
  */
@@ -31,7 +31,7 @@ interface TransferState {
 function errorText(err: unknown): string {
   if (err instanceof ApiError) return err.message || `The server answered ${err.status}.`;
   if (err instanceof DOMException && err.name === 'TimeoutError') {
-    return 'The transfer is still running on the server; its new task shows up on the board when it finishes.';
+    return 'The transfer is still running on the server; the task\'s session opens here when it finishes.';
   }
   return err instanceof Error ? err.message : String(err);
 }
@@ -99,9 +99,9 @@ export function TransferDialogHost() {
     setState({ ...s, busy: true, error: null });
     log.info('transfer', 'submit', { taskId, engine: body.engine, host: body.host, mode: body.mode, cwd: body.cwd });
     transferTask(taskId, body).then((res) => {
-      log.info('transfer', 'done', { taskId, newTaskId: res.taskId, sessionId: res.sessionId, history: res.history });
+      log.info('transfer', 'done', { taskId, sameTask: res.sameTask === true, sessionId: res.sessionId, history: res.history });
       setState((cur) => (cur && cur.taskId === taskId ? null : cur));
-      // The new task opens: that is the result, so no toast says it (the UI standard's toast rule).
+      // The task's session opens: that is the result, so no toast says it (the UI standard's toast rule).
       // A task open, not a Locate: a hidden task panel stays hidden, and on the Org page the task
       // opens there, as every task opened on that page does (openTaskHere).
       if (res.sessionId) openSessionOnHome(res.sessionId, navigate);

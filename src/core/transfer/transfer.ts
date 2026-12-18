@@ -57,8 +57,19 @@ export interface TransferResult {
   requestId?: string;
   sourceTaskId: string;
   sourceCompleted: boolean;
-  history: HistoryMethod;
-  target: { engine: string; host: string; cwd: string; model?: string; effort?: string; permissionMode?: string };
+  /** The work stayed in the same task (in-task.ts, every transfer since 2026-12-18): `taskId` is the source's own. */
+  sameTask?: true;
+  /** In the task: the switch's state (`pending` while the running turn ends first) and id. The answer's own
+   *  `state` stays the job's ("done"), as /api/v1 always had it. */
+  switchState?: 'pending' | 'switching' | 'done';
+  switchId?: string;
+  /** native-copy, replay: a new task's (before 2026-12-18). carried: the conversation went to the new session as context;
+   *  resumed: the task's earlier session on that engine took it back; live: the running session took the new model, effort or mode. */
+  history?: HistoryMethod | 'carried' | 'resumed' | 'live';
+  /** A move: what of the work came along, one line per piece. */
+  moved?: string[];
+  /** `cwd` is left out while a transfer in the task waits for the running turn (state pending). */
+  target: { engine: string; host: string; cwd?: string; model?: string; effort?: string; permissionMode?: string };
   workspace?: { route: 'direct' | 'relay'; bytes: number; bundleDir: string; files: string[] };
   transcriptPath?: string;
 }

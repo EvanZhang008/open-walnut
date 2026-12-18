@@ -3,7 +3,7 @@
  * a transfer start well (core/transfer/, core/hosts/host-profile.ts).
  *
  *   GET   /tasks/:id/transfer-options   what the task can move to (blocked pairs carry a reason)
- *   POST  /tasks/:id/transfer           do it: a new task beside this one takes the work (waits up
+ *   POST  /tasks/:id/transfer           do it, in the same task (in-task.ts; waits up
  *                                       to wait_ms, default 20s, then 202 with the transfer id)
  *   GET   /transfers/:id                that transfer: 200 result, its error, 202 still running, or 200
  *                                       unconfirmed (a restart lost it while its new task was pending)
@@ -22,6 +22,7 @@ import { thisMachine } from '../../core/own-machine.js'
 import { missingIsNull } from '../../lib/id-ref.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
 import { callerSidOrOutside } from './changed-by.js'
+import { startRouteSource } from '../../core/sessions/send-sent-by.js'
 
 export const transferV1Router = Router()
 
@@ -121,7 +122,8 @@ transferV1Router.post('/tasks/:id/transfer', async (req: Request, res: Response,
     const mode = body.mode
     if (mode !== undefined && mode !== 'carry' && mode !== 'brief') { res.status(400).json({ error: 'mode is carry or brief' }); return }
     const str = (k: string) => (typeof body[k] === 'string' && (body[k] as string).trim() ? (body[k] as string).trim() : undefined)
-    const { transferTask } = await import('../../core/transfer/transfer.js')
+    // Every transfer keeps its task (in-task.ts, 2026-12-18): keep_source is read no more.
+    const { transferInTask } = await import('../../core/transfer/in-task.js')
     const jobs = await import('../../core/transfer/transfer-jobs.js')
     const job = jobs.startTransferJob({
       taskId: String(req.params.id),
@@ -133,11 +135,11 @@ transferV1Router.post('/tasks/:id/transfer', async (req: Request, res: Response,
       ...(str('effort') ? { effort: str('effort') as SessionEffort } : {}),
       ...(str('permission_mode') ? { permissionMode: str('permission_mode') as SessionMode } : {}),
       ...(str('message') ? { message: str('message') } : {}),
-      keepSource: body.keep_source === true,
       // No session named: the person only for his own request, else an outside caller (changed-by.ts).
       callerSid: callerSidOrOutside(req),
+      source: startRouteSource('api-v1', req),
       callerUnproven: callerUnprovenOf(req),
-    }, transferTask)
+    }, transferInTask)
     sendJob(res, await jobs.waitForTransferJob(job, waitMs(body.wait_ms, 20_000)))
   } catch (err) {
     log.web.warn('transfer failed', { taskId: req.params.id, error: err instanceof Error ? err.message : String(err) })

@@ -76,6 +76,12 @@ export interface TaskWorkspace {
   home?: string
   /** The folder it was made from (the task's cwd at the time). */
   anchor: string
+  /**
+   * The task moved off it to another host (a move or transfer, 2026-12-18): its work went along,
+   * and no start, placement or prompt reads it any more (`leftWorkspace`). It stays on its host as
+   * it was, and the task's completion cleans it up by the usual rules. An older Walnut ignores it.
+   */
+  left?: { to_host: string; at: string }
   root?: string
   /** Where sessions start: the root, or the anchor's sub-folder inside it. */
   cwd?: string

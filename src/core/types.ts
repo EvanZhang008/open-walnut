@@ -3916,7 +3916,11 @@ export interface EngineSwitchState {
   at: string;
   from_session_id: string;
   from_engine?: SessionEngine;
-  to: { engine: SessionEngine; model?: string; effort?: SessionEffort; permission_mode?: SessionMode; host?: string };
+  /** `cwd`: the folder the new session runs in when the asker named one (a transfer to another
+   *  directory); unset = the old session's folder, or where a move set the work up. */
+  to: { engine: SessionEngine; model?: string; effort?: SessionEffort; permission_mode?: SessionMode; host?: string; cwd?: string };
+  /** The new session starts from a handoff brief Walnut writes instead of the carried conversation (a transfer's "Start from a brief"). */
+  brief?: true;
   /** The message the new session starts with (the text the CLI receives), kept only while pending. */
   message?: string;
   /** The words the user typed, for the composer's pending row. */

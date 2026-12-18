@@ -680,7 +680,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
     // nothing holds the task while a person's own start goes at once (review round 5).
     const { admitHostStart, isAutomaticStart, HostsFullError } = await import('./host-admission.js');
     const automatic = await isAutomaticStart(params);
-    const slotOpts = { automatic, respectWaiting: automatic && !params.queuedAt && params.host === undefined && params.cwd === undefined && !params.workspace && !task.workspace && !params.startAttemptId };
+    const slotOpts = { automatic, respectWaiting: automatic && !params.queuedAt && params.host === undefined && params.cwd === undefined && !params.workspace && !(task.workspace && !task.workspace.left) && !params.startAttemptId };
     let moveSlot: ((holdMs?: number) => void) | undefined;
     const { placeStartByLoad } = await import('./start-placement.js');
     // Placement keeps its own deadline (a start never hangs), inside a move's link wait too.
@@ -1050,8 +1050,8 @@ async function resolveHostSelector(params: SessionStartParams): Promise<{ params
 }
 
 /** A start that names another engine, host or directory than the task's active
- *  conversation is refused: the engine changes inside the task (task_switch_engine);
- *  another host or directory is a new task (task_transfer). */
+ *  conversation is refused: the engine changes inside the task (task_switch_engine),
+ *  the host with task_move, the directory with task_transfer (all keep the task). */
 export function refuseDifferentPlace(
   task: Task,
   conversation: Awaited<ReturnType<typeof getSessionsForTask>>[number],
@@ -1071,7 +1071,7 @@ export function refuseDifferentPlace(
       ? `Continue it with task_send, or change its engine inside the task with task_switch_engine {"id":"${task.id}","engine":"${resolveEngine(params.engine)}","text":"..."}.`
       : params.host !== undefined && !sameHost(params.host, conversation.host)
         ? `Continue it with task_send, or move it there in one step (same task, its conversation and its own work): task_move {"id":"${task.id}","host":"${params.host || 'local'}"}.`
-        : `Continue it with task_send; work in another directory is a new task: task_transfer {"id":"${task.id}"}.`), 409);
+        : `Continue it with task_send, or move its session to that directory in the same task: task_transfer ${JSON.stringify({ id: task.id, cwd: params.cwd ?? '' })}.`), 409);
 }
 
 /** The start's host is gone (host-lost.ts hostGone), and the start's session was stopped here as lost. */
@@ -1177,7 +1177,7 @@ async function startInNewWorkspace(
   task: Task, params: SessionStartParams, workspace: NonNullable<SessionStartParams['workspace']> & { byDefault?: boolean },
 ): Promise<SessionStartResult | null> {
   if (!workspace.provider) throw new QuickStartError('workspace needs a provider (workspace_providers lists them)', 400);
-  if (task.workspace && (isLaunchReady(task.workspace) || task.workspace.state === 'creating')) return null;
+  if (task.workspace && !task.workspace.left && (isLaunchReady(task.workspace) || task.workspace.state === 'creating')) return null;
   if (task.phase === 'COMPLETE') throw new QuickStartError(`Task ${task.id} is complete; a workspace start needs open work.`, 409);
   const records = await getSessionsForTask(task.id);
   const live = records.find((s) => !s.archived && LIVE_STATUSES.has(s.process_status));
@@ -1186,7 +1186,7 @@ async function startInNewWorkspace(
   const conversation = await taskConversation(task.id);
   if (conversation) {
     throw new QuickStartError(`Task ${task.id} already has its one session in ${conversation.cwd || 'its folder'}. `
-      + `A workspace is for new work: task_create with workspace, or task_transfer {"id":"${task.id}"} to move this work.`, 409);
+      + 'A workspace is for new work: task_create with workspace.', 409);
   }
   const place = await resolveTaskLaunchReadOnly(task, { ...params, workspace: undefined });
   // Nor a workspace made there first (revoked-reach.ts `op:task_start`).

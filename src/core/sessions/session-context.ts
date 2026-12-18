@@ -810,7 +810,7 @@ export async function composeSessionContext(
         }
       }
       // Its isolated workspace (workspaces/scripts.ts): where it is, and what its setup script already installed, or why not.
-      if (task.workspace) {
+      if (task.workspace && !task.workspace.left) {
         const { setupPromptLine } = await import('../workspaces/scripts.js')
         taskLine += setupPromptLine(task.workspace)
       }

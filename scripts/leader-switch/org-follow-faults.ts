@@ -3,11 +3,11 @@
  * items 7 and 8). Three VPs on the leader's own daemon, then the switch; the new leader's follow
  * (org/agents-follow.ts) meets:
  *
- *   (7) a VP whose move fails before its old session is stopped: its task works in an isolated workspace (a git
- *       worktree of a repository on the old machine), which a move refuses up front (engine-switch.ts
- *       `workspace_task`), before the old session is touched. It stays on the old machine, its CLI never stopped,
- *       and answers there through the new leader; its follow record and `walnut leader switch --status` say
- *       `stayed` and why (the card of the design is not built: they stand in for it). A plain VP moves beside it.
+ *   (7) a VP whose task works in an isolated workspace (a git worktree of a repository on the old machine): since
+ *       2026-12-18 a move takes the workspace whole and the task leaves it on the old machine (task.workspace.left),
+ *       so it moves like any VP and answers on the new leader's daemon. (Until then a move refused it up front,
+ *       `workspace_task`, which is how this case exercised a refusal before the old session stopped; no refusal of
+ *       that kind is left to stage here.) A plain VP moves beside it.
  *   (8) a VP whose new session's start loses its answer: the new leader's own session daemon (a program of its own,
  *       `--in-process-daemon off`) is paused (SIGSTOP) the moment the move's start writes the new session's row, and
  *       resumed (SIGCONT) once the move says the start is in doubt. Meanwhile the move waits (`switching`, the doubt
@@ -173,21 +173,19 @@ export async function orgNodesFaults(k: OrgKit): Promise<void> {
       }
     }
 
-    // (7) The VP in the workspace stayed: its move refused before anything changed. Looked at after (8): the follow
-    // moves one node at a time, and the paused start may come first.
-    const stayed = await k.waitFor('the VP in the workspace to settle', async () => { const n = await nodeOf(vpW.taskId); return n && (n.state === 'stayed' || n.state === 'moved') ? n : null }, 300_000, 1000).catch(() => null)
-    const rowW = await k.sessionOn(O, vpW.sid)
-    c.add(`${label}: the VP whose move is refused before its old session is stopped (its isolated workspace) stays on ${L.id}, and its follow record says why`,
-      stayed?.state === 'stayed' && /isolated workspace/.test(stayed.why ?? '') && rowW?.host === L.id && !rowW?.archived, `${stayed?.state}: ${stayed?.why}; host ${rowW?.host}; archived ${rowW?.archived ?? false}`)
+    // (7) The VP in the workspace moved too, its workspace whole; the task left the workspace on L. Looked at after
+    // (8): the follow moves one node at a time, and the paused start may come first.
+    const movedW = await k.waitFor('the VP in the workspace to settle', async () => { const n = await nodeOf(vpW.taskId); return n && (n.state === 'stayed' || n.state === 'moved') ? n : null }, 300_000, 1000).catch(() => null)
+    c.add(`${label}: the VP in an isolated workspace moves too (its workspace rides whole)`, movedW?.state === 'moved' && !!movedW.toSession, `${movedW?.state}: ${movedW?.why ?? ''}`)
+    const tW = (await w.api(O, 'GET', `/api/tasks/${vpW.taskId}`)).json?.task as { workspace?: { left?: { to_host?: string }; root?: string } } | undefined
+    c.add(`${label}: its task left the workspace on ${L.id} (kept as a record, marked left)`, !!tW?.workspace?.left && tW.workspace.root === ws!.root, JSON.stringify(tW?.workspace ?? null).slice(0, 300))
     const pidW2 = await k.cliPidOf(k.daemonDir(L), vpW.sid)
-    c.add(`${label}: its old session was never stopped (the same CLI runs on ${L.id})`, !!pidW && pidW2 === pidW && await k.pidAlive(L, pidW), `pid before ${pidW}, after ${pidW2}`)
-    // The status names each node by its task's title (switch-command.ts), not its id.
-    const st = await k.status(O)
-    const nodes = ((st?.agents ?? st)?.nodes ?? []) as Array<{ title?: string; state?: string; why?: string }>
-    const row = nodes.find((n) => String(n.title ?? '').startsWith(`Rehearsal VP in a workspace ${tag}`))
-    c.add(`${label}: \`walnut leader switch --status\` on ${O.id} says it stayed, and why (it stands in for the card, not built)`, row?.state === 'stayed' && /isolated workspace/.test(row?.why ?? ''), row ? JSON.stringify(row).slice(0, 300) : `no such node in ${JSON.stringify(st ?? null).slice(0, 300)}`)
-    const aW = await k.turnAnswered(O, vpW.taskId, vpW.sid, `ROUND vpw ${tag} on B`)
-    c.add(`${label}: it answers once on ${L.id}, sent through ${O.id}`, aW.ok && await k.transcriptHas(L, vpW.sid, `ROUND vpw ${tag} on B`), aW.why)
+    c.add(`${label}: its old session on ${L.id} was stopped (its CLI is gone)`, !!pidW && !(await k.pidAlive(L, pidW)), `pid before ${pidW}, after ${pidW2}`)
+    if (movedW?.toSession) {
+      const rowW = await k.sessionOn(O, movedW.toSession)
+      const aW = await k.turnAnswered(O, vpW.taskId, movedW.toSession, `ROUND vpw ${tag} on B`)
+      c.add(`${label}: it answers once on ${O.id}'s own daemon after it`, aW.ok && LOCAL(rowW?.host), `${aW.why}; host ${rowW?.host ?? null}`)
+    }
 
     // The plain VP moved beside them, and answers on O.
     const mN = await k.waitFor('the plain VP to move', async () => { const n = await nodeOf(vpN.taskId); return n && (n.state === 'moved' || n.state === 'stayed') ? n : null }, 600_000, 1000).catch(() => null)

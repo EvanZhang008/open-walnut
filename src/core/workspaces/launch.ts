@@ -21,7 +21,7 @@ import type { TaskWorkspace, WorkspacePendingStart } from './types.js'
 import { QuickStartError } from '../sessions/quick-start.js'
 import { WorkspaceError } from './daemon-client.js'
 import { findProvider, validateInputs } from './registry.js'
-import { belongsToWorkspace, insideRoot, isLaunchReady, needsCreation, setupBlocksLaunch, setupHoldsLaunch } from './decisions.js'
+import { belongsToWorkspace, insideRoot, isLaunchReady, leftWorkspace, needsCreation, setupBlocksLaunch, setupHoldsLaunch } from './decisions.js'
 import { deferStart, managerDeps, recordRequestFailure, requestWorkspace } from './manager.js'
 import { role } from '../server-role.js'
 import type { VouchedJob } from '../plugin-jobs/job-caller.js'
@@ -47,13 +47,13 @@ function asQuickStartError(err: unknown): unknown {
 
 /** A ready workspace's cwd, for a task in the parent chain (recordedCwd). */
 export function workspaceCwdOf(task: Pick<Task, 'workspace'>): string | undefined {
-  return isLaunchReady(task.workspace) ? task.workspace.cwd : undefined
+  return isLaunchReady(task.workspace) && !leftWorkspace(task.workspace) ? task.workspace.cwd : undefined
 }
 
 /** Where a start of this task runs when its workspace is ready; null when it is not, or the start names another place. */
 export function workspaceStartPlace(task: Pick<Task, 'workspace'>, params: { cwd?: string; host?: string }): { cwd: string; host: string } | null {
   const ws = task.workspace
-  if (!isLaunchReady(ws)) return null
+  if (!isLaunchReady(ws) || leftWorkspace(ws)) return null
   if (params.cwd !== undefined && !belongsToWorkspace(ws, params.cwd)) return null
   if (params.host !== undefined && normHost(params.host) !== ws.host) return null
   return { cwd: insideRoot(ws.root, params.cwd) ? params.cwd! : ws.cwd, host: ws.host === '__local__' ? '' : ws.host }
@@ -121,6 +121,9 @@ export async function requestTaskStartWorkspace(
   task: Task, params: TaskStartAsk, asked: { provider: string; inputs?: unknown; byDefault?: boolean }, place: { cwd: string; host?: string },
 ): Promise<DeferredTaskStart | null> {
   const ws = task.workspace
+  if (ws?.left) {
+    throw new QuickStartError(`This task's isolated workspace stayed on ${ws.host === '__local__' ? 'its old machine' : ws.host} when the task moved; it gets a new one only once that one is cleaned up (the task's completion).`, 409)
+  }
   if (ws && (isLaunchReady(ws) || ws.state === 'creating')) return null
   if (ws?.state === 'removing') throw new QuickStartError('This task\'s workspace is being removed; start the session after it is gone.', 409)
   if (role() === 'replica') throw new QuickStartError('Isolated workspaces are made by the Walnut on your Mac.', 409)

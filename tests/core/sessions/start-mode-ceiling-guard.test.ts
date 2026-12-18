@@ -81,6 +81,7 @@ const HANDS_CALLER_NOT_JOB: Record<string, { count: number; why: string }> = {
   'src/core/sessions/task-start.ts': { count: 1, why: 'the move off a lost host names no mode: the conversation keeps its own' },
   'src/core/sessions/start-queue.ts': { count: 2, why: 'only a session\'s automatic start waits for a slot (waitForHostSlot refuses an outside caller)' },
   'src/core/transfer/transfer.ts': { count: 1, why: 'task_transfer: a job does not need to loosen a transfer, so it stays capped' },
+  'src/core/transfer/in-task.ts': { count: 1, why: 'task_transfer in the task: its engine switch or move; a job does not need to loosen it, so it stays capped' },
   'src/core/workspaces/manager.ts': { count: 1, why: 'a quick start\'s replay: only a task_start\'s pending start keeps its job (launch.ts taskStartPending)' },
 }
 
@@ -91,6 +92,7 @@ const CAPS_WITHOUT_JOB: Record<string, { count: number; why: string }> = {
   'src/web/routes/sessions.ts': { count: 4, why: 'the web quick start and a plan\'s execution: no job starts work through them, capped' },
   'src/core/sessions/engine-switch.ts': { count: 1, why: 'an engine switch\'s mode: a job does not need to loosen it, so it stays capped' },
   'src/core/transfer/transfer.ts': { count: 1, why: 'a transfer\'s mode: a job does not need to loosen it, so it stays capped' },
+  'src/core/transfer/in-task.ts': { count: 1, why: 'a transfer\'s mode: a job does not need to loosen it, so it stays capped' },
 }
 
 /** file -> why its start calls hand on the caller but not the unproven mark: no relayed session call reaches them. */

@@ -21,7 +21,7 @@ defineOp({
     + 'The new session runs on the same host as the old one: a switch never moves the work. An engine that host cannot run (its CLI is not installed there; the custom engine runs on the primary machine only) is refused with 409 engine_not_on_host; '
     + 'moving the work to another host is task_move (same task). '
     + 'To change only the model, use the session\'s model switch instead. Only switch when the user asked for another engine; '
-    + 'task_transfer (a NEW task) is only for when the user asks for a new task.',
+    + 'task_transfer does any of these from one pick (engine, host, directory, model), always in the same task.',
   input: {
     id: z.string().min(1).describe('Task id or unique prefix'),
     engine: z.enum(SESSION_ENGINE_IDS).describe('The engine to switch to'),
@@ -88,7 +88,7 @@ defineOp({
     + 'already has, else a clone of the remote, then the commits, the changes and the untracked files); anything it could not set up becomes the new session\'s first steps. '
     + 'The old host\'s copies stay as they are. While the session is in a turn (an agent moving itself), the move waits for that turn to end (state pending). '
     + '`team: true` moves every open task under it too, one after another. Starts need no subtask budget: a move replaces a session, it adds none. '
-    + 'Use it when the user asks to move work to another machine, or when a host is overloaded (host_load says which). task_transfer (a NEW task) is only for when the user asks for a new task. '
+    + 'Use it when the user asks to move work to another machine, or when a host is overloaded (host_load says which). A task in an isolated workspace moves too: the workspace rides whole and the task no longer runs in it (it stays on the old host as it was). '
     + 'NEVER move a task to run ONE step elsewhere (UI tests on clouddev, an iOS build on a Mac): call subagent_run with `host` instead, which runs that step there in a copy of the work and brings its answer and files back into this turn.',
   input: {
     id: z.string().min(1).describe('Task id or unique prefix'),

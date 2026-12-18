@@ -22,6 +22,11 @@ export interface CleanupDecision {
   plan: string[]
 }
 
+/** The task moved off its workspace to another host (TaskWorkspace.left): it no longer runs there. */
+export function leftWorkspace(ws: Pick<TaskWorkspace, 'left'> | undefined | null): boolean {
+  return !!ws?.left
+}
+
 /** Sessions of the task run in it. */
 export function isLaunchReady(ws: TaskWorkspace | undefined): ws is TaskWorkspace & { cwd: string } {
   return !!ws && (ws.state === 'ready' || ws.state === 'kept') && typeof ws.cwd === 'string' && ws.cwd.length > 0

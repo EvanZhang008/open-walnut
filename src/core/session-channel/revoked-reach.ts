@@ -186,7 +186,7 @@ export const REVOKED_REACH: Readonly<Record<string, Reach>> = {
   ...rows(TASK_START, words(`task_start task_create session_start`), 'op:'),
   'op:host_bridge_token_rotate': refused('a new machine token for the cloud bridge (a rotation of its old one)', 'src/core/hosts/host-bridge-token.ts', 'export async function rotateHostBridgeToken('),
   'op:task_move': refused('a task moved there, before its old session stops or its work is packed', 'src/core/sessions/engine-switch.ts', 'async function switchFrom('),
-  'op:task_transfer': refused('a task\'s work moved there as a new task, before its workspace or conversation is packed', 'src/core/transfer/planner.ts', 'export function planTransfer('),
+  'op:task_transfer': refused('a task\'s work moved there, before its workspace or conversation is packed', 'src/core/transfer/planner.ts', 'export function planTransfer('),
   ...rows(PERSON, words(`host_exec host_exec_pinned host_http host_copy host_mcp_tools host_mcp_call host_daemon_update
     trigger_test`), 'op:'),
   ...rows(AIM_OP, words(`host_exec_read host_exec_stop host_exec_list host_copy_result host_mcp_list host_mcp_result

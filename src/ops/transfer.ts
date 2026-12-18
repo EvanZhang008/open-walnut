@@ -6,32 +6,27 @@ import { TASK_RECEIPT } from './task-answers.js';
 
 defineOp({
   name: 'task_transfer',
-  title: 'Move a task\'s work to a NEW task (another host or engine)',
+  title: 'Move a task\'s work to another engine, host, directory or model, in the same task',
   description:
-    'Move a task\'s work into a NEW task beside this one, on another host and/or coding engine, and start it. ' +
-    'Only for when the user asks for a new task: to change the engine (or the model) of a task, switch it inside the task with task_switch_engine instead, '
-    + 'and to move a task to another host keeping the task (same id, conversation, requests), task_move. ' +
-    'the source task completes unless keep_source is true, and it STAYS OPEN, keep_source:false or not, when the task is still in use: ' +
-    'the user wrote in it or its session in the last 7 days, its session was open in a terminal (the user working in it) in that time, ' +
-    'or it leads work (open subtasks, an org role, an armed trigger); the answer names why in sourceKeptOpen. ' +
-    'mode=carry (default) brings the conversation (Claude to Claude on the same host and directory, e.g. a model change: the CLI\'s own transcript, forked; ' +
-    'every other pair, Claude to Claude elsewhere included: a transcript file plus a seed); ' +
-    'a forked carry is done only once the new session started, and the source completes only then; ' +
-    'mode=brief starts the new task from a handoff brief instead. ' +
-    'On a host change the workspace (branch, uncommitted changes, untracked files) is packed and copied over, host to host when they can reach each other, ' +
-    'and the new session sets it up and installs what is missing. cwd="auto" (the default on a host change) lets Walnut pick the directory. ' +
-    'Engines other than Claude run on the primary machine only. Only transfer when the user asked for it.',
+    'Move a task\'s work in ONE pick of engine, host, directory and how the conversation goes, keeping the task: same task id, conversation, requests, queue and Board. '
+    + 'Another host is a move (as task_move: its own work, an isolated workspace included, rides, and a new session starts there); '
+    + 'another engine is a switch (as task_switch_engine); another directory, or mode=brief, starts a new session of the same engine in the same task; '
+    + 'only model, effort or permission_mode changes the running session in place. A new session carries the conversation (mode=carry, the default) '
+    + 'or starts from a handoff brief Walnut writes (mode=brief), with the task\'s whole transcript as a file. '
+    + 'While its session is in a turn, an agent\'s transfer waits for the turn to end (state pending); a person\'s stops the turn. '
+    + 'cwd="auto" (the default on a host change) lets the move place the work under the task directory there. '
+    + 'For a NEW task carrying the conversation, fork the session instead (POST /api/v1/sessions/:id/fork). Only transfer when the user asked for it.',
   input: {
     id: z.string().min(1).describe('Task id or unique prefix of the task to move'),
     engine: z.enum(SESSION_ENGINE_IDS).optional().describe('Target coding engine; omit to keep the current one'),
     host: z.string().min(1).optional().describe('Target host alias ("__local__" = the primary machine); omit to keep the current one'),
-    cwd: z.string().min(1).optional().describe('Absolute directory on the target host, or "auto" to let Walnut choose (the default on a host change)'),
-    mode: z.enum(['carry', 'brief']).optional().describe('carry (default): bring the conversation; brief: start from a handoff brief'),
-    model: z.string().min(1).optional().describe('Model for the new session; omit for the current model (same engine) or the engine default'),
-    effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional().describe('Reasoning effort for the new Claude Code session; omit to keep the current one (same engine)'),
-    permission_mode: z.enum(['plan', 'default', 'dontAsk', 'accept', 'auto', 'bypass']).optional().describe('Permission mode the new session starts in; omit to keep the current one'),
-    message: z.string().min(1).optional().describe('What the new task should do first once it has the work'),
-    keep_source: z.boolean().optional().describe('Leave the source task open (a copy); default false: it completes, unless it is still in use (then it stays open)'),
+    cwd: z.string().min(1).optional().describe('Absolute directory on the target host the session runs in, or "auto" (the default on a host change)'),
+    mode: z.enum(['carry', 'brief']).optional().describe('carry (default): bring the conversation; brief: start the new session from a handoff brief'),
+    model: z.string().min(1).optional().describe('Model; omit for the current model (same engine) or the engine default'),
+    effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional().describe('Reasoning effort (Claude Code); omit to keep the current one (same engine)'),
+    permission_mode: z.enum(['plan', 'default', 'dontAsk', 'accept', 'auto', 'bypass']).optional().describe('Permission mode; omit to keep the current one'),
+    message: z.string().min(1).optional().describe('What the task should do next once it has moved'),
+    keep_source: z.boolean().optional().describe('Ignored: a transfer keeps the task (kept so older callers still transfer)'),
     wait_ms: z.number().int().min(0).max(25_000).optional().describe('How long to wait for it to finish before answering "running" (default 20000)'),
   },
   bind: { method: 'POST', path: '/tasks/:id/transfer' },
@@ -59,15 +54,19 @@ function transferOutcome(body: unknown): unknown {
     );
   }
   const target = (b.target ?? {}) as { engine?: string; host?: string; cwd?: string };
-  return withOutcome(
-    { ...b, ref: `<task-ref id="${String(b.taskId ?? '')}" label="${String(b.title ?? '').replace(/"/g, '&quot;')}"/>` },
-    `Task ${String(b.taskId)} took over the work (${target.engine} on ${target.host} in ${target.cwd}); `
-      + `the conversation came as ${String(b.history)}${b.sourceCompleted ? ', and the source task is complete' : ''}.`
-      + (Array.isArray(b.sourceKeptOpen) && b.sourceKeptOpen.length > 0
-        ? ` The source task ${String(b.sourceTaskId)} stays open because it is still in use: ${(b.sourceKeptOpen as string[]).join('; ')}. Do not complete it yourself.`
-        : ''),
-    'Its session is starting; read it with task_history. Talk to it with task_send to the NEW task id.',
-  );
+  const ref = `<task-ref id="${String(b.taskId ?? '')}" label="${String(b.title ?? '').replace(/"/g, '&quot;')}"/>`;
+  const id = String(b.taskId);
+  if (b.switchState === 'pending') {
+    return withOutcome({ ...b, ref }, `Task ${id} moves to ${target.engine} on ${target.host} once its running turn ends; then it runs by itself, in the same task.`,
+      `walnut tools call task_sessions '{"id":"${id}"}' to see it land.`);
+  }
+  if (b.history === 'live') {
+    return withOutcome({ ...b, ref }, `Task ${id} keeps its session, which runs with the new settings now.`, `Talk to it with task_send to task ${id}, as before.`);
+  }
+  return withOutcome({ ...b, ref },
+    `Task ${id} goes on in the same task: ${target.engine} on ${target.host} in ${target.cwd}${b.sessionId ? `, session ${String(b.sessionId)}` : ''}`
+      + `${b.switchState === 'switching' ? ' (still starting)' : ''}; the conversation came ${b.history === 'brief' ? 'as a handoff brief' : b.history === 'resumed' ? 'back to its earlier session there' : 'along'}.`,
+    `Talk to it with task_send to task ${id}, as before.`);
 }
 
 defineOp({

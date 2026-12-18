@@ -4,6 +4,7 @@
  * put back.
  */
 import type { SessionRecord, Task } from '../types.js';
+import type { SessionHistoryMessage } from '../session-history.js';
 import { thisMachine } from '../own-machine.js';
 import { engineCaps } from '../agents/engine-registry.js';
 import { LOCAL_HOST, normalizeHost } from '../transfer/planner.js';
@@ -14,6 +15,16 @@ import { closeTaken, leftParked, stampTaken } from '../queue-held-spans.js';
 /** A path on the old session's host, as the new session reads it (another host's path says where it lives). */
 export function hostPath(p: string, fromHost: string, toHost: string): string {
   return fromHost === toHost ? p : `${p} (on ${fromHost === LOCAL_HOST ? thisMachine() : fromHost})`;
+}
+
+/** The handoff brief a switch with `brief` starts its new session from (transfer/brief.ts; never fails: it falls back to the transcript's newest part). */
+export async function briefOf(task: Task, old: SessionRecord, messages: readonly SessionHistoryMessage[], oldHost: string): Promise<string> {
+  const { writeHandoffBrief } = await import('../transfer/brief.js');
+  const brief = await writeHandoffBrief(messages, {
+    title: task.title, sourceEngine: engineCaps(old.engine).displayName,
+    sourceHost: oldHost === LOCAL_HOST ? thisMachine() : oldHost, taskId: task.id, sessionId: old.claudeSessionId,
+  });
+  return brief.text;
 }
 
 /** The task's whole conversation, every session oldest first, as one markdown file on `host`. */

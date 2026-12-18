@@ -4,8 +4,8 @@
  * (engine-switch.ts, 2026-10-29) ends the active session and starts a new one,
  * and the earlier session stays linked as history, archived with an
  * `engine_switched:` reason (engine-switch-marker.ts). Such a row is not "the
- * task's session" for any guard here. Work the user wants as a new task (another
- * host, a copy) still becomes one (task_transfer).
+ * task's session" for any guard here. A move to another host or folder stays in the
+ * task too (task_move, task_transfer); work the user wants as a new task is a fork.
  *
  * The rule lives on the session store, the source of truth: every write that
  * would give a task a second row is refused in code, and SQLite triggers

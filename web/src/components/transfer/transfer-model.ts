@@ -21,7 +21,6 @@ export interface TransferForm {
   effort?: string;
   /** Permission mode the new session starts in; undefined = the launch default. */
   permissionMode?: string;
-  keepSource: boolean;
   message: string;
 }
 
@@ -59,7 +58,7 @@ export function initialForm(source: TransferSource): TransferForm {
     engine: source.engine, host: source.host, dir: null, customPath: '', mode: 'carry',
     ...launchDefaults(source, source.engine),
     permissionMode: source.permissionMode ?? undefined,
-    keepSource: false, message: '',
+    message: '',
   };
 }
 
@@ -91,10 +90,15 @@ export function submitBlocker(opts: TransferOptions, form: TransferForm): string
   const custom = form.customPath.trim();
   if (dir === 'custom' && !custom) return 'Enter a directory.';
   if (dir === 'custom' && !custom.startsWith('/') && !custom.startsWith('~')) return 'Use an absolute path.';
-  const sameDir = dir === 'same' || (dir === 'custom' && custom === source.cwd);
-  const sameModel = (form.model ?? '') === (launchDefaults(source, form.engine).model ?? '');
-  if (form.engine === source.engine && form.host === source.host && sameDir && sameModel) {
-    return 'Nothing would change. Pick another harness, model, host or directory.';
+  // "Let Walnut choose" on the same host keeps the folder; a trailing slash names the same one (as the server reads it).
+  const trimmed = custom.replace(/(.)\/+$/, '$1');
+  const sameDir = dir === 'same' || (dir === 'auto' && form.host === source.host) || (dir === 'custom' && trimmed === source.cwd);
+  const defaults = launchDefaults(source, form.engine);
+  const sameModel = (form.model ?? '') === (defaults.model ?? '');
+  const sameEffort = !form.effort || form.effort === defaults.effort;
+  const sameMode = !form.permissionMode || form.permissionMode === (source.permissionMode ?? undefined);
+  if (form.engine === source.engine && form.host === source.host && sameDir && sameModel && sameEffort && sameMode && form.mode === 'carry') {
+    return 'Nothing would change. Pick another harness, host, directory, model, effort or mode.';
   }
   return null;
 }
@@ -116,7 +120,6 @@ export function buildTransferBody(source: TransferSource, form: TransferForm): T
     ...((form.model ?? '') !== (defaults.model ?? '') ? { model: form.model || 'default' } : {}),
     ...(form.effort && form.effort !== defaults.effort ? { effort: form.effort } : {}),
     ...(form.permissionMode && form.permissionMode !== (source.permissionMode ?? undefined) ? { permission_mode: form.permissionMode } : {}),
-    keep_source: form.keepSource,
     ...(message ? { message } : {}),
   };
 }

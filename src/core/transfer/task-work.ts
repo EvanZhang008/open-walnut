@@ -77,6 +77,8 @@ export interface MovedWork {
   cleanRepos: Array<{ source: string; url?: string }>;
   /** Plain words for the outcome and the new session: what moved and what did not. */
   summary: string[];
+  /** The `ownRoots` folder that rode whole (the session ran inside it), when one did. */
+  ownRootMoved?: string;
   /** A shared checkout's own files that rode: cleared from it once the move is done (clearMovedCopies). */
   clearable: Array<{ root: string; files: PackedFile[]; backupFrom: string; leftUntracked?: number }>;
   /** The task directory's repositories as they left the source host: a move back returns each into its copy while it is unchanged. */
@@ -168,6 +170,9 @@ export interface MoveTaskWorkOptions {
   onApplying?: (piece: { kind: string; source: string; dest: string }) => void;
   onRefused?: (dest: string) => void;
   onApplied?: (piece: MovedPiece) => void;
+  /** Folders outside the task directory that are all the task's own (its isolated workspace, core/workspaces):
+   *  the session's folder inside one rides whole, as a repository of the task directory does, never as a shared checkout. */
+  ownRoots?: readonly string[];
 }
 
 /**
@@ -241,6 +246,16 @@ async function moveWork(opts: MoveTaskWorkOptions): Promise<MovedWork> {
   let relCwd = cwdPiece && cwd ? path.posix.relative(cwdPiece.piece.source, cwd) : '';
   const notes: string[] = [];
   const clearable: MovedWork['clearable'] = [];
+  const ownRoot = cwd ? opts.ownRoots?.map((r) => r.replace(/\/+$/, '')).find((r) => r && inside(cwd, r)) : undefined;
+  if (!cwdPiece && ownRoot && !(sourceTaskDir && inside(cwd, sourceTaskDir))) {
+    // The task's isolated workspace: its commits, changes and untracked files are all the task's.
+    const look = sourceBase ? await client.packWorkspace(sourceHost, { cwd: ownRoot, outDir: outDir(n++), paths: [], noBundle: true, noFullBundle: true }) : null;
+    const pack = await packAgainstTarget(against(look ? rootsOf(look.meta) : []), { cwd: ownRoot, outDir: outDir(n++) });
+    cwdPiece = { piece: { kind: 'repo', source: ownRoot, rel: nameFor(path.posix.basename(ownRoot)) }, pack };
+    relCwd = path.posix.relative(ownRoot, cwd);
+    notes.push(`${ownRoot}: the task's isolated workspace; it moved whole, and the task no longer runs in it (it stays on ${sourceHost === LOCAL_HOST ? thisMachine() : sourceHost} as it was).`);
+    packed.push(cwdPiece);
+  }
   if (!cwdPiece && cwd && !(sourceTaskDir && inside(cwd, sourceTaskDir))) {
     // What it is only, never its commits: noBundle, and noFullBundle for an older daemon that ignores it.
     const probe = await client.packWorkspace(sourceHost, { cwd, outDir: outDir(n++), paths: [], noBundle: true, noFullBundle: true });
@@ -396,6 +411,7 @@ async function moveWork(opts: MoveTaskWorkOptions): Promise<MovedWork> {
   })();
   return {
     cwd: cwdOnTarget, targetTaskDir, pieces, cleanRepos, summary: [...describeMovedWork(pieces, cleanRepos), ...notes],
+    ...(ownRoot && cwdPiece?.piece.source === ownRoot ? { ownRootMoved: ownRoot } : {}),
     // Only a whole move clears anything: every piece set up on the target.
     clearable: pieces.every((p) => p.applied) ? clearable : [],
     leftCopies: packed.filter((p) => p.piece.kind === 'repo' && p.pack.meta.kind === 'git' && p.pack.meta.head)

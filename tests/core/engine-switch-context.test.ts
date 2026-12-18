@@ -59,6 +59,25 @@ describe('engine switch carried context', () => {
     expect(out.text).not.toContain('reply-language');
   });
 
+  it('the same engine in another folder reads as a new session of the same task, told where it runs', async () => {
+    const out = await renderCarriedContext([user('fix the parser'), asst('done, word HERON')],
+      { fromEngine: 'claude', toEngine: 'claude', compacted: false, folder: { from: '/work/a', to: '/work/b' } }, 100_000);
+    expect(out.text).toContain('This task goes on in a new session: same task, same conversation');
+    expect(out.text).toContain('You run in /work/b; the earlier session ran in /work/a.');
+    expect(out.text).not.toContain('switched this task from');
+    expect(out.text).toContain('word HERON');
+  });
+
+  it('a brief replaces the turns: only the brief and the transcript path go', async () => {
+    const out = await renderCarriedContext([user('SECRET OLD TURN'), asst('old answer')],
+      { ...meta, brief: '## Goal\nShip the parser' }, 100_000);
+    expect(out.text).toContain('start you from a handoff brief');
+    expect(out.text).toContain('## Handoff brief\n\n## Goal\nShip the parser');
+    expect(out.text).toContain('/x/transcript.md');
+    expect(out.text).not.toContain('SECRET OLD TURN');
+    expect(out.carriedTurns).toBe(0);
+  });
+
   it('counts CJK as about a token a character', () => {
     expect(estimateTokens('你好世界')).toBe(4);
     expect(estimateTokens('a'.repeat(35))).toBe(10);

@@ -9,9 +9,9 @@
  * options route to prove the dialog renders the server's own answer.
  *
  * Covered: the blocked pair is disabled with its reason; "nothing would change"
- * disables Transfer with a hint; another host + instruction + keep-source sends
- * the right body, the dialog closes, no toast (the new task opening is the result), and its session
- * opens in the Home columns with a "Moved from" line; a 409 shows the server's
+ * disables Transfer with a hint; another host + instruction sends the right body (no
+ * keep_source: a transfer keeps the task, 2026-12-18), the dialog closes, no toast (the task's
+ * session opening is the result), and that session opens in the Home columns; a 409 shows the server's
  * words inline and keeps every choice; the Model pill starts on the source's model
  * and effort, the picker changes them, Permissions starts on the source's mode, and
  * only what changed goes into the request. Run under WebKit too:
@@ -27,9 +27,7 @@ import { taskRowFromSearch } from './home-search-open'
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
 const TASK_TITLE = 'Editor fixture task'
-// The "new" task the canned success points at: a seeded task with its own session.
-const NEW_TASK_ID = 'pw-task-tags'
-const NEW_TASK_TITLE = 'Tagged ticket run fixture task'
+// The session the canned move starts: a seeded session stands in for it.
 const NEW_SESSION_ID = 'pw-tags-session'
 const SHOTS = '/tmp/session-transfer'
 const BLOCKED = 'Codex runs on this machine only for now'
@@ -110,15 +108,8 @@ test('the composer "+" -> More flyout opens the same Transfer dialog, right unde
   await expect(dialog).toBeHidden()
 })
 
-test('transfer from the session menu: blocked pair, nothing-changes guard, submit and open the new task', async ({ page }) => {
+test('transfer from the session menu: blocked pair, nothing-changes guard, submit and open the task\'s session', async ({ page }) => {
   await cannedOptions(page)
-  // The new task carries its link back, the way the server writes it.
-  await page.route((url) => url.pathname === '/api/tasks', async (route) => {
-    const res = await route.fetch()
-    const body = await res.json() as { tasks?: { id: string; transferred_from?: string }[] }
-    for (const t of body.tasks ?? []) if (t.id === NEW_TASK_ID) t.transferred_from = TASK_ID
-    await route.fulfill({ response: res, json: body })
-  })
   let sent: Record<string, unknown> | null = null
   let release: () => void = () => {}
   const held = new Promise<void>((r) => { release = r })
@@ -136,14 +127,18 @@ test('transfer from the session menu: blocked pair, nothing-changes guard, submi
     await route.fulfill({
       json: {
         transferId: 'xf-test000000', state: 'done',
-        taskId: NEW_TASK_ID, title: NEW_TASK_TITLE, sessionId: NEW_SESSION_ID, sourceTaskId: TASK_ID,
-        sourceCompleted: false, history: 'native-copy', target: { engine: 'claude', host: 'devbox', cwd: '/home/dev/editor-fixture' },
+        // The same task: its id, and the session the move started (a seeded session stands in for it).
+        taskId: TASK_ID, title: TASK_TITLE, sessionId: NEW_SESSION_ID, sourceTaskId: TASK_ID, sameTask: true,
+        sourceCompleted: false, history: 'carried', target: { engine: 'claude', host: 'devbox', cwd: '/home/dev/editor-fixture' },
       },
     })
   })
 
   const dialog = await openTransferFromPanel(page)
   await expect(dialog).toContainText('Now: Claude Code on This Mac')
+  await expect(dialog).toContainText('Same task, same conversation')
+  await expect(dialog).not.toContainText('new task')
+  await expect(dialog.getByTestId('xfer-keep-source')).toHaveCount(0)
   // Pre-selected: the current engine and host.
   await expect(dialog.getByTestId('xfer-engine-claude')).toBeChecked()
   await expect(dialog.getByTestId('xfer-host-__local__')).toBeChecked()
@@ -169,7 +164,6 @@ test('transfer from the session menu: blocked pair, nothing-changes guard, submi
   await expect(submit).toBeEnabled()
   await expect(dialog.getByTestId('xfer-hint')).toHaveCount(0)
 
-  await dialog.getByTestId('xfer-keep-source').check()
   await dialog.getByTestId('xfer-message').fill('Run the tests first')
   await dialog.screenshot({ path: `${SHOTS}/2-ready.png` })
   await submit.click()
@@ -181,16 +175,13 @@ test('transfer from the session menu: blocked pair, nothing-changes guard, submi
   release()
 
   await expect.poll(() => sent).not.toBeNull()
-  expect(sent).toEqual({ engine: 'claude', host: 'devbox', cwd: 'auto', mode: 'carry', keep_source: true, message: 'Run the tests first', wait_ms: 8000 })
+  expect(sent).toEqual({ engine: 'claude', host: 'devbox', cwd: 'auto', mode: 'carry', message: 'Run the tests first', wait_ms: 8000 })
 
   const newPanel = panelOf(page, NEW_SESSION_ID)
   await expect(newPanel).toBeVisible({ timeout: 30_000 })
   expect(polls).toBeGreaterThanOrEqual(2)
-  // The new task opening is the result; no toast says so (the UI standard's toast rule).
-  await expect(page.locator('.notification-toast', { hasText: `Moved to ${NEW_TASK_TITLE}` })).toHaveCount(0)
-  const links = newPanel.getByTestId('session-transfer-links')
-  await expect(links).toContainText('Moved from')
-  await expect(links.locator('a.task-link')).toHaveText(TASK_TITLE)
+  // The session opening is the result; no toast says so (the UI standard's toast rule).
+  await expect(page.locator('.notification-toast', { hasText: /Moved|transfer/i })).toHaveCount(0)
   await page.screenshot({ path: `${SHOTS}/3-opened.png` })
 })
 

@@ -72,7 +72,7 @@ export async function waitForMac(params: SessionStartParams, outOfReach: readonl
   if (!await mayWaitForMachine(params.queuedAt, () => automaticStart(params))) return null
   const { getTask } = await import('../task-manager.js')
   const task = await getTask(params.taskIdPrefix)
-  if (task.workspace) return null
+  if (task.workspace && !task.workspace.left) return null
   const { queueStart } = await import('./start-queue.js')
   return queueStart(params, task.id, { host: MAC_WAIT_SELECTOR, reason: waitReason(outOfReach), wait: 'host', placed: true, macWhy: why })
 }
@@ -86,7 +86,7 @@ export async function waitForCapableHost(params: SessionStartParams, outOfReach:
   if (!outOfReach.length || !selector || !await mayWaitForCapableHost(params)) return null
   const { getTask } = await import('../task-manager.js')
   const task = await getTask(params.taskIdPrefix)
-  if (task.workspace) return null
+  if (task.workspace && !task.workspace.left) return null
   const { queueStart } = await import('./start-queue.js')
   return queueStart(params, task.id, { host: selector, reason: waitReason(outOfReach), wait: 'host' })
 }

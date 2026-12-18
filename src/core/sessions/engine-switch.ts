@@ -16,7 +16,7 @@
  *   3. write:   the task's full transcript (every session, oldest first) on the target host
  *   4. stay:    the new session runs on the old one's host, in its directory: a switch
  *               never moves the work (an engine that host cannot run is refused;
- *               moving to another host is task_transfer)
+ *               moving to another host is a move: task_move)
  *   5. retire:  the old session is archived `engine_switched:<engine>` BEFORE its process
  *               stops, so no stop path treats it as the task's session (no hand-back, no
  *               settled request, no notice to the leader); its queued rows are held
@@ -53,7 +53,7 @@ import { recordedSessionMode } from './acp-recorded-mode.js';
 import { hostGone } from './host-lost.js';
 import { revokedWhy } from '../session-channel/revoked-hosts.js';
 import { writeMarksWhenHere } from './held-session-marks.js';
-import { hostPath, landHeldRows, releaseMoveHeld, releaseMoveHeldRows, stashSwitchContext, takeQueuedRows, untilRowHere, writeTaskTranscript, type HeldRow } from './engine-switch-io.js';
+import { briefOf, hostPath, landHeldRows, releaseMoveHeld, releaseMoveHeldRows, stashSwitchContext, takeQueuedRows, untilRowHere, writeTaskTranscript, type HeldRow } from './engine-switch-io.js';
 import { newSwitchProgress, pauseForRestart, type SwitchProgress } from './engine-switch-restart.js';
 import { interruptedByShutdown } from '../server-stopping.js';
 import { engineSignInOf, SIGN_IN_REQUIRED } from '../../providers/delivery-failure.js';
@@ -108,6 +108,12 @@ export interface EngineSwitchRequest {
   model?: string;
   effort?: SessionEffort;
   permissionMode?: SessionMode;
+  /** An absolute folder on the target host for the new session (a transfer to another directory). On the same
+   *  host and engine it is what makes the switch a new session in that folder; on a move the work is still set
+   *  up under the task directory, and the session runs in this folder. Unset: the old folder, or the move's. */
+  cwd?: string;
+  /** Start the new session from a handoff brief instead of the carried conversation (a transfer's brief mode). */
+  brief?: boolean;
   /** The text the new session receives after the carried context (image refs and reference cards included).
    *  Empty: the new session starts with the carried context alone and answers one ready line. */
   message?: string;
@@ -229,7 +235,7 @@ export async function switchHold(rec: Pick<SessionRecord, 'claudeSessionId' | 'p
 /**
  * Where the new session runs: always the old session's host (2026-10-30, the user:
  * "default it only switch to the same machine"). An engine that host cannot run is
- * refused; moving the work to another host is a separate step (task_transfer).
+ * refused; moving the work to another host is a separate step (task_move).
  */
 export async function switchHostBlocker(host: string, engine: SessionEngine): Promise<string | null> {
   // Off by its own switch: no host runs it (engine-switch-gate.ts); a start's placement reads this too.
@@ -423,19 +429,22 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   const revoked = revokedWhy(host, 'The task was not moved');
   if (revoked) throw new EngineSwitchError(revoked, 403, 'host_revoked');
   const move = host !== oldHost;
-  if (!move && req.host !== undefined && resolveEngine(old.engine) === engine) {
+  // Another folder, or a start from a brief: a new session of the same engine in the same task.
+  const toCwd = req.cwd?.trim() ? req.cwd.trim().replace(/(.)\/+$/, '$1') : undefined;
+  if (toCwd && !toCwd.startsWith('/') && !toCwd.startsWith('~/')) throw new EngineSwitchError('cwd must be an absolute path', 400, 'bad_cwd');
+  const fresh = (!!toCwd && toCwd !== (old.cwd ?? '').replace(/(.)\/+$/, '$1')) || req.brief === true;
+  if (!move && !fresh && req.host !== undefined && resolveEngine(old.engine) === engine) {
     throw new EngineSwitchError(`This task already runs on ${host === LOCAL_HOST ? thisMachine() : host}`, 400, 'same_host');
   }
-  if (!move && resolveEngine(old.engine) === engine) {
+  if (!move && !fresh && resolveEngine(old.engine) === engine) {
     throw new EngineSwitchError(`This task already runs on ${engineCaps(engine).displayName}; change its model in the session instead`, 400, 'same_engine');
   }
   if (move) {
     const { getConfig } = await import('../config-manager.js');
     const entry = host === LOCAL_HOST ? null : (await getConfig()).hosts?.[host] as { enabled?: boolean } | undefined;
     if (host !== LOCAL_HOST && (!entry || entry.enabled === false)) throw new EngineSwitchError(`Unknown host: ${host}`, 400, 'unknown_host');
-    if (task.workspace && task.workspace.state === 'ready') {
-      throw new EngineSwitchError('This task works in an isolated workspace, which stays on its host; task_transfer moves it as a new task', 409, 'workspace_task');
-    }
+    // A task in an isolated workspace moves too (2026-12-18): the workspace is the task's own, so it
+    // rides whole (task-work.ts ownRoots), and the task leaves it behind on its host (prepare).
   }
   // A move from a host that is gone: the old session is stopped here and the work goes on from
   // Walnut's copy of the conversation (host-lost.ts), never a wait for a turn that cannot end.
@@ -488,7 +497,9 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
     to: {
       engine, ...(req.model ? { model: req.model } : {}), ...(req.effort ? { effort: req.effort } : {}),
       ...(req.permissionMode ? { permission_mode: req.permissionMode } : {}), host,
+      ...(toCwd && (fresh || move) ? { cwd: toCwd } : {}),
     },
+    ...(req.brief ? { brief: true as const } : {}),
     ...(move ? { move: true, from_host: oldHost, ...(old.cwd ? { from_cwd: old.cwd } : {}), ...(await carryRecordsWanted(req.carryRecords) ? { carry_records: true } : {}) } : {}),
     ...(req.queueRides ? { queue_rides: true as const } : {}),
     ...(lost ? { from_host_lost: lost } : {}),
@@ -947,9 +958,13 @@ async function handOver(
     const done = await finishEngineRecords(prepared.records, normalizeHost(old.host), `xf-${state.id.replace(/^es-/, '')}`);
     if (done) prepared.moved = [...(prepared.moved ?? []), `Scheduled tasks: ${done}.`];
   }
-  await tm.updateTaskRaw(taskId, {
+  await tm.updateTaskRaw(taskId, (cur) => ({
     // The task is on the engine its user picked now: a fallback start's note is done.
     engine_fallback: null,
+    // Off its isolated workspace: the task runs where its work went now; the worktree stays on its host as it was.
+    ...(prepared.leftWorkspace && cur.workspace && !cur.workspace.left && normalizeHost(cur.workspace.host) === prepared.leftWorkspace.host
+      // A start it held, or a resume it owed after a remake, would run there: they go with the task, not to it.
+      ? { workspace: { ...cur.workspace, pending_start: undefined, remade: cur.workspace.remade ? { ...cur.workspace.remade, resume: false } : undefined, left: { to_host: host, at: new Date().toISOString() } } } : {}),
     engine_switch: {
       ...state, state: 'done', message: undefined, display_text: undefined, dictation: undefined, held_rows: undefined, session_id: sessionId,
       error: undefined, interrupted: undefined, carried_turns: prepared.carried.carriedTurns, trimmed_turns: prepared.carried.trimmedTurns,
@@ -957,7 +972,7 @@ async function handOver(
       ...(prepared.moved ? { moved: prepared.moved } : {}),
       ...(prepared.records ? { records: prepared.records } : {}),
     },
-  }, { source: 'engine-switch', emitEvent: true });
+  }), { source: 'engine-switch', emitEvent: true });
   log.session.info('engine switch: done', {
     taskId, switchId: state.id, from: old.claudeSessionId, sessionId, engine, host,
     carriedTurns: prepared.carried.carriedTurns, trimmedTurns: prepared.carried.trimmedTurns,
@@ -991,6 +1006,11 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   let moved: string[] | undefined;
   let clearable: Pick<import('../transfer/task-work.js').MovedWork, 'clearable'> | undefined;
   let leftCopies: import('../transfer/task-work.js').LeftCopy[] | undefined;
+  /** A move off the task's isolated workspace: the task leaves it on that host (handOver marks task.workspace left). */
+  let leftWorkspace: { host: string; root: string } | undefined;
+  const { isLaunchReady } = await import('../workspaces/decisions.js');
+  const ws = state.move && task.workspace && isLaunchReady(task.workspace) && !task.workspace.left && normalizeHost(task.workspace.host) === oldHost ? task.workspace : undefined;
+  const wsRoot = ws ? (ws.root ?? ws.cwd) : undefined;
   const label = (h: string) => (h === LOCAL_HOST ? thisMachine() : h);
   if (state.move && state.from_host_lost) {
     // Nothing can be packed on a host that does not answer: the session starts in its task
@@ -1000,6 +1020,11 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     if ('error' in made) throw new EngineSwitchError(`The task directory could not be made on ${label(host)}: ${made.error}`, made.status, 'target_task_dir');
     cwd = made.path;
     moved = [`Nothing was copied: ${label(oldHost)} could not be reached (${state.from_host_lost.error}). Its task directory, commits and uncommitted changes stay there.`];
+    // Its isolated workspace stays there too: the task runs here now, so it no longer steers the task's starts.
+    if (wsRoot) {
+      leftWorkspace = { host: oldHost, root: wsRoot };
+      moved.push(`${wsRoot}: the task's isolated workspace stayed on ${label(oldHost)} with its work; the task no longer runs in it.`);
+    }
     moveMeta = {
       fromHost: label(oldHost), toHost: label(host), ...(old.cwd ? { fromCwd: old.cwd } : {}), cwd: made.path, work: [], steps: [],
       lost: { error: state.from_host_lost.error, ...(task.summary ? { recorded: task.summary.slice(0, 4000) } : {}) },
@@ -1010,8 +1035,10 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     const { moveTaskWork } = await import('../transfer/task-work.js');
     // A move back: what the move here left on that host returns into its copies while they are unchanged.
     const leftOnTarget = old.engineSwitch?.fromHost !== undefined && normalizeHost(old.engineSwitch.fromHost) === host ? old.engineSwitch.leftCopies : undefined;
+    // The task's isolated workspace on the old host is all the task's own: it rides whole, and the task leaves it there.
     const work = await moveTaskWork({
       task, session: old, sourceHost: oldHost, targetHost: host, moveId: `xf-${state.id.replace(/^es-/, '')}`, ...(leftOnTarget ? { leftOnTarget } : {}),
+      ...(wsRoot ? { ownRoots: [wsRoot] } : {}),
       // What a run a server stop cut short set up, or was setting up: kept, or set up again in place, never made beside it.
       ...(state.interrupted?.applied?.length ? { done: state.interrupted.applied } : {}),
       ...(state.interrupted?.in_doubt?.length ? { inDoubt: state.interrupted.in_doubt } : {}),
@@ -1020,14 +1047,30 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
       onApplied: (piece) => { progress.applying.delete(piece.dest); progress.applied.push(piece); },
     });
     cwd = work.cwd;
-    moved = work.summary;
+    // The task runs on the new host now, so its workspace is left behind either way; one the session did not run in stayed as it was.
+    if (wsRoot) leftWorkspace = { host: oldHost, root: wsRoot };
+    moved = wsRoot && !work.ownRootMoved
+      ? [...work.summary, `${wsRoot}: the task's isolated workspace stayed on ${label(oldHost)} as it was (the session did not run in it, so nothing of it rode); the task no longer runs in it.`]
+      : work.summary;
     clearable = work;
     leftCopies = work.leftCopies;
     moveMeta = {
       fromHost: label(oldHost), toHost: label(host), ...(old.cwd ? { fromCwd: old.cwd } : {}), cwd: work.cwd,
-      work: work.summary, steps: work.pieces.filter((p) => p.steps).map((p) => `### ${p.dest}\n${p.steps}`),
+      work: moved, steps: work.pieces.filter((p) => p.steps).map((p) => `### ${p.dest}\n${p.steps}`),
     };
     log.session.info('task move: work moved', { taskId: task.id, switchId: state.id, from: oldHost, to: host, cwd: work.cwd, pieces: work.pieces.length, applied: work.pieces.filter((p) => p.applied).length });
+  }
+  // A folder the asker named (a transfer to another directory): the new session runs there.
+  if (state.to.cwd && state.to.cwd !== cwd) {
+    const { ensureCwd } = await import('./ensure-cwd.js');
+    try { await ensureCwd(state.to.cwd, host === LOCAL_HOST ? undefined : host); }
+    catch (err) { throw new EngineSwitchError(`Cannot use the folder ${state.to.cwd} on ${label(host)}: ${errClause(err)}`, 400, 'bad_cwd'); }
+    if (moveMeta && moved) {
+      const line = `The session runs in ${state.to.cwd}, the folder asked for; the work that came along is in ${cwd ?? 'the task directory'}.`;
+      moved = [...moved, line];
+      moveMeta = { ...moveMeta, cwd: state.to.cwd, work: [...moveMeta.work, line] };
+    }
+    cwd = state.to.cwd;
   }
 
   // Each step's time, in the plan log line below (a switch is a thing the user waits on).
@@ -1070,7 +1113,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const window = await targetWindowTokens(engine, kept.model, host, rows);
   // Back to an engine the task used before: resume that session when its history is still a
   // prefix. Never on a move: the work was set up anew in another place.
-  const planned = state.move ? { reason: 'a move starts a new session' } : await planResume({
+  const planned = state.move ? { reason: 'a move starts a new session' } : state.brief ? { reason: 'a brief starts a new session' } : await planResume({
     active: old, activeCtx: ctx, rows, engine, host, cwd, model: kept.model, windowTokens: window,
     ...(transcriptPath ? { transcriptPath } : {}),
   }).catch((err: unknown) => ({ reason: `the check failed: ${err instanceof Error ? err.message : String(err)}` }));
@@ -1081,12 +1124,15 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const resume = 'plan' in planned ? planned.plan : undefined;
   // The second tier: the new session forks the old transcript placed under its folder, so the context says only
   // where it is now and what came along (engine-records.ts placeForResume); else the conversation goes as text.
-  const fork = records?.resumed && moveMeta ? old.claudeSessionId : undefined;
+  const fork = records?.resumed && moveMeta && !state.brief ? old.claudeSessionId : undefined;
+  const brief = state.brief ? await briefOf(task, old, ctx.messages, oldHost) : undefined;
   const carried = fork && moveMeta ? renderResumedMoveContext(ctx.messages, moveMeta, { ...(transcriptPath ? { transcriptPath } : {}), ...(records?.resumed?.asOf ? { copyAsOf: records.resumed.asOf } : {}) }) : await renderCarriedContext(ctx.messages, {
     fromEngine: resolveEngine(old.engine), fromModel: old.cliModel || old.model || old.acpModel || undefined,
     toEngine: engine, ...(transcriptPath ? { transcriptPath } : {}),
     ...(ctx.rawTranscriptPath ? { rawTranscriptPath: hostPath(ctx.rawTranscriptPath, oldHost, host) } : {}), compacted: ctx.compacted,
     ...(moveMeta ? { move: moveMeta } : {}),
+    ...(!moveMeta && state.to.cwd && cwd ? { folder: { to: cwd, ...(old.cwd ? { from: old.cwd } : {}) } } : {}),
+    ...(brief ? { brief } : {}),
   }, Math.floor(window * CARRY_WINDOW_SHARE));
   const { composeHinted, renderHintBlock } = await import('../hints/hint-format.js');
   // No message: no turn now. The context waits for the session's next message (stashSwitchContext),
@@ -1131,7 +1177,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const mode = state.to.permission_mode ?? (recordedSessionMode(old).chosen ? old.mode : undefined);
   const { model, effort } = kept;
   return {
-    message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, model, effort, left, moved, clearable, leftCopies, records,
+    message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, model, effort, left, moved, clearable, leftCopies, records, leftWorkspace,
     ...(fork ? { fork } : {}),
     ...(resume && resumeBlock ? { resume: { ...resume, message: words ? composeHinted(words, { before: [resumeBlock], after: [] }) : '', context: words ? undefined : resumeBlock } } : {}),
   };

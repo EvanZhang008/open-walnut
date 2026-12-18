@@ -1,6 +1,6 @@
 /**
  * The Transfer dialog: pick a harness, a host, the model, effort and
- * permissions the new session runs with, a directory and how the new task
+ * permissions the session runs with, a directory and how the task's next session
  * starts. Every choice is a row of radios (TransferChoice; no native
  * <select>); a pair the server marks blocked stays visible, disabled, with its
  * reason. State lives in TransferDialogHost so it survives a hide; the two text
@@ -26,7 +26,6 @@ import {
 } from './transfer-model';
 import { TransferLaunchRows } from './TransferLaunchRows';
 import { TransferChoice } from './TransferChoice';
-import { Checkbox } from '@/components/controls';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import '@/styles/transfer.css';
 import { ICON_CLOSE } from '../common/Icons';
@@ -179,10 +178,9 @@ export function TransferDialog({ options, loadError, form, busy, error, onChange
           )}
         </Group>
         <Group label="Start">
-          <TransferChoice group="Start" checked={form.mode === 'carry'} onPick={() => onChange({ mode: 'carry' })} name="Carry the conversation" sub="The new task picks up the whole conversation." testId="xfer-mode-carry" />
-          <TransferChoice group="Start" checked={form.mode === 'brief'} onPick={() => onChange({ mode: 'brief' })} name="Start from a brief" sub="Walnut writes a short handoff, and the new task starts from it." testId="xfer-mode-brief" />
+          <TransferChoice group="Start" checked={form.mode === 'carry'} onPick={() => onChange({ mode: 'carry' })} name="Carry the conversation" sub="The task's next session picks up the whole conversation." testId="xfer-mode-carry" />
+          <TransferChoice group="Start" checked={form.mode === 'brief'} onPick={() => onChange({ mode: 'brief' })} name="Start from a brief" sub="Walnut writes a short handoff, and the task's next session starts from it." testId="xfer-mode-brief" />
         </Group>
-        <Checkbox checked={form.keepSource} onChange={(keepSource) => onChange({ keepSource })} data-testid="xfer-keep-source" label="Keep the original task open" />
         <label className="xfer-label xfer-label-field" htmlFor="xfer-message">First instruction (optional)</label>
         <MicField boxRef={messageBox} text={form.message} setText={setMessage} handleRef={messageMic} disabled={busy}>
           <textarea
@@ -192,7 +190,7 @@ export function TransferDialog({ options, loadError, form, busy, error, onChange
             className="app-modal-input xfer-message"
             rows={2}
             value={form.message}
-            placeholder="What should the new task do first?"
+            placeholder="Run the tests there first"
             onChange={(e) => setMessage(e.target.value)}
             data-testid="xfer-message"
           />
@@ -223,13 +221,13 @@ export function TransferDialog({ options, loadError, form, busy, error, onChange
           <button type="button" className="btn btn-icon wn-dialog-close" onClick={onClose} aria-label="Close">{ICON_CLOSE}</button>
         </div>
         <div className="xfer-intro">
-          A new task takes over the work.{options?.source ? ` ${sourceLine(options)}.` : ''}
+          Same task, same conversation: only where and how it runs changes.{options?.source ? ` ${sourceLine(options)}.` : ''}
         </div>
         <div className="xfer-body">{body}</div>
         {error && <div className="xfer-error" role="alert" data-testid="xfer-error">{error}</div>}
         <div className="app-modal-actions xfer-actions wn-dialog-foot">
           {blocker && options?.source && !busy && <span className="xfer-hint" data-testid="xfer-hint">{blocker}</span>}
-          {busy && <span className="xfer-hint">You can close this. Walnut opens the new task when it is ready.</span>}
+          {busy && <span className="xfer-hint">You can close this. Walnut opens the task's session when it is ready.</span>}
           <button type="button" className="btn btn-ghost" onClick={() => { if (!busy) { messageDraft.clear(); pathDraft.clear(); } onClose(); }}>{busy ? 'Hide' : 'Cancel'}</button>
           <button
             aria-busy={busy ? true : undefined}

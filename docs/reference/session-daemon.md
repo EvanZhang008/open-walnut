@@ -339,10 +339,7 @@ hours, the server retried on each reconnect, and the asker read "its turn ended"
 hours before). The words say plainly that the user (or someone) has the session open in a terminal,
 the task is fine and the message waits, so nobody takes the task for broken; a lead is not told its
 worker failed, and the record keeps `heldElsewhere` (2026-10-28: a lead read the old words as "broken",
-moved the work and closed the task the user was working in). `task_transfer` from a session never
-completes a source still in use (`src/core/transfer/source-in-use.ts`: a person wrote in it, or its
-session was open elsewhere, within 7 days; open subtasks, an org role, an armed trigger); it says why
-in `sourceKeptOpen`. Every park answers the askers of the rows it parks
+moved the work and closed the task the user was working in). A transfer keeps its task (`src/core/transfer/in-task.ts`), so it completes nothing. Every park answers the askers of the rows it parks
 (`src/core/sessions/undelivered-requests.ts`), a request whose message still waits in the target's
 queue is never settled by a turn end of the target, and a cold resume's first line stays queued until
 the new process's init (a CLI that dies loading the session parks it instead of losing it). Ratchet:

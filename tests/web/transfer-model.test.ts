@@ -64,4 +64,21 @@ describe('transfer launch defaults', () => {
     expect(submitBlocker(options, initialForm(source))).toMatch(/Nothing would change/);
     expect(submitBlocker(options, { ...initialForm(source), model: 'sonnet' })).toBeNull();
   });
+
+  it('an effort, a mode or a brief alone is enough too: the task keeps going with it (2026-12-18)', () => {
+    const form = initialForm(source);
+    expect(submitBlocker(options, { ...form, effort: form.effort === 'low' ? 'high' : 'low' })).toBeNull();
+    expect(submitBlocker(options, { ...form, permissionMode: form.permissionMode === 'plan' ? 'accept' : 'plan' })).toBeNull();
+    expect(submitBlocker(options, { ...form, mode: 'brief' })).toBeNull();
+  });
+
+  it('"Let Walnut choose" on the same host, or the same folder with a trailing slash, is no change', () => {
+    const form = initialForm(source);
+    expect(submitBlocker(options, { ...form, dir: 'auto' })).toMatch(/Nothing would change/);
+    expect(submitBlocker(options, { ...form, dir: 'custom', customPath: `${source.cwd}/` })).toMatch(/Nothing would change/);
+  });
+
+  it('the body never asks to keep a source task: there is only the one task', () => {
+    expect(buildTransferBody(source, { ...initialForm(source), host: 'devbox' })).not.toHaveProperty('keep_source');
+  });
 });

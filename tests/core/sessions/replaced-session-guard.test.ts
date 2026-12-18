@@ -46,6 +46,7 @@ describe('one live session after a move or switch: every path goes through the o
       'src/core/sessions/engine-switch.ts',
       'src/core/sessions/mac-resume-hold.ts',
       'src/core/sessions/task-start.ts',
+      'src/core/transfer/in-task.ts',
       'src/web/routes/engine-switch-v1.ts',
       'src/web/routes/session-chat.ts',
       'src/web/routes/task-move-v1.ts',

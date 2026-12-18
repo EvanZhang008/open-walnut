@@ -40,7 +40,6 @@ export interface TransferBody {
   effort?: string;
   permission_mode?: string;
   message?: string;
-  keep_source?: boolean;
 }
 
 export interface TransferResult {
@@ -49,7 +48,10 @@ export interface TransferResult {
   sessionId?: string;
   sourceTaskId: string;
   sourceCompleted: boolean;
-  history: 'native-copy' | 'replay' | 'brief';
+  /** The work stayed in the same task (every transfer since 2026-12-18): `taskId` is the task's own. */
+  sameTask?: true;
+  switchState?: 'pending' | 'switching' | 'done';
+  history: 'native-copy' | 'replay' | 'brief' | 'carried' | 'resumed' | 'live';
   target: { engine: string; host: string; cwd: string; model?: string; effort?: string; permissionMode?: string };
   workspace?: { route: 'direct' | 'relay'; bytes: number; bundleDir: string; files: string[] };
   transcriptPath?: string;

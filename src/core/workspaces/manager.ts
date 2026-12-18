@@ -593,6 +593,8 @@ export async function launchPending(taskId: string): Promise<void> {
 async function launchPendingOnce(taskId: string): Promise<void> {
   let task = await deps.getTask(taskId)
   let ws = task?.workspace
+  // The task moved off it (TaskWorkspace.left): nothing starts there any more.
+  if (ws?.left) return
   // Sessions whose messages waited for it to be made again go first, whatever the phase (remake.ts).
   if (task && ws?.remade?.resume && isLaunchReady(ws) && !setupHoldsLaunch(ws) && await madeHere(ws)) {
     const { resumeAfterRemake } = await import('./remake.js')

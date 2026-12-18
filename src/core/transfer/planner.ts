@@ -1,8 +1,9 @@
 /**
  * What a transfer will do, decided before anything is touched.
  *
- * A transfer moves a task's conversation to another engine and/or host. It
- * always makes a NEW task (one session per task, sessions/one-session-per-task.ts):
+ * A transfer moves a task's conversation to another engine, host or folder, in the
+ * same task (in-task.ts, 2026-12-18); planTransfer checks the pick. The history notes
+ * below are the new-task transfer's (transfer.ts transferTask, no longer routed):
  *   carry: the conversation comes along. Claude to Claude in the same place
  *          forks the CLI's own transcript by id (lossless); elsewhere it does
  *          so from a private copy once the target's CLI is a version checked
@@ -36,10 +37,11 @@ export interface TransferRequest {
   permissionMode?: SessionMode;
   /** What the new task should do first, after taking the work over. */
   message?: string;
-  /** Leave the source task open (a copy). Default: the source task completes, except from a
-   *  session when the source is still in use (source-in-use.ts), where it stays open. */
+  /** Ignored since every transfer keeps its task (in-task.ts); read only by the retired transferTask. */
   keepSource?: boolean;
   callerSid?: string;
+  /** Who wrote `message` as the route judged it (send-sent-by.ts startRouteSource): the person's typed words are his. */
+  source?: string;
   /** Its host's daemon could not prove `callerSid` (lib/caller-unproven.ts): the ceiling reads an outside caller. */
   callerUnproven?: boolean;
 }
@@ -134,8 +136,8 @@ export function planTransfer(
     }
     cwd = sameDir(req.cwd, sourceCwd) ? sourceCwd : req.cwd.replace(/(.)\/+$/, '$1');
   } else cwd = changesHost ? 'auto' : sourceCwd;
-  if (!changesHost && !changesEngine && cwd === sourceCwd && !req.model) {
-    throw new TransferError('Nothing would change: pick another engine, host or directory (or fork the session)', 400, 'nothing_to_transfer');
+  if (!changesHost && !changesEngine && cwd === sourceCwd && !req.model && !req.effort && !req.permissionMode && req.mode !== 'brief') {
+    throw new TransferError('Nothing would change: pick another engine, host, directory, model, effort or mode', 400, 'nothing_to_transfer');
   }
   if (!sourceCwd && changesHost) {
     throw new TransferError('The source session has no working directory to move', 400, 'no_source_cwd');
