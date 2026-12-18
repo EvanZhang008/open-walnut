@@ -7,7 +7,7 @@
 import { startWrapper } from './detached-gate-probe.js'
 
 const [wrapperShell, loginShell, dir] = process.argv.slice(2)
-const child = startWrapper({ wrapperShell: wrapperShell!, loginShell: loginShell!, dir: dir!, gate: true })
+const child = startWrapper({ wrapperShell: wrapperShell!, loginShell: loginShell!, dir: dir! })
 child.stdin!.on('error', () => {})
 child.once('spawn', () => { process.stdout.write(`HOLDER ${child.pid}\n`) })
 // Stays until it is killed: the pipe to the wrapper is open as long as this process is.

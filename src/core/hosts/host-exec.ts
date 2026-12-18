@@ -613,6 +613,8 @@ export async function jobAnswer(host: string, jobId: string, reply: Record<strin
     // The host took exec.run `resumable`: an update there does not wait for it (an older daemon never says so).
     ...(reply.resumable === true ? { resumable: true } : {}),
     ...(reply.running === true && typeof reply.deadlineInMs === 'number' ? { deadlineInMs: reply.deadlineInMs } : {}),
+    // Stopped at its deadline, the signal a second or more late (the host wrote why first, slowly): it ran that much past timeoutMs.
+    ...(reply.timedOut === true && typeof reply.timeoutLateMs === 'number' ? { timeoutLateMs: reply.timeoutLateMs } : {}),
     ...(named ? { failedStep: named } : {}),
   }
 }

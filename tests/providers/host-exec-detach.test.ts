@@ -6,17 +6,19 @@
  * deadline. A rollback ends them, by the daemon (endForRollback) or by the launcher's shell script
  * (detached-registry.ts STOP_SCRIPT), which never signals a pid another process holds now.
  *
- * MACHINE SAFETY: every path is a temp dir; the commands are sh builtins, sleep and seq; every
- * signal goes to a process group this file started (checked before: pid > 1).
+ * MACHINE SAFETY: every path is a temp dir; the commands are sh builtins, sleep and seq; a signal
+ * goes to a process group only while it is still this file's own (tests/helpers/own-process-group.ts:
+ * a pid written down earlier may be another program's by the time of the cleanup).
  */
 import { afterAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { spawnSync, type ChildProcess } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { guardedPath } from '../setup/exec-guard.js'
 import { startCoreProc } from '../helpers/host-exec-core-proc-client.js'
+import { ownGroups } from '../helpers/own-process-group.js'
 import { createHostExec, READ_BACK_FINISHED_MS, type HostExecDeps } from '../../src/providers/host-exec-core.js'
 import { STOP_SCRIPT, processStart, registerRun, registryFile } from '../../src/providers/detached-registry.js'
 import { detachedChild, exitFileOf, exitOf } from '../../src/providers/detached-run.js'
@@ -29,18 +31,19 @@ const PATH = guardedPath([], '/usr/bin:/bin')
 fs.mkdirSync(home, { recursive: true })
 const cores: Array<ReturnType<typeof createHostExec>> = []
 const procs: ChildProcess[] = []
-const groups = new Set<number>()
+// A signal goes to a process group only while it is still this file's own (tests/helpers/own-process-group.ts).
+const own = ownGroups(root)
 
 afterAll(async () => {
   for (const p of procs) { try { p.kill('SIGKILL') } catch { /* gone */ } }
   for (const c of cores) c.close()
-  for (const g of groups) { if (g > 1) { try { process.kill(-g, 'SIGKILL') } catch { /* gone */ } } }
+  own.killAll()
   if (root.includes('walnut-host-exec-detach-')) fs.rmSync(root, { recursive: true, force: true })
 })
 
 function core(stateDir: string, extra: Partial<HostExecDeps> = {}) {
   const c = createHostExec({
-    spawn, killGroup: (pid, signal) => { if (pid > 1) process.kill(-pid, signal) },
+    spawn: own.spawn, killGroup: own.killGroup,
     shell: '/bin/sh', home, taskDirRoot, stateDir, env: { PATH, HOME: home }, promptProbe: null, ...extra,
   })
   cores.push(c)
@@ -106,7 +109,7 @@ describe('a detached host_exec run across daemon restarts', () => {
     const a = await daemonProc(stateDir)
     await a.ask('run', detachReq('hx-overlap-01', 'sleep 3; exit 4'))
     const started = { pid: await wrapperPid(stateDir, 'hx-overlap-01') }
-    groups.add(started.pid)
+    own.leader(started.pid)
     const b = core(stateDir)
     await a.kill()
     // At once: no 2 s look of the adopt timer has run yet.
@@ -124,7 +127,7 @@ describe('a detached host_exec run across daemon restarts', () => {
     const a = await daemonProc(stateDir)
     await a.ask('run', detachReq('hx-ps-null-01', 'sleep 4; exit 6'))
     const started = { pid: await wrapperPid(stateDir, 'hx-ps-null-01') }
-    groups.add(started.pid)
+    own.leader(started.pid)
     await until(() => fs.readFileSync(path.join(stateDir, 'host-exec-audit.jsonl'), 'utf8').includes('"listed"'), (v) => v, 5_000)
     await a.kill()
     let psAnswers = false
@@ -145,7 +148,7 @@ describe('a detached host_exec run across daemon restarts', () => {
     const a = await daemonProc(stateDir, { HOST_EXEC_PROC_NO_PS: '1' })
     await a.ask('run', detachReq('hx-no-start-01', 'sleep 3; exit 5'))
     const started = { pid: await wrapperPid(stateDir, 'hx-no-start-01') }
-    groups.add(started.pid)
+    own.leader(started.pid)
     // The daemon has recorded the run (its registry entry) before it dies.
     expect(await until(() => fs.existsSync(registryFile(path.join(stateDir, 'detached'), 'host-exec', 'hx-no-start-01')), (v) => v, 5_000), 'the run is recorded').toBe(true)
     await a.kill()
@@ -166,7 +169,7 @@ describe('a detached host_exec run across daemon restarts', () => {
     const a = await daemonProc(stateDir)
     await a.ask('run', detachReq('hx-slow-ps-01', 'sleep 6; exit 3'))
     const started = { pid: await wrapperPid(stateDir, 'hx-slow-ps-01') }
-    groups.add(started.pid)
+    own.leader(started.pid)
     await until(() => fs.readFileSync(path.join(stateDir, 'host-exec-audit.jsonl'), 'utf8').includes('"listed"'), (v) => v, 5_000)
     await a.kill()
     // ps takes 3 s and has no answer; once the first adoption was deferred, it never answers at all,
@@ -191,7 +194,7 @@ describe('a detached host_exec run across daemon restarts', () => {
     const stateDir2 = path.join(root, 's12')
     const a2 = await daemonProc(stateDir2)
     await a2.ask('run', detachReq('hx-ps-throws-01', 'sleep 2'))
-    groups.add(await wrapperPid(stateDir2, 'hx-ps-throws-01'))
+    own.leader(await wrapperPid(stateDir2, 'hx-ps-throws-01'))
     await until(() => fs.readFileSync(path.join(stateDir2, 'host-exec-audit.jsonl'), 'utf8').includes('"listed"'), (v) => v, 5_000)
     await a2.kill()
     const c = core(stateDir2, { processStart: async () => { throw new Error('ps blew up') } })
@@ -219,7 +222,7 @@ describe('a detached host_exec run across daemon restarts', () => {
     const a = await daemonProc(stateDir)
     await a.ask('run', detachReq('hx-tail-gone-01', 'sleep 3; exit 9'))
     const wrapper = await wrapperPid(stateDir, 'hx-tail-gone-01')
-    groups.add(wrapper)
+    own.leader(wrapper)
     const file = registryFile(path.join(stateDir, 'detached'), 'host-exec', 'hx-tail-gone-01')
     const entry = await until(() => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''), (t) => /^lstart=.+$/m.test(t), 5_000)
     expect(entry).toMatch(/^start=\{.*"event":"start","jobId":"hx-tail-gone-01"/m)
@@ -239,7 +242,7 @@ describe('a detached host_exec run across daemon restarts', () => {
     const stateDir = path.join(root, 's18')
     const a = await daemonProc(stateDir)
     await a.ask('run', detachReq('hx-owner-reused-01', 'sleep 2; exit 4'))
-    groups.add(await wrapperPid(stateDir, 'hx-owner-reused-01'))
+    own.leader(await wrapperPid(stateDir, 'hx-owner-reused-01'))
     const file = registryFile(path.join(stateDir, 'detached'), 'host-exec', 'hx-owner-reused-01')
     await until(() => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''), (t) => /^lstart=.+$/m.test(t) && /^owner_start=.+$/m.test(t), 5_000)
     await a.kill()
@@ -329,13 +332,12 @@ describe('the stop script a launcher runs before a rollback ends listed work (ST
     // Listed at the spawn; signalled by the script only once ps named its start.
     await until(() => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''), (t) => /^lstart=.+$/m.test(t), 5_000)
     const pid = Number(/^pid=(\d+)$/m.exec(fs.readFileSync(file, 'utf8'))![1])
-    groups.add(pid)
+    own.leader(pid)
     await a.kill()
     expect(groupAlive(pid)).toBe(true)
 
     // An entry whose pid another process holds now (its start differs): never signalled.
-    const other = spawn('sleep', ['30'], { detached: true, stdio: 'ignore', env: { PATH } })
-    groups.add(other.pid!)
+    const other = own.spawn('sleep', ['30'], { detached: true, stdio: 'ignore', env: { PATH } })
     const otherStart = await processStart(other.pid!)
     expect(otherStart).toBeTruthy()
     await registerRun(regDir, { kind: 'host-exec', id: 'hx-reused-01', pid: other.pid!, pgid: other.pid!, lstart: 'Mon Jan  1 00:00:00 2001', note: 'x', noteFile: path.join(root, 'never.log') })
@@ -370,9 +372,8 @@ describe('the stop script a launcher runs before a rollback ends listed work (ST
 
   it('with kinds, ends only the runs of those kinds (a service that cannot adopt one kind)', async () => {
     const regDir = path.join(root, 's14-reg')
-    const a = spawn('sleep', ['30'], { detached: true, stdio: 'ignore', env: { PATH } })
-    const b = spawn('sleep', ['30'], { detached: true, stdio: 'ignore', env: { PATH } })
-    groups.add(a.pid!); groups.add(b.pid!)
+    const a = own.spawn('sleep', ['30'], { detached: true, stdio: 'ignore', env: { PATH } })
+    const b = own.spawn('sleep', ['30'], { detached: true, stdio: 'ignore', env: { PATH } })
     await registerRun(regDir, { kind: 'acp', id: 'acp-kind-01', pid: a.pid!, pgid: a.pid!, lstart: (await processStart(a.pid!))! })
     await registerRun(regDir, { kind: 'host-exec', id: 'hx-kind-01', pid: b.pid!, pgid: b.pid!, lstart: (await processStart(b.pid!))! })
     const scriptFile = path.join(root, 'stop-detached-kinds.sh')
@@ -388,8 +389,7 @@ describe('the stop script a launcher runs before a rollback ends listed work (ST
 
   it('leaves an entry listed before ps named its start alone, and keeps it (2026-11-21 review F3)', async () => {
     const regDir = path.join(root, 's17-reg')
-    const w = spawn('sleep', ['30'], { detached: true, stdio: 'ignore', env: { PATH } })
-    groups.add(w.pid!)
+    const w = own.spawn('sleep', ['30'], { detached: true, stdio: 'ignore', env: { PATH } })
     await registerRun(regDir, { kind: 'host-exec', id: 'hx-unchecked-01', pid: w.pid!, pgid: w.pid!, lstart: '' })
     const scriptFile = path.join(root, 'stop-detached-unchecked.sh')
     fs.writeFileSync(scriptFile, STOP_SCRIPT, { mode: 0o700 })
@@ -409,8 +409,7 @@ describe('the stop script a launcher runs before a rollback ends listed work (ST
   it('a service says what it adopts, and ends listed work of a kind it cannot adopt (settleAdoption)', async () => {
     const stateDir = path.join(root, 's15')
     const regDir = path.join(stateDir, 'detached')
-    const w = spawn('sleep', ['30'], { detached: true, stdio: 'ignore', env: { PATH } })
-    groups.add(w.pid!)
+    const w = own.spawn('sleep', ['30'], { detached: true, stdio: 'ignore', env: { PATH } })
     await registerRun(regDir, { kind: 'acp', id: 'acp-settle-01', pid: w.pid!, pgid: w.pid!, lstart: (await processStart(w.pid!))! })
     const c = core(stateDir)
     // A service whose ACP module cannot adopt surviving workers.

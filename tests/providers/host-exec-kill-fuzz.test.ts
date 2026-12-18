@@ -1,50 +1,61 @@
 /**
  * Random work on a process manager that is killed at a random moment, read back by the next one.
  *
- * Each seed makes one plan (the same plan every time): a few host_exec runs that end in different
- * ways (by themselves, at their deadline, by host_exec_stop; with pipes or detached) and detached
- * plugin scripts, started on a real process manager process (tests/helpers/host-exec-core-proc.ts)
- * that is then killed (SIGKILL). The moment is the plan's too: a point inside the process
- * manager's own writes (HOST_EXEC_PROC_DIE_AT: in the middle of a meta.json or result.json write,
- * of a registry entry's, before a run's folder is in place, before or after a run's end line or
- * right after its start line), or between two of the plan's steps, whatever is in flight then.
- * At one point (end-line-answered) a run's end line is held back and the run is read once more
- * before the kill: what the first one answers of a run whose end line is not in the audit.
- * Some plans also break one write the first process manager does not die of (the write of one
- * script's pid fails, or never comes back): it lives on, and must leave no wrapper waiting.
+ * Each seed makes one plan (tests/helpers/host-exec-kill-plan.ts, the same plan every time): a few
+ * host_exec runs that end in different ways (by themselves, at their deadline, by host_exec_stop;
+ * with pipes or detached) and detached plugin scripts, started on a real process manager process
+ * (tests/helpers/host-exec-core-proc.ts) that is then killed (SIGKILL). The moment is the plan's
+ * too: a point inside the process manager's own writes (HOST_EXEC_PROC_DIE_AT), or between two of
+ * the plan's steps, whatever is in flight then. Six of every eight seeds die in one of the windows
+ * this test once found open: a detached script before its folder is in its place (inside the
+ * write of its pid; before the folder's rename) or in its place and not told to go; a detached
+ * host_exec run before its pid is in the audit, or on record and not told to go; a stop before
+ * its reason is on disk. At one point (end-line-answered) a run's end line is held back and the
+ * run is read once more before the kill: what the first one answers of a run whose end line is
+ * not in the audit.
+ * What else happens to a seed, by its place in a round of five: one write the first process
+ * manager does not die of breaks (the write of one script's pid fails or never comes back;
+ * neither record of one detached run's pid is made); the wall clock is stepped while a run starts
+ * (ps names every process's start later from then on, and the second process manager starts
+ * after the step); a second process manager, alive beside the first on the same state dir, is
+ * asked for one of the scripts at the same moment.
  * No moment is a sleep. A second process manager on the same state dir is then asked for all of it.
  *
  * What every seed holds:
  *   1. A run the first one answered as ended reads the same from the second, field for field.
  *   2. A run it never answered as ended reads as its end line says when that line is on disk, and
  *      never `daemonEnded` then. With no end line: a run with pipes reads `daemonEnded` (only the
- *      process manager that died knew how it ended); a detached one is read to its real end.
+ *      process manager that died knew how it ended); a detached one that ran is read to its real
+ *      end, whether its start was answered or not and whatever ps names for its start now.
  *   3. A detached script asked again of the second one is the same run: its code, its whole
- *      stdout, run once, never EEXIST; asked once more, the same answer. A script the first one
- *      had not told to go ran nowhere: the second starts it, once. The one exception is a script
- *      whose pid was on disk when the first one was killed before telling it to go: it never ran,
- *      and the second answers that it never started (255), the same when asked again.
- *   4. At the moment of the kill, the meta.json of every run folder in place is whole (it parses
- *      and names its run), and so is every result.json.
+ *      stdout, run once, never EEXIST; asked once more, the same answer. A script with nothing in
+ *      its place at the kill ran nowhere: the second starts it, once. A script in its place whose
+ *      wrapper was never told to go never ran, and the second answers exactly that it never
+ *      started (255, no output), the same when asked again, and starts nothing.
+ *   4. At the moment of the kill, every run folder in its place names its run and its wrapper's
+ *      pid in a whole meta.json, and so is every result.json whole.
  *   5. Nothing the killed one left gets in the next one's way: every ask above is answered, and
  *      the temp folders beside the runs are gone once the second one looked.
  *   6. A host_exec_stop the first one answered `killed` is in the audit at the kill (its
  *      `stopping` line), and the second reads the run `killed`.
- *   7. No wrapper is left waiting: one whose script was not told to go is gone once its process
- *      manager is (or, its process manager alive, once the script's ask was answered as not
- *      started), having run nothing; at the end of the seed every wrapper either process manager
- *      started is gone.
+ *   7. Nothing runs that was not told to go, and nothing is told before it is on record: a script
+ *      that ran has its folder in its place, and a detached run that ran has its `spawned` line
+ *      in the audit at the kill; a wrapper never told is gone once its process manager is (or,
+ *      its process manager alive, once its ask was answered as not started), having run nothing;
+ *      a detached run never told reads ended with no exit code on the second, never running; at
+ *      the end of the seed every wrapper any process manager started is gone.
+ *   8. A script two process managers were asked for at once ran once, and every answer of it is
+ *      that run's.
  *
  * A failure names its seed and plan. HOST_EXEC_FUZZ_SEEDS=7,31 runs those seeds again;
  * HOST_EXEC_FUZZ_COUNT=200 runs seeds 1 to 200 (the default is the first DEFAULT_COUNT). A seed is
  * always the same plan and the same point; of two writes in flight at once, which comes to the
  * point first is the machine's. HOST_EXEC_FUZZ_LOG=<file> gets one line per seed: how the first
- * process manager went, and which of the two windows this test once found open the seed landed in
- * (a script killed before its pid was on disk; a stop asked and not answered at the kill).
+ * process manager went, and which of the windows the seed landed in.
  *
  * MACHINE SAFETY: every path is a temp dir; the commands are sh builtins and sleep, each ending by
  * itself within 8 s; the only signals are a helper process's SIGKILL of itself and this file's of
- * the helper processes it started.
+ * the helper processes it started (by their handles).
  */
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -53,6 +64,7 @@ import path from 'node:path'
 import type { ChildProcess } from 'node:child_process'
 import { guardedPath } from '../setup/exec-guard.js'
 import { startCoreProc, wrapperRuns, wrappersIn, type CoreProc } from '../helpers/host-exec-core-proc-client.js'
+import { FAULTS, KINDS, OTHER_POINTS, WINDOW_POINTS, planCounts, planOf, told, type Op, type Plan } from '../helpers/host-exec-kill-plan.js'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-host-exec-kill-fuzz-')))
 const home = path.join(root, 'home')
@@ -67,89 +79,32 @@ afterAll(() => {
   if (root.includes('walnut-host-exec-kill-fuzz-')) fs.rmSync(root, { recursive: true, force: true })
 })
 
-const DEFAULT_COUNT = 24
+// Forty seeds: each of the six windows five times, and each with a broken write, a stepped clock and a second process manager once.
+const DEFAULT_COUNT = 40
 const SEEDS: number[] = process.env.HOST_EXEC_FUZZ_SEEDS
   ? process.env.HOST_EXEC_FUZZ_SEEDS.split(',').map(Number).filter((n) => Number.isInteger(n) && n >= 0)
   : Array.from({ length: Math.max(1, Number(process.env.HOST_EXEC_FUZZ_COUNT) || DEFAULT_COUNT) }, (_, i) => i + 1)
 
-/** mulberry32: the same numbers for the same seed, on every runtime. */
-function rng(seed: number): () => number {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-
-/** How a run of the plan ends, when nothing kills its process manager first. */
-const KINDS = ['exits', 'deadline', 'stopped', 'detached', 'detached-stopped', 'script'] as const
-type Kind = typeof KINDS[number]
-/** The points inside the process manager's own writes (tests/helpers/host-exec-core-proc.ts). */
-const POINTS = ['meta-write', 'result-write', 'start', 'registry-write', 'start-line-after', 'end-line-before', 'end-line-answered', 'end-line-after', 'stop-line-before'] as const
-/** A point drawn after those (planOf): the script's pid is on disk, and its wrapper is not told to go yet. */
-const PID_WRITTEN = 'pid-written'
-type Point = typeof POINTS[number] | typeof PID_WRITTEN
-/** A write the first process manager does not die of: the write of one script's pid fails, or never comes back. */
-const FAULTS = ['pid-write-fails', 'pid-write-hangs'] as const
-
-interface Op { kind: Kind; id: string; code: number; lines: number; settle: boolean }
-interface Plan { seed: number; ops: Op[]; kill: { point: Point; nth: number } | { afterStep: number }; fault?: { kind: typeof FAULTS[number]; id: string } }
-
-/** How many times a plan's work comes to a point at least: a point is picked only where the plan reaches it. */
-function reach(point: Point, kinds: Kind[]): number {
-  const of = (...ks: Kind[]) => kinds.filter((k) => ks.includes(k)).length
-  const scripts = of('script')
-  const runs = kinds.length - scripts
-  if (point === 'meta-write') return 3 * scripts // its first, with the wrapper's pid, with the child's start time
-  if (point === 'result-write' || point === 'start' || point === PID_WRITTEN) return scripts
-  if (point === 'registry-write') return scripts + of('detached', 'detached-stopped')
-  if (point === 'stop-line-before') return of('detached-stopped')
-  return runs // a start line and an end line per run
-}
-
-function planOf(seed: number): Plan {
-  const r = rng(seed)
-  const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!
-  const kinds: Kind[] = Array.from({ length: 3 + Math.floor(r() * 3) }, () => pick(KINDS))
-  // Every plan has a script and a run: most points are in one or the other.
-  if (!kinds.includes('script')) kinds[Math.floor(r() * kinds.length)] = 'script'
-  if (kinds.every((k) => k === 'script')) kinds[0] = pick(KINDS.filter((k) => k !== 'script'))
-  const ops = kinds.map((kind, i): Op => ({
-    kind, id: `${kind === 'script' ? 'hs' : 'hx'}-fz-${seed}-${i}`, code: 1 + Math.floor(r() * 6), lines: 2 + Math.floor(r() * 4), settle: r() < 0.5,
-  }))
-  const point = pick(POINTS.filter((p) => reach(p, kinds) > 0))
-  const kill: Plan['kill'] = r() < 0.75 ? { point, nth: 1 + Math.floor(r() * Math.min(3, reach(point, kinds))) } : { afterStep: Math.floor(r() * ops.length) }
-  // Drawn after everything a plan had before these two were added, so an older seed keeps its runs
-  // and, but for the few whose moment becomes pid-written, its moment.
-  const scripts = ops.filter((o) => o.kind === 'script')
-  const more = r()
-  if (more < 0.12) return { seed, ops, kill, fault: { kind: pick(FAULTS), id: pick(scripts).id } }
-  if (more < 0.2) return { seed, ops, kill: { point: PID_WRITTEN, nth: 1 + Math.floor(r() * Math.min(3, scripts.length)) } }
-  return { seed, ops, kill }
-}
-const told = (p: Plan): string =>
-  `seed ${p.seed} (HOST_EXEC_FUZZ_SEEDS=${p.seed} runs it again): ${p.ops.map((o) => `${o.id} ${o.kind}${o.settle ? ', waited for' : ''}`).join('; ')}; killed ${'point' in p.kill ? `at ${p.kill.point}:${p.kill.nth}` : `after step ${p.kill.afterStep}`}${p.fault ? `; the write of the pid of ${p.fault.id} ${p.fault.kind === 'pid-write-fails' ? 'fails' : 'never comes back'}` : ''}`
-
 const printed = (o: Op) => Array.from({ length: o.lines }, (_, i) => `l-${i}`)
 const loop = (o: Op) => `i=0; while [ $i -lt ${o.lines} ]; do echo l-$i; i=$((i+1)); sleep 0.1; done; exit ${o.code}`
 /** The request a run of the plan is started with. */
-function runReq(o: Op): Record<string, unknown> {
+function runReq(o: Op, counter: string): Record<string, unknown> {
   const base = { jobId: o.id, taskId: TASK, background: true }
   if (o.kind === 'exits') return { ...base, command: `echo out; exit ${o.code}` }
   if (o.kind === 'deadline') return { ...base, command: 'echo started; sleep 8', timeoutMs: 300 }
   if (o.kind === 'stopped') return { ...base, command: 'echo started; sleep 8' }
-  if (o.kind === 'detached') return { ...base, command: loop(o), detach: true, endGroup: true }
-  return { ...base, command: 'echo started; sleep 8', detach: true, endGroup: true }
+  // A detached run says it ran (one line per run in `counter`): whether it did is read from that, not from what is said of it.
+  if (o.kind === 'detached') return { ...base, command: `echo run >> '${counter}'; ${loop(o)}`, detach: true, endGroup: true }
+  return { ...base, command: `echo run >> '${counter}'; echo started; sleep 8`, detach: true, endGroup: true }
 }
 const scriptReq = (o: Op, counter: string) => ({ scriptId: o.id, detach: true, args: [], timeoutMs: 30_000, script: `echo run >> '${counter}'; ${loop(o)}` })
 
 /** What a script's ask is answered when its wrapper was never told to go (host-script-detached.ts release). */
 const NOT_STARTED = /^walnut: the script was not started: /
-/** What the next process manager answers for a script whose pid was on disk and whose wrapper was never told to go. */
-const NEVER_STARTED = /walnut: the login shell never started the script$/
+/** What the next process manager answers for a script in its place whose wrapper was never told to go: it never started. */
+const NEVER_STARTED = { code: 255, stdout: '', stderr: 'walnut: the login shell never started the script', timedOut: false, truncated: false }
+/** What a detached run's start is refused with when neither record of its pid was made in time. */
+const NOT_ON_RECORD = /^could not start the shell: its pid was not on record within \d+ ms$/
 
 type View = Record<string, unknown> & { running: boolean }
 type Result = { code: number | null; stdout: string; stderr: string; timedOut: boolean; truncated: boolean }
@@ -160,8 +115,12 @@ async function asked<T>(ask: Promise<T>): Promise<T | undefined> {
   try { return await ask } catch (err) { if (GONE.test((err as Error).message)) return undefined; throw err }
 }
 
-async function processManager(stateDir: string, spawnLog: string, dieAt?: string, fault?: Plan['fault']): Promise<CoreProc> {
-  const d = await startCoreProc({ stateDir, taskDirRoot, home, env: { ...process.env, PATH, HOST_EXEC_PROC_DIE_AT: dieAt ?? '', HOST_EXEC_PROC_FAULT: fault ? `${fault.kind}:${fault.id}` : '', HOST_EXEC_PROC_SPAWN_LOG: spawnLog } })
+async function processManager(stateDir: string, spawnLog: string, o: { dieAt?: string; fault?: Plan['fault']; clockStep?: Plan['clock']; clockOffset?: number } = {}): Promise<CoreProc> {
+  const d = await startCoreProc({ stateDir, taskDirRoot, home, env: {
+    ...process.env, PATH, HOST_EXEC_PROC_SPAWN_LOG: spawnLog,
+    HOST_EXEC_PROC_DIE_AT: o.dieAt ?? '', HOST_EXEC_PROC_FAULT: o.fault ? `${o.fault.kind}:${o.fault.id}` : '',
+    HOST_EXEC_PROC_CLOCK_STEP: o.clockStep ? `${o.clockStep.ms}:${o.clockStep.at}` : '', HOST_EXEC_PROC_CLOCK_OFFSET: o.clockOffset ? String(o.clockOffset) : '',
+  } })
   procs.push(d.proc)
   return d
 }
@@ -175,14 +134,17 @@ async function oneSeed(seed: number, out: Told): Promise<void> {
   const stateDir = path.join(root, `s${seed}`)
   const scripts = path.join(stateDir, 'host-script')
   const counter = (o: Op) => path.join(root, `s${seed}-${o.id}.runs`)
-  const started = new Map<Op, { acknowledged: boolean; stopAsked?: boolean; stopAnswered?: boolean; stopAcknowledged?: boolean; ended?: View; result?: Result; answer?: Promise<Result | undefined>; refused?: Error; unstarted?: { wrapperRan: boolean; scriptRan: boolean } }>()
+  const started = new Map<Op, { acknowledged: boolean; stopAsked?: boolean; stopAnswered?: boolean; stopAcknowledged?: boolean; ended?: View; result?: Result; answer?: Promise<Result | undefined>; twin?: Promise<Result | undefined>; refused?: Error; unstarted?: { wrapperRan: boolean; scriptRan: boolean } }>()
   // The wrappers each process manager starts, written down by it as it starts them.
   const spawnedByA = path.join(root, `s${seed}.a.spawned`)
   const spawnedByB = path.join(root, `s${seed}.b.spawned`)
-  const wrapperOf = (id: string) => wrappersIn(spawnedByA).find((w) => w.exitFile.endsWith(`${path.sep}${id}${path.sep}exit`))
+  const spawnedByT = path.join(root, `s${seed}.t.spawned`)
+  /** The wrapper the first process manager started for a script (its folder's exit file) or a detached run (its log's). */
+  const wrapperOf = (id: string) => wrappersIn(spawnedByA).find((w) => w.exitFile.endsWith(`${path.sep}${id}${path.sep}exit`) || path.basename(w.exitFile).startsWith(`${id}.`))
 
-  // The first process manager: the plan's steps, until it is killed.
-  const a = await processManager(stateDir, spawnedByA, 'point' in plan.kill ? `${plan.kill.point}:${plan.kill.nth}` : undefined, plan.fault)
+  // The first process manager: the plan's steps, until it is killed. With a twin, a second one is alive beside it from the start.
+  const a = await processManager(stateDir, spawnedByA, { dieAt: 'point' in plan.kill ? `${plan.kill.point}:${plan.kill.nth}` : undefined, fault: plan.fault, clockStep: plan.clock })
+  const t = plan.twin ? await processManager(stateDir, spawnedByT) : undefined
   const gone = () => a.proc.exitCode !== null || a.proc.signalCode !== null
   const endedOnA = async (o: Op): Promise<void> => {
     const v = await asked(a.ask<View>('read', { jobId: o.id, taskId: TASK, wait: 20_000 }))
@@ -211,9 +173,11 @@ async function oneSeed(seed: number, out: Told): Promise<void> {
         if (r && NOT_STARTED.test(r.stderr)) s.unstarted = { wrapperRan: w ? wrapperRuns(w) : false, scriptRan: fs.existsSync(counter(o)) }
         return r
       }, (err: Error) => { s.refused = err; return undefined })
+      // 8. The same script, asked of the second process manager alive beside the first, at the same moment.
+      if (t && plan.twin === o.id) s.twin = asked(t.ask<Result>('script', scriptReq(o, counter(o)))).catch((err: Error) => { s.refused = err; return undefined })
       if (o.settle) await s.answer
     } else {
-      s.acknowledged = (await asked(a.ask('run', runReq(o)))) !== undefined
+      s.acknowledged = (await asked(a.ask('run', runReq(o, counter(o)))).catch((err: Error) => { s.refused = err; return undefined })) !== undefined
       // The stop's own answer says whether it took (`killed`): a run that had ended by then is not stopped.
       if (s.acknowledged && (o.kind === 'stopped' || o.kind === 'detached-stopped')) {
         s.stopAsked = true
@@ -227,7 +191,7 @@ async function oneSeed(seed: number, out: Told): Promise<void> {
   }
   // A point not reached yet has its chance while what is in flight comes to its end; then, still there, it is killed idle.
   if (!gone()) {
-    await Promise.race([a.exited, Promise.all([...started].map(([o, s]) => (o.kind === 'script' ? s.answer : s.acknowledged && !s.ended ? endedOnA(o) : undefined)))])
+    await Promise.race([a.exited, Promise.all([...started].flatMap(([o, s]) => (o.kind === 'script' ? [s.answer, s.twin] : [s.acknowledged && !s.ended ? endedOnA(o) : undefined])))])
     if (!gone()) { out.went = 'was killed idle (its point never came)'; await a.kill() }
   }
   await a.exited
@@ -236,43 +200,49 @@ async function oneSeed(seed: number, out: Told): Promise<void> {
   const atKill: Line[] = (() => {
     try { return fs.readFileSync(path.join(stateDir, 'host-exec-audit.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Line) } catch { return [] }
   })()
-  const endLineOf = (id: string): Line | undefined => atKill.find((l) => l.jobId === id && l.event === 'end')
+  // A run's end line; never the line of a start that failed (only its error: no run is read from it).
+  const endLineOf = (id: string): Line | undefined => atKill.find((l) => l.jobId === id && l.event === 'end' && 'ms' in l)
   const stopLineOf = (id: string): Line | undefined => atKill.find((l) => l.jobId === id && l.event === 'stopping' && l.why === 'asked')
 
-  // 4. At the moment of the kill: every run folder in place has a whole meta.json, and a whole result.json when it has one.
-  const pidUnwritten = new Set<string>()
-  const pidWritten = new Set<string>()
+  // 4. At the moment of the kill: every run folder in its place names its run and its wrapper's pid in a whole meta.json, and has a whole result.json when it has one.
+  const untold = new Set<string>()
   const folders = fs.existsSync(scripts) ? fs.readdirSync(scripts).filter((n) => /^hs-[A-Za-z0-9_-]+$/.test(n)) : []
   for (const id of folders) {
     const read = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(scripts, id, name), 'utf8'))
     expect(() => read('meta.json'), `${why}\nthe meta.json of ${id} is not whole`).not.toThrow()
-    // One of the three it is written as: as the run's folder is made, with the wrapper's pid, with the child's start time too.
     const meta = read('meta.json') as Record<string, unknown>
-    expect(meta, `${why}\nthe meta.json of ${id}`).toMatchObject({ scriptId: id, startedAt: expect.any(Number), timeoutMs: expect.any(Number), daemonPid: a.pid })
-    if ('lstart' in meta) expect(meta.pid, `${why}\nthe meta.json of ${id} has a start time and no pid`).toEqual(expect.any(Number))
+    expect(meta, `${why}\nthe meta.json of ${id}, a folder in its place`).toMatchObject({ scriptId: id, pid: expect.any(Number), startedAt: expect.any(Number), timeoutMs: expect.any(Number) })
+    expect([a.pid, t?.pid], `${why}\nthe meta.json of ${id} names a process manager of this seed`).toContain(meta.daemonPid)
     const ended = fs.existsSync(path.join(scripts, id, 'result.json'))
     if (ended) expect(() => read('result.json'), `${why}\nthe result.json of ${id} is not whole`).not.toThrow()
-    else if (meta.pid === undefined) pidUnwritten.add(id)
-    else pidWritten.add(id)
+    // In its place with no result, and it has not run: it was not told to go when its process manager was killed.
+    else if (!fs.existsSync(path.join(root, `s${seed}-${id}.runs`))) untold.add(id)
   }
+  const spawnedAtKill = new Set(atKill.filter((l) => l.event === 'spawned').map((l) => String(l.jobId)))
 
-  // 7. A script whose pid was not on disk at the kill was not told to go: its wrapper, if it was
-  // started at all, ends by itself, and nothing of the script ran.
+  // 7. A script with nothing in its place at the kill was not told to go: its wrapper, if it was
+  // started at all, ends by itself, and nothing of the script ran. (The twin's script may be the
+  // other process manager's to put in place meanwhile.)
   for (const [o] of started) {
-    if (!pidUnwritten.has(o.id)) continue
-    out.landed.push(`${o.id}: killed before its pid was on disk`)
+    if (o.kind !== 'script' || folders.includes(o.id) || plan.twin === o.id) continue
+    out.landed.push(`${o.id}: killed before its folder was in its place`)
     const w = wrapperOf(o.id)
     if (w) await vi.waitFor(() => expect(wrapperRuns(w), `${why}\nthe wrapper of ${o.id} (pid ${w.pid}) still runs: it was not told to go, and its process manager is gone`).toBe(false), { timeout: 20_000, interval: 20 })
-    expect(fs.existsSync(counter(o)), `${why}\n${o.id} ran, though its pid was not on disk when its process manager was killed`).toBe(false)
+    expect(fs.existsSync(counter(o)), `${why}\n${o.id} ran, though nothing of it was in its place when its process manager was killed`).toBe(false)
   }
   // 7. A script answered as not started while its process manager lived: its wrapper was gone by then, and nothing of it ran.
   for (const [o, s] of started) {
     if (plan.fault?.id === o.id && s.result) expect(s.result, `${why}\n${o.id}: the write of its pid ${plan.fault.kind === 'pid-write-fails' ? 'failed' : 'never came back'}, and it was answered as if it ran`).toMatchObject({ code: null, stdout: '', stderr: expect.stringMatching(NOT_STARTED) })
     if (s.unstarted) expect(s.unstarted, `${why}\n${o.id} was answered as not started`).toEqual({ wrapperRan: false, scriptRan: false })
+    // A detached run's start is refused only when neither record of its pid was made: nothing ran.
+    if (o.kind !== 'script' && s.refused) {
+      expect(plan.fault?.kind === 'record-hangs' && plan.fault.id === o.id, `${why}\n${o.id} was refused by the first process manager: ${s.refused.message}`).toBe(true)
+      expect(s.refused.message, `${why}\n${o.id}, neither record of its pid made`).toMatch(NOT_ON_RECORD)
+    }
   }
 
   // The second process manager, on what the first left.
-  const b = await processManager(stateDir, spawnedByB)
+  const b = await processManager(stateDir, spawnedByB, { clockOffset: plan.clock?.ms })
   const endedOnB = (id: string): Promise<View> => vi.waitFor(async () => {
     const v = await b.ask<View>('read', { jobId: id, taskId: TASK, wait: 2_000 })
     expect(v.running, `${why}\n${id} still reads running on the second process manager: ${JSON.stringify(v)}`).toBe(false)
@@ -288,20 +258,31 @@ async function oneSeed(seed: number, out: Told): Promise<void> {
       const result = again as Result
       const ran = fs.existsSync(counter(o)) ? fs.readFileSync(counter(o), 'utf8') : ''
       if (ran === '') {
-        // It ran nowhere: only a script whose pid was on disk when the first one was killed before telling it to go.
-        expect(pidWritten.has(o.id), `${why}\n${o.id} never ran, and the second process manager answered ${JSON.stringify(result)}`).toBe(true)
-        expect(result, `${why}\n${o.id}, its pid on disk and never told to go`).toMatchObject({ code: 255, stdout: '', timedOut: false, stderr: expect.stringMatching(NEVER_STARTED) })
-        out.landed.push(`${o.id}: killed once its pid was on disk and before it was told to go`)
+        // It ran nowhere: only a script in its place whose wrapper the first one was killed before telling to go
+        // (the twin's script may have been put in place and left so after the look at the kill).
+        expect(untold.has(o.id) || plan.twin === o.id, `${why}\n${o.id} never ran, and the second process manager answered ${JSON.stringify(result)}`).toBe(true)
+        expect(result, `${why}\n${o.id}, in its place and never told to go: the answer is that it never started`).toEqual(NEVER_STARTED)
+        out.landed.push(`${o.id}: killed once its folder was in its place and before it was told to go`)
       } else {
         expect({ code: result.code, stdout: result.stdout.trim().split('\n'), timedOut: result.timedOut }, `${why}\n${o.id} asked again: ${JSON.stringify(result)}`).toEqual({ code: o.code, stdout: printed(o), timedOut: false })
         expect(ran, `${why}\n${o.id} ran`).toBe('run\n')
+        // 7. Told to go only once on record: its folder is in its place, naming its wrapper's pid.
+        expect(JSON.parse(fs.readFileSync(path.join(scripts, o.id, 'meta.json'), 'utf8')), `${why}\n${o.id} ran: its folder in its place`).toMatchObject({ scriptId: o.id, pid: expect.any(Number) })
       }
+      // 8. What the process manager beside the first answered of it is the same run.
+      const beside = await s.twin
+      if (beside && !NOT_STARTED.test(beside.stderr)) expect(result, `${why}\n${o.id}: the answer of the process manager beside the first`).toEqual(beside)
       // What the first one answered of it, unless that was that it had not started it.
       if (s.result && !NOT_STARTED.test(s.result.stderr)) expect(result, `${why}\n${o.id}: the first process manager's answer`).toEqual(s.result)
       expect(await b.ask('script', scriptReq(o, counter(o))), `${why}\n${o.id} asked once more`).toEqual(result)
       continue
     }
     const detached = o.kind === 'detached' || o.kind === 'detached-stopped'
+    // 7. Whether a detached run ran is read from the run: once its command wrote its line, or its wrapper is gone without one.
+    const w = detached ? wrapperOf(o.id) : undefined
+    if (w) await vi.waitFor(() => expect(fs.existsSync(counter(o)) || !wrapperRuns(w), `${why}\nthe wrapper of ${o.id} (pid ${w.pid}) runs and its command has not started`).toBe(true), { timeout: 20_000, interval: 20 })
+    const ran = detached && fs.existsSync(counter(o))
+    if (ran) expect(spawnedAtKill.has(o.id), `${why}\n${o.id} ran, and its \`spawned\` line (its pid) was not in the audit when its process manager was killed`).toBe(true)
     if (s.stopAsked && !s.stopAnswered) out.landed.push(`${o.id}: a host_exec_stop asked and not answered at the kill`)
     // 6. A stop the first one answered `killed` of a detached run was on disk before that answer.
     if (detached && s.stopAcknowledged) expect(stopLineOf(o.id), `${why}\n${o.id}: its host_exec_stop was answered killed, and no \`stopping\` line of it is in the audit at the kill`).toBeDefined()
@@ -312,10 +293,23 @@ async function oneSeed(seed: number, out: Told): Promise<void> {
       continue
     }
     const line = endLineOf(o.id)
-    if (!s.acknowledged && !line) {
+    if (!s.acknowledged && !line && detached && !ran) {
+      // 7. Its start was never answered and it never ran (it was not told to go): its wrapper, if one
+      // was started, is gone, and the second reads it ended with no exit code, or does not know it.
+      if (w) await vi.waitFor(() => expect(wrapperRuns(w), `${why}\nthe wrapper of ${o.id} (pid ${w.pid}) still runs: it was not told to go`).toBe(false), { timeout: 20_000, interval: 20 })
+      const v = await b.ask<View>('read', { jobId: o.id, taskId: TASK, wait: 5_000 }).catch(() => null)
+      if (v) {
+        expect(v, `${why}\n${o.id}, never told to go`).toMatchObject({ running: false, exitCode: null })
+        expect(v.daemonEnded === true || v.signal === 'SIGKILL', `${why}\n${o.id}, never told to go, reads ${JSON.stringify(v)}`).toBe(true)
+      }
+      expect(fs.existsSync(counter(o)), `${why}\n${o.id} ran, though it was never told to go`).toBe(false)
+      if (w) out.landed.push(`${o.id}: a detached run killed before it was told to go`)
+      continue
+    }
+    if (!s.acknowledged && !line && !detached) {
       // Its start was never answered: it may not be on record, or never have been started. Whatever is said of it, it is not an end nobody saw.
       const v = await b.ask<View>('read', { jobId: o.id, taskId: TASK }).catch(() => null)
-      if (v && !v.running && !detached) expect(v, `${why}\n${o.id}, never answered as started`).toMatchObject({ daemonEnded: true })
+      if (v && !v.running) expect(v, `${why}\n${o.id}, never answered as started`).toMatchObject({ daemonEnded: true })
       continue
     }
     // 2. Never answered as ended by the first.
@@ -343,13 +337,14 @@ async function oneSeed(seed: number, out: Told): Promise<void> {
   }, { timeout: 20_000, interval: 50 })
   // 7. Every wrapper either process manager started is gone: every run came to its end, and none waits to be told.
   await vi.waitFor(() => {
-    const left = [...wrappersIn(spawnedByA), ...wrappersIn(spawnedByB)].filter(wrapperRuns)
+    const left = [...wrappersIn(spawnedByA), ...wrappersIn(spawnedByB), ...wrappersIn(spawnedByT)].filter(wrapperRuns)
     expect(left, `${why}\nwrappers still running at the end of the seed`).toEqual([])
   }, { timeout: 40_000, interval: 100 })
   await b.kill()
+  await t?.kill()
 }
 
-describe('random runs and scripts on a process manager killed at a random moment, read back by the next one', () => {
+describe('random runs and scripts on a process manager killed at a random moment, read back by the next one', { retry: 0 }, () => {
   for (const seed of SEEDS) {
     // Each seed has its own state dir and processes: a few run at once (vitest's maxConcurrency).
     it.concurrent(`seed ${seed}: ${told(planOf(seed)).replace(/^seed \d+ \([^)]*\): /, '')}`, async () => {
@@ -367,17 +362,17 @@ describe('random runs and scripts on a process manager killed at a random moment
     }, 180_000)
   }
 
-  it('the plans reach every kind of run and every point', () => {
-    // Over the default seeds and a few hundred more, so a change of the generator that loses one is seen.
+  it('the default seeds hold every window five times, and each with a broken write, a stepped clock and a second process manager', () => {
+    const counts = planCounts(DEFAULT_COUNT)
+    console.log(`[host-exec-kill-fuzz] seeds 1 to ${DEFAULT_COUNT}: ${JSON.stringify(counts)}`)
+    for (const point of WINDOW_POINTS) expect(counts.moments[point], `seeds killed at ${point}`).toBe(DEFAULT_COUNT / 8)
+    expect(counts.moments['between steps']).toBe(DEFAULT_COUNT / 8)
+    expect(Object.values(counts.faults).reduce((a, b) => a + b, 0)).toBe(DEFAULT_COUNT / 5)
+    expect({ clock: counts.clock, twin: counts.twin }).toEqual({ clock: DEFAULT_COUNT / 5, twin: DEFAULT_COUNT / 5 })
+    // Over a few hundred, so a change of the generator that loses one is seen: every kind of run, every point, every fault.
     const plans = Array.from({ length: 400 }, (_, i) => planOf(i + 1))
-    const kinds = new Set(plans.flatMap((p) => p.ops.map((o) => o.kind)))
-    const points = new Set(plans.map((p) => ('point' in p.kill ? p.kill.point : 'between steps')))
-    expect([...kinds].sort()).toEqual([...KINDS].sort())
-    expect([...points].sort()).toEqual([...POINTS, PID_WRITTEN, 'between steps'].sort())
+    expect([...new Set(plans.flatMap((p) => p.ops.map((o) => o.kind)))].sort()).toEqual([...KINDS].sort())
+    expect([...new Set(plans.map((p) => ('point' in p.kill ? p.kill.point : 'between steps')))].sort()).toEqual([...WINDOW_POINTS, ...OTHER_POINTS, 'between steps'].sort())
     expect([...new Set(plans.flatMap((p) => (p.fault ? [p.fault.kind] : [])))].sort()).toEqual([...FAULTS].sort())
-    // A fault names a script of its plan.
-    for (const p of plans) if (p.fault) expect(p.ops.find((o) => o.id === p.fault!.id)?.kind).toBe('script')
-    // The same seed is the same plan.
-    expect(planOf(7)).toEqual(planOf(7))
   })
 })

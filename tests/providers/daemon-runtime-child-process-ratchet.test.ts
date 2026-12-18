@@ -146,12 +146,14 @@ const ALLOWED: Record<string, Entry> = {
     checks: [createAcpDaemon, { file: `${P}acp-daemon.ts`, call: 'prepareSurviveFiles', has: /,\s*use\s*$/ }],
   },
   [`${P}detached-registry.ts`]: {
-    reason: 'ps for a detached run\'s start (processStart)',
-    injection: 'createAcpDaemon({ childProcess }) and createHostExec({ childProcess }) -> processStart(pid, use)',
+    reason: 'ps for a detached run\'s start (processStart) and, off Linux, its command line (processCommandLine); mkfifo for a detached run\'s gate (makeFifo)',
+    injection: 'createAcpDaemon({ childProcess }) and createHostExec({ childProcess }) -> processStart(pid, use), processCommandLine(pid, use), makeFifo(file, use)',
     checks: [
       createAcpDaemon, createHostExec,
       { file: `${P}acp-daemon.ts`, call: 'psStart', has: /,\s*use\s*$/ },
       { file: `${P}host-exec-core.ts`, call: 'psStart', has: /,\s*deps\.childProcess\s*$/ },
+      { file: `${P}host-exec-core.ts`, call: 'psCommandLine', has: /,\s*deps\.childProcess\s*$/ },
+      { file: `${P}host-exec-core.ts`, call: 'makeFifo', has: /,\s*deps\.childProcess\s*$/ },
     ],
   },
   [`${P}host-exec-watch.ts`]: {

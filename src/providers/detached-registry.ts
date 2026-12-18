@@ -32,6 +32,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
 import { psProgramOr } from '../utils/ps-program.js'
+import { setAwakeTimeout } from '../lib/awake-deadline.js'
 
 export type DetachedKind = 'host-exec' | 'host-script' | 'acp'
 
@@ -56,17 +57,52 @@ export interface RegistryEntry {
 const ID_RE = /^[A-Za-z0-9_.-]{1,128}$/
 
 /**
+ * How this module starts its short helpers (ps, mkfifo): its caller's way (a process manager
+ * hands its pool's, off the event loop: a child's start holds the thread that makes it), else
+ * node's own.
+ */
+const helperOf = (use: ChildProcessUse<'execFile'>) => use.execFile ?? execFile
+
+/**
  * What ps names as the start of `pid` (LC_ALL=C and TZ=UTC, so the stop script compares the same text
  * whatever the caller's time zone); null when it is gone or ps gave nothing (unknown, never "another process").
  */
 export function processStart(pid: number, use: ChildProcessUse<'execFile'> = {}): Promise<string | null> {
-  const run = use.execFile ?? execFile
+  return psOf(pid, 'lstart=', { PATH: '/bin:/usr/bin', LC_ALL: 'C', TZ: 'UTC' }, use)
+}
+
+/** One column of the system's `ps` for `pid`; null when no process has it or ps gave nothing. */
+function psOf(pid: number, column: string, env: Record<string, string>, use: ChildProcessUse<'execFile'>): Promise<string | null> {
+  if (!Number.isInteger(pid) || pid <= 1) return Promise.resolve(null)
   return new Promise((resolve) => {
-    if (!Number.isInteger(pid) || pid <= 1) return resolve(null)
-    run(psProgramOr('ps'), ['-ww', '-o', 'lstart=', '-p', String(pid)], { timeout: 5_000, env: { PATH: '/bin:/usr/bin', LC_ALL: 'C', TZ: 'UTC' } }, (error, stdout) => {
+    helperOf(use)(psProgramOr('ps'), ['-ww', '-o', column, '-p', String(pid)], { timeout: 5_000, env }, (error, stdout) => {
       const out = String(stdout ?? '').trim()
       resolve(error || !out ? null : out)
     })
+  })
+}
+
+/**
+ * The command line of the process that has `pid` now, its arguments joined by single spaces; null
+ * when none has it or nothing could be read. Linux reads /proc (no process is started for it);
+ * elsewhere `ps -ww -o command=`. What tells a run's wrapper from another program at its pid when
+ * the start times differ (detached-run.ts isWrapperLine).
+ */
+export function processCommandLine(pid: number, use: ChildProcessUse<'execFile'> = {}): Promise<string | null> {
+  if (!Number.isInteger(pid) || pid <= 1) return Promise.resolve(null)
+  if (process.platform === 'linux') {
+    return fs.promises.readFile(`/proc/${pid}/cmdline`, 'utf8').then((raw) => raw.replace(/\0/g, ' ').trim() || null, () => null)
+  }
+  return psOf(pid, 'command=', { PATH: '/bin:/usr/bin', LC_ALL: 'C' }, use)
+}
+
+/**
+ * Makes a named pipe at `file` (0600), for a detached run's gate (detached-run.ts openGate): the
+ * one helper a start needs that node has no call for. Rejects when it could not be made.
+ */
+export function makeFifo(file: string, use: ChildProcessUse<'execFile'> = {}): Promise<void> {
+  return new Promise((resolve, reject) => {
+    helperOf(use)('mkfifo', ['-m', '600', file], { timeout: 5_000 }, (error) => (error ? reject(new Error(`mkfifo failed: ${error.message}`)) : resolve()))
   })
 }
 
@@ -113,7 +149,11 @@ export async function readRegistry(dir: string, kind: DetachedKind): Promise<Arr
 
 // Writes of one file go one after another (the last one asked wins); each through its own temp file.
 const chains = new Map<string, Promise<unknown>>()
-let tmpSeq = 0
+// A temp's count starts at this process's start time, so no two lives of one pid name a temp
+// alike, and a temp with this process's pid and a lower count is an earlier life's (a container
+// gives every process manager the same pid): removeStaleTemps takes it for left behind.
+const tmpBase = Date.now() * 1000
+let tmpSeq = tmpBase
 function inTurn<T>(file: string, work: () => Promise<T>): Promise<T> {
   const next = (chains.get(file) ?? Promise.resolve()).then(work, work)
   chains.set(file, next)
@@ -129,7 +169,19 @@ function inTurn<T>(file: string, work: () => Promise<T>): Promise<T> {
 export function tempBeside(file: string): string {
   return `${file}.${process.pid}.${++tmpSeq}.t`
 }
-const TEMP_RE = /^.+\.(\d+)\.\d+\.t$/
+const TEMP_RE = /^.+\.(\d+)\.(\d+)\.t$/
+
+/**
+ * A write (or any step) a start or an end waits for, bounded: null once it is made, its error when
+ * it could not be, 'late' past `ms` counted awake (the file pool is not answering). `written`
+ * never rejects.
+ */
+export function writtenWithin(written: Promise<Error | null>, ms: number): Promise<Error | 'late' | null> {
+  return new Promise((resolve) => {
+    const t = setAwakeTimeout(() => resolve('late'), ms).unref()
+    void written.then((failed) => { t.clear(); resolve(failed) })
+  })
+}
 
 /**
  * Writes `text` as the whole of `file`: into a temp file beside it, then a rename over it. A file
@@ -163,23 +215,34 @@ export function writeWhole(file: string, text: string, o: { mode?: number; mkdir
 }
 
 /**
- * Removes the temps a killed process left in `dir` (tempBeside's names, files and folders): one
- * whose process is gone, or, its pid being some live program's by now, one older than
- * `olderThanMs`. Never one of this process: its own writes are under way. Returns how many went.
+ * Removes the temps a killed process left in `dir` (tempBeside's names: files, folders, a gate's
+ * pipe): one whose process is gone, or, its pid being some live program's by now, one older than
+ * `olderThanMs`; and one that carries this process's pid from an earlier life of it. Never one of
+ * this life: its own writes are under way. Returns how many went.
+ *
+ * Each is taken out of its name first (one rename), then removed. So when this is wrong about a
+ * writer (it lives in another pid namespace on the same folder), that writer's own rename of its
+ * temp into place either came first, and nothing is removed, or fails: its write fails as a whole
+ * (a detached script is then not started, and says so), never half of it.
  */
 export async function removeStaleTemps(dir: string, alive: (pid: number) => boolean, olderThanMs: number, now: number = Date.now()): Promise<number> {
   let names: string[] = []
   try { names = await fs.promises.readdir(dir) } catch { return 0 }
   let n = 0
   for (const name of names) {
-    const pid = Number(TEMP_RE.exec(name)?.[1])
-    if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) continue
+    const m = TEMP_RE.exec(name)
+    const pid = Number(m?.[1])
+    if (!Number.isInteger(pid) || pid <= 1) continue
+    const own = pid === process.pid
+    if (own && Number(m![2]) > tmpBase) continue
     const p = path.join(dir, name)
-    if (alive(pid)) {
+    if (!own && alive(pid)) {
       const at = await fs.promises.stat(p).then((st) => st.mtimeMs, () => null)
       if (at === null || now - at <= olderThanMs) continue
     }
-    try { await fs.promises.rm(p, { recursive: true, force: true }); n++ } catch { /* the next look */ }
+    const taken = tempBeside(p)
+    try { await fs.promises.rename(p, taken) } catch { continue }
+    try { await fs.promises.rm(taken, { recursive: true, force: true }); n++ } catch { /* the next look */ }
   }
   return n
 }

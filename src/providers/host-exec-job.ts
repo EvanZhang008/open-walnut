@@ -100,6 +100,12 @@ export interface JobView {
   endedBy?: 'rollback' | 'let-go'
   /** Running, but a stop from this daemon cannot reach it (not followed yet, or its pid unchecked): stop it by hand. */
   unsignalled?: true
+  /**
+   * A detached run stopped at its deadline: how long after the deadline its signal went, when that
+   * was a second or more (host-exec-core.ts stop: why it is stopped is on disk first, and that
+   * write was slow). It ran that much longer than its `timeoutMs`.
+   */
+  timeoutLateMs?: number
 }
 
 export interface RunReply extends JobView {
@@ -174,6 +180,8 @@ export interface Job {
   unverified?: true
   /** A detached run still going that this daemon does not follow yet (another daemon does, or its adoption is pending): read only. */
   notFollowed?: true
+  /** Its deadline's signal went this long after the deadline (JobView `timeoutLateMs`); in its end line too. */
+  timeoutLateMs?: number
 }
 
 export function jobView(j: Job, now: number): JobView {
@@ -189,6 +197,7 @@ export function jobView(j: Job, now: number): JobView {
     ...(j.resumable ? { resumable: true as const } : {}),
     ...(j.detached ? { detached: true as const } : {}),
     ...(j.endedBy ? { endedBy: j.endedBy } : {}),
+    ...(j.timedOut && j.timeoutLateMs !== undefined ? { timeoutLateMs: j.timeoutLateMs } : {}),
     // Running, but no stop from here reaches it: not followed yet, or its pid could not be checked.
     ...(running && (j.notFollowed || j.unverified) ? { unsignalled: true as const } : {}),
   }

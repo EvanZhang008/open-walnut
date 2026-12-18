@@ -51,10 +51,9 @@ import { createAdopter } from './host-exec-adopt.js'
 import type { ScriptResult } from './host-script-core.js'
 import { createScriptRunner } from './host-exec-script.js'
 import { createDetachedScripts } from './host-script-detached.js'
-import { detachedChild, exitFileOf, removeExitFile, wrapperArgv } from './detached-run.js'
-import { ROLLBACK_NOTE, processStart as psStart, settleAdoption, type DetachedKind } from './detached-registry.js'
+import { createGates, detachedChild, exitFileOf, removeExitFile, wrapperArgv, type Gate } from './detached-run.js'
+import { ROLLBACK_NOTE, makeFifo, processCommandLine as psCommandLine, processStart as psStart, removeStaleTemps, settleAdoption, writtenWithin, type DetachedKind } from './detached-registry.js'
 import { offLoopStart, type ChildProcessUse, type OffLoopChild, type OffLoopOutcome, type OffLoopSpawnOptions } from './daemon-child-spawn.js'
-import { setAwakeTimeout } from '../lib/awake-deadline.js'
 
 export type { JobView, RunReply, RunRequest } from './host-exec-job.js'
 
@@ -82,6 +81,12 @@ export const OFF_LOOP_START_MS = 10_000
  * warning, as it did before the end waited for its line.
  */
 export const END_LINE_WAIT_MS = 10_000
+/**
+ * From here on a detached run's deadline stop that reached it late is told in its end
+ * (`timeoutLateMs`): the reason of a stop is on disk before its signal (stop), and that write, a
+ * few ms as a rule, waits up to END_LINE_WAIT_MS on a file pool that is not answering.
+ */
+export const TIMEOUT_LATE_TOLD_MS = 1_000
 const KEEP_FINISHED_MS = 60 * 60_000
 /**
  * A finished job read by its id is answered this long after it ended, from the audit and its log
@@ -116,8 +121,10 @@ export interface HostExecDeps {
   spawn: (cmd: string, args: string[], opts: SpawnOptions) => ChildProcess
   /** @internal OFF_LOOP_START_MS; tests give a shorter one. */
   offLoopStartMs?: number
-  /** @internal END_LINE_WAIT_MS, and a detached script's RECORD_WAIT_MS (host-script-detached.ts); tests give a shorter one. */
+  /** @internal END_LINE_WAIT_MS; tests give a shorter one. */
   endLineWaitMs?: number
+  /** @internal How long a detached start waits to be on record before it is given up (END_LINE_WAIT_MS; a script's RECORD_WAIT_MS, host-script-detached.ts); tests give a shorter one. */
+  recordWaitMs?: number
   /** A warning for the daemon's log (default: none). */
   warn?: (message: string, fields?: Record<string, unknown>) => void
   /** Signal a whole process group (the twin's own, signal-checked helper); 0 only asks whether it has a member. */
@@ -158,6 +165,8 @@ export interface HostExecDeps {
   registryDir?: string
   /** What ps names as a pid's start (default detached-registry.ts processStart): a run is adopted only while its wrapper holds its pid. */
   processStart?: (pid: number) => Promise<string | null>
+  /** The command line of the process at a pid (default detached-registry.ts processCommandLine): what tells a run's wrapper from another program when the start times differ. */
+  processCommand?: (pid: number) => Promise<string | null>
   /**
    * How its probes start (ps, log, the matcher's ps) and the env the matcher's env is taken from:
    * the daemon runtime's own; default node's and process.env. Runs start through `spawn` with `env`.
@@ -224,9 +233,14 @@ export function createHostExec(deps: HostExecDeps) {
   const mac = (deps.platform ?? process.platform) === 'darwin'
   const registryDir = deps.registryDir ?? path.join(deps.stateDir, 'detached')
   const processStart = deps.processStart ?? ((pid: number) => psStart(pid, deps.childProcess))
+  const processCommand = deps.processCommand ?? ((pid: number) => psCommandLine(pid, deps.childProcess))
   const pidAlive = deps.pidAlive ?? ((pid: number) => { if (pid <= 1) return false; try { process.kill(pid, 0); return true } catch (err) { return (err as NodeJS.ErrnoException).code === 'EPERM' } })
+  // The pipes detached runs are told to go on (detached-run.ts GATE), made in the registry's folder;
+  // what a killed process manager left there under a temp name (a write's, a pipe's) goes now.
+  const gates = createGates(registryDir, (file) => makeFifo(file, deps.childProcess))
+  void removeStaleTemps(registryDir, pidAlive, KEEP_FINISHED_MS, now()).catch(() => {})
   // Plugin scripts (exec.script): no job, no log (host-exec-script.ts); a detached one keeps its files (host-script-detached.ts).
-  const detachedScripts = createDetachedScripts({ spawn: deps.spawn, killGroup: deps.killGroup, root: path.join(deps.stateDir, 'host-script'), registryDir, processStart, pidAlive, now, ...(deps.endLineWaitMs !== undefined ? { recordWaitMs: deps.endLineWaitMs } : {}) })
+  const detachedScripts = createDetachedScripts({ spawn: deps.spawn, killGroup: deps.killGroup, root: path.join(deps.stateDir, 'host-script'), registryDir, processStart, processCommand, pidAlive, now, ...(deps.recordWaitMs !== undefined ? { recordWaitMs: deps.recordWaitMs } : {}) })
   void detachedScripts.adoptAll().then(() => detachedScripts.prune()).catch(() => {})
   const scripts = createScriptRunner({ spawn: deps.spawn, killGroup: deps.killGroup, shell: deps.shell, bash: bashPath, home: deps.home, env: deps.env, mac, detached: detachedScripts, ...(deps.pathFirst ? { pathFirst: deps.pathFirst } : {}) })
   // One watcher for every job here: one `ps` and at most one log read per look, whatever the number of jobs.
@@ -273,7 +287,7 @@ export function createHostExec(deps: HostExecDeps) {
   const jobOf = async (id: string): Promise<Job | undefined> => { await adopter.adoptOrphans(); return jobs.get(id) ?? (await recall.get(id, { readBack: true })) }
   // Detached runs an earlier daemon here started, adopted from the registry (host-exec-adopt.ts).
   const adopter = createAdopter({
-    recall, jobs, starting, audit, follow, stop, processStart, pidAlive, now, logSize,
+    recall, jobs, starting, audit, follow, stop, processStart, processCommand, pidAlive, now, logSize,
     registryDir, auditFile, stateDir: deps.stateDir, taskDirRoot: deps.taskDirRoot,
     defaultTimeoutMs: BACKGROUND_MAX_MS, outputMaxBytes: OUTPUT_MAX_BYTES, adoptWaitMs: ADOPT_WAIT_MS, selfPid: process.pid,
   })
@@ -333,26 +347,36 @@ export function createHostExec(deps: HostExecDeps) {
    * `killed: true`, and a process manager killed before the line was appended left a run the next
    * one read as ended by a signal nobody asked for (`killed: false`): two answers for one stop.
    *
-   * As with the end line (endJob), the write is never the run's fate: it failed, or did not come
-   * back within END_LINE_WAIT_MS awake, and the run is stopped all the same, with a warning.
-   * `daemon` does not wait: no answer tells that stop while the run runs, and a process manager
-   * that is going has no time to wait in (untilEnded), so the run is signalled in this turn.
-   * A run that ended by itself while the line was written is not signalled; the stop then waits
-   * for it to read ended (its end line is the next in the audit).
+   * As with the end line (endJob), neither write is the run's fate: one failed, or did not come
+   * back within END_LINE_WAIT_MS awake, and the run is stopped all the same, with a warning that
+   * names which. `daemon` does not wait: no answer tells that stop while the run runs, and a
+   * process manager that is going has no time to wait in (untilEnded), so the run is signalled in
+   * this turn.
+   * A run that ended by itself while they were written is not signalled; the stop then waits for it
+   * to read ended (its end line is the next in the audit). So does a stop of a run whose end is
+   * decided already (`ending`): it comes back with that end, never with a run still running that
+   * the stop did not reach.
+   * A deadline's signal goes that write later than the deadline: `timeoutLateMs` says by how much
+   * once it is TIMEOUT_LATE_TOLD_MS or more. (Writing the reason ahead of the deadline instead would
+   * leave, on a kill in between, a record of a deadline stop of a run that had not reached it,
+   * which the next process manager would carry out.)
    * Resolves once the run is signalled, or was found over. Guard: tests/providers/host-exec-end-line.test.ts.
    */
   async function stop(j: Job, why: 'timeout' | 'asked' | 'blocked' | 'daemon', atOnce = false): Promise<void> {
+    if (j.ending && j.endedAt === null) { await new Promise<void>((resolve) => { j.waiters.push(resolve) }); return }
     if (over(j) || j.pid === null) return
     // Its shell already exited by itself: the run ended, so this only stops what it left, at once.
     if (j.shellExitedAt !== null) { j.stopLeft?.(); return }
     // Read in this turn by a drain that waits for the runs it stops (untilEndedByDaemon).
     if (why === 'daemon') j.endedByDaemon = true
     if (j.detached) {
-      const written = Promise.all([audit({ event: 'stopping', jobId: j.id, why }), adopter.stopping(j.id, why)]).then(([failed]) => failed)
+      const line = audit({ event: 'stopping', jobId: j.id, why })
+      const entry = adopter.stopping(j.id, why).then((listed): Error | null => (listed ? null : new Error("the run's entry could not be written")))
       if (why !== 'daemon') {
-        const failed = await endLineWritten(written)
-        if (failed) {
-          try { deps.warn?.("a detached run is stopped before why is on disk: a process manager that follows it next would read its end as a signal nobody asked for", { jobId: j.id, stop: why, why: failed === 'late' ? `not written within ${deps.endLineWaitMs ?? END_LINE_WAIT_MS} ms` : failed.message }) } catch { /* the logger's own */ }
+        const records = await Promise.all([endLineWritten(line), endLineWritten(entry)])
+        for (const [i, failed] of records.entries()) {
+          if (!failed) continue
+          try { deps.warn?.("a detached run is stopped before why is on disk: a process manager that follows it next would read its end as a signal nobody asked for", { jobId: j.id, stop: why, record: i === 0 ? 'audit' : 'registry', why: failed === 'late' ? `not written within ${deps.endLineWaitMs ?? END_LINE_WAIT_MS} ms` : failed.message }) } catch { /* the logger's own */ }
         }
         // It ended by itself meanwhile: nothing is signalled, and its end line says how. The stop
         // comes back once the run reads ended, so a host_exec_stop is answered with the run's end,
@@ -365,8 +389,11 @@ export function createHostExec(deps: HostExecDeps) {
         if (j.pid === null) return
       }
     }
-    if (why === 'timeout') j.timedOut = true
-    else if (why === 'asked') j.killed = true
+    if (why === 'timeout') {
+      j.timedOut = true
+      const late = now() - (j.startedAt + j.timeoutMs)
+      if (j.detached && late >= TIMEOUT_LATE_TOLD_MS) j.timeoutLateMs = late
+    } else if (why === 'asked') j.killed = true
     j.signalled = true
     const pid = j.pid
     // The fallback below dies with a daemon that exits first: one that must end now gets SIGKILL.
@@ -467,6 +494,21 @@ export function createHostExec(deps: HostExecDeps) {
     } catch (err) {
       return bad(`could not open a log in ${dir}: ${(err as Error).message}`, 'spawn_failed')
     }
+    // A detached run's wrapper waits at its gate until the run is on record (tellToGo): the pipe it
+    // is told on is there before the spawn too.
+    let gate: Gate | null = null
+    if (detach) {
+      try { gate = await gates.take() } catch (err) {
+        void closeFd(fd)
+        return bad(`could not make the pipe a detached run is started on: ${(err as Error).message}; nothing ran`, 'spawn_failed')
+      }
+    }
+    // This process's own copies of what the child is started on, closed once: the log (a detached
+    // run's wrapper holds it from its start; a run that never starts has none) and the gate's reading end.
+    let logClosed = false
+    const closeLog = () => { if (!logClosed) { logClosed = true; void closeFd(fd) } gate?.handedOver() }
+    /** Nothing will run: the log goes, and the gate is let go of without the word. */
+    const notStarting = () => { closeLog(); gate?.refuse() }
 
     const login = deps.shell || '/bin/sh'
     const plan = shellPlan(login, bashPath(), line, deps.pathFirst)
@@ -487,20 +529,25 @@ export function createHostExec(deps: HostExecDeps) {
     }
     // Ended while it was pending (endForUpdate, endForRollback): it never spawns. Asked after the
     // last await before the spawn (the start line's) as well, so no end comes between.
-    if (o.pending.ended) { void closeFd(fd); return bad(GOING_MESSAGE, 'daemon_going') }
+    if (o.pending.ended) { notStarting(); return bad(GOING_MESSAGE, 'daemon_going') }
     // Written before the run starts: a later daemon finds the run by it.
     await audit(startLine)
-    if (o.pending.ended) {
-      void closeFd(fd)
-      // Its start line is written: its end says nothing ran, as a failed spawn's does.
-      await audit({ event: 'end', jobId: id, ...who, error: GOING_MESSAGE })
+    /** Its start line is written and this process manager is going: its end says nothing ran, as a failed spawn's does. */
+    const going = async (): Promise<ExecError> => {
+      notStarting()
+      await endLineWritten(audit({ event: 'end', jobId: id, ...who, error: GOING_MESSAGE }))
       return bad(GOING_MESSAGE, 'daemon_going')
     }
+    if (o.pending.ended) return going()
 
-    /** Nothing ran: its end is written before the answer, so a call sent again with this id reads that, and may run it. */
+    /**
+     * Nothing ran: its end is written before the answer, so a call sent again with this id reads
+     * that, and may run it. The answer waits for that line as a run's end does (endLineWritten):
+     * a start given up because the audit is not answering must still be answered.
+     */
     const startFailed = async (err: Error): Promise<ExecError> => {
-      void closeFd(fd)
-      await audit({ event: 'end', jobId: id, ...who, error: err.message })
+      notStarting()
+      await endLineWritten(audit({ event: 'end', jobId: id, ...who, error: err.message }))
       return bad(`could not start the shell: ${err.message}`, 'spawn_failed')
     }
     let child: ChildProcess
@@ -516,10 +563,11 @@ export function createHostExec(deps: HostExecDeps) {
       // (closeLog below). A run with pipes stays on node's spawn: it may run 2 hours, and a stop of
       // the runtime leaves it running (daemon-standalone.ts stopDaemon), which a pool's streamed child
       // would not survive.
-      if (job.detached) {
+      if (job.detached && gate) {
+        // Its stdin is the gate's pipe: a descriptor, like its log, so the start can go off the loop.
         const w = wrapperArgv(login, plan.args, job.detached.exitFile)
-        wrapper = { cmd: w.cmd, args: w.args, options: { cwd, detached: true, stdio: ['ignore', fd, fd], env } }
-        const options: OffLoopSpawnOptions = { cwd, detached: true, stdio: ['ignore', fd, fd], env, offLoop: true }
+        wrapper = { cmd: w.cmd, args: w.args, options: { cwd, detached: true, stdio: [gate.stdin, fd, fd], env } }
+        const options: OffLoopSpawnOptions = { cwd, detached: true, stdio: [gate.stdin, fd, fd], env, offLoop: true }
         child = deps.spawn(w.cmd, w.args, options)
       } else {
         child = deps.spawn(login, plan.args, { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env })
@@ -554,28 +602,34 @@ export function createHostExec(deps: HostExecDeps) {
     }
     const startError = outcome && 'error' in outcome ? outcome.error : null
     job.pid = typeof child.pid === 'number' ? child.pid : null
-    jobs.set(id, job)
-    o.recorded()
 
     let finished: Promise<void>
-    if (job.detached) {
-      // The wrapper holds the log once it started (Bun hands the fd over then); this daemon only reads it.
-      let closed = false
-      const closeLog = () => { if (!closed) { closed = true; void closeFd(fd) } }
+    if (job.detached && gate) {
+      // The wrapper holds the log and its end of the gate once it started (Bun hands the fds over
+      // then); this daemon only reads the log.
       child.once('spawn', closeLog)
       child.once('error', closeLog)
       // Off the loop both were told while it was awaited.
       if (offLoop && !startedHere) closeLog()
-      if (job.pid !== null) {
-        // Both asked for in the spawn's own turn (a daemon that dies right after it still leaves the
-        // run's pid in the audit or the registry), then awaited: a later daemon adopts the run by them.
+      if (job.pid !== null && !startError) {
+        // Both asked for in the spawn's own turn, then awaited: a later daemon adopts the run by
+        // either. Its wrapper waits at its gate meanwhile, the run still held as starting (a read
+        // or a stop of it waits): it is told to go only once one of them names its pid on disk,
+        // so no command runs that the next process manager could not find again.
         const spawned = audit({ event: 'spawned', jobId: id, pid: job.pid, daemonPid: process.pid })
-        adopter.track(job, startLine)
-        // An end asked for while its start was awaited, in the same turn as it was recorded: a
-        // drain that waits for the runs it stops sees this one stopped too.
-        endsWhenRecorded(job, o.pending)
-        await spawned
-      }
+        const listed = adopter.track(job, startLine)
+        const refused = await tellToGo(job, child, gate, spawned, listed, o.pending)
+        if (refused) {
+          // Nothing ran: nothing of it is listed, and its end says so before the answer does.
+          adopter.ended(id)
+          return refused.going ? going() : startFailed(new Error(refused.why))
+        }
+      } else gate.refuse()
+      jobs.set(id, job)
+      o.recorded()
+      // An end asked for while its start was awaited, in the same turn as it was recorded: a
+      // drain that waits for the runs it stops sees this one stopped too.
+      if (job.pid !== null) endsWhenRecorded(job, o.pending)
       finished = follow(job, detachedChild({ exitFile: job.detached.exitFile, wrapper: child, signalled: () => job.signalled === true }), who, true, line, null, allowPrompts)
     } else {
       // The output goes to the log in the order it came, off the event loop; the run's end waits for it.
@@ -600,6 +654,8 @@ export function createHostExec(deps: HostExecDeps) {
       }
       child.stdout?.on('data', onData)
       child.stderr?.on('data', onData)
+      jobs.set(id, job)
+      o.recorded()
       finished = follow(job, child, who, req.endGroup === true, line, { fd, written: () => written }, allowPrompts)
       // Its start made no await: an end could only have come from inside the spawn call itself.
       if (job.pid !== null) endsWhenRecorded(job, o.pending)
@@ -611,6 +667,43 @@ export function createHostExec(deps: HostExecDeps) {
     if (!background) await finished
     const tail = await replyTail(job)
     return { ...(await view(job)), ...tail }
+  }
+
+  /**
+   * Tells a detached run's wrapper to go (detached-run.ts GATE), once the run is on record and at
+   * no other time: its `spawned` line is in the audit or its entry is in the registry, either of
+   * which names its pid to the process manager that follows it next (host-exec-adopt.ts). Null
+   * once the word is said. Else why it never will be, and nothing ran: neither record was on disk
+   * within END_LINE_WAIT_MS awake (`recordWaitMs`), the wrapper ended first, a rollback asked for its end meanwhile
+   * (`going`), or the word could not be written. The gate is then let go of, so the wrapper reads
+   * its end and ends; it is ended by its handle too, should it not read it.
+   * 2026-12-17: the wrapper ran its command from the spawn on, and a process manager killed before
+   * the pid was written left a run the next one read as ended with it, while it still ran.
+   */
+  async function tellToGo(job: Job, child: ChildProcess, gate: Gate, spawned: Promise<Error | null>, listed: Promise<boolean>, pending: PendingRun): Promise<{ why: string; going?: true } | null> {
+    let lineFailed: Error | null | undefined
+    let entryListed: boolean | undefined
+    const waitMs = deps.recordWaitMs ?? END_LINE_WAIT_MS
+    const late = await writtenWithin(Promise.all([spawned.then((failed) => { lineFailed = failed }), listed.then((ok) => { entryListed = ok })]).then(() => null), waitMs)
+    let refused: { why: string; going?: true } | null = null
+    if (lineFailed !== null && entryListed !== true) {
+      refused = { why: late ? `its pid was not on record within ${waitMs} ms` : `its pid could not be recorded (the audit: ${lineFailed?.message ?? 'not written'}; the registry: its entry could not be written)` }
+    } else if (typeof child.exitCode === 'number' || typeof child.signalCode === 'string') {
+      refused = { why: 'its wrapper ended before it was told to go' }
+    } else if (pending.whenRecorded?.length) {
+      pending.whenRecorded.splice(0)
+      refused = { why: GOING_MESSAGE, going: true }
+    } else {
+      if (lineFailed || entryListed === false || late) {
+        try { deps.warn?.('a detached run starts with one of its two records missing: the next process manager finds it by the other', { jobId: job.id, audit: lineFailed === null ? 'written' : lineFailed ? lineFailed.message : `not written within ${waitMs} ms`, registry: entryListed === true ? 'written' : entryListed === false ? 'not written' : `not written within ${waitMs} ms` }) } catch { /* the logger's own */ }
+      }
+      try { await gate.tell() } catch (err) { refused = { why: `it could not be told to go (${(err as Error).message})` } }
+    }
+    if (refused) {
+      gate.refuse()
+      try { child.kill('SIGKILL') } catch { /* gone */ }
+    }
+    return refused
   }
 
   /** The ends an update or a rollback asked for while the run's start was awaited (PendingRun.whenRecorded), once. */
@@ -717,6 +810,7 @@ export function createHostExec(deps: HostExecDeps) {
       ...(job.blocked ? { blocked: job.blocked.reason } : {}), ms: endedAt - job.startedAt, bytes: job.bytes,
       ...(end.leftBehind ? { leftBehind: end.leftCommands ?? true } : {}), ...(end.outputCut ? { outputCut: true } : {}),
       ...(end.error ? { error: end.error } : {}), ...(job.endedBy ? { endedBy: job.endedBy } : {}),
+      ...(job.timeoutLateMs !== undefined ? { timeoutLateMs: job.timeoutLateMs } : {}),
     }
     const failed = await endLineWritten(audit(line))
     if (failed) {
@@ -739,10 +833,7 @@ export function createHostExec(deps: HostExecDeps) {
    * is written, its error when it could not be, 'late' past END_LINE_WAIT_MS awake.
    */
   function endLineWritten(written: Promise<Error | null>): Promise<Error | 'late' | null> {
-    return new Promise((resolve) => {
-      const t = setAwakeTimeout(() => resolve('late'), deps.endLineWaitMs ?? END_LINE_WAIT_MS).unref()
-      void written.then((failed) => { t.clear(); resolve(failed) })
-    })
+    return writtenWithin(written, deps.endLineWaitMs ?? END_LINE_WAIT_MS)
   }
 
   async function logSize(file: string): Promise<number> {
@@ -982,7 +1073,7 @@ export function createHostExec(deps: HostExecDeps) {
     /** File looks in flight `minAgeMs` or more (default STUCK_LOOK_MS; 0: any) in the thread pool: node's exit would wait on them. */
     stuck: (minAgeMs?: number) => stuckFileLooks(Date.now(), minAgeMs) > 0,
     /** End the matcher process (the daemon's shutdown, tests). */
-    close: () => { adopter.close(); scripts.stopAll(); matcher?.close() },
+    close: () => { adopter.close(); scripts.stopAll(); matcher?.close(); gates.close() },
   }
 }
 

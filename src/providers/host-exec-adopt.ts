@@ -10,12 +10,14 @@
  * run is adopted from whichever names it. A run whose start line left the audit's tail (a busy host,
  * a run of hours) is still adopted from its entry (2026-11-21, the lead's ask: the registry decides).
  *
- * The wrapper is signalled only while the process at its pid started when the listed one did; ps with
- * no answer is unknown (asked again from the timer, never on a caller's path); a run with no start ever
- * recorded is followed, never signalled, and let go past its deadline.
+ * The wrapper is signalled only while the process at its pid started when the listed one did, or
+ * (the wall clock was stepped since, so ps names another start for the same process) still carries
+ * the run's own exit file on its command line; ps with no answer is unknown (asked again from the
+ * timer, never on a caller's path); a run with no start ever recorded is followed, never signalled,
+ * and let go past its deadline.
  */
 import type { ChildProcess } from 'node:child_process'
-import { detachedChild } from './detached-run.js'
+import { detachedChild, isWrapperLine } from './detached-run.js'
 import { ROLLBACK_NOTE, installStopScript, readRegistry, registerRun, unregisterRun, type RegistryEntry } from './detached-registry.js'
 import type { Job } from './host-exec-job.js'
 import { jobFromAudit, type Orphan, type createRecall } from './host-exec-recall.js'
@@ -34,6 +36,8 @@ export interface AdoptDeps {
   follow: (job: Job, child: ChildProcess, who: { task: string | null; host: string | null }, endGroup: boolean, line: string, log: null, allowPrompts: boolean) => Promise<void>
   stop: (j: Job, why: StopWhy) => Promise<void>
   processStart: (pid: number) => Promise<string | null>
+  /** The command line of the process at a pid (detached-registry.ts processCommandLine); null: none, or unknown. */
+  processCommand: (pid: number) => Promise<string | null>
   pidAlive: (pid: number) => boolean
   now: () => number
   logSize: (file: string) => Promise<number>
@@ -151,6 +155,8 @@ export function createAdopter(d: AdoptDeps) {
       const listed = o.lstart ?? (await readRegistry(d.registryDir, 'host-exec')).find((e) => e.id === o.jobId)?.lstart ?? null
       let wrapperHere = d.pidAlive(o.pid)
       let verified = false
+      // The start ps names for it now: what its entry lists from here on.
+      let startNow: string | null = null
       if (wrapperHere && listed) {
         const nowStart = await d.processStart(o.pid)
         if (nowStart === null) {
@@ -161,8 +167,12 @@ export function createAdopter(d: AdoptDeps) {
           }
           wrapperHere = false
         } else {
-          verified = nowStart === listed
+          // Another start: another program's pid, or this run's wrapper after the wall clock was
+          // stepped, which its command line tells (isWrapperLine). 2026-12-18: read as gone on the
+          // start alone, a run still running was answered as ended by SIGKILL.
+          verified = nowStart === listed || isWrapperLine(await d.processCommand(o.pid), exitFile)
           wrapperHere = verified
+          startNow = nowStart
         }
       }
       // No start was ever recorded (its daemon died right after the spawn): followed, never signalled,
@@ -184,7 +194,7 @@ export function createAdopter(d: AdoptDeps) {
       fromRegistry = fromRegistry.filter((x) => x.jobId !== o.jobId)
       // Its entry names this daemon as the one that follows it now.
       const entry: RegistryEntry = {
-        kind: 'host-exec', id: o.jobId, pid: o.pid, pgid: o.pid, lstart: verified ? listed! : '',
+        kind: 'host-exec', id: o.jobId, pid: o.pid, pgid: o.pid, lstart: verified ? startNow! : '',
         noteFile: base.logFile, note: `[walnut] ${ROLLBACK_NOTE}`, lineFile: d.auditFile, line: rollbackLine(o.jobId, base.taskId),
         start: JSON.stringify(o.start), owner: d.selfPid, ...(selfStart ? { ownerStart: selfStart } : {}), ...(o.stopping ? { stopping: o.stopping } : {}),
       }
@@ -208,9 +218,15 @@ export function createAdopter(d: AdoptDeps) {
     }
   }
 
-  /** A detached run just spawned here: its entry, written now (no start time yet), then again once ps named it. */
-  function track(job: Job, start: Line): void {
-    if (job.pid === null) return
+  /**
+   * A detached run just spawned here, its wrapper still at its gate: its entry, written now (no
+   * start time yet), then again once ps named it. Settled once the first write is made (false: it
+   * is not): the run is told to go only with its pid on disk here or in the audit (the core's
+   * tellToGo). ps is not waited for: a run with no start time yet is followed all the same, and
+   * only never signalled until it has one.
+   */
+  function track(job: Job, start: Line): Promise<boolean> {
+    if (job.pid === null) return Promise.resolve(false)
     if (!stopScriptPut) { stopScriptPut = true; void installStopScript(d.registryDir) }
     const entry: RegistryEntry = {
       kind: 'host-exec', id: job.id, pid: job.pid, pgid: job.pid, lstart: '',
@@ -218,7 +234,7 @@ export function createAdopter(d: AdoptDeps) {
       start: JSON.stringify(start), owner: d.selfPid, ...(selfStart ? { ownerStart: selfStart } : {}),
     }
     regs.set(job.id, entry)
-    void put(entry)
+    const listed = put(entry)
     void Promise.all([d.processStart(job.pid), selfStarted]).then(([lstart]) => {
       if (!lstart || job.endedAt !== null || job.ending || regs.get(job.id) !== entry) return
       if (selfStart) entry.ownerStart = selfStart
@@ -227,6 +243,7 @@ export function createAdopter(d: AdoptDeps) {
       entry.lstart = lstart
       void put(entry)
     })
+    return listed
   }
 
   /**

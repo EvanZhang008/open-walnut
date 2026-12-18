@@ -127,6 +127,7 @@ export async function jobFromAudit(jobId: string, start: Line, end: Line | null,
     ...(start.resumable === true ? { resumable: true as const } : {}),
     ...(start.detach === true && typeof start.exitFile === 'string' ? { detached: { exitFile: start.exitFile } } : {}),
     ...(byRollback || end?.endedBy === 'rollback' ? { endedBy: 'rollback' as const } : end?.endedBy === 'let-go' ? { endedBy: 'let-go' as const } : {}),
+    ...(end?.timedOut === true && num(end.timeoutLateMs) !== null ? { timeoutLateMs: end.timeoutLateMs as number } : {}),
   }
 }
 

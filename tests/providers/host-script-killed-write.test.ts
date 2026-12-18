@@ -11,16 +11,19 @@
  *
  * The class guard of the writes is tests/providers/whole-state-writes-ratchet.test.ts.
  *
- * MACHINE SAFETY: every path is a temp dir; the scripts are sh builtins and sleep; the only signal
- * a process sends is the helper process's SIGKILL of itself, and this file's of the helpers it started.
+ * MACHINE SAFETY: every path is a temp dir; the scripts are sh builtins and sleep; the only signals
+ * are the helper process's SIGKILL of itself, this file's of the helpers it started (by their
+ * handles), and the code under test's of a process group that is still this file's own
+ * (tests/helpers/own-process-group.ts).
  */
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawn, type ChildProcess } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import { guardedPath } from '../setup/exec-guard.js'
 import { startCoreProc } from '../helpers/host-exec-core-proc-client.js'
+import { ownGroups } from '../helpers/own-process-group.js'
 import { createHostExec, type HostExecDeps } from '../../src/providers/host-exec-core.js'
 import { RESULT_KEEP_MS } from '../../src/providers/host-script-detached.js'
 
@@ -31,16 +34,18 @@ const PATH = guardedPath([], '/usr/bin:/bin')
 fs.mkdirSync(home, { recursive: true })
 const cores: Array<ReturnType<typeof createHostExec>> = []
 const procs: ChildProcess[] = []
+const own = ownGroups(root)
 
 afterAll(() => {
   for (const p of procs) { try { p.kill('SIGKILL') } catch { /* gone */ } }
   for (const c of cores) c.close()
+  own.killAll()
   if (root.includes('walnut-host-script-killed-write-')) fs.rmSync(root, { recursive: true, force: true })
 })
 
 function core(stateDir: string, extra: Partial<HostExecDeps> = {}) {
   const c = createHostExec({
-    spawn, killGroup: (pid, signal) => { if (pid > 1) process.kill(-pid, signal) },
+    spawn: own.spawn, killGroup: own.killGroup,
     shell: '/bin/sh', home, taskDirRoot, stateDir, env: { PATH, HOME: home }, promptProbe: null, ...extra,
   })
   cores.push(c)
@@ -48,8 +53,8 @@ function core(stateDir: string, extra: Partial<HostExecDeps> = {}) {
 }
 
 /** A process manager in its own process; `dieAt`: it kills itself inside that write (HOST_EXEC_PROC_DIE_AT). */
-async function processManager(stateDir: string, dieAt?: 'meta-rewrite' | 'start') {
-  const d = await startCoreProc({ stateDir, taskDirRoot, home, env: { ...process.env, PATH, ...(dieAt ? { HOST_EXEC_PROC_DIE_AT: dieAt } : {}) } })
+async function processManager(stateDir: string, dieAt?: 'meta-rewrite' | 'start', extraEnv: Record<string, string> = {}) {
+  const d = await startCoreProc({ stateDir, taskDirRoot, home, env: { ...process.env, PATH, ...extraEnv, ...(dieAt ? { HOST_EXEC_PROC_DIE_AT: dieAt } : {}) } })
   procs.push(d.proc)
   return d
 }
@@ -65,13 +70,16 @@ const scriptReq = (scriptId: string, counter: string, lines = 10) => ({
 const outLines = (n: number) => Array.from({ length: n }, (_, i) => `out-${i + 1}`)
 
 describe('a detached plugin script whose process manager was killed inside a write of its files', () => {
-  it('killed inside the rewrite of meta.json (after the spawn): the next one answers the same run, whole and run once', async () => {
+  it('killed inside the rewrite of meta.json (the script running): the next one answers the same run, whole and run once', async () => {
     const stateDir = path.join(root, 'meta-rewrite')
     const counter = path.join(root, 'meta-rewrite-runs.txt')
     const req = scriptReq('hs-killed-meta-01', counter)
-    const a = await processManager(stateDir, 'meta-rewrite')
+    // ps has no answer while the wrapper waits at its gate, so the folder is put in place with the
+    // pid alone, and the start time is written into it after the script was told to go: the one
+    // write of a run's files where they stand in its place.
+    const a = await processManager(stateDir, 'meta-rewrite', { HOST_EXEC_PROC_PS: 'late' })
     void a.ask('script', req).catch(() => {})
-    // It dies inside the write of meta.json with the child's start time, the script running.
+    // It dies inside the write of meta.json with the wrapper's start time, the script running.
     await a.exited
     const dir = path.join(scriptsOf(stateDir), 'hs-killed-meta-01')
 
@@ -93,7 +101,7 @@ describe('a detached plugin script whose process manager was killed inside a wri
     await vi.waitFor(() => { expect(fs.existsSync(dir)).toBe(false) }, { timeout: 20_000, interval: 50 })
   }, 60_000)
 
-  it('killed inside the start (before the run\'s folder is whole): the same script asked of the next one starts, once, and what was left is removed', async () => {
+  it('killed inside the start (the run\'s folder whole under its temp name, not in its place): the same script asked of the next one starts, once, and what was left is removed', async () => {
     const stateDir = path.join(root, 'start')
     const counter = path.join(root, 'start-runs.txt')
     const req = scriptReq('hs-killed-start-01', counter, 3)

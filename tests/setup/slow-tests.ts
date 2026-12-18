@@ -212,6 +212,11 @@ export const SLOW_TEST_FILES = [
   'tests/web/routes/bridge-build-cloud.test.ts', // ~3s: the real CLOUD_MODE startServer
   // 20k+ croner next-run comparisons against the shared schedule core (croner's own cost).
   'tests/core/cron/schedule-equiv.test.ts', // ~11s
+  // Real process managers, two or three a seed, killed at a moment of the plan (40 seeds by default).
+  // Its plans run on a model with no process in the quick tier: tests/providers/host-exec-kill-model.test.ts.
+  'tests/providers/host-exec-kill-fuzz.test.ts',
+  // The cases of host-script-gate.test.ts that need a process manager to die: each starts one or two.
+  'tests/providers/host-script-gate-killed.test.ts',
 ] as const
 
 /**
@@ -247,7 +252,18 @@ const THREADS_BOOT_READ_SOURCES = [
   'src/core/blocking-calls.ts', 'src/core/task-store-load.ts',
   'tests/helpers/real-size-home.ts', 'tests/helpers/loop-sqlite-verdict.ts', 'tests/helpers/threads-body-reads.ts',
 ] as const
+/**
+ * What the two guards of a killed process manager judge: every source of a detached run's start,
+ * end and adoption, and the process and plans they run them on.
+ */
+const DETACHED_RUN_SOURCES = [
+  'src/providers/host-exec-core.ts', 'src/providers/host-exec-adopt.ts', 'src/providers/host-exec-job.ts', 'src/providers/host-exec-recall.ts',
+  'src/providers/host-script-detached.ts', 'src/providers/host-script-core.ts', 'src/providers/detached-run.ts', 'src/providers/detached-registry.ts',
+  'tests/helpers/host-exec-core-proc.ts', 'tests/helpers/host-exec-core-proc-client.ts', 'tests/helpers/own-process-group.ts',
+] as const
 export const SLOW_GUARD_SOURCES: Readonly<Record<string, readonly string[]>> = {
+  'tests/providers/host-exec-kill-fuzz.test.ts': [...DETACHED_RUN_SOURCES, 'tests/helpers/host-exec-kill-plan.ts'],
+  'tests/providers/host-script-gate-killed.test.ts': [...DETACHED_RUN_SOURCES, 'tests/helpers/detached-gate-probe.ts', 'tests/helpers/detached-gate-holder.ts'],
   'tests/core/session-store-boot-budget.test.ts': SESSION_START_SOURCES,
   'tests/core/session-store-boot-budget-host.test.ts': SESSION_START_SOURCES,
   'tests/core/completed-task-sessions-boot-budget.test.ts': [

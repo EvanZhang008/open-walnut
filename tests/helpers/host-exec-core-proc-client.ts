@@ -4,8 +4,9 @@
  */
 import fs from 'node:fs'
 import readline from 'node:readline'
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { commandLineOf } from './own-process-group.js'
 
 const PROC = fileURLToPath(new URL('./host-exec-core-proc.ts', import.meta.url))
 
@@ -77,10 +78,5 @@ export function wrappersIn(spawnLog: string): Array<{ pid: number; exitFile: str
  * and was not reaped yet has no command line, and does not run.
  */
 export function wrapperRuns(w: { pid: number; exitFile: string }): boolean {
-  try {
-    const line = process.platform === 'linux'
-      ? fs.readFileSync(`/proc/${w.pid}/cmdline`, 'utf8')
-      : execFileSync('ps', ['-ww', '-o', 'command=', '-p', String(w.pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
-    return line.includes(w.exitFile)
-  } catch { return false }
+  return commandLineOf(w.pid).includes(w.exitFile)
 }

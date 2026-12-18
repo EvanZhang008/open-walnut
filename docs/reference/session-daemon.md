@@ -862,21 +862,37 @@ the safer side or says it does not know:
   without the line that says how it ended. An append that fails, or does not come back in 10 s, ends
   the run in memory with a warning. The same holds for why a detached run was stopped: its `stopping`
   line and its registry entry are written before the run is signalled and before any answer says
-  `killed` or `timedOut` (`stop` in `host-exec-core.ts`); a daemon that is going (a rollback) signals
-  at once.
+  `killed` or `timedOut` (`stop` in `host-exec-core.ts`); a write that fails or is late is warned of,
+  each by name, and the run is stopped all the same; a daemon that is going (a rollback) signals at
+  once. A deadline's signal therefore goes that write later than the deadline: when that is a second
+  or more, the run's end says by how much (`timeoutLateMs`).
+  A detached run starts only once it can be found again: its wrapper waits on a pipe for one word
+  (`GATE` in `detached-run.ts`), said once the run's pid is in the audit (`spawned`) or in its
+  registry entry (`tellToGo` in `host-exec-core.ts`). A daemon killed before the word leaves a wrapper
+  that reads the end of the pipe and ends: nothing ran. With neither record on disk in 10 s the run is
+  not started, and the answer says so.
+  A run's wrapper is the process at its pid that started when the run's entry says; when ps names
+  another start (Linux counts it from a boot time read off the wall clock, so a stepped clock moves
+  it), it is still the wrapper while its command line carries the run's own exit file
+  (`isWrapperLine` in `detached-run.ts`).
 - **Plugin scripts** (`host-script-detach-v1`): the server asks again with the same `scriptId` after a
   lost link and gets that run's result (`host-script-detached.ts`, `src/core/hosts/host-script.ts`).
   A run's files are never there half written (`writeWhole` in `detached-registry.ts`: a temp file, then
-  a rename; the run's folder itself appears whole), so a daemon killed inside a write leaves a run the
-  next one reads back. A script starts only once it can be found again: its wrapper waits on a pipe
-  for one word, said once its pid is in `meta.json` (`release` in `host-script-detached.ts`, `GATE` in
-  `detached-run.ts`). A daemon killed before that leaves a wrapper that reads the end of the pipe and
-  ends, and a folder with no pid, which the next daemon removes and, asked for the same id, starts
-  anew; it removes it only when the daemon that made it is gone for certain (its pid and start time),
-  and waits otherwise. A daemon killed once the pid is on disk and before the word leaves a script
-  that never ran, answered as never started (255). A folder made by a version older than the gate
-  (no `gated` in its `meta.json`) may hold a running script with no pid: it is never removed, and is
-  read as before.
+  a rename), so a daemon killed inside a write leaves a run the next one reads back. A script starts
+  only once it can be found again. Its folder is made under a temp name, its wrapper is started on it
+  and waits on a pipe for one word (`GATE` in `detached-run.ts`), `meta.json` goes in with the
+  wrapper's pid and start time, the folder is renamed into its place, and only then the word is said
+  (`record` and `release` in `host-script-detached.ts`). The rename is what takes the id: with a
+  folder of the id already there it fails, and that daemon's wrapper is not told. So a folder in its
+  place always names its wrapper's pid. A daemon killed before the rename leaves nothing in the run's
+  place and a wrapper that reads the end of the pipe and ends; asked for the same id, the next daemon
+  starts it. One killed between the rename and the word leaves a script that never ran, answered as
+  never started (255) and kept. What is left under a temp name is only removed as litter: a cleanup
+  that is wrong about whether its writer still lives makes that one start fail, answered as not
+  started, never a script run twice or a run answered as not run. A deadline or a stop that comes
+  before the word is answered as not started too, not as timed out. A folder made by a version older
+  than the gate may be in its place with no pid: it is never started again, and is read as before
+  (255).
 - **ACP workers** (`acp-survive-v1`): stdin is a FIFO, stdout and stderr are files, request ids never
   repeat and the read offset is saved (`acp-survive.ts`). A lost command is asked again with the same
   command id, which the worker answers once; when no daemon answers in time the caller gets

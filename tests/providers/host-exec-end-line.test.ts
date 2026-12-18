@@ -27,19 +27,25 @@
  * way: until it is on disk no signal is sent and no answer says the stop.
  *
  * The ratchet at the end holds the shape: one function makes a run read ended, after its line, and
- * one function stops a run, after its `stopping` line when the run is detached.
+ * one function stops a run, after its `stopping` line when the run is detached. Its members are
+ * the host_exec modules of the process manager by their name and every module that imports the
+ * job's type (host-exec-job.ts): a module of another name that builds or ends a job is one too.
+ * What it cannot see: a reader that takes a run for ended from another field than `endedAt` (its
+ * exit code, an exit file); the behaviour cases above are what holds those.
  *
  * MACHINE SAFETY: every path is a temp dir; the commands are sh builtins and sleep; every signal
- * goes to a process group this file started (pid > 1).
+ * goes to a process group this file started, and only while that group is still its own
+ * (tests/helpers/own-process-group.ts).
  */
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { spawn, type ChildProcess } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import { guardedPath } from '../setup/exec-guard.js'
-import { createHostExec, type HostExecDeps } from '../../src/providers/host-exec-core.js'
+import { ownGroups } from '../helpers/own-process-group.js'
+import { TIMEOUT_LATE_TOLD_MS, createHostExec, type HostExecDeps } from '../../src/providers/host-exec-core.js'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-host-exec-end-line-')))
 const home = path.join(root, 'home')
@@ -47,20 +53,20 @@ const taskDirRoot = path.join(root, 'tasks')
 const TASK = 'end-line-task-1'
 fs.mkdirSync(home, { recursive: true })
 const cores: Array<ReturnType<typeof createHostExec>> = []
-const groups = new Set<number>()
+// The groups this file's runs lead: a signal reaches one only while it is still this file's own.
+const own = ownGroups(root)
 
 afterEach(() => { vi.restoreAllMocks() })
 afterAll(() => {
   for (const c of cores) c.close()
-  for (const g of groups) { if (g > 1) { try { process.kill(-g, 'SIGKILL') } catch { /* gone */ } } }
+  own.killAll()
   if (root.includes('walnut-host-exec-end-line-')) fs.rmSync(root, { recursive: true, force: true })
 })
 
 type Core = ReturnType<typeof createHostExec>
 function core(stateDir: string, extra: Partial<HostExecDeps> = {}): Core {
   const c = createHostExec({
-    spawn: (cmd, args, opts) => { const child = spawn(cmd, args, opts); if (child.pid) groups.add(child.pid); return child },
-    killGroup: (pid, signal) => { if (pid > 1) process.kill(-pid, signal) },
+    spawn: own.spawn, killGroup: own.killGroup,
     shell: '/bin/sh', home, taskDirRoot, stateDir, env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: home }, promptProbe: null, ...extra,
   })
   cores.push(c)
@@ -107,29 +113,41 @@ const endLineAppends = (stateDir: string, then: 'held' | 'fails' | 'hangs') => l
 
 /**
  * A core whose signals are written down as they are sent, each with what was on disk of the run's
- * stop at that moment (its `stopping` lines in the audit, its registry entry's reason), and whose
- * detached wrappers are known by their pid.
+ * stop at that moment (its `stopping` lines in the audit, its registry entry's reason), whose
+ * warnings are written down too (`events` keeps both in the order they came), and whose detached
+ * wrappers are known by their pid.
  */
 function watchedCore(stateDir: string, jobId: string, extra: Partial<HostExecDeps> = {}) {
   const wrappers: ChildProcess[] = []
   const signals: Array<{ pid: number; signal: NodeJS.Signals | 0; lines: unknown[]; entry: string | null }> = []
+  const warned: Array<{ message: string; fields?: Record<string, unknown> }> = []
+  const events: string[] = []
   const entryReason = (): string | null => {
     try { return /^stopping=(.*)$/m.exec(fs.readFileSync(path.join(stateDir, 'detached', `host-exec-${jobId}.run`), 'utf8'))?.[1] ?? null } catch { return null }
   }
   const c = core(stateDir, {
     spawn: (cmd, args, opts) => {
-      const child = spawn(cmd, args, opts)
-      if (child.pid) groups.add(child.pid)
+      const child = own.spawn(cmd, args, opts)
       if (args.includes('walnut-detached')) wrappers.push(child)
       return child
     },
     killGroup: (pid, signal) => {
-      if (signal !== 0) signals.push({ pid, signal, lines: stoppingLines(stateDir, jobId).map((l) => l.why), entry: entryReason() })
-      if (pid > 1) process.kill(-pid, signal)
+      if (signal !== 0) { signals.push({ pid, signal, lines: stoppingLines(stateDir, jobId).map((l) => l.why), entry: entryReason() }); events.push(`signal ${signal}`) }
+      own.killGroup(pid, signal)
     },
+    warn: (message, fields) => { warned.push({ message, fields }); events.push(`warned ${String(fields?.record ?? 'end line')}: ${String(fields?.why)}`) },
     ...extra,
   })
-  return { core: c, wrappers, signals }
+  return { core: c, wrappers, signals, warned, events }
+}
+/** Makes every write of one run's registry entry that says why it is stopped fail (a full disk). */
+function entryStopWriteFails(stateDir: string, jobId: string): void {
+  const target = path.join(stateDir, 'detached', `host-exec-${jobId}.run`)
+  const rename = fs.promises.rename.bind(fs.promises) as (...a: unknown[]) => Promise<void>
+  vi.spyOn(fs.promises, 'rename').mockImplementation((async (...a: unknown[]) => {
+    if (a[1] === target && /^stopping=/m.test(fs.readFileSync(String(a[0]), 'utf8'))) throw Object.assign(new Error('ENOSPC: no space left on device, rename'), { code: 'ENOSPC' })
+    return rename(...a)
+  }) as typeof fs.promises.rename)
 }
 const DETACHED = { command: 'echo started; sleep 30', detach: true, endGroup: true, background: true }
 
@@ -158,13 +176,23 @@ describe('a run reads ended only once its end line is in the audit, however it e
       expect(first.running()).toBe(1)
       expect(first.active()).toHaveLength(1)
       // A stop, an update and a rollback asked for now change nothing of how it ended: its line says it already.
-      await first.kill({ jobId: kind.id, taskId: TASK })
+      // The stop is not answered while the run still reads running: it waits for that end. (A stop of
+      // a job nobody has, asked after it, goes the same way and further, and is answered: what the
+      // first stop had not answered by then, it was waiting with.)
+      let stopAnswered = false
+      const stopped = first.kill({ jobId: kind.id, taskId: TASK }).then((v) => { stopAnswered = true; return v })
+      await expect(first.kill({ jobId: 'hx-end-nobody-01', taskId: TASK })).rejects.toThrow(/no job hx-end-nobody-01/)
+      expect(stopAnswered).toBe(false)
       expect(first.endForUpdate('too late to end it')).toBe(0)
       expect(first.endForRollback()).toBe(0)
 
       appends.open()
       const ended = await first.read({ jobId: kind.id, taskId: TASK, wait: 60_000 })
       expect(ended).toMatchObject({ running: false, ...kind.reads })
+      // The late stop is answered with the run's end as it was decided, never as a run still running that it did not stop.
+      const lateStop = await stopped
+      expect(lateStop).toMatchObject({ jobId: kind.id, running: false, ...kind.reads })
+      expect(lateStop.killed).toBe(ended.killed)
       expect(endLines(stateDir, kind.id)).toHaveLength(1)
       expect(first.running()).toBe(0)
       // Field for field, as the process manager that ran it answers it.
@@ -276,15 +304,15 @@ describe('why a detached run is stopped is on disk before the run is signalled a
   it('the line\'s append fails (a full disk): the run is stopped all the same, the stop answered, with one warning', async () => {
     const stateDir = path.join(root, 'stop-fails')
     const id = 'hx-stop-enospc-01'
-    const warned: Array<{ message: string; fields?: Record<string, unknown> }> = []
     lineAppends(stateDir, 'stopping', 'fails')
-    const { core: first, wrappers, signals } = watchedCore(stateDir, id, { warn: (message, fields) => { warned.push({ message, fields }) } })
+    const { core: first, wrappers, signals, warned } = watchedCore(stateDir, id)
     await first.run({ jobId: id, taskId: TASK, ...DETACHED })
     expect(await first.kill({ jobId: id, taskId: TASK })).toMatchObject({ jobId: id, killed: true })
-    expect(signals[0]).toMatchObject({ pid: wrappers[0]!.pid, signal: 'SIGTERM', lines: [] })
+    // The registry entry said why by then; the audit did not.
+    expect(signals[0]).toEqual({ pid: wrappers[0]!.pid, signal: 'SIGTERM', lines: [], entry: 'asked' })
     expect(warned).toHaveLength(1)
     expect(warned[0]!.message).toMatch(/stopped before why is on disk/)
-    expect(warned[0]!.fields).toMatchObject({ jobId: id, stop: 'asked', why: expect.stringContaining('ENOSPC') })
+    expect(warned[0]!.fields).toMatchObject({ jobId: id, stop: 'asked', record: 'audit', why: expect.stringContaining('ENOSPC') })
     // Its end line is appended as ever, and says the stop.
     const ended = await first.read({ jobId: id, taskId: TASK, wait: 60_000 })
     expect(ended).toMatchObject({ running: false, killed: true })
@@ -292,23 +320,89 @@ describe('why a detached run is stopped is on disk before the run is signalled a
     expect(warned).toHaveLength(1)
   }, 60_000)
 
-  it('the line\'s append never comes back: the run is stopped once the stop waited its time, with a warning', async () => {
+  it('the line\'s append never comes back: the run is stopped once the stop waited its time, with a warning that comes before the signal', async () => {
     const stateDir = path.join(root, 'stop-hangs')
     const id = 'hx-stop-hangs-01'
-    const warned: Array<{ message: string; fields?: Record<string, unknown> }> = []
-    const appends = lineAppends(stateDir, 'stopping', 'hangs')
-    const { core: first, wrappers, signals } = watchedCore(stateDir, id, { endLineWaitMs: 100, warn: (message, fields) => { warned.push({ message, fields }) } })
+    lineAppends(stateDir, 'stopping', 'hangs')
+    const { core: first, wrappers, signals, warned, events } = watchedCore(stateDir, id, { endLineWaitMs: 100 })
     await first.run({ jobId: id, taskId: TASK, ...DETACHED })
-    const stopped = first.kill({ jobId: id, taskId: TASK })
-    await appends.asked(id)
-    expect(signals).toEqual([])
-    expect(await stopped).toMatchObject({ jobId: id, killed: true })
+    expect(await first.kill({ jobId: id, taskId: TASK })).toMatchObject({ jobId: id, killed: true })
+    // No clock is read here: the audit's warning is only given once the stop's wait ran out, and
+    // the first signal came after it, with no `stopping` line on disk.
+    const signalAt = events.indexOf('signal SIGTERM')
+    expect(signalAt).toBeGreaterThan(0)
+    expect(events.slice(0, signalAt)).toContain('warned audit: not written within 100 ms')
     expect(signals[0]).toMatchObject({ pid: wrappers[0]!.pid, signal: 'SIGTERM', lines: [] })
-    expect(warned[0]!.fields).toEqual({ jobId: id, stop: 'asked', why: 'not written within 100 ms' })
+    const ofAudit = warned.filter((w) => w.fields?.record !== 'registry')
+    expect(ofAudit[0]!.fields).toEqual({ jobId: id, stop: 'asked', record: 'audit', why: 'not written within 100 ms' })
     // The audit takes its lines one at a time, so the end line waits behind the one that never
     // came back: the run reads ended once that waited its time too.
     expect(await first.read({ jobId: id, taskId: TASK, wait: 60_000 })).toMatchObject({ running: false, killed: true })
-    expect(warned.map((w) => w.fields?.why)).toEqual(['not written within 100 ms', 'not appended within 100 ms'])
+    expect(warned.filter((w) => w.fields?.record !== 'registry').map((w) => w.fields?.why)).toEqual(['not written within 100 ms', 'not appended within 100 ms'])
+  }, 60_000)
+
+  it('the registry entry\'s write fails: the run is stopped all the same, with one warning that names the registry', async () => {
+    const stateDir = path.join(root, 'stop-entry-fails')
+    const id = 'hx-stop-entry-01'
+    const { core: first, wrappers, signals, warned } = watchedCore(stateDir, id)
+    await first.run({ jobId: id, taskId: TASK, ...DETACHED })
+    entryStopWriteFails(stateDir, id)
+    expect(await first.kill({ jobId: id, taskId: TASK })).toMatchObject({ jobId: id, killed: true })
+    // The audit said why by then; the entry did not.
+    expect(signals[0]).toEqual({ pid: wrappers[0]!.pid, signal: 'SIGTERM', lines: ['asked'], entry: null })
+    expect(warned).toHaveLength(1)
+    expect(warned[0]!.fields).toEqual({ jobId: id, stop: 'asked', record: 'registry', why: "the run's entry could not be written" })
+    expect(await first.read({ jobId: id, taskId: TASK, wait: 60_000 })).toMatchObject({ running: false, killed: true })
+  }, 60_000)
+
+  it('both writes fail: two warnings, one for each, and the run is stopped', async () => {
+    const stateDir = path.join(root, 'stop-both-fail')
+    const id = 'hx-stop-both-01'
+    const { core: first, signals, warned } = watchedCore(stateDir, id)
+    await first.run({ jobId: id, taskId: TASK, ...DETACHED })
+    lineAppends(stateDir, 'stopping', 'fails')
+    entryStopWriteFails(stateDir, id)
+    expect(await first.kill({ jobId: id, taskId: TASK })).toMatchObject({ jobId: id, killed: true })
+    expect(signals[0]).toMatchObject({ signal: 'SIGTERM', lines: [], entry: null })
+    expect(warned.map((w) => w.fields?.record)).toEqual(['audit', 'registry'])
+  }, 60_000)
+
+  it('a deadline whose `stopping` line took a second or more: the run\'s end says how late its signal went, and a second core reads the same', async () => {
+    const stateDir = path.join(root, 'deadline-late')
+    const id = 'hx-stop-late-01'
+    const appends = lineAppends(stateDir, 'stopping', 'held')
+    // This core's clock: the machine's, plus what the test adds while the line is held.
+    let ahead = 0
+    const { core: first, signals } = watchedCore(stateDir, id, { now: () => Date.now() + ahead })
+    await first.run({ jobId: id, taskId: TASK, ...DETACHED, timeoutMs: 300 })
+    await appends.asked(id)
+    expect(signals).toEqual([])
+    ahead = 5_000
+    appends.open()
+    const ended = await first.read({ jobId: id, taskId: TASK, wait: 60_000 })
+    expect(ended).toMatchObject({ running: false, timedOut: true, killed: false })
+    expect(ended.timeoutLateMs).toBeGreaterThanOrEqual(5_000)
+    expect(endLines(stateDir, id)[0]).toMatchObject({ timedOut: true, timeoutLateMs: ended.timeoutLateMs })
+    expect(await core(stateDir).read({ jobId: id, taskId: TASK })).toEqual(ended)
+    // Told only from a second on: a stop that reached the run on time says nothing of it.
+    expect(TIMEOUT_LATE_TOLD_MS).toBe(1_000)
+  }, 60_000)
+
+  it('a deadline whose `stopping` line was written at once says nothing of a late signal', async () => {
+    const stateDir = path.join(root, 'deadline-on-time')
+    const id = 'hx-stop-ontime-01'
+    // Its clock stands still from the deadline on: whatever the machine takes, the stop is on time by it.
+    let frozen: number | null = null
+    const { core: first } = watchedCore(stateDir, id, { now: () => frozen ?? Date.now() })
+    const appends = lineAppends(stateDir, 'stopping', 'held')
+    const started = await first.run({ jobId: id, taskId: TASK, ...DETACHED, timeoutMs: 300 })
+    await appends.asked(id)
+    frozen = (started.startedAt as number) + 300
+    appends.open()
+    const ended = await first.read({ jobId: id, taskId: TASK, wait: 60_000 })
+    expect(ended).toMatchObject({ running: false, timedOut: true })
+    expect('timeoutLateMs' in ended).toBe(false)
+    expect('timeoutLateMs' in endLines(stateDir, id)[0]!).toBe(false)
   }, 60_000)
 
   it('a process manager that is going (a rollback) signals in the same turn: it has no time to wait in, and no answer tells that stop', async () => {
@@ -324,8 +418,14 @@ describe('why a detached run is stopped is on disk before the run is signalled a
 })
 
 describe('ratchet: one function makes a run read ended, after its end line', () => {
-  const providers = path.resolve(__dirname, '../../src/providers')
-  const members = fs.readdirSync(providers).filter((f) => /^host-exec-[\w-]+\.ts$/.test(f)).sort()
+  const SRC = path.resolve(__dirname, '../../src')
+  const providers = path.join(SRC, 'providers')
+  const all = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(path.join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [path.join(dir, e.name)] : []))
+  const JOB_IMPORT = /^\s*import\s[^'"]*from\s+['"][^'"]*\/host-exec-job\.js['"]/m
+  /** By name, or by importing the job's type: relative to src/providers when it is there, else to src. */
+  const members = all(SRC)
+    .filter((f) => (path.dirname(f) === providers && /^host-exec-[\w-]+\.ts$/.test(path.basename(f))) || JOB_IMPORT.test(fs.readFileSync(f, 'utf8')))
+    .map((f) => (path.dirname(f) === providers ? path.basename(f) : path.relative(providers, f))).sort()
   const read = (f: string): string => fs.readFileSync(path.join(providers, f), 'utf8')
   /** The text of a function declared in `src` from its head to the line that closes it at the head's indent. */
   const bodyOf = (src: string, head: string): string => {
@@ -337,8 +437,12 @@ describe('ratchet: one function makes a run read ended, after its end line', () 
     return src.slice(from, to)
   }
 
-  it('the members are the host_exec modules of the process manager', () => {
-    for (const f of ['host-exec-core.ts', 'host-exec-recall.ts', 'host-exec-adopt.ts', 'host-exec-job.ts']) expect(members).toContain(f)
+  it('the members are the host_exec modules of the process manager, and whatever else imports the job\'s type', () => {
+    for (const f of ['host-exec-core.ts', 'host-exec-recall.ts', 'host-exec-adopt.ts', 'host-exec-job.ts', 'host-exec-line.ts']) expect(members).toContain(f)
+    // A module of any other name is one by its import alone, whatever it imports of it.
+    expect(JOB_IMPORT.test("import type { Job } from './host-exec-job.js'\n")).toBe(true)
+    expect(JOB_IMPORT.test("import { jobView, type Job } from '../providers/host-exec-job.js'\n")).toBe(true)
+    expect(JOB_IMPORT.test("// see ./host-exec-job.js\nimport { x } from './host-exec-jobs.js'\n")).toBe(false)
   })
 
   it('endedAt is set on a job in one place, endJob, after the end line\'s append was awaited', () => {
@@ -379,10 +483,10 @@ describe('ratchet: one function makes a run read ended, after its end line', () 
   })
 
   it('every end line is awaited where it is written: a run that never started, and endJob\'s', () => {
-    const lines = members.flatMap((f) => read(f).split('\n').filter((l) => /event: 'end'/.test(l) && !/^\s*(\/\/|\*)/.test(l)).map((l) => `${f}: ${l.trim().slice(0, 60)}`))
+    const lines = members.flatMap((f) => read(f).split('\n').filter((l) => /event: 'end'/.test(l) && !/^\s*(\/\/|\*)/.test(l)).map((l) => `${f}: ${l.trim().slice(0, 80)}`))
     expect(lines).toHaveLength(3)
     // Two of a run that never started (nothing ran: its end is written before its answer)...
-    expect(lines.filter((l) => /^host-exec-core\.ts: await audit\(\{ event: 'end', jobId: id, \.\.\.who, error: /.test(l))).toHaveLength(2)
+    expect(lines.filter((l) => /^host-exec-core\.ts: await endLineWritten\(audit\(\{ event: 'end', jobId: id, \.\.\.who, error: /.test(l))).toHaveLength(2)
     // ... and the one endJob builds and awaits.
     expect(lines.filter((l) => /^host-exec-core\.ts: event: 'end', jobId: job\.id,/.test(l))).toHaveLength(1)
   })
@@ -390,7 +494,12 @@ describe('ratchet: one function makes a run read ended, after its end line', () 
   it('once how it ended is decided, nothing changes it: a stop, an update, a rollback and a dialog ask `over` first', () => {
     const src = read('host-exec-core.ts')
     expect(src).toContain('const over = (j: Job): boolean => j.endedAt !== null || j.ending === true')
-    expect(bodyOf(src, 'async function stop(j: Job,')).toMatch(/^\s*if \(over\(j\) \|\| j\.pid === null\) return$/m)
+    const stop = bodyOf(src, 'async function stop(j: Job,')
+    expect(stop).toMatch(/^\s*if \(over\(j\) \|\| j\.pid === null\) return$/m)
+    // A stop of a run whose end is decided waits for it to read ended, before it asks whether it is over.
+    const waits = stop.indexOf('if (j.ending && j.endedAt === null) { await new Promise<void>((resolve) => { j.waiters.push(resolve) }); return }')
+    expect(waits).toBeGreaterThan(0)
+    expect(waits).toBeLessThan(stop.indexOf('if (over(j) || j.pid === null) return'))
     expect(bodyOf(src, 'async function stop(j: Job,')).toContain('if (!over(j)) { try { deps.killGroup(pid, \'SIGKILL\') }')
     expect(bodyOf(src, 'function endOneForUpdate(')).toMatch(/^\s*if \(over\(j\) \|\| /m)
     expect(bodyOf(src, 'function endOneForRollback(')).toMatch(/^\s*if \(over\(j\) \|\| /m)
@@ -406,12 +515,16 @@ describe('ratchet: one function makes a run read ended, after its end line', () 
     const lines = members.flatMap((f) => read(f).split('\n').filter((l) => /event: 'stopping'/.test(l) && !/^\s*(\/\/|\*)/.test(l)).map(() => f))
     expect(lines).toEqual(['host-exec-core.ts'])
     const body = bodyOf(src, 'async function stop(j: Job,')
-    const asked = body.indexOf("audit({ event: 'stopping', jobId: j.id, why }), adopter.stopping(j.id, why)")
-    const awaited = body.indexOf('await endLineWritten(written)')
+    const asked = body.indexOf("const line = audit({ event: 'stopping', jobId: j.id, why })")
+    const entry = body.indexOf('const entry = adopter.stopping(j.id, why)')
+    const awaited = body.indexOf('const records = await Promise.all([endLineWritten(line), endLineWritten(entry)])')
     expect(asked).toBeGreaterThan(0)
-    expect(awaited).toBeGreaterThan(asked)
+    expect(entry).toBeGreaterThan(asked)
+    expect(awaited).toBeGreaterThan(entry)
     // Only a process manager that is going does not wait.
-    expect(body.slice(asked, awaited)).toMatch(/\n\s*if \(why !== 'daemon'\) \{\n\s*const failed = $/)
+    expect(body.slice(entry, awaited)).toMatch(/\n\s*if \(why !== 'daemon'\) \{\n\s*$/)
+    // Each of the two is looked at, and the one that failed or was late is warned of by its name.
+    expect(body.slice(awaited)).toMatch(/for \(const \[i, failed\] of records\.entries\(\)\) \{\n\s*if \(!failed\) continue\n[^\n]*record: i === 0 \? 'audit' : 'registry'/)
     // What an answer tells of the stop, and every signal, come after the line.
     for (const after of ['j.timedOut = true', 'j.killed = true', 'j.signalled = true', "deps.killGroup(pid, 'SIGKILL')", "deps.killGroup(pid, 'SIGTERM')"]) expect(body.indexOf(after), after).toBeGreaterThan(awaited)
     // It is the only place that signals a run's group with a stop's flags, and its callers are these.
@@ -420,5 +533,34 @@ describe('ratchet: one function makes a run read ended, after its end line', () 
     const stopJob = bodyOf(src, 'async function stopJob(')
     expect(stopJob.indexOf("await stop(j, 'asked')")).toBeGreaterThan(0)
     expect(stopJob.indexOf('return await view(j)')).toBeGreaterThan(stopJob.indexOf("await stop(j, 'asked')"))
+  })
+
+  it('a run\'s group is signalled only from the places listed, each for its reason', () => {
+    // Every call that signals a group in the modules of a run or a script: by the function it is in.
+    const SITES: Record<string, { calls: number; why: string }> = {
+      'host-exec-core.ts stop': { calls: 3, why: 'the one stop of a run: after its `stopping` line and entry (above)' },
+      'host-exec-group.ts groupHas': { calls: 1, why: 'signal 0: whether a shell that exited left anything in its group' },
+      'host-exec-group.ts stopGroup': { calls: 1, why: 'what a shell left in its group once it exited: the run is over, and its end line says leftBehind' },
+      'host-exec-group.ts killStill': { calls: 1, why: 'the same, what is still there past its grace' },
+      'host-exec-clt.ts loginPath': { calls: 1, why: 'the login shell asked for its PATH, past its time: no run' },
+      'host-script-detached.ts follow': { calls: 3, why: 'a script\'s stop (its deadline, its output cap, a rollback): signal 0 then SIGKILL past its grace' },
+      'host-script-detached.ts release': { calls: 1, why: 'a wrapper that will not be told to go: it ran nothing' },
+      'host-script-core.ts runBoundedScript': { calls: 2, why: 'a script with pipes: its own stop and its group\'s leftovers' },
+    }
+    const found: Record<string, number> = {}
+    for (const f of fs.readdirSync(providers).filter((n) => /^(host-exec-[\w-]+|host-script-[\w-]+|detached-[\w-]+)\.ts$/.test(n)).sort()) {
+      const lines = read(f).split('\n')
+      let fn = '(top)'
+      for (const line of lines) {
+        // The innermost named function a line is in, by the last declaration above it at an outer indent.
+        const head = /^( {0,4})(?:export )?(?:async )?function (\w+)\(/.exec(line)
+        if (head) fn = head[2]!
+        if (/^\s*(\/\/|\*)/.test(line)) continue
+        const n = (line.match(/\b\w+\.killGroup\(/g) ?? []).length
+        if (n) found[`${f} ${fn}`] = (found[`${f} ${fn}`] ?? 0) + n
+      }
+    }
+    expect(found, 'a group is signalled from a new place, or no longer from a listed one: a stop of a detached run goes through stop() (host-exec-core.ts), which writes why first').toEqual(Object.fromEntries(Object.entries(SITES).map(([k, v]) => [k, v.calls])))
+    for (const [k, v] of Object.entries(SITES)) expect(v.why.length, k).toBeGreaterThan(20)
   })
 })
