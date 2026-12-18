@@ -1432,12 +1432,12 @@ export class ClaudeCodeSession {
       sessionId, taskId: this.taskId, requestId,
       toolName: pending?.request.tool_name, allowed: false, cancelled: true,
     }, ['*'], { source: 'session-runner' })
-    trackerLater(async ({ getSessionByClaudeId, updateSessionRecord }) => {
-      const record = await getSessionByClaudeId(sessionId)
-      if (record?.pendingPermission?.requestId === requestId) {
-        await updateSessionRecord(sessionId, { pendingPermission: undefined })
-      }
-    }).catch(() => {})
+    // Judged in the write's own section, after every write queued before it: a persist of this
+    // prompt still waiting for the lock lands first and is cleared here, never after.
+    trackerLater(({ updateSessionRecordConditionally }) =>
+      updateSessionRecordConditionally(sessionId, { pendingPermission: undefined },
+        (record) => record.pendingPermission?.requestId === requestId),
+    ).catch(() => {})
   }
 
   private consumeInterruptRequest(): boolean {
@@ -12211,15 +12211,15 @@ export class ClaudeCodeSession {
         this._walnutMountVerdict = 'pending'
         // So a re-attach after a server restart knows this process asked for it. Only
         // when no verdict is there yet or it said the process had none: the next turn's
-        // init records the real one.
+        // init records the real one. Read and merged in the write's own section: an init's
+        // verdict still waiting for the lock lands first and is kept.
         const sid = this.claudeSessionId
         if (sid) {
-          void trackerLater(async ({ getSessionByClaudeId, updateSessionRecord }) => {
-            const record = await getSessionByClaudeId(sid)
-            const was = record?.mcpMountStatus?.walnut
-            if (was && was !== 'blocked') return
-            await updateSessionRecord(sid, { mcpMountStatus: { ...(record?.mcpMountStatus ?? {}), walnut: 'pending' } })
-          }).catch(() => {})
+          void trackerLater(({ updateSessionRecordConditionally }) =>
+            updateSessionRecordConditionally(sid,
+              (record) => ({ mcpMountStatus: { ...(record.mcpMountStatus ?? {}), walnut: 'pending' } }),
+              (record) => { const was = record.mcpMountStatus?.walnut; return !was || was === 'blocked' }),
+          ).catch(() => {})
         }
       }
       log.session.info('walnut MCP mount: given to a running session', {

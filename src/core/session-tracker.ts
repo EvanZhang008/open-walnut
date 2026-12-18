@@ -3401,10 +3401,12 @@ export async function batchUpdateSessionRecords(
  * Conditionally update an existing session's fields.
  * Re-reads the record inside the write lock and calls `shouldUpdate(current)` before writing.
  * Returns the updated record, or null if the predicate returned false (update skipped).
+ * `updates` may be a function of the row the predicate passed, so a merge into a field reads
+ * it in the same section that writes it, after every write queued before this one.
  */
 export async function updateSessionRecordConditionally(
   claudeSessionId: string,
-  updates: SessionRecordUpdates,
+  updates: SessionRecordUpdates | ((current: SessionRecord) => SessionRecordUpdates),
   shouldUpdate: (current: SessionRecord) => boolean,
   // setLastActiveAt: write this activity time instead of "now" (a clock read
   // from the transcript, e.g. the importer learning an external session is
@@ -3432,19 +3434,21 @@ export async function updateSessionRecordConditionally(
       // caller judges the stub: the write itself goes from its stub.
       const read: { stored?: StoredPromptState } = {};
       let session: SessionRecord | undefined;
+      let judged: SessionRecord;
       if (options?.judgeStub) {
-        session = decodeSessionRow(row, read);
+        judged = session = decodeSessionRow(row, read);
         if (!shouldUpdate(session)) return null;
-      } else if (!shouldUpdate(rowToSessionIn(handle, row))) {
+      } else if (!shouldUpdate(judged = rowToSessionIn(handle, row))) {
         return null;
       }
+      const patch = typeof updates === 'function' ? updates(judged) : updates;
       session ??= decodeSessionRow(row, read);
       const lastActiveAt = session.lastActiveAt;
       const contentBefore = searchContentProjection(session);
       const permissionBefore = canonicalStatusProjection(session).pendingPermissionTool;
 
       const appliedPatch: { patch?: SessionRecordUpdates } = {};
-      const applied = applyUpdateToSession(session, updates, 'clearing stale PID on terminal transition (conditional)', { stored: read.stored, applied: appliedPatch });
+      const applied = applyUpdateToSession(session, patch, 'clearing stale PID on terminal transition (conditional)', { stored: read.stored, applied: appliedPatch });
       // An explicit activity time is a change of its own, even with no field patch.
       if (!applied && !options?.setLastActiveAt) return session;
       if (options?.preserveLastActiveAt) session.lastActiveAt = lastActiveAt;
@@ -3452,7 +3456,7 @@ export async function updateSessionRecordConditionally(
       searchContentChanged = contentBefore !== searchContentProjection(session);
       writeSessionRowSqlite(handle, session, promptChangesOf(appliedPatch.patch ?? {}), { stored: read.stored });
       permissionChanged = permissionBefore !== canonicalStatusProjection(session).pendingPermissionTool;
-      log.session.info('session record updated (conditional)', { sessionId: claudeSessionId, fields: Object.keys(updates) });
+      log.session.info('session record updated (conditional)', { sessionId: claudeSessionId, fields: Object.keys(patch) });
       return session;
     });
   });
