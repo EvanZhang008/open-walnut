@@ -1,0 +1,193 @@
+/**
+ * The wire from a key the person pressed to the held list, end to end, in the quick tier: the
+ * listeners `installTypingWatch` puts on the document, the store's hold, and the app installing
+ * the watch as it boots. Every other test of the hold tells the watch by hand (`typing.typed()`),
+ * so with only those, taking the install out of main.tsx left every tier green and the list never
+ * held again (review r1 B3).
+ *
+ * Also here, because they are about the same wire: a reader of the typing that mounts while a
+ * burst ends (review r1 B1), and how often the provider's own body runs for a key and for a write
+ * (review r1 N7, N8).
+ */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { loadTypingStore, row, stamp, type FakeServer, type TypingStore } from '../helpers/typing-list-store'
+
+const m = vi.hoisted(() => ({ server: { rows: [], ids: 0 } as FakeServer, handlers: new Map<string, (data: unknown) => void>() }))
+vi.mock('@/api/ws', () => ({ wsClient: { state: 'connected', onConnectionChange: () => {}, offConnectionChange: () => {} } }))
+vi.mock('@/hooks/useWebSocket', () => ({ useEvent: (name: string, fn: (data: unknown) => void) => { m.handlers.set(name, fn) } }))
+vi.mock('@/utils/log', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }))
+vi.mock('@/api/test-run', () => ({ forThisWindow: <T,>(t: T) => t }))
+vi.mock('@/api/write-retry', () => ({ withWriteRetry: <T,>(fn: (opId: string) => Promise<T>) => fn('op') }))
+vi.mock('@/components/org/handed-work-feed', () => ({ useHandedWorkFeed: () => {} }))
+vi.mock('@/utils/task-pill-status', () => ({ startTaskPillStatus: () => ({ stop: () => {}, refresh: () => {} }) }))
+vi.mock('@/stores/entity-label-store', () => ({ setTaskLabelFetcher: () => {}, syncTasks: () => {} }))
+vi.mock('@/api/tasks', async () => (await import('../helpers/typing-list-store')).tasksApiMock(m))
+
+const ROOT = join(import.meta.dirname, '..', '..')
+const FRAME_MS = 16
+let s: TypingStore
+const titleOf = (id: string) => s.shown().find((t) => t.id === id)?.title
+const write = (n: number, id = 't-3') => s.emit('task:updated', { task: row(id, { title: `step ${n}`, updated_at: stamp(n) }) })
+const wait = (ms: number) => s.act(() => vi.advanceTimersByTimeAsync(ms).then(() => {}))
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] })
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), FRAME_MS) as unknown as number)
+  m.server.rows = Array.from({ length: 12 }, (_, i) => row(`t-${i}`))
+  m.server.ids = 0
+  m.server.hold = null
+  s = await loadTypingStore(m)
+})
+afterEach(async () => { await s.unmount(); vi.unstubAllGlobals(); vi.useRealTimers() })
+
+describe('from a pressed key to the held list', () => {
+  it('a keydown through the document holds the list only once the watch is installed', async () => {
+    // Nothing installed: the key reaches the box, and nobody is told he types.
+    await s.act(() => { s.realKey() })
+    expect(s.boxText(), 'the box took the key').toBe('x')
+    expect(s.typing.typingNow()).toBe(false)
+    await s.act(() => { write(1) })
+    expect(titleOf('t-3'), 'not held: nobody heard the key').toBe('step 1')
+
+    s.typing.installTypingWatch()
+    // Capture: the watch hears a key before any handler of the app can stop it on its way.
+    const heard = s.docListeners().filter((l) => ['keydown', 'pointerdown', 'pointerup', 'pointercancel', 'focusout'].includes(l.type))
+    expect(heard.map((l) => l.type).sort()).toEqual(['focusout', 'keydown', 'pointercancel', 'pointerdown', 'pointerup'])
+    expect(heard.filter((l) => !l.capture), 'listeners that do not capture').toEqual([])
+    await s.act(() => { s.realKey() })
+    expect(s.typing.typingNow(), 'the installed listener heard the key').toBe(true)
+    const before = { ...s.draws }
+    await s.act(() => { write(2) })
+    expect(titleOf('t-3'), 'held while he types').toBe('step 1')
+    expect({ page: s.draws.page - before.page, list: s.draws.list - before.list }).toEqual({ page: 0, list: 0 })
+    await wait(s.typing.TYPING_QUIET_MS + 1)
+    expect(titleOf('t-3'), 'shown once he paused').toBe('step 2')
+  })
+
+  it('a key the page made itself, and a key outside every box, hold nothing', async () => {
+    s.typing.installTypingWatch()
+    await s.act(() => { s.realKey({ isTrusted: false }) })
+    expect(s.typing.typingNow(), 'a key event made by code').toBe(false)
+    await s.act(() => { s.realKey({ key: 'Shift' }) })
+    expect(s.typing.typingNow(), 'a modifier alone').toBe(false)
+  })
+
+  it('the app installs the watch as it boots, before anything that can return early', () => {
+    const main = readFileSync(join(ROOT, 'web/src/main.tsx'), 'utf8')
+    const boot = main.slice(main.indexOf('function bootApp('))
+    const at = boot.search(/^ {2}installTypingWatch\(\);$/m)
+    expect(at, 'main.tsx: bootApp calls installTypingWatch() as a statement of its own, behind no condition').toBeGreaterThan(0)
+    const early = boot.slice(0, at).split('\n').filter((line) => /^ {2}(if\b.*\breturn\b|return\b)/.test(line))
+    expect(early, 'a return in bootApp ahead of installTypingWatch(): the watch must be installed on every boot').toEqual([])
+  })
+})
+
+// Review r1 N4: the list on screen waits while he types, and the press that sends a new order is
+// handled before it follows, so an order worked out from it left out what the server had just made.
+describe('a write worked out from the whole list', () => {
+  it('Home\'s reorder and bake order merge into the list the store holds, never the one on screen', () => {
+    const page = readFileSync(join(ROOT, 'web/src/pages/MainPage.tsx'), 'utf8')
+    const merges = page.split('\n').filter((line) => line.includes('mergeVisibleOrder(') && !/^\s*(\/\/|\*|import)/.test(line))
+    expect(merges.length, 'MainPage.tsx: the reorders that merge a visible order into the whole one').toBeGreaterThanOrEqual(2)
+    for (const line of merges) {
+      expect(line, 'the whole order comes from liveTasks()').toContain('liveTasks()')
+      expect(line, 'never from the list on screen').not.toMatch(/\btasks\.(filter|map)\(/)
+    }
+  })
+})
+
+describe('the provider\'s own body', () => {
+  it('runs once for the key that starts a burst and not at all for the keys after it, a write waiting or not', async () => {
+    const first = s.draws.provider
+    await s.act(() => { s.key() })
+    expect(s.draws.provider - first, 'the first key: the provider learns he types').toBe(1)
+    const quiet = s.draws.provider
+    for (let i = 0; i < 4; i++) { await s.act(() => { s.key() }); await wait(60) }
+    expect(s.draws.provider - quiet, 'four more keys, nothing waiting').toBe(0)
+    await s.act(() => { write(1) })
+    const waiting = s.draws.provider
+    for (let i = 0; i < 4; i++) { await s.act(() => { s.key() }); await wait(60) }
+    expect(s.draws.provider - waiting, 'four keys with a write held').toBe(0)
+    expect(titleOf('t-3')).toBe('T-3')
+    await wait(s.typing.TYPING_QUIET_MS + 1)
+    expect(titleOf('t-3')).toBe('step 1')
+  })
+
+  it('runs once for a list write when nobody types', async () => {
+    const before = s.draws.provider
+    await s.act(() => { write(1) })
+    expect(titleOf('t-3')).toBe('step 1')
+    expect(s.draws.provider - before, 'one write, one run of the provider').toBe(1)
+  })
+})
+
+/**
+ * A reader of the typing (the provider, Home's own hold) can mount at any moment of a burst. Its
+ * first draw reads whether he types, its effect joins the readers later, and the burst can end in
+ * between: such a reader, told of nothing, stayed "typing" until some later burst ended, and held
+ * everything with it. Each seed mounts readers at chosen moments of chosen bursts; in the end
+ * every reader says what the watch says.
+ */
+describe('a reader that mounts at any moment of a burst', () => {
+  const rnd = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32 }
+  const SEEDS = process.env.TYPING_SEED ? [Number(process.env.TYPING_SEED)] : Array.from({ length: 16 }, (_, i) => i + 1)
+
+  async function mountReader(during: () => void) {
+    const { createElement, act, useLayoutEffect } = s.React
+    const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
+    const { useTyping } = await import('../../web/src/hooks/useHeldWhileTyping')
+    const says = { typing: null as boolean | null }
+    function Reader() {
+      const typing = useTyping()
+      // What it committed, and, between its draw and the effect that joins it to the readers
+      // (a layout effect runs before every passive one), what the test does to the burst.
+      useLayoutEffect(() => { says.typing = typing })
+      useLayoutEffect(() => { during() }, [])
+      return null
+    }
+    const host = s.doc.createElement('div')
+    s.doc.body.appendChild(host)
+    const root = createRoot(host as unknown as Element)
+    await act(async () => { root.render(createElement(Reader)) })
+    return { says, unmount: () => act(async () => { root.unmount() }) }
+  }
+
+  it('a burst that ends between a reader\'s first draw and its effect leaves it not typing', async () => {
+    await s.act(() => { s.key() })
+    const reader = await mountReader(() => { vi.advanceTimersByTime(s.typing.TYPING_QUIET_MS + 1) })
+    await wait(FRAME_MS + 1)
+    expect(s.typing.typingNow()).toBe(false)
+    expect(reader.says.typing, 'drawn typing, and the burst ended before it joined the readers').toBe(false)
+    await reader.unmount()
+  })
+
+  it.each(SEEDS)('seed %i: every reader ends up saying what the watch says', async (seed) => {
+    const next = rnd(seed)
+    const readers: Array<Awaited<ReturnType<typeof mountReader>>> = []
+    for (let step = 0; step < 12; step++) {
+      const roll = next()
+      if (roll < 0.35) await s.act(() => { s.key() })
+      else if (roll < 0.5) await s.act(() => { s.typing.leftText() })
+      else if (roll < 0.75) {
+        // Mount: nothing, a key, or the burst's end falls between its draw and its effect.
+        const between = next()
+        readers.push(await mountReader(() => {
+          if (between < 0.34) return
+          if (between < 0.67) s.typing.typed()
+          else vi.advanceTimersByTime(s.typing.TYPING_QUIET_MS + 1)
+        }))
+      } else await wait(Math.floor(next() * (s.typing.TYPING_QUIET_MS + 400)))
+      for (const [i, r] of readers.entries()) {
+        // A release is a transition a key may take back; what must hold at every step is the end state below.
+        if (!s.typing.typingNow()) continue
+        expect(r.says.typing, `seed ${seed}, step ${step}: reader ${i} while he types`).toBe(true)
+      }
+    }
+    await wait(s.typing.TYPING_QUIET_MS + FRAME_MS + 2)
+    expect(s.typing.typingNow()).toBe(false)
+    for (const [i, r] of readers.entries()) expect(r.says.typing, `seed ${seed}: reader ${i} once the typing ended (TYPING_SEED=${seed} runs it alone)`).toBe(false)
+    for (const r of readers) await r.unmount()
+  })
+})

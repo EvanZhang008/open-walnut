@@ -149,6 +149,17 @@ export function agentOfTask(task: Task, agents: readonly AskAgent[]): AskAgent |
  * sorts by (`compareAsks`) rather than trusting the caller to have sorted, so a
  * raw store array is a legal argument and the default pick is always the TOP row.
  */
+/**
+ * Whether a pick is a task the store holds and the list drawn here does not show yet. That list
+ * waits while the person types (hooks/useHeldWhileTyping.ts), so a task made meanwhile is missing
+ * from it for a moment: such a pick is kept until the list follows, never taken for one nobody can
+ * resolve (it used to be reset to Main). `stored`: every row the store holds
+ * (useTaskStoreActions().storedTasks()).
+ */
+export function pickNotShownYet(pick: string | null | undefined, shown: readonly { id: string }[], stored: readonly { id: string }[] | undefined): boolean {
+  return !!pick && !shown.some((t) => t.id === pick) && !!stored?.some((t) => t.id === pick);
+}
+
 export function resolveSelection(
   persistedId: string | null | undefined,
   tasks: readonly Task[],

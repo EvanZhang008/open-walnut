@@ -3238,9 +3238,12 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   useEvent('task:created', (data) => {
     const { task } = data as { task: { id: string; parent_task_id?: string } };
     if (!task?.parent_task_id || task.parent_task_id === task.id) return;
-    // The store's row first: the list drawn here is held while Home is away (TasksHeldWhileAway),
-    // and a parent made meanwhile is not in it. Else resolve the full parent ID (it may be a prefix).
-    const parentTask = taskStore?.get(task.parent_task_id) ?? matchParentRef(tasks, task);
+    // From every row the store holds: the list drawn here is held while Home is away
+    // (TasksHeldWhileAway) and, like the store's rows on screen, while he types
+    // (useHeldWhileTyping.ts), and a parent made meanwhile is in neither: its child then sat under
+    // a closed parent (review r1). Else resolve the full parent ID (it may be a prefix).
+    const stored = taskStore?.storedTasks() ?? tasks;
+    const parentTask = stored.find((t) => t.id === task.parent_task_id) ?? matchParentRef(stored, task) ?? matchParentRef(tasks, task);
     if (parentTask) {
       setExpandedParents((prev) => {
         if (prev.has(parentTask.id)) return prev;

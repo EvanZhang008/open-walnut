@@ -222,6 +222,13 @@ export const SLOW_TEST_FILES = [
   // Real chat panels mounted with real React under the app's providers, on a DOM: each loads most of the web app once.
   'tests/web/session-panel-draws.test.ts', // ~25s of tests on a host at twice its cores in load (2026-12-18, on the rig's own clock; ~160s while it waited out each hold on the real one): every kind of click that is not a chat's own, each read for what it draws in every panel
   'tests/web/session-panel-draws-random.test.ts', // ~18s there (~140s on the real clock): three seeds of 40 random steps on a page of its own each, the same rule after every step
+  // The real task store mounted with real React, every module fresh for each test
+  // (tests/helpers/typing-list-store.ts). Measured on a dev host at load 100 (2026-12-17).
+  'tests/web/typing-holds-list-writes.test.ts', // ~9s: four cases wait on React's own scheduler in real time
+  'tests/web/typing-holds-list-writes-random.test.ts', // ~14s: 24 seeds, each run twice on a fresh store
+  // The model of a typing burst on React's own scheduler: real time by design (a burst past the
+  // hold's 30 s bound, and the moments a key can still be slow). Its draw counts are the gate.
+  'tests/web/typing-burst-key-times.test.ts',
 ] as const
 
 /**
@@ -266,9 +273,22 @@ const DETACHED_RUN_SOURCES = [
   'src/providers/host-script-detached.ts', 'src/providers/host-script-core.ts', 'src/providers/detached-run.ts', 'src/providers/detached-registry.ts',
   'tests/helpers/host-exec-core-proc.ts', 'tests/helpers/host-exec-core-proc-client.ts', 'tests/helpers/own-process-group.ts',
 ] as const
+/** What the typing hold of the task list is made of: a change to one runs both of its guards. */
+const TYPING_HOLD_SOURCES = [
+  'web/src/hooks/useTasks.ts', 'web/src/hooks/useHeldWhileTyping.ts', 'web/src/utils/typing-now.ts',
+  'web/src/contexts/TasksContext.tsx', 'tests/helpers/typing-list-store.ts',
+  // What the hold stands on: when leaving and the bound take effect, what a text box is, the
+  // refs the store's writes read, the log line of a write that waits, and React itself (a new
+  // React may order two writes of one state otherwise: web/package.json).
+  'web/src/utils/after-paint.ts', 'web/src/utils/focus-unless-typing.ts', 'web/src/hooks/useCommittedRef.ts',
+  'web/src/utils/list-write-waiting.ts', 'web/src/utils/frame-cause.ts', 'web/package.json',
+] as const
 export const SLOW_GUARD_SOURCES: Readonly<Record<string, readonly string[]>> = {
   'tests/providers/host-exec-kill-fuzz.test.ts': [...DETACHED_RUN_SOURCES, 'tests/helpers/host-exec-kill-plan.ts'],
   'tests/providers/host-script-gate-killed.test.ts': [...DETACHED_RUN_SOURCES, 'tests/helpers/detached-gate-probe.ts', 'tests/helpers/detached-gate-holder.ts'],
+  'tests/web/typing-holds-list-writes.test.ts': TYPING_HOLD_SOURCES,
+  'tests/web/typing-holds-list-writes-random.test.ts': TYPING_HOLD_SOURCES,
+  'tests/web/typing-burst-key-times.test.ts': TYPING_HOLD_SOURCES,
   'tests/core/session-store-boot-budget.test.ts': SESSION_START_SOURCES,
   'tests/core/session-store-boot-budget-host.test.ts': SESSION_START_SOURCES,
   'tests/core/completed-task-sessions-boot-budget.test.ts': [

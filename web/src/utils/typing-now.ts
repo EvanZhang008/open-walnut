@@ -1,0 +1,240 @@
+/**
+ * The person is typing: from a key pressed in a text box until they pause or leave the text.
+ *
+ * What it is for (2026-12-17, task 9bceb9f2): what the page draws in the background for a server
+ * write (the task list lands in a transition, useTasks.ts) is dropped by React when a key is
+ * typed and started again once the key is on screen, so each key of a burst runs the bodies of
+ * the list's readers once more, ahead of the frame that shows the key. Shown in vitest on a
+ * stand-in page, not in a browser: one write, five keys, and the stand-in page's body ran five
+ * times (tests/web/typing-holds-list-writes.test.ts). In real use the keys over their budget came
+ * while the server wrote the task list, each naming the scheduler's callback and Home's largest
+ * components. So what the list shows waits for the typing to end (hooks/useHeldWhileTyping.ts);
+ * nothing is dropped, only shown a moment later.
+ *
+ * Typing starts with a key the person pressed (trusted) in a box that takes text, other than a
+ * modifier alone. A phone's keyboard and an input method count (their keys come as keydown too);
+ * a paste from a menu and dictation send no key, so they are as before. It ends:
+ *  - `paused`: no such key for TYPING_QUIET_MS, or they left the text: Escape or Tab, an Enter or a
+ *    shortcut the page took for itself, a press of the pointer outside the box that has the caret,
+ *    that box losing the caret, the page hidden. Leaving ends it after the frame that follows (a
+ *    key typed before then goes on), so what waited is not drawn in the frame of the press that
+ *    left; a press of the pointer leaves once the press is over, so the row under the pointer is
+ *    still the one he pressed when its click is handled;
+ *  - `bound`: the burst is TYPING_HOLD_MAX_MS old. What waited shows once, after the frame of the
+ *    key that reached it, and the burst goes on from there. So a list is never older than the
+ *    bound while someone types without a pause, at the price of one draw between two keys.
+ */
+import { afterPaintOrSoon } from './after-paint';
+import { isTypingField } from './focus-unless-typing';
+import { log } from './log';
+
+/**
+ * Keys closer together than this are one burst. A decision, not a measure (first planned at
+ * 400 ms): what waited is drawn right after the gap, its largest pieces cannot give way partway,
+ * and a key typed just then waits for one. The longer the gap, the more surely a release comes at
+ * a real stop and not between two words. Its price: once he stops, every reader of the task list
+ * stays as it was for this long (another task's row follows up to a second after his last key),
+ * unless he leaves the text first. Pinned by tests/web/typing-now.test.ts.
+ */
+export const TYPING_QUIET_MS = 1_000;
+/**
+ * The longest what waits for a burst waits. A decision as well (first planned at 10 s). At the
+ * bound all that waited is drawn in one go between two keys, and a key typed before that draw
+ * ends waits for it: a slow key by construction, so the bound is long. Its price: while he types
+ * without ever stopping for TYPING_QUIET_MS, a row of the list can be this old. In the model
+ * (vitest, a stand-in page whose bodies are busy waits, no browser:
+ * tests/web/typing-burst-key-times.test.ts) the draw at the bound made one key of the burst slow
+ * with a key every 80 ms and none with a key every 110 ms. Pinned by tests/web/typing-now.test.ts.
+ */
+export const TYPING_HOLD_MAX_MS = 30_000;
+
+const LEAVES_TEXT = new Set(['Escape', 'Tab']);
+const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Fn', 'AltGraph', 'OS']);
+
+/** `typing`: with every typed key. `paused` and `bound`: once, as typing ends or reaches its bound. */
+export type TypingNews = 'typing' | 'paused' | 'bound';
+type Listener = (news: TypingNews) => void;
+
+const listeners = new Set<Listener>();
+/** When the burst began, or its last bound was told (null: not typing), and when its last key came. */
+let burstSince: number | null = null;
+let lastKeyAt = 0;
+/** They left the text: the burst ends after the next frame unless a key comes first. */
+let leaving = false;
+/** The bound was reached: told after the next frame. */
+let boundDue = false;
+/** When a press of the pointer outside the text began (null: none is down). The burst outlives it
+ *  by the quiet gap at most, should its end never be heard. */
+let pressedAt: number | null = null;
+let quietTimer: ReturnType<typeof setTimeout> | undefined;
+let installed = false;
+
+const now = () => performance.now();
+
+/** Whether the person is typing now. */
+export function typingNow(): boolean {
+  return burstSince !== null;
+}
+
+/** When the last typed key came (performance.now()), 0 when none has. */
+export function lastTypedAt(): number {
+  return lastKeyAt;
+}
+
+/** Hears the typing's news (TypingNews). Every key, not only the first: a listener that let
+ *  something through meanwhile holds again. */
+export function onTyping(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+function tell(news: TypingNews): void {
+  for (const listener of [...listeners]) {
+    try { listener(news); } catch (err) { log.warn('typing', 'a typing listener threw', { error: String(err) }); }
+  }
+}
+
+function end(): void {
+  clearTimeout(quietTimer);
+  quietTimer = undefined;
+  burstSince = null;
+  leaving = false;
+  boundDue = false;
+  pressedAt = null;
+  tell('paused');
+}
+
+/** The quiet look: the burst ends once no key came for TYPING_QUIET_MS, else it looks again then. */
+function look(): void {
+  quietTimer = undefined;
+  if (burstSince === null) return;
+  const left = Math.max(lastKeyAt, pressedAt ?? 0) + TYPING_QUIET_MS - now();
+  if (left > 0) quietTimer = setTimeout(look, left);
+  else end();
+}
+
+/** A typed key. Exported for tests (the page's keys come through installTypingWatch). */
+export function typed(): void {
+  const t = now();
+  if (burstSince === null) burstSince = t;
+  lastKeyAt = t;
+  leaving = false;
+  if (!quietTimer) quietTimer = setTimeout(look, TYPING_QUIET_MS);
+  tell('typing');
+  if (boundDue || t - burstSince < TYPING_HOLD_MAX_MS) return;
+  boundDue = true;
+  afterPaintOrSoon(() => {
+    if (!boundDue) return;
+    boundDue = false;
+    if (burstSince === null) return;
+    log.info('typing', 'a typing burst reached its bound: what waited for it shows now', { ms: Math.round(now() - burstSince) });
+    burstSince = now();
+    tell('bound');
+  });
+}
+
+function endIfLeft(): void {
+  if (leaving && pressedAt === null && burstSince !== null) end();
+}
+
+/** They left the text. Exported for tests. */
+export function leftText(): void {
+  if (burstSince === null || leaving) return;
+  leaving = true;
+  if (pressedAt === null) afterPaintOrSoon(endIfLeft);
+}
+
+/**
+ * The pointer went down outside the text, and (`pressOver`) came up again. The press leaves the
+ * text, but only once it is over: what waited is a draw of whole lists, and one that landed between
+ * a press and its click would put another row, or the same row in another state, under the pointer
+ * (review r1 N1: a Complete pressed on a row its agent had just completed opened it again).
+ * Exported for tests.
+ */
+export function pressed(): void {
+  if (burstSince === null) return;
+  pressedAt = now();
+  leaving = true;
+}
+
+export function pressOver(): void {
+  if (pressedAt === null) return;
+  pressedAt = null;
+  afterPaintOrSoon(endIfLeft);
+}
+
+type Key = Pick<KeyboardEvent, 'isTrusted' | 'key' | 'target' | 'shiftKey' | 'altKey' | 'ctrlKey' | 'metaKey' | 'isComposing' | 'keyCode'>;
+
+/** A box of several lines: Enter adds one unless the page takes it. */
+function manyLines(el: EventTarget | null): boolean {
+  const box = el as HTMLElement | null;
+  return box?.tagName === 'TEXTAREA' || box?.isContentEditable === true;
+}
+
+/** A key pressed by the person in a box that takes text. */
+function inTextBox(e: Pick<KeyboardEvent, 'isTrusted' | 'target'>): boolean {
+  if (e.isTrusted !== true) return false;
+  const el = e.target as Element | null;
+  return !!el && typeof el.tagName === 'string' && el.tagName !== 'SELECT' && isTypingField(el);
+}
+
+/**
+ * What a keydown is to the typing: a typed key, one that leaves the text, neither (null), or
+ * `asked`: a key the page may take for itself, known only once its handlers ran (`askedKind`).
+ * Those are a plain Enter in a box of several lines (a note takes it as a new line, a chat box
+ * sends) and any key with Ctrl or Cmd held (Cmd+V is text, Cmd+N is the page's).
+ */
+export function keyKind(e: Key): 'typed' | 'left' | 'asked' | null {
+  if (e.isTrusted !== true || MODIFIERS.has(e.key)) return null;
+  if (!inTextBox(e)) return 'left';
+  // An input method's own keys (its Enter picks a candidate) are text.
+  if (e.isComposing || e.keyCode === 229) return 'typed';
+  if (e.ctrlKey || e.metaKey) return 'asked';
+  if (e.key === 'Enter') return e.shiftKey || e.altKey ? 'typed' : manyLines(e.target) ? 'asked' : 'left';
+  return LEAVES_TEXT.has(e.key) ? 'left' : 'typed';
+}
+
+/** An `asked` key once the page's handlers ran: one the page took (its default prevented) left
+ *  the text, one that reached the box is text. */
+export function askedKind(e: Pick<KeyboardEvent, 'defaultPrevented'>): 'typed' | 'left' {
+  return e.defaultPrevented ? 'left' : 'typed';
+}
+
+/** Whether a press landed in the box that has the caret: placing the caret or selecting text there
+ *  is part of the typing. */
+function inCaretBox(target: EventTarget | null): boolean {
+  const box = document.activeElement;
+  if (!box || box.tagName === 'SELECT' || !isTypingField(box)) return false;
+  return box === target || (typeof box.contains === 'function' && box.contains(target as Node | null));
+}
+
+/** The listeners (main.tsx, once): capture, so they run before any of the app's handlers. */
+export function installTypingWatch(): void {
+  if (installed || typeof document === 'undefined') return;
+  installed = true;
+  const heard = (kind: 'typed' | 'left') => { if (kind === 'typed') typed(); else leftText(); };
+  document.addEventListener('keydown', (e) => {
+    const kind = keyKind(e);
+    // After the key's own handlers: a timer runs once the whole dispatch is over.
+    if (kind === 'asked') setTimeout(() => heard(askedKind(e)), 0);
+    else if (kind) heard(kind);
+  }, true);
+  document.addEventListener('pointerdown', (e) => { if (e.isTrusted && !inCaretBox(e.target)) pressed(); }, true);
+  const up = (e: Event) => { if (e.isTrusted) pressOver(); };
+  document.addEventListener('pointerup', up, true);
+  document.addEventListener('pointercancel', up, true);
+  document.addEventListener('focusout', (e) => { if (inTextBox(e)) leftText(); }, true);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) leftText(); });
+}
+
+/** Tests only: no burst, nobody listening. */
+export function resetTypingForTests(): void {
+  clearTimeout(quietTimer);
+  quietTimer = undefined;
+  burstSince = null;
+  lastKeyAt = 0;
+  leaving = false;
+  boundDue = false;
+  pressedAt = null;
+  listeners.clear();
+}

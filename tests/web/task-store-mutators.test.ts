@@ -109,7 +109,8 @@ function task(over: Partial<Task> = {}): Task {
 function mount(tasks: Task[]) {
   eventHandlers.clear()
   stateSlots.length = 0
-  stateSlots[0] = tasks
+  // Slot 0 is the list with its count of the page's own writes (useTasks ListStore).
+  stateSlots[0] = { list: tasks, own: 0 }
   stateIdx = 0
   const store = useTasks()
   // Slot 0 is the task list. If a new useState ever lands before it this fails
@@ -120,7 +121,7 @@ function mount(tasks: Task[]) {
 
 /** The task list as the store holds it NOW (after the mutators' setTasks). */
 function rows(): Task[] {
-  return stateSlots[0] as Task[]
+  return (stateSlots[0] as { list: Task[] }).list
 }
 
 beforeEach(() => {

@@ -258,3 +258,15 @@ export function buildBoardVM(input: KanbanBoardInput): KanbanBoardVM {
     loading: !!input.storeLoading, empty: list.length === 0 && !input.storeLoading,
   };
 }
+
+/**
+ * Whether the team holds a task the store itself does not: only then does the board load the
+ * archive. `missing`: the ids the list on screen lacks, space separated. That list waits while the
+ * person types (hooks/useHeldWhileTyping.ts), so a worker made meanwhile is missing from it and
+ * in the store already; loading the archive for it also kept every later list read whole.
+ */
+export function missingFromStore(missing: string, stored: readonly { id: string }[]): boolean {
+  if (!missing) return false;
+  const ids = new Set(stored.map((t) => t.id));
+  return missing.split(' ').some((id) => !ids.has(id));
+}

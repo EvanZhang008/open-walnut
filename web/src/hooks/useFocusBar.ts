@@ -135,7 +135,7 @@ function tierField(tier: FocusTier): string | undefined {
  * Satellite (mirrors server splitTiers self-heal).
  */
 export function useFocusBar(): UseFocusBarReturn {
-  const { tasks, patchTasksLocal, guardEcho, showOperationError } = useTasksContext();
+  const { tasks, liveTasks, patchTasksLocal, guardEcho, showOperationError } = useTasksContext();
 
   const [visible, setVisibleState] = useState(readVisible);
 
@@ -204,15 +204,15 @@ export function useFocusBar(): UseFocusBarReturn {
     return map;
   }, [orderedPinned, customTiers]));
 
-  // Refs for async closures (event handlers): always-current values
-  // without re-creating the callbacks each render.
-  const tasksRef = useCommittedRef<Task[]>(tasks);
+  // The list every write below works from: the store's own (liveTasks), which holds what the
+  // server wrote while the list on screen waited for his typing. A pin placed by the list on
+  // screen could take the pin_order of one made meanwhile (review r1 N4).
 
   // ── The family of a pin (core/pin-family.ts), read by the writes below when they run ──
   const familyMoves = useExperimental('pin_family_moves');
   const familyRef = useCommittedRef(familyMoves);
   const customIdsRef = useCommittedRef(customIdSet);
-  const familyOf = useLeanCallback((taskIds: string[]) => followersIn(tasksRef.current, familyRef.current, taskIds).map((t) => t.id), []);
+  const familyOf = useLeanCallback((taskIds: string[]) => followersIn(liveTasks(), familyRef.current, taskIds).map((t) => t.id), []);
 
   const setVisible = useCallback((v: boolean) => {
     setVisibleState(v);
@@ -278,7 +278,7 @@ export function useFocusBar(): UseFocusBarReturn {
       for (const id of ids) customOf.set(id, tierId);
     }
     const currentCustomOf = (id: string): string | undefined => {
-      const cur = tasksRef.current.find((t) => t.id === id)?.focus_tier;
+      const cur = liveTasks().find((t) => t.id === id)?.focus_tier;
       return cur && customIdSet.has(cur) ? cur : undefined;
     };
     const pinnedSet = new Set(data.pinned_tasks);
@@ -295,15 +295,16 @@ export function useFocusBar(): UseFocusBarReturn {
           : {}),
       };
     });
-    for (const t of tasksRef.current) {
+    for (const t of liveTasks()) {
       // A quick-add pin whose create has not answered is in no server snapshot yet.
       if (localPinsRef.current.has(t.id)) continue;
       if (t.pinned && !pinnedSet.has(t.id)) {
         patches[t.id] = { pinned: false, focus_tier: undefined, pin_order: undefined };
       }
     }
-    patchTasksLocal(patches);
-  }, [patchTasksLocal, customIdSet]);
+    // The server's snapshot, not something done here: it may wait for the person's typing.
+    patchTasksLocal(patches, { server: true });
+  }, [patchTasksLocal, customIdSet, liveTasks]);
 
   // The pull counts as a write in flight, so a write that starts while it is out
   // marks the overlap and the pull's answer is not applied (it serves as the
@@ -363,7 +364,7 @@ export function useFocusBar(): UseFocusBarReturn {
   // as out for good, and no answer, pull or other client's change would ever apply. ──
 
   const pin = useCallback(async (taskId: string) => {
-    const task = tasksRef.current.find((t) => t.id === taskId);
+    const task = liveTasks().find((t) => t.id === taskId);
     // No NEW pins on done tasks (mirrors server togglePin) — existing pins
     // survive completion, but a fresh pin would be invisible outside search.
     if (task && (task.status === 'done' || task.phase === 'COMPLETE')) return;
@@ -371,10 +372,10 @@ export function useFocusBar(): UseFocusBarReturn {
     // existing + 1), so an arriving pin never reshuffles a hand-arranged order.
     // If either side flips, the optimistic order and the echo order diverge and
     // the row visibly jumps.
-    const orders = tasksRef.current.filter((t) => t.pinned).map((t) => t.pin_order ?? 0);
+    const orders = liveTasks().filter((t) => t.pinned).map((t) => t.pin_order ?? 0);
     const maxOrder = orders.length ? Math.max(...orders) : -1;
     // A new pin lands in Satellite, and its pinned subtasks come to Satellite with it.
-    const family = task && !task.pinned ? followersIn(tasksRef.current, familyRef.current, [taskId]) : [];
+    const family = task && !task.pinned ? followersIn(liveTasks(), familyRef.current, [taskId]) : [];
     const patches: Record<string, Partial<Task>> = { [taskId]: { pinned: true, pin_order: maxOrder + 1, focus_tier: undefined } };
     for (const follower of family) patches[follower.id] = { focus_tier: undefined };
     beginWrite();
@@ -400,8 +401,8 @@ export function useFocusBar(): UseFocusBarReturn {
     let answer: Partial<focusApi.FocusBarData> | null = null;
     try {
       // The route does nothing for a task that is not pinned, so nothing follows it either.
-      const pinnedNow = tasksRef.current.find((t) => t.id === taskId)?.pinned;
-      const ids = [taskId, ...(pinnedNow ? followersIn(tasksRef.current, familyRef.current, [taskId]).map((t) => t.id) : [])];
+      const pinnedNow = liveTasks().find((t) => t.id === taskId)?.pinned;
+      const ids = [taskId, ...(pinnedNow ? followersIn(liveTasks(), familyRef.current, [taskId]).map((t) => t.id) : [])];
       const settle = patchTasksLocal(
         Object.fromEntries(ids.map((id) => [id, { pinned: false, focus_tier: undefined, pin_order: undefined }])),
         { pending: true },
@@ -436,9 +437,9 @@ export function useFocusBar(): UseFocusBarReturn {
     };
     // Its pinned subtasks go to the same tier, when the task itself changes tier (a drag
     // inside its tier writes the same tier again, and moves nobody).
-    const root = tasksRef.current.find((t) => t.id === taskId);
+    const root = liveTasks().find((t) => t.id === taskId);
     if (root?.pinned && drawnTier(root, customIdsRef.current) !== tier) {
-      for (const follower of followersIn(tasksRef.current, familyRef.current, [taskId])) {
+      for (const follower of followersIn(liveTasks(), familyRef.current, [taskId])) {
         patches[follower.id] = { focus_tier: tierField(tier) };
       }
     }
@@ -469,8 +470,8 @@ export function useFocusBar(): UseFocusBarReturn {
   const setTierBulk = useCallback(async (taskIds: string[], tier: FocusTier | null, onError?: (message: string, failedIds?: string[]) => void, opts?: { exact?: boolean }) => {
     if (taskIds.length === 0) return;
     const reportError = onError ?? showOperationError;
-    const byId = new Map(tasksRef.current.map((t) => [t.id, t]));
-    const orders = tasksRef.current.filter((t) => t.pinned).map((t) => t.pin_order ?? 0);
+    const byId = new Map(liveTasks().map((t) => [t.id, t]));
+    const orders = liveTasks().filter((t) => t.pinned).map((t) => t.pin_order ?? 0);
     let nextOrder = orders.length ? Math.max(...orders) + 1 : 0;
     const patches: Record<string, Partial<Task>> = {};
     // The server takes the family of each task it moves; the page draws the same move now.
@@ -482,7 +483,7 @@ export function useFocusBar(): UseFocusBarReturn {
       if (!task.pinned) return !(task.status === 'done' || task.phase === 'COMPLETE');
       return drawnTier(task, customIdsRef.current) !== tier;
     });
-    const family = opts?.exact ? [] : followersIn(tasksRef.current, familyRef.current, moving).map((t) => t.id);
+    const family = opts?.exact ? [] : followersIn(liveTasks(), familyRef.current, moving).map((t) => t.id);
     for (const id of [...taskIds, ...family]) {
       const task = byId.get(id);
       if (!task) continue;
@@ -517,7 +518,7 @@ export function useFocusBar(): UseFocusBarReturn {
       // Put back at once each row nothing else changed since; the pull confirms it.
       const restore: Record<string, Partial<Task>> = {};
       for (const id of Object.keys(patches)) {
-        const task = tasksRef.current.find((t) => t.id === id);
+        const task = liveTasks().find((t) => t.id === id);
         const before = byId.get(id)!;
         if (task && Object.entries(patches[id]).every(([key, value]) => task[key as keyof Task] === value)) {
           restore[id] = Object.fromEntries(Object.keys(patches[id]).map(key => [key, before[key as keyof Task]]));
@@ -544,7 +545,7 @@ export function useFocusBar(): UseFocusBarReturn {
     if (busy()) overlapped.current = true;
     // Append to the BOTTOM of its tier — the task stays exactly where the user
     // added it (the "+ Add to …" line is at the bottom), like Apple Reminders.
-    const orders = tasksRef.current.filter((t) => t.pinned).map((t) => t.pin_order ?? 0);
+    const orders = liveTasks().filter((t) => t.pinned).map((t) => t.pin_order ?? 0);
     const maxOrder = orders.length ? Math.max(...orders) : 0;
     localPinsRef.current.set(taskId, { tier, order: maxOrder + 1, at: Date.now() });
     patchTasksLocal({ [taskId]: { pinned: true, pin_order: maxOrder + 1, focus_tier: tierField(tier) } });

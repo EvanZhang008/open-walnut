@@ -24,6 +24,7 @@ import { initComposerCaretKeep } from './utils/composer-caret-keep';
 import { log } from './utils/log';
 import { initPageVitals } from './utils/page-vitals';
 import { installPressServed } from './utils/press-served';
+import { installTypingWatch } from './utils/typing-now';
 import { keepBootTimings, reportBootLoad } from './utils/boot-load-report';
 import { initMainThreadTracer, startPhase, endPhase, tracePhase } from './utils/main-thread-tracer';
 import { setLatePrefsHost } from './utils/ui-prefs-sync';
@@ -327,6 +328,9 @@ function bootApp(start: BootStart): void {
   // A press is being served until the page drew what it did: background passes that read layout
   // wait for it (utils/press-served.ts).
   installPressServed();
+  // The person is typing until the keys pause: what the task list shows of the server's writes
+  // waits for that (utils/typing-now.ts, hooks/useHeldWhileTyping.ts).
+  installTypingWatch();
   installTruncationPeek();
   installGlassCapability();
 

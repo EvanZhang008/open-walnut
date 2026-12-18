@@ -1,7 +1,8 @@
 import { matchParentRef } from '../../../src/lib/id-ref';
-import { useState, useEffect, useCallback, useMemo, useRef, startTransition } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, startTransition, type Dispatch, type SetStateAction } from 'react';
 import { useLeanCallback } from './useLeanCallback';
 import { useCommittedRef } from './useCommittedRef';
+import { useHeldWhileTyping } from './useHeldWhileTyping';
 import { INBOX_PROJECT, READ_MARKER_KEYS, defaultWaitUntil, isInboxProject, projectOrInbox } from '@open-walnut/core';
 import { projectGroupKey } from '@/utils/project-display';
 import type { Task } from '@open-walnut/core';
@@ -24,6 +25,8 @@ import type { UserStatus } from '@open-walnut/user-status';
 import { PREDICTION_MS, overPrediction, predictedForPhase, predictedForStart, statusKey, type PredictOptions, type StatusPrediction } from './status-prediction';
 import { forThisWindow } from '@/api/test-run';
 import { randomId } from '@/utils/random-id';
+import { lastTypedAt, typingNow } from '@/utils/typing-now';
+import { noteListWriteCame, noteListWriteShown } from '@/utils/list-write-waiting';
 
 /**
  * Optimistic default status for a newly-linked session (before the first
@@ -384,6 +387,16 @@ export interface CreateHooks {
 
 interface UseTasksReturn {
   tasks: Task[];
+  /**
+   * The list as it is held here, every write in it: for a write or a check that works from the
+   * whole list (a new order, the next pin's place, whether a task exists). `tasks` is what the
+   * page shows and can be up to a typing burst older (useHeldWhileTyping.ts); never draw from
+   * this one, it tells nobody when it changes.
+   */
+  liveTasks: () => Task[];
+  /** How many of this page's own writes the list holds. A holder of the list lets it through
+   *  when this moves (TasksHeldWhileAway). */
+  ownWrites: number;
   loading: boolean;
   refreshing: boolean;
   /** Completed tasks older than the recent window that are not in `tasks` yet (0 once all are loaded). */
@@ -452,7 +465,7 @@ interface UseTasksReturn {
    * every list read and echo until the returned settle runs: pass it when the
    * caller's own write is still out, and settle when it is answered.
    */
-  patchTasksLocal: (patches: Record<string, Partial<Task>>, opts?: { pending?: boolean }) => () => void;
+  patchTasksLocal: (patches: Record<string, Partial<Task>>, opts?: { pending?: boolean; server?: boolean }) => () => void;
   /** Show the status a change will derive to, now, on every surface, until the server's own
    *  arrives (status-prediction.ts). `make` gets the row as drawn. Returns the undo for a
    *  write the server refused. */
@@ -513,19 +526,59 @@ export function folderSubtreeIds(rootId: string, meta: Record<string, FolderMeta
 /** How long a loaded archive is kept as it is before a refetch brings the whole list again. */
 const ARCHIVE_REFRESH_MS = 30 * 60_000;
 
+/** The list with every write in it, in the order they came, and how many of them were this page's
+ *  own. One state: a write that leaves the list as it is counts for nothing (it used to let go of
+ *  everything a hold kept back, review r1 N3), and the count moves in the draw that brings its rows. */
+interface ListStore { list: Task[]; own: number }
+type ListUpdate = (prev: Task[]) => Task[];
+
+/** The list's writers. Module level: their scope holds the state's setter, never a render. */
+function listWriters(setStore: Dispatch<SetStateAction<ListStore>>) {
+  const writer = (own: 0 | 1) => (update: ListUpdate): void => setStore((s) => {
+    const list = update(s.list);
+    return list === s.list ? s : { list, own: s.own + own };
+  });
+  return {
+    /** What the server sent, and what a timer does on its own (a recheck, a prediction that ran
+     *  out): it may wait for the person's typing to end (useHeldWhileTyping.ts). */
+    setServerList: writer(0),
+    /** What the person did here: counted, so it shows at once through a hold. */
+    setTasks: writer(1),
+    /** Nothing to write, yet what the list holds shows now: he acted on a row the list already
+     *  holds as he wants it. */
+    showNow: (): void => setStore((s) => ({ list: s.list, own: s.own + 1 })),
+  };
+}
+
+/** Whether a row already holds every value of a patch. */
+function patchHeld(t: Task, patch: Partial<Task>): boolean {
+  const row = t as unknown as Record<string, unknown>;
+  return Object.entries(patch).every(([field, value]) => Object.is(row[field], value));
+}
+
+/** A row as its ring draws it: done or not. */
+const rowDone = (t: Task) => t.status === 'done';
+
+const withoutHidden = (list: Task[], hidden: ReadonlySet<string>) => (hidden.size === 0 ? list : list.filter((t) => !hidden.has(t.id)));
+
 export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
-  const [allTasks, setTasks] = useState<Task[]>([]);
+  const [{ list: allTasks, own: ownWrites }, setStore] = useState<ListStore>({ list: [], own: 0 });
+  const { setServerList, setTasks, showNow } = useState(() => listWriters(setStore))[0];
+  // What the page shows of it: while the person types, the server's writes wait for a pause, so a
+  // key never draws the list's readers again (useHeldWhileTyping.ts). The page's own writes show
+  // at once, with everything that came before them; the list still on its first load is not held.
+  const [loading, setLoading] = useState(true);
+  const shownTasks = useHeldWhileTyping(allTasks, ownWrites, !loading);
   // Rows held back while their delete can still be undone. Every reader sees `tasks`;
   // the writes below keep working on the full list.
   const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(() => new Set());
-  const tasks = useMemo(
-    () => (hiddenIds.size === 0 ? allTasks : allTasks.filter((t) => !hiddenIds.has(t.id))),
-    [allTasks, hiddenIds],
-  );
+  const tasks = useMemo(() => withoutHidden(shownTasks, hiddenIds), [shownTasks, hiddenIds]);
+  // The same rows of the list as it is held here, for a write that works from the whole list
+  // (`liveTasks`): the one on screen can be up to a typing burst older.
+  const liveRows = useMemo(() => (shownTasks === allTasks ? tasks : withoutHidden(allTasks, hiddenIds)), [allTasks, shownTasks, tasks, hiddenIds]);
   const [taskGroups, setTaskGroups] = useState<Record<string, string>>({});
   const [hiddenGroups, setHiddenGroups] = useState<Set<string>>(new Set());
   const [folderMeta, setFolderMeta] = useState<Record<string, FolderMeta>>({});
-  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [completedHidden, setCompletedHidden] = useState(0);
   // Once a surface asks for the archive every later list fetch is the whole
@@ -568,9 +621,9 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     // A hidden page draws nothing until shown: its wait is the hiding, not lateness.
     const at = typeof document !== 'undefined' && document.visibilityState === 'hidden' ? Infinity : performance.now();
     startTransition(() => {
-      setTasks((prev) => {
+      setServerList((prev) => {
         const next = update(prev);
-        if (next !== prev && at !== Infinity && (serverWriteAt.current === null || at < serverWriteAt.current)) serverWriteAt.current = at;
+        if (next !== prev && at !== Infinity && (serverWriteAt.current === null || at < serverWriteAt.current)) { serverWriteAt.current = at; serverWriteTyped.current = typingNow(); noteListWriteCame(at); }
         return next;
       });
     });
@@ -591,15 +644,28 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   const heldRows = useRef(new Map<string, Task>());
   // The list as last committed, for a write that has to know a row's fields up front.
   const tasksNow = useCommittedRef(allTasks);
+  // The same without the rows held back for an Undo, for the page's writes (liveTasks); and the
+  // list as the page shows it, for a press that means the other side of what its row showed.
+  const liveRowsNow = useCommittedRef(liveRows);
+  const shownNow = useCommittedRef(tasks);
+  const liveTasks = useLeanCallback(() => liveRowsNow.current, []);
   // When the oldest socket write not yet drawn came (setTasksFromServer), for the late-draw line.
   const serverWriteAt = useRef<number | null>(null);
+  /** Whether he was typing as that write was taken in (the quiet second after his last key counts). */
+  const serverWriteTyped = useRef(false);
+  // Drawn: on the list the page shows. One that waited for the person's typing is not late: it
+  // was held on purpose, for at most the typing's bound. That is a write that came while he typed,
+  // or one a key came after (the line then says nothing of how late it was before that key: it is
+  // a log line, and one that misleads less this way than by calling a held write late).
   useEffect(() => {
     const at = serverWriteAt.current;
     if (at === null) return;
     serverWriteAt.current = null;
+    noteListWriteShown();
     const lateMs = Math.round(performance.now() - at);
-    if (lateMs >= 1000 && document.visibilityState === 'visible') log.warn('tasks', 'socket task write drawn late', { lateMs });
-  }, [allTasks]);
+    const held = serverWriteTyped.current || lastTypedAt() >= at;
+    if (lateMs >= 1000 && !held && document.visibilityState === 'visible') log.warn('tasks', 'socket task write drawn late', { lateMs });
+  }, [shownTasks]);
   // Every write says what its rows held before it (`befores`, LocalEdit.before): a status the
   // server derived for the row from before the write is told apart by it (statusOlderThanEdit).
   // Guard: tests/web/optimistic-edit-before-guard.test.ts.
@@ -873,7 +939,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
         const answer = overlayLaterEdits(tasks.filter((t) => !isPluginOnlyTask(t)), localEdits.current, sentAt).map((t) => drawn(t, sentAt));
         startTransition(() => {
           // Events may arrive after this transition is queued but before React applies it.
-          setTasks((prev) => {
+          setServerList((prev) => {
             const retain = new Set<string>();
             const eventRows = new Map<string, Task>();
             for (const [id, gen] of retainedAtGen.current) {
@@ -1029,7 +1095,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   const dropPluginOnly = useCallback((id: string) => {
     retainedAtGen.current.delete(id);
     eventRowOf.current.delete(id);
-    setTasks((prev) => (prev.some((t) => t.id === id) ? prev.filter((t) => t.id !== id) : prev));
+    setServerList((prev) => (prev.some((t) => t.id === id) ? prev.filter((t) => t.id !== id) : prev));
   }, []);
 
   /**
@@ -1043,7 +1109,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
    * task event calls this (tests/web/task-echo-server-fields.test.ts).
    */
   const takeServerOwned = useCallback((task: Task, fields?: readonly string[]) => {
-    setTasks((prev) => {
+    setServerList((prev) => {
       // Judged as the update is applied, not as the event came: a write the page made in between
       // (an Undo pressed while this waited its turn) makes the status older (statusOlderThanEdit).
       const statusOlder = statusOlderThanEdit(task, localEdits.current.get(task.id), fields, performance.now());
@@ -1195,7 +1261,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     const { project, taskIds } = data as { project: string; taskIds: string[] };
     if (consumeEcho(reorderEcho(project))) { scrollLog('drag-trace-ws-reordered-echo', { proj: project }); return; }
     scrollLog('drag-trace-ws-reordered-APPLY', { proj: project, count: taskIds.length });
-    setTasks((prev) => applyReorder(prev, project, taskIds));
+    setServerList((prev) => applyReorder(prev, project, taskIds));
   });
 
   // Virtual task group created / renamed / dissolved. Membership lives on the
@@ -1246,7 +1312,10 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
         const asked = new Set(wanted.filter((id) => !later.has(id)));
         // The server's rows now: an optimistic edit the server refused must not come back.
         for (const id of asked) { localEdits.current.delete(id); heldRows.current.delete(id); }
-        setTasks((prev) => {
+        // A refused write's rows show at once, as the write did. A recheck is the server's word
+        // on a timer: it waits for the person's typing like any other (review r1 N2).
+        const set = opts?.keepLaterEdits ? setServerList : setTasks;
+        set((prev) => {
           const seen = new Set<string>();
           const next: Task[] = [];
           for (const t of prev) {
@@ -1356,26 +1425,28 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     if (statusKey(predicted) === statusKey(from.user_status)) { pin(); return () => {}; }
     if (prior) clearTimeout(prior.timer);
     const layer: PredictionLayer = { token: ++predictionSeq.current, make, live: opts?.live, holds: opts?.holds };
-    // Every layer goes and the server's last word is back on the row.
-    const drop = (cur: StandingPrediction) => {
+    // Every layer goes and the server's last word is back on the row. `set`: a refused write's
+    // undo shows at once; a prediction that ran out is a timer's doing and may wait for the
+    // person's typing (review r1 N2).
+    const drop = (cur: StandingPrediction, set: (update: ListUpdate) => void) => {
       clearTimeout(cur.timer);
       predictions.current.delete(id);
       const base = JSON.parse(cur.base) as UserStatus | null;
-      setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, user_status: base ?? undefined } as Task : t)));
+      set((prev) => prev.map((t) => (t.id === id ? { ...t, user_status: base ?? undefined } as Task : t)));
     };
     // No answer in time: the server derived the same status again, so it sent nothing and the
     // prediction was wrong. Its last word goes back; a re-read would also throw away another
     // write's held edit of this row.
     const expire = () => {
       const cur = predictions.current.get(id);
-      if (cur && cur.layers.includes(layer)) drop(cur);
+      if (cur && cur.layers.includes(layer)) drop(cur, setServerList);
     };
     // A refused write: only this change's layer goes; the others read again over the base.
     const back = () => {
       const cur = predictions.current.get(id);
       if (!cur || !cur.layers.includes(layer)) return;
       cur.layers = cur.layers.filter((l) => l !== layer);
-      if (cur.layers.length === 0) return drop(cur);
+      if (cur.layers.length === 0) return drop(cur, setTasks);
       const base = JSON.parse(cur.base) as UserStatus | null;
       const now = tasksNow.current.find((t) => t.id === id) ?? row;
       const again = remakePrediction(cur, { ...now, user_status: base ?? undefined } as Task);
@@ -1425,7 +1496,18 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
       .then(() => { settle(); return true; }, (err: Error) => { settle(); undoStart(); undoPhase(); onOpError(err, [id]); return false; });
   }, [guardEcho, onOpError, predictPhase, predictStatus]);
 
+  // A toggle means the other side of what his row showed. The list on screen can be older than
+  // the one held here (it waits while he types, useHeldWhileTyping.ts): a row its agent or another
+  // window completed meanwhile is already where his press sends it, and a toggle, here and on the
+  // server, would send it back (review r1 N1). Nothing is written then; the row shows as it is.
   const toggleComplete = useCallback((id: string) => {
+    const seen = shownNow.current.find((t) => t.id === id);
+    const held = tasksNow.current.find((t) => t.id === id);
+    if (seen && held && rowDone(seen) !== rowDone(held)) {
+      log.info('tasks', 'a toggle of a row that already went where it sends it: nothing written', { taskId: id, done: rowDone(held) });
+      showNow();
+      return Promise.resolve(true);
+    }
     guardEcho(`complete:${id}`);
     const apply = (rows: Task[]) => applyToggleComplete(rows, id);
     const settle = holdOptimistic(id, apply);
@@ -1535,8 +1617,9 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     guardEcho(`move:${taskId}`);
 
     // Snapshot current state so we can derive the task's old parent + group
-    // info for the unparent-specific reorder persistence below.
-    const snapshot = tasks;
+    // info for the unparent-specific reorder persistence below. The list held here, never the one
+    // on screen: that one can lack what the server wrote while he typed (review r1 N4).
+    const snapshot = liveRowsNow.current;
     const current = snapshot.find((t) => t.id === taskId);
     const isUnparent = newParentId === null;
     const oldParentFullId = current?.parent_task_id
@@ -1779,17 +1862,21 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   // LEFT after the patch but was answered before the write landed drew the old
   // values back (a project rename's rows jumped back to the old group header when
   // another writer's bulk event refetched the list mid-rename).
-  const patchTasksLocal = useCallback((patches: Record<string, Partial<Task>>, opts?: { pending?: boolean }): (() => void) => {
+  // `server`: the patch is a snapshot the server answered (the Focus Bar's pull of another
+  // window's change), not something the person did here: it may wait for his typing like any
+  // server write. A row that already holds every patched value stays the same object, so a
+  // snapshot that changes nothing writes nothing (review r1 N2, N3).
+  const patchTasksLocal = useCallback((patches: Record<string, Partial<Task>>, opts?: { pending?: boolean; server?: boolean }): (() => void) => {
     const pending = opts?.pending === true;
     noteLocalEdits(patches, pending, beforesOf(patches));
     const ids = Object.keys(patches);
     let settled = !pending;
     const settle = () => { if (!settled) { settled = true; settleLocalEdits(ids); } };
-    setTasks((prev) => {
+    (opts?.server ? setServerList : setTasks)((prev) => {
       let changed = false;
       const next = prev.map((t) => {
         const patch = patches[t.id];
-        if (!patch) return t;
+        if (!patch || patchHeld(t, patch)) return t;
         changed = true;
         return { ...t, ...patch };
       });
@@ -1996,5 +2083,5 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     refetch();
   }, [refetch]);
 
-  return { tasks, taskGroups, hiddenGroups, folderMeta, loading, refreshing, completedHidden, ensureAllTasks, error, operationError, clearOperationError, showOperationError, refetch, create, update, toggleComplete, complete, setPhase, reorder, moveTask, reparentTask, bakeOrder, deleteTask, hideTasks, unhideTasks, setPluginField, batchSetPluginField, batchSetPhase, batchDelete, patchTasksLocal, predictStatus, guardEcho, groupTasks: groupTasksCb, addToGroup: addToGroupCb, ungroupTasks: ungroupTasksCb, renameGroup: renameGroupCb, setGroupHidden: setGroupHiddenCb, createFolder: createFolderCb, deleteFolder: deleteFolderCb, setFolderParent: setFolderParentCb, moveFolderToProject: moveFolderToProjectCb };
+  return { tasks, liveTasks, ownWrites, taskGroups, hiddenGroups, folderMeta, loading, refreshing, completedHidden, ensureAllTasks, error, operationError, clearOperationError, showOperationError, refetch, create, update, toggleComplete, complete, setPhase, reorder, moveTask, reparentTask, bakeOrder, deleteTask, hideTasks, unhideTasks, setPluginField, batchSetPluginField, batchSetPhase, batchDelete, patchTasksLocal, predictStatus, guardEcho, groupTasks: groupTasksCb, addToGroup: addToGroupCb, ungroupTasks: ungroupTasksCb, renameGroup: renameGroupCb, setGroupHidden: setGroupHiddenCb, createFolder: createFolderCb, deleteFolder: deleteFolderCb, setFolderParent: setFolderParentCb, moveFolderToProject: moveFolderToProjectCb };
 }

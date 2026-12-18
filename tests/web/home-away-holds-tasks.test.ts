@@ -17,12 +17,12 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import type { Task } from '@open-walnut/core'
 import type { HeldList } from '../../web/src/contexts/TasksContext'
 
-const store = vi.hoisted(() => ({ set: null as null | ((v: { tasks: unknown[]; loading: boolean }) => void), first: { tasks: [] as unknown[], loading: false } }))
+const store = vi.hoisted(() => ({ set: null as null | ((v: { tasks: unknown[]; loading: boolean; ownWrites?: number }) => void), first: { tasks: [] as unknown[], loading: false } as { tasks: unknown[]; loading: boolean; ownWrites?: number } }))
 vi.mock('@/hooks/useTasks', () => ({
   useTasks: () => {
     const [list, set] = useState(store.first)
     store.set = set
-    return { tasks: list.tasks, loading: list.loading, taskGroups: {}, hiddenGroups: new Set(), folderMeta: {}, completedHidden: 0, error: null, operationError: null, refreshing: false }
+    return { tasks: list.tasks, liveTasks: () => list.tasks, ownWrites: list.ownWrites ?? 0, loading: list.loading, taskGroups: {}, hiddenGroups: new Set(), folderMeta: {}, completedHidden: 0, error: null, operationError: null, refreshing: false }
   },
 }))
 vi.mock('@/components/org/handed-work-feed', () => ({ useHandedWorkFeed: () => {} }))
@@ -32,6 +32,7 @@ vi.mock('@/api/tasks', () => ({ fetchTasksBulk: async () => [] }))
 
 const { TasksProvider, TasksHeldWhileAway, useTasksContext, useTasksRefreshing, useHeldReleases, useTaskRowsSelect } = await import('../../web/src/contexts/TasksContext')
 const { RouteShownSignalContext } = await import('../../web/src/contexts/RouteShownContext')
+const typing = await import('../../web/src/utils/typing-now')
 
 const task = (id: string, title: string) => ({ id, title, phase: 'IN_PROGRESS', project: 'Walnut' }) as unknown as Task
 const titles = (list: readonly Task[]) => list.map((t) => t.title)
@@ -148,6 +149,54 @@ describe('Home away holds its task list', () => {
     expect(seen.releases - releases, 'a held list let go is told once (its order lands with it)').toBe(1)
   })
 
+  // A key drops the draw that lets the held list go and starts it again: the list's body once more
+  // for each key typed while it ran (2026-12-17, tests/web/typing-holds-list-writes.test.ts).
+  it('a held list waits for the typing to end when he comes back and types at once', async () => {
+    vi.useRealTimers()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] })
+    const signal = pageSignal(true)
+    await mount(signal)
+    await act(async () => { signal.set(false) })
+    await write([task('t-1', 'Ship the fix today'), task('t-2', 'Made while away')])
+    await act(async () => { signal.set(true); typing.typed() })
+    const before = seen.listDraws
+    for (let i = 0; i < 5; i++) await act(async () => { await vi.advanceTimersByTimeAsync(100); typing.typed() })
+    expect(titles(seen.list), 'held through the typing').toEqual(['Ship the fix'])
+    expect(seen.listDraws - before, 'list draws for five keys after the page came back').toBe(0)
+    expect(seen.refreshing.at(-1), 'still read as refreshing').toBe(true)
+    await act(async () => { await vi.advanceTimersByTimeAsync(typing.TYPING_QUIET_MS + 1) })
+    expect(titles(seen.list), 'once the typing ended').toEqual(['Ship the fix today', 'Made while away'])
+    expect(seen.refreshing.at(-1)).toBe(false)
+    // Nothing held from an absence: typing holds nothing here, the list follows each write.
+    await act(async () => { typing.typed() })
+    await write([task('t-1', 'Renamed while typing')])
+    expect(titles(seen.list)).toEqual(['Renamed while typing'])
+    await act(async () => { await vi.advanceTimersByTimeAsync(typing.TYPING_QUIET_MS + 1) })
+  })
+
+  // Review r1 N6: back on Home with something held, he adds rows one after another; each key took
+  // the release back, and no row he made showed until he stopped.
+  it('what the page itself writes shows at once on a Home he came back to and types on', async () => {
+    vi.useRealTimers()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] })
+    const signal = pageSignal(true)
+    await mount(signal)
+    await act(async () => { signal.set(false) })
+    await write([task('t-1', 'Ship the fix today'), task('t-2', 'Made while away')])
+    await act(async () => { signal.set(true); typing.typed() })
+    for (let i = 0; i < 3; i++) await act(async () => { await vi.advanceTimersByTimeAsync(100); typing.typed() })
+    expect(titles(seen.list), 'held through the typing').toEqual(['Ship the fix'])
+    // His own write (a quick add): the store counts it, and the list here follows with it.
+    await act(async () => { store.set!({ tasks: [task('t-1', 'Ship the fix today'), task('t-2', 'Made while away'), task('t-3', 'Added here')], loading: false, ownWrites: 1 }) })
+    expect(titles(seen.list), 'his own row, and all that waited before it').toEqual(['Ship the fix today', 'Made while away', 'Added here'])
+    expect(seen.refreshing.at(-1)).toBe(false)
+    // Still typing: nothing is held from an absence any more, so the next write just shows.
+    await act(async () => { typing.typed() })
+    await write([task('t-1', 'Renamed by the server')])
+    expect(titles(seen.list)).toEqual(['Renamed by the server'])
+    await act(async () => { await vi.advanceTimersByTimeAsync(typing.TYPING_QUIET_MS + 1) })
+  })
+
   it('tells no release for writes while the page is on show, nor for a show with nothing held', async () => {
     const signal = pageSignal(true)
     await mount(signal)
@@ -201,7 +250,10 @@ describe('only the task list is held, never the page', () => {
   })
   it('the task list finds a new task\'s parent in the store, and draws a released list\'s order in the commit that brings it', () => {
     const panel = fs.readFileSync(path.join(WEB, 'components/tasks/TodoPanel.tsx'), 'utf8')
-    expect(panel).toMatch(/const parentTask = taskStore\?\.get\(task\.parent_task_id\) \?\? matchParentRef\(tasks, task\);/)
+    // Every row the store holds, on screen yet or not: a parent made while the list was held (for
+    // an absence, or for his typing) is found, so its child does not land under a closed parent.
+    expect(panel).toMatch(/const stored = taskStore\?\.storedTasks\(\) \?\? tasks;/)
+    expect(panel).toMatch(/const parentTask = stored\.find\(\(t\) => t\.id === task\.parent_task_id\) \?\? matchParentRef\(stored, task\)/)
     expect(panel).toMatch(/if \(sortSettingsRef\.current !== sortSettings \|\| structural \|\| released\) \{/)
     expect(panel).toMatch(/settingsChanged: sortedWith !== sortSettings \|\| orderedAt !== heldReleases/)
   })

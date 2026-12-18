@@ -476,3 +476,25 @@ describe('the leader counts on the board exactly when it asks the user (C39)', (
     }
   });
 });
+
+// Review r1 of the typing hold: the list on screen waits while the person types, and a worker
+// made meanwhile sent the board to load the whole archive.
+describe('missingFromStore', () => {
+  it('is true only for a task the store itself does not hold', async () => {
+    const { missingFromStore } = await import('../../web/src/components/board/kanban/kanban-model');
+    const stored = [{ id: 'a' }, { id: 'made-meanwhile' }];
+    expect(missingFromStore('made-meanwhile', stored), 'in the store, not on screen yet').toBe(false);
+    expect(missingFromStore('made-meanwhile archived', stored), 'one of them is in the archive').toBe(true);
+    expect(missingFromStore('archived', []), 'no store list to look in').toBe(true);
+    expect(missingFromStore('', stored)).toBe(false);
+  });
+
+  it('the board asks it, with the store\'s own list, before it loads the archive', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const hook = fs.readFileSync(path.join(import.meta.dirname, '../../web/src/components/board/kanban/useKanbanBoard.ts'), 'utf8');
+    const asked = hook.indexOf('if (!missingFromStore(missing, liveTasks?.() ?? [])) return;');
+    expect(asked, 'useKanbanBoard.ts asks missingFromStore with liveTasks()').toBeGreaterThan(0);
+    expect(asked, 'before ensureAll()').toBeLessThan(hook.indexOf('ensureAll();'));
+  });
+});

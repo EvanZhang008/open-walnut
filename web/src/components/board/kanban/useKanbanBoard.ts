@@ -27,7 +27,7 @@ import type { BoardKanbanSeen, BoardPayload, BoardSeen } from '../board-model';
 import { NO_BOARD_ELEMENTS, boardSignals, walkTeam, teamChildren, TEAM_DEPTH_CAP, type BoardElement, type BoardElements } from '../board-overview-model';
 import type { BoardCard, BoardLane } from '../../../../../src/core/boards/board-lanes';
 import type { KanbanCardVM, KanbanLive } from './kanban-card-model';
-import { buildBoardVM, type KanbanBoardVM } from './kanban-model';
+import { buildBoardVM, missingFromStore, type KanbanBoardVM } from './kanban-model';
 import { applyOverlays, type OverlayMap, type TaskPhasePatch } from './kanban-overlay';
 import { useTeamSummaries } from './useTeamSummaries';
 import { useTeamStatusReady } from './useTeamStatusReady';
@@ -188,13 +188,17 @@ export function useKanbanBoard({ ownerId, payload, threadSeen, baseline, overlay
   const threadStates = useTeamThreadStates(ownerId, teamList, briefOff);
 
   // G8: the team's done tasks older than the store's window load once, on demand.
-  const missing = (payload?.team ?? []).some((e) => !byId.has(e.id));
+  const missing = useMemo(() => (payload?.team ?? []).filter((e) => !byId.has(e.id)).map((e) => e.id).join(' '), [payload?.team, byId]);
   const ensureAll = store?.ensureAllTasks;
+  const liveTasks = store?.liveTasks;
   useEffect(() => {
     if (!missing || !ensureAll || store?.loading) return;
+    // Missing from the list on screen is not yet missing from the store (missingFromStore). This
+    // runs again whenever which tasks are missing changes.
+    if (!missingFromStore(missing, liveTasks?.() ?? [])) return;
     log.info('board', 'kanban loading tasks missing from the store', { taskId: ownerId });
     ensureAll();
-  }, [missing, ensureAll, ownerId, store?.loading]);
+  }, [missing, ensureAll, liveTasks, ownerId, store?.loading]);
 
   const isChoice = useMemo(() => {
     const ids = new Set(elements.choices.map((c) => c.id));

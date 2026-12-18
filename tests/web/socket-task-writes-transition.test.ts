@@ -22,8 +22,9 @@ function handler(name: string): string {
 }
 
 describe('socket task writes render as a transition', () => {
-  it('setTasksFromServer wraps setTasks in startTransition', () => {
-    expect(src).toMatch(/const setTasksFromServer = [\s\S]{0,300}?startTransition\(\(\) => \{\s*setTasks\(/)
+  // setServerList: the list's setter for what the server sent (setTasks counts a write as the page's own).
+  it('setTasksFromServer writes the list inside startTransition', () => {
+    expect(src).toMatch(/const setTasksFromServer = [\s\S]{0,300}?startTransition\(\(\) => \{\s*setServerList\(/)
   })
 
   // Every socket event of the task list that writes rows (a new one joins this list).
@@ -31,7 +32,7 @@ describe('socket task writes render as a transition', () => {
     it(`${name} writes the list through setTasksFromServer only`, () => {
       const body = handler(name)
       expect(body).toContain('setTasksFromServer(')
-      expect(body, `${name} calls setTasks directly: a synchronous render of the whole page`).not.toMatch(/(^|[^\w])setTasks\(/)
+      expect(body, `${name} writes the list directly: a synchronous render of the whole page`).not.toMatch(/(^|[^\w])(setTasks|setServerList)\(/)
     })
   }
 })

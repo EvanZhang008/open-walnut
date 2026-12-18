@@ -93,9 +93,11 @@ describe('a transition value is never mirrored into a ref during render', () => 
       // Its AI search rows' own mirror went with them: they open on Home (useOpenTask), 2026-11-13.
       'components/tasks/TodoPanel.tsx': ['useCommittedRef<Task[]>(tasks)'],
       'components/chat/AskWalnutSlot.tsx': ['useCommittedRef(tasks)', 'useCommittedRef(askTasks)', 'useCommittedRef(rows)'],
-      'hooks/useFocusBar.ts': ['useCommittedRef<Task[]>(tasks)'],
-      // The full list, held deletes included: the writes work on it (useTasks' hideTasks).
-      'hooks/useTasks.ts': ['useCommittedRef(allTasks)'],
+      // useFocusBar mirrors no list since 2026-12-18: its writes read the store's own (liveTasks),
+      // which holds what the list on screen does not show yet while the person types.
+      // The full list, held deletes included: the writes work on it (useTasks' hideTasks). The
+      // same without the rows held for an Undo (liveTasks), and the list as shown (a toggle's side).
+      'hooks/useTasks.ts': ['useCommittedRef(allTasks)', 'useCommittedRef(liveRows)', 'useCommittedRef(tasks)'],
     };
     for (const [file, calls] of Object.entries(uses)) {
       const src = readFileSync(join(WEB_SRC, file), 'utf8');

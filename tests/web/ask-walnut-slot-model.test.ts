@@ -286,3 +286,27 @@ describe('recentAsks: the new draft\'s Quick chat "Recent chats"', () => {
     expect(recentAsks([], GENERAL_ASK_AGENT, 2)).toEqual([]);
   });
 });
+
+// Review r1 of the typing hold: the list drawn waits while the person types, and a pick of a task
+// made meanwhile was reset to Main as one nobody can resolve.
+describe('pickNotShownYet', () => {
+  it('keeps a pick the store holds and the list drawn does not show yet', async () => {
+    const { pickNotShownYet } = await import('../../web/src/components/chat/ask-walnut-slot-model');
+    const shown = [{ id: 'a' }, { id: 'b' }];
+    expect(pickNotShownYet('made-meanwhile', shown, [...shown, { id: 'made-meanwhile' }])).toBe(true);
+    expect(pickNotShownYet('a', shown, shown), 'a pick on the list is resolved as ever').toBe(false);
+    expect(pickNotShownYet('gone', shown, shown), 'a pick the store does not hold either is gone').toBe(false);
+    expect(pickNotShownYet('gone', shown, undefined), 'no store').toBe(false);
+    expect(pickNotShownYet(null, shown, shown)).toBe(false);
+  });
+
+  it('the slot asks it before it resets a pick', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const slot = fs.readFileSync(path.join(import.meta.dirname, '../../web/src/components/chat/AskWalnutSlot.tsx'), 'utf8');
+    const effect = slot.slice(slot.indexOf('if (selectedTaskId === MAIN_PICK && !isGeneral)'), slot.indexOf('const next = resolveSelection(selectedTaskId, askTasks, hasSession);'));
+    const asked = effect.indexOf('pickNotShownYet(selectedTaskId, tasks, taskStore?.storedTasks())');
+    expect(asked, 'AskWalnutSlot.tsx: the pick effect asks pickNotShownYet').toBeGreaterThan(0);
+    expect(asked, 'and before the reset to Main').toBeLessThan(effect.indexOf('setSelectedTaskId(MAIN_PICK)', effect.indexOf('if (isGeneral)')));
+  });
+});

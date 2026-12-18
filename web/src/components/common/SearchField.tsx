@@ -52,6 +52,7 @@ export function SearchField({ busy, busyClassName, count, countTitle, onClear, s
   const focusBox = (e: PointerEvent) => { e.preventDefault(); box.current?.focus(); };
   return (
     <MicInput
+      data-no-draft="search"
       {...input}
       ref={setRefs as Ref<HTMLInputElement>}
       value={value}

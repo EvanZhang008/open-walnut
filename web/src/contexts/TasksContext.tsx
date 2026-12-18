@@ -2,6 +2,7 @@ import { createContext, startTransition, use, useContext, useEffect, useLayoutEf
 import { RouteShownSignalContext } from './RouteShownContext';
 import { useHandedWorkFeed } from '@/components/org/handed-work-feed';
 import { useTasks, type CreateHooks, type FolderMeta } from '@/hooks/useTasks';
+import { useTyping } from '@/hooks/useHeldWhileTyping';
 import type { Task } from '@open-walnut/core';
 import type { BatchTaskOutcome, CreateTaskInput, PluginFieldRef, UpdateTaskInput } from '@/api/tasks';
 import { setTaskLabelFetcher, syncTasks as syncEntityLabels } from '@/stores/entity-label-store';
@@ -10,10 +11,15 @@ import { userStateOf } from '@open-walnut/org-tree';
 import type { UserState } from '@open-walnut/user-status';
 import { startTaskPillStatus } from '@/utils/task-pill-status';
 import { afterPaintOrSoon } from '@/utils/after-paint';
+import { countRender } from '@/utils/render-count';
 
 /** The shape exposed by TasksContext — mirrors useTasks() return. */
 export interface TasksContextValue {
   tasks: Task[];
+  /** The list as the store holds it, for a write or a check that works from the whole list; see useTasks. */
+  liveTasks: () => Task[];
+  /** How many of this page's own writes the list holds; see useTasks. */
+  ownWrites: number;
   loading: boolean;
   /** Completed tasks older than the recent window not loaded yet; see useTasks. */
   completedHidden: number;
@@ -59,7 +65,7 @@ export interface TasksContextValue {
   bakeOrder: (orderedIds: string[]) => void;
   /** Local-only batch patch (no API call) — for optimistic flows (Focus Bar pin/tier).
    *  `pending` holds it over list reads until the returned settle runs (a write still out). */
-  patchTasksLocal: (patches: Record<string, Partial<Task>>, opts?: { pending?: boolean }) => () => void;
+  patchTasksLocal: (patches: Record<string, Partial<Task>>, opts?: { pending?: boolean; server?: boolean }) => () => void;
   /** Show the status a change will derive to on every surface now, until the server's own
    *  arrives (hooks/status-prediction.ts). Returns the undo for a write the server refused. */
   predictStatus: (id: string, make: (row: Task) => import('@open-walnut/user-status').UserStatus | undefined, opts?: import('@/hooks/status-prediction').PredictOptions) => () => void;
@@ -131,6 +137,10 @@ interface TaskRows {
  */
 export interface TaskStoreActions {
   has: (taskId: string) => boolean;
+  /** Every row the store holds, on screen yet or not, for a check or a write in an event handler or
+   *  an effect: the list shown waits while the person types (useHeldWhileTyping.ts), so a task
+   *  missing from it is not yet a task that does not exist. Never draw from it. */
+  storedTasks: () => readonly Task[];
   /** The row now, for an event handler: reading it subscribes to nothing. */
   get: (taskId: string) => Task | null;
   /** Rejects when there is no store (and, as the store's own create, when the server refuses). */
@@ -152,6 +162,7 @@ function makeTaskRows(tasks: readonly Task[], loading: boolean, error: string | 
     subscribe: (listener) => { rows.listeners.add(listener); return () => { rows.listeners.delete(listener); }; },
     actions: {
       has: (taskId) => rowOf(rows, taskId) !== null,
+      storedTasks: () => rows.store?.liveTasks() ?? rows.latest,
       get: (taskId) => rowOf(rows, taskId),
       create: (input, hooks) => (rows.store ? rows.store.create(input, hooks) : Promise.reject(new Error('No task list here'))),
       update: (id, updates) => (rows.store ? rows.store.update(id, updates) : Promise.resolve(false)),
@@ -188,6 +199,7 @@ function stateOfTask(task: Task): UserState {
 }
 
 export function TasksProvider({ children }: { children: ReactNode }) {
+  countRender('TasksProvider');
   const t = useTasks();
 
   // Feed the entity-label store (task-ref pill titles). Every mutation path
@@ -232,7 +244,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   // one of them: it has its own context (TasksRefreshingContext).
   const value = useMemo<TasksContextValue>(() => t,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- t's callbacks are stable via useCallback
-    [t.tasks, t.taskGroups, t.hiddenGroups, t.folderMeta, t.loading, t.completedHidden, t.error, t.operationError]);
+    [t.tasks, t.ownWrites, t.taskGroups, t.hiddenGroups, t.folderMeta, t.loading, t.completedHidden, t.error, t.operationError]);
 
   const rows = useState<TaskRows>(() => makeTaskRows(t.tasks, t.loading, t.error))[0];
   // Every reader of a thread's reply clock asks which handed tasks work from this list (core/org/thread-at-work.ts).
@@ -288,8 +300,9 @@ const sameList = (a: HeldList, b: HeldList) => a.tasks === b.tasks && a.loading 
  * other route, and RouteShownSignalContext says when it is away. `list` (the page's list props) and
  * the task context below are held as they stood when the page went away; once the page is on show
  * and has painted, the live ones follow as a transition, never inside the commit that shows it (the
- * page switch's budget). Until they do, the list reads as refreshing (useTasksRefreshing). A list
- * still on its first load is never held.
+ * page switch's budget), and not while he types: they follow when the typing ends, or with the
+ * page's next own write, which shows at once here as everywhere (review r1 N6). Until they do, the
+ * list reads as refreshing (useTasksRefreshing). A list still on its first load is never held.
  *
  * 2026-12-11, his data under live traffic: on the Org page every task write drew hidden Home's task
  * list whole (TodoPanel drew 88 times for 3.6 s, its rows 1.5 s more, in 2 minutes) on a page he
@@ -301,13 +314,25 @@ const sameList = (a: HeldList, b: HeldList) => a.tasks === b.tasks && a.loading 
  * rows (useStoreTask, useTaskRowsSelect) and write through useTaskStoreActions
  * (tests/web/tasks-context-readers-ratchet.test.ts).
  *
- * Only the list is held, never the page. Hidden Home's controllers act on the live list while he is
- * elsewhere, and a held list would make each of them wrong (the sweep of 2026-12-11, before this
- * stayed this narrow): the ask slot resets a pick it cannot find to Main (AskWalnutSlot.tsx), a task
- * located on Home opens outside the list (MainPage main:locate-task), the dock skips its focus
- * (dock:activate-task), a refused completion is never put back (useColumnCompleteClose.ts), the
- * first draft is decided from an old count, and a Cards board loads the archive (useKanbanBoard.ts).
- * Widen it only with each of those moved onto the store's rows first.
+ * This hold keeps Home's list only, never the page. Hidden Home's controllers act on the page's own
+ * list while he is elsewhere, and a list held for minutes would make each of them wrong (the sweep
+ * of 2026-12-11, before this stayed this narrow): the ask slot resets a pick it cannot find to Main
+ * (AskWalnutSlot.tsx), a task located on Home opens outside the list (MainPage main:locate-task),
+ * the dock skips its focus (dock:activate-task), a refused completion is never put back
+ * (useColumnCompleteClose.ts), the first draft is decided from an old count, and a Cards board loads
+ * the archive (useKanbanBoard.ts). Widen it only with each of those moved onto the store's rows first.
+ *
+ * The typing hold is another one, and wider: while he types, the store itself shows the list as it
+ * was when he started (useTasks, useHeldWhileTyping.ts). That is every reader, the page and those
+ * controllers too: the whole context, the store's rows (useStoreTask, the selects, the actions' get
+ * and has), the pills, the labels and the handed work feed, all up to one typing burst behind (a
+ * second after his last key; TYPING_HOLD_MAX_MS when he never stops). The six controllers under it
+ * (read one by one, review r1 of 2026-12-18): the ask slot keeps a pick the store holds and the
+ * list does not show yet; a locate reads a missing task by id and waits for the list when the task
+ * is under a minute old; the dock draws from the same list it acts on; a refused write's rows show
+ * at once, as the write did; the first draft is decided once, on a first load, which is never held;
+ * the Cards board looks in the store's own list before it loads the archive. A check or a write
+ * that must not miss what the server just wrote reads `liveTasks()` (a handler: `storedTasks()`).
  */
 export function TasksHeldWhileAway({ list, children }: { list: HeldList; children: (list: HeldList) => ReactNode }) {
   const live = useContext(TasksContext);
@@ -329,14 +354,24 @@ export function TasksHeldWhileAway({ list, children }: { list: HeldList; childre
     const unwatch = signal.watch(moved);
     return () => { turn++; unwatch(); };
   }, [signal]);
-  // What was drawn last; whether it is older than the live list (held); how many held ones were let go.
-  const [held, setHeld] = useState(() => ({ ctx: live, list, holding: false, released: 0 }));
-  const take = !away || held.list.loading !== list.loading;
+  // What was drawn last; whether it is older than the live list (held); how many held ones were let
+  // go; and, while it waits for his typing, the store's own-write count when that wait began.
+  const [held, setHeld] = useState(() => ({ ctx: live, list, holding: false, released: 0, waitFrom: null as number | null }));
+  // What was held for the page being away stays held while he types: a key drops the draw that
+  // lets it go and starts it again, the list's body once more for each key (useHeldWhileTyping.ts).
+  // The page's own write ends that wait: it shows with the write.
+  const typing = useTyping();
+  const waits = !away && typing && held.holding;
+  const own = live?.ownWrites ?? 0;
+  const wrote = waits && held.waitFrom !== null && held.waitFrom !== own;
+  const take = !(away || (waits && !wrote)) || held.list.loading !== list.loading;
   const changed = held.ctx !== live || !sameList(held.list, list);
   const stale = !take && changed;
   // Set while rendering, as React allows: each settles in one more pass of this component alone.
   if (stale && !held.holding) setHeld((h) => ({ ...h, holding: true }));
-  if (take && changed) setHeld((h) => ({ ctx: live, list, holding: false, released: h.released + Number(h.holding) }));
+  if (waits && held.waitFrom === null) setHeld((h) => ({ ...h, waitFrom: own }));
+  if (!waits && held.waitFrom !== null) setHeld((h) => ({ ...h, waitFrom: null }));
+  if (take && changed) setHeld((h) => ({ ctx: live, list, holding: false, released: h.released + Number(h.holding), waitFrom: null }));
   return (
     <TasksContext.Provider value={take ? live : held.ctx}>
       <TasksRefreshingContext.Provider value={refreshing || stale}>

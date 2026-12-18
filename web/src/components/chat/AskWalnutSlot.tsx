@@ -38,6 +38,7 @@ import { phoneSessionLabel } from '@/utils/phone-session-label';
 import { useSessionStatus } from '@/hooks/useSessionStatus';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useCommittedRef } from '@/hooks/useCommittedRef';
+import { useTaskStoreActions } from '@/contexts/TasksContext';
 import type { SessionMode, Task } from '@open-walnut/core';
 import type { ImageAttachment } from '@/api/chat';
 import { fetchAskWalnutLaunch, fetchWorkingDirs, quickStartSession } from '@/api/sessions';
@@ -62,7 +63,7 @@ import { pickMain } from '@open-walnut/org-tree';
 import { ensureMainTask, startOrgNode } from '@/api/org';
 import { useOrgSettings } from '@/components/org/useOrgSettings';
 import {
-  GENERAL_AGENT_ID, GENERAL_ASK_AGENT, agentOfTask, resolveSelection, selectAgentTasks, slotAgents,
+  GENERAL_AGENT_ID, GENERAL_ASK_AGENT, agentOfTask, pickNotShownYet, resolveSelection, selectAgentTasks, slotAgents,
   type AskAgent,
 } from './ask-walnut-slot-model';
 import '@/styles/walnut-agent.css';
@@ -220,6 +221,7 @@ export function AskWalnutSlot({
   /** In a sentence: "the quick question", "the quick question for Mentor". */
   const questionShown = isGeneral ? 'the quick question' : `the quick question for ${agent.name}`;
   // Main lives in Walnut's list as its own pinned row, never among the other chats.
+  const taskStore = useTaskStoreActions();
   const mainTask = useMemo<Task | null>(() => pickMain(tasks) ?? null, [tasks]);
   const askTasks = useMemo(() => selectAgentTasks(tasks, agent), [tasks, agent]);
   const chatTasks = useMemo(
@@ -315,6 +317,10 @@ export function AskWalnutSlot({
     }
     if (launched && selectedTaskId === launched.taskId
       && !askTasks.some((t) => t.id === selectedTaskId)) return;
+    // A pick the store holds and the list drawn here does not show yet (it waits while he types,
+    // useHeldWhileTyping.ts) is not a pick nobody can resolve: the list follows within the typing's
+    // pause, and this runs again with it (review r1, the controllers under a held list).
+    if (selectedTaskId !== MAIN_PICK && pickNotShownYet(selectedTaskId, tasks, taskStore?.storedTasks())) return;
     if (isGeneral) {
       if (selectedTaskId === MAIN_PICK) return;
       if (mainTask && selectedTaskId === mainTask.id) { setSelectedTaskId(MAIN_PICK); return; }

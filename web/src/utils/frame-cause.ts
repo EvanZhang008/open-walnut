@@ -10,6 +10,8 @@
  *    over that ended since then (trace-dispatchers.ts);
  *  - draws: the counted components that drew since the measure began, the most first;
  *  - domMutations: DOM mutation records since then;
+ *  - listWrite: a server write of the task list waited to be shown as the measure ended
+ *    (`waiting(<ms>)`, how long by then), or was shown during it (`shown`): list-write-waiting.ts;
  *  - queuedMs (a click's line only): from the click's own time stamp to the document's capture
  *    listener for it, before any of the app's click handlers, which a style recalc or a layout in
  *    the queue also shows in. Chromium stamps a click with the mouseup's input time, so there it
@@ -25,6 +27,7 @@ import { describePhases } from './phase-registry';
 import { slowCallbacksSince } from './trace-dispatchers';
 import { drawTotals } from './render-count';
 import { domMutationsTotal } from './block-context';
+import { listWriteSince } from './list-write-waiting';
 
 /** A callback this long can hold a key's frame over its 50 ms budget. */
 const CAUSE_CALLBACK_MS = 30;
@@ -54,6 +57,7 @@ export function frameCause(mark: CauseMark): Record<string, unknown> {
     .join(' ');
   const mutations = domMutationsTotal() - mark.mutations;
   const queued = mark.markedAt === null ? 0 : Math.round(mark.markedAt - mark.since);
+  const listWrite = listWriteSince(mark.since);
   return {
     ...(queued >= CAUSE_CALLBACK_MS ? { queuedMs: queued } : {}),
     ...(active.length ? { activePhases: active } : {}),
@@ -61,5 +65,6 @@ export function frameCause(mark: CauseMark): Record<string, unknown> {
     ...(callbacks.length ? { slowCallbacks: callbacks } : {}),
     ...(drew ? { draws: drew } : {}),
     ...(mutations > 0 ? { domMutations: mutations } : {}),
+    ...(listWrite ? { listWrite } : {}),
   };
 }

@@ -464,7 +464,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   countRender('MainPage');
   const { health, loading: healthLoading } = useSystemHealth();
   const { notify, dismissToast } = useNotifications();
-  const { tasks, loading, error: tasksError, refetch: refetchTasks, completedHidden, toggleComplete, setPhase, create, update, reorder, moveTask, reparentTask, deleteTask, batchSetPhase, batchDelete, bakeOrder, showOperationError, taskGroups, hiddenGroups, folderMeta, groupTasks, addToGroup, ungroupTasks, renameGroup, setGroupHidden, createFolder, deleteFolder, setFolderParent, moveFolderToProject } = useTasksContext();
+  const { tasks, liveTasks, loading, error: tasksError, refetch: refetchTasks, completedHidden, toggleComplete, setPhase, create, update, reorder, moveTask, reparentTask, deleteTask, batchSetPhase, batchDelete, bakeOrder, showOperationError, taskGroups, hiddenGroups, folderMeta, groupTasks, addToGroup, ungroupTasks, renameGroup, setGroupHidden, createFolder, deleteFolder, setFolderParent, moveFolderToProject } = useTasksContext();
   // A completed task's workspace cleanup says when its script runs and whether the workspace went.
   useCleanupNotices(tasks);
   // A focus space shows only its tasks on Home (experiment focus_workspace; null = no focus).
@@ -472,14 +472,17 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   const focusTasks = useMemo(() => (focusView ? focusView.filter(tasks) : tasks), [focusView, tasks]);
   // The panel shows only the focus, but its order writes cover the whole project and the whole
   // store: the rows it hides keep their places (focus-model.ts mergeVisibleOrder).
+  // The whole order comes from the list the store holds (liveTasks), never the one on screen: that
+  // one lacks a task the server made while he typed, and an order sent without it moved it to the
+  // end (review r1 N4).
   const focusReorder = useLeanCallback((project: string, ids: string[]) => {
     if (!focusView) { reorder(project, ids); return; }
     const key = projectGroupKey(project);
-    reorder(project, mergeVisibleOrder(tasks.filter((t) => projectGroupKey(t.project) === key).map((t) => t.id), ids));
-  }, [focusView, tasks, reorder]);
+    reorder(project, mergeVisibleOrder(liveTasks().filter((t) => projectGroupKey(t.project) === key).map((t) => t.id), ids));
+  }, [focusView, liveTasks, reorder]);
   const focusBakeOrder = useLeanCallback((ids: string[]) => {
-    bakeOrder(focusView ? mergeVisibleOrder(tasks.map((t) => t.id), ids) : ids);
-  }, [focusView, tasks, bakeOrder]);
+    bakeOrder(focusView ? mergeVisibleOrder(liveTasks().map((t) => t.id), ids) : ids);
+  }, [focusView, liveTasks, bakeOrder]);
   // Session id -> its task, built once per task list for the column covers below.
   const sessionTasks = useMemo(() => (focusView ? sessionTaskMap(tasks) : null), [focusView, tasks]);
   const favorites = useFavorites();

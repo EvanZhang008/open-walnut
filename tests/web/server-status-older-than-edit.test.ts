@@ -99,8 +99,8 @@ describe('every server status useTasks takes from a task event is judged as it i
   it('takeServerOwned judges inside its updater', () => {
     const at = src.indexOf('const takeServerOwned')
     const body = src.slice(at, src.indexOf('}, []);', at))
-    expect(updaterOf(body, /setTasks\(/)).toContain('statusOlderThanEdit(')
-    expect(updaterOf(body, /setTasks\(/)).toMatch(/if \(statusOlder\) recheckWhenEditEnds\(task\.id\)/)
+    expect(updaterOf(body, /setServerList\(/)).toContain('statusOlderThanEdit(')
+    expect(updaterOf(body, /setServerList\(/)).toMatch(/if \(statusOlder\) recheckWhenEditEnds\(task\.id\)/)
   })
   const handlers = [...src.matchAll(/useEvent\('(task:[a-z-]+)'/g)].map((m) => ({ name: m[1], at: m.index! }))
   const bodyOf = (i: number) => src.slice(handlers[i].at, i + 1 < handlers.length ? handlers[i + 1].at : src.length)

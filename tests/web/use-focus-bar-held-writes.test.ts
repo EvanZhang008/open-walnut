@@ -150,8 +150,10 @@ const patchTasksLocal = vi.fn((patches: Record<string, Partial<Row>>, opts?: { p
   }
 })
 const showOperationError = vi.fn((msg: string) => { order.push(`error ${msg}`) })
+/** The list on screen when it is older than the store's (it waits while the person types); null: the same. */
+let onScreen: Row[] | null = null
 vi.mock('@/contexts/TasksContext', () => ({
-  useTasksContext: () => ({ tasks: rows, patchTasksLocal, guardEcho: () => {}, showOperationError }),
+  useTasksContext: () => ({ tasks: onScreen ?? rows, liveTasks: () => rows, patchTasksLocal, guardEcho: () => {}, showOperationError }),
 }))
 
 /** The server's task:updated for one row reaches the page (the useTasks echo path). */
@@ -185,6 +187,7 @@ function expectEachHeldSettledOnce() {
 beforeEach(() => {
   vi.clearAllMocks()
   experiment.familyMoves = false
+  onScreen = null
   order.length = 0
   settles = []
   out = []
@@ -198,6 +201,20 @@ beforeEach(() => {
   rows = seed.map((t) => ({ ...t }))
   server.clear()
   for (const t of seed) server.set(t.id, { pinned: t.pinned, pin_order: t.pin_order, focus_tier: t.focus_tier })
+})
+
+// Review r1 N4 (the typing hold): the list on screen waits while the person types, and the press
+// that pins is handled before it follows. Worked out from that list, a new pin took the pin_order
+// of one another window had just made.
+describe('a write works from the list the store holds, not the one on screen', () => {
+  it('a pin lands after a pin made elsewhere that the list on screen does not show yet', () => {
+    onScreen = rows.map((t) => ({ ...t }))
+    rows.push({ id: 'e', title: 'E', status: 'todo', phase: 'TODO', pinned: true, pin_order: 3 })
+    server.set('e', { pinned: true, pin_order: 3 })
+    const bar = useFocusBar()
+    void bar.pin('d')
+    expect(row('d').pin_order, 'below e, not in its place').toBe(4)
+  })
 })
 
 describe('a write alone', () => {
