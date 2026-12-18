@@ -116,8 +116,8 @@ const ASK_LINKS = { matcher: 'AskUserQuestion', hooks: [{ type: 'command', comma
 const REPLY_LANGUAGE = { matcher: 'AskUserQuestion', hooks: [{ type: 'command', command: REPLY_LANGUAGE_HOOK_COMMAND, timeout: 5 }] }
 // And the readback check: before a report op, after every tool, and at the turn's end (readback-guard-hook.ts).
 const TRANSCRIPT_GUARD = (transcriptReadGuardHooks({}) as { PreToolUse: unknown[] }).PreToolUse
-const READBACK = readbackGuardHooks({}) as { PreToolUse: unknown[]; PostToolUse: unknown[]; Stop: unknown[]; UserPromptSubmit: unknown[] }
-const TOOL_HOOKS = { PreToolUse: [GUARD, APPROVALS_GUARD, CLONE_IDENTITY, DOLLAR_GUARD, KILL_GUARD, SOUND_GUARD, TYPECHECK_GUARD, CODEX_GUARD, ASK_LINKS, REPLY_LANGUAGE, ...READBACK.PreToolUse, ...TRANSCRIPT_GUARD], PostToolUse: [WRITE_NOTE, CLONE_SETTLE, SCREEN_END, ...READBACK.PostToolUse], PostToolUseFailure: [SCREEN_END], Stop: [...STOP.Stop, ...READBACK.Stop], ...SUBAGENT_WAIT, UserPromptSubmit: READBACK.UserPromptSubmit }
+const READBACK = readbackGuardHooks({}) as { PreToolUse: unknown[]; PostToolUse: unknown[]; PostToolUseFailure: unknown[]; Stop: unknown[]; UserPromptSubmit: unknown[] }
+const TOOL_HOOKS = { PreToolUse: [GUARD, APPROVALS_GUARD, CLONE_IDENTITY, DOLLAR_GUARD, KILL_GUARD, SOUND_GUARD, TYPECHECK_GUARD, CODEX_GUARD, ASK_LINKS, REPLY_LANGUAGE, ...READBACK.PreToolUse, ...TRANSCRIPT_GUARD], PostToolUse: [WRITE_NOTE, CLONE_SETTLE, SCREEN_END, ...READBACK.PostToolUse], PostToolUseFailure: [SCREEN_END, ...READBACK.PostToolUseFailure], Stop: [...STOP.Stop, ...READBACK.Stop], ...SUBAGENT_WAIT, UserPromptSubmit: READBACK.UserPromptSubmit }
 
 const SESSION_HOOKS = { ...COMPACT_HOOK, ...TOOL_HOOKS }
 

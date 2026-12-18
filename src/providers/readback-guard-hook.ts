@@ -12,7 +12,8 @@
  * it louder) and did not hold, and no scan of the output could have seen the error it hid. What
  * tells the two apart is only whether something read the result back after the write.
  *
- * One program for four events (POSIX sh + awk: a remote host may have no node):
+ * One program for five events (POSIX sh + awk: a remote host may have no node; PostToolUseFailure only notes that a
+ * failed call tried a place outside the machine, for the "cannot read" hold):
  * - UserPromptSubmit: a message from the person (not a Walnut notice or another task's note, which
  *   start with <walnut-message) is noted: only reads after it are a source for its answer. A notice
  *   is noted too: a cause told in the turn it started needs a read after it.
@@ -371,27 +372,45 @@ function ago(d) { return d < 120 ? int(d) " s ago" : int(d / 60) " min ago" }
 function label(c) { gsub(/[^ -~]+/, " ", c); gsub(/[ \t]+/, " ", c); sub(/^ /, "", c); return length(c) > 90 ? substr(c, 1, 87) "..." : c }
 
 # A tool call ended.
-function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, parts, hit, tk, pw, ar, p, sh, x) {
-  tn = dec(rawval(s, "tool_name")); ti = toolinput(s); cmd = ""; srv = ""; name = ""; op = ""
-  if (tn ~ /^mcp__walnut__/) { op = substr(tn, 14); ar = ti }
-  else if (tn ~ /^mcp__/) { srv = tn; sub(/__[^_]+(_[^_]+)*$/, "", srv); name = substr(tn, length(srv) + 3) }
-  else if (tn == "Bash") {
-    cmd = dec(rawval(ti, "command"))
+# A call tries a place outside the machine (lib/readback-cant-read.ts OUTSIDE_READ_COMMAND): tn its tool, op its Walnut
+# op, srv its MCP server, cmd its command.
+function outside(tn, op, srv, cmd) { return tn ~ OUTTOOL || srv != "" || op ~ SRCREAD || op ~ PASSCMD || (cmd != "" && cmd ~ OUTCMDRE) }
+# A call that failed (PostToolUseFailure: a command that exited non-zero, a tool that errored) is no source read and
+# closes no write, but one that tried a place outside the machine was a try: a "cannot read" after it may say so in its
+# own words (lib/readback-cant-read.ts). The call is read as post() reads it (callof).
+function failedcall(s) { if (callof(s) == "" && outside(CTN, COP, CSRV, CCMD == "" ? "" : substr(noheredoc(CCMD), 1, 20000))) print "o\t" NOW >> F }
+# A call as post() reads it: CTN its tool, CTI its input, COP its Walnut op, CAR the op's arguments, CCMD its command
+# (a Walnut op through the CLI: the shell around it only, when that writes outside), CSRV its MCP server, CNAME its
+# MCP tool. Returns "nosrc" (bookkeeping, no read), "wop" (a Walnut op of its own kind), "none" (a pass-through with no
+# command seen) or "" (a read or a write of a command, an MCP tool or a Walnut source read).
+function callof(s,   p, x, sh) {
+  CTN = dec(rawval(s, "tool_name")); CTI = toolinput(s); CCMD = ""; CSRV = ""; CNAME = ""; COP = ""; CAR = ""
+  if (CTN ~ /^mcp__walnut__/) { COP = substr(CTN, 14); CAR = CTI }
+  else if (CTN ~ /^mcp__/) { CSRV = CTN; sub(/__[^_]+(_[^_]+)*$/, "", CSRV); CNAME = substr(CTN, length(CSRV) + 3) }
+  else if (CTN == "Bash") {
+    CCMD = dec(rawval(CTI, "command"))
     # A Walnut op run through the CLI is that op, its arguments after its name: the same as through MCP.
     # The shell around it (before it, and after its quoted JSON: "&& git push") is still a command: one
     # that writes outside is that write.
-    if (match(cmd, /(^|[^A-Za-z0-9_-])walnut +tools +call +[a-z_]+/)) {
-      p = RSTART; op = substr(cmd, p, RLENGTH); sub(/^.* /, "", op); ar = substr(cmd, p + RLENGTH); x = ar; gsub(/'[^']*'/, "", x)
-      sh = substr(cmd, 1, p) (match(x, /&&|[|;]/) ? substr(x, RSTART) : ""); if (kindof(noheredoc(sh)) != "") { op = ""; cmd = sh } else cmd = ""
+    if (match(CCMD, /(^|[^A-Za-z0-9_-])walnut +tools +call +[a-z_]+/)) {
+      p = RSTART; COP = substr(CCMD, p, RLENGTH); sub(/^.* /, "", COP); CAR = substr(CCMD, p + RLENGTH); x = CAR; gsub(/'[^']*'/, "", x)
+      sh = substr(CCMD, 1, p) (match(x, /&&|[|;]/) ? substr(x, RSTART) : ""); if (kindof(noheredoc(sh)) != "") { COP = ""; CCMD = sh } else CCMD = ""
     }
   }
-  else if (tn ~ NOSRCTOOL) { seen(s, ti, 1); return }
-  if (op != "") {
+  else if (CTN ~ NOSRCTOOL) return "nosrc"
+  if (COP != "") {
     # (Its command as JSON, or as the CLI's --command flag; one in a file (@args.json) is not seen: no read.)
-    if (op ~ PASSCMD) { cmd = dec(rawval(ar, "command")); if (cmd == "" && ar ~ /--command/) cmd = ar; if (cmd == "") return }
-    else if (op == PASSMCP) { srv = "host " dec(rawval(ar, "server")); name = dec(rawval(ar, "tool")) }
-    else if (op !~ SRCREAD) { wop(s, ti, op, ar); return }
+    if (COP ~ PASSCMD) { CCMD = dec(rawval(CAR, "command")); if (CCMD == "" && CAR ~ /--command/) CCMD = CAR; if (CCMD == "") return "none" }
+    else if (COP == PASSMCP) { CSRV = "host " dec(rawval(CAR, "server")); CNAME = dec(rawval(CAR, "tool")) }
+    else if (COP !~ SRCREAD) return "wop"
   }
+  return ""
+}
+function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, parts, hit, tk, pw, ar, c) {
+  c = callof(s); tn = CTN; ti = CTI; op = COP; ar = CAR; cmd = CCMD; srv = CSRV; name = CNAME
+  if (c == "nosrc") { seen(s, ti, 1); return }
+  if (c == "none") return
+  if (c == "wop") { wop(s, ti, op, ar); return }
   low = tolower(cmd != "" ? cmd : dec(ti))
   k = ""
   if (cmd != "") { cmd = substr(noheredoc(cmd), 1, 20000); if (cmd !~ /(^|[^A-Za-z0-9_-])walnut +tools +call /) k = kindof(cmd) }
@@ -410,7 +429,7 @@ function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, par
   # A read: it counts for this turn, and closes each open write it reads back. ("o": it tried a place outside the
   # machine, lib/readback-cant-read.ts OUTSIDE_READ_COMMAND.)
   readt(s, ti)
-  if (tn ~ OUTTOOL || srv != "" || op ~ SRCREAD || op ~ PASSCMD || (cmd != "" && cmd ~ OUTCMDRE)) print "o\t" NOW >> F
+  if (outside(tn, op, srv, cmd)) print "o\t" NOW >> F
   load()
   seen(s, ti, 0)
   if (name != "") { sn = snake(name); rn = nouns(sn) }
@@ -928,6 +947,7 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     else print (L ? "V" : "v") "\t" NOW "\t" nums(tolower(q)) >> F
     exit 0
   }
+  if (ev == "PostToolUseFailure") { failedcall(s); exit 0 }
   if (ev != "PostToolUse") load()
   if (ev == "PostToolUse") { post(s); exit 0 }
   if (ev == "Stop") {
@@ -1200,6 +1220,8 @@ export function readbackGuardHooks(env: NodeJS.ProcessEnv = process.env): Record
   return {
     PreToolUse: [{ matcher: 'Bash|mcp__walnut__.*', hooks: [{ ...check, command: READBACK_PRE_COMMAND }] }],
     PostToolUse: [{ matcher: '*', hooks: [{ ...check, command: READBACK_GUARD_COMMAND }] }],
+    // A failed call that tried a place outside the machine counts as a try (failedcall(); lib/readback-cant-read.ts).
+    PostToolUseFailure: [{ matcher: '*', hooks: [{ ...check, command: READBACK_PRE_COMMAND }] }],
     Stop: [{ hooks: [check] }],
     // From the file too: the program rides the PostToolUse command alone.
     UserPromptSubmit: [{ hooks: [{ ...check, command: READBACK_PROMPT_COMMAND }] }],

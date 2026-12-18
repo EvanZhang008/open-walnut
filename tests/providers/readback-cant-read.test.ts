@@ -17,6 +17,7 @@
  */
 import { describe, it, expect, afterAll, afterEach } from 'vitest'
 import { removeReadbackRoot, session } from './readback-session.js'
+import { READBACK_PRE_COMMAND, readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
 import {
   CANT_READ_CANNOT_EN, CANT_READ_VERBS_EN, CANT_READ_VERBS_ZH, CANT_READ_SIGN_IN_EN, CANT_READ_PLACES_EN, CANT_READ_DOMAIN_ENDS, CANT_READ_SEE_ZH, CANT_READ_FAILED_EN, CANT_READ_FAILED_ZH,
   CANT_READ_SPLIT_EN, CANT_READ_SPLIT_ZH, CANT_READ_NOT_EN, CANT_READ_NOT_ZH,
@@ -131,6 +132,48 @@ describe('a first-person cannot read or sign in with nothing named is held', () 
     u.ask('what does the order history show?')
     u.post('mcp__walnut__task_history', { id: 'abcd1234' }, { messages: [] })
     expect(u.stop(CLAIM_ZH)?.reason).toMatch(HELD)
+  })
+  it('a call that tried a place outside the machine and failed is a try too; a failed local command is none', () => {
+    // (Claude Code sends a command that exits non-zero, or a tool that errors, to PostToolUseFailure, not PostToolUse.)
+    const hooks = readbackGuardHooks({})!
+    expect(hooks.PostToolUseFailure).toEqual([{ matcher: '*', hooks: [{ type: 'command', command: READBACK_PRE_COMMAND, timeout: 5 }] }])
+    for (const tried of [
+      (x: ReturnType<typeof session>) => x.fail('Bash', { command: 'curl -fsS https://portal.example/orders', description: 'd' }, 'Exit code 22\ncurl: (22) The requested URL returned error: 401'),
+      (x: ReturnType<typeof session>) => x.fail('Bash', { command: "walnut tools call host_exec '{\"host\":\"devbox\",\"command\":\"cat /var/log/app.log\"}'", description: 'd' }),
+      (x: ReturnType<typeof session>) => x.fail('mcp__walnut__host_exec', { host: 'devbox', command: 'cat /var/log/app.log' }, 'host unreachable'),
+      (x: ReturnType<typeof session>) => x.fail('mcp__walnut__host_http', { host: 'devbox', url: 'http://127.0.0.1:8080/' }, 'timed out'),
+      (x: ReturnType<typeof session>) => x.fail('WebFetch', { url: 'https://portal.example/orders', prompt: 'p' }, 'fetch failed'),
+      (x: ReturnType<typeof session>) => x.fail('mcp__docs__read_page', { id: 'p1' }, 'MCP error'),
+    ]) {
+      const g = session()
+      g.ask('what does the order history show?')
+      tried(g)
+      expect(g.stop(CLAIM)).toBeNull()
+    }
+    // A failed local command, a failed file read or a failed Walnut op that reads no outside place tried nothing.
+    for (const local of [
+      (x: ReturnType<typeof session>) => x.fail('Bash', { command: 'cat /nope', description: 'd' }),
+      (x: ReturnType<typeof session>) => x.fail('Read', { file_path: '/nope' }, 'File does not exist.'),
+      (x: ReturnType<typeof session>) => x.fail('mcp__walnut__task_get', { id: 'abcd1234' }, 'not found'),
+      // Read as a successful call is (callof): a heredoc's body and a local op's arguments through the CLI are no command.
+      (x: ReturnType<typeof session>) => x.fail('Bash', { command: "cat > notes.md <<'EOF'\nOrders: https://portal.example/orders\nEOF\nbun run test", description: 'd' }),
+      (x: ReturnType<typeof session>) => x.fail('Bash', { command: `walnut tools call task_update '{"id":"abcd1234","note":"link https://portal.example/orders"}'`, description: 'd' }),
+      (x: ReturnType<typeof session>) => x.fail('Bash', { command: `walnut tools call search '{"q":"aws login"}'`, description: 'd' }),
+    ]) {
+      const g = session()
+      g.ask('what does the order history show?')
+      local(g)
+      expect(g.stop(CLAIM)?.reason).toMatch(HELD)
+    }
+    // A failed call is no source read: a cause told after one is still held, and a try before the message is none.
+    const c = session()
+    c.ask('why did the pump stop?')
+    c.fail('Bash', { command: 'curl -fsS https://pump.example/status', description: 'd' })
+    expect(c.stop('The pump stopped because the fuse blew.')?.reason).toMatch(/gives a cause/)
+    const b = session()
+    b.fail('Bash', { command: 'curl -fsS https://portal.example/orders', description: 'd' })
+    b.ask('what does the order history show?')
+    expect(b.stop(CLAIM)?.reason).toMatch(HELD)
   })
   it('asked once a turn, and again in the next turn', () => {
     const s = session()

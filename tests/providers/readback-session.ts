@@ -45,6 +45,10 @@ export function session(shell = SHELLS[0], opts: { warm?: boolean } = {}) {
   const post = (tool_name: string, tool_input: Record<string, unknown>, response: unknown = { stdout: 'ok' }) =>
     call({ hook_event_name: 'PostToolUse', tool_name, tool_input, tool_response: response, tool_use_id: `toolu_${++id}` })?.hookSpecificOutput?.additionalContext as string | undefined
   const bash = (command: string) => post('Bash', { command, description: 'd' })
+  /** A call that failed (PostToolUseFailure: a command that exited non-zero, a tool that errored): it answers nothing. */
+  const fail = (tool_name: string, tool_input: Record<string, unknown>, error = 'Exit code 1') => {
+    expect(call({ hook_event_name: 'PostToolUseFailure', tool_name, tool_input, error, tool_use_id: `toolu_${++id}` })).toBeNull()
+  }
   // Class guard, on every hold of every test in this file: a reply the check holds is shown in no chat, so its
   // reason is a hidden note that marks the reply as sent back (`heldIsHidden`); a refused call hides nothing.
   const stop = (text: string, opts: { active?: boolean; ascii?: boolean } = {}) => {
@@ -66,7 +70,7 @@ export function session(shell = SHELLS[0], opts: { warm?: boolean } = {}) {
   }
   // Any earlier tool call on this host wrote the program (another session's counts too).
   if (opts.warm !== false) call({ hook_event_name: 'Warm' })
-  return { post, bash, stop, pre, ask, state, at, tmp, sid }
+  return { post, bash, fail, stop, pre, ask, state, at, tmp, sid }
 }
 
 /** The line Claude Code writes into the session when a Stop hook holds a reply (read from the CLI's own stream). */

@@ -100,7 +100,8 @@ export const CANT_READ_SENTENCE_END = alt([SENTENCE_END, '\n'])
 /**
  * A read this turn that tried a place outside the machine opens the claim to its own words: a web fetch or search, any
  * MCP server's tool, Walnut's host_exec, host_http or browser, or a command that reaches out (curl, wget, ssh, a URL).
- * A file read, a git log or a task's report is no try (2026-12-14: the lead had read only the task's report).
+ * One that failed counts too (PostToolUseFailure, failedcall() of the hook: a command that exits non-zero gets only that
+ * event). A file read, a git log or a task's report is no try (2026-12-14: the lead had read only the task's report).
  */
 export const OUTSIDE_READ_TOOLS = ['WebFetch', 'WebSearch'] as const
 export const OUTSIDE_READ_COMMAND = '(^|[^A-Za-z0-9_-])(curl|wget|ssh|scp|rsync|ping|nc|dig|nslookup|gh|aws|kubectl|playwright|walnut +browser)([^A-Za-z0-9_-]|$)|https?://'
