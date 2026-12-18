@@ -8,16 +8,28 @@ import type { RequestStatus } from '../../../../src/core/org/thread-requests';
 import type { OrgThread } from '@/api/org-threads';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import { useExperimental } from '@/hooks/useExperimental';
-import { conversationsOf, headBadgeOf, STATUS_LOOK, type ThreadConversations } from './conversation-status';
+import { conversationsOf, headBadgeOf, heldConversationsOf, STATUS_LOOK, type ThreadConversations } from './conversation-status';
+import { useAckStaysOf } from './ack-stay-store';
 import type { ThreadBadge } from './thread-badge';
 import { headTldrOf, heldTldrOf, type CardDrawn, type HeldTldr } from './thread-tldr';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
 
-/** The thread's conversations with the switch on and request data stored; else null (the card as before). */
+/**
+ * The thread's conversations with the switch on and request data stored; else null (the card as before).
+ * While his stay on the card holds (its list's store: none outside a list), as drawn just before his
+ * press (heldConversationsOf): nothing of the card's status moves or resizes it under his hand.
+ */
 export function useConversations(t: OrgThread | undefined): ThreadConversations | null {
   const on = useExperimental('threads_conversation_status');
-  return useMemo(() => (on && t ? conversationsOf(t) : null), [on, t]);
+  const now = useMemo(() => (on && t ? conversationsOf(t) : null), [on, t]);
+  const id = t?.id ?? '';
+  const held = useAckStaysOf((m) => !!id && m.stays.has(id));
+  // Derived from the last render (React's "information from previous renders"), as CardHeadName's line.
+  const [was, setWas] = useState(now);
+  const drawn = heldConversationsOf(was, now, held);
+  if (was !== drawn) setWas(drawn);
+  return drawn;
 }
 
 /**

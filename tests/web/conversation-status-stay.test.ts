@@ -1,0 +1,151 @@
+/**
+ * A press never moves or resizes a card during its stay (experiment threads_conversation_status,
+ * web/src/components/org/ConversationStatus.tsx useConversations), with real React on a DOM.
+ *
+ * Fails when a status word of a card (its head's, or any box's) comes, goes or changes between the
+ * render before his press and any render while his stay on the card holds: his press is itself a
+ * write, and it can file the thread's first numbered requests (a thread that drew no status words)
+ * or mark its replies read. Each word is a row of the card, so one that comes or goes resizes it
+ * (2026-12-18: 16 to 47 px on four browser stay walks). Fails too when the words do not follow the
+ * thread once the stay ends (the hold must be a hold, never a mask), or when any part of web/src
+ * reads a thread's conversations other than through that one hook. Invented garden data.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { createElement as h, act } from '../../web/node_modules/react/index.js'
+import { createRoot } from '../../web/node_modules/react-dom/client.js'
+
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_conversation_status', experimentalOn: () => false }))
+
+const { ConversationWord, useConversations, useHeadBadge } = await import('../../web/src/components/org/ConversationStatus')
+const { boxStatusOf } = await import('../../web/src/components/org/conversation-status')
+const { NO_STAYS, stayAcked, stayChose } = await import('../../web/src/components/org/ack-stay')
+const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
+type Thread = import('../../web/src/api/org-threads').OrgThread
+type AckStays = import('../../web/src/components/org/ack-stay').AckStays
+type ThreadReply = import('../../src/core/org/thread-requests').ThreadReply
+
+const T0 = Date.parse('2026-12-18T09:00:00.000Z')
+const iso = (min: number) => new Date(T0 + min * 60_000).toISOString()
+const reply = (name: string, min: number, kind: ThreadReply['kind'], text: string, more: Partial<ThreadReply> = {}): ThreadReply =>
+  ({ name, at: iso(min), filedAt: iso(min), kind, text, from: 'answer', ...more })
+const read = (min: number) => ({ acted: { at: iso(min), how: 'ack' as const } })
+const thread = (messages: unknown[], more: Record<string, unknown> = {}): Thread =>
+  ({ id: 'th-beans0000001', title: 'Runner beans', state: 'needs', createdAt: iso(-120), updatedAt: iso(-5), messages, ...more }) as unknown as Thread
+
+/** One list's store of its greyed set, told a new set as the list's commit does (ack-stay-store.tsx). */
+function listStore() {
+  let now: AckStays = NO_STAYS
+  const subs = new Set<() => void>()
+  return { store: { get: () => now, subscribe: (fn: () => void) => { subs.add(fn); return () => { subs.delete(fn) } } }, set: (m: AckStays) => { now = m; for (const fn of [...subs]) fn() } }
+}
+
+/** A card's status words as every card draws them: its head's word (useHeadBadge) and each box's (boxStatusOf), one row each. */
+function Card({ t }: { t: Thread }) {
+  const c = useConversations(t)
+  const badge = useHeadBadge({ group: 'needs' as const, label: 'Needs you', dot: 'red' }, c)
+  return h('li', { 'data-testid': 'org-thread' },
+    h('span', { 'data-testid': 'head-word' }, badge.label),
+    ...t.messages.map((m) => h('div', { key: m.id, 'data-box': m.id }, c ? h(ConversationWord, { status: boxStatusOf(c, { key: m.id, messages: [{ id: m.id }] })! }) : null)))
+}
+
+let doc: Document
+let root: { render: (n: unknown) => void; unmount: () => void } | null = null
+let list: ReturnType<typeof listStore>
+const draw = async (t: Thread) => { await act(async () => { root!.render(h(AckStaysStoreContext.Provider, { value: list.store }, h(Card, { t }))) }) }
+const setStays = async (m: AckStays) => { await act(async () => { list.set(m) }) }
+/** What the card draws of its status: the head's word, then each box's word by its box (a box with none draws no row). */
+const words = () => [doc.querySelector('[data-testid="head-word"]')?.textContent ?? '', ...[...doc.querySelectorAll('[data-box]')].flatMap((b) => { const w = b.querySelector('[data-testid="org-conversation-status"]'); return w ? [`${b.getAttribute('data-box')} ${w.getAttribute('data-status')}`] : [] })]
+
+beforeAll(() => {
+  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+  const g = globalThis as unknown as Record<string, unknown>
+  g.window = dom.window
+  g.document = dom.document
+  g.IS_REACT_ACT_ENVIRONMENT = true
+  doc = dom.document as unknown as Document
+})
+beforeEach(() => {
+  list = listStore()
+  const el = doc.createElement('div')
+  doc.body.appendChild(el)
+  root = createRoot(el as unknown as Element) as never
+})
+afterEach(() => { act(() => root?.unmount()); root = null; doc.body.innerHTML = '' })
+
+// His question on the decision, and an answer he has not read: the card waits on him.
+const before = [
+  { id: 'tm-beans00001', at: iso(-40), text: 'How deep for the beans?', via: 'chat', answer: { text: 'Two inches.', at: iso(-30) } },
+  { id: 'tm-beans00002', at: iso(-20), text: 'And the canes, how tall?', via: 'chat' },
+]
+
+describe('his press holds every status word of the card for its stay', () => {
+  it('a thread with no numbered requests: his press files them; no word comes while the stay holds, they come at its end', async () => {
+    const legacy = thread(before, { ask: 'Bamboo canes or hazel poles?', options: [{ id: 'o-1', label: 'Bamboo' }, { id: 'o-2', label: 'Hazel' }] })
+    await draw(legacy)
+    const atPress = words()
+    expect(atPress, 'before his press: no request data, no box word, the list\'s head word').toEqual(['Needs you'])
+    // His reply on the decision: the list greys the card (stayChose), then the server's row comes numbered.
+    await setStays(stayChose(NO_STAYS, legacy, T0, 'Replied', false))
+    expect(words(), 'at his press').toEqual(atPress)
+    const filed = thread([
+      { ...before[0], req: 1, round: 'A', replies: [reply('A1', -30, 'answer', 'Two inches.', read(1))] },
+      { ...before[1], req: 2, round: 'B', replies: [] },
+      { id: 'tm-beans00003', at: iso(1), text: 'Bamboo, they are cheaper.', via: 'chat', req: 3, round: 'C', replies: [] },
+    ], { state: 'working', tno: 4 })
+    await draw(filed)
+    expect(words(), 'during the stay: the words as before his press').toEqual(atPress)
+    // The stay ends: the card is drawn from its stored row, its words with it.
+    await setStays(NO_STAYS)
+    expect(words(), 'after the stay: the thread\'s own words').toEqual(['In progress', 'tm-beans00001 done', 'tm-beans00002 working', 'tm-beans00003 working'])
+  })
+
+  it('a numbered thread: his Acknowledge marks its answer read; no word changes while the stay holds', async () => {
+    const asks = thread([
+      { ...before[0], req: 1, round: 'A', replies: [reply('A1', -30, 'answer', 'Two inches.')] },
+      { ...before[1], req: 2, round: 'B', replies: [reply('B1', -10, 'ask', 'Six feet or eight?', { from: 'ask', options: ['6', '8'] })] },
+    ], { tno: 3 })
+    await draw(asks)
+    const atPress = words()
+    expect(atPress).toEqual(['Needs you', 'tm-beans00001 fyi', 'tm-beans00002 needs'])
+    // His Acknowledge greys the card whole (stayAcked); the server's row has the answer read and the decision taken back.
+    await setStays(stayAcked(NO_STAYS, asks, T0))
+    await draw(thread([
+      { ...before[0], req: 1, round: 'A', replies: [reply('A1', -30, 'answer', 'Two inches.', read(1))] },
+      { ...before[1], req: 2, round: 'B', replies: [reply('B1', -10, 'ask', 'Six feet or eight?', { from: 'ask', options: ['6', '8'] })] },
+    ], { tno: 3, state: 'working' }))
+    expect(words(), 'during the stay').toEqual(atPress)
+    await setStays(NO_STAYS)
+    expect(words(), 'after the stay').toEqual(['In progress', 'tm-beans00001 done', 'tm-beans00002 working'])
+  })
+
+  it('the stay and the server\'s row in one commit still draw the words before his press', async () => {
+    const asks = thread([{ ...before[0], req: 1, round: 'A', replies: [reply('A1', -30, 'answer', 'Two inches.')] }], { tno: 2, state: 'answered' })
+    await draw(asks)
+    const atPress = words()
+    expect(atPress).toEqual(['For your information', 'tm-beans00001 fyi'])
+    await act(async () => {
+      list.set(stayAcked(NO_STAYS, asks, T0))
+      root!.render(h(AckStaysStoreContext.Provider, { value: list.store }, h(Card, { t: thread([{ ...before[0], req: 1, round: 'A', replies: [reply('A1', -30, 'answer', 'Two inches.', read(1))] }], { tno: 2, state: 'answered' }) })))
+    })
+    expect(words()).toEqual(atPress)
+  })
+})
+
+describe('one door to a thread\'s conversations', () => {
+  it('nothing in web/src computes them but useConversations (so every card holds them for its stay)', () => {
+    const web = path.resolve(__dirname, '../../web/src')
+    const hits: string[] = []
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name)
+        if (e.isDirectory()) walk(p)
+        else if (/\.(ts|tsx)$/.test(e.name) && /\bconversationsOf\(/.test(fs.readFileSync(p, 'utf8'))) hits.push(path.relative(web, p))
+      }
+    }
+    walk(web)
+    expect(hits.sort()).toEqual(['components/org/ConversationStatus.tsx', 'components/org/conversation-status.ts'])
+  })
+})

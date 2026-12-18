@@ -53,6 +53,18 @@ export function conversationsOf(t: OrgThread): ThreadConversations | null {
   return status ? { requests, status } : null;
 }
 
+/**
+ * The conversations a card draws while his stay on it holds (`held`: his press greyed it, or a box of
+ * it, ack-stay.ts): `was`, what it drew just before the hold began, every status word and the head's
+ * with them. His press is itself a write: it can file the thread's first numbered request (a thread
+ * that read as derived requests drew no status) or mark replies read, so the words drawn `now` would
+ * come, go or change under his hand and move or resize the card he pressed (2026-12-18: 16 to 47 px
+ * on four stay walks). Not held (the stay ended, or none): `now`. Pure.
+ */
+export function heldConversationsOf(was: ThreadConversations | null, now: ThreadConversations | null, held: boolean): ThreadConversations | null {
+  return held ? was : now;
+}
+
 /** What names a box of a card: its key (its first message's id, `opener`, `decision`), its kind, his messages and its words. */
 export interface BoxRef { key: string; kind?: string; messages?: ReadonlyArray<{ id: string }>; text?: string }
 
