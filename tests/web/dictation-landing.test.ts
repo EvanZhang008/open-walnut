@@ -29,7 +29,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   REACH, arrive, boxReplaced, canRefine, caretIsTheirs, composingSaid, compositionEnded, compositionStarted, editBetween, followEdit,
-  landDictation, landRefined, landWords, noDictation, noteTyped, spanAfterEdit, takeSettled, waitsForComposition, wordCuts, wordEnd,
+  landDictation, landRefined, landWords, noDictation, noteTyped, shiftCaret, spanAfterEdit, takeSettled, waitsForComposition, wordCuts, wordEnd,
   wordSegmenter, wordStart, wordsLeave,
   type Arrival, type BoxFocus, type BoxWrite, type ComposerDictation, type Leaving, type TypedInTake, type WordSegmenter,
 } from '../../web/src/utils/dictation-landing'
@@ -390,7 +390,83 @@ describe('the composer\'s state: what follows an edit, what waits for an input m
 
   it('the final words end the typed record and leave their place for a refined final', () => {
     const landed = landWords({ ...noDictation(), typed: { from: 6 } }, box('hello w12', 9), 'why so', false)
-    expect(landed.d).toMatchObject({ span: null, last: { start: 10, text: 'why so' }, typed: null })
+    expect(landed.d).toMatchObject({ span: null, last: { start: 10, text: 'why so', caret: 9 }, typed: null })
+  })
+
+  it('two takes spoken while one word is typed stand in the order they were spoken: the caret the first left in the word is no place for the second (R3)', () => {
+    // 2026-12-18 review: "hello w12" typed during take 1, whose words went in behind the word
+    // and left the caret in it. Take 2 landed at that caret: "hello w12 T2 T1".
+    const first = landWords({ ...noDictation(), typed: { from: 6 } }, box('hello w12', 9), 'T1', false)
+    expect([first.write.text, first.write.caret, first.d.last]).toEqual(['hello w12 T1', { from: 9, to: 9 }, { start: 10, text: 'T1', caret: 9 }])
+    // Take 2, nothing typed during it: behind take 1's words, and the caret rides to the end
+    // of the words, as for anyone who did not type during a take.
+    const second = landWords(first.d, box('hello w12 T1', 9), 'T2', false)
+    expect([second.write.text, second.write.caret, second.d.last]).toEqual(['hello w12 T1 T2', { from: 15, to: 15 }, { start: 13, text: 'T2' }])
+    // Take 2 with "34" typed in the word: the typing carries the caret (a letter put in at
+    // the remembered caret takes it behind the letter), the words go behind take 1's, and the
+    // caret stays in the word.
+    expect(shiftCaret(9, 9, 0, 1)).toBe(10)
+    let d = followEdit(first.d, 'hello w12 T1', 'hello w123 T1', 10, true)
+    d = followEdit(d, 'hello w123 T1', 'hello w1234 T1', 11, true)
+    expect(d.last).toEqual({ start: 12, text: 'T1', caret: 11 })
+    const typing = landWords(d, box('hello w1234 T1', 11), 'T2', false)
+    expect([typing.write.text, typing.write.caret, typing.d.last]).toEqual(['hello w1234 T1 T2', { from: 11, to: 11 }, { start: 15, text: 'T2', caret: 11 }])
+    // A third take goes behind the second.
+    expect(landWords(typing.d, box('hello w1234 T1 T2', 11), 'T3', false).write.text).toBe('hello w1234 T1 T2 T3')
+    // A live draft goes there too, and leaves the caret in the word.
+    const draft = landWords(first.d, box('hello w12 T1', 9), 'dra', true)
+    expect([draft.write.text, draft.write.caret, draft.d.span]).toEqual(['hello w12 T1 dra', { from: 9, to: 9 }, { start: 13, length: 3 }])
+    // A space typed behind the word: the caret is still the one the landing left, and the words go behind take 1's.
+    const spaced = followEdit(first.d, 'hello w12 T1', 'hello w12  T1', 10, false)
+    expect(landWords(spaced, box('hello w12  T1', 10), 'T2', false).write.text).toBe('hello w12  T1 T2')
+  })
+
+  it('a caret the person put somewhere else is theirs to dictate at, and words that were changed are nothing to go behind', () => {
+    const first = landWords({ ...noDictation(), typed: { from: 6 } }, box('hello w12', 9), 'T1', false)
+    // Clicked to the start of the box, or right in front of take 1's words: the words go in there.
+    expect(landWords(first.d, box('hello w12 T1', 0), 'T2', false).write.text).toBe('T2 hello w12 T1')
+    expect(landWords(first.d, box('hello w12 T1', 10), 'T2', false).write.text).toBe('hello w12 T2 T1')
+    // A selection is no caret a landing left.
+    expect(landWords(first.d, { text: 'hello w12 T1', from: 9, to: 12, focused: true }, 'T2', false).write.text).toBe('hello w12 T2 T1')
+    // Take 1's words were changed since (an edit inside them is not followed): at the caret.
+    expect(landWords(first.d, box('hello w12 TX', 9), 'T2', false).write.text).toBe('hello w12 T2 TX')
+    // The same as the person does it: a letter typed into take 1's words, then the caret back
+    // at the place the landing left it.
+    const changed = followEdit(first.d, 'hello w12 T1', 'hello w12 TX1', 12, false)
+    expect(changed.last).toEqual({ start: 10, text: 'T1', caret: 9 })
+    expect(landWords(changed, box('hello w12 TX1', 9), 'T2', false).write.text).toBe('hello w12 T2 TX1')
+    // A take nobody typed during leaves the caret behind its words and remembers none: a
+    // caret put in front of them later is the person's.
+    const plain = landWords(noDictation(), box('hello w12', 9), 'T1', false)
+    expect(plain.d.last).toEqual({ start: 10, text: 'T1' })
+    expect(landWords(plain.d, box('hello w12 T1', 9), 'T2', false).write.text).toBe('hello w12 T2 T1')
+  })
+
+  it('typed in front of a take\'s live draft: the caret its final words leave there sends the next take behind them', () => {
+    // "hello " and a draft; the person clicks behind "hello" and types "x".
+    let d: ComposerDictation = { ...noDictation(), span: { start: 6, length: 3 } }
+    d = followEdit(d, 'hello dra', 'hellox dra', 6, true)
+    const first = landWords(d, box('hellox dra', 6), 'T1', false)
+    expect([first.write.text, first.write.caret, first.d.last]).toEqual(['hellox T1', { from: 6, to: 6 }, { start: 7, text: 'T1', caret: 6 }])
+    expect(landWords(first.d, box('hellox T1', 6), 'T2', false).write.text).toBe('hellox T1 T2')
+  })
+
+  it('refined words, longer or shorter, keep the caret their take left: the next take goes behind the refined words', () => {
+    const first = landWords({ ...noDictation(), typed: { from: 6 } }, box('hello w12', 9), 'take one', false)
+    for (const [words, text] of [['take one, refined', 'hello w12 take one, refined'], ['one', 'hello w12 one']] as const) {
+      const refined = landRefined(first.d, box('hello w12 take one', 9), words, 'take one')!
+      expect([refined.write?.text, refined.write?.caret, refined.d.last], words).toEqual([text, { from: 9, to: 9 }, { start: 10, text: words, caret: 9 }])
+      expect(landWords(refined.d, box(text, 9), 'T2', false).write.text, words).toBe(`${text} T2`)
+    }
+    // The second of three takes is refined: the third goes behind the refined words.
+    const d = followEdit(first.d, 'hello w12 take one', 'hello w123 take one', 10, true)
+    const second = landWords(d, box('hello w123 take one', 10), 'take two', false)
+    expect(second.d.last).toEqual({ start: 20, text: 'take two', caret: 10 })
+    for (const words of ['take two, refined', 'two']) {
+      const refined = landRefined(second.d, box('hello w123 take one take two', 10), words, 'take two')!
+      expect(refined.d.last, words).toEqual({ start: 20, text: words, caret: 10 })
+      expect(landWords(refined.d, box(`hello w123 take one ${words}`, 10), 'T3', false).write.text, words).toBe(`hello w123 take one ${words} T3`)
+    }
   })
 
   it('a refined final: the caret of the person in the box is carried, at the words\' end it rides along', () => {
@@ -433,6 +509,8 @@ interface Fault {
   leaveLandsUnderComposition?: boolean
   /** Only a compositionend that is heard ends a composition. */
   onlyAHeardEndEnds?: boolean
+  /** Every take's words go in at the caret, wherever the last landing left it (before 2026-12-18's last review). */
+  takesAtTheCaret?: boolean
 }
 
 /**
@@ -456,6 +534,10 @@ class Composer {
   private shown = ''
   /** The letters an input method is composing, and where: [start, end). */
   private composing: { start: number; end: number } | null = null
+  /** How often the caret was put somewhere: a click of the person, a text the page put in. */
+  puts = 0
+  /** Every draft and final words that went into the box, with `puts` as it was then. */
+  landings: Array<{ words: string; puts: number }> = []
   constructor(private readonly fault: Fault = {}) {}
 
   private box(): BoxFocus { return { text: this.text, from: this.from, to: this.to, focused: this.focused } }
@@ -483,9 +565,11 @@ class Composer {
       if (refined.write) this.put(refined.write)
       return true
     }
-    const landed = landWords(this.d, this.box(), arrival.words, arrival.kind === 'draft')
+    const from = this.fault.takesAtTheCaret && this.d.last ? { ...this.d, last: { start: this.d.last.start, text: this.d.last.text } } : this.d
+    const landed = landWords(from, this.box(), arrival.words, arrival.kind === 'draft')
     this.d = landed.d
     this.put(arrival.kind === 'draft' && this.fault.draftLeavesCaret ? { ...landed.write, caret: null } : landed.write)
+    this.landings.push({ words: arrival.words, puts: this.puts })
     return true
   }
 
@@ -533,7 +617,7 @@ class Composer {
   }
 
   /** A click in the box. */
-  click(pos: number): void { this.from = this.to = pos }
+  click(pos: number): void { this.from = this.to = pos; this.puts++ }
 
   /** The box loses the focus (boxLeft). */
   blur(): void {
@@ -546,6 +630,7 @@ class Composer {
     const before = this.text
     this.text = this.text.slice(0, at) + text + this.text.slice(at)
     this.from = this.to = at + text.length
+    this.puts++
     this.follow(null)
     if (this.fault.followTwice) this.d = followEdit(this.d, before, this.text, null, this.busy)
   }
@@ -624,8 +709,12 @@ describe('whole sequences: words typed while drafts, finals and refined finals l
   const count = (text: string, part: string) => text.split(part).length - 1
   const LETTERS = 'nihao'
 
-  /** `text`: every message that went and then the box, a line each. `strays`: takes that arrived before a message went and are not in it. */
-  interface Told { text: string; trace: string[]; words: string[]; takes: number; prompts: string[]; compositions: number; strays: string[] }
+  /**
+   * `text`: every message that went and then the box, a line each. `strays`: takes that arrived
+   * before a message went and are not in it. `firstPuts`: for each take whose words went into
+   * the box, how often the caret had been put somewhere by then (Composer.puts).
+   */
+  interface Told { text: string; trace: string[]; words: string[]; takes: number; prompts: string[]; compositions: number; strays: string[]; firstPuts: Map<number, number> }
   const WAYS_OUT: Leaving[] = ['send', 'interrupt', 'save']
 
   /**
@@ -753,7 +842,12 @@ describe('whole sequences: words typed while drafts, finals and refined finals l
     // The person leaves the box: nothing waits for a composition after that.
     c.blur()
     noteSent()
-    return { text: [...c.sent, c.text].join('\n'), trace, words, takes: take, prompts, compositions, strays }
+    const firstPuts = new Map<number, number>()
+    for (const landing of c.landings) {
+      const n = Number(landing.words.slice(1, 3))
+      if (!firstPuts.has(n)) firstPuts.set(n, landing.puts)
+    }
+    return { text: [...c.sent, c.text].join('\n'), trace, words, takes: take, prompts, compositions, strays, firstPuts }
   }
 
   /** What is wrong with the box at the end of a sequence; empty: nothing. */
@@ -767,19 +861,34 @@ describe('whole sequences: words typed while drafts, finals and refined finals l
     for (const prompt of told.prompts) if (count(told.text, prompt) !== 1) bad.push(`the page's text ${prompt} is in the box ${count(told.text, prompt)} times`)
     if (told.text.includes(LETTERS[0]! + LETTERS[1]!)) bad.push('letters of a composition are left in the box')
     if (count(told.text, HELLO) !== told.compositions) bad.push(`${told.compositions} compositions, ${count(told.text, HELLO)} times their characters`)
+    // The takes of one message stand in the order they were spoken, unless the caret was put
+    // somewhere between the two (a click, a text of the page): then the later one went there.
+    const lines = told.text.split('\n')
+    const place = (n: number): [number, number] | null => {
+      for (let line = 0; line < lines.length; line++) {
+        const at = Math.max(lines[line]!.indexOf(`d${id(n)}a`), lines[line]!.indexOf(`r${id(n)}a`))
+        if (at >= 0) return [line, at]
+      }
+      return null
+    }
+    for (let n = 1; n < told.takes; n++) {
+      const [one, next] = [place(n), place(n + 1)]
+      if (!one || !next || one[0] !== next[0] || told.firstPuts.get(n) !== told.firstPuts.get(n + 1)) continue
+      if (next[1] < one[1]) bad.push(`the words of take ${n + 1} stand in front of those of take ${n}, and the caret was put nowhere between the two`)
+    }
     return [...bad, ...told.strays]
   }
   const SEEDS = Array.from({ length: 400 }, (_, i) => 5000 + i)
   const failing = (fault: Fault, midBox: boolean) => SEEDS.filter((seed) => wrong(run(seed, fault, midBox)).length > 0)
 
-  it('400 seeds, typing where the caret is: every typed word and every take is in the box once', () => {
+  it('400 seeds, typing where the caret is: every typed word and every take is in the box once, and the takes stand in the order they were spoken', () => {
     for (const seed of SEEDS) {
       const told = run(seed, {}, false)
       expect(wrong(told), `seed ${seed}: ${told.trace.join(' | ')}\n${JSON.stringify(told.text)}`).toEqual([])
     }
   })
 
-  it('400 seeds with clicks, texts the page puts in, compositions and messages sent: the same, no letter of a composition is left, and a take\'s words go with the message they arrived for', () => {
+  it('400 seeds with clicks, texts the page puts in, compositions and messages sent: the same (a take goes in front of the one before it only where the caret was put there), no letter of a composition is left, and a take\'s words go with the message they arrived for', () => {
     for (const seed of SEEDS) {
       const told = run(seed, {}, true)
       expect(wrong(told), `seed ${seed}: ${told.trace.join(' | ')}\n${JSON.stringify(told.text)}`).toEqual([])
@@ -804,9 +913,11 @@ describe('whole sequences: words typed while drafts, finals and refined finals l
       leaveAsItIs: failing({ leaveAsItIs: true }, true).length,
       leaveLandsUnderComposition: failing({ leaveLandsUnderComposition: true }, true).length,
       onlyAHeardEndEnds: failing({ onlyAHeardEndEnds: true }, true).length,
+      takesAtTheCaret: failing({ takesAtTheCaret: true }, true).length,
+      takesAtTheCaretOnly: failing({ takesAtTheCaret: true }, false).length,
     }
-    // Of 400 seeds, on the day this was written: a place moved twice broke 27 (it shows only when
-    // a later draft or refined final uses the place), a landing under a composition 303, a draft
+    // Of 400 seeds, on the day this was written: a place moved twice broke 29 (it shows only when
+    // a later draft or refined final uses the place), a landing under a composition 304, a draft
     // that leaves the caret at the end of the box 166.
     expect(seen.followTwice, JSON.stringify(seen)).toBeGreaterThan(10)
     expect(seen.landWhileComposing, JSON.stringify(seen)).toBeGreaterThan(100)
@@ -820,6 +931,11 @@ describe('whole sequences: words typed while drafts, finals and refined finals l
     expect(seen.leaveAsItIs, JSON.stringify(seen)).toBeGreaterThan(100)
     expect(seen.leaveLandsUnderComposition, JSON.stringify(seen)).toBeGreaterThan(100)
     expect(seen.onlyAHeardEndEnds, JSON.stringify(seen)).toBeGreaterThan(15)
+    // Every take at the caret, wherever the last landing left it: a take spoken while a word
+    // is typed stands in front of the one before it. It broke 317, and 266 of the run that
+    // only types at the caret.
+    expect(seen.takesAtTheCaret, JSON.stringify(seen)).toBeGreaterThan(150)
+    expect(seen.takesAtTheCaretOnly, JSON.stringify(seen)).toBeGreaterThan(150)
     // The run that only types at the caret it has holds no text of the page, no composition and
     // no message, so it cannot see those: why it was not enough.
     expect(failing({ followTwice: true }, false)).toEqual([])
@@ -983,9 +1099,34 @@ describe('whole sequences: words typed while drafts, finals and refined finals l
     expect(c.arrival({ kind: 'final', words: 'all of take a' })).toBe(true)
     c.settled()
     c.composeEnd(HELLO)
-    // Both are in the box, once each (where each lands is the landing's rule, read in the tables).
-    expect(['take b', 'all of take a'].map((words) => count(c.text, words)), JSON.stringify(c.text)).toEqual([1, 1])
+    // Both are in the box, once each, in the order they came: the first went in behind the
+    // characters and left the caret there, and the second went in behind the first.
+    expect(c.text).toBe(`take a ${HELLO} take b all of take a`)
     expect(c.d.held).toEqual([])
+  })
+
+  it('named: two takes while one word is typed, with and without a live draft: the second stands behind the first', () => {
+    // 2026-12-18 review: the second take landed at the caret the first had left in the word.
+    const c = new Composer()
+    c.type('hello ')
+    c.busy = true
+    c.type('w12')
+    c.arrival({ kind: 'final', words: 'take one' })
+    c.settled()
+    expect([c.text, c.from]).toEqual(['hello w12 take one', 9])
+    c.busy = true
+    c.arrival({ kind: 'draft', words: 'take' })
+    expect([c.text, c.from], 'the draft is behind the first take, the caret still in the word').toEqual(['hello w12 take one take', 9])
+    c.type('3')
+    c.arrival({ kind: 'final', words: 'take two' })
+    c.settled()
+    expect([c.text, c.from]).toEqual(['hello w123 take one take two', 10])
+    // The person clicks behind everything: the caret is theirs again, and the words go in there.
+    c.click(c.text.length)
+    c.type(' and')
+    c.busy = true
+    c.arrival({ kind: 'final', words: 'take three' })
+    expect(c.text).toBe('hello w123 take one take two and take three')
   })
 
   it('named: the mic settles while the words wait for a composition that commits its own letters: the person is still in their word', () => {

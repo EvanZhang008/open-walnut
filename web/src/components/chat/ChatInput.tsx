@@ -2042,9 +2042,12 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     for (const arrival of ended.due) landArrival(arrival);
     // The take those words were of is over for the mic by now: its typed record was kept for this landing.
     if (ended.due.length > 0 && !micControlRef.current?.busy?.()) dictationRef.current = takeSettled(dictationRef.current);
-    // Through its gate: a take begun meanwhile is waited for. A press already waiting there owns the send.
-    const gate = ended.leaving ? leaveGatesRef.current?.[ended.leaving] : null;
-    if (gate && !gate.waiting) gate.send();
+    // Through its gate: a take begun meanwhile is waited for. A press that waits at one of the
+    // gates (for the mic) owns the send: going through its own gate would cancel it, and
+    // through another would take its place, though it is the one the person pressed last.
+    // Asked of the gates at this moment: their `waiting` is the last render's.
+    const gates = leaveGatesRef.current;
+    if (ended.leaving && gates && !Object.values(gates).some((gate) => gate.isWaiting())) gates[ended.leaving].send();
   };
   // Not for a box that is gone.
   compositionEndRef.current.land = () => { if (textareaRef.current) landHeld(); };
@@ -2059,11 +2062,21 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   /** What a key or an input event says of the input method: a compositionstart or a compositionend that was never heard is made up for here. */
   const inputSaid = (composing: boolean | undefined) => {
     const said = composingSaid(dictationRef.current, composing);
+    // A composition whose start was not heard is one more: a landing asked for before it would write under it.
+    if (said.d.composing && !dictationRef.current.composing) compositionEndRef.current.seq++;
     dictationRef.current = said.d;
     if (said.over) landAfterComposition(compositionEndRef);
   };
-  /** The box lost the focus: no input method composes in it any more, heard or not. */
-  const boxLeft = () => { if (waitsForComposition(dictationRef.current)) landAfterComposition(compositionEndRef); };
+  /**
+   * The box lost the focus: no input method composes in it any more, heard or not. Unless the
+   * whole window lost it (another app in front): an input method may keep its letters open
+   * then, and a landing would write under them. The person's next key, input event or
+   * compositionend after they are back ends that one.
+   */
+  const boxLeft = () => {
+    const windowLost = typeof document.hasFocus === 'function' && !document.hasFocus();
+    if (!windowLost && waitsForComposition(dictationRef.current)) landAfterComposition(compositionEndRef);
+  };
 
   /** The take is over, with words or without. */
   const micSettled = () => { dictationRef.current = takeSettled(dictationRef.current); };
@@ -2263,7 +2276,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   const saveGate = useSendAfterDictation([micControlRef], saveNow, draftKey);
   // This render's gates, for what goes later by itself: a send that waited for its uploads, a
   // leaving that waited for a composition (landHeld).
-  const leaveGatesRef = useRef<Record<Leaving, { send: () => void; waiting: boolean }> | null>(null);
+  const leaveGatesRef = useRef<Record<Leaving, { send: () => void; isWaiting: () => boolean }> | null>(null);
   leaveGatesRef.current = { send: sendGate, interrupt: interruptGate, save: saveGate };
   useEffect(() => {
     if (!sendWhenReady || (attachments.pending > 0 && attachments.failed === 0)) return;

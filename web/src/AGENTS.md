@@ -157,17 +157,22 @@ show inline after the open ones, other completed hits that show the query fold i
   box, where the engine puts it (a draft carries the selection, the final words carry it for a
   person who typed during the take); words that go in at the caret go in behind the word being
   typed there (a word: white space ends one, and in text written without spaces the words are
-  `Intl.Segmenter`'s, looked for near the place only); and nothing is written while an input
-  method is composing (a draft is dropped, the final words and a refined final wait for the end
-  of the composition). `noteTyped` is the one place that says whether the person typed. In the
+  `Intl.Segmenter`'s, looked for near the place only), and behind the last take's words while
+  the caret is still where their landing left it, so takes stand in the order they were spoken;
+  and nothing is written while an input method is composing (a draft is dropped, the final
+  words and a refined final wait for the end of the composition). `noteTyped` is the one place
+  that says whether the person typed. In the
   composer one state (`dictationRef`) holds what a dictation owns of the box, `followBox` is the
   ONE place it follows a change of the text (a key, or text the page puts in: never move a place
   by hand as well), and `putDictation` is the one place a dictation writes the box: text,
   selection, focus, and only then `handleChange`, so "@" and "/" read the person's caret.
   `wordsLeaveBox` is the ONE way the box's words leave it: Send, Interrupt & send and Save for
-  later each ask it first, so the words that wait go with the message and nothing goes during a
-  composition (a new way out asks it too). A composition is over at its `compositionend` and
-  also when a key or an input event says none composes, when the box loses the focus, and when
+  later each ask it first, so the words that wait go with the message. While an input method
+  composes and words wait, the leaving waits for its end and goes then through its gate, unless
+  a press waits at a gate by then (ask `isWaiting()`, not the drawn `waiting`); it waits once,
+  asked again it goes at once. With no words waiting it goes as before (a new way out asks it
+  too). A composition is over at its `compositionend` and also when a key or an input event
+  says none composes, when the box loses the focus (not when the whole window does), and when
   the box is replaced: one end that is never heard must not hold the words for good. The
   composer follows all four rules; a plain box (`useBoxDictation`) follows the first, and the
   notes editor (`useEditorDictation`) and the session note still land words at the caret whoever

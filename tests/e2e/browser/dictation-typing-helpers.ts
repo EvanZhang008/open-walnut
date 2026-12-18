@@ -21,7 +21,8 @@
  * The review of that found that a composition whose end is never heard held the words for good:
  * one more scenario. (The ways the box's words leave it while words wait for an input method
  * need a running turn and a send that waits for the mic: tests/web/composer-dictation.test.ts
- * runs those in the real composer.)
+ * runs those in the real composer.) And the review of that found that a second take spoken
+ * while one word was typed landed in front of the first take's words: one more.
  *
  * An input method: Chromium's can be driven for real (its debugging protocol), and that scenario
  * judges what the engine leaves in the box. Both engines also get the composition as the events
@@ -117,10 +118,23 @@ const say = (scenario: string, step: string, box: Box): void => {
   console.log(line)
 }
 
-/** A take is recording. */
+/**
+ * A take is recording, and the microphone has been heard in it. A take stopped before that ends
+ * with "Nothing was recorded: the microphone had not started yet" and no words, so a scenario
+ * that stops right after the press had nothing to judge when the host was slow to hand over the
+ * first sound (2026-12-18: three scenarios of one run). The meter in the button rises above
+ * its floor (a column's scaleY of 0.167) with the first sound the page samples. An engine whose
+ * recorder is a stand-in hands over a part at every stop, heard or not: nothing to wait for.
+ */
 async function record(d: Dictation): Promise<void> {
   await d.mic.click()
   await expect(d.mic).toHaveClass(/mic-recording/, { timeout: 20_000 })
+  const standIn = await d.mic.page().evaluate(() => !!(window as unknown as { __standInRecorder?: boolean }).__standInRecorder)
+  if (standIn) return
+  await expect.poll(() => d.mic.locator('.mic-waveform-bar').evaluateAll((bars) => bars.some((bar) => {
+    const scale = /scaleY\(([\d.]+)\)/.exec((bar as HTMLElement).style.transform)
+    return !!scale && Number(scale[1]) > 0.17
+  })), { message: 'the microphone is heard in the take', timeout: 20_000 }).toBe(true)
 }
 
 /** The take is stopped and its words are on their way. */
@@ -201,6 +215,38 @@ export function registerDictationTypingScenarios(): void {
     // A reading, not judged: one undo after words landed and more was typed.
     await page.keyboard.press('ControlOrMeta+z')
     say('words land in a word half typed', 'after one undo (read, not judged)', await read(d))
+  })
+
+  test('two takes spoken while one word is typed: the second take\'s words stand behind the first\'s', async ({ page }) => {
+    // 2026-12-18 review: the first take's words went in behind the word and left the caret in
+    // it, and the second take landed at that caret, in front of the first take's words.
+    test.setTimeout(120_000)
+    const { d, engine } = await openTyping(page)
+    const SECOND = 'and one more'
+    let secondTake = false
+    const second = gate()
+    // Registered last, so it answers first: the second take gets words of its own, when the scenario lets them go.
+    await page.route('**/api/stt/transcribe**', async (route) => {
+      if (!secondTake) return route.fallback()
+      await second.opened
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ text: SECOND, durationMs: 60 }) }).catch(() => undefined)
+    })
+    await page.keyboard.type(BEFORE)
+    await record(d)
+    await stop(d)
+    await page.keyboard.type('w12')
+    engine.final.open()
+    const first = await until(d, 'the first take\'s words are in the box', (box) => box.value === `${BEFORE}w12 ${FULL}`)
+    say('two takes while a word is typed', 'the first take landed', first)
+    expect(first.from, 'the caret is in the word').toBe(`${BEFORE}w12`.length)
+    await expect(d.mic).not.toHaveClass(/mic-recording|mic-transcribing/, { timeout: 20_000 })
+    secondTake = true
+    await record(d)
+    await stop(d)
+    second.open()
+    const both = await until(d, 'the second take\'s words are in the box', (box) => box.value.includes(SECOND))
+    say('two takes while a word is typed', 'the second take landed', both)
+    expect(both.value, 'the takes stand in the order they were spoken').toBe(`${BEFORE}w12 ${FULL} ${SECOND}`)
   })
 
   test('typing behind a live draft, then the stop and the refined words: the person goes on where they were', async ({ page }) => {

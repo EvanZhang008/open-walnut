@@ -25,7 +25,10 @@
  *       the order they typed them, and the caret has no better place.
  *   R3  Words that go in at the caret never go into the word the person is typing there: they
  *       go in right behind it, and the caret stays in the word. Nothing typed changes place.
- *   R4  Nothing is written into the box while an input method is composing in it: a live
+ *       A caret a landing left in front of its words is where the person types, not a place
+ *       they chose for more words: while it is still there, the next take's words go in behind
+ *       the last take's, so takes stand in the order they were spoken.
+ *   R4 Nothing is written into the box while an input method is composing in it: a live
  *       draft that arrives then is dropped (the next one carries all of it), the final words
  *       and a refined final wait for the end of the composition and land then, by the text and
  *       the caret of that moment. Words that wait belong to the message they were spoken
@@ -256,8 +259,30 @@ export interface Landed {
   typed: TypedInTake;
 }
 
-/** A draft's or a final's words into the box: over `span` when a live draft owns one, else at the caret (R3). */
-export function landDictation(box: BoxNow, span: DictationSpan | null, words: string, typed: TypedInTake, isDraft = false): Landed {
+/**
+ * The last take's final words in the box. `caret`: where their landing left the person's caret,
+ * when that is in front of them (the words went in behind the word being typed, or the person
+ * typed in front of the take's live draft), carried through every edit since.
+ */
+export interface LastWords { start: number; text: string; caret?: number }
+
+/**
+ * Whether the caret is still where the last take's landing left it, in front of that take's
+ * words, which stand in the box untouched (R3). It is where the person types, so words that
+ * would go in at it go in behind the last take's words: at it they would stand in front of the
+ * take spoken before them (2026-12-18 review: "hello w12" typed while two takes were spoken
+ * read "hello w12 T2 T1"). A caret the person put anywhere else is theirs to dictate at.
+ */
+function caretLeftInFront(box: BoxNow, last: LastWords | null): last is LastWords {
+  return !!last && last.caret !== undefined && box.from === box.to && box.from === last.caret && box.text.startsWith(last.text, last.start);
+}
+
+/**
+ * A draft's or a final's words into the box: over `span` when a live draft owns one, else at
+ * the caret, behind the word being typed there, and behind the `last` take's words when the
+ * caret is still where their landing left it (R3).
+ */
+export function landDictation(box: BoxNow, span: DictationSpan | null, words: string, typed: TypedInTake, isDraft = false, last: LastWords | null = null): Landed {
   const caret = Math.max(0, Math.min(box.from, box.text.length));
   let at = caret;
   // R3: the caret is in a word the person typed during this take, so the words go in behind
@@ -267,6 +292,10 @@ export function landDictation(box: BoxNow, span: DictationSpan | null, words: st
     const word = wordStart(box.text, caret);
     if (word < caret && word >= typed.from) { at = wordEnd(box.text, caret); behindTheirWord = true; }
   }
+  // R3, the takes in order: behind the last take's words. The caret is handled as for any
+  // landing: it stays in a word typed during this take and through a draft, and rides to the
+  // end of the final words of a take nobody typed during.
+  if (!span && caretLeftInFront(box, last)) at = last.start + last.text.length;
   const { next, start } = spliceDictation(box.text, at, span, words);
   // What the write replaced: `oldLen` characters at `from` became `newLen`. The dictation's own
   // point before it is the end of that stretch.
@@ -299,8 +328,8 @@ export type Leaving = 'send' | 'interrupt' | 'save';
 export interface ComposerDictation {
   /** The words of the live draft in the box. */
   span: DictationSpan | null;
-  /** The last final words, which a refined final may still replace. */
-  last: { start: number; text: string } | null;
+  /** The last final words, which a refined final may still replace, and behind which the next take's words go while the caret is where they left it. */
+  last: LastWords | null;
   typed: TypedInTake;
   /** An input method is composing in the box (R4). */
   composing: boolean;
@@ -330,11 +359,13 @@ export interface BoxWrite { text: string; caret: { from: number; to: number } | 
 export function followEdit(d: ComposerDictation, prev: string, next: string, caretAfter: number | null, inFlight: boolean): ComposerDictation {
   const edit = editBetween(prev, next, caretAfter);
   if (!edit) return d;
+  const last = d.last ? spanAfterEdit(d.last, d.last.text.length, edit) : null;
   return {
     ...d,
     typed: noteTyped(d.typed, edit, next, inFlight || d.held.length > 0),
     span: d.span ? spanAfterEdit(d.span, d.span.length, edit) : null,
-    last: d.last ? spanAfterEdit(d.last, d.last.text.length, edit) : null,
+    // The caret a landing left goes where the person's typing at it takes it.
+    last: last && last.caret !== undefined ? { ...last, caret: shiftCaret(last.caret, edit.start, edit.removed, edit.added) } : last,
   };
 }
 
@@ -463,7 +494,7 @@ export function wordsLeave(d: ComposerDictation, how: Leaving): { d: ComposerDic
 
 /** A draft's or a final's words land. */
 export function landWords(d: ComposerDictation, box: BoxFocus, words: string, isDraft: boolean): { d: ComposerDictation; write: BoxWrite; start: number } {
-  const landed = landDictation(box, d.span, words, d.typed, isDraft);
+  const landed = landDictation(box, d.span, words, d.typed, isDraft, d.last);
   if (isDraft) {
     return {
       d: { ...d, span: { start: landed.start, length: words.length }, typed: landed.typed },
@@ -472,8 +503,10 @@ export function landWords(d: ComposerDictation, box: BoxFocus, words: string, is
       start: landed.start,
     };
   }
+  // A caret left in front of the words is remembered: the next take's words go behind these (R3).
+  const inFront = landed.caret.from === landed.caret.to && landed.caret.to <= landed.start;
   return {
-    d: { ...d, span: null, last: { start: landed.start, text: words }, typed: null },
+    d: { ...d, span: null, last: inFront ? { start: landed.start, text: words, caret: landed.caret.from } : { start: landed.start, text: words }, typed: null },
     write: { text: landed.text, caret: landed.caret, focus: true },
     start: landed.start,
   };
@@ -492,7 +525,7 @@ export function landRefined(d: ComposerDictation, box: BoxFocus, finalText: stri
   const carry = (pos: number) => shiftCaret(pos, at.start, provisional.length, finalText.length);
   const onPoint = box.from === at.start + provisional.length;
   return {
-    d: { ...d, last: { start: at.start, text: finalText }, typed: d.typed ? { from: carry(d.typed.from) } : null },
+    d: { ...d, last: { ...at, text: finalText }, typed: d.typed ? { from: carry(d.typed.from) } : null },
     write: {
       text: box.text.slice(0, at.start) + finalText + box.text.slice(at.start + provisional.length),
       caret: box.focused ? { from: carry(box.from), to: carry(box.to) } : onPoint ? { from: carry(box.from), to: carry(box.from) } : null,

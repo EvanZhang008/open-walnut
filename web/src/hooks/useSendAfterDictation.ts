@@ -50,6 +50,8 @@ export interface SendAfterDictation {
   cancel: () => void;
   /** A send is waiting on the dictation. */
   waiting: boolean;
+  /** The same, read at the call: `waiting` is the last render's, and a wait begun since is not in it yet. */
+  isWaiting: () => boolean;
   /** A mic of this composer is recording or transcribing (so Send should be pressable). */
   micBusy: boolean;
 }
@@ -180,7 +182,7 @@ export function useSendAfterDictation(mics: ReadonlyArray<ControlRef>, send: () 
     cancel();
   }, [target, cancel]);
 
-  return { send: run, cancel, waiting, micBusy };
+  return { send: run, cancel, waiting, isWaiting: () => waitingRef.current, micBusy };
 }
 
 /**

@@ -13,6 +13,14 @@
  *   - The Schedule prompt of the + menu had no test that pressed it: the browser scenarios open
  *     a task's session, whose + menu shows that task's "Add a trigger" row in its place.
  *
+ * And the review of that fix:
+ *
+ *   - A second take spoken while one word was typed landed in front of the first take's words.
+ *   - The whole window losing the focus landed the words under an input method's open letters,
+ *     and so did a landing asked for before a composition the composer had not heard start.
+ *   - A leaving that waited for a composition went through its gate though a press already
+ *     waited there for the mic (and cancelled it), or at another gate (and took its place).
+ *
  * The real ChatInput and its real send gates (useSendAfterDictation), mounted by react-dom on a
  * linkedom document. The mic is a stand-in whose callbacks the test calls as the speech hook
  * does; the box is linkedom's textarea with a caret (helpers/composer-box.ts), and an input
@@ -80,6 +88,8 @@ function reactProps(node: Element): Handlers {
 let doc: Document
 /** The element that has the focus (linkedom has none). */
 let focused: Element | null = null
+/** The window is in front (document.hasFocus; linkedom has none). */
+let windowInFront = true
 
 beforeAll(async () => {
   const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
@@ -98,6 +108,7 @@ beforeAll(async () => {
   }
   box.focus = function (this: Element) { focused = this }
   Object.defineProperty(dom.document, 'activeElement', { configurable: true, get: () => focused })
+  ;(dom.document as unknown as { hasFocus: () => boolean }).hasFocus = () => windowInFront
   g.IS_REACT_ACT_ENVIRONMENT = true
   doc = dom.document as unknown as Document
   ;(dom.window as unknown as Record<string, unknown>).localStorage = shim.storage
@@ -113,6 +124,7 @@ beforeEach(() => {
   vi.stubGlobal('cancelAnimationFrame', () => {})
   vi.stubGlobal('getComputedStyle', () => ({ maxHeight: 'none' }))
   focused = null
+  windowInFront = true
 })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
@@ -197,6 +209,24 @@ function composer(props: Partial<Props> = {}) {
       reactProps(box).onChange!({ target: box, nativeEvent: { isComposing: composing } })
     }),
     blur: () => run(() => { const box = ta(); focused = null; reactProps(box).onBlur!({ currentTarget: box }) }),
+    /** Another app comes in front: the box gets a blur and stays the document's active element, and the document has no focus. */
+    windowLeft: () => run(() => { const box = ta(); windowInFront = false; reactProps(box).onBlur!({ currentTarget: box }) }),
+    windowBack() { windowInFront = true },
+    /**
+     * In one task: the composition commits `characters` over its `letters` and its end is heard,
+     * the person presses Send, and the task that lands what waited runs before the composer has
+     * drawn the press (React draws when the act is over).
+     */
+    endPressLand: (letters: string, characters: string) => act(async () => {
+      const box = ta()
+      const end = box.selectionStart
+      box.value = box.value.slice(0, end - letters.length) + characters + box.value.slice(end)
+      box.setSelectionRange(end - letters.length + characters.length, end - letters.length + characters.length)
+      reactProps(box).onChange!({ target: box, nativeEvent: { isComposing: true } })
+      reactProps(box).onCompositionEnd!()
+      reactProps(el.querySelector('.chat-send-btn-icon')!).onClick!()
+      await vi.advanceTimersByTimeAsync(1)
+    }),
     /** A key no input method handles. */
     key: (key: string, keyCode: number) => run(() => {
       reactProps(ta()).onKeyDown!({ key, keyCode, nativeEvent: { isComposing: false }, preventDefault() {}, stopPropagation() {}, currentTarget: ta(), target: ta() })
@@ -345,7 +375,7 @@ describe('a composition is over in more ways than its end', () => {
     c.record()
     await c.type(' ')
     await c.draft('next')
-    expect(c.text(), 'a live draft is written again').toBe(`before ${CHARACTERS}x next why so`)
+    expect(c.text(), 'a live draft is written again, behind the words of the take before it').toBe(`before ${CHARACTERS}x  why so next`)
     await c.unmount()
   })
 
@@ -386,6 +416,44 @@ describe('a composition is over in more ways than its end', () => {
     expect(c.text(), 'an input method is composing again: nothing is written').toBe('before ni')
     await c.commit('ni', CHARACTERS)
     expect(c.text()).toBe(`before ${CHARACTERS} why so`)
+    await c.unmount()
+  })
+
+  it('the whole window losing the focus lands nothing: an input method may keep its letters open, and its end lands the words', async () => {
+    // 2026-12-18 review: the blur of a window switch landed the words under the open letters.
+    const c = composer()
+    await c.mount()
+    await c.type('before ')
+    c.record()
+    await c.compose('ni')
+    await c.final('why so')
+    await c.settle()
+    await c.windowLeft()
+    await c.later()
+    expect(c.text(), 'nothing is written under the letters').toBe('before ni')
+    c.windowBack()
+    await c.commit('ni', CHARACTERS)
+    expect(c.text()).toBe(`before ${CHARACTERS} why so`)
+    await c.unmount()
+  })
+
+  it('an input method that goes on in the box that replaced the old one: the landing asked for before its letter does not write under it', async () => {
+    // 2026-12-18 review: the composer took the letter as a composition, and the landing the
+    // replaced box had asked for still ran, because that composition had no number of its own.
+    const c = composer({ draftKey: 'draft:session:glue-c' })
+    await c.mount()
+    await c.type('before ')
+    c.record()
+    await c.compose('ni')
+    await c.final('why so')
+    await c.settle()
+    await c.render({ draftKey: 'draft:session:glue-d' })
+    // Before the task of that landing: the input method's next letter, in the new box.
+    await c.type('n', true)
+    await c.later()
+    expect(c.text(), 'nothing is written under the letter').toBe('n')
+    await c.commit('n', CHARACTERS)
+    expect(c.text()).toBe(`${CHARACTERS} why so`)
     await c.unmount()
   })
 
@@ -464,6 +532,126 @@ describe('a refined final while another take\'s words wait', () => {
     expect(d.text()).toBe(`all of take a ${CHARACTERS}`)
     await c.unmount()
     await d.unmount()
+  })
+})
+
+describe('a leaving that waited for a composition, when a press waits for the mic by then', () => {
+  /** Send waited for the mic and then for the composition; a new take is recording. */
+  async function leavingWaits() {
+    const c = composer()
+    await c.mount()
+    await c.type('before ')
+    c.record()
+    await c.press('send')
+    await c.compose('ni')
+    await c.final('why so')
+    await c.settle()
+    expect([c.went, c.text()], 'Send waits for the composition').toEqual([[], 'before ni'])
+    c.record()
+    return c
+  }
+
+  it('Interrupt & send pressed during the new take is the one that goes, once the mic is done: the Send that waited does not take its place', async () => {
+    // 2026-12-18 review: at the end of the composition the Send went through its gate, which
+    // cancelled the Interrupt & send waiting on the same mic and waited in its place.
+    const c = await leavingWaits()
+    await c.press('interrupt')
+    await c.commit('ni', CHARACTERS)
+    expect([c.went, c.text()], 'the words landed, nothing went').toEqual([[], `before ${CHARACTERS} why so`])
+    await c.final('and more')
+    await c.settle()
+    expect(c.went).toEqual([{ how: 'interrupt', text: `before ${CHARACTERS} why so and more` }])
+    expect(c.text()).toBe('')
+    await c.unmount()
+  })
+
+  it('Send pressed again during the new take: the press is not cancelled, and the message goes once when the mic is done', async () => {
+    const c = await leavingWaits()
+    await c.press('send')
+    await c.commit('ni', CHARACTERS)
+    expect([c.went, c.text()]).toEqual([[], `before ${CHARACTERS} why so`])
+    await c.final('and more')
+    await c.settle()
+    expect(c.went).toEqual([{ how: 'send', text: `before ${CHARACTERS} why so and more` }])
+    await c.unmount()
+  })
+
+  it('the same press in the task the composition ends in, before the composer has drawn it: still not cancelled', async () => {
+    // 2026-12-18 review: whether a press waits was read from what the composer last drew. A
+    // press it had not drawn yet was cancelled by the Send that waited, and nothing went.
+    const c = await leavingWaits()
+    await c.endPressLand('ni', CHARACTERS)
+    expect([c.went, c.text()]).toEqual([[], `before ${CHARACTERS} why so`])
+    await c.final('and more')
+    await c.settle()
+    expect(c.went).toEqual([{ how: 'send', text: `before ${CHARACTERS} why so and more` }])
+    await c.unmount()
+  })
+})
+
+describe('two takes spoken while one word is typed', () => {
+  /** "w12" typed during the first take: its words are behind the word, the caret in it. */
+  async function firstTake() {
+    const c = composer()
+    await c.mount()
+    await c.type('hello ')
+    c.record()
+    await c.type('w12')
+    await c.final('take one')
+    await c.settle()
+    expect([c.text(), c.caret()]).toEqual(['hello w12 take one', 9])
+    return c
+  }
+
+  it('the second take\'s words stand behind the first\'s, and a third behind those', async () => {
+    // 2026-12-18 review: the second take landed at the caret the first had left in the word,
+    // in front of the first take's words.
+    const c = await firstTake()
+    c.record()
+    await c.final('take two')
+    await c.settle()
+    expect(c.text()).toBe('hello w12 take one take two')
+    c.record()
+    await c.final('take three')
+    await c.settle()
+    expect(c.text()).toBe('hello w12 take one take two take three')
+    await c.unmount()
+  })
+
+  it('more typed at the caret between the two takes: the second take still goes behind the first', async () => {
+    const c = await firstTake()
+    await c.type('34 next')
+    expect([c.text(), c.caret()]).toEqual(['hello w1234 next take one', 16])
+    c.record()
+    await c.final('take two')
+    await c.settle()
+    expect(c.text()).toBe('hello w1234 next take one take two')
+    await c.unmount()
+  })
+
+  it('the first take\'s words are refined, longer or shorter, before the second take: it goes behind the refined words', async () => {
+    for (const words of ['take one, refined', 'one']) {
+      const c = await firstTake()
+      expect(await c.refine(words, 'take one'), words).toBe(true)
+      expect([c.text(), c.caret()], words).toEqual([`hello w12 ${words}`, 9])
+      c.record()
+      await c.final('take two')
+      await c.settle()
+      expect(c.text(), words).toBe(`hello w12 ${words} take two`)
+      await c.unmount()
+    }
+  })
+
+  it('with a live draft, and a letter typed in the word during the second take: the same, and the caret stays in the word', async () => {
+    const c = await firstTake()
+    c.record()
+    await c.draft('take')
+    expect([c.text(), c.caret()]).toEqual(['hello w12 take one take', 9])
+    await c.type('3')
+    await c.final('take two')
+    await c.settle()
+    expect([c.text(), c.caret()]).toEqual(['hello w123 take one take two', 10])
+    await c.unmount()
   })
 })
 
