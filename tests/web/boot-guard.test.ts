@@ -45,6 +45,7 @@ class FakeEl {
     walk(this)
     return out
   }
+  contains(el: unknown): boolean { return !!this.find((e) => e === el) }
   find(pred: (e: FakeEl) => boolean): FakeEl | null {
     if (pred(this)) return this
     for (const c of this.children) { const f = c.find(pred); if (f) return f }
@@ -198,8 +199,10 @@ describe('boot guard: a start whose code did not load', () => {
   it('before it loads the page again, asks past the cache for every file of the page that failed (WebKit keeps the failure otherwise)', async () => {
     const p = page(new Map())
     const pre = new FakeEl('link'); pre.rel = 'modulepreload'; pre.href = 'http://walnut.test/assets/App-abcdefgh.js'
+    p.doc.head.append(pre)
     p.emit('error', pre)
     const foreign = new FakeEl('link'); foreign.rel = 'modulepreload'; foreign.href = 'https://elsewhere.test/x.js'
+    p.doc.head.append(foreign)
     p.emit('error', foreign)
     p.emit('vite:preloadError', undefined, new Error('Failed to fetch dynamically imported module: http://walnut.test/assets/main-abcdefgh.js'))
     expect(p.timers.map((t) => t.ms)).toEqual([1_000])
@@ -258,6 +261,7 @@ describe('boot guard: a start whose code did not load', () => {
   it('a refresh whose answer breaks half way still lets the reload happen', async () => {
     const p = page(new Map())
     const pre = new FakeEl('link'); pre.rel = 'modulepreload'; pre.href = 'http://walnut.test/assets/App-abcdefgh.js'
+    p.doc.head.append(pre)
     p.emit('error', pre)
     p.setFetch((() => Promise.resolve({ ok: true, arrayBuffer: () => Promise.reject(new TypeError('Load failed')) })) as never)
     p.guard.failed(LOST_CHUNK)
@@ -312,6 +316,7 @@ describe('boot guard: a start whose code did not load', () => {
   it('a reload whose wait is over but whose files are still being asked for is dropped once the console comes up', async () => {
     const p = page(new Map())
     const pre = new FakeEl('link'); pre.rel = 'modulepreload'; pre.href = 'http://walnut.test/assets/App-abcdefgh.js'
+    p.doc.head.append(pre)
     p.emit('error', pre)
     let answer: (v: unknown) => void = () => {}
     p.setFetch((() => new Promise((r) => { answer = r })) as never)
@@ -473,6 +478,21 @@ describe('boot guard: a stylesheet that failed', () => {
     expect(p.dispatched.some((e) => e.type === 'walnut:file-gone')).toBe(false)
   })
 
+  it('one in the body (a model\'s markup) is not the app\'s: never asked again, never a file gone', async () => {
+    const p = page(new Map())
+    p.guard.done()
+    const timers = p.timers.length
+    const link = new FakeEl('link'); link.rel = 'stylesheet'; link.href = 'http://walnut.test/assets/global-styles-abcdefgh.css'
+    p.doc.body.append(link)
+    p.emit('error', link)
+    expect(p.timers).toHaveLength(timers)
+    await p.guard.refreshFailed()
+    expect(p.fetched).toEqual([])
+    expect(p.dispatched.some((e) => e.type === 'walnut:file-gone')).toBe(false)
+    expect(p.doc.body.children).toEqual([link])
+    expect(p.doc.head.children).toEqual([])
+  })
+
   it('after the start, one that never comes is told to the stale-build recovery', async () => {
     const p = page(new Map())
     p.guard.done()
@@ -519,8 +539,10 @@ describe('boot guard: a stylesheet that failed', () => {
   it('a preload link or a retry\'s own link failing starts no retry', () => {
     const p = page(new Map())
     const preload = new FakeEl('link'); preload.rel = 'preload'; preload.href = 'http://walnut.test/assets/a-abcdefgh.css'
+    p.doc.head.append(preload)
     p.emit('error', preload)
     const retry = new FakeEl('link'); retry.rel = 'stylesheet'; retry.href = 'http://walnut.test/assets/b-abcdefgh.css'; retry.setAttribute('data-walnut-retry', '1')
+    p.doc.head.append(retry)
     p.emit('error', retry)
     expect(p.timers).toHaveLength(0)
   })

@@ -3178,8 +3178,9 @@ export class DaemonConnection {
           read?.drop()
           read = this.hostSliceRead ?? armWait(storeWork())
           this.hostSliceRead = null
-          // A test's end cancelled the round before it began: no read, no push.
-          if (!read.pending()) break
+          // A test's end cancelled the round before it began, or the link was destroyed: no read, no
+          // push, and none of what follows the rounds (the leader's configure, the replica) either.
+          if (!read.pending() || this._destroyed) { this.hostSlicePushRerun = false; return }
           const [{ runOfflineHandover }, { buildChangedHostSlice, ensureHostSliceSync, hostSliceJson }] = await Promise.all([
             import('../core/offline-handover.js'),
             import('../core/host-slice.js'),
@@ -3188,7 +3189,9 @@ export class DaemonConnection {
           if (this.offlineDrainDue) {
             this.offlineDrainDue = false
             try {
-              await runOfflineHandover(await this.handoverConnection())
+              // Kept (src/lib/kept-work.ts): the handover reads and writes the stores (the journal's
+              // records), and a test's end waits it out before the store goes.
+              await keepStoreWork(runOfflineHandover(await this.handoverConnection()))
             } catch (err) {
               this.offlineDrainDue = true
               throw err
@@ -3202,7 +3205,7 @@ export class DaemonConnection {
           // claude-code-session.test.ts). Only the read: the send after it waits on the daemon. Armed
           // from the round's ask (hostSliceRead): a test's end that cancelled it leaves it unread.
           const built = await read.run(() => buildChangedHostSlice([keeper, ...aliases.filter((a) => a !== keeper)], this.lastHostSlicePushHash))
-          if (built === undefined) break
+          if (built === undefined) { this.hostSlicePushRerun = false; return }
           const slice = built
           if (!slice) continue
           this.hostSliceBuiltAt = Date.now()
@@ -3248,6 +3251,8 @@ export class DaemonConnection {
               }, wait)
               this.hostSlicePaceTimer.unref?.()
             }
+            // The paced push takes any round asked for meanwhile.
+            this.hostSlicePushRerun = false
             break
           }
           // What changed since the copy the daemon took last (host-slice-delta-v1): runs of its rows that
@@ -3391,6 +3396,12 @@ export class DaemonConnection {
       } finally {
         read?.drop()
         this.hostSlicePushInFlight = false
+        // A round asked for once the rounds had ended (while the leader was configured or the replica
+        // pushed) only set the rerun: it goes now, or it would be lost with its read left armed.
+        if (this.hostSlicePushRerun && this._connected && !this._destroyed) {
+          this.hostSlicePushRerun = false
+          this.pushHostSlice()
+        }
       }
     })()
   }
@@ -6032,6 +6043,9 @@ export class DaemonConnection {
     this._handoverUntil = 0
     if (this._handoverTimer) { clearTimeout(this._handoverTimer); this._handoverTimer = null }
     if (this._stayTimer) { clearTimeout(this._stayTimer); this._stayTimer = null }
+    // A host slice round asked for and not begun never begins now (pushHostSlice's rounds end at _destroyed).
+    this.hostSliceRead?.drop()
+    this.hostSliceRead = null
     this.settleSwap()
     if (this.sshTarget) clearReconnectCause(this.hostKey)
 

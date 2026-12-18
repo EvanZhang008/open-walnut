@@ -285,6 +285,9 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
     const el = e.target as Element | null;
     if (!el || (el as unknown) === w || typeof el.tagName !== 'string') return;
     if (el.tagName === 'LINK') {
+      // The head's links only, as linksSettled reads them: a link a model's markup carries is in the
+      // body and is never the app's file (no retry of it, no file gone for it).
+      if (!doc.head.contains(el)) return;
       endedLinks.add(el);
       const link = el as HTMLLinkElement;
       if (!link.hasAttribute('data-walnut-retry')) noteFailed(link.href);

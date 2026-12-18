@@ -77,6 +77,79 @@ function srcFiles(repo: string): Map<string, string> {
   return out
 }
 
+/**
+ * A host slice push on a link with no daemon behind it: its read (buildChangedHostSlice), the
+ * leader's configure after its rounds and the handover before one each held or counted, and the
+ * end of its rounds (where it clears its in-flight mark) awaited. Every wait is on the push's own
+ * steps, never a clock.
+ */
+async function slicePushRig(opts: { connected?: boolean } = {}) {
+  const hostSlice = await import('../../src/core/host-slice.js')
+  vi.spyOn(hostSlice, 'ensureHostSliceSync').mockImplementation(() => {})
+  let release: () => void = () => {}
+  let gate = Promise.resolve()
+  let hold = false
+  let builds = 0
+  let onBuild: () => void = () => {}
+  vi.spyOn(hostSlice, 'buildChangedHostSlice').mockImplementation(async () => {
+    builds++
+    onBuild()
+    if (hold) { hold = false; await gate }
+    return null
+  })
+  const handovers = await import('../../src/core/offline-handover.js')
+  let handover: Promise<never> | undefined
+  let onHandover: () => void = () => {}
+  const { DaemonConnection } = await import('../../src/providers/daemon-connection.js')
+  const conn = new DaemonConnection('__local__', null)
+  let named = 0
+  let configured = 0
+  let configureGate: Promise<void> = Promise.resolve()
+  let onConfigure: () => void = () => {}
+  // No handover due (a new link's first round has one) and the replica already pushed: a round goes
+  // straight to its read, and after its rounds only the leader's configure runs.
+  Object.assign(conn, {
+    offlineDrainDue: false,
+    replicaPushed: true,
+    _connected: opts.connected === true,
+    hasCapability: (c: string) => c === 'offline-host-v1',
+    daemonNames: async () => { named++; return { keeper: 'mac', aliases: [] } },
+    handoverConnection: async () => ({}),
+    configureLeaderOnce: async () => { configured++; onConfigure(); await configureGate; return true },
+  })
+  let inFlight = false
+  let onIdle: () => void = () => {}
+  Object.defineProperty(conn, 'hostSlicePushInFlight', {
+    configurable: true,
+    get: () => inFlight,
+    set: (v: boolean) => { inFlight = v; if (!v) onIdle() },
+  })
+  return {
+    conn,
+    builds: () => builds,
+    named: () => named,
+    configured: () => configured,
+    inFlight: () => inFlight,
+    release: () => release(),
+    holdNext: () => { gate = new Promise<void>((r) => { release = r }); hold = true },
+    nextBuild: () => new Promise<void>((r) => { onBuild = r }),
+    roundsEnd: () => new Promise<void>((r) => { onIdle = r }),
+    holdConfigure: (until: Promise<void>) => { configureGate = until },
+    nextConfigure: () => new Promise<void>((r) => { onConfigure = r }),
+    /** The next round runs a handover first, held until `until`: what it returns is the handover's promise. */
+    holdHandover: (until: Promise<void>) => {
+      Object.assign(conn, { offlineDrainDue: true })
+      vi.spyOn(handovers, 'runOfflineHandover').mockImplementation(() => {
+        handover = until.then(() => ({}) as never)
+        onHandover()
+        return handover
+      })
+      return () => handover!
+    },
+    nextHandover: () => new Promise<void>((r) => { onHandover = r }),
+  }
+}
+
 describe('a host-run session\'s work ends before the store goes', () => {
   it('probeTeardown waits for a send\'s work still running, and the store is there until it ends', async () => {
     await probeSetup()
@@ -225,76 +298,99 @@ describe('a host-run session\'s work ends before the store goes', () => {
     // 2026-12-18, cold-resume-cut-hold.test.ts (r5 gate N1), on main CI and on a dev host: the local
     // link pushed a copy, a round asked for meanwhile began after the teardown had waited out the
     // kept work, and its read (buildChangedHostSlice) opened sessions.sqlite as the folder went.
-    // Every wait here is on the push's own steps (its read, the end of its rounds), never a clock.
     const { endKeptWork } = await import('../helpers/end-kept-work.js')
-    const hostSlice = await import('../../src/core/host-slice.js')
-    vi.spyOn(hostSlice, 'ensureHostSliceSync').mockImplementation(() => {})
-    let release: () => void = () => {}
-    let gate = Promise.resolve()
-    let hold = false
-    const holdNext = () => { gate = new Promise<void>((r) => { release = r }); hold = true }
-    let builds = 0
-    let onBuild: () => void = () => {}
-    const nextBuild = () => new Promise<void>((r) => { onBuild = r })
-    vi.spyOn(hostSlice, 'buildChangedHostSlice').mockImplementation(async () => {
-      builds++
-      onBuild()
-      if (hold) { hold = false; await gate }
-      return null
-    })
-    const { DaemonConnection } = await import('../../src/providers/daemon-connection.js')
-    const conn = new DaemonConnection('__local__', null)
-    // No handover due (a new link's first round has one): the round goes straight to its read.
-    let named = 0
-    Object.assign(conn, {
-      offlineDrainDue: false,
-      hasCapability: (c: string) => c === 'offline-host-v1',
-      daemonNames: async () => { named++; return { keeper: 'mac', aliases: [] } },
-    })
-    // The push's rounds end where it clears its in-flight mark.
-    let inFlight = false
-    let onIdle: () => void = () => {}
-    Object.defineProperty(conn, 'hostSlicePushInFlight', {
-      configurable: true,
-      get: () => inFlight,
-      set: (v: boolean) => { inFlight = v; if (!v) onIdle() },
-    })
-    const roundsEnd = () => new Promise<void>((r) => { onIdle = r })
+    const r = await slicePushRig()
     try {
-      // A round asked for, its test ended before its read began: never read.
-      let idle = roundsEnd()
-      conn.pushHostSlice()
-      expect(inFlight).toBe(true)
+      // A round asked for, its test ended before its read began: never read, and nothing after its
+      // rounds runs either (the leader's configure reads the stores too).
+      let idle = r.roundsEnd()
+      r.conn.pushHostSlice()
+      expect(r.inFlight()).toBe(true)
       await endKeptWork()
       await idle
       // It went as far as its read (the daemon's names), and read nothing.
-      expect(named).toBe(1)
-      expect(builds).toBe(0)
+      expect(r.named()).toBe(1)
+      expect(r.builds()).toBe(0)
+      expect(r.configured()).toBe(0)
       // A round asked for while one reads: the test's end waits out the read and cancels the round to come.
-      holdNext()
-      idle = roundsEnd()
-      let read = nextBuild()
-      conn.pushHostSlice()
+      r.holdNext()
+      idle = r.roundsEnd()
+      let read = r.nextBuild()
+      r.conn.pushHostSlice()
       await read
-      conn.pushHostSlice()
+      r.conn.pushHostSlice()
       const end = endKeptWork()
-      release()
+      r.release()
       await end
       await idle
-      expect(builds).toBe(1)
+      expect(r.builds()).toBe(1)
+      expect(r.configured()).toBe(0)
       // Outside a test's end nothing cancels: a push reads, and so does the round asked meanwhile.
-      holdNext()
-      idle = roundsEnd()
-      read = nextBuild()
-      conn.pushHostSlice()
+      r.holdNext()
+      idle = r.roundsEnd()
+      read = r.nextBuild()
+      r.conn.pushHostSlice()
       await read
-      conn.pushHostSlice()
-      expect(inFlight).toBe(true)
-      release()
+      r.conn.pushHostSlice()
+      expect(r.inFlight()).toBe(true)
+      r.release()
       await idle
-      expect(builds).toBe(3)
+      expect(r.builds()).toBe(3)
     } finally {
-      release()
+      r.release()
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('a host slice round asked for while the leader is configured still goes, the handover is kept, and a destroyed link arms none', async () => {
+    // 2026-12-18 review of the round's arm: a push asked for once the rounds had ended (the leader's
+    // configure after them) only set the rerun, and the round was lost with its read left armed.
+    const r = await slicePushRig({ connected: true })
+    try {
+      let configure: () => void = () => {}
+      r.holdConfigure(new Promise<void>((res) => { configure = res }))
+      let idle = r.roundsEnd()
+      const configuring = r.nextConfigure()
+      r.conn.pushHostSlice()
+      await configuring
+      expect(r.builds()).toBe(1)
+      r.conn.pushHostSlice()
+      configure()
+      await idle
+      // The round asked for went at once, as its own push.
+      expect(r.inFlight()).toBe(true)
+      idle = r.roundsEnd()
+      await idle
+      expect(r.builds()).toBe(2)
+
+      // The handover a round runs first reads and writes the stores: kept while it runs.
+      let handed: () => void = () => {}
+      const handover = r.holdHandover(new Promise<void>((res) => { handed = res }))
+      idle = r.roundsEnd()
+      const handing = r.nextHandover()
+      r.conn.pushHostSlice()
+      await handing
+      expect(storeWork().running.has(handover())).toBe(true)
+      handed()
+      await idle
+      expect(r.builds()).toBe(3)
+
+      // A destroyed link: the round it was asked for is dropped, and no round reads.
+      r.holdNext()
+      idle = r.roundsEnd()
+      const read = r.nextBuild()
+      r.conn.pushHostSlice()
+      await read
+      r.conn.pushHostSlice()
+      const asked = (r.conn as unknown as { hostSliceRead: { pending(): boolean } | null }).hostSliceRead!
+      expect(asked.pending()).toBe(true)
+      r.conn.disconnect()
+      expect(asked.pending()).toBe(false)
+      r.release()
+      await idle
+      expect(r.builds()).toBe(4)
+    } finally {
+      r.release()
       vi.restoreAllMocks()
     }
   })
