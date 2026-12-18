@@ -163,7 +163,7 @@ describe('stopServer waits only through bounded steps', () => {
     expect(batch).toBeGreaterThanOrEqual(0)
     expect(widened).toBeLessThan(batch)
     // Not before the HTTP close and the last writes: they stay inside the usual bail, and the window stays the batch's.
-    expect(widened).toBeGreaterThan(body.indexOf("shutdownStep('held notices, last'"))
+    expect(widened).toBeGreaterThan(body.indexOf("shutdownStep('session audit lines'"))
     expect(body.match(/extendShutdownBail\(/g)).toHaveLength(1)
     // At least one step runs after the batch (the permit's release): the reason the clock must know.
     expect(body.slice(batch)).toMatch(/shutdownStep\('leader permit release'/)
@@ -172,6 +172,23 @@ describe('stopServer waits only through bounded steps', () => {
     const web = stripComments(fs.readFileSync(path.join(root, 'src/commands/web.ts'), 'utf-8'))
     expect(web).toMatch(/armBail\(SHUTDOWN_BAIL_MS \+ \(forSwitch \? forSwitch\.windowMs : 0\)\)/)
     expect(web).toMatch(/stopServer\(\{ reason: forSwitch \? SWITCH_STOP_REASON[^}]*bailMs: SHUTDOWN_BAIL_MS[^}]*\}\)/)
+  })
+
+  // The audit lines of the renames and deletes (core/session-audit.ts) are on disk before a switch's final batch takes
+  // the file, after the requests the HTTP close drained asked for theirs, inside the usual bail. Its behaviour test is
+  // slow (tests/web/session-audit-stop.test.ts), so the place is pinned here, where every land runs it.
+  it('waits for the session audit lines after the HTTP close and the last writes, before the switch\'s final batch', () => {
+    const body = functionBody(stripComments(src), 'stopServer')
+    const step = body.indexOf("shutdownStep('session audit lines'")
+    expect(step, "stopServer must have the step 'session audit lines'").toBeGreaterThanOrEqual(0)
+    expect(body.slice(step, body.indexOf('\n', step))).toMatch(/sessionAuditsSettled\(\)[\s\S]*afterClose: true/)
+    expect(step).toBeGreaterThan(body.indexOf("shutdownStep('http close'"))
+    expect(step).toBeGreaterThan(body.indexOf("shutdownStep('held notices, last'"))
+    expect(step).toBeLessThan(body.indexOf('extendShutdownBail(finalStop.windowMs)'))
+    expect(step).toBeLessThan(body.indexOf('finalStop.run('))
+    // Not in the finally block, where a thrown step above would leave it after the batch or skip it.
+    expect(step).toBeLessThan(body.lastIndexOf('} finally {'))
+    expect(body.lastIndexOf('} finally {')).toBeGreaterThan(body.indexOf('finalStop.run('))
   })
 
   it('the scan finds a new unbounded wait (the 2026-11-12 importer stop, as it was)', () => {
