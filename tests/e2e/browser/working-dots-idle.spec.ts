@@ -170,12 +170,35 @@ const uncite = (page: Page) => page.evaluate((sel) => {
   }
 }, DOT)
 
-/** Stops every other endless animation (as hidden-motion.ts stops them), so the dots' own work is all that differs; returns how many. */
-const stillOthers = (page: Page) => page.evaluate(() => {
+/**
+ * Stops every other endless animation, so the dots' own work is all that differs; returns how many.
+ * A CSS animation is stopped by a style (`animation-play-state`), never by its own pause(): in Blink
+ * an animation a script paused or played stays on its element once its rule is gone, with no cancel
+ * event (read 2026-12-18), so a page stilled that way can carry animations no rule asks for. One
+ * paused by a style ends with its rule. An animation a script made follows no rule, so its own
+ * pause() is the way to stop it and leaves nothing behind.
+ */
+const stillOthers = (page: Page) => page.evaluate(async () => {
+  const endlessRunning = () => document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === Infinity && a.playState === 'running')
+  const style = document.createElement('style')
+  style.textContent = '[data-idle-still], [data-idle-still]::before, [data-idle-still]::after { animation-play-state: paused !important }'
+  document.head.append(style)
   let n = 0
-  for (const a of document.getAnimations()) {
-    if (a.effect?.getComputedTiming().iterations === Infinity && a.playState === 'running') { a.pause(); n++ }
+  // More than one pass: an animation that starts while the first is applied is stopped by the next.
+  for (let pass = 0; pass < 3; pass++) {
+    const running = endlessRunning()
+    if (running.length === 0) break
+    for (const a of running) {
+      const target = (a.effect as KeyframeEffect | null)?.target
+      if ('animationName' in a && target) target.setAttribute('data-idle-still', '')
+      else a.pause()
+      n++
+    }
+    // Two frames on, the style has been applied: what still runs is read after it.
+    await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
   }
+  const left = endlessRunning().length
+  if (left) throw new Error(`${left} endless animations still run after ${n} were stopped: the style does not reach them`)
   return n
 })
 
