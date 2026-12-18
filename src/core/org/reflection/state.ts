@@ -65,6 +65,12 @@ export interface ReflectionState {
    * said elsewhere (2026-12-18, a lead: lessons fell out of the backlog unplaced after 7 days while the file was full).
    */
   backfillCarried?: Array<{ text: string; date: string; own: boolean; said?: { quote: string; at?: string; task: string; thread?: string } }>;
+  /**
+   * Lines (normalized) the compaction said as a shorter rule while lessons waited, and when: put back word for word
+   * within PUT_BACK_UNHELD_MS, such a line gets no hold of the node's (2026-12-18, Walnut VP: a full file must make room,
+   * and a put-back must not undo it every day).
+   */
+  compactedAway?: Array<{ key: string; at: string }>;
   /** The user's standing rules (USER.md) the guidance was last checked against, line by line (guidance-align.ts). */
   aligned?: { rules: string[]; short?: number };
   /** Today's align calls: at most ALIGN_CALLS_PER_DAY_MAX. */
@@ -339,6 +345,7 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     ...(r.backfillTries && typeof r.backfillTries === 'object' ? { backfillTries: Object.fromEntries(Object.entries(r.backfillTries).filter(([, n]) => Number.isFinite(n))) } : {}),
     ...(r.backfillGaveUpOn && typeof r.backfillGaveUpOn === 'object' ? { backfillGaveUpOn: Object.fromEntries(Object.entries(r.backfillGaveUpOn as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string').slice(-500)) } : {}),
     ...(r.backfillRetried && typeof r.backfillRetried === 'object' ? { backfillRetried: Object.fromEntries(Object.entries(r.backfillRetried as Record<string, unknown>).filter((e): e is [string, number] => Number.isFinite(e[1])).slice(-500)) } : {}),
+    ...(Array.isArray(r.compactedAway) ? { compactedAway: stampsOf(r.compactedAway) } : {}),
     ...(Array.isArray(r.backfillCarried) ? { backfillCarried: (r.backfillCarried as unknown[]).filter((x): x is NonNullable<ReflectionState['backfillCarried']>[number] => !!x && typeof (x as { text?: unknown }).text === 'string' && typeof (x as { date?: unknown }).date === 'string' && typeof (x as { own?: unknown }).own === 'boolean'
       && ((x as { said?: unknown }).said === undefined || (typeof (x as { said: { quote?: unknown } }).said.quote === 'string' && typeof (x as { said: { task?: unknown } }).said.task === 'string'))).slice(-2 * BACKFILL_CARRIED_MAX) } : {}),
   };
@@ -499,6 +506,12 @@ export const TEAM_LINE_KEPT_MS = 7 * 24 * 3600_000;
  */
 export const TEAM_LINE_KEPT_FULL_MS = 24 * 3600_000;
 /**
+ * How long a line the compaction said shorter for waiting lessons is no node's line when put back word for word: the
+ * node may write it again, but it buys no hold, so the next pass may say it shorter again (2026-12-18, Walnut VP:
+ * "a compacted line is not put back as it was for a while"). A node that puts back a line in other words holds it.
+ */
+export const PUT_BACK_UNHELD_MS = 14 * 24 * 3600_000;
+/**
  * Waiting lessons kept whole on the state past the records read every pass (backfillCarried): guidance-merge.ts
  * carryWaiting trims to it, his words kept first, and says so; reading the state bounds it only at twice that.
  */
@@ -522,13 +535,15 @@ export async function noteTeamWrote(nodeId: string, keys: readonly string[], now
  * those that came in since the mark (a line put back during this pass, before the next pass notes it; review).
  * The reflection's own writes move the mark as they happen (applyOwnGuidanceWrite), so they are never among them. Pure.
  */
-export function teamKeptLines(s: Pick<ReflectionState, 'teamWrote' | 'guidanceSeen'>, nowMs: number, lines: readonly string[] = [], full = false): Set<string> {
+export function teamKeptLines(s: Pick<ReflectionState, 'teamWrote' | 'guidanceSeen' | 'compactedAway'>, nowMs: number, lines: readonly string[] = [], full = false): Set<string> {
   const hold = full ? TEAM_LINE_KEPT_FULL_MS : TEAM_LINE_KEPT_MS;
   const out = new Set((s.teamWrote ?? []).filter((x) => Date.parse(x.at) > nowMs - hold).map((x) => x.key));
   if (s.guidanceSeen) {
     const seen = new Set(s.guidanceSeen.lines.map(normalizeForQuote));
     for (const l of lines) if (!seen.has(normalizeForQuote(l))) out.add(normalizeForQuote(l));
   }
+  // A line the compaction said shorter, put back word for word lately, holds nothing (PUT_BACK_UNHELD_MS).
+  for (const x of s.compactedAway ?? []) if (Date.parse(x.at) > nowMs - PUT_BACK_UNHELD_MS) out.delete(x.key);
   return out;
 }
 
