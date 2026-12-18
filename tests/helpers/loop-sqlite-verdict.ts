@@ -89,6 +89,22 @@ export function loopDriver(testFile: RegExp): LoopDriver {
   return { drive, keep, seen, seenByFile }
 }
 
+/**
+ * The calls a driver kept at the sites starting with `sitePrefix` whose section label is not
+ * `label`, one line each: empty when every kept one ran in that section.
+ *
+ * A driver keeps a call only from a quarter of the budget, so on a machine where the calls are cheap
+ * it keeps none, and this asks for none: a test never needs a call to be heavy enough to be kept.
+ * That a section is named at all is read where every section is kept whatever the machine
+ * (tests/core/session-write-loop-hold.test.ts, on a slowed disk). 2026-12-18: an assertion that the
+ * strip's kept write sections were exactly its one label held on a loaded dev host and failed in
+ * main CI, where no batch reached a quarter of the budget. A test reads a kept call's label only
+ * through here (tests/core/loop-tally-presence-guard.test.ts).
+ */
+export function sectionsNotNamed(seen: ReadonlyMap<string, SeenCall>, sitePrefix: string, label: string): string[] {
+  return [...seen.values()].filter((o) => o.site.startsWith(sitePrefix) && o.label !== label).map((o) => `${o.site} [${o.label ?? 'no section'}]`)
+}
+
 /** The same file, whatever path named it (a symlinked temp dir, a relative open). */
 export function sameDbFile(a: string, b: string): boolean {
   try { return fs.realpathSync(a) === fs.realpathSync(b) } catch { return a === b }

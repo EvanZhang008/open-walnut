@@ -45,7 +45,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-loop-sqlite-
 import { WALNUT_HOME } from '../../src/constants.js'
 import { _resetBlockingCallsForTesting, installBlockingCallTiming } from '../../src/core/blocking-calls.js'
 import { _setLoopSqliteBudgetForTesting, _setLoopSqliteStorageClockForTesting } from '../../src/core/sqlite-loop-budget.js'
-import { loopDriver, loopVerdict, type LoopBaseline } from '../helpers/loop-sqlite-verdict.js'
+import { loopDriver, loopVerdict, sectionsNotNamed, type LoopBaseline } from '../helpers/loop-sqlite-verdict.js'
 import { setWalCheckpointsOffLoop } from '../../src/lib/sqlite.js'
 import { BUSY_HOST, evictFromOsCache, fillLedger, fillSearchIndex, fillSessions, fillTasks, fillThreads } from '../helpers/real-size-home.js'
 
@@ -151,8 +151,10 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
     expect(moved.batches).toBeGreaterThanOrEqual(16)
     const over = [...strip.seen.values()].filter((o) => o.n > 0)
     console.info(['the strip\'s batches from a quarter of the budget:', ...[...strip.seen.values()].map((o) => `${o.site} [${o.label ?? 'no section'}]: ${o.n} over, ${o.near ?? 0} from half, ${o.noted ?? 0} from a quarter; heaviest ${o.maxCpuMs ?? 0} ms CPU, ${o.maxReadKb ?? 0} KB read`)].join('\n'))
-    // Each of its write sections names itself (session-prompt-jobs.ts): none is unlabelled.
-    expect([...strip.seen.values()].filter((o) => o.site.startsWith('runLocked ')).map((o) => o.label)).toEqual(['prompt-jobs.pass-batch'])
+    // Each of its write sections names itself (session-prompt-jobs.ts): none the driver kept is
+    // unlabelled. It keeps a batch only from a quarter of the budget, so where the batches are cheap
+    // it keeps none, and that is not a failure (sectionsNotNamed, tests/helpers/loop-sqlite-verdict.ts).
+    expect(sectionsNotNamed(strip.seen, 'runLocked ', 'prompt-jobs.pass-batch')).toEqual([])
     expect(over.map((o) => `${o.site}: ${o.n} over; heaviest ${o.maxCpuMs ?? 0} ms CPU, ${o.maxReadKb ?? 0} KB read (${o.what})`), 'a strip batch over the loop budget').toEqual([])
   }, 300_000)
 
@@ -285,8 +287,9 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
 
   it('every caller over the budget is in BASELINE, at most that many times, and BASELINE holds no caller that is not', () => {
     const { problems, report } = loopVerdict(seen, BASELINE)
-    // BASELINE's write section entry is the status batch's, by its label.
-    expect(seen.get('runLocked session-db.ts')?.label).toBe('tracker.batch-update')
+    // BASELINE's write section entry is the status batch's, by its label (an entry no call reached
+    // is the verdict's to report, not a label's).
+    expect(sectionsNotNamed(seen, 'runLocked session-db.ts', 'tracker.batch-update')).toEqual([])
     console.info(report)
     expect(problems, `${problems.join('\n')}\n\n${report}`).toEqual([])
   })
