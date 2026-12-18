@@ -45,7 +45,9 @@ describe('tools.list with schemas names its catalog by a hash (tools-list-held-v
   it('a daemon holding the caller\'s catalog gets only the hash; one holding others gets it all', async () => {
     const full = await list(CALLER, { schemas: true });
     const hash = full.catalogHash as string;
-    expect(await list(CALLER, { schemas: true, have: ['0123456789abcdef', hash] })).toEqual({ sameAs: hash });
+    // The hash and the caller's own list name (tool-listing-key.ts), never the catalog.
+    expect(full.listingKey).toMatch(/^[0-9a-f]{16}$/);
+    expect(await list(CALLER, { schemas: true, have: ['0123456789abcdef', hash] })).toEqual({ sameAs: hash, listingKey: full.listingKey });
     const miss = await list(CALLER, { schemas: true, have: ['0123456789abcdef'] });
     expect(miss).toEqual(full);
     // Anything but a list of hashes is no `have` at all.
