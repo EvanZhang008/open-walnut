@@ -19481,7 +19481,7 @@ export class SessionRunner {
       // no CLI was live is persisted there but never reached the in-memory session.
       // A record that names no mode on purpose (an import's placeholder: resumeModeFor) never falls back
       // to the in-memory one, which holds that same placeholder.
-      const existingResumeMode = mode ?? recordMode ?? (recordModeUnnamed || targetSession.mode === 'auto' ? undefined : targetSession.mode)
+      const existingResumeMode = mode ?? recordMode ?? (recordModeUnnamed ? undefined : targetSession.mode !== 'auto' ? targetSession.mode : undefined)
       log.session.info('resuming session via CLI (existing target)', { sessionId, taskId: targetSession.taskId, messageLength: combined.length, host: resumeHost, model: resolvedModel, mode: existingResumeMode })
       // Same death-window bookkeeping as the no-target cold resume above,
       // awaited for the same ordering invariant.
