@@ -387,21 +387,25 @@ describe('readers', () => {
 })
 
 describe('latency', () => {
-  it('a fact is applied on the leader within 1 s of the host writing it (durable, live link)', async () => {
+  it('a fact is applied on the leader one flush after the host writes it, waiting on no other timer (durable, live link)', async () => {
     const { log, host } = await hostOf({ durable: true, flushMs: FACT_FLUSH_MS })
     const leader = new Leader()
     const l = connect(host, leader)
     await tick(10)
-    const worst: number[] = []
-    for (let i = 0; i < 40; i++) {
-      const t0 = performance.now()
-      log.append('s1', 'session:tool-use', { i })
-      await until(() => leader.applied.length === i + 1)
-      worst.push(performance.now() - t0)
+    // setTimeout runs only as far as the test moves it: one flush per fact. A fact that waited on any
+    // longer timer (a poll, a retry, a batch) would never arrive and the test would fail on its timeout;
+    // the write and the link are real I/O, waited for by turns of the loop, on any machine.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      for (let i = 0; i < 40; i++) {
+        log.append('s1', 'session:tool-use', { i })
+        await vi.advanceTimersByTimeAsync(FACT_FLUSH_MS)
+        while (leader.applied.length < i + 1) await new Promise((r) => setImmediate(r))
+      }
+    } finally {
+      vi.useRealTimers()
     }
-    const max = Math.max(...worst)
-    console.log(`session channel in-process latency: max ${max.toFixed(1)} ms, median ${worst.sort((a, b) => a - b)[20].toFixed(1)} ms`)
-    expect(max).toBeLessThan(1000)
+    expect(leader.applied).toHaveLength(40)
     l.cut()
     await log.close()
   })

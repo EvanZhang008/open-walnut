@@ -8,7 +8,9 @@
  * sessions-history-view-snapshot.test.ts pins what it serves; this test pins that it
  * never waits on the host to do so. Every host read here never answers (a host
  * behind a dead link), so a new host round trip on the first-paint path hangs the
- * request and fails the budget, and the call itself is counted.
+ * request (cut at 4x the budget, so its answer is missing), and the call itself is
+ * counted. No open is timed: how long one takes says nothing on a busy machine, where
+ * a host read that never answers does.
  *
  * Measured on this Mac at load 50 to 70 (2026-11-09): each open 4 to 43 ms (median 13) through
  * supertest, its own listen included. Budget 500 ms per open.
@@ -90,7 +92,7 @@ describe("Walnut's own share of opening a remote session", () => {
   });
 
   for (const kept of ['in memory', 'on disk after a restart'] as const) {
-    it(`first paint with a kept view (${kept}) answers within ${OPEN_BUDGET_MS} ms with the host hung, and makes no host call`, async () => {
+    it(`first paint with a kept view (${kept}) answers with the host hung, and makes no host call`, async () => {
       const sid = `open-budget-${kept === 'in memory' ? 'mem' : 'disk'}`;
       await createSessionRecord(sid, '', 'p', '/w', { host: 'clouddev' });
       historyBySid.set(sid, Array.from({ length: 200 }, (_, i) => msg(i)));
@@ -105,15 +107,12 @@ describe("Walnut's own share of opening a remote session", () => {
 
       // The host stops answering: every read of it now hangs forever.
       hostHung = true;
-      const times: number[] = [];
       const bodies: Array<{ messages: Array<{ msgId: string }> }> = [];
       for (let i = 0; i < 5; i++) {
-        const t0 = performance.now();
         // A request stuck on the hung host gives up at 4x the budget, so the checks
         // below name the host call that hung it.
         const p1 = await request(app).get(`/api/sessions/${sid}/history?source=streams&tail=50`)
           .timeout(OPEN_BUDGET_MS * 4).catch(() => null);
-        times.push(Math.round(performance.now() - t0));
         if (!p1) break;
         expect(p1.status).toBe(200);
         bodies.push(p1.body);
@@ -123,11 +122,9 @@ describe("Walnut's own share of opening a remote session", () => {
       expect(screen.status).toBe(200);
       expect(screen.body.messages).toHaveLength(40);
       expect(screen.body.messages.at(-1)).toMatchObject({ msgId: 'm199' });
-      const worst = Math.max(...times);
-      console.log(`[open-budget] ${kept}: opens ${times.join(', ')} ms`);
       expect(hostCalls, `the first paint called the host (it hangs): ${hostCalls.join(', ')}`).toEqual([]);
-      expect(worst, `a first paint from the kept view took ${worst} ms (budget ${OPEN_BUDGET_MS} ms); opens: ${times.join(', ')} ms`)
-        .toBeLessThan(OPEN_BUDGET_MS);
+      // Every open answered: one that waited on the hung host would have been cut.
+      expect(bodies).toHaveLength(5);
       for (const body of bodies) {
         expect(body.messages).toHaveLength(50);
         expect(body.messages.at(-1)).toMatchObject({ msgId: 'm199' });

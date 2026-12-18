@@ -64,6 +64,10 @@ async function longestStretch(work: () => Promise<unknown>): Promise<number> {
 }
 
 describe('mail sort scans yield inside a batch', () => {
+  it('a slice is at most 20 ms, so the row limit read off it cannot grow with it', () => {
+    expect(SLICE_MS).toBeLessThanOrEqual(20)
+  })
+
   it('the background re-sort holds the loop at most a slice, and still sorts every row once', async () => {
     const sorted: number[] = []
     const runner = new MailSortRecompute({

@@ -335,10 +335,12 @@ describe('GET /groups: the counts invariants (C7)', () => {
     }
     const all = await reads(`/groups?${ALL}`)
     const one = await reads(`/groups?${inbox(MARINA)}`)
-    // 75 rows from 9 reads for both inboxes, 50 from 8 for one (2026-12-18): a read per group or per
-    // message would add dozens of reads and thousands of rows; a poll that reads meanwhile adds a few.
+    // 75 rows from 9 reads for both inboxes, 50 from 8 for one (2026-12-18). The answer's reads are a
+    // fixed set whatever the groups: a read per group adds one per group (dozens here), a read per message
+    // thousands of rows. The few reads of headroom are for a poll that reads meanwhile.
     expect(all.rows, JSON.stringify({ all, one })).toBeLessThan((2 * PER_ACCOUNT) / 10)
-    expect(all.statements, JSON.stringify({ all, one })).toBeLessThanOrEqual(2 * one.statements)
+    expect(all.statements, JSON.stringify({ all, one })).toBeLessThanOrEqual(12)
+    expect(one.statements, JSON.stringify({ all, one })).toBeLessThanOrEqual(12)
   })
 })
 

@@ -113,6 +113,18 @@ describe('no test holds wall clock under a fixed number', () => {
     expect(seen('const since = () => Date.now() - t0\nexpect(since()).toBeLessThan(1_000)')).toEqual([2])
     expect(seen('async function run() {\n  const a = performance.now(); await go(); const b = performance.now()\n  return b - a\n}\nexpect(await run()).toBeLessThan(200)')).toEqual([5])
     expect(seen('expect(await timeClose(server)).toBeLessThan(BOUND)', ['timeClose'])).toEqual([1])
+    // A helper that keeps its spans in a list and returns one of them, their minimum or their median.
+    const listed = (ret: string) => `function lap(fn) {\n  const runs = []\n  for (let i = 0; i < 5; i++) { const t0 = performance.now(); fn(); runs.push(performance.now() - t0) }\n  runs.sort((a, b) => a - b)\n  return ${ret}\n}\nexpect(lap(work)).toBeLessThan(8)`
+    for (const ret of ['runs[2]', 'Math.min(...runs)', 'median(runs)']) {
+      expect(seen(listed(ret)), ret).toEqual([7])
+      expect([...spanHelpers(listed(ret))], ret).toEqual(['lap'])
+    }
+    // A span returned rounded, cut to fewer digits, or as a Number.
+    expect(seen('const ms = () => Number((performance.now() - t0).toFixed(1))\nexpect(ms()).toBeLessThan(50)')).toEqual([2])
+    expect(seen('function spent() { const t0 = Date.now(); go(); return Math.round(Date.now() - t0) }\nexpect(spent()).toBeLessThan(20)')).toEqual([2])
+    // A helper called through a namespace import (`import * as timing`), and only through that one.
+    expect(seen('expect(timing.best(big)).toBeLessThan(100)', ['timing.best'])).toEqual([1])
+    expect(seen('expect(other.best(big)).toBeLessThan(100)', ['timing.best'])).toEqual([])
     expect(seen('const r = slow(big) / slow(small)\nexpect(r).toBeLessThan(3)', ['slow'])).toEqual([2])
     // A cure's own pass is a span under a fixed number too; its CPU clock grows on a slower machine.
     expect(seen('expect(await timePerCall(() => render(text))).toBeLessThan(5)')).toEqual([1])
@@ -125,12 +137,14 @@ describe('no test holds wall clock under a fixed number', () => {
     expect(seen('function best() { const t0 = Date.now(); work(); log(Date.now() - t0); return calls.length }\nexpect(best()).toBeLessThan(3)')).toEqual([])
     expect(seen('expect(measureLanguage(code).letters).toBeLessThan(20)')).toEqual([])
     // A helper that times something inside a function of its own returns what it returns, not that span.
+    expect([...spanHelpers('export async function startCluster() {\n  return {\n    async waitAway(token, ms = 5) {\n      const t0 = Date.now()\n      await poll(token)\n      return Date.now() - t0\n    },\n  }\n}')]).toEqual([])
     expect(seen('async function start() {\n  const lap = () => { const t0 = Date.now(); go(); return Date.now() - t0 }\n  return cluster\n}\nconst c = await start()\nexpect(c.hosts.length).toBeLessThan(3)')).toEqual([])
     expect(seen('expect(await growth(input, render, 200)).toBeLessThan(3)\nexpect(await slowerBy(small, big)).toBeLessThan(1_000)')).toEqual([])
     expect(seen('const base = await timeBase(work)\nconst r = best(big) / base\nexpect(r).toBeLessThan(40)', ['best'])).toEqual([])
     // A helper file's span helpers, and only the ones a test imports from it.
     expect([...spanHelpers('export function lap() { const t0 = performance.now(); go(); return performance.now() - t0 }\nexport const at = (s) => new Date(Date.now() - s).toISOString()')]).toEqual(['lap'])
     expect([...importedTimers("import { lap as clock, other } from './timing.js'\nimport { lap } from 'pkg'", () => new Set(['lap', 'x']))]).toEqual(['clock'])
+    expect([...importedTimers("import * as timing from './timing.js'\nimport * as pkg from 'pkg'", () => new Set(['lap']))]).toEqual(['timing.lap'])
   })
 
   it('every monitorEventLoopDelay() is one object under bun, so no histogram can be another\'s control', async () => {

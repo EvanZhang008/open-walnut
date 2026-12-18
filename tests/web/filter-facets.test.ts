@@ -84,6 +84,10 @@ describe('computeFacetCounts', () => {
       return reads;
     };
     const owner = readsFor(dataset(400, 3000, 30, 80));
+    // About 5 reads a task (2026-12-18): a pass that read each task again per dimension or per value
+    // would read several times that, whatever it grows with.
+    const MOST = 8;
+    expect(owner / 3400).toBeLessThanOrEqual(MOST);
     // The same tasks with ten times the projects and tags: the same reads.
     expect(readsFor(dataset(400, 3000, 300, 800))).toBeLessThanOrEqual(owner * 1.1);
     // Eight times the tasks: eight times the reads.

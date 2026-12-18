@@ -106,8 +106,12 @@ const SET_STATEMENT = /(?:^|[;{]|\b(?:const|let|var)\b)\s*([A-Za-z_$][\w$]*)\s*(
 const noStringsIn = (s: string) => s.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g, "''")
 /** Nor do comments: a doc comment's example helper is no helper. */
 const noComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/[^\n]*/g, '$1')
-/** The names an expression reads, not the fields it reads off them (`r.ms` reads `r`). */
-const ownNames = (expr: string) => expr.match(/(?<![\w.$])[A-Za-z_$][\w$]*/g) ?? []
+/** A call and its whole name, a namespace's included (`best(`, `timing.best(`, `Math.min(`). */
+const CALL = /(?<![\w.$])((?:[A-Za-z_$][\w$]*\.)*[A-Za-z_$][\w$]*)\s*\(/g
+/** A statistic over a list of spans is a span too (`median(runs)`, `percentile(runs, 0.9)`). */
+const STAT_CALL = /^(?:median|mean|avg|average|percentile|quantile|pct|p\d\d)$/i
+/** The names an expression reads, spread ones too, not the fields it reads off them (`r.ms` reads `r`). */
+const ownNames = (expr: string) => expr.replace(/\.\.\./g, ' ').match(/(?<![\w.$])[A-Za-z_$][\w$]*/g) ?? []
 
 /** From `open` (just past an opening bracket), the index of the bracket that closes it, or -1. */
 function closeOf(s: string, open: number): number {
@@ -127,17 +131,19 @@ function closeOf(s: string, open: number): number {
  * and `(await call('POST', url)).status` are not, so no other work's result reads as a span.
  */
 function arithmetic(expr: string, callable: (name: string) => boolean): boolean {
-  let x = noStringsIn(expr).replace(new RegExp(CLOCK_READ, 'g'), '0').replace(/\bawait\s+/g, '').trim()
+  let x = noStringsIn(expr).replace(new RegExp(CLOCK_READ, 'g'), '0').replace(/\bawait\s+/g, '')
+    // A number written with fewer digits is the same number (`(performance.now() - t0).toFixed(1)`).
+    .replace(/\.(?:toFixed|toPrecision)\(\s*\d*\s*\)/g, '').trim()
   // What an allowed call is handed is its own business (`timePerCall(() => render(text))`).
-  for (let from = 0, m: RegExpExecArray | null; (m = /(?<![\w.$])([A-Za-z_$][\w$]*)\s*\(/g.exec(x.slice(from))); ) {
+  for (let from = 0, m: RegExpExecArray | null; (m = new RegExp(CALL.source).exec(x.slice(from))); ) {
     const open = from + m.index + m[0].length
     const close = callable(m[1]) ? closeOf(x, open) : -1
     if (close > open) x = x.slice(0, open) + x.slice(close)
     from = open
   }
   if (!x || /\bnew\b|['"`{}]|=>/.test(x) || !/^[\w$.\s()*/+\-!,?%[\]]+$/.test(x)) return false
-  return [...x.matchAll(/((?:[A-Za-z_$][\w$]*\.)*)([A-Za-z_$][\w$]*)\s*\(/g)].every(([, owner, n]) =>
-    owner === 'Math.' || (!owner && (n === 'Number' || callable(n))))
+  return [...x.matchAll(CALL)].every(([, n]) =>
+    n.startsWith('Math.') || n === 'Number' || n === 'parseFloat' || STAT_CALL.test(n) || callable(n))
 }
 
 /** Each helper `src` defines: its name and its body (a block's inside, or an arrow's expression). */
@@ -180,14 +186,15 @@ export function spanHelpers(src: string, timers: ReadonlySet<string> = new Set()
   return found
 }
 
-/** A call of one of `timers`, never a method of something else (`x.best()`). */
-const callsOneOf = (expr: string, timers: ReadonlySet<string>) =>
-  [...expr.matchAll(/(?<![\w.$])([A-Za-z_$][\w$]*)\s*\(/g)].some(([, n]) => timers.has(n))
+/** A call of one of `timers` by its whole name: `best()`, or `timing.best()` for a namespace import, never `x.best()`. */
+const callsOneOf = (expr: string, timers: ReadonlySet<string>) => [...expr.matchAll(CALL)].some(([, n]) => timers.has(n))
 
 /** `body` without the blocks of the functions inside it: what they return is not what it returns. */
 function withoutInnerFunctions(body: string): string {
   let out = body
-  for (let at = 0, m: RegExpExecArray | null; (m = /=>\s*\{|\bfunction\b[^{;]*\{/.exec(out.slice(at))); ) {
+  // An arrow's block, a function's, and a method's (`async waitAway(token, ms = 5) {`), never `if (x) {`.
+  const inner = /=>\s*\{|\bfunction\b[^{;]*\{|(?<![\w.$])(?!(?:if|for|while|switch|catch|with)\b)[A-Za-z_$][\w$]*\s*\([^()]*\)\s*(?::\s*[^{;=]+)?\{/
+  for (let at = 0, m: RegExpExecArray | null; (m = inner.exec(out.slice(at))); ) {
     const open = at + m.index + m[0].length
     const close = closeOf(out, open)
     if (close < 0) break
@@ -205,6 +212,8 @@ function returnsSpan(body: string, block: boolean, timers: ReadonlySet<string>):
   const isSpanExpr = (e: string) => arithmetic(e, (n) => timers.has(n)) && (CLOCK_DELTA.test(e) || callsOneOf(e, timers)
     || [...e.matchAll(/([A-Za-z_$][\w$]*)\s*-\s*([A-Za-z_$][\w$]*)/g)].some(([, x, y]) => stamps.has(x) && stamps.has(y))
     || ownNames(e).some((n) => spanned.has(n)))
+  // Spans kept in a list (`runs.push(performance.now() - t0)`), returned as one of them, a minimum or a median.
+  const pushes = [...body.matchAll(/(?<![\w.$])([A-Za-z_$][\w$]*)\.push\(/g)].map((m) => [m[1], argAt(body, m.index + m[0].length) ?? ''] as const)
   for (let grew = true; grew;) {
     grew = false
     for (const m of sets) {
@@ -212,6 +221,7 @@ function returnsSpan(body: string, block: boolean, timers: ReadonlySet<string>):
       const value = m[2].replace(/[\s}]+$/, '')
       if (!spanned.has(m[1]) && !stamps.has(m[1]) && isSpanExpr(value)) { spanned.add(m[1]); grew = true }
     }
+    for (const [list, value] of pushes) if (!spanned.has(list) && isSpanExpr(value)) { spanned.add(list); grew = true }
   }
   // What it returns: one value made from the span, never an object or list of them (a field is read by its
   // name), nor a test of the clock (`return Date.now() - t0 < ms`, a deadline loop's answer).
@@ -236,6 +246,10 @@ export function importedTimers(src: string, helpersOf: (from: string) => Readonl
       const [orig, alias] = part.replace(/^\s*type\s+/, '').trim().split(/\s+as\s+/)
       if (orig && there.has(orig.trim())) out.add((alias ?? orig).trim())
     }
+  }
+  // `import * as timing from './timing.js'`: each helper is called as `timing.best()`.
+  for (const m of src.matchAll(/\bimport\s+\*\s+as\s+([A-Za-z_$][\w$]*)\s+from\s*['"]([^'"]+)['"]/g)) {
+    if (m[2].startsWith('.')) for (const name of helpersOf(m[2])) out.add(`${m[1]}.${name}`)
   }
   return out
 }
@@ -270,7 +284,7 @@ export function wallClockBounds(src: string, ctx: WallClockContext = {}): WallCl
   // `witnessHoldMs(...)` or `routes(name).length * 500` is a fixed number by another name.
   const RUN_CALL_RE = /(?<![\w.$])(?:[A-Za-z_$][\w$]*\.)*(?:timeBase|timePerCall|slowerBy|growth|(?:time|timed|measure|bench|reference)[A-Z_$][\w$]*)\(/
   // A helper found to return a span is a span timed here whatever its name (`function timeIt()`), not such a pass.
-  const RUN_CALL = { test: (expr: string) => RUN_CALL_RE.test(expr.replace(/(?<![\w.$])([A-Za-z_$][\w$]*)(?=\s*\()/g, (n) => (timers.has(n) ? 'span' : n))) }
+  const RUN_CALL = { test: (expr: string) => RUN_CALL_RE.test(expr.replace(CALL, (call, n: string) => (timers.has(n) ? 'span(' : call))) }
   // A stamp: a clock read kept by name (`const t0 = Date.now()`). Two stamps subtracted are a span.
   const stamps = new Set<string>()
   // What a cure or a call named for timing returned: a pass a bound may name (`cured`). What
