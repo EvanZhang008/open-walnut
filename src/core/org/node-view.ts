@@ -25,7 +25,7 @@ import type { OrgThread } from './threads-model.js';
 import { sortedThreads } from './threads-model.js';
 import { freezeReadForTests } from './frozen-read.js';
 import { withReadScope } from '../read-scope.js';
-import { AROUND_ROW_FIELDS, aroundRowReads, computeNodeView, personWroteAt, prefetchPointerReads, threadsForPointers, type NodeViewOf, type NodeViewOpts, type ViewInputs } from './node-view-compute.js';
+import { AROUND_ROW_READ_NAMES, aroundRowReads, computeNodeView, personWroteAt, prefetchPointerReads, threadsForPointers, type NodeViewOf, type NodeViewOpts, type ViewInputs } from './node-view-compute.js';
 import { clockFactsHold } from './view-clock.js';
 import { switchEpoch } from '../switch-epoch.js';
 import { sameTreeShape, taskByIdIn, treeShapeBuilds, treeShapeIdOf } from '../task-tree-index.js';
@@ -119,8 +119,8 @@ const stats = { reads: 0, hits: 0, joined: 0, computed: 0, rowsChecked: 0, aroun
 let misses: Record<string, number> = {};
 /**
  * Of the `around` misses, why (aroundHolds): `members` (a row joined, left or moved place), `carried`
- * (a new row of one a carried result names, handed out whole), or the first AROUND_ROW_FIELDS name
- * whose value changed. 2026-12-17 after f9a622b83 the Mac still counted 1,390 to 2,145 around
+ * (a new row of one a carried result names, handed out whole), or the name of the first read
+ * (node-view-compute.ts AROUND_ROW_READ_NAMES) whose value changed. 2026-12-17 after f9a622b83 the Mac still counted 1,390 to 2,145 around
  * misses a ten minutes, cause not measured; this says which.
  */
 let aroundWhy: Record<string, number> = {};
@@ -351,12 +351,12 @@ function sameReads(hit: Kept, at: number, now: Task): boolean {
   return false;
 }
 
-/** The first AROUND_ROW_FIELDS name whose value differs between two aroundRowReads texts. */
+/** The first read's name (node-view-compute.ts AROUND_ROW_READ_NAMES) whose value differs between two aroundRowReads texts. */
 function changedField(was: string, is: string): string {
   const a = JSON.parse(was) as unknown[];
   const b = JSON.parse(is) as unknown[];
   const i = a.findIndex((v, k) => JSON.stringify(v) !== JSON.stringify(b[k]));
-  return i < 0 ? 'members' : AROUND_ROW_FIELDS[i]!;
+  return i < 0 ? 'members' : AROUND_ROW_READ_NAMES[i]!;
 }
 
 /** The new rows in their places: the kept view's inputs name them from now on (its reads are the same). */

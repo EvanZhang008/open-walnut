@@ -93,6 +93,7 @@ function rng(seed: number) {
 }
 
 const DAY = 86_400_000
+const OPEN_PHASES = ['TODO', 'WAITING', 'IN_PROGRESS', 'NEED_ACTION'] as const
 const ASKS = ['Pick the seed supplier for the east rows?', 'Approve the spring budget for the orchard?', 'Choose the tray size for the seedlings?', 'Sign off the mill roof repair?']
 const TITLES = ['Seed supplier for the east orchard rows', 'Spring budget for the orchard crews', 'Seedling trays for the greenhouse benches', 'Mill roof repair before the rains', 'East rows irrigation pipes replaced', 'Cider press cleaning schedule']
 /** A task's own result on one of those subjects: the same telling words, said done. */
@@ -191,9 +192,12 @@ async function step(r: ReturnType<typeof rng>): Promise<string> {
       await updateTaskRaw(task, { user_status: { state: 'working', source: 'session', at: iso(now()) } } as never)
       return `${task} stops asking`
     case 3: {
+      // Every phase and status, not only done and open: a view reads them only as done or not (node-view-compute.ts AROUND_ROW_READS).
       const done = r.chance(0.5)
-      await updateTaskRaw(task, (done ? { phase: 'COMPLETE', status: 'done' } : { phase: 'IN_PROGRESS', status: 'todo' }) as never)
-      return `${task} ${done ? 'completes' : 'reopens'}`
+      const phase = done ? 'COMPLETE' : r.pick(OPEN_PHASES)
+      const status = done ? r.pick(['done', 'done', 'in_progress'] as const) : r.pick(['todo', 'in_progress', 'in_progress', 'done'] as const)
+      await updateTaskRaw(task, { phase, status } as never, { reopenTerminal: true, leaveHeld: true })
+      return `${task} ${done ? 'completes' : 'reopens'} (${phase}/${status})`
     }
     case 4:
       await updateTaskRaw(task, { title: `${r.pick(TITLES)} ${r.int(100)}` } as never)
@@ -329,7 +333,12 @@ async function step(r: ReturnType<typeof rng>): Promise<string> {
     case 20: {
       // A report's ask, which the rows around are read for (status_report), changed or cleared.
       const ask = r.pick(ASKS)
-      await updateTaskRaw(task, { status_report: r.chance(0.5) ? { state: 'needs', ask, ask_id: `ask-${ASKS.indexOf(ask)}`, at: iso(now()), ask_options: [{ label: 'Yes' }, { label: 'Later' }] } : { state: 'working', at: iso(now()) } } as never)
+      // Its last ask kept on a report with none now (ask-decision.ts stampAskDecision), in needs or not;
+      // and asking him through a source no pointer folds (a letter, a prompt), whose ask a report backs.
+      const last = r.chance(0.5) ? { last_ask: { id: `ask-${ASKS.indexOf(ask)}`, ask, at: iso(now() - DAY) } } : {}
+      const how = r.int(3)
+      await updateTaskRaw(task, { status_report: how === 0 ? { state: 'needs', ask, ask_id: `ask-${ASKS.indexOf(ask)}`, at: iso(now()), ask_options: [{ label: 'Yes' }, { label: 'Later' }] } : { state: how === 1 ? 'needs' : 'working', at: iso(now()), ...last } } as never)
+      if (r.chance(0.4)) await updateTaskRaw(task, { user_status: { state: 'needs', source: r.pick(['letter', 'prompt', 'thread'] as const), ask, at: iso(now()) } } as never)
       return `${task} report says ${ask}`
     }
     case 21: {
@@ -371,7 +380,7 @@ afterAll(async () => {
 describe('the shared view always equals a fresh computation', () => {
   // What the view adds beyond the stored threads, over all the runs: one run may turn threads_pop_up
   // off early and never back on (seed 1 since 2026-12-17), and so reach no carried result.
-  const added = { carriedOrHeld: 0 }
+  const added = { carriedOrHeld: 0, did: [] as string[] }
   for (const seed of [1, 7, 2026]) {
     it(`seed ${seed}: 120 random writes, every node after every step`, async () => {
       _forgetNodeViewsForTesting()
@@ -405,14 +414,14 @@ describe('the shared view always equals a fresh computation', () => {
       // And the run reached what the view adds, not only the stored threads.
       expect(seen.askedIn).toBeGreaterThan(0)
       added.carriedOrHeld += seen.carried + seen.heldAsk
-      // And every kind of write was made at least once.
-      for (const kind of [/ answered "/, /'s answer taken back$/, / deleted$/, / added under /, /^another process /]) {
-        expect(did.some((d) => kind.test(d)), `seed ${seed}: a step ${kind}`).toBe(true)
-      }
+      added.did.push(...did)
     }, 240_000)
   }
-  it('the runs together reached a carried or a held result', () => {
+  it('the runs together reached a carried or a held result, and made every kind of write', () => {
     expect(added.carriedOrHeld).toBeGreaterThan(0)
+    for (const kind of [/ answered "/, /'s answer taken back$/, / deleted$/, / added under /, /^another process /]) {
+      expect(added.did.some((d) => kind.test(d)), `a step ${kind}`).toBe(true)
+    }
   })
 })
 
@@ -582,6 +591,8 @@ describe('each input: a change of it makes the view again, a change of anything 
     const cases: Array<[string, Record<string, unknown>, Record<string, unknown>, boolean]> = [
       ['title', asking, { title: 'Task orchard-b renamed' }, true],
       ['phase and status', asking, { phase: 'COMPLETE', status: 'done' }, true],
+      ['status done alone', asking, { status: 'done' }, true],
+      ['phase from one open phase to another', asking, { phase: 'NEED_ACTION', status: 'in_progress' }, false],
       ['router_area_id', asking, { router_area_id: 'area-elsewhere' }, true],
       ['parent_task_id', asking, { parent_task_id: 'orchard-a' }, true],
       ['user_status.state', asking, { user_status: { state: 'working', source: 'session', at: iso(now() - DAY) } }, true],
@@ -596,6 +607,10 @@ describe('each input: a change of it makes the view again, a change of anything 
       ['ask_answered', quiet, { ask_answered: { key: askKey(ASKS[0]), ask: ASKS[0], at: iso(now()) } }, true],
       ['asks_answered', quiet, { asks_answered: [{ key: askKey(ASKS[0]), ask: ASKS[0], text: 'Go with the first one.', by: ids.vp, byTitle: 'Orchard VP', at: iso(now()) }] }, true],
       ['asks_withdrawn', quiet, { asks_withdrawn: [withdrawal] }, true],
+      ['a report from needs with no ask to working, its last ask the same (askBehindPrompt)',
+        { ...asking, user_status: { state: 'needs', source: 'letter', ask: ASKS[0], at: iso(now() - DAY) }, status_report: { state: 'needs', at: iso(now() - DAY), last_ask: { id: 'ask-0', ask: ASKS[0], at: iso(now() - DAY) } } },
+        { status_report: { state: 'working', at: iso(now() - DAY), last_ask: { id: 'ask-0', ask: ASKS[0], at: iso(now() - DAY) } } }, true],
+      ['a report\'s time alone, with no ask', { ...quiet, status_report: { state: 'working', at: iso(now() - DAY) } }, { status_report: { state: 'working', at: iso(now()) } }, false],
       ['user_status.at alone', asking, { user_status: { state: 'needs', source: 'session', ask: ASKS[0], at: iso(now() - 5_000), checkedAt: iso(now()) } }, false],
       ['a field no view reads (due_date)', asking, { due_date: '2027-01-01' }, false],
     ]

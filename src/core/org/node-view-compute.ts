@@ -22,6 +22,7 @@
  */
 import type { SessionRecord, Task } from '../types.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
+import { memoryOf } from '../ask-decision.js';
 import type { OrgThread } from './threads-model.js';
 import { askPointerView, pointerTaskIds } from './thread-task-ask.js';
 import { ownThreadTaskIds } from './thread-subject-pairs.js';
@@ -57,28 +58,51 @@ export interface ViewInputs {
 }
 
 /**
- * Every field the computation reads of a row around the node (not of the node itself; a dotted name
- * is a field inside one): askPointerView (thread-task-ask.ts, ask-decision.ts decisionOf, memoryOf),
- * the answers and withdrawals (same-ask.ts answersOf, withdrawnAtOf), the subject pairs
- * (thread-subject-pairs.ts), the quiet rows and personWroteAt here. Membership and order of the rows
- * around come from the tree (task-tree-index.ts), checked apart. A read of a field missing here fails
+ * What the computation reads of a row around the node (not of the node itself), each read with the
+ * fields it covers (a dotted name is a field inside one): askPointerView (thread-task-ask.ts,
+ * ask-decision.ts decisionOf, memoryOf), the answers and withdrawals (same-ask.ts answersOf,
+ * withdrawnAtOf), the subject pairs (thread-subject-pairs.ts), the quiet rows and personWroteAt here.
+ * `phase` and `status` are read only as whether the task is done (phase COMPLETE or status done),
+ * and `status_report` only through memoryOf and whether it is in needs. Membership and order of the rows around come from the
+ * tree (task-tree-index.ts), checked apart. A read of a field none of these covers fails
  * tests/core/org/node-view-differential.test.ts, which records every field the computation reads off
- * such rows through its random run.
+ * such rows through its random run (a run that also moves phases and statuses among all their values).
+ * 2026-12-18 on the Mac, after the reads were the raw fields: of 1,226 misses in ten minutes, 528
+ * were a phase that moved between open phases and 394 a report's time with no ask.
  */
-export const AROUND_ROW_FIELDS = [
-  'id', 'title', 'router_area_id', 'parent_task_id', 'phase', 'status', 'session_id', 'session_ids',
-  'ask_answered', 'asks_answered', 'asks_withdrawn',
-  'user_status.state', 'user_status.source', 'user_status.ask', 'user_status.decision.id', 'user_status.choice',
-  'status_report.state', 'status_report.ask', 'status_report.ask_id', 'status_report.ask_rev', 'status_report.ask_new',
-  'status_report.at', 'status_report.ask_kind', 'status_report.ask_options', 'status_report.ask_legacy_key', 'status_report.last_ask',
-] as const;
-const AROUND_ROW_PATHS = AROUND_ROW_FIELDS.map((f) => f.split('.'));
+const AROUND_ROW_READS: ReadonlyArray<{ name: string; covers?: readonly string[]; of: (t: Task) => unknown }> = [
+  { name: 'id', of: (t) => t.id },
+  { name: 'title', of: (t) => t.title },
+  { name: 'router_area_id', of: (t) => t.router_area_id },
+  { name: 'parent_task_id', of: (t) => t.parent_task_id },
+  { name: 'done', covers: ['phase', 'status'], of: (t) => t.phase === 'COMPLETE' || t.status === 'done' },
+  { name: 'session_id', of: (t) => t.session_id },
+  { name: 'session_ids', of: (t) => t.session_ids },
+  { name: 'ask_answered', of: (t) => (t as { ask_answered?: unknown }).ask_answered },
+  { name: 'asks_answered', of: (t) => (t as { asks_answered?: unknown }).asks_answered },
+  { name: 'asks_withdrawn', of: (t) => (t as { asks_withdrawn?: unknown }).asks_withdrawn },
+  { name: 'user_status.state', of: (t) => t.user_status?.state },
+  { name: 'user_status.source', of: (t) => t.user_status?.source },
+  { name: 'user_status.ask', of: (t) => t.user_status?.ask },
+  { name: 'user_status.decision.id', of: (t) => (t.user_status as { decision?: { id?: string } } | undefined)?.decision?.id },
+  { name: 'user_status.choice', of: (t) => (t.user_status as { choice?: unknown } | undefined)?.choice },
+  {
+    // Whether it asks too: askBehindPrompt (thread-task-ask.ts) reads memoryOf only of a report in needs.
+    name: 'status_report', of: (t) => [memoryOf(t.status_report), t.status_report?.state === 'needs'],
+    covers: ['status_report.state', 'status_report.ask', 'status_report.ask_id', 'status_report.ask_rev', 'status_report.ask_new',
+      'status_report.at', 'status_report.ask_kind', 'status_report.ask_options', 'status_report.ask_legacy_key', 'status_report.last_ask'],
+  },
+];
+/** Every field AROUND_ROW_READS covers (the differential test's guard reads it). */
+export const AROUND_ROW_FIELDS: readonly string[] = AROUND_ROW_READS.flatMap((r) => r.covers ?? [r.name]);
+/** The read's name at each place of an aroundRowReads text (the memory sample's aroundWhy). */
+export const AROUND_ROW_READ_NAMES: readonly string[] = AROUND_ROW_READS.map((r) => r.name);
 
 /** One text per stored row (rows are frozen): every kept view reading it shares the one string. */
 const readsOfRow = new WeakMap<Task, string>();
 
 /**
- * AROUND_ROW_FIELDS of a row, as one text: a row that is a new object with the same text gives the
+ * AROUND_ROW_READS of a row, as one text: a row that is a new object with the same text gives the
  * same view, unless the view returns that row (`carried`).
  * 2026-12-17 on the Mac: a lead's rows around are its whole team, and a status write to any of them
  * (a new row, its read fields unchanged) made the view compute again, 2,941 to 6,721 times in ten minutes.
@@ -86,11 +110,7 @@ const readsOfRow = new WeakMap<Task, string>();
 export function aroundRowReads(t: Task): string {
   const kept = readsOfRow.get(t);
   if (kept !== undefined) return kept;
-  const text = JSON.stringify(AROUND_ROW_PATHS.map((path) => {
-    let v: unknown = t;
-    for (const key of path) v = v && typeof v === 'object' ? (v as Record<string, unknown>)[key] : undefined;
-    return v ?? null;
-  }));
+  const text = JSON.stringify(AROUND_ROW_READS.map((r) => r.of(t) ?? null));
   if (Object.isFrozen(t)) readsOfRow.set(t, text);
   return text;
 }
