@@ -95,6 +95,7 @@ const SRC_KNOWN: Known[] = [
   { file: 'src/core/sessions/reply-outbox.ts', anchor: 'source: owed.source', why: 'a reply owed to an asking session: an agent\'s' },
   { file: 'src/core/sessions/task-session-claim.ts', anchor: /^performSessionSend\(\{\s*to: record\.claudeSessionId/, why: "a start's first message into a task's existing conversation (quick-start, task-start): a start names no recordings yet" },
   { file: 'src/core/boards/board-delivery.ts', anchor: 'callerSid: opts.callerSid', why: "a Board's text to a task: Walnut's or an agent's" },
+  { file: 'src/core/transfer/in-task.ts', anchor: 'text: req.message', why: "a transfer that only changes settings: the Transfer dialog's message box names no recordings yet, paired by text" },
   { file: 'src/web/routes/messages-v1.ts', anchor: 'to: str(b.to)', why: 'the HTTP /messages route of the CLI and agents: no dictation' },
   { file: 'src/core/task-news.ts', anchor: 'eventRowId(newsKey)', why: "a watcher's news: the watcher's source" },
   { file: 'src/web/routes/quick-input-v1.ts', anchor: /^sendMessageToSession\(sessionId, text, \{\s*source,/, why: "the quick bar: its own dictation names no recordings yet (paired by text)" },

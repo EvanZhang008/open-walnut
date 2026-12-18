@@ -267,7 +267,7 @@ describe('every way a session\'s model changes says who picked it', () => {
       }
     }
     // The web route, the v1 route and the relay are found (the scan itself works).
-    expect(new Set(seen)).toEqual(new Set(['src/web/routes/sessions.ts', 'src/web/routes/session-control-v1.ts', 'src/core/sessions/session-controls.ts', ...Object.keys(WALNUT_OWN)]));
+    expect(new Set(seen)).toEqual(new Set(['src/web/routes/sessions.ts', 'src/web/routes/session-control-v1.ts', 'src/core/sessions/session-controls.ts', 'src/core/transfer/in-task.ts', ...Object.keys(WALNUT_OWN)]));
     expect(missing).toEqual([]);
   });
 });

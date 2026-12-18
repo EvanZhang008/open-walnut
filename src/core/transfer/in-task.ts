@@ -116,10 +116,8 @@ export async function transferInTask(req: TransferRequest, transferId = `xf-${ra
 /** Only the model, effort or mode differ: the running session takes them, no new session. */
 async function applyLive(sessionId: string, req: TransferRequest, byAgent: boolean): Promise<Pick<TransferResult, 'history' | 'sessionId' | 'switchState'>> {
   const { SessionControlError } = await import('../sessions/session-controls.js');
-  const asTransfer = (err: unknown): never => {
-    if (err instanceof SessionControlError) throw new TransferError(err.message, err.statusCode, 'control_refused');
-    throw err;
-  };
+  const asTransfer = (err: unknown): unknown =>
+    err instanceof SessionControlError ? new TransferError(err.message, err.statusCode, 'control_refused') : err;
   if (!req.model && !req.effort && !req.permissionMode) {
     throw new TransferError('Nothing would change: pick another engine, host, directory, model, effort or mode', 400, 'nothing_to_transfer');
   }
@@ -128,7 +126,7 @@ async function applyLive(sessionId: string, req: TransferRequest, byAgent: boole
   const step = async (what: string, run: () => Promise<unknown>) => {
     try { await run(); done.push(what); } catch (err) {
       if (done.length && err instanceof Error) err.message = `${err.message} (already changed: ${done.join(', ')})`;
-      asTransfer(err);
+      throw asTransfer(err);
     }
   };
   const controls = await import('../sessions/session-controls.js');

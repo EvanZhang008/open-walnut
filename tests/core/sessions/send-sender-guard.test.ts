@@ -152,6 +152,7 @@ const CALL_SITES: Record<string, number> = {
   // A topic's wake: a `topic` envelope (source topic), an agent's row, never the user's own.
   'src/core/topics/topic-delivery.ts': 1,
   'src/core/transfer/transfer.ts': 1,
+  'src/core/transfer/in-task.ts': 1,              // a transfer that only changes settings sends its typed words with the route's source
   'src/core/usage-watch/runtime.ts': 1,              // a real-use alarm's note to the task that shipped the change (walnut message, source health-alarm)
   'src/core/workspaces/manager.ts': 3,              // workspace launch and its folder fallback keep the start's original source
   // an ACP session's first line (framed by its start); a textless kick for rows a late init put back;
@@ -248,7 +249,6 @@ const PASSED_ON: Record<string, { files: string[]; why: string }> = {
   '`hook:${hook.id}`': { files: ['src/core/hooks/actions.ts'], why: 'a hook of the user\'s: hook:<id> is an agent\'s' },
   answerSource: { files: ['src/core/sessions/session-send-core.ts'], why: 'an answer goes as the answering task\'s send source' },
   cliSource: { files: ['src/commands/direct-commands.ts'], why: '`walnut start` typed at a terminal: cli, a person\'s' },
-  'ctx.source': { files: ['src/core/sessions/engine-switch.ts'], why: FORWARDS },
   'entry.source ?? START_QUEUE_SOURCE': { files: ['src/core/sessions/start-queue.ts'], why: 'a queued start keeps the source it was asked with' },
   "firstSource === 'ui' ? 'api-v1' : firstSource": { files: ['src/web/routes/quick-input-v1.ts'], why: 'the launcher\'s route source (routeSource), api-agent for a session' },
   'keptStartSource(params)': { files: ['src/core/sessions/task-start.ts'], why: 'a continued conversation keeps its start\'s source' },
@@ -256,9 +256,8 @@ const PASSED_ON: Record<string, { files: string[]; why: string }> = {
   "opts?.source ?? 'unknown'": { files: ['src/core/session-message-queue.ts'], why: 'the queue\'s own send: the source its caller named' },
   'owed.source': { files: ['src/core/sessions/reply-outbox.ts'], why: 'an owed answer sent again with the source it was stored with' },
   "pending.source ?? 'workspace'": { files: ['src/core/workspaces/manager.ts'], why: 'a workspace launch keeps its start\'s source' },
-  'prepared.source': { files: ['src/core/sessions/engine-switch.ts'], why: FORWARDS },
   "programSource ?? startRouteSource('api-v1', req)": { files: ['src/web/routes/task-v1.ts'], why: 'task_start: a program\'s own source, else the route\'s (api-agent for a session)' },
-  'req.source': { files: ['src/core/sessions/engine-switch.ts'], why: FORWARDS },
+  'req.source': { files: ['src/core/sessions/engine-switch.ts', 'src/core/transfer/in-task.ts'], why: FORWARDS },
   source: { files: ['src/core/session-message-queue.ts', 'src/core/sessions/mobile-launch.ts', 'src/core/sessions/quick-start.ts', 'src/core/sessions/session-send-core.ts', 'src/core/task-news.ts', 'src/web/routes/quick-input-v1.ts', 'src/web/routes/session-chat.ts'], why: FORWARDS },
 };
 
