@@ -1,7 +1,8 @@
 /**
  * The page's side of the Threads sweep (experiment threads_sweep): the cards in the order the list
- * draws them, the count read from them, which of them are new in this visit, and the card the count
- * key goes to next. The rule of what is unseen and the words of the head are the shared ones
+ * draws them, the count read from them, which of them are new in this visit, and the card each of
+ * the bar's two keys goes to next (the count key: the cards he has not seen; the decisions key: the
+ * cards that wait on his decision with nothing unseen on them). The rule of what is unseen and the words of the head are the shared ones
  * (src/core/org/thread-sweep.ts: sweepCount, sweepWords); nothing here derives them again.
  *
  * A card his press holds in place (threads_ack_stays, ack-stay.ts) is drawn as it stood at the
@@ -71,7 +72,7 @@ export function drawnSweepCards(d: SweepDrawn): { cards: SweepCard[]; whole: Set
 /** What the page reads of one list: the count, every drawn id in order, and each recent card's key for the "new" rule. */
 export interface PageSweep { count: SweepCount; order: string[]; keys: string[] }
 
-export const NO_SWEEP: PageSweep = { count: { recent: [], older: [], decisions: 0 }, order: [], keys: [] };
+export const NO_SWEEP: PageSweep = { count: { recent: [], older: [], decisions: [] }, order: [], keys: [] };
 
 /**
  * The count of one list. A card greyed whole is never among the unseen. `keys`: one per recent card,
@@ -116,17 +117,29 @@ export function stepFresh(s: SweepFresh, keys: readonly string[]): SweepFresh {
 export const freshCount = (s: SweepFresh, keys: readonly string[]): number => keys.filter((k) => s.fresh.has(k)).length;
 
 /**
- * The counted card after `from` in drawn order, wrapping to the first; from the top with no `from`
- * (or one no longer drawn). `skip`: a card that is never the answer (the one he just acknowledged,
- * which the list may still hold among the counted for a moment). With `from` the only counted card
- * and no `skip`, it is the answer again. Null when none is left. Pure.
+ * The two runs of the sweep, each with a key of its own in the bar: `count`, the cards he has not
+ * seen (the count key), and `decisions`, the cards that wait on his decision with nothing unseen on
+ * them (the decisions key). A card is in one of them or in neither, never in both.
  */
-export function nextSweepCard(order: readonly string[], recent: ReadonlySet<string>, from: string | null, skip?: string): string | null {
-  const n = order.length;
-  const start = from === null ? -1 : order.indexOf(from);
+export type SweepRun = 'count' | 'decisions';
+
+/** The cards of a run, in drawn order. Pure. */
+export const runCards = (count: SweepCount, run: SweepRun): readonly string[] => (run === 'count' ? count.recent : count.decisions);
+
+/**
+ * The card of `run` after `from` in drawn order, wrapping to the first; from the top with no `from`
+ * (or one no longer drawn). `skip`: a card that is never the answer (the one he just acknowledged or
+ * answered, which the list may still hold in its run for a moment). With `from` the run's only card
+ * and no `skip`, it is the answer again. Null when none is left. One rule for both keys and for the
+ * step after a press on the focused card. Pure.
+ */
+export function nextSweepCard(s: Pick<PageSweep, 'count' | 'order'>, run: SweepRun, from: string | null, skip?: string): string | null {
+  const among = new Set(runCards(s.count, run));
+  const n = s.order.length;
+  const start = from === null ? -1 : s.order.indexOf(from);
   for (let i = 1; i <= n; i++) {
-    const id = order[(start + i + n) % n]!;
-    if (recent.has(id) && id !== skip) return id;
+    const id = s.order[(start + i + n) % n]!;
+    if (among.has(id) && id !== skip) return id;
   }
   return null;
 }
@@ -176,6 +189,42 @@ export const READ_FIRST = 'Read to the end first';
 /** What the bar says when a number is pressed while the option it would press is out of the view. */
 export const OPTIONS_FIRST = 'Bring the options into view first';
 
+/** The most options the number keys press: 1 to 9 (sweepKeyOf). */
+export const SWEEP_OPTION_KEYS = 9;
+
+/**
+ * The number keys that choose on a card that draws `options` options, as its foot names them: the
+ * first, and the last when there is more than one ("1 to 3"); null with no option. Pure.
+ */
+export function pickKeys(options: number): { first: string; last: string | null } | null {
+  if (!(options > 0)) return null;
+  const last = Math.min(Math.floor(options), SWEEP_OPTION_KEYS);
+  return { first: '1', last: last > 1 ? String(last) : null };
+}
+
+/** What a card's foot says the keys do while it has the sweep's focus: Enter acknowledges, or, with no Acknowledge, its numbers choose; '' when neither. */
+export type SweepFootKeys = 'ack' | 'pick' | '';
+
+/** Which of the two a card says: Enter's Acknowledge first (a card with both keeps the one line it had), else its options'. Pure. */
+export const footKeys = (has: { ack: boolean; options: boolean }): SweepFootKeys => (has.ack ? 'ack' : has.options ? 'pick' : '');
+
+/**
+ * Where the focus goes when a line of the bar leaves with the key he pressed in it (the Undo of
+ * "Acknowledged n older cards", the Dismiss of a line): the key that is there now for the same
+ * cards, the older line's "Acknowledge all before <day>" when the line is back, else the count key,
+ * else the first card of the list. `wait`: his press brought the older cards back and their line is
+ * not drawn yet; null then, until it is (or the wait is over). Pure.
+ */
+export type LineLeftTo = 'older' | 'count' | 'card';
+export function lineLeftFocus(drawn: { older: boolean; count: boolean }, wait = false): LineLeftTo | null {
+  if (drawn.older) return 'older';
+  if (wait) return null;
+  return drawn.count ? 'count' : 'card';
+}
+
+/** How long the focus waits for the older line an Undo brought back before it goes on without it. */
+export const LINE_BACK_MS = 3_000;
+
 /** "18 older cards" / "1 older card", after the word for what he did. */
 export const olderCards = (n: number): string => plural(n, 'older card', 'older cards');
 
@@ -193,6 +242,24 @@ export function sweepDay(since: string | undefined, now: number): string {
  * card before, or the second of two quick ones, never acts on a card he has not looked at yet.
  */
 export const SWEEP_SETTLE_MS = 400;
+
+/**
+ * Whether a key pressed at `pressedAt` acts on a card on screen with the sweep on it since `shown`
+ * (both on the page's clock; `shown` Infinity while the card has not been drawn yet): the settle time
+ * is over. One rule for the key itself and for what the card says about its keys. Pure.
+ */
+export const sweepKeysArmed = (shown: number, pressedAt: number): boolean => pressedAt - shown >= SWEEP_SETTLE_MS;
+
+/**
+ * Whether the `nth` frame after the sweep landed on a card (1 for the first) starts the clock of its
+ * keys (`shown`), given whether it found the card on screen: never the first frame, the jump puts the
+ * card in place in its own second one (thread-focus.ts scrollToTop), and never a frame that finds the
+ * card out of view, however many have gone by. Pure.
+ */
+export const sweepShownIn = (nth: number, onScreen: boolean): boolean => nth >= 2 && onScreen;
+
+/** What the focused card says about its keys: "arming" until a key pressed now would act, then "armed". */
+export type SweepKeysState = 'arming' | 'armed';
 
 /** The keys of the sweep on the card that has its focus. */
 export type SweepKey = { kind: 'ack' } | { kind: 'option'; n: number } | { kind: 'leave' };

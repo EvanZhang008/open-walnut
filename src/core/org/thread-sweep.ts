@@ -127,10 +127,10 @@ export function unseenAt(t: SweepThread, now: number, shared: ReadonlySet<string
 export interface SweepCard { t: SweepThread; group: ThreadGroup; shown: boolean; shared?: ReadonlySet<string> }
 
 /**
- * recent: ids in the given order, unseen since the switch came on; older: unseen from before it;
- * decisions: cards in Needs you that are not unseen (seen, still his to decide).
+ * Each a list of ids in the given order. recent: unseen since the switch came on; older: unseen from
+ * before it; decisions: cards in Needs you that are not unseen (seen, still his to decide).
  */
-export interface SweepCount { recent: string[]; older: string[]; decisions: number }
+export interface SweepCount { recent: string[]; older: string[]; decisions: string[] }
 
 /**
  * `cards` in drawn order. A card counts when the server shows it (`shown`), it is not closed, and it is
@@ -146,7 +146,7 @@ export interface SweepCount { recent: string[]; older: string[]; decisions: numb
  */
 export function sweepCount(cards: readonly SweepCard[], since: string | undefined, now: number): SweepCount {
   return inOneRead(() => {
-    const out: SweepCount = { recent: [], older: [], decisions: 0 };
+    const out: SweepCount = { recent: [], older: [], decisions: [] };
     const met = new Set<string>();
     for (const c of cards) {
       if (!c.shown || c.t.closed || met.has(c.t.id)) continue;
@@ -154,7 +154,7 @@ export function sweepCount(cards: readonly SweepCard[], since: string | undefine
       const card = sweepRead(c.t, now, c.shared ?? NONE);
       const at = newestAt(card.unseen);
       if (at === null && (c.group !== 'read' || (card.holding && !c.t.owner))) {
-        if (c.group === 'needs') out.decisions++;
+        if (c.group === 'needs') out.decisions.push(c.t.id);
         continue;
       }
       if (at !== null && since !== undefined && isBefore(at, since)) out.older.push(c.t.id);
@@ -166,6 +166,12 @@ export function sweepCount(cards: readonly SweepCard[], since: string | undefine
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
+/** The head's words: the count key's (`key`), or what stands in its place (`said`), and the key of the decisions that are open (`open`). */
+export interface SweepWords { key: string | null; said: string | null; open: string | null }
+
+/** Between two parts of the head's words: the middle dot U+00B7 with spaces, as the rest of the Threads UI writes it. */
+export const SWEEP_WORDS_GAP = ' \u00b7 ';
+
 /**
  * The words of the head. `fresh`: how many of `recent` arrived after the count last stood at zero in
  * this visit (the page tracks it). Rules, exactly:
@@ -173,14 +179,14 @@ const plural = (n: number, one: string, many: string): string => `${n} ${n === 1
  *   recent > 0 otherwise                      -> key "3 to acknowledge"
  *   recent === 0 and older === 0              -> said "All seen"
  *   recent === 0 and older > 0                -> said "All recent seen · 18 older"
- *   decisions > 0 appends " · 1 decision open" / " · 2 decisions open" to `said`, or is `aside` beside a key
- * (middle dot U+00B7 with spaces, as the rest of the Threads UI writes it.)
+ *   decisions > 0                             -> open "1 decision open" / "2 decisions open"
+ * `open` is a key of its own, to the next of those decisions: beside the count key, or after `said`
+ * behind SWEEP_WORDS_GAP ("All recent seen · 18 older · 1 decision open").
  */
-export function sweepWords(c: { recent: number; older: number; decisions: number; fresh: number }): { key: string | null; said: string | null; aside: string | null } {
+export function sweepWords(c: { recent: number; older: number; decisions: number; fresh: number }): SweepWords {
   const open = c.decisions > 0 ? plural(c.decisions, 'decision open', 'decisions open') : null;
-  if (c.recent > 0) return { key: c.fresh === c.recent ? `${c.recent} new` : `${c.recent} to acknowledge`, said: null, aside: open };
-  const seen = c.older > 0 ? `All recent seen · ${c.older} older` : 'All seen';
-  return { key: null, said: open ? `${seen} · ${open}` : seen, aside: null };
+  if (c.recent > 0) return { key: c.fresh === c.recent ? `${c.recent} new` : `${c.recent} to acknowledge`, said: null, open };
+  return { key: null, said: c.older > 0 ? `All recent seen${SWEEP_WORDS_GAP}${c.older} older` : 'All seen', open };
 }
 
 /** "18 older cards not marked" / "1 older card not marked". */

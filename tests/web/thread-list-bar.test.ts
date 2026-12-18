@@ -36,7 +36,7 @@ const { CLEAR_ALL_WORD, clearAllName } = await import('../../web/src/components/
 type Clear = { n: number; run: (from?: HTMLElement) => void }
 
 /** The sweep as its hook hands it to the bar: the count's key, nothing under it. */
-const sweepOf = (more: Record<string, unknown> = {}) => ({ on: true, node: 'task-garden', words: { key: '3 to acknowledge', said: null, aside: null }, older: 0, day: 'Dec 14', note: null, refused: null, back: () => {}, dismissRefused: () => {}, next: () => {}, rootProps: {}, ...more })
+const sweepOf = (more: Record<string, unknown> = {}) => ({ on: true, node: 'task-garden', words: { key: '3 to acknowledge', said: null, open: null }, older: 0, day: 'Dec 14', note: null, refused: null, back: () => {}, dismissRefused: () => {}, next: () => {}, nextDecision: () => {}, rootProps: {}, ...more })
 
 let dom: ReturnType<typeof parseHTML>
 let host: HTMLElement

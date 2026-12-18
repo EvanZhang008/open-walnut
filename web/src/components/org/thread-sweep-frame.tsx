@@ -1,47 +1,108 @@
 /**
  * What a thread card carries for the Threads sweep (experiment threads_sweep, useThreadSweep.ts): its
- * frame can take the focus the sweep hands it, and its foot says what Enter does while it has it.
+ * frame can take the focus the sweep hands it, and its foot says what the keys do while it has it
+ * (Enter acknowledges; on a card with options and no Acknowledge, which numbers choose).
  * Both cards of a Threads list draw these (OrgThreads.tsx ThreadCard, PoppedThreadCard.tsx); off,
  * neither is drawn. The frame that has the sweep's focus is marked by the sweep itself (SWEEP_AT, set
  * on the element it focused and taken off when the focus leaves), so a click on a card's words, which
- * also focuses the frame, draws no ring and no hint (styles/thread-sweep.css reads the mark).
+ * also focuses the frame, draws no ring and no hint (styles/thread-sweep.css reads the mark); beside
+ * it the frame says whether its keys act yet (SWEEP_KEYS).
  *
  * The rest is how the sweep reads a frame: the Acknowledge its Enter presses and the options its
  * number keys press, found among the controls the card itself drew; its end, which he reads to before
  * either acts; and the one line of a card folded away, whose own Show the jump presses.
  */
-import { listBarOf } from './thread-focus';
+import { CARD_HEAD, listBarOf } from './thread-focus';
+import { footKeys, lineLeftFocus, pickKeys, type SweepKeysState, type SweepRun } from './thread-sweep-page-model';
 import '@/styles/thread-sweep.css';
 
 /** On the frame of a card the sweep can focus. */
 export const SWEEP_FRAME = 'data-sweep-frame';
-/** On the frame the sweep focused, while it has the focus: "ack" when Enter has an Acknowledge to press, else "". */
+/** On the frame the sweep focused, while it has the focus: what its foot says the keys do (thread-sweep-page-model.ts SweepFootKeys). */
 export const SWEEP_AT = 'data-sweep-at';
+/**
+ * On the frame the sweep focused, beside SWEEP_AT: whether its keys act yet. "arming" from the moment
+ * the sweep lands until a key pressed now would act (the settle time after the card was drawn:
+ * useThreadSweep.ts), then "armed". What presses keys at the card waits for that, never for a guessed
+ * delay, as a prompt card says it (sessions/prompt-keys.ts `data-prompt-keys`); what names the keys
+ * reads as not yet until then (styles/thread-sweep.css).
+ */
+export const SWEEP_KEYS = 'data-sweep-keys';
 /** On the list's root while the sweep is on. */
 export const SWEEP_LIST = 'data-sweep-list';
-/** The bar's count key ("3 to acknowledge"), where Escape on a focused frame hands the focus. */
-export const SWEEP_COUNT_KEY = 'data-sweep-count-key';
+/** On a key of the bar that starts or goes on with a run: its run ("3 to acknowledge": count; "1 decision open": decisions). Escape on a focused frame hands the focus to its run's key. */
+export const SWEEP_RUN_KEY = 'data-sweep-run-key';
+/** On the older line's "Acknowledge all before <day>" key. */
+export const SWEEP_OLDER_KEY = 'data-sweep-older-key';
 
-/** The count key of the bar of the list `root` (thread-focus.ts listBarOf, the one lookup of the bar), when it draws one. */
-export const sweepCountKeyOf = (root: Element): HTMLButtonElement | null => listBarOf(root)?.querySelector<HTMLButtonElement>(`button[${SWEEP_COUNT_KEY}]`) ?? null;
+/** The key of `run` in the bar of the list `root` (thread-focus.ts listBarOf, the one lookup of the bar), when it draws one. */
+export const sweepRunKeyOf = (root: Element, run: SweepRun): HTMLButtonElement | null => listBarOf(root)?.querySelector<HTMLButtonElement>(`button[${SWEEP_RUN_KEY}="${run}"]`) ?? null;
+
+/**
+ * What takes the focus when a line of the bar `bar` leaves with the key he pressed in it
+ * (thread-sweep-page-model.ts lineLeftFocus, the rule): the older line's key, else the count key,
+ * else the list's first card (its head, or the Show of its folded line). Null while the rule waits for the older line (`wait`), or
+ * when the list draws no card.
+ */
+export function lineLeftTarget(bar: Element, wait: boolean): HTMLElement | null {
+  const older = bar.querySelector<HTMLElement>(`button[${SWEEP_OLDER_KEY}]`);
+  const count = bar.querySelector<HTMLElement>(`button[${SWEEP_RUN_KEY}="count"]`);
+  const to = lineLeftFocus({ older: !!older, count: !!count }, wait);
+  if (to === 'older') return older;
+  if (to === 'count') return count;
+  if (to !== 'card') return null;
+  // The first card in drawn order: a whole card's head, or the Show of one folded to its line.
+  return bar.closest(`[${SWEEP_LIST}]`)?.querySelector<HTMLElement>(`[${SWEEP_FRAME}]:not([data-copy]) ${CARD_HEAD}, ${FOLDED_SHOW}`) ?? null;
+}
+
+/** The Show of a card folded to one line (thread-fold.tsx ThreadFoldedItem). */
+const FOLDED_SHOW = '.org-thread-folded[data-thread-id] button[data-testid="org-thread-show"]';
 
 /** The frame's own attributes: focusable by the sweep (never a Tab stop). None with the switch off. */
 export function sweepFrameAttrs(on: boolean): { tabIndex?: -1; 'data-sweep-frame'?: '' } {
   return on ? { tabIndex: -1, [SWEEP_FRAME]: '' } : {};
 }
 
+/** On the last number key the foot names ("3" of "1 to 3"), and on the words that hold it: written by the sweep, which counts the options the card drew (markSweepFrame). */
+const PICK_LAST = 'data-sweep-pick-last';
+const PICK_TO = 'data-sweep-pick-to';
+
 /**
- * The line in a card, above its answer row, while its frame has the sweep's focus and something on it
- * is his to acknowledge; and the mark of the card's end (its bottom edge, out of the layout), for the
- * sweep's "read to the end" rule.
+ * The lines in a card, above its answer row, while its frame has the sweep's focus: what Enter does
+ * when something on it is his to acknowledge, else which numbers choose when it draws options (one
+ * of the two at most, shown by the frame's mark: styles/thread-sweep.css); and the mark of the
+ * card's end (its bottom edge, out of the layout), for the sweep's "read to the end" rule.
  */
 export function ThreadSweepFoot({ on }: { on: boolean }) {
   if (!on) return null;
   return (<>
-    <p className="thread-sweep-keys" data-testid="thread-sweep-keys"><kbd className="wn-key">Enter</kbd> Acknowledge</p>
+    <p className="thread-sweep-keys" data-keys="ack" data-testid="thread-sweep-keys"><kbd className="wn-key">Enter</kbd> Acknowledge</p>
+    <p className="thread-sweep-keys" data-keys="pick" data-testid="thread-sweep-pick"><kbd className="wn-key">1</kbd>{' '}<span {...{ [PICK_TO]: '' }}>to <kbd className="wn-key" {...{ [PICK_LAST]: '' }} /></span> Choose</p>
     <i className="thread-sweep-end" aria-hidden="true" data-testid="thread-sweep-end" />
   </>);
 }
+
+/**
+ * Marks `frame` as the one that has the sweep's focus with what its keys do now (SWEEP_AT), and
+ * writes the last number into its foot's line when its numbers choose. Called again whenever what
+ * the card draws changes while it has the focus: a write is made only when it differs.
+ */
+export function markSweepFrame(frame: HTMLElement): void {
+  const options = sweepOptionsOf(frame);
+  const keys = footKeys({ ack: !!sweepAckOf(frame), options: options.some(pressable) });
+  if (frame.getAttribute(SWEEP_AT) !== keys) frame.setAttribute(SWEEP_AT, keys);
+  const last = keys === 'pick' ? pickKeys(options.length)?.last ?? null : null;
+  const cap = frame.querySelector<HTMLElement>(`[${PICK_LAST}]`);
+  const to = frame.querySelector<HTMLElement>(`[${PICK_TO}]`);
+  if (cap && cap.textContent !== (last ?? '')) cap.textContent = last ?? '';
+  if (to && to.hasAttribute('hidden') !== (last === null)) to.toggleAttribute('hidden', last === null);
+}
+
+/** Says on `frame` whether the sweep's keys act on it yet (SWEEP_KEYS). */
+export const saySweepKeys = (frame: HTMLElement, state: SweepKeysState): void => frame.setAttribute(SWEEP_KEYS, state);
+
+/** The sweep's focus left `frame`: its marks go. */
+export const unmarkSweepFrame = (frame: HTMLElement): void => { frame.removeAttribute(SWEEP_AT); frame.removeAttribute(SWEEP_KEYS); };
 
 /** The card's own frame for `id` in `root`: never its copy in Watching, its folded line or its stand-in. */
 export function sweepFrameOf(root: Element, id: string): HTMLElement | null {
@@ -57,21 +118,22 @@ export const sweepEndOf = (frame: Element): HTMLElement | null => frame.querySel
  * is not folded (or not drawn yet).
  */
 export function sweepFoldedShowOf(root: Element, id: string): HTMLButtonElement | null {
-  const line = [...root.querySelectorAll<HTMLElement>('.org-thread-folded[data-thread-id]')].find((el) => el.dataset.threadId === id);
-  return line?.querySelector<HTMLButtonElement>('button[data-testid="org-thread-show"]') ?? null;
+  return [...root.querySelectorAll<HTMLButtonElement>(FOLDED_SHOW)].find((b) => b.closest<HTMLElement>('.org-thread-folded[data-thread-id]')?.dataset.threadId === id) ?? null;
 }
 
-const pressable = (b: HTMLButtonElement): boolean => !b.disabled && b.getAttribute('aria-disabled') !== 'true' && !b.hasAttribute('data-live-room');
+/** A key of a card he can press now: not off, never the room of one whose answer is still being written. */
+export const pressable = (b: HTMLButtonElement): boolean => !b.disabled && b.getAttribute('aria-disabled') !== 'true' && !b.hasAttribute('data-live-room');
 const keysOf = (frame: Element, testId: string): HTMLButtonElement[] => [...frame.querySelectorAll<HTMLButtonElement>(`button[data-testid="${testId}"]`)].filter(pressable);
 
 /**
  * The Acknowledge Enter presses on a card, among the controls the card drew: its "Acknowledge n
- * replies", else its own Acknowledge, else the first of its boxes' own. Never one that is off, never
+ * replies", else its own Acknowledge (or the one threads_ack_every_card draws on a card without
+ * boxes), else the first of its boxes' own. Never one that is off, never
  * the room of one whose answer is still being written. `more`: other boxes keep their own after this
  * press, so the card is not done. Null when the card offers none.
  */
 export function sweepAckOf(frame: Element): { key: HTMLButtonElement; more: boolean } | null {
-  const whole = keysOf(frame, 'org-thread-ack-all')[0] ?? keysOf(frame, 'org-thread-ack')[0];
+  const whole = keysOf(frame, 'org-thread-ack-all')[0] ?? keysOf(frame, 'org-thread-ack')[0] ?? keysOf(frame, 'org-thread-ack-every')[0];
   if (whole) return { key: whole, more: false };
   const boxes = keysOf(frame, 'org-thread-entry-ack');
   return boxes[0] ? { key: boxes[0], more: boxes.length > 1 } : null;

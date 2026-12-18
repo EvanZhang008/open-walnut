@@ -30,6 +30,7 @@ import { NoticeClose } from '@/components/common/NoticeClose';
 import type { Task } from '@open-walnut/core';
 import type { OrgThread } from '@/api/org-threads';
 import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS, groupLabel, type ThreadGroup } from '@open-walnut/thread-groups';
+import { CARD_HEAD } from './thread-focus';
 import { cardsOf, MOVE_NOTE_MS, useThreadMoves, type ThreadMove } from './thread-moves';
 import { AckStayContext } from './useAckStay';
 import { stayHold } from './ack-stay-draw';
@@ -52,9 +53,6 @@ const moveKey = (m: ThreadMove) => `moved-${m.id}-${m.from}-${m.index}`;
 /** A group's head: a heading (open groups take a focus handed to them, never a Tab stop). */
 const headOf = (root: Element | null | undefined, g: ThreadGroup) =>
   root?.querySelector<HTMLElement>(`[data-testid="org-thread-group"][data-group="${g}"] [data-testid="org-thread-group-head"]`) ?? null;
-
-/** A card's head, to give it the focus. Unquoted: this file draws no card, and the card-file guards (thread-origin, thread-badge) read the quoted test id as one that does. */
-const CARD_HEAD = '[data-testid=org-thread-head]';
 
 /** The card the focus is in: its id, and its group and place there (null in Watching or a portalled menu). */
 interface FocusPlace { id: string; group: ThreadGroup; index: number }

@@ -32,6 +32,16 @@ function walk(dir: string, out: string[] = []): string[] {
   return out
 }
 
+/** A source file with its comments left out. */
+const code = (f: string) => fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1')
+/** One chunk per test of a spec: from each `test(` to the next. */
+function testsOf(src: string): string[] {
+  const starts = [...src.matchAll(/^\s*test(?:\.(?:only|fixme|skip|fail))?\(\s*['"`]/gm)].map((m) => m.index ?? 0)
+  return starts.map((start, i) => src.slice(start, starts[i + 1] ?? src.length))
+}
+// A digit or Enter sent to the page, by press or type (a key name like Digit1 too).
+const PAGE_KEY = /keyboard\.(?:press|type)\(\s*['"`](?:Digit|Numpad)?([1-9]|Enter)['"`]/
+
 type Kind = { gate: true } | { gate: false; why: string }
 const GATE: Kind = { gate: true }
 const notGate = (why: string): Kind => ({ gate: false, why })
@@ -64,23 +74,18 @@ describe('an input arm reads when the input was pressed', () => {
 
 describe('a spec presses a prompt key only once the card is armed', () => {
   const PROMPT_CARD = /permission-request-card|ask-user-question-card|data-prompt-pending/
-  // A digit or Enter sent to the page, by press or type (a key name like Digit1 too).
-  const PAGE_KEY = /keyboard\.(?:press|type)\(\s*['"`](?:Digit|Numpad)?([1-9]|Enter)['"`]/
   const WAITS = /data-prompt-keys|\barmed\(|prompt-keys: before arm/
 
   const offenders: string[] = []
   for (const file of walk(SPECS).filter((f) => f.endsWith('.spec.ts'))) {
     const src = fs.readFileSync(file, 'utf8')
     if (!PROMPT_CARD.test(src)) continue
-    // One chunk per test: from each `test(` to the next.
-    const starts = [...src.matchAll(/^\s*test(?:\.(?:only|fixme|skip|fail))?\(\s*['"`]/gm)].map((m) => m.index ?? 0)
-    starts.forEach((start, i) => {
-      const body = src.slice(start, starts[i + 1] ?? src.length)
+    for (const body of testsOf(src)) {
       const press = body.search(PAGE_KEY)
-      if (press < 0) return
+      if (press < 0) continue
       // The wait comes before the first key, not after it.
       if (!WAITS.test(body.slice(0, press))) offenders.push(`${path.relative(ROOT, file)}: ${body.trim().split('\n')[0].slice(0, 120)}`)
-    })
+    }
   }
 
   it('every such test waits for data-prompt-keys="armed" (or says it presses before the arm)', () => {
@@ -102,7 +107,6 @@ describe('an event timeStamp is read as a time only on the page clock', () => {
     'utils/focus-when-shown.ts': 'open: compares the stamp with performance.now() to skip the press already in dispatch; on another clock it cannot tell',
     'components/sessions/useReadingPlace.ts': 'open: compares the stamp with performance.now() to skip the press already in dispatch; on another clock it cannot tell',
   }
-  const code = (f: string) => fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1')
   const readers = walk(WEB_SRC).filter((f) => /\.timeStamp\b/.test(code(f))).map((f) => path.relative(WEB_SRC, f)).sort()
 
   it('every reader is listed with how its stamp stays on the page clock', () => {
@@ -114,5 +118,52 @@ describe('an event timeStamp is read as a time only on the page clock', () => {
     const src = code(path.join(WEB_SRC, 'components/org/leave-input.ts'))
     expect(src).toMatch(/import \{ inputPressedAt \} from '@\/utils\/input-time'/)
     expect(src).not.toMatch(/at: e\.timeStamp/)
+  })
+})
+
+// 2026-12-16: the Threads sweep is an arm of this kind (Enter and the numbers do nothing for
+// SWEEP_SETTLE_MS after the sweep lands on a card), but its window is not named an arm, so nothing
+// above reached it, and its card said nothing about when its keys act. A walk of the deployed build in
+// Linux WebKit pressed Enter one second after the count key, with the ring and "Enter Acknowledge" on
+// screen, and nothing happened, ten times of ten; the sweep's own specs pressed by the clock too. The
+// settle time ran from the second frame after the landing, and in that engine, beside a chat, a frame
+// came every 1 to 2 seconds (measured: 1.6 to 3.5 s from the landing to that frame; under 0.6 s in
+// Chromium on the same page), so the keys were off for seconds with the hint already there.
+describe('the Threads sweep says when its keys act, and its specs wait for that', () => {
+  it('a key is judged by when it was pressed, and the focused card says when its keys act', () => {
+    const src = code(path.join(WEB_SRC, 'components/org/useThreadSweep.ts'))
+    expect(src).toMatch(/sweepKeysArmed\(at\.shown, inputPressedAt\(e\.nativeEvent\)\)/)
+    expect(src).toMatch(/saySweepKeys\(frame, 'arming'\)/)
+    expect(src).toMatch(/saySweepKeys\(frame, 'armed'\)/)
+    // The clock of the settle time starts only at a frame that finds the card on screen (sweepShownIn):
+    // keys that came on before the jump had put the card in place met a card out of view.
+    // While it is not, the card is looked at again (each frame, then when it moves) and nothing else happens.
+    expect(src).toMatch(/if \(!sweepShownIn\(\+\+nth, inViewNow\(frame, [^;]*\)\)\) \{\s*if \(nth < WAIT_FRAMES\) frames = requestAnimationFrame\(drawn\);[\s\S]{0,400}?return;\s*\}\s*moved\?\.disconnect\(\);\s*at\.shown = t;/)
+  })
+
+  it('the one wait for the settle time in the sweep\'s specs goes on while the card says its keys are arming', () => {
+    const src = code(path.join(SPECS, 'thread-sweep-helpers.ts'))
+    expect(src).toMatch(/getAttribute\('data-sweep-keys'\)/)
+    expect(src).toMatch(/export async function settle\([^)]*\)[^{]*\{[\s\S]*?keysSay\(p\)[\s\S]*?\.not\.toBe\('arming'\)/)
+  })
+
+  // A test of a sweep spec that presses Enter or a digit at the page waits with `settle` before its
+  // first such key, or says the key is not for a swept card (`sweep-keys: ...`, a button's own Enter).
+  const WAITS = /\bsettle\(|sweep-keys: /
+  const offenders: string[] = []
+  const specs = walk(SPECS).filter((f) => f.endsWith('.spec.ts') && /from '\.\/thread-sweep-helpers'/.test(fs.readFileSync(f, 'utf8')))
+  for (const file of specs) {
+    for (const body of testsOf(fs.readFileSync(file, 'utf8'))) {
+      const press = body.search(PAGE_KEY)
+      if (press >= 0 && !WAITS.test(body.slice(0, press))) offenders.push(`${path.relative(ROOT, file)}: ${body.trim().split('\n')[0].slice(0, 120)}`)
+    }
+  }
+
+  it('finds the sweep\'s specs', () => {
+    expect(specs.map((f) => path.basename(f)).sort()).toEqual(expect.arrayContaining(['thread-sweep-decisions.spec.ts', 'thread-sweep.spec.ts']))
+  })
+
+  it('every such test waits with settle first (or says the key is not for a swept card)', () => {
+    expect(offenders).toEqual([])
   })
 })

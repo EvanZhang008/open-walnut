@@ -16,7 +16,9 @@
 /* What stands in the key's place once nothing recent is left: plain words behind a small check. */
 .thread-sweep-said { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-secondary); }
 .thread-sweep-said svg { flex: none; }
-.thread-sweep-aside { color: var(--fg-secondary); }
+/* The decisions key's place in the row, after the count key or the words; the dot before it reads as the words do. */
+.thread-sweep-open { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-secondary); }
+.thread-sweep-said + .thread-sweep-open { margin-left: -4px; }
 /* What the bar says about the card that has the focus ("Read to the end first"). */
 .thread-sweep-note { color: var(--fg-secondary); }
 /* An Acknowledge the server refused on a card the sweep has left: which card (its title gives way,
@@ -53,9 +55,16 @@
 .org-thread[data-sweep-frame] { position: relative; }
 .org-thread[data-sweep-frame]:focus { outline: none; }
 .org-thread[data-sweep-at]:focus { box-shadow: 0 0 0 2px var(--accent); }
-/* In the card, above its answer row: what Enter does, only while Enter has something to press. */
+/* In the card, above its answer row: what Enter does, only while Enter has something to press; else,
+   on a card with options, which numbers choose (the frame's mark says which: thread-sweep-frame.tsx
+   markSweepFrame). */
 .thread-sweep-keys { display: none; margin: 0; align-items: center; gap: 6px; font-size: var(--font-size-sm); color: var(--fg-secondary); }
-.org-thread[data-sweep-at='ack']:focus .thread-sweep-keys { display: flex; }
+.org-thread[data-sweep-at='ack']:focus .thread-sweep-keys[data-keys='ack'],
+.org-thread[data-sweep-at='pick']:focus .thread-sweep-keys[data-keys='pick'] { display: flex; }
+/* Until the keys act (the settle time after the sweep lands: thread-sweep-frame.tsx SWEEP_KEYS) the
+   line that names them reads as not yet: it stands where it will be, fainter, so nothing moves when
+   they come on. */
+.org-thread[data-sweep-keys='arming']:focus .thread-sweep-keys { opacity: 0.4; }
 /* The card's end, for "read to the end first": its bottom edge, out of the layout (no row, no gap).
    An empty mark: it holds nothing to paint, so nothing hides it. */
 .thread-sweep-end { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; pointer-events: none; }

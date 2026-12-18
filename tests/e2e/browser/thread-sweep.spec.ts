@@ -33,14 +33,14 @@
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page, type Route } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
-import { loadHome, seedColumns } from './draft-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { PROD, RAIL, cardSel, openLead, preparePage, type View } from './thread-leave-stay-helpers'
 import { ACK_WORD } from '../../../web/src/components/org/stay-words'
 import { ackRepliesLabel } from '../../../web/src/components/org/thread-card-ack'
-import { OLDER_SCOPE_NOTE, READ_FIRST, REFUSED_BACK, SWEEP_SETTLE_MS, refusedWords, undoneWords } from '../../../web/src/components/org/thread-sweep-page-model'
+import { ago as at, asked as m, bar, belowBar, card, cardBase, cardBefore, countLine, countOf, greyed, holdSweepMoment, key, numbered, openSessionPanel, paneSel, panelSel as panelOf, railShot, readToEnd, rail, ringed, said, settle, showThreadsPane, sweepTo, swept, threadsOf, twice } from './thread-sweep-helpers'
+import { OLDER_SCOPE_NOTE, READ_FIRST, REFUSED_BACK, refusedWords, undoneWords } from '../../../web/src/components/org/thread-sweep-page-model'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -51,14 +51,6 @@ const V: View = { width: 1440, height: 900, theme: 'light' }
 const ON = [...PROD, SWEEP_ID]
 /** What the server itself reads here: a reply card's reads, and the sweep's routes. */
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_pop_up: true, [SWEEP_ID]: true }
-/**
- * The moment the switch came on, for this run: long before every card of every spec on the shared
- * fixture server except the three this file dates before it, so "every Threads view" reads only this file's own.
- * Every card is seeded once, before the server first reads its node: a file is never rewritten under it.
- */
-const MOMENT = '2021-01-01T12:00:00.000Z'
-const BEFORE_Q = '2020-06-01T09:00:00.000Z'
-const BEFORE_A = '2020-06-01T09:05:00.000Z'
 const T = { decide: 'th-00000000c5d1', one: 'th-00000000c5a1', two: 'th-00000000c5b1', long: 'th-00000000c5e1', folded: 'th-00000000c5f1', seen: 'th-00000000c5c1', old1: 'th-00000000c601', old2: 'th-00000000c602', away: 'th-00000000c6a1' }
 const OPTIONS = [
   { id: 'o-sat', label: 'Saturday, two cubic metres', detail: 'Fits the bed you clear this week', recommended: true },
@@ -87,28 +79,17 @@ const below2 = { task: '' }
 const host = { task: '', sid: '' }
 let home = ''
 let releaseServer: RestoreServerFlags | undefined
-let momentWas: string | null = null
+let releaseMoment: ((later: APIRequestContext) => Promise<void>) | undefined
 let page: Page
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(300_000)
 test.use({ viewport: { width: V.width, height: V.height } })
 
-const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString()
-type Answer = { text: string; minAgo: number }
-const m = (id: string, minAgo: number, text: string, a?: Answer, extra: Record<string, unknown> = {}) => ({
-  id, at: at(minAgo), text, via: 'chat', readsNothing: true, ...(a ? { answer: { text: a.text, at: at(a.minAgo), part: true } } : {}), ...extra,
-})
-const base = (id: string, title: string, state: string, minAgo: number) => ({ id, title: `${title} ${STAMP}`, titled: true, state, createdAt: at(minAgo + 30), updatedAt: at(minAgo) })
+const base = (id: string, title: string, state: string, minAgo: number) => cardBase(STAMP, id, title, state, minAgo)
 /** A card whose one answer was written long before the switch came on, never read. */
-const before = (id: string, title: string) => ({
-  id, title: `${title} ${STAMP}`, titled: true, state: 'pending', createdAt: BEFORE_Q, updatedAt: BEFORE_A,
-  messages: [{ id: `tm-${id.slice(3)}`, at: BEFORE_Q, text: 'Did the old water butt get mended?', via: 'chat', readsNothing: true, answer: { text: 'Yes, with a new tap and a patch on the seam.', at: BEFORE_A, part: true } }],
-})
+const before = (id: string, title: string) => cardBefore(STAMP, id, title)
 const fileOf = (task: string) => `${home}/org/threads/${task}.json`
-const threadsOf = async (request: APIRequestContext, task: string) =>
-  ((await (await request.get(`/api/v1/tasks/${task}/threads`)).json()) as { threads?: Array<{ id: string; state: string; closed?: unknown; messages: Array<{ id: string; text: string; readAt?: string }> }> }).threads ?? []
-
 test.beforeAll(async ({ request, browser }) => {
   test.setTimeout(400_000)
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
@@ -121,9 +102,7 @@ test.beforeAll(async ({ request, browser }) => {
   made.push(other.task)
   await send(request, 'patch', `/api/tasks/${other.task}`, { threads_on: true })
   releaseServer = await holdServerFlags(request, home, SERVER_ON)
-  momentWas = ((await (await request.get('/api/config')).json()) as { config?: { experimental_on?: Record<string, string> } }).config?.experimental_on?.[SWEEP_ID] ?? null
-  await send(request, 'put', '/api/config', { experimental_on: { [SWEEP_ID]: MOMENT } })
-  await expect.poll(async () => ((await (await request.get('/api/config')).json()) as { config?: { experimental_on?: Record<string, string> } }).config?.experimental_on?.[SWEEP_ID], { timeout: 15_000 }).toBe(MOMENT)
+  releaseMoment = await holdSweepMoment(request, home)
   const threads = [
     // Waits on his decision, with one answer he has not read: counted, and Enter reads only that answer.
     { ...base(T.decide, 'Compost delivery', 'needs', 13), reply: 'The farm can bring two cubic metres on Saturday or three next Wednesday. Which one?', replyAt: at(25), options: OPTIONS, messages: [
@@ -206,60 +185,13 @@ test.beforeAll(async ({ request, browser }) => {
 
 test.afterAll(async ({ request }) => {
   await page?.close()
-  await request.put('/api/config', { data: { experimental_on: { [SWEEP_ID]: momentWas } } })
+  await releaseMoment?.(request)
   await releaseServer?.(request)
   for (const id of made) await removeTask(request, id)
 })
 
-const rail = (p: Page) => p.getByTestId('org-rail')
-/** The bar: the list's bar row, which the sweep's count is drawn in and which stays at the top of the scroller (ThreadListBar.tsx). */
-const bar = (p: Page) => rail(p).getByTestId('thread-list-bar')
-const key = (p: Page) => rail(p).getByTestId('thread-sweep-key')
-const said = (p: Page) => rail(p).getByTestId('thread-sweep-said')
-const card = (p: Page, id: string) => p.locator(cardSel(id))
-/** The card whose frame has the sweep's focus: the DOM focus is on the frame itself, marked by the sweep. */
-const swept = (p: Page) => p.evaluate(() => { const a = document.activeElement; return a instanceof HTMLElement && a.hasAttribute('data-sweep-at') && a.matches('[data-testid="org-thread"]') ? a.dataset.threadId ?? null : null })
-/** Every thread card of the WHOLE page that draws a ring now (the sweep's, or a jump's mark), in any view of any node: a list, the card above a chat. */
-const ringed = (p: Page) => p.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-thread"], .org-thread')).filter((el) => getComputedStyle(el).boxShadow !== 'none' || el.classList.contains('is-focused') || el.dataset.focused === 'true').map((el) => el.dataset.threadId))
-/** Which options of a card show the number that presses them (its room in the option, shown by the sweep's style sheet on the focused card only). */
-const numbered = (c: Locator) => c.locator('[data-testid="org-answer-option"]').evaluateAll((els) => els.map((el) => { const n = el.querySelector('.org-answer-option-n'); return !!n && getComputedStyle(n).display !== 'none' && n.getBoundingClientRect().width > 0 }))
-/**
- * A key pressed twice with no time between the two, in the page itself, each on the element that has
- * the focus then: on a busy host two presses of Playwright's own can be further apart than the settle
- * time under test.
- */
-const twice = (p: Page, key: string, code: string) => p.evaluate(({ key, code }) => {
-  for (let i = 0; i < 2; i++) document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true }))
-}, { key, code })
-/** The sweep's keys do nothing for a moment after it lands on a card (SWEEP_SETTLE_MS): the one wait by the clock here. */
-const settle = (p: Page) => p.waitForTimeout(SWEEP_SETTLE_MS + 150)
-const greyed = (c: Locator) => expect(c).toHaveAttribute('data-ack-stay', '', { timeout: 30_000 })
-/** The card's top is in view and below the bar. */
-async function belowBar(p: Page, id: string): Promise<void> {
-  await expect.poll(async () => {
-    const b = (await bar(p).boundingBox())!
-    const c = (await card(p, id).boundingBox())!
-    const r = (await rail(p).boundingBox())!
-    return c.y >= b.y + b.height - 1 && c.y < r.y + r.height
-  }, { timeout: 15_000 }).toBe(true)
-}
-/** A picture of the list (the rail, inside the window), at most 1280 px wide. */
-async function shot(p: Page, name: string): Promise<void> {
-  await p.mouse.move(0, 0)
-  await framesDrawn(p, 6)
-  const r = (await rail(p).boundingBox())!
-  const vp = p.viewportSize()!
-  const x = Math.max(0, r.x), y = Math.max(0, r.y)
-  await p.screenshot({ path: `${OUT}/${name}.png`, clip: { x, y, width: Math.min(1280, r.x + r.width - x, vp.width - x), height: Math.min(r.y + r.height - y, vp.height - y) } })
-}
-
-/** Space, the browser's own scroll, until the end of the card that has the sweep's focus is in view. */
-async function readToEnd(p: Page, id: string, root = RAIL): Promise<void> {
-  const end = p.locator(cardSel(id, root)).getByTestId('thread-sweep-end')
-  const endInView = () => end.evaluate((el) => { const r = el.getBoundingClientRect(); const box = el.closest('.org-rail-body, .session-threads-body, .threads-only-view')!.getBoundingClientRect(); return r.top < Math.min(box.bottom, window.innerHeight) && r.bottom > box.top })
-  for (let n = 0; n < 40 && !(await endInView()); n++) { await p.keyboard.press('Space'); await framesDrawn(p, 4) }
-  expect(await endInView(), 'Space scrolled the card to its end').toBe(true)
-}
+/** A picture of the list for the look review (SWEEP_OUT). */
+const shot = (p: Page, name: string) => railShot(p, OUT, name)
 
 test('switch off: the list has no bar and no card frame takes the focus', async ({ page: off }) => {
   await preparePage(off, V, PROD, [SWEEP_ID])
@@ -279,7 +211,7 @@ test('the key counts the unseen cards, and a press puts the focus and the one ri
   await preparePage(page, V, ON)
   await openLead(page, PROJECT, T.decide)
   await expect(key(page)).toHaveText('5 to acknowledge')
-  await expect(rail(page).getByTestId('thread-sweep-aside')).toHaveCount(0)
+  await expect(rail(page).getByTestId('thread-sweep-decisions')).toHaveCount(0)
   // The two from before the switch are their own quiet line, never in the key's count.
   await expect(rail(page).getByTestId('thread-sweep-older-words')).toHaveText('2 older cards not marked')
   // The day carries its year: the switch came on in another year than this one.
@@ -362,7 +294,8 @@ test('on the decision card Enter only acknowledges, the decision stays open, and
   await settle(page)
   await page.keyboard.press('Enter')
   // Nothing recent is left: no key, the words say so, and the decision is still his.
-  await expect(said(page)).toHaveText('All recent seen · 2 older · 1 decision open', { timeout: 30_000 })
+  await expect(countLine(page)).toHaveText('All recent seen · 2 older · 1 decision open', { timeout: 30_000 })
+  await expect(said(page)).toHaveText('All recent seen · 2 older')
   await expect(key(page)).toHaveCount(0)
   expect(await swept(page), 'with none left the focus stays on this frame').toBe(T.decide)
   for (const o of await options.all()) await expect(o).toBeEnabled()
@@ -487,7 +420,7 @@ test('the cards unread from before the switch: the choice of which cards, one ac
 test('a key pressed in a button or a field inside the card keeps its own meaning', async ({ request }) => {
   // The sweep is on the card of the news the last test left unread.
   const c = card(page, recent)
-  // Enter on the card's head presses the head, never Acknowledge.
+  // Enter on the card's head presses the head, never Acknowledge (sweep-keys: these keys are pressed in a control of the card, never on its frame).
   const head = c.getByTestId('org-thread-head')
   const was = await head.getAttribute('aria-expanded')
   await head.focus()
@@ -562,18 +495,6 @@ async function openSecond(p: Page): Promise<void> {
   await preparePage(p, V, ON)
   await openLead(p, PROJECT2, G.keep)
   await expect(key(p)).toBeVisible({ timeout: 30_000 })
-}
-/** The count the key shows. */
-const countOf = async (p: Page, k = key(p)) => Number(/\d+/.exec((await k.textContent()) ?? '')?.[0] ?? NaN)
-/** Presses of the count key until the sweep is on one of `ids`; which one. Each press goes to the next counted card in drawn order. */
-async function sweepTo(p: Page, ids: readonly string[], k = key(p)): Promise<string> {
-  for (let n = 0; n < 24; n++) {
-    await k.click()
-    await expect.poll(() => swept(p), { timeout: 30_000 }).not.toBeNull()
-    const on = (await swept(p))!
-    if (ids.includes(on)) return on
-  }
-  throw new Error(`the count key never reached one of ${ids.join(', ')}`)
 }
 /** Which of `ids` are still his to acknowledge in the list `root` of this page: drawn, not greyed, with an Acknowledge. */
 const ackLeft = (p: Page, root: string, ids: readonly string[]) => p.evaluate(({ ids, root }) => ids.filter((id) => {
@@ -803,7 +724,7 @@ test('Escape hands the focus to the count key, and the ring goes', async ({ page
   expect(await swept(p)).toBeNull()
   await expect.poll(() => ringed(p), { timeout: 5_000 }).toEqual([])
   await expect(card(p, on)).not.toHaveAttribute('data-ack-stay', '')
-  // The key goes on from that card with the keyboard.
+  // The key goes on from that card with the keyboard (sweep-keys: Enter here is the count key's own press).
   await p.keyboard.press('Enter')
   await expect.poll(() => swept(p), { timeout: 15_000 }).not.toBeNull()
   expect(await swept(p)).not.toBe(on)
@@ -937,6 +858,8 @@ test('a refused "Acknowledge all before" is said inside its choice; an Undo says
   await expect(rail(p).getByTestId('thread-sweep-failure')).toHaveText('Too late to undo.', { timeout: 30_000 })
   await expect(done.getByTestId('thread-sweep-undo')).toHaveCount(0)
   await expect(done).toContainText(`${ACK_WORD} 2 older cards`)
+  // The key he pressed is gone: the line that says what happened has the focus, never the page.
+  await expect(done).toBeFocused()
   await shot(p, 'light-1440-undo-too-late')
   await p.unroute('**/api/v1/org/threads-sweep/undo', gone)
 })
@@ -944,22 +867,14 @@ test('a refused "Acknowledge all before" is said inside its choice; an Undo says
 // ── 10. The list's two other hosts ─────────────────────────────────────────────────────────────────────
 
 type Host = 'pane' | 'only'
-const panelSel = () => `.main-page-session-column .session-panel[data-session-id="${host.sid}"]`
-const hostRoot = (where: Host) => `${panelSel()} [data-testid="${where === 'pane' ? 'session-threads-pane' : 'threads-only-view'}"]`
+const panelSel = () => panelOf(host.sid)
+const hostRoot = (where: Host) => (where === 'pane' ? paneSel(host.sid) : `${panelSel()} [data-testid="threads-only-view"]`)
 const hostScroller = (where: Host) => (where === 'pane' ? `${panelSel()} .session-threads-body` : `${panelSel()} [data-testid="threads-only-view"]`)
 
 /** The task's panel on Home with its Threads in `where`. */
 async function openHost(p: Page, where: Host): Promise<void> {
-  await preparePage(p, V, ON)
-  await seedColumns(p, [host.sid])
-  await loadHome(p)
-  const panel = p.locator(panelSel())
-  await expect(panel).toBeVisible({ timeout: 30_000 })
-  if (where === 'pane') {
-    const chip = panel.getByTestId('session-threads-chip')
-    await expect(chip).toBeVisible({ timeout: 30_000 })
-    if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
-  }
+  await openSessionPanel(p, host.sid, V, ON)
+  if (where === 'pane') await showThreadsPane(p, host.sid)
   await expect(p.locator(hostRoot(where))).toBeVisible({ timeout: 30_000 })
   await expect(p.locator(cardSel(H.long, hostRoot(where)))).toBeVisible({ timeout: 30_000 })
 }

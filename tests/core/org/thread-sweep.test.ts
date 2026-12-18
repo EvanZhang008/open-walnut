@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, type ViewMessage } from '../../../src/core/org/thread-view'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch'
-import { SWEEP_ID, ackBeforeLabel, olderAcks, olderWords, sweepCount, sweepUnseen, sweepWords, unseenAt, type SweepCard, type SweepThread } from '../../../src/core/org/thread-sweep'
+import { SWEEP_ID, SWEEP_WORDS_GAP, ackBeforeLabel, olderAcks, olderWords, sweepCount, sweepUnseen, sweepWords, unseenAt, type SweepCard, type SweepThread } from '../../../src/core/org/thread-sweep'
 
 /** threads_holding_ack came on long before every word below. */
 const HOLDING_SINCE = '2026-11-01T00:00:00.000Z'
@@ -87,32 +87,32 @@ describe('sweepCount', () => {
   it('keeps the drawn order, and splits at the moment the switch came on', () => {
     const a = newAnswer(), b = oldAnswer(), c = bothAnswers(), d = newAnswer()
     const out = sweepCount([card(a, 'read'), card(b, 'read'), card(c, 'read'), card(d, 'working')], SINCE, NOW)
-    expect(out).toEqual({ recent: [a.id, c.id, d.id], older: [b.id], decisions: 0 })
+    expect(out).toEqual({ recent: [a.id, c.id, d.id], older: [b.id], decisions: [] })
   })
 
   it('with no moment recorded everything counted is recent', () => {
     const a = oldAnswer(), b = newAnswer()
-    expect(sweepCount([card(a, 'read'), card(b, 'read')], undefined, NOW)).toEqual({ recent: [a.id, b.id], older: [], decisions: 0 })
+    expect(sweepCount([card(a, 'read'), card(b, 'read')], undefined, NOW)).toEqual({ recent: [a.id, b.id], older: [], decisions: [] })
   })
 
   it('the split is exact: words written at the moment are recent, a millisecond before it older', () => {
     const at = thread('answered', [ask('tm-00000000a020', OLD_Q, 'Is the compost ready to spread?', part('Not yet: two more weeks.', SINCE))])
     const before = thread('answered', [ask('tm-00000000a021', OLD_Q, 'Is the compost ready to spread?', part('Not yet: two more weeks.', '2026-12-14T07:59:59.999Z'))])
-    expect(sweepCount([card(at, 'read'), card(before, 'read')], SINCE, NOW)).toEqual({ recent: [at.id], older: [before.id], decisions: 0 })
+    expect(sweepCount([card(at, 'read'), card(before, 'read')], SINCE, NOW)).toEqual({ recent: [at.id], older: [before.id], decisions: [] })
     // A moment written in another zone is the same moment.
-    expect(sweepCount([card(at, 'read'), card(before, 'read')], '2026-12-14T09:00:00.000+01:00', NOW)).toEqual({ recent: [at.id], older: [before.id], decisions: 0 })
+    expect(sweepCount([card(at, 'read'), card(before, 'read')], '2026-12-14T09:00:00.000+01:00', NOW)).toEqual({ recent: [at.id], older: [before.id], decisions: [] })
   })
 
   it('leaves out a card the server does not show him and a closed one', () => {
     const hidden = oldAnswer(), closed = { ...newAnswer(), closed: { by: 'human' } }, kept = newAnswer()
-    expect(sweepCount([card(hidden, 'read', false), card(closed, 'done'), card(kept, 'read')], SINCE, NOW)).toEqual({ recent: [kept.id], older: [], decisions: 0 })
+    expect(sweepCount([card(hidden, 'read', false), card(closed, 'done'), card(kept, 'read')], SINCE, NOW)).toEqual({ recent: [kept.id], older: [], decisions: [] })
   })
 
   it('a card in the results group always counts; outside it only with unseen words', () => {
     const inResults = readAnswer(), working = readAnswer(), waiting = oldAnswer()
     const out = sweepCount([card(inResults, 'read'), card(working, 'working'), card(waiting, 'waiting')], SINCE, NOW)
     // The results card has only its card's own Acknowledge: nothing to read by time, so it is recent.
-    expect(out).toEqual({ recent: [inResults.id], older: [waiting.id], decisions: 0 })
+    expect(out).toEqual({ recent: [inResults.id], older: [waiting.id], decisions: [] })
   })
 
   it('a card in Needs you he has seen is a decision, never counted; with unseen words beside it, it counts', () => {
@@ -120,7 +120,8 @@ describe('sweepCount', () => {
     const d3 = decision()
     const unseen = { ...d3, messages: [...d3.messages, ask('tm-00000000a022', NEW_Q, 'How much gas is left?', part('Half a bottle.', NEW_A))] } as SweepThread
     const out = sweepCount([card(d1, 'needs'), card(unseen, 'needs'), card(d2, 'needs')], SINCE, NOW)
-    expect(out).toEqual({ recent: [unseen.id], older: [], decisions: 2 })
+    // The decisions are named in the order drawn: the page lands on them by its decisions key.
+    expect(out).toEqual({ recent: [unseen.id], older: [], decisions: [d1.id, d2.id] })
   })
 
   it('a thread drawn twice (its Watching copy) counts once, at its first place', () => {
@@ -132,23 +133,24 @@ describe('sweepCount', () => {
 describe('sweepWords', () => {
   const words = (recent: number, older: number, decisions: number, fresh: number) => sweepWords({ recent, older, decisions, fresh })
   it('every recent card arrived since the count stood at zero: "n new"', () => {
-    expect(words(1, 0, 0, 1)).toEqual({ key: '1 new', said: null, aside: null })
-    expect(words(3, 5, 0, 3)).toEqual({ key: '3 new', said: null, aside: null })
+    expect(words(1, 0, 0, 1)).toEqual({ key: '1 new', said: null, open: null })
+    expect(words(3, 5, 0, 3)).toEqual({ key: '3 new', said: null, open: null })
   })
   it('else "n to acknowledge", one or many', () => {
-    expect(words(1, 0, 0, 0)).toEqual({ key: '1 to acknowledge', said: null, aside: null })
-    expect(words(3, 0, 0, 1)).toEqual({ key: '3 to acknowledge', said: null, aside: null })
+    expect(words(1, 0, 0, 0)).toEqual({ key: '1 to acknowledge', said: null, open: null })
+    expect(words(3, 0, 0, 1)).toEqual({ key: '3 to acknowledge', said: null, open: null })
   })
   it('nothing recent: "All seen", or what is left from before', () => {
-    expect(words(0, 0, 0, 0)).toEqual({ key: null, said: 'All seen', aside: null })
-    expect(words(0, 18, 0, 0)).toEqual({ key: null, said: 'All recent seen · 18 older', aside: null })
-    expect(words(0, 1, 0, 0)).toEqual({ key: null, said: 'All recent seen · 1 older', aside: null })
+    expect(words(0, 0, 0, 0)).toEqual({ key: null, said: 'All seen', open: null })
+    expect(words(0, 18, 0, 0)).toEqual({ key: null, said: 'All recent seen · 18 older', open: null })
+    expect(words(0, 1, 0, 0)).toEqual({ key: null, said: 'All recent seen · 1 older', open: null })
   })
-  it('open decisions are appended to the words, or stand beside the key', () => {
-    expect(words(0, 0, 1, 0)).toEqual({ key: null, said: 'All seen · 1 decision open', aside: null })
-    expect(words(0, 18, 2, 0)).toEqual({ key: null, said: 'All recent seen · 18 older · 2 decisions open', aside: null })
-    expect(words(3, 0, 1, 0)).toEqual({ key: '3 to acknowledge', said: null, aside: '1 decision open' })
-    expect(words(2, 0, 2, 2)).toEqual({ key: '2 new', said: null, aside: '2 decisions open' })
+  it('open decisions are words of their own, a key beside the count key or after what stands in its place', () => {
+    expect(words(0, 0, 1, 0)).toEqual({ key: null, said: 'All seen', open: '1 decision open' })
+    expect(words(0, 18, 2, 0)).toEqual({ key: null, said: 'All recent seen · 18 older', open: '2 decisions open' })
+    expect(words(3, 0, 1, 0)).toEqual({ key: '3 to acknowledge', said: null, open: '1 decision open' })
+    expect(words(2, 0, 2, 2)).toEqual({ key: '2 new', said: null, open: '2 decisions open' })
+    expect(SWEEP_WORDS_GAP).toBe(' \u00b7 ')
   })
   it('the older line and its key', () => {
     expect(olderWords(18)).toBe('18 older cards not marked')

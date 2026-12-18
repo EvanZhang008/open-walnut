@@ -12,7 +12,7 @@ import { sweepWords } from '../../src/core/org/thread-sweep'
 import { THREAD_GROUPS, type ThreadGroup } from '../../src/core/org/thread-groups'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import {
-  NO_FRESH, OLDER_SCOPE_NOTE, OLDER_UNDO_MS, SWEEP_GROUP_ORDER, drawnSweepCards, failedPress, freshCount, nextSweepCard, olderCards, olderScopes, pageSweep, refusedWords, stepFresh, sweepDay, sweepKeyOf, undoneWords, SWEEP_SETTLE_MS,
+  LINE_BACK_MS, NO_FRESH, OLDER_SCOPE_NOTE, OLDER_UNDO_MS, SWEEP_GROUP_ORDER, SWEEP_OPTION_KEYS, drawnSweepCards, failedPress, footKeys, freshCount, lineLeftFocus, nextSweepCard, olderCards, olderScopes, pageSweep, pickKeys, refusedWords, runCards, stepFresh, sweepDay, sweepKeyOf, sweepKeysArmed, sweepShownIn, undoneWords, SWEEP_SETTLE_MS,
   type SweepDrawn, type SweepHeld,
 } from '../../web/src/components/org/thread-sweep-page-model'
 
@@ -86,7 +86,7 @@ describe('the cards in drawn order', () => {
   it('splits what is unseen at the moment the switch came on, and counts a seen decision as open', () => {
     const d = drawn({ needs: [decision('n1')], read: [old('r1'), fresh('r2')], working: [read('w1'), old('w2')] })
     const s = pageSweep(d, SINCE, NOW)
-    expect(s.count).toEqual({ recent: ['r2'], older: ['r1', 'w2'], decisions: 1 })
+    expect(s.count).toEqual({ recent: ['r2'], older: ['r1', 'w2'], decisions: ['n1'] })
     // No moment known yet: everything unseen is recent.
     expect(pageSweep(d, undefined, NOW).count.recent).toEqual(['r1', 'r2', 'w2'])
   })
@@ -122,14 +122,14 @@ describe('a card his press holds in place is counted by the node\'s own row', ()
 
   it('a decision he acknowledged is still a decision open; one he answered is not', () => {
     const waits = drawn({ needs: [fresh('n1', 'needs')] }, { rows: [read('n1', 'needs')], held: heldAs({ n1: 'whole' }) })
-    expect(pageSweep(waits, SINCE, NOW).count).toEqual({ recent: [], older: [], decisions: 1 })
+    expect(pageSweep(waits, SINCE, NOW).count).toEqual({ recent: [], older: [], decisions: ['n1'] })
     const answered = drawn({ needs: [fresh('n1', 'needs')] }, { rows: [read('n1', 'working')], held: heldAs({ n1: 'whole' }) })
-    expect(pageSweep(answered, SINCE, NOW).count).toEqual({ recent: [], older: [], decisions: 0 })
+    expect(pageSweep(answered, SINCE, NOW).count).toEqual({ recent: [], older: [], decisions: [] })
   })
 
   it('held with its row gone from the node\'s list, it is not counted at all', () => {
     const d = drawn({ working: [fresh('w1')] }, { rows: [], held: heldAs({ w1: 'whole' }) })
-    expect(pageSweep(d, SINCE, NOW)).toMatchObject({ count: { recent: [], older: [], decisions: 0 }, order: [] })
+    expect(pageSweep(d, SINCE, NOW)).toMatchObject({ count: { recent: [], older: [], decisions: [] }, order: [] })
   })
 })
 
@@ -204,39 +204,118 @@ describe('which counted cards are new in this visit', () => {
   })
 })
 
-describe('the card the count key goes to next', () => {
-  const order = ['a', 'b', 'c', 'd', 'e']
-  const recent = new Set(['b', 'd'])
+describe('the card a key of the bar goes to next', () => {
+  const order = ['a', 'b', 'c', 'd', 'e', 'f']
+  /** One list: `b` and `d` unseen (the count key's run), `c` and `f` waiting on his decision with nothing unseen (the decisions key's). */
+  const list = { order, count: { recent: ['b', 'd'], older: ['a'], decisions: ['c', 'f'] } }
+  const only = (recent: string[], decisions: string[] = []) => ({ order, count: { recent, older: [], decisions } })
 
   it('with no card focused yet, the first counted card', () => {
-    expect(nextSweepCard(order, recent, null)).toBe('b')
+    expect(nextSweepCard(list, 'count', null)).toBe('b')
   })
 
   it('the counted card after the focused one, in drawn order', () => {
-    expect(nextSweepCard(order, recent, 'b')).toBe('d')
-    expect(nextSweepCard(order, recent, 'c')).toBe('d')
-    expect(nextSweepCard(order, recent, 'a')).toBe('b')
+    expect(nextSweepCard(list, 'count', 'b')).toBe('d')
+    expect(nextSweepCard(list, 'count', 'c')).toBe('d')
+    expect(nextSweepCard(list, 'count', 'a')).toBe('b')
   })
 
   it('wraps to the first after the last', () => {
-    expect(nextSweepCard(order, recent, 'd')).toBe('b')
-    expect(nextSweepCard(order, recent, 'e')).toBe('b')
+    expect(nextSweepCard(list, 'count', 'd')).toBe('b')
+    expect(nextSweepCard(list, 'count', 'e')).toBe('b')
   })
 
   it('the only counted card is the answer again from itself, unless it is the one to skip', () => {
-    expect(nextSweepCard(order, new Set(['c']), 'c')).toBe('c')
-    expect(nextSweepCard(order, new Set(['c']), 'c', 'c')).toBeNull()
+    expect(nextSweepCard(only(['c']), 'count', 'c')).toBe('c')
+    expect(nextSweepCard(only(['c']), 'count', 'c', 'c')).toBeNull()
   })
 
   it('after his press the pressed card is skipped even while the list still counts it', () => {
-    expect(nextSweepCard(order, recent, 'b', 'b')).toBe('d')
-    expect(nextSweepCard(order, recent, 'd', 'd')).toBe('b')
+    expect(nextSweepCard(list, 'count', 'b', 'b')).toBe('d')
+    expect(nextSweepCard(list, 'count', 'd', 'd')).toBe('b')
   })
 
   it('a focused card no longer drawn starts from the top; nothing counted answers null', () => {
-    expect(nextSweepCard(order, recent, 'gone')).toBe('b')
-    expect(nextSweepCard(order, new Set(), 'a')).toBeNull()
-    expect(nextSweepCard([], recent, null)).toBeNull()
+    expect(nextSweepCard(list, 'count', 'gone')).toBe('b')
+    expect(nextSweepCard(only([]), 'count', 'a')).toBeNull()
+    expect(nextSweepCard({ order: [], count: list.count }, 'count', null)).toBeNull()
+  })
+
+  // The next open decision: the same rule over the other run. [from, skip, answer]
+  const DECISIONS: Array<[string | null, string | undefined, string | null]> = [
+    [null, undefined, 'c'],   // nothing focused yet: the first open decision
+    ['a', undefined, 'c'],    // from a card before the first
+    ['b', undefined, 'c'],    // from a counted card: the next decision after it, never the next counted card
+    ['c', undefined, 'f'],    // from a decision: the next one
+    ['d', undefined, 'f'],
+    ['f', undefined, 'c'],    // going round
+    ['gone', undefined, 'c'], // a card no longer drawn: from the top
+    ['c', 'c', 'f'],          // he answered `c`: on to the next, though the list still holds it open for a moment
+    ['f', 'f', 'c'],
+  ]
+  it.each(DECISIONS)('the next open decision from %s (skipping %s) is %s', (from, skip, want) => {
+    expect(nextSweepCard(list, 'decisions', from, skip)).toBe(want)
+  })
+
+  it('the only open decision is the answer again from itself; once he answered it, none is left', () => {
+    expect(nextSweepCard(only(['b'], ['e']), 'decisions', 'e')).toBe('e')
+    expect(nextSweepCard(only(['b'], ['e']), 'decisions', 'e', 'e')).toBeNull()
+    // No decision open: the key has nowhere to go (the bar draws none then).
+    expect(nextSweepCard(only(['b', 'd']), 'decisions', null)).toBeNull()
+  })
+
+  it('a card is in one run or in neither', () => {
+    expect(runCards(list.count, 'count')).toEqual(['b', 'd'])
+    expect(runCards(list.count, 'decisions')).toEqual(['c', 'f'])
+    const d = drawn({ needs: [decision('n1'), asking('n2')], read: [fresh('r1')], working: [read('w1')] })
+    const s = pageSweep(d, SINCE, NOW)
+    expect(s.count).toEqual({ recent: ['n2', 'r1'], older: [], decisions: ['n1'] })
+    expect(nextSweepCard(s, 'decisions', null)).toBe('n1')
+    expect(nextSweepCard(s, 'decisions', 'n1')).toBe('n1')
+    expect(nextSweepCard(s, 'count', 'n1')).toBe('n2')
+  })
+})
+
+describe('what a focused card\'s foot says its keys do', () => {
+  it('Enter\'s Acknowledge first; with none, its options\' numbers; else nothing', () => {
+    expect(footKeys({ ack: true, options: false })).toBe('ack')
+    // A counted card that also has options keeps the one line it had.
+    expect(footKeys({ ack: true, options: true })).toBe('ack')
+    expect(footKeys({ ack: false, options: true })).toBe('pick')
+    expect(footKeys({ ack: false, options: false })).toBe('')
+  })
+
+  it('names the number keys that choose: the first, and the last of as many as the keys reach', () => {
+    expect(pickKeys(0)).toBeNull()
+    expect(pickKeys(1)).toEqual({ first: '1', last: null })
+    expect(pickKeys(2)).toEqual({ first: '1', last: '2' })
+    expect(pickKeys(3)).toEqual({ first: '1', last: '3' })
+    expect(pickKeys(9)).toEqual({ first: '1', last: '9' })
+    // The number keys press the first nine options (sweepKeyOf): a tenth is never named.
+    expect(pickKeys(12)).toEqual({ first: '1', last: String(SWEEP_OPTION_KEYS) })
+    expect(sweepKeyOf({ key: '9', code: 'Digit9', repeat: false, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false })).toEqual({ kind: 'option', n: SWEEP_OPTION_KEYS })
+    expect(sweepKeyOf({ key: '0', code: 'Digit0', repeat: false, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false })).toBeNull()
+  })
+})
+
+describe('where the focus goes when a line of the bar leaves with the key he pressed in it', () => {
+  // [older line drawn, count key drawn, waiting for the older line, answer]
+  const ROWS: Array<[boolean, boolean, boolean, string | null]> = [
+    [true, true, false, 'older'],   // the older line is back: its key, before the count key
+    [true, false, false, 'older'],
+    [true, true, true, 'older'],    // waited for, and there
+    [false, true, false, 'count'],  // no older line: the count key
+    [false, false, false, 'card'],  // neither: the first card of the list
+    [false, true, true, null],      // his Undo brought older cards back and their line is not drawn yet: wait
+    [false, false, true, null],
+  ]
+  it.each(ROWS)('older line %s, count key %s, waiting %s: %s', (older, count, wait, want) => {
+    expect(lineLeftFocus({ older, count }, wait)).toBe(want)
+  })
+
+  it('waits for the older line no longer than a moment', () => {
+    expect(LINE_BACK_MS).toBeGreaterThan(0)
+    expect(LINE_BACK_MS).toBeLessThanOrEqual(5_000)
   })
 })
 
@@ -370,6 +449,31 @@ describe('the keys of the sweep on the focused card', () => {
   it('waits a moment after landing on a card, long enough to see it and short enough not to feel', () => {
     expect(SWEEP_SETTLE_MS).toBeGreaterThanOrEqual(300)
     expect(SWEEP_SETTLE_MS).toBeLessThanOrEqual(600)
+  })
+
+  it('a key acts only once the card has been on screen for the settle time, by when the key was pressed', () => {
+    const shown = 10_000
+    expect(sweepKeysArmed(shown, shown)).toBe(false)
+    expect(sweepKeysArmed(shown, shown + SWEEP_SETTLE_MS - 1)).toBe(false)
+    expect(sweepKeysArmed(shown, shown + SWEEP_SETTLE_MS)).toBe(true)
+    expect(sweepKeysArmed(shown, shown + 5_000)).toBe(true)
+    // A press made before the card was drawn, handled after it.
+    expect(sweepKeysArmed(shown, shown - 200)).toBe(false)
+    // Not drawn yet with the sweep on it: no press acts, however late.
+    expect(sweepKeysArmed(Number.POSITIVE_INFINITY, 1e12)).toBe(false)
+    expect(sweepKeysArmed(shown, Number.NaN)).toBe(false)
+  })
+
+  it('the clock of a card\'s keys starts at a frame that finds it on screen, never the first after the landing', () => {
+    // The first frame: the jump has not put the card in its place yet.
+    expect(sweepShownIn(1, true)).toBe(false)
+    expect(sweepShownIn(1, false)).toBe(false)
+    expect(sweepShownIn(2, true)).toBe(true)
+    // Not on screen (the jump ended before it moved the list): no frame starts the clock, however late.
+    expect(sweepShownIn(2, false)).toBe(false)
+    expect(sweepShownIn(500, false)).toBe(false)
+    // On screen at last (his own press brought it): that frame does.
+    expect(sweepShownIn(501, true)).toBe(true)
   })
 
   it('says which card an Acknowledge was refused on, and which decision an answer was not sent for', () => {
