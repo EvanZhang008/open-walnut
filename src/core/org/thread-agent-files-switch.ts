@@ -23,6 +23,13 @@ export const chatFirstNow = (): boolean => chatFlag.now() && flag.now();
 export const chatFirstOn = async (): Promise<boolean> => { await Promise.all([flag.on(), chatFlag.on(), openFlag.on()]); return chatFirstNow(); };
 /** threads_explicit_open as last read: in force only with threads_chat_first in force. Sync. */
 export const explicitOpenNow = (): boolean => openFlag.now() && chatFirstNow();
+/**
+ * threads_explicit_open: his chat message Walnut holds on its own while a turn runs (`chatOnly`) is no
+ * thread yet, so nothing offers it to a session (the open-thread list, thread_list, the status question,
+ * the tidy reminder, a create's receipt): only thread_create makes it one (QA 2026-12-18: the status
+ * question titled such a message and its answer made "Sounds good" a thread). Pure but for the switches.
+ */
+export const heldAsChat = (t: { chatOnly?: unknown }): boolean => explicitOpenNow() && !!t.chatOnly;
 /** All three read from the config now; answers explicitOpenNow. */
 export const explicitOpenOn = async (): Promise<boolean> => { await chatFirstOn(); return explicitOpenNow(); };
 /** Each switch as the config reads it (session prompt-inputs.ts readSwitches), and as a test sets it: one setter per switch. */

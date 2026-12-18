@@ -26,7 +26,7 @@ import { eachQuestionOn, isQuestionThread } from './thread-question.js';
 import { matterHomeOn } from './thread-matter-home-switch.js';
 import { HOME_WHY, type MatterHome } from './thread-matter-home.js';
 import { oneMatterNow } from './thread-one-matter.js';
-import { chatFirstOn, explicitOpenNow } from './thread-agent-files-switch.js';
+import { chatFirstOn, explicitOpenNow, heldAsChat } from './thread-agent-files-switch.js';
 import { cardTagLine } from '../../lib/card-tag.js';
 import { letterThreadId } from './letter-thread-model.js';
 import { cardAnswerThread } from './card-answer-thread.js';
@@ -540,7 +540,7 @@ export function threadsTidyOf(file: ThreadsFile, nowMs = Date.now()): ThreadsTid
   const lastHis = lastUserAt(file) ?? '';
   for (const t of sortedThreads(file.threads)) {
     // A thread he put aside is not asked about until it is back (its date, or news).
-    if (!isOpen(t) || snoozedNow(t, nowMs)) continue;
+    if (!isOpen(t) || snoozedNow(t, nowMs) || heldAsChat(t)) continue;
     const xs = exchangesOf(t);
     const waiting = xs.filter((x) => (x.answer || x.opener) && !x.known);
     // The node looked at this thread since his last message (any update of its own): its call stands.

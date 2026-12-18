@@ -11,6 +11,7 @@ import { openNotWaiting, sharedAnswers } from '../org/thread-view.js';
 import { ackHoldsResult } from '../org/thread-known.js';
 import { linesAreCards } from '../org/threads-kept.js';
 import { replyTagNow } from '../org/reply-card-switch.js';
+import { heldAsChat } from '../org/thread-agent-files-switch.js';
 import { joinedToAsk } from './status-thread-split.js';
 import { heldTitleOf, nearAll } from './status-thread-title.js';
 import { isQuestionThread } from '../org/thread-question.js';
@@ -81,12 +82,14 @@ export interface QuestionMemory {
  * `reminded` (threads_reminder on): why it is the reminder, null between reminders, absent when
  * no thread was left to ask about (the question is not counted). Pure.
  */
-export function threadQuestionOf(file: ThreadsFile, task: Pick<Task, 'org_role'>, mem: QuestionMemory, langName?: string, now: number = Date.now()): { block: string; refs: Map<string, ThreadRef>; reminded?: RemindWhy | null } {
+export function threadQuestionOf(whole: ThreadsFile, task: Pick<Task, 'org_role'>, mem: QuestionMemory, langName?: string, now: number = Date.now()): { block: string; refs: Map<string, ThreadRef>; reminded?: RemindWhy | null } {
   // A thread waiting on him (needs) is his to move, by his answer or the task's own thread_update:
   // no line is asked for it, so none can take it out of his sight (review round 1). It is listed
   // only for a message of his joined there by timing, which only this check shows on his card
   // (the threads inspection, item 6: five of his words on a decision card were off it for 13 hours);
   // a line for it writes nothing (patchForLine).
+  // threads_explicit_open: his chat held while the turn runs is no thread to ask about, nor a subject near one (heldAsChat).
+  const file: ThreadsFile = whole.threads.some(heldAsChat) ? { ...whole, threads: whole.threads.filter((t) => !heldAsChat(t)) } : whole;
   const asked = (t: OrgThread) => openNotWaiting(t) || (t.state === 'needs' && !t.closed && !t.movedTo && !!joinedToAsk(t));
   // The thread Walnut opened for the task's own question, while it asks (ask_threads), is listed as
   // what it is: that question, waiting on him, with no line asked for it (NEEDS_NO_LINE).

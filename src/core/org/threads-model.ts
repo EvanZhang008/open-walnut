@@ -98,6 +98,7 @@ import { repeatsAcknowledged } from './thread-ack-repeat.js';
 import { MATTER_HOMES, quotedHome, quotedTitle, hasQuote, withoutQuoted, type MatterHome } from './thread-matter-home.js';
 import { matterHomeNow } from './thread-matter-home-switch.js';
 import { inHisSight, reactionHomeClear, timingJoinsNow } from './thread-agent-files.js';
+import { explicitOpenNow } from './thread-agent-files-switch.js';
 import { asksQuestion, eachQuestionFilingNow, inReplyTurn, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey, type ReplyTurn } from './thread-question.js';
 import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged, type ThreadOpened } from './thread-merged-record.js';
 import { carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
@@ -968,8 +969,11 @@ export function setReply(next: OrgThread, text: string | undefined, by: ThreadWr
   delete next.replyEarlier;
   delete next.replyKey;
   // New words: the latest line over the old ones goes, unless the same write gives one (thread-latest-write.ts applyLatest).
-  delete next.latest;
-  delete next.latest_at;
+  // threads_explicit_open: `latest` is the thread's TL;DR, what it is and where it stands, written at its
+  // open and kept current by the node: new words never take it off, and it keeps no time older than
+  // theirs, so the card's head goes on showing it (QA 2026-12-18: the reply wiped it, the card showed a title alone).
+  if (explicitOpenNow() && next.latest) delete next.latest_at;
+  else { delete next.latest; delete next.latest_at; }
   delete next.reply_by;
   delete next.reply_sid;
   delete next.reply_host;

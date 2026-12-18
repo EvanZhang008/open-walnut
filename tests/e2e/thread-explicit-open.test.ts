@@ -34,7 +34,7 @@ const line = (id: string, latest: string) => `<walnut-card thread="${id}" state=
 
 /** A thread op as the session calls it (its caller header). */
 async function asSession(method: string, path: string, body: unknown): Promise<{ status: number; json: Record<string, any> }> {
-  const res = await fetch(`${flow.base}/api/v1${path}`, { method, headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID }, body: JSON.stringify(body) })
+  const res = await fetch(`${flow.base}/api/v1${path}`, { method, headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
   return { status: res.status, json: await res.json().catch(() => ({})) as Record<string, any> }
 }
 const create = (body: Record<string, unknown>) => asSession('POST', `/tasks/${flow.taskId}/threads/open`, body)
@@ -62,6 +62,10 @@ describe('a thread for his chat is opened by one call', () => {
     expect(hint, 'no thread id offered').not.toMatch(/th-[0-9a-f]{6,}/)
     const [provisional] = await chatOnlyIds()
     expect(provisional, 'Walnut still holds his message on its own while the turn runs').toBeTruthy()
+    // thread_list as the session reads it: his held chat is no thread it may list and take over.
+    const listed = await asSession('GET', `/tasks/${flow.taskId}/threads?open=1`, undefined)
+    expect(listed.status).toBe(200)
+    expect((listed.json.threads as Array<{ id: string }>).map((t) => t.id)).not.toContain(provisional)
 
     const r = await create({ from: 'chat', title: 'Compost', tldr: 'Turn it every week or two.', description: 'How often to turn the compost heap, and how big it should be.' })
     expect(r.status, JSON.stringify(r.json)).toBe(201)

@@ -65,7 +65,7 @@ import type { Task } from '../../core/types.js'
 import { log } from '../../logging/index.js'
 import { withDeadline } from '../../lib/with-deadline.js'
 import { resolveThreadCaller, type ThreadCaller } from '../../core/org/thread-caller.js'
-import { explicitOpenOn } from '../../core/org/thread-agent-files-switch.js'
+import { explicitOpenOn, heldAsChat } from '../../core/org/thread-agent-files-switch.js'
 import { movedAway, replyUnread, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, threadIdNow, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
 import { mergedAway, mergedWords } from '../../core/org/thread-merged-record.js'
 import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
@@ -402,6 +402,10 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   const aside = (t: OrgThread) => handedIds.has(t.id) || (!t.closed && !!handedRead?.ids.has(t.id))
   const mine = handedRead ? all.filter((t) => !aside(t)) : all
   let threads = mine.filter((t) => (open ? !t.closed : closedOnly ? !!t.closed : true))
+  // threads_explicit_open: his chat Walnut holds while a turn runs (`chatOnly`) is no thread a session
+  // may list and take over (QA 2026-12-18: a session found one by thread_list and titled it): it opens
+  // one with thread_create. His own client still reads them all.
+  if (callerSidOrOutside(req) !== undefined) threads = threads.filter((t) => !heldAsChat(t))
   const limit = positive(req.query.limit)
   if (limit !== undefined) threads = threads.slice(0, limit)
   // `answer_max`: each answer he already reacted to cut to that many characters (`clipped`), so a

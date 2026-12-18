@@ -81,16 +81,21 @@ const GROUPS: ReadonlyArray<{ head: string; has: (s: ThreadState) => boolean }> 
 ];
 
 /** The node's own rows, below rows and counts from its threads file and the threads shown on it from below. Pure. */
-export function heldStateOf(node: string, threads: readonly OrgThread[], below: ReadonlyArray<OrgThread & { owner?: { task_id: string; title: string } }>, now: number, tidy = false): ThreadsHeldState {
-  const own = threads.filter((t) => !t.closed && !t.movedTo);
+export function heldStateOf(node: string, threads: readonly OrgThread[], below: ReadonlyArray<OrgThread & { owner?: { task_id: string; title: string } }>, now: number, tidy = false, chat = explicitOpenNow()): ThreadsHeldState {
+  // threads_explicit_open (`chat`): his chat message Walnut holds on its own while the turn runs
+  // (`chatOnly`) is no thread yet: never listed, never news (QA 2026-12-18: 2 to 5 such rows a list).
+  const own = threads.filter((t) => !t.closed && !t.movedTo && !(chat && t.chatOnly));
   let pile: StalePile | null | undefined;
   const stale = tidy ? () => (pile === undefined ? (pile = stalePileOf({ taskId: node, threads: threads as OrgThread[] }, now)) : pile) : undefined;
   const openedBy: ThreadsHeldState['openedBy'] = {};
   const endedBy: ThreadsHeldState['endedBy'] = {};
   const endedAt: ThreadsHeldState['endedAt'] = {};
-  for (const t of own) openedBy[t.id] = t.opener?.by;
+  // With `chat`, a thread of his chat words that is no longer chat only was made a thread by the node
+  // itself (its thread_create or its own line; thread-explicit-open.ts), so it is no news to it.
+  const me: ThreadWriter = `task:${node}`;
+  for (const t of own) openedBy[t.id] = t.opener?.by ?? (chat && !t.chatOnly && t.messages[0]?.via === 'chat' ? me : undefined);
   for (const t of threads) {
-    if (t.closed) { endedBy[t.id] = t.closed.by; endedAt[t.id] = t.closed.at; }
+    if (t.closed && !(chat && t.chatOnly)) { endedBy[t.id] = t.closed.by; endedAt[t.id] = t.closed.at; }
     // Who merged it away: recorded with the merge (wasBy); an older merge has no writer (unknown, never the target's last one).
     for (const was of t.was ?? []) if (!(was in endedBy)) { endedBy[was] = t.wasBy?.[was]?.by; endedAt[was] = t.wasBy?.[was]?.at; }
   }
@@ -208,17 +213,17 @@ export function heldIdentity(s: ThreadsHeldState | null | undefined, toldHash: s
  * session start, after a compaction and every 10 messages. Null when the told list cannot be read
  * or nothing changed (the caller sends the full list then). Pure.
  */
-export function threadsHeldDelta(s: ThreadsHeldState, toldHash: string | undefined, toldAt?: string): string | null {
+export function threadsHeldDelta(s: ThreadsHeldState, toldHash: string | undefined, toldAt?: string, tldr = explicitOpenNow()): string | null {
   const told = parseKey(toldHash);
   if (!told) return null;
   const { added, removed } = foreignChanges(told, s, toldAt);
   if (!added.length && !removed.length) return null;
   const n = s.own.length + s.below.length;
   const head = `Your open threads changed through someone else (now ${n} open; thread_list reads them):`;
-  const lines = [...added.map((r) => `+ ${r.id} ${JSON.stringify(cut(r.title, TITLE_CUT))}${onTask(r)}`), ...removed.map((id) => `- ${id}`)];
+  const lines = [...added.map((r) => `+ ${r.id} ${JSON.stringify(cut(r.title, TITLE_CUT))}${tldrOf(r, tldr)}${onTask(r)}`), ...removed.map((id) => `- ${id}`)];
   for (let k = Math.min(lines.length, HELD_LINES_MAX); k >= 0; k--) {
     const text = [head, ...lines.slice(0, k), ...(lines.length > k ? [`and ${lines.length - k} more: thread_list.`] : [])].join('\n');
-    if (Buffer.byteLength(text, 'utf8') <= THREADS_HELD_MAX_BYTES) return text;
+    if (Buffer.byteLength(text, 'utf8') <= (tldr ? THREADS_HELD_TLDR_MAX_BYTES : THREADS_HELD_MAX_BYTES)) return text;
   }
   return head;
 }
@@ -317,7 +322,8 @@ export async function createdAnswerFor(taskId: string, thread: Pick<OrgThread, '
       import('./threads-store.js'), import('../task-manager.js'), import('./reply-card.js'),
     ]);
     const tasks = await listTasksByIds([taskId, ...named.filter((id) => id !== taskId)]);
-    const rows: HeldRow[] = (await readThreads(taskId)).threads.filter((t) => !t.closed && !t.movedTo).map((t) => rowOf(t));
+    // threads_explicit_open (byCall): his chat Walnut holds while the turn runs is no open thread to join.
+    const rows: HeldRow[] = (await readThreads(taskId)).threads.filter((t) => !t.closed && !t.movedTo && !(byCall && t.chatOnly)).map((t) => rowOf(t));
     for (const t of tasks) {
       if (t.id === taskId) continue;
       const theirs = (await readThreads(t.id).catch(() => null))?.threads ?? [];
