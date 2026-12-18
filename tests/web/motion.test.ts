@@ -61,9 +61,11 @@ describe('slideFrames', () => {
 /**
  * Where the new pick comes to rest is read with the strip's running transitions at their end (Home's
  * task-list tabs grow the picked tab's name). Only its transitions: a CSS animation in a tab (a
- * Working dot, without end) is the style's, and one that script wrote to was not ended by the engine
- * when its rule stopped applying (2026-12-18, web/src/utils/hidden-motion.ts). Before, every running
- * animation of the strip had its clock written, endless ones too.
+ * Working dot, without end) is the style's to play and to end, and script writes to none
+ * (web/src/utils/hidden-motion.ts). What was read on 2026-12-18: one that script paused or played
+ * was not ended in Chromium when its rule stopped applying; a clock write alone left nothing behind,
+ * in Chromium and in WebKit. The rule is kept whole all the same: the read needs no such write.
+ * Before, every running animation of the strip had its clock written, endless ones too.
  */
 describe('slideSelection reads where the new pick rests', () => {
   /** An animation as the page lists it: a transition names its property, a CSS animation its keyframes. */
