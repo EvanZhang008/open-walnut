@@ -7,8 +7,13 @@
  * write, and it can file the thread's first numbered requests (a thread that drew no status words)
  * or mark its replies read. Each word is a row of the card, so one that comes or goes resizes it
  * (2026-12-18: 16 to 47 px on four browser stay walks). Fails too when the words do not follow the
- * thread once the stay ends (the hold must be a hold, never a mask), or when any part of web/src
- * reads a thread's conversations other than through that one hook. Invented garden data.
+ * thread once the stay ends (the hold must be a hold, never a mask), when any part of web/src reads a
+ * thread's conversations other than through that one hook, or when a card decides its Description row
+ * (thread-description.ts cardDescriptionOf: a summary his press read becomes a row above the boxes,
+ * on a formal thread) or the boxes behind its Load earlier (a box his press read hides there and the
+ * row comes in above the box he pressed: 32 px on the leave-stay walks 1, 2 and 5) without holding them
+ * the same way (useStayHeld).
+ * Invented garden data.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -19,7 +24,7 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_conversation_status', experimentalOn: () => false }))
 
-const { ConversationWord, useConversations, useHeadBadge } = await import('../../web/src/components/org/ConversationStatus')
+const { ConversationWord, useConversations, useHeadBadge, useStayHeld } = await import('../../web/src/components/org/ConversationStatus')
 const { boxStatusOf } = await import('../../web/src/components/org/conversation-status')
 const { NO_STAYS, stayAcked, stayChose } = await import('../../web/src/components/org/ack-stay')
 const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
@@ -134,6 +139,33 @@ describe('his press holds every status word of the card for its stay', () => {
   })
 })
 
+describe('useStayHeld: any part the switch adds, as drawn before his press', () => {
+  it('a Description row that would come in at his press waits for the stay\'s end', async () => {
+    const t = thread(before)
+    function Row({ d }: { d: string | null }) {
+      const shown = useStayHeld(t.id, d)
+      return shown ? h('div', { 'data-testid': 'org-thread-description-row' }, shown) : h('span')
+    }
+    const rows = () => doc.querySelectorAll('[data-testid="org-thread-description-row"]').length
+    const put = async (d: string | null) => { await act(async () => { root!.render(h(AckStaysStoreContext.Provider, { value: list.store }, h(Row, { d }))) }) }
+    await put(null)
+    expect(rows(), 'before his press').toBe(0)
+    await setStays(stayAcked(NO_STAYS, t, T0))
+    await put('Two inches deep, canes at six feet.')
+    expect(rows(), 'during the stay').toBe(0)
+    await setStays(NO_STAYS)
+    expect(rows(), 'after the stay').toBe(1)
+  })
+})
+
+describe('a formal thread\'s Load earlier during his stay', () => {
+  it('the boxes draw the row above the box he pressed only if it was there at his press (thread-card-boxes.tsx)', () => {
+    const src = fs.readFileSync(path.resolve(__dirname, '../../web/src/components/org/thread-card-boxes.tsx'), 'utf8')
+    expect(src).toMatch(/const topRowAtPress = useStayHeld\(t\.id, hidden\.length > 0\)/)
+    expect(src).toMatch(/const earlierRow = hidden\.length > 0 && !compact && \(!formal \|\| topRowAtPress\)/)
+  })
+})
+
 describe('one door to a thread\'s conversations', () => {
   it('nothing in web/src computes them but useConversations (so every card holds them for its stay)', () => {
     const web = path.resolve(__dirname, '../../web/src')
@@ -147,5 +179,25 @@ describe('one door to a thread\'s conversations', () => {
     }
     walk(web)
     expect(hits.sort()).toEqual(['components/org/ConversationStatus.tsx', 'components/org/conversation-status.ts'])
+  })
+
+  it('every card that decides its Description row holds it for his stay (useStayHeld on the same line)', () => {
+    const web = path.resolve(__dirname, '../../web/src')
+    const bare: string[] = []
+    let sites = 0
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name)
+        if (e.isDirectory()) walk(p)
+        else if (/\.tsx$/.test(e.name)) fs.readFileSync(p, 'utf8').split('\n').forEach((line, i) => {
+          if (!/\bcardDescriptionOf\(/.test(line) || /^\s*(\*|\/\/)/.test(line)) return
+          sites += 1
+          if (!/useStayHeld\(/.test(line)) bare.push(`${path.relative(web, p)}:${i + 1}`)
+        })
+      }
+    }
+    walk(web)
+    expect(sites, 'the cards that decide a Description (OrgThreads.tsx, PoppedThreadCard.tsx)').toBeGreaterThanOrEqual(2)
+    expect(bare).toEqual([])
   })
 })

@@ -8,7 +8,7 @@ import type { RequestStatus } from '../../../../src/core/org/thread-requests';
 import type { OrgThread } from '@/api/org-threads';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import { useExperimental } from '@/hooks/useExperimental';
-import { conversationsOf, headBadgeOf, heldConversationsOf, STATUS_LOOK, type ThreadConversations } from './conversation-status';
+import { conversationsOf, headBadgeOf, STATUS_LOOK, type ThreadConversations } from './conversation-status';
 import { useAckStaysOf } from './ack-stay-store';
 import type { ThreadBadge } from './thread-badge';
 import { headTldrOf, heldTldrOf, type CardDrawn, type HeldTldr } from './thread-tldr';
@@ -16,20 +16,28 @@ import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
 
 /**
- * The thread's conversations with the switch on and request data stored; else null (the card as before).
- * While his stay on the card holds (its list's store: none outside a list), as drawn just before his
- * press (heldConversationsOf): nothing of the card's status moves or resizes it under his hand.
+ * What a card draws of the parts this switch adds (its conversations' status words, its Description
+ * row), `value` as the card drew it just before his press while his stay on thread `id` holds (its
+ * list's store: none outside a list), `value` itself otherwise. His press is itself a write: it can
+ * file the thread's first numbered requests (a thread that drew no status words), mark replies read
+ * (a word changes, a summary read moves into a Description row), so what is drawn from the row now
+ * would come, go or change under his hand and move or resize the card he pressed (2026-12-18: 16 to
+ * 47 px on five stay walks). The stay ends: drawn from the row again, as every other part of the card.
  */
+export function useStayHeld<T>(id: string, value: T): T {
+  const held = useAckStaysOf((m) => !!id && m.stays.has(id));
+  // Derived from the last render (React's "information from previous renders"), as CardHeadName's line.
+  const [was, setWas] = useState(value);
+  const drawn = held ? was : value;
+  if (was !== drawn) setWas(() => drawn);
+  return drawn;
+}
+
+/** The thread's conversations with the switch on and request data stored; else null (the card as before). Held for his stay (useStayHeld). */
 export function useConversations(t: OrgThread | undefined): ThreadConversations | null {
   const on = useExperimental('threads_conversation_status');
   const now = useMemo(() => (on && t ? conversationsOf(t) : null), [on, t]);
-  const id = t?.id ?? '';
-  const held = useAckStaysOf((m) => !!id && m.stays.has(id));
-  // Derived from the last render (React's "information from previous renders"), as CardHeadName's line.
-  const [was, setWas] = useState(now);
-  const drawn = heldConversationsOf(was, now, held);
-  if (was !== drawn) setWas(drawn);
-  return drawn;
+  return useStayHeld(t?.id ?? '', now);
 }
 
 /**

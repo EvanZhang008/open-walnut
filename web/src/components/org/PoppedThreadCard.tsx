@@ -51,7 +51,7 @@ import { threadBadge } from './thread-badge';
 import { useAtWork } from './at-work-hooks';
 import { FROM_BELOW, ownerName, threadOrigin } from './thread-origin';
 import { ThreadState } from './ThreadState';
-import { CardHeadName, useCardNames, useConversations, useHeadBadge } from './ConversationStatus';
+import { CardHeadName, useCardNames, useConversations, useHeadBadge, useStayHeld } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
 import { bodyWithoutTitle, drawnOnPoppedCard, questionSaysTitle } from './thread-tldr';
 import { ThreadLetterAnswer, answersLetter } from './ThreadLetterAnswer';
@@ -203,7 +203,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const field = <ReplyComposer placeholder={DECISION_FIELD} draftKey={draftKey('thread-follow', t.id)} sessionId={null} taskId={owner.task_id} testId="org-thread-popped-input" sendTestId="org-thread-popped-send" holdHeight={choiceHeld || cardHeld} holdOnSend={mayHold} onSend={reply('reply')} />;
   // Every whole text the card draws besides its title (its question row only while it decides nothing): its line says none again whole (thread-tldr.ts).
   // Its Description (thread-description.ts), decided once here for its head and its boxes: the head's TLDR is none of its sentences (review r1, P3).
-  const description = useMemo(() => (names && boxed ? cardDescriptionOf(t, boxes) : null), [names, boxed, t, boxes]);
+  // Held as before his press while his stay holds (useStayHeld): a summary his press read never comes in as a new row under his hand.
+  const description = useStayHeld(t.id, useMemo(() => (names && boxed ? cardDescriptionOf(t, boxes) : null), [names, boxed, t, boxes]));
   const headDrawn = drawnOnPoppedCard(boxed ? { ask: decides ? null : askRow, detail: heldWords?.detail, boxes, description: description?.text } : { ask: askRow, detail: detailShown, summary: card?.summary.whole ? card.summary.text : null });
   // The description it draws, its time: the head's line and the folded row read its latest by it (freshLatest).
   const desc = card?.summary.whole ? card.summary : null;

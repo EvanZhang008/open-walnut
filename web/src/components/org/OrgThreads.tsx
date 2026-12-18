@@ -77,7 +77,7 @@ import { useThreadTasks } from './thread-tasks';
 import { ORIGIN_ALL, fromOrigin, pickBrings, threadOrigin } from './thread-origin';
 import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
 import { ThreadState } from './ThreadState';
-import { CardHeadName, useCardNames, useConversations, useHeadBadge } from './ConversationStatus';
+import { CardHeadName, useCardNames, useConversations, useHeadBadge, useStayHeld } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
 import { bodyWithoutTitle, drawnOnNodeCard, headTldrOf, sameWords } from './thread-tldr';
 import { cardDescriptionOf } from './thread-description';
@@ -350,7 +350,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const boxes = useMemo(() => (everyOn ? everyBoxAck(drawnBoxes) : drawnBoxes), [everyOn, drawnBoxes]);
   // A formal thread's Description (thread-description.ts), decided once here for its head and its boxes:
   // the head's TLDR is none of its sentences, the boxes draw it as its row (review r1 of 2026-12-18, P3).
-  const description = useMemo(() => (names && boxed && !compact ? cardDescriptionOf(t, boxes) : null), [names, boxed, compact, t, boxes]);
+  // Held as before his press while his stay holds (useStayHeld): a summary his press read never comes in as a new row under his hand.
+  const description = useStayHeld(t.id, useMemo(() => (names && boxed && !compact ? cardDescriptionOf(t, boxes) : null), [names, boxed, compact, t, boxes]));
   // It waits on his decision: said once, to its own "Acknowledge n replies" and to its boxes (a combined box asks whether that key is drawn).
   const decides = !!decisionKind;
   // A boxed card never loses its only Acknowledge (review round 1, M2): with no box carrying one, the

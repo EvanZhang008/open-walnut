@@ -86,7 +86,7 @@ import { ackAnswersPatch } from './thread-card-ack';
 import { ThreadCompactBox } from './ThreadCompactBox';
 import { openWithFold } from './thread-compact-model';
 import { useThreadCompact } from './useThreadCompact';
-import { ConversationWord, useCardNames, useConversations } from './ConversationStatus';
+import { ConversationWord, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
 import { withDescription, type ThreadDescription } from './thread-description';
 import { ThreadDescriptionRow } from './thread-description-row';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
@@ -395,7 +395,12 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
   const { hidden, shown } = formal ? timeLineOf(drawn, boxes.earlier) : { hidden: boxes.earlier, shown: drawn.map((b) => ({ b, earlier: false })) };
   // What Earlier holds that he has not read (the carried earlier note while its summary is unread).
   const fresh = earlierNew({ earlier: hidden });
-  const earlierRow = hidden.length > 0 && !compact;
+  // A formal thread's Load earlier sits above the box he pressed: while his stay holds the card it is
+  // drawn only if it was at his press (useStayHeld). What his press read is behind it now (the old words
+  // of a box the stay draws greyed as he saw them), and a row coming in would push that box down
+  // (2026-12-18: 32 px on the leave-stay walks 1, 2 and 5). The stay ends: the row as the line says.
+  const topRowAtPress = useStayHeld(t.id, hidden.length > 0);
+  const earlierRow = hidden.length > 0 && !compact && (!formal || topRowAtPress);
   // Compact: no Earlier row; one line that opens the card whole counts the other boxes and carries the dot.
   const line = compact ? compactLineOf(counts.others, counts.earlier, fresh) : null;
   const descriptionRow = description ? <ThreadDescriptionRow threadId={t.id} description={description} source={threadSummarySource(t)} /> : null;
