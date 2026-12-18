@@ -483,7 +483,11 @@ show inline after the open ones, other completed hits that show the query fold i
   of the panes brought out (`[data-beside]`) in any column of `SIDE_BAR_COLUMNS` (`pageAreaLeft`). Once no sheet is
   full screen on screen (closed, or kept behind an away Home: `retain(onScreen)`), the next one starts covered again.
   With less than `FULLSCREEN_AREA_MIN` left beside them (a narrow window) the sheet covers them instead, and the icon
-  puts back the one it could not fit (`besideFits`). The
+  puts back the one it could not fit (`besideFits`). A reader of that store takes the one value it draws
+  (`useBesidePanes`, `useSheetCoversSideBars(open)`) and so is not drawn again by a full screen switch that changes
+  nothing it shows: a listener on the full screen area runs in the click's task of every switch, and a reader it wakes
+  there brings every pending default update into that task with it (2026-12-18: the review column's mount, three times
+  the click budget on the heavy Home). Guard: `tests/web/full-screen-switch-quiet-readers.test.ts`. The
   window has ONE scratchpad editor (`ScratchpadHost`, one `useGlobalNotes`), moved as a DOM box into the
   slot of the column that shows it: two editors meant two savers, and a line typed on Home whose save
   was in flight was lost to the other's 409 reload. No phone: neither pane mounts there.

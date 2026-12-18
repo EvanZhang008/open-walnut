@@ -34,7 +34,7 @@ import { useRailPeek } from './useRailPeek';
 import { RailItemPill } from './RailItemPill';
 import { besideFits, sideBarPageOf, toggleSideBarPane, usePageSideBar } from './page-side-bar';
 import { FULLSCREEN_SHEETS } from './fullscreen-area';
-import { besidePanes, fullScreenShown, hideBeside, showBeside, useFullScreenSideBars } from './full-screen-side-bars';
+import { besidePanes, fullScreenShown, hideBeside, showBeside, useBesidePanes, useSheetCoversSideBars } from './full-screen-side-bars';
 
 import { ContextMenu, useContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu';
 import { openAppWindow } from '@/popout/openPopout';
@@ -232,9 +232,10 @@ export function Sidebar({
   // sheet (opening it if it was shut), and another puts it back (2026-12-17, the user: "default
   // don't show anything, but if user click one more time for the side bar icon of that, show it").
   // The icon reads pressed only while its side bar is on screen.
-  const fullScreen = useFullScreenSideBars();
+  const beside = useBesidePanes();
+  const covered = useSheetCoversSideBars(agendaOpen || scratchpadOpen);
   const shownNow = (pane: 'agenda' | 'scratchpad', open: boolean) =>
-    open && (!fullScreen.inUse || fullScreen.beside.has(pane) || sideBarIsTheSheet(pane));
+    open && (!covered || beside.has(pane) || sideBarIsTheSheet(pane));
   const agendaShown = shownNow('agenda', agendaOpen);
   const scratchpadShown = shownNow('scratchpad', scratchpadOpen);
   // Where the tap happens is the URL, as for the Home toggles below: right after a rail link

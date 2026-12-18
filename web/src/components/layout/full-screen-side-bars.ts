@@ -66,11 +66,31 @@ export function hideBeside(pane: BesidePane): void {
   set(new Set([...beside].filter((p) => p !== pane)));
 }
 
-/** Whether a sheet is full screen, and which side bars show beside it. */
-export function useFullScreenSideBars(): Snapshot {
-  return useSyncExternalStore(
-    (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    () => snapshot,
-    () => snapshot,
-  );
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+// Each reader takes the one value it draws, and draws again only when that value changed. One
+// snapshot object for all of them, new on every enter and exit, drew the rail and both side bar
+// columns in the click's task of every full screen switch though nothing they show had changed,
+// and React draws every pending default update in the same pass as a sync one: on the heavy Home
+// the review column (4,215 elements), which follows full screen from a MutationObserver, was
+// mounted before the click's first layout instead of in a later task, and
+// tests/e2e/browser/click-latency-heavy.spec.ts read three times its budget (2026-12-18).
+// tests/web/full-screen-switch-quiet-readers.test.ts draws every hook exported here across
+// enters and exits with no side bar open.
+
+/** The side bars shown beside the sheet (the same empty set while none is). */
+export function useBesidePanes(): ReadonlySet<BesidePane> {
+  return useSyncExternalStore(subscribe, besidePanes, besidePanes);
+}
+
+/**
+ * A full screen sheet covers the caller's side bars. `open`: it has a side bar open at all; with
+ * none there is nothing to cover and a switch does not draw the caller again.
+ */
+export function useSheetCoversSideBars(open: boolean): boolean {
+  const covers = (): boolean => open && snapshot.inUse;
+  return useSyncExternalStore(subscribe, covers, covers);
 }

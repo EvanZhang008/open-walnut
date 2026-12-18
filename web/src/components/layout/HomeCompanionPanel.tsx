@@ -4,7 +4,7 @@ import { CalendarSidePanel } from '@/components/calendar/CalendarSidePanel';
 import { useDragGesture } from '@/hooks/useDragGesture';
 import { useFullscreen, yieldFullscreen } from '@/hooks/useFullscreen';
 import { useScratchpadSlot } from './ScratchpadHost';
-import { useFullScreenSideBars } from './full-screen-side-bars';
+import { useBesidePanes } from './full-screen-side-bars';
 import { SIDE_BAR_LAYOUT_EVENT, SIDE_BAR_WIDTH_MIN, paneWidth, sideBarWidth, usePageSideBar, type SideBarPane } from './page-side-bar';
 import type { Task } from '@open-walnut/core';
 
@@ -80,7 +80,7 @@ export function CompanionColumn({ calendarOpen, scratchpadOpen, onCloseCalendar,
   const scratchpadWidth = paneWidth(view, 'scratchpad', windowWidth, paired);
   // A full screen sheet covers the side bars unless the user brought one out beside it with its
   // rail icon (full-screen-side-bars.ts): only those show then, at the page's left edge.
-  const { beside } = useFullScreenSideBars();
+  const beside = useBesidePanes();
   const agendaBeside = calendarOpen && !agendaFull && beside.has('agenda');
   const scratchpadBeside = scratchpadOpen && beside.has('scratchpad');
   const besideAny = agendaBeside || scratchpadBeside;
