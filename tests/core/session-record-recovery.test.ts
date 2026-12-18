@@ -242,11 +242,12 @@ describe('recoverSessionRecordFromJsonl', () => {
 
 describe('destructive-op audit trail + rename queue migration', () => {
   it('renameSessionId writes a durable audit line', async () => {
-    const { renameSessionId, sessionAuditsSettled } = await import('../../src/core/session-tracker.js');
+    const { renameSessionId } = await import('../../src/core/session-tracker.js');
+    const { sessionAuditsSettled } = await import('../../src/core/session-audit.js');
     await createSessionRecord('audit-old-id-000000', 'task-a', 'proj-a', '/cwd', { title: 'Audit me' });
     await renameSessionId('audit-old-id-000000', 'audit-new-id-000000');
 
-    // The audit append is fire-and-forget: wait for it, not for a clock (its first one loads a module).
+    // The audit append is fire-and-forget: wait for it, not for a clock.
     await sessionAuditsSettled();
     const auditPath = path.join(WALNUT_HOME as string, 'session-audit.jsonl');
     const lines = (await fsp.readFile(auditPath, 'utf-8')).trim().split('\n').map((l) => JSON.parse(l));
@@ -258,7 +259,8 @@ describe('destructive-op audit trail + rename queue migration', () => {
   });
 
   it('deleteSessionRecords writes audit lines naming the caller', async () => {
-    const { deleteSessionRecords, sessionAuditsSettled } = await import('../../src/core/session-tracker.js');
+    const { deleteSessionRecords } = await import('../../src/core/session-tracker.js');
+    const { sessionAuditsSettled } = await import('../../src/core/session-audit.js');
     await createSessionRecord('audit-del-id-000000', 'task-b', 'proj-b', '/cwd', { title: 'Delete me' });
     const removed = await deleteSessionRecords(new Set(['audit-del-id-000000']), 'test-caller');
     expect(removed).toBe(1);

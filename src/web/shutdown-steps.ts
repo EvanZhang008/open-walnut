@@ -41,7 +41,7 @@ export const SHUTDOWN_EXIT_MARGIN_MS = 300
 
 /**
  * What the HTTP close leaves before the bail (ms): the steps after it (the last
- * threads and held-notices writes, usually a few ms each) and the exit margin.
+ * threads, held-notices and session audit writes, usually a few ms each) and the exit margin.
  */
 export const SHUTDOWN_AFTER_CLOSE_KEEP_MS = 1_000
 

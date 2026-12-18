@@ -72,8 +72,7 @@ import { holdRefusedSessions, noteRefusedSessions } from './session-channel/refu
 import { _resetRowsSnapshotForTesting, noteSnapshotApplied, orphanedRow, planSnapshot, snapshotIsStale } from './session-channel/rows-snapshot.js';
 import { hasOwnRowListener, noteSessionRowWritten } from './session-channel/row-hook.js';
 import { prepared } from '../lib/sqlite-prepared.js';
-import { inFlightSettled, trackInFlight } from '../utils/in-flight.js';
-import { auditSessionRecords, type SessionAuditEvent } from './session-audit.js';
+import { auditSessionRecords } from './session-audit.js';
 import { clearWholeRecords, forgetWholeRecords, heldWholeRecord, holdWholeRecord, wholeRecordStats, _resetWholeRecordsForTesting } from './session-whole-records.js';
 import { OrgError } from './org/org-store.js';
 import { hasUnstoredRows, unstoredSessions } from './unstored-rows.js';
@@ -3479,10 +3478,7 @@ export async function renameSessionId(
     if (!db) {
       throw new Error('renameSessionId: SQLite handle is null');
     }
-    // The audit line of the rename, written once it committed: a COMMIT that fails (a full disk)
-    // rolls the rename back, and the file says only what happened.
-    const audit: SessionAuditEvent[] = [];
-    const renamed = await transactionWhenFree((handle) => {
+    const lockWait = transactionWhenFree((handle) => {
       const oldRow = handle.prepare('SELECT * FROM sessions WHERE claude_session_id = ?').get(oldClaudeSessionId) as
         | Record<string, any> | undefined;
       if (!oldRow) return null;
@@ -3520,41 +3516,33 @@ export async function renameSessionId(
       // prompts, in one transaction so a crash mid-rename can't leave both rows orphaned.
       writeSessionRowSqlite(handle, session, promptChangesOf(updates ?? {}), { before: historyBefore, from: oldClaudeSessionId });
       deleteSessionRowSqlite(handle, oldClaudeSessionId);
-      log.session.info('session ID renamed', { oldId: oldClaudeSessionId, newId: newClaudeSessionId });
-      // Durable audit (inc-2026-08-10): the old ID stops resolving from this
-      // moment — any deep link / queued message still holding it will 404.
-      // Runtime logs rotate; this file is the permanent record of the rename.
-      audit.push({
-        op: 'rename',
-        sessionId: oldClaudeSessionId,
-        renamedTo: newClaudeSessionId,
-        reason: 'resume-id-changed',
-        record: {
-          taskId: session.taskId,
-          title: session.title,
-          host: session.host,
-          process_status: session.process_status,
-          startedAt: session.startedAt,
-        },
-      });
       return session;
     });
-    if (renamed) auditLater(audit);
+    const renamed = lockWait instanceof Promise ? await lockWait : lockWait;
+    if (!renamed) return null;
+    // Said once it committed: a COMMIT that fails (a full disk) rolls the rename back, and neither
+    // the log nor the audit file names it.
+    log.session.info('session ID renamed', { oldId: oldClaudeSessionId, newId: newClaudeSessionId });
+    // Durable audit (inc-2026-08-10): the old ID stops resolving from this
+    // moment — any deep link / queued message still holding it will 404.
+    // Runtime logs rotate; this file is the permanent record of the rename. Asked for inside the
+    // write lock, so its line keeps its place among the other operations' (session-audit.ts).
+    void auditSessionRecords([{
+      op: 'rename',
+      sessionId: oldClaudeSessionId,
+      renamedTo: newClaudeSessionId,
+      reason: 'resume-id-changed',
+      record: {
+        taskId: renamed.taskId,
+        title: renamed.title,
+        host: renamed.host,
+        process_status: renamed.process_status,
+        startedAt: renamed.startedAt,
+      },
+    }]);
     return renamed;
   });
 }
-
-/**
- * The audit lines nobody awaits (a rename's, a delete's), each until it is on disk or failed: a
- * server stop waits for them (web/server.ts, its step 'session audit lines'), so a stop that ends
- * the process right after a delete keeps its line.
- */
-const auditsInFlight = new Set<Promise<unknown>>();
-function auditLater(events: SessionAuditEvent[]): void {
-  if (events.length > 0) void trackInFlight(auditsInFlight, auditSessionRecords(events));
-}
-/** Every audit line asked for so far is on disk (or failed, said in the log). */
-export function sessionAuditsSettled(): Promise<void> { return inFlightSettled(auditsInFlight); }
 
 const ACP_IDENTITY_REPLACEMENT_PREFIX = 'acp_identity_replaced:';
 
@@ -4318,10 +4306,12 @@ export async function deleteSessionRecords(ids: Set<string>, reason = 'unspecifi
       }
     });
     if (lockWait instanceof Promise) await lockWait;
+    // Its lines, asked for inside the write lock once the delete committed: an operation queued
+    // behind it (a rename onto a freed id) has its line after these (session-audit.ts).
+    if (removedSnapshots.length > 0) void auditSessionRecords(removedSnapshots.map(({ sessionId, ...record }) => ({ op: 'delete', sessionId, reason, record })));
     return removed;
   });
   if (removedIds.length > 0) {
-    auditLater(removedSnapshots.map(({ sessionId, ...record }) => ({ op: 'delete', sessionId, reason, record })));
     bus.emit(
       EventNames.SESSION_DELETED,
       { sessionIds: removedIds },
