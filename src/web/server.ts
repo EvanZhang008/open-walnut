@@ -9517,6 +9517,10 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     await shutdownStep('history views', async () => (await import('../core/history-view-snapshot.js')).flushHistoryViews(), { budgetMs: 1_500, afterClose: true })
     // Held notes and notices the requests the close drained wrote (core/sessions/held-notices-store.ts).
     await shutdownStep('held notices, last', async () => (await import('../core/sessions/held-notices-sweep.js')).stopHeldNotices(), { budgetMs: 800, afterClose: true })
+    // The audit lines of the renames and deletes before this, the requests the close drained included
+    // (core/session-tracker.ts auditLater): nobody else awaits them, and a stop that ends the process
+    // would lose the one lasting record of a delete. One append each, small.
+    await shutdownStep('session audit lines', async () => (await import('../core/session-tracker.js')).sessionAuditsSettled(), { budgetMs: 800, afterClose: true })
     // A switch's stop: every store and door is closed now, and this server's long-running writers of the home (stopped
     // at the entry) are waited for, so its final batch is the home's last state. As long as it takes, bounded by the
     // commit window (commands/web.ts stretched its bail); never throws. The steps' clock learns of that stretch here,
