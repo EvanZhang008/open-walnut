@@ -76,6 +76,12 @@ async function keepNow(places: PicturePlaces): Promise<string> {
     // What is left of the old cache folders is aged before it is moved: a week of mirrors is not carried in.
     if ((await fsp.lstat(images).catch(() => null))?.isDirectory()) await pruneImageCaches(images)
     const place = await prepareKeptFolder(images, kept, 'pictures')
+    // Fell back to the temp dir with our link still there and its target gone: a link to nothing
+    // fails every save, so it goes and the temp dir is real again, as before.
+    if (samePath(place, images) && (await fsp.lstat(images).catch(() => null))?.isSymbolicLink() && !(await fsp.stat(images).catch(() => null))) {
+      await fsp.unlink(images).catch(() => {})
+      await fsp.mkdir(images, { recursive: true }).catch(() => {})
+    }
     // prepareKeptFolder says itself that it fell back to the temp dir. A link that is not there with
     // the kept dir made is the other way it fails (a dir of another account, a file we cannot move).
     if (!samePath(place, images) && !(await isLinked(places))) {
@@ -119,6 +125,8 @@ export async function pruneImageCaches(imagesDir: string, now: number = Date.now
   let removed = 0
   let seen = 0
   const walk = async (dir: string, depth: number, isRoot: boolean): Promise<boolean> => {
+    // Its time before the files go: unlinking them renews it, and a folder they emptied is not "just made".
+    const before = await fsp.lstat(dir).catch(() => null)
     let entries: import('node:fs').Dirent[]
     try { entries = await fsp.readdir(dir, { withFileTypes: true }) } catch { return false }
     let left = 0
@@ -139,8 +147,7 @@ export async function pruneImageCaches(imagesDir: string, now: number = Date.now
       }
     }
     if (left > 0 || isRoot) return false
-    const st = await fsp.lstat(dir).catch(() => null)
-    if (!st?.isDirectory() || now - st.mtimeMs < EMPTY_FOLDER_GRACE_MS) return false
+    if (!before?.isDirectory() || now - before.mtimeMs < EMPTY_FOLDER_GRACE_MS) return false
     return fsp.rmdir(dir).then(() => true, () => false)
   }
   for (const name of IMAGE_CACHE_FOLDERS) {
@@ -177,6 +184,11 @@ export function startKeptPicturesUpkeep(): void {
   }
   run()
   void keptPicturesUpkeepOnce().catch((err) => log.web.warn('kept pictures: upkeep failed', { error: String(err) }))
+}
+
+/** Test seam: the pause between two relink tries. */
+export function resetRelinkThrottleForTest(): void {
+  lastRelinkTry = 0
 }
 
 /** Test seam: stop the timer a test started. */
