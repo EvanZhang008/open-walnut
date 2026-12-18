@@ -64,12 +64,12 @@ describe('from a pressed key to the held list', () => {
 
   // What the watch listens for is a case of its own: the one above is about a key reaching the
   // list, and was red on older sources only because this list was shorter then (review r2).
-  it('the watch listens for keys, for the pointer going down, up and away, and for the caret leaving, each in capture', () => {
-    const ofTheWatch = () => s.docListeners().filter((l) => ['keydown', 'pointerdown', 'pointerup', 'pointercancel', 'focusout'].includes(l.type))
+  it('the watch listens for keys, for the pointer going down, up and away, for the menu a press opens, and for the caret leaving, each in capture', () => {
+    const ofTheWatch = () => s.docListeners().filter((l) => ['keydown', 'pointerdown', 'pointerup', 'pointercancel', 'contextmenu', 'focusout'].includes(l.type))
     expect(ofTheWatch(), 'nothing before it is installed').toEqual([])
     s.typing.installTypingWatch()
     const heard = ofTheWatch()
-    expect(heard.map((l) => l.type).sort()).toEqual(['focusout', 'keydown', 'pointercancel', 'pointerdown', 'pointerup'])
+    expect(heard.map((l) => l.type).sort()).toEqual(['contextmenu', 'focusout', 'keydown', 'pointercancel', 'pointerdown', 'pointerup'])
     // Capture: the watch hears each before a handler of the app can stop it on its way.
     expect(heard.filter((l) => !l.capture), 'listeners that do not capture').toEqual([])
   })
@@ -105,6 +105,20 @@ describe('a press held down, and a new line in an editor', () => {
     await s.act(() => { s.realPointer('pointerup') })
     expect(titleOf('t-3'), 'the frame of the release: its click or drop is handled on the rows he pressed').toBe('T-3')
     await wait(FRAME_MS + 1)
+    expect(titleOf('t-3'), 'one frame later').toBe('step 1')
+  })
+
+  // Review r3: a right press outside the text on macOS opens the system's menu, which takes the
+  // release. No pointerup comes, and the list waited for the press's limit, ten seconds.
+  it('a right press whose release the system\'s menu took lets what waited land a frame after the menu opened', async () => {
+    s.typing.installTypingWatch()
+    await s.act(() => { s.realKey() })
+    await s.act(() => { write(1) })
+    await s.act(() => { s.realPointer('pointerdown') })
+    await s.act(() => { s.realPointer('contextmenu') })
+    expect(titleOf('t-3'), 'the frame of the press: the menu is for the row he pressed').toBe('T-3')
+    await wait(FRAME_MS + 1)
+    expect(s.typing.typingNow()).toBe(false)
     expect(titleOf('t-3'), 'one frame later').toBe('step 1')
   })
 

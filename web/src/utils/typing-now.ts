@@ -253,6 +253,10 @@ export function installTypingWatch(): void {
   const up = (e: Event) => { if (e.isTrusted) pressOver(); };
   document.addEventListener('pointerup', up, true);
   document.addEventListener('pointercancel', up, true);
+  // The system's menu takes the release of the press that opened it (a right press outside the
+  // text on macOS): no pointerup comes, and what waited stayed back for PRESS_HELD_MAX_MS. The
+  // menu ends the press; where the release does come first, there is no press left to end.
+  document.addEventListener('contextmenu', up, true);
   document.addEventListener('focusout', (e) => { if (inTextBox(e)) leftText(); }, true);
   document.addEventListener('visibilitychange', () => { if (document.hidden) leftText(); });
 }

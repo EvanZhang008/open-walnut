@@ -268,15 +268,17 @@ describe('the page\'s own events', () => {
 
   it('a typed key starts it; Enter in a one-line box, a key elsewhere, the pointer, the box losing the caret and the page hidden leave the text', async () => {
     const { watch, told, page, heard, send } = await watched()
-    expect([...heard.keys()].sort()).toEqual(['focusout', 'keydown', 'pointercancel', 'pointerdown', 'pointerup', 'visibilitychange'])
+    expect([...heard.keys()].sort()).toEqual(['contextmenu', 'focusout', 'keydown', 'pointercancel', 'pointerdown', 'pointerup', 'visibilitychange'])
     // Capture: the watch hears each before a handler of the app can stop it on its way.
-    for (const type of ['focusout', 'keydown', 'pointercancel', 'pointerdown', 'pointerup']) expect(heard.get(type)!.capture, type).toBe(true)
+    for (const type of ['contextmenu', 'focusout', 'keydown', 'pointercancel', 'pointerdown', 'pointerup']) expect(heard.get(type)!.capture, type).toBe(true)
     const box = doc.getElementById('box')
     const leaves: Array<[string, () => void]> = [
       ['Enter in a one-line box', () => send('keydown', key('line', { key: 'Enter' }))],
       ['a key outside every box', () => send('keydown', key('go'))],
       ['the pointer, down and up', () => { send('pointerdown', { isTrusted: true, target: doc.getElementById('go') }); send('pointerup', { isTrusted: true }) }],
       ['the pointer, down and taken away', () => { send('pointerdown', { isTrusted: true, target: doc.getElementById('go') }); send('pointercancel', { isTrusted: true }) }],
+      // A right press outside the text on macOS: the system's menu takes the release, and no pointerup comes (review r3).
+      ['the pointer, down, and the menu that took its release', () => { send('pointerdown', { isTrusted: true, target: doc.getElementById('go') }); send('contextmenu', { isTrusted: true }) }],
       ['the box losing the caret', () => send('focusout', { isTrusted: true, target: box })],
       ['the page hidden', () => { page.hidden = true; send('visibilitychange', {}) }],
     ]
@@ -292,6 +294,7 @@ describe('the page\'s own events', () => {
     send('keydown', key('box'))
     send('pointerdown', { isTrusted: false, target: doc.getElementById('go') })
     send('pointerup', { isTrusted: false })
+    send('contextmenu', { isTrusted: false })
     page.hidden = false
     send('visibilitychange', {})
     await wait(FRAME_MS + 1)
