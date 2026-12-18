@@ -8,6 +8,7 @@
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { parseHTML } from 'linkedom'
+import { giveTextareasASelection } from './helpers/composer-box'
 
 const shim = vi.hoisted(() => {
   class StorageShim {
@@ -162,6 +163,8 @@ beforeAll(async () => {
   const g = globalThis as unknown as Record<string, unknown>
   g.window = dom.window
   g.document = dom.document
+  // A dictation's landing places its caret in the task of its write.
+  giveTextareasASelection(dom.document)
   g.IS_REACT_ACT_ENVIRONMENT = true
   doc = dom.document as unknown as Document
   ;(dom.window as unknown as Record<string, unknown>).localStorage = shim.storage

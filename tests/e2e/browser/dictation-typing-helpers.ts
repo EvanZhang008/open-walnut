@@ -3,7 +3,7 @@
  * dictation-typing.spec.ts (Chromium) and dictation-typing.webkit.spec.ts (the Mac app's engine).
  *
  * 2026-12-18: the browser fuzz of the mic typed a word at the moment a take's words landed, and
- * the box read "...so much1222x9 w": the word's first letter behind the rest of it. Three ways a
+ * the box read "...so much1222x2 w": the word's first letter behind the rest of it. Three ways a
  * landing split a word, and the rules that end them, are in web/src/utils/dictation-landing.ts.
  *
  * Nothing here is left to chance. The engine's answers are held until the scenario lets them go
@@ -14,9 +14,19 @@
  * What is judged is the text in the box (every word typed is in it whole, where it was typed)
  * and where the caret is. Each scenario prints what it read before it judges.
  *
- * Two readings that judge nothing: what one undo does after words landed and more was typed
- * (what an engine's own undo keeps of a value written by script is the engine's), and, in
- * Chromium, a take that lands while an input method is composing.
+ * The review of the first fix found four more ways a landing went wrong for a person in the
+ * box, and each has its scenario here: a draft that left the caret at the end of the box, a
+ * landing that closed the popup of a command being typed, a prompt from the + menu that moved a
+ * live draft's place twice, and a landing written into the text an input method was composing.
+ *
+ * An input method: Chromium's can be driven for real (its debugging protocol), and that scenario
+ * judges what the engine leaves in the box. Both engines also get the composition as the events
+ * and edits an engine makes (compositionstart, the letters as input events, the committed
+ * characters, compositionend), in the two orders engines send the last two: that judges the
+ * page's rule (nothing is written while one composes), not an engine's input method.
+ *
+ * One reading judges nothing: what one undo does after words landed and more was typed (what an
+ * engine's own undo keeps of a value written by script is the engine's).
  */
 import { expect, test, type Page } from '@playwright/test'
 import { DRAFTED, FULL, type Dictation } from './stt-failure-helpers'
@@ -126,6 +136,12 @@ async function draftIn(page: Page, d: Dictation, engine: Engine, shown: string):
 }
 
 const BEFORE = 'before '
+/** Test data: the letters a pinyin input method shows for "hello" while composing, and the two Chinese characters it commits for them. */
+const PINYIN = 'nihao'
+const CHARACTERS = '\u4f60\u597d'
+
+/** The caret to a place in the box, as a click there puts it. */
+const caretTo = (d: Dictation, pos: number) => d.textarea.evaluate((el, at) => (el as HTMLTextAreaElement).setSelectionRange(at, at), pos)
 
 export function registerDictationTypingScenarios(): void {
   test('nobody typing: the words land at the caret, and the caret is behind them in the box', async ({ page }) => {
@@ -245,26 +261,131 @@ export function registerDictationTypingScenarios(): void {
     expect(end.value, 'the word is whole where it was typed').toBe(`${FULL} w1234 tail`)
   })
 
-  test('a take lands while an input method is composing: what the box holds (a reading, Chromium)', async ({ page, browserName }) => {
-    test.skip(browserName !== 'chromium', 'an input method can be driven only in Chromium (its debugging protocol)')
+  test('a live draft lands with the caret in the middle of the box, after a space typed in the take: the caret is behind the draft', async ({ page }) => {
+    test.setTimeout(120_000)
+    const { d, engine } = await openTyping(page)
+    await page.keyboard.type('Hi tail')
+    await caretTo(d, 2)
+    await record(d)
+    await page.keyboard.type(' ')
+    await draftIn(page, d, engine, `Hi ${DRAFTED} tail`)
+    const drafted = await read(d)
+    say('a draft in the middle of the box', 'the draft landed', drafted)
+    expect(drafted.from, 'the caret is behind the draft\'s words, not at the end of the box').toBe(`Hi ${DRAFTED}`.length)
+    await page.keyboard.type('x')
+    const end = await read(d)
+    say('a draft in the middle of the box', 'a letter typed', end)
+    expect(end.value, 'the letter is where the person was typing').toBe(`Hi ${DRAFTED}x tail`)
+  })
+
+  test('a live draft lands with the caret in the middle of the box and nothing typed yet: the caret is behind the draft', async ({ page }) => {
+    test.setTimeout(120_000)
+    const { d, engine } = await openTyping(page)
+    await page.keyboard.type('Hi tail')
+    await caretTo(d, 2)
+    await record(d)
+    await draftIn(page, d, engine, `Hi ${DRAFTED} tail`)
+    const drafted = await read(d)
+    say('a draft in the middle, nothing typed', 'the draft landed', drafted)
+    expect(drafted.from, 'the caret is behind the draft\'s words, not at the end of the box').toBe(`Hi ${DRAFTED}`.length)
+    await page.keyboard.type('x')
+    expect((await read(d)).value, 'a letter typed then is behind the draft').toBe(`Hi ${DRAFTED}x tail`)
+  })
+
+  test('a command being typed keeps its popup when a take\'s words land behind it', async ({ page }) => {
+    test.setTimeout(120_000)
+    const { d, engine } = await openTyping(page)
+    await record(d)
+    await stop(d)
+    await page.keyboard.type('/pro')
+    const palette = d.panel.locator('.command-palette')
+    await expect(palette.locator('.command-palette-name').first(), 'the command popup is open for "/pro"').toBeVisible({ timeout: 15_000 })
+    engine.final.open()
+    const landed = await until(d, 'the words are in the box', (box) => box.value.includes(FULL))
+    say('a command being typed', 'the words landed', landed)
+    expect(landed, 'the words are behind the command, the caret still in it').toMatchObject({ value: `/pro ${FULL}`, from: 4, to: 4 })
+    await expect(palette.locator('.command-palette-name').first(), 'the popup is still open').toBeVisible()
+  })
+
+  test('the Schedule prompt from the + menu during a live draft: the take\'s words replace only the draft', async ({ page }) => {
+    test.setTimeout(120_000)
+    const { d, engine } = await openTyping(page)
+    await page.keyboard.type('fix bug')
+    await record(d)
+    await draftIn(page, d, engine, `fix bug ${DRAFTED}`)
+    await d.panel.getByRole('button', { name: 'Add attachment', exact: true }).click()
+    await d.panel.locator('.chat-plus-menu-item[title^="Describe what to watch or run and when"]').click()
+    const prompt = 'Set up a trigger or cron job: '
+    const prompted = await until(d, 'the prompt is in front of the box', (box) => box.value === `${prompt}fix bug ${DRAFTED}`)
+    say('the Schedule prompt during a draft', 'the prompt is in', prompted)
+    // The stop hands the draft over as the take's words; the refined words replace them.
+    await stop(d)
+    engine.final.open()
+    const end = await until(d, 'the refined words are in the box', (box) => box.value.includes(FULL))
+    say('the Schedule prompt during a draft', 'the refined words landed', end)
+    expect(end.value, 'the words are in once, where the draft was').toBe(`${prompt}fix bug ${FULL}`)
+  })
+
+  for (const order of ['the last input, then the end', 'the end, then the last input'] as const) {
+    test(`a take's words arrive while pinyin is being composed (${order}): nothing is written until it ends, then the words land behind the characters`, async ({ page }) => {
+      test.setTimeout(120_000)
+      const { d, engine } = await openTyping(page)
+      await page.keyboard.type(BEFORE)
+      await record(d)
+      await stop(d)
+      // The composition as an engine makes it: its start, then each letter as an input event.
+      await d.textarea.evaluate((el, letters) => {
+        const box = el as HTMLTextAreaElement
+        box.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+        for (const letter of letters) {
+          box.setRangeText(letter, box.selectionStart, box.selectionEnd, 'end')
+          box.dispatchEvent(new InputEvent('input', { bubbles: true, data: letter, inputType: 'insertCompositionText', isComposing: true }))
+        }
+      }, PINYIN)
+      engine.final.open()
+      // The take is over for the mic: its words were handed to the composer, which holds them.
+      await expect(d.mic).not.toHaveClass(/mic-recording|mic-transcribing/, { timeout: 20_000 })
+      const held = await read(d)
+      say(`composing, ${order}`, 'the words arrived during the composition', held)
+      expect(held.value, 'nothing is written under the composition').toBe(BEFORE + PINYIN)
+      // The input method commits its characters over the letters.
+      await d.textarea.evaluate((el, { letters, characters, endFirst }) => {
+        const box = el as HTMLTextAreaElement
+        const start = box.selectionStart - letters.length
+        const commit = () => {
+          box.setRangeText(characters, start, start + letters.length, 'end')
+          box.dispatchEvent(new InputEvent('input', { bubbles: true, data: characters, inputType: 'insertFromComposition' }))
+        }
+        const end = () => box.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: characters }))
+        if (endFirst) { end(); commit() } else { commit(); end() }
+      }, { letters: PINYIN, characters: CHARACTERS, endFirst: order === 'the end, then the last input' })
+      const end = await until(d, 'the words are in the box', (box) => box.value.includes(FULL))
+      say(`composing, ${order}`, 'the composition ended and the words landed', end)
+      expect(end.value, 'no letter of the composition is left, the characters are whole, the words are behind them').toBe(`${BEFORE}${CHARACTERS} ${FULL}`)
+      expect(end.from, 'the caret is where the person is typing, behind the characters').toBe((BEFORE + CHARACTERS).length)
+    })
+  }
+
+  test('a take\'s words arrive while a real input method is composing (Chromium): the same', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'a real input method can be driven only in Chromium (its debugging protocol)')
     test.setTimeout(120_000)
     const { d, engine } = await openTyping(page)
     await page.keyboard.type(BEFORE)
     await record(d)
     await stop(d)
     const cdp = await page.context().newCDPSession(page)
-    // Test data: two Chinese characters, as the input method commits them for the letters "nihao".
-    const committed = '\u4f60\u597d'
-    await cdp.send('Input.imeSetComposition', { text: 'nihao', selectionStart: 5, selectionEnd: 5 })
-    say('a take lands while composing', 'the letters are being composed', await read(d))
+    await cdp.send('Input.imeSetComposition', { text: PINYIN, selectionStart: PINYIN.length, selectionEnd: PINYIN.length })
+    say('a real input method', 'the letters are being composed', await read(d))
     engine.final.open()
-    const landed = await until(d, 'the words are in the box', (box) => box.value.includes(FULL))
-    say('a take lands while composing', 'the words landed', landed)
-    await cdp.send('Input.insertText', { text: committed })
-    const end = await read(d)
-    say('a take lands while composing', 'the input method committed its characters', end)
+    await expect(d.mic).not.toHaveClass(/mic-recording|mic-transcribing/, { timeout: 20_000 })
+    const held = await read(d)
+    say('a real input method', 'the words arrived during the composition', held)
+    expect(held.value, 'nothing is written under the composition').toBe(BEFORE + PINYIN)
+    await cdp.send('Input.insertText', { text: CHARACTERS })
+    const end = await until(d, 'the words are in the box', (box) => box.value.includes(FULL))
+    say('a real input method', 'the input method committed and the words landed', end)
     await cdp.detach()
-    expect(end.value, 'the take\'s words are in the box whole').toContain(FULL)
-    expect(end.value, 'the committed characters are in the box, next to each other').toContain(committed)
+    expect(end.value, 'no letter of the composition is left, the characters are whole, the words are behind them').toBe(`${BEFORE}${CHARACTERS} ${FULL}`)
+    expect(end.from, 'the caret is where the person is typing, behind the characters').toBe((BEFORE + CHARACTERS).length)
   })
 }

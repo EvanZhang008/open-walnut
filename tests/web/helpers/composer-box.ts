@@ -22,6 +22,24 @@ function reactProps(node: Element): Record<string, (...args: unknown[]) => unkno
   return (node as unknown as Record<string, Record<string, (...args: unknown[]) => unknown>>)[key]!
 }
 
+/**
+ * linkedom's textarea has no selection. A dictation's landing places its caret in the task of its
+ * write (web/src/utils/dictation-landing.ts, R1), so a test that lands words in the real composer
+ * gives the document's textareas one: a caret kept for each box, at the end of its text until placed.
+ */
+export function giveTextareasASelection(doc: Document): void {
+  const proto = Object.getPrototypeOf(doc.createElement('textarea')) as Record<string, unknown>
+  if (typeof proto.setSelectionRange === 'function') return
+  const carets = new WeakMap<object, { from: number; to: number }>()
+  const caretOf = (el: { value: string }) => carets.get(el) ?? { from: el.value.length, to: el.value.length }
+  Object.defineProperties(proto, {
+    selectionStart: { configurable: true, get(this: { value: string }) { return caretOf(this).from } },
+    selectionEnd: { configurable: true, get(this: { value: string }) { return caretOf(this).to } },
+    setSelectionRange: { configurable: true, value(this: object, from: number, to: number) { carets.set(this, { from, to }) } },
+  })
+  if (typeof proto.focus !== 'function') Object.defineProperty(proto, 'focus', { configurable: true, value() {} })
+}
+
 export function deferred() {
   let resolve!: (ok: boolean) => void
   const promise = new Promise<boolean>((r) => { resolve = r })

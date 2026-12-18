@@ -14,6 +14,9 @@
  *   setTextSelection) inside a callback handed to something that runs it later
  *   (requestAnimationFrame, a timer, a microtask, a promise).
  *
+ * Two more readings of the composer are here, with their reasons: who assigns the dictation's
+ * state (assignersOf) and who writes a box's text by script (valueWritersOf).
+ *
  * What it cannot read:
  *   a caret placed by a function that is handed over by name (`requestAnimationFrame(place)`)
  *   or reached through another call. useBoxDictation had that shape before the fix and its
@@ -86,6 +89,60 @@ export function laterCaretsIn(file: string, source: string): LaterCaret[] {
 }
 
 const read = (file: string): string => fs.readFileSync(path.join(ROOT, file), 'utf8')
+
+const parse = (file: string, source: string): ts.SourceFile =>
+  ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+
+const isAssignment = (n: ts.Node): n is ts.BinaryExpression =>
+  ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+
+/**
+ * The class "the dictation's places moved by hand". The composer holds what a dictation owns of
+ * the box in one ref, and one function (followBox) moves it with every change of the text. A
+ * second mover moves it twice (2026-12-18, the Schedule prompt during a live draft). Read here:
+ * the functions that assign the ref (`name.current = ...`, or a member of it).
+ */
+export function assignersOf(file: string, source: string, ref: string): string[] {
+  const sf = parse(file, source)
+  const found = new Set<string>()
+  const visit = (n: ts.Node): void => {
+    if (isAssignment(n) && (n.left.getText() === `${ref}.current` || n.left.getText().startsWith(`${ref}.current.`))) found.add(insideOf(n))
+    ts.forEachChild(n, visit)
+  }
+  visit(sf)
+  return [...found].sort()
+}
+
+/**
+ * The functions that write a box's text by script: `x.value = ...` or `x.setRangeText(...)`.
+ * Each is a way the text changes without a key, so each has to reach followBox (through
+ * applyText, or the input event it sends) or be a dictation's own write.
+ */
+export function valueWritersOf(file: string, source: string): string[] {
+  const sf = parse(file, source)
+  const found = new Set<string>()
+  const visit = (n: ts.Node): void => {
+    if (isAssignment(n) && ts.isPropertyAccessExpression(n.left) && n.left.name.text === 'value') found.add(insideOf(n))
+    if (ts.isCallExpression(n) && calleeName(n) === 'setRangeText') found.add(insideOf(n))
+    ts.forEachChild(n, visit)
+  }
+  visit(sf)
+  return [...found].sort()
+}
+
+/** The text of one function of a file, by the name insideOf gives what is written in it. */
+export function bodyOf(file: string, source: string, name: string): string {
+  const sf = parse(file, source)
+  let body = ''
+  const visit = (n: ts.Node): void => {
+    if (!body && (ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n)) && n.body && insideOf(n.body) === name) body = n.body.getText()
+    ts.forEachChild(n, visit)
+  }
+  visit(sf)
+  return body
+}
+
+export const sourceOf = read
 
 /** Every caret placed later in one file of the repository, or only those written in the named functions. */
 export function laterCarets(file: string, inside?: string[]): LaterCaret[] {

@@ -5,7 +5,7 @@
  * by the final text, never appended to.
  */
 import { describe, expect, it } from 'vitest'
-import { shiftCaret, spliceDictation } from '../../web/src/hooks/useBoxDictation'
+import { shiftCaret, spliceDictation } from '../../web/src/utils/dictation-landing'
 
 describe('spliceDictation', () => {
   it('fills an empty box', () => {

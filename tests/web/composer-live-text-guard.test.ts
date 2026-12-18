@@ -55,7 +55,7 @@ describe('composer handlers read the live text', () => {
 
   it('the handlers that splice text read liveText', () => {
     const src = readFileSync(FILE, 'utf8')
-    for (const name of ['handleSelectCommand', 'handleMentionSelect', 'handleMentionSetQuery', 'handlePickRef', 'sendNow', 'writeDictation', 'refineDictation', 'interruptNow']) {
+    for (const name of ['handleSelectCommand', 'handleMentionSelect', 'handleMentionSetQuery', 'handlePickRef', 'sendNow', 'landArrival', 'takeArrival', 'interruptNow']) {
       const at = src.indexOf(`const ${name} = `)
       expect(at, name).toBeGreaterThan(0)
       expect(src.slice(at, at + 400), name).toContain('liveText()')

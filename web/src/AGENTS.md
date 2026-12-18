@@ -152,15 +152,25 @@ show inline after the open ones, other completed hits that show the query fold i
   `tests/e2e/browser/mic-typing-caret*.spec.ts` and `press-clears-selection*.spec.ts` hold it in
   the engines.
 - Dictated words never split a word being typed, and never take the caret of someone typing in
-  the box (`utils/dictation-landing.ts`, 2026-12-18): the caret is placed in the task of the write
-  (or the commit that shows the text), a person who typed in the box during the take keeps their
-  caret, and words that go in at the caret go in behind the word being typed there. `noteTyped`
-  is the one place that says whether they typed. The composer follows all three rules; a plain
-  box (`useBoxDictation`) follows the first, and the notes editor (`useEditorDictation`) and the
-  session note still land words at the caret whoever is typing. A new place that is handed
-  dictated words is listed in `tests/web/dictation-landing.test.ts`, which also reads the writers
-  for a caret placed later than its write; `tests/web/box-dictation-caret.test.ts` runs the plain
-  box's hook, and `tests/e2e/browser/dictation-typing*.spec.ts` hold the composer in the engines.
+  the box (`utils/dictation-landing.ts`, 2026-12-18). Four rules: the caret is placed in the task
+  of the write (or the commit that shows the text); no write leaves the caret at the end of the
+  box, where the engine puts it (a draft carries the selection, the final words carry it for a
+  person who typed during the take); words that go in at the caret go in behind the word being
+  typed there (a word: white space ends one, and in text written without spaces the words are
+  `Intl.Segmenter`'s); and nothing is written while an input method is composing (a draft is
+  dropped, the final words and a refined final wait for `compositionend`). `noteTyped` is the one
+  place that says whether the person typed. In the composer one state (`dictationRef`) holds what
+  a dictation owns of the box, `followBox` is the ONE place it follows a change of the text (a
+  key, or text the page puts in: never move a place by hand as well), and `putDictation` is the
+  one place a dictation writes the box: text, selection, focus, and only then `handleChange`, so
+  "@" and "/" read the person's caret. The composer follows all four rules; a plain box
+  (`useBoxDictation`) follows the first, and the notes editor (`useEditorDictation`) and the
+  session note still land words at the caret whoever is typing. `tests/web/dictation-landing.test.ts`
+  holds the tables, runs the same functions over seeded sequences (clicks, text the page puts in,
+  compositions), and lists who is handed dictated words, who assigns `dictationRef` and who
+  writes the box by script: a new one fails it until it is listed. `tests/web/box-dictation-caret.test.ts`
+  runs the plain box's hook, and `tests/e2e/browser/dictation-typing*.spec.ts` hold the composer
+  in the engines.
 - Optimistic bubble dedup is two-tier (`optimistic-dedup.ts`): non-committed messages only dedup
   against history since the turn watermark; committed against all. Id-first
   (`walnutMessageId`), then count-based multiset text matching.
