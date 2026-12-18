@@ -58,7 +58,7 @@ const EVENTS_CHANNEL = 'mobile-events'
 const BUS_SUBSCRIBER = 'mobile-events-feed'
 /** Same lifecycle-only interest set as the projection exporters — NEVER add
  *  the per-token streaming events (text-delta/thinking-delta) here. */
-const FEED_INTEREST = [
+export const FEED_INTEREST = [
   'session:started', 'session:ended', 'session:status-changed',
   'session:result', 'session:error',
   // Pending idle reap — fires at most once per session per idle episode, so it
@@ -140,9 +140,17 @@ async function projectSessionRow(sessionId: string): Promise<Record<string, unkn
  *  `buffer: false`: this channel must NOT keep a replay ring — every
  *  connection gets a fresh snapshot on attach, and replaying pre-snapshot
  *  history would overwrite that newer snapshot on the phone (completed tasks
- *  flipping back to todo, ended sessions showing running). */
+ *  flipping back to todo, ended sessions showing running).
+ *  A connection hears a task is gone once until it is shown the task again (`once` / `clears`,
+ *  sse-channels.ts): every write of a hidden task (a plugin's own, or a test task to people) is
+ *  a `task-delete`, and 2026-12-17 one PATCH of a test task (the route's task:updated and the
+ *  user-status pass's) sent each person's stream two. Here, so the frames the bridge brings the
+ *  companion are told once on its connections too, while the bridge itself gets every one. */
 function fanOut(event: string, data: unknown, audience: SseAudience = 'all'): void {
-  emitSse(EVENTS_CHANNEL, event, data, { buffer: false, audience })
+  const id = event === 'task-delete' || event === 'task-upsert' ? (data as { id?: unknown } | null)?.id : undefined
+  const mark = typeof id === 'string' ? `task-gone:${id}` : undefined
+  const told = mark === undefined ? {} : event === 'task-delete' ? { once: mark } : { clears: mark }
+  emitSse(EVENTS_CHANNEL, event, data, { buffer: false, audience, ...told })
 }
 
 /**

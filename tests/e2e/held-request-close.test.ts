@@ -8,11 +8,12 @@
  * nothing reopened the task; it stayed COMPLETE while it went on with the next stage.
  *
  * The repro is that: the lead's real send (POST /api/v1/messages, expect_reply) to a worker whose
- * turn is running, then the worker's own close 2 s later. Every route answers 409
- * unanswered_request (a batch names it per task), nothing is written, the phase is kept; once the
- * worker answers (in_reply_to), the same close completes it. A request handed on, one from an asker
- * whose task is closed, and a person's close are never held. Only the Claude CLI is absent; session
- * records are written directly.
+ * turn is running, then the worker's own close once the turn it woke ended without a reply. Every
+ * route answers 409 unanswered_request (a batch names it per task), nothing is written, the phase
+ * is kept; once the worker answers (in_reply_to), the same close completes it. A request handed on,
+ * one from an asker whose task is closed, and a person's close are never held. The Claude CLI is
+ * the test runner's stand-in (it answers a woken turn without a reply); session records are
+ * written directly.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -26,6 +27,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, updateTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, deleteSessionRecords, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { createSessionRequest, getSessionRequest, settleNotified } from '../../src/core/session-requests.js'
+import { bus, EventNames } from '../../src/core/event-bus.js'
 import type { Task } from '../../src/core/types.js'
 
 let server: HttpServer
@@ -68,6 +70,30 @@ async function ask(lead: { sid: string }, worker: Task, text: string, extra: Rec
   return body.requestId!
 }
 
+/**
+ * The worker's turn the ask wakes has ended: a record that says running with no CLI process is
+ * resumed by the send on the stand-in CLI (tests/setup/claude-stand-in.ts), which answers the turn
+ * without a reply, and its result moves the task to NEED_ACTION (server.ts session-result). Resolves
+ * on that write. Subscribe before the ask, so the write cannot come first.
+ */
+function turnEnded(taskId: string): Promise<void> {
+  const name = `held-request-close-turn-${taskId}`
+  return new Promise((resolve, reject) => {
+    // Named, inside the test's own 60 s: a turn that never wrote its phase says so.
+    const late = setTimeout(() => {
+      bus.unsubscribe(name)
+      reject(new Error(`the turn the ask woke on ${taskId} never wrote its phase (server.ts session-result)`))
+    }, 45_000)
+    bus.subscribe(name, (event) => {
+      const d = event.data as { task?: { id?: string }; source?: string }
+      if (d.task?.id !== taskId || d.source !== 'server.ts:session-result') return
+      clearTimeout(late)
+      bus.unsubscribe(name)
+      resolve()
+    }, { global: true, interest: [EventNames.TASK_PHASE_CHANGED] })
+  })
+}
+
 async function refusedNaming(route: Route, res: Response, rq: string): Promise<void> {
   const body = await res.json() as { code?: string; message?: string; items?: { id: string }[]; failed?: { error: string }[] }
   if (route.name.includes('batch')) {
@@ -94,13 +120,15 @@ afterAll(async () => {
 })
 
 describe('its own session completing a task that holds an unanswered request', () => {
-  for (const [i, route] of ROUTES.entries()) {
-    it(`${route.name}: the lead's ask lands, the worker closes ${i ? 'at once' : '2 s later'} unread: refused naming it; answered, the close goes through`, async () => {
+  for (const route of ROUTES) {
+    it(`${route.name}: the lead's ask lands, the turn it wakes ends without a reply, the worker closes: refused naming it; answered, the close goes through`, async () => {
       const lead = await withSession('Lead', 'idle')
       const { task, sid } = await withSession('Worker', 'running')
+      const woke = turnEnded(task.id)
       const rq = await ask(lead, task, 'Stage two: port the fix to the phone app, then reply.')
-      // The incident's timing once; no turn ends here (no CLI), so the other routes need no wait.
-      if (i === 0) await new Promise((r) => setTimeout(r, 2_000))
+      // The ask resumes the worker on the stand-in CLI, whose turn moves the phase to NEED_ACTION
+      // at a time of its own: read the phase the close must keep after that write, never across it.
+      await woke
       const before = (await getTask(task.id)).phase
       await refusedNaming(route, await route.close(task, sid), rq)
       const kept = await getTask(task.id)

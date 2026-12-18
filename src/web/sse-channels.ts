@@ -10,7 +10,11 @@ import { log } from '../logging/index.js'
 
 interface SseEvent { seq: number; event: string; data: unknown }
 /** A test run's own connection (`x-walnut-test-run`, src/core/test-run.ts): it sees test objects. */
-interface SseConn { res: Response; ping: NodeJS.Timeout; testViewer: boolean }
+interface SseConn {
+  res: Response; ping: NodeJS.Timeout; testViewer: boolean
+  /** What this connection was already told (emitSse `once`), until an event clears it. */
+  marks: Set<string>
+}
 /** Who an event goes to: everyone, people only (not a test run's connection), or test runs only. */
 export type SseAudience = 'all' | 'people' | 'test-viewers'
 interface Channel { events: SseEvent[]; conns: Set<SseConn>; lastActiveAt: number }
@@ -70,10 +74,13 @@ function writeSseEvent(res: Response, ev: SseEvent): void {
  * `buffer: false` skips the ring entirely (live fan-out only) — for channels
  * whose subscribers get a fresh snapshot on attach (e.g. the mobile events
  * feed): replaying stale history there would OVERWRITE the newer snapshot.
+ * `once: <mark>`: a connection already holding the mark skips the event, one it is written to takes
+ * it; `clears: <mark>`: each connection the event is written to drops it. Per connection, so one
+ * that attaches later is told on the next event (live fan-out only: `buffer: false`).
  */
 export function emitSse(
   key: string, event: string, data: unknown,
-  opts?: { reset?: boolean; buffer?: boolean; audience?: SseAudience },
+  opts?: { reset?: boolean; buffer?: boolean; audience?: SseAudience; once?: string; clears?: string },
 ): void {
   const ch = getChannel(key)
   if (opts?.reset) ch.events = []
@@ -87,6 +94,11 @@ export function emitSse(
   for (const conn of ch.conns) {
     if (audience === 'people' && conn.testViewer) continue
     if (audience === 'test-viewers' && !conn.testViewer) continue
+    if (opts?.once !== undefined) {
+      if (conn.marks.has(opts.once)) continue
+      conn.marks.add(opts.once)
+    }
+    if (opts?.clears !== undefined) conn.marks.delete(opts.clears)
     try { writeSseEvent(conn.res, ev) } catch { /* dead conn — close handler cleans up */ }
   }
 }
@@ -154,6 +166,7 @@ export function attachSse(
   const conn: SseConn = {
     res,
     testViewer: opts?.testViewer === true,
+    marks: new Set(),
     ping: setInterval(() => {
       try {
         res.write(': ping\n\n')
