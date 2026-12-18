@@ -39,7 +39,6 @@ import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
-import { pressHeaderTool } from './header-tool-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
@@ -543,18 +542,16 @@ test('beside the chat: a task\'s own Threads pane, the follow-up\'s card with it
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: task })
   let sid = ''
   await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
-  // Opened the way he does at the window's width: at 800 the tool row has no room for Threads,
-  // which waits in its "..." menu (useSessionHeaderFit.ts: Threads leaves after Terminal and
-  // Board, before Files, and Minimize stays on the row since 2026-12-16); at 1440 it is on the row.
-  const openPane = async (p: Page): Promise<Locator> => {
+  const openPane = async (p: Page, width: number): Promise<Locator> => {
+    await p.setViewportSize({ width, height: 900 })
     await isolateUiPrefs(p)
     await pinPageFlags(p, ON)
     await seedColumns(p, [sid])
     await loadHome(p)
     const panel = p.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
     const chip = panel.getByTestId('session-threads-chip')
-    await expect(chip).toHaveCount(1, { timeout: 30_000 })
-    if ((await chip.getAttribute('aria-pressed')) !== 'true') await pressHeaderTool(p, panel, 'threads')
+    await expect(chip).toBeVisible({ timeout: 30_000 })
+    if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
     const pane = panel.getByTestId('session-threads-pane')
     await expect(pane).toBeVisible()
     await expect(cardIn(pane, id)).toBeVisible({ timeout: 30_000 })
@@ -562,8 +559,7 @@ test('beside the chat: a task\'s own Threads pane, the follow-up\'s card with it
   }
   // At 800 first, then at 1440 where he presses.
   const narrow = await page.context().newPage()
-  await narrow.setViewportSize({ width: 800, height: 900 })
-  const small = await openPane(narrow)
+  const small = await openPane(narrow, 800)
   for (const [tid, mid, name] of [[id, 'tm-00000000c8e1', 'follow'], [shortId, 'tm-00000000c8h1', 'short'], [handId, 'tm-00000000c8i1', 'handed']] as const) {
     const c = await openByDefault(cardIn(small, tid))
     await expect(boxOf(c, mid).getByTestId('org-thread-entry-ack')).toBeVisible()
@@ -571,9 +567,7 @@ test('beside the chat: a task\'s own Threads pane, the follow-up\'s card with it
     await still(c, `pane-${name}-800-light`)
   }
   await narrow.close()
-  await page.setViewportSize({ width: 1440, height: 900 })
-  const pane = await openPane(page)
-  await expect(page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('session-threads-chip')).toBeVisible()
+  const pane = await openPane(page, 1440)
   for (const [tid, mid, name] of [[shortId, 'tm-00000000c8h1', 'short'], [handId, 'tm-00000000c8i1', 'handed']] as const) {
     const c = await openByDefault(cardIn(pane, tid))
     await expect(boxOf(c, mid).getByTestId('org-thread-entry-ack')).toBeVisible()
