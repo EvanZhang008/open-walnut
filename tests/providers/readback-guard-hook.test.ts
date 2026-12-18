@@ -1440,8 +1440,17 @@ describe('readback check: tools and Walnut ops', () => {
   it('checks every op whose words reach someone, by MCP and through the CLI, and leaves the user\'s quoted words out', () => {
     const hooks = readbackGuardHooks({})!
     const matcher = new RegExp(`^(${(hooks.PreToolUse as Array<{ matcher: string }>)[0].matcher})$`)
-    expect(REPORT_OPS).toEqual(Object.keys(USER_TEXT_OPS).sort())
-    for (const op of Object.keys(USER_TEXT_OPS)) {
+    // An op whose facts the server checks at their source itself is left to that check (sourceChecked).
+    const checked = Object.keys(USER_TEXT_OPS).filter((op) => USER_TEXT_OPS[op]!.sourceChecked)
+    expect(checked).toEqual(['thread_compact'])
+    expect(REPORT_OPS).toEqual(Object.keys(USER_TEXT_OPS).filter((op) => !checked.includes(op)).sort())
+    for (const op of checked) {
+      // 2026-12-17: a combined reply with the numbers the note quoted from the replies was refused.
+      const s = session()
+      s.bash('git push origin x')
+      expect(s.pre(`mcp__walnut__${op}`, { thread: 'th-0000000c0d01', keep: 'combined', text: 'The drip kit cost 64 dollars and came on 9 May; it is laid out.' }), op).toBeUndefined()
+    }
+    for (const op of REPORT_OPS) {
       expect(matcher.test(`mcp__walnut__${op}`), op).toBe(true)
       const s = session()
       s.bash('git push origin x')

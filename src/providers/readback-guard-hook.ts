@@ -84,8 +84,8 @@ export const HELD_NOTE = `${HELD_HEAD}: they read only the reply you write next.
  */
 export const QUIET_NOTE = `${HELD_HEAD}. `
 
-/** The Walnut ops whose words reach someone: the refusal site and no source read. */
-export const REPORT_OPS: readonly string[] = Object.keys(USER_TEXT_OPS).sort()
+/** The Walnut ops whose words reach someone: the refusal site and no source read. One whose facts the server checks at their source itself is left to that check (`sourceChecked`). */
+export const REPORT_OPS: readonly string[] = Object.keys(USER_TEXT_OPS).filter((op) => !USER_TEXT_OPS[op]!.sourceChecked).sort()
 
 /** The prefixes every pattern repeats, kept once as awk strings: the program rides an older daemon's one argv string. */
 const PARTS: Array<[string, string]> = ([['GIT', GIT], ['AWS', AWS], ['PROG', PROG], ['W', W], ['E', E]] as Array<[string, string]>)

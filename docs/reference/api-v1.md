@@ -1371,8 +1371,10 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `keep` on the run (additive, 2026-12-17, experiment `threads_compact_ask`; needs `thread`): how
   the agent asked about a thread's unread replies decides they are shown. `"latest"`: the newest
   reply's own words stand for them (`model: false`, no model read). `"combined"` with `text` (at
-  most 4,000 characters): the caller's own words, checked as the model's are; `model: false` in the
-  row means they lost a fact of the newest reply and the newest reply's words stand in.
+  most 4,000 characters): the caller's own words, checked against the replies; words that leave out
+  a fact of the newest reply, or name one no reply gave, are refused with nothing written:
+  `skipped: [{ thread, why: "words", miss: { why: "lost" | "made" | "long" | "empty", kinds, count, facts } }]`
+  (additive, 2026-12-17; before, the newest reply's words stood in with `model: false`).
   `"combined"` without `text` is the plain run. `"apart"`: every unread reply stays a reply of its
   own, recorded as an Undo is (`undone: true`), and the answer is `{ compacted: [], skipped: [],
   apart }`; a combined reply he asked for himself stays (`skipped: [{ thread, why: "his" }]`). A

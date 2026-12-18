@@ -24,8 +24,9 @@
  *
  * `keep` (with `thread`; the node's answer to the note of thread-unseen-ask.ts, any caller may send it):
  * `latest` combines with the newest reply's own words, no model read; `combined` with `text`, the
- * caller's own words, checked as the model's are (`model: false` in the row: they lost a fact of the
- * newest reply and the newest reply's words stand in); `combined` without `text` is the plain run;
+ * caller's own words, checked against the replies: words that leave out a fact of the newest reply,
+ * name one no reply gave or run too long are refused as `skipped: [{ thread, why: 'words', miss }]`
+ * (miss: thread-compact-facts.ts CompactMiss, with the facts) and nothing is written; `combined` without `text` is the plain run;
  * `apart` keeps each unread reply a box of its own (thread-compact-run.ts keepApart) and answers
  * `{ compacted: [], skipped: [], apart: true|false }`; a combined reply he asked for himself stays
  * (skipped `his`). A node's `latest` or `combined` goes over a combined reply Walnut made by itself.

@@ -44,7 +44,7 @@ import { UNSEEN_ASK_ID, askHolds } from './thread-unseen-ask.js';
 import { COMPACT_ID, compactParts, compactPlan, compactPlanOf, compactWithoutSpentUndo, compactWords, compactWordsMiss, partRef, type CompactMiss, sameParts, undoneRecord, undoneRefs, withoutCompact, type CompactPart, type ThreadCompact } from './thread-compact.js';
 
 /** Why a thread was left as it is: a rule (thread-compact.ts), or the run's own reasons. */
-export const COMPACT_SKIPS = ['closed', 'few', 'compacted', 'changed', 'later', 'undone', 'no_thread', 'failed', 'asked'] as const;
+export const COMPACT_SKIPS = ['closed', 'few', 'compacted', 'changed', 'later', 'undone', 'no_thread', 'failed', 'asked', 'words'] as const;
 export type CompactSkip = typeof COMPACT_SKIPS[number];
 
 /** The prompt the combined words are written from. A caller may pass its own (`prompt`). */
@@ -142,7 +142,8 @@ export type CompactGuard = (before: ThreadsFile, after: ThreadsFile) => void;
 export interface CompactRun {
   /** `at`: the `at` of the record this run wrote on the thread, which an Undo of exactly this compact names (undoCompact). */
   compacted: Array<{ thread: string; title: string; parts: number; model: boolean; at: string }>;
-  skipped: Array<{ thread: string; why: string }>;
+  /** `miss` with `words`: why a node's own combined words were refused (nothing was written; it may send them again fixed). */
+  skipped: Array<{ thread: string; why: string; miss?: CompactMiss }>;
 }
 
 /**
@@ -217,7 +218,7 @@ export async function compactNode(taskId: string, opts: { min: number; by: Threa
     done.forEach((r, j) => {
       const t = batch[j]!.thread;
       if (r.ok) out.compacted.push({ thread: t.id, title: t.title, parts: batch[j]!.parts.length, model: r.model, at: r.at });
-      else out.skipped.push({ thread: t.id, why: r.why });
+      else out.skipped.push({ thread: t.id, why: r.why, ...(r.miss ? { miss: r.miss } : {}) });
     });
   }
   await dropSpentUndos(taskId, spent, now, opts.guard);
@@ -257,13 +258,20 @@ async function dropSpentUndos(taskId: string, ids: readonly string[], now: numbe
 }
 
 /** One thread: its words read, then its record written if its parts are still the same unread replies. */
-async function compactOne(taskId: string, x: Todo, c: { system: string; by: ThreadWriter; auto: boolean; own: boolean; now: number; min: number; until: number; guard?: CompactGuard; words?: { text: string | null }; overAuto?: boolean }): Promise<{ ok: true; model: boolean; at: string } | { ok: false; why: CompactSkip }> {
+async function compactOne(taskId: string, x: Todo, c: { system: string; by: ThreadWriter; auto: boolean; own: boolean; now: number; min: number; until: number; guard?: CompactGuard; words?: { text: string | null }; overAuto?: boolean }): Promise<{ ok: true; model: boolean; at: string } | { ok: false; why: CompactSkip; miss?: CompactMiss }> {
   const id = x.thread.id;
   try {
+    // A node's own combined words that miss (a fact of the newest reply lost, one no reply gave, too
+    // long) are refused, not replaced by the newest reply's: the node is told what and may send them
+    // again fixed, or keep latest or apart (2026-12-17: a fallback dropped the facts the node meant to keep).
+    const miss = c.words?.text ? compactWordsMiss(x.parts, c.words.text, [x.thread.title]) : null;
+    if (miss) {
+      log.task.info('thread compact: a node\'s own combined words were refused', { taskId, threadId: id, why: miss.why, kinds: miss.kinds, count: miss.count });
+      return { ok: false, why: 'words', miss };
+    }
     const words = c.words ? compactWords(x.parts, c.words.text, [x.thread.title]) : await modelWords(taskId, x, c.system, c.until);
     if (words === 'later') return { ok: false, why: 'later' };
     if (homeWritesStopped()) return { ok: false, why: 'later' };
-    if (c.words?.text && !words.model) log.task.info('thread compact: a node\'s own combined words lost a fact of the newest reply, held one no reply gave, or were too long; the newest reply stands in', { taskId, threadId: id });
     const refs = x.parts.map(partRef);
     const at = new Date().toISOString();
     const store = await import('./threads-store.js');

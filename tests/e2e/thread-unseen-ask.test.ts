@@ -236,12 +236,21 @@ describe('a thread with three replies he has not read', () => {
     expect(out.compacted).toMatchObject([{ thread: n.thread, parts: n.boxes, model: true }])
     expect((await stored(n)).compact).toMatchObject({ text: words, model: true })
     expect(await unread(n)).toBe(n.boxes)
-    // Words that drop the newest reply's path give way to the newest reply's own.
+    // Words that drop the newest reply's path are refused, with what they left out, and nothing is written;
+    // sent again with it, they stand.
     const m = await threeReplies('Heat the greenhouse (combined, lost a fact)')
     await toldOnce(m)
     const lost = await answer(m, { keep: 'combined', text: 'The heater runs and the greenhouse stays warm.' })
-    expect(lost.compacted).toMatchObject([{ thread: m.thread, model: false }])
-    expect((await stored(m)).compact).toMatchObject({ text: NEWEST, model: false })
+    expect(lost.compacted).toEqual([])
+    expect(lost.skipped).toMatchObject([{ thread: m.thread, why: 'words', miss: { why: 'lost' } }])
+    expect(lost.outcome).toMatch(/leaves out .* of the newest reply; nothing was written/)
+    expect((await stored(m)).compact).toBeUndefined()
+    // Words that name what no reply gave (an id of its own, a source line) are refused the same way.
+    const made = await answer(m, { keep: 'combined', text: `${words} Source: ${m.thread}, checked 4 times.` })
+    expect(made.skipped).toMatchObject([{ thread: m.thread, why: 'words', miss: { why: 'made' } }])
+    expect((await stored(m)).compact).toBeUndefined()
+    const fixed = await answer(m, { keep: 'combined', text: words })
+    expect(fixed.compacted).toMatchObject([{ thread: m.thread, model: true }])
   }, 480_000)
 
   it('apart: each reply stays a box, and no run combines them', async () => {
