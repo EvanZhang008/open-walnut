@@ -540,8 +540,11 @@ same way. Ctrl+Shift+L (Cmd+Shift+L) fills the page's one login, or opens the to
 when there are several.
 
 **Firefox.** The same build with an event-page background, a gecko id and
-`data_collection_permissions: none`; `web-ext lint` passes clean. Until a signed build is
-published it loads as a temporary add-on (about:debugging), which lasts until Firefox quits.
+`data_collection_permissions` naming what goes to the person's own Walnut (logins, cards,
+addresses, the tabs and pages agents work in: `FIREFOX_DATA_SENT` in `scripts/build-extension.mjs`;
+Mozilla counts anything that leaves the browser, so Firefox's install prompt lists them). Until
+the signed build from addons.mozilla.org is out it loads as a temporary add-on (about:debugging),
+which lasts until Firefox quits.
 
 Tests: `tests/e2e/browser/extension-passwords.spec.ts` (Chromium with the extension loaded, test
 sites on `*.example.test`, the attacks above included), `tests/e2e/browser/extension-form-detect.spec.ts`

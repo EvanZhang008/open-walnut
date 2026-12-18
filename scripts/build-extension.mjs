@@ -60,6 +60,19 @@ const PAGES = {
 }
 const SITES = ['http://*/*', 'https://*/*']
 /** What Safari has no API for (Xcode 27's safari-web-extension-converter lists them): left out of its manifest. */
+/**
+ * What Firefox's install prompt says the extension sends out of the browser (its built-in data
+ * consent, required of every new add-on on addons.mozilla.org). Mozilla counts anything handled
+ * outside the add-on or the local browser, so the person's own Walnut counts too, and each kind
+ * here is the core of a feature, so required: logins it fills and saves (authenticationInfo), cards
+ * (financialAndPaymentInfo) and addresses (personallyIdentifyingInfo), the tabs agents work in
+ * (browsingActivity), the page a question or an agent reads (websiteContent) and what an agent does
+ * there (websiteActivity). Nothing goes anywhere but the Walnut the person connected.
+ */
+export const FIREFOX_DATA_SENT = {
+  required: ['authenticationInfo', 'financialAndPaymentInfo', 'personallyIdentifyingInfo', 'browsingActivity', 'websiteContent', 'websiteActivity'],
+}
+
 export const SAFARI_LACKS = ['downloads', 'clipboardRead', 'idle']
 /**
  * The agent window's own tab (agent-groups.ts): in front while every task's group is folded, so
@@ -147,8 +160,7 @@ export function manifestFor(browser, build) {
   if (browser === 'chrome') m.side_panel = { default_path: 'sidepanel.html' }
   else if (browser === 'firefox') m.sidebar_action = { default_panel: 'sidepanel.html', default_title: 'Walnut', default_icon: { 16: 'icons/16.png', 32: 'icons/32.png' }, open_at_install: false }
   if (browser === 'firefox') {
-    // It collects nothing: everything stays between the browser and the person's own Walnut.
-    m.browser_specific_settings = { gecko: { id: 'extension@openwalnut.dev', strict_min_version: '128.0', data_collection_permissions: { required: ['none'] } } }
+    m.browser_specific_settings = { gecko: { id: 'extension@openwalnut.dev', strict_min_version: '140.0', data_collection_permissions: FIREFOX_DATA_SENT } }
   }
   // Safari 16.4: the first with storage.session, which holds the extension's vault session (an older
   // Safari skips the extension rather than run it without).

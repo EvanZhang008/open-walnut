@@ -21,8 +21,10 @@ describe('extension manifests', () => {
     expect(c.browser_specific_settings).toBeUndefined()
     expect(f.background).toEqual({ scripts: ['background.js'] })
     expect(f.browser_specific_settings.gecko.id).toMatch(/@/)
-    expect(f.browser_specific_settings.gecko.strict_min_version).toBe('128.0') // host permissions granted at install
-    expect(f.browser_specific_settings.gecko.data_collection_permissions).toEqual({ required: ['none'] })
+    expect(f.browser_specific_settings.gecko.strict_min_version).toBe('140.0') // the built-in data consent (140); host permissions granted at install (128)
+    // What Firefox's install prompt lists as sent out of the browser (to the person's own Walnut).
+    expect(f.browser_specific_settings.gecko.data_collection_permissions.required).toEqual(expect.arrayContaining(['authenticationInfo', 'websiteContent', 'browsingActivity']))
+    expect(f.browser_specific_settings.gecko.data_collection_permissions.required).not.toContain('none')
     expect(c.version).toMatch(/^\d+(\.\d+){0,3}$/)
   })
 
