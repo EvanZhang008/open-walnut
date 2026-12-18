@@ -21,6 +21,9 @@ import {
   setLetterArchived, setLetterPinned, setLetterRead, type LetterEnvelope,
 } from '@/api/human-inbox';
 import { useSessionLetters } from '@/hooks/useSessionLetters';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { useRouteNavigate } from '@/hooks/useRouteNavigate';
+import { navigateToTarget } from '@/utils/open-session';
 import { LetterEnvelopeRow } from './LetterEnvelopeRow';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
 import { LetterView, type LetterFileTarget } from './LetterView';
@@ -34,15 +37,19 @@ interface SessionInboxPaneProps {
    *  selection survives a hop to another tab and back. */
   openLetterId: string | null;
   onOpenLetter: (letterId: string | null) => void;
-  onNavigate: (to: string) => void;
   onOpenFile: (target: LetterFileTarget) => void;
   /** Chat segment of the full-width bar — see SessionFileExplorer.barRightSlot. */
   barRightSlot?: ReactNode;
 }
 
 export function SessionInboxPane({
-  sessionId, openLetterId, onOpenLetter, onNavigate, onOpenFile, barRightSlot,
+  sessionId, openLetterId, onOpenLetter, onOpenFile, barRightSlot,
 }: SessionInboxPaneProps) {
+  // Where a letter's action leads, as the server wrote it: a task or a session opens on Home, and
+  // any other path is moved to as the router's own navigate moves from here, a relative one
+  // included. The panel around this pane reads nothing of the route (hooks/useRouteNavigate.tsx).
+  const { navigate, outlet: routeNavigateOutlet } = useRouteNavigate();
+  const onNavigate = useLeanCallback((to: string) => navigateToTarget(to, navigate), [navigate]);
   // Destructured: `applyChange` / `mergeLetter` / `refresh` are stable, so the
   // row callbacks below don't churn on every render of the panel.
   const {
@@ -167,6 +174,7 @@ export function SessionInboxPane({
           )}
         </div>
       )}
+      {routeNavigateOutlet}
     </div>
   );
 }

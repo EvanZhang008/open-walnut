@@ -66,7 +66,9 @@ export function useSessionSupervision(sid: string, host?: string | null): Superv
     // Back on show: what changed while this did not listen is read now.
     listener();
     return stop;
-  }), [sid, shownSignal]);
+    // A task after the commit that shows the page, as a passive effect did: a panel whose state
+    // moved while it was away draws after the frame that shows Home, not in it.
+  }, { afterCommit: true }), [sid, shownSignal]);
   const read = useCallback(() => getSessionSupervision(sid), [sid]);
   const snapshot = useSyncExternalStore(subscribe, read, read);
   useEvent('session:status-changed', (data) => {

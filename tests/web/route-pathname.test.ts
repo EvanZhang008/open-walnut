@@ -28,15 +28,29 @@ describe('the router\'s pathname', () => {
     const routers: string[] = []
     for (const file of walk(WEB)) {
       const text = fs.readFileSync(file, 'utf-8')
-      for (const m of text.matchAll(/<(BrowserRouter|MemoryRouter|HashRouter|RouterProvider)\b[^>]*>\s*(<\w+)?/g)) {
-        const rel = path.relative(WEB, file).split(path.sep).join('/')
-        routers.push(`${rel}: <${m[1]}> then ${m[2] ?? '(text)'}`)
+      const rel = path.relative(WEB, file).split(path.sep).join('/')
+      for (const m of text.matchAll(/<(BrowserRouter|MemoryRouter|HashRouter|RouterProvider)\b/g)) {
+        // The tag's end: the first `>` outside every `{...}` of its props (a prop may hold an arrow function).
+        let at = m.index! + m[0].length
+        for (let depth = 0; at < text.length && !(text[at] === '>' && depth === 0); at++) {
+          if (text[at] === '{') depth++
+          else if (text[at] === '}') depth--
+        }
+        const selfClosed = text[at - 1] === '/'
+        const next = selfClosed ? null : /^\s*(<\w+)?/.exec(text.slice(at + 1))
+        routers.push(`${rel}: <${m[1]}> then ${selfClosed ? '(nothing)' : next?.[1] ?? '(text)'}`)
       }
     }
     expect(routers.sort(), 'a router whose first child is not <RoutePathname>: wrap what it shows in one').toEqual([
       'main.tsx: <BrowserRouter> then <RoutePathname',
       'popout/AppOwnRouter.tsx: <MemoryRouter> then <RoutePathname',
     ])
+  })
+
+  it('Home gives what is under it the pathname it holds, with the location it holds', () => {
+    // A reader under Home reads the nearest provider: Home's held page, not the page on show.
+    const held = fs.readFileSync(path.join(WEB, 'contexts/HeldRouteLocation.tsx'), 'utf-8')
+    expect(held).toMatch(/<UNSAFE_LocationContext\.Provider value=\{next\.value\}>\s*<RoutePathnameContext\.Provider value=\{next\.value\.location\.pathname\}>/)
   })
 
   it('a sheet reads its page from it, and the location only where no provider is above', () => {

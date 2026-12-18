@@ -11,7 +11,9 @@
  * every switch to and from Home (2026-12-11; tests/web/route-location-readers-ratchet.test.ts).
  *
  * A path is resolved against the address in the bar when the call is made, not the route the
- * caller sits in: every caller passes an absolute path.
+ * caller sits in: every caller passes an absolute path, for which the two are the same. A path
+ * that may be relative (one a plugin or the server hands over) goes through
+ * hooks/useRouteNavigate.tsx, which resolves it as the router's own navigate does.
  */
 import { useContext, useLayoutEffect, useMemo, useRef } from 'react';
 import { UNSAFE_NavigationContext, resolvePath, type NavigateFunction, type NavigateOptions, type To } from 'react-router-dom';

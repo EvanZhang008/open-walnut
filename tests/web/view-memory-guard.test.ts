@@ -30,7 +30,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { syncable } from '../../web/src/utils/ui-prefs-sync';
-import { VIEW_IDS_MAX, VIEW_PREFIX, storedText, storedView, viewKey } from '../../web/src/utils/view-memory';
+import { VIEW_IDS_MAX, VIEW_PREFIX, ownSnapshotOf, showKey, storedText, storedView, viewKey, writeView } from '../../web/src/utils/view-memory';
 import { LITERAL, PASSING_KIND, VIEW_NAME, draftsOffDevice, useStates, viewStatesInMemory } from '../../packages/plugin-cli/src/view-state-scan';
 import { isPanelView } from '../../web/src/components/sessions/panel-view';
 
@@ -421,6 +421,35 @@ describe('every page keeps its view choices (utils/view-memory.ts)', () => {
     expect(storedView('{"main":"threads"}', 'main', isTab)).toBeUndefined();
     expect(storedView('not json', 'main', isTab)).toBeUndefined();
     expect(storedView('"gone-tab"', null, (v): v is 'task' => v === 'task')).toBeUndefined();
+  });
+
+  it('a text that holds an id twice shows the pair the setter reads, the first (a text another build wrote)', () => {
+    // This build never writes an id twice (storedText drops the old pair first); an older build's
+    // text, or one synced from another device, may hold one. The view a panel shows (its own text,
+    // ownSnapshotOf) and the view its setter reads (storedView) must be the same pair, or a toggle
+    // computes from a value that is not on screen.
+    const isTab = (v: unknown): v is string => typeof v === 'string';
+    const store = new Map<string, string>();
+    const g = globalThis as { localStorage?: unknown };
+    const before = g.localStorage;
+    g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } };
+    try {
+      const key = viewKey('garden', 'bed');
+      const text = JSON.stringify([['tomato', 'threads'], ['bean', 'task'], ['tomato', 'brief']]);
+      store.set(key, text);
+      expect(storedView(text, 'tomato', isTab)).toBe('threads');
+      expect(ownSnapshotOf(key, 'tomato')).toBe(JSON.stringify('threads'));
+      expect(ownSnapshotOf(key, 'bean')).toBe(JSON.stringify('task'));
+      // The same once a mount shows the id (the tab's own text is read then), and after a write.
+      const leave = showKey(key, 'tomato', () => {});
+      expect(ownSnapshotOf(key, 'tomato')).toBe(JSON.stringify('threads'));
+      writeView(key, 'tomato', 'task');
+      expect(ownSnapshotOf(key, 'tomato')).toBe(JSON.stringify('task'));
+      expect(storedView(store.get(key)!, 'tomato', isTab)).toBe('task');
+      leave();
+    } finally {
+      g.localStorage = before;
+    }
   });
 
   it('a kept view goes to disk with the other preferences (it survives a restart and cleared browser data)', () => {

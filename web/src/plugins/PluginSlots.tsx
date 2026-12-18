@@ -15,7 +15,7 @@
  * (web/src/components/layout/SidebarStatusItems.tsx).
  */
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
-import { useStableNavigate } from '@/hooks/useStableNavigate'
+import { useRouteNavigate } from '@/hooks/useRouteNavigate'
 import { afterPhoneOverlayBacks } from '@/hooks/usePhoneOverlayHistory'
 import { PluginBoundary } from '@/components/common/PluginBoundary'
 import { isPopoutPath } from '@/popout/openPopout'
@@ -51,9 +51,10 @@ interface PluginSlotsProps<T extends SurfaceSlotTarget> {
 
 export function PluginSlots<T extends SurfaceSlotTarget>({ target, props, wrap, include, className, onNavigate }: PluginSlotsProps<T>) {
   const ui = usePluginUi()
-  // The stable one: slots sit in every chat panel's header, and useNavigate() ran each of them
-  // again on every move of the URL (hooks/useStableNavigate.ts). A slot passes an app path.
-  const routerNavigate = useStableNavigate()
+  // Not useNavigate(): slots sit in every chat panel's header, and it ran each of them again on
+  // every move of the URL. A slot's path is resolved as the router's own navigate resolves it
+  // from here, a relative one included (hooks/useRouteNavigate.tsx).
+  const { navigate: routerNavigate, outlet: routeNavigateOutlet } = useRouteNavigate()
   const navigate = useCallback((path: string) => {
     // A pop-out tab is one task or one session on its own; leaving it would lose it.
     // Open the destination in a tab of its own instead.
@@ -90,7 +91,8 @@ export function PluginSlots<T extends SurfaceSlotTarget>({ target, props, wrap, 
     )
     return wrap ? <Fragment key={entry.key}>{wrap(entry, node)}</Fragment> : node
   })
-  return className ? <div className={className}>{nodes}</div> : <>{nodes}</>
+  // The outlet draws nothing: it is where a slot's relative path is moved to (useRouteNavigate).
+  return className ? <div className={className}>{nodes}{routeNavigateOutlet}</div> : <>{nodes}{routeNavigateOutlet}</>
 }
 
 interface PluginSlotFactProps {

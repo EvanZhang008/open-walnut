@@ -113,7 +113,11 @@ function ownText(key: string, text: string | null, id: string): string | null {
   if (!held) ownTexts.set(key, (held = []));
   let entry = held.find((e) => e.text === text);
   if (!entry) {
-    entry = { text, views: new Map(pairsOf(text).map(([k, v]) => [k, JSON.stringify(v)])) };
+    // An id's first pair is its view, as storedView reads it for the setter: a text this build
+    // did not write (an older build's, a synced one) may hold an id twice.
+    const views = new Map<string, string>();
+    for (const [k, v] of pairsOf(text)) if (!views.has(k)) views.set(k, JSON.stringify(v));
+    entry = { text, views };
     // Two texts at most are in use at once: the tab's own, and storage's for an id about to mount.
     held.unshift(entry);
     held.length = Math.min(held.length, 2);
@@ -155,7 +159,7 @@ export function showKey(key: string, id: string | null, fn: () => void): () => v
     set!.delete(fn);
     const n = (ids!.get(id) ?? 1) - 1;
     if (n > 0) ids!.set(id, n); else ids!.delete(id);
-    if (set!.size === 0) { live.delete(key); shownIds.delete(key); }
+    if (set!.size === 0) { live.delete(key); shownIds.delete(key); ownTexts.delete(key); }
   };
 }
 
@@ -225,12 +229,6 @@ export function storedView<T>(raw: string | null, id: string | null, accept: (v:
   return accept(v) ? v : undefined;
 }
 
-/** An id's own view from its own text (ownSnapshotOf), when `accept` takes it. */
-function ownView<T>(own: string | null, accept: (v: unknown) => v is T): T | undefined {
-  const v = parse(own);
-  return accept(v) ? v : undefined;
-}
-
 /** Every id's view a key holds, oldest first, as [id, view] pairs (checked by the reader). */
 export function storedViews(raw: string | null): Array<[string, unknown]> {
   return pairsOf(raw);
@@ -251,8 +249,9 @@ function useView<T>(key: string, id: string | null, initial: T | (() => T), acce
   };
   /** From the key's whole text (what the setter reads). */
   const pick = (r: string | null): T => orInitial(storedView(r, id, accept));
+  // `raw` is one view as text either way: the key's own, or with an id that id's own (ownSnapshotOf).
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `initial` and `accept` are fixed per call site
-  const value = useMemo(() => (id === null ? pick(raw) : orInitial(ownView(raw, accept))), [raw, id]);
+  const value = useMemo(() => orInitial(storedView(raw, null, accept)), [raw, id]);
   const set = useCallback<Dispatch<SetStateAction<T>>>((next) => {
     const prev = pick(shownText(key));
     const v = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;

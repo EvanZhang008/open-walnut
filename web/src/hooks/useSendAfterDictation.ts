@@ -80,8 +80,19 @@ export function useSendAfterDictation(mics: ReadonlyArray<ControlRef>, send: () 
     .map((ref) => ref.current)
     .filter((c): c is DictationControl => !!c && typeof c.busy === 'function' && typeof c.finish === 'function' && c.busy()), []);
 
+  // Every mic on the page tells every composer when it mounts or changes (notifyDictationActivity),
+  // so the answer is set only when it is another one. A set of the value held draws nothing at
+  // once, but React keeps it in the hook's queue and runs the composer's body once more for it at
+  // the composer's next draw, or at once when the composer drew a moment ago: a chat opened in
+  // one column ran the body of the composer just typed in, in another (2026-12-18).
+  const micBusyRef = useRef(false);
   useEffect(() => {
-    const update = () => setMicBusy(busyControls().length > 0);
+    const update = () => {
+      const busy = busyControls().length > 0;
+      if (busy === micBusyRef.current) return;
+      micBusyRef.current = busy;
+      setMicBusy(busy);
+    };
     activityListeners.add(update);
     update();
     return () => { activityListeners.delete(update); };

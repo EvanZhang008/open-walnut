@@ -82,12 +82,25 @@ export function useSlashCommands(cwd?: string, host?: string, sessionId?: string
     }
   }, []);
 
+  // What the hook holds, for `applyResult` to compare an answer with.
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const statusRef = useRef(status);
+  statusRef.current = status;
+
   const applyResult = useCallback((key: string, result: SlashCommandsResult) => {
     if (keyRef.current !== key) return;
-    // A retry or revalidation that answers the same list keeps what the composer holds: each new
-    // copy drew the whole session panel again (2026-11-25, task 9bceb9f2).
-    setItems((prev) => keepEqual(prev, result.items));
-    setStatus((prev) => keepEqual(prev, { source: result.source, degraded: result.degraded, stillLoading: result.stillLoading === true }));
+    // A retry or revalidation that answers the same list sets nothing. Each new copy drew the
+    // whole session panel again (2026-11-25, task 9bceb9f2), and a set of what is already held is
+    // no better: React drops it at once, yet keeps it in the hook's queue with the lane it was
+    // made in, and the caller's next draw in another lane (a store's word, drawn at once) passes
+    // over it and draws once more for it alone (react-dom's updateReducerImpl). 2026-12-18: a
+    // chat that took full screen ran its body twice, the second time for a retry that had
+    // answered nothing new long before.
+    const nextItems = keepEqual(itemsRef.current, result.items);
+    if (nextItems !== itemsRef.current) { itemsRef.current = nextItems; setItems(nextItems); }
+    const nextStatus = keepEqual(statusRef.current, { source: result.source, degraded: result.degraded, stillLoading: result.stillLoading === true });
+    if (nextStatus !== statusRef.current) { statusRef.current = nextStatus; setStatus(nextStatus); }
   }, []);
 
   // Fetch one key (non-fresh unless asked), publish it, and arm the next retry

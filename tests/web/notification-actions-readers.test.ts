@@ -9,8 +9,10 @@
  * for every other reader by its source.
  *
  * Fails when a `useNotifications()` call takes only actions from it. KNOWN lists the readers
- * left as they were, each with its reason; one that is fixed leaves the list (a stale entry
- * fails too), so it only shrinks.
+ * left as they were, each with how many such calls it makes and its reason; one that is fixed
+ * leaves the list (a stale entry fails too), so it only shrinks. A call in a form this cannot
+ * read the names of (`const n = useNotifications()`, `useNotifications().feed`) is listed apart
+ * (OTHER_FORM), so a reader cannot pass by taking the value whole.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -28,34 +30,59 @@ function walk(dir: string, out: string[] = []): string[] {
   return out
 }
 
-/** `file:names` of each `const { … } = useNotifications()` that takes actions alone. */
-function actionOnlyReaders(): string[] {
-  const out: string[] = []
+/** The code alone: no block comment, no line comment. */
+const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+const DESTRUCTURED = /const \{([^}]*)\} = useNotifications\(\)/g
+
+/** `file:names` of each `const { ... } = useNotifications()` that takes actions alone, with how many calls of that file take those names. */
+function actionOnlyReaders(): Record<string, number> {
+  const out: Record<string, number> = {}
   for (const file of walk(WEB)) {
-    const text = fs.readFileSync(path.join(WEB, file), 'utf-8')
-    for (const m of text.matchAll(/const \{([^}]*)\} = useNotifications\(\)/g)) {
+    for (const m of code(fs.readFileSync(path.join(WEB, file), 'utf-8')).matchAll(DESTRUCTURED)) {
       const names = m[1]!.split(',').map((n) => n.split(':')[0]!.trim()).filter(Boolean)
-      if (names.length && names.every((n) => ACTIONS.has(n))) out.push(`${file}:${names.sort().join(',')}`)
+      if (!names.length || !names.every((n) => ACTIONS.has(n))) continue
+      const key = `${file}:${names.sort().join(',')}`
+      out[key] = (out[key] ?? 0) + 1
     }
   }
-  return out.sort()
+  return out
 }
 
-/** Readers of the whole value that take actions alone, left as they were, and why. */
-const KNOWN: Record<string, string> = {
-  'components/tasks/NavigationSections.tsx:notify': 'the task list, above no chat: left with the list\'s own redraw work',
-  'components/tasks/QuickSortView.tsx:dismissToast,notify': 'the task list, above no chat: left with the list\'s own redraw work',
-  'components/tasks/TodoPanel.tsx:notify': 'the task list, above no chat: left with the list\'s own redraw work',
-  'components/tasks/TodoSectionTabs.tsx:notify': 'the task list, above no chat: left with the list\'s own redraw work',
-  'components/tasks/useHomeFilters.ts:dismissToast,notify,pinToast': 'the task list, above no chat: left with the list\'s own redraw work (two calls)',
-  'components/tasks/useHomeFilters.ts:notify': 'the task list, above no chat: left with the list\'s own redraw work',
-  'pages/MainPage.tsx:dismissToast,notify': 'the home page, above every home chat (their props hold, so no chat draws for it): left with the page\'s own redraw work',
+/** Calls of the whole hook in any other form than `const { ... } = useNotifications()`, by file. */
+function otherFormReaders(): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const file of walk(WEB)) {
+    const text = code(fs.readFileSync(path.join(WEB, file), 'utf-8'))
+    const calls = (text.match(/\buseNotifications\(/g)?.length ?? 0) - (text.match(/\bfunction useNotifications\(/g)?.length ?? 0)
+    const other = calls - (text.match(DESTRUCTURED)?.length ?? 0)
+    if (other) out[file] = other
+  }
+  return out
+}
+
+/** Readers of the whole value that take actions alone, left as they were: how many calls, and why. */
+const KNOWN: Record<string, { calls: number; why: string }> = {
+  'components/tasks/NavigationSections.tsx:notify': { calls: 1, why: 'the task list, above no chat: left with the list\'s own redraw work' },
+  'components/tasks/QuickSortView.tsx:dismissToast,notify': { calls: 1, why: 'the task list, above no chat: left with the list\'s own redraw work' },
+  'components/tasks/TodoPanel.tsx:notify': { calls: 1, why: 'the task list, above no chat: left with the list\'s own redraw work' },
+  'components/tasks/TodoSectionTabs.tsx:notify': { calls: 1, why: 'the task list, above no chat: left with the list\'s own redraw work' },
+  'components/tasks/useHomeFilters.ts:dismissToast,notify,pinToast': { calls: 2, why: 'the task list, above no chat: left with the list\'s own redraw work' },
+  'components/tasks/useHomeFilters.ts:notify': { calls: 1, why: 'the task list, above no chat: left with the list\'s own redraw work' },
+  'pages/MainPage.tsx:dismissToast,notify': { calls: 1, why: 'the home page, above every home chat: left with the page\'s own redraw work. Its panels\' props hold through a draw of it (tests/web/main-page-panel-props.test.ts), so no chat draws for a toast' },
+}
+
+/** Calls whose names this cannot read: each takes a value that does change (the feed), not an action. */
+const OTHER_FORM: Record<string, number> = {
+  'components/board/kanban/useKanbanBoard.ts': 1,
 }
 
 describe('readers of the notifications', () => {
   it('take the actions alone through useNotificationActions', () => {
-    const found = [...new Set(actionOnlyReaders())]
-    expect(found, 'a component that only acts on the notifications draws for every toast: read useNotificationActions() instead').toEqual(Object.keys(KNOWN).sort())
+    expect(actionOnlyReaders(), 'a component that only acts on the notifications draws for every toast: read useNotificationActions() instead').toEqual(Object.fromEntries(Object.entries(KNOWN).map(([k, v]) => [k, v.calls])))
+  })
+
+  it('call the whole hook in no form whose names cannot be read', () => {
+    expect(otherFormReaders(), 'a call of useNotifications() that is not `const { ... } = useNotifications()`: write it so (the names it takes are then read above), or list it with the value it takes').toEqual(OTHER_FORM)
   })
 
   it('the actions are one value for the provider\'s life', () => {

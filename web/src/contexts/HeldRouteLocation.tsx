@@ -1,6 +1,7 @@
 import { useContext, useState, type ReactNode } from 'react';
 import { UNSAFE_LocationContext } from 'react-router-dom';
 import { RouteShownContext } from './RouteShownContext';
+import { RoutePathnameContext } from './RoutePathname';
 
 type LocationValue = React.ContextType<typeof UNSAFE_LocationContext>;
 
@@ -24,11 +25,17 @@ interface Held { value: LocationValue; covers: LocationValue; shown: boolean }
  *
  * Off Home the subtree keeps the location it last showed. Back on Home at the same address it keeps
  * that very object, so nothing under Home draws for the trip; any other move, and every move while
- * Home is on show (a new state or key included), reaches it as the router gives it. While away a
- * relative `navigate` or `useHref` under Home resolves against the held address, and a part of Home
- * that must know it is away reads `RouteShownContext`, never the pathname (useFullscreen,
- * useSheetPlace, HomeCompanionPanel; tests/web/route-location-readers-ratchet.test.ts lists every
- * reader). Guards: tests/web/held-route-location.test.ts, tests/e2e/browser/org-home-redraw-budget.spec.ts.
+ * Home is on show (a new state or key included), reaches it as the router gives it. The pathname
+ * alone (RoutePathnameContext) is held with it, so a reader under Home never reads another page's.
+ *
+ * While away, the router's own `useNavigate` and `useHref` under Home resolve a relative path
+ * against the held address. `useStableNavigate` (hooks/useStableNavigate.ts) reads no location:
+ * it resolves a path against the address in the bar, so it is for absolute paths, and a path that
+ * may be relative goes through `useRouteNavigate` (the router's own, from where it is called).
+ * A part of Home that must know it is away reads `RouteShownContext`, never the pathname
+ * (useFullscreen, HomeCompanionPanel; tests/web/route-location-readers-ratchet.test.ts lists
+ * every reader). Guards: tests/web/held-route-location.test.ts,
+ * tests/e2e/browser/org-home-redraw-budget.spec.ts.
  */
 export function HeldRouteLocation({ children }: { children: ReactNode }) {
   const live = useContext(UNSAFE_LocationContext);
@@ -41,5 +48,9 @@ export function HeldRouteLocation({ children }: { children: ReactNode }) {
   else next = { value: live, covers: live, shown: true };
   // A state update while rendering, as React allows: it settles in one more pass.
   if (next !== held) setHeld(next);
-  return <UNSAFE_LocationContext.Provider value={next.value}>{children}</UNSAFE_LocationContext.Provider>;
+  return (
+    <UNSAFE_LocationContext.Provider value={next.value}>
+      <RoutePathnameContext.Provider value={next.value.location.pathname}>{children}</RoutePathnameContext.Provider>
+    </UNSAFE_LocationContext.Provider>
+  );
 }

@@ -63,7 +63,6 @@ export function useSessionServers(sessionId: string | null | undefined, opts: { 
   // The route is absent on an older server: stop asking for this session.
   const missing = useRef(false);
   const shownSignal = useContext(RouteShownSignalContext);
-  const enabled = opts.enabled;
 
   useResetOnChange(sessionId, () => {
     setResult(sessionId ? lastSessionServers(sessionId) ?? null : null); setStopping(new Set()); setStopErrors(new Map());
@@ -71,8 +70,9 @@ export function useSessionServers(sessionId: string | null | undefined, opts: { 
   });
 
   useEffect(() => {
-    if (!sessionId || !enabled) return;
-    // One poll chain per stretch on show: it starts in the commit that shows the page, and ends in the one that hides it.
+    if (!sessionId || !opts.enabled) return;
+    // One poll chain per stretch on show. The page showing starts it a task after that commit, as
+    // a passive effect did: the request of every panel of Home is not made in the frame that shows Home.
     return whileShown(shownSignal, () => {
       if (missing.current) return;
       let cancelled = false;
@@ -142,8 +142,8 @@ export function useSessionServers(sessionId: string | null | undefined, opts: { 
         abort?.abort();
         document.removeEventListener('visibilitychange', onVisible);
       };
-    });
-  }, [sessionId, enabled, opts.fast, tick, shownSignal]);
+    }, { afterCommit: true });
+  }, [sessionId, opts.enabled, opts.fast, tick, shownSignal]);
 
   const refresh = useCallback(() => setTick((n) => n + 1), []);
 

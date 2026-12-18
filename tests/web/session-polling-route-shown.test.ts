@@ -5,8 +5,9 @@
  * measured on the dense fixture, 4 supervision reads and 3 servers reads a minute per panel.
  *
  * The same session can be on screen elsewhere (Org) while Home holds it hidden: the hidden copy
- * must not stop the visible one, and coming back asks at once and keeps what it already showed.
- * A page that is not Home (no shown signal above it) stays shown.
+ * must not stop the visible one, and coming back keeps what it already showed and asks a task
+ * after the commit that shows the page, so the frame that brings Home back starts no request
+ * (2026-12-18). A page that is not Home (no shown signal above it) stays shown.
  *
  * Both hooks follow the page's shown signal (RouteShownSignalContext), not the flag's value: a chat
  * panel's body calls them, and Home going away and coming back must not run it
@@ -135,7 +136,7 @@ describe('session servers off the page on show', () => {
     expect(serversApi.fetchSessionServers).not.toHaveBeenCalled();
   });
 
-  it('coming back keeps the list it showed and asks at once, then polls again', async () => {
+  it('coming back keeps the list it showed and asks once the frame that shows it is committed, then polls again', async () => {
     await draw(home('servers', true));
     expect(seenServers['home-servers'].servers.map((s) => s.port)).toEqual([3000]);
     await draw(home('servers', false));
@@ -146,6 +147,9 @@ describe('session servers off the page on show', () => {
 
     serversApi.fetchSessionServers.mockImplementation(async () => listed(3000, 4000));
     await draw(home('servers', true));
+    // Not inside the commit that shows the page: its frame is painted first, the ask is a task later.
+    expect(serversApi.fetchSessionServers).toHaveBeenCalledTimes(atLeave);
+    await tick(0);
     expect(serversApi.fetchSessionServers).toHaveBeenCalledTimes(atLeave + 1);
     expect(seenServers['home-servers'].servers.map((s) => s.port)).toEqual([3000, 4000]);
     await tick(SERVERS_POLL_SLOW_MS);
@@ -158,6 +162,8 @@ describe('session servers off the page on show', () => {
     await draw(home('servers', true));
     const signal = serversApi.fetchSessionServers.mock.calls[0][1]!;
     await draw(home('servers', false));
+    // The page going away is acted on a task after its commit, as its coming back is.
+    await tick(0);
     expect(signal.aborted).toBe(true);
     await act(async () => { answer(listed(5000)); });
     await tick(60_000);
@@ -186,7 +192,7 @@ describe('session recovery status off the page on show', () => {
     expect(sessionsApi.fetchSessionSupervision).not.toHaveBeenCalled();
   });
 
-  it('coming back keeps the status it showed and asks at once', async () => {
+  it('coming back keeps the status it showed and asks once the frame that shows it is committed', async () => {
     await draw(home('supervision', true));
     expect(seenSupervision['home-supervision'].value?.supervision?.generation).toBe(1);
     await draw(home('supervision', false));
@@ -196,6 +202,9 @@ describe('session recovery status off the page on show', () => {
 
     sessionsApi.fetchSessionSupervision.mockImplementation(async () => supervision(2));
     await draw(home('supervision', true));
+    // Not inside the commit that shows the page: a task later.
+    expect(sessionsApi.fetchSessionSupervision).toHaveBeenCalledTimes(1);
+    await tick(0);
     expect(sessionsApi.fetchSessionSupervision).toHaveBeenCalledTimes(2);
     expect(seenSupervision['home-supervision'].value?.supervision?.generation).toBe(2);
     await emit('session:status-changed', { sessionId: sid });

@@ -90,7 +90,8 @@ export function CronJobsCard({ sid, snapshot, open, onClose, archived }: {
 }) {
   const cron = useActiveSessionCron(sid);
   // "in 12m" stays honest with the shared minute clock (minute-clock.ts; a hidden tab catches up on return).
-  const now = useMinuteNow();
+  // Only while the card shows: every chat panel mounts one, and a closed card drew each minute for nothing.
+  const now = useMinuteNow(open && !!cron);
   // The pill is the only way in, so when it goes (job deleted, expired, session
   // stopped) the open flag goes with it instead of springing back hours later.
   useEffect(() => { if (open && !cron) onClose(); }, [open, cron, onClose]);

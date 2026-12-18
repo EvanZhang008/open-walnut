@@ -13,7 +13,8 @@
  * (contexts/RoutePathname.tsx), which a search word does not change.
  *
  * Fails when a file starts or stops calling useLocation, useSearchParams, useNavigationType or
- * useMatch: check where the new reader mounts, then list it.
+ * useMatch, or reading the location's context by hand (`use(UNSAFE_LocationContext)`,
+ * `useContext(UNSAFE_LocationContext)`): check where the new reader mounts, then list it.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -31,7 +32,8 @@ function walk(dir: string, out: string[] = []): string[] {
   return out
 }
 
-const READER = /\buse(Location|SearchParams|NavigationType|Match)\(/
+// The four hooks, and the context they read taken by hand (`use`, `useContext`).
+const READER = /\buse(Location|SearchParams|NavigationType|Match)\(|\buse(Context)?\(\s*UNSAFE_LocationContext\s*\)/
 const reads = (rel: string) => fs.readFileSync(path.join(WEB, rel), 'utf-8').split('\n')
   .some((line) => { const t = line.trim(); return !t.startsWith('*') && !t.startsWith('//') && !t.startsWith('/*') && READER.test(t) })
 
@@ -40,6 +42,8 @@ const READERS: Record<string, string> = {
   'App.tsx': 'the shell, above Home: decides RouteShownContext',
   'main.tsx': 'the router root',
   'contexts/RoutePathname.tsx': 'right under each router: gives its pathname as a string to whoever needs only the page',
+  'contexts/HeldRouteLocation.tsx': 'Home\'s own wrapper: reads the live location to hold it, and gives what is under Home the held one',
+  'hooks/useFullscreen.tsx': 'on a branch (`use`), in a sheet that asks for its page with no pathname provider above it (a test\'s bare router): tests/web/session-panel-readers.test.ts holds the count',
   'hooks/useSearchParamsNow.ts': 'route pages only (Org, Memory, Calendar, Apps, popout notes)',
   'components/layout/AppShell.tsx': 'the shell, above Home',
   'components/layout/Sidebar.tsx': 'the shell, above Home',

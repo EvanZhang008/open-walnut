@@ -91,7 +91,7 @@ import type { SessionSplitView } from './sessionSplitView';
 import { ICON_INFO, ICON_ROBOT, ICON_EXPAND, ICON_COLLAPSE, ICON_CLOSE, ICON_LOCATE, ICON_EYE, ICON_LOCK, ICON_UNLOCK, ICON_PANEL_RIGHT, ICON_PANEL_RIGHT_FILLED, ICON_TERMINAL, ICON_REFRESH, ICON_SKIP_FORWARD } from '../common/Icons';
 import { FitButton, HeaderFitMore, useHeaderFit } from '@/components/common/HeaderFit';
 import { openPopout } from '@/popout/openPopout';
-import { locateTaskOnHome, navigateToTarget } from '@/utils/open-session';
+import { locateTaskOnHome } from '@/utils/open-session';
 import { UserMessagesSummary } from './UserMessagesSummary';
 import { typedUserText } from '@open-walnut/history-injected-banner';
 // PlanPreviewSection replaced by inline plan popover in meta bar
@@ -4226,7 +4226,6 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                         sessionId={sessionId}
                         openLetterId={inboxLetterId}
                         onOpenLetter={setInboxLetterId}
-                        onNavigate={(to) => navigateToTarget(to, navigate)}
                         onOpenFile={handleLetterFileOpen}
                         barRightSlot={chatBarSlot}
                       />
