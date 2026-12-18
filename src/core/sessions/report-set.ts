@@ -226,7 +226,9 @@ async function refuseReportNotWhole(taskId: string, raw: unknown, nowMs: number)
   const { getTask } = await import('../task-manager.js');
   const task = await getTask(taskId).catch(() => null);
   if (!task) return null;
-  const read = await cardNotWholeRefusal(reportFace(task.title, shown), 'report', task.id, task.id);
+  // The kind it names, as checked (shown.ask_own), for the kind read (org/card-kind-read.ts).
+  const claim = shown.ask_own ? { kind: shown.ask_own.kind, why: shown.ask_own.why } : undefined;
+  const read = await cardNotWholeRefusal(reportFace(task.title, shown), 'report', task.id, task.id, claim ? { claim } : {});
   if (read.refusal) throw new ReportChangeError(read.refusal, 'not_on_card', 409);
   return read;
 }

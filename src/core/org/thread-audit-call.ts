@@ -12,6 +12,9 @@
  *            written out (card-full-confirm.ts), inside what is left of that read's budget;
  *   reasons  beside the whole read of a card that asks him (threads_card_reasons): are the reasons for
  *            its choice ones he can weigh (card-reasons.ts), on the same budget as that read;
+ *   kind     beside the whole read of a card handed to him with a kind of his named (needs_his_kinds_only): is it
+ *            really his, the agent's own, or the agent's own with only his press left (card-kind-read.ts);
+ *   words    beside it: does the step send words in his name, and are they on the card with their link (the same);
  *   matter   the judge's own read of a card being made against the open cards of its matter
  *            (thread-one-matter-check.ts, experiment threads_card_check), under a deadline of its own.
  *   file     a thread just opened, read against the node's open threads for the one it came out of
@@ -43,7 +46,7 @@ export const THREAD_AUDIT_SOURCE = 'thread-audit';
 /** A read's budget on a direct call (a CLI or a local model gets more: fastCallBudgetMs). */
 const DIRECT_MS = 30_000;
 
-export type AuditRead = 'judge' | 'propose' | 'merge' | 'join' | 'whole' | 'confirm' | 'ask' | 'reasons' | 'matter' | 'file' | 'group' | 'compact' | 'bench' | 'organize-close' | 'organize-merge';
+export type AuditRead = 'judge' | 'propose' | 'merge' | 'join' | 'whole' | 'confirm' | 'ask' | 'reasons' | 'kind' | 'words' | 'matter' | 'file' | 'group' | 'compact' | 'bench' | 'organize-close' | 'organize-merge';
 /** `call`: what the read asked of the model beside its words (a test reads it to see the read's own cap went out). */
 type Seam = (input: string, call?: { maxTokens?: number }) => Promise<string>;
 const seams: Partial<Record<AuditRead, Seam>> = {};

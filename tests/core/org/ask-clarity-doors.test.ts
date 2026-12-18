@@ -317,6 +317,39 @@ describe('class guard: every door that hands agent words to the user as an ask r
     expect(src('core/boards/choice-same-ask.ts')).toMatch(/export async function notWholeNewChoice[\s\S]*cardNotWholeRefusal\(/)
   })
 
+  // 2026-12-18 (card-kind-read.ts): six cards in one day reached his Needs you with a kind of his named on them that
+  // was the agent's own to decide; the word door cannot tell. Every door that names a kind hands it to the card read.
+  it('every door that hands him a card with a kind of his named has it read for whether it is his', () => {
+    const src = (f: string) => all.find((a) => a.f === f)!.s
+    const argsAt = (s: string, at: number): string => {
+      let depth = 1, i = at
+      while (depth && i < s.length) { if (s[i] === '(') depth++; else if (s[i] === ')') depth--; i++ }
+      return s.slice(at, i - 1)
+    }
+    // The kind read rides the gap read: cardNotWholeRefusal starts it, and a refusal of it comes first.
+    expect(src('core/org/card-whole.ts')).toMatch(/export async function cardNotWholeRefusal\([\s\S]{0,900}kindReadNow\([\s\S]{0,400}wholeDoorRead\([\s\S]{0,400}kindAtDoor\(/)
+    // Each caller of the door passes the kind its write names, or says why it has none.
+    const NO_KIND: Record<string, string> = { 'core/boards/choice-same-ask.ts': 'a Board choice names no kind of his' }
+    const callers: Record<string, { claim: number; none: number }> = {}
+    for (const { f, s } of all.filter((a) => a.f !== 'core/org/card-whole.ts')) {
+      for (const m of s.matchAll(/(?<!function )\bcardNotWholeRefusal\(/g)) {
+        const c = (callers[f] ??= { claim: 0, none: 0 })
+        if (/\bclaim\b/.test(argsAt(s, m.index! + m[0].length))) c.claim++; else c.none++
+      }
+    }
+    for (const [f, c] of Object.entries(callers)) {
+      if (NO_KIND[f]) expect(c.claim, f).toBe(0)
+      else expect(c.none, `${f}: a new caller of cardNotWholeRefusal passes { claim } (the kind its write names), or is named in NO_KIND with why`).toBe(0)
+    }
+    expect(Object.keys(callers).sort()).toEqual(['core/boards/choice-same-ask.ts', 'core/human-inbox/user-kind-letter.ts', 'core/org/threads-store.ts', 'core/sessions/report-set.ts'])
+    const store = src('core/org/threads-store.ts')
+    // In the thread store, every write that hands him a card or rewords one waiting on him passes its input's kind.
+    expect([...store.matchAll(/refuseNotWhole\(taskId, dry, (?:opts, true, input|door, false, rest, cur)\)/g)]).toHaveLength(3)
+    expect([...store.matchAll(/(?<!function )\brefuseNotWhole\(/g)]).toHaveLength(3)
+    // A turn end's ask lines are not read yet (the status side question cannot act on a refusal): when one is, name it here.
+    expect(all.filter(({ f, s }) => f !== 'core/org/card-whole.ts' && /\bkindReadNow\(|\bkindAtDoor\(/.test(s) && f !== 'core/org/card-kind-read.ts').map((a) => a.f)).toEqual([])
+  })
+
   it('no writer makes a card\'s summary out of its question', () => {
     // `reply: <something>.ask` or `reply: x ?? ask`: the write that showed him the question twice.
     const hits = all.flatMap(({ f, s }) => s.split('\n').filter((l) => /\breply:\s*[^,}]*\bask\b/.test(l) && !/^\s*(?:\/\/|\*)/.test(l)).map((l) => `${f}: ${l.trim().slice(0, 80)}`))

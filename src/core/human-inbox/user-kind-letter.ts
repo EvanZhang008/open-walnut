@@ -101,7 +101,8 @@ export async function admitUserKindLetter(input: LetterInput, sender: LetterSend
   // What the letter refers to is on it (org/card-whole.ts): its subject, body and buttons are all he
   // reads, read as the store will keep them (the later read rebuilds the same face from the record).
   const { cardNotWholeRefusal } = await import('../org/card-whole.js');
-  const read = await cardNotWholeRefusal(letterFace(storedParts(led)), 'letter', sender.taskId!, sender.taskId!);
+  // With the kind it names, for the kind read (org/card-kind-read.ts).
+  const read = await cardNotWholeRefusal(letterFace(storedParts(led)), 'letter', sender.taskId!, sender.taskId!, { claim: { kind: verdict.kind, why: verdict.why } });
   if (read.refusal) throw new LetterError(read.refusal, 'not_on_card', 409);
   log.notif.info('human-inbox: decision letter from a node', { senderTaskId: sender.taskId, kind: verdict.kind, why: verdict.why });
   // The letter's words never change once sent: its read is for the letter (org/card-owed.ts LETTER_SIG).

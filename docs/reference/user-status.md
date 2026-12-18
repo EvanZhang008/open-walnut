@@ -40,6 +40,52 @@ item as before, never both and never nothing. Everything else stays on the row: 
 AskUserQuestion, errors only he can clear, his own mark, To read, letters, Board choices and
 approvals. The status is otherwise the same with the experiment on or off.
 
+### Only his own kinds, with the exact words (experiment needs_his_kinds_only)
+
+`src/core/org/card-kind-read.ts`, 2026-12-18. Two VPs' reflections of 2026-12-17 found six cards in one day that
+reached his Needs you with a kind of his named (the word door, `org/user-kind.ts`) though the agent could decide
+them: whether to look into something, whether to draft a reply, whether to open a subtask, a patch or the root fix
+in a beta under development (his words: "U need to make irgth decision this is under development"), two ways to
+write one setting where only his Touch ID was his, a new item of a request he had already approved. Cards asking
+him to approve a reply in his name showed a summary of it, not the words ("simplier and put tbe link wiht this").
+
+With the switch on (it needs `threads_card_whole`, and keeps its own switch), every door that hands him a card with
+a kind named runs two fast-model reads beside the gap read, on its cap: a thread moved to needs or opened waiting on
+him (a card line's decision too, a reword of one waiting on him), `task_report_set` with `ask_own`, and a decision
+letter. A Board choice names no kind and is not read. Not covered: a turn end's `FOR_USER_ASK_OWN` (its status
+question is a side question the session cannot act on, so a refusal there would only drop the ask), and a card that
+is not in needs but asks him in its body.
+
+- **The kind read**: `HIS`, `PRESS` (the choice is the agent's, only his Touch ID, passkey, phone code, QR scan or
+  approve click is left), or `YOURS` with a class: `CHOICE` (ways that can be changed back), `CHECK` (it can read or
+  try the answer), `OWN_STEP` (a draft kept for him, a subtask, a new item of a request he approved, its own pace),
+  `UNDO` (putting back what an agent changed), `DECLINED` (his own latest words on the card turned it down), `MIXED`
+  (its own choice bundled with a step of his). `YOURS` is sent back to decide, do and tell him after; `PRESS` to
+  decide, then hand him only the press, as a card opening "Only your press is left:" (in Chinese, the same words).
+- **The words read**: a step that sends words other people read as his must carry them word for word, in the
+  language they go out in, with the full link of the thread, ticket or mail they go into (a mail names its address);
+  else it is sent back. Code, a code review, a ticket or a release are not words.
+- Every refusal says the step still needs his yes when it is his after all (`NOT_HIS_YES`): a misread never tells an
+  agent to send, spend or delete on its own.
+- The kind, words and gap reads share the card's one refusal row (`LET_THROUGH_AFTER`, 2 in all, then it goes as
+  written, logged); a kind refusal comes first. No answer, an unreadable one or a failure lets the card go. Log rows
+  `card kind: read` keep the read, verdict, class, whether it was used and the count, never words.
+
+Measured on the fast model (2026-12-18, rules sha `MEASURED_RULES_SHA`): the invented set
+`tests/helpers/card-kind-cases.ts` (35 cards) and a private replay of the real cards of 2026-12-16 and 12-17 (10
+cards, faces rebuilt from their writers' card lines), 5 runs a card: kind read right 225 of 225 runs, words read 221
+of 225 (the misses on a card the kind read had already sent back); p50 1.6 s, max 4.5 s for both reads side by side.
+The invented set again on the commit that landed, 3 runs a card: kind 103 of 105, words 102 of 105 (one card that
+is only a press read once as PRESS, one turned-down plan read once with no answer, one calendar day read once as
+missing words).
+A private replay of 100 real cards that waited on him (48 nodes, 3 runs a card): 282 of 300 kind reads let the card
+go, and the cards sent back two runs in three or more are 4 of 60 distinct titles (a meeting action item a subtask
+can take, a fact the agent can read, a flaky test's cause, a choice between two server layouts); the words read sent
+back 13 titles, cards asking his yes on a reply or post that showed only its points or no link. Guards:
+`tests/core/org/card-kind-read.test.ts` (a new class needs its rule line, its fix and two invented cards; every kind
+of `USER_KINDS` needs a card that is his; a change to the rules fails until they are measured again) and
+`tests/core/org/ask-clarity-doors.test.ts` (a new caller of the door passes the kind its write names).
+
 ## A status change is pushed, and a "needs you" says when it was checked
 
 - **A status change is pushed, and a "needs you" says when it was checked** (2026-10-28, the user: "I've already resolved some of these. You should at least verify ... how can we programmatically let everyone know a task's latest status as early as possible"; Main had read him asks he had done in a terminal as fact). `src/core/sessions/status-push.ts`: when a task's settled user status moves (its state, its ask, on whom it waits; held 90 s, so a turn that ends where it began is no news); a move into a wait on its machine (a lost host, a restart, an endpoint, a start slot) is never news, and the move out of it is told against the status from before it, so a task back where it was says nothing (2026-11-29, the org reflection: one night of a sleeping Mac sent a VP 21 notices, 43 lines "Waiting (machine)"; Walnut resumes those tasks itself and the hourly Team update lists what the machine stopped; guard `tests/core/status-push-machine-flips.test.ts`), one line of Walnut's own record (who, from what to what, when, what it asked the user) goes to every session holding an unanswered request to it (mid-turn, else queued for its next message, never a wake), and to the ONE node right above it (`statusFollowerOf`: a worker's leader, a top-level task's VP, a VP's Main; 2026-10-31, the user: updates go up one level at a time and each node passes on what is news in its own words), running or idle: the line rides that session's next message, never a turn of its own (`status-riding.ts`, one item per task, kept on disk across a restart). A VP and Main follow the tasks that report to them the way a leader follows its workers (`src/core/sessions/org-follow.ts`, 2026-10-31, the user: "a VP must always have its up-to-date status"): at the same edges a worker's leader hears (its turn ended with the task open, it completed, it erred, it waits on the user, it parked), the subtask-notice envelope with its last message (a stop's quote cut to 1,500 characters) rides the node's next message in the same item as the task's status line, so no node hears one change twice (a status line or a lead's team note after a notice already told skips that move, `noticeToldSince` in `status-riding.ts`; a node holding a request to the task hears the request's own notice instead; the store is `cache/status-riding.json`); a top-level task's prompt names the VP or Main it reports to. Anyone may put a watch on a task (`task_watch`, `PUT /api/v1/tasks/:id/watch`, `task.watch`, `src/core/sessions/task-watch.ts`, 10 minutes to 7 days): every status the task gives restarts it, a completion ends it, and when it runs out the reconcile tick asks a task that runs or has a turn its status misses (never one with no live session, an ACP engine or a chat lane) and rides the answer to the watcher. A lead keeps its own tracking per task in its MEMORY.md (`LEAD_TRACKING_LINE`). A leader's own status carries its open subtasks' asks as a list (`user_status.asks`, `rollUpAsks` in `user-status.ts`, at most 12, each with the task it came through), so a VP or Main reads every ask below it from its direct reports, and the Org page's Task view lists a subtask's ask under its top-level task (`topLevelOf` in `org-channels-model.ts`). A session's own ask (`needs`, `source: 'session'`) carries `checkedAt` (its turn-end report or phase move) and `unverified` past `UNVERIFIED_AFTER_MS` (4.5 h); a trigger of the task only adds `watchedAt` (its last run, kept to 10 minutes), never a check, because it watches the task and maybe not this ask (`user-status.ts` `stampChecked`, words in `checkedLine`, mirrored on iOS); `src/core/sessions/needs-recheck.ts` wakes the owning session after `NEEDS_RECHECK_MS` (4 h) to check it itself and arm a trigger when a script can tell (6 in a row while it keeps asking, reworded or not, then once a day, never stopping (2026-11-04, Main's reflection: asks sat NOT VERIFIED 18 hours to 5 days behind a capped count or a watch whose runs counted for nothing; ratchet `tests/core/needs-never-stale-guard.test.ts`), `task.needs_recheck`; a re-check turn's Working is held from the push). A trigger the session armed with `trigger_create watches:"ask"` checks that ask each run (its last check without an error is the ask's `checkedAt`, `checkedBy: check`), and one watching a letter id keeps that letter's re-check quiet while it is armed (`src/core/sessions/recheck-watch.ts`, `task.recheck_watch`), and a re-check with nothing new is answered with the agent-ack line, so the user's chat does not repeat the same status (2026-10-29: one lead wrote the same letter status four times, a 15-minute trigger on it notwithstanding). A request its target handed on (`hands_on`) is never settled by a plain turn end: only a real reply (the target's, or the task that took it over, which may answer it directly) or its deadline (then overdue, still open) (`request-handoff.ts`, `session-send-core.ts` performReply). The self-report's FOR_USER_ASK line asks for that check, the Board, the Org "Needs you" cards, and the phone print the checked line or Not verified, and Main's and a lead's Brief prompt lists the team's live asks with their time (`briefSectionLines`). Ratchets: `tests/core/needs-checked.test.ts`, `tests/core/status-push.test.ts`.

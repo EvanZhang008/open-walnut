@@ -68,6 +68,7 @@ import { readReplyIsCardOwn, replyIsCardNow } from './reply-is-card-switch.js';
 import { choiceReadsOn } from './choice-reads-switch.js';
 import { liveLetter } from './letter-thread-model.js';
 import { cardNotWholeRefusal, cardWholeOn, threadFace, wholeSig, wholeUnderLock, type DoorRead } from './card-whole.js';
+import type { KindClaim } from './card-kind-read.js';
 import type { AskReadMark } from './ask-read-mark.js';
 import { askFaceFor, askFaceIn, faceFlagsNow } from './card-face.js';
 import { decisionOneCardKnown, decisionOneCardNow, joinLaterNow } from './thread-one-matter.js';
@@ -722,13 +723,30 @@ export interface ThreadDoor {
  * what the read came to (its mark, or owed a read: card-owed.ts); none when nothing was read (not the
  * author, or the experiment off). `made`: the thread is being opened by this call.
  */
-async function refuseNotWhole(taskId: string, t: OrgThread, door: ThreadDoor, made = false): Promise<JudgedCard | undefined> {
+async function refuseNotWhole(taskId: string, t: OrgThread, door: ThreadDoor, made = false, patch: { user_kind?: unknown; user_kind_why?: unknown; userKind?: unknown; userKindWhy?: unknown } = {}, before?: OrgThread): Promise<JudgedCard | undefined> {
   if (!door.author || !(await cardWholeOn())) return undefined;
+  // The kind of his the write names, and his words on the card since its last answer, for the kind read (card-kind-read.ts).
+  const claim = kindClaimOf(patch, before ?? t);
   const face = await askFaceFor(taskId, t);
   // A thread being made gets a new id at every try: its card is "the thread this node is making" (card-whole.ts cardKey).
-  const read = await cardNotWholeRefusal(face, 'thread', taskId, made ? `new:${taskId}` : t.id, made ? { opening: true } : {});
+  const read = await cardNotWholeRefusal(face, 'thread', taskId, made ? `new:${taskId}` : t.id, { ...(made ? { opening: true } : {}), ...(claim ? { claim } : {}) });
   if (read.refusal) throw new ThreadError('not_on_card', 409, read.refusal);
   return { sig: wholeSig(face), read };
+}
+
+/**
+ * The kind a write hands him a card with (user_kind, user_kind_why, either spelling, as user-kind.ts reads them), with
+ * his own words on the card since its last answer (`t`: the thread before the write), the ones this card answers;
+ * none when it names no kind. Pure.
+ */
+function kindClaimOf(kind: { user_kind?: unknown; user_kind_why?: unknown; userKind?: unknown; userKindWhy?: unknown } | undefined, t: OrgThread): KindClaim | undefined {
+  const raw = kind?.user_kind ?? kind?.userKind;
+  const k = typeof raw === 'string' ? raw.trim() : '';
+  if (!k) return undefined;
+  const w = kind?.user_kind_why ?? kind?.userKindWhy;
+  const since = t.replyAt ? Date.parse(t.replyAt) : NaN;
+  const his = (t.messages ?? []).filter((m) => !Number.isFinite(since) || Date.parse(m.at) > since).slice(-3).map((m) => m.text).filter((x) => !!x?.trim());
+  return { kind: k, why: typeof w === 'string' ? w : '', his };
 }
 
 /** A close-only ask handed him on cited words that are not his in the record: 409 `user_kind` (close-ask-doors.ts closeAskWordsRefusal). */
@@ -900,7 +918,7 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   const { refuseOtherOpenAsks, namedElsewhere, namedRefusal } = await import('./thread-supersede.js');
   // The card it makes, read by meaning: whatever it refers to must be on it (card-whole.ts).
   let judged: JudgedCard | undefined;
-  if (dry) judged = opts.whole && opts.whole.sig === wholeSig(await askFaceFor(taskId, dry)) ? opts.whole : await refuseNotWhole(taskId, dry, opts, true);
+  if (dry) judged = opts.whole && opts.whole.sig === wholeSig(await askFaceFor(taskId, dry)) ? opts.whole : await refuseNotWhole(taskId, dry, opts, true, input);
   const replaced = needs ? await refuseOtherOpenAsks(taskId, by, input) : [];
   // An ask it names beyond its own (its lead's card, a card below it): stepped aside there, or refused by name.
   if (!needs && by !== 'human' && input.supersedes?.length) throw new ThreadError('bad_input', 409, namedRefusal(input.supersedes[0]!, 'no_ask'));
@@ -1047,15 +1065,15 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       await refuseCloseAskWords(taskId, rest, rest.title ?? cur.title, rest.ask ?? cur.ask);
       // A task around already asks him this subject on a thread of its own: one decision, one card.
       await (await import('./thread-same-subject.js')).refuseSameSubjectAsk(taskId, rest.title?.trim() || cur.title, [...(cur.tasks ?? []), ...(rest.add_tasks ?? [])], by, rest);
-      // The card it makes, read by meaning (card-whole.ts).
-      judged = await refuseNotWhole(taskId, dry, door);
+      // The card it makes, read by meaning (card-whole.ts), with the kind it names (card-kind-read.ts).
+      judged = await refuseNotWhole(taskId, dry, door, false, rest, cur);
       replaced = await (await import('./thread-supersede.js')).refuseOtherOpenAsks(taskId, by, rest, id);
     } else if (cur && door.author && patchRewordsAsk(cur, rest)) {
       // A question already waiting on him, reworded by its author: the card he reads after this write, read the
       // same way; and never reworded into the decision its own Needs you asks (two places for one decision).
       const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { author: true }).thread;
       await refuseOwnAlikeCard(taskId, by, rest, dry, cur);
-      if (await cardWholeOn()) judged = await refuseNotWhole(taskId, dry, door);
+      if (await cardWholeOn()) judged = await refuseNotWhole(taskId, dry, door, false, rest, cur);
     }
     // The asks it names beyond its own, while this thread waits on him after the write (handed to him
     // now, or already there): stepped aside on their own node, or refused by name (thread-supersede.ts).

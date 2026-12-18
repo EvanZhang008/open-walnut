@@ -38,6 +38,7 @@ import { experimentCache } from '../experimental-cache.js';
 import { choiceShapes, type ChoiceShape } from './ask-clarity.js';
 import { auditRead, newMarker, type AuditMiss } from './thread-audit-call.js';
 import type { AskReadMark } from './ask-read-mark.js';
+import type { KindClaim } from './card-kind-read.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import type { Described } from './thread-reply-view.js';
 import { descriptionNow } from './reply-is-card-switch.js';
@@ -264,6 +265,13 @@ export function countRefusal(key: string, reason: string, now = Date.now(), reas
   bounded(refused, key, { count: prior.count + 1, at: now, reasons: [...prior.reasons, reason.slice(0, MISSING_MAX)].slice(-REASONS_KEPT), ...(reasonsSig ? { reasonsSig } : {}) });
   return prior.count + 1;
 }
+/** Takes the last refusal back out of the card's row (a refusal of another read took its place at the same hand-in). */
+export function dropRefusal(key: string, now = Date.now()): void {
+  const row = rowOf(key, now);
+  if (!row.count) return;
+  if (row.count === 1) { refused.delete(key); return; }
+  bounded(refused, key, { ...row, count: row.count - 1, at: now, reasons: row.reasons.slice(0, -1) });
+}
 /** The signature the reasons read refused last in the card's row (none: the row is empty or its last refusal was the gap read's). */
 export function reasonsRefusedSig(key: string, now = Date.now()): string | undefined { return rowOf(key, now).reasonsSig; }
 /** The reasons read found the card with this signature SOUND (card-reasons.ts). */
@@ -378,10 +386,28 @@ export interface DoorRead { refusal: string | null; mark?: AskReadMark; owed?: O
  * row already: the write goes as before), with the mark the write keeps on the card, or why it is
  * owed a read. `ref`: what the card is on (its thread, its task, its sender, its choice), which with
  * the door is the card (cardKey): its refusals count in a row whatever its words. `opening`: a thread
- * this write opens (thread_create), whose first post its refusal may name. Never throws.
+ * this write opens (thread_create), whose first post its refusal may name. `claim`: the kind of his the write names, with his latest words on the card (card-kind-read.ts). Never throws.
  */
-export async function cardNotWholeRefusal(face: CardFace, door: WholeDoor, taskId: string, ref: string, opts: Pick<CardPlaces, 'opening'> = {}): Promise<DoorRead> {
+export async function cardNotWholeRefusal(face: CardFace, door: WholeDoor, taskId: string, ref: string, opts: Pick<CardPlaces, 'opening'> & { claim?: KindClaim } = {}): Promise<DoorRead> {
   if (!(await cardWholeOn())) return { refusal: null };
+  // needs_his_kinds_only: the kind and words reads (card-kind-read.ts), started before the gap read and on its cap,
+  // for a card handed him with a kind of his named. Theirs refuses first: a card that is not his needs no other fix.
+  const key = cardKey(door, ref);
+  const kr = opts.claim ? await import('./card-kind-read.js').catch(() => null) : null;
+  const kind = kr ? await kr.kindReadNow(face, opts.claim, { taskId, ref, door, key }) : null;
+  // With the kind reads beside it, the row is ended here once every read let the hand-in through.
+  const read = await wholeDoorRead(face, door, taskId, ref, opts, !!kind);
+  if (!kind) return read;
+  // One hand-in, one count in the card's row: a refusal of the kind reads takes the place of the gap read's own.
+  if (read.refusal && kr!.readsRefuse(await kind.reads)) dropRefusal(key);
+  const k = await kr!.kindAtDoor(kind);
+  if (k.refusal) return { refusal: k.refusal };
+  if (!read.refusal && read.mark?.verdict === 'whole') refused.delete(key);
+  return read;
+}
+
+/** The gap read at a door (cardNotWholeRefusal), with the reasons read beside it. Never throws. */
+async function wholeDoorRead(face: CardFace, door: WholeDoor, taskId: string, ref: string, opts: Pick<CardPlaces, 'opening'>, keepRow = false): Promise<DoorRead> {
   const now = Date.now();
   const at = new Date(now).toISOString();
   const key = cardKey(door, ref);
@@ -411,7 +437,7 @@ export async function cardNotWholeRefusal(face: CardFace, door: WholeDoor, taskI
     if (r?.refusal) return { refusal: r.refusal };
     // A reasons GAPS that found the row full goes as written, as the gap read's own race does; else every read let it through.
     if (r?.through) return { refusal: null, mark: { sig: wholeSig(face), at, verdict: 'through' } };
-    refused.delete(key);
+    if (!keepRow) refused.delete(key);
     return { refusal: null, mark: { sig: wholeSig(face), at, verdict: 'whole', ...(rules ? { full: true as const } : {}) } };
   }
   const why = j.why ?? 'unreadable';
