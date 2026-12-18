@@ -55,10 +55,13 @@ export interface MicPress {
   askedMs: number | null
   /** The click to the start of the frame after the first, in ms. */
   nextFrameMs: number
+  /** Where the click's time was read: its event's own time stamp, or the page's listener (see watchMicPresses). */
+  clickTimeFrom: 'event' | 'listener'
 }
 
 interface PressRecord {
   t0: number
+  t0From: 'event' | 'listener'
   nextFrameAt: number
   firstFrameAt: number | null
   look: string
@@ -75,6 +78,12 @@ interface PressRecord {
  * before any of the app's and runs first in the frame, and its task after that frame is posted
  * before any of the app's: what it reads is what the app had done before that frame, and before
  * the frame was read as drawn, at any load.
+ *
+ * The click's time is its event's own time stamp where that is on the page's clock, as the click
+ * budget takes it. macOS WebKit under automation stamps events on another clock (watchFrames in
+ * thread-close-motion-helpers.ts meets the same), which read every first frame as long before its
+ * click: there the click's time is this listener's, the first to run for the click, so the wait
+ * from the input to the listener is not in the number, and each reading says which of the two it is.
  */
 export async function watchMicPresses(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -87,8 +96,11 @@ export async function watchMicPresses(page: Page): Promise<void> {
       const mic = e.target instanceof Element ? e.target.closest('.mic-btn') : null
       if (!mic || !e.isTrusted) return
       const asked = () => (win.__micAsked?.length ?? 0) - press.askedBefore
+      const now = performance.now()
+      const stamped = e.timeStamp > 0 && e.timeStamp <= now
       const press: PressRecord = {
-        t0: e.timeStamp, nextFrameAt: 0, firstFrameAt: null, look: '', title: null,
+        t0: stamped ? e.timeStamp : now, t0From: stamped ? 'event' : 'listener',
+        nextFrameAt: 0, firstFrameAt: null, look: '', title: null,
         askedBefore: win.__micAsked?.length ?? 0, askedInFirstFrame: 0, askedWhenDrawn: null, askedByNextFrame: null,
       }
       win.__micPresses!.push(press)
@@ -125,6 +137,7 @@ export async function lastMicPress(page: Page): Promise<MicPress> {
       askedByNextFrame: press.askedByNextFrame,
       askedMs: asked === undefined ? null : asked - press.t0,
       nextFrameMs: press.nextFrameAt - press.t0,
+      clickTimeFrom: press.t0From,
     }
   })
 }
@@ -273,20 +286,22 @@ export function registerMicPressScenarios(): void {
       await expect(d.mic).toHaveAttribute('title', 'Voice input')
       // From here to the verdict below: the machine's own use over these presses.
       machineQuiet()
-      const firstFrames: number[] = []
+      const presses: MicPress[] = []
       for (let n = 0; n < 3; n++) {
         await d.mic.click()
-        const press = await lastMicPress(page)
-        expectLookDrawnFirst(press)
-        firstFrames.push(Math.round(press.firstFrameMs ?? -1))
+        presses.push(await lastMicPress(page))
         await expect(d.mic).toHaveClass(/mic-recording/, { timeout: 15_000 })
         await stopTake(d.mic)
         await d.textarea.fill('')
       }
       const quiet = machineQuiet()
-      const read = `first frames ${JSON.stringify(firstFrames)} ms after the click, budget ${CLIENT_BUDGETS.click} ms, a core to spare: ${quiet}`
+      const firstFrames = presses.map((press) => Math.round(press.firstFrameMs ?? -1))
+      const from = [...new Set(presses.map((press) => press.clickTimeFrom))].join(' and ')
+      const read = `first frames ${JSON.stringify(firstFrames)} ms after the click (its time read from the ${from}), budget ${CLIENT_BUDGETS.click} ms, a core to spare: ${quiet}`
       test.info().annotations.push({ type: 'mic-press-first-frame', description: read })
+      // Said before anything is judged, so a run that fails on the order still carries its readings.
       console.log(`[mic-press] ${how}: ${read}`)
+      for (const press of presses) expectLookDrawnFirst(press)
       test.skip(!quiet, `no conclusion: this machine has no core to spare, so the wall clock counts the wait for one (${read})`)
       expect(Math.max(...firstFrames), read).toBeLessThanOrEqual(CLIENT_BUDGETS.click)
     })
