@@ -10,7 +10,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { answerConfig, loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
 import { keepTaskFramesTo } from './task-list-stub'
 import { census, heavyOrg, pinBesideMain, withOrgWork } from './heavy-page'
-import { HEAVY_HOME_SESSIONS, HEAVY_MAIN_SESSION, HEAVY_PIN_SESSIONS } from './heavy-page-fixture'
+import { HEAVY_HOME_SESSIONS, HEAVY_MAIN_SESSION, HEAVY_PIN_SESSIONS, HEAVY_SESSIONS, heavyTaskOf } from './heavy-page-fixture'
 import { DENSE_SESSION } from './threads-fixture'
 
 export type Counts = Record<string, number>
@@ -26,6 +26,26 @@ export const RECENT = [HEAVY_MAIN_SESSION, ...HEAVY_PIN_SESSIONS]
  */
 const PANEL_COUNT_KEY = 'session_panels'
 
+
+/**
+ * The tasks of the chats this page shows: Home's four, Main's, and the two pinned beside it (the
+ * dense session's task is threads-fixture.ts's). The fixture server seeds each in progress with a
+ * stopped session (threads-fixture.ts fixtureTask, fixtureRecord), and the server hands such a
+ * task back by itself: ten minutes after the task's last write its reconciler moves it to
+ * NEED_ACTION and unread (src/core/session-health-monitor.ts RECONCILE_GRACE_MS). Seeded when the
+ * server starts, all of them change at its tenth minute, in the middle of whatever test runs then;
+ * a page opened later finds its chats unread, and the first click in an unread chat marks it read
+ * and draws it (web/src/components/sessions/SessionPanel.tsx markRead). By the server's age alone
+ * a walk's task link step ran the body of the chat that holds the link.
+ *
+ * So this page answers these rows itself: as seeded, in progress and read, in every read of the
+ * list and of one task, and the server's frames about them never reach it (openHeavyHome). Every
+ * other task's rows and frames are the real server's. `chatTasksOffSeed` holds that this works.
+ */
+export const CHAT_TASKS: readonly string[] = ['pw-task-threads-dense', ...HEAVY_SESSIONS.map(heavyTaskOf)]
+const CHAT_TASK_IDS: ReadonlySet<string> = new Set(CHAT_TASKS)
+const SEEDED = { status: 'in_progress', phase: 'IN_PROGRESS', unread: false }
+const asSeeded = <T extends { id: string }>(task: T): T => (CHAT_TASK_IDS.has(task.id) ? { ...task, ...SEEDED } : task)
 
 /** A task of the list that a chat on Home links to (a task link is drawn for an id shaped as a real one). */
 export const LINK_TASK = { id: 'gardenb1-0a01', title: 'Water the bean bed' }
@@ -292,10 +312,24 @@ async function watchBodyRuns(page: Page): Promise<void> {
     const held = new WeakMap<object, Read>()
     const counted = new Map<string, number>()
     let walkedAt = 0
+    const roots = new Set<any>()
+    // What each chat panel's body holds of its task now (chatTasksHeld): the rows among its hooks'
+    // values that name the chat's session. Read from the body, so it is what the chat draws from.
+    w.__bodyTasks = () => {
+      const out: Array<{ chat: string; rows: Array<{ id: string; phase: string; status: string; unread: boolean }> }> = []
+      for (const root of roots) for (const f of bodies(root)) {
+        const sid = f.memoizedProps.sessionId
+        const rows = read(f).hooks.filter((v) => !!v && typeof v === 'object' && typeof v.id === 'string' && typeof v.phase === 'string'
+          && (v.session_id === sid || (Array.isArray(v.session_ids) && v.session_ids.includes(sid))))
+        out.push({ chat: `${f.memoizedProps.viewPlace}/${sid}`, rows: rows.map((v) => ({ id: v.id, phase: v.phase, status: String(v.status), unread: !!v.unread })) })
+      }
+      return out
+    }
     const hook = {
       supportsFiber: true, renderers: new Map(), inject: () => 1, checkDCE: () => {}, onScheduleFiberRoot: () => {},
       onCommitFiberUnmount: () => {}, onPostCommitFiberRoot: () => {}, setStrictMode: () => {},
       onCommitFiberRoot: (_id: number, root: any) => {
+        roots.add(root)
         const counts = w.__walnutRenderCounts ?? {}
         const total = counts[NAME] ?? 0
         if (total === walkedAt) return
@@ -347,6 +381,43 @@ export function ranLine(r: BodyRun, since: number): string {
 
 /** What reached the page, as one line: each with how long after `since`. */
 export const heardLine = (heard: Heard[], since: number): string => heard.map((h) => `${Math.round(h.at - since)} ms ${h.what}`).join(' | ') || 'nothing'
+
+/** A chat panel on the page and the task rows its body holds: see `chatTasksHeld`. */
+export interface ChatTask { chat: string; rows: Array<{ id: string; phase: string; status: string; unread: boolean }> }
+
+/** Every chat panel on the page with the rows of its task that its body holds (watchBodyRuns reads them from the body). */
+export const chatTasksHeld = (page: Page): Promise<ChatTask[]> => page.evaluate(() => (window as unknown as { __bodyTasks: () => ChatTask[] }).__bodyTasks())
+
+/** What `chatTasksOffSeed` must answer, as a spec says it. */
+export const CHAT_TASKS_RULE = 'every chat on the lab page holds its task as seeded, in progress and read, whatever the server made of it (click-draws-page.ts CHAT_TASKS)'
+
+/**
+ * The check of this page's hold on its chats' tasks (CHAT_TASKS): what is wrong with it, nothing
+ * when it holds. Every chat panel on the page must hold its task as seeded, in progress and read.
+ * Beside it the same tasks are read straight from the server (not through this page's routes) and
+ * printed: past the server's tenth minute they say NEED_ACTION and unread there, and a page that
+ * shows that has lost its isolation. It is red here, by name, and not in a step that reads a
+ * chat's draws. Home's four chats must be among those read: a check that reads nothing holds
+ * nothing.
+ */
+export async function chatTasksOffSeed(page: Page, when: string): Promise<string[]> {
+  const held = await chatTasksHeld(page)
+  const server = await Promise.all(CHAT_TASKS.map(async (id) => {
+    const res = await page.request.get(`/api/tasks/${id}`)
+    const task = res.ok() ? (await res.json() as { task?: { phase?: string; unread?: boolean } }).task : undefined
+    return { id, phase: task?.phase ?? `no answer (${res.status()})`, unread: !!task?.unread }
+  }))
+  const moved = server.filter((t) => t.phase !== SEEDED.phase || t.unread)
+  const wrong: string[] = []
+  const home = held.filter((c) => c.chat.startsWith('home-column/'))
+  if (home.length < HOME_COLUMNS.length) wrong.push(`${home.length} chat(s) of Home were read, of ${HOME_COLUMNS.length}`)
+  for (const c of held) {
+    if (c.rows.length === 0) wrong.push(`${c.chat} holds no row of its task`)
+    for (const r of c.rows) if (r.phase !== SEEDED.phase || r.unread) wrong.push(`${c.chat} holds ${r.id} as ${r.phase}${r.unread ? ', unread' : ''}`)
+  }
+  console.log(`CLICK-DRAWS-PINNED ${when} | the server holds ${moved.length} of ${server.length} of the chats' tasks no longer as seeded ${JSON.stringify(moved)} | the page: ${held.length} chat(s) read, ${wrong.length} wrong ${JSON.stringify(wrong)}`)
+  return wrong
+}
 
 /** What a frame from the server costs the page: see `frameRead`. */
 export interface FrameRead { shown: number; settled: number; block: number; draws: Counts }
@@ -510,9 +581,19 @@ export async function openHeavyHome(page: Page, flags?: Record<string, boolean>)
   await page.route('**/api/tasks?*', async (route) => {
     if (new URL(route.request().url()).pathname !== '/api/tasks') return route.continue()
     const real = await (await route.fetch()).json() as { tasks: Array<{ id: string }> }
-    const list = [...real.tasks, ...tasks] as Array<{ id: string }>
-    for (const t of list) ours.add(t.id)
+    // The chats' own tasks as seeded, whatever the server made of them since (CHAT_TASKS).
+    const list = [...real.tasks.map(asSeeded), ...tasks] as Array<{ id: string }>
+    // And no frame about them reaches the page: keepTaskFramesTo drops a frame about a task outside `ours`.
+    for (const t of list) if (!CHAT_TASK_IDS.has(t.id)) ours.add(t.id)
     await route.fulfill({ json: { ...real, tasks: list } })
+  })
+  // One of them read alone (a panel reads its task's heavy fields so): the same row.
+  await page.route(/\/api\/tasks\/[^/?]+(\?|$)/, async (route) => {
+    const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop() ?? '')
+    if (route.request().method() !== 'GET' || !CHAT_TASK_IDS.has(id)) return route.continue()
+    const res = await route.fetch()
+    const body = await res.json() as { task?: { id: string } }
+    await route.fulfill({ response: res, json: body.task ? { ...body, task: asSeeded(body.task) } : body })
   })
   await keepTaskFramesTo(page, ours)
   // One more sentence at the end of the first heavy chat: a link to LINK_TASK.
@@ -536,4 +617,6 @@ export async function openHeavyHome(page: Page, flags?: Record<string, boolean>)
   }, { timeout: 90_000, intervals: [500], message: 'Home stopped growing' }).toBe(0)
   // The page's opening is no step's: the record of the bodies' runs starts here.
   await bodyRuns(page)
+  // A page that opens with a chat's task not as seeded reads another page than these specs describe.
+  expect(await chatTasksOffSeed(page, 'Home open'), CHAT_TASKS_RULE).toEqual([])
 }

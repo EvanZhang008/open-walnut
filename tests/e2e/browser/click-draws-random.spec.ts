@@ -32,10 +32,14 @@
  * two steps, counted by neither, is printed too (RAN BETWEEN STEPS). A task link is scrolled into
  * view before its click is counted, and what the scroll drew is read on a line of its own.
  *
+ * The page answers its own chats' tasks as seeded and takes no frame about them: the server hands
+ * them back by itself ten minutes into its life, and a chat found unread is read by the first
+ * click in it (click-draws-page.ts CHAT_TASKS). The walk ends on the check that this held.
+ *
  * PW_CLICK_DRAWS_SEEDS and PW_CLICK_DRAWS_STEPS run other walks.
  */
 import { test, expect, type Page } from '@playwright/test'
-import { bodyKey, bodyRuns, chatKey, countsNow, heardLine, heardSince, openHeavyHome, pageClock, ranLine, rest, toggleDraws, type Counts } from './click-draws-page'
+import { bodyKey, bodyRuns, CHAT_TASKS_RULE, chatKey, chatTasksOffSeed, countsNow, heardLine, heardSince, openHeavyHome, pageClock, ranLine, rest, toggleDraws, type Counts } from './click-draws-page'
 import { serveProductionBundle } from './production-bundle'
 
 test.use({ viewport: { width: 1312, height: 790 } })
@@ -272,6 +276,8 @@ for (const seed of SEEDS) test(`seed ${seed}: ${STEPS} random clicks, Back and F
     if (said.length > 0 || step.explain) for (const line of ran.mine) console.log(line)
     if (said.length > 0) console.log(`CLICK-DRAWS-RANDOM   HEARD ${heardLine(await heardSince(page, since), since)}`)
   }
+  // The page's own chats are as seeded to the walk's end, whatever the server made of their tasks meanwhile.
+  expect.soft(await chatTasksOffSeed(page, `${browserName} seed ${seed}, the walk's end`), CHAT_TASKS_RULE).toEqual([])
   expect(done, 'steps walked').toBe(STEPS)
   expect(broken).toEqual([])
 })

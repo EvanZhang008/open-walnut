@@ -38,7 +38,7 @@ import { REAL_PANEL } from './draft-helpers'
 import { FAST_CORE_ISOLATED_MS, isolatedReferenceWallMs, longTaskBudget } from './cpu-reference'
 import { census } from './heavy-page'
 import { serveProductionBundle } from './production-bundle'
-import { bodyKey, chatKey, drawsDuring, frameRead, headersSeen, heardLine, HOME_COLUMNS, idle, linkTaskRow, openHeavyHome, ranLine, rest, ROWS_KEY, toggleDraws, watchHeaders, type BodyRun, type Counts, type HeaderSeen, type Heard } from './click-draws-page'
+import { bodyKey, CHAT_TASKS_RULE, chatKey, chatTasksOffSeed, drawsDuring, frameRead, headersSeen, heardLine, HOME_COLUMNS, idle, linkTaskRow, openHeavyHome, ranLine, rest, ROWS_KEY, toggleDraws, watchHeaders, type BodyRun, type Counts, type HeaderSeen, type Heard } from './click-draws-page'
 
 test.use({ viewport: { width: 1312, height: 790 } })
 test.describe.configure({ mode: 'default' })
@@ -288,6 +288,9 @@ test('a click that changes nothing a chat shows draws no chat, at the user\'s pa
     // The read is of something: the frame reached the page, and the page drew for it.
     expect.soft(read.shown, `${k}: the frame reached the page and something counted drew for it (${JSON.stringify(read.draws)})`).toBeGreaterThanOrEqual(0)
   }
+
+  // The page's own chats are as seeded to the end, whatever the server made of their tasks meanwhile.
+  expect.soft(await chatTasksOffSeed(page, `${browserName}${mode.tag}, the end`), CHAT_TASKS_RULE).toEqual([])
 
   const worst = (key: 'paint' | 'settled') => Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, Math.max(...v.map((c) => c[key]))]))
   const draws = Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, v.map((c) => ({ panels: c.draws.SessionPanelBody ?? 0, histories: c.draws.SessionChatHistory ?? 0, home: c.draws.MainPage ?? 0, list: c.draws.TodoPanel ?? 0 }))]))
