@@ -21,6 +21,7 @@ import { bunGc, nudgeGcOnRise, _resetGcNudgeForTesting } from './gc-nudge.js';
 import { personWaitsOn, takeGcNudgeCounts } from './gc-nudge-gate.js';
 import { memoryReadingMb, physFootprintMb } from './footprint.js';
 import { loadJsc } from './jsc.js';
+import { timeRuntimeCall } from '../runtime-calls.js';
 import { OBJECT_BYTES } from './memory-shape.js';
 
 // The forced collection lives in gc-nudge.ts; the health tick and the tests reach it from here.
@@ -145,7 +146,7 @@ export async function memoryReport(opts: { heap?: boolean } = {}, now = Date.now
       report.heapSkipped = `the heap was walked ${Math.round((now - lastHeapWalkAt) / 1000)} s ago; one walk a minute`;
     } else if (opts.heap) {
       lastHeapWalkAt = now;
-      const h = j.heapStats();
+      const h = timeRuntimeCall('heapStats', () => j.heapStats());
       report.heap = {
         liveMb: mb(h.heapSize)!, capacityMb: mb(h.heapCapacity)!, extraMb: mb(h.extraMemorySize)!, objects: h.objectCount,
         topTypes: Object.entries(h.objectTypeCounts).sort((a, b) => b[1] - a[1]).slice(0, 20),
@@ -331,7 +332,8 @@ function walkHeap(j: NonNullable<Awaited<ReturnType<typeof loadJsc>>>, now: numb
   lastBurstHeapWalkAt = now;
   lastBurstHeapWalkRssMb = rssMb;
   lastHeapWalkAt = now;
-  const h = j.heapStats();
+  // Timed for the blocking-call ledger: a stall it made is named (runtime-calls.ts).
+  const h = timeRuntimeCall('heapStats', () => j.heapStats());
   return {
     liveMb: mb(h.heapSize), extraMb: mb(h.extraMemorySize), objects: h.objectCount,
     topTypes: Object.entries(h.objectTypeCounts).sort((a, b) => b[1] - a[1]).slice(0, 12),

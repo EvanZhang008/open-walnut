@@ -30,7 +30,7 @@ import { observe } from './observability/metrics.js'
 import { noteSleepSinceLastLook } from '../lib/sleep-ledger.js'
 import { HISTOGRAM_STALL_MESSAGE, PROBE_LATE_MESSAGE, stallCauseOf, stallMetricOf } from './stall-cause.js'
 import { noteMachineStarvedHold, noteOwnHold } from './machine-starved-ledger.js'
-import { blockingCallsWithin } from './blocking-calls.js'
+import { blockingCallsWithin, shortSqliteWithin } from './blocking-calls.js'
 import { readLoopCpuUs } from './stall-recorder-hold.js'
 import {
   clearSectionsForSleep, closedSectionsSince, describeOpenSections, resetSections, setSectionClock, sinceStartS,
@@ -158,22 +158,31 @@ function readWindowCounters(): { cpuUs: number; inv: number; vol: number } {
 function windowEvidence(maxMs: number, windowStartWall: number): Record<string, unknown> {
   const now = readWindowCounters()
   const loopCpuMs = Math.round((now.cpuUs - windowLoopCpuUs) / 1000)
-  let blocking: ReturnType<typeof blockingCallsWithin> = null
-  if (clocks === defaultClocks) {
-    try {
-      const perfNow = performance.now()
-      blocking = blockingCallsWithin(perfNow - WINDOW_MS, perfNow)
-    } catch { blocking = null }
-  }
+  const ledger = ledgerWithin(WINDOW_MS)
   const closedSections = closedSectionsSince(windowStartWall)
   return {
     loopCpuMs,
     offCpu: loopCpuMs * 2 < maxMs,
     invCtxSwitches: now.inv - windowInvCsw,
     volCtxSwitches: now.vol - windowVolCsw,
-    ...(blocking ? { blocking } : {}),
+    ...ledger,
     ...(closedSections.length ? { closedSections } : {}),
   }
+}
+
+/**
+ * The ledger's reading of the last `spanMs` (blocking-calls.ts): `blocking`, the calls it kept, and
+ * `sqliteUnderThreshold`, the outermost SQLite calls too short to keep, counted per store. Read on
+ * the real clocks only (the ledger's are performance.now()).
+ */
+function ledgerWithin(spanMs: number): { blocking?: NonNullable<ReturnType<typeof blockingCallsWithin>>; sqliteUnderThreshold?: NonNullable<ReturnType<typeof shortSqliteWithin>> } {
+  if (clocks !== defaultClocks) return {}
+  try {
+    const perfNow = performance.now()
+    const blocking = blockingCallsWithin(perfNow - spanMs, perfNow)
+    const short = shortSqliteWithin(perfNow - spanMs, perfNow)
+    return { ...(blocking ? { blocking } : {}), ...(short ? { sqliteUnderThreshold: short } : {}) }
+  } catch { return {} }
 }
 
 /**
@@ -308,20 +317,13 @@ export function startEventLoopMonitor(clocksOverride?: MonitorClocks): void {
         // The synchronous calls (SQLite, child process starts) that held the loop
         // past the probe's deadline: from that deadline to now, so a call that ran
         // in the normal second before it is not counted (blocking.ms <= lateByMs).
-        let blocking: ReturnType<typeof blockingCallsWithin> = null
-        if (clocks === defaultClocks) {
-          try {
-            const perfNow = performance.now()
-            blocking = blockingCallsWithin(perfNow - lateBy, perfNow)
-          } catch { blocking = null }
-        }
         const payload = {
           lateByMs: Math.round(lateBy),
           sinceStartS: sinceStartS(),
           suspectSection: section,
           openSections: detail,
           sectionAwaiting: awaiting,
-          ...(blocking ? { blocking } : {}),
+          ...ledgerWithin(lateBy),
           ...(hold ? { hold } : {}),
           ...shortHoldsSince(prevProbeMono),
         }

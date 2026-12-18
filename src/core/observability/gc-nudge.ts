@@ -8,6 +8,7 @@ import { log } from '../../logging/index.js';
 import { sleepLedgerMonoNow } from '../../lib/sleep-ledger.js';
 import { memoryReadingMb } from './footprint.js';
 import { loadJsc, loadedJsc } from './jsc.js';
+import { timeRuntimeCall } from '../runtime-calls.js';
 import { judgeGcAsk, noteEmergencyGcPause, noteGcPause, noteGcReading, _resetGcNudgeGateForTesting, type GcEmergency, type GcVerdict } from './gc-nudge-gate.js';
 
 const MB = 1048576;
@@ -184,7 +185,8 @@ function askGc(now: number, gc: GcFn, rssMb: number, heapMb: number, via: 'tick'
   // macOS and Linux), so a sleep inside the collection is never counted as its pause; where it does
   // not stop, the ledger sees no sleep either (lib/sleep-ledger.ts).
   const t0 = sleepLedgerMonoNow();
-  const left = gc();
+  // Timed for the blocking-call ledger too: a stall it made is named (runtime-calls.ts).
+  const left = timeRuntimeCall('fullGC', gc);
   lastGcMs = Math.round(sleepLedgerMonoNow() - t0);
   // An emergency's pause (often paging under pressure) says nothing of a normal one.
   if (!verdict.emergency) noteGcPause(now, rssMb, lastGcMs);

@@ -413,30 +413,44 @@ function bindArgs(params: unknown[]): unknown[] {
  */
 export interface SqliteCallObserver {
   begin(writes: boolean): unknown
-  end(source: string, token: unknown, writes: boolean, file: string): void
+  /** `otherCopy`: the call ran through another copy of this file than the one that set the observer. */
+  end(source: string, token: unknown, writes: boolean, file: string, otherCopy: boolean): void
   /** The rows a read handed back (get: one row), for a meter of the text they hold. */
   rows?(source: string, file: string, rows: readonly unknown[]): void
 }
 
+/**
+ * The observer lives on globalThis, not in this module: a plugin bundle that imports Walnut's core
+ * carries a private copy of this file (core/plugins/plugin-bundle-files.ts), whose own module slot
+ * nobody ever set, so none of its calls was timed and a hold made of them named no call (a plugin's
+ * own transaction holding the loop read as a stall that named nothing). Every copy reads the one slot; each
+ * knows itself by its own symbol, so a call through another copy says so.
+ */
+const OBSERVER_SLOT = Symbol.for('open-walnut.sqliteCallObserver')
+const THIS_COPY = Symbol('this copy of sqlite.ts')
+interface ObserverSlot { observer: SqliteCallObserver; copy: symbol }
+const slotHolder = globalThis as { [OBSERVER_SLOT]?: ObserverSlot }
+
 function noteRows(source: string, file: string, rows: readonly unknown[]): void {
-  const observer = callObserver
+  const observer = slotHolder[OBSERVER_SLOT]?.observer
   if (!observer?.rows || rows.length === 0) return
   try { observer.rows(source, file, rows) } catch { /* a meter never changes the call's result */ }
 }
-let callObserver: SqliteCallObserver | null = null
 export function setSqliteCallObserver(next: SqliteCallObserver | null): void {
-  callObserver = next
+  if (next) slotHolder[OBSERVER_SLOT] = { observer: next, copy: THIS_COPY }
+  else delete slotHolder[OBSERVER_SLOT]
 }
 
 function timed<T>(source: string, writes: boolean, file: string, call: () => T): T {
-  const observer = callObserver
-  if (!observer) return call()
+  const slot = slotHolder[OBSERVER_SLOT]
+  if (!slot) return call()
+  const observer = slot.observer
   let token: unknown
   try { token = observer.begin(writes) } catch { return call() }
   try {
     return call()
   } finally {
-    try { observer.end(source, token, writes, file) } catch { /* timing never changes the call's result */ }
+    try { observer.end(source, token, writes, file, slot.copy !== THIS_COPY) } catch { /* timing never changes the call's result */ }
   }
 }
 
@@ -488,7 +502,7 @@ class SqliteStatement implements Statement {
 
   get(...params: unknown[]): unknown {
     const row = timed(this.source, this.writes, this.owner.name, () => this.step(() => this.getNow(params)))
-    if (row !== undefined && callObserver?.rows) noteRows(this.source, this.owner.name, [row])
+    if (row !== undefined && slotHolder[OBSERVER_SLOT]?.observer.rows) noteRows(this.source, this.owner.name, [row])
     return row
   }
 

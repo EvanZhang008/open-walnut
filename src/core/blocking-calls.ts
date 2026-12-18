@@ -16,12 +16,26 @@
  *    (ChildProcess.prototype.spawn, which spawn, execFile, exec and fork all go
  *    through). Not timed: spawnSync, execSync, execFileSync and Bun.spawn,
  *    which do not pass there; a hold in one of those shows in the CPU profile.
+ * A third kind, `runtime`, is what Walnut asks of the runtime on the loop itself (a
+ * full collection, a heap walk), timed where it asks (runtime-calls.ts).
  * A call of BLOCKING_MIN_MS or more goes into a ring with its caller (the stack
  * at its end is still the caller's; reading it costs tens of microseconds, under
  * 1% of such a call). Callers used to be kept from 100 ms only, and 348
  * transactions of 20 to 100 ms in a day's stalls (25 s) named none (2026-11-25).
+ * A kept call also keeps the store it ran on (the database file's name), whether
+ * it came through another copy of src/lib/sqlite.ts (a plugin bundle's), and the
+ * label of the section it ran in (enterCallLabel: session-db's write sections).
+ * The label is the caller's name where the stack has none: bun drops the frame of
+ * a call in tail position, so a session transaction read `runLocked < (anonymous)`.
+ * The outermost SQLite calls shorter than BLOCKING_MIN_MS are counted per store
+ * in 100 ms buckets (shortSqliteWithin): a hold made of hundreds of them named no
+ * call at all.
  * Cost per call: two performance.now() reads (about 25 ns each); a write also
- * reads its thread CPU and the process context switches (about 1.3 us).
+ * reads its thread CPU and the process context switches (about 1.3 us). What the
+ * store, label and short-call count add, timed alone on bun 1.4.4 (2026-12-18, a
+ * Linux dev container): the short call's count 40 to 55 ns, a labelled section's
+ * enter and leave 5 to 20 ns (once per section, not per call), the observer's
+ * global slot no more than the module variable it replaced (7 to 11 ns either way).
  */
 
 import childProcess from 'node:child_process';
@@ -29,6 +43,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { execFile } from '../lib/spawn-off-thread.js';
 import { setSqliteCallObserver } from '../lib/sqlite.js';
+import { setRuntimeCallSink } from './runtime-calls.js';
 import { log } from '../logging/index.js';
 import { noteSqliteRows } from './observability/wire-text.js';
 import { _setLoopSqliteBudgetForTesting, loopBudgetTestClocks, noteLoopSqliteCall, sampleTestClocks, takeLoopSqliteOverBudget, type ClockSample } from './sqlite-loop-budget.js';
@@ -41,7 +56,7 @@ const RING_SIZE = 512;
 let minMs = BLOCKING_MIN_MS;
 let siteMs = SITE_MIN_MS;
 
-export type BlockingKind = 'sqlite' | 'spawn';
+export type BlockingKind = 'sqlite' | 'spawn' | 'runtime';
 
 interface Entry {
   kind: BlockingKind;
@@ -52,6 +67,12 @@ interface Entry {
   ms: number;
   /** Sampled for writes: this thread's CPU in the call, and the process's context switches in it. */
   wait?: CallWait;
+  /** The label of the section the call ran in (enterCallLabel). */
+  label?: string;
+  /** The database file a SQLite call ran on. */
+  file?: string;
+  /** A SQLite call through another copy of src/lib/sqlite.ts than the one the ledger observes from. */
+  otherCopy?: boolean;
 }
 
 /**
@@ -94,7 +115,7 @@ let nextSlot = 0;
  */
 const nowCall = new Float64Array(new SharedArrayBuffer(32));
 let callDepth = 0;
-const KIND_CODE: Record<BlockingKind, number> = { sqlite: 1, spawn: 2 };
+const KIND_CODE: Record<BlockingKind, number> = { sqlite: 1, spawn: 2, runtime: 3 };
 
 function callBegins(kind: BlockingKind, start: number, writes = false): void {
   if (callDepth++ === 0) {
@@ -116,10 +137,10 @@ export function currentCallBuffer(): SharedArrayBuffer {
 
 /** The ledger's own frames and the wrappers it times through, by function name
  *  (a compiled binary has one file, /$bunfs/root/walnut, so names are what tell them apart). */
-const OWN_FRAMES = new Set(['noteTimed', 'noteLoopSqliteCall', 'timed', 'timedSpawn', 'end', 'each', 'guarded', 'transaction', 'run', 'get', 'all', 'exec', 'getNow', 'allNow',
+const OWN_FRAMES = new Set(['noteTimed', 'noteLoopSqliteCall', 'timed', 'timedSpawn', 'timeRuntimeCall', 'end', 'each', 'guarded', 'transaction', 'run', 'get', 'all', 'exec', 'getNow', 'allNow',
   'transactionWhenFree', 'tryBeginImmediate', 'pragma', 'pragmaNow',
   'spawn', 'execFile', 'fork', 'Promise', 'new Promise', 'ChildProcess']);
-const OWN_FILES = /node:|bun:|\(native\)|\/lib\/sqlite(?:-guards)?\.[cm]?[jt]s|\/core\/(?:blocking-calls|sqlite-loop-budget)\.[cm]?[jt]s/;
+const OWN_FILES = /node:|bun:|\(native\)|\/lib\/sqlite(?:-guards)?\.[cm]?[jt]s|\/core\/(?:blocking-calls|sqlite-loop-budget|runtime-calls)\.[cm]?[jt]s/;
 
 /**
  * The caller of a call that just ended, from the stack at its end: the first
@@ -147,18 +168,113 @@ export function callerSite(stack: string | undefined): string | null {
   return frames.length > 0 ? frames.join(' < ') : null;
 }
 
+/**
+ * The label of the section running now (a session write's: session-db transactionWhenFree), kept on
+ * every call the ledger keeps inside it. A plain slot: the sections are synchronous.
+ */
+let callLabel: string | null = null;
+
+/** Enter a labelled section; returns the label it replaces, for leaveCallLabel (in a finally). */
+export function enterCallLabel(label: string): string | null {
+  const outer = callLabel;
+  callLabel = label;
+  return outer;
+}
+
+export function leaveCallLabel(outer: string | null): void {
+  callLabel = outer;
+}
+
+/** Where a SQLite call ran: its database file, and whether through another copy of src/lib/sqlite.ts. */
+export interface CallStore { file: string; otherCopy: boolean }
+
 /** Record one call that ran synchronously on this thread. */
-export function noteBlockingCall(kind: BlockingKind, what: string, start: number, ms: number, site: string | null = null, wait?: CallWait): void {
+export function noteBlockingCall(kind: BlockingKind, what: string, start: number, ms: number, site: string | null = null, wait?: CallWait, store?: CallStore): void {
   if (ms < minMs) return;
-  ring[nextSlot] = { kind, what, site, start, ms, ...(wait ? { wait } : {}) };
+  ring[nextSlot] = {
+    kind, what, site, start, ms, ...(wait ? { wait } : {}), ...(callLabel !== null ? { label: callLabel } : {}),
+    ...(store ? { file: store.file, ...(store.otherCopy ? { otherCopy: true } : {}) } : {}),
+  };
   nextSlot = (nextSlot + 1) % RING_SIZE;
+}
+
+// ── Short SQLite calls ──
+//
+// The outermost SQLite calls under minMs are not kept (each would cost a ring slot and a stack
+// read), but they are counted: per store, in buckets of SHORT_BUCKET_MS by the time each ended,
+// enough of them to cover a histogram window and a probe's lateness. A call costs a bucket index
+// and two adds.
+
+const SHORT_BUCKET_MS = 100;
+const SHORT_BUCKETS = 128;
+const SHORT_STORES_MAX = 32;
+interface ShortTally { file: string; otherCopy: boolean; bucket: Float64Array; n: Uint32Array; ms: Float64Array }
+const shortOwn = new Map<string, ShortTally>();
+const shortOther = new Map<string, ShortTally>();
+let lastShort: ShortTally | null = null;
+
+function shortTallyOf(file: string, otherCopy: boolean): ShortTally | null {
+  const byFile = otherCopy ? shortOther : shortOwn;
+  let t = byFile.get(file);
+  if (!t) {
+    // Bounded: a store per file the process opens, never per statement.
+    if (shortOwn.size + shortOther.size >= SHORT_STORES_MAX) return null;
+    t = { file, otherCopy, bucket: new Float64Array(SHORT_BUCKETS).fill(-1), n: new Uint32Array(SHORT_BUCKETS), ms: new Float64Array(SHORT_BUCKETS) };
+    byFile.set(file, t);
+  }
+  return t;
+}
+
+function noteShortCall(file: string, otherCopy: boolean, end: number, ms: number): void {
+  let t = lastShort;
+  if (t === null || t.file !== file || t.otherCopy !== otherCopy) {
+    t = shortTallyOf(file, otherCopy);
+    if (t === null) return;
+    lastShort = t;
+  }
+  const b = Math.floor(end / SHORT_BUCKET_MS);
+  const i = b % SHORT_BUCKETS;
+  if (t.bucket[i] !== b) { t.bucket[i] = b; t.n[i] = 0; t.ms[i] = 0; }
+  t.n[i] += 1;
+  t.ms[i] += ms;
+}
+
+export interface ShortSqlite { store: string; n: number; ms: number; otherCopy?: true }
+
+/**
+ * The outermost SQLite calls under the keep threshold that ended in the buckets [fromPerf, toPerf]
+ * (performance.now() times) touches, per store, the most time first; null when there were none.
+ * The buckets are SHORT_BUCKET_MS wide, so the span is read to that grain.
+ */
+export function shortSqliteWithin(fromPerf: number, toPerf: number, top = 5): ShortSqlite[] | null {
+  const last = Math.floor(toPerf / SHORT_BUCKET_MS);
+  const first = Math.max(Math.floor(fromPerf / SHORT_BUCKET_MS), last - SHORT_BUCKETS + 1);
+  const out: ShortSqlite[] = [];
+  for (const t of [...shortOwn.values(), ...shortOther.values()]) {
+    let n = 0;
+    let ms = 0;
+    for (let b = first; b <= last; b++) {
+      const i = b % SHORT_BUCKETS;
+      if (t.bucket[i] === b) { n += t.n[i]; ms += t.ms[i]; }
+    }
+    if (n > 0) out.push({ store: storeName(t.file), n, ms: Math.round(ms * 10) / 10, ...(t.otherCopy ? { otherCopy: true as const } : {}) });
+  }
+  if (out.length === 0) return null;
+  return out.sort((a, b) => b.ms - a.ms).slice(0, top);
+}
+
+/** A database file by its name only (a path names the user's home). */
+function storeName(file: string): string {
+  return path.basename(file) || file;
 }
 
 export interface BlockingSummary {
   /** Time the recorded calls held the thread inside the span (ms; overlapping calls count once). */
   ms: number;
   /** The heaviest calls, grouped by kind, statement or command, and caller. */
-  calls: Array<{ kind: BlockingKind; what: string; site?: string; n: number; ms: number; maxMs: number; wait?: CallWait }>;
+  calls: Array<{
+    kind: BlockingKind; what: string; site?: string; label?: string; store?: string; otherCopy?: true; n: number; ms: number; maxMs: number; wait?: CallWait;
+  }>;
 }
 
 /**
@@ -166,7 +282,9 @@ export interface BlockingSummary {
  * grouped and heaviest first; null when none did.
  */
 export function blockingCallsWithin(fromPerf: number, toPerf: number, top = 5): BlockingSummary | null {
-  const groups = new Map<string, { kind: BlockingKind; what: string; site: string | null; n: number; ms: number; maxMs: number; wait?: CallWait }>();
+  const groups = new Map<string, {
+    kind: BlockingKind; what: string; site: string | null; label?: string; file?: string; otherCopy?: boolean; n: number; ms: number; maxMs: number; wait?: CallWait;
+  }>();
   const spans: Array<[number, number]> = [];
   for (const e of ring) {
     if (!e) continue;
@@ -177,8 +295,8 @@ export function blockingCallsWithin(fromPerf: number, toPerf: number, top = 5): 
     const inSpan = to - from;
     if (inSpan <= 0) continue;
     spans.push([from, to]);
-    const key = `${e.kind}\u0000${e.what}\u0000${e.site ?? ''}`;
-    const g = groups.get(key) ?? { kind: e.kind, what: e.what, site: e.site, n: 0, ms: 0, maxMs: 0 };
+    const key = `${e.kind}\u0000${e.what}\u0000${e.site ?? ''}\u0000${e.label ?? ''}\u0000${e.file ?? ''}\u0000${e.otherCopy ? 1 : 0}`;
+    const g = groups.get(key) ?? { kind: e.kind, what: e.what, site: e.site, label: e.label, file: e.file, otherCopy: e.otherCopy, n: 0, ms: 0, maxMs: 0 };
     g.n += 1;
     g.ms += inSpan;
     if (e.ms > g.maxMs) g.maxMs = e.ms;
@@ -207,7 +325,9 @@ export function blockingCallsWithin(fromPerf: number, toPerf: number, top = 5): 
     .sort((a, b) => b.ms - a.ms)
     .slice(0, top)
     .map((g) => ({
-      kind: g.kind, what: g.what, ...(g.site ? { site: g.site } : {}), n: g.n, ms: Math.round(g.ms), maxMs: Math.round(g.maxMs),
+      kind: g.kind, what: g.what, ...(g.site ? { site: g.site } : {}), ...(g.label ? { label: g.label } : {}),
+      ...(g.file !== undefined ? { store: storeName(g.file) } : {}), ...(g.otherCopy ? { otherCopy: true as const } : {}),
+      n: g.n, ms: Math.round(g.ms), maxMs: Math.round(g.maxMs),
       ...(g.wait ? { wait: { ...g.wait, cpuMs: Math.round(g.wait.cpuMs) } } : {}),
     }));
   return { ms: Math.round(total), calls };
@@ -219,11 +339,21 @@ export function sqlLabel(source: string): string {
   return flat.length > 90 ? `${flat.slice(0, 90)}…` : flat;
 }
 
-function noteTimed(kind: BlockingKind, what: () => string, start: number, before?: Sample | null): CallWait | undefined {
+/**
+ * `file`: a SQLite call's database, `otherCopy` whether through another copy of src/lib/sqlite.ts;
+ * `outer`: the outermost call on the thread, counted when it is short. Plain arguments: a short
+ * call, the usual one, allocates nothing here.
+ */
+function noteTimed(
+  kind: BlockingKind, what: () => string, start: number, before?: Sample | null, file?: string, otherCopy = false, outer = false,
+): CallWait | undefined {
   const ms = performance.now() - start;
-  if (ms < minMs) return undefined;
+  if (ms < minMs) {
+    if (outer && file !== undefined) noteShortCall(file, otherCopy, start + ms, ms);
+    return undefined;
+  }
   const wait = before ? waitSince(before) : undefined;
-  noteBlockingCall(kind, what(), start, ms, ms >= siteMs ? callerSite(new Error().stack) : null, wait);
+  noteBlockingCall(kind, what(), start, ms, ms >= siteMs ? callerSite(new Error().stack) : null, wait, file !== undefined ? { file, otherCopy } : undefined);
   return wait;
 }
 
@@ -404,15 +534,19 @@ export function installBlockingCallTiming(): void {
       callBegins('sqlite', start, writes);
       return { start, before, outer, clocks };
     },
-    end: (source, token, _writes, file) => {
+    end: (source, token, _writes, file, otherCopy) => {
       const t = token as Token;
       const ms = performance.now() - t.start;
       const after = t.clocks ? sampleTestClocks() : null;
       callEnds();
-      noteTimed('sqlite', () => sqlLabel(source), t.start, t.before);
+      noteTimed('sqlite', () => sqlLabel(source), t.start, t.before, file, otherCopy, t.outer);
       if (t.outer) noteLoopSqliteCall(() => sqlLabel(source), ms, t.clocks, () => callerSite(new Error().stack), file, after);
     },
     rows: (source, file, rows) => noteSqliteRows(source, file, rows),
+  });
+  setRuntimeCallSink((what, start, ms) => {
+    if (ms < minMs) return;
+    noteBlockingCall('runtime', what, start, ms, ms >= siteMs ? callerSite(new Error().stack) : null);
   });
   const proto = (childProcess as unknown as { ChildProcess?: { prototype: Record<string, unknown> } }).ChildProcess?.prototype;
   const spawn = proto?.spawn;
@@ -466,11 +600,16 @@ export function _setBlockingThresholdsForTesting(next: { minMs: number; siteMs: 
 export function _resetBlockingCallsForTesting(): void {
   ring.fill(undefined);
   nextSlot = 0;
+  callLabel = null;
+  shortOwn.clear();
+  shortOther.clear();
+  lastShort = null;
   nowCall.fill(0);
   callDepth = 0;
   lastHoldersAt = 0;
   if (installed) {
     setSqliteCallObserver(null);
+    setRuntimeCallSink(null);
     const proto = (childProcess as unknown as { ChildProcess?: { prototype: Record<string, unknown> } }).ChildProcess?.prototype;
     if (proto && originalSpawn) proto.spawn = originalSpawn;
   }
