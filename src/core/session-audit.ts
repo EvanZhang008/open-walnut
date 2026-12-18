@@ -37,13 +37,23 @@ export interface SessionAuditEvent {
   }
 }
 
-/** Append one audit line. Its append's promise never rejects (a failure is logged); a line that
- * cannot be serialized throws before any promise, so call it where a throw is caught. */
-export function auditSessionRecord(event: SessionAuditEvent): Promise<void> {
-  const line = JSON.stringify({ at: new Date().toISOString(), ...event }) + '\n'
-  return fsp.appendFile(AUDIT_FILE, line, 'utf-8').catch((err) => {
+/**
+ * Append audit lines, in their order, in one append (a delete of many rows opens the file once,
+ * and its lines keep the delete's order). Its promise never rejects: a failure is logged, and a
+ * line that cannot be serialized is logged and left out.
+ */
+export function auditSessionRecords(events: readonly SessionAuditEvent[]): Promise<void> {
+  const at = new Date().toISOString()
+  let text = ''
+  for (const event of events) {
+    try { text += JSON.stringify({ at, ...event }) + '\n' } catch (err) {
+      log.session.warn('session audit line not written', { op: event.op, sessionId: event.sessionId, error: err instanceof Error ? err.message : String(err) })
+    }
+  }
+  if (!text) return Promise.resolve()
+  return fsp.appendFile(AUDIT_FILE, text, 'utf-8').catch((err) => {
     log.session.warn('session audit append failed', {
-      op: event.op, sessionId: event.sessionId,
+      ops: [...new Set(events.map((e) => e.op))], sessionIds: events.map((e) => e.sessionId).slice(0, 20), lines: events.length,
       error: err instanceof Error ? err.message : String(err),
     })
   })
