@@ -106,8 +106,13 @@ export function asksThreads(task: Pick<Task, 'org_role' | 'threads_on'> | null |
 const LATEST_LINE_FORMAT = 'One line per thread, which Walnut writes as its state and the one line under its subject on his card (your reply is the card itself): '
   + 'FOR_USER_THREAD: <ref> | <working | waiting | answered | done> | <what is newest for him, at most 60 width units (a CJK character counts 2): his open question, else the result or what he must decide>'
 
-/** The same with threads_explicit_open on: the one line is the thread's own TL;DR (org/thread-explicit-open.ts), never a status sentence. */
-const TLDR_LINE_FORMAT = LATEST_LINE_FORMAT.split('what is newest for him').join('the thread in one line, what it is and where it stands').split(': his open question, else the result or what he must decide>').join('>')
+/**
+ * The same with threads_explicit_open on: Walnut writes the state alone. The one line under the subject
+ * is the thread's own TL;DR, the node's to keep with thread_update, never written from this answer
+ * (status-thread-line.ts withoutTldr; QA 2026-12-18: reasons the reply never gave, one line on 12 threads).
+ */
+const TLDR_LINE_FORMAT = 'One line per thread, of which Walnut writes only the state (the line under its subject is the thread\'s own TL;DR: keep it with thread_update tldr): '
+  + 'FOR_USER_THREAD: <ref> | <working | waiting | answered | done> | <what your reply said of it, in a few words; nothing it did not say>'
 
 /** How the question marks a thread whose title still asks him (staleAskTitle). */
 export const RETITLE_WORDS = 'its title still asks him, though nothing on it waits on him now';

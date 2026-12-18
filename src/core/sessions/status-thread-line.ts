@@ -33,6 +33,7 @@ import { heldResult, lineWordsCurrentNow, ownResult } from '../org/thread-words-
 import { cardHolds, keepsCardWords, withoutRestated } from './status-thread-card.js';
 import { opWroteThisTurn, saysWhatStands, type TurnBound } from '../org/reply-card-op.js';
 import { descriptionNow, replyIsCardNow } from '../org/reply-is-card-switch.js';
+import { explicitOpenNow } from '../org/thread-agent-files-switch.js';
 import { endsMatter, statusLineWords } from '../org/reply-part.js';
 import { asksAnswer, waitsForAnswer } from '../org/thread-answer-facts.js';
 import { cutToWidth } from '../../lib/thread-latest.js';
@@ -435,6 +436,17 @@ export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' 
   return { ...plan, patch: { ...(p ?? {}), reply: verdict.fill }, why: 'written' };
 }
 
+/**
+ * threads_explicit_open: a thread's one line (`latest`) is its TL;DR, what it is and where it stands,
+ * the node's own to write (thread_create, thread_update tldr, its reply's own line). The status
+ * question Walnut asks after a turn writes none: its words were read as fact they never were (QA
+ * 2026-12-18: a reason the reply never gave on 8 cards in 6 runs, one line on 12 threads). Pure.
+ */
+export function withoutTldr(w: OwnThreadWrite): OwnThreadWrite {
+  const drop = (p: ThreadPatch): ThreadPatch => { const { latest: _l, ...rest } = p; return rest; };
+  return { id: w.id, patch: drop(w.patch), ...(w.fallback ? { fallback: drop(w.fallback) } : {}) };
+}
+
 /** A line the Done check read `handed`, its words and its state left off: what else it writes, or nothing to read (told). Pure. */
 function doneOff(t: OrgThread, plan: LinePlan, rest: ThreadPatch): LinePlan | 'nothing_to_read' {
   // Every field but the state: it writes no state at all.
@@ -582,7 +594,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     const state = TARGET[n.state];
     return { title: n.title, text: words ?? n.title, state, ...(state === 'answered' && words ? { reply: words } : {}) };
   });
-  const kept = side ? withoutRestated(file.threads, writes) : { writes, restated: [] };
+  const kept = side ? withoutRestated(file.threads, side && explicitOpenNow() ? writes.map(withoutTldr).filter((w) => Object.keys(w.patch).length) : writes) : { writes, restated: [] };
   // A line whose write the restated brake took off wrote nothing: said so.
   const left = new Set(kept.writes.filter((w) => lineWrite(w.patch)).map((w) => w.id));
   const out = kept.restated.length ? outcomes.map((o) => (o.why === 'written' && kept.restated.includes(o.id) && !left.has(o.id) ? { ...o, why: 'restated' as const } : o)) : outcomes;
