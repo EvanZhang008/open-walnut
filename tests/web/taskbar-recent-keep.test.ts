@@ -7,7 +7,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { recentToChips, type TaskbarLists } from '../../web/src/pages/sessionTaskbar';
+import { landsInEmptyBar, recentToChips, type TaskbarLists } from '../../web/src/pages/sessionTaskbar';
 
 const ROOT = path.resolve(__dirname, '../..');
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -95,6 +95,40 @@ describe('the store', () => {
   });
 });
 
+describe('where a dragged Recent session lands', () => {
+  it('with no chip yet it is a slot at the start of the bar; with chips, a line on a chip (no slot)', () => {
+    expect(landsInEmptyBar(0, [])).toBe(true);
+    expect(landsInEmptyBar(null, [])).toBe(false);
+    expect(landsInEmptyBar(0, ['a'])).toBe(false);
+    expect(landsInEmptyBar(1, ['a'])).toBe(false);
+  });
+});
+
+// 2026-12-18, the UI audit: the keep key landed as a second copy of the chip's key (18 px of its
+// own, blue under the pointer beside a × that turns to the words' colour). It is the chip's key.
+describe('the keep key is the chip key (guard)', () => {
+  it('every rule that draws the keep key draws the × beside it the same way, and the other way round', () => {
+    const css = read('web/src/styles/session-taskbar.css').replace(/\/\*[\s\S]*?\*\//g, '');
+    const alone: string[] = [];
+    for (const m of css.matchAll(/([^{}]+)\{[^{}]*\}/g)) {
+      const sels = m[1].split(',').map((x) => x.trim());
+      for (const sel of sels) {
+        // An icon's size is its own: a line is drawn larger than a cross to read the same.
+        if (/\ssvg$/.test(sel)) continue;
+        if (sel.includes('.session-taskbar-keep') && !sels.includes(sel.replace('.session-taskbar-keep', '.session-taskbar-close'))) alone.push(sel);
+        // The other way where the pair stands together: a Recent pill and a row of "N more".
+        if (/\.session-taskbar-(recent-pill|more-row)\b/.test(sel) && sel.includes('.session-taskbar-close') && !sels.includes(sel.replace('.session-taskbar-close', '.session-taskbar-keep'))) alone.push(sel);
+      }
+    }
+    expect(alone, 'write the two keys in one selector list, so they cannot drift').toEqual([]);
+  });
+
+  // 2026-12-18: beside a long title a Recent pill's two keys drew 16 x 18, an oval each.
+  it('a chip key never shrinks beside a long title, so it stays round', () => {
+    expect(read('web/src/styles/session-taskbar.css')).toMatch(/\.session-taskbar-peek,\n\.session-taskbar-close,\n\.session-taskbar-keep \{\n  flex: none;/);
+  });
+});
+
 describe('every Recent surface and every panel Minimize is wired (guard)', () => {
   const bar = read('web/src/components/sessions/SessionTaskbar.tsx');
 
@@ -103,6 +137,8 @@ describe('every Recent surface and every panel Minimize is wired (guard)', () =>
     const rows = [...bar.matchAll(/className=\{?[`"]session-taskbar-(recent-pill|more-row)\b/g)].map((m) => m[1]);
     expect(rows.sort()).toEqual(['more-row', 'recent-pill']);
     expect([...bar.matchAll(/<KeepKey\b/g)]).toHaveLength(rows.length);
+    // Its × is drawn in one place too, so a pill and a More row never show two different keys.
+    expect([...bar.matchAll(/<RecentCloseKey\b/g)]).toHaveLength(rows.length);
     expect([...bar.matchAll(/draggable onDragStart=\{onDragStart\} onDragEnd=\{onDragEnd\}/g)]).toHaveLength(rows.length);
     // A Recent drop on a chip lands at that chip's place; on the bar, after the last chip.
     expect(bar).toMatch(/else if \(d\) onKeepRecent\(d\.id, landing \?\? index\)/);

@@ -35,7 +35,7 @@ import { useSessionSend } from '@/hooks/useSessionSend';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
-import { RECENT_SHOWN, chipStateOf, taskbarView, type ChipState, type TaskbarSettings } from '@/pages/sessionTaskbar';
+import { RECENT_SHOWN, chipStateOf, landsInEmptyBar, taskbarView, type ChipState, type TaskbarSettings } from '@/pages/sessionTaskbar';
 import { fetchSessionHistory } from '@/api/sessions';
 import { taskOfSession, taskStatusLabel } from '@/utils/session-status';
 import { ICON_CLOSE, ICON_MINIMIZE } from '@/components/common/Icons';
@@ -162,7 +162,7 @@ export function SessionTaskbar({ chips, recent, tasks, onRestore, onClose, onClo
       ))}
       {/* With no chip yet, where a dragged Recent session lands: a chip-sized slot. Past the last
           chip it is a line after it instead (no layout shift in a bar scrolled to its end). */}
-      {dragged?.from === 'recent' && landing === 0 && chips.length === 0 && <span className="session-taskbar-landing" aria-hidden="true" data-testid="session-taskbar-landing" />}
+      {dragged?.from === 'recent' && landsInEmptyBar(landing, chips) && <span className="session-taskbar-landing" aria-hidden="true" data-testid="session-taskbar-landing" />}
       {view.recent && (
         <div className="session-taskbar-recent" role="group" aria-label="Recently open" data-testid="session-taskbar-recent">
           <span className="session-taskbar-recent-label" aria-hidden="true">Recent</span>
@@ -217,6 +217,15 @@ function KeepKey({ sessionId, title, onKeep, role }: { sessionId: string; title:
   );
 }
 
+/** A Recent session's ×: it drops the session from the list (a pill and a More row draw the same key). */
+function RecentCloseKey({ sessionId, title, onClose, role }: { sessionId: string; title: string; onClose: (id: string) => void; role?: 'menuitem' }) {
+  return (
+    <button type="button" role={role} className="session-taskbar-close" onClick={() => onClose(sessionId)} aria-label={`Remove ${title} from Recent`}>
+      {ICON_CLOSE}
+    </button>
+  );
+}
+
 /** A Recent pill: the dot and title open it back onto the strip; its key (or a drag onto the chips)
  *  keeps it minimized; × drops it from the list. */
 function RecentPill({ sessionId, task, dragging, onRestore, onClose, onKeep, onDragStart, onDragEnd }: RecentProps & RecentDrag & { dragging: boolean }) {
@@ -230,9 +239,7 @@ function RecentPill({ sessionId, task, dragging, onRestore, onClose, onKeep, onD
         <span className="session-taskbar-title">{title}</span>
       </button>
       <KeepKey sessionId={sessionId} title={title} onKeep={onKeep} />
-      <button type="button" className="session-taskbar-close" onClick={() => onClose(sessionId)} aria-label={`Remove ${title} from Recent`}>
-        {ICON_CLOSE}
-      </button>
+      <RecentCloseKey sessionId={sessionId} title={title} onClose={onClose} />
     </div>
   );
 }
@@ -346,9 +353,7 @@ function RecentMoreRow({ sessionId, task, onRestore, onClose, onKeep, onDragStar
         <span className="session-taskbar-title">{title}</span>
       </button>
       <KeepKey sessionId={sessionId} title={title} onKeep={onKeep} role="menuitem" />
-      <button type="button" role="menuitem" className="session-taskbar-close" onClick={() => onClose(sessionId)} aria-label={`Remove ${title} from Recent`}>
-        {ICON_CLOSE}
-      </button>
+      <RecentCloseKey sessionId={sessionId} title={title} onClose={onClose} role="menuitem" />
     </div>
   );
 }

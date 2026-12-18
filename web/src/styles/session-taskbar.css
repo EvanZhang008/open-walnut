@@ -37,7 +37,8 @@
 
 .session-taskbar-open,
 .session-taskbar-peek,
-.session-taskbar-close {
+.session-taskbar-close,
+.session-taskbar-keep {
   border: 0;
   background: transparent;
   color: inherit;
@@ -59,8 +60,12 @@
   text-overflow: ellipsis; /* meta: a 28px chip in the one-row taskbar, 240px at most; the card it opens names the task whole */
   white-space: nowrap;
 }
+/* A chip's own keys: its peek, its x, and a Recent session's "-" that keeps it on the chips
+   (SessionTaskbar.tsx KeepKey). One look: grey at rest, the words' colour under the pointer. */
 .session-taskbar-peek,
-.session-taskbar-close {
+.session-taskbar-close,
+.session-taskbar-keep {
+  flex: none; /* a long title gives way, never the round key */
   display: flex;
   align-items: center;
   justify-content: center;
@@ -71,35 +76,20 @@
   color: var(--fg-muted);
 }
 .session-taskbar-peek:hover,
-.session-taskbar-close:hover {
+.session-taskbar-close:hover,
+.session-taskbar-keep:hover {
   background: var(--bg-hover);
   color: var(--fg);
 }
 .session-taskbar-close svg { width: 11px; height: 11px; }
 
-/* A Recent session's "−" key: it keeps the session on the chips (SessionTaskbar.tsx KeepKey). */
-.session-taskbar-keep {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--fg-muted);
-  cursor: pointer;
-}
-.session-taskbar-keep:hover { background: var(--bg-hover); color: var(--accent-text); }
-/* Its own room beside the ×, so the two keys never read as one. */
-.session-taskbar-recent-pill .session-taskbar-keep { margin-right: 2px; }
 .session-taskbar-keep svg { width: 10px; height: 10px; }
-.session-taskbar-more-row .session-taskbar-keep { width: 22px; height: 22px; }
 /* Where a dragged Recent session lands: a blue line before the chip it would take the place of,
    or after the last chip; a chip-sized dashed slot while there is no chip. */
 .session-taskbar-chip { position: relative; }
-.session-taskbar-chip.is-landing-before::before,
-.session-taskbar-chip.is-landing-after::after {
+/* The line is the bar's drop mark on the edge of one of its own children, not a look of the chip. */
+.session-taskbar > .is-landing-before::before,
+.session-taskbar > .is-landing-after::after {
   content: '';
   position: absolute;
   left: -5px;
@@ -109,7 +99,7 @@
   border-radius: var(--radius-full);
   background: var(--accent);
 }
-.session-taskbar-chip.is-landing-after::after { left: auto; right: -5px; }
+.session-taskbar > .is-landing-after::after { left: auto; right: -5px; }
 .session-taskbar-landing {
   flex: 0 0 auto;
   width: 96px;
@@ -150,7 +140,8 @@
 }
 .session-taskbar-recent-pill:hover { border-color: var(--fg-muted); color: var(--fg); }
 .session-taskbar-recent-pill .session-taskbar-open { gap: 5px; padding: 0 2px 0 8px; font-size: var(--font-size-sm); }
-.session-taskbar-recent-pill .session-taskbar-close { width: 18px; height: 18px; border-radius: var(--radius-full); }
+.session-taskbar-recent-pill .session-taskbar-close,
+.session-taskbar-recent-pill .session-taskbar-keep { width: 18px; height: 18px; border-radius: var(--radius-full); }
 .session-taskbar-recent-pill .session-taskbar-close svg { width: 9px; height: 9px; }
 .session-taskbar-recent-pill .session-taskbar-dot { width: 6px; height: 6px; }
 
@@ -241,6 +232,5 @@
 }
 .session-taskbar-more-row:hover { background: var(--bg-hover); }
 .session-taskbar-more-row .session-taskbar-open { flex: 1 1 auto; min-width: 0; gap: 7px; padding: 0 4px 0 8px; font-size: var(--font-size-sm); justify-content: flex-start; }
-.session-taskbar-more-row .session-taskbar-close { width: 22px; height: 22px; border-radius: var(--radius-full); }
 .session-taskbar-more-row .session-taskbar-close svg { width: 10px; height: 10px; }
 .session-taskbar-more-row .session-taskbar-dot { width: 6px; height: 6px; }

@@ -67,6 +67,12 @@ export function taskbarView(lists: { chips: readonly string[]; recent: readonly 
   return { shown: lists.chips.length > 0 || (recent && !settings.hideRecentOnly), recent };
 }
 
+/** A dragged Recent session lands on a chip's edge (a line there); with no chip yet it lands in
+ *  a chip-sized slot at the bar's start. */
+export function landsInEmptyBar(landing: number | null, chips: readonly string[]): boolean {
+  return landing === 0 && chips.length === 0;
+}
+
 export interface TaskbarLists {
   /** Minimized by the user, in the order they joined (drag to reorder). */
   chips: string[];

@@ -57,6 +57,13 @@ test('a Recent session goes to the minimized bar by its key, by a drag onto a ch
   const row = (sid: string) => menu.locator(`.session-taskbar-more-row[data-session-id="${sid}"]`)
   await expect(pill(page, r1!)).toBeVisible()
   await expect(more).toHaveText(/4 more/)
+  // A pill's two keys are round, however long its title (2026-12-18: each drew 16 x 18).
+  for (const sid of [r1!, r2!]) {
+    for (const key of ['.session-taskbar-keep', '.session-taskbar-close']) {
+      const box = (await pill(page, sid).locator(key).boundingBox())!
+      expect([Math.round(box.width), Math.round(box.height)], `${key} of a Recent pill`).toEqual([18, 18])
+    }
+  }
   await beat(page)
 
   // The key: r1 joins the chips at their end and leaves Recent.
@@ -147,6 +154,7 @@ test('a Recent session goes to the minimized bar by its key, by a drag onto a ch
   expect(await chipOrder(page)).toEqual([r2, r5, c1, r1, r6, r4])
   await expect(pill(page, r3!)).toBeVisible()
   await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await isolateUiPrefs(page) // the page still writes its prefs after the routes are gone: keep it cut off
 })
 
 test('a panel that keeps its minimized state wears a blue Minimize key; a × or a Minimize takes it off', async ({ page }) => {
@@ -178,4 +186,5 @@ test('a panel that keeps its minimized state wears a blue Minimize key; a × or 
   await expect(keyA).toHaveAttribute('data-kept', 'true', { timeout: 30_000 })
   await beat(page)
   await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await isolateUiPrefs(page) // the page still writes its prefs after the routes are gone: keep it cut off
 })
