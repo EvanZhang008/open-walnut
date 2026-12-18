@@ -13,7 +13,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Task } from '../../src/core/types'
 import { buildStatusSections } from '../../web/src/components/tasks/status-sections'
-import { EXIT_GRACE_MS, inCompletionGrace, inParkingGrace, newDrawnStates, noteDrawnStates } from '../../web/src/components/tasks/exit-grace'
+import { EXIT_GRACE_MS, graceClosedSince, inCompletionGrace, inParkingGrace, newDrawnStates, noteDrawnStates } from '../../web/src/components/tasks/exit-grace'
 
 const NOW = Date.parse('2026-12-18T15:00:00.000Z')
 const ago = (ms: number) => new Date(NOW - ms).toISOString()
@@ -64,12 +64,84 @@ describe('the exit grace holds only a task the page drew before it left', () => 
     expect(inParkingGrace(aParked, drawn, NOW + EXIT_GRACE_MS)).toBe(false)
   })
 
-  it('the panel decides its grace only through this module', () => {
-    const panel = fs.readFileSync(path.resolve(import.meta.dirname, '../../web/src/components/tasks/TodoPanel.tsx'), 'utf8')
-    // No window computed from a stamp alone: such a check holds a task the page never drew.
-    expect(panel).not.toMatch(/Date\.now\(\)\s*-\s*new Date\(t\.(completed_at|phase_changed_at)\)/)
-    expect(panel).not.toMatch(/const GRACE_MS = \d/)
-    expect(panel).toMatch(/inParkingGrace\(t, drawnRef\.current, Date\.now\(\)\)/)
-    expect(panel).toMatch(/inCompletionGrace\(t, drawnRef\.current, Date\.now\(\)\)/)
+  it('a task no longer in the list is forgotten, in the same pass that notes the others', () => {
+    const a = task(); const b = task()
+    const drawn = newDrawnStates()
+    noteDrawnStates(drawn, [a, b])
+    noteDrawnStates(drawn, [b])
+    expect([...drawn.open]).toEqual([b.id])
+    expect([...drawn.unparked]).toEqual([b.id])
+    // Back in the list already parked: drawn for the first time, so no grace.
+    expect(inParkingGrace({ ...a, phase: 'WAITING', phase_changed_at: ago(100) } as Task, drawn, NOW)).toBe(false)
+  })
+
+  it('a window that closed between the render and its effect is told once', () => {
+    expect(graceClosedSince(NOW - EXIT_GRACE_MS - 10, NOW - 100, NOW)).toBe(true)
+    expect(graceClosedSince(NOW - 500, NOW - 100, NOW)).toBe(false)
+    expect(graceClosedSince(NOW - 2 * EXIT_GRACE_MS, NOW - 10, NOW)).toBe(false)
+  })
+})
+
+/** The panel's source, read the way its guards read it. */
+const PANEL = fs.readFileSync(path.resolve(import.meta.dirname, '../../web/src/components/tasks/TodoPanel.tsx'), 'utf8')
+
+/** A grace window the panel computes from a stamp itself: through `t.` or `task.`, a stamp held in
+ *  a name (completedAt, parkedAt), or an `elapsed` taken from the clock. Such a check holds a task
+ *  the page never drew. */
+function stampWindows(src: string): string[] {
+  const stamp = String.raw`(new Date\(\s*\w+\.(completed_at|phase_changed_at)\s*\)(\.getTime\(\))?|completedAt|parkedAt)`
+  return [
+    ...src.matchAll(new RegExp(String.raw`(Date\.now\(\)|\bnow)\s*-\s*${stamp}`, 'g')),
+    ...src.matchAll(/\b(const|let)\s+elapsed\s*=\s*(Date\.now\(\)|now)\s*-/g),
+  ].map((m) => m[0])
+}
+
+/** The batch effect's body: from its closed-window flag to its deps. */
+function batchEffect(src: string): string {
+  const start = src.indexOf('let closedSinceRender = false')
+  const end = src.indexOf('}, [tasks, armGraceTimers]);', start)
+  return start >= 0 && end > start ? src.slice(start, end) : ''
+}
+
+/** What is wrong with the panel's wiring of the grace, or nothing. */
+function wiringFaults(src: string): string[] {
+  const faults: string[] = []
+  const effect = batchEffect(src)
+  if (!effect) return ['the batch effect is not found (let closedSinceRender … }, [tasks, armGraceTimers])']
+  const loop = effect.indexOf('for (const task of tasks) {')
+  const note = effect.indexOf('noteDrawnStates(drawnRef.current, tasks)')
+  // Noted before the loop, the loop reads this commit's states as drawn before: every park and
+  // completion it sees first in this commit would join the batch as if the page had drawn it.
+  if (loop < 0 || note < 0 || note < loop) faults.push('noteDrawnStates(drawnRef.current, tasks) comes after the batch loop')
+  if ((src.match(/noteDrawnStates\(/g) ?? []).length !== 1) faults.push('the drawn states are noted in one place, the batch effect')
+  if (!effect.includes('inCompletionGrace(task, drawnRef.current, now)')) faults.push('the completion join reads drawnRef.current')
+  if (!effect.includes('inParkingGrace(task, drawnRef.current, now)')) faults.push('the parking join reads drawnRef.current')
+  if (!src.includes('inParkingGrace(t, drawnRef.current, Date.now())')) faults.push('the render-time parking check reads drawnRef.current')
+  if (!src.includes('inCompletionGrace(t, drawnRef.current, Date.now())')) faults.push('the render-time completion check reads drawnRef.current')
+  if (/const GRACE_MS = \d/.test(src)) faults.push('the window length is EXIT_GRACE_MS')
+  return faults
+}
+
+describe('the task panel decides its exit grace only through exit-grace.ts', () => {
+  it('computes no window from a stamp alone', () => {
+    expect(stampWindows(PANEL)).toEqual([])
+  })
+
+  it('notes what it drew after the batch effect read it, and every grace check reads it', () => {
+    expect(wiringFaults(PANEL)).toEqual([])
+  })
+
+  it('the checks catch the shapes that held a task the page never drew', () => {
+    expect(stampWindows('const elapsed = Date.now() - new Date(t.completed_at).getTime();')).toHaveLength(2)
+    expect(stampWindows('const e = Date.now() - new Date(task.phase_changed_at).getTime()')).toHaveLength(1)
+    expect(stampWindows('const elapsed = Date.now() - parkedAt;')).toHaveLength(2)
+    expect(stampWindows('if (now - completedAt < GRACE_MS)')).toHaveLength(1)
+    expect(stampWindows('if (until - now < GRACE_MS * 2)')).toEqual([])
+    // The call moved above the loop: red, though every model test stays green.
+    const moved = PANEL.replace('    noteDrawnStates(drawnRef.current, tasks);\n', '')
+      .replace('    for (const task of tasks) {\n      // A row already held', '    noteDrawnStates(drawnRef.current, tasks);\n    for (const task of tasks) {\n      // A row already held')
+    expect(moved).not.toBe(PANEL)
+    expect(wiringFaults(moved)).toContain('noteDrawnStates(drawnRef.current, tasks) comes after the batch loop')
+    expect(wiringFaults(PANEL.replace('inParkingGrace(task, drawnRef.current, now)', 'inParkingGrace(task, newDrawnStates(), now)'))).toContain('the parking join reads drawnRef.current')
   })
 })
