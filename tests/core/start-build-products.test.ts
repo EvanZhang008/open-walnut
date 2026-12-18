@@ -128,7 +128,7 @@ const NAMES_ONLY: Record<string, string> = {
 
 /** A build-product place or writer, as the source names it. */
 const PLACE = /'cache', '(?:plugin-jobs|web-static|host-server|plugin-bundles|plugin-generations)'|'\.plugin-cache'|\bunpackRuntime\(|\bbundleEsm(?:Text)?\(|\bcopyTree\(|RUNTIME_DONOR_ENV|\bplaceBundle\(/
-const WRITE = /\b(?:writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|copyFile|copyFileSync|cp|cpSync)\(/g
+const WRITE = /\b(?:writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|copyFile|copyFileSync|cp|cpSync)\(|\bBun\.write\(/g
 const COPY = /\b(?:copyFile|copyFileSync|cp|cpSync)\(([^\n]*)/g
 
 function sourceFiles(dir: string): string[] {

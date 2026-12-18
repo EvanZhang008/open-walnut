@@ -197,6 +197,16 @@ describe('runtime tree: files an earlier tree holds unchanged', () => {
     expect(unpackRuntime(path.join(homeTrees, B), packArchive(next, 3), B, { donors: donorTrees(path.join(homeTrees, B), B, env), copy }))
       .toEqual({ files: 5, taken: nonEmpty.length, takenBytes: nonEmpty.reduce((n, e) => n + e.data.length, 0) })
     expect(tree(path.join(homeTrees, B))).toEqual(expected)
+    // A named tree on another file system (a tmpfs stage: no shared blocks with it) costs only that
+    // tree: the ones beside still give what they hold.
+    const c = path.join(homeTrees, '1.0.0-cccccccccccc')
+    const elsewhere = (from: string, to: string) => {
+      if (from.startsWith(stage)) throw Object.assign(new Error('EXDEV'), { code: 'EXDEV' })
+      copy(from, to)
+    }
+    const fromA = unpackRuntime(c, packArchive(next, 3), '1.0.0-cccccccccccc', { donors: [path.join(stage, B), path.join(homeTrees, A)], copy: elsewhere })
+    expect(fromA.taken).toBe(2)
+    expect(tree(c)).toEqual(expected)
     // A name that is no whole tree (no marker, or one naming another dir) gives nothing.
     fs.mkdirSync(path.join(dir, 'not-a-tree'))
     expect(donorTrees(path.join(homeTrees, B), B, { OPEN_WALNUT_HOME: home, WALNUT_RUNTIME_DONOR: path.join(dir, 'not-a-tree') })).toEqual([path.join(homeTrees, A)])

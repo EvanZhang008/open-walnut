@@ -53,7 +53,7 @@ describe('which env keys move the runtime tree', () => {
   })
 
   it('the warm reads the tree a session-side run reads, whatever the server itself carries', () => {
-    const server = { HOME: os.homedir(), WALNUT_RUNTIME_DIR: '/stage/runtime', OPEN_WALNUT_HOME: '/custom/home' }
+    const server = { HOME: os.homedir(), WALNUT_RUNTIME_DIR: '/stage/runtime', OPEN_WALNUT_HOME: '/custom/home', WALNUT_RUNTIME_DONOR: '/stage/runtime/0.6.28-abc' }
     expect(sessionRuntimeEnv(server)).toEqual({ HOME: os.homedir() })
     expect(sessionRuntimeRoot('0.6.28-abc', server)).toBe(runtimeRootsFor({}, '0.6.28-abc')[0])
     expect(sessionRuntimeRoot('0.6.28-abc', server)).toBe(path.join(os.homedir(), '.open-walnut', 'local', 'runtime', '0.6.28-abc'))

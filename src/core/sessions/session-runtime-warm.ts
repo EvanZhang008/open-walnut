@@ -43,6 +43,8 @@ export function sessionRuntimeEnv(base: NodeJS.ProcessEnv = process.env): NodeJS
   const setDir = setRuntimeTreesDirOf(base, fs.realpathSync)
   const env = { ...base }
   for (const key of RUNTIME_PLACE_ENV) delete env[key]
+  // Only the warm child is told a donor, and only this build's tree (warmSessionRuntime).
+  delete env[RUNTIME_DONOR_ENV]
   if (setDir) env.WALNUT_RUNTIME_DIR = setDir
   return env
 }

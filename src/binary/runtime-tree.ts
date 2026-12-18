@@ -142,8 +142,11 @@ export function shareBlocks(from: string, to: string): void {
   fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE_FORCE)
 }
 
-/** One unpack's taking of files: `on` goes false at the first copy that cannot share blocks. */
-interface Taking { donors: readonly string[]; copy: (from: string, to: string) => void; mask: number; on: boolean }
+/**
+ * One unpack's taking of files: a donor whose first copy cannot share blocks gives no more (it is
+ * on another file system, or this one cannot clone), and `on` goes false once none is left.
+ */
+interface Taking { donors: string[]; copy: (from: string, to: string) => void; mask: number; on: boolean }
 
 /**
  * `entry`'s file at `target`, taken from a donor tree that holds the same bytes at the same path:
@@ -167,10 +170,13 @@ function takeUnchanged(taking: Taking, entry: ArchiveEntry, target: string): boo
     try {
       taking.copy(from, target)
     } catch {
-      // No shared blocks here, or the donor went meanwhile (a prune): write from here on.
-      taking.on = false
+      // No shared blocks with this donor (another file system: a named tree in a tmpfs stage), or
+      // it went meanwhile (a prune): the others may still share them; none left, write from here on.
+      taking.donors = taking.donors.filter((d) => d !== donor)
+      taking.on = taking.donors.length > 0
       try { fs.rmSync(target, { force: true }) } catch { /* the write replaces it */ }
-      return false
+      if (!taking.on) return false
+      continue
     }
     try {
       if (fs.readFileSync(target).equals(entry.data)) {
@@ -198,7 +204,7 @@ export function unpackRuntime(
   const staging = `${root}.partial-${process.pid}-${Date.now()}`
   let mask = 0o022
   try { mask = process.umask() } catch { /* a thread that may not ask: the usual one */ }
-  const taking: Taking = { donors: from.donors ?? donorTrees(root, id), copy: from.copy ?? shareBlocks, mask, on: true }
+  const taking: Taking = { donors: [...(from.donors ?? donorTrees(root, id))], copy: from.copy ?? shareBlocks, mask, on: true }
   const done = { files: 0, taken: 0, takenBytes: 0 }
   try {
     const paths: string[] = []

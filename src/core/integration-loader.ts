@@ -904,7 +904,7 @@ export async function bundlePluginForJobs(pluginDir: string, entryFile: string, 
     await fsp.writeFile(outfile, r.code);
     return {};
   } catch (err) {
-    return { error: err instanceof Error ? err.message : String(err) };
+    return { error: bundleErrorText(err, pluginDir) };
   }
 }
 
