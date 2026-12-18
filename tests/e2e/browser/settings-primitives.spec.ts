@@ -429,7 +429,8 @@ test.describe('geometry and colour', () => {
   test('C26 + C27 + C28: header, row type, hairlines inset 14px (36px indented), none on the first row', async ({ page }) => {
     await mountHarness(page)
     const title = H(page).locator('#tasks-title')
-    expect(await title.evaluate((el) => [getComputedStyle(el).fontSize, Number(getComputedStyle(el).fontWeight) >= 600])).toEqual(['22px', true])
+    // A pane's title is the page title (standard.md, Page title: --font-size-2xl, 20 px).
+    expect(await title.evaluate((el) => [getComputedStyle(el).fontSize, Number(getComputedStyle(el).fontWeight) >= 600])).toEqual(['20px', true])
     const tile = await H(page).locator('.settings-pane-header .settings-pane-tile').boundingBox()
     expect([Math.round(tile!.width), Math.round(tile!.height)]).toEqual([40, 40])
     const row = H(page).getByTestId('opt-row')
@@ -456,7 +457,7 @@ test.describe('geometry and colour', () => {
       }
     })
     expect(type.label).toEqual(['14px', true, 'none'])
-    expect(type.help[0]).toBe('12.5px')
+    expect(type.help[0]).toBe('13px') // --font-size-md: the type scale has nothing between its steps (standard.md, Type)
     expect(type.help[1]).toBe(true)
     expect(type.help[2]).toBe(true) // max-width is 88ch at the help's own font: the copy column's width in the 680px pane (2026-11-22 audit)
     expect(type.minHeight).toBe('44px')
@@ -535,11 +536,11 @@ test.describe('motion, focus and case', () => {
   })
 
   for (const theme of ['light', 'dark'] as const) {
-    test(`C46: every focused control shows a ring (${theme})`, async ({ page, browserName }) => {
+    test(`C46: every focused control shows a ring, a field its darker edge (${theme})`, async ({ page, browserName }) => {
       await mountHarness(page)
       await setTheme(page, theme)
       const ids = ['#opt-switch', '[data-testid="theme-light"]', '[data-testid="refresh-btn"]', '[data-testid="remove-btn"]',
-        'input[aria-label="Model id"]', '[data-testid="cal-1"]', '#git-switch', '[data-testid="harness-disclosure"]', '[data-testid="pane-action"]']
+        '[data-testid="cal-1"]', '#git-switch', '[data-testid="harness-disclosure"]', '[data-testid="pane-action"]']
       // Keyboard modality first: script focus after a Tab keeps :focus-visible.
       await H(page).locator('#opt-switch').focus()
       await page.keyboard.press('Tab')
@@ -552,6 +553,23 @@ test.describe('motion, focus and case', () => {
         })
         expect(ring.outline !== 'none' || ring.shadow !== 'none', `${sel} in ${browserName}/${theme}: ${JSON.stringify(ring)}`).toBe(true)
       }
+      // A text field shows its focus as its own edge turning --input-focus-edge, and nothing more:
+      // no ring, no glow (standard.md, Fields; the user, 2026-11-23, of a ring round a field: "so gross!").
+      const field = H(page).locator('input[aria-label="Model id"]')
+      const look = () => field.evaluate((node) => {
+        const cs = getComputedStyle(node)
+        const probe = document.createElement('span')
+        probe.style.color = 'var(--input-focus-edge)'
+        node.parentElement!.appendChild(probe)
+        const edge = getComputedStyle(probe).color
+        probe.remove()
+        return { outline: cs.outlineStyle, shadow: cs.boxShadow, border: cs.borderTopColor, edge }
+      })
+      const resting = await look()
+      expect(resting.border, `the Model id field rests with no edge in ${browserName}/${theme}`).not.toBe(resting.edge)
+      await field.evaluate((node) => (node as HTMLElement).focus())
+      const focused = await look()
+      expect(focused, `the focused Model id field in ${browserName}/${theme}`).toEqual({ outline: 'none', shadow: 'none', border: focused.edge, edge: focused.edge })
     })
   }
 
