@@ -209,6 +209,7 @@ export const NOT_CARDED: Record<string, string> = {
   host_http: 'a raw HTTP call to a host service',
   browser: 'types into a web page',
   thread_split: 'moves a message between threads',
+  thread_compact: 'answers a Walnut note: its text becomes the combined reply on the thread\'s own card, which shows it; the turn ends with no line in the chat',
   trigger_create: 'a watch script, not a message',
   trigger_update: 'a change to a watch script, not a message',
 }

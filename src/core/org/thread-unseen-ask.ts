@@ -50,7 +50,7 @@ export const UNSEEN_OPENINGS = 6;
 export const UNSEEN_OPENING_CHARS = 90;
 
 /** A reply's opening: its words on one line, cut at UNSEEN_OPENING_CHARS. Pure. */
-export function openingOf(text: string): string {
+export function replyOpening(text: string): string {
   const one = text.replace(/\s+/g, ' ').trim();
   return one.length <= UNSEEN_OPENING_CHARS ? one : `${one.slice(0, cutEnd(one, UNSEEN_OPENING_CHARS - 1)).trimEnd()}\u2026`;
 }
@@ -66,7 +66,7 @@ export function unseenBatchOf(t: AskThread, node: string, shared: ReadonlySet<st
   const plan = compactPlan(t, shared, now, UNSEEN_ASK_MIN, false);
   if (plan.why || plan.parts.length < UNSEEN_ASK_MIN) return null;
   const newest = plan.parts[plan.parts.length - 1]!;
-  return { batch: batchOf(newest), count: plan.parts.length, newestAt: newest.at, node, openings: plan.parts.slice(-UNSEEN_OPENINGS).map((p) => openingOf(p.text)) };
+  return { batch: batchOf(newest), count: plan.parts.length, newestAt: newest.at, node, openings: plan.parts.slice(-UNSEEN_OPENINGS).map((p) => replyOpening(p.text)) };
 }
 
 const sinceMs = (iso: string | undefined, now: number): number => now - Date.parse(iso ?? '');

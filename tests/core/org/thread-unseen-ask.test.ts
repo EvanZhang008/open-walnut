@@ -15,7 +15,7 @@ vi.mock('../../../src/core/org/thread-compact.js', async (orig) => ({
 
 import { markUnseenTold } from '../../../src/core/org/threads-model.js'
 import { noteNames } from '../../../src/core/org/thread-recheck.js'
-import { UNSEEN_ANSWER_MS, UNSEEN_OPENINGS, UNSEEN_OPENING_CHARS, UNSEEN_UNTOLD_MS, askFallbackDue, openingOf, askHolds, batchOf, unseenAskDue, unseenBatchOf, unseenLine, unseenToldMark } from '../../../src/core/org/thread-unseen-ask.js'
+import { UNSEEN_ANSWER_MS, UNSEEN_OPENINGS, UNSEEN_OPENING_CHARS, UNSEEN_UNTOLD_MS, askFallbackDue, replyOpening, askHolds, batchOf, unseenAskDue, unseenBatchOf, unseenLine, unseenToldMark } from '../../../src/core/org/thread-unseen-ask.js'
 
 const NODE = 'task-orchard'
 const RETRY = 10 * 60_000
@@ -111,7 +111,7 @@ describe('the line', () => {
     expect(line).toContain(`9 replies he has not read, the newest now; the newest ${UNSEEN_OPENINGS}: (4) "Reply 4`)
     expect(line).not.toContain('(3)')
     expect(line).toContain('(9) "Line one line two xxx')
-    expect(openingOf(`a ${'y'.repeat(300)}`)).toHaveLength(UNSEEN_OPENING_CHARS)
+    expect(replyOpening(`a ${'y'.repeat(300)}`)).toHaveLength(UNSEEN_OPENING_CHARS)
   })
 })
 

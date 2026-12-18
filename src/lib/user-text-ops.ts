@@ -75,6 +75,8 @@ export const USER_TEXT_OPS: Record<string, UserTextSpec> = {
     others: { user_kind_words: HIS_WORDS, user_kind_why: KIND_WHY, design_review: 'the path of a design review and its scores', same_ask_reason: FOR_WALNUT, separate_reason: FOR_WALNUT },
     links: 'Put the links in the thread\'s summary (thread_update with reply).',
   },
+  // A node's combined words become the reply he reads on the card (ops/thread-compact.ts).
+  thread_compact: { fields: ['text'], what: 'Your combined reply (thread_compact)', links: 'Combine them again with the links (thread_compact with text).' },
   human_inbox_send: {
     fields: ['subject', 'markdown', 'html', 'text', 'actions.label', 'actions.description'],
     what: 'Your letter (human_inbox_send)',

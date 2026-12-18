@@ -59,6 +59,8 @@ export const TURN_WRITE_DOORS: Readonly<Record<string, string>> = {
   'POST /tasks/:id/threads': 'quiet: thread_file files his own words, the node writes no answer there',
   'PUT /tasks/:id/threads/:thread/follow-ups/:messageId': 'quiet: his follow-up from a card, never a session\'s',
   'POST /tasks/:id/threads/:thread/move': 'quiet: thread_move hands the thread on, its summary and state unchanged',
+  'POST /org/threads-compact/run': 'quiet: thread_compact sets how his unread replies show (a Compact record or its Undo memory), no summary or state',
+  'POST /org/threads-compact/undo': 'quiet: his Undo of a combined reply, no summary or state',
   'POST /tasks/:id/thread-parents': 'quiet: thread_parent groups threads, no summary or state',
   'PATCH /tasks/:id/thread-parents/:parent': 'quiet: thread_parent renames a group, no summary or state',
 };
@@ -71,6 +73,7 @@ export const TURN_WRITE_OPS: Readonly<Record<string, string | null>> = {
   thread_file: 'POST /tasks/:id/threads',
   thread_move: 'POST /tasks/:id/threads/:thread/move',
   thread_parent: 'POST /tasks/:id/thread-parents',
+  thread_compact: 'POST /org/threads-compact/run',
   thread_audit: null,
   thread_benchmark: null,
 };

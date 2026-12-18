@@ -14,7 +14,8 @@ import { linkingWrite, TURN_WRITE_DOORS, TURN_WRITE_OPS } from '../../../src/cor
 
 const ROOT = path.resolve(__dirname, '../../..')
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
-const ROUTE_FILES = ['src/web/routes/org-threads-v1.ts', 'src/web/routes/thread-parents-v1.ts']
+// Compact's router joined 2026-12-17: a session writes its records through thread_compact.
+const ROUTE_FILES = ['src/web/routes/org-threads-v1.ts', 'src/web/routes/thread-parents-v1.ts', 'src/web/routes/org-threads-compact-v1.ts']
 const ROUTE_RE = /\b\w+Router\.(post|patch|put|delete)\('([^']+)'/g
 
 /** Each write route of a Threads router, with the text of its handler (up to the next route). */

@@ -72,6 +72,7 @@ export const OWN_TASK_OPS: Readonly<Record<string, readonly string[]>> = {
   thread_split: ['task'],
   thread_file: ['task'],
   thread_move: ['task'],
+  thread_compact: ['task'],
   thread_parent: ['task'],
   org_get: ['of'],
   org_report: ['of'],
