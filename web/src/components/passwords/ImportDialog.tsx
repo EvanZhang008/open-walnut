@@ -6,6 +6,7 @@
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useModalOverlay } from '@/hooks/useModalOverlay'
+import { usePhoneLayout } from '@/hooks/usePhoneLayout'
 import { vaultApi, VaultApiError, type ImportReport } from '@/api/vault'
 import { IMPORT_FORMATS } from '../../../../src/core/vault/import'
 import { ImportIcon } from './pw-icons'
@@ -17,6 +18,7 @@ import '@/styles/header-fit.css'
 const MAX_FILE_BYTES = 12 * 1024 * 1024
 
 export function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported: (added: number) => void }) {
+  const phone = usePhoneLayout()
   useModalOverlay(onClose)
   const file = useRef<HTMLInputElement>(null)
   const [text, setText] = useState('')
@@ -63,7 +65,7 @@ export function ImportDialog({ onClose, onImported }: { onClose: () => void; onI
   }
 
   return createPortal(
-    <div className="app-modal-overlay pw-modal-overlay wn-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+    <div className={`app-modal-overlay pw-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div className="pw-modal wn-dialog" role="dialog" aria-modal="true" aria-label="Import passwords" data-testid="pw-import">
         <div className="pw-modal-head wn-dialog-head" data-fit-header="">
           <h2 data-fit-title="">Import passwords</h2>

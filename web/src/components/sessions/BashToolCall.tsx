@@ -4,6 +4,7 @@ import { StepIcon } from './StepIcon';
 import { DisclosureChevron } from '@/components/controls';
 import { createPortal } from 'react-dom';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { findImagePaths, resolveImagePath } from '@/utils/markdown';
 import { isUserDenied, tooLongAnswer, TOO_LONG_ANSWER_NOTE } from './tool-run-phrase';
 import { useRunLive } from './fold-body-context';
@@ -43,9 +44,10 @@ function BashPopup({ command, description, output, onClose }: {
   output?: string;
   onClose: () => void;
 }) {
+  const phone = usePhoneLayout();
   useModalOverlay(onClose);
   return createPortal(
-    <div className="plan-popup-overlay wn-scrim" role="dialog" aria-modal="true" aria-label="Bash command detail" onClick={onClose}>
+    <div className={`plan-popup-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} role="dialog" aria-modal="true" aria-label="Bash command detail" onClick={onClose}>
       <div className="plan-popup-container wn-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="plan-popup-header wn-dialog-head" data-fit-header="">
           <span className="plan-popup-title" data-fit-title="">

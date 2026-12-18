@@ -174,6 +174,7 @@ export function AgentMemoryPanel({ task, onClose, opener }: { task: Task; onClos
 }
 
 function OrgAgentMemoryPanel({ task, onClose }: { task: Task; onClose: () => void }) {
+  const phone = usePhoneLayout();
   const navigate = useNavigate();
   const isMain = task.org_role === 'main';
   const rulesOn = useExperimental('org_rules_panel');
@@ -269,7 +270,7 @@ function OrgAgentMemoryPanel({ task, onClose }: { task: Task; onClose: () => voi
 
   return createPortal(
     <div
-      className="app-modal-overlay wn-scrim"
+      className={`app-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`}
       // A click outside closes it, unless that would drop unsaved words.
       onMouseDown={() => { if (!busy && !dirty && !rulesHeld) onClose(); }}
       onPointerDown={(e) => e.stopPropagation()}

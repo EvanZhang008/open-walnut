@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { lockScroll, unlockScroll } from '@/hooks/useModalOverlay';
 import { searchItemTasks, type InboxTaskCandidate, type InboxTaskPage } from '@/api/human-inbox-items';
 import { ItemTaskPreview } from './ItemTaskPreview';
@@ -16,6 +17,7 @@ export function ItemTaskSelector({ open, letterId, itemId, onClose, onChoose, on
   open: boolean; letterId: string; itemId: string; onClose: () => void; onChoose: (task: InboxTaskCandidate) => void;
   onNavigate: (to: string) => void;
 }) {
+  const phone = usePhoneLayout();
   const searchId = useId();
   const draftKey = JSON.stringify([letterId, itemId]);
   const [query, setQuery] = useItemDraft(draftKey, 'query', '');
@@ -74,7 +76,7 @@ export function ItemTaskSelector({ open, letterId, itemId, onClose, onChoose, on
     finally { fetching.current = false; setMoreLoading(false); }
   }
   if (!open) return null;
-  return createPortal(<div className="hii-selector-overlay wn-scrim" onPointerDown={e => e.stopPropagation()}>
+  return createPortal(<div className={`hii-selector-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onPointerDown={e => e.stopPropagation()}>
     <div className="hii-selector wn-dialog" role="dialog" aria-modal="true" aria-label="Choose a task" ref={root}>
       <header className="wn-dialog-head" data-fit-header=""><h2 data-fit-title="">Choose a task</h2><button type="button" className="btn btn-icon wn-dialog-close" onClick={onClose} aria-label="Close task selector">{ICON_CLOSE}</button></header>
       <label htmlFor={searchId} className={preview ? 'hii-hidden' : ''}>Search tasks

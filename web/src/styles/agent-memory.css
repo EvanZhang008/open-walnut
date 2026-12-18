@@ -48,6 +48,10 @@
   padding: 8px 12px; font-size: var(--font-size-md); font-weight: 600; color: var(--fg);
 }
 .am-fold[open] > summary { border-bottom: 1px solid var(--border); }
+/* On a phone a summary is a flex row, which drops the space before the count. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :is(.app-shell-navigation, .is-phone-layer) .am-fold > summary > .am-count { margin-inline-start: 0.3em; }
+}
 .am-fold-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
 .am-text {
   margin: 0; max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-word;

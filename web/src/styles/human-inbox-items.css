@@ -58,7 +58,7 @@
 .hii-hidden { display: none !important; }
 .hii-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); }
 @media (pointer: coarse) {
-  .hii-item button, .hii-selector button { min-height: 44px; }
+  .hii-item button, .hii-selector button:where(:not(.btn-icon)) { min-height: 44px; }
   .hii-item summary, .hii-selector summary { min-height: 44px; line-height: 44px; }
   .hii-task-lane, .hii-task-link { height: 44px; }
 }

@@ -500,6 +500,12 @@ button.approval-line-more { border: 0; cursor: pointer; font: inherit; font-size
   margin: 8px auto 0;
 }
 .corner-stack .approval-stop-asking { flex: 1 0 100%; text-align: center; margin-top: 4px; }
+/* On a phone the link's 44 px target would reach the Deny and Approve keys above it (it is 21 px
+   tall and stood 8 px under them): a tap on their lower edge approved the request and switched
+   approvals off. It stands 24 px under them there, so the targets never meet. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :is(.app-shell-navigation, .is-phone-layer) .approval-stop-asking { margin-top: 24px; }
+}
 
 /* After "stop asking me": what changed, with Undo and the way to the switch. */
 .approval-stopped { display: flex; flex-direction: column; gap: 6px; }

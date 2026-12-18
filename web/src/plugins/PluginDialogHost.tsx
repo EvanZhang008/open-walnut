@@ -6,6 +6,7 @@ import { EmptyState, LoadingState, UnavailableState } from '@/components/common/
 import { PluginBoundary } from '@/components/common/PluginBoundary'
 import { closeModalOverlays, ModalOverlayOwner, useModalOverlay } from '@/hooks/useModalOverlay'
 import { overlayTabStops, useOverlayLayer } from '@/hooks/useOverlayLayer'
+import { usePhoneLayout } from '@/hooks/usePhoneLayout'
 import { usePhoneOverlay } from '@/hooks/usePhoneOverlayHistory'
 import { isPopoutPath } from '@/popout/openPopout'
 import { usePluginUi, useWebPluginRuntime } from './hooks'
@@ -21,6 +22,7 @@ export function PluginDialogHost() {
 }
 
 function PluginDialog({ request }: { request: PluginDialogRequest }) {
+  const phone = usePhoneLayout()
   const ui = usePluginUi()
   const runtime = useWebPluginRuntime()
   const routerNavigate = useNavigate()
@@ -99,7 +101,7 @@ function PluginDialog({ request }: { request: PluginDialogRequest }) {
   const title = bound.current?.title ?? entry?.value.title ?? 'Plugin dialog'
   const Component = entry?.value.component as ComponentType<PluginDialogSlotProps> | undefined
   return createPortal(
-    <div ref={overlayRef} className="plugin-dialog-overlay wn-scrim" onPointerDown={event => event.stopPropagation()} onKeyDown={event => {
+    <div ref={overlayRef} className={`plugin-dialog-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onPointerDown={event => event.stopPropagation()} onKeyDown={event => {
       const root = ref.current
       if (event.key !== 'Tab' || event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || !root?.contains(event.target as Node)) return
       const stops = overlayTabStops(root)

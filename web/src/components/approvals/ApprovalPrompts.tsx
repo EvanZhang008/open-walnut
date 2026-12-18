@@ -378,6 +378,7 @@ function OpenApprovalDialog({ s, now }: { s: ApprovalsState; now: number }) {
 const GONE_NOTE_MS = 800;
 
 function ApprovalDialog({ s, now, id }: { s: ApprovalsState; now: number; id: string }) {
+  const phone = usePhoneLayout();
   // Focus goes into the dialog (its close button, never Approve) and back where it came from.
   const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -415,7 +416,7 @@ function ApprovalDialog({ s, now, id }: { s: ApprovalsState; now: number; id: st
   const list = pendingAt(s, now);
   const at = live ? list.findIndex((x) => x.id === id) : -1;
   return createPortal(
-    <div className="app-modal-overlay approval-dialog-overlay wn-scrim" role="dialog" aria-modal="true" aria-label="Approval" data-testid="approval-dialog" onMouseDown={closeApproval}>
+    <div className={`app-modal-overlay approval-dialog-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} role="dialog" aria-modal="true" aria-label="Approval" data-testid="approval-dialog" onMouseDown={closeApproval}>
       <div ref={boxRef} className="app-modal approval-dialog wn-dialog" data-approval-id={id} onMouseDown={(e) => e.stopPropagation()}>
         <button type="button" className="btn btn-icon approval-dialog-close wn-dialog-close" aria-label="Close" onClick={closeApproval}>{ICON_CLOSE}</button>
         {live ? (

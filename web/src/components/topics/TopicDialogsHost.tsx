@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { editTopicMembers } from '@/api/topics';
 import { ModalOverlayOwner, useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { log } from '@/utils/log';
 import { closeTopicDialog, openNewTopic, useTopicDialog, type PickedMember } from './topic-dialogs';
 import { NewTopicDialog } from './NewTopicDialog';
@@ -30,6 +31,7 @@ export function TopicDialogsHost() {
 }
 
 function AddToTopicDialog({ members, onClose, onAdded }: { members: PickedMember[]; onClose: () => void; onAdded: (topicId: string) => void }) {
+  const phone = usePhoneLayout();
   const modalOwner = useModalOverlay(onClose);
   const { list, error: listError, reload } = useTopicList(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -56,7 +58,7 @@ function AddToTopicDialog({ members, onClose, onAdded }: { members: PickedMember
 
   return createPortal(
     <ModalOverlayOwner.Provider value={modalOwner}>
-      <div className="app-modal-overlay wn-scrim" role="dialog" aria-modal="true" aria-label="Add to topic" data-testid="topic-add-dialog" onMouseDown={onClose}>
+      <div className={`app-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} role="dialog" aria-modal="true" aria-label="Add to topic" data-testid="topic-add-dialog" onMouseDown={onClose}>
         <div className="app-modal topic-dialog wn-dialog" onMouseDown={(e) => e.stopPropagation()}>
           <div className="app-modal-title">Add {who} to a topic</div>
           {list === null && !listError && <LoadingState size="section" title="Loading topics…" />}

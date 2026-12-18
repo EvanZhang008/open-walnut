@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 import { createTopic, newClientId, setTopicMail } from '@/api/topics';
 import { useConfirm } from '@/hooks/useConfirm';
 import { ModalOverlayOwner, useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useDraft } from '@/hooks/useDraft';
 import { draftKey } from '@/utils/drafts';
 import { MicField, MicInput, type BoxMicHandle } from '@/components/common/BoxMic';
@@ -29,6 +30,7 @@ export function NewTopicDialog({ initial, onClose, onMade }: {
   onClose: () => void;
   onMade: (topicId: string) => void;
 }) {
+  const phone = usePhoneLayout();
   const modalOwner = useModalOverlay(onClose);
   const title = useDraft(draftKey('topic-new', 'title'));
   const first = useDraft(draftKey('topic-new', 'text'));
@@ -90,7 +92,7 @@ export function NewTopicDialog({ initial, onClose, onMade }: {
 
   return createPortal(
     <ModalOverlayOwner.Provider value={modalOwner}>
-      <div className="app-modal-overlay wn-scrim" role="dialog" aria-modal="true" aria-label="New topic" data-testid="topic-new-dialog" onMouseDown={onClose}>
+      <div className={`app-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} role="dialog" aria-modal="true" aria-label="New topic" data-testid="topic-new-dialog" onMouseDown={onClose}>
         <div className="app-modal topic-dialog wn-dialog" onMouseDown={(e) => e.stopPropagation()}>
           <div className="app-modal-title">New topic</div>
           <p className="topic-muted">A group chat of tasks, VPs and people. A message wakes the members it names with @, or everyone when it names no one.</p>

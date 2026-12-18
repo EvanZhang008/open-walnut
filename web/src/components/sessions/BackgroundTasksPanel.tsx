@@ -29,6 +29,7 @@ import { useHostDisplayLabel } from '@/hooks/useHostDisplayLabel';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
 import { createPortal } from 'react-dom';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import type { BackgroundTask } from '@/hooks/useBackgroundTasks';
 import { isAgentTask, isCommandTask, isWalnutSubagent } from './workflow-layout';
 import { buildAgentMeta, fmtElapsed, rowElapsedMs } from './background-ledger';
@@ -320,6 +321,7 @@ export function BackgroundTasksPanel({
   initialKey?: string;
   onClose: () => void;
 }) {
+  const phone = usePhoneLayout();
   useModalOverlay(onClose);
   const tasks = useLiveTasksForSession(sessionId);
   const lanes = useLiveLanes(sessionId);
@@ -387,7 +389,7 @@ export function BackgroundTasksPanel({
   const detailLive = !!liveLane || target?.live === true;
 
   return createPortal(
-    <div className="wf-modal-overlay wn-scrim" onClick={onClose}>
+    <div className={`wf-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onClick={onClose}>
       <div className="wf-modal wf-modal--tasks wn-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="wf-modal-header wn-dialog-head" data-fit-header="">
           <span className="wf-modal-title" data-fit-title="">Background tasks</span>

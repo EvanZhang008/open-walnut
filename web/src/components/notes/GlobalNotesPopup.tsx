@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useYieldsToTaskOpen } from '@/hooks/useOpenTask';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { createPortal } from 'react-dom';
 import { MarkdownEditorPanel } from './MarkdownEditorPanel';
 import type { RawFlushIO } from './MarkdownEditorPanel';
@@ -34,6 +35,7 @@ interface GlobalNotesPopupProps {
 }
 
 export function GlobalNotesPopup({ content, onDirty, saving, onClose, tasks, focusedTaskId }: GlobalNotesPopupProps) {
+  const phone = usePhoneLayout();
   // Escape and the shared scroll lock; a picker inside the editor that took the key keeps it.
   useModalOverlay(onClose);
   // A task link in the notes opens on Home: the popup gives way.
@@ -53,7 +55,7 @@ export function GlobalNotesPopup({ content, onDirty, saving, onClose, tasks, foc
   }, [onClose]);
 
   return createPortal(
-    <div className="notes-popup-overlay notes-popup-sheet-overlay wn-scrim" role="dialog" aria-modal="true" aria-label="Scratchpad" onClick={onClose}>
+    <div className={`notes-popup-overlay notes-popup-sheet-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} role="dialog" aria-modal="true" aria-label="Scratchpad" onClick={onClose}>
       <div className="notes-popup-container notes-popup-sheet wn-dialog" onClick={e => e.stopPropagation()}>
         <div className="notes-popup-header wn-dialog-head" data-fit-header="">
           <span className="notes-popup-title pane-title" data-fit-title="">Scratchpad</span>

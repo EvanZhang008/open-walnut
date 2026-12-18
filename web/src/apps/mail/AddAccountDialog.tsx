@@ -20,6 +20,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useDraft } from '@/hooks/useDraft';
 import { draftKey, shownDraft } from '@/utils/drafts';
 import {
@@ -100,6 +101,7 @@ function restoredState(fields: AccountSetupField[], stored: string): PresetState
 }
 
 export function AddAccountDialog({ providers, onClose, onAdded }: Props) {
+  const phone = usePhoneLayout();
   useModalOverlay(onClose);
   // One provider means there is nothing to choose: skip the picker entirely.
   const [providerId, setProviderId] = useState(providers.length === 1 ? providers[0]!.id : '');
@@ -184,7 +186,7 @@ export function AddAccountDialog({ providers, onClose, onAdded }: Props) {
     // The dialog ROLE belongs on the dialog, not on the backdrop: with it on the overlay, the
     // scrim is the dialog as far as assistive tech is concerned, and everything inside is
     // "content of the backdrop".
-    <div className="app-modal-overlay wn-scrim" onMouseDown={onClose}>
+    <div className={`app-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onMouseDown={onClose}>
       <div
         className="app-modal wn-dialog mail-add-dialog"
         data-testid="mail-add-dialog"

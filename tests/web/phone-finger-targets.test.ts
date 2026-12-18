@@ -233,24 +233,13 @@ describe('a key draws no ::before of its own', () => {
  * and still miss it: the list only shrinks (a fixed one leaves it, a new one fails).
  */
 const PORTAL_WITHOUT_PHONE_LAYER = new Set([
-  'apps/mail/AddAccountDialog.tsx',
   'apps/mail/MailFilterCard.tsx',
   'apps/mail/MailGroupCard.tsx',
-  'components/approvals/ApprovalPrompts.tsx',
-  'components/inbox/ItemTaskSelector.tsx',
   'components/layout/SidebarStatusItems.tsx',
-  'components/notes/GlobalNotesPopup.tsx',
-  'components/org/AgentMemoryPanel.tsx',
   'components/org/OrgThreadSnooze.tsx',
-  'components/passwords/ImportDialog.tsx',
-  'components/sessions/BackgroundTasksPanel.tsx',
-  'components/sessions/BashToolCall.tsx',
   'components/sessions/QuotePinSelectionBar.tsx',
   'components/sessions/SessionServerList.tsx',
   'components/topics/MentionCard.tsx',
-  'components/topics/NewTopicDialog.tsx',
-  'components/topics/TopicDialogsHost.tsx',
-  'plugins/PluginDialogHost.tsx',
 ]);
 
 /** Each `createPortal(...)` call's text, its parentheses balanced. */
@@ -296,7 +285,6 @@ const TALL_KEY_SCOPES: Record<string, string> = {
   'styles/phone-fixes-r4.css :: .app-shell-navigation .fv-html-toolbar > .btn': "the bar's own children are word keys; its icon keys stand in .fv-doc-bar-tools",
   'components/common/empty-state.css :: .empty-state-actions > button': "an empty state's next steps are word keys",
   'styles/human-inbox-items.css :: .hii-item button': "a letter item's keys are word keys (Mark read, Talk to CEO, New task)",
-  'styles/human-inbox-items.css :: .hii-selector button': "the task picker is portalled outside the phone layer (PORTAL_WITHOUT_PHONE_LAYER), so the family's target does not reach its close: the 44 px height is that key's tap, and it is drawn 28x44 there (its search box's mic 34x44, the same way)",
 };
 
 /** The two icon keys of the family: `.btn-icon` (28 px) and `.btn-icon.btn-sm` (24 px). */
