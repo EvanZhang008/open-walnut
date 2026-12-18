@@ -180,6 +180,7 @@ import { prepareSessionFolder } from './session-folder-prep.js'
 import { isFolderGoneReason } from '../core/sessions/folder-gone-words.js'
 import { isSessionStopSuperseded } from '../core/sessions/session-stop.js'
 import { recordedSessionMode } from '../core/sessions/acp-recorded-mode.js'
+import { importedModeUnchosen } from '../core/sessions/imported-mode.js'
 import { isWalnutOwnToolUse } from './acp-permission-posture.js'
 import { CRON_JOB_LIFETIME_MS, cronEndOf, cronJobFactsOf, cronJobUntil, cronOneShotFireMs, isWakeupArmed, lineTimeMs, snapshotCronUntil, type CronJobFacts, type SessionSnapshot } from './daemon-fold.js'
 import { resumesEndedCall } from './bg-task-resume.js'
@@ -1023,9 +1024,22 @@ type OpeningWrite = {
   held?: () => void
 }
 
-/** The mode a cold resume names. Walnut's own Auto fallback (an Auto nobody chose)
- *  is not pinned: the resume resolves the engine's settings afresh. */
-function recordedModeToResume(record: { mode?: SessionMode; modeChosen?: boolean }): SessionMode | undefined {
+/** The mode a cold resume names. Walnut's own Auto fallback (an Auto nobody chose) and the
+ *  placeholder an import wrote (core/sessions/imported-mode.ts) are not pinned: the resume
+ *  resolves the engine's settings afresh. */
+export function recordedModeToResume(
+  record: Pick<SessionRecord, 'modeChosen' | 'modeFromImport' | 'human_note'> & { mode?: SessionMode; claudeSessionId?: string },
+): SessionMode | undefined {
+  if (importedModeUnchosen(record)) {
+    // A row imported before the mark existed is known by its placeholder 'default', which this
+    // resume replaces with the mode its CLI reports: the mark keeps it unchosen after that.
+    if (record.modeFromImport == null && record.claudeSessionId) {
+      const sid = record.claudeSessionId
+      void trackerLater(({ updateSessionRecord }) => updateSessionRecord(sid, { modeFromImport: true }))
+        .catch((err) => log.session.warn('the imported mode mark was not saved', { sessionId: sid, error: err instanceof Error ? err.message : String(err) }))
+    }
+    return undefined
+  }
   const fallbackAuto = record.modeChosen !== true && record.mode !== undefined && SESSION_MODE_CLI_MAP[record.mode] === 'auto'
   return fallbackAuto ? undefined : record.mode
 }
@@ -18271,7 +18285,7 @@ export class SessionRunner {
     const profile = await this.resumeSpawnProfile(sessionId, storedProfile, { respawn: true })
     const refreshedRecord = await getSessionByClaudeId(sessionId)
     const savedMode = refreshedRecord?.mode ?? record.mode
-    const resumeMode = modeOverride ?? (savedMode === 'auto' && (refreshedRecord?.modeChosen ?? record.modeChosen) !== true ? undefined : savedMode)
+    const resumeMode = modeOverride ?? recordedModeToResume({ ...record, ...(refreshedRecord ?? {}), mode: savedMode })
     log.session.info('reinitialize: respawning fresh CLI (no turn)', { sessionId, taskId: record.taskId, host: record.host, model, mode: resumeMode })
     // This spawn carries --resume-session-at → the CLI truncates again. Record
     // the cut that creates, AWAITED (bounded) so the anchor is read before the

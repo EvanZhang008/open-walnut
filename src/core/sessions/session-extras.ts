@@ -548,7 +548,8 @@ export async function executeCompactSession(
   }
 
   // Update session mode and send the execute message.
-  await updateSessionRecord(actualPlanSessionId, { mode: execMode, ...(input.mode ? { modeChosen: true } : {}) });
+  const { pickedModeFields } = await import('./imported-mode.js');
+  await updateSessionRecord(actualPlanSessionId, { mode: execMode, ...(input.mode ? { modeChosen: true, ...pickedModeFields(sourceRecord) } : {}) });
   const planMessage = buildPlanExecutionMessage(planResult.planFile, planResult.content, input.instructions);
   const { sendMessageToSession } = await import('../session-message-queue.js');
   await sendMessageToSession(actualPlanSessionId, planMessage, {

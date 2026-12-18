@@ -172,7 +172,9 @@ export async function persistSessionModeChange(
 ): Promise<SessionRecord> {
   const { updateSessionRecord, emitSessionStatusChanged } = await import('../session-tracker.js');
   // A mode change is a choice the next ACP start honours (acp-recorded-mode.ts).
-  const updated = await updateSessionRecord(sessionId, { modeChosen: true, autoPermissionDenial: null, ...updates, mode });
+  // An imported session's mode is a choice from here on (imported-mode.ts).
+  const { pickedModeFields } = await import('./imported-mode.js');
+  const updated = await updateSessionRecord(sessionId, { modeChosen: true, autoPermissionDenial: null, ...pickedModeFields(existingRecord), ...updates, mode });
   emitSessionStatusChanged(updated, {}, ['*']);
 
   await reconcileModeSlots(updated, sessionId, existingRecord.mode, mode);

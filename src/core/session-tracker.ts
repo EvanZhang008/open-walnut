@@ -2812,9 +2812,11 @@ export async function importSessionRecord(opts: {
    * ALREADY ran unattended must say so, or continuing it asks permission for
    * work the same session did without asking a minute earlier.
    *
-   * Left unset (the default below) for an import of someone's own terminal
-   * session: it was run by a human at a prompt, and waking it up with bypass
-   * would hand it more than it ever had.
+   * Left unset for an import of a session started outside Walnut: the record
+   * then says 'default' only as a placeholder, marked `modeFromImport`, and a
+   * resume names no mode, so its CLI reads the engine's settings on its host
+   * (sessions/imported-mode.ts). Naming 'default' would make every tool not on
+   * an allow list ask; naming bypass would hand it what the settings may not.
    */
   mode?: SessionRecord['mode'];
   /**
@@ -2841,6 +2843,7 @@ export async function importSessionRecord(opts: {
         project: opts.taskId ? projectOrInbox(opts.project) : opts.project,
         process_status: 'stopped',
         mode: opts.mode ?? 'default',
+        ...(opts.mode ? {} : { modeFromImport: true }),
         last_status_change: now,
         startedAt: opts.startedAt ?? now,
         lastActiveAt: opts.lastActiveAt ?? now,

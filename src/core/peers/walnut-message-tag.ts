@@ -150,3 +150,18 @@ export function parseWalnutMessage(text: string): ParsedWalnutMessage | null {
     raw: text.slice(open.index, closeAt + CLOSE_TAG.length),
   };
 }
+
+/** Every envelope in `text`, in order (parseWalnutMessage read again past each one), and the text
+ *  outside them, which is someone's own words when it is more than whitespace. */
+export function parseWalnutMessages(text: string): { envelopes: ParsedWalnutMessage[]; outside: string } {
+  const envelopes: ParsedWalnutMessage[] = [];
+  let outside = '';
+  let rest = text;
+  for (let found = parseWalnutMessage(rest); found; found = parseWalnutMessage(rest)) {
+    const at = rest.indexOf(found.raw);
+    outside += rest.slice(0, at);
+    envelopes.push(found);
+    rest = rest.slice(at + found.raw.length);
+  }
+  return { envelopes, outside: outside + rest };
+}

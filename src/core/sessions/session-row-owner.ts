@@ -28,7 +28,7 @@ const H = 'host' as const
 const L = 'leader' as const
 
 export const SESSION_FIELD_OWNER = {
-  claudeSessionId: H, taskId: H, legacyTaskId: H, project: H, process_status: H, mode: H, modeChosen: H,
+  claudeSessionId: H, taskId: H, legacyTaskId: H, project: H, process_status: H, mode: H, modeChosen: H, modeFromImport: H,
   autoPermissionDenial: H, provider: H, engine: H, acpRuntimeId: H, acpJournalPath: H, acpCapabilities: H,
   acpControlCut: H, acpModel: H, acpModelName: H, acpConfig: H, acpStartMode: H, lastAcceptedAcpCommandId: H,
   type: H, activity: H, last_status_change: H, startedAt: H, lastActiveAt: H, messageCount: H, cwd: H, host: H,

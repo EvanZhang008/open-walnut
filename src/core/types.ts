@@ -4083,6 +4083,10 @@ export interface SessionRecord {
    *  recorded 'default', so an unmarked 'default' there is no choice
    *  (src/core/sessions/acp-recorded-mode.ts). */
   modeChosen?: boolean;
+  /** True: `mode` is what an import of a session started outside Walnut wrote, nobody's choice, so
+   *  a resume names no mode and the CLI reads the engine's settings. False once a mode is picked
+   *  (src/core/sessions/imported-mode.ts). */
+  modeFromImport?: boolean;
   /** Latest Auto turn that refused tools. Null clears it after a successful turn. */
   autoPermissionDenial?: AutoPermissionDenial | null;
   provider?: SessionProvider;

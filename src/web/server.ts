@@ -6617,6 +6617,12 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
               const { applySessionPhase } = await import('../core/phase.js')
               await applySessionPhase(phaseTaskId, 'session:awaiting-human', 'server.ts:permission-request', { sessionId })
             }
+            // A turn another task's note started: that task hears of the prompt (woken-prompt-notice.ts),
+            // from the leader alone, which holds the tasks (a replica relays the same prompt to it).
+            if (requestId && toolName && !isFollower()) {
+              const { tellWakersOfPrompt } = await import('../core/sessions/woken-prompt-notice.js')
+              void tellWakersOfPrompt({ sessionId, ...(phaseTaskId ? { taskId: phaseTaskId } : {}), requestId, toolName })
+            }
           } catch (err) {
             log.web.warn('awaiting-human phase flip failed', { sessionId, error: err instanceof Error ? err.message : String(err) })
           }
