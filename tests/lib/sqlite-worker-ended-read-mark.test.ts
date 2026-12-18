@@ -12,6 +12,12 @@
  * terminate() for a worker between two statements. A worker inside one statement is not cut short:
  * it ended when the statement returned (37 s in the probe), holding its mark until then as any
  * reader does, and left none after. A runtime that keeps the mark of an ended worker fails here.
+ *
+ * This test runs where Walnut's tests run (Linux). The same two cases as a standalone probe on
+ * macOS, 2026-12-18 (bun 1.4.4 on Apple silicon, with the system SQLite and with the library the
+ * server loads): no mark left either, gone 22 to 23 ms after terminate() for a worker running JS
+ * and 234 to 299 ms after it for one inside a statement. The compiled server's own runtime was not
+ * measured.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'

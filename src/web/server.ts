@@ -108,7 +108,7 @@ import { isClaudeCliInstalled } from '../core/claude-cli-detect.js'
 import { subagentRunner } from '../providers/subagent-runner.js'
 import { enterTaskStoreServerMode, getTask, listTasks, prewarmTaskStore, startTaskStoreLoad } from '../core/task-manager.js'
 import { enterSessionStoreServerMode } from '../core/session-tracker.js'
-import { armThreadsBootRead } from '../core/org/threads-boot-arm.js'
+import { armThreadsBootRead, disarmThreadsBootRead } from '../core/org/threads-boot-arm.js'
 import { noteFrozenWriteError } from '../core/task-cache-rows.js'
 import { SyncRetrySchedule } from '../core/sync-retry-schedule.js'
 import { retryUnsyncedCreates, cardedCreatesOf, seedCardedCreates } from '../core/sync-create-retry.js'
@@ -1831,14 +1831,11 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       }
       throw err
     }
-    // The Threads store's first read of every node has its rows read off the loop thread too
-    // (org/threads-sync.ts, the boot read). Armed only here, with the lock held: a handover's new
-    // server boots up to the lock while the server before it still writes, and rows of every node
-    // read then would be older than its last writes, with nothing to tell (it leaves each file and
-    // its mark in step).
-    armThreadsBootRead()
+    // Wherever this start or its stop lets go of the lock, the arm of the Threads store's boot read
+    // (below) goes with it: a process that does not hold the lock starts no read of every node.
+    const letGoOfLock = (): void => { disarmThreadsBootRead(); releaseInstanceLock() }
     // Capture for the fatal-signal path (which cannot await an import).
-    releaseInstanceLockSync = releaseInstanceLock
+    releaseInstanceLockSync = letGoOfLock
     // One service per machine and daemon dir: with the session daemon in this process (experiment
     // in_process_daemon), a dir whose daemon another server already runs in its own process is
     // refused here, with why, before anything starts (never taken over or stopped as a program).
@@ -1848,7 +1845,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         const { localDaemon } = await import('../providers/local-daemon.js')
         const other = await localDaemon.otherServiceHolding()
         if (other) {
-          releaseInstanceLock()
+          letGoOfLock()
           const refusal = new AnotherServiceError(localDaemon.dir, other)
           // A server of ANOTHER data dir holds it: final while it lives, so like a held instance lock a
           // duplicate launchd job is not relaunched every ~11 s. The same data dir (or one the banner does
@@ -1905,7 +1902,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           // Another machine leads (the witnesses say so): this one stays up as a standby that
           // leads nothing and answers who does, instead of exiting into its launcher's restart loop.
           if (!(err instanceof LeaderBootRefused) || !err.standby) throw err
-          releaseInstanceLock()
+          letGoOfLock()
           return serveHandedOverHome(err.standby, port, options)
         }
       }
@@ -1950,6 +1947,23 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // stays a bare lsof and never touches notifications.json.
       foreignWriterWatchdog = startForeignWriterWatchdog(undefined, () => {
         void publishRecovery([TASK_DB_WRITERS_RECOVERY_KEY])
+      })
+    }
+    // The Threads store's first read of every node has its rows read off the loop thread too
+    // (org/threads-sync.ts, the boot read). Armed only here: the lock is held, no path above let
+    // go of it, and no other process was found holding the database. That still does not say the
+    // server before this one is gone: a stopping server lets go of the lock before its last
+    // Threads writes, and the check above lets a handover's old server be. So while that server's
+    // process lives the read is not started (a node used then loads in place, as it always did),
+    // and the store lets go of what a read kept once another connection wrote the file
+    // (threads-sync.ts, the data version).
+    {
+      const { isProcessAlive } = await import('../utils/process.js')
+      armThreadsBootRead({
+        holdWhile: () => {
+          const peer = handover.handoverPeerPid()
+          return peer !== null && peer > 0 && isProcessAlive(peer)
+        },
       })
     }
   }
@@ -9491,7 +9505,11 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   // `released` follows it, never the other way round. Synchronous when this process took the lock (the
   // usual case), so a step budget already spent never reports it as overran.
   const releaseLock = releaseInstanceLockSync
-  await shutdownStep('instance lock', () => releaseLock ? releaseLock() : import('../core/instance-lock.js').then((m) => m.releaseInstanceLock()), { budgetMs: 500 })
+  await shutdownStep('instance lock', () => {
+    // With the lock goes the arm of the Threads store's boot read, whoever took the lock.
+    disarmThreadsBootRead()
+    return releaseLock ? releaseLock() : import('../core/instance-lock.js').then((m) => m.releaseInstanceLock())
+  }, { budgetMs: 500 })
 
   try {
     if (httpServer) {

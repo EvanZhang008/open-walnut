@@ -494,11 +494,27 @@ pass and the like) loaded each node in place; the pass sends every node's file c
 nothing it waits for between two nodes gave the loop a turn, and all the loads were one hold. On the
 Mac on 2026-12-17: one stall of 250 to 701 ms at each of 12 starts (227 nodes, 13 M chars of JSON,
 one node 3.7 MB of it, single statements of 23 to 198 ms). `startServer` arms the boot read once it
-holds the instance lock (`src/core/org/threads-boot-arm.ts`), never before: a handover's new server
-boots up to the lock while the server before it still writes. The first read or write of a node
-after that starts it, and so does a file write-back while the experiment is on (a crash's changes
-going out at the start); with the experiment off that write-back loads its node in place, as it
-always did, and no read of every node starts. A worker reads every node's rows from one snapshot, 200 rows a message
+holds the instance lock and found no other process holding the database
+(`src/core/org/threads-boot-arm.ts`), never before, and every place that lets go of the lock (a
+refused start, a stop) takes the arm back. The lock does not say the server before this one is
+gone: a stopping server lets go of it before its last Threads writes, and a handover's old server
+is let be by the check for other holders. So two things keep a node read here from standing in for
+rows another process wrote later. While the process a handover took over from still lives, no read
+starts: each node used loads in place, as it always did, and the next use after it is gone starts
+the read (`org threads: the server this one took over from still runs`; given up after 30 s of
+it). And the store reads `PRAGMA data_version` on its own connection when the read begins, before it
+puts a node in the cache, and at each use of a node the read kept, for as long as the entry is the
+read's (until this server writes the node or loads it in place): a read asks at most once a turn
+of the loop, so a pass over every node asks once, and a write asks inside its transaction. The
+number moves when any other connection committed, never for a commit of this server's own or the
+checkpointer's PASSIVE checkpoint (`tests/lib/sqlite-data-version.test.ts`). Once it moved, the
+read ends and every entry that is still the read's goes, whoever read it meanwhile, each node
+loading in place at its next use (`org threads: another connection wrote the database after the
+read of every node off the loop thread began`). The first read or write of a node
+after the arm starts the read, and so does a file write-back while the database is the store or is
+being made ready as one (a crash's changes going out at the start); with the experiment off, or the
+database given up at its making ready, that write-back loads its node in place, as it always did,
+and no read of every node starts. A worker reads every node's rows from one snapshot, 200 rows a message
 (`threads-db.ts` `readEveryNodeOffThread`), and the loop decodes them a thread at a time in 8 ms
 slices with the load's own decode (`loadNode`), each node put in the cache as a load in place leaves
 it. A read, a write or a file write-back waits for its own node only, and a node somebody waits for
@@ -517,16 +533,26 @@ stores again every thread that reads otherwise than its rows hold it (an older s
 fixes), and that no longer happens at such a write. Both read back the same, field by field
 (`tests/core/org/threads-boot-read.test.ts`, "a write that is a node's first use at a start"). A
 failed read (a worker that does not start, a busy or
-missing file, lost rows, no answer in 30 s, the bound of the task store's boot load), a reopened
+missing file, lost rows, no answer in 15 s), a reopened
 database and a stopping server end it, and every node not yet in the cache loads in place; a
 reopened database and a stop leave the worker to read on to its end, with its answer dropped. The
-worker waits 5 s on a busy file, so a busy file ends the read as busy. A worker ended at the bound
-with its read open leaves no read mark on the WAL once its thread ends, which is when the statement
-it runs returns (`tests/lib/sqlite-worker-ended-read-mark.test.ts`, bun 1.4.4 on Linux). A failed
+15 s sit between two waits: the worker waits 5 s on a busy file, so a busy file ends the read as
+busy, and a session's call relayed through the gateway gives up at 20 s and may be sent again, so
+a write never waits here past that (`tests/core/org/threads-boot-read.test.ts` holds both). A
+worker ended at the bound
+with its read open leaves no read mark on the WAL once its thread ends
+(`tests/lib/sqlite-worker-ended-read-mark.test.ts`, bun 1.4.4 on Linux; the same probe on the Mac
+on 2026-12-18 with bun 1.4.4 and the server's SQLite library: the mark was gone 22 ms after a
+worker running JS was ended and 234 ms after one inside a statement; the compiled server's own
+runtime was not measured). A failed
 read says so once, with how long it waited
 (`org threads: the read of every node off the loop thread failed; each node loads in place on the
-loop`). A read that ran to its end logs `org threads: every node read off the loop thread` with its
-nodes, the read's and the decode's time and the longest slice. Measured on a made-up database of
+loop`). A read, a write or a file write-back that waited a second or more for its node is said,
+the first three of a read, with how long (`org threads: a read or write of a node waited for the
+read of every node off the loop thread`). A read that ran to its end logs
+`org threads: every node read off the loop thread` with its
+nodes, the read's and the decode's time, the longest slice, and how many such waits there were and
+the longest. Measured on a made-up database of
 that size on clouddev at load 63 to 97 (`tests/core/org/threads-boot-read-budget.test.ts`, five
 restarts each way, turn about, in two runs): the first pass's longest hold of the loop went from 545
 to 621 ms of loop CPU to 10 to 30 ms; the whole read takes 0.44 to 0.66 s, and a read asked for as
@@ -541,8 +567,13 @@ outside, the sweep deleted from it, the cache is over its bound) loads in place 
 node in one hold. With `WALNUT_THREADS_BOOT_READ_OFF_LOOP=0` every node loads in place on the loop
 (`tests/core/org/threads-boot-read-off.test.ts`). A real `startServer` on that database is held in
 `tests/core/org/threads-boot-read-start.test.ts`: nothing arms or starts the boot read before the
-start holds the instance lock, and from the start's first line until every node was read no
-statement on the loop thread returns a thread's or a message's body, whatever step asked.
+start holds the instance lock and made its check for another holder, and from the start's first
+line until every node was read no statement on the loop thread returns a thread's or a message's
+body, whatever step asked; a second start beside a living process it took over from starts no read
+until that process is gone, and a stop takes the arm back. What that guard does not see is written
+at its top (a pass that first runs after its drive, a read in many small calls on a connection of
+its own). `tests/core/org/threads-boot-arm.test.ts` holds, in the quick tier, where `startServer`
+arms and that each release of the lock disarms, read from the source's syntax tree.
 
 ## What a deploy runs: the compiled file, and nothing else
 

@@ -11,11 +11,19 @@
  *    taken in, the sweep's delete) leaves that node to itself: the snapshot never replaces it.
  *  - A read that fails, a reopened database and a stopping server end it, and each node loads in
  *    place as before.
- *  - With the experiment off it is never started: a crash's changes go out to their files as before.
+ *  - With the experiment off, or the database given up at its making ready, it is never started: a
+ *    crash's changes go out to their files as before.
  *  - A store larger than the cache's bound: a node with no room is not kept, and none is pushed out for it.
+ *  - While the start's hold says the server before this one still runs it is not started, and each
+ *    node used loads in place.
+ *  - Another connection's commit after the read began (another process: a stopping server's last
+ *    writes): no node the read kept stands in for the rows as they are now. The read ends, every
+ *    entry that is still the read's goes, and each node loads in place; a write of ours after it
+ *    writes over nothing of the other's. A read asks once a turn of the loop, a write inside its
+ *    transaction.
  *
- * That a server's start arms it, and only once it holds the instance lock, is held on a real
- * startServer (tests/core/org/threads-boot-read-start.test.ts).
+ * That a server's start arms it, where, and with which hold, is held on a real startServer
+ * (tests/core/org/threads-boot-read-start.test.ts) and on its source (threads-boot-arm.test.ts).
  *
  * What's real: the Threads database, threads-sync.ts, the worker thread's read. The worker's
  * answer goes through a gate here (held back after the rows were read, or failed), and the decode's
@@ -24,6 +32,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import { Database as OtherConnection } from 'bun:sqlite'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-threads-boot-read'))
@@ -42,8 +51,8 @@ import { withReadScope } from '../../../src/core/read-scope.js'
 import { CLOSED_KEEP_MS, closedSinceMs, normalizeThreads, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { closeThreadsDb, markDirty, nodeRow, NODE_ROWS_PER_MESSAGE, replaceNode, setMeta, threadsDb, threadsDbPath } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting, useThreadsDb, writeThreadsLeftovers } from '../../../src/core/org/threads-backend.js'
-import { BOOT_LOAD_DEADLINE_MS } from '../../../src/core/task-store-load.js'
-import { armThreadsBootRead, threadsBootReadArmed } from '../../../src/core/org/threads-boot-arm.js'
+import { GATEWAY_HUB_TIMEOUT_MS } from '../../../src/providers/gateway-core.js'
+import { armThreadsBootRead, THREADS_BOOT_HOLD_MAX_MS, threadsBootReadArmed } from '../../../src/core/org/threads-boot-arm.js'
 import * as sync from '../../../src/core/org/threads-sync.js'
 import { LEGACY_SHAPE_READ, LEGACY_SHAPE_STORED, putLegacyThreadShapes } from '../../helpers/real-size-home.js'
 import { holdWorker, resetWorker } from '../../helpers/read-worker-gate.js'
@@ -133,6 +142,32 @@ const rowsOf = (name: string) => ({
   messages: threadsDb().prepare('SELECT thread_id, seq, id, at, body FROM thread_messages WHERE node = ? ORDER BY thread_id, seq').all(name),
 })
 
+/**
+ * Another process's write, on a connection of its own: one more message at the end of `name`'s
+ * first thread and that thread's body with its new time, in one commit, as a server files a reply.
+ */
+function writeFromOutside(name: string, id = 'tm-other'): void {
+  const other = new OtherConnection(threadsDbPath(), { readwrite: true, create: false })
+  try {
+    other.exec('PRAGMA busy_timeout = 5000')
+    const head = other.query('SELECT id, body FROM threads WHERE node = ? ORDER BY pos LIMIT 1').get(name) as { id: string; body: string }
+    const seq = (other.query('SELECT COUNT(*) AS n FROM thread_messages WHERE node = ? AND thread_id = ?').get(name, head.id) as { n: number }).n
+    other.transaction(() => {
+      other.query('INSERT INTO thread_messages (node, thread_id, seq, id, at, body) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(name, head.id, seq, id, at(800), JSON.stringify({ id, at: at(800), text: 'Filed by the server before this one.', via: 'web' }))
+      other.query('UPDATE threads SET updated_at = ?, body = ? WHERE node = ? AND id = ?')
+        .run(at(800), JSON.stringify({ ...(JSON.parse(head.body) as object), updatedAt: at(800) }), name, head.id)
+    })()
+  } finally {
+    other.close()
+  }
+}
+/** The ids of the messages of `name`'s first thread, read from the file on a connection of its own. */
+const firstThreadIds = (name: string): string[] => base(name).get(name)!.file.threads[0]!.messages.map((m) => m.id)
+const saidWarn = (warn: { mock: { calls: unknown[][] } }, start: string) => warn.mock.calls.filter((c) => String(c[0]).startsWith(start))
+const OTHER_WROTE = 'org threads: another connection wrote the database after the read of every node off the loop thread began'
+const WAITED = 'org threads: a read or write of a node waited for the read of every node off the loop thread'
+
 const NODES = ['field-a', 'field-b', 'field-c', 'field-d', 'field-e']
 
 beforeEach(() => {
@@ -142,6 +177,7 @@ afterEach(() => {
   resetWorker(worker)
   sync._setThreadsBootReadSliceForTesting(undefined)
   sync._setThreadsCacheBoundForTesting(undefined)
+  sync._setThreadsSlowBootWaitForTesting(undefined)
 })
 afterAll(async () => {
   sync._forgetThreadsSyncForTesting()
@@ -293,6 +329,54 @@ describe('who starts it', () => {
     await sync._threadsBootReadInFlightForTesting()
     expect(stats()).toMatchObject({ bootReads: 2, seeded: 5, decoded: 20, left: 5, inPlace: 0 })
   })
+
+  it('while the start\'s hold says the server before this one still runs, no read of every node starts and each node used loads in place; once it is gone the next use starts the read', async () => {
+    await home(NODES.map((n) => node(n)))
+    const want = base(...NODES)
+    const info = vi.spyOn(log.task, 'info')
+    let runs = true
+    armThreadsBootRead({ holdWhile: () => runs })
+    expect(await sync.dbReadThreads('field-a')).toStrictEqual(want.get('field-a')!.file)
+    expect(await sync.dbMutateThreads('field-b', addMessage, on)).toBe(true)
+    await sync.flushThreadsExports()
+    expect(worker.calls).toEqual([])
+    expect(stats()).toMatchObject({ bootReads: 0, seeded: 0, inPlace: 2 })
+    expect(stats().held).toBeGreaterThanOrEqual(2)
+    expect(threadsBootReadArmed()).toBe(true)
+    expect(info.mock.calls.filter((c) => String(c[0]).startsWith('org threads: the server this one took over from still runs')).length).toBe(1)
+    // It is gone: the next use of a node starts the read, and the two nodes loaded in place stay as they are.
+    runs = false
+    expect(await sync.dbReadThreads('field-c')).toStrictEqual(want.get('field-c')!.file)
+    await sync._threadsBootReadInFlightForTesting()
+    expect(worker.calls.length).toBe(1)
+    expect(threadsBootReadArmed()).toBe(false)
+    expect(stats()).toMatchObject({ bootReads: 1, seeded: 3, left: 2, inPlace: 2, stale: 0 })
+    expect((await sync.dbReadThreads('field-b')).threads[0]!.messages.at(-1)!.id).toBe('tm-new')
+    expect(await sync.dbReadThreads('field-e')).toStrictEqual(want.get('field-e')!.file)
+    expect(stats().inPlace).toBe(2)
+  })
+
+  it('a hold that outlasts its bound gives the read up for this start: every node loads in place, said once', async () => {
+    await home(NODES.map((n) => node(n)))
+    const want = base(...NODES)
+    const warn = vi.spyOn(log.task, 'warn')
+    let runs = true
+    armThreadsBootRead({ holdWhile: () => runs })
+    const late = Date.now() + THREADS_BOOT_HOLD_MAX_MS + 1_000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(late)
+    try {
+      expect(await sync.dbReadThreads('field-a')).toStrictEqual(want.get('field-a')!.file)
+    } finally {
+      clock.mockRestore()
+    }
+    expect(threadsBootReadArmed()).toBe(false)
+    // Gone at last: nothing is armed any more.
+    runs = false
+    for (const name of NODES) expect(await sync.dbReadThreads(name)).toStrictEqual(want.get(name)!.file)
+    expect(worker.calls).toEqual([])
+    expect(stats()).toMatchObject({ bootReads: 0, seeded: 0, inPlace: NODES.length })
+    expect(saidWarn(warn, 'org threads: the server this one took over from still runs after the wait for it').length).toBe(1)
+  })
 })
 
 describe('with the experiment off', () => {
@@ -322,6 +406,38 @@ describe('with the experiment off', () => {
     await sync._threadsBootReadInFlightForTesting()
     expect(worker.calls.length).toBe(1)
     expect(stats()).toMatchObject({ bootReads: 1, seeded: 4, left: 1, inPlace: 1 })
+  })
+})
+
+describe('with the experiment on and the database given up', () => {
+  it('a making ready that failed sends a crash\'s changes to their file by a load in place: no read of every node starts', async () => {
+    await home(NODES.map((n) => node(n)))
+    const want = base(...NODES)
+    // A crash: the node's change is in the database and not in its file. Then the server starts.
+    markDirty('field-e')
+    sync._forgetThreadsSyncForTesting()
+    closeThreadsDb()
+    _resetThreadsBackendForTesting(true)
+    // The making ready fails at its first look for the nodes a crash left, once: the database is given up for this open.
+    const h = threadsDb()
+    const prepare = h.prepare.bind(h)
+    let failed = 0
+    vi.spyOn(h, 'prepare').mockImplementation(((sql: string) => {
+      if (failed === 0 && /FROM thread_nodes WHERE dirty = 1/.test(sql)) { failed++; throw new Error('database is locked') }
+      return prepare(sql)
+    }) as typeof h.prepare)
+    const warn = vi.spyOn(log.task, 'warn')
+    armThreadsBootRead()
+    expect(await useThreadsDb()).toBe(false)
+    expect(failed).toBe(1)
+    expect(saidWarn(warn, 'org threads: the database is not used; Threads stay in their JSON files').length).toBe(1)
+    // The crash's node went out to its file, loaded in place: no worker, and nothing kept of the nodes nobody reads.
+    expect(JSON.parse(await fsp.readFile(fileOf('field-e'), 'utf8'))).toEqual(JSON.parse(JSON.stringify(want.get('field-e')!.file)))
+    expect(nodeRow('field-e')?.dirty).toBe(false)
+    expect(worker.calls).toEqual([])
+    expect(stats()).toMatchObject({ bootReads: 0, seeded: 0, inPlace: 1 })
+    expect(sync._threadsBootReadInFlightForTesting()).toBeNull()
+    for (const name of NODES.filter((n) => n !== 'field-e')) expect(sync._threadsCacheEntryForTesting(name), name).toBeUndefined()
   })
 })
 
@@ -562,7 +678,7 @@ describe('a boot read that does not finish', () => {
     const want = base(...NODES)
     const warn = vi.spyOn(log.task, 'warn')
     const held = holdWorker(worker)
-    worker.fail = new Error('the database read did not finish in 30000 ms')
+    worker.fail = new Error('the database read did not finish in 15000 ms')
     armThreadsBootRead()
     let answered = false
     const read = sync.dbReadThreads('field-a').then((file) => { answered = true; return file })
@@ -575,18 +691,23 @@ describe('a boot read that does not finish', () => {
     expect(stats()).toMatchObject({ bootReads: 1, failed: 1, seeded: 0, inPlace: NODES.length })
     const said = warn.mock.calls.filter((c) => String(c[0]).startsWith('org threads: the read of every node off the loop thread failed'))
     expect(said.length).toBe(1)
-    expect(said[0]![1]).toMatchObject({ error: 'the database read did not finish in 30000 ms', waiting: 1 })
+    expect(said[0]![1]).toMatchObject({ error: 'the database read did not finish in 15000 ms', waiting: 1 })
     expect((said[0]![1] as { waitedMs: number }).waitedMs).toBeGreaterThanOrEqual(0)
     // Given up for this start: no second worker.
     expect(worker.calls.length).toBe(1)
   })
 
-  it('the worker has as long as the task store\'s boot load, longer than its own wait on a busy file', () => {
-    // One bound for the starts' reads off the loop. The read worker waits 5 s on a busy file
-    // (src/lib/sqlite-read-worker.ts busyTimeout): with a bound no longer than that, a busy file
-    // would end the read as late, never as busy.
-    expect(sync.THREADS_BOOT_READ_DEADLINE_MS).toBe(BOOT_LOAD_DEADLINE_MS)
-    expect(sync.THREADS_BOOT_READ_DEADLINE_MS).toBeGreaterThan(5_000)
+  it('the worker\'s bound is three times its own wait on a busy file, and shorter than the wait of a relayed call', async () => {
+    // The read worker waits 5 s on a busy file (src/lib/sqlite-read-worker.ts busyTimeout): with a
+    // bound no longer than that, a busy file would end the read as late, never as busy.
+    const source = await fsp.readFile(path.resolve(import.meta.dirname, '../../../src/lib/sqlite-read-worker.ts'), 'utf8')
+    const busyWaits = [...source.matchAll(/busyTimeout: ([\d_]+)/g)].map((m) => Number(m[1]!.replace(/_/g, '')))
+    expect(busyWaits.length).toBeGreaterThan(0)
+    expect(sync.THREADS_BOOT_READ_DEADLINE_MS).toBeGreaterThanOrEqual(3 * Math.max(...busyWaits))
+    // A session's Threads call relayed through the gateway gives up at this and may be sent again: a
+    // write still waiting for the worker then would land beside its repeat. Whoever moves either
+    // number past the other fails here.
+    expect(sync.THREADS_BOOT_READ_DEADLINE_MS).toBeLessThan(GATEWAY_HUB_TIMEOUT_MS)
   })
 
   it('a worker that does not start: the same', async () => {
@@ -641,5 +762,173 @@ describe('a boot read that does not finish', () => {
     await turns(5)
     expect(stats()).toMatchObject({ seeded: 0, inPlace: 1 })
     expect(sync._threadsBootReadInFlightForTesting()).toBeNull()
+  })
+})
+
+describe('a read or write that waited long for its node is said', () => {
+  it('nothing is said of a wait under the bound; over it, the first three of a read are said with how long, and the read\'s last line counts them all', async () => {
+    await home(NODES.map((n) => node(n)))
+    const warn = vi.spyOn(log.task, 'warn')
+    const info = vi.spyOn(log.task, 'info')
+    const lastLine = () => info.mock.calls.filter((c) => c[0] === 'org threads: every node read off the loop thread').at(-1)?.[1] as { slowWaits: number; longestWaitMs: number }
+    // The bound as a server has it (a second): these waits are far under it.
+    armThreadsBootRead()
+    await Promise.all(NODES.map((name) => sync.dbReadThreads(name)))
+    await sync._threadsBootReadInFlightForTesting()
+    expect(saidWarn(warn, WAITED)).toEqual([])
+    expect(lastLine()).toMatchObject({ slowWaits: 0, longestWaitMs: 0 })
+
+    // A restart, with every wait counted as long: five uses wait behind the held worker.
+    await restart()
+    sync._setThreadsSlowBootWaitForTesting(0)
+    const held = holdWorker(worker)
+    armThreadsBootRead()
+    const reads = [...NODES.slice(0, 4).map((name) => sync.dbReadThreads(name)), sync.dbMutateThreads('field-e', addMessage, on)]
+    await held.snapshot
+    await turns(3)
+    held.release()
+    await Promise.all(reads)
+    await sync._threadsBootReadInFlightForTesting()
+    const said = saidWarn(warn, WAITED)
+    expect(said.length).toBe(3)
+    expect(said.map((c) => (c[1] as { node: string }).node)).toEqual(['field-a', 'field-b', 'field-c'])
+    for (const c of said) expect((c[1] as { waitedMs: number }).waitedMs).toBeGreaterThanOrEqual(0)
+    expect(lastLine().slowWaits).toBe(5)
+    expect(lastLine().longestWaitMs).toBeGreaterThanOrEqual(0)
+    expect(stats().inPlace).toBe(0)
+  })
+})
+
+describe('another connection writes the database after the read began', () => {
+  it('between the worker\'s snapshot and the decode: nothing of the snapshot is kept, every node reads as it is now, and a write of ours keeps the other\'s message', async () => {
+    await home(NODES.map((n) => node(n)))
+    const before = firstThreadIds('field-c')
+    const warn = vi.spyOn(log.task, 'warn')
+    const held = holdWorker(worker)
+    armThreadsBootRead()
+    const read = sync.dbReadThreads('field-b')
+    await held.snapshot
+    // The rows are read. Another process then files a message into field-c.
+    writeFromOutside('field-c')
+    const want = base(...NODES)
+    expect(want.get('field-c')!.file.threads[0]!.messages.map((m) => m.id)).toEqual([...before, 'tm-other'])
+    held.release()
+    expect(await read).toStrictEqual(want.get('field-b')!.file)
+    expect(sync._threadsBootReadInFlightForTesting()).toBeNull()
+    // The node the other process wrote is not the snapshot's: its message is there.
+    expect(await sync.dbReadThreads('field-c')).toStrictEqual(want.get('field-c')!.file)
+    for (const name of NODES) expect(await sync.dbReadThreads(name), name).toStrictEqual(want.get(name)!.file)
+    expect(stats()).toMatchObject({ bootReads: 1, seeded: 0, stale: 1, dropped: 0, inPlace: NODES.length })
+    expect(worker.calls.length).toBe(1)
+    const said = saidWarn(warn, OTHER_WROTE)
+    expect(said.length).toBe(1)
+    expect(said[0]![1]).toMatchObject({ when: 'while the nodes were put in the cache', dropped: 0, underWay: true })
+    // Our write of the same thread goes after the other's message, never over it.
+    expect(await sync.dbMutateThreads('field-c', addMessage, on)).toBe(true)
+    expect(firstThreadIds('field-c')).toEqual([...before, 'tm-other', 'tm-new'])
+  })
+
+  it('after every node was put in the cache: a write of ours to the thread the other connection wrote loads its node in place and keeps the other\'s message; every entry that is still the read\'s goes, whoever read it, and a node this server wrote since stays', async () => {
+    await home(NODES.map((n) => node(n)))
+    const before = firstThreadIds('field-c')
+    const warn = vi.spyOn(log.task, 'warn')
+    armThreadsBootRead()
+    const first = await sync.dbReadThreads('field-a')
+    await sync._threadsBootReadInFlightForTesting()
+    // A write of ours: field-b's entry is this server's own from here on.
+    expect(await sync.dbMutateThreads('field-b', addMessage, on)).toBe(true)
+    expect(await sync.dbReadThreads('field-a')).toBe(first)
+    expect(stats()).toMatchObject({ bootReads: 1, seeded: 5, inPlace: 0, stale: 0 })
+    // The server before this one files its last message, after the read ended.
+    writeFromOutside('field-c')
+    // Our write of the same thread asks inside its transaction, and starts from the rows as they are.
+    let got: string[] = []
+    expect(await sync.dbMutateThreads('field-c', (cur) => { got = cur.threads[0]!.messages.map((m) => m.id); return addMessage(cur) }, on)).toBe(true)
+    expect(got).toEqual([...before, 'tm-other'])
+    expect(firstThreadIds('field-c')).toEqual([...before, 'tm-other', 'tm-new'])
+    expect(stats()).toMatchObject({ stale: 1, dropped: 4, inPlace: 1 })
+    const said = saidWarn(warn, OTHER_WROTE)
+    expect(said.length).toBe(1)
+    expect(said[0]![1]).toMatchObject({ when: 'at a use of a node it put in the cache', dropped: 4, underWay: false })
+    // The read's other entries went with it, the one a reader had been given too; the node this server wrote is its own, and stays.
+    for (const name of ['field-a', 'field-d', 'field-e']) expect(sync._threadsCacheEntryForTesting(name), name).toBeUndefined()
+    expect(sync._threadsCacheEntryForTesting('field-b')).toBeDefined()
+    const want = base(...NODES)
+    for (const name of ['field-a', 'field-d', 'field-e']) expect(await sync.dbReadThreads(name), name).toStrictEqual(want.get(name)!.file)
+    expect((await sync.dbReadThreads('field-b')).threads[0]!.messages.at(-1)!.id).toBe('tm-new')
+    expect(stats()).toMatchObject({ stale: 1, inPlace: 4 })
+  })
+
+  it('a read in a later turn of the loop gets the rows as they are now', async () => {
+    await home(NODES.map((n) => node(n)))
+    const before = firstThreadIds('field-d')
+    armThreadsBootRead()
+    await sync.dbReadThreads('field-a')
+    await sync._threadsBootReadInFlightForTesting()
+    // A read asks once a turn of the loop: the other process commits in a turn after the last time anyone asked.
+    await turns(1)
+    writeFromOutside('field-d')
+    expect((await sync.dbReadThreads('field-d')).threads[0]!.messages.map((m) => m.id)).toEqual([...before, 'tm-other'])
+    expect(stats()).toMatchObject({ stale: 1, dropped: 5, inPlace: 1 })
+  })
+
+  it('a pass over every node asks once a turn of the loop, not once a node', async () => {
+    await home(NODES.map((n) => node(n)))
+    armThreadsBootRead()
+    await sync.dbReadThreads('field-a')
+    await sync._threadsBootReadInFlightForTesting()
+    await turns(1)
+    const pragma = vi.spyOn(threadsDb(), 'pragma')
+    const asked = () => pragma.mock.calls.filter((c) => c[0] === 'data_version').length
+    // One turn: every file check made before, so no read waits for anything between two nodes.
+    await withReadScope(async () => {
+      await sync.dbPrefetchFileChecks(NODES)
+      await turns(1)
+      const from = asked()
+      for (const name of NODES) await sync.dbReadThreads(name)
+      expect(asked() - from).toBe(1)
+    })
+    expect(stats()).toMatchObject({ stale: 0, inPlace: 0 })
+  })
+
+  it('while the nodes are decoded: the read ends at its next node, and the nodes it had kept go, the one its reader was given too', async () => {
+    await home(NODES.map((n) => node(n)))
+    // A turn of the loop after every thread, and the decode held once two nodes are in the cache.
+    let reached!: () => void
+    let letOn!: () => void
+    let held = false
+    const atTwo = new Promise<void>((r) => { reached = r })
+    const hold = new Promise<void>((r) => { letOn = r })
+    sync._setThreadsBootReadSliceForTesting(0, async () => { if (!held && stats().seeded === 2) { held = true; reached(); await hold } })
+    armThreadsBootRead()
+    // field-a is waited for, so it goes first; field-b follows in node order.
+    await sync.dbReadThreads('field-a')
+    await atTwo
+    expect(stats().order).toEqual(['field-a', 'field-b'])
+    writeFromOutside('field-e')
+    const want = base(...NODES)
+    letOn()
+    await sync._threadsBootReadInFlightForTesting()
+    expect(stats()).toMatchObject({ bootReads: 1, seeded: 2, stale: 1, dropped: 2, inPlace: 0 })
+    for (const name of ['field-a', 'field-b']) expect(sync._threadsCacheEntryForTesting(name), name).toBeUndefined()
+    for (const name of NODES) expect(await sync.dbReadThreads(name), name).toStrictEqual(want.get(name)!.file)
+    expect(stats()).toMatchObject({ stale: 1, inPlace: NODES.length })
+  })
+
+  it('a commit of our own never ends the read or lets a node go', async () => {
+    await home(NODES.map((n) => node(n)))
+    const held = holdWorker(worker)
+    armThreadsBootRead()
+    const read = sync.dbReadThreads('field-b')
+    await held.snapshot
+    // Our own writes while the rows wait: a row of the store's own, and a sweep that deletes nothing.
+    setMeta('own-write', at(1))
+    expect(await sync.dbDropExpired('field-a', Date.now())).toBe(0)
+    held.release()
+    await read
+    await sync._threadsBootReadInFlightForTesting()
+    expect(await sync.dbMutateThreads('field-c', addMessage, on)).toBe(true)
+    for (const name of NODES) await sync.dbReadThreads(name)
+    expect(stats()).toMatchObject({ bootReads: 1, seeded: 5, stale: 0, dropped: 0, inPlace: 0 })
   })
 })

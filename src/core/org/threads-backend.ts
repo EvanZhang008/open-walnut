@@ -94,6 +94,17 @@ export function threadsDbOnNow(): boolean {
   return !openFailed && !isFollower() && flagNow() === true && ready?.value === true && ready.gen === threadsDbGeneration()
 }
 
+/**
+ * Whether the database is the store, or is being made ready as one: the experiment on, the file
+ * open, and this open's making ready not ended with the JSON files kept. An export asks before it
+ * starts a server's read of every node (threads-sync.ts): a database nothing reads is not read
+ * whole for the few nodes it still has to write out.
+ */
+export async function threadsDbWanted(): Promise<boolean> {
+  if (isFollower() || openFailed || !(await threadsSqliteOn())) return false
+  return !(ready !== null && ready.gen === threadsDbGeneration() && ready.value === false)
+}
+
 /** True when this call goes to the database; false keeps the JSON files (the flag is off, or the move did not finish). */
 export async function useThreadsDb(): Promise<boolean> {
   if (isFollower() || openFailed) return false
@@ -110,6 +121,8 @@ export async function useThreadsDb(): Promise<boolean> {
   if (!ready || ready.gen !== gen) {
     const run: NonNullable<typeof ready> = { gen, ok: prepare().catch(async (err) => {
       log.task.warn('org threads: the database is not used; Threads stay in their JSON files', { error: err instanceof Error ? err.message : String(err) })
+      // Known before the leftovers go out, so their export reads only its own nodes (threadsDbWanted).
+      run.value = false
       // What it holds and its files lack goes out to them first, so the JSON mode reads it.
       await writeDirtyNow()
       return false
