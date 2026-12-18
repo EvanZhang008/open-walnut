@@ -30,6 +30,13 @@
  *
  *  A key with no time fails its round on any machine: every key typed has the frame after it.
  *
+ *  A toast (judged on any machine). A notice the server sends toasts while he types and is taken
+ *  down by its own timer 3 s later, inside the same burst. Home, its task list and the chat
+ *  columns draw 0 times for it: they read the notifications for what they do with them, never the
+ *  toast stack (web/src/contexts/notifications/notification-context.ts). Before, each of them read
+ *  the context that holds the stack, and one toast drew Home twice, its list twice and the four
+ *  columns' bodies eight times, between his keys (2026-12-18, read in a browser on this page).
+ *
  *  A row (judged on any machine; the last test). What waited is read off the page, not off a
  *  count: a row of the spec's own on screen has its title written by the server while he types.
  *  Inside the typing the row reads as it did; after the pause it reads what the server wrote.
@@ -266,6 +273,52 @@ test('a key in any text box on show draws only what that box declared, with a li
   await sweep('Home with a new task open')
   console.log(`TYPING-HOLD swept ${JSON.stringify(swept)}`)
   expect(swept.some((s) => s.includes('chat-input-textarea')), 'a chat composer was swept').toBe(true)
+})
+
+test('a toast shown and taken down while he types draws neither Home, its task list nor a chat column', async ({ page }) => {
+  await openHeavyHome(page)
+  const box = page.locator(`${REAL_PANEL} textarea.chat-input-textarea`).first()
+  const READ = ['MainPage', 'TodoPanel', 'SessionPanelBody']
+  let during: Counts = {}
+  let typedAsOne = false
+  let life = { seen: 0, gone: 0, end: 0 }
+  for (let tries = 0; tries < 3 && !typedAsOne; tries++) {
+    const title = `A notice while he types, ${tries}`
+    await box.click()
+    await quiet(page)
+    await oneBurst(page)
+    await typeKeys(page, 'xxx', KEY_GAP_MS)
+    await page.waitForTimeout(60)
+    await draws(page)
+    // A notice as the server sends one, of a kind that toasts for 3 s (types.ts TOAST_DURATION_MS),
+    // and when it was on show, read in the page.
+    await page.evaluate((words) => {
+      const w = window as unknown as { __pwSocks: WebSocket[]; __toastLife: { seen: number; gone: number } }
+      const sock = w.__pwSocks.find((x) => x.readyState === 1)
+      if (!sock?.onmessage) throw new Error('the page has no open socket')
+      const at = { seen: 0, gone: 0 }
+      w.__toastLife = at
+      const look = setInterval(() => {
+        const on = [...document.querySelectorAll('.notification-toast')].some((el) => el.textContent?.includes(words))
+        if (on && !at.seen) at.seen = performance.now()
+        if (!on && at.seen && !at.gone) { at.gone = performance.now(); clearInterval(look) }
+      }, 40)
+      sock.onmessage(new MessageEvent('message', { data: JSON.stringify({ type: 'event', name: 'notification:new', seq: -1, data: { id: `pw-${words}`, kind: 'sort', severity: 'info', title: words, dedupKey: `pw-${words}`, timestamp: Date.now(), read: false } }) }))
+    }, title)
+    // He types on for the toast's whole life and more: 44 keys, about 5 s.
+    await typeKeys(page, 'x'.repeat(44), KEY_GAP_MS)
+    await page.waitForTimeout(60)
+    during = await draws(page)
+    typedAsOne = await oneBurst(page)
+    life = await page.evaluate(() => ({ ...(window as unknown as { __toastLife: { seen: number; gone: number } }).__toastLife, end: performance.now() }))
+    await page.waitForTimeout(AFTER_PAUSE_MS)
+    await box.fill('')
+  }
+  console.log(`TYPING-HOLD toast ${JSON.stringify({ during, onShowMs: Math.round(life.gone - life.seen), goneBeforeTheLastKeyMs: Math.round(life.end - life.gone) })}`)
+  expect(typedAsOne, 'the keys typed as one burst within three tries').toBe(true)
+  expect(life.seen, 'the toast was on show').toBeGreaterThan(0)
+  expect(life.gone, 'and was taken down while he was still typing').toBeGreaterThan(life.seen)
+  expect(only(during, READ), `draws while the toast came and went (all draws: ${JSON.stringify(during)})`).toEqual({ MainPage: 0, TodoPanel: 0, SessionPanelBody: 0 })
 })
 
 // Random use, each seed the same every run: PW_TYPING_SEEDS="3 17 99" picks them.
