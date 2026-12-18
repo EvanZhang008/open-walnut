@@ -30,7 +30,7 @@ export function TaskViewWaiting({ view, failed, onRetry, barRightSlot }: {
         <div className="session-threads-bar-right">{barRightSlot}</div>
       </div>
       {failed ? (
-        <UnavailableState size="pane" testId="task-view-unavailable" data={{ 'data-failed': failed }} {...FAILED[failed]} onRetry={onRetry} />
+        <UnavailableState size="pane" testId="task-view-unavailable" data={{ failed }} {...FAILED[failed]} onRetry={onRetry} />
       ) : (
         <LoadingState size="pane" testId="task-view-loading" title="Loading this task…" />
       )}
