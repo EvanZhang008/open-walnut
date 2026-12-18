@@ -31,6 +31,7 @@ import { GIT_GLANCE_SESSION, gitGlanceDemoIdPair, gitGlanceJsonl, gitGlanceRecor
 // Transcript past the full read's byte ceiling (whale-history.spec.ts).
 import { WHALE_ANCHOR_SESSION, WHALE_CEILING_BYTES, WHALE_GAP_SESSION, WHALE_SESSION, whaleJsonl, whaleRecord, whaleTask } from './whale-history-fixture'
 import { fixtureHome, fixtureRealHome } from './fixture-home'
+import { holdProbeUntilBooted } from './fixture-ready-gate'
 import { setUpFakeAgy } from './fake-agy-fixture'
 import { buildCompareFixture, compareFixtureTask } from './compare-fixture'
 import { writeHealthMonitorSeed } from './health-monitor-fixture'
@@ -5870,7 +5871,9 @@ if (builtSpa && !process.env.WALNUT_WEB_STATIC_DIR) {
 // A slot's backend behind the run's one front (fixture-front.ts, pw-fixture-servers.ts): the
 // front serves the SPA on testPort and sends this slot's /api and /ws here, so no Vite of its own.
 const apiPort = process.env.PW_API_PORT ? Number(process.env.PW_API_PORT) : undefined
-const apiServer = await startServer({ port: builtSpa ? testPort : apiPort ?? 0, dev: !builtSpa })
+// Its readiness probe waits for the rest of this file's boot (fixture-ready-gate.ts).
+const readyGate = holdProbeUntilBooted()
+const apiServer = await startServer({ port: builtSpa ? testPort : apiPort ?? 0, dev: !builtSpa, beforeRoutes: readyGate.handler })
 // The inbox item specs' mail provider (fixture-* accounts only). It was behind
 // PW_INBOX_ITEMS_FIXTURE=1, which neither playwright.config.ts nor CI ever set, so
 // every human-inbox-items spec met "the exact source is not in the mail cache"
@@ -5978,6 +5981,7 @@ if (!builtSpa && apiPort === undefined) {
   await viteServer.listen()
   await warm.warm(viteServer)
 }
+readyGate.open()
 console.log(apiPort === undefined
   ? `Playwright test server ready on http://localhost:${testPort}`
   : `Playwright test server ready on :${apiPort}, the backend of http://localhost:${testPort}`)
