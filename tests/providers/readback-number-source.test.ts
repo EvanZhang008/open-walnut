@@ -219,7 +219,7 @@ describe('readback check: a number passed on with its source named (class guard)
     expect(p.stop(UNSOURCED[0]!)?.reason).toContain(`or ${NUMBER_SOURCE_ASK}. Asked once.`)
     const t = session()
     t.ask('who do I call?')
-    expect(t.stop('Call the lab at (206) 555-0142 to book.')?.reason).toContain('or say whose word it is and why you cannot read it now. Asked once.')
+    expect(t.stop('Call the lab at (206) 555-0142 to book.')?.reason).toContain('or say whose word it is, and which task reads it at its source and how, or what you tried and how it failed. Asked once.')
   })
 
   it('a source sentence lets no cause through, no phone number, and no thing told as done that nothing read', () => {

@@ -39,6 +39,9 @@
  *   the turn ends quietly (2026-12-14: lib/readback-interim.ts). A decision put to the user (a thread card that waits
  *   on him) with no line on what was checked, with one that rests on no read, or naming a commit, a link or an
  *   evidence file this session has no read of, goes back once (2026-12-16: readback-kinds.ts DECISION_CARD_STATE).
+ *   A "cannot read" or "cannot sign in" of its own, in a turn that tried no read outside the machine, with no failed
+ *   read named and no work split, goes back once a turn: most often another task reads it (2026-12-14:
+ *   lib/readback-cant-read.ts).
  * - PreToolUse, each Walnut op whose words reach someone (src/lib/user-text-ops.ts USER_TEXT_OPS,
  *   by MCP or `walnut tools call`): the same check on its arguments, a refusal once per write; a
  *   cause is refused on each call that still gives it until a source is read (CAUSE_HOLD_MAX times).
@@ -59,6 +62,7 @@ import {
   NOTICE_NUMBER_KEYS_MAX, NOTICE_CLAIM_NUMBERS_MAX, NOTICE_CLAIM_READS_MAX, NOTICE_BARE_NUMBERS_MAX,
   WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OWN_REASON, CAUSE_OWN_CANNOT, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_BY_END, CAUSE_BY_ASKS, CAUSE_BY_UNKNOWN_AFTER, CAUSE_BY_OR_UNKNOWN, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, HELD_REPLY_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SOURCE_REFUSED, REASON_COMES_FIRST, SOURCE_NAMED, NOT_CHECKED_WHAT, CLAUSE_BREAK, SOURCE_LINE, SOURCE_LINE_KINDS, SOURCE_LINE_HEARD, SOURCE_LINE_ASK, SOURCE_LINE_IDS_MAX, DECISION_CARD_STATE, DECISION_OP_KEYS, DECISION_IN_HIS_PLACE, DECISION_HIS_WORDS, DECISION_FREE_KINDS, DECISION_PUTS, DECISION_DECIDES, DECISION_PUTS_READ, DECISION_DECIDES_READ, CHECKED_LINE, NOT_CHECKED_LINE, NOTHING_TO_CHECK, DECISION_ASK, DECISION_ASK_END, DECISION_ASK_KEY_BYTES, DECISION_ASKS_KEPT, EVIDENCE_FILE, PLACES_A_CALL_MAX, PLACES_AN_ASK_MAX, PLACES_KEPT_BYTES, PLACES_A_TURN_BYTES, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
+import { CANT_READ, CANT_READ_NOT, CANT_READ_FAILED, CANT_READ_ASK, CANT_READ_SENTENCE_END, OUTSIDE_READ_TOOLS, OUTSIDE_READ_COMMAND } from '../lib/readback-cant-read.js'
 import { STILL_LOOKING, WAITS_ON, LOOK_AFTER, TO_READER, CORRECTS, SAID_EARLIER, CALLED_WRONG, INTERIM_HOLD_MAX } from '../lib/readback-interim.js'
 import { NO_ACTION_TAG, OWN_WAIT_TURN_END } from '../lib/turn-end-marker.js'
 
@@ -220,7 +224,7 @@ function load(   line, f) {
   # wrote or a reply told something else ("c n": this turn's was counted, so a turn another hook held counts once);
   # IH how often this turn's reply was held for it, EIH before the last turn end.
   hzero(); hsave()
-  HL = 0; HLA = 0; IH = 0; EIH = 0; RUN = 0; NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0; NA = 0; NT = " "; LV = 0; RV = 0; RN = 0; NE = 0; NTE = " "; ES = 0; EP = 0; RTS = " "; NR = 0; EK = ""; HEARD = " "; NP = 0; NO = 0; NPT = 0; PBY = 0; ASKED = " "; NQ = 0; LM = 0; DM = 0; LOADED = 1
+  HL = 0; HLA = 0; IH = 0; EIH = 0; RUN = 0; NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0; NA = 0; NT = " "; LV = 0; RV = 0; RN = 0; NE = 0; NTE = " "; ES = 0; EP = 0; RTS = " "; NR = 0; EK = ""; HEARD = " "; NP = 0; NO = 0; NPT = 0; PBY = 0; ASKED = " "; NQ = 0; LM = 0; DM = 0; RO = 0; ERO = 0; LOADED = 1
   while ((getline line < F) > 0) {
     BY += length(line) + 1
     split(line, f, "\t")
@@ -231,9 +235,11 @@ function load(   line, f) {
     # (LM, DM: the newest read of a source, no look at Walnut's own lists, and whether one came since the message that
     # started the turn: what a decision put to the user rests on.)
     else if (f[1] == "m") { if (f[2] + 0 > LM) LM = f[2] + 0; DM = 1 }
-    else if (f[1] == "u" || f[1] == "U") { LU = f[2] + 0; RA = f[1] == "U" && LR > LU; DM = f[1] == "U" && LM > LU; delete CT["d"]; PA = 1; PK = 1; LE = 0; HL = 0; HLA = 0; IH = 0; RUN = 0; delete CT["s"]; delete CT["p"]; hzero() }
-    else if (f[1] == "v" || f[1] == "V") { PK = 1; LE = 0; LV = f[2] + 0; RV = f[1] == "V" && LR > LV; if (!PA) { if (!NA) { RN = RV; DM = f[1] == "V" && LM > LV } NA = 1; NT = fit(NT f[3] " ") } }
-    else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); EK = ("ks" in CT) ("kp" in CT) ("n" in CT) ("d" in CT); EIH = IH; IH = 0; delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1; HL = 0; HLA = 0; hsave(); hzero() }
+    # (RO: a read outside the machine since the message that started the turn; ERO: before the last turn end.)
+    else if (f[1] == "o") RO = 1
+    else if (f[1] == "u" || f[1] == "U") { LU = f[2] + 0; RA = f[1] == "U" && LR > LU; DM = f[1] == "U" && LM > LU; delete CT["d"]; PA = 1; PK = 1; LE = 0; RO = 0; HL = 0; HLA = 0; IH = 0; RUN = 0; delete CT["s"]; delete CT["p"]; hzero() }
+    else if (f[1] == "v" || f[1] == "V") { PK = 1; LE = 0; LV = f[2] + 0; RV = f[1] == "V" && LR > LV; if (!PA) { if (!NA) { RN = RV; DM = f[1] == "V" && LM > LV; RO = 0 } NA = 1; NT = fit(NT f[3] " ") } }
+    else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); EK = ("ks" in CT) ("kp" in CT) ("n" in CT) ("d" in CT) ("rs" in CT) ("rp" in CT); EIH = IH; IH = 0; ERO = RO; RO = 0; delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1; HL = 0; HLA = 0; hsave(); hzero() }
     else if (f[1] == "c") CT[f[2]] = 1
     else if (f[1] == "h") { HC[f[2]] = f[4] + 0; RH[f[2]] = f[5] + 0; HS[f[2]] = f[6] + 0; HW[f[2]] = f[7] }
     else if (f[1] == "g") { HS[f[2]] = 1; EHS[f[2]] = 1 }
@@ -251,7 +257,7 @@ function load(   line, f) {
   close(F)
 }
 # The turn the last turn end closed goes on (another Stop hook held it, or a tool call came after it).
-function goon() { PA = PE; NA = NE; NT = NTE; if (ES) CT["s"] = 1; if (EP) CT["p"] = 1; if (substr(EK, 1, 1) == "1") CT["ks"] = 1; if (substr(EK, 2, 1) == "1") CT["kp"] = 1; if (substr(EK, 3, 1) == "1") CT["n"] = 1; if (substr(EK, 4, 1) == "1") CT["d"] = 1; if (EIH > IH) IH = EIH; hback() }
+function goon() { PA = PE; NA = NE; NT = NTE; if (ES) CT["s"] = 1; if (EP) CT["p"] = 1; if (substr(EK, 1, 1) == "1") CT["ks"] = 1; if (substr(EK, 2, 1) == "1") CT["kp"] = 1; if (substr(EK, 3, 1) == "1") CT["n"] = 1; if (substr(EK, 4, 1) == "1") CT["d"] = 1; if (substr(EK, 5, 1) == "1") CT["rs"] = 1; if (substr(EK, 6, 1) == "1") CT["rp"] = 1; if (EIH > IH) IH = EIH; if (ERO) RO = 1; hback() }
 # The cause holds of the two sites: none; kept as the ones before a turn end; back from them (a hold after the turn
 # end counts on from them, so it wins); a source read came after them.
 function hzero(   i, x) { for (i = 1; i <= 2; i++) { x = substr("sp", i, 1); HC[x] = 0; RH[x] = 0; HS[x] = 0; HW[x] = "" } }
@@ -401,8 +407,10 @@ function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, par
     printf "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"%s\"}}\n", jesc("Walnut readback: that call wrote outside this machine (" what(k, srv) "). A success line is no proof: read it back at the source (" hint(k) ") before you say it happened, or say it is not read back.")
     return
   }
-  # A read: it counts for this turn, and closes each open write it reads back.
+  # A read: it counts for this turn, and closes each open write it reads back. ("o": it tried a place outside the
+  # machine, lib/readback-cant-read.ts OUTSIDE_READ_COMMAND.)
   readt(s, ti)
+  if (tn ~ OUTTOOL || srv != "" || op ~ SRCREAD || op ~ PASSCMD || (cmd != "" && cmd ~ OUTCMDRE)) print "o\t" NOW >> F
   load()
   seen(s, ti, 0)
   if (name != "") { sn = snake(name); rn = nouns(sn) }
@@ -694,7 +702,28 @@ function undecided(low,   ck, nc, x, h, n, kl, i, back, why, r, l, e, ok) {
   if (h != "") why = why (why == "" ? "it names " : "; it names ") h ", of which this session has no read on record for the last day"
   return why
 }
-function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn, m, x, y, z, q, o, c, nx, t, j, sl, slc, sln) {
+# What a text (lowercased) says it cannot read or sign in to as its own, when neither the sentence that says it, the
+# one before nor the one after names a failed read of its own or the work split (lib/readback-cant-read.ts); "" when
+# none. Code is not prose.
+function cantread(t,   o, a, b, m, x, q, y, nx, z, li) {
+  t = cut(cut(t, "\140\140\140", "\140\140\140"), "\140", "\140"); gsub(CRNOTRE, " ", t); o = 0
+  while (match(substr(t, o + 1), CRRE)) {
+    a = o + RSTART; b = RLENGTH; o = a + b - 1; m = substr(t, a, b)
+    # (A claim that is a list item of its own: the items before and after it tell of something else.)
+    x = substr(t, a > 300 ? a - 300 : 1, a > 300 ? 300 : a - 1); q = ""; z = ""
+    while (match(x, CRENDRE)) { q = substr(x, 1, RSTART - 1); z = substr(x, RSTART, RLENGTH); x = substr(x, RSTART + RLENGTH) }
+    li = z ~ /\n|\\n/ && x ~ /^[ \t]*([-*+]|[0-9]+[.)])([ \t]|$)/; if (li) q = ""
+    y = substr(t, a + b, 300); nx = ""
+    if (match(y, CRENDRE)) { z = substr(y, RSTART, RLENGTH); nx = li && z ~ /\n|\\n/ ? "" : substr(y, RSTART + RLENGTH); y = substr(y, 1, RSTART - 1); if (match(nx, CRENDRE)) nx = substr(nx, 1, RSTART - 1) }
+    if ((q " " x " " m " " y " " nx) ~ CRFAILRE) continue
+    # (The English form starts on the byte before its "i" or "we" and may end on the byte after its last word, half a
+    # character when it is Chinese; the Chinese form is whole.)
+    if (substr(m, 1, length(CRSELF)) != CRSELF) { if (substr(m, 1, 1) !~ /[a-z]/) m = substr(m, 2); if (substr(m, length(m)) !~ /[0-9a-z]/) m = substr(m, 1, length(m) - 1) }
+    return m
+  }
+  return ""
+}
+function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn, m, x, y, z, q, o, c, nx, t, j, sl, slc, sln, cr) {
   # Words in quotes are someone's, quoted or an example, never this session's claim (2026-12-08).
   low = cut(cut(tolower(text), ${str('\u300c')}, ${str('\u300d')}, 1), ${str('\u201c')}, ${str('\u201d')}, 1); gsub(${re(NEGATED_CLAIM)}, " ", low)
   w = ""; un = low ~ ${re(UNREAD_MARK)}; sl = srcline(low); slc = index(sl, "c") > 0; sln = index(sl, "n") > 0
@@ -804,7 +833,7 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
     else if (prose ~ ${re(PHONE_NUMBER)}) why = "gives a phone number"
     if (why != "") {
       print "c\t" site >> F; CT[site] = 1
-      return "Walnut readback: " who " " why ", and nothing was read at the source " (PK ? "since the person's last message" : "for " int(READSECS / 60) " min") ". Read the source now (log, code, note, official page) and " again ", or " (why ~ /^gives a number/ ? SRCASK : "say whose word it is and why you cannot read it now") ". Asked once."
+      return "Walnut readback: " who " " why ", and nothing was read at the source " (PK ? "since the person's last message" : "for " int(READSECS / 60) " min") ". Read the source now (log, code, note, official page) and " again ", or " (why ~ /^gives a number/ ? SRCASK : "say whose word it is, and which task reads it at its source and how, or what you tried and how it failed") ". Asked once."
     }
   }
   # Started only by notices (another task's report, a trigger): a number they carried is relayed, one
@@ -820,6 +849,13 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
       r = substr(r, a + b)
     }
   }
+  # Says it cannot read or sign in, as its own, in a turn that tried no read outside the machine, with no failed read
+  # of its own named and no work split: most often another task reads it by the split (2026-12-14,
+  # lib/readback-cant-read.ts). Once a turn at each site, after the holds above: one hold at a time.
+  if (!(("r" site) in CT) && !RO && (cr = cantread(low)) != "") {
+    print "c\tr" site >> F; CT["r" site] = 1
+    return "Walnut readback: " who " says it cannot read or sign in (\"" cr "\"), tried no read outside this machine in this turn, and names no failed read of its own. " CRASK " Asked once."
+  }
   return ""
 }
 # The turn's end: only the writes still open stay.
@@ -831,6 +867,7 @@ function compact(   i, N, k, x) {
   # (A read after the turn's first notice and none after its last: a notice before it keeps that order.)
   else if (NA) { if (LR && !RN) print "t\t" LR > N; if (RN && !RV) { print "v\t" LV > N; print "t\t" LR > N } print "v\t" LV "\t" substr(NT, 2) > N; if (LR && RV) print "t\t" LR > N }
   else if (LR) print "t\t" LR > N
+  if (RO) print "o\t" NOW > N
   if ("s" in CT) print "c\ts" > N
   if ("p" in CT) print "c\tp" > N
   if ("ks" in CT) print "c\tks" > N
@@ -838,6 +875,8 @@ function compact(   i, N, k, x) {
   if (IH > 0) print "i\t" IH > N
   if ("n" in CT) print "c\tn" > N
   if ("d" in CT) print "c\td" > N
+  if ("rs" in CT) print "c\trs" > N
+  if ("rp" in CT) print "c\trp" > N
   for (i = 1; i <= 2; i++) { x = substr("sp", i, 1); if (HC[x] > 0) print "h\t" x "\t" NOW "\t" HC[x] "\t" RH[x] "\t" HS[x] "\t" HW[x] > N }
   # What the reads of the last day named, the newest 6 KB, oldest first.
   for (i = NR; i >= 1 && (k += length(RL[i])) < 6000; i--); for (i++; i <= NR; i++) print RL[i] > N
@@ -1022,6 +1061,14 @@ ${PATTERNS}
   REFUSEDRE = ${str(SOURCE_REFUSED)}
   FIRSTRE = ${str(REASON_COMES_FIRST)}
   NAMEDRE = ${str(SOURCE_NAMED)}
+  CRRE = ${str(CANT_READ)}
+  CRNOTRE = ${str(CANT_READ_NOT)}
+  CRFAILRE = ${str(CANT_READ_FAILED)}
+  CRASK = ${str(CANT_READ_ASK)}
+  CRSELF = ${str('\u6211')}
+  CRENDRE = ${str(CANT_READ_SENTENCE_END)}
+  OUTTOOL = ${str(names(OUTSIDE_READ_TOOLS))}
+  OUTCMDRE = ${str(OUTSIDE_READ_COMMAND)}
   SRCLINERE = ${str(SOURCE_LINE)}
   HEARDRE = ${str(`(${SOURCE_LINE_HEARD.join("|")})="[^"]+"`)}
   KINDRE = ${str(`kind="(${SOURCE_LINE_KINDS.join("|")})"`)}

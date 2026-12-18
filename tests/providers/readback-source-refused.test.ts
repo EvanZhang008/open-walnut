@@ -33,7 +33,15 @@ const HELD = /says it did not check what it passes on/
 const afterNote = (text: string): string | undefined => {
   const s = session()
   s.ask(NOTE)
+  tried(s, text)
   return s.stop(text)?.reason
+}
+/**
+ * A reason that says the session could not open the site comes from a turn that tried it: one with nothing read is
+ * held as a "cannot read" with nothing tried (src/lib/readback-cant-read.ts, 2026-12-14).
+ */
+const tried = (s: ReturnType<typeof session>, text: string): void => {
+  if (/\bi could not open\b/i.test(text)) s.bash('curl -sS https://shop.example/hours')
 }
 
 /** A relay marked not checked, with no reason: held. Chinese: "that it opens on Sunday is what the subagent found, I did not check". */
@@ -126,6 +134,7 @@ describe('readback check: a relay marked not checked, with a source that cannot 
     for (const text of [after(why), next(why)]) {
       const p = session()
       p.ask(NOTE)
+      tried(p, text)
       expect(p.pre('mcp__walnut__task_send', { to: 'Main', text })?.permissionDecision, text).toBeUndefined()
     }
   })

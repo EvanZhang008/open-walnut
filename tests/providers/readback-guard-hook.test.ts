@@ -1293,6 +1293,8 @@ describe('readback check: "I did not check" passes a relay only with why it cann
       s.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
       // (Its own conclusion names where the problem lies: no relay, and a cause that needs a read of this turn.)
       if (text === ZH_MY_CONCLUSION) s.post('Read', { file_path: '/src/card-tag.ts' })
+      // (A session that says it cannot reach the host tried it: with nothing tried, src/lib/readback-cant-read.ts holds it.)
+      if (/can\u2019t reach the host/.test(text)) s.bash('curl -sS https://host.example/health')
       expect(s.stop(text), text).toBeNull()
     }
     const s = session()

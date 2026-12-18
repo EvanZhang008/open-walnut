@@ -343,10 +343,14 @@ export const CANT_CHECK = alt([
 const STATUS_CODE = '(401|403|404|408|429|500|502|503|504)'
 const CODE_END = 's?( errors?| responses?| status| from| on| at| when| again| each| every| twice| and| or| so| too|[^0-9a-z ]|$)'
 const CODE_END_ZH = alt(['\uff0c', '\u3002', '\uff1b', '\uff1a', '\uff09', '\u9519\u8bef', ' \u9519\u8bef', '\u4e86', '\u7684', ',', '[.]', ';', ':', '[)]', '$'])
-export const SOURCE_REFUSED = alt([
+/** A status code named as one, never a count: the first entries of SOURCE_REFUSED (and of readback-cant-read.ts CANT_READ_FAILED). */
+export const STATUS_CODE_SAID: readonly string[] = [
   `(^|[^a-z])(http|status|code|error|returns?|returned|returning|responds?|responded|answers?|answered|answering|got|gave|gives|with)( me| us)?( a| an| code| status| error)* ${STATUS_CODE}${CODE_END}`,
   `(^|[^0-9a-z$.])${STATUS_CODE}s? from `,
   `${alt(['\u56de', '\u8fd4\u56de', '\u62a5', '\u72b6\u6001\u7801', '\u9519\u8bef', '\u62a5\u9519'])}(\u4e86)? ?${STATUS_CODE}${CODE_END_ZH}`,
+]
+export const SOURCE_REFUSED = alt([
+  ...STATUS_CODE_SAID,
   'rate.?limit', 'too many requests', 'forbidden', 'timed out', 'timeout', 'block(s|ed|ing)', 'bot (check|wall|detection|protection)', 'captcha', 'paywall',
   '(sign-?in|log-?in|login) (wall|page)', '(needs|requires|wants|asks for) (a |an |me to )?(sign-?in|log-?in|login|password|account)',
   '(did not|didn(.|\u2019)t|would not|wouldn(.|\u2019)t|does not|doesn(.|\u2019)t|failed to|fails to) load', 'refused',
