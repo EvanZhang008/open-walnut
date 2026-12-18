@@ -32,7 +32,7 @@ import { ackAllNow, ackRepliesLabel } from '../../web/src/components/org/thread-
 import { NO_STAYS, stayAcked, stayBoxes, stayChose, staySnoozed, type AckStays } from '../../web/src/components/org/ack-stay'
 import {
   COMPACT_CHANGED_WORDS, COMPACT_FAILED_WORDS, COMPACT_NOTHING_WORDS, COMPACT_WORDS, UNDO_COMPACT_WORDS,
-  combinedLabel, compactFoldOf, compactMenuOf, compactOwnKey, compactRunWords, latchNext, openWithFold, partAcked, partHead, partMessages, sameRecord,
+  combinedLabel, compactFoldOf, earlierLabel, foldView, compactMenuOf, compactOwnKey, compactRunWords, latchNext, openWithFold, partAcked, partHead, partMessages, sameRecord,
 } from '../../web/src/components/org/thread-compact-model'
 
 const MOMENT = '2026-12-01T00:00:00.000Z'
@@ -56,7 +56,7 @@ const COMBINED = 'Fixed. The breaker tripped when the heater and the pump starte
 /** His message `i` with the node's answer to it, on the morning of the 14th. */
 const msg = (i: number, extra: Record<string, unknown> = {}) => ({ id: Q[i]!, at: at(`0${3 + i}:00`), text: ASKED[i]!, via: 'chat', readsNothing: true, answer: { text: SAID[i]!, at: at(`0${3 + i}:05`), part: true }, ...extra })
 const ref = (i: number): CompactPartRef => ({ id: Q[i]!, at: at(`0${3 + i}:05`) })
-const record = (refs: CompactPartRef[], extra: Partial<ThreadCompact> = {}): ThreadCompact => ({ text: COMBINED, parts: refs, at: at('08:00'), by: 'agent', ...extra })
+const record = (refs: CompactPartRef[], extra: Partial<ThreadCompact> = {}): ThreadCompact => ({ text: COMBINED, parts: refs, at: at('08:00'), by: 'agent', model: true, ...extra })
 
 /** The greenhouse heater thread: his first `n` questions answered, none read; `read`: the ones he read since. */
 function heater(n: number, extra: Record<string, unknown> = {}, read: number[] = []): CompactThread {
@@ -222,6 +222,59 @@ describe('which boxes fold into the combined one', () => {
     // Drawn: the combined box and the decision's own box, each once.
     const drawn = boxesInTimeOrder({ decision: boxes.decision, open: openWithFold(boxes.open, fold) })
     expect(drawn.map((b) => b.kind).sort()).toEqual(['answer', 'decision'])
+  })
+})
+
+describe('what the combined box says: combined only when the words are a model\'s', () => {
+  /** The last `n` of four replies under a record; `model` as the server wrote it (undefined: an older record without the field). */
+  const card = (n: number, model: boolean | undefined) => {
+    const refs = Array.from({ length: n }, (_, i) => ref(4 - n + i))
+    const t = heater(4, { compact: record(refs, { text: model ? COMBINED : SAID[3]!, model }) })
+    return foldOf(t)!
+  }
+  it('the model\'s words: "3 replies combined", every reply in the fold, his oldest question above', () => {
+    const fold = card(3, true)
+    expect(fold.standIn).toBe(false)
+    const view = foldView(fold)
+    expect(view.label).toBe('3 replies combined')
+    expect(view.words).toBe(COMBINED)
+    expect(keys(view.parts.map((p) => p.box))).toEqual([Q[3], Q[2], Q[1]])
+    expect(view.above.map((m) => m.id)).toEqual([Q[1]])
+    expect(view.parts.map((p) => p.asked.map((m) => m.id))).toEqual([[Q[3]], [Q[2]], []])
+  })
+  it.each([false, undefined])('the newest reply standing in (model %s): "2 earlier replies", the fold without it, its own question above it', (model) => {
+    const fold = card(3, model)
+    expect(fold.standIn).toBe(true)
+    const view = foldView(fold)
+    expect(view.label).toBe('2 earlier replies')
+    // The box is the newest reply as it is now.
+    expect(view.words).toBe(SAID[3])
+    expect(keys(view.parts.map((p) => p.box))).toEqual([Q[2], Q[1]])
+    // Above the reply the box shows: the question it answers, and no other; each earlier reply keeps its own.
+    expect(view.above.map((m) => m.id)).toEqual([Q[3]])
+    expect(view.parts.map((p) => p.asked.map((m) => m.id))).toEqual([[Q[2]], [Q[1]]])
+  })
+  it('two replies, the newest standing in: "1 earlier reply"', () => {
+    expect(foldView(card(2, false)).label).toBe('1 earlier reply')
+    expect(earlierLabel(1)).toBe('1 earlier reply')
+    expect(earlierLabel(5)).toBe('5 earlier replies')
+  })
+  // The class (2026-12-18: a card showing one reply said "6 replies combined"): on every record, the
+  // box shows each reply once, between its words and its fold, and the fold's number counts what it
+  // opens. "combined" only on a model's words.
+  const every = [2, 3, 4].flatMap((n) => [true, false, undefined].map((model) => ({ n, model })))
+  it.each(every)('$n replies, model $model: each reply drawn once, the fold\'s number what it opens', ({ n, model }) => {
+    const fold = card(n, model)
+    const view = foldView(fold)
+    const inWords = fold.parts.filter((p) => p.text === view.words).map((p) => p.key)
+    const drawn = [...inWords, ...keys(view.parts.map((p) => p.box))]
+    expect([...drawn].sort()).toEqual(keys(fold.parts).sort())
+    expect(view.label.startsWith(`${view.parts.length} `)).toBe(true)
+    expect(view.label.includes('combined')).toBe(model === true)
+    // Each of his questions once: above the words or with its own part.
+    const asked = [...view.above, ...view.parts.flatMap((p) => p.asked)].map((m) => m.id)
+    expect(new Set(asked).size).toBe(asked.length)
+    expect([...asked].sort()).toEqual(fold.parts.flatMap((p) => p.messages.map((m) => m.id)).sort())
   })
 })
 

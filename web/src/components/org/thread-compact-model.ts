@@ -5,7 +5,9 @@
  *
  * Several replies he has not read on one thread are drawn as ONE box, in the place of the newest of
  * them: the record's words, a fold "3 replies combined" that shows each reply whole, and one key
- * that reads exactly the replies drawn. What is decided here:
+ * that reads exactly the replies drawn. Where the words are the newest reply's own (no model's words
+ * were taken), the box is that reply and its fold "2 earlier replies" opens only the others
+ * (foldView). What is decided here:
  *
  *  - which open boxes fold into the combined one (compactFoldOf): the boxes with their own
  *    Acknowledge that the record still names. An older reply he read since is no open box any more,
@@ -35,6 +37,11 @@ export const COMPACT_WORDS = 'Compact replies';
 export const UNDO_COMPACT_WORDS = 'Undo compact';
 /** The fold's words for `n` replies drawn in it (two or more: fewer is no combined box). English UI text. */
 export const combinedLabel = (n: number): string => `${n} replies combined`;
+/**
+ * The fold's words when the box's words are the newest reply's own (the model's were not taken): it
+ * opens the `n` replies before that one, one or more. English UI text.
+ */
+export const earlierLabel = (n: number): string => (n === 1 ? '1 earlier reply' : `${n} earlier replies`);
 
 /** A reply as its Acknowledge names it, in one string. */
 const refKey = (p: CompactPartRef): string => `${p.id}\n${p.at}`;
@@ -51,6 +58,12 @@ export interface CompactFold<M extends ViewMessage = ViewMessage> {
   acks: CompactPartRef[];
   /** His messages those replies answered, drawn once above the combined words: the oldest question among the parts. */
   lead: M[];
+  /**
+   * The record's words are the newest reply's own, not a model's (the server's `model` false or
+   * absent: its words were not taken, or there were none). What he reads is then that one reply, so
+   * the box never says the replies were combined (foldView).
+   */
+  standIn: boolean;
 }
 
 /**
@@ -65,7 +78,7 @@ export interface CompactFold<M extends ViewMessage = ViewMessage> {
  * that reply greyed in its own box and each other reply a box of its own with its own Acknowledge.
  * His Acknowledge of the combined box reads every part: the box stays, greyed.
  */
-export function compactFoldOf<M extends ViewMessage>(open: readonly CardBox<M>[], drawn: { record: Pick<ThreadCompact, 'text'>; parts: readonly CompactPartRef[] } | null, greyed: (a: CompactPartRef) => boolean = () => false): CompactFold<M> | null {
+export function compactFoldOf<M extends ViewMessage>(open: readonly CardBox<M>[], drawn: { record: Pick<ThreadCompact, 'text' | 'model'>; parts: readonly CompactPartRef[] } | null, greyed: (a: CompactPartRef) => boolean = () => false): CompactFold<M> | null {
   if (!drawn) return null;
   const named = new Set(drawn.parts.map(refKey));
   const parts = open.filter((b) => b.kind !== 'decision' && !b.live && !b.part && !!b.ack && named.has(refKey(b.ack)));
@@ -84,6 +97,33 @@ export function compactFoldOf<M extends ViewMessage>(open: readonly CardBox<M>[]
     parts: [...parts].reverse(),
     acks: parts.map((b) => ({ id: b.ack!.id, at: b.ack!.at })),
     lead: parts.find((b) => b.messages.length > 0)?.messages ?? [],
+    standIn: drawn.record.model !== true,
+  };
+}
+
+/** A reply inside the fold, with his messages drawn with it (none that are drawn above the box's words). */
+export interface FoldPart<M extends ViewMessage = ViewMessage> { box: CardBox<M>; asked: M[] }
+
+/** What the combined box draws: his messages above its words, the words, the fold's words and the replies it opens. */
+export interface FoldView<M extends ViewMessage = ViewMessage> { above: M[]; words: string; label: string; parts: FoldPart<M>[] }
+
+/**
+ * The model's words: his oldest question above them, "n replies combined", every reply in the fold.
+ * The newest reply's own words standing in: the box IS that reply, so it shows it as it is now, with
+ * its own question above it, and the fold, "n earlier replies", opens only the replies before it,
+ * each with its own question (2026-12-18: a card showing one reply said "6 replies combined" and its
+ * fold showed that reply again). The newest is the reply the box stands in the place of (fold.key),
+ * the one rule every part of the box reads. Pure.
+ */
+export function foldView<M extends ViewMessage>(fold: CompactFold<M>): FoldView<M> {
+  const newest = fold.parts.find((b) => b.key === fold.key)!;
+  const above = fold.standIn ? newest.messages : fold.lead;
+  const inside = fold.standIn ? fold.parts.filter((b) => b.key !== fold.key) : fold.parts;
+  return {
+    above,
+    words: fold.standIn ? (newest.text ?? fold.text) : fold.text,
+    label: fold.standIn ? earlierLabel(inside.length) : combinedLabel(inside.length),
+    parts: inside.map((box) => ({ box, asked: partMessages({ lead: above }, box) })),
   };
 }
 

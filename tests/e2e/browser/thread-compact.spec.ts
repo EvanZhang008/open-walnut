@@ -15,7 +15,7 @@
  *      with nothing else, the same key is the card's Acknowledge as on any card of three boxes; the
  *      fold still opens on the greyed card;
  *   5. two unread replies and no record: the menu's "Compact replies" draws one combined box (the test
- *      server has no model: its words are the newest reply's, the fold holds both); "Undo compact"
+ *      server has no model: its words are the newest reply's, the fold "1 earlier reply" holds the other); "Undo compact"
  *      draws two boxes again, nothing read by either;
  *   6. a record, then a new reply the node files: its own box after the combined one with its own key,
  *      and the card's key counts them all and names all four in one write;
@@ -63,7 +63,7 @@ import { fetchWholeThreads } from './threads-whole-answer'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { PROD, boxesOf, cardSel, holdReads, openCard, openLead, preparePage, press, type View } from './thread-leave-stay-helpers'
 import { ackRepliesLabel } from '../../../web/src/components/org/thread-card-ack'
-import { COMPACT_FAILED_WORDS, COMPACT_WORDS, UNDO_COMPACT_STALE_WORDS, UNDO_COMPACT_WORDS, combinedLabel } from '../../../web/src/components/org/thread-compact-model'
+import { COMPACT_FAILED_WORDS, COMPACT_WORDS, UNDO_COMPACT_STALE_WORDS, UNDO_COMPACT_WORDS, combinedLabel, earlierLabel } from '../../../web/src/components/org/thread-compact-model'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const PROJECT = `Greenhouse compact ${STAMP}`
@@ -109,7 +109,7 @@ function thread(k: string, title: string, n: number, minAgo: number, extra: Reco
     messages: Array.from({ length: n }, (_, i) => ({ id: mid(k, i + 1), at: at(minAgo + 60 - i), text: ASKS[i]!, via: 'chat', readsNothing: true, answer: { text: SAID[i]!, at: ref(k, i, minAgo).at, part: true } })),
   }
 }
-const record = (k: string, n: number, minAgo: number, extra: Record<string, unknown> = {}) => ({ compact: { text: COMBINED, parts: Array.from({ length: n }, (_, i) => ref(k, i, minAgo)), at: at(minAgo), by: 'human', ...extra } })
+const record = (k: string, n: number, minAgo: number, extra: Record<string, unknown> = {}) => ({ compact: { text: COMBINED, parts: Array.from({ length: n }, (_, i) => ref(k, i, minAgo)), at: at(minAgo), by: 'human', model: true, ...extra } })
 /** Three unread replies and a fourth question of his still waiting for its answer. */
 function owing(k: string, title: string, minAgo: number, extra: Record<string, unknown> = {}) {
   const t = thread(k, title, 3, minAgo, extra)
@@ -159,7 +159,7 @@ test.beforeAll(async ({ request }) => {
     { ...thread(K.light, 'Heater in the day', 3, 23), ...record(K.light, 3, 23) },
     { ...thread(K.newest, 'Heater at noon', 3, 32), ...record(K.newest, 3, 32) },
     // Two answers, then the node's own update: the newest of the three parts, which the node writes anew later.
-    { ...thread(K.anew, 'Heater timer', 2, 34, { reply: UPDATE, replyAt: at(33) }), compact: { text: COMBINED, parts: [ref(K.anew, 0, 34), ref(K.anew, 1, 34), { id: 'description', at: at(33) }], at: at(32), by: 'human' } },
+    { ...thread(K.anew, 'Heater timer', 2, 34, { reply: UPDATE, replyAt: at(33) }), compact: { text: COMBINED, parts: [ref(K.anew, 0, 34), ref(K.anew, 1, 34), { id: 'description', at: at(33) }], at: at(32), by: 'human', model: true } },
     { ...thread(K.follow, 'Heater and the pump', 3, 36), ...record(K.follow, 3, 36) },
     { ...thread(K.stale, 'Heater in the frost', 3, 38), ...record(K.stale, 3, 38) },
     // Two unread replies and no record: its Compact call is failed by the test, then let through.
@@ -379,13 +379,21 @@ test('two unread replies: "Compact replies" draws one combined box; "Undo compac
   // The record comes with the node's next read; he asked for it, so it is drawn at once, in view.
   await expect(combinedOf(card)).toHaveAttribute('data-combined', '2', { timeout: 30_000 })
   await expect(boxesOf(card)).toHaveCount(1)
-  // No model on the test server: the words are the newest reply's own, and the fold holds both.
+  // No model on the test server: the words are the newest reply's own, so the box never says the
+  // replies were combined; its fold opens only the reply before it. The key still reads both.
   await expect(combinedOf(card).getByTestId('org-thread-compact-words')).toHaveText(SAID[1]!)
+  await expect(fold(card)).toHaveText(earlierLabel(1))
   await expect(card.getByTestId('org-thread-ack-all')).toHaveText(ackRepliesLabel(2))
+  await page.mouse.move(0, 0)
+  await framesDrawn(page, 6)
+  await card.screenshot({ path: `${STILLS}/compact-stand-in-closed-1280-light.png` })
   await fold(card).click()
-  await expect(parts(card)).toHaveCount(2)
-  await expect(parts(card).nth(0)).toContainText(SAID[1]!)
-  await expect(parts(card).nth(1)).toContainText(SAID[0]!)
+  await expect(parts(card)).toHaveCount(1)
+  await expect(parts(card).nth(0)).toContainText(SAID[0]!)
+  await expect(card.getByTestId('org-thread-compact-parts')).not.toContainText(SAID[1]!)
+  await page.mouse.move(0, 0)
+  await framesDrawn(page, 6)
+  await card.screenshot({ path: `${STILLS}/compact-stand-in-open-1280-light.png` })
   await expect(card.getByTestId('org-thread-write-failed')).toHaveCount(0)
   const combined = await stored(request, K.menu)
   expect(combined.compact?.parts.map((p) => p.id)).toEqual([mid(K.menu, 1), mid(K.menu, 2)])
@@ -1049,14 +1057,14 @@ test('a compact he undid stays apart: a newer record names only the other replie
     await expect(boxesOf(card).nth(i).getByTestId('org-thread-entry-ack')).toHaveText('Acknowledge')
   }
   await expect(boxesOf(card).nth(2)).toHaveAttribute('data-combined', '2')
-  await expect(fold(card)).toHaveText(combinedLabel(2))
-  // No model on the test server: the combined words are the newest reply's own.
+  // No model on the test server: the words are the newest reply's own, so the fold says the one before it.
+  await expect(fold(card)).toHaveText(earlierLabel(1))
   await expect(combinedOf(card).getByTestId('org-thread-compact-words')).toHaveText(LATER)
-  // The fold holds the two it combines, newest first, and neither of his.
+  // The fold holds the reply before the one shown, and neither of his.
   await fold(card).click()
-  await expect(parts(card)).toHaveCount(2)
-  await expect(parts(card).nth(0)).toContainText(LATER)
-  await expect(parts(card).nth(1)).toContainText(SAID[2]!)
+  await expect(parts(card)).toHaveCount(1)
+  await expect(parts(card).nth(0)).toContainText(SAID[2]!)
+  await expect(card.getByTestId('org-thread-compact-parts')).not.toContainText(LATER)
   await expect(card.getByTestId('org-thread-compact-parts')).not.toContainText(SAID[0]!)
   await expect(card.getByTestId('org-thread-compact-parts')).not.toContainText(SAID[1]!)
   // The keys: the card's reads all four, the combined box its two, his two each their own; no two with the same words.

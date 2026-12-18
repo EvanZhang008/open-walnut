@@ -6,8 +6,10 @@
  *  - his messages those replies answered, once, as the chat's own bubble;
  *  - the record's words, drawn by the renderer every box's answer uses (files, links, pictures work);
  *  - a fold, closed at first, "3 replies combined": open, each reply whole, newest first, with who
- *    wrote it and when. Nothing inside the fold is a key: no Acknowledge, no field, no menu. Opening
- *    it marks nothing read. The fold names what it opens (aria-controls) only while that is drawn;
+ *    wrote it and when. Where the record's words are the newest reply's own (no model's words were
+ *    taken), the box is that reply, and its fold says "2 earlier replies" and opens only those
+ *    (foldView). Nothing inside the fold is a key: no Acknowledge, no field, no menu. Opening it
+ *    marks nothing read. The fold names what it opens (aria-controls) only while that is drawn;
  *  - the newest reply's own Follow up field where the card's boxes draw theirs (`field`);
  *  - its time line, and at its end its own "Acknowledge n replies" only where the card's own key is
  *    not exactly that (compactOwnKey). Its press reads the replies drawn in it, in one write, through
@@ -35,7 +37,7 @@ import { Bubble } from './thread-bubble';
 import { ackAllNow, ackAnswersPatch, ackRepliesLabel } from './thread-card-ack';
 import type { CardBox, CardBoxes } from './thread-card-boxes-model';
 import { clock } from './thread-card-text';
-import { combinedLabel, compactOwnKey, partAcked, partHead, partMessages, type CompactFold } from './thread-compact-model';
+import { compactOwnKey, foldView, partAcked, partHead, type CompactFold } from './thread-compact-model';
 import { HandedTo } from './thread-handed-to';
 import { useCardGreyed } from './useAckStay';
 import { useAckStaysFor } from './ack-stay-store';
@@ -58,7 +60,8 @@ export function ThreadCompactBox({ fold, t, name, now, leave, tasks, card, words
   const partsId = useId();
   // Opened for one look: a card drawn again starts with its replies folded.
   const [foldOpen, setFoldOpen] = useState(false);
-  const newest = fold.parts[0]!;
+  // The reply the box stands in the place of: the one rule foldView reads too.
+  const newest = fold.parts.find((b) => b.key === fold.key) ?? fold.parts[0]!;
   const stays = useAckStaysFor(t.id);
   const greyed = (a: { id: string; at: string }): boolean => boxGreyed(stays, t.id, a.id, a.at);
   // Its own key, only where the card's key does not read exactly its replies (compactOwnKey).
@@ -68,23 +71,26 @@ export function ThreadCompactBox({ fold, t, name, now, leave, tasks, card, words
   const stay = useBoxStay(t.id, newest.ack?.id, newest.ack?.at);
   const cardStay = useCardGreyed(t.id);
   const n = fold.parts.length;
+  const view = foldView(fold);
   return (
     <li className={`org-thread-box is-${newest.kind} is-combined`} data-testid="org-thread-entry" data-kind={newest.kind} data-combined={n} data-entry={fold.key} data-ack-id={newest.ackId} {...stay.attrs}>
-      {fold.lead.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />)}
-      <div className="org-thread-compact-words" data-testid="org-thread-compact-words">{words(newest, fold.text)}</div>
-      <DisclosureButton expanded={foldOpen} className="org-thread-toggle org-thread-compact-toggle" data-testid="org-thread-compact-fold" data-n={n} aria-controls={foldOpen ? partsId : undefined} {...STAY_LIVE} onClick={() => setFoldOpen(!foldOpen)}>
-        {combinedLabel(n)}
+      {view.above.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />)}
+      <div className="org-thread-compact-words" data-testid="org-thread-compact-words">{words(newest, view.words)}</div>
+      {/* The box is the newest reply itself: the tasks it handed to are drawn with it, not behind the fold. */}
+      {fold.standIn && newest.handedTo && <div className="org-thread-box-handed"><HandedTo ids={newest.handedTo} tasks={tasks} /></div>}
+      <DisclosureButton expanded={foldOpen} className="org-thread-toggle org-thread-compact-toggle" data-testid="org-thread-compact-fold" data-n={view.parts.length} data-stand-in={fold.standIn ? '' : undefined} aria-controls={foldOpen ? partsId : undefined} {...STAY_LIVE} onClick={() => setFoldOpen(!foldOpen)}>
+        {view.label}
       </DisclosureButton>
       {foldOpen && (
         <ol id={partsId} className="org-thread-compact-parts" data-testid="org-thread-compact-parts">
-          {fold.parts.map((p, i) => (
+          {view.parts.map(({ box: p, asked }) => (
             <li key={p.key} className="org-thread-compact-part" data-testid="org-thread-compact-part" data-part={p.ackId}>
               <div className="org-thread-box-label" data-testid="org-thread-compact-part-head" title={p.at ? fullTime(p.at) : undefined}>
-                {partHead(name, p.at ? clock(p.at, now) : '', i === 0)}
+                {partHead(name, p.at ? clock(p.at, now) : '', p.key === fold.key)}
                 {/* His Acknowledge read it and the card stays greyed for him: said per reply, quietly, in the head's own words. */}
                 {p.ack && partAcked(stays, t.id, p.ack) && <span className="org-thread-compact-part-acked" data-testid="org-thread-compact-part-acked">{` · ${ACK_WORD}`}</span>}
               </div>
-              {partMessages(fold, p).map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />)}
+              {asked.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />)}
               {words(p, p.text ?? '')}
               {p.handedTo && <div className="org-thread-box-handed"><HandedTo ids={p.handedTo} tasks={tasks} /></div>}
             </li>

@@ -66,12 +66,12 @@ const SAID = [
 ]
 const COMBINED = 'Fixed. The breaker tripped when the heater and the pump started together, not the thermostat.'
 const ref = (i: number) => ({ id: Q[i]!, at: at(`0${3 + i}:05`) })
-const msg = (i: number) => ({ id: Q[i]!, at: at(`0${3 + i}:00`), text: ASKED[i]!, via: 'chat', readsNothing: true, answer: { text: SAID[i]!, at: at(`0${3 + i}:05`), part: true } })
-/** The greenhouse heater thread: his first `n` questions answered, none read, the first three combined (`'auto'`: by Walnut itself). */
-const heater = (n: number, compact: boolean | 'auto' = true) => ({
+const msg = (i: number, handedTo?: string[]) => ({ id: Q[i]!, at: at(`0${3 + i}:00`), text: ASKED[i]!, via: 'chat', readsNothing: true, answer: { text: SAID[i]!, at: at(`0${3 + i}:05`), part: true, ...(handedTo ? { handedTo } : {}) } })
+/** The greenhouse heater thread: his first `n` questions answered, none read, the first three combined (`'auto'`: by Walnut itself; `model` false or 'absent' (an older record without the field): the newest reply's own words stand in). */
+const heater = (n: number, compact: boolean | 'auto' = true, model: boolean | 'absent' = true, handed: Record<number, string[]> = {}) => ({
   id: TH, title: 'Greenhouse heater trips at night', titled: true, state: 'answered', createdAt: at('03:00'), updatedAt: at('07:45'),
-  messages: Array.from({ length: n }, (_, i) => msg(i)),
-  ...(compact ? { compact: { text: COMBINED, parts: [ref(0), ref(1), ref(2)], at: at('08:00'), ...(compact === 'auto' ? { by: 'agent', auto: true } : { by: 'human' }) } } : {}),
+  messages: Array.from({ length: n }, (_, i) => msg(i, handed[i])),
+  ...(compact ? { compact: { text: model === true ? COMBINED : SAID[2]!, parts: [ref(0), ref(1), ref(2)], at: at('08:00'), ...(model === 'absent' ? {} : { model }), ...(compact === 'auto' ? { by: 'agent', auto: true } : { by: 'human' }) } } : {}),
 }) as never
 
 const ON = { threads_reply_is_card: true, threads_card_boxes: true, threads_compact: true, ...Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])) }
@@ -145,6 +145,7 @@ describe('the combined box on a thread card', () => {
     expect(all('[data-testid="org-thread-bubble"]').map((b) => b.getAttribute('data-message-id'))).toEqual([Q[0]])
     const fold = one('[data-testid="org-thread-compact-fold"]')!
     expect(words(fold)).toBe('3 replies combined')
+    expect(fold.hasAttribute('data-stand-in')).toBe(false)
     expect(fold.getAttribute('aria-expanded')).toBe('false')
     expect(one('[data-testid="org-thread-compact-parts"]')).toBeNull()
     // Closed, it names nothing: what it opens is not drawn.
@@ -185,6 +186,37 @@ describe('the combined box on a thread card', () => {
     expect(one('[data-testid="org-thread-compact-parts"]')).toBeNull()
     expect(one('[data-testid="org-thread-compact-fold"]')!.hasAttribute('aria-controls')).toBe(false)
     expect(all('button').map(words).filter((w) => w.startsWith('Acknowledge'))).toEqual(['Acknowledge 3 replies'])
+  })
+
+  // 2026-12-18: a card whose words were the newest reply's own (the model's were not taken) said
+  // "6 replies combined" under that one reply, and its fold showed it again. Guard: a record whose
+  // words are no model's never says "combined", and each reply is drawn once.
+  it.each([false, 'absent'] as const)('the newest reply standing in (model %s): "2 earlier replies", the fold without it, the key still reads three', async (model) => {
+    // The newest reply handed the work on: the box is that reply, so its task is drawn with it.
+    await draw(heater(3, true, model, { 2: ['task-pump-timer'] }), ON)
+    expect(boxes().length).toBe(1)
+    const box = boxes()[0]!
+    expect(box.getAttribute('data-combined')).toBe('3')
+    expect(words(box.querySelector('[data-testid="org-thread-compact-words"]'))).toBe(SAID[2])
+    const fold = one('[data-testid="org-thread-compact-fold"]')!
+    expect(words(fold)).toBe('2 earlier replies')
+    expect(box.querySelector('[data-testid="org-thread-entry-handed"]')?.getAttribute('data-task-ids')).toBe('task-pump-timer')
+    // Above the reply the box shows: only the question it answers.
+    expect(all('[data-testid="org-thread-bubble"]').map((b) => b.getAttribute('data-message-id'))).toEqual([Q[2]])
+    expect(fold.hasAttribute('data-stand-in')).toBe(true)
+    expect(fold.getAttribute('data-n')).toBe('2')
+    expect(words(box)).not.toMatch(/combined/i)
+    expect(all('button').map(words).filter((w) => w.startsWith('Acknowledge'))).toEqual(['Acknowledge 3 replies'])
+    await click(fold)
+    const parts = all('[data-testid="org-thread-compact-part"]')
+    expect(parts.map((p) => p.getAttribute('data-part'))).toEqual([Q[1], Q[0]])
+    // No "newest" inside: the newest is the reply the box shows.
+    expect(parts.map((p) => words(p.querySelector('[data-testid="org-thread-compact-part-head"]'))).some((h) => h.includes('newest'))).toBe(false)
+    // Each earlier reply with its own question; each reply's words and each question once on the card.
+    expect(all('[data-testid="org-thread-compact-part"] [data-testid="org-thread-bubble"]').map((b) => b.getAttribute('data-message-id'))).toEqual([Q[1], Q[0]])
+    for (const said of SAID.slice(0, 3)) expect(words(box).split(said).length - 1).toBe(1)
+    expect(all('[data-testid="org-thread-bubble"]').map((b) => b.getAttribute('data-message-id')).sort()).toEqual([Q[0], Q[1], Q[2]].sort())
+    expect(all('[data-testid="org-thread-entry-handed"]').length).toBe(1)
   })
 
   it('a later reply beside it: its own box after the combined one, the card\'s key counts four, the box its three', async () => {
