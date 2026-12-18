@@ -49,6 +49,7 @@ const WORDS: Record<string, string> = {
 /** Words that never become a description, with why. */
 const NOT_A_DESCRIPTION: Record<string, string> = {
   'src/core/sessions/status-threads.ts readThreadLines#new': 'a new subject\'s words open its thread as the node\'s first post (no card held a description to keep)',
+  'src/core/sessions/status-thread-line.ts stateOnlyLine': 'takes a status answer\'s words off before it is planned (threads_explicit_open): they become nothing',
 }
 
 function wordsSet(): string[] {

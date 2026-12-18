@@ -83,7 +83,7 @@ export const NO_TLDR = '(no TL;DR yet)';
 /** The head's ask for the own threads with no one line, or ''. Pure. */
 const tldrAsk = (rows: readonly HeldRow[], on: boolean): string => {
   const n = on ? rows.filter((r) => !r.latest).length : 0;
-  return n ? ` ${n} of yours ${n === 1 ? 'has' : 'have'} no TL;DR: write each now, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.` : '';
+  return n ? ` ${n} of yours ${n === 1 ? 'has' : 'have'} no TL;DR: write each now in your own words, never a reply's sentence, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.` : '';
 };
 
 const GROUPS: ReadonlyArray<{ head: string; has: (s: ThreadState) => boolean }> = [
