@@ -107,7 +107,19 @@ test('a start whose App chunk is lost once loads the page again and comes up', a
   await builtOrSkip(page)
   const loads = countPageLoads(page)
   let reloadSaid = 0
-  page.on('console', (m) => { if (!reloadSaid && m.text().startsWith('[boot] loading the page again')) reloadSaid = Date.now() })
+  const said: string[] = []
+  // When each file of the page came in, to tell a file still downloading from one that is in.
+  const finishedAt = new Map<string, number>()
+  page.on('requestfinished', (r) => { if (!finishedAt.has(r.url())) finishedAt.set(r.url(), Date.now()) })
+  const waitedForArrived: string[] = []
+  page.on('console', (m) => {
+    const text = m.text()
+    if (text.startsWith('[boot]')) said.push(text.slice(0, 600))
+    if (!reloadSaid && text.startsWith('[boot] loading the page again')) reloadSaid = Date.now()
+    const waiting = /^\[boot\] waiting for files still loading: (.*)$/.exec(text)
+    // In before the guard said it would reload (its wait comes after): it heard that file's end.
+    if (waiting) for (const href of waiting[1]!.split(' ')) if (reloadSaid && (finishedAt.get(href) ?? Infinity) <= reloadSaid) waitedForArrived.push(href)
+  })
   const lost = await loseFirst(page, asset('App', '.js'), 1)
   await page.goto('/')
   await expect(page.locator(SHELL).first()).toBeVisible({ timeout: SHOWN_MS })
@@ -116,10 +128,11 @@ test('a start whose App chunk is lost once loads the page again and comes up', a
   // The guard's reload, after its 1 s wait: not the stale-build recovery's at once, which spent
   // every try of a lossy link within a second.
   expect(loads.at[1]! - loads.at[0]!).toBeGreaterThanOrEqual(900)
-  // ...and no longer than that wait and a moment: nothing that loaded is waited for before it
-  // (2026-12-18 review: a load listener on the window heard nothing, and every reload sat 3 s more).
+  // Before it, the guard waits only for files still downloading (a lost one's error may be late),
+  // never for one that is in (2026-12-18 review: a load listener on the window heard nothing, and
+  // every reload sat 3 s more). How long the downloads take is the machine's: no time is held.
   expect(reloadSaid).toBeGreaterThan(0)
-  expect(loads.at[1]! - reloadSaid).toBeLessThan(2_500)
+  expect(waitedForArrived, `the guard's lines:\n${said.join('\n')}`).toEqual([])
   await expect(page.getByTestId('boot-failed')).toHaveCount(0)
 })
 

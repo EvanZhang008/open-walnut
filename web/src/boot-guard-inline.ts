@@ -112,6 +112,7 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
     const open = [...doc.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"], link[rel="stylesheet"]')]
       .filter((l) => !endedLinks.has(l) && sameOrigin(l.href) && !silent(l));
     if (!open.length) return Promise.resolve();
+    console.warn(`[boot] waiting for files still loading: ${open.map((l) => l.href).join(' ')}`);
     const ended = Promise.all(open.map((l) => new Promise<void>((r) => {
       l.addEventListener('load', () => r(), { once: true });
       l.addEventListener('error', () => r(), { once: true });
