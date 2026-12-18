@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from '../../src/lib/sqlite.js';
 import { log } from '../../src/logging/index.js';
-import { installBlockingCallTiming, _resetBlockingCallsForTesting } from '../../src/core/blocking-calls.js';
+import { enterCallLabel, installBlockingCallTiming, leaveCallLabel, _resetBlockingCallsForTesting } from '../../src/core/blocking-calls.js';
 import { parseSampleMainThread, slowCallSamplerOnline, slowCallSamplerSkips, startSlowCallSampler, _stopSlowCallSamplerForTesting } from '../../src/core/slow-call-sampler.js';
 
 const FIXTURE = path.join(__dirname, '../fixtures/stall-sample/sample-sqlite-wait.txt');
@@ -107,6 +107,24 @@ describe('startSlowCallSampler', () => {
       expect(data.callMs).toBeGreaterThanOrEqual(300);
       expect(data.top[0].frame).toBe('pread (libsystem_kernel.dylib)');
       expect(fs.existsSync(data.file)).toBe(true);
+    }, { timeout: 10_000 });
+    db.close();
+  });
+
+  it('names the section label and the store of the call it sampled', async () => {
+    const dir = tempDir();
+    const fake = fakeSampler(dir);
+    const warn = vi.spyOn(log.web, 'warn').mockImplementation(() => {});
+    installBlockingCallTiming();
+    expect(startSlowCallSampler({ platform: 'darwin', bin: fake.bin, dir: path.join(dir, 'out'), afterMs: 100, gapMs: 0 })).toBe(true);
+    await slowCallSamplerOnline();
+    const db = Database(path.join(dir, 'sampled.sqlite'));
+    const outer = enterCallLabel('test.sampled-section');
+    try { slowStatement(db, 400); } finally { leaveCallLabel(outer); }
+    await vi.waitFor(() => {
+      const line = warn.mock.calls.find((c) => c[0] === 'loop thread sampled in a slow call');
+      expect(line?.[1]).toMatchObject({ call: 'transaction', label: 'test.sampled-section', store: 'sampled.sqlite' });
+      expect(line?.[1]).not.toHaveProperty('otherCopy');
     }, { timeout: 10_000 });
     db.close();
   });

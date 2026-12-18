@@ -17,11 +17,15 @@ import path from 'node:path'
 import { performance } from 'node:perf_hooks'
 import Database from '../../src/lib/sqlite.js'
 import {
-  blockingCallsWithin, enterCallLabel, installBlockingCallTiming, leaveCallLabel, shortSqliteWithin,
+  blockingCallsWithin, enterCallLabel, installBlockingCallTiming, leaveCallLabel, shortSqliteWithin, SHORT_OVERFLOW_STORE,
   _resetBlockingCallsForTesting, _setBlockingThresholdsForTesting,
 } from '../../src/core/blocking-calls.js'
 import { timeRuntimeCall } from '../../src/core/runtime-calls.js'
 import { startEventLoopMonitor, stopEventLoopMonitor } from '../../src/core/event-loop-monitor.js'
+import {
+  BURST_HEAP_WALK_MB, GC_NUDGE_RSS_MB, memoryReport, nudgeGcUnderPressure, watchMemoryBurst, writeHeapSnapshot, _resetMemoryLedgerForTesting,
+} from '../../src/core/observability/memory-ledger.js'
+import { _setGcPausePriorForTesting } from '../../src/core/observability/gc-nudge-gate.js'
 import { log } from '../../src/logging/index.js'
 
 const SLOW_SQL = 'WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < ?) SELECT count(*) FROM c'
@@ -100,7 +104,7 @@ describe('outermost SQLite calls under the keep threshold', () => {
     const later = performance.now() + 60_000
     expect(shortSqliteWithin(later, later + 1_000)).toBeNull()
     expect(shortSqliteWithin(performance.now() - 1_000, performance.now())?.[0]?.n).toBeGreaterThanOrEqual(20)
-    // One statement sized to run 25 ms or more on this machine.
+    // One statement sized to run 25 ms or more on this machine, kept from 5 ms: it is kept, whatever the load.
     const stmt = db.prepare(SLOW_SQL)
     let n = 50_000
     for (;;) {
@@ -110,20 +114,48 @@ describe('outermost SQLite calls under the keep threshold', () => {
       n *= 2
     }
     freshLedger()
+    _setBlockingThresholdsForTesting({ minMs: 5, siteMs: 5 })
     const from = performance.now()
     stmt.get(n)
     const to = performance.now()
     const kept = blockingCallsWithin(from, to)?.calls.find((c) => c.what.startsWith('WITH RECURSIVE'))
     const short = shortSqliteWithin(from, to)
     db.close()
-    if (to - from >= 20) {
-      expect(kept?.n).toBe(1)
-      expect(short).toBeNull()
-    } else {
-      // This run was quicker than its sizing: it is counted short, and not kept.
-      expect(kept).toBeUndefined()
-      expect(short?.[0]?.n).toBe(1)
-    }
+    expect(kept?.n).toBe(1)
+    expect(short).toBeNull()
+  })
+
+  it('a short call through another copy of sqlite.ts is counted apart, marked as from that copy', async () => {
+    installBlockingCallTiming()
+    vi.resetModules()
+    const copy = await import('../../src/lib/sqlite.js')
+    const other = copy.default(path.join(tmp, 'plugin.sqlite'))
+    const own = Database(path.join(tmp, 'plugin.sqlite'))
+    freshLedger()
+    const from = performance.now()
+    for (let i = 0; i < 7; i++) other.prepare('SELECT 1').get()
+    for (let i = 0; i < 3; i++) own.prepare('SELECT 1').get()
+    const got = shortSqliteWithin(from, performance.now())
+    other.close(); own.close()
+    // The same file, two tallies: the copy's is marked.
+    expect(got?.map((s) => [s.store, s.n, s.otherCopy ?? false]).sort()).toEqual([['plugin.sqlite', 3, false], ['plugin.sqlite', 7, true]])
+  })
+
+  it('a store first seen past the cap of stores is counted under one name for the rest, never dropped', () => {
+    installBlockingCallTiming()
+    const dbs = Array.from({ length: 34 }, (_, i) => Database(path.join(tmp, `store-${String(i).padStart(2, '0')}.sqlite`)))
+    // Counted from here: the opens' own calls are not.
+    freshLedger()
+    const from = performance.now()
+    for (const db of dbs) db.prepare('SELECT 1').get()
+    const got = shortSqliteWithin(from, performance.now(), 100)
+    for (const db of dbs) db.close()
+    const byStore = Object.fromEntries((got ?? []).map((s) => [s.store, s.n]))
+    expect(Object.keys(byStore)).toHaveLength(33)
+    expect(byStore['store-00.sqlite']).toBe(1)
+    expect(byStore['store-31.sqlite']).toBe(1)
+    expect(byStore['store-32.sqlite']).toBeUndefined()
+    expect(byStore[SHORT_OVERFLOW_STORE]).toBe(2)
   })
 
   // The guard: a hold made of many short SQLite calls names them on the line every reader sees
@@ -165,6 +197,48 @@ describe('runtime calls', () => {
     expect(got?.calls.find((c) => c.kind === 'runtime')).toMatchObject({ kind: 'runtime', what: 'fullGC' })
   })
 
+  describe('Walnut\'s own runtime calls go through it', () => {
+    beforeEach(() => { _resetMemoryLedgerForTesting(); _setGcPausePriorForTesting(0) })
+    afterEach(() => { _setGcPausePriorForTesting(null); _resetMemoryLedgerForTesting() })
+    const runtime = (from: number, what: string) => blockingCallsWithin(from, performance.now(), 50)?.calls.find((c) => c.kind === 'runtime' && c.what === what)
+
+    it('the full collection the memory ledger asks for (gc-nudge.ts)', () => {
+      installBlockingCallTiming()
+      _setBlockingThresholdsForTesting({ minMs: 0, siteMs: 0 })
+      vi.spyOn(log.obs, 'info').mockImplementation(() => {})
+      const gc = vi.fn(() => { const t = performance.now(); while (performance.now() - t < 2) { /* the collection */ } })
+      const from = performance.now()
+      nudgeGcUnderPressure(9_000_000_000, gc, GC_NUDGE_RSS_MB - 1, 10_000)
+      nudgeGcUnderPressure(9_000_000_000, gc, GC_NUDGE_RSS_MB + 500, 10_000)
+      expect(gc).toHaveBeenCalledTimes(1)
+      expect(runtime(from, 'fullGC')).toMatchObject({ n: 1 })
+    })
+
+    it('the heap snapshot a route asks for (memory-ledger.ts writeHeapSnapshot)', async () => {
+      installBlockingCallTiming()
+      _setBlockingThresholdsForTesting({ minMs: 0, siteMs: 0 })
+      vi.spyOn(log.obs, 'warn').mockImplementation(() => {})
+      const from = performance.now()
+      const out = await writeHeapSnapshot(path.join(tmp, 'heap'), Date.now(), () => { const t = performance.now(); while (performance.now() - t < 2) { /* the snapshot */ } return '{}' })
+      expect(out.ok).toBe(true)
+      expect(runtime(from, 'heapSnapshot')).toMatchObject({ n: 1 })
+    })
+
+    it.runIf(!!process.versions.bun)('the heap walk of the memory report and of a memory burst (memory-ledger.ts)', async () => {
+      installBlockingCallTiming()
+      _setBlockingThresholdsForTesting({ minMs: 0, siteMs: 0 })
+      vi.spyOn(log.obs, 'warn').mockImplementation(() => {})
+      let from = performance.now()
+      expect((await memoryReport({ heap: true })).heap).toBeDefined()
+      expect(runtime(from, 'heapStats')).toMatchObject({ n: 1 })
+      from = performance.now()
+      const t = 20_000_000
+      await watchMemoryBurst(t, 2000)
+      expect(await watchMemoryBurst(t + 30_000, BURST_HEAP_WALK_MB)).toBe(true)
+      expect(runtime(from, 'heapStats')).toMatchObject({ n: 1 })
+    }, 30_000)
+  })
+
   it('costs nothing but the call while no ledger is installed, and a throw goes through', () => {
     expect(timeRuntimeCall('heapStats', () => 'x')).toBe('x')
     expect(() => timeRuntimeCall('heapStats', () => { throw new Error('boom') })).toThrow('boom')
@@ -191,5 +265,24 @@ describe('another copy of src/lib/sqlite.ts in the process', () => {
     expect(calls.find((c) => c.what === 'SELECT 11')).toMatchObject({ store: 'copy.sqlite', otherCopy: true })
     expect(calls.find((c) => c.what === 'SELECT 12')?.otherCopy).toBeUndefined()
     expect(short).toBeNull()
+  })
+
+  it('a section labelled through that copy\'s ledger names its calls in the first copy\'s ledger', async () => {
+    installBlockingCallTiming()
+    _setBlockingThresholdsForTesting({ minMs: 0, siteMs: 0 })
+    // A plugin bundle carries its own blocking-calls.ts and session-db.ts too: its sections label through its copy.
+    vi.resetModules()
+    const sqliteCopy = await import('../../src/lib/sqlite.js')
+    const ledgerCopy = await import('../../src/core/blocking-calls.js')
+    expect(ledgerCopy.enterCallLabel).not.toBe(enterCallLabel)
+    const other = sqliteCopy.default(path.join(tmp, 'copy.sqlite'))
+    const from = performance.now()
+    const outer = ledgerCopy.enterCallLabel('test.plugin-section')
+    try { other.prepare('SELECT 21').get() } finally { ledgerCopy.leaveCallLabel(outer) }
+    other.prepare('SELECT 22').get()
+    const calls = blockingCallsWithin(from, performance.now(), 50)!.calls
+    other.close()
+    expect(calls.find((c) => c.what === 'SELECT 21')).toMatchObject({ label: 'test.plugin-section', otherCopy: true })
+    expect(calls.find((c) => c.what === 'SELECT 22')?.label).toBeUndefined()
   })
 })

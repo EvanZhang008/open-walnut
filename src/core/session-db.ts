@@ -35,7 +35,7 @@ import {
   BLANK_CHARS_SQL, HAS_PROMPT_TEXT, PROMPT_KEYS, SPLIT_PROMPT_ROW, forgetPromptHashes, promptChangesOf, promptRefOf, promptSha256, promptsOf, standingRef, textRefsColumnOf,
   textRefsOf, withPromptStubs, withPromptTexts, type PromptChanges, type PromptKey, type SessionPrompts,
 } from './session-prompts.js';
-import { enterCallLabel, leaveCallLabel, lookForHolders } from './blocking-calls.js';
+import { callerSite, enterCallLabel, leaveCallLabel, lookForHolders } from './blocking-calls.js';
 import { copyCallerCounter } from './observability/memory-ledger.js';
 import { paddedPayload } from './session-payload-layout.js';
 import { noteStoreOpenFailure } from '../lib/store-open-failures.js';
@@ -1085,20 +1085,39 @@ function tryBeginImmediate(handle: DatabaseType): boolean {
  * writer: the stack cannot, bun drops the frames of calls in tail position (`return whenFree(...)`).
  */
 export function transactionWhenFree<T>(label: string, fn: (db: DatabaseType) => T): T | Promise<T> {
+  // A caller built before the label came first (a plugin bundle is not type checked): its section
+  // runs as it did, under UNLABELLED_SECTION, rather than throwing on every write. Said once.
+  if (typeof label === 'function') {
+    fn = label as unknown as (db: DatabaseType) => T;
+    label = UNLABELLED_SECTION;
+    if (!saidUnlabelled) {
+      saidUnlabelled = true;
+      log.session.warn('session-db: a write section was called without its label', { site: callerSite(new Error().stack) });
+    }
+  }
   const handle = openForWrite();
   // A host replica's copy is query_only (BEGIN IMMEDIATE is refused there): its sections only
   // read, except a host that runs its sessions, whose sections write its own rows through the
   // own-row writer (below), which refuses any other row. Own rows turned off during a wait: the
-  // shared handle, which refuses the write.
+  // shared handle, which refuses the write. The own-row writer's first use puts its guard on the
+  // connection (ownRowWriter), inside the section too.
   if (isHostReplica()) {
-    if (ownRowWriter()) return whenFree(label, () => ownRowWriter() ?? openForWrite(), fn);
-    return labelled(label, () => handle.transaction(fn)(handle));
+    return inLabelledSection(label, () => ownRowWriter()
+      ? whenFree(label, () => ownRowWriter() ?? openForWrite(), fn)
+      : handle.transaction(fn)(handle));
   }
   return whenFree(label, openForWrite, fn);
 }
 
-/** `run` as the ledger's section `label` (blocking-calls.ts enterCallLabel): its calls carry the label. */
-function labelled<T>(label: string, run: () => T): T {
+/** The label of a section whose caller passed none (an old call shape, transactionWhenFree(fn)). */
+export const UNLABELLED_SECTION = 'unlabelled';
+let saidUnlabelled = false;
+
+/**
+ * `run` as the ledger's section `label` (blocking-calls.ts enterCallLabel): its calls carry the label.
+ * The ledger's caller sites leave this frame out by its name (blocking-calls.ts SECTION_FRAMES).
+ */
+function inLabelledSection<T>(label: string, run: () => T): T {
   const outer = enterCallLabel(label);
   try {
     return run();
@@ -1115,7 +1134,7 @@ function labelled<T>(label: string, run: () => T): T {
  * tried again after a wait (waitForLockThenRun), on the connection `handleNow` names then.
  */
 function whenFree<T>(label: string, handleNow: () => DatabaseType, fn: (db: DatabaseType) => T): T | Promise<T> {
-  return labelled(label, () => {
+  return inLabelledSection(label, () => {
     const handle = handleNow();
     if (handle.inTransaction) return handle.transaction(fn)(handle);
     if (tryBeginImmediate(handle)) return runLocked(handle, fn);
@@ -1242,13 +1261,13 @@ async function waitForLockThenRun<T>(label: string, handleNow: () => DatabaseTyp
     }
     // A test's wipe in the wait replaced the connection: try on the one there is now.
     const handle = handleNow();
-    if (labelled(label, () => tryBeginImmediate(handle))) {
+    if (inLabelledSection(label, () => tryBeginImmediate(handle))) {
       const total = performance.now() - start;
       lockWaitStats.waits += 1;
       lockWaitStats.waitedMs += total;
       if (total > lockWaitStats.maxMs) lockWaitStats.maxMs = total;
       if (total >= LOCK_WAIT_LOG_MS) log.session.info('session-db: write waited for the lock', { waitedMs: Math.round(total), tries });
-      return labelled(label, () => runLocked(handle, fn));
+      return inLabelledSection(label, () => runLocked(handle, fn));
     }
     tries += 1;
     lockWaitStats.retries += 1;

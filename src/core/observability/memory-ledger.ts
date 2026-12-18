@@ -508,7 +508,8 @@ export async function writeHeapSnapshot(dir: string = HEAP_SNAPSHOT_DIR, now = D
   await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
   const before = processMemoryMb();
   const t0 = Date.now();
-  const text = snap();
+  // It holds the loop for seconds: timed for the blocking-call ledger (runtime-calls.ts).
+  const text = timeRuntimeCall('heapSnapshot', snap);
   const ms = Date.now() - t0;
   const file = path.join(dir, `heap-${new Date(now).toISOString().replace(/[:.]/g, '-')}-${process.pid}.heapsnapshot`);
   await fsp.writeFile(file, text, { mode: 0o600 });

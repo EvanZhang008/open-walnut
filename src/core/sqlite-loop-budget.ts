@@ -40,6 +40,8 @@ export interface OverBudget {
   what: string;
   /** The heaviest call's callers, three frames (callerSite): who asked, where `site` names only the first. */
   caller?: string;
+  /** The heaviest call's section label (blocking-calls.ts enterCallLabel: a session write names its writer), when it ran in one. */
+  label?: string;
   /** Calls over the budget. */
   n: number;
   /**
@@ -144,9 +146,12 @@ export function siteKey(site: string | null): string {
 /**
  * One outermost SQLite call on this thread ended after `ms` of wall time; `before` is the test
  * clocks' sample at its start (null unless they run), `after` the one at its end (taken now when
- * absent). `site` is asked only for a call over the budget.
+ * absent). `site` is asked only for a call over the budget, `label` (the section the call ran in)
+ * only for the heaviest call of its row.
  */
-export function noteLoopSqliteCall(what: () => string, ms: number, before: ClockSample | null, site: () => string | null, file?: string, after?: ClockSample | null): void {
+export function noteLoopSqliteCall(
+  what: () => string, ms: number, before: ClockSample | null, site: () => string | null, file?: string, after?: ClockSample | null, label?: () => string | null,
+): void {
   const counted = countedFile !== null && isCountedFile(file);
   if (counted) judged.calls += 1;
   let cpuMs: number | undefined;
@@ -191,7 +196,12 @@ export function noteLoopSqliteCall(what: () => string, ms: number, before: Clock
   if (level >= 1) row.n++;
   if (row.near !== undefined && level >= 0.5) row.near++;
   if (row.noted !== undefined) row.noted++;
-  if (ms > row.maxMs) { row.maxMs = ms; row.what = what(); row.caller = full ?? undefined; }
+  if (ms > row.maxMs) {
+    row.maxMs = ms; row.what = what(); row.caller = full ?? undefined;
+    const section = label?.() ?? null;
+    if (section !== null) row.label = section;
+    else delete row.label;
+  }
   if (cpuMs !== undefined && cpuMs > (row.maxCpuMs ?? 0)) row.maxCpuMs = cpuMs;
   if (readKb !== undefined && readKb > (row.maxReadKb ?? 0)) row.maxReadKb = readKb;
   if (storageKb !== undefined && storageKb > (row.maxStorageKb ?? 0)) row.maxStorageKb = storageKb;

@@ -408,7 +408,8 @@ function bindArgs(params: unknown[]): unknown[] {
  * blocking-call ledger (src/core/blocking-calls.ts). begin() runs before the
  * call and returns what end() gets back; `writes` marks a call that may take
  * the write lock (a write statement, exec, pragma, transaction), `file` is the
- * database it ran on. Unset (a worker, a test, a CLI) it costs one null check.
+ * database it ran on. Unset (a worker, a test, a CLI) it costs one lookup on globalThis that
+ * finds nothing (below).
  * An interface, not an import: a worker loads this file alone.
  */
 export interface SqliteCallObserver {
@@ -424,7 +425,9 @@ export interface SqliteCallObserver {
  * carries a private copy of this file (core/plugins/plugin-bundle-files.ts), whose own module slot
  * nobody ever set, so none of its calls was timed and a hold made of them named no call (a plugin's
  * own transaction holding the loop read as a stall that named nothing). Every copy reads the one slot; each
- * knows itself by its own symbol, so a call through another copy says so.
+ * knows itself by its own symbol, so a call through another copy says so. The slot read costs what
+ * the module variable did, set or unset (7 to 17 ns either way, bun 1.4.4 in a Linux dev container).
+ * Any copy may clear the slot, whoever set it (tests only).
  */
 const OBSERVER_SLOT = Symbol.for('open-walnut.sqliteCallObserver')
 const THIS_COPY = Symbol('this copy of sqlite.ts')
@@ -502,7 +505,7 @@ class SqliteStatement implements Statement {
 
   get(...params: unknown[]): unknown {
     const row = timed(this.source, this.writes, this.owner.name, () => this.step(() => this.getNow(params)))
-    if (row !== undefined && slotHolder[OBSERVER_SLOT]?.observer.rows) noteRows(this.source, this.owner.name, [row])
+    if (row !== undefined && slotHolder[OBSERVER_SLOT]?.observer?.rows) noteRows(this.source, this.owner.name, [row])
     return row
   }
 

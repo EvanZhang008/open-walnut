@@ -15,8 +15,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { createMockConstants } from '../helpers/mock-constants.js';
+import { holdWriteLock as holdSessionWriteLock } from '../helpers/session-write-lock-holder.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-session-write-lock-wait'));
 
@@ -28,23 +28,8 @@ import { _resetBlockingCallsForTesting } from '../../src/core/blocking-calls.js'
 
 const SID = '22222222-2222-4222-8222-222222222222';
 
-/** Another process takes the store's write lock and keeps it until `release()`; resolves once it holds it. */
-async function holdWriteLock(): Promise<{ release: () => Promise<void> }> {
-  const holder = spawn(process.execPath, ['-e', `
-    const { Database } = require('bun:sqlite')
-    const db = new Database(${JSON.stringify(sessionDb.SESSION_DB_PATH)})
-    db.exec('PRAGMA busy_timeout = 5000')
-    db.exec('BEGIN IMMEDIATE'); db.exec("UPDATE sessions SET title = title WHERE claude_session_id = 'none'")
-    console.log('locked')
-    process.stdin.once('data', () => { db.exec('COMMIT'); db.close(); process.exit(0) })
-  `], { stdio: ['pipe', 'pipe', 'inherit'] });
-  await new Promise<void>((resolve, reject) => {
-    holder.stdout!.on('data', (d) => { if (String(d).includes('locked')) resolve(); });
-    holder.once('exit', (code) => reject(new Error(`the lock holder exited with code ${code} before it held the lock`)));
-  });
-  const exited = new Promise<void>((resolve) => holder.once('exit', () => resolve()));
-  return { release: async () => { holder.stdin!.end('go\n'); await exited; } };
-}
+/** Another process holds the session store's write lock until `release()`. */
+const holdWriteLock = () => holdSessionWriteLock(sessionDb.SESSION_DB_PATH);
 
 beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true });

@@ -198,7 +198,10 @@ export function startSlowCallSampler(options: SlowCallSamplerOptions = {}): bool
     const call = blockingCallsWithin(m.perfStart, m.perfStart + 0.5, 8)?.calls.sort((a, b) => b.maxMs - a.maxMs)[0];
     log.web.warn('loop thread sampled in a slow call', {
       kind: m.kind, budget: m.budget, heldMsAtSample: m.heldMs,
-      ...(call ? { call: call.what, callMs: call.maxMs, ...(call.site ? { site: call.site } : {}), ...(call.wait ? { wait: call.wait } : {}) } : {}),
+      ...(call ? {
+        call: call.what, callMs: call.maxMs, ...(call.site ? { site: call.site } : {}), ...(call.label ? { label: call.label } : {}),
+        ...(call.store ? { store: call.store } : {}), ...(call.otherCopy ? { otherCopy: true } : {}), ...(call.wait ? { wait: call.wait } : {}),
+      } : {}),
       top: m.top, file: m.file, ...(m.error ? { error: m.error } : {}),
     });
   });
