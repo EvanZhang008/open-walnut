@@ -15,12 +15,37 @@
 import { splitLeadingBanners } from '../../lib/history-injected-banner.js'
 import { splitRiders } from '../../lib/history-walnut-riders.js'
 import { parseSessionEnvelopes } from '../../lib/history-session-envelope.js'
+import { personTextOf } from './transcript-sent-by.js'
 
 type Row = Record<string, unknown>
 
 /** The fields that hold the whole line, his words with the rest: on neither half (`added` is Walnut's, the rest's). */
 const WHOLE_LINE_KEYS = ['personText', 'textWithoutContext'] as const
 
+/**
+ * The one split of a user line into his words and the rest (Walnut's riders, banners and envelopes),
+ * for every reader that hands a line on as the person's (tests/core/sessions/mixed-line-one-split-ratchet.test.ts).
+ * His part is personTextOf's; with nothing beside his words, the whole line is his.
+ */
+export function splitHisLine(text: string): { his: string; rest: string } {
+  const own = personTextOf(text)
+  if (own === undefined) return { his: text.trim(), rest: '' }
+  return { his: own.trim(), rest: restOf(text) }
+}
+
+/**
+ * Rows read as the person's (`sentBy: "person"`) with his words alone: the rest of each line goes
+ * before it as a row of its own, Walnut's (`sentBy: "agent"`). For readers of queued or owed lines.
+ */
+export function personLinesOwn<R extends { text: string; sentBy?: string }>(rows: readonly R[]): R[] {
+  return rows.flatMap((r) => {
+    if (r.sentBy !== 'person') return [r]
+    const { his, rest } = splitHisLine(r.text)
+    return rest ? [{ ...r, sentBy: 'agent', text: rest } as R, { ...r, text: his }] : [{ ...r, text: his }]
+  })
+}
+
+/** Transcript rows (the projection's: personText set) with every row read as his holding his words alone. */
 export function hisRowsOwn<R extends Row>(rows: R[]): R[] {
   if (!rows.some(mixedRow)) return rows
   return rows.flatMap((r) => {

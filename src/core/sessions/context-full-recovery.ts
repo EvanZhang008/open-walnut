@@ -35,6 +35,7 @@ import {
 } from './quiet-turn.js';
 import { isAcpEngine } from '../agents/engine-registry.js';
 import { CONTEXT_COMPACT_COMMAND } from './walnut-commands.js';
+import { personLinesOwn } from './his-rows-own.js';
 
 /** The send source of the recovery's `/compact` (send-frame passes it raw; an agent's, never a person's). */
 export const CONTEXT_COMPACT_SOURCE = 'context-compact';
@@ -237,10 +238,11 @@ export function resendNoteText(rows: ReadonlyArray<Pick<SeenRow, 'text' | 'sentB
   if (rows.length === 0) {
     return `${head} Their words are in the summary above. Answer them now, in order, and carry on with the work they ask for.`;
   }
-  // Newest first into the budget (the latest ask matters most), then shown oldest first.
+  // Newest first into the budget (the latest ask matters most), then shown oldest first. A line of
+  // his that also holds Walnut's notices is shown as two: only his words are "from the user" (his-rows-own.ts).
   let budget = NOTE_CHARS;
   let cut = false;
-  const kept = [...rows].reverse().map((r) => {
+  const kept = personLinesOwn(rows).reverse().map((r) => {
     const room = Math.max(0, Math.min(KEEP_CHARS, budget));
     const text = r.text.length > room ? r.text.slice(0, room) : r.text;
     if (text.length < r.text.length) cut = true;

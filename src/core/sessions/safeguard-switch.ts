@@ -37,6 +37,8 @@ import {
   carryNoteText, FALLBACK_FAMILIES, modelFamilyOf, modelName, pickFallbackModel, REFUSALS_BEFORE_SWITCH, resendNoteText, rowFamily, switchedLine,
   type ModelFamily, type ModelRow, type OwedWords, type SafeguardStopFacts,
 } from './safeguard-stop.js'
+// A line of his that also holds Walnut's notices is handed on as two: only his words are "from the user" (his-rows-own.ts).
+import { personLinesOwn } from './his-rows-own.js'
 import { safeguardWords, type SafeguardWords } from './safeguard-words.js'
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js'
 
@@ -537,7 +539,7 @@ export class SafeguardSwitch {
     const rowId = `qm-safeguard-switch-${randomUUID()}`
     this.resendRow.set(sessionId, { id: rowId })
     try {
-      await this.deps.send(sessionId, resendNoteText(fromName, toName, streak.count, streak.category, owed), {
+      await this.deps.send(sessionId, resendNoteText(fromName, toName, streak.count, streak.category, personLinesOwn(owed)), {
         source: SAFEGUARD_SWITCH_SOURCE, ...(rec!.taskId ? { taskId: rec!.taskId } : {}), messageId: rowId,
         stopFence: run.fence, stillWanted: () => !run.stopped && !this.stopped,
       })
@@ -599,7 +601,7 @@ export class SafeguardSwitch {
         const { gaveUpAt: _g, ...rest } = p
         return { ...rest, streak: 0 }
       })
-      await this.deps.send(sessionId, carryNoteText(owed), {
+      await this.deps.send(sessionId, carryNoteText(personLinesOwn(owed)), {
         source: SAFEGUARD_SWITCH_SOURCE, ...(rec!.taskId ? { taskId: rec!.taskId } : {}), messageId: rowId,
         stopFence: fence, stillWanted: () => !this.stopped,
       })
