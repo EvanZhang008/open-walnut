@@ -25,10 +25,17 @@
  *     holds the same numbers).
  *  5. The page threw nothing.
  *
+ * A step that breaks a rule prints, under its line, everything counted that drew for it (DREW), why
+ * each chat's body ran (RAN: the props, hook slots and contexts that differ, click-draws-page.ts
+ * watchBodyRuns) and what reached the page from the server meanwhile (HEARD). The task panel's
+ * toggle prints its RAN lines also when it holds: it is held at a ratchet. A body that ran between
+ * two steps, counted by neither, is printed too (RAN BETWEEN STEPS). A task link is scrolled into
+ * view before its click is counted, and what the scroll drew is read on a line of its own.
+ *
  * PW_CLICK_DRAWS_SEEDS and PW_CLICK_DRAWS_STEPS run other walks.
  */
 import { test, expect, type Page } from '@playwright/test'
-import { bodyKey, chatKey, countsNow, openHeavyHome, rest, toggleDraws, type Counts } from './click-draws-page'
+import { bodyKey, bodyRuns, chatKey, countsNow, heardLine, heardSince, openHeavyHome, pageClock, ranLine, rest, toggleDraws, type Counts } from './click-draws-page'
 import { serveProductionBundle } from './production-bundle'
 
 test.use({ viewport: { width: 1312, height: 790 } })
@@ -89,13 +96,32 @@ const look = (page: Page): Promise<Look> => page.evaluate(() => {
     fullscreenHeld: full.map(sid),
     backdrops: [...document.querySelectorAll('.open-walnut-fullscreen-backdrop')].filter(onShow).length,
     detailUp: [...document.querySelectorAll('.task-detail-modal-overlay')].some(onShow),
-    taskPanelShown: [...document.querySelectorAll('.todo-panel')].some(onShow),
+    // The toggle's own word (Sidebar.tsx): the panel's box stays in the page when it is hidden.
+    taskPanelShown: document.querySelector('.sidebar-home-group .app-task-panel-toggle')?.getAttribute('aria-expanded') === 'true',
     drafts: Object.fromEntries(columns.map((p) => [sid(p), (p.querySelector('textarea.chat-input-textarea') as HTMLTextAreaElement | null)?.value ?? null])),
   }
 })
 
-/** `others`: what a chat of Home that the step is not about may draw for it, at most. */
-interface Step { name: string; own: string[]; others: { body: number; history: number }; run: () => Promise<void> }
+interface Step {
+  name: string
+  /** The chats the step is about. */
+  own: string[]
+  /** What a chat of Home that the step is not about may draw for it, at most. */
+  others: { body: number; history: number }
+  /** Brings the target into reach before the step is counted (a scroll of the chat that holds it):
+   *  what it draws is read on a line of its own and is no part of the step's count. */
+  reach?: () => Promise<void>
+  /** Why each chat's body ran is printed also when the step holds (one held at a ratchet). */
+  explain?: boolean
+  run: () => Promise<void>
+}
+
+/** What was counted from one read of the counts to the next. */
+function drawn(from: Counts, to: Counts): Counts {
+  const out: Counts = {}
+  for (const [k, v] of Object.entries(to)) { const d = v - (from[k] ?? 0); if (d > 0) out[k] = d }
+  return out
+}
 
 for (const seed of SEEDS) test(`seed ${seed}: ${STEPS} random clicks, Back and Forward leave the page as its address says and draw no chat they are not about`, async ({ page, browserName }) => {
   const thrown: string[] = []
@@ -134,7 +160,7 @@ for (const seed of SEEDS) test(`seed ${seed}: ${STEPS} random clicks, Back and F
         return { name: `Org channel ${i}`, own: [], others: NO_DRAWS, run: () => channels.nth(i).click(T) }
       }],
       [2, async () => (onHome && clear && await taskToggle.isVisible()
-        ? { name: `the task panel's toggle (${at.taskPanelShown ? 'hide' : 'show'})`, own: [], others: toggleDraws(browserName, at.taskPanelShown), run: () => taskToggle.click(T) }
+        ? { name: `the task panel's toggle (${at.taskPanelShown ? 'hide' : 'show'})`, own: [], others: toggleDraws(browserName, at.taskPanelShown), explain: true, run: () => taskToggle.click(T) }
         : null)],
       [3, async () => {
         const key = sid ? column(sid).locator('.session-panel-expand') : null
@@ -150,7 +176,9 @@ for (const seed of SEEDS) test(`seed ${seed}: ${STEPS} random clicks, Back and F
       }],
       [1, async () => {
         const link = page.locator('.main-page-session-column a.task-link').last()
-        return onHome && clear && await link.count() > 0 ? { name: 'a task link in a chat', own: [], others: NO_DRAWS, run: async () => { await link.scrollIntoViewIfNeeded(T); await link.click(T) } } : null
+        return onHome && clear && await link.count() > 0
+          ? { name: 'a task link in a chat', own: [], others: NO_DRAWS, reach: () => link.scrollIntoViewIfNeeded(T), run: () => link.click(T) }
+          : null
       }],
       [3, async () => (at.idx > 0 ? { name: 'Back', own: [], others: NO_DRAWS, run: () => page.evaluate(() => history.back()) } : null)],
       [2, async () => (at.idx < top ? { name: 'Forward', own: [], others: NO_DRAWS, run: () => page.evaluate(() => history.forward()) } : null)],
@@ -159,6 +187,21 @@ for (const seed of SEEDS) test(`seed ${seed}: ${STEPS} random clicks, Back and F
     let roll = next() * total
     for (const [w, make] of kinds) { roll -= w; if (roll < 0) return make() }
     return null
+  }
+
+  /**
+   * The commits a chat's body ran in since the last read, as lines with what each ran for. `mine`:
+   * those counted after `from`, the step's own. `between`: one counted before it ran after the
+   * step before was read and before this one began, so neither step counted it.
+   */
+  const ranSince = async (from: Counts, since: number): Promise<{ mine: string[]; between: string[] }> => {
+    const mine: string[] = []
+    const between: string[] = []
+    for (const r of await bodyRuns(page)) {
+      if (r.error !== undefined || r.count > (from[`SessionPanelBody@${r.chat}`] ?? 0)) mine.push(`CLICK-DRAWS-RANDOM   RAN ${ranLine(r, since)}`)
+      else between.push(`CLICK-DRAWS-RANDOM   RAN BETWEEN STEPS ${ranLine(r, since)}`)
+    }
+    return { mine, between }
   }
 
   const broken: string[] = []
@@ -171,18 +214,29 @@ for (const seed of SEEDS) test(`seed ${seed}: ${STEPS} random clicks, Back and F
     const step = await draw(before)
     if (!step) continue
     done++
+    const said: string[] = []
+    // What only brings the target into reach is read first: the step's count starts after it.
+    if (step.reach) {
+      const reachAt = await pageClock(page)
+      const reachFrom = await countsNow(page)
+      try { await step.reach() } catch (e) { said.push(`threw ${(e as Error).message.split('\n')[0]!} (bringing it into view)`) }
+      await rest(page)
+      console.log(`CLICK-DRAWS-RANDOM ${browserName} seed ${seed} #${done} ${step.name}: brought into view first | drew ${JSON.stringify(drawn(reachFrom, await countsNow(page)))}`)
+      const reached = await ranSince(reachFrom, reachAt)
+      for (const line of [...reached.between, ...reached.mine]) console.log(line)
+    }
+    const since = await pageClock(page)
     const countsBefore = await countsNow(page)
     let failed = ''
     try { await step.run() } catch (e) { failed = (e as Error).message.split('\n')[0]! }
     await rest(page)
     const after = await look(page)
     const countsAfter = await countsNow(page)
+    const ran = await ranSince(countsBefore, since)
     // A step that is neither Back nor Forward and moved the history made its newest place.
     if (step.name !== 'Back' && step.name !== 'Forward' && after.idx !== before.idx) top = after.idx
-    const drew: Counts = {}
-    for (const [k, v] of Object.entries(countsAfter)) { const d = v - (countsBefore[k] ?? 0); if (d > 0) drew[k] = d }
+    const drew = drawn(countsBefore, countsAfter)
 
-    const said: string[] = []
     if (failed) said.push(`threw ${failed}`)
     // 1. The page on show is the address's.
     const wantHome = after.pathname === '/'
@@ -211,6 +265,12 @@ for (const seed of SEEDS) test(`seed ${seed}: ${STEPS} random clicks, Back and F
     const homeDraws = Object.fromEntries(after.columns.map((s) => [s.replace(/^pw-/, '').replace(/-session$/, ''), `${drew[bodyKey(s)] ?? 0}+${drew[chatKey(s)] ?? 0}`]))
     console.log(`CLICK-DRAWS-RANDOM ${browserName} seed ${seed} #${done} ${step.name} | ${after.pathname} idx ${after.idx}/${top} | full screen ${JSON.stringify(after.fullscreenShown)} held ${JSON.stringify(after.fullscreenHeld)} backdrops ${after.backdrops} | home chats body+history ${JSON.stringify(homeDraws)} | all ${drew.SessionPanelBody ?? 0}+${drew.SessionChatHistory ?? 0}`)
     for (const line of said) { broken.push(`#${done} ${step.name}: ${line}`); console.log(`CLICK-DRAWS-RANDOM   BROKEN ${line}`) }
+    // Beside a broken step, everything counted that drew for it: who ran with the chat says what it ran for.
+    if (said.length > 0) console.log(`CLICK-DRAWS-RANDOM   DREW ${JSON.stringify(drew)}`)
+    for (const line of ran.between) console.log(line)
+    // Why each chat's body ran, and for a broken step what reached the page from the server meanwhile.
+    if (said.length > 0 || step.explain) for (const line of ran.mine) console.log(line)
+    if (said.length > 0) console.log(`CLICK-DRAWS-RANDOM   HEARD ${heardLine(await heardSince(page, since), since)}`)
   }
   expect(done, 'steps walked').toBe(STEPS)
   expect(broken).toEqual([])

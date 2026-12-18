@@ -22,7 +22,10 @@
  *    not judged here: click-latency-heavy.spec.ts and page-switch-budget.spec.ts own the time.
  *
  * Judged: a click that changes nothing a chat shows runs that chat's body zero times. A count does
- * not move with the machine's load, so it is held exactly.
+ * not move with the machine's load, so it is held exactly. A step over its limit prints why each
+ * chat's body ran (CLICK-DRAWS-RAN: the props, hook slots and contexts that differ,
+ * click-draws-page.ts watchBodyRuns) and what reached the page from the server meanwhile
+ * (CLICK-DRAWS-HEARD); the task panel's toggle prints its RAN lines also when it holds.
  *
  * Read and printed, not judged yet (CLICK-DRAWS-FRAME): a task that a chat names in a message,
  * renamed on another device, and that task given a new session. The names every message row shows
@@ -35,7 +38,7 @@ import { REAL_PANEL } from './draft-helpers'
 import { FAST_CORE_ISOLATED_MS, isolatedReferenceWallMs, longTaskBudget } from './cpu-reference'
 import { census } from './heavy-page'
 import { serveProductionBundle } from './production-bundle'
-import { bodyKey, chatKey, drawsDuring, frameRead, headersSeen, HOME_COLUMNS, idle, linkTaskRow, openHeavyHome, rest, ROWS_KEY, toggleDraws, watchHeaders, type Counts, type HeaderSeen } from './click-draws-page'
+import { bodyKey, chatKey, drawsDuring, frameRead, headersSeen, heardLine, HOME_COLUMNS, idle, linkTaskRow, openHeavyHome, ranLine, rest, ROWS_KEY, toggleDraws, watchHeaders, type BodyRun, type Counts, type HeaderSeen, type Heard } from './click-draws-page'
 
 test.use({ viewport: { width: 1312, height: 790 } })
 test.describe.configure({ mode: 'default' })
@@ -44,7 +47,11 @@ test.setTimeout(900_000)
 const ROUNDS = Number(process.env.PW_CLICK_DRAWS_ROUNDS ?? 3)
 const BUDGET = { paint: 100, settled: 300 }
 const CLICK_MS = 20_000
-interface Click { paint: number; settled: number; draws: Counts; reference: number; budget: { paint: number; settled: number } }
+interface Click {
+  paint: number; settled: number; draws: Counts; reference: number; budget: { paint: number; settled: number }
+  /** The click on the page's clock (ms), the commits a chat's body ran in since, and what reached the page since. */
+  at: number; ran: BodyRun[]; heard: Heard[]
+}
 
 /** One mouse click: its times, and every counted draw from the click until the page is at rest again. */
 async function clickRead(page: Page, browserName: string, target: Locator, after?: () => Promise<void>, at?: { x: number; y: number }): Promise<Click> {
@@ -59,11 +66,13 @@ async function clickRead(page: Page, browserName: string, target: Locator, after
   if (after) await after()
   await rest(page)
   const read = await page.evaluate((i) => {
-    const w = window as unknown as { __walnutRenderCounts: Record<string, number>; __clicks: Array<{ paint: number; settled: number; before: Record<string, number> }> }
+    const w = window as unknown as { __walnutRenderCounts: Record<string, number>; __clicks: Array<{ at: number; paint: number; settled: number; before: Record<string, number> }>; __bodyRuns: BodyRun[]; __heard: Heard[] }
     const c = w.__clicks[i]!
     const draws: Record<string, number> = {}
     for (const [k, v] of Object.entries(w.__walnutRenderCounts)) { const d = v - (c.before[k] ?? 0); if (d > 0) draws[k] = d }
-    return { paint: c.paint, settled: c.settled, draws }
+    // A commit counted before the click is no part of this read.
+    const ran = w.__bodyRuns.splice(0).filter((r) => r.error !== undefined || r.count > (c.before[`SessionPanelBody@${r.chat}`] ?? 0))
+    return { paint: c.paint, settled: c.settled, draws, at: c.at, ran, heard: w.__heard.filter((h) => h.at >= c.at) }
   }, n)
   return { ...read, reference, budget: { paint: longTaskBudget(BUDGET.paint, reference, fast), settled: longTaskBudget(BUDGET.settled, reference, fast) } }
 }
@@ -121,21 +130,32 @@ test('a click that changes nothing a chat shows draws no chat, at the user\'s pa
   const seen: Record<string, Click[]> = {}
   const add = (k: string, c: Click) => {
     (seen[k] ??= []).push(c)
-    console.log(`CLICK-DRAWS-STEP ${browserName}${mode.tag} ${k} ${JSON.stringify(c)}`)
+    console.log(`CLICK-DRAWS-STEP ${browserName}${mode.tag} ${k} ${JSON.stringify({ paint: c.paint, settled: c.settled, draws: c.draws, reference: c.reference, budget: c.budget })}`)
     return c
+  }
+  /** Why each chat's body ran for a click; for one over its limit also what reached the page meanwhile. */
+  const why = (k: string, c: Click, over: boolean) => {
+    for (const r of c.ran) console.log(`CLICK-DRAWS-RAN ${browserName}${mode.tag} ${k} ${ranLine(r, c.at)}`)
+    if (over) console.log(`CLICK-DRAWS-HEARD ${browserName}${mode.tag} ${k} ${heardLine(c.heard, c.at)}`)
   }
   const homeChats = HOME_COLUMNS.map(chatKey)
   /** No chat of the home page ran its body or its history's: what a click that is not theirs must leave. */
   const noHomeChatDrew = (k: string, c: Click) => {
-    expect.soft(c.draws['SessionPanelBody@home-column'] ?? 0, `${k}: draws of the home page's chat panels (${JSON.stringify(c.draws)})`).toBe(0)
-    expect.soft(sum(c.draws, homeChats), `${k}: draws of the home page's chat histories (${JSON.stringify(c.draws)})`).toBe(0)
+    const bodies = c.draws['SessionPanelBody@home-column'] ?? 0
+    const histories = sum(c.draws, homeChats)
+    expect.soft(bodies, `${k}: draws of the home page's chat panels (${JSON.stringify(c.draws)})`).toBe(0)
+    expect.soft(histories, `${k}: draws of the home page's chat histories (${JSON.stringify(c.draws)})`).toBe(0)
+    if (bodies + histories > 0) why(k, c, true)
   }
   /** The chats on Home, by column, as they are now (a chat opened from the taskbar takes a column). */
   const chatsShown = () => page.locator(REAL_PANEL).evaluateAll((els) => els.map((e) => e.closest('[data-session-id]')?.getAttribute('data-session-id') ?? ''))
   /** One chat's full screen is not the others': neither their histories nor their bodies run for it. */
   const othersDrewNothing = (k: string, c: Click, others: string[]) => {
-    expect.soft(sum(c.draws, others.map(chatKey)), `${k}: draws of the other chats' histories (${JSON.stringify(c.draws)})`).toBe(0)
-    expect.soft(sum(c.draws, others.map(bodyKey)), `${k}: draws of the other chats' panel bodies (${JSON.stringify(c.draws)})`).toBe(0)
+    const histories = sum(c.draws, others.map(chatKey))
+    const bodies = sum(c.draws, others.map(bodyKey))
+    expect.soft(histories, `${k}: draws of the other chats' histories (${JSON.stringify(c.draws)})`).toBe(0)
+    expect.soft(bodies, `${k}: draws of the other chats' panel bodies (${JSON.stringify(c.draws)})`).toBe(0)
+    if (bodies + histories > 0) why(k, c, true)
   }
   const foldNotes: Array<{ step: string; before: unknown; after: unknown; seen: HeaderSeen[] }> = []
 
@@ -164,6 +184,8 @@ test('a click that changes nothing a chat shows draws no chat, at the user\'s pa
         expect.soft(c.draws[bodyKey(sid)] ?? 0, `${k}: draws of the chat panel of ${sid} (${JSON.stringify(c.draws)})`).toBeLessThanOrEqual(most.body)
         expect.soft(c.draws[chatKey(sid)] ?? 0, `${k}: draws of the chat history of ${sid} (${JSON.stringify(c.draws)})`).toBeLessThanOrEqual(most.history)
       }
+      // What each body ran for, also when the step holds: the number is a ratchet, and this is what brings it down.
+      why(`${k}#${round}`, c, HOME_COLUMNS.some((sid) => (c.draws[bodyKey(sid)] ?? 0) > most.body || (c.draws[chatKey(sid)] ?? 0) > most.history))
     }
     await expect(todo).toBeVisible()
 
@@ -222,6 +244,7 @@ test('a click that changes nothing a chat shows draws no chat, at the user\'s pa
       othersDrewNothing('fullscreen:backdrop-with-view', leaveView, others)
       // One panel left full screen and closed its view: at most that one panel's body ran.
       expect.soft(leaveView.draws['SessionPanelBody@home-column'] ?? 0, `fullscreen:backdrop-with-view: panel bodies run, one panel's own at most (${JSON.stringify(leaveView.draws)})`).toBeLessThanOrEqual(3)
+      if ((leaveView.draws['SessionPanelBody@home-column'] ?? 0) > 3) why('fullscreen:backdrop-with-view', leaveView, true)
     } else if (round === 0) console.log(`CLICK-DRAWS-NOTE ${browserName}${mode.tag} the Files chip is folded away at this width: its steps are left out`)
 
     // A task link in a chat: the task opens in the list; no chat shows anything else for it.
@@ -231,6 +254,7 @@ test('a click that changes nothing a chat shows draws no chat, at the user\'s pa
     const linked = add('task-link', await clickRead(page, browserName, link))
     expect.soft(sum(linked.draws, homeChats), `task-link: draws of the chat histories (${JSON.stringify(linked.draws)})`).toBe(0)
     expect.soft(linked.draws['SessionPanelBody@home-column'] ?? 0, `task-link: panel bodies run (${JSON.stringify(linked.draws)})`).toBe(0)
+    if (sum(linked.draws, homeChats) + (linked.draws['SessionPanelBody@home-column'] ?? 0) > 0) why('task-link', linked, true)
 
     // A closed chat opened from the taskbar's "more" menu: it takes a column; the chats that stay are not part of it.
     const stayed = await chatsShown()

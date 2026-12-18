@@ -2,7 +2,8 @@
  * The heavy lab page with its draw counters on, for the specs that read what a click draws
  * (click-draws-heavy.spec.ts, click-draws-random.spec.ts): Home with four long working chats,
  * about 1,200 tasks, an org of Main and six VPs with Main's chat and two chats pinned beside it
- * (heavy-page.ts), the production bundle.
+ * (heavy-page.ts), the production bundle. Beside the counts the page keeps why each chat panel's
+ * body ran and what reached it from the server (watchBodyRuns), for a step that is over its limit.
  */
 import { expect, type Page } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
@@ -56,14 +57,14 @@ function denseTasks(n: number): Array<Record<string, unknown>> {
 /** The draw counters on, and each trusted click timed in the page: its first frame, then its work settled. */
 export async function instrument(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const w = window as unknown as { __walnutRenderCounts: Record<string, number>; __clicks: Array<{ paint: number; settled: number; before: Record<string, number> }> }
+    const w = window as unknown as { __walnutRenderCounts: Record<string, number>; __clicks: Array<{ at: number; paint: number; settled: number; before: Record<string, number> }>; __hear?: (what: string) => void }
     w.__walnutRenderCounts = {}
     w.__clicks = []
     const task = (cb: () => void) => { const c = new MessageChannel(); c.port1.onmessage = () => cb(); c.port2.postMessage(0) }
     document.addEventListener('click', (e) => {
       if (!e.isTrusted) return
       const t0 = e.timeStamp
-      const out = { paint: -1, settled: -1, before: { ...w.__walnutRenderCounts } }
+      const out = { at: performance.now(), paint: -1, settled: -1, before: { ...w.__walnutRenderCounts } }
       w.__clicks.push(out)
       requestAnimationFrame(() => task(() => {
         const painted = performance.now()
@@ -89,7 +90,15 @@ export async function instrument(page: Page): Promise<void> {
     window.WebSocket = class extends Native {
       constructor(url: string | URL, protocols?: string | string[]) {
         super(url, protocols)
-        if (new URL(String(url), window.location.href).pathname === '/ws') socket = this
+        if (new URL(String(url), window.location.href).pathname !== '/ws') return
+        socket = this
+        // Each frame of the server's by its name, for the record of what reached the page (watchBodyRuns).
+        this.addEventListener('message', (ev) => {
+          const text = typeof ev.data === 'string' ? ev.data.slice(0, 240) : ''
+          const type = /"type":"([^"]+)"/.exec(text)?.[1]
+          const name = type === 'event' ? /"name":"([^"]+)"/.exec(text)?.[1] : undefined
+          w.__hear?.(name ? `push ${name}` : `socket ${type ?? 'frame'}`)
+        })
       }
     }
     // The frame played, then every animation frame watched until the page is at rest again.
@@ -122,6 +131,222 @@ export async function instrument(page: Page): Promise<void> {
     })
   })
 }
+
+/**
+ * One commit after a chat panel's body ran: which chat, how often, and what the body holds that
+ * differs from its commit before. All of `props`, `hooks`, `ctx` empty and `memos` 0: the body ran
+ * and holds what it held (a value set again as it was, or a run React threw away unfinished).
+ */
+export interface BodyRun {
+  /** The body's place and session, as in its count key (`bodyKey`): `home-column/<session>`. */
+  chat: string
+  /** The chat's body count at this commit, and how many of those runs are new since its commit before. */
+  count: number
+  runs: number
+  /** The page's clock at the commit, ms. */
+  at: number
+  /** No commit before to compare with: the body was mounted. */
+  mounted: boolean
+  /** The props that are another value. */
+  props: string[]
+  /** The hook slots that are another value (a state, a store's snapshot), by their place in the body's
+   *  hooks in call order, with the two slots before and after each: what tells which hook it is. */
+  hooks: string[]
+  /** The contexts read whose value is another, and the keys that differ in it. */
+  ctx: string[]
+  /** Memos that gave another value: they follow a change, they are not one. */
+  memos: number
+  /** The read itself failed. */
+  error?: string
+}
+
+/** An answer or a push that reached the page: when (the page's clock, ms) and what. */
+export interface Heard { at: number; what: string }
+
+/**
+ * Why a chat panel's body ran, kept in the page for `bodyRuns`; and every answer to a request of
+ * the page and every frame of its socket, for `heardSince`.
+ *
+ * A count says a body ran, not what for. React calls a page's `__REACT_DEVTOOLS_GLOBAL_HOOK__` at
+ * every commit, in the production bundle too. At a commit after any chat panel's body ran, each
+ * body's fiber is read (its props, the value of every hook in call order, every context it reads)
+ * and compared with the read before: what differs is what the run was for. A body is known by its
+ * own source (the name it counts itself under, web/src/utils/render-count.ts), and one chat's from
+ * the next by the place and the session in its props.
+ *
+ * It adds a walk of the page's fibers to each commit a body ran in: the times a spec prints for
+ * such a step hold it. Its counts do not move.
+ */
+async function watchBodyRuns(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    /* eslint-disable @typescript-eslint/no-explicit-any */
+    const w = window as any
+    const RUNS: any[] = []
+    const HEARD: Array<{ at: number; what: string }> = []
+    w.__bodyRuns = RUNS
+    w.__heard = HEARD
+    const now = () => Math.round(performance.now() * 10) / 10
+    w.__hear = (what: string) => { HEARD.push({ at: now(), what }); if (HEARD.length > 400) HEARD.splice(0, 100) }
+
+    // Every answer to a request of the page, when its head arrives (the socket's frames: instrument).
+    const nativeFetch = window.fetch.bind(window)
+    window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      let what = ''
+      try {
+        const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href)
+        const method = (init?.method ?? (typeof input === 'object' && 'method' in input ? input.method : 'GET')).toUpperCase()
+        what = `${method} ${url.pathname}${url.search.slice(0, 60)}`
+      } catch { /* not a URL */ }
+      const answer = nativeFetch(input, init)
+      if (what) answer.then((res) => w.__hear(`answer ${res.status} to ${what}`), () => w.__hear(`no answer to ${what}`))
+      return answer
+    }) as typeof window.fetch
+
+    const NAME = 'SessionPanelBody'
+    const named = new WeakMap<object, boolean>()
+    /** A function component (plain, or under a plain memo) whose source counts itself as a chat panel's body. */
+    const isBody = (fiber: any): boolean => {
+      if (fiber.tag !== 0 && fiber.tag !== 15) return false
+      const fn = fiber.type
+      if (typeof fn !== 'function') return false
+      let hit = named.get(fn)
+      if (hit === undefined) {
+        let src = ''
+        try { src = Function.prototype.toString.call(fn) } catch { /* no source */ }
+        hit = src.includes(`"${NAME}"`) || src.includes(`'${NAME}'`)
+        named.set(fn, hit)
+      }
+      return hit && typeof fiber.memoizedProps?.sessionId === 'string' && typeof fiber.memoizedProps?.viewPlace === 'string'
+    }
+    const bodies = (root: any): any[] => {
+      const out: any[] = []
+      const stack = [root.current]
+      for (let n = 0; stack.length && n < 900_000; n++) {
+        const f = stack.pop()
+        if (!f) continue
+        if (isBody(f)) out.push(f)
+        if (f.sibling) stack.push(f.sibling)
+        if (f.child) stack.push(f.child)
+      }
+      return out
+    }
+    const brief = (v: any): string => {
+      if (v === null || v === undefined) return String(v)
+      const t = typeof v
+      if (t === 'string') return JSON.stringify(v.length > 48 ? `${v.slice(0, 48)}...` : v)
+      if (t === 'number' || t === 'boolean') return String(v)
+      if (t === 'function') return 'fn'
+      if (Array.isArray(v)) return `array(${v.length})`
+      if (v instanceof Map || v instanceof Set) return `${v.constructor.name}(${v.size})`
+      if (v instanceof Element) return `<${v.tagName.toLowerCase()}${typeof v.className === 'string' && v.className.trim() ? `.${v.className.trim().split(/\s+/).slice(0, 2).join('.')}` : ''}>`
+      try { return `{${Object.keys(v).slice(0, 8).join(',')}}` } catch { return 'object' }
+    }
+    const read = (fiber: any) => {
+      const hooks: any[] = []
+      for (let h = fiber.memoizedState, i = 0; h && i < 3000; h = h.next, i++) hooks.push(h.memoizedState)
+      const ctx: any[] = []
+      for (let d = fiber.dependencies?.firstContext, i = 0; d && i < 300; d = d.next, i++) ctx.push(d.memoizedValue)
+      return { props: fiber.memoizedProps ?? {}, hooks, ctx }
+    }
+    // An effect's record and a memo's [value, deps] are new on most draws: they follow a change, they are not one.
+    const isEffect = (v: any) => !!v && typeof v === 'object' && 'create' in v && 'deps' in v
+    const isMemo = (v: any) => Array.isArray(v) && v.length === 2 && (v[1] === null || Array.isArray(v[1]))
+    /** A slot beside a changed one, by its kind: a ref reads `{current}`, a state its value. */
+    const slot = (hooks: any[], i: number): string => {
+      if (i < 0 || i >= hooks.length) return 'none'
+      const v = hooks[i]
+      return isEffect(v) ? 'effect' : isMemo(v) ? `memo ${brief(v[0])}` : brief(v)
+    }
+    /** The keys of two objects (or the places of two lists) whose values are not the same one. */
+    const differing = (a: any, b: any): string => {
+      const keyed = (v: any) => !!v && typeof v === 'object' && !(v instanceof Map || v instanceof Set || v instanceof Element)
+      if (!keyed(a) || !keyed(b)) return ''
+      const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k])
+      return keys.length ? `, differs in ${keys.slice(0, 10).join(',')}${keys.length > 10 ? ` and ${keys.length - 10} more` : ''}` : ', the same in every key'
+    }
+    type Read = ReturnType<typeof read>
+    const why = (was: Read | undefined, cur: Read) => {
+      if (!was) return { mounted: true, props: [], hooks: [], ctx: [], memos: 0 }
+      const props = Object.keys({ ...was.props, ...cur.props }).filter((k) => was.props[k] !== cur.props[k])
+      const hooks: string[] = []
+      let memos = 0
+      let more = 0
+      for (let i = 0; i < Math.max(was.hooks.length, cur.hooks.length); i++) {
+        const a = was.hooks[i]
+        const b = cur.hooks[i]
+        if (a === b || isEffect(a) || isEffect(b)) continue
+        if (isMemo(a) || isMemo(b)) { if (a?.[0] !== b?.[0]) memos++; continue }
+        if (hooks.length >= 12) { more++; continue }
+        hooks.push(`#${i} of ${cur.hooks.length} ${brief(a)} -> ${brief(b)}${differing(a, b)} [before it: ${slot(cur.hooks, i - 2)}, ${slot(cur.hooks, i - 1)}; after it: ${slot(cur.hooks, i + 1)}, ${slot(cur.hooks, i + 2)}]`)
+      }
+      if (more) hooks.push(`and ${more} more`)
+      const ctx: string[] = []
+      for (let i = 0; i < Math.max(was.ctx.length, cur.ctx.length); i++) {
+        const a = was.ctx[i]
+        const b = cur.ctx[i]
+        if (a !== b) ctx.push(`#${i} ${brief(a)} -> ${brief(b)}${differing(a, b)}`)
+      }
+      return { mounted: false, props, hooks, ctx, memos }
+    }
+    /** The read before, by fiber (either of its two), and each chat's body count at its commit before. */
+    const held = new WeakMap<object, Read>()
+    const counted = new Map<string, number>()
+    let walkedAt = 0
+    const hook = {
+      supportsFiber: true, renderers: new Map(), inject: () => 1, checkDCE: () => {}, onScheduleFiberRoot: () => {},
+      onCommitFiberUnmount: () => {}, onPostCommitFiberRoot: () => {}, setStrictMode: () => {},
+      onCommitFiberRoot: (_id: number, root: any) => {
+        const counts = w.__walnutRenderCounts ?? {}
+        const total = counts[NAME] ?? 0
+        if (total === walkedAt) return
+        try {
+          const found = bodies(root)
+          // Another root's commit (a widget of its own): the bodies that ran wait for their own.
+          if (!found.length) return
+          walkedAt = total
+          for (const f of found) {
+            const chat = `${f.memoizedProps.viewPlace}/${f.memoizedProps.sessionId}`
+            const cur = read(f)
+            const was = held.get(f) ?? (f.alternate ? held.get(f.alternate) : undefined)
+            held.set(f, cur)
+            if (f.alternate) held.set(f.alternate, cur)
+            const count = counts[`${NAME}@${chat}`] ?? 0
+            const before = counted.get(chat) ?? 0
+            counted.set(chat, count)
+            if (count !== before) RUNS.push({ chat, count, runs: count - before, at: now(), ...why(was, cur) })
+          }
+        } catch (e) { RUNS.push({ chat: '', count: 0, runs: 0, at: now(), mounted: false, props: [], hooks: [], ctx: [], memos: 0, error: String(e) }) }
+        if (RUNS.length > 400) RUNS.splice(0, 100)
+      },
+    }
+    if (!w.__REACT_DEVTOOLS_GLOBAL_HOOK__) w.__REACT_DEVTOOLS_GLOBAL_HOOK__ = hook
+    /* eslint-enable @typescript-eslint/no-explicit-any */
+  })
+}
+
+/** Every commit recorded since the last call, in order; the record is emptied. */
+export const bodyRuns = (page: Page): Promise<BodyRun[]> => page.evaluate(() => (window as unknown as { __bodyRuns: BodyRun[] }).__bodyRuns.splice(0))
+
+/** What reached the page from `since` on (the page's clock, ms). */
+export const heardSince = (page: Page, since: number): Promise<Heard[]> => page.evaluate((t) => (window as unknown as { __heard: Heard[] }).__heard.filter((h) => h.at >= t), since)
+
+/** The page's clock, ms: what `BodyRun.at` and `Heard.at` are read on. */
+export const pageClock = (page: Page): Promise<number> => page.evaluate(() => performance.now())
+
+/** One recorded commit as a line: the chat, its runs, when from `since` (the page's clock, ms), and what it ran for. */
+export function ranLine(r: BodyRun, since: number): string {
+  if (r.error) return `the read of the bodies failed: ${r.error}`
+  const what = r.mounted ? ['mounted'] : [
+    r.props.length ? `props ${r.props.join(', ')}` : '',
+    r.hooks.length ? `hooks ${r.hooks.join(' | ')}` : '',
+    r.ctx.length ? `contexts ${r.ctx.join(' | ')}` : '',
+    r.memos ? `${r.memos} memo(s) gave another value` : '',
+  ].filter(Boolean)
+  return `${r.chat} ran its body ${r.runs} time(s), committed at ${Math.round(r.at - since)} ms: ${what.join('; ') || 'nothing it holds differs (a value set again as it was, or a run thrown away unfinished)'}`
+}
+
+/** What reached the page, as one line: each with how long after `since`. */
+export const heardLine = (heard: Heard[], since: number): string => heard.map((h) => `${Math.round(h.at - since)} ms ${h.what}`).join(' | ') || 'nothing'
 
 /** What a frame from the server costs the page: see `frameRead`. */
 export interface FrameRead { shown: number; settled: number; block: number; draws: Counts }
@@ -270,6 +495,7 @@ export async function openHeavyHome(page: Page, flags?: Record<string, boolean>)
   const tasks = withOrgWork([...denseTasks(TASKS), linked, ...heavyOrg()])
   await isolateUiPrefs(page)
   await instrument(page)
+  await watchBodyRuns(page)
   // One route for the panel count, the experiments and the taskbar's switch (answerConfig: a second
   // config route would answer instead of this one). Recent alone draws a taskbar only with it off.
   await answerConfig(page, { ui: { [PANEL_COUNT_KEY]: '4', taskbar_hide_recent_only: false }, ...(mode.flags ? { experimental: mode.flags } : {}) })
@@ -308,4 +534,6 @@ export async function openHeavyHome(page: Page, flags?: Record<string, boolean>)
     await page.waitForTimeout(1_500)
     return (await census(page)).nodes - a
   }, { timeout: 90_000, intervals: [500], message: 'Home stopped growing' }).toBe(0)
+  // The page's opening is no step's: the record of the bodies' runs starts here.
+  await bodyRuns(page)
 }
