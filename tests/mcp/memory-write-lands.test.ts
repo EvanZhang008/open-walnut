@@ -56,6 +56,8 @@ const CREATE_OR_SHORT = new Set([
   'board_card_set', 'board_remind', 'thread_update', 'hint_set', 'triage_rule_set',
   // One ORG rule or memory: 1 to 3 sentences, at most 400 characters, set whole by its number.
   'org_rule_write',
+  // A combined reply on one thread (at most 4000 characters), set whole each call as thread_update's summary is: no document.
+  'thread_compact',
 ])
 /** Messages and request bodies: sent, not stored as a document. */
 const MESSAGE = new Set([
