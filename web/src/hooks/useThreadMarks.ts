@@ -278,13 +278,6 @@ export function createThreadMarkTipStore(): ThreadMarkTipStore {
   };
 }
 
-/** Empty the layer the bars were last drawn in when it is not `keep`, and remember `keep`. */
-export function leaveLayer(painted: { current: HTMLElement | null }, keep: HTMLElement | null): void {
-  const was = painted.current;
-  if (was && was !== keep) paintLiveBars(was, []);
-  painted.current = keep;
-}
-
 export function useThreadMarks(args: UseThreadMarksArgs): ThreadMarkTipStore {
   const { panelKey, enabled, containerRef, specs, renderNonce } = args;
   const argsRef = useRef(args);
@@ -298,19 +291,10 @@ export function useThreadMarks(args: UseThreadMarksArgs): ThreadMarkTipStore {
   if (!sameSet(liveKeysRef.current, nextKeys)) liveKeysRef.current = nextKeys;
   const liveKeys = liveKeysRef.current;
 
-  // The layer the bars were last drawn in. A run of the derive effect below draws into it again
-  // and so reuses its bars (paintLiveBars); only a layer this hook leaves is emptied. Emptying it
-  // in every run's cleanup replaced each bar several times a second while its question waited (a
-  // read of the line's style in between found it detached, 2026-12-18,
-  // session-ask-mark-states.spec.ts), and threw away the reuse paintLiveBars is built for.
-  const paintedLayer = useRef<HTMLElement | null>(null);
-  useEffect(() => () => leaveLayer(paintedLayer, null), []);
-
   /** Re-place the scanning lines of the live marks (none: the layer empties). */
   const paintLive = useCallback(() => {
     const live = argsRef.current.live;
-    const layer = live?.layerRef.current ?? null;
-    leaveLayer(paintedLayer, layer);
+    const layer = live?.layerRef.current;
     if (!layer) return;
     paintLiveBars(layer, liveBarsFor(marks.current, layer, argsRef.current.containerRef.current, live?.clip?.() ?? null));
   }, []);
@@ -335,7 +319,6 @@ export function useThreadMarks(args: UseThreadMarksArgs): ThreadMarkTipStore {
       watch.current?.mo.disconnect();
       watch.current = null;
       setPanelMarks(panelKey, []);
-      leaveLayer(paintedLayer, null);
       if (layer) paintLiveBars(layer, []);
       argsRef.current.onDerived?.([]);
       return;
@@ -413,8 +396,7 @@ export function useThreadMarks(args: UseThreadMarksArgs): ThreadMarkTipStore {
       clearTimeout(first);
       if (raf) cancelAnimationFrame(raf);
       setPanelMarks(panelKey, []);
-      // The bars stay: the next run's derive draws over them in place, and a layer left for good
-      // is emptied by leaveLayer (the next paint, the switch-off branch above, or the unmount).
+      if (layer) paintLiveBars(layer, []);
     };
   }, [enabled, containerRef, specs, renderNonce, panelKey, liveKeys, paintLive]);
 
