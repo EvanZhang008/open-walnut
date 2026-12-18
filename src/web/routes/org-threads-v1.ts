@@ -10,7 +10,9 @@
  *                                                        { task_id, threads, closed_count, shown_count }  (with threads_layers on, each
  *                                                          thread under a parent carries `parent` { id, title, named }; open first; each message with
  *                                                          the node's answer, read from its chat in the background; each thread's
- *                                                          `shown` is his view's rule over all of them; 503 primary_only on every replica)
+ *                                                          `shown` is his view's rule over all of them; 503 primary_only on every replica;
+ *                                                          a merge's record or a move's pointer with no words of its own carries `went`,
+ *                                                          additive: the few words of the thread it went into, for its head line, thread-went-words.ts)
  *   GET   /api/v1/tasks/:id/threads/:thread[?message=tm-…]  { task_id, thread }  (one thread whole, its `shown` as above; the node's own read
  *                                                          marks his replies on their way in it seen, only `message` when the read names one, none with part=answer)
  *   POST  /api/v1/tasks/:id/threads                        { text, images?, imageRefs?, thread?, ask_id?, key? } -> file one of his messages
@@ -69,7 +71,8 @@ import { explicitOpenOn, heldAsChat } from '../../core/org/thread-agent-files-sw
 import { movedAway, replyUnread, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, threadIdNow, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
 import { mergedAway, mergedWords } from '../../core/org/thread-merged-record.js'
 import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
-import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, type AckSkipped, splitThread } from '../../core/org/threads-store.js'
+import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, threadHolder, type AckSkipped, splitThread } from '../../core/org/threads-store.js'
+import { wentWordsFor, wordlessRecord, type WentWords } from '../../core/org/thread-went-words.js'
 import { nodeThreadsView } from '../../core/org/node-view.js'
 import { opTurn, writtenByTurn } from '../../core/org/turn-wrote.js'
 import { resolveThreadAnswers } from '../../core/org/thread-answers.js'
@@ -301,6 +304,13 @@ function primaryOnly(what: 'get the threads from' | 'reach'): RouteError {
   return new RouteError(503, 'primary_only', `${followerName()} could not ${what} your Mac just now.`)
 }
 
+/** The words a wordless record's head line reads, from where it went (thread-went-words.ts): under a deadline, none when late. */
+const WENT_DEADLINE_MS = 1_500
+function wentRead(node: string, rows: readonly OrgThread[]): Promise<Map<string, WentWords>> {
+  if (!rows.some(wordlessRecord)) return Promise.resolve(new Map())
+  return withDeadline(wentWordsFor(node, rows, threadHolder), WENT_DEADLINE_MS, () => new Map())
+}
+
 const flag = (v: unknown) => v === '1' || v === 'true'
 const positive = (v: unknown) => {
   const n = typeof v === 'string' ? Number(v) : NaN
@@ -454,6 +464,8 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   // is made, the last field, as a copy of every row made it (2026-12-14, his data: 6 ms of a read).
   const { oneCardOn } = await import('../../core/org/one-card.js')
   const oneCardField = await oneCardOn() ? { one_card: true as const } : {}
+  // A merge's record and a move's pointer keep no words: `went`, the words of the thread each went into, for its head line (thread-went-words.ts).
+  const went = await wentRead(task.id, threads)
   const out = inViewMemo(vm, () => [
     ...threads.map((t) => ({
       ...(parents?.has(t.id) ? { parent: parents.get(t.id) } : {}),
@@ -467,6 +479,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
       ...(cardsRead ? { cards_read: cardsRead } : {}),
       ...(queued?.has(t.id) ? { queued: queued.get(t.id) } : {}),
       ...oneCardField,
+      ...(went.has(t.id) ? { went: went.get(t.id) } : {}),
     })),
     // `lines=1`: a task's own lines, each a thread of its own (org/line-threads.ts), after the
     // stored ones and outside `limit`. Only a client that renders them asks (an older one would
@@ -650,7 +663,8 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
   const now = Date.now()
   const groupOf = await threadGroupFields(task, now)
   const listedOne = () => listedForHim(all, now).includes(thread)
-  res.json({ task_id: task.id, ...mergedFrom, thread: { ...(parent ? { parent } : {}), ...markShared(thread, shared), shown: shownToHim(thread, shared, now), counted: threadsForHim(all).includes(thread), ...(groupOf ? groupOf(thread, listedOne(), shared) : {}), ...(await enteredOne(task.id, thread, listedOne, now)) } })
+  const went = (await wentRead(task.id, [thread])).get(thread.id)
+  res.json({ task_id: task.id, ...mergedFrom, thread: { ...(parent ? { parent } : {}), ...markShared(thread, shared), shown: shownToHim(thread, shared, now), counted: threadsForHim(all).includes(thread), ...(groupOf ? groupOf(thread, listedOne(), shared) : {}), ...(await enteredOne(task.id, thread, listedOne, now)), ...(went ? { went } : {}) } })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {

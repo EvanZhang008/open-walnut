@@ -16,6 +16,7 @@ import { firstSentence } from '../../../../src/core/org/ask-card-context';
 import { descriptionOf, type Described } from '../../../../src/core/org/thread-reply-view';
 import { questionSaidByTitle } from './thread-decision-words';
 import { freshLatest } from './thread-reply-card-model';
+import type { WentWords } from '../../../../src/core/org/thread-went-words';
 
 /** The words of the line: one line, Markdown's leading marks off, its emphasis marks off. */
 const plain = (s: string): string => firstSentence(s).replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim();
@@ -162,11 +163,31 @@ const wholeOf = (line: string, drawn: readonly Drawn[]): boolean => { const x = 
 /** Two texts say the same words, whole words, case and marks aside. Pure. */
 export const sameWords = (a: string | null | undefined, b: string | null | undefined): boolean => !!a && !!b && same(wordsIn(a), wordsIn(b));
 
-/** A thread as the head line reads it: its title, ask, state, own `latest`, opener and messages (with the node's answers). */
+/**
+ * A thread as the head line reads it: its title, ask, state, own `latest`, opener and messages (with the
+ * node's answers); `went`, on a record that keeps no words (a merge's record, a move's pointer), the words
+ * of the thread it went into (core/org/thread-went-words.ts).
+ */
 export type HeadThread = Described & {
   title: string; ask?: string; state?: string; latest?: string; latest_at?: string;
   opener?: { text?: string }; messages?: readonly { text?: string; answer?: { text?: string } }[];
+  went?: WentWords;
 };
+
+/** A record with no words of its own read as the thread it went into, its own title kept; its description's time with it. */
+function wentThread(t: HeadThread): { t: HeadThread; desc: { at?: string } } | null {
+  const w = t.went;
+  if (!w) return null;
+  return {
+    t: {
+      title: t.title, state: 'answered',
+      ...(w.latest ? { latest: w.latest, ...(w.latest_at ? { latest_at: w.latest_at } : {}) } : {}),
+      ...(w.reply ? { reply: w.reply } : {}),
+      messages: [...(w.first ? [{ text: w.first }] : []), ...(w.answer ? [{ answer: { text: w.answer } }] : [])],
+    },
+    desc: w.reply_at ? { at: w.reply_at } : {},
+  };
+}
 
 /** The newest reply on the thread first: each message's answer, then a later message of his (his first is the opener's place). */
 function repliesNewestFirst(t: HeadThread): string[] {
@@ -190,12 +211,16 @@ function repliesNewestFirst(t: HeadThread): string[] {
  * summary"), never its title again (tldrSaid's whole-word title rule). The candidates, in order: the
  * ask's first line while it waits on him (or the held ask the card passes); the decision box's own
  * words, the summary, the opener (on a thread he opened, his first message), then the newest reply on
- * it, each by sentence; the first that is not a text the card draws whole (a drawn text whole only when
- * nothing else is left), so a folded row (drawing nothing) and its open card say the same line; never a
- * sentence of the card's Description row (`drawn.descriptionWords`). Null only when the thread has no
- * words but its title and its Description. Pure.
+ * it, each by sentence, then an ask it no longer waits on; the first that is not a text the card draws
+ * whole (a drawn text whole only when nothing else is left), so a folded row (drawing nothing) and its
+ * open card say the same line; never a sentence of the card's Description row (`drawn.descriptionWords`).
+ * A record with no words of its own (a merge's, a move's pointer) reads the thread it went into
+ * (`went`). Null only when the thread has no words but its title and its Description. Pure.
  */
-export function headTldrOf(t: HeadThread, { ask, drawn = [], desc }: { ask?: string; drawn?: readonly Drawn[]; desc?: { at?: string } | null } = {}): string | null {
+export function headTldrOf(given: HeadThread, { ask, drawn = [], desc: drawnDesc }: { ask?: string; drawn?: readonly Drawn[]; desc?: { at?: string } | null } = {}): string | null {
+  const went = wentThread(given);
+  const t = went?.t ?? given;
+  const desc = went ? went.desc : drawnDesc;
   const kept = said(withoutCredentials(freshLatest(t, desc) ?? '').replace(/\s+/g, ' ').trim());
   if (kept && !sameWords(kept, t.title)) return kept;
   const own = withoutCredentials((ask ?? (t.state === 'needs' ? t.ask : undefined)) ?? '').trim();
@@ -206,6 +231,8 @@ export function headTldrOf(t: HeadThread, { ask, drawn = [], desc }: { ask?: str
   const lines = [
     ...(asked ? [asked] : []), ...lineSentences(words), ...lineSentences(descriptionOf(t)),
     ...lineSentences(t.opener?.text ?? t.messages?.[0]?.text), ...repliesNewestFirst(t).flatMap(lineSentences),
+    // An ask it no longer waits on (answered, closed): the card draws it as its summary when nothing else is there (thread-view.ts cardView).
+    ...(own ? [] : lineSentences(t.ask)),
   ].filter((x) => !tldrSaid(x, t.title) && !described.some((d) => sameWords(d, x)));
   return lines.find((x) => !wholeOf(x, drawn)) ?? lines[0] ?? null;
 }

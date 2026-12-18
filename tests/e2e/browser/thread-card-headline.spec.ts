@@ -17,7 +17,10 @@
  *  3. every conversation status word has room after it before the words beside it, measured in pixels by a
  *     Range to the next text in its box, in a decision box and a normal one (0 fails);
  *  4. every folded row (folded by its word at the start, a closed card, one folded by his \u00d7) draws its line
- *     from the thread's data, never the title; a row he folds shows the head's line.
+ *     from the thread's data, never the title; a row he folds shows the head's line;
+ *  5. in Closed, the rows that keep no words of their own (2026-12-18, QA: 44 of his cards there drew only
+ *     their name): a merge's record and the pointer a move leaves, each of a thread he opened, draw the
+ *     line of the thread they went into (`went`, src/core/org/thread-went-words.ts), folded and open.
  * The chat card is covered by tests/web/card-headline-guard.test.ts. Invented garden data.
  *
  * HEADLINE_SHOTS names where the stills go (<HEADLINE_LABEL>-latest.png at 1440 wide, -pane.png at the
@@ -49,6 +52,13 @@ const ON = Object.fromEntries(FLAGS.map((f) => [f, true]))
 const T = { bare: 'th-00000000e10a', closed: 'th-00000000e109', own: 'th-00000000e101', latest: 'th-00000000e102', below: 'th-00000000e103', hisLatest: 'th-00000000e104', hisSummary: 'th-00000000e105', hisBare: 'th-00000000e106', hisStale: 'th-00000000e107', hisSame: 'th-00000000e108' }
 /** The same threads on the task whose own Threads tab is checked. */
 const T2 = { bare: 'th-00000000e20a', closed: 'th-00000000e209', own: 'th-00000000e201', latest: 'th-00000000e202', below: 'th-00000000e203', hisLatest: 'th-00000000e204', hisSummary: 'th-00000000e205', hisBare: 'th-00000000e206', hisStale: 'th-00000000e207', hisSame: 'th-00000000e208' }
+/** Closed rows with no words of their own: a merge's record (into hisSummary, on its node) and a move's pointer (to the shed task). */
+const R = { merged: 'th-00000000e111', moved: 'th-00000000e112' }
+const R2 = { merged: 'th-00000000e211', moved: 'th-00000000e212' }
+const GONE = {
+  merged: { title: `Leek planting time ${STAMP}?`, line: 'Plant the leeks out in early May, once they are pencil thick.' },
+  moved: { title: `Do the dahlias come up before the frost ${STAMP}?`, answer: 'Lift them this weekend. Dry them for a week, then store them in sand.', line: 'Lift them this weekend.' },
+}
 /** Threads he opened: titled with his question, his message saying more after it. */
 const HIS = {
   latest: { title: `Do the tomato seedlings need more light ${STAMP}?`, more: 'They look leggy on the kitchen sill.', latest: 'Moved them under the grow lamp' },
@@ -70,7 +80,7 @@ const LATEST = 'Waiting on your pick of the strawberry net'
 // A decision with no words of its own (title = its ask, no summary): its box's head reads "<task> asks" after its status word.
 const BARE = { title: `Cover the seed bed tonight ${STAMP}?`, opener: 'Frost is forecast for tonight. The lettuce seedlings are up.' }
 const made: string[] = []
-const ids = { lead: '', below: '', task: '', taskBelow: '', sid: '' }
+const ids = { lead: '', below: '', task: '', taskBelow: '', shed: '', sid: '' }
 let releaseServer: RestoreServerFlags | undefined
 
 test.describe.configure({ mode: 'serial' })
@@ -92,6 +102,9 @@ test.beforeAll(async ({ request }) => {
   made.push(ids.task)
   ids.taskBelow = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Blueberry crew ${STAMP}`, project: `Berry beds ${STAMP}`, source: 'local', parent_task_id: ids.task })).task.id
   made.push(ids.taskBelow)
+  // Where the moved threads live now: a plain task of its own, below neither node.
+  ids.shed = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Dahlia shed ${STAMP}`, project: `Dahlia shed ${STAMP}`, source: 'local' })).task.id
+  made.push(ids.shed)
   for (const id of [ids.lead, ids.below, ids.task, ids.taskBelow]) await send(request, 'patch', `/api/tasks/${id}`, { threads_on: true })
   const now = Date.now()
   const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
@@ -106,7 +119,8 @@ test.beforeAll(async ({ request }) => {
     opener: { text: OPENER, at: at(min + 10), from: 'node', by: 'agent' }, messages: [asked(id, min)], user_kind: 'user_own', user_kind_why: 'It spends his own money.', ...extra,
   })
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  for (const [own, below, x] of [[ids.lead, ids.below, T], [ids.task, ids.taskBelow, T2]] as const) {
+  const shedThreads: unknown[] = []
+  for (const [own, below, x, r] of [[ids.lead, ids.below, T, R], [ids.task, ids.taskBelow, T2, R2]] as const) {
     const his = (id: string, h: { title: string; more: string; reply?: string; latest?: string; latestAgo?: number }, min: number) => ({
       id, title: h.title, titled: true, state: h.reply || h.latest ? 'answered' : 'working', createdAt: at(min + 10), updatedAt: at(min), tno: 1,
       ...(h.reply ? { reply: h.reply, replyAt: at(min) } : {}), ...(h.latest ? { latest: h.latest, latest_at: at(min + (h.latestAgo ?? 0)) } : {}),
@@ -120,9 +134,17 @@ test.beforeAll(async ({ request }) => {
       his(x.hisLatest, HIS.latest, 30), his(x.hisSummary, HIS.summary, 35), his(x.hisBare, HIS.bare, 40),
       his(x.hisStale, HIS.stale, 45), his(x.hisSame, HIS.same, 50),
       { ...his(x.closed, HIS.closed, 55), closed: { how: 'acked', at: at(54), by: 'human' } },
+      // A merge's record (thread-merged-record.ts): no message, its words in hisSummary now.
+      { id: r.merged, title: GONE.merged.title, state: 'answered', messages: [], createdAt: at(70), updatedAt: at(60), by: 'human', closed: { how: 'dropped', at: at(60), by: 'human', told: true }, mergedInto: { id: x.hisSummary, title: HIS.summary.title, at: at(60), by: 'human' }, opened: { by: 'him', at: at(70), via: 'chat' } },
+      // A move's pointer (threads-model.ts moveThreadOut, pointerOnly): no message, no summary; the thread lives on the shed task.
+      { id: r.moved, title: GONE.moved.title, state: 'answered', messages: [], createdAt: at(80), updatedAt: at(62), by: 'agent', closed: { how: 'dropped', at: at(62), by: 'agent', told: true }, movedTo: { task: ids.shed, title: `Dahlia shed ${STAMP}`, at: at(62), by: 'agent', kind: 'work' } },
     ])
+    // The moved thread where it lives: his first message (its title) and an answer, read and closed there.
+    shedThreads.push({ id: r.moved, title: GONE.moved.title, titled: true, state: 'answered', createdAt: at(80), updatedAt: at(61), tno: 1, closed: { how: 'acked', at: at(61), by: 'human' },
+      messages: [{ id: `tm-${r.moved.slice(3)}1`, at: at(80), text: GONE.moved.title, via: 'chat', readAt: at(61), answer: { at: at(63), text: GONE.moved.answer } }] })
     writeLeadThreads(walnutHome, below, [shape(x.below, `Net the blueberries before the thrushes come ${STAMP}?`, 15)])
   }
+  writeLeadThreads(walnutHome, ids.shed, shedThreads)
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.task })
   await expect.poll(async () => (ids.sid = (await (await request.get(`/api/tasks/${ids.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
 })
@@ -271,6 +293,27 @@ async function checkAll(root: Locator, x: typeof T): Promise<void> {
   await headlineOf(cardIn(root, x.hisSame), HIS.same.title, 'Put it behind the shed, on the higher ground.')
 }
 
+/**
+ * The Closed rows that keep no words (5): each draws the line of the thread it went into, the merge's
+ * record on its own line (it never starts folded) and the pointer folded by its word, then opened.
+ */
+async function checkWent(root: Locator, r: typeof R): Promise<void> {
+  const merged = cardIn(root, r.merged)
+  await expect(merged).toBeVisible({ timeout: 30_000 })
+  if ((await merged.getAttribute('data-user-folded')) === 'true') await foldedLine(merged, GONE.merged.title, GONE.merged.line)
+  else {
+    await expect(merged.getByTestId('org-thread-tldr')).toHaveText(GONE.merged.line)
+    await expect(merged.getByTestId('org-thread-merged-into')).toBeVisible()
+    expect((await merged.innerText()).split(GONE.merged.title).length - 1, 'the title once on the record').toBe(1)
+  }
+  const moved = cardIn(root, r.moved)
+  await expect(moved).toBeVisible({ timeout: 30_000 })
+  if ((await moved.getAttribute('data-user-folded')) === 'true') await foldedLine(moved, GONE.moved.title, GONE.moved.line)
+  await opened(moved)
+  await expect(cardIn(root, r.moved).getByTestId('org-thread-moved-to')).toBeVisible()
+  await headlineOf(cardIn(root, r.moved), GONE.moved.title, GONE.moved.line)
+}
+
 test('the Threads page: every card its title and a line under it, the title once, room after each status word', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const errors: string[] = []
@@ -290,6 +333,7 @@ test('the Threads page: every card its title and a line under it, the title once
   // His data has threads_reply_is_card on, so most of his threads keep a latest: a card with one, and one without.
   await still(page, cardIn(detail, T.latest), `${LABEL}-latest`)
   await checkAll(detail, T)
+  await checkWent(detail, R)
   // His \u00d7 folds a card he read and a decision with its own latest: each row keeps the head's line.
   await foldByHim(detail, T.hisSummary, TITLES.hisSummary)
   await foldByHim(detail, T.latest, TITLES.latest)
@@ -316,6 +360,7 @@ test('a task\'s own Threads tab beside its chat: the same', async ({ page, reque
   for (const id of Object.values(T2)) await opened(cardIn(pane, id))
   await still(page, cardIn(pane, T2.latest), `${LABEL}-pane`)
   await checkAll(pane, T2)
+  await checkWent(pane, R2)
   await foldByHim(pane, T2.hisSummary, TITLES.hisSummary)
   await foldByHim(pane, T2.below, TITLES.below)
   // The gap was measured, in pixels, in a decision box and in a box of another kind (never passed for want of one).

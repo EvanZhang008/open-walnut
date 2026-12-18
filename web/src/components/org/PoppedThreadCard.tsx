@@ -118,8 +118,10 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // line and its fold read this one badge (the fold reads only its group, the word it stands for and triage).
   const badge = useHeadBadge(threadBadge(t, listed, now, useAtWork(), backing), useConversations(t));
   const names = useCardNames();
-  // Its question row's words: the ask it holds, else its own (the title stands in only with the switch off: on, the head draws the title).
-  const askRow = t.heldAsk?.ask || t.ask?.trim() || '';
+  // Its question row's words: the ask it holds, else its own (the title stands in only with the switch off: on, the head draws the title,
+  // and a question its title says is not drawn again under it: QA 2026-12-18, a card that read its title twice).
+  const ownAsk = t.heldAsk?.ask || t.ask?.trim() || '';
+  const askRow = names && questionSaysTitle(ownAsk, t.title) ? '' : ownAsk;
   const origin = threadOrigin(t, name);
   // Its task's name wherever the card says it (a task the server cannot read: "a task below", never its id).
   const below = ownerName(owner);

@@ -3,6 +3,7 @@ import type { ImageRef } from './image-upload';
 import type { AckPlaced, AckWaits, BranchVia, LayerParent, ThreadBranchOf, ThreadGroup } from '@open-walnut/thread-groups';
 import type { ThreadCompact } from '../../../src/core/org/thread-compact';
 import type { ThreadOutdated } from '../../../src/core/org/organize/outdated';
+import type { WentWords } from '../../../src/core/org/thread-went-words';
 
 /** An Org node's Threads: the user's own requests to it (src/core/org/threads-model.ts, the shape the route returns). */
 export type OrgThreadState = 'new' | 'working' | 'needs' | 'answered' | 'pending';
@@ -181,6 +182,8 @@ export interface OrgThread {
   compact?: ThreadCompact;
   /** Its agent flagged its words as no longer holding, with one line of why (experiment threads_organize, core/org/organize/outdated.ts): drawn only through outdatedOf. */
   outdated?: ThreadOutdated;
+  /** A merge's record or a move's pointer that keeps no words: the words of the thread it went into, read only by its head line (core/org/thread-went-words.ts, thread-tldr.ts headTldrOf). */
+  went?: WentWords;
   /** Drawn by this page only, never read from the server: he just took it out of his sight himself
    *  (web/src/components/org/thread-left.ts), so it leaves no "Moved to" line. */
   left?: { how: string; at: string };

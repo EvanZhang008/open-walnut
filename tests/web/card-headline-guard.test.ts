@@ -21,9 +21,11 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { drawnOnChatCard, drawnOnFoldedRow, drawnOnNodeCard, drawnOnPoppedCard, headTldrOf, questionSaysTitle, sameWords, type CardDrawn } from '../../web/src/components/org/thread-tldr'
 import { latestLine } from '../../web/src/components/org/thread-reply-card-model'
+import { threadGroupOf } from '../../src/core/org/thread-groups'
+import { setDoneKindRead } from '../../src/core/org/thread-done-kind'
 
 const ROOT = path.resolve(__dirname, '../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
@@ -190,5 +192,86 @@ describe('the cards use the rule', () => {
     const css = read('web/src/styles/thread-card-boxes.css')
     expect(css).toMatch(/\.org-conversation-status \{[^}]*margin-right: 8px/)
     expect(css).not.toMatch(/\.org-conversation-status:[a-z-]*(child|of-type)/)
+  })
+})
+
+/**
+ * Every group and row kind of the cards he reads after the work (2026-12-18, QA on his data: 44 cards
+ * of the Closed, Archived, Done and For your information groups drew their name and nothing else). His
+ * threads there: the words are only his first message (the title) and an answer. Rows that keep no
+ * words of their own (a merge's record, a move's pointer, the closed copy a hand-off leaves) read the
+ * thread they went into (`went`, src/core/org/thread-went-words.ts), each row kind as its card draws it.
+ */
+describe('every after-work group and row kind: a line that is not the title, or none only with no words but the title', () => {
+  const DAY = 24 * 3600_000
+  const NOW = Date.parse('2026-12-18T12:00:00.000Z')
+  const ago = (ms: number) => new Date(NOW - ms).toISOString()
+  const TITLE = 'Should the dahlia tubers come up before the frost?'
+  const ANSWER = 'Lift them this weekend. Dry them for a week, then store them in sand.'
+  const words = { messages: [{ id: 'tm-1', at: ago(3 * DAY), text: TITLE, via: 'chat', answer: { at: ago(3 * DAY), text: ANSWER } }] }
+  const went = { went: { first: TITLE, answer: ANSWER } }
+  const closed = (at: number, more: Record<string, unknown> = {}) => ({ closed: { how: 'acked', at: ago(at), by: 'human', ...more } })
+  const pointer = { messages: [], ...closed(2 * 3600_000, { how: 'dropped', by: 'agent' }), movedTo: { task: 'task-crew', title: 'Dahlia crew', at: ago(2 * 3600_000), by: 'agent', kind: 'hand' } }
+  const merged = { messages: [], ...closed(2 * 3600_000, { how: 'dropped' }), mergedInto: { id: 'th-into', title: 'Dahlias', at: ago(2 * 3600_000), by: 'human' } }
+  const base = { id: 'th-dahlia', title: TITLE, state: 'answered', createdAt: ago(3 * DAY), updatedAt: ago(3 * DAY) }
+  /** Each group's thread, and the group the list draws it in (core/org/thread-groups.ts). */
+  const GROUPS: Array<{ group: string; t: Record<string, unknown> }> = [
+    { group: 'read', t: { ...base, ...words } },
+    { group: 'finished', t: { ...base, ...words, ...closed(2 * 3600_000, { by: 'task:crew', why: 'The tubers are up and stored.' }) } },
+    { group: 'done', t: { ...base, ...words, ...closed(2 * 3600_000) } },
+    { group: 'archived', t: { ...base, ...words, ...closed(2 * DAY) } },
+    { group: 'done', t: { ...base, ...pointer, ...went } },
+    { group: 'done', t: { ...base, ...merged, ...went } },
+    { group: 'archived', t: { ...base, ...merged, ...closed(2 * DAY, { how: 'dropped' }), ...went } },
+  ]
+  /** Each row kind a group draws its threads in (thread-fold.tsx ThreadFoldedItem, OrgThreads ThreadCard, MergedThreadRow). */
+  const ROWS: Array<{ row: string; drawn: () => CardDrawn }> = [
+    { row: 'folded row', drawn: () => drawnOnFoldedRow() },
+    { row: 'open card, boxed', drawn: () => drawnOnNodeCard({ boxes: { decision: null, open: [] } }) },
+    { row: 'open card, plain', drawn: () => drawnOnNodeCard({}) },
+    { row: 'merged record row', drawn: () => drawnOnFoldedRow() },
+  ]
+  const kind = (t: Record<string, unknown>) => (t.mergedInto ? 'merged record' : t.movedTo ? 'closed copy (pointer)' : 'with its words')
+  const CASES = GROUPS.flatMap((g) => ROWS.map((r) => ({ ...g, ...r, label: `${g.group}, ${kind(g.t)}, ${r.row}` })))
+
+  beforeAll(() => setDoneKindRead(() => ({ counts: true, group: true })))
+  afterAll(() => setDoneKindRead(() => ({ counts: false, group: false })))
+
+  it.each(CASES)('$label', ({ group, t, drawn }) => {
+    const listed = !t.closed
+    expect(threadGroupOf(t as never, listed, NOW), 'the thread is in the group named').toBe(group)
+    const line = headTldrOf(t as never, { drawn: drawn() })
+    expect(line, 'the head draws a line').toBeTruthy()
+    expect(sameWords(line, TITLE), `"${line}" is the title again`).toBe(false)
+    expect(line).toBe('Lift them this weekend.')
+  })
+  it('a record whose thread has no words but its title, or none sent: no line', () => {
+    expect(headTldrOf({ ...base, ...merged } as never, { drawn: drawnOnFoldedRow() })).toBe(null)
+    expect(headTldrOf({ ...base, ...pointer, went: { first: TITLE } } as never, { drawn: drawnOnFoldedRow() })).toBe(null)
+  })
+  it('a record reads the latest of the thread it went into, by that thread\'s description time', () => {
+    const t = { ...base, ...merged, went: { latest: 'Tubers drying in the shed', latest_at: ago(DAY), reply: 'Lifted all twelve.', reply_at: ago(2 * DAY), first: TITLE } }
+    expect(headTldrOf(t as never, { drawn: drawnOnFoldedRow() })).toBe('Tubers drying in the shed')
+    expect(headTldrOf({ ...t, went: { ...t.went, reply_at: ago(0) } } as never, { drawn: drawnOnFoldedRow() })).toBe('Lifted all twelve.')
+  })
+  it('an ask it no longer waits on is its line when nothing else is (the card draws it as its summary)', () => {
+    expect(headTldrOf({ title: 'Dahlias', state: 'answered', ask: 'Lift the dahlias this weekend?', messages: [] }, { drawn: drawnOnFoldedRow() })).toBe('Lift the dahlias this weekend?')
+    // An ask that is its title: no words but the title.
+    expect(headTldrOf({ title: TITLE, state: 'answered', ask: TITLE, messages: [] }, { drawn: drawnOnFoldedRow() })).toBe(null)
+  })
+  it('the rows draw it: the merged record row its head line, the list route its `went`', () => {
+    const row = read('web/src/components/org/MergedThreadRow.tsx')
+    expect(row).toContain('<CardHeadName t={t} drawn={drawnOnFoldedRow()} />')
+    expect(read('web/src/components/org/thread-tldr.ts')).toContain('const went = wentThread(given);')
+    expect(read('src/web/routes/org-threads-v1.ts')).toContain("...(went.has(t.id) ? { went: went.get(t.id) } : {}),")
+  })
+})
+
+/** The title once per card (2026-12-18, QA: 2 cards drew their title twice): no row names it again. */
+describe('no row of a card says its title again', () => {
+  it('a question row of a thread of a task below, a moved-to line and a merged-into link whose words are the title', () => {
+    expect(read('web/src/components/org/PoppedThreadCard.tsx')).toContain('const askRow = names && questionSaysTitle(ownAsk, t.title) ? \'\' : ownAsk;')
+    expect(read('web/src/components/org/OrgThreads.tsx')).toContain("Moved to {sameWords(t.movedTo.title, t.title) ? 'the task of the same name' : t.movedTo.title}")
+    expect(read('web/src/components/org/MergedThreadRow.tsx')).toContain("const intoName = sameWords(into.title, t.title) ? 'the thread of the same name' : into.title;")
   })
 })

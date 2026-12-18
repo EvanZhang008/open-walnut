@@ -125,7 +125,7 @@ describe('a card head\'s line: its own latest, else never its title again and ne
 })
 
 /** A head's `drawn` is a kind's helper call, or a name the same file sets from one (thread-tldr.ts CardDrawn: tsc refuses any other list too). */
-const HELPER = /^drawnOn(NodeCard|PoppedCard|ChatCard)\(/
+const HELPER = /^drawnOn(NodeCard|PoppedCard|ChatCard|FoldedRow)\(/
 function handsHelperList(use: string, src: string): boolean {
   const arg = use.match(/ drawn=\{([^}]*)/)?.[1]?.trim()
   if (!arg) return false
@@ -157,7 +157,9 @@ describe('every card kind hands its head the words it draws', () => {
   it('no CardHeadName anywhere without its card\'s drawn words, made by its kind\'s helper', () => {
     const dirs = ['web/src/components/org', 'web/src/components/sessions']
     const uses = dirs.flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith('.tsx')).flatMap((f) => { const src = read(`${d}/${f}`); return [...src.matchAll(/<CardHeadName\b[^>]*\/>/g)].map((m) => ({ use: `${f}: ${m[0]}`, src })) }))
-    expect(uses.length).toBe(3)
+    // The node's card, a thread of a task below, the chat card, and a merge's record (its line from the thread it went into, 2026-12-18).
+    expect(uses.length).toBe(4)
+    expect(uses.some((u) => u.use.startsWith('MergedThreadRow.tsx: <CardHeadName t={t} drawn={drawnOnFoldedRow()} />'))).toBe(true)
     for (const { use, src } of uses) expect(handsHelperList(use, src), use).toBe(true)
     // Review r1 (4): a list of the card's own making passed the old check; an empty one says the card draws nothing.
     expect(handsHelperList('X.tsx: <CardHeadName t={t} drawn={[]} />', '')).toBe(false)
