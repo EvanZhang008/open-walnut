@@ -330,6 +330,61 @@ describe('what a timer brings never lands between two keys', () => {
     expect(landed, 'dropped while it waited').toBe(0)
   })
 
+  // Review r4 B1. The news is told to a copy of the listeners, and one that an earlier listener
+  // took off was called all the same. In the page that earlier listener is the hold's release: at
+  // the bound it draws at once, the draw runs an effect's cleanup, and the cleanup drops what the
+  // effect had left waiting here. The task list's old order then landed, one more draw of the
+  // whole list between two keys (mounted: tests/web/typing-dropped-lander.test.ts).
+  it('dropped by an earlier listener of the very news that would land it, it never lands: at the pause', async () => {
+    let landed = 0
+    let drop = () => {}
+    // Hears the news before what waits does, as the hold's release does, and drops what waits.
+    onTyping((n) => { if (n !== 'typing') drop() })
+    typed()
+    drop = whenNotTyping(() => { landed++ })
+    await wait(TYPING_QUIET_MS + 1)
+    expect(typingNow()).toBe(false)
+    expect(landed, 'dropped as the pause was told').toBe(0)
+    // Nothing lands late either: not with the next burst, not with its end.
+    typed()
+    await wait(TYPING_QUIET_MS + 1)
+    expect(landed).toBe(0)
+  })
+
+  it('the same at the bound, for a timer that came due inside the burst', async () => {
+    let landed = 0
+    let drop = () => {}
+    onTyping((n) => { if (n === 'bound') drop() })
+    typed()
+    drop = laterWhenNotTyping(() => { landed++ }, 100)
+    const keys = Math.ceil(TYPING_HOLD_MAX_MS / STEP_MS)
+    for (let i = 0; i < keys; i++) { await wait(STEP_MS); typed() }
+    await wait(FRAME_MS + 1)
+    expect(news.at(-1)).toBe('bound')
+    expect(landed, 'dropped as the bound was told').toBe(0)
+    await wait(TYPING_QUIET_MS + 1)
+    expect(typingNow()).toBe(false)
+    expect(landed, 'and not with the pause that follows').toBe(0)
+  })
+
+  it('a listener taken off by an earlier one while the news is told hears nothing of it', async () => {
+    const heard: TypingNews[] = []
+    let off = () => {}
+    onTyping((n) => { if (n === 'paused') off() })
+    off = onTyping((n) => { heard.push(n) })
+    // One added while the news is told hears the next news, not this one.
+    const late: TypingNews[] = []
+    let added = false
+    onTyping(() => { if (!added) { added = true; onTyping((n) => { late.push(n) }) } })
+    typed()
+    expect(heard).toEqual(['typing'])
+    expect(late).toEqual([])
+    await wait(TYPING_QUIET_MS + 1)
+    expect(news.at(-1)).toBe('paused')
+    expect(heard, 'taken off by the listener before it, in the same news').toEqual(['typing'])
+    expect(late).toEqual(['paused'])
+  })
+
   it('whenNotTyping runs at once when nobody types, and with the burst\'s end when someone does', async () => {
     let ran = 0
     whenNotTyping(() => { ran++ })

@@ -98,14 +98,25 @@ export function typingBeganAt(): number {
 }
 
 /** Hears the typing's news (TypingNews). Every key, not only the first: a listener that let
- *  something through meanwhile holds again. */
+ *  something through meanwhile holds again. The way back it returns is final: a listener taken
+ *  off hears nothing more, not even news that is being told as it is taken off (tell). */
 export function onTyping(listener: Listener): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
 
+/**
+ * Tells every listener, in the order they came. It walks a copy (a listener may take itself off,
+ * or add one), and asks before each call whether that listener is still on: one that an earlier
+ * listener of the same news took off is not called. That happens for real at the bound: the first
+ * listener is the hold's release (hooks/useHeldWhileTyping.ts), which draws at once, the draw
+ * runs effect cleanups, and a cleanup drops what its effect had left waiting here (review r4 B1:
+ * dropped one line earlier, the list's old order still landed, and the task list drew once more
+ * between two keys).
+ */
 function tell(news: TypingNews): void {
   for (const listener of [...listeners]) {
+    if (!listeners.has(listener)) continue;
     try { listener(news); } catch (err) { log.warn('typing', 'a typing listener threw', { error: String(err) }); }
   }
 }
@@ -113,16 +124,19 @@ function tell(news: TypingNews): void {
 /**
  * `land` once the person is not typing: now when they are not, else with the news that ends the
  * burst or tells its bound, never between two of its keys. Returns the way to drop it while it
- * waits.
+ * waits. Dropped is final: it never lands after that, whoever dropped it and whenever (`waiting`
+ * says so here as well, so it does not rest on how the news is told).
  */
 export function whenNotTyping(land: () => void): () => void {
   if (burstSince === null) { land(); return () => {}; }
+  let waiting = true;
   const stop = onTyping((news) => {
-    if (news === 'typing') return;
+    if (!waiting || news === 'typing') return;
+    waiting = false;
     stop();
     land();
   });
-  return stop;
+  return () => { waiting = false; stop(); };
 }
 
 /**
