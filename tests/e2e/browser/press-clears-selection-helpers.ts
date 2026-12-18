@@ -203,9 +203,16 @@ async function openNote(page: Page, title: string, repeat: number): Promise<Loca
   await file.click()
   const editor = page.locator('.notes-editor-pane .notes-editor .tiptap').first()
   await expect(editor).toBeVisible({ timeout: 10_000 })
-  // The editor takes the focus on a timer after it mounts: wait for it, or it lands after the drag.
-  await expect(editor).toBeFocused({ timeout: 10_000 })
   await expect(editor.locator('p', { hasText: NOTE_WORDS })).toBeVisible()
+  // The caret into the note by a click, as a person puts it there. The editor may also take the
+  // focus by itself once it has a box (it does in Chromium; in Playwright's Linux WebKit it was
+  // read not to, 2026-12-18): it leaves a focus that is already in it alone, and two frames here
+  // let one that was on its way land before the drag.
+  const last = editor.locator('p', { hasText: 'second line' })
+  const box = (await last.boundingBox())!
+  await last.click({ position: { x: box.width - 3, y: box.height / 2 } })
+  await expect(editor).toBeFocused({ timeout: 10_000 })
+  await settled(page)
   return editor
 }
 

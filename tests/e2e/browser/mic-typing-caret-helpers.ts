@@ -18,6 +18,12 @@
  * recorder of its own (Chromium, and WebKit on a Mac): Playwright's Linux WebKit records through a
  * stand-in (webkit-recorder.ts) whose take is not listened to and always goes to the engine. The
  * other four run in every engine.
+ *
+ * Which engine these catch the defect in: WebKit. On the code before the fix (45d380e7e4, run on
+ * Linux 2026-12-18) every scenario here passed in Chromium, which keeps a text box's caret apart
+ * from the page's selection, and in WebKit the four ways that ran and the five presses failed. So
+ * the Chromium file guards against a regression there, and the WebKit file is the one that is red
+ * on the defect.
  */
 import { expect, test, type Page } from '@playwright/test'
 import type { SyntheticMicOptions } from './fake-mic'
@@ -106,15 +112,24 @@ export function registerMicTypingCaretScenarios(): void {
   }
 
   // The order the browser fuzz found it in (seed 1219): the press first, then the box and the
-  // words at once. The refusal arrives while the words are being typed.
-  test('a refused microphone, then the box and words at once: every word typed enters the box', async ({ page }) => {
+  // words at once, and the refusal arrives while the words are being typed. The microphone refuses
+  // REFUSES_AFTER_MS after it is asked for (a refusal made at a prompt), and the words take longer
+  // than that to type, even when the page asks for the microphone as late as it ever does.
+  const REFUSES_AFTER_MS = 400
+  test('a microphone refused while words are being typed: every word typed enters the box', async ({ page }) => {
     test.setTimeout(90_000)
-    const d = await openPressComposer(page, { refuse: 'NotAllowedError' })
+    const d = await openPressComposer(page, { refuse: 'NotAllowedError', openDelayMs: REFUSES_AFTER_MS })
     const words = 'one two three four five six seven eight nine ten '
     await d.mic.click()
     await d.textarea.focus()
-    await page.keyboard.type(words)
+    await page.keyboard.type(words, { delay: 40 })
+    const typedAt = await page.evaluate(() => performance.now())
     await expect(d.bubble).toBeVisible({ timeout: 20_000 })
+    const askedAt = await page.evaluate(() => (window as unknown as { __micAsked?: number[] }).__micAsked?.[0] ?? null)
+    expect(askedAt, 'the microphone was asked for').not.toBeNull()
+    // Not judged when the refusal came after the last word (a page held that long): the order this
+    // scenario is about did not happen in this run.
+    test.skip(askedAt! + REFUSES_AFTER_MS >= typedAt, `no conclusion: the refusal came ${Math.round(askedAt! + REFUSES_AFTER_MS - typedAt)} ms after the last word was typed, not while the words were typed`)
     await settled(page)
     await page.keyboard.type('eleven')
     await expect(d.textarea).toHaveValue(`${words}eleven`)

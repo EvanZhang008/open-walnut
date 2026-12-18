@@ -71,7 +71,7 @@ export interface SyntheticMicOptions {
   gain?: number
   /** Speak and pause by turns, like sentences: the tone is on for `onMs`, then a faint hiss for `offMs`, from `leadMs`. Left out, it is steady. */
   speech?: { leadMs: number; onMs: number; offMs: number }
-  /** Wait this long before answering, as a slow device does. */
+  /** Wait this long before answering, as a slow device does (a refusal waits it too, as one made at a prompt does). */
   openDelayMs?: number
   /** Refuse instead, with this DOMException name (e.g. 'NotAllowedError'): one override in every engine. */
   refuse?: string
@@ -109,7 +109,10 @@ export async function useSyntheticMic(page: Page, opts: SyntheticMicOptions = {}
       win.__micAsked = [...(win.__micAsked ?? []), performance.now()]
       console.log('[synthetic-mic] getUserMedia called')
       if (o.holdMs && !o.holdStartMs) hold(o.holdMs)
-      if (o.refuse) throw new DOMException('denied', o.refuse)
+      if (o.refuse) {
+        if (o.openDelayMs) await new Promise((r) => setTimeout(r, o.openDelayMs))
+        throw new DOMException('denied', o.refuse)
+      }
       if (o.holdMs && o.holdStartMs) { await new Promise((r) => setTimeout(r, o.holdStartMs)); hold(o.holdMs) }
       if (o.openDelayMs) await new Promise((r) => setTimeout(r, o.openDelayMs))
       if (o.bare) {
