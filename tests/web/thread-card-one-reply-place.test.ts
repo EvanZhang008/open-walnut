@@ -98,7 +98,9 @@ const SHAPES: Record<string, { thread: Record<string, unknown>; asks?: boolean }
   known: { thread: { state: 'pending', ackedAt: at(2), messages: [answered] } },
 }
 /** Each way a surface draws a card. */
-const WAYS = ['list', 'compact', 'greyed', 'boxGreyed', 'live', 'compactRecord', 'heldAbove', 'below'] as const
+// `greyed`: greyed whole in its stay, as his Acknowledge leaves it (the `known` shape is the card after the stay);
+// `unfolded`: started folded by its word in a list (threads_fold_by_state, a read card in the read fold), then opened.
+const WAYS = ['list', 'compact', 'greyed', 'boxGreyed', 'live', 'compactRecord', 'heldAbove', 'below', 'belowGreyed', 'unfolded'] as const
 type Way = (typeof WAYS)[number]
 /**
  * The other thread experiments, all on at once as a long-time user has them (`many`), or none but what
@@ -157,7 +159,7 @@ const underStays = (stays: unknown, tree: ReturnType<typeof createElement>) =>
 /** The thread as `way` draws it. */
 function threadOf(shape: string, way: Way): Record<string, unknown> {
   const base = { id: ID, title: 'Mulch for the roses', titled: true, createdAt: at(90), updatedAt: at(5), ...SHAPES[shape]!.thread }
-  if (way === 'below') return { ...base, owner: { task_id: BELOW, title: 'Bed two' } }
+  if (way === 'below' || way === 'belowGreyed') return { ...base, owner: { task_id: BELOW, title: 'Bed two' } }
   // A stored compact naming his unread answers (threads_compact): one combined box where they stood.
   if (way === 'compactRecord') {
     const parts = (base.messages as Array<{ id: string; answer?: { at: string } }>).filter((m) => m.answer).map((m) => ({ id: m.id, at: m.answer!.at }))
@@ -171,18 +173,21 @@ async function render(t: Record<string, unknown>, shape: string, way: Way, stays
   const store = way === 'live' ? new LiveStore() : null
   if (store) { store.begin(NOW - 30_000); store.put(new Map([[ID, { thread: ID, words: 'Spreading the bark now.', writing: true }]])) }
   const card = createElement(ThreadItem, {
-    t: t as never, all: [t as never], shared: new Set(), tasks: [task], state: stateOf(t), onFollowUp: async () => true, name: 'Garden', now: NOW, snoozed: false, owner: task, foldable: false,
+    t: t as never, all: [t as never], shared: new Set(), tasks: [task], state: stateOf(t), onFollowUp: async () => true, name: 'Garden', now: NOW, snoozed: false, owner: task, foldable: way === 'unfolded',
     inList: way !== 'compact', ...(way === 'compact' ? { compact: { onShowAll: () => {} } } : {}),
   })
   const tree = store ? createElement(CardStreamContext.Provider, { value: { sid: 'sess-mulch-1', store } }, card) : card
   await act(async () => { root!.render(createElement(MemoryRouter, null, underStays(stays, tree))) })
+  // Folded to its line: he opens it, as he does a card of the read fold.
+  const show = way === 'unfolded' ? host.querySelector('[data-testid="org-thread-show"]') : null
+  if (show) await act(async () => { show.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
 }
 
 /** The card drawn as `way` draws it, for `shape`. */
 async function draw(shape: string, way: Way) {
   const t = threadOf(shape, way)
   const ack = (t.messages as Array<{ id: string; answer?: { at: string } }>).find((m) => m.answer)
-  if (way === 'greyed') return render(t, shape, way, stayAcked(NO_STAYS, t as never, NOW))
+  if (way === 'greyed' || way === 'belowGreyed') return render(t, shape, way, stayAcked(NO_STAYS, t as never, NOW))
   if (way === 'boxGreyed') return render(t, shape, way, ack ? stayBoxes(NO_STAYS, t as never, [ack.id], NOW, false, { [ack.id]: ack.answer!.at }) : NO_STAYS)
   if (way === 'heldAbove') {
     // His choice on the decision holds the card; then the words of a box above it change (thread-box-held-above.ts newPartOf).
@@ -240,7 +245,7 @@ describe('every thread card has one place to reply', () => {
       for (const way of WAYS) {
         for (const k of Object.keys(flags)) delete flags[k]
         Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), {
-          threads_one_card: true, ask_threads: true, threads_card_stream: way === 'live', threads_compact: way === 'compactRecord', threads_choice_reads_box: true,
+          threads_one_card: true, ask_threads: true, threads_card_stream: way === 'live', threads_compact: way === 'compactRecord', threads_choice_reads_box: true, threads_fold_by_state: way === 'unfolded',
         }, EXTRAS[extra], combo)
         await draw(shape, way)
         const p = placesOf()
@@ -253,6 +258,20 @@ describe('every thread card has one place to reply', () => {
       }
     }
     expect(wrong).toEqual([])
+  })
+
+  it('the chat card of every shape, acknowledged or greyed too, takes a Reply: its target is always found, and its gate reads no read state', async () => {
+    const { replyTargetOf } = await import('../../web/src/components/sessions/chat-card-reply-model')
+    Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), { threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: true, threads_ack_stays: true })
+    for (const shape of Object.keys(SHAPES)) {
+      const t = threadOf(shape, 'list') as never
+      expect(replyTargetOf(t, new Set(), NOW, null).threadId, shape).toBe(ID)
+    }
+    const fs = await import('node:fs')
+    const src = fs.readFileSync(new URL('../../web/src/components/sessions/chat-thread-card.tsx', import.meta.url), 'utf8')
+    const gate = /const target = useMemo\(\(\) => \((.*?) \? replyTargetOf\(/.exec(src)?.[1]?.trim()
+    // Every finished card of a thread the chat reads takes a Reply, greyed or not: only that it is finished (its foot) gates it.
+    expect(gate).toBe('t && standing?.foot')
   })
 
   it('the walk draws every box kind, and has a shape for every decision kind and every gate of the card', () => {
