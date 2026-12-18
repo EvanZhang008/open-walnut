@@ -1534,6 +1534,40 @@ export async function deriveUserStatuses(ids: ReadonlySet<string>, nowMs = Date.
   return out;
 }
 
+/** One open task's status input as a pass builds it, with what the status reads beside it. */
+export interface TaskStatusInputs {
+  task: Task;
+  input: UserStatusInput;
+  /** Its sessions (the slot, its history, and any linked to it). */
+  sessions: readonly string[];
+  /** Its live action items: prompts, approvals, open decision letters (actionItemsOf). */
+  actions: number;
+  /** Its subtasks that are not COMPLETE. */
+  openChildren: number;
+}
+
+/**
+ * The status input of each of these open tasks, read exactly as a pass reads it and written nowhere:
+ * what the importer's idle sweep reads to tell what still holds a finished-looking program run open
+ * (sessions/program-run-holds.ts). A task that is not open is not in the answer.
+ */
+export async function statusInputsOf(ids: ReadonlySet<string>, nowMs = Date.now()): Promise<Map<string, TaskStatusInputs>> {
+  const out = new Map<string, TaskStatusInputs>();
+  if (!ids.size) return out;
+  const inputs = await readPass(ids);
+  if (!inputs) return out;
+  for (const task of inputs.targets) {
+    if (!ids.has(task.id)) continue;
+    let openChildren = 0;
+    for (const t of inputs.everything.values()) if (t.parent_task_id === task.id && t.phase !== 'COMPLETE') openChildren++;
+    out.set(task.id, {
+      task, input: statusInputOf(task, inputs.facts, nowMs), sessions: inputs.facts.sessionsOf.get(task.id) ?? [],
+      actions: actionItemsOf(task, inputs.facts).length, openChildren,
+    });
+  }
+  return out;
+}
+
 /**
  * A fresh claim of its own work that nothing wakes (user-status.ts claimsWorkNothingWakes, on this
  * pass's own facts): Walnut tells the session (sessions/nothing-wakes.ts), once the rule still holds

@@ -1293,7 +1293,7 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
 
   const taskId = target.taskId ?? target.session.taskId;
   // A program's own plain send into a program run is the program's (sessions/plugin-run.ts isProgramCall):
-  // it never makes the run a regular task, as another task's or a person's message does.
+  // it never makes the run a regular task; only a person's message does (phase.ts inputAdoptsPluginRun).
   const { programSendSource } = await import('./plugin-run.js');
   const source = await programSendSource(caller, { sid: input.callerSid, pluginId: input.callerPluginId, label: input.callerLabel }, input.source, taskId)
     ?? (caller.kind === 'human' && !walnutSends ? 'cli' : 'peer');

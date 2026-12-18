@@ -78,9 +78,10 @@ export function isExternalImportTask(task: { tags?: string[] | undefined }): boo
  * `sessionImports.include`), while nobody has written to it. The run is that program's work and
  * nobody asked for it: with no real ask it reads Waiting on the program, never To read or Needs
  * you (user-status.ts), and no VP or Main hears its edges (sessions/org-follow.ts). The tag is the
- * fact, so a claim that ends or a restart changes nothing; the first message anyone sends to the
- * session removes it with EXTERNAL_SESSION_IMPORT_TAG (adoptImportedTask), and from then on it is
- * a regular task. It counts only beside EXTERNAL_SESSION_IMPORT_TAG (isProgramRunTask): a task whose
+ * fact, so a claim that ends or a restart changes nothing; a person's message into the session
+ * removes it with EXTERNAL_SESSION_IMPORT_TAG (adoptImportedTask), and from then on it is a regular
+ * task, while any other message Walnut runs the session for takes the run over and keeps it the
+ * program's (PLUGIN_RUN_TAG; phase.ts adoptOnInput). It counts only beside EXTERNAL_SESSION_IMPORT_TAG (isProgramRunTask): a task whose
  * importer tag went another way (a tag list replaced by hand) is a regular task, and a leftover
  * PROGRAM_RUN_TAG alone is inert. A `walnut:*` machine tag: no pill on any client (tag-display-rules.ts).
  */

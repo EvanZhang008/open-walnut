@@ -38,6 +38,7 @@ import { conflictDir, readConflictLog, type ConflictEntry } from '../../../src/c
 import { buildConflictLetter } from '../../../src/core/offline-merge/letter.js'
 import { MAC_DRAINS } from '../../../src/core/offline-merge/apply-v2.js'
 import { JOURNAL_V2_DRAINS } from '../../../src/providers/offline-journal-core.js'
+import { PLUGIN_RUN_TAG, isProgramRunTask } from '../../../src/core/types.js'
 
 const HOST = 'devbox'
 const JOB = { kind: 'plugin-job', plugin: 'acme-worker', job: 'worker' }
@@ -190,6 +191,19 @@ describe('a task a plugin job created on its host, and the session the host star
     expect(Date.parse(task.phase_changed_at!)).toBeLessThanOrEqual(Date.parse(rec!.last_status_change!))
     await runOfflineHandover(journal([create, session]).conn as never)
     expect((await getTask(id)).phase_changed_at).toBe(task.phase_changed_at)
+  })
+
+  it('a program\'s run the job started on its host keeps its marker through the replayed start\'s input (apply-session.ts startPhase)', async () => {
+    const id = mintedId()
+    const s = sid()
+    const create = createRec(id, { fields: { title: 'Ticket run started away', tags: [PLUGIN_RUN_TAG] } })
+    const session = sessionRec(s, id, create.opId, { title: 'Ticket run started away' })
+    await runOfflineHandover(journal([create, session]).conn as never)
+    const task = await getTask(id)
+    // The start's input moved it as online, and an input from nobody's message makes no regular task.
+    expect(task.phase).toBe('IN_PROGRESS')
+    expect(task.tags).toContain(PLUGIN_RUN_TAG)
+    expect(isProgramRunTask(task)).toBe(true)
   })
 
   it('a phase the host wrote after the start wins: the start\'s phase is only for a task still TODO', async () => {

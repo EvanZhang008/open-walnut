@@ -62,7 +62,8 @@ import { BUILTIN_TAG_DISPLAY_RULES, DEFAULT_TAG_DISPLAY_RULES, compileTagDisplay
 import { getSessionByClaudeId, importSessionRecord, createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../src/core/session-tracker.js';
 import { addTask, getTask, linkSession, updateTask, updateTaskRaw, _resetForTesting as _resetTaskManager } from '../../src/core/task-manager.js';
 import { ensureProjectLead } from '../../src/core/org/org-store.js';
-import { adoptOnInput, applySessionPhase, OFFLINE_PEER_DELIVERY_SOURCE, PROGRAM_RUN_SEND_SOURCE } from '../../src/core/phase.js';
+import { adoptOnInput, applySessionPhase, OFFLINE_PEER_DELIVERY_SOURCE, PROGRAM_RUN_SEND_SOURCE, REOPENING_SEND_SOURCES } from '../../src/core/phase.js';
+import { PERSON_ONLY_SOURCES, PERSON_SEND_SOURCES, queueSentBy } from '../../src/core/sessions/send-sent-by.js';
 import { programRunDelivery, programRunRefusal, programSendSource, programStartSource, PROGRAM_RUN_SESSION_REFUSAL } from '../../src/core/sessions/plugin-run.js';
 import { resolveCaller } from '../../src/core/sessions/session-send-core.js';
 import { noteOrgEdge, reportsToOrgNode } from '../../src/core/sessions/org-follow.js';
@@ -655,8 +656,14 @@ describe("a program's run a plugin's job runs in Walnut (PLUGIN_RUN_TAG)", () =>
   });
 
   // Each side of adoption, by the source a message into the session carries (phase.ts inputAdoptsPluginRun;
-  // the whole list is tests/core/program-run-adoption-sources.test.ts). Every person's source adopts.
-  const ADOPTERS = ['ui', 'mobile', 'cli', 'web-api', 'api-v1', 'chat', 'human-inbox'];
+  // the whole list is tests/core/program-run-adoption-sources.test.ts). Every person's source adopts: the
+  // list is read from the person allowlist (send-sent-by.ts) among the reopening sources, so a source
+  // added there is tested here with no edit.
+  const ADOPTERS = [...PERSON_SEND_SOURCES, ...PERSON_ONLY_SOURCES].filter((s) => REOPENING_SEND_SOURCES.has(s));
+  it('the person sources it tests are the allowlist\'s, and hold every surface a person writes from', () => {
+    expect(ADOPTERS).toEqual(expect.arrayContaining(['ui', 'mobile', 'cli', 'web-api', 'api-v1', 'chat', 'human-inbox']));
+    for (const source of REOPENING_SEND_SOURCES) expect(ADOPTERS.includes(source), source).toBe(queueSentBy(source) === 'person');
+  });
   const KEEPERS = [PROGRAM_RUN_SEND_SOURCE, 'walnut-notify', 'auto-recover', 'restart', 'retry', 'context-compact', 'idle-compact', 'routine-trigger', 'wait-until'];
   // Another task's message: its task_send or its answer to a request the run asked ('peer', the source
   // session-send-core.ts gives both), a task calling a person's route ('api-agent'), and a host's

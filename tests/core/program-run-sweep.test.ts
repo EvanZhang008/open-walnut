@@ -1,13 +1,17 @@
 /**
  * The importer's idle sweep also completes a program's run a plugin's job runs inside Walnut
- * (types.ts PLUGIN_RUN_TAG), once it is finished: its stored status is the program-run wait
- * (user-status.ts isProgramRunWait), no trigger of its own is armed, and its sessions have been idle
- * past `auto_complete_after_days` in a project the sweep covers (sessions/external-session-import.ts
- * sweepIdleImports). 2026-12-17: 20 finished ticket runs of one plugin sat open for weeks, because
- * the sweep only read tasks with the importer's tag. The run keeps its marker, so its program's next
- * send reopens it as its run.
+ * (types.ts PLUGIN_RUN_TAG), once it is finished: phase NEED_ACTION, its stored status the
+ * program-run wait (user-status.ts isProgramRunWait), nothing else holding it open (a turn running,
+ * an open subtask, a request it asked, a job that still wakes it: sessions/program-run-holds.ts), and
+ * its sessions idle past `auto_complete_after_days` in a project the sweep covers
+ * (sessions/external-session-import.ts sweepIdleImports). 2026-12-17: 20 finished ticket runs of one
+ * plugin sat open for weeks, because the sweep only read tasks with the importer's tag. The sweep
+ * writes the row only, and only a row nobody touched since it read it; it never stops a session's
+ * process. The run keeps its marker, so its program's next send reopens it as its run.
  *
- * The daemon RPC, the config and the trigger store are the mocks; the task store and session DB are real.
+ * Mocked: the daemon RPC, the config, the trigger store, and the session runner's step for a send it
+ * takes (the queue's sendMessageToSession). The task store, session DB, request store and the send
+ * path are real; the stop path (session-tracker completeTaskSessions) is the real one, watched.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fsp from 'node:fs/promises';
@@ -17,14 +21,30 @@ import { createMockConstants } from '../helpers/mock-constants.js';
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-program-run-sweep'));
 vi.mock('../../src/utils/process.js', () => ({ isProcessAlive: () => true }));
 
-/** Whether the local host's daemon answers, and the transcript times it reports (absent: no transcript). */
-const daemon = { up: true, activity: new Map<string, string>() };
+/**
+ * The local host's daemon: whether it answers, the transcript times it reports (absent: no
+ * transcript), how many ids one describe answers (a host drops the rest without a word), the ids
+ * whose call fails, every call's ids, and a step run inside the call that names `onDescribe.id`.
+ */
+const daemon = {
+  up: true,
+  activity: new Map<string, string>(),
+  cap: Number.POSITIVE_INFINITY,
+  failFor: new Set<string>(),
+  calls: [] as string[][],
+  onDescribe: null as null | { id: string; run: () => Promise<void> },
+};
 vi.mock('../../src/providers/daemon-connection.js', () => ({
   getConnectedDaemonConnection: (hostKey: string) => (!daemon.up || hostKey !== '__local__' ? null : {
     hasCapability: () => true,
     send: async (cmd: string, params: Record<string, unknown>) => {
       if (cmd !== 'sessions.describeExternal') return { ok: true, candidates: [], truncated: false };
-      const ids = (params.sessionIds as string[]).filter((id) => daemon.activity.has(id));
+      const asked = params.sessionIds as string[];
+      daemon.calls.push(asked);
+      if (asked.some((id) => daemon.failFor.has(id))) return { ok: false, error: 'the host could not read its transcripts' };
+      const step = daemon.onDescribe;
+      if (step && asked.includes(step.id)) { daemon.onDescribe = null; await step.run(); }
+      const ids = asked.slice(0, daemon.cap).filter((id) => daemon.activity.has(id));
       return { ok: true, candidates: [], activity: ids.map((id) => ({ sessionId: id, lastActiveAt: daemon.activity.get(id) })) };
     },
   }),
@@ -46,20 +66,70 @@ vi.mock('../../src/core/routines/routines-core.js', async (importOriginal) => ({
   },
 }));
 
+/** Every call of the stop path a task's completion takes for its sessions (task-manager.ts autoCompleteTaskSessions). */
+const stops = vi.hoisted(() => ({ calls: [] as unknown[][] }));
+vi.mock('../../src/core/session-tracker.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/core/session-tracker.js')>();
+  return {
+    ...real,
+    completeTaskSessions: async (...args: Parameters<typeof real.completeTaskSessions>) => {
+      stops.calls.push(args);
+      return real.completeTaskSessions(...args);
+    },
+  };
+});
+
+/**
+ * The session runner's step for a send it takes (claude-code-session.ts handleSendSdk): the session's
+ * input, with the send's source, moves the task's phase. Every send it took, with that source.
+ */
+const runnerTook = vi.hoisted(() => ({ sends: [] as Array<{ sid: string; source?: string; taskId?: string }> }));
+vi.mock('../../src/core/session-message-queue.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  sendMessageToSession: async (sid: string, _text: string, opts?: { source?: string; taskId?: string }) => {
+    runnerTook.sends.push({ sid, source: opts?.source, taskId: opts?.taskId });
+    const { applySessionPhase, sendSourceReopensTerminal } = await import('../../src/core/phase.js');
+    if (opts?.taskId) {
+      await applySessionPhase(opts.taskId, 'session:input', 'session.ts:handleSendSdk', {
+        sessionId: sid, reopenTerminal: sendSourceReopensTerminal(opts.source), sendSource: opts.source,
+      });
+    }
+    return { id: `qm-${runnerTook.sends.length}` };
+  },
+}));
+
+/**
+ * What the session runner tells of each live session's work after its turn (sessions/outliving-work.ts):
+ * its outliving work, and the sessions it holds no object of (unknown, never none). The rest of the
+ * runner is the real one.
+ */
+const runnerSees = vi.hoisted(() => ({ outliving: new Map<string, string[]>(), unseen: new Set<string>() }));
+vi.mock('../../src/providers/claude-code-session.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/providers/claude-code-session.js')>();
+  const sessionRunner = Object.assign(Object.create(real.sessionRunner), {
+    outlivingWorkOf: (sid: string) => runnerSees.outliving.get(sid) ?? [],
+    seesOutlivingWorkOf: (sid: string) => !runnerSees.unseen.has(sid),
+  });
+  return { ...real, sessionRunner };
+});
+
 import { WALNUT_HOME } from '../../src/constants.js';
 import {
-  importExternalSessions, externalImportProject, extendImportLifecycle,
+  importExternalSessions, externalImportProject, extendImportLifecycle, DESCRIBE_IDS_PER_CALL,
   _resetImportAuditForTesting, _resetImportClaimsForTesting, _resetImportLifecycleForTesting,
 } from '../../src/core/sessions/external-session-import.js';
 import { deriveUserStatus, isProgramRunWait, type UserStatus, type UserStatusInput } from '../../src/core/user-status.js';
 import { statusInputOf, type StatusFacts } from '../../src/core/user-status-sync.js';
 import { PLUGIN_RUN_TAG, PROGRAM_RUN_MARKERS, isProgramRunTask, type Task } from '../../src/core/types.js';
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecordConditionally, _resetSessionTrackerForTesting } from '../../src/core/session-tracker.js';
-import { addTask, getTask, linkSession, taskFollowUpsSettled, updateTaskRaw, _resetForTesting as _resetTaskManager } from '../../src/core/task-manager.js';
-import { adoptOnInput, applySessionPhase, PROGRAM_RUN_SEND_SOURCE, sendSourceReopensTerminal } from '../../src/core/phase.js';
+import { addTask, getTask, linkSession, taskFollowUpsSettled, touchLastSessionUpdate, updateTaskRaw, _resetForTesting as _resetTaskManager } from '../../src/core/task-manager.js';
+import { adoptOnInput, PROGRAM_RUN_SEND_SOURCE } from '../../src/core/phase.js';
+import { performSessionSend } from '../../src/core/sessions/session-send-core.js';
+import { createSessionRequest } from '../../src/core/session-requests.js';
 import { closeDb as closeSessionDb } from '../../src/core/session-db.js';
 import { closeDb as closeTaskDb } from '../../src/core/task-db.js';
 import { bus, EventNames } from '../../src/core/event-bus.js';
+import { log } from '../../src/logging/index.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const AUG10 = Date.parse('2026-08-10T12:00:00.000Z');
@@ -87,6 +157,14 @@ beforeEach(async () => {
   await resetAll();
   daemon.up = true;
   daemon.activity.clear();
+  daemon.cap = Number.POSITIVE_INFINITY;
+  daemon.failFor.clear();
+  daemon.calls = [];
+  daemon.onDescribe = null;
+  stops.calls.length = 0;
+  runnerTook.sends.length = 0;
+  runnerSees.outliving.clear();
+  runnerSees.unseen.clear();
   autoCompleteDays = undefined;
   routineJobs = [];
   await fsp.mkdir(WALNUT_HOME, { recursive: true });
@@ -140,8 +218,13 @@ async function finishedRun(sid: string, opts: RunOpts = {}): Promise<Task> {
   return getTask(task.id);
 }
 
+/** An enabled routine that wakes `target` (a session executor), with a check (a trigger) or on a schedule alone. */
+function routineInto(target: string, over: Record<string, unknown> = {}): Record<string, unknown> {
+  return { id: `job-${target}`, name: 'the ticket watch', enabled: true, executor: { type: 'session', config: { target } }, ...over };
+}
+
 describe('the idle sweep completes a finished program run a plugin job runs in Walnut', () => {
-  it('completes it quietly, keeps its marker, and ends its live session as a person\'s close does', async () => {
+  it('completes the row quietly and keeps its marker; nobody hears of it', async () => {
     const run = await finishedRun('run-done');
     const inImports = await finishedRun('run-in-imports', { project: IMPORTS });
     expect(isProgramRunWait(run.user_status)).toBe(true);
@@ -155,25 +238,49 @@ describe('the idle sweep completes a finished program run a plugin job runs in W
       expect(done.tags).toContain(PLUGIN_RUN_TAG);
     }
     await taskFollowUpsSettled();
-    expect((await getSessionByClaudeId('run-done'))?.process_status).toBe('stopped');
-    // Nobody hears of it: no completion or phase event, only the run's one coarse refresh.
-    const named = emit.mock.calls.filter(([event]) => event === EventNames.TASK_COMPLETED || event === EventNames.TASK_PHASE_CHANGED);
+    // No completion, phase or session-ended event, only the run's one coarse refresh.
+    const named = emit.mock.calls.filter(([event]) => event === EventNames.TASK_COMPLETED || event === EventNames.TASK_PHASE_CHANGED || event === EventNames.SESSION_ENDED);
     expect(named).toEqual([]);
     expect(emit).toHaveBeenCalledWith(EventNames.TASK_UPDATED, {}, [], { source: 'external-session-import' });
     // Only once.
     expect((await importExternalSessions({ now: NOW + 30 * DAY })).completed).toBe(0);
   });
 
-  it('a forced program send into a swept run reopens it, and it stays the program\'s run', async () => {
+  it('never stops a session of a run it completes: the stop path is not taken, and its idle CLI is the idle reaper\'s', async () => {
+    const run = await finishedRun('run-kept-live');
+    expect((await importExternalSessions({ now: NOW })).completed).toBe(1);
+    expect((await getTask(run.id)).phase).toBe('COMPLETE');
+    await taskFollowUpsSettled();
+    expect(stops.calls).toEqual([]);
+    expect((await getSessionByClaudeId('run-kept-live'))?.process_status).toBe('idle');
+  });
+
+  it('clears every session slot a person\'s close clears, the ones an older build kept included (phase.ts phaseDerivedFields)', async () => {
+    const run = await finishedRun('run-slots');
+    await updateTaskRaw(run.id, { plan_session_id: 'run-slots-plan', exec_session_id: 'run-slots' } as Partial<Task>, { leaveHeld: true });
+    expect(await getTask(run.id)).toMatchObject({ session_id: 'run-slots', plan_session_id: 'run-slots-plan', exec_session_id: 'run-slots' });
+    expect((await importExternalSessions({ now: NOW })).completed).toBe(1);
+    const done = await getTask(run.id);
+    expect(done.phase).toBe('COMPLETE');
+    for (const slot of ['session_id', 'plan_session_id', 'exec_session_id'] as const) expect(done[slot], slot).toBeUndefined();
+    // The session stays in the task's history.
+    expect(done.session_ids).toContain('run-slots');
+  });
+
+  it('the job\'s next task_send (the outside caller its host relays, no force) is taken by the session, whose input reopens the run as the program\'s', async () => {
     const run = await finishedRun('run-reopen');
     expect((await importExternalSessions({ now: NOW })).completed).toBe(1);
-    // The plugin's job sends its next message (session-send-core: the program's own source reopens).
-    expect(sendSourceReopensTerminal(PROGRAM_RUN_SEND_SOURCE)).toBe(true);
-    await applySessionPhase(run.id, 'session:input', 'session.ts:handleSend', {
-      sessionId: 'run-reopen', sendSource: PROGRAM_RUN_SEND_SOURCE, reopenTerminal: sendSourceReopensTerminal(PROGRAM_RUN_SEND_SOURCE),
-    });
+    expect((await getTask(run.id)).phase).toBe('COMPLETE');
+    // What POST /api/v1/messages hands the send path for a job's walnut.ops.call relayed by its host's
+    // daemon (web/routes/messages-v1.ts): the anonymous outside caller, no sender label. A COMPLETE target
+    // refuses only a session's message without force (session-send-core.ts admitCompleteTarget).
+    const sent = await performSessionSend({ to: run.id, text: 'The customer replied: still broken', expectReply: false, callerSid: 'external' });
+    expect(sent.delivery).toBe('queued');
+    // The send carries the program's source (sessions/plugin-run.ts programSendSource), and the runner's
+    // phase step for it (session:input with a reopening source) reopens the run.
+    expect(runnerTook.sends).toEqual([{ sid: 'run-reopen', source: PROGRAM_RUN_SEND_SOURCE, taskId: run.id }]);
     const reopened = await getTask(run.id);
-    expect(reopened).toMatchObject({ phase: 'IN_PROGRESS', session_id: 'run-reopen' });
+    expect(reopened.phase).toBe('IN_PROGRESS');
     expect(reopened.tags).toContain(PLUGIN_RUN_TAG);
     expect(isProgramRunTask(reopened)).toBe(true);
   });
@@ -217,11 +324,45 @@ describe('the idle sweep completes a finished program run a plugin job runs in W
     for (const t of [asks, watch, parked, adopted]) expect((await getTask(t.id)).phase, t.title).not.toBe('COMPLETE');
   });
 
-  it('never a run with an armed trigger of its own, nor any run while the trigger store cannot be read', async () => {
+  it('never a stale IN_PROGRESS, even with the program-run wait stored and its session idle for weeks', async () => {
+    // A send into a run in progress leaves its phase as it is, so a stale one and one its program just
+    // wrote to look the same.
+    const stale = await finishedRun('run-stale', { phase: 'IN_PROGRESS' });
+    expect(isProgramRunWait(stale.user_status)).toBe(true);
+    expect((await importExternalSessions({ now: NOW + 30 * DAY })).completed).toBe(0);
+    expect((await getTask(stale.id)).phase).toBe('IN_PROGRESS');
+  });
+});
+
+describe('what still holds a finished run open is read from its own source, never from the stored status', () => {
+  it('an open subtask, a request it asked that nobody answered, or a routine aimed at it with no check keeps it open', async () => {
+    const parent = await finishedRun('run-parent');
+    await addTask({ title: 'Collect the logs', parent_task_id: parent.id, source: 'local', _skipPluginOps: true });
+    const asker = await finishedRun('run-asker');
+    const { task: other } = await addTask({ title: 'Network review', project: 'Reviews', source: 'local', _skipPluginOps: true });
+    await createSessionRequest({ fromSessionId: 'run-asker', toTaskId: other.id, text: 'Is the subnet full?', fromTaskId: asker.id });
+    const scheduled = await finishedRun('run-scheduled');
+    routineJobs = [routineInto(scheduled.id, { schedule: { kind: 'every', everyMs: DAY } })];
+    const free = await finishedRun('run-free');
+    // Each status stored still reads the program-run wait: only the source tells.
+    for (const t of [parent, asker, scheduled]) expect(isProgramRunWait((await getTask(t.id)).user_status), t.title).toBe(true);
+    const info = vi.spyOn(log.session, 'info');
+
+    expect((await importExternalSessions({ now: NOW })).completed).toBe(1);
+    expect((await getTask(free.id)).phase).toBe('COMPLETE');
+    for (const t of [parent, asker, scheduled]) expect((await getTask(t.id)).phase, t.title).toBe('NEED_ACTION');
+    // The run's one line names each reason by key.
+    const line = info.mock.calls.find(([msg]) => msg === 'external import idle sweep: program runs');
+    expect(line?.[1]).toEqual({ due: 4, completed: 1, skipped: { 'open-subtask': 1, 'open-request': 1, 'wakes-it': 1 } });
+  });
+
+  it('an armed trigger keeps it open, a paused one does not, and nothing is completed while the store cannot be read', async () => {
     const armed = await finishedRun('run-armed');
     const other = await finishedRun('run-unarmed');
-    routineJobs = [{ id: 'trg-1', name: 'the ticket watch', enabled: true, check: { run: 'true' }, executor: { type: 'session', config: { target: armed.id } } }];
-    routineJobs = [...routineJobs, { id: 'trg-2', name: 'a paused watch', enabled: false, check: { run: 'true' }, executor: { type: 'session', config: { target: other.id } } }];
+    routineJobs = [
+      routineInto(armed.id, { check: { run: 'true' } }),
+      routineInto(other.id, { id: 'job-paused', name: 'a paused watch', enabled: false, check: { run: 'true' } }),
+    ];
     expect((await importExternalSessions({ now: NOW })).completed).toBe(1);
     expect((await getTask(armed.id)).phase).toBe('NEED_ACTION');
     expect((await getTask(other.id)).phase).toBe('COMPLETE');
@@ -232,6 +373,57 @@ describe('the idle sweep completes a finished program run a plugin job runs in W
     expect((await getTask(unknown.id)).phase).toBe('NEED_ACTION');
   });
 
+  it('a one-shot trigger that already fired into it, a turn that took the fire and ended since, no longer holds it', async () => {
+    const run = await finishedRun('run-fired');
+    const moved = Date.parse(run.phase_changed_at!);
+    routineJobs = [routineInto(run.id, { check: { run: 'true' }, state: { fireCount: 1, lastFiredAtMs: moved - 60_000 } })];
+    expect((await importExternalSessions({ now: NOW })).completed).toBe(1);
+    expect((await getTask(run.id)).phase).toBe('COMPLETE');
+  });
+
+  it('work of its live session that outlives the turn keeps it open, and so does a live session whose work this server cannot see', async () => {
+    const background = await finishedRun('run-background');
+    runnerSees.outliving.set('run-background', ['background']);
+    const unseen = await finishedRun('run-unseen');
+    runnerSees.unseen.add('run-unseen');
+    // A session whose CLI is gone carries no work on, whatever the runner holds of it.
+    const reaped = await finishedRun('run-reaped');
+    await updateSessionRecordConditionally('run-reaped', { process_status: 'stopped' }, () => true, { setLastActiveAt: new Date(AUG10).toISOString() });
+    runnerSees.unseen.add('run-reaped');
+    expect((await importExternalSessions({ now: NOW })).completed).toBe(1);
+    expect((await getTask(reaped.id)).phase).toBe('COMPLETE');
+    for (const t of [background, unseen]) expect((await getTask(t.id)).phase, t.title).toBe('NEED_ACTION');
+  });
+});
+
+describe('the write is judged again right before it lands', () => {
+  it('a turn that started while the sweep asked the host keeps the run open, and nothing is stopped', async () => {
+    const run = await finishedRun('run-woke');
+    // The program's message resumed it while the describe call was out.
+    daemon.onDescribe = { id: 'run-woke', run: async () => { await updateSessionRecordConditionally('run-woke', { process_status: 'running' }, () => true); } };
+    expect((await importExternalSessions({ now: NOW })).completed).toBe(0);
+    expect(daemon.onDescribe).toBeNull();
+    expect((await getTask(run.id)).phase).toBe('NEED_ACTION');
+    await taskFollowUpsSettled();
+    expect(stops.calls).toEqual([]);
+    expect((await getSessionByClaudeId('run-woke'))?.process_status).toBe('running');
+  });
+
+  it('a row touched between the sweep\'s read and its write is not completed', async () => {
+    const run = await finishedRun('run-touched');
+    // An old clock, so the touch below reads as a change whatever the wall clock says.
+    await updateTaskRaw(run.id, { last_session_update: new Date(AUG10).toISOString() }, { leaveHeld: true });
+    // A send's own write into the row (claude-code-session.ts handleSend), while the describe call was out.
+    daemon.onDescribe = { id: 'run-touched', run: () => touchLastSessionUpdate(run.id) };
+    expect((await importExternalSessions({ now: NOW })).completed).toBe(0);
+    expect(daemon.onDescribe).toBeNull();
+    const after = await getTask(run.id);
+    expect(after.phase).toBe('NEED_ACTION');
+    expect(after.last_session_update).not.toBe(new Date(AUG10).toISOString());
+  });
+});
+
+describe('idle evidence comes only from a host that was asked about the session', () => {
   it('completes nothing without evidence from the host, then catches up once it answers', async () => {
     const run = await finishedRun('run-no-host');
     daemon.up = false;
@@ -239,6 +431,38 @@ describe('the idle sweep completes a finished program run a plugin job runs in W
     expect((await getTask(run.id)).phase).toBe('NEED_ACTION');
     daemon.up = true;
     expect((await importExternalSessions({ now: NOW })).completed).toBe(1);
+  });
+
+  it('a batch with more sessions than one describe answers is asked in calls under the cap, and a call that fails is no evidence', async () => {
+    daemon.cap = 2;
+    // Oldest first, so the fresh one is the third id the sweep asks about.
+    const a = await finishedRun('run-cap-a', { lastActiveAt: AUG10 - 2 * 60_000 });
+    const b = await finishedRun('run-cap-b', { lastActiveAt: AUG10 - 60_000 });
+    const fresh = await finishedRun('run-cap-fresh', { lastActiveAt: AUG10 });
+    daemon.activity.set('run-cap-fresh', new Date(NOW - DAY).toISOString());
+    expect((await importExternalSessions({ now: NOW, limits: { describe: 2 } })).completed).toBe(2);
+    expect(daemon.calls.filter((ids) => ids.some((id) => id.startsWith('run-cap-')))).toEqual([['run-cap-a', 'run-cap-b'], ['run-cap-fresh']]);
+    expect((await getTask(a.id)).phase).toBe('COMPLETE');
+    expect((await getTask(b.id)).phase).toBe('COMPLETE');
+    expect((await getTask(fresh.id)).phase).toBe('NEED_ACTION');
+
+    // A call that fails leaves its ids unasked: none of them is completed on the recorded clock.
+    const c = await finishedRun('run-cap-c', { lastActiveAt: AUG10 - 60_000 });
+    const d = await finishedRun('run-cap-d', { lastActiveAt: AUG10 });
+    const e = await finishedRun('run-cap-e', { lastActiveAt: AUG10 + 60_000 });
+    daemon.failFor.add('run-cap-e');
+    expect((await importExternalSessions({ now: NOW + DAY, limits: { describe: 2 } })).completed).toBe(2);
+    expect((await getTask(c.id)).phase).toBe('COMPLETE');
+    expect((await getTask(d.id)).phase).toBe('COMPLETE');
+    expect((await getTask(e.id)).phase).toBe('NEED_ACTION');
+  });
+
+  it('asks at most as many ids per call as the host\'s describe answers (external-session-scan-core.ts DESCRIBE_LIMIT)', async () => {
+    // Read from the source: that file is in the host server's version hash, so the importer keeps its own copy.
+    const src = await fsp.readFile(path.join(process.cwd(), 'src/providers/external-session-scan-core.ts'), 'utf8');
+    const limit = Number(/const DESCRIBE_LIMIT = (\d+)/.exec(src)?.[1]);
+    expect(limit).toBeGreaterThan(0);
+    expect(DESCRIBE_IDS_PER_CALL).toBe(limit);
   });
 });
 
