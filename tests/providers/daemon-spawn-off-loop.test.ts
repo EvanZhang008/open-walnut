@@ -42,7 +42,6 @@ import { createDaemonTriggerStore, type TriggerSocket } from '../../src/provider
 import { createDaemonTriggerRuns, TRIGGER_CHECK_OVERDUE_TO_REPORT, TRIGGER_CHECK_STARTS_WAITING_MAX } from '../../src/providers/daemon-trigger-runs.js'
 import type { HostTriggerJudge } from '../../src/providers/daemon-module-deps.js'
 import { createHostExec, type HostExecDeps } from '../../src/providers/host-exec-core.js'
-import { ROLLBACK_NOTE } from '../../src/providers/detached-registry.js'
 import { _resetBlockingCallsForTesting, installBlockingCallTiming, takeChildStarts } from '../../src/core/blocking-calls.js'
 import { guardedPath } from '../setup/exec-guard.js'
 import { longestLoopHold } from '../helpers/loop-sqlite-verdict.js'
@@ -1128,8 +1127,9 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
       } finally { fs.writeFileSync(flag, ''); c.close() }
     })
 
-    it('a rollback that ends the runs while one starts ends that one too, before a drain stops waiting', async () => {
+    it('a rollback that ends the runs while one starts: that one is never told to go, its start says so, and a drain has no run of it to wait for', async () => {
       const stateDir = path.join(root, 'state-rollback')
+      const ran = path.join(root, 'rollback-ran')
       let c: ReturnType<typeof hostExec> | null = null
       let ended = -1
       let drained: Promise<void> | null = null
@@ -1151,26 +1151,29 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
         return append(file, data, opts)
       }) as typeof fs.promises.appendFile)
       try {
-        // It ignores TERM once it runs: only the SIGKILL KILL_GRACE_MS after the stop ends it, so a
-        // drain that did not wait for it is over while it still runs.
-        const running = c.run({ jobId: 'hx-offloop-rollback', command: "trap '' TERM; sleep 600", cwd: home, background: true, detach: true, endGroup: true })
+        // Its wrapper waits at its gate while its pid is put on record (host-exec-core.ts tellToGo):
+        // a rollback that comes then finds a run that has not started, and it is never told to go.
+        // Were it told, it would say so and ignore TERM (only a SIGKILL would end it).
+        const running = c.run({ jobId: 'hx-offloop-rollback', command: `echo ran > ${ran}; trap '' TERM; sleep 600`, cwd: home, background: true, detach: true, endGroup: true })
+        running.catch(() => { /* read below */ })
         try {
           await eventually('the run\'s spawned line waits for the disk', () => held.length > 0)
-          // The drain's own steps after the run was recorded are microtasks: over by the next turn.
+          // The drain's own steps are microtasks: over by the next turn.
           await new Promise((r) => setImmediate(r))
         } finally { release() }
-        await running
-        // Its wrapper leads its group (it ignores TERM, as its command does): ended at the test's end if a regression leaves it.
+        await expect(running).rejects.toMatchObject({ code: 'daemon_going' })
+        // Its wrapper leads its group: ended at the test's end if a regression leaves it.
         const wrapperPid = linesOf(stateDir, 'hx-offloop-rollback').find((l) => l.event === 'spawned')?.pid
         if (wrapperPid) own(wrapperPid, true)
         expect(ended).toBe(1)
         await drained
-        // The drain waited for it: it ended before the drain was over.
-        expect(await c.read({ jobId: 'hx-offloop-rollback' })).toMatchObject({ running: false })
+        // Nothing ran, and nothing of it is a run: its end line carries only why it was not started.
         const events = auditOf(stateDir, 'hx-offloop-rollback').filter((e) => e !== 'listed')
-        expect(events).toEqual(['start', 'spawned', 'ended-by-update', 'stopping', 'end'])
-        const log = (await c.read({ jobId: 'hx-offloop-rollback' })).logFile
-        expect(fs.readFileSync(log, 'utf8')).toContain(ROLLBACK_NOTE)
+        expect(events).toEqual(['start', 'spawned', 'end'])
+        await expect(c.read({ jobId: 'hx-offloop-rollback' })).rejects.toThrow(/no job hx-offloop-rollback/)
+        expect(wrapperPid).toEqual(expect.any(Number))
+        await eventually('its wrapper is gone', () => { try { process.kill(wrapperPid!, 0); return false } catch { return true } })
+        expect(fs.existsSync(ran)).toBe(false)
       } finally { c.close() }
     })
 

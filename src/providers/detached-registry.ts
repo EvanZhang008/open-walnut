@@ -97,12 +97,44 @@ export function processCommandLine(pid: number, use: ChildProcessUse<'execFile'>
 }
 
 /**
+ * How long the making of a gate's pipe waits for its caller's way of starting the helper before it
+ * starts it itself: a pool whose thread is busy or stalled holds no detached start for it.
+ */
+export const FIFO_OFF_LOOP_MS = 1_000
+
+/**
  * Makes a named pipe at `file` (0600), for a detached run's gate (detached-run.ts openGate): the
  * one helper a start needs that node has no call for. Rejects when it could not be made.
+ *
+ * Its caller's way of starting the helper comes first (a process manager hands its pool's, off
+ * the event loop). A pool that does not get to it within `lateMs` awake, or cannot (it closed),
+ * does not hold the start: the helper is then started here, as a detached start itself is when
+ * the pool's thread never began it (host-exec-core.ts OFF_LOOP_START_MS). When the pool gets to
+ * its own later, what that makes at the name (the pipe was opened and its name removed by then)
+ * is removed again.
  */
-export function makeFifo(file: string, use: ChildProcessUse<'execFile'> = {}): Promise<void> {
+export function makeFifo(file: string, use: ChildProcessUse<'execFile'> = {}, lateMs: number = FIFO_OFF_LOOP_MS): Promise<void> {
+  const make = (run: ReturnType<typeof helperOf>): Promise<void> => new Promise((resolve, reject) => {
+    run('mkfifo', ['-m', '600', file], { timeout: 5_000 }, (error) => (error ? reject(new Error(`mkfifo failed: ${error.message}`)) : resolve()))
+  })
+  if (!use.execFile) return make(helperOf(use))
   return new Promise((resolve, reject) => {
-    helperOf(use)('mkfifo', ['-m', '600', file], { timeout: 5_000 }, (error) => (error ? reject(new Error(`mkfifo failed: ${error.message}`)) : resolve()))
+    /** Made here, once: true when this start made the pipe, false when the pool's had made it meanwhile. */
+    let here: Promise<boolean> | null = null
+    const madeHere = (): Promise<boolean> => (here ??= make(helperOf({})).then(() => true, async (err: Error) => {
+      if (await fs.promises.stat(file).then((st) => st.isFIFO(), () => false)) return false
+      throw err
+    }))
+    const late = setAwakeTimeout(() => { madeHere().then(() => resolve(), reject) }, lateMs).unref()
+    make(helperOf(use)).then(() => {
+      late.clear()
+      if (!here) return resolve()
+      // The pool came to it after the pipe was made here: what it made now is nobody's.
+      void here.then((own) => (own ? fs.promises.unlink(file).catch(() => {}) : undefined), () => {})
+    }, () => {
+      late.clear()
+      madeHere().then(() => resolve(), reject)
+    })
   })
 }
 
