@@ -58,6 +58,8 @@ describe('a record with no words of its own', () => {
     expect(w.answer).toBe('Late January, on a dry day.')
     expect(Array.from(w.reply!).length).toBe(WENT_MAX + 1)
     expect(wentWordsOf({ messages: [] } as unknown as OrgThread)).toBe(null)
+    // Holding words are no answer: the newest real one is.
+    expect(wentWordsOf({ messages: [{ text: 'Mulch?', answer: { text: 'Bark, five centimetres.' } }, { text: 'Which bark?', answer: { text: 'On it.', interim: true, part: true } }] } as unknown as OrgThread)?.answer).toBe('Bark, five centimetres.')
   })
 })
 

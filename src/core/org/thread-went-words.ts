@@ -8,6 +8,7 @@
  * headTldrOf), taken from the thread it went into, each cut short. Additive: a client that knows no
  * `went` draws the record as before. Pure but for the read it is handed.
  */
+import { isInterim } from './thread-answer-facts.js';
 import type { OrgThread } from './threads-model.js';
 
 /** What the head line reads of the thread a record went into (each cut to WENT_MAX characters). */
@@ -43,7 +44,8 @@ export function wordlessRecord(t: Pick<OrgThread, 'closed' | 'mergedInto' | 'mov
 
 /** The words of `t` the head line reads, or null when it has none. Pure. */
 export function wentWordsOf(t: Pick<OrgThread, 'latest' | 'latest_at' | 'reply' | 'replyAt' | 'opener' | 'messages'>): WentWords | null {
-  const answer = [...t.messages].reverse().find((m) => m.answer?.text?.trim())?.answer?.text;
+  // Holding words ("on it") are no answer to sum the thread up with (thread-answer-facts.ts isInterim).
+  const answer = [...t.messages].reverse().find((m) => !isInterim(m) && m.answer?.text?.trim())?.answer?.text;
   const out: WentWords = {
     ...(cut(t.latest) ? { latest: cut(t.latest)!, ...(t.latest_at ? { latest_at: t.latest_at } : {}) } : {}),
     ...(cut(t.reply) ? { reply: cut(t.reply)!, ...(t.replyAt ? { reply_at: t.replyAt } : {}) } : {}),
