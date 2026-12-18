@@ -433,6 +433,13 @@ final class ChatSendOnceTests: XCTestCase {
         )
         await waitUntil("the drained POST") { writes.requests.count == 1 }
         XCTAssertEqual(writes.messageIds.first ?? nil, entryID, "a banked message posts under its entry's id")
+        // The POST being RECORDED is not its answer being applied: the 202 starts the
+        // drained message's turn (`streaming`, its words watched). Ending that turn
+        // below before its 202 lands let the 202 start it again while the read was
+        // out, and the read then held the turn's rows back, the undecided row with
+        // them (CI, 2026-12-18). Wait for the drain itself.
+        await chat.awaitQueueDrainForTesting()
+        XCTAssertTrue(chat.streaming, "the drained message's 202 started its turn")
 
         // A process that died with a POST out leaves an undecided entry behind.
         let undecided = QueuedSend(id: "queued-died", conversationID: conv, agentID: "general",
@@ -447,5 +454,37 @@ final class ChatSendOnceTests: XCTestCase {
         await chat.loadMessages(conv)
         XCTAssertEqual(shown(chat, "Order more soil").map(\.id), ["m1"])
         XCTAssertFalse(chat.queuedSends.contains { $0.id == "queued-died" }, "the undecided entry stayed on disk")
+    }
+
+    /// The class guard: a test that has only seen a POST RECORDED (`requests.count`)
+    /// must not end the turn (`streaming = false`) until it has waited on the POST's
+    /// answer, since an accepted send starts its turn when the answer lands. Reading
+    /// the store's state in that window is a race the test loses on a slow runner.
+    func testNoTestEndsATurnBeforeTheRecordedPOSTIsAnswered() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        // Built from pieces, so this guard's own lines never read as a member.
+        let wait = "waitUntil" + "(", recordedOnly = "requests" + ".count", ended = ".streaming" + " = false"
+        let answered = ["awaitQueueDrainForTesting()", ".value", "sendReportingOutcome(", "await chat.send("]
+        var offenders: [String] = []
+        let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)
+        while let url = files?.nextObject() as? URL {
+            guard url.pathExtension == "swift" else { continue }
+            let text = try String(contentsOf: url, encoding: .utf8)
+            for body in text.components(separatedBy: "func test").dropFirst() {
+                var recorded = false
+                for line in body.split(separator: "\n") {
+                    let code = line.trimmingCharacters(in: .whitespaces)
+                    if code.hasPrefix("//") { continue }
+                    if code.contains(wait), code.contains(recordedOnly) {
+                        recorded = true
+                    } else if answered.contains(where: code.contains) || code.contains(wait) {
+                        recorded = false
+                    } else if recorded, code.contains(ended) {
+                        offenders.append("\(url.lastPathComponent): func test\(body.prefix { $0 != "(" })")
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(offenders, [], "ends a turn while the POST it waited for may still be unanswered")
     }
 }
