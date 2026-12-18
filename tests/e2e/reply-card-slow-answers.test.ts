@@ -10,7 +10,7 @@
  * thread out, while the answers read is still on its way and the reply is not under his message yet.
  * The isolated server, which has no answers job at all: tests/e2e/reply-card-real-flow.test.ts.
  */
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
@@ -54,7 +54,7 @@ import { settleStatusQuestion, STATUS_SETTLE_MS } from '../../src/core/sessions/
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000510aa'
-/** Past the test's own timeout: only a question that did not wait for the read can come (afterAll lets the reads go). */
+/** Past the test's own timeout: only a question that did not wait for the read can come (the test's end lets the reads go). */
 const READ_HANGS_MS = 600_000
 let base = ''
 let taskId = ''
@@ -85,9 +85,14 @@ beforeAll(async () => {
   ;(sessionRunner as unknown as { sessions: Map<string, unknown> }).sessions.set(SID, fake)
 }, 40_000)
 
-afterAll(async () => {
+// The reads this test hangs go at its own end: tests/setup/kept-work-end.ts waits out every kept
+// read after each test, and one held to afterAll outlasts it (2026-12-18, main CI 50195105042).
+afterEach(() => {
   slow.ms = 0
   for (const go of slow.release.splice(0)) go()
+})
+
+afterAll(async () => {
   delete process.env.WALNUT_THREAD_JOIN_SECS
   await settleStatusQuestion(SID, 10_000)
   ;(sessionRunner as unknown as { sessions: Map<string, unknown> }).sessions.delete(SID)
