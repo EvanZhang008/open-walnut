@@ -408,13 +408,17 @@ export function mergeWindowedRefetch(
  * order. The store's order writes go through it (useTasks.ts reorder, bakeOrder): a surface draws
  * fewer rows than the store holds (a focus hides some, a list held while he types lacks what the
  * server just made), and an order written with only the drawn ids moved every other row.
+ *
+ * The answer holds each id of the whole order once, and no other. A drawn id the whole order lacks
+ * is left out before the slots are filled, and so is one drawn twice: the list on screen can still
+ * hold a row the server deleted or moved away while it waited for his typing, and with a slot of
+ * its own that row pushed the last drawn row behind rows nobody drew, in the order sent to the
+ * server (review r3 S1).
  */
 export function mergeVisibleOrder(fullIds: readonly string[], newVisibleIds: readonly string[]): string[] {
-  const shown = new Set(newVisibleIds);
-  const out: string[] = [];
+  const held = new Set(fullIds);
+  const drawn = [...new Set(newVisibleIds)].filter((id) => held.has(id));
+  const slots = new Set(drawn);
   let next = 0;
-  for (const id of fullIds) out.push(shown.has(id) ? newVisibleIds[next++] : id);
-  // A drawn id the whole order lacks (a row just made) goes last, as a write of it alone would.
-  while (next < newVisibleIds.length) out.push(newVisibleIds[next++]);
-  return out;
+  return fullIds.map((id) => (slots.has(id) && next < drawn.length ? drawn[next++] : id));
 }

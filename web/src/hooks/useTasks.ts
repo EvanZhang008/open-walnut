@@ -539,7 +539,8 @@ type ListUpdate = (prev: Task[]) => Task[];
  *  so when the list on screen is older than this one and the write only repeats what the server
  *  already did (an Unpin of a row unpinned while he typed), the row on screen stays as it was until
  *  the typing ends. A press of the pointer ends it a frame later; it lasts a whole burst only for
- *  an act made from a key the box keeps. Only toggleComplete asks for the list to show (showNow). */
+ *  an act made from a key the box keeps. Three writes ask for the list to show whatever they wrote
+ *  (showNow): toggleComplete, hideTasks and unhideTasks. */
 function listWriters(setStore: Dispatch<SetStateAction<ListStore>>) {
   const writer = (own: 0 | 1) => (update: ListUpdate): void => setStore((s) => {
     const list = update(s.list);
@@ -612,7 +613,9 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   const wsConnectedAt = useRef<number | null>(wsClient.state === 'connected' ? performance.now() : null);
   // Server events newer than an in-flight snapshot must survive its eventual merge.
   /** A write was refused and the whole list is read again for it: the answer that lands next is
-   *  the page's own (refetch). Stays set until a list answer lands, whichever read brought it. */
+   *  the page's own (refetch). Stays set until a list answer lands, whichever read brought it, or
+   *  until the read fails for good: left set then, it made the next answer, minutes later and for
+   *  another reason, a write of the page's own, shown in the middle of his typing (review r3 S2). */
   const rereadOwn = useRef(false);
   const retainedAtGen = useRef(new Map<string, number>());
   const retainServerTask = (id: string) => { retainedAtGen.current.set(id, fetchGeneration.current); };
@@ -950,9 +953,13 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
         }
         const sentAt = listDispatch.current?.generation === generation ? (listDispatch.current.at ?? t0) : t0;
         const answer = overlayLaterEdits(tasks.filter((t) => !isPluginOnlyTask(t)), localEdits.current, sentAt).map((t) => drawn(t, sentAt));
-        // The list read again after a refused write is the page taking its own write back: it shows
-        // through a hold as the write did (review r2 R2-3: taken in as the server's, the refused
-        // change stayed drawn under the error line until he stopped typing).
+        // The list read again after a refused write is the page taking its own write back: it is
+        // not held for the typing, as the write was not (review r2 R2-3: taken in as the server's,
+        // the refused change stayed drawn under the error line until he stopped typing). It is
+        // still a background draw like every list read: a key typed while it draws starts it
+        // again, so on a heavy page it lands in the first gap between two keys that is long
+        // enough for it, at the latest when he pauses. Drawn at once, the whole list would be on
+        // the key that met it (review r3 R3-M1).
         const set = rereadOwn.current ? setTasks : setServerList;
         rereadOwn.current = false;
         startTransition(() => {
@@ -993,6 +1000,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
             }
           }, delayMs);
         } else {
+          rereadOwn.current = false;
           setError(e.message);
           setLoading(false);
           setRefreshing(false);

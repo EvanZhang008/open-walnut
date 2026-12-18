@@ -19,6 +19,27 @@ export const row = (id: string, over: Partial<Row> = {}): Row => ({
 })
 export const stamp = (n: number) => new Date(AT + n * 1000).toISOString()
 
+/**
+ * What an order written from `drawn` (the rows a surface drew, in their new order) did wrong, of
+ * `before`, the store's own order when it was written: a row it did not draw left out or moved,
+ * a row the store did not hold named, the drawn rows not in the order he gave them. `after`: the
+ * order written (the one sent, or the store's own afterwards).
+ */
+export function orderFaults(what: string, before: readonly string[], drawn: readonly string[], after: readonly string[]): string[] {
+  const wrong: string[] = []
+  const seen = new Set(drawn)
+  for (const id of after) if (!before.includes(id)) wrong.push(`${what}: names ${id}, which the store does not hold`)
+  if (new Set(after).size !== after.length) wrong.push(`${what}: names a row twice`)
+  for (const id of before) {
+    if (seen.has(id)) { if (!after.includes(id)) wrong.push(`${what}: ${id}, which he drew, is left out`); continue }
+    if (!after.includes(id)) wrong.push(`${what}: ${id}, which the surface did not draw, is left out`)
+    else if (after.indexOf(id) !== before.indexOf(id)) wrong.push(`${what}: ${id}, which the surface did not draw, moved from place ${before.indexOf(id)} to ${after.indexOf(id)}`)
+  }
+  const kept = after.filter((id) => seen.has(id))
+  if (kept.join() !== drawn.filter((id) => before.includes(id)).join()) wrong.push(`${what}: the drawn rows are not in the order he gave them`)
+  return wrong
+}
+
 /** The made-up server: the rows a list read answers, and what the page's writes did to them. */
 export interface FakeServer {
   rows: Row[]
@@ -94,9 +115,9 @@ export interface TypingStore {
    *  `installTypingWatch` put there tell the watch of it, then the box takes it. `init`: the
    *  event's own fields. */
   realKey: (init?: Record<string, unknown>) => void
-  /** The pointer going down on `target` (the page's body when none is given), coming up or taken
-   *  away, the same way: through the listeners the watch put on the document. */
-  realPointer: (type: 'pointerdown' | 'pointerup' | 'pointercancel', target?: unknown) => void
+  /** The pointer going down on `target` (the page's body when none is given), coming up, taken
+   *  away or opening a menu, the same way: through the listeners the watch put on the document. */
+  realPointer: (type: 'pointerdown' | 'pointerup' | 'pointercancel' | 'contextmenu', target?: unknown) => void
   /** Every listener put on the document since the store was loaded, and whether it captures. */
   docListeners: () => Array<{ type: string; capture: boolean }>
   doc: Document

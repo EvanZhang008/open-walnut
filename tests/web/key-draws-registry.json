@@ -2,7 +2,7 @@
  "background": {
   "hooks/useTasks.ts": [
    {"sites": 1, "key": "held", "what": "a server write of the task list: the list shown is held (useHeldWhileTyping)"},
-   {"sites": 1, "key": "restarts", "what": "a list read adopted. Held like a server write once a list is on show; the first load of a page is never held (there is nothing to show in its place) and is the largest draw of a page load: a key typed while it runs starts it again"}
+   {"sites": 1, "key": "restarts", "what": "a list read adopted. Held like a server write once a list is on show; the first load of a page is never held (there is nothing to show in its place) and is the largest draw of a page load: a key typed while it runs starts it again. The list read again after a refused write is the same draw, and is not held: it is the page's own"}
   ],
   "hooks/useHeldWhileTyping.ts": [
    {"sites": 1, "key": "held", "what": "the hold let go after a pause: a key takes it back"}

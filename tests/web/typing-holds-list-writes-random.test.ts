@@ -19,10 +19,16 @@
  *    page's own never comes back over it;
  *  - at the end, after a pause, the two lists are the same.
  *
+ * The second half (review r3 S1): random drags and sort switches, made from the list on screen
+ * while the server adds rows to it, takes rows away and moves rows between projects. After each
+ * one: the order sent names every row the store holds in that project once and no row it does not
+ * hold; a row the surface did not draw stands where it stood; the rows he drew are in the order
+ * he gave them, so those he did not move keep their order among themselves.
+ *
  * One seed again: TYPING_SEED=<n> bun run test:focus tests/web/typing-holds-list-writes-random.test.ts
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { loadTypingStore, row, stamp, type FakeServer, type Row, type TypingStore } from '../helpers/typing-list-store'
+import { loadTypingStore, orderFaults, row, stamp, type FakeServer, type Row, type TypingStore } from '../helpers/typing-list-store'
 import { TYPING_HOLD_MAX_MS, TYPING_QUIET_MS } from '../../web/src/utils/typing-now'
 
 const m = vi.hoisted(() => ({ server: { rows: [], ids: 0 } as FakeServer, handlers: new Map<string, (data: unknown) => void>(), random: 0 }))
@@ -230,5 +236,140 @@ describe('random typing sessions over a list the server and the page write to', 
     // And some burst runs past the hold's bound: a session that never does says nothing of it.
     const pastBound = SEEDS.flatMap((seed) => script(seed)).filter((st) => st.k === 'burst' && st.ms > TYPING_HOLD_MAX_MS).length
     if (!process.env.TYPING_SEED) expect(pastBound).toBeGreaterThan(3)
+  })
+})
+
+// ── Order writes made from the list on screen (review r3 S1) ──
+
+const PROJECTS = ['Here', 'There'] as const
+type OrderStep =
+  | { k: 'key' } | { k: 'wait'; ms: number }
+  | { k: 'server-create'; id: string; project: string }
+  | { k: 'server-delete'; id: string }
+  | { k: 'server-move'; id: string; project: string; n: number }
+  /** A row of `project` dragged: the one at `from` of the rows drawn, dropped at `to` (both 0 to 1). */
+  | { k: 'drag'; project: string; from: number; to: number }
+  /** The sort switched to Manual with one row moved: the whole list as drawn becomes the order. */
+  | { k: 'bake'; from: number; to: number }
+
+function orderScript(seed: number): OrderStep[] {
+  const r = rng(seed)
+  const pick = <T,>(of: readonly T[]) => of[Math.floor(r() * of.length)]!
+  const ids = Array.from({ length: 12 }, (_, i) => `t-${i}`)
+  const steps: OrderStep[] = []
+  let n = 0
+  let fromServer = 0
+  while (steps.length < 90) {
+    const x = r()
+    if (x < 0.30) steps.push({ k: 'key' })
+    else if (x < 0.40) steps.push({ k: 'wait', ms: pick([40, 200, 350, PAUSE_MS]) })
+    else if (x < 0.50) { const id = `srv-${++fromServer}`; ids.push(id); steps.push({ k: 'server-create', id, project: pick(PROJECTS) }) }
+    else if (x < 0.60 && ids.length > 6) { const id = pick(ids); ids.splice(ids.indexOf(id), 1); steps.push({ k: 'server-delete', id }) }
+    else if (x < 0.72) steps.push({ k: 'server-move', id: pick(ids), project: pick(PROJECTS), n: ++n })
+    else if (x < 0.93) steps.push({ k: 'drag', project: pick(PROJECTS), from: r(), to: r() })
+    else steps.push({ k: 'bake', from: r(), to: r() })
+  }
+  return steps
+}
+
+/** One row of `drawn` moved: the one at `from`, to `to` among the others (both 0 to 1). */
+function oneMoved(drawn: readonly string[], from: number, to: number): string[] {
+  const moved = drawn[Math.floor(from * drawn.length)]!
+  const rest = drawn.filter((id) => id !== moved)
+  const at = Math.floor(to * (rest.length + 1))
+  return [...rest.slice(0, at), moved, ...rest.slice(at)]
+}
+
+interface OrderRun {
+  broken: string[]
+  /** Order writes made, those made from a list that still drew a row the store no longer held there, and those whose project held a row the list did not draw. */
+  writes: number
+  overGone: number
+  overUnseen: number
+}
+
+async function orderRun(steps: readonly OrderStep[]): Promise<OrderRun> {
+  m.server.rows = Array.from({ length: 12 }, (_, i) => row(`t-${i}`, { project: PROJECTS[i % 2]! }))
+  m.server.ids = 0
+  m.server.hold = null
+  m.random = 0
+  const s: TypingStore = await loadTypingStore(m)
+  const { reorderTasks } = await import('../../web/src/api/tasks')
+  const out: OrderRun = { broken: [], writes: 0, overGone: 0, overUnseen: 0 }
+  const idsOf = (rows: ReadonlyArray<{ id: string; project?: unknown }>, project?: string) => rows.filter((t) => project === undefined || t.project === project).map((t) => t.id)
+  const stored = (project?: string) => idsOf(s.ctx().liveTasks() as unknown as Row[], project)
+  const note = (before: readonly string[], drawn: readonly string[]) => {
+    out.writes++
+    if (drawn.some((id) => !before.includes(id))) out.overGone++
+    if (before.some((id) => !drawn.includes(id))) out.overUnseen++
+  }
+  try {
+    for (const [i, step] of steps.entries()) {
+      const at = `step ${i} ${JSON.stringify(step)}`
+      if (step.k === 'key') await s.act(() => { s.key() })
+      else if (step.k === 'wait') await s.act(() => vi.advanceTimersByTimeAsync(step.ms).then(() => {}))
+      else if (step.k === 'server-create') {
+        const made = row(step.id, { project: step.project, phase: 'TODO' })
+        m.server.rows = [made, ...m.server.rows]
+        await s.act(() => { s.emit('task:created', { task: { ...made } }) })
+      } else if (step.k === 'server-delete') {
+        m.server.rows = m.server.rows.filter((t) => t.id !== step.id)
+        await s.act(() => { s.emit('task:deleted', { id: step.id }) })
+      } else if (step.k === 'server-move') {
+        const at2 = m.server.rows.findIndex((t) => t.id === step.id)
+        if (at2 < 0) continue
+        m.server.rows[at2] = { ...m.server.rows[at2]!, project: step.project, updated_at: stamp(step.n) }
+        await s.act(() => { s.emit('task:updated', { task: { ...m.server.rows[at2]! } }) })
+      } else if (step.k === 'drag') {
+        const shown = idsOf(s.shown(), step.project)
+        if (shown.length < 2) continue
+        const drawn = oneMoved(shown, step.from, step.to)
+        const before = stored(step.project)
+        const calls = vi.mocked(reorderTasks).mock.calls.length
+        await s.act(() => { s.ctx().reorder(step.project, drawn) })
+        const sent = vi.mocked(reorderTasks).mock.calls.at(-1) as unknown as [string, string[]] | undefined
+        note(before, drawn)
+        if (vi.mocked(reorderTasks).mock.calls.length !== calls + 1 || sent?.[0] !== step.project) { out.broken.push(`${at}: no order was sent for ${step.project}`); continue }
+        out.broken.push(...orderFaults(`${at}: the order sent`, before, drawn, sent[1]))
+        if (stored(step.project).join() !== sent[1].join()) out.broken.push(`${at}: the store's own order is not the one sent`)
+      } else {
+        const shown = idsOf(s.shown())
+        if (shown.length < 2) continue
+        const drawn = oneMoved(shown, step.from, step.to)
+        const before = stored()
+        await s.act(() => { s.ctx().bakeOrder(drawn) })
+        note(before, drawn)
+        out.broken.push(...orderFaults(`${at}: the store's own order`, before, drawn, stored()))
+      }
+    }
+  } finally {
+    await s.unmount()
+  }
+  return out
+}
+
+describe('random drags and sort switches over a list the server adds to, takes from and moves rows in', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] })
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), FRAME_MS) as unknown as number)
+  })
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
+
+  const runs: OrderRun[] = []
+  for (const seed of SEEDS) {
+    it(`seed ${seed}: an order names the store's own rows, each once, and moves no row he did not draw`, async () => {
+      const got = await orderRun(orderScript(seed))
+      runs.push(got)
+      expect(got.broken, `seed ${seed}`).toEqual([])
+    })
+  }
+
+  it('the sessions do write orders from a list that drew a row the store no longer held, and over rows the list did not draw (the guard is not empty)', () => {
+    if (process.env.TYPING_SEED) return
+    const sum = (key: 'writes' | 'overGone' | 'overUnseen') => runs.reduce((n, r) => n + r[key], 0)
+    expect(runs).toHaveLength(SEEDS.length)
+    expect(sum('writes')).toBeGreaterThan(200)
+    expect(sum('overGone'), 'orders written from a list that drew a row that was gone').toBeGreaterThan(20)
+    expect(sum('overUnseen'), 'orders written over a row the list did not draw').toBeGreaterThan(20)
   })
 })
