@@ -137,6 +137,33 @@ export function nodeChanged(kept: string, t: NodeChangeOf): boolean {
   return !!t.closed || !t.messages.some((m) => hisWaits(t, m));
 }
 
+/** A kept mark's flag: a message of his on the card still waited for its answer when the mark was taken. */
+const WAITED = 'w\u0000';
+
+/**
+ * The mark a card is kept by past its turn (turn-groups.ts heldPast, thread-fold.tsx useKeptRoom): its
+ * nodeChangeOf, flagged while a message of his on it still waits for its answer. The turn's swap can
+ * come in two writes, its lines (state, latest) first and the answer under his message on a later
+ * Threads read (core/org/thread-answer-write.ts), so a page that reads between them sees the turn end
+ * before that answer is stored (2026-12-18: the decision card he typed in left its group before his
+ * next input, in one run of two). Pure.
+ */
+export function keptMarkOf(t: NodeChangeOf): string {
+  return (t.messages.some((m) => hisWaits(t, m)) ? WAITED : '') + nodeChangeOf(t);
+}
+
+/**
+ * Mark `kept` (keptMarkOf) one step on: itself while the node has not changed the card (nodeChanged),
+ * the card's mark now when the change answers the message of his that waited at the mark (the turn's
+ * own write, never the node's next change), null when the node changed the card (let go; a close
+ * always). Pure.
+ */
+export function keptStep(kept: string, t: NodeChangeOf): string | null {
+  const waited = kept.startsWith(WAITED);
+  if (!nodeChanged(waited ? kept.slice(WAITED.length) : kept, t)) return kept;
+  return waited && !t.closed ? keptMarkOf(t) : null;
+}
+
 /** A short token for one unread thing: FNV-1a over its key, base 36. Pure. */
 function token(key: string): string {
   let h = 0x811c9dc5;

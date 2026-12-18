@@ -20,11 +20,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { THREAD_GROUPS, type ThreadGroup } from '@open-walnut/thread-groups';
 import type { OrgThread } from '@/api/org-threads';
 import { useCardStreamSession, useLiveForKey } from './card-stream';
-import { inTurn, nodeChanged, nodeChangeOf } from './thread-fold-default';
+import { inTurn, keptMarkOf, keptStep } from './thread-fold-default';
 import { useSessionRunning } from './thread-fold';
 import { useLetGoOnInput } from './let-go-input';
 
-/** The cards held past their turn: '' while in it, then the card's nodeChangeOf as it ended. */
+/** The cards held past their turn: '' while in it, then the card's keptMarkOf as it ended. */
 type Past = ReadonlyMap<string, string>;
 const NO_PAST: Past = new Map();
 
@@ -97,7 +97,7 @@ export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly Or
 
 /**
  * `past` one step on: every card in a turn now is held (''), one whose turn ended keeps its
- * nodeChangeOf as it ended, and one the node changed since (or gone from `all`) is let go. `past`
+ * keptMarkOf as it ended (keptStep), and one the node changed since (or gone from `all`) is let go. `past`
  * itself when nothing moved. Pure.
  */
 export function heldPast(past: Past, now: ReadonlySet<string>, all: readonly OrgThread[] | null): Past {
@@ -108,7 +108,9 @@ export function heldPast(past: Past, now: ReadonlySet<string>, all: readonly Org
   for (const [id, mark] of past) {
     const t = byId.get(id);
     if (now.has(id) || !t) continue;
-    if (mark === '') out.set(id, nodeChangeOf(t)); else if (!nodeChanged(mark, t)) out.set(id, mark);
+    // keptStep: the answer to his message that waited as the turn ended is that turn's own write, not the node's next change.
+    const next = mark === '' ? keptMarkOf(t) : keptStep(mark, t);
+    if (next !== null) out.set(id, next);
   }
   return out.size === past.size && [...out].every(([id, m]) => past.get(id) === m) ? past : out;
 }

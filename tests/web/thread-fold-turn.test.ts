@@ -37,7 +37,7 @@ import { parseHTML } from 'linkedom'
 import { createElement as h, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import type { ThreadBadge } from '../../web/src/components/org/thread-badge'
-import { inTurn } from '../../web/src/components/org/thread-fold-default'
+import { inTurn, keptMarkOf, keptStep } from '../../web/src/components/org/thread-fold-default'
 
 const store = new Map<string, string>()
 /** The page's switches: threads_card_stream in force for the room's cases (cardStreamIn reads them). */
@@ -110,6 +110,12 @@ const card = { id: 't1', heldAsk: undefined, ask_id: undefined, messages: [], up
 const asked = { ...card, state: 'working', messages: [{ id: 'tm-1', text: 'Are the bean canes tied?', at: '2026-12-11T09:01:00.000Z' }], updatedAt: '2026-12-11T09:01:00.000Z' } as unknown as Thread
 /** The stored answer: his message answered, the card written again. */
 const answered = { ...card, state: 'answered', messages: [{ id: 'tm-1', text: 'Are the bean canes tied?', at: '2026-12-11T09:01:00.000Z', answer: { text: 'Tied at the top.', at: '2026-12-11T09:02:00.000Z' } }], updatedAt: '2026-12-11T09:02:00.000Z' } as unknown as Thread
+/** The turn's lines stored before its answer (2026-12-18): answered with a latest line, his message not yet answered (a later Threads read files that). */
+const linesFirst = { ...asked, state: 'answered', latest: 'Tied at the top.', latest_at: '2026-12-11T09:02:00.000Z', updatedAt: '2026-12-11T09:02:00.000Z' } as unknown as Thread
+/** Then the answer filed under his message on a later read, the lines as they were. */
+const filedAfter = { ...answered, latest: 'Tied at the top.', latest_at: '2026-12-11T09:02:00.000Z', updatedAt: '2026-12-11T09:02:10.000Z' } as unknown as Thread
+/** The node's next change of the card: a new latest line. */
+const nodeNews = { ...filedAfter, latest: 'Canes tied, peas next.', latest_at: '2026-12-11T09:04:00.000Z', updatedAt: '2026-12-11T09:04:00.000Z' } as unknown as Thread
 type TF = ReturnType<typeof useThreadFold>
 let got: TF
 /** `latest`: the stored card's head draws a latest line of its own (OrgThreads hands it on); the room's cases model one that does. */
@@ -325,6 +331,19 @@ describe('the head\'s latest line keeps its room past the turn, until his next i
     expect((await at(WORKING, false, news)).room).toBe(false)
   })
 
+  it('the turn\'s lines stored before its answer: the answer filed on a later read keeps the room, the node\'s next change lets it go (2026-12-18)', async () => {
+    page.flags = STREAM_ON
+    const w = liveWords()
+    await at(READ, false)
+    await w.writing()
+    expect((await at(WORKING, true, asked)).room).toBe(true)
+    await w.done()
+    expect((await at(WORKING, false, linesFirst)).room).toBe(true)
+    expect((await at(WORKING, false, filedAfter)).room).toBe(true)
+    expect((await at(WORKING, false, filedAfter)).room).toBe(true)
+    expect((await at(WORKING, false, nodeNews)).room).toBe(false)
+  })
+
   it('a turn whose words go with no stored write (an error, his stop) keeps no room (decision 4)', async () => {
     page.flags = STREAM_ON
     const w = liveWords()
@@ -536,6 +555,27 @@ describe('inTurn: whether a card\'s answer is on its way', () => {
   })
 })
 
+describe('keptStep: what lets a card kept past its turn go', () => {
+  it('the answer to his message that waited at the mark is the turn\'s own write: re-marked once, then the node\'s next change lets go', () => {
+    const kept = keptMarkOf(linesFirst as never)
+    expect(keptStep(kept, linesFirst as never)).toBe(kept)
+    const after = keptStep(kept, filedAfter as never)
+    expect(after).toBe(keptMarkOf(filedAfter as never))
+    expect(keptStep(after!, filedAfter as never)).toBe(after)
+    expect(keptStep(after!, nodeNews as never)).toBeNull()
+  })
+  it('a close lets go even while his message waited; with nothing of his waiting at the mark, any node change lets go', () => {
+    const closed = { ...linesFirst, closed: { how: 'acked', at: '2026-12-11T09:03:00.000Z', by: 'node' } }
+    expect(keptStep(keptMarkOf(linesFirst as never), closed as never)).toBeNull()
+    expect(keptStep(keptMarkOf(filedAfter as never), nodeNews as never)).toBeNull()
+  })
+  it('while his message still waits nothing lets go, as nodeChanged reads it', () => {
+    const more = { ...linesFirst, latest: 'Half tied.', latest_at: '2026-12-11T09:03:00.000Z' }
+    const kept = keptMarkOf(linesFirst as never)
+    expect(keptStep(kept, more as never)).toBe(kept)
+  })
+})
+
 describe('keepTurnGroups: a card in a turn stays in the group it was drawn in', () => {
   const none = () => ({ needs: [], read: [], working: [], waiting: [], known: [], finished: [], done: [], archived: [] }) as Record<string, Array<{ id: string }>>
   const groups = (g: Record<string, string[]>) => { const out = none(); for (const [k, ids] of Object.entries(g)) out[k] = ids.map((id) => ({ id })); return out as never }
@@ -615,6 +655,26 @@ describe('useTurnGroups: the same live input as the fold, and a card let go of o
     expect(await draw({ read: [peas], working: [beans(read)] }, [peas, beans(read)])).toEqual({ read: ['peas', 'beans'] })
     const closed = { ...read, closed: { how: 'acked', at: '2026-12-11T09:04:00.000Z', by: 'node', why: 'The canes are tied.' } } as unknown as Thread
     expect(await draw({ read: [peas], done: [beans(closed)] }, [peas, beans(closed)])).toEqual({ read: ['peas'], done: ['beans'] })
+  })
+
+  it('the turn\'s lines stored before its answer: the answer filed on a later read holds the card where it was drawn; his input, or the node\'s next change, lets it go (2026-12-18)', async () => {
+    const turn = async () => {
+      ctx = {}
+      await draw({ read: [peas, beans(card)] }, [peas, beans(card)])
+      page.running = true
+      await draw({ read: [peas], working: [beans(asked)] }, [peas, beans(asked)])
+      page.running = false
+      expect(await draw({ read: [peas], working: [beans(linesFirst)] }, [peas, beans(linesFirst)])).toEqual({ read: ['peas', 'beans'] })
+      expect(await draw({ read: [peas], done: [beans(filedAfter)] }, [peas, beans(filedAfter)])).toEqual({ read: ['peas', 'beans'] })
+      expect(await draw({ read: [peas], done: [beans(filedAfter)] }, [peas, beans(filedAfter)])).toEqual({ read: ['peas', 'beans'] })
+    }
+    await turn()
+    expect(await draw({ read: [peas], done: [beans(nodeNews)] }, [peas, beans(nodeNews)])).toEqual({ read: ['peas'], done: ['beans'] })
+    await act(async () => { root!.unmount() })
+    root = createRoot(document.body.appendChild(document.createElement('div')))
+    await turn()
+    await wheel()
+    expect(await draw({ read: [peas], done: [beans(filedAfter)] }, [peas, beans(filedAfter)])).toEqual({ read: ['peas'], done: ['beans'] })
   })
 
   it('a merged thread is in its turn by the live words of the thread it was (`was`), as the fold reads them', async () => {

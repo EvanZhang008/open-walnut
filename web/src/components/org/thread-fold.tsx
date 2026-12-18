@@ -19,7 +19,7 @@ import { useCardNames } from './ConversationStatus';
 import { drawnOnFoldedRow, headTldrOf } from './thread-tldr';
 import type { ThreadBadge } from './thread-badge';
 import { holdingAckRead } from '@open-walnut/thread-view';
-import { cardStartsFolded, foldGroupOf, inTurn, nodeChanged, nodeChangeOf, unreadNewsOf, type FoldPlace } from './thread-fold-default';
+import { cardStartsFolded, foldGroupOf, inTurn, keptMarkOf, keptStep, unreadNewsOf, type FoldPlace } from './thread-fold-default';
 import { cardStreamIn } from './card-stream-model';
 import { useLiveSwapped } from './card-stream';
 import { useSessionStatusOf } from '@/hooks/useSessionStatus';
@@ -177,16 +177,17 @@ function useKeptHeight(now: boolean, past: boolean) {
  * stored card took the live card's place (`swapped`): words that went with no stored write (an error,
  * his stop) take the room and the kept height with them. Kept until his next input in a Threads list
  * outside this card, or the node's next change of the card (nodeChanged; his own Acknowledge is no
- * such change, so it greys the card in place at its height). '' while on, the card's nodeChangeOf
+ * such change, so it greys the card in place at its height). '' while on, the card's keptMarkOf
  * once kept past it, null when let go.
  */
 function useKeptRoom(t: OrgThread, now: boolean, swapped: boolean): boolean {
   const [kept, setKept] = useState<string | null>(null);
-  const changed = kept ? nodeChanged(kept, t) : false;
-  const mark = nodeChangeOf(t);
+  // keptStep: the answer to his message that waited at the swap is the turn's own write, not the node's next change.
+  const next = kept ? keptStep(kept, t) : kept;
+  const mark = keptMarkOf(t);
   useEffect(() => {
-    if (now) { if (kept !== '') setKept(''); } else if (kept === '') setKept(swapped ? mark : null); else if (changed) setKept(null);
-  }, [now, kept, swapped, mark, changed]);
+    if (now) { if (kept !== '') setKept(''); } else if (kept === '') setKept(swapped ? mark : null); else if (next !== kept) setKept(next);
+  }, [now, kept, swapped, mark, next]);
   useLetGoOnInput(!now && !!kept, (inside) => { if (!inside.has(t.id)) setKept(null); });
   return now || (kept === '' ? swapped : kept !== null);
 }
