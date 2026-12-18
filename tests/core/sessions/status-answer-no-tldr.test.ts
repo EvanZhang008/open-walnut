@@ -82,6 +82,17 @@ describe('the status answer writes no thread\'s one line, nor its card\'s words'
     const plan = planThreadWrites(f, [{ id: f.threads[0]!.id, title: 'Bed 0', state: 'working', latest: 'Traps set; check them at dusk.' }], [], {}, false, OP)
     expect(plan.writes.some((w) => w.patch.latest === 'Traps set; check them at dusk.')).toBe(true)
   })
+  it('a thread with no TL;DR yet takes its first card line\'s latest= as its TL;DR (e7d47ac7 rq-aeeccb3e4def)', () => {
+    on(true)
+    let f = fileMessage(emptyThreads('lead-1'), { text: 'why are there holes in the cabbage?', via: 'chat', at: at(0) }).file
+    const id = f.threads[0]!.id
+    f = updateThread(f, id, { title: 'Cabbage holes', state: 'working' }, BY, at(1)).file
+    expect(f.threads[0]!.latest).toBeUndefined()
+    const plan = planThreadWrites(f, [{ id, title: 'Cabbage holes', state: 'answered', latest: 'Cabbage holes: beer traps set.' }], [], {}, false, OP)
+    const w = plan.writes.find((x) => x.id === id)
+    expect(w?.patch.latest).toBe('Cabbage holes: beer traps set.')
+    expect(updateThread(f, id, w!.patch, BY, at(4), undefined, { line: true }).thread.latest).toBe('Cabbage holes: beer traps set.')
+  })
   it('off: a status answer writes it as before', () => {
     on(false)
     const f = twelve()
