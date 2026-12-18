@@ -84,6 +84,10 @@ describe('the hard stop with auto-compact off', () => {
 
 })
 
+/** A person's line whose Walnut notice is longer than a kept row (2026-12-18 review: the cut came before the split). */
+const LONG_NOTICE = `<walnut-message kind="notification" from="Walnut" note="automated Walnut status notice">\n${'The roses were pruned. '.repeat(9_000)}\n</walnut-message>`
+const userItemsOf = (note: string) => [...note.matchAll(/--- Message \d+ of \d+, from the user, at [^\n]* ---\n([\s\S]*?)(?=\n\n--- Message|$)/g)].map((m) => m[1]!.trim())
+
 describe('resendNoteText', () => {
   it('hands back every message word for word, oldest first, and says who sent it', () => {
     const t = resendNoteText([
@@ -274,6 +278,17 @@ describe('ContextFullRecovery', () => {
     await overflow(2)
     await compactEnds(3)
     expect(sends.at(-1)!.text).toContain('[Image: /tmp/walnut-images/a.png]')
+  })
+
+  it('a person\'s line with a Walnut notice longer than a kept row: his words alone read as his, whole', async () => {
+    for (const [i, line] of [`order the compost\n\n${LONG_NOTICE}`, `${LONG_NOTICE}\n\norder the compost`].entries()) {
+      deliver(`qm-long-${i}`, line, 2)
+    }
+    await overflow(2)
+    await compactEnds(3)
+    const note = sends.at(-1)!.text
+    expect(userItemsOf(note)).toEqual(['order the compost', 'order the compost'])
+    for (const his of userItemsOf(note)) expect(his).not.toContain('<walnut-')
   })
 
   it('an overflow while the resend goes out: the next run starts after this one wrote its state, never under it', async () => {

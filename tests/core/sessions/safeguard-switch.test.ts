@@ -103,6 +103,10 @@ describe('the model a refused session moves to', () => {
   });
 });
 
+/** A person's line whose Walnut notice is longer than a kept row (2026-12-18 review: the cut came before the split). */
+const LONG_NOTICE = `<walnut-message kind="notification" from="Walnut" note="automated Walnut status notice">\n${'The roses were pruned. '.repeat(9_000)}\n</walnut-message>`
+const userItemsOf = (note: string) => [...note.matchAll(/--- Message \d+ of \d+, from the user, at [^\n]* ---\n([\s\S]*?)(?=\n\n--- Message|$)/g)].map((m) => m[1]!.trim())
+
 // ── The switch itself ───────────────────────────────────────────────────────
 
 const SID = 'sg-switch-session';
@@ -174,6 +178,15 @@ function harness(opts: { reject?: string[]; fail?: boolean; taskOpen?: boolean; 
 }
 
 describe('the safeguard switch', () => {
+  it('a person\'s line with a Walnut notice longer than a kept row: the resend hands on only his words as his', async () => {
+    const h = harness();
+    h.queued('m1', `order the compost\n\n${LONG_NOTICE}`);
+    h.queued('m2', `${LONG_NOTICE}\n\nand the mulch`);
+    h.refused();
+    await until(() => h.sends.length === 1, 'the resend');
+    expect(userItemsOf(h.sends[0]!.text)).toEqual(['order the compost', 'and the mulch']);
+  });
+
   it('the first refusal moves Opus to Fable, resends the message, tells the lead once', async () => {
     const h = harness();
     h.queued('m1', 'Please fix the flag registry');

@@ -66,8 +66,6 @@ const ALLOWED_UNITS: Record<string, string> = {
   'src/core/hints/hint-send.ts :: async function captureUserAsk(record: HintRecord | null | undefined, task: Task | undefined, message': 'files the send\'s own message as his ask, read before any note is composed into the line',
   'src/core/hints/hint-send.ts :: export async function prepareHintedSend(': 'prepares the send\'s own message; notes are composed after (session-message-queue.ts sendMessageToSession)',
   // Owed lines kept for a resend: split where they are handed on.
-  'src/core/sessions/safeguard-switch.ts :: private noteQueued(sessionId: string, d: Record<string, unknown>): void {': 'keeps owed rows with their sender; the resend splits them (personLinesOwn at resendNoteText and carryNoteText)',
-  'src/core/sessions/context-full-recovery.ts :: private noteQueued(sessionId: string, d: Record<string, unknown>): void {': 'keeps owed rows with their sender; its resendNoteText splits them (personLinesOwn)',
   "src/core/sessions/safeguard-stop.ts :: export function resendNoteText(fromName: string, toName: string, count: number, category: string | u": 'imports nothing by design (light readers take it): its one caller hands it rows split by personLinesOwn (safeguard-switch.ts)',
   'src/core/sessions/safeguard-stop.ts :: export function carryNoteText(rows: ReadonlyArray<OwedWords>): string {': 'imports nothing by design: its one caller hands it rows split by personLinesOwn (safeguard-switch.ts)',
   // Whether a view has rows to draw: no text handed on.

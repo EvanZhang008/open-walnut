@@ -281,11 +281,13 @@ export class SafeguardSwitch {
     // A slash command runs in the CLI itself: nothing to answer, nothing to resend.
     if (!id || !text.trim() || shown.trim().startsWith('/')) return
     const rows = this.seen.get(sessionId) ?? []
-    rows.push({
-      id, text: text.slice(0, KEEP_CHARS),
+    // Split before any cut (his-rows-own.ts): a cut inside a notice after his words would read as his.
+    const row: SeenRow = {
+      id, text,
       ...(d.sentBy === 'person' || d.sentBy === 'agent' ? { sentBy: d.sentBy } : {}),
       at: typeof d.enqueuedAt === 'string' ? d.enqueuedAt : new Date(this.deps.now()).toISOString(),
-    })
+    }
+    for (const part of personLinesOwn([row])) rows.push({ ...part, text: part.text.slice(0, KEEP_CHARS) })
     this.seen.set(sessionId, rows.slice(-KEEP_ROWS))
   }
 

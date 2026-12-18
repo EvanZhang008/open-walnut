@@ -20,6 +20,12 @@ describe('splitHisLine', () => {
     }
   })
 
+  it('a line of Walnut\'s notices alone has no words of his', () => {
+    expect(splitHisLine(NOTICE)).toEqual({ his: '', rest: NOTICE })
+    expect(splitHisLine(`${NOTICE}\n\n${NOTICE}`).his).toBe('')
+    expect(personLinesOwn([{ text: NOTICE, sentBy: 'person' as const, at: AT }])).toEqual([{ text: NOTICE, sentBy: 'agent', at: AT }])
+  })
+
   it('a line with nothing beside his words is his whole', () => {
     expect(splitHisLine(HIS)).toEqual({ his: HIS, rest: '' })
   })

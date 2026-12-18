@@ -254,7 +254,8 @@ export function resendNoteText(rows: ReadonlyArray<Pick<SeenRow, 'text' | 'sentB
     const tail = r.left > 0 ? `\n[${r.left} more characters of this message are left out here; the summary above holds its gist]` : '';
     return `--- Message ${i + 1} of ${kept.length}, from ${who}, at ${r.at} ---\n${r.text}${tail}`;
   });
-  const how = cut ? 'as they reached you, the longest cut where marked' : 'exactly as they reached you';
+  // Walnut's notices in a line of his are listed apart from his words (personLinesOwn), so "as they reached you" is not said.
+  const how = cut ? 'whole, the longest cut where marked' : 'whole';
   return `${head} Here they are again, oldest first, ${how}. Answer them now and carry on with the work they ask for.\n\n${items.join('\n\n')}`;
 }
 
@@ -454,11 +455,13 @@ export class ContextFullRecovery {
     }
     if (!id || !text.trim()) return;
     const rows = this.seen.get(sessionId) ?? [];
-    rows.push({
-      id, text: text.slice(0, NOTE_CHARS), source,
+    // Split before any cut (his-rows-own.ts): a cut inside a notice after his words would read as his.
+    const row: SeenRow = {
+      id, text, source,
       ...(d.sentBy === 'person' || d.sentBy === 'agent' ? { sentBy: d.sentBy } : {}),
       at: typeof d.enqueuedAt === 'string' ? d.enqueuedAt : new Date(this.deps.now()).toISOString(),
-    });
+    };
+    for (const part of personLinesOwn([row])) rows.push({ ...part, text: part.text.slice(0, NOTE_CHARS) });
     this.seen.set(sessionId, rows.slice(-KEEP_ROWS));
   }
 

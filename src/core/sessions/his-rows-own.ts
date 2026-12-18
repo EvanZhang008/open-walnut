@@ -12,7 +12,7 @@
  * after), then each envelope whole. Idempotent: a split row carries no personText. Every reader that
  * hands transcript rows to an agent passes them through here (tests/ops/his-rows-own.test.ts).
  */
-import { splitLeadingBanners } from '../../lib/history-injected-banner.js'
+import { splitLeadingBanners, typedUserText } from '../../lib/history-injected-banner.js'
 import { splitRiders } from '../../lib/history-walnut-riders.js'
 import { parseSessionEnvelopes } from '../../lib/history-session-envelope.js'
 import { personTextOf } from './transcript-sent-by.js'
@@ -29,8 +29,12 @@ const WHOLE_LINE_KEYS = ['personText', 'textWithoutContext'] as const
  */
 export function splitHisLine(text: string): { his: string; rest: string } {
   const own = personTextOf(text)
-  if (own === undefined) return { his: text.trim(), rest: '' }
-  return { his: own.trim(), rest: restOf(text) }
+  if (own !== undefined) return { his: own.trim(), rest: restOf(text) }
+  // personTextOf has no part for a line that is his whole, and for one with no typed words at all.
+  const typed = typedUserText(text).trim()
+  const segments = typed ? parseSessionEnvelopes(typed) : null
+  if (!typed || (segments && !segments.some((s) => s.kind === 'text' && s.text.trim()))) return { his: '', rest: text.trim() }
+  return { his: text.trim(), rest: '' }
 }
 
 /**
@@ -41,7 +45,8 @@ export function personLinesOwn<R extends { text: string; sentBy?: string }>(rows
   return rows.flatMap((r) => {
     if (r.sentBy !== 'person') return [r]
     const { his, rest } = splitHisLine(r.text)
-    return rest ? [{ ...r, sentBy: 'agent', text: rest } as R, { ...r, text: his }] : [{ ...r, text: his }]
+    const theirs = rest ? [{ ...r, sentBy: 'agent', text: rest } as R] : []
+    return his ? [...theirs, { ...r, text: his }] : theirs
   })
 }
 
