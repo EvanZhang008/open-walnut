@@ -90,7 +90,7 @@ if [[ -f "$(dirname "${BASH_SOURCE[0]}")/deploy-in-use.sh" ]]; then
   . "$(dirname "${BASH_SOURCE[0]}")/deploy-in-use.sh"
 else
   DQ_USE_GAP=0; DQ_USE_IDLE=0; DQ_USE_SETTLE=0; DQ_USE_FLOOR=0; DQ_USE_MAX=0; DQ_QUIET=0; DQ_QUIET_MAX=0; DQ_QUIET_SETTLE=0
-  dq_in_use() { :; }; dq_urgent() { :; }; dq_hold_in_use() { :; }; dq_wait_quiet() { :; }
+  dq_in_use() { :; }; dq_urgent() { :; }; dq_hold_in_use() { :; }; dq_wait_quiet() { :; }; dq_quiet_recheck() { :; }; dq_quiet_back() { return 1; }
 fi
 DQ_BUSY_LOAD="${WALNUT_DEPLOY_BUSY_LOAD:-4}"
 [[ "$DQ_BUSY_LOAD" =~ ^[0-9]+(\.[0-9]+)?$ ]] || DQ_BUSY_LOAD=4

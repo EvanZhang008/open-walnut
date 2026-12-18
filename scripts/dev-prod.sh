@@ -1998,6 +1998,32 @@ sweep_old_stages
 # LAST thing before the outgoing server is stopped. Deliberately after the build
 # and the smoke boot (those take minutes — draining first would just let new turns
 # start), and before `launchctl remove`, which is itself a kill.
+# The publish and the sweeps above take a while after the wait for a pause: someone who came back to
+# Walnut meanwhile holds the stop again (dq_quiet_recheck), with the same holds read after it. While
+# it waits, the checkout's dist is the build the running server serves again (the CLI's op registry
+# and the Mac app's own server match the server answering), and the new one is published once more
+# after it.
+if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]] && declare -F dq_quiet_recheck >/dev/null; then
+  republish=0
+  if declare -F dq_quiet_back >/dev/null && dq_quiet_back \
+    && [[ -z "$CLI_NOT_PUBLISHED" && -n "${SERVE_DIST_PREV:-}" && -f "$SERVE_DIST_PREV/cli.js" && -n "${publish_to:-}" ]]; then
+    if "$JS_BIN" "$REPO_ROOT/scripts/publish-serve-root-dist.mjs" "$SERVE_DIST_PREV" "$publish_to" >/dev/null; then
+      republish=1
+    else
+      echo "Warning: could not put the serving build back in $publish_to for the wait; the walnut CLI there keeps the new build." >&2
+    fi
+  fi
+  dq_quiet_recheck
+  if [[ "${DQ_QUIET_HELD:-0}" == "1" ]]; then
+    dq_hold_moves
+    if declare -F dq_hold_freeze >/dev/null; then dq_hold_freeze; fi
+    wait_for_full_wake
+  fi
+  if (( republish )) && ! "$JS_BIN" "$REPO_ROOT/scripts/publish-serve-root-dist.mjs" "$publish_from" "$publish_to"; then
+    CLI_NOT_PUBLISHED="$publish_to"
+    echo "Warning: could not publish the serving build to $publish_to again after the wait; the walnut CLI there keeps its last build." >&2
+  fi
+fi
 drain_active_turns
 write_planned_restart
 write_deploy_switch

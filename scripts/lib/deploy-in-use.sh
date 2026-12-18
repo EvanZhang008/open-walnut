@@ -110,16 +110,24 @@ dq_in_use() {
 # anyway, saying so. A Deploy-Urgent commit (WALNUT_DEPLOY_URGENT, set by the runner) and a forced
 # deploy never wait. Production keeps serving the whole time. A wait that held sets DQ_QUIET_HELD=1, and
 # dev-prod.sh then reads its holds before it again (a move, a freeze, a full wake: the Mac may have
-# slept meanwhile). It adds up to that cap to a commit's wait: no commit waits over DQ_USE_MAX plus
+# slept meanwhile). Right before the switch, dq_quiet_recheck reads the input once more and waits again
+# within what is left of the cap. It adds up to that cap to a commit's wait: no commit waits over DQ_USE_MAX plus
 # DQ_QUIET_MAX (an hour and 20 minutes) for its restart. Guard: tests/scripts/deploy-in-use.test.ts.
 DQ_QUIET="${WALNUT_DEPLOY_QUIET_SECS:-120}"; [[ "$DQ_QUIET" =~ ^[0-9]+$ ]] || DQ_QUIET=120; DQ_QUIET=$(( 10#$DQ_QUIET ))
 DQ_QUIET_MAX="${WALNUT_DEPLOY_QUIET_MAX_SECS:-1200}"; [[ "$DQ_QUIET_MAX" =~ ^[0-9]+$ ]] || DQ_QUIET_MAX=1200; DQ_QUIET_MAX=$(( 10#$DQ_QUIET_MAX ))
 DQ_QUIET_SETTLE="${WALNUT_DEPLOY_QUIET_SETTLE_SECS:-90}"; [[ "$DQ_QUIET_SETTLE" =~ ^[0-9]+$ ]] || DQ_QUIET_SETTLE=90; DQ_QUIET_SETTLE=$(( 10#$DQ_QUIET_SETTLE ))
 dq_span() { if (( $1 >= 60 )); then printf '%d min' $(( $1 / 60 )); else printf '%d s' "$1"; fi; }
+# $1: how long it may wait (default DQ_QUIET_MAX); DQ_QUIET_WAITED adds up every wait of this deploy.
 dq_wait_quiet() {
-  local urgent="${WALNUT_DEPLOY_URGENT-}" start=$SECONDS quiet_since="" r age src held=0 poll
+  local s=$SECONDS
+  dq_wait_quiet_for "${1:-$DQ_QUIET_MAX}"
+  DQ_QUIET_WAITED=$(( ${DQ_QUIET_WAITED:-0} + SECONDS - s ))
+}
+dq_wait_quiet_for() {
+  local urgent="${WALNUT_DEPLOY_URGENT-}" start=$SECONDS quiet_since="" r age src held=0 poll max="$1"
   unset WALNUT_DEPLOY_URGENT
   DQ_QUIET_HELD=0
+  [[ -z "$urgent" ]] || DQ_QUIET_URGENT="$urgent"
   if [[ -n "$urgent" ]]; then echo "Deploy-Urgent ($urgent): the restart does not wait for a pause in the input." >&2; return 0; fi
   (( DQ_QUIET > 0 )) || return 0
   poll="${WALNUT_DEPLOY_QUIET_POLL_SECS:-10}"; [[ "$poll" =~ ^[0-9]+$ ]] && (( 10#$poll > 0 )) && poll=$(( 10#$poll )) || poll=10
@@ -136,17 +144,49 @@ dq_wait_quiet() {
       quiet_since=""
       if (( held == 0 )); then
         held=1; DQ_QUIET_HELD=1
-        echo "Someone is using Walnut ($(dq_input_where "$src"), ${age} s ago): the restart waits for a pause of $(dq_span "$DQ_QUIET") in the input, $(dq_span "$DQ_QUIET_MAX") at most; the running server keeps serving." >&2
-        dq_hold_set "for a pause in the input: someone is typing or clicking in Walnut, and the restart goes once nobody has for $(dq_span "$DQ_QUIET"), $(dq_span "$DQ_QUIET_MAX") at most; the running server keeps serving"
+        echo "Someone is using Walnut ($(dq_input_where "$src"), ${age} s ago): the restart waits for a pause of $(dq_span "$DQ_QUIET") in the input, $(dq_span "$max") at most; the running server keeps serving." >&2
+        dq_hold_set "for a pause in the input: someone is typing or clicking in Walnut, and the restart goes once nobody has for $(dq_span "$DQ_QUIET"), $(dq_span "$max") at most; the running server keeps serving"
       fi
     fi
-    if (( SECONDS - start >= DQ_QUIET_MAX )); then
+    if (( SECONDS - start >= max )); then
       dq_hold_clear
-      echo "No pause of $(dq_span "$DQ_QUIET") in the input came in $(dq_span "$DQ_QUIET_MAX") of waiting: the restart goes now." >&2
+      echo "No pause of $(dq_span "$DQ_QUIET") in the input came in $(dq_span "$max") of waiting: the restart goes now." >&2
       return 0
     fi
     sleep "$poll"
   done
+}
+
+# Right before the stop (dev-prod.sh, after the publish and the sweeps that follow dq_wait_quiet):
+# someone who came back to Walnut since the wait let the restart go holds it again, within what is
+# left of DQ_QUIET_MAX (2026-12-17 20:28Z: a 219 s wait ended, he typed again 6 s before the switch,
+# and a request of his took 8.1 s). Sets DQ_QUIET_HELD as dq_wait_quiet does.
+# dq_quiet_seen: someone's input is younger than DQ_QUIET, on a deploy that waits for one (not
+# urgent); DQ_QUIET_BACK holds "<age> <source>". dq_quiet_back: and dq_quiet_recheck would wait for
+# it, so dev-prod.sh first puts the CLI's dist back on the build the running server serves.
+dq_quiet_seen() {
+  local r age src
+  DQ_QUIET_BACK=""
+  [[ -z "${DQ_QUIET_URGENT-}" ]] || return 1
+  (( DQ_QUIET > 0 )) || return 1
+  r="$(dq_input_age)"; [[ -n "$r" ]] || return 1
+  read -r age src <<< "$r"
+  [[ "$age" =~ ^[0-9]+$ ]] && (( age < DQ_QUIET )) || return 1
+  DQ_QUIET_BACK="$age $src"
+}
+dq_quiet_back() { dq_quiet_seen && (( DQ_QUIET_MAX - ${DQ_QUIET_WAITED:-0} > 0 )); }
+dq_quiet_recheck() {
+  local age src left
+  DQ_QUIET_HELD=0
+  dq_quiet_seen || return 0
+  read -r age src <<< "$DQ_QUIET_BACK"
+  left=$(( DQ_QUIET_MAX - ${DQ_QUIET_WAITED:-0} ))
+  if (( left <= 0 )); then
+    echo "Someone is using Walnut again ($(dq_input_where "$src"), ${age} s ago), but the restart has waited $(dq_span "$DQ_QUIET_MAX") for a pause already: it goes now." >&2
+    return 0
+  fi
+  echo "Someone came back to Walnut ($(dq_input_where "$src"), ${age} s ago) just before the restart: it waits for a pause again, $(dq_span "$left") at most." >&2
+  dq_wait_quiet "$left"
 }
 
 # "<short commit> <why>" of the first commit in $1..$2 with a Deploy-Urgent trailer, else nothing.
