@@ -269,6 +269,7 @@ describe('timers of Home and its task list: what each does when it is due while 
     expect(files, 'the file of a hook both call').toContain('contexts/notifications/notification-context.ts')
     // The provider's own timer takes a toast down; neither body reads what it sets any more.
     expect(files, 'the notification provider is not a file of theirs').not.toContain('contexts/notifications/NotificationProvider.tsx')
+    expect(files, 'a helper that arms its timers through laterWhenNotTyping').toContain('components/tasks/grace-fade.ts')
     expect(files, 'where laterWhenNotTyping is defined is not a caller of it').not.toContain('utils/typing-now.ts')
     expect(scan[PANEL]!.later).toBeGreaterThanOrEqual(15)
     expect(scan['pages/MainPage.tsx']!.later).toBeGreaterThanOrEqual(8)
@@ -299,9 +300,15 @@ describe('timers of Home and its task list: what each does when it is due while 
     const src = sources[PANEL]!
     expect(src).toMatch(/return laterWhenNotTyping\(\(\) => stableSortUpdate\(newOrder\), 3000\);/)
     expect(src).not.toMatch(/setTimeout\(\(\) => stableSortUpdate\(/)
-    expect(src).toMatch(/graceExitTimerRef\.current = laterWhenNotTyping\(/)
-    expect(src).toMatch(/graceClearTimerRef\.current = laterWhenNotTyping\(/)
-    expect(src).not.toMatch(/grace(?:Exit|Clear)TimerRef\.current = setTimeout\(/)
+    // The grace batch's two steps are armed as one (grace-fade.ts), so the rows leave only once
+    // the fade has had its time. Armed side by side by the panel itself, both landed with the
+    // news of his pause and the fade never played (review r4 B2). What the two do together is
+    // tests/web/grace-fade.test.ts; this is only that the panel arms them that way and no other.
+    expect(src).toMatch(/graceTimersRef\.current = fadeThenLeave\(graceDeadlineRef\.current - Date\.now\(\), EXIT_ANIM_MS \+ EXIT_SLACK_MS, /)
+    expect(src, 'the panel arms no grace timer of its own').not.toMatch(/grace\w*Ref\.current = (?:laterWhenNotTyping|setTimeout|window\.setTimeout)\(/)
+    const helper = sources['components/tasks/grace-fade.ts'] ?? ''
+    expect(helper, 'the rows\' leaving is armed from inside the fade\'s own callback').toMatch(/laterWhenNotTyping\(\(\) => \{\s*fade\(\);\s*if \(!dropped\) dropLeave = laterWhenNotTyping\(leave, lasts\);\s*\}, left - lasts\)/)
+    expect(helper).not.toMatch(/\bsetTimeout\(/)
     expect(sources['utils/typing-now.ts']).toMatch(/export function laterWhenNotTyping\(land: \(\) => void, ms: number\): \(\) => void \{/)
   })
 

@@ -195,6 +195,7 @@ import {
   slotFits, cardLanding, folderChains, withoutChainedChips, chainedParents, type SlotRules,
 } from './tier-group-sentinels';
 import { inferTierDropProject, resolveMoveMigration, sourceDisplayName } from './task-move-project';
+import { fadeThenLeave } from './grace-fade';
 import { TodoSectionTabs, TODO_SECTIONS, type TodoSection } from './TodoSectionTabs';
 import { DEFAULT_HIDDEN_TABS, allViews, tabBarTabs } from './tab-bar-model';
 import { FLAT_BATCH_KEY, FRESH_BATCH, LIST_BATCH, cutListBatch, isPastBatch, type ListBatchState } from './list-batch';
@@ -3289,10 +3290,10 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   // its tier, so the first All view counted Waiting short). Noted by the batch effect below.
   const drawnRef = useRef(newDrawnStates());
   const graceDeadlineRef = useRef(0);
-  // Each holds the way to drop its timer. Both land through laterWhenNotTyping: due while he
-  // types, the fade and the rows' leaving wait for his typing to end, as the rest of the list does.
-  const graceExitTimerRef = useRef<(() => void) | null>(null);
-  const graceClearTimerRef = useRef<(() => void) | null>(null);
+  // The way to drop the batch's two steps (the fade, then the rows' leaving: grace-fade.ts). Due
+  // while he types, both wait for his typing to end, as the rest of the list does, and the rows
+  // leave only once the fade has played.
+  const graceTimersRef = useRef<(() => void) | null>(null);
   const [recentTick, setRecentTick] = useState(0);
   // True only during the batch's final fade window — gates the exit-animation class
   // so a held row doesn't start (and finish) its CSS exit long before the shared
@@ -3325,22 +3326,18 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
    *  every deadline extension — a batch mid-fade snaps back to fully visible and
    *  holds again, which is exactly the "wait for the latest one" contract. */
   const armGraceTimers = useLeanCallback(() => {
-    graceExitTimerRef.current?.();
-    graceClearTimerRef.current?.();
-    const untilDeadline = Math.max(0, graceDeadlineRef.current - Date.now());
+    graceTimersRef.current?.();
     setGraceExiting(false);
-    graceExitTimerRef.current = laterWhenNotTyping(() => {
+    graceTimersRef.current = fadeThenLeave(graceDeadlineRef.current - Date.now(), EXIT_ANIM_MS + EXIT_SLACK_MS, () => {
       setGraceExiting(true);
-    }, Math.max(0, untilDeadline - (EXIT_ANIM_MS + EXIT_SLACK_MS)));
-    graceClearTimerRef.current = laterWhenNotTyping(() => {
+    }, () => {
       recentlyCompletedRef.current.clear();
       recentlyParkedRef.current.clear();
       graceDeadlineRef.current = 0;
-      graceExitTimerRef.current = null;
-      graceClearTimerRef.current = null;
+      graceTimersRef.current = null;
       setGraceExiting(false);
       setRecentTick((n) => n + 1);
-    }, untilDeadline);
+    });
   }, []);
 
   useEffect(() => {
@@ -3402,10 +3399,8 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     if (extended) armGraceTimers();
     else if (removed && recentlyCompletedRef.current.size === 0 && recentlyParkedRef.current.size === 0) {
       // Batch emptied by reopens — disarm so the stale timers don't flash graceExiting.
-      graceExitTimerRef.current?.();
-      graceExitTimerRef.current = null;
-      graceClearTimerRef.current?.();
-      graceClearTimerRef.current = null;
+      graceTimersRef.current?.();
+      graceTimersRef.current = null;
       graceDeadlineRef.current = 0;
       setGraceExiting(false);
     }
@@ -3417,10 +3412,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   }, [tasks, armGraceTimers]);
 
   // Cleanup shared timers on unmount
-  useEffect(() => () => {
-    graceExitTimerRef.current?.();
-    graceClearTimerRef.current?.();
-  }, []);
+  useEffect(() => () => { graceTimersRef.current?.(); }, []);
 
   // ── Sticky pin membership during the grace window ──
   // HISTORICAL SHIM, now a fallback: completing a task used to AUTO-UNPIN it

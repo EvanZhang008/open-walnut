@@ -228,9 +228,12 @@
  },
  "timers": {
   "components/tasks/TodoPanel.tsx": [
-   {"sites": 5, "key": "after-typing", "what": "the list's new order 3 s after a change of order; the fade and the leaving of the rows just completed or set to Waiting (the grace batch's two timers); the end of the mark on the Limited summary's rows; the end of a focus override's fade"},
+   {"sites": 3, "key": "after-typing", "what": "the list's new order 3 s after a change of order; the end of the mark on the Limited summary's rows; the end of a focus override's fade. The grace batch's two timers are armed through fadeThenLeave (grace-fade.ts, listed below)"},
    {"sites": 11, "key": "no-draw", "what": "the caret put in the inline add box, a card flashed, a row scrolled to after a focus, a pin or a click on the Limited summary (two frames and a second try each), the focus back on the panel's toggle: the page only, no state"},
    {"sites": 4, "key": "his-own", "what": "two frames after a locate he asked for, the note that its row is not on this tab (2); a frame of his drag (the drag's tick, the unpin zone under the pointer)"}
+  ],
+  "components/tasks/grace-fade.ts": [
+   {"sites": 2, "key": "after-typing", "what": "the grace batch of the task list (rows just completed or set to Waiting): the fade begins, then the rows leave once the fade has had its time, counted from when the fade really began"}
   ],
   "pages/MainPage.tsx": [
    {"sites": 7, "key": "no-draw", "what": "the focus handed back after a pane or a column closes, the caret put in a draft, the list's scroll put back and its place saved, a starting task forgotten after 5 s: the page, a ref or storage, no state"},
