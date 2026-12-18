@@ -5,82 +5,129 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const recordFireAnswer = vi.fn(async () => true)
+const recordFireAnswer = vi.fn(async () => 'recorded')
 vi.mock('../../../src/web/routes/cron.js', () => ({ getCronService: () => ({ recordFireAnswer }) }))
 
 import { EventNames, type BusEvent } from '../../../src/core/event-bus.js'
 import {
-  ACK_STREAK_LINE, ackStreak, ackStreakDue, ackStreakNote, noteFireRow, onTriggerAnswerEvent, _clearTriggerAnswersForTest,
+  ACK_STREAK_LINE, ackRun, ackStreak, ackStreakDue, ackStreakNoteText, fireWasNoted, isChangeCall, noteFireRow,
+  onTriggerAnswerEvent, _clearTriggerAnswersForTest, _setStreamBufferForTest,
 } from '../../../src/core/routines/trigger-answers.js'
 import { withFireAnswer } from '../../../src/core/cron/trigger-fire-answer.js'
 import type { TriggerAuditEntry } from '../../../src/core/cron/types.js'
 
+type Took = { lines: (string[] | undefined)[]; startsWithLine: boolean; tools: { name: string; input?: Record<string, unknown> }[] }
+const turns = new Map<string, Took>()
 const ev = (name: string, data: Record<string, unknown>) => ({ name, data } as unknown as BusEvent)
-const line = (sessionId: string, rowIds: string[]) => onTriggerAnswerEvent(ev(EventNames.SESSION_USER_LINE, { sessionId, uuid: 'u', rowIds }))
-const result = (sessionId: string, text: string, more: Record<string, unknown> = {}) => onTriggerAnswerEvent(ev(EventNames.SESSION_RESULT, { sessionId, result: text, ...more }))
+/** A turn that took `lines` (each a line's rows) and called `tools`, ended on `text`. */
+const turn = (sessionId: string, lines: (string[] | undefined)[], text: string, more: Record<string, unknown> = {}, tools: Took['tools'] = [], startsWithLine = true) => {
+  turns.set(sessionId, { lines, startsWithLine, tools })
+  return onTriggerAnswerEvent(ev(EventNames.SESSION_RESULT, { sessionId, result: text, ...more }))
+}
 const ACK = '<walnut-turn status="agent-ack"/>'
-const fired = (answer?: 'ack' | 'words', seq = 1): TriggerAuditEntry => ({ atMs: seq, outcome: 'fired', seq, ...(answer ? { answer } : {}) })
+const fired = (answer?: 'ack' | 'words', seq = 1, more: Partial<TriggerAuditEntry> = {}): TriggerAuditEntry => ({ atMs: seq, outcome: 'fired', seq, ...(answer ? { answer } : {}), ...more })
 
-beforeEach(() => { _clearTriggerAnswersForTest(); recordFireAnswer.mockClear() })
-afterEach(() => { _clearTriggerAnswersForTest() })
+beforeEach(() => {
+  _clearTriggerAnswersForTest(); recordFireAnswer.mockClear(); turns.clear()
+  _setStreamBufferForTest({ turnTookAndDid: (sid) => turns.get(sid) })
+})
+afterEach(() => { _clearTriggerAnswersForTest(); _setStreamBufferForTest(null) })
 
-describe('the streak', () => {
+describe('the run', () => {
   it('counts the newest fires answered with the ack line alone, and stops at words or an unknown answer', () => {
     expect(ackStreak(undefined)).toBe(0)
     expect(ackStreak([fired('ack'), fired('ack'), fired('words'), fired('ack')])).toBe(2)
-    // Quiet checks between fires do not break it; an unanswered fire does.
+    // Quiet checks between fires do not break it; an unanswered older fire does.
     expect(ackStreak([fired('ack'), { atMs: 0, outcome: 'quiet' }, fired('ack')])).toBe(2)
     expect(ackStreak([fired('ack'), fired(), fired('ack'), fired('ack')])).toBe(1)
-    // The newest fire, still in its turn, is passed over.
-    expect(ackStreak([fired(), fired('ack'), fired('ack')])).toBe(2)
+    // Fires still in their turn at the top are passed over, however many.
+    expect(ackStreak([fired(), fired(), fired('ack'), fired('ack')])).toBe(2)
+    // Only fires since the trigger last changed count: a check fixed as asked starts over.
+    expect(ackStreak([fired('ack', 9), fired('ack', 8), fired('ack', 7), fired('ack', 6)], 8)).toBe(2)
   })
 
-  it('says so at three, at six, then every 12th fire of a full log', () => {
-    const due = Array.from({ length: 11 }, (_, n) => n).filter((n) => ackStreakDue(n, 1))
-    expect(due).toEqual([ACK_STREAK_LINE, ACK_STREAK_LINE * 2])
-    expect(ackStreakDue(10, 24)).toBe(true)
-    expect(ackStreakDue(10, 25)).toBe(false)
-    const log = [fired('ack'), fired('ack'), fired('ack')]
-    expect(ackStreakNote(log, 'mx-1')).toContain('the last 3 fires of this trigger (mx-1) each ended on the agent-ack line alone')
-    expect(ackStreakNote(log, 'mx-1')).toContain('"Fire only on a finding"')
-    expect(ackStreakNote(log.slice(1), 'mx-1')).toBe('')
+  it('is due at three, once per run, and the fire that said so may still be in its turn', () => {
+    const three = [fired('ack', 3), fired('ack', 2), fired('ack', 1)]
+    expect(ackStreakDue(ackRun(three))).toBe(true)
+    expect(ackStreakDue(ackRun(three.slice(1)))).toBe(false)
+    // The fourth carried the line: answered, or still in its turn, the fifth does not say it again.
+    expect(ackStreakDue(ackRun([fired('ack', 4, { ackNote: true }), ...three]))).toBe(false)
+    expect(ackStreakDue(ackRun([fired(undefined, 4), ...three], { noted: fireWasNoted('mx-1') }))).toBe(true)
+    noteFireRow('qm-trigger-f4', 'mx-1', { seq: 4 }, true)
+    expect(ackStreakDue(ackRun([fired(undefined, 4), ...three], { noted: fireWasNoted('mx-1') }))).toBe(false)
+    expect(ackStreakDue(ackRun([fired(undefined, 4), ...three], { noted: fireWasNoted('mx-2') }))).toBe(true)
+    // A streak that jumped past three (two fires answered at once) is still due.
+    expect(ackStreakDue(ackRun([fired('ack', 5), fired('ack', 4), ...three]))).toBe(true)
+    // Words start a new run, which says so again at three.
+    const again = [fired('ack', 9), fired('ack', 8), fired('ack', 7), fired('words', 6), fired('ack', 5, { ackNote: true }), ...three]
+    expect(ackStreakDue(ackRun(again))).toBe(true)
+    // A run that fills the 10-row log says so again once the fire that said it leaves the log.
+    const full = Array.from({ length: 10 }, (_, i) => fired('ack', 20 - i))
+    expect(ackStreakDue(ackRun(full))).toBe(true)
+    expect(ackStreakDue(ackRun(full.map((e, i) => (i === 9 ? { ...e, ackNote: true } : e))))).toBe(false)
+    expect(ackStreakNoteText(3, 'mx-1')).toContain('the last 3 fires of this trigger (mx-1) each ended on the agent-ack line alone with nothing changed')
+    expect(ACK_STREAK_LINE).toBe(3)
   })
 })
 
 describe('the answer of a fire\'s own turn', () => {
-  it('a turn of one fire records ack or words on that fire', async () => {
-    noteFireRow('qm-trigger-fa', 'mx-1', 'e1', [4, 3])
-    await line('s1', ['qm-trigger-fa'])
-    await result('s1', ACK)
-    expect(recordFireAnswer).toHaveBeenCalledWith('mx-1', { jobId: 'mx-1', epoch: 'e1', seq: 3 }, 'ack')
-    noteFireRow('qm-trigger-fb', 'mx-1', 'e1', [5])
-    await line('s1', ['qm-trigger-fb'])
-    await result('s1', 'Cell c01 is at 72%: told the lead.')
-    expect(recordFireAnswer).toHaveBeenLastCalledWith('mx-1', expect.objectContaining({ seq: 5 }), 'words')
+  it('a turn of fires records ack or words on each of them, with whether it carried the line', async () => {
+    noteFireRow('qm-trigger-fa', 'mx-1', { epoch: 'e1', seq: 3 }, true)
+    await turn('s1', [['qm-trigger-fa']], ACK)
+    expect(recordFireAnswer).toHaveBeenCalledWith('mx-1', expect.objectContaining({ epoch: 'e1', seq: 3 }), 'ack', true)
+    noteFireRow('qm-trigger-fb', 'mx-1', { epoch: 'e1', seq: 5 })
+    await turn('s1', [['qm-trigger-fb']], 'Cell c01 is at 72%: told the lead.')
+    expect(recordFireAnswer).toHaveBeenLastCalledWith('mx-1', expect.objectContaining({ seq: 5 }), 'words', false)
+    // Two fires (one trigger, or two) taken by one turn: each gets the answer.
+    recordFireAnswer.mockClear()
+    noteFireRow('qm-trigger-fc', 'mx-1', { seq: 6 }); noteFireRow('qm-trigger-fd', 'mx-1', { seq: 7 }); noteFireRow('qm-trigger-fe', 'mx-2', { seq: 1 })
+    await turn('s2', [['qm-trigger-fc'], ['qm-trigger-fd', 'qm-trigger-fe']], ACK)
+    expect(recordFireAnswer.mock.calls.map((c) => [c[0], (c[1] as { seq: number }).seq, c[2]])).toEqual([['mx-1', 6, 'ack'], ['mx-1', 7, 'ack'], ['mx-2', 1, 'ack']])
+    // A second result for the same turn records nothing more.
+    await turn('s2', [['qm-trigger-fc']], ACK)
+    expect(recordFireAnswer).toHaveBeenCalledTimes(3)
   })
 
-  it('a turn that also took anything else, failed, or is not over yet records nothing', async () => {
-    noteFireRow('qm-trigger-fa', 'mx-1', undefined, [1])
-    noteFireRow('qm-trigger-fz', 'mx-2', undefined, [1])
-    await line('s2', ['qm-trigger-fa']); await line('s2', ['person-row']); await result('s2', ACK)
-    await line('s3', ['person-row']); await line('s3', ['qm-trigger-fa']); await result('s3', ACK)
-    await line('s4', ['qm-trigger-fa', 'qm-trigger-fz']); await result('s4', ACK)
-    await line('s5', ['qm-trigger-fa']); await result('s5', ACK, { isError: true })
-    await line('s6', ['other']); await result('s6', ACK)
+  it('a turn that ended on the ack line after changing something answered in words', async () => {
+    const calls: [string, Record<string, unknown>?][] = [
+      ['Edit'], ['mcp__walnut__task_send'], ['mcp__walnut__trigger_update'], ['Bash', { command: 'walnut tools call task_send \'{}\'' }],
+      ['Bash', { command: 'git commit -m x' }],
+    ]
+    for (const [i, [name, input]] of calls.entries()) {
+      noteFireRow(`qm-trigger-c${i}`, 'mx-1', { seq: 10 + i })
+      await turn('s3', [[`qm-trigger-c${i}`]], ACK, {}, [{ name: 'Read' }, { name, ...(input ? { input } : {}) }])
+      expect(recordFireAnswer, name).toHaveBeenLastCalledWith('mx-1', expect.objectContaining({ seq: 10 + i }), 'words', false)
+    }
+    // Reads and analysis commands change nothing: they are what the check should have run.
+    for (const [name, input] of [['Read'], ['Grep'], ['Bash', { command: 'python3 fleet_anchor.py --cells new' }], ['mcp__walnut__task_get'], ['mcp__walnut__host_exec'], ['mcp__walnut__trigger_list']] as const) {
+      expect(isChangeCall(name, input as Record<string, unknown> | undefined), name).toBe(false)
+    }
+  })
+
+  it('a turn that also took anything else, began before its lines, failed, or is not over records nothing', async () => {
+    noteFireRow('qm-trigger-fa', 'mx-1', { seq: 1 })
+    await turn('s4', [['qm-trigger-fa'], ['person-row']], ACK)
+    await turn('s5', [['person-row'], ['qm-trigger-fa']], ACK)
+    await turn('s6', [['qm-trigger-fa'], undefined], ACK)
+    await turn('s7', [['qm-trigger-fa']], ACK, {}, [], false)
+    await turn('s8', [], ACK)
+    await turn('s9', [['qm-trigger-fa']], ACK, { isError: true })
+    await turn('s9', [['qm-trigger-fa']], ACK, { backgroundActive: true })
+    await turn('s9', [['qm-trigger-fa']], ACK, { teamActive: true })
+    await onTriggerAnswerEvent({ ...ev(EventNames.SESSION_RESULT, { sessionId: 's9', result: ACK }), late: true } as BusEvent)
     expect(recordFireAnswer).not.toHaveBeenCalled()
-    // A background command still running: the turn goes on, and its end records it.
-    await line('s7', ['qm-trigger-fa']); await result('s7', ACK, { backgroundActive: true })
-    expect(recordFireAnswer).not.toHaveBeenCalled()
-    await result('s7', ACK)
+    // Its end, once it comes, records it.
+    await turn('s9', [['qm-trigger-fa']], ACK)
     expect(recordFireAnswer).toHaveBeenCalledTimes(1)
   })
 
   it('the History row takes an answer once, on the fire it names', () => {
     const list = [fired(undefined, 2), { atMs: 1, outcome: 'fired' as const, seq: 1, epoch: 'e' }]
-    expect(withFireAnswer(list, { seq: 1, epoch: 'e' }, 'ack')?.[1]).toMatchObject({ seq: 1, answer: 'ack' })
-    expect(withFireAnswer(list, { seq: 1 }, 'ack')).toBeNull()
-    expect(withFireAnswer([fired('words', 3)], { seq: 3 }, 'ack')).toBeNull()
-    expect(withFireAnswer(undefined, { seq: 3 }, 'ack')).toBeNull()
+    const next = withFireAnswer(list, { seq: 1, epoch: 'e' }, 'ack', true)
+    expect(Array.isArray(next) && next[1]).toMatchObject({ seq: 1, answer: 'ack', ackNote: true })
+    expect(withFireAnswer(list, { seq: 1 }, 'ack')).toBe('no-row')
+    expect(withFireAnswer([fired('words', 3)], { seq: 3 }, 'ack')).toBe('answered')
+    expect(withFireAnswer(undefined, { seq: 3 }, 'ack')).toBe('no-row')
   })
 })
 
@@ -101,7 +148,9 @@ describe('every trigger message a session gets goes through the brake', () => {
     const unlisted = hits.map((l) => l.replace(/:\d+:/, ':')).filter((l) => !l.includes('await withAckStreakNote(job, buildTriggerMessage(') && !(l in EXEMPT))
     expect(unlisted, 'a new place builds a trigger message for a session: wrap it with withAckStreakNote (trigger-events.ts) or list why it cannot').toEqual([])
     const events = fs.readFileSync('src/core/routines/trigger-events.ts', 'utf8')
-    expect(events).toContain('if (!head.clock) noteFireRow(messageId, job.id, head.epoch, fresh.map((e) => e.seq));')
-    expect(events).toContain('noteFireRow(h.messageId, head.id, head.epoch, seqs)')
+    expect(events).toContain('if (fire && fresh[0]) noteFireRow(messageId, job.id, fresh[0], fire.noted);')
+    expect(events).toContain('noteFireRow(h.messageId, job.id, fresh[0])')
+    // Walnut's own words go inside the envelope's body.
+    expect(events).toContain('addToEnvelopeBody(text, note)')
   })
 })

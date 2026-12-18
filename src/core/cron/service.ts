@@ -127,9 +127,9 @@ export class CronService {
   }
 
   /** How the turn that took one fire ended (routines/trigger-answers.ts): set on that fire's row. */
-  async recordFireAnswer(id: string, fire: { epoch?: string; seq: number }, answer: 'ack' | 'words'): Promise<boolean> {
+  async recordFireAnswer(id: string, fire: { epoch?: string; seq: number }, answer: 'ack' | 'words', ackNote = false) {
     const { recordFireAnswer } = await import('./trigger-fire-answer.js');
-    return await recordFireAnswer(this.state, id, fire, answer);
+    return await recordFireAnswer(this.state, id, fire, answer, ackNote);
   }
 
   /** Boot repair of `session` routine targets (routines/target-repair.ts). */

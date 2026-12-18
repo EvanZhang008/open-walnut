@@ -579,6 +579,32 @@ class SessionStreamBuffer {
     return ids.length ? ids : undefined
   }
 
+  /**
+   * What the held turn took and did, read the moment it ends (its blocks stay until the next turn's
+   * first data, so a finished turn still answers): the rows of each line it took (undefined for a line
+   * that named none), whether a line came before any output (else something else began the turn, or
+   * the buffer lost its start), and every tool it called, subagents' too. Undefined with no buffer.
+   * For core/routines/trigger-answers.ts.
+   */
+  turnTookAndDid(sessionId: string): { lines: (string[] | undefined)[]; startsWithLine: boolean; tools: { name: string; input?: Record<string, unknown> }[] } | undefined {
+    const entry = this.buffers.get(sessionId)
+    if (!entry) return undefined
+    const lines: (string[] | undefined)[] = []
+    const tools: { name: string; input?: Record<string, unknown> }[] = []
+    let startsWithLine = false
+    let output = false
+    for (const b of entry.blocks) {
+      if (b.type === 'user_line') {
+        if (!output && !lines.length) startsWithLine = true
+        lines.push(b.rowIds?.length ? [...b.rowIds] : undefined)
+      } else if (b.type === 'text' || b.type === 'thinking' || b.type === 'tool_call') {
+        output = true
+        if (b.type === 'tool_call') tools.push({ name: b.name, ...(b.input ? { input: b.input } : {}) })
+      }
+    }
+    return { lines, startsWithLine, tools }
+  }
+
   /** The text of the turn's last main-lane reply (dropSentBackReply's: every block of its message), or undefined. */
   lastReplyText(sessionId: string): string | undefined {
     const entry = this.buffers.get(sessionId)

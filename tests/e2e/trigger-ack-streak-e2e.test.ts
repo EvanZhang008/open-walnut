@@ -39,7 +39,7 @@ async function post(p: string, body: unknown, headers: Record<string, string> = 
   const res = await fetch(`http://localhost:${port}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
   return { status: res.status, json: await res.json().catch(() => null) as any }
 }
-async function fireLog(id: string): Promise<Array<{ seq?: number; answer?: string; outcome: string }>> {
+async function fireLog(id: string): Promise<Array<{ seq?: number; answer?: string; ackNote?: boolean; outcome: string }>> {
   const res = await fetch(`http://localhost:${port}/api/routines/${id}`)
   return ((await res.json()) as any).job.state.fireLog ?? []
 }
@@ -98,20 +98,27 @@ describe('a trigger whose fires end on the agent-ack line alone', () => {
     expect(created.status).toBe(201)
     const id = created.json.job.id as string
 
-    for (let seq = 1; seq <= 4; seq++) {
+    for (let seq = 1; seq <= 5; seq++) {
       await handleTriggerFired('__local__', {
         type: 'trigger.fired', id, seq, atMs: Date.now(), items: [{ id: `cell-${seq}`, title: `cell ${seq} deployed` }], durationMs: 5,
       })
       await until(() => envelopes().length, (n) => n >= seq, `fire ${seq} delivered`)
-      // Its turn ended on the ack line alone, and the answer is on its History row (the fourth's is not needed).
-      if (seq < 4) await until(() => fireLog(id), (l) => l.find((e) => e.seq === seq)?.answer === 'ack', `fire ${seq} answered`)
+      // Its turn ended on the ack line alone, and the answer is on its History row.
+      await until(() => fireLog(id), (l) => l.find((e) => e.seq === seq)?.answer === 'ack', `fire ${seq} answered`)
     }
     const sent = envelopes()
     for (const text of sent.slice(0, 3)) expect(text).not.toContain('ended on the agent-ack line alone')
-    expect(sent[3]).toContain(`Walnut: the last 3 fires of this trigger (${id}) each ended on the agent-ack line alone`)
+    expect(sent[3]).toContain(`Walnut: the last 3 fires of this trigger (${id}) each ended on the agent-ack line alone with nothing changed`)
     expect(sent[3]).toContain('"Fire only on a finding"')
-    // The line comes after the fire's data block, never inside it.
-    expect(sent[3]!.indexOf('Walnut: the last 3 fires')).toBeGreaterThan(sent[3]!.lastIndexOf('</external-content>'))
+    // The line is Walnut's own words: after the fire's data block, inside the envelope (words beside
+    // an envelope read as the user's).
+    const at = sent[3]!.indexOf('Walnut: the last 3 fires')
+    expect(at).toBeGreaterThan(sent[3]!.lastIndexOf('</external-content>'))
+    expect(at).toBeLessThan(sent[3]!.lastIndexOf('</walnut-message>'))
+    expect(sent[3]!.trimEnd().endsWith('</walnut-message>')).toBe(true)
+    // Once per run: the fire after it, with the run still going, does not say it again.
+    expect(sent[4]).not.toContain('ended on the agent-ack line alone')
+    expect((await fireLog(id)).find((e) => e.seq === 4)).toMatchObject({ answer: 'ack', ackNote: true })
 
     const listed = await getOp('trigger_list')!.handler!({ name: id }, async (_m, p) => {
       const res = await fetch(`http://localhost:${port}/api/v1${p}`)
@@ -119,7 +126,6 @@ describe('a trigger whose fires end on the agent-ack line alone', () => {
     }) as { triggers: Array<Record<string, any>> }
     const row = listed.triggers.find((t) => t.id === id)!
     expect(row).toMatchObject({ ackStreak: expect.any(Number) })
-    expect(row.ackStreak).toBeGreaterThanOrEqual(3)
-    expect(row.ackStreakNote).toContain('ended on the agent-ack line alone')
+    expect(row.ackStreak).toBe(5)
   }, 90_000)
 })

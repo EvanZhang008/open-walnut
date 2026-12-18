@@ -8,19 +8,24 @@ import type { CronServiceState, TriggerAuditEntry } from './types.js';
 import { ensureLoaded, persist } from './store.js';
 import { locked } from './timer.js';
 
+/** What one try to record an answer found. */
+export type FireAnswerWrite = 'recorded' | 'no-row' | 'answered' | 'no-trigger';
+
 /**
- * The fire row `fire` names, by (epoch, seq): a batch's row carries its lowest seq. Pure: a new
- * list with the answer set, or null when no fired row matches or it already has one.
+ * The fire row `fire` names, by (epoch, seq): a batch's row carries its first fire's seq
+ * (trigger-apply.ts `identity`). Pure: the new list with the answer set (and `ackNote` when that
+ * fire carried the streak's line), or why not: no such row yet, or it has an answer already.
  */
 export function withFireAnswer(
   list: TriggerAuditEntry[] | undefined,
   fire: { epoch?: string; seq: number },
   answer: 'ack' | 'words',
-): TriggerAuditEntry[] | null {
-  if (!Array.isArray(list)) return null;
-  const at = list.findIndex((e) => e.outcome === 'fired' && e.seq === fire.seq && (e.epoch ?? '') === (fire.epoch ?? ''));
-  if (at < 0 || list[at]!.answer) return null;
-  return list.map((e, i) => (i === at ? { ...e, answer } : e));
+  ackNote = false,
+): TriggerAuditEntry[] | 'no-row' | 'answered' {
+  const at = Array.isArray(list) ? list.findIndex((e) => e.outcome === 'fired' && e.seq === fire.seq && (e.epoch ?? '') === (fire.epoch ?? '')) : -1;
+  if (at < 0) return 'no-row';
+  if (list![at]!.answer) return 'answered';
+  return list!.map((e, i) => (i === at ? { ...e, answer, ...(ackNote ? { ackNote: true } : {}) } : e));
 }
 
 export async function recordFireAnswer(
@@ -28,14 +33,16 @@ export async function recordFireAnswer(
   id: string,
   fire: { epoch?: string; seq: number },
   answer: 'ack' | 'words',
-): Promise<boolean> {
+  ackNote = false,
+): Promise<FireAnswerWrite> {
   return await locked(state, async () => {
     await ensureLoaded(state, { forceReload: true, skipRecompute: true });
     const job = state.store?.jobs.find((j) => j.id === id);
-    const next = job ? withFireAnswer(job.state?.fireLog, fire, answer) : null;
-    if (!job || !next) return false;
+    if (!job) return 'no-trigger';
+    const next = withFireAnswer(job.state?.fireLog, fire, answer, ackNote);
+    if (typeof next === 'string') return next;
     job.state = { ...(job.state ?? {}), fireLog: next };
     await persist(state);
-    return true;
+    return 'recorded';
   });
 }

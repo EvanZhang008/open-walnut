@@ -1,113 +1,149 @@
 /**
- * The server's brake on a noisy trigger: one whose fires its session keeps answering with the
- * agent-ack line alone, which means its check fires on things that need nothing.
+ * Walnut's check on a noisy trigger: one whose fires its session keeps answering with the agent-ack
+ * line alone and nothing changed, which means its check fires on things that need nothing.
  *
  * 2026-12-17, the Walnut VP's overnight reflection: 337 fires in 12 hours, about 70 of them answered
  * with the ack line alone. A check that only listed new cells woke its session 21 times, 18 of them
  * for nothing (the session ran the same analysis and found every cell fine); another fired 23 times
  * while the Mac it waited for stayed busy. The walnut-trigger skill now says to judge in the check
- * ("Fire only on a finding"); this is the brake behind it, for checks written before that or without it:
- *   1. Each fire's queue row is noted with its trigger (noteFireRow, from trigger-events.ts: the
- *      row's id is the fire's message id).
- *   2. A turn whose every line was one trigger's fire rows (`session:user-line`), ended at
- *      `session:result`, records on that fire's History row how it ended: `ack` for the agent-ack line
- *      alone (ack-on-person.ts isAckOnly, the one reader of that), `words` for anything more
- *      (cron/trigger-fire-answer.ts). A turn that took anything else as well records nothing.
- *   3. The next fire of that trigger counts its newest answered fires (ackStreak): at
- *      ACK_STREAK_LINE in a row, at twice that, then every 12th fire while it lasts, its message carries one
- *      (with the experiment trigger_ack_streak_note on)
- *      more line (ackStreakNote) asking the session to move what it ran to judge into the check, or
- *      to delete the trigger. The count also shows on trigger_list (`ackStreak`), where a lead sees it.
- * Rows and turns are kept in memory (bounded): a restart between a fire and its turn's end loses that
- * one answer, never the count, which lives in the fire log. Leader only, where fires are delivered.
+ * ("Fire only on a finding"); this is the check behind it, for triggers written before that or without it:
+ *   1. Each fire's queue row is noted with its fire (noteFireRow, from trigger-events.ts: the row's id
+ *      is the fire's message id), and whether its message carried the line.
+ *   2. At a turn's end (`session:result`), read in the same tick from the chat's stream buffer: a turn
+ *      whose every line was a fire's row, the first before any output, records on each of those fires'
+ *      History rows how it ended (cron/trigger-fire-answer.ts): `ack` for the agent-ack line alone
+ *      (ack-on-person.ts isAckOnly) with no tool call that changes anything (isChangeCall), `words`
+ *      otherwise. A turn that took anything else, began before its lines, failed, or was a quiet
+ *      turn records nothing: unknown never counts as noise.
+ *   3. The next fire of that trigger walks its newest answered fires (trigger-ack-streak.ts ackRun):
+ *      at ACK_STREAK_LINE in a row, once per run, it logs so and, with the experiment
+ *      trigger_ack_streak_note on, its message carries one more line asking the session to move what
+ *      it ran to judge into the check, or to delete the trigger. trigger_list shows the count too.
+ * Fire rows are kept in memory (bounded): a restart between a fire and its turn's end loses that one
+ * answer (the run starts over), never a count already written. A host's own delivery while no server
+ * claims the fire is noted only when its report comes, so a turn that ended before it records
+ * nothing. Leader only, where fires are delivered and the stream buffer lives.
  */
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
 import { eventData } from '../event-types.js';
 import { log } from '../../logging/index.js';
-export { ACK_STREAK_LINE, ackStreak, ackStreakDue, ackStreakNote } from './trigger-ack-streak.js';
+import type { AnsweredEntry } from './trigger-ack-streak.js';
+export { ACK_STREAK_LINE, ackRun, ackStreak, ackStreakDue, ackStreakNoteText } from './trigger-ack-streak.js';
 
-/** A fire's queue row: its trigger and the fire the History row names (its lowest seq). */
-interface FireRow { jobId: string; epoch?: string; seq: number }
+/** A fire's queue row: its trigger, the fire its History row names, and whether it carried the line. */
+interface FireRow { jobId: string; epoch?: string; seq: number; noted: boolean }
 const MAX_ROWS = 2_000;
 const fireRows = new Map<string, FireRow>();
+const notedFires = new Set<string>();
+const fireKey = (jobId: string, epoch: string | undefined, seq: number | undefined) => `${jobId}\n${epoch ?? ''}\n${seq ?? ''}`;
 
-/** A fire's message `messageId` went to a session queue (trigger-events.ts). Never throws. */
-export function noteFireRow(messageId: string, jobId: string, epoch: string | undefined, seqs: readonly number[]): void {
-  if (!messageId || !jobId || !seqs.length) return;
+/**
+ * A fire's message `messageId` went to a session queue (trigger-events.ts). `fire` is its History
+ * row's identity (the batch's first fire); `noted`, its message carried the line. Never throws.
+ */
+export function noteFireRow(messageId: string, jobId: string, fire: { epoch?: string; seq: number }, noted = false): void {
+  if (!messageId || !jobId || !Number.isFinite(fire.seq)) return;
   fireRows.delete(messageId);
-  fireRows.set(messageId, { jobId, ...(epoch ? { epoch } : {}), seq: Math.min(...seqs) });
+  fireRows.set(messageId, { jobId, ...(fire.epoch ? { epoch: fire.epoch } : {}), seq: fire.seq, noted });
   if (fireRows.size > MAX_ROWS) fireRows.delete(fireRows.keys().next().value!);
+  if (noted) {
+    notedFires.add(fireKey(jobId, fire.epoch, fire.seq));
+    if (notedFires.size > MAX_ROWS) notedFires.delete(notedFires.values().next().value!);
+  }
 }
 
-/** What one session's turn took so far: one trigger's fire, or `mixed` once anything else came too. */
-type TurnTook = FireRow | 'mixed';
-const MAX_SESSIONS = 500;
-const turns = new Map<string, TurnTook>();
-
-function noteLine(sessionId: string, rowIds: readonly string[] | undefined): void {
-  const prev = turns.get(sessionId);
-  let took: TurnTook | undefined = prev;
-  for (const id of rowIds?.length ? rowIds : ['']) {
-    const row = fireRows.get(id);
-    if (!row || (took && took !== 'mixed' && took.jobId !== row.jobId)) { took = 'mixed'; break; }
-    if (!took) took = row;
-  }
-  // A turn that took other lines first is kept as mixed too: a fire it takes later is not its only line.
-  turns.delete(sessionId);
-  turns.set(sessionId, took!);
-  if (turns.size > MAX_SESSIONS) turns.delete(turns.keys().next().value!);
+/** The fire carried the line (written on its row once answered; until then known here). */
+export function fireWasNoted(jobId: string): (e: AnsweredEntry) => boolean {
+  return (e) => notedFires.has(fireKey(jobId, e.epoch, e.seq));
 }
 
-/** The wait before the one more try for a fire whose row was not written yet. */
-const RETRY_MS = 3_000;
+/** Walnut ops that change something; every other op reads. */
+const CHANGE_OP = /^(task_(send|create|update|complete|start|stop|note_write|report_set|not_done_settle)|trigger_(create|update|delete|pause|resume)|human_inbox_(send|reply|answer|mark)|thread_(create|update|split|move|file|parent)|board_(set|edit|post|post_delete|card_set|lanes_set|project_set|remind)|note_(write|edit|attach)|(agent_)?memory_write|agent_skill_write|usage_watch|host_copy|subagent_(run|send|stop)|locked_note_save|password_save)$/;
+const BASH_CHANGE = new RegExp(`\\bwalnut\\s+tools\\s+call\\s+['"]?(${CHANGE_OP.source.slice(1, -1)})\\b|\\bgit\\s+(commit|push)\\b|\\bwalnut-dev\\s+land\\b`);
 
-/** One bus event. Exported for tests; the promise settles once its work is done. */
-export async function onTriggerAnswerEvent(event: BusEvent): Promise<void> {
-  if (event.late) return;
-  if (event.name === EventNames.SESSION_USER_LINE) {
-    const d = eventData<'session:user-line'>(event);
-    if (d.sessionId) noteLine(d.sessionId, d.rowIds);
-    return;
+/**
+ * A tool call that changed something: a file edit, a Walnut op that writes (a message, a task, a
+ * trigger), or a shell command that runs one or commits. Reads, searches and analysis commands
+ * change nothing: they are what a check should have run. Pure.
+ */
+export function isChangeCall(name: string, input?: Record<string, unknown>): boolean {
+  if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(name)) return true;
+  const op = /^mcp__walnut__(.+)$/.exec(name)?.[1];
+  if (op) return CHANGE_OP.test(op);
+  if (name === 'Bash') return typeof input?.command === 'string' && BASH_CHANGE.test(input.command);
+  return false;
+}
+
+type TurnTook = { lines: (string[] | undefined)[]; startsWithLine: boolean; tools: { name: string; input?: Record<string, unknown> }[] };
+
+/** The fires a turn that ended took, when every line it took was one, the first before any output. Pure. */
+export function fireTurnOf(took: TurnTook | undefined): { fires: FireRow[]; changed: boolean } | null {
+  if (!took?.startsWithLine || !took.lines.length) return null;
+  const fires = new Map<string, FireRow>();
+  for (const ids of took.lines) {
+    if (!ids) return null;
+    for (const id of ids) {
+      const row = fireRows.get(id);
+      if (!row) return null;
+      fires.set(fireKey(row.jobId, row.epoch, row.seq), row);
+    }
   }
-  if (event.name === EventNames.SESSION_DELETED) {
-    for (const sid of eventData<'session:deleted'>(event).sessionIds ?? []) turns.delete(sid);
-    return;
-  }
-  if (event.name !== EventNames.SESSION_RESULT) return;
-  const d = eventData<'session:result'>(event);
-  if (!d.sessionId || !turns.has(d.sessionId)) return;
-  // Not the turn's end yet: its team or a background command still runs.
-  if (d.teamActive || d.backgroundActive) return;
-  const took = turns.get(d.sessionId)!;
-  turns.delete(d.sessionId);
-  if (took === 'mixed' || d.isError || d.interrupted || d.processDied) return;
-  const { isAckOnly } = await import('../sessions/ack-on-person.js');
-  const answer = isAckOnly(d.result) ? 'ack' : 'words';
+  return { fires: [...fires.values()], changed: took.tools.some((t) => isChangeCall(t.name, t.input)) };
+}
+
+/** Waits before another try for a fire whose row was not written yet (its delivery still running). */
+const RETRY_MS = [3_000, 15_000];
+
+async function record(fire: FireRow, answer: 'ack' | 'words', sessionId: string): Promise<void> {
   try {
     const { getCronService } = await import('../../web/routes/cron.js');
     const service = getCronService();
-    let recorded = await service?.recordFireAnswer(took.jobId, took, answer);
+    if (!service) return;
+    let wrote = await service.recordFireAnswer(fire.jobId, fire, answer, fire.noted);
     // A turn that ended within moments of its delivery may come before the fire's own row is written
-    // (the delivery runs outside the store's lock, its row is appended after it): one more try.
-    if (recorded === false) {
-      await new Promise((r) => setTimeout(r, RETRY_MS).unref?.());
-      recorded = await service?.recordFireAnswer(took.jobId, took, answer);
+    // (the delivery runs outside the store's lock and its row is appended after it).
+    for (const ms of RETRY_MS) {
+      if (wrote !== 'no-row') break;
+      await new Promise((r) => setTimeout(r, ms).unref?.());
+      wrote = await service.recordFireAnswer(fire.jobId, fire, answer, fire.noted);
     }
-    log.cron.info('trigger fire answered', { jobId: took.jobId, seq: took.seq, sessionId: d.sessionId, answer, recorded: recorded === true });
+    log.cron.info('trigger fire answered', { jobId: fire.jobId, seq: fire.seq, sessionId, answer, wrote });
   } catch (err) {
-    log.cron.warn('trigger fire answer not recorded', { jobId: took.jobId, error: err instanceof Error ? err.message : String(err) });
+    log.cron.warn('trigger fire answer not recorded', { jobId: fire.jobId, error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+type StreamBuffer = { turnTookAndDid(sessionId: string): TurnTook | undefined };
+let buffer: StreamBuffer | null = null;
+
+/** One bus event. Exported for tests; the promise settles once its work is done. */
+export async function onTriggerAnswerEvent(event: BusEvent): Promise<void> {
+  if (event.late || event.name !== EventNames.SESSION_RESULT) return;
+  const d = eventData<'session:result'>(event);
+  // Not the turn's end yet (its team or a background command still runs), or it failed or stopped.
+  if (!d.sessionId || d.teamActive || d.backgroundActive || d.isError || d.interrupted || d.processDied) return;
+  // Read now, in the result's tick, before anything awaits: the next turn's first data replaces these blocks.
+  const turn = fireTurnOf(buffer?.turnTookAndDid(d.sessionId));
+  if (!turn) return;
+  // Walnut's own quiet turn (an idle compaction) answers no fire. Loaded here: trigger-events.ts
+  // imports this module, and the session modules stay out of its imports.
+  const [{ isQuietTurn }, { isAckOnly }] = await Promise.all([import('../sessions/quiet-turn.js'), import('../sessions/ack-on-person.js')]);
+  if (isQuietTurn(d.sessionId)) return;
+  const answer = isAckOnly(d.result) && !turn.changed ? 'ack' : 'words';
+  for (const fire of turn.fires) {
+    fireRows.forEach((r, id) => { if (r === fire) fireRows.delete(id); });
+    await record(fire, answer, d.sessionId);
   }
 }
 
 const SUBSCRIBER = 'trigger-answers';
 
-export function startTriggerAnswerWatch(): { stop: () => void } {
-  bus.subscribe(SUBSCRIBER, (event) => { void onTriggerAnswerEvent(event); }, {
-    global: true,
-    interest: [EventNames.SESSION_USER_LINE, EventNames.SESSION_RESULT, EventNames.SESSION_DELETED],
-  });
+export async function startTriggerAnswerWatch(): Promise<{ stop: () => void }> {
+  buffer = (await import('../../web/session-stream-buffer.js')).sessionStreamBuffer;
+  bus.subscribe(SUBSCRIBER, (event) => { void onTriggerAnswerEvent(event); }, { global: true, interest: [EventNames.SESSION_RESULT] });
   return { stop: () => bus.unsubscribe(SUBSCRIBER) };
 }
 
-/** Test seam. */
-export function _clearTriggerAnswersForTest(): void { fireRows.clear(); turns.clear(); }
+/** Test seams. */
+export function _setStreamBufferForTest(b: StreamBuffer | null): void { buffer = b; }
+export function _clearTriggerAnswersForTest(): void { fireRows.clear(); notedFires.clear(); }

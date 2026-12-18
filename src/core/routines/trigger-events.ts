@@ -44,7 +44,7 @@ import { WALNUT_HOME } from '../../constants.js';
 import type { CronJob } from '../cron/types.js';
 import type { DeliverAt, DeliverResult } from '../cron/trigger-apply.js';
 import { buildScheduledMessage, buildTriggerMessage } from './trigger-envelope.js';
-import { ackStreakNote, noteFireRow } from './trigger-answers.js';
+import { ackRun, ackStreakDue, ackStreakNoteText, fireWasNoted, noteFireRow } from './trigger-answers.js';
 import { experimentCache } from '../experimental-cache.js';
 import { findTriggerDaemon } from './trigger-daemon.js';
 import { promptOf } from './trigger-push.js';
@@ -104,15 +104,21 @@ export function fireBudgetNoticeBody(cap: number, everyMs?: number, id = '<id>')
 }
 
 /**
- * A trigger whose last fires each ended on the agent-ack line alone says so on its next one
- * (trigger-answers.ts): the line goes after the envelope, outside its data block.
+ * A trigger whose last fires each ended on the agent-ack line alone with nothing changed says so on
+ * its next one (trigger-answers.ts), inside the envelope's body like every word of Walnut's own (words
+ * beside an envelope read as the user's). Logged whether or not the experiment lets the line ride,
+ * so a noisy trigger is seen either way. `noted`: this fire's message carries the line.
  */
 const ackStreakNoteFlag = experimentCache('trigger_ack_streak_note');
-async function withAckStreakNote(job: CronJob, text: string): Promise<string> {
-  const note = ackStreakNote(job.state?.fireLog, job.id, job.state?.fireCount ?? 0);
-  if (!note || !(await ackStreakNoteFlag.on())) return text;
-  log.cron.info('trigger fire carries the ack streak note', { jobId: job.id });
-  return `${text}\n\n${note}`;
+async function withAckStreakNote(job: CronJob, text: string): Promise<{ text: string; noted: boolean }> {
+  const run = ackRun(job.state?.fireLog, { sinceMs: job.updatedAtMs, noted: fireWasNoted(job.id) });
+  if (!ackStreakDue(run)) return { text, noted: false };
+  const on = await ackStreakNoteFlag.on();
+  log.cron.warn('trigger fires keep ending on the ack line alone', { jobId: job.id, streak: run.streak, note: on });
+  if (!on) return { text, noted: false };
+  const note = ackStreakNoteText(run.streak, job.id);
+  const { addToEnvelopeBody, buildWalnutNote } = await import('../peers/walnut-message-tag.js');
+  return { text: addToEnvelopeBody(text, note) ?? `${text}\n\n${buildWalnutNote(note)}`, noted: true };
 }
 
 async function resolveService() {
@@ -212,6 +218,8 @@ async function recordHostDelivery(host: string, group: TriggerFiredEvent[]): Pro
         ? scheduledText(job, fresh, h.atMs)
         : buildTriggerMessage(job, fresh, promptOf(job), { deliveredAtMs: h.atMs });
     if (!h.started) {
+      // Its turn's answer lands on this fire's History row (trigger-answers.ts), as a server's own delivery's does.
+      if (!head.clock && h.messageId && fresh[0]) noteFireRow(h.messageId, job.id, fresh[0]);
       await endInterruptedWait(job);
       await wakeParkedTarget(job, h);
     }
@@ -228,7 +236,6 @@ async function recordHostDelivery(host: string, group: TriggerFiredEvent[]): Pro
       deliveredAtMs: h.atMs,
     };
   }, { fromHost: await clockOwnerAlias(host, head) });
-  if (!h.started && !head.clock && h.messageId) noteFireRow(h.messageId, head.id, head.epoch, seqs);
   log.cron.info('trigger fire recorded: delivered on host', {
     host, jobId: head.id, epoch: head.epoch, seqs, sessionId: h.sessionId, messageId: h.messageId,
     ...(h.started ? { started: true, taskId: h.taskId } : {}),
@@ -478,9 +485,10 @@ function fireDelivery(host: string, head: TriggerFiredEvent) {
     await endInterruptedWait(job);
     // A clock routine's run is the routine's own run: the session executor gets
     // its scheduled envelope, any other executor its instructions, as from the timer.
-    const message = head.clock
-      ? (job.executor.type === 'session' ? scheduledText(job, fresh, at.startedAtMs) : promptOf(job))
-      : await withAckStreakNote(job, buildTriggerMessage(job, fresh, promptOf(job), { deliveredAtMs: at.startedAtMs }));
+    const fire = head.clock ? null : await withAckStreakNote(job, buildTriggerMessage(job, fresh, promptOf(job), { deliveredAtMs: at.startedAtMs }));
+    const message = fire
+      ? fire.text
+      : (job.executor.type === 'session' ? scheduledText(job, fresh, at.startedAtMs) : promptOf(job));
     // The host may have started this slot itself and lost only its mark (a daemon
     // death between the journal and the mark): its run is here, adopted from the
     // journal, under the slot's derived id (routine-run-ids.ts). Record it, never a second.
@@ -499,8 +507,9 @@ function fireDelivery(host: string, head: TriggerFiredEvent) {
     }
     const { runExecutor } = await import('./registry.js');
     const messageId = fireMessageId(job.id, head.epoch, fresh.map((e) => e.seq));
-    // Its turn's answer lands on this fire's History row (trigger-answers.ts).
-    if (!head.clock) noteFireRow(messageId, job.id, head.epoch, fresh.map((e) => e.seq));
+    // Its turn's answer lands on this fire's History row (trigger-answers.ts): the row is named by
+    // the batch's first fire (trigger-apply.ts identity).
+    if (fire && fresh[0]) noteFireRow(messageId, job.id, fresh[0], fire.noted);
     // The same fires get the same id on every try: delivered before a restart lost the mark, the session keeps one.
     // With the leader switch's automatic takeover on (at.onceById), every executor keeps that id once, ever, so a fire
     // delivered again (a restart, a takeover, one another machine began and left no result for: at.inDoubt) never runs

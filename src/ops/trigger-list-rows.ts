@@ -13,7 +13,7 @@ import { triggerRunState, type TriggerRunState } from '../core/cron/trigger-run-
 import {
   checkErrorText, isTimeLimitError, limitUse, limitUseLine, limitWarning, runLimitSeconds, timeLimitSeconds,
 } from '../core/cron/trigger-time-limit.js'
-import { ackStreak } from '../core/routines/trigger-ack-streak.js'
+import { ACK_STREAK_LINE, ackStreak } from '../core/routines/trigger-ack-streak.js'
 
 export const DEFAULT_LIMIT = 25
 /** A full row is about 100 times a compact one, so its page is shorter. */
@@ -29,7 +29,7 @@ type AuditEntry = Record<string, unknown> & {
 }
 
 export type ListedJob = {
-  id?: string; name?: string; description?: string; enabled?: boolean; ownWork?: boolean
+  id?: string; updatedAtMs?: number; name?: string; description?: string; enabled?: boolean; ownWork?: boolean
   schedule?: { everyMs?: number; kind?: string; expr?: string; tz?: string }
   check?: { run?: string; host?: string; cwd?: string; timeoutSeconds?: number }
   executor?: { type?: string; config?: { target?: unknown; prompt?: unknown } }
@@ -186,13 +186,13 @@ function headOf(job: ListedJob, extra: Record<string, unknown>, description: str
 }
 
 /**
- * `ackStreak`: how many of its newest fires each ended on the agent-ack line alone (trigger-answers.ts),
- * with what that says, from 2 on: a lead reads a noisy trigger here before its next fire says so.
+ * `ackStreak`: how many of its newest fires since its check last changed each ended on the agent-ack
+ * line alone with nothing changed (trigger-answers.ts), once it reaches the line its next fire would
+ * say so at: a fact, like `fires`, that a lead reads a noisy trigger by.
  */
 function ackFields(job: ListedJob): Record<string, unknown> {
-  const n = ackStreak(job.state?.fireLog)
-  if (n < 2) return {}
-  return { ackStreak: n, ackStreakNote: `its last ${n} fires each ended on the agent-ack line alone: its check fires on things that need nothing (walnut-trigger skill, "Fire only on a finding")` }
+  const n = ackStreak(job.state?.fireLog, job.updatedAtMs)
+  return n >= ACK_STREAK_LINE ? { ackStreak: n } : {}
 }
 
 /** One short row: facts only, the last check and the last fire as one line each. */

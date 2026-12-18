@@ -1185,7 +1185,7 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'trigger_ack_streak_note',
     name: 'A trigger that keeps waking an agent for nothing says so',
     summary: 'After three fires in a row that its agent answered with nothing to do, the next fire asks the agent to fix the check.',
-    description: 'Walnut notes how the agent ended each turn a trigger fire started. When three fires in a row ended with only the agent\'s acknowledgement line (nothing needed doing), the next fire carries one more line asking the agent to move what it checked into the trigger\'s own check script, so it fires only when something is found, or to delete the trigger; it says so again at six, then every 12th fire while it lasts. The count also shows on each trigger in trigger_list. Off: the counting goes on, and no fire carries the line.',
+    description: 'Walnut notes how the agent ended each turn a trigger fire started. When three fires in a row ended with only the agent\'s acknowledgement line and no change made (nothing needed doing), the next fire carries one more line, inside Walnut\'s own message, asking the agent to move what it checked into the trigger\'s own check script, so it fires only when something is found, or to delete the trigger; while that goes on it says so again about every 11th fire, and a change to the trigger starts the count over. Off: the counting goes on (the log and trigger_list show it), and no fire carries the line.',
     default: false,
   },
 ] as const;
