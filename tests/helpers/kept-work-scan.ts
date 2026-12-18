@@ -161,7 +161,60 @@ export function bareSessionStoreWork(source: string): string[] {
     if (!touching.has(m[1]!) || heldAt(src, m.index!)) continue
     out.push(`line ${lineOf(src, m.index!)}: this.${m[1]}(`)
   }
+  // A store function a load handed out by name, its call a statement of its own that nobody holds
+  // (2026-12-18: a send's touchLastSessionUpdate, and its humanInputAt stamp renamed stampHuman,
+  // ran past the send's kept work and opened tasks.sqlite as cold-resume-cut-hold.test.ts's teardown
+  // removed it). Whatever name it goes by: a rename hid the stamp from bareRecordWrites.
+  const names = loadedStoreNames(src)
+  if (names.size > 0) {
+    for (const m of src.matchAll(/(?<![\w$.])([\w$]+)\(/g)) {
+      if (!names.has(m[1]!) || NO_STORE_WORK.has(m[1]!) || !droppedStatement(src, m.index!)) continue
+      out.push(`line ${lineOf(src, m.index!)}: ${m[1]}(`)
+    }
+  }
   return out
+}
+
+/** A load of a store's module: through the session port, or by its path. */
+const STORE_MODULE_LOAD = String.raw`(?:sessionPort\(\)\.(?:records|tasks|messages)\.load\w+\(\)|\bimport\(\s*['"][^'"]*\/(?:session-tracker|task-manager|session-message-queue|task-complete-stop|session-stop)\.js['"]\s*\))`
+/** `const { a, b: c } = await <load>`, and `<load>.then(({ a, b: c }) =>`: the names it hands out are in group 1 or 2. */
+const DESTRUCTURED_LOAD = new RegExp(String.raw`\bconst\s*\{([^{}]*)\}\s*=\s*await\s+${STORE_MODULE_LOAD}|${STORE_MODULE_LOAD}\s*\.then\(\s*(?:async\s*)?\(\s*\{([^{}]*)\}\s*\)\s*=>`, 'g')
+
+/**
+ * Names a store's module hands out that do no store work: true negatives, each with why. Only a
+ * call such a name makes as a statement of its own is ever looked at.
+ */
+const NO_STORE_WORK = new Map<string, string>([
+  ['emitSessionStatusChanged', 'emits a bus event from the record it is given, at once: no store read or write'],
+])
+
+/** The local names destructured from a store module's load in `src` (`b: c` gives `c`). */
+function loadedStoreNames(src: string): Set<string> {
+  const out = new Set<string>()
+  for (const m of src.matchAll(DESTRUCTURED_LOAD)) {
+    for (const part of (m[1] ?? m[2] ?? '').split(',')) {
+      const name = part.split(':').pop()!.split('=')[0]!.trim()
+      if (/^[\w$]+$/.test(name)) out.add(name)
+    }
+  }
+  return out
+}
+
+/**
+ * Whether the call at `at` is a statement of its own whose value nobody takes: it starts its line,
+ * or follows `void`, `;`, `{` or `}` there, in a block (not inside a call's or an array's brackets),
+ * and the line before ends no unfinished expression. A declaration (`name(a) {`) is not.
+ */
+function droppedStatement(src: string, at: number): boolean {
+  const lineStart = src.lastIndexOf('\n', at - 1) + 1
+  const lead = src.slice(lineStart, at)
+  if (!/(?:^|[;{}])\s*(?:void\s+)?$/.test(lead)) return false
+  if (/^\s*$/.test(lead) && /(?:[=?:&|,+\-*\/([.!<>]|\breturn|\bawait)$/.test(src.slice(0, lineStart).trimEnd())) return false
+  const open = enclosingOpen(src, at)
+  if (open >= 0 && src[open] !== '{') return false
+  const paren = src.indexOf('(', at)
+  const after = src.slice(paren + balanced(src, paren).length).trimStart()
+  return !/^[{:]/.test(after)
 }
 
 /** A write of the notification store (src/core/notifications/store.ts). */

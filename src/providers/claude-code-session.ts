@@ -16968,12 +16968,14 @@ export class SessionRunner {
           const { updateSessionRecord: stampHuman } = await sessionPort().records.loadTracker()
           const at = new Date().toISOString()
           // Typed into the chat: the user is in it (org/user-away.ts); a letter's answer is not.
-          stampHuman(sessionId, { humanInputAt: at, ...(isChatSendSource(source) ? { chatInputAt: at } : {}) }).catch(err =>
+          void keepStoreWork(stampHuman(sessionId, { humanInputAt: at, ...(isChatSendSource(source) ? { chatInputAt: at } : {}) })).catch(err =>
             log.session.warn('humanInputAt stamp failed', { sessionId, error: String(err) }))
         }
-        // Touch last_session_update on resume for "Recent" sidebar sort
+        // Touch last_session_update on resume for "Recent" sidebar sort. Kept, not awaited: it outlives
+        // the send's own kept work, and a test's end must wait it out before the store goes (2026-12-18:
+        // a Retry's touch opened tasks.sqlite as cold-resume-cut-hold.test.ts's teardown removed it).
         const { touchLastSessionUpdate } = await sessionPort().tasks.loadTaskManager()
-        touchLastSessionUpdate(record.taskId).catch(err =>
+        void keepStoreWork(touchLastSessionUpdate(record.taskId)).catch(err =>
           log.session.warn('touchLastSessionUpdate failed', { taskId: record.taskId, error: String(err) }))
       }
     } catch (err) {
@@ -17169,12 +17171,14 @@ export class SessionRunner {
           const { updateSessionRecord: stampHuman } = await sessionPort().records.loadTracker()
           const at = new Date().toISOString()
           // Typed into the chat: the user is in it (org/user-away.ts); a letter's answer is not.
-          stampHuman(sessionId, { humanInputAt: at, ...(isChatSendSource(source) ? { chatInputAt: at } : {}) }).catch(err =>
+          void keepStoreWork(stampHuman(sessionId, { humanInputAt: at, ...(isChatSendSource(source) ? { chatInputAt: at } : {}) })).catch(err =>
             log.session.warn('humanInputAt stamp failed', { sessionId, error: String(err) }))
         }
-        // Touch last_session_update on resume for "Recent" sidebar sort
+        // Touch last_session_update on resume for "Recent" sidebar sort. Kept, not awaited: it outlives
+        // the send's own kept work, and a test's end must wait it out before the store goes (2026-12-18:
+        // a Retry's touch opened tasks.sqlite as cold-resume-cut-hold.test.ts's teardown removed it).
         const { touchLastSessionUpdate } = await sessionPort().tasks.loadTaskManager()
-        touchLastSessionUpdate(record.taskId).catch(err =>
+        void keepStoreWork(touchLastSessionUpdate(record.taskId)).catch(err =>
           log.session.warn('touchLastSessionUpdate failed', { taskId: record.taskId, error: String(err) }))
       }
       // Clear stale error message and update activity on resume (a quiet turn leaves the user's error to him)

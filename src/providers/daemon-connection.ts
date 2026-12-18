@@ -21,7 +21,7 @@
  */
 
 import { sendStartWithRefs, START_ARG_REFS_CAPABILITY } from './start-arg-refs.js'
-import { keepStoreWork } from '../lib/kept-work.js'
+import { armWait, keepStoreWork, storeWork, type ArmedWait } from '../lib/kept-work.js'
 import { HOOK_FILES_CAPABILITY } from './hook-files.js'
 import { LEADER_STOPPING_COMMAND, LEADER_STOP_NOTICE_CAPABILITY, stopNoticeGoesOn } from './leader-restart-hold.js'
 import { armAwake, awakeLeftMs, setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
@@ -1124,6 +1124,13 @@ export class DaemonConnection {
   /** host.slice serialization (see pushHostSlice) — same three fields, same reasons. */
   private hostSlicePushInFlight = false
   private hostSlicePushRerun = false
+  /**
+   * The store read of the round asked for last and not begun yet (armWait): armed from the ask, so a
+   * test's end cancels a round still to come, and kept once its read runs. 2026-12-18: a round asked
+   * for while one ran (the loop below) read sessions.sqlite after cold-resume-cut-hold.test.ts's
+   * teardown had waited out the kept work and was removing the folder.
+   */
+  private hostSliceRead: ArmedWait | null = null
   private lastHostSlicePushHash: string | null = null
   /**
    * The rows of the copy this host's daemon took last (host-slice-delta-v1), whatever link it came on:
@@ -3157,14 +3164,22 @@ export class DaemonConnection {
     // Only on a daemon that said it has it (hello runs before any push): a copy
     // pushed to anything else is a command it answers "unknown".
     if (!this.hasCapability('offline-host-v1')) return
+    if (!this.hostSliceRead?.pending()) this.hostSliceRead = armWait(storeWork())
     if (this.hostSlicePushInFlight) { this.hostSlicePushRerun = true; return }
     this.hostSlicePushInFlight = true
     void (async () => {
       // This link's first copy waits out the link's first seconds (below); the replica rounds go after it.
       let firstCopyHeld = false
+      // This round's store read: the one asked for, or, for a round the loop asks itself, armed now.
+      let read: ArmedWait | null = null
       try {
         do {
           this.hostSlicePushRerun = false
+          read?.drop()
+          read = this.hostSliceRead ?? armWait(storeWork())
+          this.hostSliceRead = null
+          // A test's end cancelled the round before it began: no read, no push.
+          if (!read.pending()) break
           const [{ runOfflineHandover }, { buildChangedHostSlice, ensureHostSliceSync, hostSliceJson }] = await Promise.all([
             import('../core/offline-handover.js'),
             import('../core/host-slice.js'),
@@ -3184,8 +3199,11 @@ export class DaemonConnection {
           // since (host-slice.ts buildChangedHostSlice). Most rounds of task churn end here.
           // Kept (src/lib/kept-work.ts): the copy is read from the task and session stores, and nobody
           // awaits the push (2026-12-16: one a link set off opened sessions.sqlite tests later in
-          // claude-code-session.test.ts). Only the read: the send after it waits on the daemon.
-          const slice = await keepStoreWork(buildChangedHostSlice([keeper, ...aliases.filter((a) => a !== keeper)], this.lastHostSlicePushHash))
+          // claude-code-session.test.ts). Only the read: the send after it waits on the daemon. Armed
+          // from the round's ask (hostSliceRead): a test's end that cancelled it leaves it unread.
+          const built = await read.run(() => buildChangedHostSlice([keeper, ...aliases.filter((a) => a !== keeper)], this.lastHostSlicePushHash))
+          if (built === undefined) break
+          const slice = built
           if (!slice) continue
           this.hostSliceBuiltAt = Date.now()
           if (slice.hash === this.lastHostSlicePushHash) continue
@@ -3371,6 +3389,7 @@ export class DaemonConnection {
           this.hostSliceRetryTimer.unref?.()
         }
       } finally {
+        read?.drop()
         this.hostSlicePushInFlight = false
       }
     })()

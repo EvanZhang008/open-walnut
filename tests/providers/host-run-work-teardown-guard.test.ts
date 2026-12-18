@@ -34,12 +34,12 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-host-run-work-teardown-guard'))
 
 import { WALNUT_HOME } from '../../src/constants.js'
-import { probeSetup, probeTeardown } from '../helpers/runner-probe-harness.js'
+import { probeSetup, probeTeardown, SID } from '../helpers/runner-probe-harness.js'
 import { inOrder } from '../../src/providers/host-judged-send.js'
 import { armKept, armWait, keptWork, storeWork } from '../../src/lib/kept-work.js'
 import { noteStoreOpenFailure } from '../../src/lib/store-open-failures.js'
 import { createStaleBuildSweep } from '../../src/core/sessions/stale-build-sweep.js'
-import { ClaudeCodeSession } from '../../src/providers/claude-code-session.js'
+import { ClaudeCodeSession, SessionRunner } from '../../src/providers/claude-code-session.js'
 import { expectStoreOpenFailures, lateStoreOpens, storeOpenSeq } from '../helpers/store-open-failures.js'
 import { bareRecordWrites, bareSessionStoreWork, removesInTeardown, unheldTrackerLaterCalls, unwaitedRemovals } from '../helpers/kept-work-scan.js'
 
@@ -181,6 +181,124 @@ describe('a host-run session\'s work ends before the store goes', () => {
     expect(work.running.size).toBe(0)
   })
 
+  it('a send\'s task side it does not await (the Recent touch, the humanInputAt stamp) is kept, and a teardown waits it out before the store goes', async () => {
+    // 2026-12-18, Test (quick 1/8) on main CI: a Retry's send (cold-resume-cut-hold.test.ts, strict
+    // Retry) ran syncPhaseAfterSend, kept; its touchLastSessionUpdate, called and not awaited, ran
+    // past it and opened tasks.sqlite as the teardown removed the folder ("touchLastSessionUpdate
+    // failed ... disk I/O error"). Each is held here until the test lets it go.
+    await probeSetup()
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    const storeAtEnd: Record<string, boolean> = {}
+    const held = (name: string) => (async () => { await gate; storeAtEnd[name] = fs.existsSync(WALNUT_HOME) })()
+    const phase = await import('../../src/core/phase.js')
+    vi.spyOn(phase, 'applySessionPhase').mockResolvedValue(undefined as never)
+    const tasks = await import('../../src/core/task-manager.js')
+    let touch: Promise<void> | undefined
+    vi.spyOn(tasks, 'touchLastSessionUpdate').mockImplementation(() => (touch = held('touch')))
+    const tracker = await import('../../src/core/session-tracker.js')
+    const update = tracker.updateSessionRecord
+    let stamp: Promise<void> | undefined
+    vi.spyOn(tracker, 'updateSessionRecord').mockImplementation(((sid: string, patch: Record<string, unknown>) =>
+      'humanInputAt' in patch ? (stamp = held('stamp')) : update(sid, patch as never)) as never)
+    const runner = new SessionRunner('/bin/true')
+    try {
+      await (runner as unknown as { syncPhaseAfterSend(sid: string, source?: string): Promise<void> }).syncPhaseAfterSend(SID, 'ui')
+      // The send's own work ended; what it set off and did not await is what a test's end waits for.
+      expect(touch).toBeDefined()
+      expect(stamp).toBeDefined()
+      expect(storeWork().running.has(touch!)).toBe(true)
+      expect(storeWork().running.has(stamp!)).toBe(true)
+      const down = probeTeardown().then(() => 'down' as const)
+      expect(await Promise.race([down, open(150)])).toBe('open')
+      release()
+      expect(await down).toBe('down')
+      expect(storeAtEnd).toEqual({ touch: true, stamp: true })
+    } finally {
+      release()
+      runner.destroy()
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('a host slice push\'s read still to come is cancelled by a test\'s end, also a round asked for while one reads', async () => {
+    // 2026-12-18, cold-resume-cut-hold.test.ts (r5 gate N1), on main CI and on a dev host: the local
+    // link pushed a copy, a round asked for meanwhile began after the teardown had waited out the
+    // kept work, and its read (buildChangedHostSlice) opened sessions.sqlite as the folder went.
+    // Every wait here is on the push's own steps (its read, the end of its rounds), never a clock.
+    const { endKeptWork } = await import('../helpers/end-kept-work.js')
+    const hostSlice = await import('../../src/core/host-slice.js')
+    vi.spyOn(hostSlice, 'ensureHostSliceSync').mockImplementation(() => {})
+    let release: () => void = () => {}
+    let gate = Promise.resolve()
+    let hold = false
+    const holdNext = () => { gate = new Promise<void>((r) => { release = r }); hold = true }
+    let builds = 0
+    let onBuild: () => void = () => {}
+    const nextBuild = () => new Promise<void>((r) => { onBuild = r })
+    vi.spyOn(hostSlice, 'buildChangedHostSlice').mockImplementation(async () => {
+      builds++
+      onBuild()
+      if (hold) { hold = false; await gate }
+      return null
+    })
+    const { DaemonConnection } = await import('../../src/providers/daemon-connection.js')
+    const conn = new DaemonConnection('__local__', null)
+    // No handover due (a new link's first round has one): the round goes straight to its read.
+    let named = 0
+    Object.assign(conn, {
+      offlineDrainDue: false,
+      hasCapability: (c: string) => c === 'offline-host-v1',
+      daemonNames: async () => { named++; return { keeper: 'mac', aliases: [] } },
+    })
+    // The push's rounds end where it clears its in-flight mark.
+    let inFlight = false
+    let onIdle: () => void = () => {}
+    Object.defineProperty(conn, 'hostSlicePushInFlight', {
+      configurable: true,
+      get: () => inFlight,
+      set: (v: boolean) => { inFlight = v; if (!v) onIdle() },
+    })
+    const roundsEnd = () => new Promise<void>((r) => { onIdle = r })
+    try {
+      // A round asked for, its test ended before its read began: never read.
+      let idle = roundsEnd()
+      conn.pushHostSlice()
+      expect(inFlight).toBe(true)
+      await endKeptWork()
+      await idle
+      // It went as far as its read (the daemon's names), and read nothing.
+      expect(named).toBe(1)
+      expect(builds).toBe(0)
+      // A round asked for while one reads: the test's end waits out the read and cancels the round to come.
+      holdNext()
+      idle = roundsEnd()
+      let read = nextBuild()
+      conn.pushHostSlice()
+      await read
+      conn.pushHostSlice()
+      const end = endKeptWork()
+      release()
+      await end
+      await idle
+      expect(builds).toBe(1)
+      // Outside a test's end nothing cancels: a push reads, and so does the round asked meanwhile.
+      holdNext()
+      idle = roundsEnd()
+      read = nextBuild()
+      conn.pushHostSlice()
+      await read
+      conn.pushHostSlice()
+      expect(inFlight).toBe(true)
+      release()
+      await idle
+      expect(builds).toBe(3)
+    } finally {
+      release()
+      vi.restoreAllMocks()
+    }
+  })
+
   it('the scans find each shape of record work nobody holds, and of a teardown that removes before it waits', () => {
     // 2026-12-16, review of the first cut: each of these passed it.
     expect(bareRecordWrites("void updateSessionRecord(sid, { acpControlCut: true }).catch(() => {})")).toHaveLength(1)
@@ -234,6 +352,37 @@ describe('a host-run session\'s work ends before the store goes', () => {
       'void keepStoreWork((async () => { await this.persistSessionRecord(id) })())',
       'void (async () => { await this.refreshAppliedSettings() })()',
     ].join('\n'))).toEqual([])
+    // A store function a load handed out by name, called as a statement of its own, whatever its name
+    // (2026-12-18: a send's touchLastSessionUpdate, and its stamp renamed stampHuman).
+    expect(bareSessionStoreWork([
+      'async function f() {',
+      '  const { touchLastSessionUpdate } = await sessionPort().tasks.loadTaskManager()',
+      '  touchLastSessionUpdate(id).catch(() => {})',
+      '  const { updateSessionRecord: stamp } = await sessionPort().records.loadTracker()',
+      '  if (ok) { stamp(id, p).catch(() => {}) }',
+      "  const { removeTaken } = await import('../core/session-message-queue.js')",
+      '  void removeTaken(id, rows)',
+      '  void keepStoreWork(sessionPort().tasks.loadTaskManager().then(({ linkSessionSlot }) => {',
+      '    linkSessionSlot(id)',
+      '  }))',
+      '}',
+    ].join('\n'))).toEqual(['line 3: touchLastSessionUpdate(', 'line 5: stamp(', 'line 7: removeTaken(', 'line 9: linkSessionSlot('])
+    // Held: kept, awaited, its value taken, an argument, a condition; a name no load handed out; a declaration.
+    expect(bareSessionStoreWork([
+      'async function f() {',
+      '  const { touchLastSessionUpdate, getTask, emitSessionStatusChanged } = await sessionPort().tasks.loadTaskManager()',
+      '  void keepStoreWork(touchLastSessionUpdate(id)).catch(() => {})',
+      '  await touchLastSessionUpdate(id)',
+      '  const t = getTask(id)',
+      '  if (getTask(id)) log(touchLastSessionUpdate(id))',
+      '  return getTask(id)',
+      '  emitSessionStatusChanged(record)',
+      '  otherWork(id)',
+      '}',
+      'class C {',
+      '  touchLastSessionUpdate(id) { return id }',
+      '}',
+    ].join('\n'))).toEqual([])
     expect(unheldTrackerLaterCalls('trackerLater(({ updateSessionRecord }) => { if (!ok) return; updateSessionRecord(a, b) })')).toHaveLength(1)
     expect(unheldTrackerLaterCalls('trackerLater(({ updateSessionRecord }) => void updateSessionRecord(a, b))')).toHaveLength(1)
     expect(unheldTrackerLaterCalls('trackerLater(async ({ updateSessionRecordConditionally }) => { void updateSessionRecordConditionally(a, b, c) })')).toHaveLength(1)
@@ -269,7 +418,8 @@ describe('a host-run session\'s work ends before the store goes', () => {
     expect(src('src/core/sessions/session-stop.ts')).toMatch(/for \(const record of await keepStoreWork\(this\.deps\.pending\(host\)\)\)/)
     expect(src('src/core/sessions/task-complete-stop.ts')).toMatch(/judgedHereRecords\(await keepStoreWork\(listTaskCompleteStops\(\{ state: 'undelivered', host: hostKey \}\)\)\)/)
     expect(src('src/providers/local-daemon.ts')).toMatch(/await keepStoreWork\(import\('\.\.\/core\/session-tracker\.js'\)\.then\(\(t\) => t\.listNonTerminalSessions\(\)\)\)/)
-    expect(link).toMatch(/const slice = await keepStoreWork\(buildChangedHostSlice\(/)
+    expect(link).toMatch(/const built = await read\.run\(\(\) => buildChangedHostSlice\(/)
+    expect(link).toMatch(/if \(!this\.hostSliceRead\?\.pending\(\)\) this\.hostSliceRead = armWait\(storeWork\(\)\)/)
     expect(session).not.toMatch(/keepStoreWork\(this\.redeliverPendingForHost\(/)
     // A callback's read or write is what the kept promise waits for: returned, awaited, or its arrow's value.
     expect(unheldTrackerLaterCalls(session), 'return the write from the callback (await it in an async one)').toEqual([])

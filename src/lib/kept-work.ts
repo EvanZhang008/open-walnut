@@ -116,6 +116,8 @@ export interface ArmedWait {
   run<T>(start: () => Promise<T>): Promise<T | undefined>
   /** The thing it waited for failed: forget the wait. */
   drop(): void
+  /** It still waits: neither run, dropped, nor cancelled by a test's end. */
+  pending(): boolean
 }
 
 /**
@@ -135,5 +137,6 @@ export function armWait(w: KeptWork): ArmedWait {
       return keepRunning(w, (async () => start())(), origin)
     },
     drop: () => { w.armed.delete(handle) },
+    pending: () => w.armed.has(handle),
   }
 }
