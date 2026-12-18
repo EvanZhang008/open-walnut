@@ -128,7 +128,9 @@ it fires once when a run would start and stays quiet while one would be refused.
 Arm it with `"timeoutSeconds": 60`, pass the `--min-idle` and `--max-load` your runs
 pass, and delete it once nothing is left to run. The lent lane's queue is asked with
 its read-only `peek` (a queue without one is read with `show`), never with `may`,
-which moves other names in the queue.
+which moves other names in the queue. The lane's machine gate (`~/.config/walnut/machine-gate.env`)
+is asked too: while the lane's daily test budget there is spent, every run is sent away busy
+before it takes the lane, and `--can-start` stays busy until it opens again at 00:00 Pacific.
 
 ### When no Mac takes the run: a GitHub macOS runner
 

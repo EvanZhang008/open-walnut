@@ -1062,10 +1062,12 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
     // A hold or the night is no turn to wait in line for: refused before the join, so a run kept
     // queued through it never holds the lane's head (a review found it, 2026-12-04).
     // The hold and the night are mac-share.sh fleet_held_why; the run refuses on its answer.
+    // So is a lent lane's spent daily budget (fleet_gate_why, 2026-12-18): it opens again only at 00:00 Pacific.
     const held = src.findIndex((l) => l.includes('WHY=$(fleet_held_why '))
-    const noTurn = (i: number) => i === held + 1
+    const gated = src.findIndex((l) => l.includes('WHY=$(fleet_gate_why '))
+    const noTurn = (i: number) => i === held + 1 || i === gated + 1
     const busy = src.map((l, i) => (/refuse 75 /.test(l) ? i : -1)).filter((i) => i >= 0)
-    expect(busy.filter(noTurn)).toHaveLength(1)
+    expect(busy.filter(noTurn)).toHaveLength(2)
     for (const i of busy) {
       if (noTurn(i)) expect(i, src[i]).toBeLessThan(keep)
       else expect(i, src[i]).toBeGreaterThan(keep)

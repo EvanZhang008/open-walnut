@@ -162,6 +162,10 @@ if [ "$RUNNER" = 0 ]; then
   HOLD_DIR=${FLEET_LENT_QUEUE:+$(dirname "$FLEET_LENT_QUEUE")}
   WHY=$(fleet_held_why "$HOLD_DIR")
   [ -z "$WHY" ] || refuse 75 "BUSY: $WHY" busy
+  # The lent lane's machine gate, which every build of the run waits on: a spent daily budget no
+  # wait clears is no turn to queue for either; --can-start meets any wait it says.
+  WHY=$(fleet_gate_why "$([ "$CAN_START" = 1 ] && echo all || echo budget)")
+  [ -z "$WHY" ] || refuse 75 "BUSY: $WHY" busy
   # A run that will ask the owner's queue for its lane keeps a place in that queue before the
   # checks that only make it wait (load, memory, a call, a deploy, another run), so every try until
   # its turn is one the queue sees (mac-share.sh fleet_keep_place); the caller takes the place back

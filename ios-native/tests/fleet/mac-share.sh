@@ -227,6 +227,33 @@ fleet_busy_why() {
   return 0
 }
 
+# fleet_gate_why <budget|all>: the lent lane's machine gate, the one ios-native/tests/ui/machine-gate-wait.sh
+# asks before each xcodebuild on that lane (WALNUT_MACHINE_GATE, from the env or
+# ~/.config/walnut/machine-gate.env, else machine-gate.sh beside the lent queue), asked with the lane's
+# simulator (WALNUT_MACHINE_GATE_UDID) as the run will ask it. Its exit 5 is the lane's daily budget
+# spent: no wait clears that today, and a run that took the lane anyway was refused at its build
+# (2026-12-18, exit 6 after the lease, while --can-start had said ready). `budget` prints only that;
+# `all` (--can-start) any wait the gate says. Nothing with no lent lane or no gate. Run plain, the
+# gate writes nothing (its state file only when the caller names one).
+fleet_gate_why() {
+  [ -n "${FLEET_LENT_LANE:-}" ] || return 0
+  local env=${WALNUT_MACHINE_GATE_ENV:-$HOME/.config/walnut/machine-gate.env} gate udid out rc=0
+  gate=${WALNUT_MACHINE_GATE:-}
+  [ -n "$gate" ] || [ ! -f "$env" ] || gate=$(fleet_env_value "$env" WALNUT_MACHINE_GATE)
+  [ -n "$gate" ] || gate=${FLEET_LENT_QUEUE:+$(dirname "$FLEET_LENT_QUEUE")/machine-gate.sh}
+  [ -n "$gate" ] && [ -f "$gate" ] || return 0
+  udid=${WALNUT_MACHINE_GATE_UDID:-}
+  [ -n "$udid" ] || [ ! -f "$env" ] || udid=$(fleet_env_value "$env" WALNUT_MACHINE_GATE_UDID)
+  out=$(SIM_LANE="$FLEET_LENT_LANE" bash "$gate" ${udid:+--exclude "$udid"} 2>/dev/null </dev/null) || rc=$?
+  out=$(printf '%s\n' "$out" | tail -n 1); out=${out#WAIT }
+  case $rc/$1 in
+    0/*) ;;
+    5/*) echo "lane $FLEET_LENT_LANE's daily test budget on this Mac is spent (${out:-its machine gate said so}); try another Mac or later" ;;
+    */all) echo "this Mac's machine gate for lane $FLEET_LENT_LANE says wait (${out:-exit $rc}); try another Mac or later" ;;
+  esac
+  return 0
+}
+
 # fleet_lock_why LOCK_DIR: "another fleet iOS run (pid N) is using this Mac's test simulator" while
 # a live run holds the lock a run takes (remote-run.sh takes it itself; --can-start only asks).
 fleet_lock_why() {

@@ -82,6 +82,33 @@ describe('the reasons a Mac sends a run away busy, asked in one place', () => {
     }
   })
 
+  it("the lent lane's machine gate: a spent daily budget sends any run away, a wait only --can-start", () => {
+    const gate = path.join(dir, 'machine-gate.sh')
+    fs.writeFileSync(gate, [
+      '#!/bin/bash',
+      `echo "$SIM_LANE $*" >> "${path.join(dir, 'gate.calls')}"`,
+      'case ${FAKE_GATE:-} in',
+      '  calm) echo "CALM load 4 on 14 CPUs, no call" ;;',
+      '  wait) echo "WAIT the Mac load is 39.67"; exit 1 ;;',
+      '  spent) echo "WAIT lane b ran tests 4h 01m today, its whole 4 h a day on this Mac; it opens again at 00:00 Pacific"; exit 5 ;;',
+      'esac',
+    ].join('\n') + '\n')
+    fs.mkdirSync(path.join(dir, '.config/walnut'), { recursive: true })
+    fs.writeFileSync(path.join(dir, '.config/walnut/machine-gate.env'), `WALNUT_MACHINE_GATE=${gate}\nWALNUT_MACHINE_GATE_UDID=A4DD19A8-0000\n`)
+    const why = (mode: string, fake: string, lane = 'b') => sh(`FLEET_LENT_LANE=${lane}; FLEET_LENT_QUEUE=/nowhere/sim-queue.sh; fleet_gate_why ${mode}`, { FAKE_GATE: fake }).stdout.trim()
+    expect(why('budget', 'calm')).toBe('')
+    expect(why('all', 'calm')).toBe('')
+    expect(why('budget', 'wait')).toBe('')
+    expect(why('all', 'wait')).toBe("this Mac's machine gate for lane b says wait (the Mac load is 39.67); try another Mac or later")
+    for (const mode of ['budget', 'all']) {
+      expect(why(mode, 'spent'), mode).toBe("lane b's daily test budget on this Mac is spent (lane b ran tests 4h 01m today, its whole 4 h a day on this Mac; it opens again at 00:00 Pacific); try another Mac or later")
+    }
+    // Asked as a run asks it: on the lane, with the lane's simulator (only then does it count the budget).
+    expect(fs.readFileSync(path.join(dir, 'gate.calls'), 'utf8').trim().split('\n')[0]).toBe('b --exclude A4DD19A8-0000')
+    // No lent lane: no gate to ask.
+    expect(why('all', 'spent', '')).toBe('')
+  })
+
   it("the lent lane's queue is asked with its read-only peek, and only MAY lets a run start", () => {
     const q = path.join(dir, 'queue.sh')
     fs.writeFileSync(q, [
@@ -118,7 +145,8 @@ describe('remote-run.sh --can-start', () => {
     const src = code(REMOTE)
     const busy = src.filter((l) => /refuse 75 /.test(l)).map((l) => l.trim())
     const known = [
-      '[ -z "$WHY" ] || refuse 75 "BUSY: $WHY" busy', // fleet_held_why, then fleet_busy_why
+      '[ -z "$WHY" ] || refuse 75 "BUSY: $WHY" busy', // fleet_held_why, fleet_gate_why, then fleet_busy_why
+      '[ -z "$WHY" ] || refuse 75 "BUSY: $WHY" busy',
       '[ -z "$WHY" ] || refuse 75 "BUSY: $WHY" busy',
       '[ -z "$WHY" ] || refuse 75 "BUSY: $WHY" busy', // --can-start: fleet_lock_why, the lock a run takes below
       // The lent lane's queue, asked with may (fleet_lane_may) where --can-start ends.
@@ -132,6 +160,9 @@ describe('remote-run.sh --can-start', () => {
     expect(busy, 'a new reason to send a run away busy goes in mac-share.sh fleet_held_why or fleet_busy_why, so remote-run.sh --can-start (and every trigger that waits for a Mac) meets it too').toEqual(known)
     const all = src.join('\n')
     expect(all).toContain('WHY=$(fleet_held_why "$HOLD_DIR")')
+    expect(all).toContain('WHY=$(fleet_gate_why "$([ "$CAN_START" = 1 ] && echo all || echo budget)")')
+    // The gate is asked before the queue place: a spent budget is no turn to wait in line for.
+    expect(all.indexOf('fleet_gate_why "$(')).toBeLessThan(all.indexOf('fleet_keep_place "$(basename'))
     expect(all).toContain('WHY=$(fleet_busy_why "$MIN_IDLE" "$MAX_LOAD" "$LOAD1" "$CPUS" "$OWN_LOAD_NOTE")')
     // In a run's order: the lock after disk room, the queue last.
     const at = (x: string) => all.indexOf(x)
