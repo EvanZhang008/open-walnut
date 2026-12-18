@@ -39,6 +39,9 @@ const SHAPES = [
   'A squirrel chewed the cable. Sam says that is why it stopped.', 'A squirrel chewed the cable; for this reason the pump stopped.',
   'A squirrel chewed the cable. That is probably why the pump stopped.', 'A squirrel chewed the cable, so the pump stopped.',
   'It stopped because of interference.', 'It stopped because of power instability.', 'Problem: a broken sprinkler.',
+  // Review 2026-12-18 (third): an -ing last item, a semicolon past a single cause word.
+  'It stopped because of leaves and lightning.', 'It stopped because of leaves clogging the filter and blowing a fuse.',
+  'One reason was leaves; another was a blown fuse.', 'It stopped because of leaves; frost also played a part.',
   // root cause: bao xian si shao le; zhi suo yi ting, shi bao xian si shao le; bao xian si shao le, dao zhi shui beng ting le
   '\u6839\u56e0\u662f\u4fdd\u9669\u4e1d\u70e7\u4e86\u3002', '\u4e4b\u6240\u4ee5\u505c\uff0c\u662f\u4fdd\u9669\u4e1d\u70e7\u4e86\u3002',
   '\u4fdd\u9669\u4e1d\u70e7\u4e86\uff0c\u5bfc\u81f4\u6c34\u6cf5\u505c\u4e86\u3002', '\u6c34\u6cf5\u505c\u4e86\uff0c\u56e0\u4e3a\u7535\u7ebf\u65ad\u4e86\u3002',
@@ -92,6 +95,13 @@ describe('a cause the replies gave, or none', () => {
     ['a list with "including" and other words for what a reply said', 'The beans are slow because of too much shade and cold nights, including frost on the night of 2 May that blackened the tips.', FROST],
     ['then a step told as a gerund', 'The pump stopped because its filter was clogged with leaves, and cleaning the filter fixed it.', PUMP],
     ['then, past a semicolon, a sentence of its own', 'It stopped because of leaves in the filter; the gardener ordered a new hose.', PUMP],
+    ['"That is why" a sentence after its cause, in the replies', 'The pump stopped because the filter was full of leaves.', [{ text: 'The filter was full of leaves.' }, { text: 'That is why the pump stopped.' }]],
+    ['a verb of harm in the replies', 'The beans died because of the frost.', [{ text: 'The frost killed the beans.' }]],
+    ['found, then fixed, in the replies', 'The pump stopped because its filter was clogged.', [{ text: 'Found the filter clogged; cleaned it and the pump runs.' }]],
+    ['where a fix came from', 'The fix came from Sam.', PUMP],
+    ['where a count comes from', 'The count comes from the log.', PUMP],
+    ['what a person brought out', 'Sam brought out the old hose.', PUMP],
+    ['what is causing it, asked', 'Sam is checking what is causing the leak.', PUMP],
     ['in Chinese, not known (yuan yin bu ming)', '\u539f\u56e0\u4e0d\u660e\u3002', ZH],
   ])('%s passes', (name, text, replies) => {
     expect(causesNoReplyGave(text, replies, name === 'from the title' ? ['Pump stopped because of leaves in the filter'] : [])).toEqual([])

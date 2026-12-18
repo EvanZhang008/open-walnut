@@ -26,17 +26,17 @@ const WHEN_AFTER = '(?:\\s+(?:on|in|at|by|next|this|tomorrow|today|tonight|soon|
 /** Words that name no cause: a date, "no reason to", a cause denied, a problem said to be over. */
 const NO_CAUSE = new RegExp([
   `${B('due to')}\\s+(?:${WHEN_VERBS})${WHEN_AFTER}`, `${B('due to be')}\\s+\\p{L}+(?:ed|en)(?![\\p{L}])`,
-  B('(?:no|any) (?:reason|cause)s? (?:to|for|why)'), B('not because(?: of)?'),
+  B('(?:no|any) (?:reason|cause)s? (?:to|for|why)'), B('not because(?: of)?'), B('(?:what|which) (?:is|was|are|were) causing'),
   B('the (?:problem|issue) (?:is|was) (?:now )?(?:resolved|fixed|solved|closed|gone|over|done|back)'),
 ].join('|'), 'giu')
 /** Cause words with the cause after them: because, due to, reason(s), cause(s) as a thing, culprit, "Why it stopped:". */
 const AFTER = 'because(?: of)?|due to|caused by|owing to|thanks to|as a result of|(?:is |was )?the result of|explained by|triggered by|stems? from|boils down to|root cause|culprit|'
-  + 'comes? from|came from|died (?:from|of)|killed by|blamed on|brought (?:on|about) by|'
+  + '(?<!(?:fix|fixes|count|number|figures?|data|idea|quote|value|text|words?|money|order|parts?) )(?:comes?|came) from(?! (?:(?:the |a |an |our |his |her |their )?(?:log|logs|file|files|report|page|doc|docs|list|table|sheet|email|mail|message|note|notes|reply|replies|thread|link|repo|config|ticket|card|team|vendor|store|shop)(?![\\p{L}])))|died (?:from|of)|killed by|blamed on|brought (?:on|about) by|'
   + '(?:the|a|an|its|one|main|real|likely|probable|usual|common|two|three|their|his|her) causes?|causes?(?=\\s*[:\uff1a])|reasons?|'
   + 'the (?:problem|issue) (?:was|is)|problem(?=\\s*[:\uff1a])|why [^:\uff1a\\n]{1,40}(?=[:\uff1a])'
 /** With the cause before them: "that is (probably) why", "for this reason", "led to", "caused the", ", so"; suo yi, dao zhi, yin qi, zao cheng, yin fa. */
 const BEFORE = '(?:that|this|which)(?: is|\'s|\u2019s)(?: (?:probably|likely|maybe|partly|mostly|exactly|precisely|also))? why|for (?:that|this|the same) reason|hence|led to|leads to|resulted in|results in|'
-  + 'caused(?! by)|causes(?= (?:the|a|an|it|its|this|that|them)(?![\\p{L}]))|causing|brought (?:out|on|about)(?! by)|(?<=,\\s*)so(?! (?:I|we)(?![\\p{L}]))'
+  + 'caused(?! by)|causes(?= (?:the|a|an|it|its|this|that|them)(?![\\p{L}]))|(?<!(?:what|which) (?:is |was |are |were )?)causing|brought (?:out|on|about)(?! by)|(?<=,\\s*)so(?! (?:I|we)(?![\\p{L}]))'
 /** yin wei, you yu, yuan yin, gen yin, zhi suo yi (the cause after them). */
 const CAUSE_MARK = new RegExp(`${B(AFTER)}|(?<before>${B(BEFORE)}|\u6240\u4ee5|\u5bfc\u81f4|\u5f15\u8d77|\u9020\u6210|\u5f15\u53d1)|\u56e0\u4e3a|\u7531\u4e8e|\u539f\u56e0|\u6839\u56e0|\u4e4b\u6240\u4ee5`, 'giu')
 /** The cause words that name a thing, with what comes between one and the cause it names: "the reason it stopped was Y". */
@@ -47,9 +47,10 @@ const HOOK_CAUSE = new RegExp(CAUSE_CLAIM, 'iu')
 const NOT_KNOWN = new RegExp(`${CAUSE_NOT_KNOWN}|${B('still (?:being )?(?:checked|looked into|open)|to be found|not found yet')}|\u8fd8\u5728\u67e5|\u5f85\u67e5`, 'iu')
 /** What the node did, or whose words these are, after the cause in its sentence: not part of it ("and cleaning the filter fixed it" too). */
 const DID = 'cleaned|fixed|replaced|restarted|ordered|sent|checked|merged|removed|added|set|put|moved|ran|cleared|reset|asked|told|watered|sprayed|opened|closed|turned|started|stopped|bought|fitted'
-const OWN_STEP = new RegExp(`,?\\s+(?:and|but|so|then)\\s+(?:(?:I|we)\\s+(?:${DID})|now|then)(?![\\p{L}])|,?\\s+as\\s+[\\p{L}\\s]{1,30}?(?:noted|said|found|wrote|reported|mentioned)(?![\\p{L}])|,\\s*which\\s+(?!is why)|,?\\s+and\\s+\\p{L}+ing(?![\\p{L}])|,?\\s+and\\s+(?:that|this|it)\\s+(?:fixed|solved|cleared)(?![\\p{L}])|[;\uff1b]\\s*(?=(?:it|I|we|he|she|they|now)(?![\\p{L}]))|\uff0c(?=\u6211|\u5df2|\u73b0\u5728)`, 'u')
-/** A cause that is no list ends at a semicolon: the next clause is a sentence of its own. */
+const OWN_STEP = new RegExp(`,?\\s+(?:and|but|so|then)\\s+(?:(?:I|we)\\s+(?:${DID})|now|then)(?![\\p{L}])|,?\\s+as\\s+[\\p{L}\\s]{1,30}?(?:noted|said|found|wrote|reported|mentioned)(?![\\p{L}])|,\\s*which\\s+(?!is why)|,\\s+and\\s+\\p{L}+ing(?![\\p{L}])[^,;.]*?(?<![\\p{L}])(?:fixed|solved|cleared|helped|worked)(?![\\p{L}])|,?\\s+and\\s+(?:that|this|it)\\s+(?:fixed|solved|cleared)(?![\\p{L}])|[;\uff1b]\\s*(?=(?:it|I|we|he|she|they|now)(?![\\p{L}]))|\uff0c(?=\u6211|\u5df2|\u73b0\u5728)`, 'u')
+/** A cause that is no list ends at a semicolon, unless the next clause adds to it ("another", "also", a cause word). */
 const CLAUSE_END = /[;\uff1b]/u
+const ADDS = /(?<![\p{L}])(?:another|also|too|plus|as well|second|other)(?![\p{L}])|\u8fd8\u6709|\u53e6\u5916|\u4e5f/iu
 /** A list of causes reads past semicolons: "for two reasons: a; b". */
 const LIST_MARK = /(?:reasons|causes)$/iu
 
@@ -112,6 +113,16 @@ function givesCause(raw: string): boolean {
   CAUSE_MARK.lastIndex = 0
   return found || HOOK_CAUSE.test(sentence.toLowerCase())
 }
+/** In a reply, a verb that tells what did a harm is a cause too ("the frost killed the beans", "found the filter clogged"). */
+const HARM_VERB = /(?<![\p{L}])(?:killed|broke|blew|burned|burnt|flooded|clogged|blocked|damaged|ruined|froze|frozen|chewed|tripped|crashed|cracked|leaked|ate|eaten|rotted|wilted|scorched)(?![\p{L}])/iu
+/** A reply sentence that opens with "That is why" or "So" gives the one before it as its cause. */
+const OPENS_BEFORE = /^\s*(?:(?:that|this)(?: is|'s|\u2019s)(?: \p{L}+)? why|hence|so|for (?:that|this) reason)(?![\p{L}])|^\s*\u6240\u4ee5/iu
+/** The replies' sentences that give a cause, with the one before each that opens with "That is why". */
+function causeSentencesOf(sources: readonly string[]): string[] {
+  // All replies in their order: "That is why" may open the reply after the one with its cause.
+  const ss = sources.flatMap(sentencesOf).filter((x) => x.trim())
+  return ss.flatMap((x, i) => (givesCause(x) || HARM_VERB.test(x) ? [x, ...(OPENS_BEFORE.test(x) && i > 0 ? [ss[i - 1]!] : [])] : []))
+}
 
 /**
  * Each cause in `text` that no reply or `extra` (the title) gave, as written, with the words no reply has:
@@ -124,7 +135,7 @@ export function causesNoReplyGave(text: string, parts: ReadonlyArray<{ text: str
   // The replies' own sentences that give a cause: a cause of the node's must share a word with one of them, so
   // facts the replies gave are not tied into a cause they never gave (2026-12-18 QA: "the slugs come from the
   // rain" out of a reply on holes, one on rain and one on slugs, none of them saying why).
-  const causeSentences = sources.flatMap(sentencesOf).filter(givesCause)
+  const causeSentences = causeSentencesOf(sources)
   const causeSrc = stemsOf(causeSentences.flatMap(words))
   const causeText = causeSentences.join('\n')
   const out: string[] = []
@@ -140,6 +151,9 @@ export function causesNoReplyGave(text: string, parts: ReadonlyArray<{ text: str
     const marks = [...sentence.matchAll(CAUSE_MARK)]
     marks.forEach((m, i) => {
       const at = m.index!
+      // Where a thing came from, or what a person brought out, is no cause: "came from Sam", "Sam brought out the hose".
+      if (/^(?:comes?|came) from$/iu.test(m[0]) && /^\s+\p{Lu}/u.test(sentence.slice(at + m[0].length))) return
+      if (/^brought/iu.test(m[0]) && /(?:^|\s)\p{Lu}\p{Ll}+\s+$/u.test(sentence.slice(0, at)) && !/^\s*(?:The|A|An|This|That|Its)\s+$/u.test(sentence.slice(0, at))) return
       const next = marks[i + 1]?.index ?? sentence.length
       if (m.groups?.before) {
         // Its cause is before it, in this sentence (and the one before when this one opens with only a few words).
@@ -155,8 +169,17 @@ export function causesNoReplyGave(text: string, parts: ReadonlyArray<{ text: str
       const named = NAMING.test(m[0]) && !/[:\uff1a]/u.test(lead) ? NAMES.exec(rest) : null
       if (named) rest = rest.slice(named[0].length)
       const own = OWN_STEP.exec(rest)
-      const clause = LIST_MARK.test(m[0]) || /[:\uff1a]/u.test(lead) ? null : CLAUSE_END.exec(rest)
-      const endAt = Math.min(own ? own.index : rest.length, clause ? clause.index : rest.length)
+      const listed = LIST_MARK.test(m[0]) || /[:\uff1a]/u.test(lead)
+      let clauseAt = rest.length
+      if (!listed) {
+        // Past each semicolon only while the next clause adds to the cause.
+        let at = 0
+        for (const part of rest.split(CLAUSE_END)) {
+          if (at > 0 && !ADDS.test(part) && !givesCause(part)) { clauseAt = at - 1; break }
+          at += part.length + 1
+        }
+      }
+      const endAt = Math.min(own ? own.index : rest.length, clauseAt)
       const cause = rest.slice(0, endAt)
       if (!hasWords(cause) || NOT_KNOWN.test(cause.split(/[,;\uff0c\uff1b]/u)[0]!)) return
       const from = at + m[0].length + lead.length + (named ? named[0].length : 0)
