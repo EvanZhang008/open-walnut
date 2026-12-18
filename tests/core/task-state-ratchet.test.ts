@@ -168,11 +168,9 @@ const PHASE_READERS: Record<string, number> = {
   'web/src/components/tasks/TaskKebabMenu.tsx': 1,
   'web/src/components/tasks/TaskStatusControl.tsx': 6,
   'web/src/components/tasks/TodoFilterFooter.tsx': 1,
-  // The exit grace follows a park write (WAITING itself), moved here from TodoPanel.tsx with its one read.
-  'web/src/components/tasks/exit-grace.ts': 1,
   // The header chip labels the WAITING phase itself (its clock, and that a message ends it).
   'web/src/components/tasks/WaitingChip.tsx': 1,
-  'web/src/components/tasks/TodoPanel.tsx': 6,
+  'web/src/components/tasks/TodoPanel.tsx': 7,
   'web/src/hooks/useTasks.ts': 2,
   // restorePhase writes the remembered phase back: WAITING with its clock, NEED_ACTION as the
   // Undo of a completion (phase writes, not readers).
