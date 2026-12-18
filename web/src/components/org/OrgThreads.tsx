@@ -420,7 +420,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Its × (a Watching copy's folds it back to its line): one line here; a chat's thread link (focused) opens it.
   // threads_fold_by_state: it starts folded by its word, never while its answer is on its way (thread-fold.tsx).
   const fold = useThreadFold(t, badge, foldable && !copy, { focused, place: foldPlace, live: !!liveNow, sid: liveSid, latest: latest?.from === 'latest', inList });
-  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} latest={latest?.text} desc={desc} unread={fold.byState && hasUnreadReply(t, {}, now)} byDefault={fold.byDefault} writing={!!live?.writing} />;
+  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} latest={latest?.text} desc={desc} description={description?.text} unread={fold.byState && hasUnreadReply(t, {}, now)} byDefault={fold.byDefault} writing={!!live?.writing} />;
   // Every whole text the card draws besides its title: its head's line is none of them whole (thread-tldr.ts drawnOnNodeCard).
   // Folded in Watching it draws its head alone; its latest line counts only while the head draws it.
   const headDrawn = drawnOnNodeCard({

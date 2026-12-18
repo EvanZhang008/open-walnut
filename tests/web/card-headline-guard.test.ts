@@ -127,7 +127,8 @@ describe('a folded row and its open card say the same line without a latest', ()
 describe('every folded row draws its line from the thread\'s data (amendment 05:10Z: 45 of his cards drew only the name)', () => {
   it('ThreadFoldedItem takes headTldrOf over a row that draws nothing, with the description\'s time, whatever folded it', () => {
     const src = read('web/src/components/org/thread-fold.tsx')
-    expect(src).toMatch(/headTldrOf\(t, \{ drawn: drawnOnFoldedRow\(\), desc: /)
+    // It draws nothing but skips the open card's Description sentences, as that card's head does (review of 2026-12-18).
+    expect(src).toMatch(/headTldrOf\(t, \{ drawn: drawnOnFoldedRow\(description\), desc: /)
     expect(src).toContain('const latest = names ? tldr : given;')
     expect(src).toContain("{...(names ? { 'data-tldr': '' } : {})}")
     // Its callers with a description hand its time (freshLatest): the node's own card and a thread of a task below.

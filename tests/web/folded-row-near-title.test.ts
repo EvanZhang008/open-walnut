@@ -30,6 +30,12 @@ describe('a merged record\'s folded row: the line under its title is never nearl
     ['a word of its own', 'Mulch the rose beds', 'Mulch the rose beds before the frost'],
     ['a different sentence', 'Mulch the rose beds', 'Bark chips came today'],
     ['a long tail that says more', 'Mulch the rose beds', 'Mulch the rose beds, or not, let me know now, ok, right?'],
+    // A tail that answers is never filler (review of 2026-12-18): "not now", "No.", "yes, now" are the answer.
+    ['an answer: not now', 'Mulch the rose beds', 'Mulch the rose beds: not now'],
+    ['an answer after the question', 'Mulch the rose beds', 'Mulch the rose beds? No.'],
+    ['an answer: yes, now', 'Mulch the rose beds', 'Mulch the rose beds: yes, now'],
+    // Asking words said as a statement answer too ("go ahead." is his yes): only a line that asks drops its tail.
+    ['an answer: go ahead.', 'Mulch the rose beds', 'Mulch the rose beds: go ahead.'],
   ])('%s: the line stays', (_name, title, latest) => {
     expect(nearTitle(latest, title)).toBe(false)
     expect(rowLine(merged(title, latest))).toBe(latest)

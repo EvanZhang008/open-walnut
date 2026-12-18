@@ -248,8 +248,14 @@ const wholeOf = (line: string, drawn: readonly Drawn[]): boolean => { const x = 
 /** Two texts say the same words, whole words, case and marks aside. Pure. */
 export const sameWords = (a: string | null | undefined, b: string | null | undefined): boolean => !!a && !!b && same(wordsIn(a), wordsIn(b));
 
-/** Words that close a line as an ask and say nothing of their own (", ok?", "shall I go ahead?", "what do you think?"). */
-const ASK_TAIL = new Set(['go', 'ahead', 'confirm', 'right', 'yes', 'no', 'agree', 'fine', 'sound', 'sounds', 'good', 'what', 'think', 'thoughts', 'proceed', 'approve', 'or', 'not', 'let', 'me', 'know', 'that', 'this', 'now']);
+/**
+ * Words that close a line as an ask and say nothing of their own (", ok?", "shall I go ahead?", "what do
+ * you think?"). Never a word that answers (review of 2026-12-18: "yes", "no", "not now", a time, a reason
+ * under the title is the answer, never filler), and a tail counts only on a line that asks (nearTitle).
+ */
+const ASK_TAIL = new Set(['go', 'ahead', 'confirm', 'agree', 'fine', 'sound', 'sounds', 'good', 'what', 'think', 'thoughts', 'proceed', 'approve', 'or', 'let', 'me', 'know', 'that', 'this']);
+/** The line ends as a question: only then is its tail an ask ("Mulch the beds: go ahead." is his yes). */
+const ASKS = /[?\uff1f]\s*$/u;
 /** At most this many such words close the line. */
 const ASK_TAIL_MAX = 5;
 
@@ -258,7 +264,8 @@ const ASK_TAIL_MAX = 5;
  * almost the same sentence twice, their title and a line from the thread they went into): tldrSaid's
  * title rule, or the title's words in the same order with only case, punctuation and filler words
  * apart, and at its end at most a short ask ("Mulch the rose beds, shall I go ahead?" under "Mulch the
- * rose beds"). A line that adds a word of its own ("before Friday") stays. Pure.
+ * rose beds"). A line that adds a word of its own ("before Friday"), or answers ("not now", "? No.",
+ * "go ahead." said as his yes), stays. Pure.
  */
 export function nearTitle(line: string | null | undefined, title: string): boolean {
   if (!line?.trim() || !title.trim()) return false;
@@ -267,7 +274,7 @@ export function nearTitle(line: string | null | undefined, title: string): boole
   if (weight(named) < HELD_WORDS) return false;
   const x = wordsIn(line).filter((w) => !FILLER.has(w));
   let end = x.length;
-  while (end > named.length && ASK_TAIL.has(x[end - 1]!)) end--;
+  if (ASKS.test(line)) while (end > named.length && ASK_TAIL.has(x[end - 1]!)) end--;
   return x.length - end <= ASK_TAIL_MAX && same(x.slice(0, end), named);
 }
 
@@ -415,9 +422,11 @@ export function drawnOnPoppedCard(x: { ask?: Drawn; detail?: Drawn; summary?: Dr
  * What a folded row draws besides its title (thread-fold.tsx ThreadFoldedItem: a card folded by its word or
  * by him, a read card, a closed one, a merged record): nothing, so its line is the thread's own data alone,
  * its latest or the fallback's first candidate (2026-12-18, QA: 45 of his cards drew the name and no words).
+ * `description`: the Description its open card draws (thread-description.ts cardDescriptionOf), so the row
+ * skips its sentences as the open card's head does and both say the same line (review of 2026-12-18).
  */
-export function drawnOnFoldedRow(): CardDrawn {
-  return cardDrawn([]);
+export function drawnOnFoldedRow(description?: Drawn): CardDrawn {
+  return cardDrawn([], undefined, description);
 }
 
 /** What the chat card draws whole besides its title (sessions/chat-thread-card.tsx): its words, full or light, and its Description row's words while it draws that row. */

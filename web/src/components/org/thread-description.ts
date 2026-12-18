@@ -85,15 +85,15 @@ export function describedBoxes<B extends CardBoxes>(t: object, boxes: B): { desc
 }
 
 /**
- * The chat card's Description: the thread's own field, always (as on the Threads cards: a thread with
- * its own description has its row, folded it says nothing twice); else its summary, when the card's own
- * words are not those words already (a chat card often IS the summary). Pure.
+ * The chat card's Description: the thread's own field, else its summary, when the card's own words are
+ * not those words already (a chat card often IS the summary; an explicit open's card says its
+ * description as its opener). Unlike the Threads cards (withDescription), the chat card has no box to
+ * take out, so a row there would read its words twice on opening (review of 2026-12-18). Pure.
  */
 export function chatDescriptionOf(t: object, summary: string | null | undefined, words: string | null | undefined): ThreadDescription | null {
   const own = ownDescriptionOf(t);
-  if (own) return { text: own, from: 'description' };
-  if (!flat(summary)) return null;
-  const pick: ThreadDescription = { text: summary!.trim(), from: 'summary' };
+  const pick: ThreadDescription | null = own ? { text: own, from: 'description' } : flat(summary) ? { text: summary!.trim(), from: 'summary' } : null;
+  if (!pick) return null;
   const card = flat(words);
   return card && (card === flat(pick.text) || card.includes(flat(pick.text))) ? null : pick;
 }
