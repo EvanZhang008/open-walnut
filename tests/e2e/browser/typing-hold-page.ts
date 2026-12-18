@@ -152,14 +152,19 @@ export interface HeavyHome {
 
 /**
  * A heavy Home, as heavy as his (heavy-page.ts USER_PAGE): four chats open, a dense task list, an
- * org, settled. The caller serves the build he runs first (production-bundle.ts
- * serveProductionBundle, the spec's beforeEach): the development build draws every body twice.
+ * org, every experiment on, settled. The caller serves the build he runs first
+ * (production-bundle.ts serveProductionBundle, the spec's beforeEach): the development build draws
+ * every body twice.
  */
 export async function openHeavyHome(page: Page): Promise<HeavyHome> {
   const tasks = withOrgWork([...denseTasks(TASKS), ...heavyOrg()])
   await isolateUiPrefs(page)
   await instrument(page)
-  await answerPanelCount(page, '4')
+  // Every experiment on, as his Mac app runs and as the page his weight was read on
+  // (home-to-org-commit-reads.ts openHeavyHome; quiet_rail off, as there). With the experiments
+  // as shipped this page held 16,932 to 17,017 nodes against his 17,200, and the spec's first run
+  // in a browser ended here, before a key (2026-12-18).
+  await answerPanelCount(page, '4', { every_experiment: true, quiet_rail: false })
   const ours = new Set(tasks.map((t) => t.id as string))
   const played = new PlayedRows()
   const seen = { taskFrames: 0, listReads: 0 }
@@ -180,6 +185,9 @@ export async function openHeavyHome(page: Page): Promise<HeavyHome> {
   await seedColumns(page, [DENSE_SESSION, ...HEAVY_HOME_SESSIONS])
   await pinBesideMain(page)
   await loadHome(page)
+  // Said in words when the answer above did not reach the page, not as a page a little too light.
+  const flags = await page.evaluate(() => fetch('/api/config').then((r) => r.json()).then((b: { config?: { experimental?: Record<string, boolean> } }) => b.config?.experimental ?? {}))
+  expect(flags.every_experiment, 'the page reads every experiment on').toBe(true)
   await expect(page.locator(`${REAL_PANEL} .markdown-body`).first()).toBeVisible({ timeout: 30_000 })
   await expect(page.locator(REAL_PANEL)).toHaveCount(4, { timeout: 30_000 })
   // Every chat's window grows a step a frame: his page's weight first, then settled there.
