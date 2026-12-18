@@ -6,16 +6,25 @@ import { setValue, type LoginGroup } from './form-detect'
 import { fillNote, fillWallet, type WalletGroup, type WalletPart } from './wallet-detect'
 import { cs } from './content-state'
 
+/**
+ * A login into this frame's form: the one the person is in, else its login (or a username step),
+ * else a sign-up, where the password goes into every new-password field (an account an agent
+ * creates with a password Walnut generated and saved first, 2026-12-18: a Mozilla sign-up page,
+ * one new-password field and no username, filled nothing). A password-change form never gets it:
+ * its new password is the generator's, not the saved one.
+ */
 export function fillLogin(username: string | undefined, password: string | undefined): boolean {
   const a = cs.active
   const g: LoginGroup | undefined = a?.group && a.group.root.isConnected
     ? (cs.groups.find((x) => x.root === a.group!.root) ?? a.group)
-    : cs.groups.find((x) => x.kind === 'login') ?? cs.groups.find((x) => x.kind === 'username-step')
+    : cs.groups.find((x) => x.kind === 'login') ?? cs.groups.find((x) => x.kind === 'username-step') ?? cs.groups.find((x) => x.kind === 'signup')
   if (!g) return false
   let did = false
   if (username && g.username) { setValue(g.username, username); did = true }
   if (password && g.password) { setValue(g.password, password); cs.typed.delete(g.password); did = true }
-  if (did) (g.password ?? g.username)?.focus()
+  const fresh = g.kind === 'signup' && password ? g.newPasswords : []
+  for (const f of fresh) { setValue(f, password!); cs.typed.delete(f); did = true }
+  if (did) (g.password ?? fresh[0] ?? g.username)?.focus()
   return did
 }
 

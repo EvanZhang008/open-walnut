@@ -19,7 +19,9 @@ test.beforeAll(() => {
   const entry = path.join(dir, 'entry.ts')
   const src = path.resolve('packages/browser-extension/src/form-detect.ts')
   const wallet = path.resolve('packages/browser-extension/src/wallet-detect.ts')
-  fs.writeFileSync(entry, `import * as fd from ${JSON.stringify(src)}\nimport * as wd from ${JSON.stringify(wallet)}\n;(globalThis as any).walnutFormDetect = fd\n;(globalThis as any).walnutWalletDetect = wd\n`)
+  const fill = path.resolve('packages/browser-extension/src/content-fill.ts')
+  const state = path.resolve('packages/browser-extension/src/content-state.ts')
+  fs.writeFileSync(entry, `import * as fd from ${JSON.stringify(src)}\nimport * as wd from ${JSON.stringify(wallet)}\nimport * as cf from ${JSON.stringify(fill)}\nimport { cs } from ${JSON.stringify(state)}\n;(globalThis as any).walnutFormDetect = fd\n;(globalThis as any).walnutWalletDetect = wd\n;(globalThis as any).walnutFill = { ...cf, cs }\n`)
   execFileSync(bunRuntime(), ['build', entry, '--format', 'iife', '--target', 'browser', '--outfile', path.join(dir, 'fd.js')], { stdio: 'pipe' })
   bundle = fs.readFileSync(path.join(dir, 'fd.js'), 'utf8')
 })
@@ -183,5 +185,55 @@ const WALLET_CASES: Array<{ name: string; html: string; want: WalletSeen[] }> = 
 for (const c of WALLET_CASES) {
   test(`wallet-detect: ${c.name}`, async ({ page }) => {
     expect(await detectWallet(page, c.html)).toEqual(c.want)
+  })
+}
+
+/**
+ * A saved login filled with nobody in the form (an agent's fill_login, content-fill.ts fillLogin):
+ * a sign-in gets both, and a sign-up gets the password in every new-password field (an agent making
+ * an account with the password Walnut generated and saved first; 2026-12-18 a Mozilla sign-up page,
+ * one new-password field and no username, filled nothing). A password change never gets the saved
+ * password as its new one.
+ */
+async function fillSaved(page: Page, html: string): Promise<{ filled: boolean; values: Record<string, string> }> {
+  await page.setContent(`<!doctype html><html><body>${html}</body></html>`)
+  await page.addScriptTag({ content: bundle })
+  return page.evaluate(() => {
+    const g = globalThis as unknown as { walnutFormDetect: { findLoginGroups(d: Document): unknown[] }; walnutFill: { cs: { groups: unknown[]; active: unknown }; fillLogin(u: string, p: string): boolean } }
+    g.walnutFill.cs.groups = g.walnutFormDetect.findLoginGroups(document)
+    g.walnutFill.cs.active = null
+    const filled = g.walnutFill.fillLogin('a@example.test', 'fake-Saved-Pass-1')
+    const values: Record<string, string> = {}
+    for (const el of document.querySelectorAll('input')) values[el.id] = el.value
+    return { filled, values }
+  })
+}
+
+const FILL_CASES: Array<{ name: string; html: string; filled: boolean; values: Record<string, string> }> = [
+  {
+    name: 'a sign-in form gets the username and the password',
+    html: `<form><input id="u" type="email" name="email"><input id="p" type="password" name="password"><button>Sign in</button></form>`,
+    filled: true, values: { u: 'a@example.test', p: 'fake-Saved-Pass-1' },
+  },
+  {
+    name: 'a sign-up with its email gets both, the password in each new-password field',
+    html: `<form><input id="u" type="email" name="email"><input id="p" type="password" autocomplete="new-password"><input id="p2" type="password" autocomplete="new-password" placeholder="Repeat password"><button>Create account</button></form>`,
+    filled: true, values: { u: 'a@example.test', p: 'fake-Saved-Pass-1', p2: 'fake-Saved-Pass-1' },
+  },
+  {
+    name: 'a sign-up step with one new-password field and no username (the email was asked before)',
+    html: `<form><input id="p" type="password" autocomplete="new-password"><button>Create account</button></form>`,
+    filled: true, values: { p: 'fake-Saved-Pass-1' },
+  },
+  {
+    name: 'a password change with nobody in it is not filled: its new password is the generator\'s',
+    html: `<form><input id="c" type="password" autocomplete="current-password"><input id="n" type="password" autocomplete="new-password"><input id="n2" type="password" autocomplete="new-password"><button>Change password</button></form>`,
+    filled: false, values: { c: '', n: '', n2: '' },
+  },
+]
+
+for (const c of FILL_CASES) {
+  test(`fill a saved login: ${c.name}`, async ({ page }) => {
+    expect(await fillSaved(page, c.html)).toEqual({ filled: c.filled, values: c.values })
   })
 }
