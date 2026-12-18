@@ -14,7 +14,7 @@ import { createRequire } from 'node:module'
 import { devicePixelFrames, fitVideo, MAX_LONG_SIDE, SIZED, sizeServerContexts, videoSize, type ContextOptionsLike } from '../e2e/browser/pw-video'
 import { unencoded } from '../e2e/browser/pw-video-reporter'
 import { POINTER_OVERLAY_JS } from '../e2e/browser/pointer-overlay'
-import { encodeArgs, judgeVideo, mp4PathFor, parseProbe, parseX264Settings } from '../../scripts/proof-video.mjs'
+import { encodeArgs, encodeMp4, judgeVideo, mp4PathFor, parseProbe, parseX264Settings } from '../../scripts/proof-video.mjs'
 
 const ROOT = path.resolve(__dirname, '../..')
 const require = createRequire(import.meta.url)
@@ -163,6 +163,25 @@ describe('the proof video check', () => {
     expect(args.join(' ')).toContain('-c:v libx264 -preset medium -crf 18 -pix_fmt yuv420p -movflags +faststart /r/video.mp4')
     expect(args).not.toContain('-vf')
     expect(mp4PathFor('/r/t/video-1.webm')).toBe('/r/t/video-1.mp4')
+  })
+
+  it('encodes on two threads at low priority, so the person using the machine keeps it (2026-12-18: 175% CPU for 17 min at load 110)', () => {
+    expect(encodeArgs('/r/v.webm', '/r/v.mp4').join(' ')).toContain('-threads 2 -c:v libx264')
+    const calls: Array<[string, string[]]> = []
+    const run = ((cmd: string, args: string[]) => { calls.push([cmd, args]); return { status: 0, stdout: '', stderr: '' } }) as never
+    expect(encodeMp4('/r/v.webm', { run, platform: 'darwin' })).toBe('/r/v.mp4')
+    expect(calls[0][0]).toBe('nice')
+    expect(calls[0][1].slice(0, 3)).toEqual(['-n', '15', 'ffmpeg'])
+    expect(calls[0][1]).toContain('-threads')
+    // Windows has no nice: ffmpeg itself, still on two threads.
+    encodeMp4('/r/v.webm', { run, platform: 'win32' })
+    expect(calls[1][0]).toBe('ffmpeg')
+    expect(calls[1][1].join(' ')).toContain('-threads 2')
+    // Every encode in the repo goes through encodeCommand: a new caller that spawns ffmpeg with
+    // encodeArgs itself runs at full priority on every core again.
+    const users = execFileSync('git', ['grep', '-l', '-E', 'encodeArgs\\(', '--', 'scripts', 'tests', 'src'], { cwd: ROOT, encoding: 'utf8' })
+      .split('\n').filter((f) => f && f !== 'scripts/proof-video.mjs' && f !== 'tests/setup/proof-video.test.ts')
+    expect(users.filter((f) => /from ['"][./]*(scripts\/)?proof-video\.mjs['"]/.test(fs.readFileSync(path.join(ROOT, f), 'utf8'))), 'a caller of encodeArgs that skips encodeCommand').toEqual([])
   })
 
   const ffmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0 && spawnSync('ffprobe', ['-version'], { stdio: 'ignore' }).status === 0

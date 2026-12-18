@@ -29,10 +29,24 @@ export const MIN_LONG_SIDE = 1280
 export const MIN_BITRATE = 1_000_000
 export const MAX_CRF = 20
 
-/** H.264 at CRF 18: the encode every proof MP4 gets. */
+/**
+ * H.264 at CRF 18: the encode every proof MP4 gets. On ENCODE_THREADS threads at nice ENCODE_NICE
+ * (encodeMp4): an encode yields the machine to the person using it (2026-12-18 19:46 to 20:05Z on
+ * the Mac: one real-data run's encode of a 2504x1363@2 video held 175% of the CPU for 17 minutes
+ * at a load of 110 while the user worked in Chrome).
+ */
+export const ENCODE_THREADS = 2
+export const ENCODE_NICE = 15
 export function encodeArgs(input, output) {
-  return ['-y', '-loglevel', 'error', '-i', input, '-an', '-c:v', 'libx264', '-preset', 'medium', '-crf', '18',
+  return ['-y', '-loglevel', 'error', '-i', input, '-an', '-threads', String(ENCODE_THREADS), '-c:v', 'libx264', '-preset', 'medium', '-crf', '18',
     '-pix_fmt', 'yuv420p', '-movflags', '+faststart', output]
+}
+
+/** The command of one encode, [program, args]: ffmpeg under nice, except on Windows (no nice there). */
+export function encodeCommand(input, output, { ffmpeg = 'ffmpeg', platform = process.platform } = {}) {
+  return platform === 'win32'
+    ? [ffmpeg, encodeArgs(input, output)]
+    : ['nice', ['-n', String(ENCODE_NICE), ffmpeg, ...encodeArgs(input, output)]]
 }
 
 export function mp4PathFor(webm) {
@@ -46,9 +60,10 @@ export function hasTool(name, run = spawnSync) {
 }
 
 /** Encode one .webm to the MP4 beside it; returns the MP4's path. Throws with ffmpeg's error. */
-export function encodeMp4(webm, { run = spawnSync, ffmpeg = 'ffmpeg' } = {}) {
+export function encodeMp4(webm, { run = spawnSync, ffmpeg = 'ffmpeg', platform = process.platform } = {}) {
   const out = mp4PathFor(webm)
-  const r = run(ffmpeg, encodeArgs(webm, out), { encoding: 'utf8' })
+  const [cmd, args] = encodeCommand(webm, out, { ffmpeg, platform })
+  const r = run(cmd, args, { encoding: 'utf8' })
   if (r.error) throw new Error(`${ffmpeg}: ${r.error.message}`)
   if (r.status !== 0) throw new Error(`${ffmpeg} failed on ${webm}: ${(r.stderr || '').trim().slice(-400)}`)
   return out

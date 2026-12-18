@@ -9,12 +9,14 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import type { FullConfig, Reporter, TestCase, TestResult } from '@playwright/test/reporter'
-import { collect, encodeArgs, hasTool, mp4PathFor } from '../../../scripts/proof-video.mjs'
+import { collect, encodeCommand, hasTool, mp4PathFor } from '../../../scripts/proof-video.mjs'
 
 function encode(webm: string): Promise<string> {
   const out: string = mp4PathFor(webm)
   return new Promise((resolve, reject) => {
-    const p = spawn('ffmpeg', encodeArgs(webm, out), { stdio: ['ignore', 'ignore', 'pipe'] })
+    // At low priority on two threads (encodeCommand): the person using the machine keeps it.
+    const [cmd, args] = encodeCommand(webm, out) as [string, string[]]
+    const p = spawn(cmd, args, { stdio: ['ignore', 'ignore', 'pipe'] })
     let err = ''
     p.stderr.on('data', (d: Buffer) => { err += d.toString() })
     p.on('error', reject)
