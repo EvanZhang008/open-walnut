@@ -13,6 +13,8 @@
  * state (tests/helpers/typing-list-store.ts). The first block runs on React's own scheduler, as
  * the page does, with bodies heavier than one of its 5 ms slices; the rest under act.
  */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadTypingStore, row, stamp, type FakeServer, type TypingStore } from '../helpers/typing-list-store'
 
@@ -32,7 +34,7 @@ let s: TypingStore
 const titleOf = (id: string) => s.shown().find((t) => t.id === id)?.title
 /** A status write of another task, as an agent's turn sends it. */
 const write = (n: number, id = 't-3') => s.emit('task:updated', { task: row(id, { title: `step ${n}`, updated_at: stamp(n) }) })
-const seed = () => { m.server.rows = Array.from({ length: 40 }, (_, i) => row(`t-${i}`)); m.server.ids = 0; m.server.hold = null; m.server.updateMs = 0 }
+const seed = () => { m.server.rows = Array.from({ length: 40 }, (_, i) => row(`t-${i}`)); m.server.ids = 0; m.server.hold = null; m.server.updateMs = 0; m.server.completedHidden = 0 }
 
 describe('on React\'s own scheduler, with bodies heavier than a slice', () => {
   const tick = () => new Promise<void>((r) => setImmediate(r))
@@ -244,6 +246,31 @@ describe('what waits and what shows (under act, the clock held)', () => {
     expect(titleOf('t-3')).toBe('step 1')
   })
 
+  // 2026-12-18, the typing spec's sweep in a browser: the task search asks for the whole archive
+  // with its first words (ensureAllTasks), and the answer came while he typed on. The count of
+  // completed rows a list read leaves out was set as the answer came, apart from the list it
+  // counts, which waited: the task context was a new value, and Home drew twice between two keys.
+  it('the count of completed rows a list read left out waits with the list it counts', async () => {
+    m.server.completedHidden = 5
+    await s.act(() => { s.ctx().refetch() })
+    await wait(0)
+    expect(s.ctx().completedHidden, 'nobody typing: the count shows as it comes').toBe(5)
+    await key()
+    const before = { ...s.draws }
+    // The whole archive: nothing is left out of it, and it brings a row more.
+    m.server.completedHidden = 0
+    m.server.rows = [...m.server.rows, row('done-long-ago', { status: 'done', phase: 'COMPLETE' })]
+    await s.act(() => { s.ctx().ensureAllTasks() })
+    for (let i = 0; i < 3; i++) { await wait(60); await key() }
+    expect({ page: s.draws.page - before.page, list: s.draws.list - before.list }, 'the answer came while he typed').toEqual({ page: 0, list: 0 })
+    expect(s.ctx().completedHidden, 'the count on show is the one of the list on show').toBe(5)
+    expect(s.shown().some((t) => t.id === 'done-long-ago')).toBe(false)
+    await wait(s.typing.TYPING_QUIET_MS + 1)
+    expect(s.ctx().completedHidden).toBe(0)
+    expect(s.shown().some((t) => t.id === 'done-long-ago')).toBe(true)
+    expect({ page: s.draws.page - before.page, list: s.draws.list - before.list }, 'the count and its list in one draw').toEqual({ page: 1, list: 1 })
+  })
+
   // Review r1 N4: a write worked out from the list on screen misses what the server wrote while
   // he typed. The press that makes such a write is handled before what waited is shown.
   it('the store hands a write the list it holds, and a move works from it, while the list on screen waits', async () => {
@@ -312,5 +339,31 @@ describe('what waits and what shows (under act, the clock held)', () => {
     expect(frameCause(mark).listWrite).toBe('shown')
     await wait(50)
     expect(frameCause(markFrameCause(performance.now()))).not.toHaveProperty('listWrite')
+  })
+})
+
+// The task context is one object for all its readers: Home, the list and everything else that
+// reads it draws when any field it is rebuilt for moves. Each such field is listed here with what
+// moves it, so a new one says whether the server can move it while he types before it lands.
+describe('the fields the task context is rebuilt for, and what moves each', () => {
+  const FIELDS: Record<string, string> = {
+    tasks: 'held: the list on show waits for his typing; his own writes show at once (the tests above)',
+    ownWrites: 'his own: it moves only with a write of this page',
+    completedHidden: 'held: with the list it counts (the test of the count above)',
+    loading: 'the first load: true until the first answer comes, never again (a list on its first load is not held)',
+    operationError: 'his own, then left: the answer to something he just did shows at once, and a timer takes it down 6 s later, whatever he is doing then',
+    taskGroups: 'left: a folder made, renamed or deleted elsewhere (the server\'s task:groups-changed and the read that follows) shows as it comes',
+    hiddenGroups: 'left: the same read as the folders\' names',
+    folderMeta: 'left: the same read. One that brings nothing new keeps its objects and draws nobody (folder-registry.ts). Holding it needs the page\'s own folder writes told apart from the server\'s, as the list\'s are',
+    error: 'left: a list read that failed for good says so as it fails',
+  }
+
+  it('every one is listed', () => {
+    const src = readFileSync(join(import.meta.dirname, '..', '..', 'web/src/contexts/TasksContext.tsx'), 'utf8')
+    const deps = /const value = useMemo<TasksContextValue>\(\(\) => t,[^[]*\[([^\]]*)\]\);/.exec(src)
+    expect(deps, 'TasksContext.tsx: the memo that makes the context\'s value').not.toBeNull()
+    const fields = deps![1]!.split(',').map((d) => d.trim().replace(/^t\./, '')).filter(Boolean)
+    expect(fields.sort(), 'A field the task context is rebuilt for draws Home and the list when it moves. Say what moves a new one: if the server can while he types, hold it with the list (useHeldWhileTyping in useTasks.ts) or say why it is left').toEqual(Object.keys(FIELDS).sort())
+    for (const [field, what] of Object.entries(FIELDS)) expect(what.length, field).toBeGreaterThan(20)
   })
 })

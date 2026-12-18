@@ -399,7 +399,8 @@ interface UseTasksReturn {
   ownWrites: number;
   loading: boolean;
   refreshing: boolean;
-  /** Completed tasks older than the recent window that are not in `tasks` yet (0 once all are loaded). */
+  /** Completed tasks older than the recent window that are not in `tasks` yet (0 once all are
+   *  loaded). The count of the list `tasks` shows: held with it while the person types. */
   completedHidden: number;
   /**
    * Load the whole archive (every completed task) and keep loading it on later
@@ -590,7 +591,14 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   const [hiddenGroups, setHiddenGroups] = useState<Set<string>>(new Set());
   const [folderMeta, setFolderMeta] = useState<Record<string, FolderMeta>>({});
   const [refreshing, setRefreshing] = useState(false);
+  // How many completed rows the last list read left out. It counts the list that read brought, so
+  // it shows with that list: held for his typing the same way. Shown as it came, apart from its
+  // list, it made the task context a new value between two keys, and every reader of the context
+  // drew: the task search asks for the whole archive with its first words (ensureAllTasks), and
+  // the answer drew Home twice while he was still typing them (2026-12-18, the typing spec's
+  // sweep in a browser).
   const [completedHidden, setCompletedHidden] = useState(0);
+  const shownCompletedHidden = useHeldWhileTyping(completedHidden, ownWrites, !loading);
   // Once a surface asks for the archive every later list fetch is the whole
   // list, so a refetch can keep dropping rows the answer no longer carries.
   const wantAllTasks = useRef(false);
@@ -2118,5 +2126,5 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     refetch();
   }, [refetch]);
 
-  return { tasks: shownRows, liveTasks, ownWrites, taskGroups, hiddenGroups, folderMeta, loading, refreshing, completedHidden, ensureAllTasks, error, operationError, clearOperationError, showOperationError, refetch, create, update, toggleComplete, complete, setPhase, reorder, moveTask, reparentTask, bakeOrder, deleteTask, hideTasks, unhideTasks, setPluginField, batchSetPluginField, batchSetPhase, batchDelete, patchTasksLocal, predictStatus, guardEcho, groupTasks: groupTasksCb, addToGroup: addToGroupCb, ungroupTasks: ungroupTasksCb, renameGroup: renameGroupCb, setGroupHidden: setGroupHiddenCb, createFolder: createFolderCb, deleteFolder: deleteFolderCb, setFolderParent: setFolderParentCb, moveFolderToProject: moveFolderToProjectCb };
+  return { tasks: shownRows, liveTasks, ownWrites, taskGroups, hiddenGroups, folderMeta, loading, refreshing, completedHidden: shownCompletedHidden, ensureAllTasks, error, operationError, clearOperationError, showOperationError, refetch, create, update, toggleComplete, complete, setPhase, reorder, moveTask, reparentTask, bakeOrder, deleteTask, hideTasks, unhideTasks, setPluginField, batchSetPluginField, batchSetPhase, batchDelete, patchTasksLocal, predictStatus, guardEcho, groupTasks: groupTasksCb, addToGroup: addToGroupCb, ungroupTasks: ungroupTasksCb, renameGroup: renameGroupCb, setGroupHidden: setGroupHiddenCb, createFolder: createFolderCb, deleteFolder: deleteFolderCb, setFolderParent: setFolderParentCb, moveFolderToProject: moveFolderToProjectCb };
 }

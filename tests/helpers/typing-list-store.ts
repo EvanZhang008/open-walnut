@@ -50,6 +50,8 @@ export interface FakeServer {
   createMs?: number
   /** The same for an update of a task. */
   updateMs?: number
+  /** How many completed rows a list read says it left out (none when not set). */
+  completedHidden?: number
 }
 
 /** What the mocks of a test file hand the store (made with vi.hoisted in that file). */
@@ -69,7 +71,7 @@ export function tasksApiMock(m: TypingStoreMocks) {
     fetchTaskList: vi.fn(async (opts?: { onDispatch?: () => void }) => {
       opts?.onDispatch?.()
       if (m.server.hold) await m.server.hold
-      return { tasks: m.server.rows.map((r) => ({ ...r })), completedHidden: 0 }
+      return { tasks: m.server.rows.map((r) => ({ ...r })), completedHidden: m.server.completedHidden ?? 0 }
     }),
     fetchTasksByIds: vi.fn(async (ids: string[]) => m.server.rows.filter((r) => ids.includes(r.id)).map((r) => ({ ...r }))),
     fetchTasksBulk: vi.fn(async () => []),
