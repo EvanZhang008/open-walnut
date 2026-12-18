@@ -19,8 +19,11 @@
  *  - Another connection's commit after the read began (another process: a stopping server's last
  *    writes): no node the read kept stands in for the rows as they are now. The read ends, every
  *    entry that is still the read's goes, and each node loads in place; a write of ours after it
- *    writes over nothing of the other's. A read asks once a turn of the loop, a write inside its
- *    transaction.
+ *    writes over nothing of the other's. A read asks once a turn of the loop; a write asks anew
+ *    inside its transaction and an export anew for its text, also in the turn of a read (held with
+ *    every look at a file answered in a microtask, so nothing gives the loop a turn in between);
+ *    and every node's version mark moves, so a reader that kept one asks again.
+ *  - Whoever waits for a node of the read's last slice goes on a turn of the loop after it.
  *
  * That a server's start arms it, where, and with which hold, is held on a real startServer
  * (tests/core/org/threads-boot-read-start.test.ts) and on its source (threads-boot-arm.test.ts).
@@ -30,6 +33,7 @@
  * slice is set to a turn a thread where a test counts turns.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { Database as OtherConnection } from 'bun:sqlite'
@@ -167,6 +171,16 @@ const firstThreadIds = (name: string): string[] => base(name).get(name)!.file.th
 const saidWarn = (warn: { mock: { calls: unknown[][] } }, start: string) => warn.mock.calls.filter((c) => String(c[0]).startsWith(start))
 const OTHER_WROTE = 'org threads: another connection wrote the database after the read of every node off the loop thread began'
 const WAITED = 'org threads: a read or write of a node waited for the read of every node off the loop thread'
+
+/**
+ * The store's look at a node's file answered at once (the same answer, read synchronously): the
+ * look then ends in a microtask, so a read, a write or an export goes from its start to its use of
+ * the cache with no turn of the loop in between. What a test needs to put a commit of another
+ * connection between two uses of one turn.
+ */
+function fileChecksInOneTurn(): void {
+  vi.spyOn(fsp, 'stat').mockImplementation((async (p: Parameters<typeof fs.statSync>[0]) => fs.statSync(p)) as typeof fsp.stat)
+}
 
 const NODES = ['field-a', 'field-b', 'field-c', 'field-d', 'field-e']
 
@@ -356,12 +370,16 @@ describe('who starts it', () => {
     expect(stats().inPlace).toBe(2)
   })
 
-  it('a hold that outlasts its bound gives the read up for this start: every node loads in place, said once', async () => {
+  it('a hold that outlasts its bound gives the read up for this start: every node loads in place, said once, with how long it held, the start\'s word on who held it and the loads in place so far', async () => {
     await home(NODES.map((n) => node(n)))
     const want = base(...NODES)
     const warn = vi.spyOn(log.task, 'warn')
     let runs = true
-    armThreadsBootRead({ holdWhile: () => runs })
+    let asked = 0
+    armThreadsBootRead({ holdWhile: () => runs, heldBy: () => { asked++; return { peerPid: 4242, peerAnswers: runs } } })
+    // Two nodes used inside the bound: each loads in place, and nothing is said of who holds.
+    for (const name of ['field-d', 'field-e']) expect(await sync.dbReadThreads(name)).toStrictEqual(want.get(name)!.file)
+    expect(asked).toBe(0)
     const late = Date.now() + THREADS_BOOT_HOLD_MAX_MS + 1_000
     const clock = vi.spyOn(Date, 'now').mockReturnValue(late)
     try {
@@ -375,7 +393,30 @@ describe('who starts it', () => {
     for (const name of NODES) expect(await sync.dbReadThreads(name)).toStrictEqual(want.get(name)!.file)
     expect(worker.calls).toEqual([])
     expect(stats()).toMatchObject({ bootReads: 0, seeded: 0, inPlace: NODES.length })
-    expect(saidWarn(warn, 'org threads: the server this one took over from still runs after the wait for it').length).toBe(1)
+    const said = saidWarn(warn, 'org threads: the server this one took over from still runs after the wait for it')
+    expect(said.length).toBe(1)
+    expect(asked).toBe(1)
+    // The two loads before the give-up; the node whose use gave up loads after the line.
+    expect(said[0]![1]).toMatchObject({ node: 'field-a', peerPid: 4242, peerAnswers: true, loadsInPlace: 2, usesHeld: 2 })
+    expect((said[0]![1] as { heldMs: number }).heldMs).toBeGreaterThanOrEqual(THREADS_BOOT_HOLD_MAX_MS)
+  })
+
+  it('a start that cannot ask the database for its data version starts no read, says so, and each node loads in place', async () => {
+    await home(NODES.map((n) => node(n)))
+    const want = base(...NODES)
+    const warn = vi.spyOn(log.task, 'warn')
+    const pragma = vi.spyOn(threadsDb(), 'pragma').mockImplementationOnce(() => { throw new Error('disk I/O error') })
+    armThreadsBootRead()
+    expect(await sync.dbReadThreads('field-a')).toStrictEqual(want.get('field-a')!.file)
+    pragma.mockRestore()
+    expect(threadsBootReadArmed()).toBe(false)
+    expect(worker.calls).toEqual([])
+    expect(stats()).toMatchObject({ bootReads: 0, failed: 1, seeded: 0, inPlace: 1 })
+    const said = saidWarn(warn, 'org threads: the read of every node off the loop thread was not started, the database could not be asked')
+    expect(said.length).toBe(1)
+    expect(said[0]![1]).toEqual({ error: 'disk I/O error' })
+    for (const name of NODES) expect(await sync.dbReadThreads(name)).toStrictEqual(want.get(name)!.file)
+    expect(stats().inPlace).toBe(NODES.length)
   })
 })
 
@@ -566,6 +607,28 @@ describe('before a node\'s turn', () => {
     expect(stats()).toMatchObject({ seeded: count, decoded: count * 3, inPlace: 0 })
     // The rest biggest first, and these are all one size: in node order.
     expect(stats().order.slice(2)).toEqual(names.filter((n) => n !== last && n !== names[1]))
+  })
+})
+
+describe('whoever waits for a node of the read\'s last slice', () => {
+  it('goes on one turn of the loop after that slice, not in the slice\'s own hold', async () => {
+    await home(NODES.map((n) => node(n)))
+    const want = base(...NODES)
+    // One slice for the whole decode. Its gate runs right before it, in the same turn: an immediate
+    // set there has run once a turn of the loop passed after the slice began.
+    let slices = 0
+    let turnAfterSlice = false
+    sync._setThreadsBootReadSliceForTesting(60_000, async () => { slices++; setImmediate(() => { turnAfterSlice = true }) })
+    // The reader's own look at its file ends in a microtask, so it goes on in the turn it is let go in.
+    fileChecksInOneTurn()
+    armThreadsBootRead()
+    const got = await sync.dbReadThreads('field-c')
+    const wentOnATurnLater = turnAfterSlice
+    expect(got).toStrictEqual(want.get('field-c')!.file)
+    expect(wentOnATurnLater).toBe(true)
+    await sync._threadsBootReadInFlightForTesting()
+    expect(slices).toBe(1)
+    expect(stats()).toMatchObject({ bootReads: 1, seeded: 5, inPlace: 0 })
   })
 })
 
@@ -891,8 +954,80 @@ describe('another connection writes the database after the read began', () => {
     expect(stats()).toMatchObject({ stale: 0, inPlace: 0 })
   })
 
+  it('a write in the same turn as a read asks anew, inside its transaction: a commit of another connection between the two is found, and the other\'s message is kept', async () => {
+    await home(NODES.map((n) => node(n)))
+    const before = firstThreadIds('field-c')
+    armThreadsBootRead()
+    await sync.dbReadThreads('field-a')
+    await sync._threadsBootReadInFlightForTesting()
+    await turns(1)
+    fileChecksInOneTurn()
+    // Each time the data version is asked: whether a transaction was open then.
+    const handle = threadsDb()
+    const ask = handle.pragma.bind(handle)
+    const askedIn: boolean[] = []
+    vi.spyOn(handle, 'pragma').mockImplementation(((source: string, options?: { simple?: boolean }) => {
+      if (source === 'data_version') askedIn.push(handle.inTransaction)
+      return ask(source, options)
+    }) as typeof handle.pragma)
+    // From here to the write's transaction nothing gives the loop a turn. A read sets the turn's number.
+    await sync.dbReadThreads('field-b')
+    expect(askedIn).toEqual([false])
+    // Another process then files a message into field-c, and this server writes that thread.
+    writeFromOutside('field-c')
+    let got: string[] = []
+    expect(await sync.dbMutateThreads('field-c', (cur) => { got = cur.threads[0]!.messages.map((m) => m.id); return addMessage(cur) }, on)).toBe(true)
+    // The write asked again, with its transaction open, and started from the rows as they are.
+    expect(askedIn).toEqual([false, true])
+    expect(got).toEqual([...before, 'tm-other'])
+    expect(firstThreadIds('field-c')).toEqual([...before, 'tm-other', 'tm-new'])
+    expect(stats()).toMatchObject({ stale: 1, inPlace: 1 })
+  })
+
+  it('an export in the same turn as a read asks anew: the file it writes holds the other connection\'s message', async () => {
+    await home(NODES.map((n) => node(n)))
+    const before = firstThreadIds('field-c')
+    armThreadsBootRead()
+    // field-c was read: its entry holds the readers' view, which is what an export takes.
+    await sync.dbReadThreads('field-c')
+    await sync._threadsBootReadInFlightForTesting()
+    expect(sync._threadsCacheEntryForTesting('field-c')?.view).toBeDefined()
+    // A change of this server's waits to go out to field-c's file.
+    markDirty('field-c')
+    sync.scheduleExport('field-c', 60_000)
+    await turns(1)
+    fileChecksInOneTurn()
+    // From here to the export's text nothing gives the loop a turn. A read sets the turn's number.
+    await sync.dbReadThreads('field-a')
+    // Another process files a message into field-c, and the export of field-c runs.
+    writeFromOutside('field-c')
+    await sync.flushNodeExport('field-c')
+    const file = JSON.parse(await fsp.readFile(fileOf('field-c'), 'utf8')) as ThreadsFile
+    expect(file.threads[0]!.messages.map((m) => m.id)).toEqual([...before, 'tm-other'])
+    expect(nodeRow('field-c')?.dirty).toBe(false)
+    expect(stats()).toMatchObject({ stale: 1 })
+  })
+
+  it('every node\'s version mark moves when the read\'s entries are let go: a reader that kept a mark asks again', async () => {
+    await home(NODES.map((n) => node(n)))
+    armThreadsBootRead()
+    await sync.dbReadThreads('field-a')
+    await sync._threadsBootReadInFlightForTesting()
+    const marks = new Map<string, string>()
+    for (const name of NODES) marks.set(name, await sync.dbThreadsVersion(name))
+    // Nothing changed: equal marks, the same threads.
+    for (const name of NODES) expect(await sync.dbThreadsVersion(name), name).toBe(marks.get(name))
+    // Another process files a message into field-c; this server finds it at its next use of any node the read kept.
+    writeFromOutside('field-c')
+    await turns(1)
+    await sync.dbReadThreads('field-a')
+    expect(stats()).toMatchObject({ stale: 1 })
+    for (const name of NODES) expect(await sync.dbThreadsVersion(name), name).not.toBe(marks.get(name))
+  })
+
   it('while the nodes are decoded: the read ends at its next node, and the nodes it had kept go, the one its reader was given too', async () => {
     await home(NODES.map((n) => node(n)))
+    const info = vi.spyOn(log.task, 'info')
     // A turn of the loop after every thread, and the decode held once two nodes are in the cache.
     let reached!: () => void
     let letOn!: () => void
@@ -910,6 +1045,11 @@ describe('another connection writes the database after the read began', () => {
     letOn()
     await sync._threadsBootReadInFlightForTesting()
     expect(stats()).toMatchObject({ bootReads: 1, seeded: 2, stale: 1, dropped: 2, inPlace: 0 })
+    // The read's last line is said for a read cut short too, with what it had done.
+    expect(info.mock.calls.filter((c) => c[0] === 'org threads: every node read off the loop thread')).toEqual([])
+    const cut = info.mock.calls.filter((c) => c[0] === 'org threads: the read of every node off the loop thread ended before its last node')
+    expect(cut.length).toBe(1)
+    expect(cut[0]![1]).toMatchObject({ nodes: 5, seeded: 2, over: 0, unread: 0 })
     for (const name of ['field-a', 'field-b']) expect(sync._threadsCacheEntryForTesting(name), name).toBeUndefined()
     for (const name of NODES) expect(await sync.dbReadThreads(name), name).toStrictEqual(want.get(name)!.file)
     expect(stats()).toMatchObject({ stale: 1, inPlace: NODES.length })

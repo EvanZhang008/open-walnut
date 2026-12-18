@@ -71,7 +71,7 @@ import { _setLoopSqliteBudgetForTesting } from '../../../src/core/sqlite-loop-bu
 import { withReadScope } from '../../../src/core/read-scope.js'
 import { closeThreadsDb, threadsDb, threadsDbPath } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
-import { armThreadsBootRead, threadsBootReadArmed } from '../../../src/core/org/threads-boot-arm.js'
+import { armThreadsBootRead, threadsBootReadArmed, _setThreadsBootHoldMaxForTesting } from '../../../src/core/org/threads-boot-arm.js'
 import * as sync from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { callsOnFile, longestLoopHold, loopDriver, loopVerdict } from '../../helpers/loop-sqlite-verdict.js'
@@ -99,6 +99,7 @@ afterAll(async () => {
   lock.taken = null
   lock.checked = null
   lock.peer = null
+  _setThreadsBootHoldMaxForTesting(undefined)
   const { stopServer } = await import('../../../src/web/server.js')
   await stopServer()
   _resetBlockingCallsForTesting()
@@ -203,6 +204,9 @@ describe('a server\'s real start, on a Threads database of the size that held th
     closeThreadsDb()
     _resetThreadsBackendForTesting(true)
     lock.peer = process.pid
+    // This test ends the hold itself. On a loaded machine the start and the three reads below may
+    // take longer than the hold's bound, which would give the read up with no fault in the product.
+    _setThreadsBootHoldMaxForTesting(3_600_000)
     await startServer({ port: 0, dev: true })
     expect(threadsBootReadArmed(), 'armed, and held').toBe(true)
     expect(await useThreadsDb()).toBe(true)

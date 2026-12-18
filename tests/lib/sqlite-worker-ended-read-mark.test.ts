@@ -15,9 +15,10 @@
  *
  * This test runs where Walnut's tests run (Linux). The same two cases as a standalone probe on
  * macOS, 2026-12-18 (bun 1.4.4 on Apple silicon, with the system SQLite and with the library the
- * server loads): no mark left either, gone 22 to 23 ms after terminate() for a worker running JS
- * and 234 to 299 ms after it for one inside a statement. The compiled server's own runtime was not
- * measured.
+ * server loads): the same. No mark was left; it was gone 22 to 23 ms after terminate() for a
+ * worker running JS; and a worker inside one statement was not cut short there either: with a
+ * statement long enough to tell, its thread ended 4,830 ms after terminate(), when the statement
+ * returned, and the mark was gone 7 ms later. The compiled server's own runtime was not measured.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'

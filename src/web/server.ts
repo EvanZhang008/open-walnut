@@ -1951,19 +1951,26 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     }
     // The Threads store's first read of every node has its rows read off the loop thread too
     // (org/threads-sync.ts, the boot read). Armed only here: the lock is held, no path above let
-    // go of it, and no other process was found holding the database. That still does not say the
-    // server before this one is gone: a stopping server lets go of the lock before its last
-    // Threads writes, and the check above lets a handover's old server be. So while that server's
-    // process lives the read is not started (a node used then loads in place, as it always did),
-    // and the store lets go of what a read kept once another connection wrote the file
-    // (threads-sync.ts, the data version).
+    // go of it, and the check above, where it ran, found no other holder of the task database.
+    // None of that says the server before this one has stopped writing Threads: a stopping server
+    // lets go of the lock before its last Threads writes, and the check looks at another file,
+    // lets a handover's old server be, and passes when it cannot look. What keeps a node the read
+    // kept from standing in for rows another process wrote later is the store's own check, at
+    // every start: it lets go of what a read kept once another connection wrote the file
+    // (threads-sync.ts, the data version). The hold given here only spares a handover's start a
+    // read it would throw away: while the old server's process answers, the read is not started
+    // (a node used then loads in place, as it always did). A process that only answers at that
+    // pid (ended and not yet reaped, or another one that took the pid) holds as long: the read is
+    // then given up, and the store's line says who was waited for (threads-boot-arm.ts).
     {
       const { isProcessAlive } = await import('../utils/process.js')
+      const peerAnswers = (): boolean => {
+        const peer = handover.handoverPeerPid()
+        return peer !== null && peer > 0 && isProcessAlive(peer)
+      }
       armThreadsBootRead({
-        holdWhile: () => {
-          const peer = handover.handoverPeerPid()
-          return peer !== null && peer > 0 && isProcessAlive(peer)
-        },
+        holdWhile: peerAnswers,
+        heldBy: () => ({ peerPid: handover.handoverPeerPid(), peerAnswers: peerAnswers() }),
       })
     }
   }

@@ -15,18 +15,21 @@
  *  - Stopping: once the server stops, every write goes to its file before the call returns.
  *
  * Every call touches one node. The mutation runs synchronously inside one transaction, so two
- * writers of a node never interleave (only this server writes Threads).
+ * writers of a node never interleave (only this server writes Threads). The transaction takes the
+ * database's write lock at its BEGIN (threads-db.ts open), so a connection of another process, or
+ * of another thread here, cannot commit between what a write reads and what it stores.
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { WALNUT_HOME } from '../../constants.js'
 import { log } from '../../logging/index.js'
+import { isSqliteBusy } from '../../lib/sqlite.js'
 import { withFileLock } from '../../utils/file-lock.js'
 import { writeTextFile } from '../../utils/fs.js'
 import { dbNodes, dirtyNodes, dropExpired, loadNode, markDirty, nodeRow, readEveryNodeOffThread, replaceNode, setJsonMark, snapshotOf, threadsDb, threadsDbGeneration, positionsOf, unchangedText, writeNode, type NodeRows, type NodeSnapshot } from './threads-db.js'
 import { BOOT_DECODE_SLICE_MS, yieldLoopTurn, yieldPastTimersAndIo } from '../task-store-load.js'
-import { disarmThreadsBootRead, threadsBootReadArmed, threadsBootReadGate } from './threads-boot-arm.js'
+import { disarmThreadsBootRead, threadsBootHoldGivenUp, threadsBootReadArmed, threadsBootReadGate } from './threads-boot-arm.js'
 import { mergeThreadsConflict } from './threads-merge.js'
 import { CLOSED_KEEP_MS, closedSinceMs, normalizeThreads, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js'
 import { registerMemoryHolder, OBJECT_BYTES, jsonCellCount } from '../observability/memory-ledger.js'
@@ -89,7 +92,7 @@ const changes = new Map<string, number>()
 const inflight = new Set<{ node: string; done: Promise<unknown> }>()
 const writesOf = (node?: string) => [...inflight].filter((w) => node === undefined || w.node === node).map((w) => w.done)
 
-/** Moves at every forget(): a version mark (dbThreadsVersion) from before it never matches one after. */
+/** Moves at every forget(), and when another connection's commit was found (otherConnectionWrote): a version mark (dbThreadsVersion) from before it never matches one after. */
 let changesEpoch = 0
 
 function forget(): void {
@@ -228,6 +231,7 @@ export async function syncFromJson(node: string, opts: { recentOk?: true; read?:
   if (!text.trim() && storedNow(node).threads.length) { keepOurs(node, mark, 'is empty'); return }
   // Changes here not yet in the file: merged by thread, never dropped whole, the database's copy saved first.
   let fromDb = 0
+  let merge: { saved: string } | null = null
   const ours = nodeRow(node)?.dirty ? storedNow(node) : null
   if (ours?.threads.length) {
     const saved = await saveConflictCopy(node, ours).catch((err) => {
@@ -235,13 +239,17 @@ export async function syncFromJson(node: string, opts: { recentOk?: true; read?:
       return ''
     })
     if (writing.has(node) || nodeRow(node)?.hash === hash) return
-    const merged = mergeThreadsConflict(file, current(node).file)
-    file = merged.file
-    fromDb = merged.fromDb
-    log.task.warn('org threads: a threads file changed outside while changes here waited for it; merged by thread', { node, fromDatabase: fromDb, saved })
+    merge = { saved }
   }
   try {
     threadsDb().transaction(() => {
+      if (merge) {
+        // Merged with the node as this transaction finds it, under its write lock (it begins
+        // IMMEDIATE, threads-db.ts open): the rows the merge starts from are the rows it replaces.
+        const merged = mergeThreadsConflict(file, current(node).file)
+        file = merged.file
+        fromDb = merged.fromDb
+      }
       replaceNode(node, file, mark)
       if (fromDb) markDirty(node)
     })()
@@ -250,6 +258,7 @@ export async function syncFromJson(node: string, opts: { recentOk?: true; read?:
     keepOurs(node, mark, 'was not taken in', err)
     return
   }
+  if (merge) log.task.warn('org threads: a threads file changed outside while changes here waited for it; merged by thread', { node, fromDatabase: fromDb, saved: merge.saved })
   dropCache(node)
   noteLook(node, lookedAt)
   if (fromDb) changed(node)
@@ -402,18 +411,35 @@ export function noteThreadsRunning(): void {
 // end the worker: it reads on to its end, holds nobody, and its answer is dropped.
 //
 // Another process may still write the file (a stopping server lets go of the instance lock before
-// its last writes), and its commits are not noted here. So a node the read put in the cache stands
-// for the node's rows only while no other connection has committed since the read began (PRAGMA
-// data_version on the loop's connection, which moves for every other connection's commit and never
-// for one made here). The store asks before it puts a node in, and at each use of such a node for
-// as long as the entry is the read's: until this server writes the node or loads it in place. A
-// read asks at most once a turn of the loop (a pass over every node asks once, not once a node),
-// so it may be a turn behind another process; a write asks inside its transaction (mutateNow,
-// current), so the node it starts from and the rows it writes over are of one snapshot. Once the
-// number moved, the read ends, and every entry that is still the read's goes, whoever read it
-// meanwhile: each node loads in place when it is next used, from the rows as they are then. What
-// moves the number and what does not is held in tests/lib/sqlite-data-version.test.ts (this
-// server's own commits and the checkpointer's PASSIVE checkpoints do not).
+// its last writes, and nothing a start checks says it is done), and its commits are not noted
+// here. So a node the read put in the cache stands for the node's rows only while no other
+// connection has committed since the read began (PRAGMA data_version on the loop's connection,
+// which moves for every other connection's commit and never for one made here). This check is the
+// guard, at every kind of start; the start's hold (threads-boot-arm.ts) only spares a handover a
+// read it would throw away. The store asks before it puts a node in, and at each use of such a
+// node for as long as the entry is the read's: until this server writes the node or loads it in
+// place. A read asks at most once until the loop's next immediate phase (a pass over every node
+// asks once, not once a node; an await that ends in a microtask, or I/O that ends in the same
+// iteration, is still that once), so a read may be an iteration behind another process. Whatever
+// stores something asks anew: a write inside its transaction (mutateNow, current), which holds
+// the write lock from its BEGIN (threads-db.ts open: IMMEDIATE), so no commit can come between
+// that look and the rows the write stores; an export, and a merge of a file changed outside
+// (storedNow). Once the number moved, the read ends, every entry that is still the read's goes,
+// whoever read it meanwhile, and every node's version mark moves (dbThreadsVersion): each node
+// loads in place when it is next used, from the rows as they are then. What moves the number and
+// what does not is held in tests/lib/sqlite-data-version.test.ts (this server's own commits and
+// the checkpointer's PASSIVE checkpoints do not).
+//
+// Known limits of that check:
+//  - It covers the entries a boot read made, and no other. An entry this server made by a load in
+//    place or by a write of its own is never asked again, as before the boot read: a commit of
+//    another process to that node after it is not seen, and this server's next write of the same
+//    thread starts from the entry (nodes used during the start's hold, and every node after the
+//    number moved once, are such entries).
+//  - One commit of any other connection, at any time in the server's life, lets go of every entry
+//    that is still the read's (a node never written here keeps its entry that long), and the next
+//    pass over every node loads them in place in one hold, once. No connection in src commits to
+//    this file but the loop's; a TRUNCATE or RESTART checkpoint by another connection would count.
 //
 // A store larger than the cache's bound: the nodes are decoded biggest first, and one with no room
 // left is not kept (seedNode), so nothing is pushed out of the cache for it, least of all a node a
@@ -434,10 +460,11 @@ const BOOT_READ_OFF_LOOP = process.env.WALNUT_THREADS_BOOT_READ_OFF_LOOP !== '0'
  * tests/core/org/threads-boot-read.test.ts holds both. It bounds the wait for the worker's rows
  * only: the decode after it is bounded by its work, and a reader's part of it is its own node.
  *
- * A worker ended with its read open leaves no read mark behind: the mark goes when its thread ends
- * (bun 1.4.4 on Linux, 2026-12-17: tests/lib/sqlite-worker-ended-read-mark.test.ts; the same
- * probe on macOS with bun 1.4.4 and the server's SQLite library, 2026-12-18; the compiled server's
- * own runtime was not measured).
+ * A worker ended with its read open leaves no read mark behind: the mark goes when its thread ends,
+ * which for a worker inside a statement is when that statement returns (ending it does not cut
+ * the statement short). bun 1.4.4 on Linux, 2026-12-17: tests/lib/sqlite-worker-ended-read-mark.test.ts;
+ * the same probe on macOS with bun 1.4.4 and the server's SQLite library, 2026-12-18; the compiled
+ * server's own runtime was not measured.
  */
 export const THREADS_BOOT_READ_DEADLINE_MS = 15_000
 /** A slice of the decode (the task store's: 8 ms, half the turns of a busy start). */
@@ -494,7 +521,15 @@ function startBootRead(): void {
   // The file as it is open now (a new open forgets, which would end a read started before it), and
   // its data version before the worker exists: a commit of another connection from here on is seen.
   let version: number
-  try { fresh(); version = dataVersion() } catch { return }
+  try {
+    fresh()
+    version = dataVersion()
+  } catch (err) {
+    // The arm is taken already: this start has no read of every node, and says why.
+    loadStats.failed++
+    log.task.warn('org threads: the read of every node off the loop thread was not started, the database could not be asked; each node loads in place on the loop', { error: err instanceof Error ? err.message : String(err) })
+    return
+  }
   const read: BootRead = { pending: null, changed: new Set(), waiters: new Map(), wanted: [], version, slowWaits: 0, longestWaitMs: 0, done: Promise.resolve() }
   bootRead = read
   loadStats.bootReads++
@@ -571,7 +606,13 @@ function bootReadOf(node: string): Promise<void> | undefined {
         log.task.info('org threads: the server this one took over from still runs; until it is gone every node used loads in place, and the read of every node off the loop thread waits', { node })
       }
     } else if (gate === 'given-up') {
-      log.task.warn('org threads: the server this one took over from still runs after the wait for it; the read of every node off the loop thread is given up, and each node loads in place on the loop', { node })
+      // How long the hold lasted, the start's word on who held it (whether that pid still answers)
+      // and the loads in place so far: what tells a server that really ran on from a pid that only
+      // answered (threads-boot-arm.ts, the known limit).
+      const hold = threadsBootHoldGivenUp()
+      log.task.warn('org threads: the server this one took over from still runs after the wait for it; the read of every node off the loop thread is given up, and each node loads in place on the loop', {
+        node, heldMs: hold?.heldMs, ...hold?.by, loadsInPlace: loadStats.inPlace, usesHeld: loadStats.held,
+      })
     }
   }
   const read = bootRead
@@ -640,6 +681,8 @@ async function runBootRead(read: BootRead): Promise<void> {
   // it finds in the cache) is then a hold of its own, not one hold with the slice's decode.
   const reached: string[] = []
   const release = (): void => { for (const node of reached.splice(0)) settleBootWaiters(read, node) }
+  /** Ended before its last node: another connection wrote the database. */
+  let cut = false
   while (nextBootNode(read)) {
     if (performance.now() - sliceAt >= bootSliceMs) {
       endSlice()
@@ -680,8 +723,8 @@ async function runBootRead(read: BootRead): Promise<void> {
     // Its last thread and its place in the cache in one step: nothing ran since the node was picked.
     pending.delete(next.node)
     // Another connection committed since the read began: the snapshot may be older than its rows.
-    // Nothing more of it is kept, what it put in goes, and whoever waits goes on.
-    if (otherConnectionWrote(read.version, 'while the nodes were put in the cache')) return
+    // Nothing more of it is kept, what it put in goes, and whoever waits goes on (endBootRead there).
+    if (otherConnectionWrote(read.version, 'while the nodes were put in the cache')) { cut = true; break }
     const chars = seedNode(next, read.version)
     if (chars === null) {
       meter.seeded++
@@ -694,14 +737,15 @@ async function runBootRead(read: BootRead): Promise<void> {
     }
   }
   endSlice()
-  if (reached.length) {
+  if (!cut && reached.length) {
     await yieldLoopTurn()
     if (!live()) return
     release()
   }
   loadStats.over += over.nodes
   const ms = Math.round(performance.now() - startedAt)
-  log.task.info('org threads: every node read off the loop thread', {
+  // The read's last line, also for one cut short (its nodes put in the cache were let go again: the line before this one).
+  log.task.info(cut ? 'org threads: the read of every node off the loop thread ended before its last node' : 'org threads: every node read off the loop thread', {
     nodes: rows.size, seeded: meter.seeded, left: loadStats.left - leftBefore, over: over.nodes, unread: meter.unread, threads: meter.threads,
     readMs, decodeMs: ms - readMs, slices: meter.slices, longestSliceMs: Math.round(meter.longestSliceMs),
     slowWaits: read.slowWaits, longestWaitMs: read.longestWaitMs,
@@ -746,6 +790,10 @@ function otherConnectionWrote(version: number, when: string, fresh = false): boo
   }
   loadStats.stale++
   loadStats.dropped += dropped
+  // A node's version mark (dbThreadsVersion) counts this server's own changes. The rows another
+  // connection wrote are read from here on, so every mark from before must stop matching: a
+  // reader that kept "nothing to list" for a mark asks again.
+  changesEpoch++
   log.task.warn('org threads: another connection wrote the database after the read of every node off the loop thread began; the nodes that read put in the cache are let go, and each loads in place when it is next used', {
     when, dropped, dataVersion: now, was: version, underWay: bootRead !== null,
   })
@@ -945,7 +993,8 @@ function sharedView(node: string): ThreadsFile {
  * export does not hold a view nobody reads.
  */
 function storedNow(node: string): ThreadsFile {
-  return liveEntry(node)?.view ?? current(node).file
+  // What goes out to a file, or into a merge: the data version is read now, not the turn's (liveEntry).
+  return liveEntry(node, true)?.view ?? current(node).file
 }
 
 /** One clock for every view: a view not read for VIEW_KEEP_MS is let go (its text stays). */
@@ -1015,10 +1064,34 @@ function storedForm(node: string, snap: NodeSnapshot, next: ThreadsFile): { file
   return { file: { version: 1, taskId: node, threads }, unchanged, texts }
 }
 
+/** What a write is refused with (503) when another connection kept the database's write lock for the whole busy timeout. */
+export const THREADS_DB_BUSY = 'The Threads database was held by another writer for the whole wait: nothing of this write was stored. Send it again.'
+
+/**
+ * `body` in one transaction of the Threads database, which begins IMMEDIATE (threads-db.ts open):
+ * the write lock first, waiting up to the busy timeout, so the rows `body` starts from (the cache's
+ * copy, checked there against the data version, or the rows it loads) are the rows it writes over,
+ * and `body` runs once. A lock another connection kept for that whole wait: nothing was read or
+ * written, the write is not made again here, and the caller gets a refusal it can send again, not
+ * SQLite's "database is locked".
+ */
+function inWriteTransaction<T>(node: string, body: () => T): T {
+  const askedAt = performance.now()
+  try {
+    return threadsDb().transaction(body)()
+  } catch (err) {
+    if (!isSqliteBusy(err)) throw err
+    log.task.warn('org threads: a write waited for the database\'s write lock until the wait ran out; nothing was stored', {
+      node, waitedMs: Math.round(performance.now() - askedAt), code: String((err as { code?: unknown } | null)?.code ?? ''),
+    })
+    throw new ThreadError('bad_input', 503, THREADS_DB_BUSY)
+  }
+}
+
 /**
  * One node's read-modify-write: `step` gets the node's threads and returns the next ones; only what
  * changed is written, judged by each thread's text against what was loaded (a mutation that changed
- * an object in place is caught too). `step` throwing writes nothing.
+ * an object in place is caught too). `step` throwing writes nothing. `step` runs once.
  */
 export async function dbMutateThreads(node: string, step: (cur: ThreadsFile) => ThreadsFile, stillOn: () => boolean): Promise<boolean> {
   const write = { node, done: mutateNow(node, step, stillOn) }
@@ -1039,11 +1112,11 @@ async function mutateNow(node: string, step: (cur: ThreadsFile) => ThreadsFile, 
   // Checked with nothing awaited before the write: a write that began after the experiment went off
   // goes to the file instead, behind the flush of what waits here.
   if (!stillOn()) return false
-  const { wrote, stored } = threadsDb().transaction(() => {
+  const { wrote, stored } = inWriteTransaction(node, () => {
     const snap = current(node)
     const stored = storedForm(node, snap, step(snap.file))
     return { wrote: writeNode(node, snap, stored.file, stored.unchanged), stored }
-  })()
+  })
   if (wrote) {
     // Before the caller gets its answer, which may hold some of these objects. A write leaves every
     // thread it holds at its index (writeNode).

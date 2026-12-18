@@ -77,7 +77,19 @@ export function threadsDbGeneration(): number { return generation }
 
 function open(): DatabaseType {
   fs.mkdirSync(path.dirname(threadsDbPath()), { recursive: true })
-  const handle = new Database(threadsDbPath())
+  // Every transaction of this connection begins IMMEDIATE. Each one writes, and most read first (a
+  // node's rows, PRAGMA data_version). A deferred transaction that read first takes the write lock
+  // at its first write, where SQLite does not wait (busy_timeout is not asked once a transaction
+  // is open): "database is locked", at once, when another connection holds the lock at that
+  // moment (another process's write: measured 2026-12-18, refused in 0 ms where a transaction
+  // that wrote first waited 345 ms and was stored), and SQLITE_BUSY_SNAPSHOT when another
+  // connection committed after that read. At BEGIN it waits, up to busy_timeout, and then nothing
+  // another connection commits can come between what the transaction reads and what it writes.
+  // As the task store (task-db.ts, which measured the refusal under a WAL checkpoint on a worker
+  // thread; a probe of this store's write did not: none of 45,304 under one and three threads
+  // checkpointing). A transaction that only reads would ask `.deferred` and be listed in the
+  // guard: tests/core/org/threads-db-immediate-transactions.test.ts.
+  const handle = new Database(threadsDbPath(), { immediateTransactions: true })
   try {
     const version = handle.pragma('user_version', { simple: true }) as number
     if (version > THREADS_DB_VERSION) throw new Error(`Threads database schema ${version} is newer than supported schema ${THREADS_DB_VERSION}; use a newer Walnut build.`)
