@@ -15,11 +15,21 @@
  *  the pause that follows, TodoPanel draws at least once (what waited shows). Before the hold each
  *  write drew both at least once inside the typing.
  *
- *  Time (judged only where the machine is quiet, cpu-reference.ts machineQuiet; printed always).
- *  Rounds of the same typing alternate with no writes and with a write every 2 s. The rounds with
- *  no writes are the noise floor: the page's own cost of a key plus whatever the machine adds. The
- *  rounds with writes pass when their worst count of keys over 50 ms is at most the floor's worst
- *  count plus 2 keys (of about 90). A time on a loaded machine is no conclusion either way.
+ *  Time (the key budget: 50 ms from a key to its frame). Rounds of the same typing alternate with
+ *  no writes and with a write about every 0.7 s. In every round the machine was quiet in
+ *  (cpu-reference.ts machineQuiet, asked for the round's own seconds), with writes or without, no
+ *  key is over the budget as it holds on this machine: 50 ms where the reference draw takes what
+ *  it takes on a fast desktop core, more in proportion on a slower machine, never less
+ *  (cpu-reference.ts longTaskBudget; the reference is drawn before each round, as a host's load
+ *  moves). Every round's times are printed, quiet or not. With no quiet round of each kind the
+ *  test says NO CONCLUSION and is skipped, never passed: a time on a loaded machine says nothing
+ *  either way. A draws rule that failed stays a failure.
+ *
+ *  A key with no time fails its round on any machine: every key typed has the frame after it.
+ *
+ *  A round says nothing, and is typed again, when the runner stalled between two keys (the page
+ *  saw two bursts), or when something the spec did not send reached the page's task list (a task
+ *  event, or a list read; typing-hold-page.ts keeps both out): a round with no writes has none.
  *
  *  Old against new: run this spec on a worktree of the commit before the hold in turns with this
  *  one (walnut-dev new <name> --at <commit>, the spec copied in). There the draws rule is red.
@@ -29,82 +39,118 @@
  */
 import { test, expect } from '@playwright/test'
 import { draftComposer, REAL_PANEL } from './draft-helpers'
-import { machineQuiet } from './cpu-reference'
+import { serveProductionBundle } from './production-bundle'
+import { FAST_CORE_ISOLATED_MS, isolatedReferenceWallMs, longTaskBudget, machineQuiet } from './cpu-reference'
 import {
   AFTER_PAUSE_MS, COUNTED, HOME_SHOWN, KEY_BUDGET_MS, KEY_GAP_MS, LETTERS, NEW_TASK, ONE_BURST_MS, WRITE_GAP_MS,
-  boxState, deliver, draws, keySummary, keyTimes, oneBurst, only, openHeavyHome, quiet, statusWrite, typeKeys, type Counts,
+  boxState, deliver, draws, keySummary, keyTimes, oneBurst, only, openHeavyHome, quiet, statusWrite, typeKeys, type Counts, type KeySummary,
 } from './typing-hold-page'
 
 test.use({ viewport: { width: 1312, height: 790 } })
 test.describe.configure({ mode: 'default' })
 test.setTimeout(900_000)
+// The build he runs, before anything else of a test: the development build draws every body twice,
+// and a count or a time read there is React's debugging, not the page's.
+test.beforeEach(async ({ page }) => { await serveProductionBundle(page) })
 
-/** What a key in a box may draw beside the box: its declared neighbours (tests/web/key-draws-registry.test.ts HOME_BOXES). */
+/**
+ * What a key in a box may draw beside the box: its declared neighbours. A copy by hand, by the
+ * box's selector, of the two rows of tests/web/key-draws-registry.json `boxes` that name what
+ * they draw (DraftSessionPanel.tsx and SearchField.tsx): the registry lists source files.
+ */
 const DECLARED: Array<{ is: string; draws: string[]; why: string }> = [
   { is: '.draft-session-panel textarea', draws: ['DraftSessionPanel'], why: 'the draft keeps its words in its own state' },
   { is: '.todo-search-input, .todo-search-field input, .todo-search-field textarea', draws: ['TodoPanel', 'TaskRowBody'], why: 'the task search draws its results' },
 ]
 
-test('keys typed while the server writes the task list draw neither Home nor the list, and stay within the budget', async ({ page, browserName }) => {
-  const tasks = await openHeavyHome(page)
+interface Round extends KeySummary {
+  /** Task writes the spec sent inside the typing. */
+  writes: number
+  /** The reference draw before the round, and the key budget as it holds here by it, both in ms. */
+  reference: number
+  budget: number
+  /** Whether the machine had a core to spare over the round's typing. */
+  quiet: boolean
+  during: Counts
+  after: Counts
+}
+
+test('keys typed while the server writes the task list draw neither Home nor the list, and stay within the key budget', async ({ page, browserName }) => {
+  const fastCore = FAST_CORE_ISOLATED_MS[browserName]
+  if (!fastCore) throw new Error(`no fast-core reference for ${browserName}`)
+  const home = await openHeavyHome(page)
   const sel = `${REAL_PANEL} textarea.chat-input-textarea`
   const box = page.locator(sel).first()
   // 9.9 s of keys: under the hold's bound (30 s), so what a round draws is the typing's own.
   const line = Array.from({ length: 90 }, (_, i) => LETTERS[(i * 7) % LETTERS.length]!).join('')
   let n = 0
-  const rounds: Array<ReturnType<typeof keySummary> & { writes: number; during: Counts; after: Counts }> = []
+  const rounds: Round[] = []
   // PW_BUNDLE_DIR serves another build (production-bundle.ts): the one before the hold, for a pair.
   const build = process.env.PW_BUNDLE_DIR ? 'other-build' : 'this-build'
   const plan = [false, true, true, false, false, true]
-  let stalled = 0
+  let typedAgain = 0
   for (let at = 0; at < plan.length; at++) {
     const withWrites = plan[at]!
     await box.click()
     await box.fill('')
+    const reference = await isolatedReferenceWallMs(page)
+    const budget = longTaskBudget(KEY_BUDGET_MS, reference, fastCore)
     await quiet(page)
     await keyTimes(page)
     await oneBurst(page)
+    home.arrived()
     if (withWrites) {
-      const frames = Array.from({ length: 12 }, () => statusWrite(tasks, n++))
+      const frames = Array.from({ length: 30 }, () => statusWrite(home.tasks, n++))
       await page.evaluate(([f, every]) => (window as unknown as { __writesFromNextKey: (f: unknown[], ms: number) => void }).__writesFromNextKey(f, every), [frames, WRITE_GAP_MS] as const)
     }
+    // The machine is judged over the typing alone: from here to the last key.
+    machineQuiet()
     await typeKeys(page, line, KEY_GAP_MS)
+    const calm = machineQuiet()
     // The last key's frame, still inside the typing.
     await page.waitForTimeout(60)
     const during = await draws(page)
     const writes = withWrites ? await page.evaluate(() => (window as unknown as { __writesStop: () => number }).__writesStop()) : 0
     const typedAsOne = await oneBurst(page)
+    const arrived = home.arrived()
     await page.waitForTimeout(AFTER_PAUSE_MS)
     const after = await draws(page)
     const times = await keyTimes(page)
-    if (!typedAsOne) {
-      // The runner stalled between two keys: the page saw two bursts. The round is typed again.
-      console.log(`TYPING-HOLD round typed again ${browserName}: the runner left a gap of ${ONE_BURST_MS} ms or more between two keys`)
-      expect(++stalled, 'rounds the runner could not type as one burst').toBeLessThanOrEqual(3)
+    const notMeant = arrived.taskFrames > writes || arrived.listReads > 0
+    if (!typedAsOne || notMeant) {
+      // Not the round this meant to type: it is typed again, never judged.
+      console.log(`TYPING-HOLD round typed again ${browserName}: ${typedAsOne ? '' : `the runner left a gap of ${ONE_BURST_MS} ms or more between two keys; `}${notMeant ? `the page's task list took what the spec did not send (${JSON.stringify({ ...arrived, writes })})` : ''}`)
+      expect(++typedAgain, 'rounds that had to be typed again').toBeLessThanOrEqual(4)
       at--
       continue
     }
-    const round = { writes, ...keySummary(times), during: only(during, ['MainPage', 'TodoPanel', 'TaskRowBody', 'SessionPanelBody']), after: only(after, ['MainPage', 'TodoPanel']) }
+    const round: Round = { writes, ...keySummary(times, budget), reference, budget, quiet: calm, during: only(during, ['MainPage', 'TodoPanel', 'TaskRowBody', 'SessionPanelBody']), after: only(after, ['MainPage', 'TodoPanel']) }
     rounds.push(round)
     console.log(`TYPING-HOLD round ${browserName} ${build} ${JSON.stringify(round)}`)
     expect((await boxState(page, sel)).value, 'every key typed is in the box').toBe(line)
+    expect({ keys: round.keys, missing: round.missing }, 'every key typed has a time: its frame came').toEqual({ keys: line.length, missing: 0 })
     // Soft: on a build without the hold every round still runs and prints what it drew.
     expect.soft({ MainPage: during.MainPage ?? 0, TodoPanel: during.TodoPanel ?? 0 }, `draws inside the typing, ${writes} write(s): ${JSON.stringify(during)}`).toEqual({ MainPage: 0, TodoPanel: 0 })
     if (withWrites) {
-      expect(writes, 'writes arrived inside the typing').toBeGreaterThanOrEqual(3)
+      expect(writes, 'writes arrived inside the typing').toBeGreaterThanOrEqual(8)
       expect.soft(after.TodoPanel ?? 0, `what waited shows after the pause: ${JSON.stringify(after)}`).toBeGreaterThanOrEqual(1)
     }
   }
   await box.fill('')
-  const floor = Math.max(...rounds.filter((r) => r.writes === 0).map((r) => r.over))
-  const worst = Math.max(...rounds.filter((r) => r.writes > 0).map((r) => r.over))
-  const judged = machineQuiet()
-  console.log(`TYPING-HOLD verdict ${browserName} ${build} ${JSON.stringify({ floor, worst, judged })}`)
-  if (judged) expect(worst, `keys over ${KEY_BUDGET_MS} ms with writes, against ${floor} with none`).toBeLessThanOrEqual(floor + 2)
+  // The key budget, judged round by round where the machine was quiet.
+  const quietRounds = rounds.filter((r) => r.quiet)
+  for (const r of quietRounds) {
+    expect.soft(r.overHere, `keys over the ${KEY_BUDGET_MS} ms key budget as it holds here (${r.budget} ms, the reference draw ${r.reference} ms), ${r.writes} write(s): ${JSON.stringify(r)}`).toBe(0)
+  }
+  const judged = { withWrites: quietRounds.filter((r) => r.writes > 0).length, withNone: quietRounds.filter((r) => r.writes === 0).length }
+  const concluded = judged.withWrites > 0 && judged.withNone > 0
+  console.log(`TYPING-HOLD verdict ${browserName} ${build} ${JSON.stringify({ judged, concluded, failed: test.info().errors.length > 0 })}`)
+  // No conclusion about the time is not a pass. A rule that failed above stays a failure.
+  test.skip(test.info().errors.length === 0 && !concluded, `NO CONCLUSION on the key budget: the machine was busy through the rounds (quiet rounds with writes ${judged.withWrites}, with none ${judged.withNone}); the draws rule held`)
 })
 
 test('a key in any text box on show draws only what that box declared, with a list write waiting', async ({ page }) => {
-  const tasks = await openHeavyHome(page)
+  const { tasks } = await openHeavyHome(page)
   let n = 1_000
   const swept: string[] = []
   const sweep = async (state: string) => {
@@ -180,7 +226,7 @@ function rng(seed: number): () => number {
 
 for (const seed of SEEDS) {
   test(`seed ${seed}: bursts, a long paste, an input method, writes mid-typing, a send, a scroll and a page switch lose nothing`, async ({ page, browserName }) => {
-    const tasks = await openHeavyHome(page)
+    const { tasks } = await openHeavyHome(page)
     const r = rng(seed)
     const pick = <T,>(of: readonly T[]) => of[Math.floor(r() * of.length)]!
     const sel = `${REAL_PANEL} textarea.chat-input-textarea`
@@ -232,9 +278,9 @@ for (const seed of SEEDS) {
         model[which] += long
         await same(which, `step ${step} paste`)
       } else if (x < 0.65 && cdp) {
-        // An input method composing two Chinese characters (test data), a write arriving while it composes.
-        const half = '你'
-        const whole = '你好'
+        // An input method composing two Chinese characters (test data, as escapes), a write arriving while it composes.
+        const half = '\u4f60'
+        const whole = '\u4f60\u597d'
         await focus(which)
         log.push(`ime ${which}`)
         await cdp.send('Input.imeSetComposition', { text: half, selectionStart: 1, selectionEnd: 1 })

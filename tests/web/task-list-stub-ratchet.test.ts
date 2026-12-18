@@ -37,7 +37,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Page, Route, WebSocketRoute } from '@playwright/test';
-import { answerTaskList, foreignTaskFrame } from '../e2e/browser/task-list-stub';
+import { answerTaskList, foreignTaskFrame, keepTaskFramesTo, taskEventOfNoTask } from '../e2e/browser/task-list-stub';
 
 const DIR = join(__dirname, '../e2e/browser');
 
@@ -133,6 +133,51 @@ describe('foreignTaskFrame', () => {
     expect(foreignTaskFrame(frame('task:deleted', { id: 'other-worker-task' }), ours)).toBe(false);
     expect(foreignTaskFrame(JSON.stringify({ type: 'res', id: 'r1', ok: true, payload: { task: { id: 'x' } } }), ours)).toBe(false);
     expect(foreignTaskFrame('not json', ours)).toBe(false);
+  });
+});
+
+describe('taskEventOfNoTask', () => {
+  const frame = (name: string, data: unknown) => JSON.stringify({ type: 'event', name, data, seq: 1 });
+
+  it('is every task event foreignTaskFrame passes for want of a task', () => {
+    for (const text of [
+      frame('task:groups-changed', {}),
+      frame('task:reordered', { project: 'P', taskIds: ['a', 'b'] }),
+      frame('task:deleted', { id: 'other-worker-task' }),
+      frame('task:updated', {}),
+    ]) {
+      expect(foreignTaskFrame(text, new Set()), text).toBe(false);
+      expect(taskEventOfNoTask(text), text).toBe(true);
+    }
+  });
+
+  it('is no event that carries a task, no other event, no reply and nothing unparsable', () => {
+    expect(taskEventOfNoTask(frame('task:updated', { task: { id: 'so1' } }))).toBe(false);
+    expect(taskEventOfNoTask(frame('session:status-changed', { sessionId: 's1' }))).toBe(false);
+    expect(taskEventOfNoTask(JSON.stringify({ type: 'res', id: 'r1', ok: true, payload: {} }))).toBe(false);
+    expect(taskEventOfNoTask('not json')).toBe(false);
+  });
+
+  it('keepTaskFramesTo drops them when told the page takes only its own, and passes them otherwise', async () => {
+    const own = frame('task:updated', { task: { id: 'so1' } });
+    const folders = frame('task:groups-changed', {});
+    const status = frame('session:status-changed', { sessionId: 's1' });
+    const reached = async (opts?: { onlyOurs?: boolean }): Promise<string[]> => {
+      let socket: ((ws: WebSocketRoute) => void) | undefined;
+      const page = { routeWebSocket: async (_url: unknown, handler: (ws: WebSocketRoute) => void) => { socket = handler; } };
+      await keepTaskFramesTo(page as unknown as Page, new Set(['so1']), undefined, opts);
+      const toPage: string[] = [];
+      let fromServer: ((message: string) => void) | undefined;
+      socket!({
+        connectToServer: () => ({ send: () => {}, onMessage: (h: (message: string) => void) => { fromServer = h; } }),
+        onMessage: () => {},
+        send: (message: string) => { toPage.push(message); },
+      } as unknown as WebSocketRoute);
+      for (const text of [own, folders, frame('task:updated', { task: { id: 'other-worker-task' } }), status]) fromServer!(text);
+      return toPage;
+    };
+    expect(await reached()).toEqual([own, folders, status]);
+    expect(await reached({ onlyOurs: true })).toEqual([own, status]);
   });
 });
 

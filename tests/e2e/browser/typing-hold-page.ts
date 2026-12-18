@@ -1,22 +1,29 @@
 /**
  * A heavy Home (the fixture of heavy-page.ts) with what the typing specs read from it: how often each counted
  * component drew, each key's time from its own event to the frame after it, task writes handed to
- * the page's socket, and whether a run of keys reached the page as one burst
- * (tests/e2e/browser/typing-holds-list.spec.ts).
+ * the page's socket, whether a run of keys reached the page as one burst, and what reached the
+ * page's task list that the spec did not send (tests/e2e/browser/typing-holds-list.spec.ts).
+ *
+ * The page's task list is the spec's own: the fixture server is shared by every parallel worker,
+ * so its rows are served as first read, every task event that is not about one of the spec's
+ * tasks is dropped (a folder change and a new order too), and a list read again is answered with
+ * each of the spec's rows as its last frame carried it (task-list-stub.ts on why: rows older than
+ * the frames are a write of each row the frames had moved). A round "with no writes" then has
+ * none, and `arrived` says so for each round.
  */
 import { expect, type Page } from '@playwright/test'
-import { serveProductionBundle } from './production-bundle'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { answerPanelCount, loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
-import { keepTaskFramesTo } from './task-list-stub'
-import { census, heavyOrg, pinBesideMain, withOrgWork } from './heavy-page'
+import { keepTaskFramesTo, PlayedRows } from './task-list-stub'
+import { census, heavyOrg, pinBesideMain, USER_PAGE, withOrgWork } from './heavy-page'
 import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
 import { DENSE_SESSION } from './threads-fixture'
 
 export const TASKS = 1169
 export const KEY_BUDGET_MS = 50
 export const KEY_GAP_MS = 110
-export const WRITE_GAP_MS = 2_000
+/** One write about every 0.7 s: some fourteen inside a round of 9.9 s of keys. */
+export const WRITE_GAP_MS = 700
 /** Longer than the typing's quiet gap (TYPING_QUIET_MS, 1 s) and the draw that follows it. */
 export const AFTER_PAUSE_MS = 1_600
 export const NEW_TASK = process.platform === 'darwin' ? 'Meta+n' : 'Alt+n'
@@ -80,20 +87,30 @@ export async function instrument(page: Page): Promise<void> {
       lastKey = e.timeStamp
     }, true)
     w.__widestKeyGap = () => { const gap = widest; widest = 0; lastKey = 0; return gap }
-    // One frame every `everyMs` from the next key on, by the page's own clock: the first comes
-    // after the typing began, however late the test process is.
+    // One frame `everyMs` after the frame that follows the one before, from the next key on, by the
+    // page's own clock: the first comes after the typing began, however late the test process is,
+    // and a page that cannot keep up is never handed frames faster than it draws.
     let writer = 0
     let sent = 0
+    let writing = false
     w.__writesFromNextKey = (frames: unknown[], everyMs: number) => {
       sent = 0
+      writing = true
+      const next = () => {
+        writer = window.setTimeout(() => {
+          if (!writing || sent >= frames.length) return
+          deliver([frames[sent++]])
+          requestAnimationFrame(next)
+        }, everyMs)
+      }
       const start = (e: KeyboardEvent) => {
         if (!e.isTrusted) return
         document.removeEventListener('keydown', start, true)
-        writer = window.setInterval(() => { if (sent < frames.length) deliver([frames[sent++]]) }, everyMs)
+        next()
       }
       document.addEventListener('keydown', start, true)
     }
-    w.__writesStop = () => { window.clearInterval(writer); return sent }
+    w.__writesStop = () => { writing = false; window.clearTimeout(writer); return sent }
   })
 }
 
@@ -112,57 +129,74 @@ export async function quiet(page: Page): Promise<void> {
   throw new Error('Home kept drawing with nothing happening')
 }
 
-export interface HeavyHomeOpts {
-  /** The chats open in Home's columns (default: the dense one and the three heavy ones). */
-  columns?: readonly string[]
-  /** Run before the page loads (a saved preference, say). */
-  before?: (page: Page) => Promise<void>
-  /** The task list's answer waits for this. */
-  listGate?: Promise<void>
-  /** false: back as soon as Home is on show, while its chats still grow. */
-  settle?: boolean
-  /** false: everything is set up and the caller loads the page itself. */
-  load?: boolean
+export interface HeavyHome {
+  /** The spec's own tasks, the ones its writes are about. */
+  tasks: Row[]
+  /**
+   * Since it was last asked: the task events that reached the page (the spec's own writes among
+   * them) and the task list reads answered. A round in which more reached the page than the spec
+   * sent, or the list was read, is not the round the spec meant to type.
+   */
+  arrived: () => { taskFrames: number; listReads: number }
 }
 
-/** A heavy Home: four chats open, a dense task list, an org; other workers' task frames kept out. */
-export async function openHeavyHome(page: Page, opts: HeavyHomeOpts = {}): Promise<Row[]> {
-  const columns = opts.columns ?? [DENSE_SESSION, ...HEAVY_HOME_SESSIONS]
+/**
+ * A heavy Home, as heavy as his (heavy-page.ts USER_PAGE): four chats open, a dense task list, an
+ * org, settled. The caller serves the build he runs first (production-bundle.ts
+ * serveProductionBundle, the spec's beforeEach): the development build draws every body twice.
+ */
+export async function openHeavyHome(page: Page): Promise<HeavyHome> {
   const tasks = withOrgWork([...denseTasks(TASKS), ...heavyOrg()])
-  await serveProductionBundle(page)
   await isolateUiPrefs(page)
   await instrument(page)
-  await opts.before?.(page)
   await answerPanelCount(page, '4')
-  const ours = new Set<string>()
+  const ours = new Set(tasks.map((t) => t.id as string))
+  const played = new PlayedRows()
+  const seen = { taskFrames: 0, listReads: 0 }
+  // The fixture server's own rows, as each query first read them.
+  const real = new Map<string, { tasks: Array<{ id: string }> }>()
   await page.route('**/api/tasks?*', async (route) => {
-    if (new URL(route.request().url()).pathname !== '/api/tasks') return route.continue()
-    const real = await (await route.fetch()).json() as { tasks: Array<{ id: string }> }
-    const list = [...real.tasks, ...tasks] as Array<{ id: string }>
-    for (const t of list) ours.add(t.id)
-    if (opts.listGate) await opts.listGate
-    await route.fulfill({ json: { ...real, tasks: list } })
+    const url = new URL(route.request().url())
+    if (url.pathname !== '/api/tasks') return route.continue()
+    let first = real.get(url.search)
+    if (!first) real.set(url.search, first = await (await route.fetch()).json() as { tasks: Array<{ id: string }> })
+    seen.listReads++
+    await route.fulfill({ json: { ...first, tasks: [...first.tasks, ...played.over(tasks as Array<{ id: string }>)] } })
   })
-  await keepTaskFramesTo(page, ours)
-  await seedColumns(page, columns)
+  await keepTaskFramesTo(page, ours, (text) => {
+    played.note(text, ours)
+    if (isTaskEvent(text)) seen.taskFrames++
+  }, { onlyOurs: true })
+  await seedColumns(page, [DENSE_SESSION, ...HEAVY_HOME_SESSIONS])
   await pinBesideMain(page)
-  if (opts.load === false) return tasks
   await loadHome(page)
-  if (opts.settle === false) return tasks
   await expect(page.locator(`${REAL_PANEL} .markdown-body`).first()).toBeVisible({ timeout: 30_000 })
-  await expect(page.locator(REAL_PANEL)).toHaveCount(Math.min(4, columns.length), { timeout: 30_000 })
-  // Every chat's window grows a step a frame: measure the page at its full weight.
+  await expect(page.locator(REAL_PANEL)).toHaveCount(4, { timeout: 30_000 })
+  // Every chat's window grows a step a frame: his page's weight first, then settled there.
+  await expect.poll(async () => (await census(page)).nodes, { timeout: 120_000, intervals: [500], message: `the node count reaches his (${USER_PAGE.home.nodes})` }).toBeGreaterThanOrEqual(USER_PAGE.home.nodes)
   await expect.poll(async () => {
     const a = (await census(page)).nodes
     await page.waitForTimeout(1_500)
     return (await census(page)).nodes - a
   }, { timeout: 90_000, intervals: [500], message: 'Home stopped growing' }).toBe(0)
-  console.log(`TYPING-HOLD census ${JSON.stringify(await census(page))}`)
+  const weight = await census(page)
+  console.log(`TYPING-HOLD census ${JSON.stringify(weight)}`)
+  // As heavy as his: a lighter page says nothing about the keys he types.
+  expect(weight.nodes, `Home's nodes (his: ${USER_PAGE.home.nodes})`).toBeGreaterThanOrEqual(USER_PAGE.home.nodes)
+  expect(weight.panels, `Home's chats (his: ${USER_PAGE.home.panels})`).toBeGreaterThanOrEqual(USER_PAGE.home.panels)
   await quiet(page)
-  return tasks
+  return { tasks, arrived: () => { const got = { ...seen }; seen.taskFrames = 0; seen.listReads = 0; return got } }
 }
 
-/** Keys one after another, `gapMs` apart as the browser's driver paces them: never by this process's clock. */
+/** Whether a frame that reached the page is an event the task store takes (web/src/hooks/useTasks.ts: every `task:` event). */
+function isTaskEvent(text: string): boolean {
+  try {
+    const frame = JSON.parse(text) as { type?: string; name?: unknown }
+    return frame?.type === 'event' && typeof frame.name === 'string' && frame.name.startsWith('task:')
+  } catch { return false }
+}
+
+/** Keys one after another, `gapMs` apart by the runner's own timer (page.keyboard.type's delay): a stall of it is told by oneBurst. */
 export const typeKeys = (page: Page, text: string, gapMs: number): Promise<void> => page.keyboard.type(text, { delay: gapMs })
 /** Keys all closer than this are one burst to the page (its quiet gap is 1 s). */
 export const ONE_BURST_MS = 800
@@ -180,9 +214,27 @@ export const boxState = (page: Page, sel: string, nth = 0) => page.locator(sel).
 export const only = (c: Counts, names: readonly string[]): Counts => Object.fromEntries(names.map((n) => [n, c[n] ?? 0]))
 export const LETTERS = 'abcdefghijklmnopqrstuvwxyz      '
 
-/** A run of keys' times, sorted: how many, how many over the budget, the middle, the 95th, the worst. */
-export function keySummary(times: readonly number[]): { keys: number; over: number; p50: number; p95: number; max: number } {
+export interface KeySummary {
+  /** The keys the page saw. */
+  keys: number
+  /** The keys whose frame never came by the time they were read. */
+  missing: number
+  /** The keys over the budget as written (KEY_BUDGET_MS): the same count on any machine, for a pair of builds. */
+  over: number
+  /** The keys over `budgetMs`, the budget as it holds on the machine that typed them. */
+  overHere: number
+  p50: number
+  p95: number
+  max: number
+}
+
+/** A run of keys' times: how many, how many with no frame, how many over each budget, the middle, the 95th, the worst. */
+export function keySummary(times: readonly number[], budgetMs: number = KEY_BUDGET_MS): KeySummary {
   const sorted = times.filter((t) => t >= 0).sort((a, b) => a - b)
   const pick = (p: number) => Math.round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] ?? 0)
-  return { keys: sorted.length, over: sorted.filter((t) => t > KEY_BUDGET_MS).length, p50: pick(0.5), p95: pick(0.95), max: Math.round(sorted.at(-1) ?? 0) }
+  return {
+    keys: times.length, missing: times.length - sorted.length,
+    over: sorted.filter((t) => t > KEY_BUDGET_MS).length, overHere: sorted.filter((t) => t > budgetMs).length,
+    p50: pick(0.5), p95: pick(0.95), max: Math.round(sorted.at(-1) ?? 0),
+  }
 }

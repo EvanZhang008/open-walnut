@@ -59,7 +59,7 @@ export async function answerTaskList(page: Page, tasks: () => Array<{ id: string
 }
 
 /** The rows the frames that reached the page carried, by id, and the ids they deleted. */
-class PlayedRows {
+export class PlayedRows {
   private rows = new Map<string, { id: string }>()
   private gone = new Set<string>()
 
@@ -87,18 +87,31 @@ class PlayedRows {
  * Drops every event frame about a task outside `ours` (filled by the caller as its list
  * answers arrive). For a spec that passes the real list through with a change of its own
  * instead of answering it with a fixed one. `passed`: told each frame that goes on to the page.
+ * `onlyOurs`: every `task:` event that carries no task is dropped as well (taskEventOfNoTask),
+ * for a spec whose page must take no write of the task list but the ones it sends itself.
  */
-export async function keepTaskFramesTo(page: Page, ours: ReadonlySet<string>, passed?: (text: string) => void): Promise<void> {
+export async function keepTaskFramesTo(page: Page, ours: ReadonlySet<string>, passed?: (text: string) => void, opts: { onlyOurs?: boolean } = {}): Promise<void> {
   await page.routeWebSocket(/\/ws(\?|$)/, (ws: WebSocketRoute) => {
     const server = ws.connectToServer()
     ws.onMessage((message) => server.send(message))
     server.onMessage((message) => {
       const text = typeof message === 'string' ? message : message.toString('utf8')
-      if (foreignTaskFrame(text, ours)) return
+      if (foreignTaskFrame(text, ours) || (opts.onlyOurs && taskEventOfNoTask(text))) return
       passed?.(text)
       ws.send(message)
     })
   })
+}
+
+/**
+ * Whether a server frame is a `task:` event that carries no task: a folder change, a new order,
+ * a delete by id, a bare ask to read the list again. The page's task store takes each of them
+ * (web/src/hooks/useTasks.ts), and foreignTaskFrame passes them.
+ */
+export function taskEventOfNoTask(text: string): boolean {
+  let frame: { type?: string; name?: unknown; data?: { task?: { id?: unknown } } }
+  try { frame = JSON.parse(text) } catch { return false }
+  return frame?.type === 'event' && typeof frame.name === 'string' && frame.name.startsWith('task:') && typeof frame.data?.task?.id !== 'string'
 }
 
 /** Whether a server frame is an event about one task outside `ours`. */
