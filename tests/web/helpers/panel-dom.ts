@@ -48,6 +48,23 @@ export function installPanelDom(): void {
   g.IS_REACT_ACT_ENVIRONMENT = true
   for (const k of WINDOW_NAMES) if (w[k] !== undefined) g[k] ??= w[k]
   for (const k of EVENT_NAMES) g[k] = w[k] ?? w.Event
+  // Another tab's write to storage: a class of its own in a browser, which linkedom leaves out.
+  const DomEvent = w.Event as new (type: string, init?: object) => object
+  g.StorageEvent = class StorageEvent extends DomEvent {
+    key: string | null
+    newValue: string | null
+    oldValue: string | null
+    storageArea: unknown
+    url: string
+    constructor(type: string, init: { key?: string | null; newValue?: string | null; oldValue?: string | null; storageArea?: unknown; url?: string } = {}) {
+      super(type, init)
+      this.key = init.key ?? null
+      this.newValue = init.newValue ?? null
+      this.oldValue = init.oldValue ?? null
+      this.storageArea = init.storageArea ?? null
+      this.url = init.url ?? ''
+    }
+  }
   for (const k of ELEMENT_KINDS) {
     const name = `HTML${k}Element`
     g[name] ??= w[name] ?? class extends (w.HTMLElement as { new (): object }) {}

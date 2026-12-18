@@ -34,8 +34,12 @@ export interface PanelRig {
   panel(key: string): HTMLElement | null
   /** The keys of the panels mounted now. */
   panels(): string[]
-  /** A move of the router (a rail link, a node pick): `/org`, `/org?node=…`, `/`. */
+  /** A move of the router (a rail link, a node pick): `/org`, `/org?node=<session>`, `/`. */
   go(to: string): Promise<void>
+  /** The browser's Back (-1) or Forward (1): the router moves along its own history. */
+  goBy(delta: number): Promise<void>
+  /** The address the router shows now (pathname and search). */
+  address(): string
   /** The home strip's columns, by session id. */
   setColumns(sessions: string[]): Promise<void>
   /** A toast, as any part of the app raises one (it stays up until `clearToasts`). */
@@ -52,14 +56,22 @@ export interface PanelRig {
   dismissConfirm(): Promise<void>
   /** Run something the person does, inside act, and wait for the page to rest. */
   run(what: () => void | Promise<void>): Promise<void>
-  /** Wait until nothing draws any more. */
+  /** Wait until nothing has drawn for three rounds of REST_ROUND_MS. */
   rest(): Promise<void>
+  /** Wait out LONG_REST_MS, then `rest`: what a step set off through one of the app's short timers has landed. */
+  longRest(): Promise<void>
   /** Draws since the last call. */
   take(): Draws
   /**
+   * What Home's coming back on show did before its commit ended (inside the layout effect that
+   * moves the shown signal): the requests that started there, by path, since the last call.
+   */
+  takeShowWork(): string[]
+  /**
    * Every body under the root run again with no memo holding one back (draw-cause.ts
    * forceEveryDraw: the test file must load React through `wrapReact`), then at rest. The counts
-   * it made are dropped.
+   * it made are dropped, with any that land while it rests: take `longRest` and read the draws
+   * before it, so those are the forced ones alone.
    */
   redrawAll(): Promise<void>
   unmount(): Promise<void>
@@ -74,6 +86,19 @@ export function bodyRuns(draws: Draws, key: string): number {
 }
 
 const settle = async (ms: number, rounds: number) => { for (let i = 0; i < rounds; i++) await act(async () => { await new Promise((r) => setTimeout(r, ms)) }) }
+
+/**
+ * One round of `rest`. Three quiet rounds make 450 ms with no draw: longer than the delays a panel
+ * answers a click or a server event with (its record reread waits 250 ms, the history's bump and
+ * the stream's text flush 150 ms each).
+ */
+const REST_ROUND_MS = 150
+/**
+ * `longRest`: past the panel's slower timers too (the composer's follow and the ask hold, 700 ms
+ * each, and a missing session's retry, 500 ms). A test takes it before it throws counts away
+ * (`redrawAll`) and as it ends, so a draw a step set off late is still read against that step.
+ */
+const LONG_REST_MS = 2_100
 
 /**
  * The app's modules the rig is made of, loaded once. A test file calls this at its top level
@@ -97,8 +122,7 @@ async function loadModules() {
   // The parts a panel loads on first use (its Files view), loaded now: a first use then draws them
   // in the step that asks, not whenever the module arrives.
   await Promise.all([import('../../../web/src/components/sessions/SessionFileExplorer'), import('../../../web/src/components/sessions/SessionChangedTab')])
-  // The router's pathname as a string, where the build has it (a panel off Home reads its page from it).
-  const routePathname = await import('../../../web/src/contexts/RoutePathname').then((m) => m.RoutePathname as (p: { children: ReactNode }) => ReactNode, () => null)
+  const { RoutePathname } = await import('../../../web/src/contexts/RoutePathname')
   const { FocusBarProvider } = await import('../../../web/src/contexts/FocusBarContext')
   const { TaskUndoProvider } = await import('../../../web/src/undo/TaskUndoContext')
   const { RouteShownContext, RouteShownSignalContext, RouteShownSignalSetter, useRouteShownSignal } = await import('../../../web/src/contexts/RouteShownContext')
@@ -108,7 +132,7 @@ async function loadModules() {
   const { yieldFullscreen } = await import('../../../web/src/hooks/useFullscreen')
   return {
     MemoryRouter, Routes, Route, useLocation, useNavigate, useSearchParams, SessionPanel, TasksProvider, NotificationProvider, useNotifications,
-    ConfirmProvider, useConfirm, routePathname, FocusBarProvider, TaskUndoProvider, RouteShownContext, RouteShownSignalContext, RouteShownSignalSetter,
+    ConfirmProvider, useConfirm, RoutePathname, FocusBarProvider, TaskUndoProvider, RouteShownContext, RouteShownSignalContext, RouteShownSignalSetter,
     useRouteShownSignal, HeldRouteLocation, isHomePath, HOME_AWAY_CLASS, yieldFullscreen,
   }
 }
@@ -119,13 +143,14 @@ export async function mountPanelRig(opts: { columns: string[]; at?: string }): P
   g.__walnutRenderCounts = {}
   const {
     MemoryRouter, Routes, Route, useLocation, useNavigate, useSearchParams, SessionPanel, TasksProvider, NotificationProvider, useNotifications,
-    ConfirmProvider, useConfirm, routePathname, FocusBarProvider, TaskUndoProvider, RouteShownContext, RouteShownSignalContext, RouteShownSignalSetter,
+    ConfirmProvider, useConfirm, RoutePathname, FocusBarProvider, TaskUndoProvider, RouteShownContext, RouteShownSignalContext, RouteShownSignalSetter,
     useRouteShownSignal, HeldRouteLocation, isHomePath, HOME_AWAY_CLASS,
   } = await loadPanelModules()
   const commits: Counts = {}
   const onRender = (id: string) => { commits[id] = (commits[id] ?? 0) + 1 }
   const hooks = {
-    navigate: null as null | ((to: string) => void),
+    navigate: null as null | ((to: string | number) => void),
+    address: '',
     setColumns: null as null | ((next: string[]) => void),
     toast: null as null | ((title: string) => void),
     clearToasts: null as null | (() => void),
@@ -133,6 +158,29 @@ export async function mountPanelRig(opts: { columns: string[]; at?: string }): P
     confirm: null as null | ((title: string) => void),
   }
   let toastSeq = 0
+
+  // Home's shown signal, with its `set(true)` timed: a request that starts before `set` returns
+  // started inside the commit that shows Home (the signal is moved in a layout effect), before the
+  // frame is painted. What a watcher starts after the commit starts in a later task, outside it.
+  const showWork: string[] = []
+  let showing = false
+  const watched = new WeakSet<object>()
+  const watchShow = <S extends { set(shown: boolean): void }>(signal: S): S => {
+    if (watched.has(signal)) return signal
+    watched.add(signal)
+    const set = signal.set.bind(signal)
+    signal.set = (shown: boolean) => {
+      if (!shown) return set(shown)
+      showing = true
+      try { set(shown) } finally { showing = false }
+    }
+    return signal
+  }
+  const realFetch = g.fetch as (input: unknown, init?: unknown) => Promise<Response>
+  g.fetch = (input: unknown, init?: unknown) => {
+    if (showing) showWork.push(String(typeof input === 'string' ? input : (input as { url?: string }).url ?? input).replace(/^https?:\/\/[^/]+/, '').replace(/\?.*$/, ''))
+    return realFetch(input, init)
+  }
   // One identity each for the page's life, as the home page hands its columns (useLeanCallback there).
   const noop = () => {}
 
@@ -184,9 +232,10 @@ export async function mountPanelRig(opts: { columns: string[]; at?: string }): P
 
   function Shell(): ReactNode {
     const location = useLocation()
-    hooks.navigate = useNavigate()
+    hooks.navigate = useNavigate() as (to: string | number) => void
+    hooks.address = `${location.pathname}${location.search}`
     const isHome = isHomePath(location.pathname)
-    const homeShown = useRouteShownSignal(isHome)
+    const homeShown = watchShow(useRouteShownSignal(isHome))
     return createElement('div', { className: 'app-content-area' },
       createElement('div', { className: isHome ? 'main-page-wrapper' : `main-page-wrapper ${HOME_AWAY_CLASS}`, 'aria-hidden': isHome ? undefined : true },
         createElement(RouteShownSignalSetter, { signal: homeShown, shown: isHome }),
@@ -207,7 +256,7 @@ export async function mountPanelRig(opts: { columns: string[]; at?: string }): P
           createElement(TaskUndoProvider, null, createElement(Notifier), createElement(Confirmer), createElement(Shell)))))
     // As main.tsx nests them: the router, its pathname, the confirm dialogs, then the app.
     const asked = createElement(ConfirmProvider, null, app)
-    return createElement(MemoryRouter, { initialEntries: [opts.at ?? '/'] }, routePathname ? createElement(routePathname, null, asked) : asked)
+    return createElement(MemoryRouter, { initialEntries: [opts.at ?? '/'] }, createElement(RoutePathname, null, asked))
   }
 
   const host = document.createElement('div')
@@ -220,12 +269,13 @@ export async function mountPanelRig(opts: { columns: string[]; at?: string }): P
   const rest = async () => {
     // Quiet for three rounds in a row: the panel's own reads and their redraws have ended.
     let quiet = 0
-    for (let i = 0; i < 60 && quiet < 3; i++) {
+    for (let i = 0; i < 80 && quiet < 3; i++) {
       const before = total()
-      await settle(30, 2)
+      await settle(REST_ROUND_MS, 1)
       quiet = total() === before ? quiet + 1 : 0
     }
   }
+  const longRest = async () => { await settle(LONG_REST_MS / 7, 7); await rest() }
   await rest()
 
   const take = (): Draws => {
@@ -241,6 +291,8 @@ export async function mountPanelRig(opts: { columns: string[]; at?: string }): P
     panel: (key) => host.querySelector(`[data-rig-panel="${key}"] .session-panel`) as HTMLElement | null,
     panels: () => [...host.querySelectorAll('[data-rig-panel]')].map((el) => el.getAttribute('data-rig-panel')!),
     go: async (to) => { await act(async () => { hooks.navigate!(to) }); await rest() },
+    goBy: async (delta) => { await act(async () => { hooks.navigate!(delta) }); await rest() },
+    address: () => hooks.address,
     setColumns: async (next) => { await act(async () => { hooks.setColumns!(next) }); await rest() },
     toast: async (title) => { await act(async () => { hooks.toast!(title) }); await rest() },
     clearToasts: async () => { await act(async () => { hooks.clearToasts!() }); await rest() },
@@ -254,14 +306,16 @@ export async function mountPanelRig(opts: { columns: string[]; at?: string }): P
     },
     run: async (what) => { await act(async () => { await what() }); await rest() },
     rest,
+    longRest,
     take,
+    takeShowWork: () => showWork.splice(0),
     redrawAll: async () => {
       forceEveryDraw(true)
       try { await act(async () => { root.render(makeTree()) }) } finally { forceEveryDraw(false) }
       await rest()
       take()
     },
-    unmount: async () => { await act(async () => { root.unmount() }); host.remove() },
+    unmount: async () => { await act(async () => { root.unmount() }); host.remove(); g.fetch = realFetch },
   }
   take()
   return rig

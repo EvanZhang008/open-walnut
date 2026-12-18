@@ -11,8 +11,14 @@
 
 export interface FakeSession { id: string; taskId: string; title: string }
 
-const now = () => new Date().toISOString()
-const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString()
+/**
+ * The instant the server's records are dated from, taken once: a record reads the same whenever
+ * it is asked for, also by a test that moves the clock (the minute turning).
+ */
+let epoch: number | null = null
+const base = () => (epoch ??= Date.now())
+const now = () => new Date(base()).toISOString()
+const minutesAgo = (n: number) => new Date(base() - n * 60_000).toISOString()
 
 export const net = {
   sessions: new Map<string, FakeSession>(),
@@ -21,11 +27,14 @@ export const net = {
   fetched: [] as string[],
   unknown: new Set<string>(),
   queueSeq: 0,
+  /** The session whose task every chat's last answer names (a task link); the first other session where none is set. */
+  linked: null as string | null,
 }
 
 /** A made-up session: its task waters one bed of the garden. The task's id has a real id's shape, so a reference to it in a chat is a link. */
-export function addSession(id: string, bed: string): FakeSession {
-  const n = net.sessions.size + 1
+export function addSession(id: string, bed: string, shift = 0): FakeSession {
+  // `shift`: a test that mounts more than one page gives each its own task ids.
+  const n = net.sessions.size + 1 + shift
   const s = { id, taskId: `gardenb${n % 10}-${(0x0a00 + n).toString(16).padStart(4, '0')}`, title: `Water the ${bed} bed` }
   net.sessions.set(id, s)
   return s
@@ -38,6 +47,7 @@ export function resetNet(): void {
   net.fetched.length = 0
   net.unknown.clear()
   net.queueSeq = 0
+  net.linked = null
 }
 
 const recordOf = (s: FakeSession) => ({
@@ -55,7 +65,7 @@ export const taskOf = (s: FakeSession) => ({
 /** Six rows: three questions and three answers; the last answer names another task (a task link). */
 const historyOf = (s: FakeSession) => Array.from({ length: 6 }, (_, i) => {
   const user = i % 2 === 0
-  const other = [...net.sessions.values()].find((x) => x.id !== s.id)
+  const other = (net.linked && net.linked !== s.id ? net.sessions.get(net.linked) : undefined) ?? [...net.sessions.values()].find((x) => x.id !== s.id)
   const link = i === 5 && other ? ` See <task-ref id="${other.taskId}" label="${other.title}"/>.` : ''
   return {
     role: user ? 'user' : 'assistant', msgId: `${s.id}-m${i}`, timestamp: minutesAgo(60 - i * 5),
@@ -96,7 +106,10 @@ const SESSION_PARTS: Record<string, (s: FakeSession) => unknown> = {
   'permission-decisions': () => ({ decisions: [] }),
   supervision: () => ({}),
   servers: () => ({ servers: [] }),
-  'slash-commands': () => ({ items: [] }),
+  // As a live session's CLI reported them (`source: 'cli'`): settled, so the composer asks once.
+  // A list that is not settled is asked for again 3 s after the panel mounts, then at longer and
+  // longer waits (useSlashCommands.ts), each a draw of that panel's own.
+  'slash-commands': () => ({ items: [], source: 'cli', degraded: false }),
   cost: () => ({}),
   changes: (s) => ({ sessionId: s.id, groups: [], fileCount: 0, anyPartial: false, light: true }),
 }

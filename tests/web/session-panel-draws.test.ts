@@ -29,14 +29,16 @@
  * tests/web/session-panel-draws-random.test.ts runs the same steps in random order.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 
 vi.mock('../../web/node_modules/react/index.js', async (orig) => (await import('./helpers/draw-cause')).wrapReact(await orig<Record<string, unknown>>()))
 vi.mock('@/api/ws', async () => ({ wsClient: (await import('./helpers/panel-net')).wsClient }))
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 
 import { installPanelDom } from './helpers/panel-dom'
-import { addSession, resetNet } from './helpers/panel-net'
-import { causesSince, drawMark, drawers, propsChanged, readsOf, resetDraws, stopWatchingDraws, traceDrawers, watchDraws } from './helpers/draw-cause'
+import { addSession, net, resetNet } from './helpers/panel-net'
+import { causesSince, drawMark, forgetDraws, propsChanged, readsOf, resetDraws, resetSets, setsMade, stopWatchingDraws, takeDrawers, takePasses, traceDrawers, traceSets, watchDraws } from './helpers/draw-cause'
 import type { PanelRig } from './helpers/panel-rig'
 import { drawsLine, judge, newWorld, panelKey, STEPS, type Step, type World } from './helpers/panel-actions'
 
@@ -45,31 +47,52 @@ const B = 'sess-garden-b'
 const C = 'sess-garden-c'
 const N1 = 'sess-garden-n1'
 const N2 = 'sess-garden-n2'
+/** Shown in no panel: the task every chat names in its last answer. */
+const SHED = 'sess-garden-shed'
 const HOME_A = panelKey('home', A)
 const HOME_B = panelKey('home', B)
+
+/**
+ * A test's limit: the slowest takes 13 s on a host with room and 32 s with every cause traced on
+ * a host at twice its cores in load (2026-12-18), so a test that is still going after this is stuck.
+ */
+const STEP_TEST_MS = 120_000
 
 let rig: PanelRig
 let world: World
 const log: string[] = []
+/** The components that started a draw while the page mounted and read its chats, by panel. */
+let mounted: Record<string, Record<string, number>> = {}
 
-// The clock's date stands still from before the app loads (its minute clock takes its first
-// reading as it loads): a new minute draws the parts of every panel that show a time (the cron
-// card), in whichever step it happens to fall.
-vi.useFakeTimers({ toFake: ['Date'] })
-// The document next (React reads it as it loads), then the app's modules, here where the file is
-// collected: no hook limit applies to their first import.
+// The clock's date stands still from before the app's modules load (its minute clock takes its
+// first reading as it loads): a new minute draws the parts of every panel that show a time (the
+// cron card), in whichever step it happens to fall. The last test moves the clock by hand.
+// It is held two seconds before a wall minute: the app's minute clock arms its timer to the next
+// minute by the date, so here it ticks every two seconds of real time and reads the same date.
+vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-17T10:29:58.000Z') })
+// The document, then the app's modules, here where the file is collected: no hook limit applies
+// to their first import. (React itself is loaded before both, by the imports above; the helpers
+// import no module of the app but through `loadPanelModules`, which the first test holds.)
 installPanelDom()
 const { loadPanelModules, mountPanelRig } = await import('./helpers/panel-rig')
 const leaveFullscreen: (reason: string) => void = (await loadPanelModules()).yieldFullscreen
+const { PHONE_LAYOUT_QUERY } = await import('../../web/src/hooks/usePhoneLayout')
+const { minuteNow } = await import('../../web/src/utils/minute-clock')
 
 beforeAll(async () => {
   resetNet()
-  addSession(A, 'tomato'); addSession(B, 'bean'); addSession(C, 'kale'); addSession(N1, 'leek'); addSession(N2, 'onion')
+  addSession(A, 'tomato'); addSession(B, 'bean'); addSession(C, 'kale'); addSession(N1, 'leek'); addSession(N2, 'onion'); addSession(SHED, 'chard')
+  net.linked = SHED
+  // Every component that starts a draw from here on is noted by the panel it sits under: a bystander's are read after each step.
+  traceDrawers(true)
   rig = await mountPanelRig({ columns: [A, B] })
   world = newWorld([A, B, C], [N1, N2], [A, B])
-}, 600_000)
+  mounted = takeDrawers()
+}, STEP_TEST_MS)
 
 afterAll(async () => {
+  traceDrawers(false)
+  stopWatchingDraws()
   await rig?.unmount()
   vi.useRealTimers()
   console.log(`\n=====PANEL-DRAWS=====\n${log.join('\n')}\n=====END=====`)
@@ -77,65 +100,146 @@ afterAll(async () => {
 
 /**
  * PANEL_DRAWS_WHY=1 logs, for every body that ran in a step, the hook values that differ from its
- * draw before and the props its memo saw change: to read why a body ran, not to judge.
+ * draw before, the props its memo saw change, and every state setter of a body that was called
+ * (with whether it was given the value it held): to read why a body ran, not to judge.
  */
 const WHY = !!process.env.PANEL_DRAWS_WHY
-if (WHY) watchDraws(/^(SessionPanelBody|SessionChatHistory)\d*$/)
+// PANEL_DRAWS_WATCH names the components to read that way, when not the two bodies (names, comma separated).
+if (WHY) { watchDraws(new RegExp(`^(${(process.env.PANEL_DRAWS_WATCH ?? 'SessionPanelBody,SessionChatHistory').split(',').join('|')})\\d*$`)); traceSets(true) }
 
-/** Runs the steps in turn; what each broke of the rule. A step that does not apply now is a fault of the test. */
+/** The step whose draws are not all read yet: what lands after it came to rest is read against it. */
+let last: Step | null = null
+
+let lateMark = 0
+
+/** What drew since the last step came to rest, read against that step (nothing, before the first). */
+function readLate(): string[] {
+  const draws = rig.take()
+  const ran = takeDrawers()
+  if (!last) return []
+  const said = judge(last, draws, rig, ran, 'after')
+  if (said.length || Object.keys(draws.bodies).length) log.push(`  after ${drawsLine(last, draws, rig)}`)
+  if (WHY) logWhy(lateMark)
+  return said
+}
+
+/** PANEL_DRAWS_WHY: why each body ran since `mark`, the props its memo saw change, the state setters called. */
+function logWhy(mark: number): void {
+  for (const c of causesSince(mark)) log.push(`  why ${c.component}: ${c.changed.join(' ; ') || '(no hook value changed)'}${c.via ? `\n      via ${c.via}` : ''}`)
+  for (const c of propsChanged()) log.push(`  props ${c.component}: ${c.changed.join(', ')}`)
+  for (const c of setsMade()) log.push(`  set ${c.where} same=${c.same} from ${c.from}`)
+  resetDraws()
+  resetSets()
+  lateMark = drawMark()
+}
+
+/**
+ * The page as every test finds it, whatever the test before left (one that failed half way, or
+ * none: a test run alone): Home on show with its first two columns, nothing full screen, the
+ * window wide. What it takes to get there is no step of the test and is not read.
+ */
+async function atRest(): Promise<void> {
+  if (world.page !== 'home') await STEPS.goHome(rig, world)!.run()
+  await STEPS.backdrop(rig)?.run()
+  while (world.columns.length > 2) await STEPS.closeColumn(rig, world)!.run()
+  if (world.phone) await STEPS.phoneLayout(rig, world, PHONE_LAYOUT_QUERY).run()
+  await STEPS.confirmCancel(rig)?.run()
+  await STEPS.clearToasts(rig, world)?.run()
+  for (const key of rig.panels()) await STEPS.headerMenu(rig, world, key, 'closed')?.run()
+  await rig.longRest()
+  rig.take()
+  takeDrawers()
+  last = null
+}
+
+/**
+ * Runs the steps in turn; what each broke of the rule. A step that does not apply now is a fault
+ * of the test. Every component that runs is noted from the first step to the end of the test
+ * (draw-cause.ts traceDrawers), and the walk ends on a long rest: what a step set off late is
+ * still read against it.
+ */
 async function walk(steps: Array<() => Step | null>): Promise<string[]> {
   const broken: string[] = []
   for (const make of steps) {
     const step = make()
     if (!step) { broken.push('a step of this test does not apply to the page as it is'); continue }
-    rig.take()
-    // Every component that runs during the step is noted, to name what drew under a bystander.
-    traceDrawers(true)
-    const mark = WHY ? drawMark() : 0
-    if (WHY) resetDraws()
-    let ran: Record<string, number>
-    try { await step.run() } finally { ran = drawers(); traceDrawers(false) }
+    broken.push(...readLate())
+    await step.run()
     const draws = rig.take()
+    const ran = takeDrawers()
+    last = step
     log.push(drawsLine(step, draws, rig))
-    if (WHY) {
-      for (const c of causesSince(mark)) log.push(`  why ${c.component}: ${c.changed.join(' ; ') || '(no hook value changed)'}`)
-      for (const c of propsChanged()) log.push(`  props ${c.component}: ${c.changed.join(', ')}`)
-    }
+    if (WHY) logWhy(lateMark)
     const said = judge(step, draws, rig, ran)
-    // Named in the log whenever a bystander drew at all (but for a mount, which runs everything).
-    const bystanderDrew = rig.panels().some((k) => !step.own.includes(k) && (draws.commits[k] ?? 0) > 0)
-    if (said.length || (bystanderDrew && step.ownBodyRuns < 20)) log.push(`  ran: ${Object.entries(ran).sort().map(([k, n]) => `${k} ${n}`).join(', ')}`)
+    // Named in the log whenever a bystander drew at all.
+    const passes = takePasses()
+    for (const key of rig.panels()) {
+      const names = Object.entries(ran[key] ?? {}).sort()
+      if (!step.own.includes(key) && names.length) log.push(`  ran under ${key}: ${names.map(([k, n]) => `${k} ${n}`).join(', ')}`)
+      const passed = Object.entries(passes[key] ?? {}).sort()
+      if (!step.own.includes(key) && passed.length) log.push(`  React passed through ${key} with no component to run: ${passed.map(([k, n]) => `${k} ${n}`).join(', ')}`)
+    }
     broken.push(...said)
   }
+  await rig.longRest()
+  broken.push(...readLate())
   return broken
 }
 
+/** A node of the Org page is on show: picked now when the page has none yet (a test run alone). */
+const someNode = () => (world.node ? STEPS.searchOnly(rig, world) : STEPS.pickNode(rig, world, N1))
+/** Another node of the Org page than the one on show. */
+const otherNode = () => STEPS.pickNode(rig, world, world.node === N1 ? N2 : N1)
+
 describe('a change that is not a chat panel\'s own draws nothing in it', () => {
+  it('the helpers load no module of the app before the clock is held and the document is there', () => {
+    // A static import of web/src in a helper would run before this file's body: with the real
+    // clock, and with no document.
+    for (const helper of ['panel-rig.ts', 'panel-actions.ts', 'panel-net.ts', 'panel-dom.ts', 'draw-cause.ts']) {
+      const text = fs.readFileSync(path.resolve('tests/web/helpers', helper), 'utf-8')
+      expect(text.match(/^import\s(?!type\s)[^'"]*from\s+['"][^'"]*web\/src\/[^'"]*['"]/gm) ?? [], `${helper}: a static import of the app`).toEqual([])
+    }
+  })
+
   it('the fixture draws two chats with their rows, and a task link in each', () => {
     for (const key of [HOME_A, HOME_B]) {
       expect(rig.panel(key)?.querySelectorAll('[data-msg-ts]').length, `${key}: message rows`).toBe(6)
       expect(rig.panel(key)?.querySelector('a.task-link'), `${key}: a task link`).not.toBeNull()
+      // The note of who draws is alive: a panel's body drew for its own session's record as it arrived.
+      expect(Object.keys(mounted[key] ?? {}), `${key}: the components that drew while it read its chat`).toContain('SessionPanelBody')
     }
   })
 
-  it('a move of the URL that changes no page: a search word, the same address again', async () => {
+  it('a move of the URL that changes no page: the same address again, a search word, the page\'s plain address', async () => {
+    await atRest()
     expect(await walk([
-      () => STEPS.searchOnly(rig, world),
+      // `navigate('/')` on `/`, as a session opened on Home asks.
       () => STEPS.sameRoute(rig, world),
       () => STEPS.searchOnly(rig, world),
+      () => STEPS.sameRoute(rig, world),
+      () => STEPS.plainRoute(rig, world),
+      () => STEPS.searchOnly(rig, world),
     ])).toEqual([])
-  }, 120_000)
+  }, STEP_TEST_MS)
 
   it('a toast raised and dismissed, a confirm dialog asked and cancelled', async () => {
+    await atRest()
     expect(await walk([
       () => STEPS.toast(rig, world),
       () => STEPS.toast(rig, world),
       () => STEPS.clearToasts(rig, world),
       () => STEPS.confirmAsk(rig, world),
+      // And with the dialog left up over the page.
+      () => STEPS.confirmOpen(rig, world),
+      () => STEPS.searchOnly(rig, world),
+      () => STEPS.toast(rig, world),
+      () => STEPS.clearToasts(rig, world),
+      () => STEPS.confirmCancel(rig),
     ])).toEqual([])
-  }, 120_000)
+  }, STEP_TEST_MS)
 
   it('Home to the Org page, its channels picked, and back', async () => {
+    await atRest()
     expect(await walk([
       () => STEPS.openOrg(rig, world),
       () => STEPS.pickNode(rig, world, N1),
@@ -147,14 +251,50 @@ describe('a change that is not a chat panel\'s own draws nothing in it', () => {
       () => STEPS.confirmAsk(rig, world),
       () => STEPS.goHome(rig, world),
     ])).toEqual([])
-  }, 240_000)
+  }, STEP_TEST_MS)
+
+  it('the browser\'s Back and Forward over the same pages', async () => {
+    await atRest()
+    expect(await walk([
+      () => STEPS.openOrg(rig, world),
+      someNode,
+      otherNode,
+      () => STEPS.goHome(rig, world),
+      () => STEPS.back(rig, world),
+      () => STEPS.back(rig, world),
+      () => STEPS.back(rig, world),
+      () => STEPS.forward(rig, world),
+      () => STEPS.forward(rig, world),
+      () => STEPS.forward(rig, world),
+      () => STEPS.back(rig, world),
+      // A link from the middle of the history: what was ahead is gone.
+      () => STEPS.goHome(rig, world),
+      () => STEPS.back(rig, world),
+      () => STEPS.forward(rig, world),
+    ])).toEqual([])
+    expect(world.page).toBe('home')
+  }, STEP_TEST_MS)
+
+  it('Home coming back on show starts no request before its frame is painted', async () => {
+    await atRest()
+    expect(await walk([() => STEPS.openOrg(rig, world), someNode])).toEqual([])
+    rig.takeShowWork()
+    expect(await walk([() => STEPS.goHome(rig, world)])).toEqual([])
+    // Each panel of Home polls its session's servers while Home is on show (useSessionServers):
+    // the poll starts a task after the commit that shows Home, not inside its layout effect.
+    const inside = rig.takeShowWork()
+    log.push(`requests started inside the commit that shows Home: ${JSON.stringify(inside)}`)
+    expect(inside).toEqual([])
+  }, STEP_TEST_MS)
 
   it('one panel\'s split view and full screen: opened, closed, left by the backdrop, taken by another panel, yielded', async () => {
+    await atRest()
     expect(await walk([
       () => STEPS.filesChip(rig, world, HOME_A),
       // With its Files view open the panel holds more that could read the URL: a move draws none of it.
       () => STEPS.searchOnly(rig, world),
       () => STEPS.sameRoute(rig, world),
+      () => STEPS.plainRoute(rig, world),
       () => STEPS.filesChip(rig, world, HOME_A),
       () => STEPS.backdrop(rig),
       () => STEPS.filesChip(rig, world, HOME_A),
@@ -163,34 +303,104 @@ describe('a change that is not a chat panel\'s own draws nothing in it', () => {
       () => STEPS.expand(rig, world, HOME_B),
       () => STEPS.yieldFullscreen(rig, leaveFullscreen),
     ])).toEqual([])
-  }, 240_000)
+  }, STEP_TEST_MS)
 
   it('a full screen panel of Home stays so behind the Org page: only it draws for the trip', async () => {
+    await atRest()
     expect(await walk([
       () => STEPS.expand(rig, world, HOME_A),
       () => STEPS.openOrg(rig, world),
-      () => STEPS.pickNode(rig, world, N1),
+      otherNode,
       () => STEPS.goHome(rig, world),
       () => STEPS.backdrop(rig),
     ])).toEqual([])
-  }, 240_000)
+  }, STEP_TEST_MS)
 
-  it('a column of Home opened and closed', async () => {
+  it('a column of Home opened and closed: as it is, with its Files view open, and while it is full screen', async () => {
+    await atRest()
     expect(await walk([
       () => STEPS.openColumn(rig, world),
       () => STEPS.closeColumn(rig, world),
+      () => STEPS.openColumn(rig, world),
+      () => STEPS.filesChip(rig, world, panelKey('home', C)),
+      () => STEPS.closeColumn(rig, world, C),
+      () => STEPS.openColumn(rig, world),
+      () => STEPS.backdrop(rig) ?? STEPS.searchOnly(rig, world),
+      () => STEPS.expand(rig, world, panelKey('home', C)),
+      () => STEPS.closeColumn(rig, world, C),
     ])).toEqual([])
-  }, 240_000)
+    expect(document.body.querySelector('.open-walnut-fullscreen-backdrop'), 'a backdrop left by a panel that is gone').toBeNull()
+  }, STEP_TEST_MS)
+
+  it('the tab in the background and back, and the window as narrow as a phone and wide again', async () => {
+    await atRest()
+    expect(await walk([
+      () => STEPS.tabAway(rig),
+      () => STEPS.phoneLayout(rig, world, PHONE_LAYOUT_QUERY),
+      () => STEPS.searchOnly(rig, world),
+      () => STEPS.toast(rig, world),
+      () => STEPS.clearToasts(rig, world),
+      () => STEPS.elsewhereStatus(rig),
+      () => STEPS.phoneLayout(rig, world, PHONE_LAYOUT_QUERY),
+    ])).toEqual([])
+  }, STEP_TEST_MS)
+
+  it('the window\'s own words that change nothing a chat shows: the network, the keyboard, a resize to the same size, another tab\'s write', async () => {
+    await atRest()
+    expect(await walk((['offline', 'online', 'blur', 'focus', 'resize', 'storage', 'pageshow'] as const).map((word) => () => STEPS.windowWord(rig, word)))).toEqual([])
+  }, STEP_TEST_MS)
+
+  it('a panel\'s task menu left open while the page changes around it', async () => {
+    await atRest()
+    expect(await walk([
+      () => STEPS.headerMenu(rig, world, HOME_A, 'open'),
+      () => STEPS.searchOnly(rig, world),
+      () => STEPS.toast(rig, world),
+      () => STEPS.clearToasts(rig, world),
+      () => STEPS.elsewhereStatus(rig),
+      () => STEPS.taskElsewhere(rig, world),
+      () => STEPS.openOrg(rig, world),
+      someNode,
+      () => STEPS.goHome(rig, world),
+    ])).toEqual([])
+    // Whether the trip closed the menu is the menu's own business: it is closed here if it stayed.
+    await STEPS.headerMenu(rig, world, HOME_A, 'closed')?.run()
+  }, STEP_TEST_MS)
+
+  it('text typed in an Org node\'s panel, then a column of Home opened and closed behind it', async () => {
+    await atRest()
+    expect(await walk([
+      () => STEPS.openOrg(rig, world),
+      someNode,
+      () => STEPS.type(rig, world, panelKey('org', world.node!), 'Stake the beans'),
+      () => STEPS.openColumn(rig, world, C),
+      () => STEPS.searchOnly(rig, world),
+      () => STEPS.closeColumn(rig, world, C),
+      () => STEPS.goHome(rig, world),
+    ])).toEqual([])
+  }, STEP_TEST_MS)
+
+  it('the wall minute turns: no chat draws for it', async () => {
+    await atRest()
+    // Every panel mounts a cron card, closed; it took the minute clock all the same and drew each
+    // minute (2026-12-18). The date moves a minute on, and the clock's next tick reads it. Before
+    // any message is sent here: a panel with a send it still waits on reads its chat again as
+    // time passes, which is its own.
+    const before = minuteNow()
+    expect(await walk([() => STEPS.minuteTurns(rig, () => { vi.setSystemTime(Date.now() + 60_000) }, () => minuteNow() - before >= 60_000)])).toEqual([])
+  }, STEP_TEST_MS)
 
   it('typing and sending in one panel', async () => {
+    await atRest()
     expect(await walk([
       () => STEPS.type(rig, world, HOME_A, 'Two litres for the tomato bed'),
       () => STEPS.type(rig, world, HOME_A, 'Two litres for the tomato bed, please'),
       () => STEPS.send(rig, world, HOME_A),
     ])).toEqual([])
-  }, 240_000)
+  }, STEP_TEST_MS)
 
   it('the server\'s word: another session\'s status, another task renamed and pinned, one panel\'s task pinned and unpinned', async () => {
+    await atRest()
     expect(await walk([
       () => STEPS.elsewhereStatus(rig),
       () => STEPS.taskElsewhere(rig, world),
@@ -198,51 +408,58 @@ describe('a change that is not a chat panel\'s own draws nothing in it', () => {
       () => STEPS.pinElsewhere(rig, world),
       () => STEPS.pinFlip(rig, world, HOME_A),
       () => STEPS.pinFlip(rig, world, HOME_A),
+      // The task each chat names in a message: every row draws once (one store holds every name), no body.
+      () => STEPS.linkedTaskRenamed(rig, world),
     ])).toEqual([])
-  }, 240_000)
+  }, STEP_TEST_MS)
 
   it('a task link clicked in a chat, on Home and on the Org page', async () => {
+    await atRest()
     expect(await walk([
       () => STEPS.taskLink(rig, world, HOME_A),
       () => STEPS.openOrg(rig, world),
+      someNode,
       () => STEPS.taskLink(rig, world, panelKey('org', world.node!)),
     ])).toEqual([])
     expect(world.page).toBe('home')
-  }, 240_000)
+  }, STEP_TEST_MS)
 })
 
 /**
  * Every context the panel's body reads, by the file that makes it (`#n`: its place among that
- * file's contexts), and why its value cannot run a panel for a change that is another's.
+ * file's contexts), how many reads of it one draw makes at most, and why its value cannot run a
+ * panel for a change that is another's. One more read of a context listed here fails as a new
+ * context does: a read on every draw beside the one made on a branch is a new listener.
  */
-const BODY_CONTEXTS: Record<string, string> = {
-  'FocusBarContext.tsx#1': 'the pins store, one object for the app\'s life: the body hears its own task\'s tier from it (useTaskPinTier)',
-  'FocusBarContext.tsx#2': 'the focus bar\'s actions, one object for the app\'s life',
-  'Navigation': 'the router\'s navigator (useStableNavigate), one value for the router\'s life',
-  'PluginBoxContext.ts#0': 'whether the panel sits in a plugin\'s box: set by where it mounts',
-  'RoutePathname.tsx#0': 'the page\'s pathname as a string: read only by a panel outside Home, for its sheet\'s place, and a search word leaves it as it is',
-  'RouteShownContext.ts#0': 'Home\'s shown flag: read only while this panel is full screen or its phone layer is up (`use` on that branch), when it does hide and show with its page',
-  'RouteShownContext.ts#1': 'Home\'s shown signal, one object for the page\'s life: watched, never drawn for',
-  'TaskUndoContext.tsx#0': 'the undoable task actions: a memo of callbacks that never change',
-  'TasksContext.tsx#2': 'the task rows store, one object for the app\'s life: the body hears its own task from it',
-  'notification-context.ts#1': 'the notification actions, one object for the app\'s life; the toasts and the feed are another context, which the body does not read',
-  'phone-layer-scope.ts#0': 'the phone layer the panel sits in: set by where it mounts',
-  'reply-thread-line.tsx#0': 'the threads host of the page around the panel (an Org node\'s, a memo): changes with that node\'s own threads only',
-  'useConfirm.tsx#0': 'the confirm dialogs\' asks, one object for the app\'s life',
-  'useOpenTask.ts#0': 'a popout window\'s own way to open a task: set by where it mounts',
+const BODY_CONTEXTS: Record<string, { reads: number; why: string }> = {
+  'FocusBarContext.tsx#1': { reads: 1, why: 'the pins store, one object for the app\'s life: the body hears its own task\'s tier from it (useTaskPinTier)' },
+  'FocusBarContext.tsx#2': { reads: 1, why: 'the focus bar\'s actions, one object for the app\'s life' },
+  'Navigation': { reads: 2, why: 'the router\'s navigator (useStableNavigate), one value for the router\'s life' },
+  'PluginBoxContext.ts#0': { reads: 2, why: 'whether the panel sits in a plugin\'s box: set by where it mounts' },
+  'RoutePathname.tsx#0': { reads: 1, why: 'the page\'s pathname as a string: read only by a panel outside Home, for its sheet\'s place, and a search word leaves it as it is' },
+  'RoutePathname.tsx#1': { reads: 1, why: 'the router\'s pathname as last committed, one object for the router\'s life: read on a click (a sheet going full screen), never drawn for' },
+  'RouteShownContext.ts#0': { reads: 1, why: 'Home\'s shown flag: read only while this panel is full screen or its phone layer is up (`use` on that branch), when it does hide and show with its page' },
+  'RouteShownContext.ts#1': { reads: 8, why: 'Home\'s shown signal, one object for the page\'s life: watched, never drawn for' },
+  'TaskUndoContext.tsx#0': { reads: 1, why: 'the undoable task actions: a memo of callbacks that never change' },
+  'TasksContext.tsx#2': { reads: 5, why: 'the task rows store, one object for the app\'s life: the body hears its own task from it' },
+  'notification-context.ts#1': { reads: 2, why: 'the notification actions, one object for the app\'s life; the toasts and the feed are another context, which the body does not read' },
+  'phone-layer-scope.ts#0': { reads: 2, why: 'the phone layer the panel sits in: set by where it mounts' },
+  'reply-thread-line.tsx#0': { reads: 1, why: 'the threads host of the page around the panel (an Org node\'s, a memo): changes with that node\'s own threads only' },
+  'useConfirm.tsx#0': { reads: 1, why: 'the confirm dialogs\' asks, one object for the app\'s life' },
+  'useOpenTask.ts#0': { reads: 1, why: 'a popout window\'s own way to open a task: set by where it mounts' },
 }
 
 /** The same for the chat history's body. */
-const HISTORY_CONTEXTS: Record<string, string> = {
-  'Navigation': 'the router\'s navigator (useStableNavigate), one value for the router\'s life',
-  'RouteShownContext.ts#1': 'Home\'s shown signal, one object for the page\'s life: watched, never drawn for',
-  'SessionCommentsContext.ts#0': 'its own panel\'s comments (SessionPanel gives it, a memo)',
-  'SessionPinsContext.ts#0': 'its own panel\'s pinned messages (SessionPanel gives it)',
-  'SessionThreadsContext.ts#0': 'its own panel\'s threads (SessionPanel gives it)',
-  'ThreadPanelToast.tsx#0': 'its own panel\'s thread toast, a memo of two callbacks',
-  'reply-thread-line.tsx#0': 'its own panel\'s threads host (SessionPanel gives it, a memo)',
-  'tree-half-context.ts#0': 'which half of its own panel\'s tree split it is in',
-  'useOpenTask.ts#0': 'a popout window\'s own way to open a task: set by where it mounts',
+const HISTORY_CONTEXTS: Record<string, { reads: number; why: string }> = {
+  'Navigation': { reads: 2, why: 'the router\'s navigator (useStableNavigate), one value for the router\'s life' },
+  'RouteShownContext.ts#1': { reads: 2, why: 'Home\'s shown signal, one object for the page\'s life: watched, never drawn for' },
+  'SessionCommentsContext.ts#0': { reads: 1, why: 'its own panel\'s comments (SessionPanel gives it, a memo)' },
+  'SessionPinsContext.ts#0': { reads: 1, why: 'its own panel\'s pinned messages (SessionPanel gives it)' },
+  'SessionThreadsContext.ts#0': { reads: 1, why: 'its own panel\'s threads (SessionPanel gives it)' },
+  'ThreadPanelToast.tsx#0': { reads: 1, why: 'its own panel\'s thread toast, a memo of two callbacks' },
+  'reply-thread-line.tsx#0': { reads: 3, why: 'its own panel\'s threads host (SessionPanel gives it, a memo)' },
+  'tree-half-context.ts#0': { reads: 1, why: 'which half of its own panel\'s tree split it is in' },
+  'useOpenTask.ts#0': { reads: 1, why: 'a popout window\'s own way to open a task: set by where it mounts' },
 }
 
 /**
@@ -304,29 +521,34 @@ const HISTORY_STORES: Record<string, number> = {
 
 describe('what the two bodies listen to', () => {
   it('is all listed: a new context or store is said here before it ships', async () => {
+    await atRest()
+    // This test's own draws alone, whatever ran before it (a run with PANEL_DRAWS_WHY watches from the start).
+    forgetDraws()
     watchDraws(/^(SessionPanelBody|SessionChatHistory)\d*$/)
+    const redraw = async () => { await rig.redrawAll(); takeDrawers() }
     try {
       // Every body once as the page rests, then on the branches that read more: a panel full
-      // screen, and that panel behind the Org page.
-      await rig.redrawAll()
-      await walk([() => STEPS.expand(rig, world, HOME_A)])
-      await rig.redrawAll()
-      await walk([() => STEPS.openOrg(rig, world)])
-      await rig.redrawAll()
-      await walk([() => STEPS.goHome(rig, world), () => STEPS.backdrop(rig)])
+      // screen, and that panel behind the Org page with a node of its own on show.
+      await redraw()
+      expect(await walk([() => STEPS.expand(rig, world, HOME_A)])).toEqual([])
+      await redraw()
+      expect(await walk([() => STEPS.openOrg(rig, world), someNode])).toEqual([])
+      await redraw()
+      expect(await walk([() => STEPS.goHome(rig, world), () => STEPS.backdrop(rig)])).toEqual([])
     } finally {
-      stopWatchingDraws()
+      if (!WHY) stopWatchingDraws()
     }
     const body = readsOf('SessionPanelBody')
     const history = readsOf('SessionChatHistory')
-    log.push(`\nBODY_CONTEXTS ${JSON.stringify(Object.keys(body.contexts).sort())}`)
-    log.push(`HISTORY_CONTEXTS ${JSON.stringify(Object.keys(history.contexts).sort())}`)
+    log.push(`\nBODY_CONTEXTS ${JSON.stringify(Object.fromEntries(Object.entries(body.contexts).sort()))}`)
+    log.push(`HISTORY_CONTEXTS ${JSON.stringify(Object.fromEntries(Object.entries(history.contexts).sort()))}`)
     log.push(`BODY_STORES ${JSON.stringify(Object.fromEntries(Object.entries(body.stores).sort()))}`)
     log.push(`HISTORY_STORES ${JSON.stringify(Object.fromEntries(Object.entries(history.stores).sort()))}`)
     const hint = 'a context or store the body reads is not listed (or one listed is gone): say why it cannot run a panel for a change that is not its own, then list it'
-    expect(Object.keys(body.contexts).sort(), `the panel body's contexts: ${hint}`).toEqual(Object.keys(BODY_CONTEXTS).sort())
-    expect(Object.keys(history.contexts).sort(), `the chat history's contexts: ${hint}`).toEqual(Object.keys(HISTORY_CONTEXTS).sort())
+    const readsIn = (of: Record<string, { reads: number }>) => Object.fromEntries(Object.entries(of).map(([k, v]) => [k, v.reads]))
+    expect(body.contexts, `the panel body's contexts, with the reads one draw makes of each at most: ${hint}`).toEqual(readsIn(BODY_CONTEXTS))
+    expect(history.contexts, `the chat history's contexts, with the reads one draw makes of each at most: ${hint}`).toEqual(readsIn(HISTORY_CONTEXTS))
     expect(body.stores, `the panel body's stores: ${hint}`).toEqual(BODY_STORES)
     expect(history.stores, `the chat history's stores: ${hint}`).toEqual(HISTORY_STORES)
-  }, 600_000)
+  }, STEP_TEST_MS)
 })
