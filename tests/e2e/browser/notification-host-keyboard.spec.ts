@@ -80,6 +80,56 @@ test.describe('the panel is a dialog for the keyboard', () => {
     await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('sidebar-notification-btn'))).toBe(true)
   })
 
+  // 2026-12-18: the dialog's Tab picked its next stop by index and called focus() on it. A stop
+  // hidden by `visibility` keeps its box and takes no focus, so the focus stayed before it for good.
+  test('NK-1b: with one stop hidden by visibility, a round of Tab and of Shift+Tab passes over it and never stays in one place', async ({ page, browserName }) => {
+    await bpSetup(page, { hosts: fixtureHosts() })
+    await bell(page).focus()
+    await page.keyboard.press('Enter')
+    const panel = page.locator('.notification-panel')
+    await expect(panel).toHaveAttribute('role', 'dialog')
+    await expect.poll(() => problemRowHosts(page), { timeout: 20_000 }).toEqual(FIXTURE_ORDER)
+    await expect.poll(() => where(page)).toMatch(/^panel:/)
+    // A stop in the middle of the round: the rail's System entry. Hidden, it keeps its box.
+    await railButton(page, 'System').evaluate((el) => {
+      (el as HTMLElement).style.visibility = 'hidden';
+      (window as unknown as { __hiddenStop: Element }).__hiddenStop = el
+    })
+    /** One press: did the focus move, is it in the panel, is it on the hidden stop, is it back at the start. */
+    const press = async (key: string) => {
+      await page.keyboard.press(key)
+      return page.evaluate(() => {
+        const w = window as unknown as { __hiddenStop: Element; __start: Element | null; __prev: Element | null }
+        const a = document.activeElement
+        const moved = a !== w.__prev
+        w.__prev = a
+        return { moved, inPanel: !!a?.closest('.notification-panel'), onHidden: a === w.__hiddenStop, atStart: a === w.__start }
+      })
+    }
+    for (const key of [TAB(browserName), browserName === 'webkit' ? 'Alt+Shift+Tab' : 'Shift+Tab']) {
+      await panel.locator('.notification-panel-close').focus()
+      await page.evaluate(() => {
+        const w = window as unknown as { __start: Element | null; __prev: Element | null }
+        w.__start = document.activeElement
+        w.__prev = document.activeElement
+      })
+      let round = false
+      for (let i = 0; i < 150 && !round; i++) {
+        const at = await press(key)
+        expect(at.moved, `${key} press ${i + 1}: the focus moved`).toBe(true)
+        expect(at.inPanel, `${key} press ${i + 1}: inside the panel`).toBe(true)
+        expect(at.onHidden, `${key} press ${i + 1}: never on the hidden stop`).toBe(false)
+        round = at.atStart
+      }
+      expect(round, `${key}: a full round comes back to Close`).toBe(true)
+      // The round proved something only if the stop it passed over was still there, hidden.
+      expect(await page.evaluate(() => {
+        const el = (window as unknown as { __hiddenStop: HTMLElement }).__hiddenStop
+        return el.isConnected && getComputedStyle(el).visibility === 'hidden'
+      }), `${key}: the hidden stop is still drawn, and hidden`).toBe(true)
+    }
+  })
+
   test('NK-2: in All, Tab goes Close, then the rail from Needs Action to All, then the Claude Code notice, then the Remote hosts card\'s x and its first row\'s control, and past the problems onto the feed', async ({ page, browserName }) => {
     await bpSetup(page, {
       // dns: a kind the person must clear, so Net box has a row in All (an unreachable host would not).

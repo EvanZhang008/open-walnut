@@ -7,6 +7,7 @@
  * portal) is left alone: the trap acts only while focus is in the panel or lost.
  */
 import { useEffect, useRef } from 'react';
+import { focusStopFrom } from '@/utils/focus-walk';
 
 /**
  * Every control the browser puts in the Tab order. The trap moves focus on every Tab (below), so a
@@ -99,8 +100,10 @@ export function useDialogFocus(panel: HTMLElement | null, label: string, opener?
       const inside = !!active && panel.contains(active);
       // Focus in another layer (a reader over the panel): not ours to move.
       if (!inside && active && active !== document.body) return;
-      const target = nextTabStop(tabStops(panel), inside ? active : null, e.shiftKey);
-      if (target) { e.preventDefault(); target.focus(); }
+      const stops = tabStops(panel);
+      const target = nextTabStop(stops, inside ? active : null, e.shiftKey);
+      // From that stop on, the one walk: a stop that cannot take the focus is passed over.
+      if (target) { e.preventDefault(); focusStopFrom(stops, stops.indexOf(target), e.shiftKey); }
     };
     document.addEventListener('keydown', onKey, true);
     return () => {

@@ -58,6 +58,7 @@ import '@/styles/engine-settings-popover-rows.css';
 import '@/styles/engine-settings-popover-footer.css';
 import { hasActiveModalOverlay } from '@/hooks/useModalOverlay';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
+import { focusStopFrom } from '@/utils/focus-walk';
 
 export type EngineSettingsCloseReason = 'escape' | 'close' | 'outside' | 'link' | 'anchor-lost';
 
@@ -292,7 +293,7 @@ export function EngineSettingsPopover(props: EngineSettingsPopoverProps) {
       const stops = visibleFocusable(root);
       if (stops.length === 0) return;
       e.preventDefault();
-      (e.shiftKey ? stops[stops.length - 1] : stops[0]).focus();
+      focusStopFrom(stops, e.shiftKey ? -1 : 0, e.shiftKey);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
@@ -336,9 +337,9 @@ export function EngineSettingsPopover(props: EngineSettingsPopoverProps) {
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
     if (e.shiftKey && (document.activeElement === first || document.activeElement === rootRef.current)) {
-      e.preventDefault(); last.focus();
+      e.preventDefault(); focusStopFrom(focusable, -1, true);
     } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault(); first.focus();
+      e.preventDefault(); focusStopFrom(focusable, 0, false);
     }
   }, []);
 

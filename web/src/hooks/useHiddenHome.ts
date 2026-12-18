@@ -5,6 +5,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { HOME_AWAY_CLASS, stopPast, tabStopsOutside } from '@/utils/home-away';
+import { focusStopFrom } from '@/utils/focus-walk';
 import { hidePeek } from '@/utils/truncation-peek';
 
 /** The inline properties that hold hidden Home at its size. */
@@ -159,8 +160,11 @@ function guardAway(home: HTMLElement, lift: (el: HTMLElement) => void): () => vo
     requestAnimationFrame(putBack);
     const from = e.relatedTarget as HTMLElement | null;
     if (tabbing) {
-      const next = stopPast(home, tabStopsOutside(home), tabBack);
-      if (next) { next.focus({ preventScroll: true }); return; }
+      // From the stop past Home on, the one walk: a stop that cannot take the focus is passed over.
+      // When none takes it the focus is dropped below, never left on a page he cannot see.
+      const stops = tabStopsOutside(home);
+      const past = stopPast(home, stops, tabBack);
+      if (past && focusStopFrom(stops, stops.indexOf(past), tabBack, { preventScroll: true })) return;
     } else if (from && from.isConnected && !home.contains(from)) {
       from.focus({ preventScroll: true });
       return;

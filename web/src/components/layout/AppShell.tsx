@@ -48,6 +48,7 @@ import '@/styles/phone-fixes-r4.css';
 import { installInputModality } from '@/utils/input-modality';
 import { contentAreaStyle } from './content-area-style';
 import { isHomePath } from '@/utils/home-path';
+import { focusStopFrom } from '@/utils/focus-walk';
 
 installInputModality();
 
@@ -299,7 +300,7 @@ function AppShellInner({ children }: AppShellProps) {
         : (activeIndex === controls.length - 1 ? 0 : activeIndex + 1);
       if (activeIndex === -1 || nextIndex === activeIndex) return;
       event.preventDefault();
-      controls[nextIndex]?.focus();
+      focusStopFrom(controls, nextIndex, event.shiftKey);
     };
 
     document.addEventListener('keydown', handleKeyDown);

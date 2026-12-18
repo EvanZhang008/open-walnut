@@ -28,6 +28,7 @@ import {
 } from './mail-unsub-plan-model';
 import { openMailMessage } from './mail-actions';
 import { openFinishUnsubscribeAsk, unsubscribeFromMessage } from './mail-unsubscribe-actions';
+import { focusStopFrom } from '@/utils/focus-walk';
 
 interface Batch {
   batchId: string;
@@ -216,8 +217,8 @@ export function MailUnsubscribePlanDialog({ scope, groupId, groupLabel, plan, ac
     if (nodes.length === 0) return;
     const first = nodes[0]!;
     const last = nodes[nodes.length - 1]!;
-    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); focusStopFrom(nodes, -1, true); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); focusStopFrom(nodes, 0, false); }
   };
 
   const empty = nothingToDo({ items: listed });

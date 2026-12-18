@@ -8,6 +8,7 @@ import { useSendAfterDictation } from '@/hooks/useSendAfterDictation';
 import { useDraftClaim } from '@/hooks/useDraft';
 import { useOutsidePress } from '@/hooks/useOutsidePress';
 import { clearDraft, draftKey, readDraftJson, writeDraftJson } from '@/utils/drafts';
+import { focusStopFrom } from '@/utils/focus-walk';
 import '@/styles/task-mic.css';
 
 /** Built-in tier name or a custom tier id (`ct_*`). */
@@ -287,18 +288,18 @@ export function QuickTaskComposer({ open, onClose, onCreate, projectOptions, ini
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'Tab') {
       // Contain focus while the dialog is open — Tab must not reach background controls.
-      const focusables = popoverRef.current?.querySelectorAll<HTMLElement>(
+      const focusables = [...(popoverRef.current?.querySelectorAll<HTMLElement>(
         'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      );
-      if (!focusables?.length) return;
+      ) ?? [])];
+      if (!focusables.length) return;
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
       if (!event.shiftKey && document.activeElement === last) {
         event.preventDefault();
-        first.focus();
+        focusStopFrom(focusables, 0, false);
       } else if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
-        last.focus();
+        focusStopFrom(focusables, -1, true);
       }
       return;
     }

@@ -124,7 +124,7 @@ test.describe('engine settings popover: review round two', () => {
     expect(aboutBox.right).toBeLessThanOrEqual(closeBox.left + 0.5)
     await dialog.focus()
     await page.keyboard.press('Tab')
-    expect(await activeDescription(page)).toBe('button[radio]')
+    expect(await activeDescription(page)).toBe('label[radio]')
     await page.keyboard.press('Tab')
     expect(await activeDescription(page)).toBe('input')
     await page.keyboard.press('Shift+Tab')

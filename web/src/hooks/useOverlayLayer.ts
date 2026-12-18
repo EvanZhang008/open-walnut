@@ -21,6 +21,7 @@
  */
 import { useEffect, useRef, type RefObject } from 'react';
 import { escapeWasConsumedByOthers } from '@/utils/escape-beep-guard';
+import { focusStopFrom } from '@/utils/focus-walk';
 import { isImeKey } from '@/utils/ime-key';
 
 export type OverlayCloseReason = 'escape' | 'outside';
@@ -134,30 +135,15 @@ function overlayTabStops(root: HTMLElement): HTMLElement[] {
 /**
  * Moves the focus to the next of `stops` (the one before, with `back`), round the ends, and returns
  * the element that holds the focus then; null when none of them can take it. A stop that cannot
- * take the focus is passed over: a key hidden by `visibility` (a row's action keys until the row
- * holds the focus or the pointer) keeps its box, so it is a stop, yet focus() on it does nothing,
- * and the walk used to stay before it for good (2026-12-18).
+ * take the focus is passed over (utils/focus-walk.ts).
  */
 function walkStops(stops: HTMLElement[], back: boolean): Element | null {
-  const hasDocument = typeof document !== 'undefined';
-  const active = (): Element | null => (hasDocument ? document.activeElement : null);
-  const n = stops.length;
-  let i = stops.indexOf(active() as HTMLElement);
+  const at = stops.indexOf((typeof document !== 'undefined' ? document.activeElement : null) as HTMLElement);
   // From outside the list (the layer's trigger): Tab takes the first stop, Shift+Tab the last.
-  if (i < 0) i = back ? n : -1;
-  for (let tried = 0; tried < n; tried += 1) {
-    i = back ? (i <= 0 ? n - 1 : i - 1) : (i >= n - 1 ? 0 : i + 1);
-    const stop = stops[i];
-    const before = active();
-    stop.focus({ preventScroll: true });
-    // Taken, or handed on by the stop's own focus handler: either way the focus moved.
-    if (!hasDocument || active() === stop || active() !== before) {
-      const held = (hasDocument ? active() : stop) as HTMLElement | null;
-      held?.scrollIntoView?.({ block: 'nearest' });
-      return held;
-    }
-  }
-  return null;
+  const from = at < 0 ? (back ? stops.length - 1 : 0) : (back ? at - 1 : at + 1);
+  const held = focusStopFrom(stops, from, back, { preventScroll: true }) as HTMLElement | null;
+  held?.scrollIntoView?.({ block: 'nearest' });
+  return held;
 }
 
 /** The Tab walk of a layer whose keys a component handles itself (the plugin dialog): the same walk, on `root`. */

@@ -44,6 +44,7 @@ import type { ChannelRow } from './org-channels-model';
 import '@/styles/org-chart.css';
 import { ICON_CLOSE, ICON_PLUS, ICON_MORE } from '../common/Icons';
 import { EmptyState } from '@/components/common/EmptyState';
+import { focusStopFrom } from '@/utils/focus-walk';
 import '@/styles/header-fit.css';
 
 /** A question the sheet opens on: put `project` (a project row key) under `to`'s VP (a card key; null = its own). */
@@ -426,11 +427,9 @@ export function OrgChartSheet({ main, rows, routers = [], tasks, onClose, onPick
               onKeyDown={(e) => {
                 if (e.key !== 'Tab') return;
                 const btns = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
-                if (btns.length === 0) { e.preventDefault(); return; }
                 const i = btns.indexOf(document.activeElement as HTMLButtonElement);
-                const next = e.shiftKey ? (i <= 0 ? btns.length - 1 : i - 1) : (i === btns.length - 1 ? 0 : i + 1);
                 e.preventDefault();
-                btns[next]!.focus();
+                focusStopFrom(btns, e.shiftKey ? (i < 0 ? -1 : i - 1) : i + 1, e.shiftKey);
               }}
             >
               <h3 className="oc-confirm-title">{pending.title}</h3>
