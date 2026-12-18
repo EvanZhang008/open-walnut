@@ -58,7 +58,9 @@ const BASELINE: LoopBaseline = {
   // max(x3, 50 ms) (HeaviestCap); bytes from storage are reported, not capped.
   // Sessions (session-db.ts, session-tracker.ts).
   'sessionCacheRows session-db.ts': [1, 'the store\'s load in place: a server\'s fallback once its load off the loop failed or gave up, and every load of a hook or the CLI (2026-12-14 here: 84 ms CPU, 20 MB read; on a host\'s cold copy 4.6 to 5.6 s)', { cpuMs: 250, readKb: 40_200 }],
-  'runLocked session-db.ts': [5, 'write sections of hundreds of rows in one transaction; the prompt passes', { cpuMs: 500, readKb: 40_000 }],
+  // Its cap set again 2026-12-18, once the prompt strip's batch stopped reading every payload (20 MB
+  // on this home): the heaviest call is now the 300-row status batch below (1,008 KB read).
+  'runLocked session-db.ts': [1, 'write sections of hundreds of rows in one transaction (a status batch of 300 sessions)', { cpuMs: 500, readKb: 2_100 }],
   // Tasks (task-manager.ts).
   'loadInPlace task-manager.ts': [1, 'the store\'s full load where it still reads on the loop (loadStore, or a reload\'s end): every reload outside a server (the CLI, a hook: this drive is not in server mode); in a server (tests/core/task-store-reload-off-loop.test.ts) only past CATCH_UP_IN_PLACE_ABOVE_ROWS rows changed or where the change log cannot answer, when a reload lost to commits, failed or ran out of RELOAD_BUDGET_MS, when a writer was first to the store (it loads inside its file lock) or waited out its bound there, and with WALNUT_TASK_BOOT_LOAD_OFF_LOOP=0 or WALNUT_TASK_RELOAD_OFF_LOOP=0', { cpuMs: 420, readKb: 110_000 }],
   'listTasksSlim task-manager.ts': [1, 'the slim list with the store cache cold (after another connection\'s commit): a full scan of every task row', { cpuMs: 300, readKb: 150_000 }],
@@ -131,8 +133,24 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
     await drive('listOrphanCandidates', () => st.listOrphanCandidates())
     await drive('listRecentSessionRecords', () => st.listRecentSessionRecords(400))
     await drive('runLocked', () => st.batchUpdateSessionRecords(sessionIds.slice(0, 300), { activity: 'Checking the health of the session' }))
-    await drive('promptBatch', () => jobs.runPromptPass('strip'))
+    // The leader's open of a stripped store: no batch.
+    expect((await drive('promptBatch', () => jobs.runPromptPass('strip'))).batches).toBe(0)
     await drive('sweepSessionPrompts', () => jobs.sweepSessionPrompts())
+    // The strip with rows to move: 400 rows a build before the split wrote, their texts in the
+    // payload. Kept apart from the drives above and judged strictly: each batch under the budget on
+    // every clock, not only under runLocked's cap (which a 300-row write section sets).
+    sdb.keepPromptTextsInPayload()
+    const { rng, text } = await import('../helpers/real-size-home.js')
+    const r = rng(7)
+    for (const id of sessionIds.filter((_, i) => i % 20 === 1).slice(0, 400)) await st.updateSessionRecord(id, { appliedAppendSystemPrompt: `older build\n${text(r, 3000)}` })
+    sdb.letPromptTextsLeavePayload()
+    const strip = loopDriver(/loop-sqlite-budget\.test/)
+    const moved = await strip.drive('promptBatch', () => jobs.runPromptPass('strip'))
+    expect(moved.rows, 'the strip moved the rows a build before the split wrote').toBe(400)
+    expect(moved.batches).toBeGreaterThanOrEqual(16)
+    const over = [...strip.seen.values()].filter((o) => o.n > 0)
+    console.info(['the strip\'s batches from a quarter of the budget:', ...[...strip.seen.values()].map((o) => `${o.site}: ${o.n} over, ${o.near ?? 0} from half, ${o.noted ?? 0} from a quarter; heaviest ${o.maxCpuMs ?? 0} ms CPU, ${o.maxReadKb ?? 0} KB read`)].join('\n'))
+    expect(over.map((o) => `${o.site}: ${o.n} over; heaviest ${o.maxCpuMs ?? 0} ms CPU, ${o.maxReadKb ?? 0} KB read (${o.what})`), 'a strip batch over the loop budget').toEqual([])
   }, 300_000)
 
   it('tasks: the store\'s reads and writes', async () => {

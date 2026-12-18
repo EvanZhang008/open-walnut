@@ -38,7 +38,7 @@ import * as sessionPrompts from '../../src/core/session-prompts.js'
 import * as oneSessionPerTask from '../../src/core/sessions/one-session-per-task.js'
 import * as engineSwitchMarker from '../../src/core/sessions/engine-switch-marker.js'
 import { buildLateIndexesNow } from '../../src/lib/sqlite-late-index.js'
-import { planOf as planOfIn, readsWholeTable } from '../helpers/sessions-plan.js'
+import { partialIndexesOf, planOf as planOfIn, readsWholeTable } from '../helpers/sessions-plan.js'
 import { _resetSessionTrackerForTesting, createSessionRecord } from '../../src/core/session-tracker.js'
 
 /** SQL's keywords in capitals, as the code writes them: a log line's "compiled from sessions" is no statement. */
@@ -310,7 +310,7 @@ beforeAll(async () => {
         judged.push({ file, fn: fn.name, line, site: 'worker', sql: raw.replace(/\s+/g, ' ').trim(), plan: '(not built)', wholeTable: false })
         continue
       }
-      judged.push({ file, fn: fn.name, line, site: worker ? 'worker' : 'loop', sql, plan, wholeTable: readsWholeTable(sql, plan) })
+      judged.push({ file, fn: fn.name, line, site: worker ? 'worker' : 'loop', sql, plan, wholeTable: readsWholeTable(sql, plan, partialIndexesOf(sessionDb.getDb()!)) })
     }
   }
 })
@@ -366,11 +366,11 @@ describe('the session store readers\' statements on the sessions table', () => {
 
   it('judges what it would see come back: the folder read\'s LIKE, prepared on the loop, reads the whole table', () => {
     const sql = "SELECT * FROM sessions WHERE cwd LIKE ? ESCAPE '\\' OR cwd LIKE ? ESCAPE '\\'"
-    expect(readsWholeTable(sql, planOf(sql))).toBe(true)
+    expect(readsWholeTable(sql, planOf(sql), partialIndexesOf(sessionDb.getDb()!))).toBe(true)
   })
 
   it('judges the shapes a whole-table read may take: an alias, a filter in front of a LIMIT, a sort after the read', () => {
-    const judge = (sql: string) => readsWholeTable(sql, planOf(sql))
+    const judge = (sql: string) => readsWholeTable(sql, planOf(sql), partialIndexesOf(sessionDb.getDb()!))
     expect(judge("SELECT s.claude_session_id FROM sessions s WHERE s.cwd LIKE '%/x'")).toBe(true)
     expect(judge("SELECT * FROM sessions WHERE cwd LIKE '%/x' ORDER BY last_active_at DESC LIMIT 2")).toBe(true)
     expect(judge("SELECT * FROM sessions WHERE json_valid(payload) ORDER BY title LIMIT 1")).toBe(true)
@@ -383,6 +383,16 @@ describe('the session store readers\' statements on the sessions table', () => {
     expect(judge(`SELECT rowid AS rid, * FROM sessions WHERE rowid > ? AND (${sessionPrompts.HAS_PROMPT_TEXT}) ORDER BY rowid LIMIT ?`)).toBe(true)
     expect(judge('SELECT rowid AS rid, * FROM sessions WHERE rowid > ? ORDER BY rowid LIMIT ?')).toBe(false)
     expect(judge(`SELECT rowid AS rid, * FROM sessions WHERE rowid IN (?, ?) AND (${sessionPrompts.HAS_PROMPT_TEXT}) ORDER BY rowid`)).toBe(false)
+    // An open rowid range with no LIMIT is every row from cursor 0; bounded at both ends it is not.
+    expect(judge('SELECT rowid FROM sessions WHERE rowid > ? ORDER BY rowid')).toBe(true)
+    expect(judge('SELECT rowid FROM sessions WHERE rowid > ? AND rowid <= ? ORDER BY rowid')).toBe(false)
+    // A range on any index that a filter thins, under a LIMIT, reads on as the rowid one does; with no
+    // LIMIT it reads the rows its value lets in, which the plan cannot count.
+    expect(judge("SELECT * FROM sessions WHERE last_active_at > ? AND instr(payload, 'x') > 0 ORDER BY last_active_at LIMIT 25")).toBe(true)
+    expect(judge('SELECT * FROM sessions WHERE last_active_at > ? ORDER BY last_active_at LIMIT 25')).toBe(false)
+    expect(judge("SELECT * FROM sessions WHERE last_status_change >= ? AND +process_status IN ('stopped', 'error')")).toBe(false)
+    // A partial index holds the rows its WHERE lets in: the status backfill's check reads none on a store in use.
+    expect(judge(`SELECT 1 FROM sessions INDEXED BY ${sessionDb.STATUS_BACKFILL_INDEX} WHERE coalesce(status_revision, 0) < 1 OR coalesce(status_updated_at, '') = '' LIMIT 1`)).toBe(false)
   })
 
   it('tells a read on a worker from one on the loop by where its SQL goes', () => {

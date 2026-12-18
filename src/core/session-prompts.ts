@@ -43,9 +43,17 @@ export const SESSION_STORE_FORMATS = { sessionsPromptSplit: 1 } as const;
  * A payload that may hold either text, as a cheap first filter (the quote after the colon: a stub's
  * `...Ref` key never matches). One `instr`: both keys end in `ystemPrompt":"`, and a miss reads the
  * whole payload, so one, not two. A match may be another object's `systemPrompt`: the exact test
- * is json_type (SPLIT_PROMPT_ROW) or the JS parse (the strip pass).
+ * is json_type (STRIP_PROMPT_ROW, SPLIT_PROMPT_ROW) or the JS parse.
  */
 export const HAS_PROMPT_TEXT = `instr(payload, 'ystemPrompt":"') > 0`;
+/**
+ * A payload that holds a text the strip moves: either text at its own JSON path, as the strip's
+ * parse finds it (session-db.ts promptBatch). HAS_PROMPT_TEXT first, so a payload without the
+ * substring is never parsed. A row whose only match is another object's `systemPrompt` string is
+ * not one: listed, it would cost a batch at every open and be passed by.
+ */
+export const STRIP_PROMPT_ROW = `(${HAS_PROMPT_TEXT} AND json_valid(payload)`
+  + ` AND (json_type(payload, '$.appliedAppendSystemPrompt') = 'text' OR json_type(payload, '$.profile.systemPrompt') = 'text'))`;
 /**
  * A row of the new shape: a stub whose text its payload does not hold and only the table has (only
  * a build from the split on reads it). A stub written beside its text (`inline`) is not one: its

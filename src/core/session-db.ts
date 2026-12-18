@@ -32,7 +32,7 @@ import { OVERVIEW_HOST_LATE_INDEX } from './sessions/host-overviews.js';
 import { lateIndexReport } from './late-index-report.js';
 import type { SessionPromptRef, SessionRecord } from './types.js';
 import {
-  BLANK_CHARS_SQL, HAS_PROMPT_TEXT, PROMPT_KEYS, SPLIT_PROMPT_ROW, forgetPromptHashes, promptChangesOf, promptRefOf, promptSha256, promptsOf, standingRef, textRefsColumnOf,
+  BLANK_CHARS_SQL, HAS_PROMPT_TEXT, PROMPT_KEYS, SPLIT_PROMPT_ROW, STRIP_PROMPT_ROW, forgetPromptHashes, promptChangesOf, promptRefOf, promptSha256, promptsOf, standingRef, textRefsColumnOf,
   textRefsOf, withPromptStubs, withPromptTexts, type PromptChanges, type PromptKey, type SessionPrompts,
 } from './session-prompts.js';
 import { callerSite, enterCallLabel, leaveCallLabel, lookForHolders } from './blocking-calls.js';
@@ -2026,7 +2026,7 @@ export function deleteSessionPrompts(handle: DatabaseType, sid: string): void {
  * up to 244 KB from storage a batch of 25 sessions in the leader's start guard).
  */
 export async function orphanPromptSessionIdsOffLoop(): Promise<string[]> {
-  const rows = await readSessionRowsOffLoop('SELECT claude_session_id AS sid, sum(length(body)) AS chars FROM session_prompts WHERE claude_session_id NOT IN (SELECT claude_session_id FROM sessions) GROUP BY claude_session_id');
+  const rows = await readMaintenanceRowsOffLoop('the sweep', 'SELECT claude_session_id AS sid, sum(length(body)) AS chars FROM session_prompts WHERE claude_session_id NOT IN (SELECT claude_session_id FROM sessions) GROUP BY claude_session_id');
   return rows.map((r) => String(r.sid));
 }
 
@@ -2046,21 +2046,51 @@ export function sweepSessionPromptsOf(handle: DatabaseType, sids: readonly strin
 export async function textRefsRowidsOffLoop(): Promise<number[]> {
   const handle = getDb();
   if (!handle || !hasTextRefsColumn(handle)) return [];
-  const rows = await readSessionRowsOffLoop(`SELECT rowid AS rid FROM sessions WHERE ${PROMPT_TEXT_REFS_COLUMN} IS NULL ORDER BY rowid`);
+  const rows = await readMaintenanceRowsOffLoop('the refs fill', `SELECT rowid AS rid FROM sessions WHERE ${PROMPT_TEXT_REFS_COLUMN} IS NULL ORDER BY rowid`);
   return rows.map((r) => Number(r.rid));
 }
 
 /**
- * The rowids of the rows a strip pass moves (their payload holds a text) or an unsplit pass gives
- * their texts back (a stub only the table has a text for), read off the loop thread, in order: no
- * index names them, so finding them reads every row's payload. A store already stripped has none,
- * and its pass then runs no batch: the first batch's search for them read every payload on the loop,
- * under the session write lock, at each leader's store open (promptBatch, a cold file: hundreds of ms).
+ * The rowids of the rows a strip pass moves (a text at its own path in the payload, STRIP_PROMPT_ROW)
+ * or an unsplit pass gives their texts back (a stub only the table has a text for), read off the
+ * loop thread, in order: no index names them, so finding them reads every row's payload. A store
+ * already stripped has none, and its pass then runs no batch: the first batch's search for them read
+ * every payload on the loop, under the session write lock, at each leader's store open
+ * (promptBatch, a cold file: hundreds of ms). The batch asks the same test again.
  */
 export async function promptPassRowidsOffLoop(kind: 'strip' | 'unsplit'): Promise<number[]> {
   if (!getDb()) return [];
-  const rows = await readSessionRowsOffLoop(`SELECT rowid AS rid FROM sessions WHERE ${kind === 'strip' ? HAS_PROMPT_TEXT : SPLIT_PROMPT_ROW} ORDER BY rowid`);
+  const rows = await readMaintenanceRowsOffLoop(`the ${kind} pass`, `SELECT rowid AS rid FROM sessions WHERE ${promptPassRow(kind)} ORDER BY rowid`);
   return rows.map((r) => Number(r.rid));
+}
+
+/** The rows a strip or an unsplit pass changes: its list's test and its batch's. */
+function promptPassRow(kind: 'strip' | 'unsplit'): string {
+  return kind === 'strip' ? STRIP_PROMPT_ROW : SPLIT_PROMPT_ROW;
+}
+
+/** Tests: the message every maintenance read off the loop fails with (null: they read). */
+let maintenanceReadFailure: string | null = null;
+export function _failMaintenanceReadsForTesting(message: string | null): void {
+  maintenanceReadFailure = message;
+}
+
+/**
+ * The rows of a maintenance pass's statement (the rows a fill, a strip or an unsplit changes, the
+ * sessions a sweep frees), read on a worker thread, with no read on the loop when the worker fails
+ * or is late (readSessionRowsOffLoop has one): each such statement reads every row, the cost the read
+ * is off the loop for. It throws instead: the pass is given up for this open (armPromptJob logs it)
+ * and the next open's tries again.
+ */
+async function readMaintenanceRowsOffLoop(pass: string, sql: string): Promise<Record<string, any>[]> {
+  const handle = getDb();
+  if (!handle) return [];
+  try {
+    if (maintenanceReadFailure !== null) throw new Error(maintenanceReadFailure);
+    return ((await readOffThread(handle, [{ sql }])) as Record<string, any>[][])[0] ?? [];
+  } catch (err) {
+    throw new Error(`${pass}: its read off the loop thread failed, so it waits for the next open: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 /** The marker a finished strip pass leaves (diagnostics and the rollback check; no reader gates on it). */
@@ -2095,7 +2125,7 @@ function promptBatch(handle: DatabaseType, only: readonly number[], afterRowid: 
   // again, so a row another write moved since the read is passed by.
   const pick = only.filter((r) => r > afterRowid).slice(0, maxRows);
   if (pick.length === 0) return out;
-  const where = kind === 'strip' ? HAS_PROMPT_TEXT : SPLIT_PROMPT_ROW;
+  const where = promptPassRow(kind);
   const rows = prepared(handle, `SELECT rowid AS rid, * FROM sessions WHERE rowid IN (${pick.map(() => '?').join(', ')}) AND (${where}) ORDER BY rowid`).all(...pick) as Array<Record<string, any>>;
   let cut = false;
   for (const raw of rows) {

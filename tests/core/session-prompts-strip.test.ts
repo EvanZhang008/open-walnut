@@ -3,8 +3,10 @@
  * (src/core/session-prompt-gate.ts) found that every build this home can go back to reads the split,
  * and until then the writer keeps every text in its payload; a strip run twice moves nothing the
  * second time and sets its marker once; once almost no row holds a text the full scan reads the
- * payloads as they are, with the same records as the guarded scan; and a stripped row whose payload
- * holds a `systemPrompt` string in another object still reads as split (json_type, not a substring).
+ * payloads as they are, with the same records as the guarded scan; a stripped row whose payload
+ * holds a `systemPrompt` string in another object still reads as split (json_type, not a substring)
+ * and is no row of the strip's; and a pass whose read off the loop fails waits for the next open,
+ * never reading its rows on the loop.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
@@ -29,9 +31,9 @@ vi.mock('../../src/core/session-prompt-gate.js', async (importOriginal) => {
 
 import { WALNUT_HOME } from '../../src/constants.js';
 import {
-  closeDb, dbGeneration, getDb, PLAIN_SCAN_MAX_TEXT_ROWS, PROMPT_SPLIT_MARKER, promptPassRowidsOffLoop, promptTextsInPayload, sessionScanStats, stripPromptBatch, TEXT_ROWS_INDEX,
+  _failMaintenanceReadsForTesting, closeDb, dbGeneration, getDb, PLAIN_SCAN_MAX_TEXT_ROWS, PROMPT_SPLIT_MARKER, promptPassRowidsOffLoop, promptTextsInPayload, sessionScanStats, stripPromptBatch, TEXT_ROWS_INDEX,
 } from '../../src/core/session-db.js';
-import { runPromptJob, runPromptPass } from '../../src/core/session-prompt-jobs.js';
+import { runPromptJob, runPromptPass, sweepSessionPrompts } from '../../src/core/session-prompt-jobs.js';
 import { deployRollbackBuilds, LAST_RELEASE_WITHOUT_SPLIT, noteServedVersion, promptStripGate, servedVersions } from '../../src/core/session-prompt-gate.js';
 import { SPLIT_PROMPT_ROWS_SQL } from '../../src/core/session-prompts.js';
 import { _resetServerRoleForTesting } from '../../src/core/server-role.js';
@@ -45,6 +47,8 @@ const PROMPT = 'spawn \u4e2d '.repeat(800);
 const PERSONA = 'persona '.repeat(600);
 const OPEN = async () => ({ open: true, reason: 'test: open' });
 const CLOSED = async () => ({ open: false, reason: 'test: closed' });
+/** A batch's time budget no batch here reaches: a count of batches or rows a test asserts is cut by rows only, never by the host's load. */
+const NO_TIME_CUT_MS = 1e9;
 
 beforeEach(async () => {
   closeDb();
@@ -251,10 +255,31 @@ describe('strip idempotence (test 2)', () => {
   it('a stripped store: the pass finds its rows off the loop and runs no batch at all', async () => {
     await seed(7);
     getDb()!.prepare('UPDATE sessions SET prompt_text_refs = NULL').run();
-    expect((await runPromptPass('strip', { batchRows: 3 })).batches).toBe(3);
+    expect((await runPromptPass('strip', { batchRows: 3, budgetMs: NO_TIME_CUT_MS })).batches).toBe(3);
     // The next open's pass: nothing holds a text, so no batch takes the write lock or reads a row.
     const again = await runPromptPass('strip', { batchRows: 3 });
     expect(again).toMatchObject({ rows: 0, batches: 0 });
+  });
+
+  it('a stripped row whose payload has another object\'s systemPrompt string is not listed, so no batch runs for it', async () => {
+    await seed(3);
+    await runPromptPass('strip');
+    // A field of another object that a build may write: the text test's substring matches it, the
+    // strip has nothing to move.
+    const p = payload('s-0');
+    p.agentDraft = { systemPrompt: 'a draft "systemPrompt":"x" elsewhere' };
+    getDb()!.prepare('UPDATE sessions SET payload = ? WHERE claude_session_id = ?').run(JSON.stringify(p), 's-0');
+    expect(await promptPassRowidsOffLoop('strip')).toEqual([]);
+    expect(await runPromptPass('strip')).toMatchObject({ rows: 0, batches: 0 });
+    expect(payload('s-0')).toEqual(p);
+    // The same row with a text back in its payload is listed and moved, the other object kept.
+    p.appliedAppendSystemPrompt = `${PROMPT}back`;
+    getDb()!.prepare('UPDATE sessions SET payload = ? WHERE claude_session_id = ?').run(JSON.stringify(p), 's-0');
+    expect(await promptPassRowidsOffLoop('strip')).toHaveLength(1);
+    expect(await runPromptPass('strip')).toMatchObject({ rows: 1, batches: 1 });
+    expect(payload('s-0').agentDraft).toEqual(p.agentDraft);
+    expect(typeof payload('s-0').appliedAppendSystemPrompt).toBe('undefined');
+    expect((await getSessionByClaudeId('s-0'))?.appliedAppendSystemPrompt).toBe(`${PROMPT}back`);
   });
 
   it('rows the read named that another write moved since are passed by, the cursor past them', async () => {
@@ -264,11 +289,45 @@ describe('strip idempotence (test 2)', () => {
     const only = await promptPassRowidsOffLoop('strip');
     expect(only).toHaveLength(5);
     // Another pass (another server's) moves the first three before this one's batch runs.
-    db.transaction(() => stripPromptBatch(db, only.slice(0, 3), 0, 25))();
-    const b = db.transaction(() => stripPromptBatch(db, only, 0, 25))();
+    db.transaction(() => stripPromptBatch(db, only.slice(0, 3), 0, 25, NO_TIME_CUT_MS))();
+    const b = db.transaction(() => stripPromptBatch(db, only, 0, 25, NO_TIME_CUT_MS))();
     expect(b).toMatchObject({ rows: 2, done: true, lastRowid: only[4] });
-    const none = db.transaction(() => stripPromptBatch(db, only, 0, 25))();
+    const none = db.transaction(() => stripPromptBatch(db, only, 0, 25, NO_TIME_CUT_MS))();
     expect(none).toMatchObject({ rows: 0, done: true, lastRowid: only[4] });
+  });
+});
+
+describe('a maintenance read off the loop that fails', () => {
+  afterEach(() => { _failMaintenanceReadsForTesting(null); vi.restoreAllMocks(); });
+
+  it('gives the pass up for this open, never reads the whole table on the loop, and the next open\'s pass runs', async () => {
+    const ids = await seed(4);
+    getDb()!.prepare('UPDATE sessions SET prompt_text_refs = NULL').run();
+    const db = getDb()!;
+    const held = ids.filter(holdsText);
+    const onLoop: string[] = [];
+    const prepare = db.prepare.bind(db);
+    vi.spyOn(db, 'prepare').mockImplementation(((sql: string) => { onLoop.push(sql); return prepare(sql); }) as typeof db.prepare);
+    _failMaintenanceReadsForTesting('test: the worker failed');
+    // The job: the fill's read fails, so no gate is asked and nothing is stripped.
+    const gate = vi.fn(OPEN);
+    await expect(runPromptJob({ gate, version: '9.9.9' })).rejects.toThrow(/the refs fill: its read off the loop thread failed, so it waits for the next open: test: the worker failed/);
+    expect(gate).not.toHaveBeenCalled();
+    // Each pass alone, and the sweep.
+    await expect(runPromptPass('strip')).rejects.toThrow(/the strip pass: its read off the loop thread failed/);
+    await expect(runPromptPass('unsplit')).rejects.toThrow(/the unsplit pass: its read off the loop thread failed/);
+    await expect(sweepSessionPrompts()).rejects.toThrow(/the sweep: its read off the loop thread failed/);
+    // None of their whole-table statements ran on the loop, and no row changed.
+    expect(onLoop.filter((sql) => /ORDER BY rowid\s*$|NOT IN \(SELECT claude_session_id FROM sessions\)/.test(sql)), 'a pass\'s whole-table read on the loop').toEqual([]);
+    expect(held.length).toBeGreaterThan(0);
+    expect(ids.filter(holdsText), 'rows a pass whose read failed stripped').toEqual(held);
+    expect(Number(db.prepare('SELECT count(*) FROM sessions WHERE prompt_text_refs IS NULL').pluck().get())).toBe(4);
+    expect(markers()).toBe(0);
+    // The next open: the worker reads, and the job runs whole.
+    _failMaintenanceReadsForTesting(null);
+    expect((await runPromptPass('refs')).rows).toBe(4);
+    expect((await runPromptPass('strip')).rows).toBeGreaterThan(0);
+    expect(ids.filter(holdsText)).toEqual([]);
   });
 });
 

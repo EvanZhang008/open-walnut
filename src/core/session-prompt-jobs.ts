@@ -50,7 +50,9 @@ export async function runPromptPass(
   const epoch = passEpoch;
   const { runLockedSessionRowJob } = await import('./session-tracker.js');
   // The pass's rows, read off the loop: none (every store once filled, or once stripped) is no batch
-  // at all. A row a build before the split writes after this read waits for the next open's pass.
+  // at all. A row a build before the split writes after this read waits for the next open's pass
+  // (whose fill then finds it and keeps the gate closed for that open: its strip comes one later).
+  // A read that fails throws, never read on the loop: the pass waits for the next open.
   const only = kind === 'refs' ? await textRefsRowidsOffLoop() : await promptPassRowidsOffLoop(kind);
   type Handle = Parameters<typeof fillTextRefsBatch>[0];
   const batch = kind === 'strip' ? (h: Handle, after: number, n: number, ms: number) => stripPromptBatch(h, only, after, n, ms)
