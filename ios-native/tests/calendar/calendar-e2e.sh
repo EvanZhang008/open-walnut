@@ -36,6 +36,9 @@ APP="$WORK/dd/Build/Products/Debug-iphonesimulator/Walnut.app"
 . "$REPO/scripts/lib/maestro-lock.sh"
 # The REAL Maestro binary (~/.maestro/bin) — NOT the skill's tools-call shim.
 MAESTRO="${MAESTRO_CLI:-$HOME/.maestro/bin/maestro}"
+# Every Maestro flow runs under the disk floor (scripts/lib/disk-floor.sh): it starts only with
+# room on the disk and is stopped, saying why, if the disk runs low.
+FLOOR="$(cd "$(dirname "$0")/../../.." && pwd)/scripts/lib/disk-floor.sh"
 [ -x "$MAESTRO" ] || { echo "maestro CLI not found at $MAESTRO"; exit 1; }
 
 mkdir -p "$WORK"
@@ -105,7 +108,7 @@ xcrun simctl spawn "$UDID" defaults write "$BUNDLE" "walnut.keychainFallback.wal
 
 export PATH="$HOME/.maestro/bin:$PATH"
 run_flow() { # name, flow-file
-  if "$MAESTRO" --udid "$UDID" test "$2" > "$WORK/maestro-$1.log" 2>&1; then
+  if bash "$FLOOR" --label "the $1 Maestro flow" -- "$MAESTRO" --udid "$UDID" test "$2" > "$WORK/maestro-$1.log" 2>&1; then
     log "flow $1 PASS"
   else
     log "flow $1 FAIL — see $WORK/maestro-$1.log"; FAIL=1

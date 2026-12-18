@@ -27,6 +27,9 @@ OUT=$(mkdir -p "${E2E_OUT:-$PWD/../../out}" && cd "${E2E_OUT:-$PWD/../../out}" &
 mkdir -p "$OUT"
 DD=${E2E_DERIVED:-$PWD/../../dd-passwords}
 MAESTRO=${MAESTRO:-$(command -v maestro || echo ~/.maestro/bin/maestro)}
+# Every Maestro flow runs under the disk floor (scripts/lib/disk-floor.sh): it starts only with
+# room on the disk and is stopped, saying why, if the disk runs low.
+FLOOR="$(cd "$(dirname "$0")/../../.." && pwd)/scripts/lib/disk-floor.sh"
 APP_ID=dev.openwalnut.ios
 
 say() { printf 'autofill-e2e: %s\n' "$*"; }
@@ -73,7 +76,7 @@ for f in ${WALNUT_E2E_FLOWS:-01-setup 02-browse 02-codes 03-autofill-on 04-safar
   # From the output folder: a flow's takeScreenshot lands where maestro runs.
   for try in 1 2; do
     quiet
-    (cd "$OUT" && perl -e 'alarm shift; exec @ARGV' 600 "$MAESTRO" --udid "$U" test "$ROOT/tests/passwords/flows/$f.yaml" \
+    (cd "$OUT" && bash "$FLOOR" --label "the $f flow" -- perl -e 'alarm shift; exec @ARGV' 600 "$MAESTRO" --udid "$U" test "$ROOT/tests/passwords/flows/$f.yaml" \
       -e MASTER="$MASTER" -e SITE="$SITE" -e OTP_SITE="${SITE%/*}/otp.html" -e OTHER_SITE="${SITE/localhost/127.0.0.1}" -e PASSKEY_SITE="${SITE%/*}/passkey.html?pk=${WALNUT_E2E_PASSKEY_PK:-}" \
       --test-output-dir "$OUT/maestro-$f" > "$OUT/$f.log" 2>&1)
     rc=$?

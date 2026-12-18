@@ -14,6 +14,8 @@
 # nice, no -jobs bound; the one-simulator flags still apply. Why: on 2026-12-16/17 every simulator
 # test run on a shared 14-core Mac took its 1-minute load from about 16 to 70 to 280, its
 # simulator's boot and its build at half the cores the largest parts.
+# Every build or test runs under the disk floor (scripts/lib/disk-floor.sh; XCB_BOUNDED_NEED_GB, 2,
+# is what one may write).
 # Ratchet: tests/scripts/xcodebuild-bounded-ratchet.test.ts.
 # XCB_BOUNDED_REAL names the xcodebuild to run (tests); default `xcodebuild` on PATH.
 real=${XCB_BOUNDED_REAL:-xcodebuild}
@@ -23,16 +25,23 @@ full=; { [ "${XCB_BOUNDED_FULL:-}" = 1 ] || [ "${GITHUB_ACTIONS:-}" = true ]; } 
 VALUE_FLAGS=" -project -workspace -scheme -target -configuration -arch -sdk -destination -destination-timeout -derivedDataPath -resultBundlePath -resultBundleVersion -resultStreamPath -xctestrun -testPlan -only-testing -skip-testing -only-test-configuration -skip-test-configuration -jobs -parallel-testing-enabled -parallel-testing-worker-count -maximum-parallel-testing-workers -maximum-concurrent-test-device-destinations -maximum-concurrent-test-simulator-destinations -toolchain -xcconfig -archivePath -exportPath -exportOptionsPlist -clonedSourcePackagesDirPath -packageCachePath -test-timeouts-enabled -default-test-execution-time-allowance -maximum-test-execution-time-allowance -test-iterations -collect-test-diagnostics -enableCodeCoverage -enableAddressSanitizer -enableThreadSanitizer -enableUndefinedBehaviorSanitizer -testLanguage -testRegion -scmProvider -authenticationKeyPath -authenticationKeyID -authenticationKeyIssuerID -localizationPath -exportLanguage -defaultPackageRegistryURL -packageDependencySchemePolicy -packageFingerprintPolicy -packageSigningEntityPolicy "
 QUERY_FLAGS=" -version -list -showsdks -showBuildSettings -showdestinations -showTestPlans -help -usage -license -checkFirstLaunchStatus -runFirstLaunch -downloadPlatform -downloadAllPlatforms -importPlatform -exportLocalizations -importLocalizations -resolvePackageDependencies -find-executable -find-library -showComponent "
 ACTIONS=" build build-for-testing analyze archive test test-without-building docbuild installsrc install clean "
-act=; prev=
+# A platform download or import is no build, but writes several GB (a simulator runtime): it
+# runs as asked, under the disk floor with room for it (XCB_BOUNDED_PLATFORM_GB, 10).
+for a in "$@"; do
+  case $a in -downloadPlatform|-downloadAllPlatforms|-importPlatform)
+    exec bash "$(cd "$(dirname "$0")/../.." && pwd)/scripts/lib/disk-floor.sh" --need-gb "${XCB_BOUNDED_PLATFORM_GB:-10}" --label "xcodebuild $a" -- "$real" "$@" ;;
+  esac
+done
+act=; prev=; writes=
 for a in "$@"; do
   if [ -n "$prev" ]; then prev=; continue; fi
   [ -n "$a" ] || continue
   case " $QUERY_FLAGS " in *" $a "*) exec "$real" "$@" ;; esac
   case " $VALUE_FLAGS " in *" $a "*) prev=$a; continue ;; esac
   case $a in -*|*=*) continue ;; esac
-  case " $ACTIONS " in *" $a "*) [ -n "$act" ] || act=$a ;; esac
+  case " $ACTIONS " in *" $a "*) [ -n "$act" ] || act=$a; [ "$a" = clean ] || writes=1 ;; esac
 done
-act=${act:-build}
+act=${act:-build}; [ "$act" = clean ] || writes=1
 test_act=; case $act in test|test-without-building) test_act=1 ;; esac
 out=(); jobs=; par=; dest=; skip=
 for a in "$@"; do
@@ -58,10 +67,20 @@ if [ -n "$test_act" ]; then
   [ -n "$par" ] || out+=(-parallel-testing-enabled NO)
   [ -n "$dest" ] || out+=(-maximum-concurrent-test-simulator-destinations 1)
 fi
-[ -n "$full" ] && exec "$real" "${out[@]}"
+# Every build or test also runs under the disk floor (scripts/lib/disk-floor.sh): it starts only
+# with room on the disk and is stopped, with the reason, once the disk falls under the floor while
+# it runs (2026-12-18: one recording took a Mac from 45 GiB free to 3.4 GiB). A cold build of the
+# app writes about 2 GiB of derived data (ios-build.sh's peak). A CI runner (GITHUB_ACTIONS) runs it
+# unwatched.
+floor=$(cd "$(dirname "$0")/../.." && pwd)/scripts/lib/disk-floor.sh
+[ -f "$floor" ] || { echo "xcodebuild-bounded: no $floor, so the disk floor cannot watch this $act" >&2; exit 69; }
+floored=(bash "$floor" --need-gb "${XCB_BOUNDED_NEED_GB:-2}" --label "xcodebuild $act" --)
+# A clean alone only frees room: never refused for the lack of it (clean build is a build).
+[ -n "$writes" ] || floored=()
+[ -n "$full" ] && exec ${floored[@]+"${floored[@]}"} "$real" "${out[@]}"
 # nice and taskpolicy where this host has them: taskpolicy is macOS's, and a Linux CI or dev host
 # runs these scripts against a stub xcodebuild (tests), so a missing one is left out, never fatal.
 pre=()
 if [ -x /usr/bin/nice ]; then pre+=(/usr/bin/nice -n 10); elif command -v nice >/dev/null 2>&1; then pre+=(nice -n 10); fi
 [ -x /usr/sbin/taskpolicy ] && pre+=(/usr/sbin/taskpolicy -c utility)
-exec ${pre[@]+"${pre[@]}"} "$real" "${out[@]}"
+exec ${floored[@]+"${floored[@]}"} ${pre[@]+"${pre[@]}"} "$real" "${out[@]}"

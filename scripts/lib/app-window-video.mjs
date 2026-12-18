@@ -13,10 +13,15 @@
  *   const rec = startAppWindowVideo({ exe, dir, snapshots })
  *   ...
  *   const mp4 = await rec.stop(out)                 // ffmpeg, or null without it
+ *
+ * Under the disk floor (scripts/lib/disk-floor.mjs): it does not start without room (it throws
+ * why), and once the disk falls under the floor while it records it takes no more frames and
+ * rec.diskStop says why (an app writing its own snapshots is told nothing: its run is short).
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { diskFloorStart, diskFloorStop } from './disk-floor.mjs'
 
 const WINDOW_LIST = `
 import CoreGraphics
@@ -50,12 +55,18 @@ export function writesOwnSnapshots(binary) {
 
 export function startAppWindowVideo({ exe, dir, snapshots = false, everyMs = 1000 }) {
   fs.mkdirSync(dir, { recursive: true })
+  const label = 'the app window video'
+  const room = diskFloorStart({ path: dir, needGb: 2, label })
+  if (room) throw new Error(room)
+  let diskStop = null
   const frames = () => fs.readdirSync(dir).filter((f) => /^\d+\.png$/.test(f)).length
   let stopped = false
   const tool = path.join(path.dirname(dir), 'window-list')
   if (!snapshots) execFileSync('/usr/bin/xcrun', ['swiftc', '-O', '-o', tool, '-'], { input: WINDOW_LIST, stdio: ['pipe', 'ignore', 'inherit'] })
   const tick = () => {
     if (stopped || snapshots) return
+    diskStop = diskFloorStop({ path: dir, label })
+    if (diskStop) { stopped = true; console.error(`disk-floor: ${diskStop}`); return }
     const pids = pidsOf(exe)
     if (pids.length) {
       const ids = spawnSync(tool, pids, { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean)
@@ -69,6 +80,7 @@ export function startAppWindowVideo({ exe, dir, snapshots = false, everyMs = 100
   tick()
   return {
     frames,
+    get diskStop() { return diskStop },
     async stop(out) {
       stopped = true
       if (!frames()) return null

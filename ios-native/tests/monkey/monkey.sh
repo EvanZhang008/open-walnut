@@ -14,8 +14,12 @@
 # then check for (a) new crash reports, (b) a frozen screen (same screenshot
 # hash across consecutive rounds), (c) the app process disappearing.
 #
-# Exit code 0 = survived all rounds; 1 = crash found; 2 = freeze suspected.
+# Exit code 0 = survived all rounds; 1 = crash found; 2 = freeze suspected; 75 = the disk ran low
+# (scripts/lib/disk-floor.sh).
 set -uo pipefail
+# Every Maestro flow runs under the disk floor (scripts/lib/disk-floor.sh): it starts only with
+# room on the disk and is stopped, saying why, if the disk runs low.
+FLOOR="$(cd "$(dirname "$0")/../../.." && pwd)/scripts/lib/disk-floor.sh"
 
 # shellcheck source=../../../scripts/lib/sim-device.sh
 . "$(cd "$(dirname "$0")/../../.." && pwd)/scripts/lib/sim-device.sh"
@@ -42,6 +46,10 @@ SAME_COUNT=0
 FREEZE_LIMIT=5   # N identical screens after actions that should change them
 
 for i in $(seq 1 "$ROUNDS"); do
+  # A disk under the floor ends the walk, saying why (its steps hide their own output).
+  if ! why=$(bash "$FLOOR" --check --label "the monkey" --path "$RUN_DIR" 2>&1); then
+    log "STOPPED FOR DISK at round $i: ${why#disk-floor: }"; echo "DISK round=$i" > "$RUN_DIR/verdict.txt"; exit 75
+  fi
   # ── liveness: is the process still there? ──────────────────────────────
   PID=$(xcrun simctl spawn "$UDID" launchctl list 2>/dev/null \
         | grep "$BUNDLE" | awk '{print $1}' | head -1)
@@ -66,7 +74,7 @@ for i in $(seq 1 "$ROUNDS"); do
     # Tap a random point inside the app's safe area (avoids status bar).
     X=$((RANDOM % 380 + 10)); Y=$((RANDOM % 700 + 100))
     ACTION="tapOn point $X,$Y"
-    maestro --udid "$UDID" -q run - <<EOF >/dev/null 2>&1 || true
+    bash "$FLOOR" --label "a monkey step" -- maestro --udid "$UDID" -q run - <<EOF >/dev/null 2>&1 || true
 appId: $BUNDLE
 ---
 - tapOn:
@@ -75,7 +83,7 @@ EOF
   elif [ "$ROLL" -lt 75 ]; then
     DIRS=(UP DOWN LEFT RIGHT); DIR=${DIRS[$((RANDOM % 4))]}
     ACTION="swipe $DIR"
-    maestro --udid "$UDID" -q run - <<EOF >/dev/null 2>&1 || true
+    bash "$FLOOR" --label "a monkey step" -- maestro --udid "$UDID" -q run - <<EOF >/dev/null 2>&1 || true
 appId: $BUNDLE
 ---
 - swipe:
@@ -84,7 +92,7 @@ appId: $BUNDLE
 EOF
   elif [ "$ROLL" -lt 85 ]; then
     ACTION="type random text"
-    maestro --udid "$UDID" -q run - <<EOF >/dev/null 2>&1 || true
+    bash "$FLOOR" --label "a monkey step" -- maestro --udid "$UDID" -q run - <<EOF >/dev/null 2>&1 || true
 appId: $BUNDLE
 ---
 - inputText: "monkey $RANDOM 🐒 test"
@@ -96,7 +104,7 @@ EOF
     sleep 1
   else
     ACTION="back gesture (left-edge swipe)"
-    maestro --udid "$UDID" -q run - <<EOF >/dev/null 2>&1 || true
+    bash "$FLOOR" --label "a monkey step" -- maestro --udid "$UDID" -q run - <<EOF >/dev/null 2>&1 || true
 appId: $BUNDLE
 ---
 - swipe:
@@ -120,7 +128,7 @@ EOF
       log "screen static for $FREEZE_LIMIT rounds — running positive control (tab switch)"
       # A visible keyboard covers the tab bar and eats the control taps —
       # dismiss it first or the control false-positives as a freeze.
-      maestro --udid "$UDID" -q run - <<EOF >/dev/null 2>&1 || true
+      bash "$FLOOR" --label "a monkey step" -- maestro --udid "$UDID" -q run - <<EOF >/dev/null 2>&1 || true
 appId: $BUNDLE
 ---
 - hideKeyboard
@@ -128,7 +136,7 @@ EOF
       # Screenshot WHILE ON the other tab. Tapping Settings→Chat and then
       # comparing would compare Chat-before vs Chat-after — identical when
       # everything works, i.e. a guaranteed false positive.
-      maestro --udid "$UDID" -q run - <<EOF >/dev/null 2>&1 || true
+      bash "$FLOOR" --label "a monkey step" -- maestro --udid "$UDID" -q run - <<EOF >/dev/null 2>&1 || true
 appId: $BUNDLE
 ---
 - tapOn: "Settings"
@@ -138,7 +146,7 @@ EOF
       xcrun simctl io "$UDID" screenshot "$CTRL" >/dev/null 2>&1 || true
       CTRL_HASH=$(md5 -q "$CTRL" 2>/dev/null || echo "none2")
       # Restore the original tab regardless of verdict.
-      maestro --udid "$UDID" -q run - <<EOF >/dev/null 2>&1 || true
+      bash "$FLOOR" --label "a monkey step" -- maestro --udid "$UDID" -q run - <<EOF >/dev/null 2>&1 || true
 appId: $BUNDLE
 ---
 - tapOn: "Chat"

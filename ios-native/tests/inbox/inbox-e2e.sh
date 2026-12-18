@@ -44,6 +44,9 @@ APP="$WORK/dd/Build/Products/Debug-iphonesimulator/Walnut.app"
 # shellcheck source=../../../scripts/lib/recorded-pid.sh
 . "$REPO/scripts/lib/recorded-pid.sh"
 MAESTRO="${MAESTRO_CLI:-$HOME/.maestro/bin/maestro}"
+# Every Maestro flow runs under the disk floor (scripts/lib/disk-floor.sh): it starts only with
+# room on the disk and is stopped, saying why, if the disk runs low.
+FLOOR="$(cd "$(dirname "$0")/../../.." && pwd)/scripts/lib/disk-floor.sh"
 
 # The letter body carries a script an agent could plausibly have written. If the
 # web view ever executes it, SCRIPT_OUTPUT appears on screen; the flow asserts it
@@ -186,7 +189,7 @@ xcrun simctl spawn "$UDID" defaults write "$BUNDLE" "walnut.keychainFallback.wal
 
 export PATH="$HOME/.maestro/bin:$PATH"
 run_flow() { # name, flow-file
-  if "$MAESTRO" --udid "$UDID" test "$2" > "$WORK/maestro-$1.log" 2>&1; then
+  if bash "$FLOOR" --label "the $1 Maestro flow" -- "$MAESTRO" --udid "$UDID" test "$2" > "$WORK/maestro-$1.log" 2>&1; then
     log "flow $1 PASS"
   else
     fail "flow $1 — see $WORK/maestro-$1.log"

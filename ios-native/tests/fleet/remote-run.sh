@@ -45,7 +45,9 @@
 #     only a simulator it started, also when the run is killed (a watchdog outside the
 #     run's process group does it), and it refuses while Simulator is open;
 #   - its build products live in this task's directory, never in their DerivedData.
-# Exit: the test command's own status, 75 busy, 69 a tool is missing, 70 no disk room.
+# Exit: the test command's own status, 75 busy, 69 a tool is missing, 70 no disk room. A part the
+# disk floor stopped while it ran (scripts/lib/disk-floor.sh) exits 75 as well, with state "failed"
+# and a `remote-run: STOPPED FOR DISK: <why>` line: a caller reads the state, never the code alone.
 # The last line of output is `FLEET_RESULT {json}` for the caller to read.
 set -uo pipefail
 
@@ -193,8 +195,13 @@ export SIM_TEST_AUDIO=${AUDIO_WHY:-}
 # The caller judged the run by what it does (scripts/lib/ios-run-audio.py). With no reason it is no
 # audio run, and the lent queue must not guess again from the words of the task.
 [ -n "$AUDIO_WHY" ] || export SIM_TEST_NOT_AUDIO="judged by the tests it runs (ios-fleet-test.sh)"
-FREE_KB=$(df -k "${RUN_DIR:-$HOME}" | awk 'NR == 2 {print $4}')
-[ "${FREE_KB:-0}" -ge $((6 * 1024 * 1024)) ] || refuse 70 "only $((FREE_KB / 1024 / 1024)) GB free on this Mac, the build needs 6" no-room
+# Disk room: the shared floor (scripts/lib/disk-floor.sh), what a build and its results take on
+# top (3 GiB). The video and a `run` command also run under its watch below; every xcodebuild under
+# xcodebuild-bounded.sh's.
+FLOOR=$(cd "$(dirname "$0")/../../.." && pwd)/scripts/lib/disk-floor.sh
+[ -f "$FLOOR" ] || refuse 69 "the sources hold no scripts/lib/disk-floor.sh" missing
+ROOM=$(bash "$FLOOR" --check --need-gb 3 --label "a fleet run" --path "${RUN_DIR:-$HOME}" 2>&1) \
+  || refuse 70 "${ROOM#disk-floor: }" no-room
 # --can-start ends here, after the two things left a run would be refused for, in a run's order:
 # another run holding the simulator lock (which a run takes below), then the lent lane's queue.
 if [ "$CAN_START" = 1 ]; then
@@ -307,6 +314,9 @@ XCBB=(bash tests/xcodebuild-bounded.sh)
 JOBS=4
 # A runner is this run's alone: every core, at full speed.
 [ "$RUNNER" = 0 ] || { POLITE=(env); JOBS=$CPUS; export XCB_BOUNDED_FULL=1; }
+# What the disk floor stopped (a build, the tests, the video or a run command, under the disk's
+# floor while it ran) says why in out/disk-floor.txt, and the run's result names it.
+mkdir -p "$OUT"; rm -f "$OUT/disk-floor.txt"; export DISK_FLOOR_REASON_FILE="$OUT/disk-floor.txt" DISK_FLOOR_PATH="$RUN_DIR"
 # A recorded UI run builds first, outside the recording, so the video shows the tests alone (a
 # build is minutes of an idle home screen); the tests then run that build (WALNUT_UITEST_PREBUILT).
 UI_PREBUILT=""
@@ -320,7 +330,9 @@ if [ "$VIDEO" = 1 ] && [ "$MODE" = ui ] && grep -q WALNUT_UITEST_BUILD_ONLY test
 fi
 
 if [ "$VIDEO" = 1 ]; then
-  /usr/bin/xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/run.mp4" >/dev/null 2>&1 &
+  # Under the disk floor: its SIGINT below goes on to the recorder, which saves the video; a disk
+  # that runs low stops the recording the same way.
+  bash "$FLOOR" --label "the run's video" -- /usr/bin/xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/run.mp4" >/dev/null 2>&1 &
   REC_PID=$!
 fi
 
@@ -338,13 +350,18 @@ case $MODE in
   # This run holds its simulator alone (its own lock, or the queue's lease): the UI runner takes
   # no lane lock of the machine's on top (one would be the owner's own lane a).
   ui) WALNUT_UITEST_LEASE_HELD=1 WALNUT_UITEST_DD="$DERIVED" WALNUT_UITEST_PREBUILT=$UI_PREBUILT WALNUT_UITEST_RESULT_BUNDLE="$OUT/Test.xcresult" "${POLITE[@]}" "${UI_RUN[@]}" & ;;
-  run) "${POLITE[@]}" "$@" & ;;
+  run) "${POLITE[@]}" bash "$FLOOR" --label "the run's command" -- "$@" & ;;
   *) refuse 64 "unknown mode $MODE (unit, ui, build, run)" failed ;;
 esac
 wait $!
 STATUS=$?
 
 if [ -n "$REC_PID" ]; then kill -INT "$REC_PID" 2>/dev/null; wait "$REC_PID" 2>/dev/null; REC_PID=""; fi
+if [ -s "$OUT/disk-floor.txt" ]; then
+  # A stopped build or test fails the run itself (its exit 75); a stopped video only ends early,
+  # and the tests' own result stands. Either way the result says why.
+  echo "remote-run: STOPPED FOR DISK: $(sed 's/^disk-floor: //' "$OUT/disk-floor.txt")" >&2
+fi
 if [ -d "$OUT/Test.xcresult" ]; then
   /usr/bin/xcrun xcresulttool get test-results summary --path "$OUT/Test.xcresult" --compact > "$OUT/summary.json" 2>/dev/null || true
   /usr/bin/xcrun xcresulttool export attachments --path "$OUT/Test.xcresult" --output-path "$OUT/attachments" >/dev/null 2>&1 || true

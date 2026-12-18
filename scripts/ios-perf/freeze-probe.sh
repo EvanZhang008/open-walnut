@@ -169,7 +169,8 @@ run() {
   xcrun simctl launch "$UDID" "$BUNDLE" >/dev/null 2>&1
   sleep 5
   local t0=$(date +%s)
-  maestro --udid "$UDID" test "$WORK/flows/$name.yaml" > "$WORK/$name.maestro" 2>&1
+  # Under the disk floor (scripts/lib/disk-floor.sh): a stop for disk shows in $name.maestro.
+  bash "$REPO/scripts/lib/disk-floor.sh" --label "the $name Maestro flow" -- maestro --udid "$UDID" test "$WORK/flows/$name.yaml" > "$WORK/$name.maestro" 2>&1
   local rc=$?
   local elapsed=$(( $(date +%s) - t0 ))
   # The watchdog pings every 2s and only reports past 5s, so give it room to

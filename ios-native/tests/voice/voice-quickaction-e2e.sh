@@ -60,6 +60,9 @@ APP="$WORK/dd/Build/Products/Debug-iphonesimulator/Walnut.app"
 # shellcheck source=../../../scripts/lib/maestro-lock.sh
 . "$REPO/scripts/lib/maestro-lock.sh"
 MAESTRO="${MAESTRO_CLI:-$HOME/.maestro/bin/maestro}"
+# Every Maestro flow runs under the disk floor (scripts/lib/disk-floor.sh): it starts only with
+# room on the disk and is stopped, saying why, if the disk runs low.
+FLOOR="$(cd "$(dirname "$0")/../../.." && pwd)/scripts/lib/disk-floor.sh"
 # What the stub STT returns — the exact string asserted in chat history.
 TRANSCRIPT="Remind me to water the plants tonight"
 [ -x "$MAESTRO" ] || { echo "maestro CLI not found at $MAESTRO"; exit 1; }
@@ -158,7 +161,7 @@ xcrun simctl spawn "$UDID" defaults write "$BUNDLE" "walnut.keychainFallback.wal
 
 export PATH="$HOME/.maestro/bin:$PATH"
 run_flow() { # name, flow-file
-  if "$MAESTRO" --udid "$UDID" test "$2" > "$WORK/maestro-$1.log" 2>&1; then
+  if bash "$FLOOR" --label "the $1 Maestro flow" -- "$MAESTRO" --udid "$UDID" test "$2" > "$WORK/maestro-$1.log" 2>&1; then
     log "flow $1 PASS"
   else
     fail "flow $1 — see $WORK/maestro-$1.log"

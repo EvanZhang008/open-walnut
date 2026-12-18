@@ -123,7 +123,8 @@ appId: $BUNDLE
 - waitForAnimationToEnd
 - tapOn: "Perf check session"
 YAML
-  if ! maestro --udid "$UDID" test "$WORK/l2-open.yaml" > "$WORK/l2-maestro.log" 2>&1; then
+  # Under the disk floor: it starts only with room and is stopped, saying why, if the disk runs low.
+  if ! bash "$REPO/scripts/lib/disk-floor.sh" --label "the L2 Maestro flow" -- maestro --udid "$UDID" test "$WORK/l2-open.yaml" > "$WORK/l2-maestro.log" 2>&1; then
     echo "[L2] NAVIGATION FAILED — see $WORK/l2-maestro.log"; FAIL=1
   fi
 

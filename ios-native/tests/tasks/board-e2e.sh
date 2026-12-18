@@ -38,6 +38,9 @@ APP="${WALNUT_APP:-/tmp/walnut-tasksv4-dd/Build/Products/Debug-iphonesimulator/W
 # shellcheck source=../../../scripts/lib/recorded-pid.sh
 . "$REPO/scripts/lib/recorded-pid.sh"
 MAESTRO="${MAESTRO_CLI:-$HOME/.maestro/bin/maestro}"
+# Every Maestro flow runs under the disk floor (scripts/lib/disk-floor.sh): it starts only with
+# room on the disk and is stopped, saying why, if the disk runs low.
+FLOOR="$(cd "$(dirname "$0")/../../.." && pwd)/scripts/lib/disk-floor.sh"
 UDID="${1:-}"
 
 [ "$PORT" = "3456" ] && { echo "refusing to act on port 3456 (production)" >&2; exit 1; }
@@ -171,7 +174,7 @@ appId: $BUNDLE
 - takeScreenshot: $WORK/02-rail
 YAML
 
-if "$MAESTRO" --udid "$UDID" test "$WORK/flow-board.yaml" > "$WORK/maestro-1.log" 2>&1; then
+if bash "$FLOOR" --label "a board Maestro flow" -- "$MAESTRO" --udid "$UDID" test "$WORK/flow-board.yaml" > "$WORK/maestro-1.log" 2>&1; then
   log "phase 1 (bands + rail) PASS"
 else
   fail "phase 1 — see $WORK/maestro-1.log"
@@ -197,7 +200,7 @@ appId: $BUNDLE
 - takeScreenshot: $WORK/03a-expanded-midlist
 YAML
 
-if "$MAESTRO" --udid "$UDID" test "$WORK/flow-expand.yaml" > "$WORK/maestro-expand.log" 2>&1; then
+if bash "$FLOOR" --label "a board Maestro flow" -- "$MAESTRO" --udid "$UDID" test "$WORK/flow-expand.yaml" > "$WORK/maestro-expand.log" 2>&1; then
   log "phase 2 (expand in place) PASS"
 else
   fail "phase 2 — see $WORK/maestro-expand.log"
@@ -362,7 +365,7 @@ appId: $BUNDLE
 - takeScreenshot: $WORK/09-rail-jump
 YAML
 
-if "$MAESTRO" --udid "$UDID" test "$WORK/flow-board2.yaml" > "$WORK/maestro-2.log" 2>&1; then
+if bash "$FLOOR" --label "a board Maestro flow" -- "$MAESTRO" --udid "$UDID" test "$WORK/flow-board2.yaml" > "$WORK/maestro-2.log" 2>&1; then
   log "phase 3 (tier move + create + show done + rail) PASS"
 else
   fail "phase 3 — see $WORK/maestro-2.log"

@@ -152,7 +152,8 @@ LOGPID=$!
 sleep 2
 
 T_FLOW_START=$(date +%s)
-maestro --udid "$UDID" test "$WORK/flows/kb-loop-$RUN.yaml" > "$WORK/kb-$RUN.maestro" 2>&1
+# Under the disk floor (scripts/lib/disk-floor.sh): a stop for disk shows in kb-$RUN.maestro.
+bash "$REPO/scripts/lib/disk-floor.sh" --label "the keyboard-loop Maestro flow" -- maestro --udid "$UDID" test "$WORK/flows/kb-loop-$RUN.yaml" > "$WORK/kb-$RUN.maestro" 2>&1
 RC=$?
 T_FLOW_END=$(date +%s)
 echo "== gestures done (rc=$RC, $((T_FLOW_END-T_FLOW_START))s). Observing 30s with ZERO user input…"

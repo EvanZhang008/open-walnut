@@ -19,71 +19,25 @@
  * is covered without being listed.
  */
 import { describe, expect, it } from 'vitest'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { ROOT, logicalLines, otherScripts as allOtherScripts, shellFiles as allShellFiles } from './script-lines'
 
-const ROOT = path.resolve(import.meta.dirname, '../..')
 const WRAPPER = 'ios-native/tests/xcodebuild-bounded.sh'
-const SHELL_EXT = /\.(sh|bash|zsh)$/
-const SCRIPT_EXT = /\.(py|js|mjs|cjs|ts|mts)$/
-const SHELL_SHEBANG = /^#!\s*(\S*\/)?(env\s+)?(ba|z|da|k)?sh\b/
-const tracked = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' })
-  .split('\n').filter((f) => f && f !== WRAPPER && !f.includes('node_modules/'))
-const inScriptDirs = (f: string) => /^(scripts|ios-native|desktop)\//.test(f)
-function head(f: string): string {
-  try { return fs.readFileSync(path.join(ROOT, f), 'utf8').slice(0, 200) } catch { return '' }
-}
-const shellFiles = tracked.filter((f) => SHELL_EXT.test(f) || (inScriptDirs(f) && !path.extname(f) && SHELL_SHEBANG.test(head(f))))
-const otherScripts = tracked.filter((f) => /^(scripts|ios-native)\//.test(f) && SCRIPT_EXT.test(f))
+const shellFiles = allShellFiles.filter((f) => f !== WRAPPER)
+const otherScripts = allOtherScripts.filter((f) => f !== WRAPPER)
 
 // A query: the command only asks xcodebuild something.
 const QUERY = /(^|\s)-(version|list|showsdks|showBuildSettings|showdestinations|showTestPlans|help|usage|license|checkFirstLaunchStatus|runFirstLaunch|find-executable|find-library|showComponent)(?=\s|$|["'])/
 // xcodebuild as a word: at the start, after a separator, a space, a quote, = or a path's /.
 const TOKEN = /(^|[\s;&|({=/"'`])xcodebuild(?![\w.-])/g
-// A line that hands a string to a shell: its quoted words run.
-const UNWRAP = /(^|[\s;&|(])(((ba|z|da|k)?sh(\s+-[A-Za-z]+)*\s+-[A-Za-z]*c[A-Za-z]*(\s|$))|eval\s|ssh\s)/
 // In another script kind: a string literal whose command is xcodebuild.
 const SPAWNED = /(["'`])(\S*\/)?(xcrun\s+)?(\S*\/)?xcodebuild(?![\w.-])/
 
-/** The line with every quoted string that holds a space emptied (or, with keep, unquoted), quotes paired left to right. */
-function dropQuotedProse(line: string, keep = false): string {
-  let out = ''
-  for (let i = 0; i < line.length; i++) {
-    const q = line[i]
-    if ((q === '"' || q === "'") && line[i - 1] !== '\\') {
-      let j = i + 1
-      while (j < line.length && !(line[j] === q && (q === "'" || line[j - 1] !== '\\'))) j++
-      const body = line.slice(i + 1, j)
-      out += keep ? ` ${body} ` : /\s/.test(body) ? q + q : q + body + q
-      i = j
-    } else out += q
-  }
-  return out
-}
-
-/** The logical lines of a script: continued lines joined, comments and quoted prose dropped. */
-export function logicalLines(text: string): Array<{ line: number; code: string }> {
-  const out: Array<{ line: number; code: string }> = []
-  let buf = ''
-  let start = 0
-  text.split('\n').forEach((raw, i) => {
-    const l = /^\s*#/.test(raw) ? '' : raw
-    if (!buf) start = i + 1
-    if (/\\$/.test(l)) { buf += l.slice(0, -1) + ' '; return }
-    buf += l
-    let code = dropQuotedProse(buf)
-    if (UNWRAP.test(code)) code = dropQuotedProse(buf, true)
-    code = code.replace(/(^|\s)#.*$/, '')
-    if (code.trim()) out.push({ line: start, code })
-    buf = ''
-  })
-  return out
-}
-
 /** True when this logical line runs xcodebuild, for anything but a query, without the wrapper. */
-export function bareXcodebuild(code: string): boolean {
+function bareXcodebuild(code: string): boolean {
   for (const m of code.matchAll(TOKEN)) {
     const segment = code.slice(m.index).split(/[|;&)]/)[0]
     if (!QUERY.test(segment)) return true
@@ -92,7 +46,7 @@ export function bareXcodebuild(code: string): boolean {
 }
 
 /** True when a line of a Python, JavaScript or TypeScript script spawns xcodebuild for anything but a query. */
-export function spawnsXcodebuild(line: string): boolean {
+function spawnsXcodebuild(line: string): boolean {
   if (/^\s*(#|\/\/|\*|\/\*)/.test(line)) return false
   return SPAWNED.test(line) && !QUERY.test(line)
 }
@@ -173,8 +127,11 @@ describe('xcodebuild builds and tests go through the bounded wrapper', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xcb-bounded-'))
     const fake = path.join(dir, 'xcodebuild')
     fs.writeFileSync(fake, '#!/bin/bash\nprintf "%s|" "$@"\n', { mode: 0o755 })
+    // The disk floor's stand-in: room enough (its own refusals are judged in disk-floor-ratchet.test.ts).
+    const free = path.join(dir, 'free-mib')
+    fs.writeFileSync(free, String(500 * 1024))
     const run = (args: string[], env: Record<string, string> = {}) =>
-      spawnSync('bash', [path.join(ROOT, WRAPPER), ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '', XCB_BOUNDED_FULL: '', XCB_BOUNDED_REAL: fake, ...env } }).stdout
+      spawnSync('bash', [path.join(ROOT, WRAPPER), ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '', XCB_BOUNDED_FULL: '', XCB_BOUNDED_REAL: fake, DISK_FLOOR_FREE_MIB_FILE: free, ...env } }).stdout
     try {
       expect(run(['-version'])).toBe('-version|')
       expect(run(['-showBuildSettings', '-scheme', 'W'])).toBe('-showBuildSettings|-scheme|W|')
