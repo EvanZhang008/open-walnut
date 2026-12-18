@@ -26,6 +26,7 @@ afterEach(() => replyIsCard(false))
 const STOP_SAMPLES: { [K in keyof typeof CARD_STOP_LINES]: () => string[] } = {
   unread: () => [CARD_STOP_LINES.unread('the line has no state')],
   gone: () => [CARD_STOP_LINES.gone(`${T} is closed`)],
+  tldr: () => [CARD_STOP_LINES.tldr(`The TL;DR of ${T} says its title again, so it is not written.`)],
   unnamed: () => [CARD_STOP_LINES.unnamed('none')],
   merge: () => [CARD_STOP_LINES.merge(T, 'it waits on his decision')],
   close: () => [CARD_STOP_LINES.close(T, 'he did not ask to close it')],

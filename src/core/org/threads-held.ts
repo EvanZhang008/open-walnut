@@ -126,6 +126,9 @@ export function heldStateOf(node: string, threads: readonly OrgThread[], below: 
   };
 }
 
+/** threads_explicit_open: what a node's card line does to a thread of a task below (card-line-below.ts). */
+export const BELOW_WRITES = 'your card line for one writes its state, words and TL;DR there; a decision, a merge or a close is that task\'s (task_send with its thread)';
+
 /** The inventory text, within THREADS_HELD_MAX_BYTES; null for a node with no open thread. Pure. */
 export function threadsHeldText(s: ThreadsHeldState, tldr = explicitOpenNow()): string | null {
   const all = [...s.own, ...s.below];
@@ -133,7 +136,7 @@ export function threadsHeldText(s: ThreadsHeldState, tldr = explicitOpenNow()): 
   const maxBytes = tldr ? THREADS_HELD_TLDR_MAX_BYTES : THREADS_HELD_MAX_BYTES;
   const counts = GROUPS.map((g) => all.filter((r) => g.has(r.state)).length);
   const head = `Your ${all.length} open threads (thread_get reads one): ${counts[0]} waiting on him, ${counts[1]} answered, ${counts[2]} working or waiting`
-    + `${s.below.length ? ` (${s.below.length} held by tasks below, each marked with its task: not yours to write; his words on one go to that task by task_send with its thread)` : ''}; ${s.closedDay} closed in the last 24 hours. Check a new subject against them.${tldrAsk(s.own, tldr)}`;
+    + `${s.below.length ? ` (${s.below.length} held by tasks below, each marked with its task: ${tldr ? BELOW_WRITES : 'not yours to write; his words on one go to that task by task_send with its thread'})` : ''}; ${s.closedDay} closed in the last 24 hours. Check a new subject against them.${tldrAsk(s.own, tldr)}`;
   const pile = s.stale?.() ?? null;
   const lines = GROUPS.flatMap((g) => {
     const rows = all.filter((r) => g.has(r.state)).sort(newestFirst);
@@ -294,7 +297,8 @@ registerMemoryHolder({
 });
 
 /** The threads below as its Threads list them for him: those that wait on him, and the results its own threads carry (the route's read). */
-async function belowOf(nodeId: string, now: number): Promise<ReadonlyArray<OrgThread & { owner?: { task_id: string; title: string } }>> {
+/** The threads of tasks below that the node's list shows, with their owners (card-line-below.ts writes a line for one there). */
+export async function belowOf(nodeId: string, now: number = Date.now()): Promise<ReadonlyArray<OrgThread & { owner?: { task_id: string; title: string } }>> {
   const hit = belowCache.get(nodeId);
   if (hit && now - hit.at < BELOW_TTL_MS) return hit.rows;
   const popup = await import('./thread-popup.js');
