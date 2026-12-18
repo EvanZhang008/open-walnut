@@ -18,9 +18,10 @@
  *  3. `reads`: every hook the bodies of MainPage, TodoPanel and OrgPage call that can draw them
  *     again. A new one is a new way for a key, or for something that arrives while he types, to
  *     run that body.
- *  4. `timers`: everything the files of MainPage and TodoPanel, and the files of the hooks their
- *     bodies call, ask to run later (a timer, an interval, a frame, an idle slot), with what each
- *     does when it is due while he types. 2026-12-18, the typing spec's rounds in a browser: the
+ *  4. `timers`: everything the files of MainPage and TodoPanel, the files of the hooks their
+ *     bodies call, and every file that arms a timer through laterWhenNotTyping (a helper the list
+ *     hands its timers to) ask to run later (a timer, an interval, a frame, an idle slot), with
+ *     what each does when it is due while he types. 2026-12-18, the typing spec's rounds in a browser: the
  *     list's new order, due 3 s after the held list was let go, drew the whole list 0.9 s into
  *     the next burst. `after-typing` lands only when he is not typing (laterWhenNotTyping,
  *     web/src/utils/typing-now.ts); the others say why they draw nothing, or own up to a draw.
@@ -47,8 +48,8 @@
  *    that other files call;
  *  - a timer in a file that neither body's file nor a hook they call lives in: a child's own
  *    timer (it draws the child), a provider whose timer is not in the file of the hook that reads
- *    it, and every timer of the Org page; a wait written another way (a helper that keeps its own
- *    timer, `await` on a sleep, a library's); and whether a timer listed `no-draw` or `his-own`
+ *    it, and every timer of the Org page; a wait written another way (a helper that keeps a bare
+ *    timer of its own, `await` on a sleep, a library's); and whether a timer listed `no-draw` or `his-own`
  *    is one: that is the lister's reading of the source, as `held` is in the first list;
  *  - a box drawn through a component other than textarea, input, ChatInput and MicInput
  *    (tests/helpers/text-box-sites.ts): a library's input is no site, and for the repo's own
@@ -268,8 +269,23 @@ describe('timers of Home and its task list: what each does when it is due while 
     expect(files, 'the file of a hook both call').toContain('contexts/notifications/notification-context.ts')
     // The provider's own timer takes a toast down; neither body reads what it sets any more.
     expect(files, 'the notification provider is not a file of theirs').not.toContain('contexts/notifications/NotificationProvider.tsx')
+    expect(files, 'where laterWhenNotTyping is defined is not a caller of it').not.toContain('utils/typing-now.ts')
     expect(scan[PANEL]!.later).toBeGreaterThanOrEqual(15)
     expect(scan['pages/MainPage.tsx']!.later).toBeGreaterThanOrEqual(8)
+  })
+
+  // Review r4 B3: a pattern for each hook of the two bodies, each tried on every source file, was
+  // 5 s a call on a loaded host, and this file made some 13 calls: a minute, with single tests
+  // near the quick tier's 15 s. Counted here as walks over the sources, not as time.
+  it('the files are found in one walk over the sources, and the same sources are not walked again', () => {
+    let walks = 0
+    const counted = new Proxy({ ...sources }, { ownKeys(target) { walks++; return Reflect.ownKeys(target) } })
+    const files = timerFiles(counted)
+    expect(walks).toBe(1)
+    expect(files).toEqual(timerFiles(sources))
+    expect(timerFiles(counted), 'asked again: the answer it gave').toBe(files)
+    scanTimers(counted)
+    expect(walks).toBe(1)
   })
 
   it('every file is listed with as many as it asks for, and with as many that wait for the typing', () => {
@@ -311,6 +327,12 @@ describe('timers of Home and its task list: what each does when it is due while 
         'hooks/useMadeUpMinute.ts': 'export function useMadeUpMinute() { const [n, set] = useState(0); useEffect(() => { const id = setInterval(() => set((v) => v + 1), 60_000); return () => clearInterval(id); }, []); return n; }',
       }
       expect(red(made)).toContain('hooks/useMadeUpMinute.ts: 1 in the source, none listed')
+    })
+
+    it('a timer armed through laterWhenNotTyping in a helper that is neither body\'s file nor a hook\'s', () => {
+      expect(red({ 'components/tasks/made-up-steps.ts': 'export const soon = (land: () => void) => laterWhenNotTyping(land, 5_000);\n' })).toContain('components/tasks/made-up-steps.ts: 1 in the source, none listed')
+      // Named in a comment only, it is prose.
+      expect(red({ 'components/tasks/made-up-steps.ts': '// laterWhenNotTyping(land, 5_000) was here once\nexport const soon = 1;\n' })).toEqual([])
     })
 
     it('one that waits for the typing listed as it is, and one listed so that does not wait', () => {

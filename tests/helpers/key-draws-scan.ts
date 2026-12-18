@@ -169,25 +169,42 @@ export const BODIES = {
 /** The bodies whose timers are listed: Home and its task list, what a key typed on Home waits behind. */
 export const TIMER_BODIES = ['MainPage', 'TodoPanel'] as const;
 
+/** Where the timer that lands only when he is not typing is defined, and a call of it. */
+const TYPING_GATE = 'utils/typing-now.ts';
+const LANDS_NOT_TYPING = /\blaterWhenNotTyping\s*\(/;
+
+/** What timerFiles answered for a set of sources: the same object asks once. */
+const timerFilesOf = new WeakMap<Record<string, string>, string[]>();
+
 /**
- * The files whose timers can draw Home or its task list: the files of those two bodies, and the
- * file of every hook the bodies call that web/src defines (a clock kept in a hook draws its
- * caller the same way). Relative to web/src.
+ * The files whose timers can draw Home or its task list: the files of those two bodies, the file
+ * of every hook the bodies call that web/src defines (a clock kept in a hook draws its caller the
+ * same way), and every file that arms a timer through laterWhenNotTyping (what is made to wait
+ * for his typing is something that draws: a helper the list hands its timers to stays listed).
+ * Relative to web/src.
+ *
+ * One pass over the sources, with the bodies' hooks as one pattern (review r4 B3: a pattern for
+ * each of some 70 hooks, each tried on every one of some 2,900 files, took 5 s a call, and the
+ * registry's test file called it 13 times).
  */
 export function timerFiles(sources: Record<string, string> = backgroundSources()): string[] {
+  const known = timerFilesOf.get(sources);
+  if (known) return known;
   const files = new Set<string>();
+  const hooks = new Set<string>();
   for (const name of TIMER_BODIES) {
     const at = BODIES[name];
     files.add(at.file);
-    for (const hook of subscriptionsOf(at.file, at.opens, sources[at.file]).hooks) {
-      if (!/^use[A-Z]\w*$/.test(hook)) continue;
-      const defines = new RegExp(`\\bexport\\s+(?:function|const)\\s+${hook}\\b`);
-      for (const [file, text] of Object.entries(sources)) {
-        if (!PLUGIN_ROOTS.some((root) => file.startsWith(`${root}/`)) && defines.test(text)) files.add(file);
-      }
-    }
+    for (const hook of subscriptionsOf(at.file, at.opens, sources[at.file]).hooks) if (/^use[A-Z]\w*$/.test(hook)) hooks.add(hook);
   }
-  return [...files].sort();
+  const defines = hooks.size ? new RegExp(`\\bexport\\s+(?:function|const)\\s+(?:${[...hooks].join('|')})\\b`) : null;
+  for (const [file, text] of Object.entries(sources)) {
+    if (PLUGIN_ROOTS.some((root) => file.startsWith(`${root}/`))) continue;
+    if (defines?.test(text) || (file !== TYPING_GATE && LANDS_NOT_TYPING.test(text) && LANDS_NOT_TYPING.test(withoutComments(text)))) files.add(file);
+  }
+  const out = [...files].sort();
+  timerFilesOf.set(sources, out);
+  return out;
 }
 
 export interface TimerScan {
@@ -210,7 +227,7 @@ export function scanTimers(sources: Record<string, string> = backgroundSources()
 }
 
 /** The refs of the main line a clone can hold, in the order they are tried. */
-export const MAIN_LINE_REFS =['refs/trunk/main', 'upstream/main', 'origin/main', 'main'] as const;
+export const MAIN_LINE_REFS = ['refs/trunk/main', 'upstream/main', 'origin/main', 'main'] as const;
 
 /** What a ratchet was compared with. */
 export interface BaseRead {
