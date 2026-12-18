@@ -353,6 +353,7 @@ describe('the app finds its own controls, never a model\'s', () => {
       "web/src/utils/unsaved-work.ts: textarea": 'skips a text box inside a model host (MODEL_MARKUP_HOSTS)',
       'web/src/components/context/SessionContextLayers.tsx: [aria-haspopup="menu"][aria-expanded="true"]': 'skips a menu button inside a model host (MODEL_MARKUP_HOSTS)',
       "web/src/utils/page-vitals.ts: *": 'counts nodes for a vitals sample; reads nothing from them',
+      "web/src/utils/page-layer-candidates.ts: *": "tallies a vitals sample's likely layers by computed style and first class name; acts on none of them",
       "web/src/components/tasks/useFoldStore.ts: :hover": "the element under the user's own pointer",
       "web/src/components/context/skills-index-parse.ts: parsererror": 'a parsed XML document of its own, not the page',
       "web/src/components/context/skills-index-parse.ts: category": 'a parsed XML document of its own, not the page',
@@ -361,9 +362,15 @@ describe('the app finds its own controls, never a model\'s', () => {
       'web/src/undo/TaskUndoContext.tsx: .wn-context-menu, .task-kebab-menu, [role="menu"]': 'overlay roles: model markup keeps none (OVERLAY_ROLES)',
       'web/src/components/board/kanban/KanbanCardDetail.tsx: .task-kebab-menu, [role="menu"]': 'overlay roles: model markup keeps none (OVERLAY_ROLES)',
     };
+    // The whole page: the document itself, its body or its root element (a model's markup is in the
+    // body). The head is not: it holds the app's own links and none of a model's.
+    const DOC_WIDE = /(?:document|\bdoc|ownerDocument)(?:\??\.(?:body|documentElement))?\??\.querySelector(?:All)?(?:<[^>]*>)?\(\s*(['"`])((?:(?!\1).)*)\1/g;
+    const seen = (text: string) => [...text.matchAll(DOC_WIDE)].map((m) => m[2]);
+    expect(seen("doc.querySelectorAll('a'); document.body.querySelector('b'); doc.body?.querySelectorAll<HTMLElement>('c'); el.ownerDocument.documentElement.querySelector('d')")).toEqual(['a', 'b', 'c', 'd']);
+    expect(seen("doc.head.querySelectorAll('link'); box.querySelector('e')")).toEqual([]);
     const found: string[] = [];
     for (const { file, src } of ts) {
-      for (const m of src.matchAll(/(?:document|\bdoc|ownerDocument)\.querySelector(?:All)?(?:<[^>]*>)?\(\s*(['"`])((?:(?!\1).)*)\1/g)) {
+      for (const m of src.matchAll(DOC_WIDE)) {
         const sel = m[2]!;
         // Keyed on an app class, an id or an app data attribute: a model's element cannot match.
         if (/\.[a-zA-Z_]|#[a-zA-Z_$]|\[data-|\$\{/.test(sel) && !/\[role=/.test(sel)) continue;

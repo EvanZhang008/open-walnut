@@ -37,6 +37,14 @@ class FakeEl {
   insertBefore(c: FakeEl, ref: FakeEl) { c.parentNode = this; this.children.splice(Math.max(0, this.children.indexOf(ref)), 0, c) }
   remove() { this.removed = true; if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((x) => x !== this); this.parentNode = null }
   text(): string { return [this.textContent, ...this.children.map((c) => c.text())].join(' ') }
+  /** The links below it whose rel a `link[rel="..."]` list names: the only selector the guard asks with. */
+  querySelectorAll(sel: string): FakeEl[] {
+    const rels = [...sel.matchAll(/link\[rel="([^"]+)"\]/g)].map((m) => m[1])
+    const out: FakeEl[] = []
+    const walk = (e: FakeEl) => { for (const c of e.children) { if (c.tagName === 'LINK' && rels.includes(c.rel)) out.push(c); walk(c) } }
+    walk(this)
+    return out
+  }
   find(pred: (e: FakeEl) => boolean): FakeEl | null {
     if (pred(this)) return this
     for (const c of this.children) { const f = c.find(pred); if (f) return f }
@@ -62,8 +70,8 @@ function page(store: Map<string, string> | null, clock = { t: 1_000_000 }, opts:
     head,
     body,
     createElement: (tag: string) => new FakeEl(tag),
+    // No document-wide querySelectorAll: the guard reads the head's links (a model's markup is in the body).
     querySelector: () => null,
-    querySelectorAll: () => head.children.filter((c) => c.tagName === 'LINK' && c.rel === 'stylesheet'),
   }
   const dispatched: FakeEvent[] = []
   const fetched: { url: string; cache?: string }[] = []
@@ -209,8 +217,6 @@ describe('boot guard: a start whose code did not load', () => {
     const p = page(new Map())
     const pre = new FakeEl('link'); pre.rel = 'modulepreload'; pre.href = 'http://walnut.test/assets/g-abcdefgh.js'
     p.doc.head.append(pre)
-    // The doc's links, by rel, as the guard asks for them.
-    ;(p.doc as { querySelectorAll: () => FakeEl[] }).querySelectorAll = () => p.doc.head.children.filter((c) => c.tagName === 'LINK')
     let done = false
     void p.guard.refreshFailed().then(() => { done = true })
     await tick()
@@ -220,6 +226,16 @@ describe('boot guard: a start whose code did not load', () => {
     await tick()
     expect(done).toBe(true)
     expect(p.fetched.map((f) => f.url)).toEqual(['http://walnut.test/assets/g-abcdefgh.js'])
+  })
+
+  it('a link in the body (a model\'s markup) is never waited for: the app\'s files are the head\'s', async () => {
+    const p = page(new Map())
+    const foreign = new FakeEl('link'); foreign.rel = 'modulepreload'; foreign.href = 'http://walnut.test/assets/m-abcdefgh.js'
+    p.doc.body.append(foreign)
+    let done = false
+    void p.guard.refreshFailed().then(() => { done = true })
+    await tick()
+    expect(done).toBe(true)
   })
 
   it('a console that comes up while a reload is waiting keeps it from happening, keeps the count and hands the file to the stale-build recovery', async () => {

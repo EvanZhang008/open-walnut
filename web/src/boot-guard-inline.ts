@@ -109,7 +109,9 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
     } catch { return false; }
   };
   const linksSettled = (): Promise<void> => {
-    const open = [...doc.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"], link[rel="stylesheet"]')]
+    // The head's links only: the build's own, and those Vite's preload helper and a retry add, all
+    // live there. A link a model's markup carries is in the body, and is never the app's file.
+    const open = [...doc.head.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"], link[rel="stylesheet"]')]
       .filter((l) => !endedLinks.has(l) && sameOrigin(l.href) && !silent(l));
     if (!open.length) return Promise.resolve();
     console.warn(`[boot] waiting for files still loading: ${open.map((l) => l.href).join(' ')}`);
