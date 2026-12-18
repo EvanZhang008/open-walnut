@@ -59,6 +59,7 @@ const listeners = new Set<Listener>();
 /** When the burst began, or its last bound was told (null: not typing), and when its last key came. */
 let burstSince: number | null = null;
 let lastKeyAt = 0;
+let burstBegan = 0;
 /** They left the text: the burst ends after the next frame unless a key comes first. */
 let leaving = false;
 /** The bound was reached: told after the next frame. */
@@ -76,9 +77,10 @@ export function typingNow(): boolean {
   return burstSince !== null;
 }
 
-/** When the last typed key came (performance.now()), 0 when none has. */
-export function lastTypedAt(): number {
-  return lastKeyAt;
+/** When the burst under way, or the last one, began (performance.now()), 0 when none has. A
+ *  bound does not move it. */
+export function typingBeganAt(): number {
+  return burstBegan;
 }
 
 /** Hears the typing's news (TypingNews). Every key, not only the first: a listener that let
@@ -116,7 +118,7 @@ function look(): void {
 /** A typed key. Exported for tests (the page's keys come through installTypingWatch). */
 export function typed(): void {
   const t = now();
-  if (burstSince === null) burstSince = t;
+  if (burstSince === null) burstSince = burstBegan = t;
   lastKeyAt = t;
   leaving = false;
   if (!quietTimer) quietTimer = setTimeout(look, TYPING_QUIET_MS);
@@ -233,6 +235,7 @@ export function resetTypingForTests(): void {
   quietTimer = undefined;
   burstSince = null;
   lastKeyAt = 0;
+  burstBegan = 0;
   leaving = false;
   boundDue = false;
   pressedAt = null;

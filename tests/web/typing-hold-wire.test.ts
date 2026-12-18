@@ -124,6 +124,60 @@ describe('the provider\'s own body', () => {
 })
 
 /**
+ * `socket task write drawn late` is the line real use is read by to find list writes the page was
+ * slow to draw. A write the typing held on purpose is not one. Until 2026-12-18 any key that came
+ * after a write made it count as held, so a write that had already waited over a second with
+ * nobody typing said nothing once he typed (review r1 N10). Whether the typing held it is what he
+ * was doing the moment it came; its lateness is how long it then waited with nobody typing.
+ */
+describe('the line for a list write drawn late', () => {
+  // The mocked log is one object for the whole file: each case starts with none of an earlier case's lines.
+  const warned = async () => vi.mocked((await import('../../web/src/utils/log')).log.warn)
+  const lateLines = async () => (await warned()).mock.calls.filter((call) => call[1] === 'socket task write drawn late').map((call) => (call[2] as { lateMs: number }).lateMs)
+  beforeEach(async () => {
+    (await warned()).mockClear()
+    Object.defineProperty(s.doc, 'visibilityState', { value: 'visible', configurable: true })
+    // The page has been open a moment: no write of a real page comes at the clock's zero, where "no key yet" is also 0.
+    await wait(40)
+  })
+  const typeFor = async (ms: number) => { for (let t = 0; t < ms; t += 300) { await wait(300); await s.act(() => { s.key() }) } }
+
+  it('a write that waited over a second with nobody typing says so, though a key came before it was drawn', async () => {
+    // The write waits undrawn for 1.2 s (the page was busy), then he starts to type and it is held from there.
+    await s.act(async () => { write(1); await vi.advanceTimersByTimeAsync(1_200); s.key() })
+    expect(titleOf('t-3'), 'held by the typing that began after it').toBe('T-3')
+    await wait(s.typing.TYPING_QUIET_MS + 1)
+    expect(titleOf('t-3')).toBe('step 1')
+    const lines = await lateLines()
+    expect(lines.length, 'one line for the write').toBe(1)
+    expect(lines[0], 'how long it waited before he typed, not how long the typing then held it').toBeGreaterThanOrEqual(1_200)
+    expect(lines[0]).toBeLessThan(1_300)
+  })
+
+  it('a write drawn late with no key at all says how late', async () => {
+    await s.act(async () => { write(1); await vi.advanceTimersByTimeAsync(1_500) })
+    expect(titleOf('t-3')).toBe('step 1')
+    const lines = await lateLines()
+    expect(lines.length).toBe(1)
+    expect(lines[0]).toBeGreaterThanOrEqual(1_500)
+  })
+
+  it('no line for a write that came while he typed, nor for one a burst took over within the second', async () => {
+    await s.act(() => { s.key() })
+    await s.act(() => { write(1) })
+    await typeFor(1_800)
+    await wait(s.typing.TYPING_QUIET_MS + 1)
+    expect(titleOf('t-3'), 'held for the burst, then shown').toBe('step 1')
+    // With nobody typing, 100 ms before a burst of two seconds: it waited 100 ms, the typing held the rest.
+    await s.act(async () => { write(2); await vi.advanceTimersByTimeAsync(100); s.key() })
+    await typeFor(1_800)
+    await wait(s.typing.TYPING_QUIET_MS + 1)
+    expect(titleOf('t-3')).toBe('step 2')
+    expect(await lateLines()).toEqual([])
+  })
+})
+
+/**
  * A reader of the typing (the provider, Home's own hold) can mount at any moment of a burst. Its
  * first draw reads whether he types, its effect joins the readers later, and the burst can end in
  * between: such a reader, told of nothing, stayed "typing" until some later burst ended, and held

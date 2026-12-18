@@ -8,7 +8,7 @@ import { parseHTML } from 'linkedom'
 
 vi.mock('@/utils/log', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }))
 
-import { TYPING_HOLD_MAX_MS, TYPING_QUIET_MS, askedKind, keyKind, lastTypedAt, leftText, onTyping, pressOver, pressed, resetTypingForTests, typed, typingNow, type TypingNews } from '../../web/src/utils/typing-now'
+import { TYPING_HOLD_MAX_MS, TYPING_QUIET_MS, askedKind, keyKind, leftText, onTyping, pressOver, pressed, resetTypingForTests, typed, typingBeganAt, typingNow, type TypingNews } from '../../web/src/utils/typing-now'
 
 const FRAME_MS = 16
 /** Between two keys of a burst that never pauses. */
@@ -95,7 +95,23 @@ describe('when typing ends', () => {
     await wait(2)
     expect(typingNow()).toBe(false)
     expect(news.at(-1)).toBe('paused')
-    expect(lastTypedAt()).toBeGreaterThan(0)
+  })
+
+  // The late-draw line of a list write reads it (useTasks.ts): how long a write waited before a burst took it over.
+  it('says when the burst under way, or the last one, began: no later key moves it, a new burst does', async () => {
+    expect(typingBeganAt(), 'no burst yet').toBe(0)
+    await wait(40)
+    typed()
+    const began = typingBeganAt()
+    expect(began).toBeGreaterThan(0)
+    await wait(300)
+    typed()
+    expect(typingBeganAt(), 'a later key of the same burst').toBe(began)
+    await wait(TYPING_QUIET_MS + 1)
+    expect(typingNow()).toBe(false)
+    expect(typingBeganAt(), 'the last burst, once it is over').toBe(began)
+    typed()
+    expect(typingBeganAt(), 'a new burst').toBeGreaterThan(began)
   })
 
   it('leaving the text ends it after the frame that follows, not in the frame of the press', async () => {

@@ -25,7 +25,7 @@ import type { UserStatus } from '@open-walnut/user-status';
 import { PREDICTION_MS, overPrediction, predictedForPhase, predictedForStart, statusKey, type PredictOptions, type StatusPrediction } from './status-prediction';
 import { forThisWindow } from '@/api/test-run';
 import { randomId } from '@/utils/random-id';
-import { lastTypedAt, typingNow } from '@/utils/typing-now';
+import { typingBeganAt, typingNow } from '@/utils/typing-now';
 import { noteListWriteCame, noteListWriteShown } from '@/utils/list-write-waiting';
 
 /**
@@ -620,10 +620,11 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   const setTasksFromServer = (update: (prev: Task[]) => Task[]): void => {
     // A hidden page draws nothing until shown: its wait is the hiding, not lateness.
     const at = typeof document !== 'undefined' && document.visibilityState === 'hidden' ? Infinity : performance.now();
+    const typed = typingNow();
     startTransition(() => {
       setServerList((prev) => {
         const next = update(prev);
-        if (next !== prev && at !== Infinity && (serverWriteAt.current === null || at < serverWriteAt.current)) { serverWriteAt.current = at; serverWriteTyped.current = typingNow(); noteListWriteCame(at); }
+        if (next !== prev && at !== Infinity && (serverWriteAt.current === null || at < serverWriteAt.current)) { serverWriteAt.current = at; serverWriteTyped.current = typed; noteListWriteCame(at); }
         return next;
       });
     });
@@ -651,20 +652,21 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   const liveTasks = useLeanCallback(() => liveRowsNow.current, []);
   // When the oldest socket write not yet drawn came (setTasksFromServer), for the late-draw line.
   const serverWriteAt = useRef<number | null>(null);
-  /** Whether he was typing as that write was taken in (the quiet second after his last key counts). */
+  /** Whether he was typing the moment that write came (the quiet second after his last key counts). */
   const serverWriteTyped = useRef(false);
-  // Drawn: on the list the page shows. One that waited for the person's typing is not late: it
-  // was held on purpose, for at most the typing's bound. That is a write that came while he typed,
-  // or one a key came after (the line then says nothing of how late it was before that key: it is
-  // a log line, and one that misleads less this way than by calling a held write late).
+  // Drawn: on the list the page shows. A write that came while he typed is not late: it was held
+  // on purpose, for at most the typing's bound. One that came with nobody typing is late by how
+  // long it then waited with nobody typing: until it was drawn, or until a burst that began after
+  // it took it over. A key that came later no longer hides that wait (until 2026-12-18 any key
+  // after the write did, review r1 N10: real use reads this line to find such draws).
   useEffect(() => {
     const at = serverWriteAt.current;
     if (at === null) return;
     serverWriteAt.current = null;
     noteListWriteShown();
-    const lateMs = Math.round(performance.now() - at);
-    const held = serverWriteTyped.current || lastTypedAt() >= at;
-    if (lateMs >= 1000 && !held && document.visibilityState === 'visible') log.warn('tasks', 'socket task write drawn late', { lateMs });
+    const began = typingBeganAt();
+    const lateMs = Math.round((began > at ? began : performance.now()) - at);
+    if (lateMs >= 1000 && !serverWriteTyped.current && document.visibilityState === 'visible') log.warn('tasks', 'socket task write drawn late', { lateMs });
   }, [shownTasks]);
   // Every write says what its rows held before it (`befores`, LocalEdit.before): a status the
   // server derived for the row from before the write is told apart by it (statusOlderThanEdit).
