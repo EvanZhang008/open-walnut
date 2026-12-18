@@ -33,6 +33,7 @@ import {
   type GroupPageState,
 } from './mail-groups-pages';
 import { failureLine, resetLoadRetries, retryLater, retrySettled } from './mail-load-retry';
+import { withHeldFlags } from './mail-flag-hold';
 import { PAGE_SIZE, SEEN, onMailStoreReset } from './mail-store';
 
 export const IMPORTANT_ID = 'important';
@@ -177,7 +178,7 @@ export function loadGroups(scope: MailGroupsScope, force = false): Promise<void>
     try {
       const answer = await getMailGroups(scope);
       groupsStartedAt.set(key, startedAt);
-      retireOverlay(key, startedAt);
+      retireOverlay();
       const view = viewState(scope);
       // While the pointer is over the list, a group on screen keeps its last row, so it stays drawn
       // once its unread reaches zero; away from the list a group with no unread is not drawn (a
@@ -334,22 +335,40 @@ function coversPair(viewKey: string, accountId: string, mailboxId: string): bool
   return viewKey === `acct/${accountId}/${mailboxId}`;
 }
 
+/**
+ * Does this view's `/groups` answer already count the flip? Only when its request STARTED after the
+ * server confirmed it. Asked PER VIEW: the views are read one by one (All Inboxes and each account's
+ * inbox), so one view's newer answer says nothing about the number another view is still drawing.
+ */
+function countedBy(viewKey: string, entry: OverlayEntry): boolean {
+  if (entry.settledAt === null) return false;
+  const startedAt = groupsStartedAt.get(viewKey);
+  return startedAt !== undefined && startedAt >= entry.settledAt;
+}
+
 /** The sum of the pending optimistic moves for one group (and one sender) in one view. */
 export function overlayDelta(viewKey: string, groupId: string, senderKey?: string): number {
   let sum = 0;
   for (const entry of overlay.values()) {
     if (entry.groupId !== groupId || !coversPair(viewKey, entry.accountId, entry.mailboxId)) continue;
     if (senderKey !== undefined && entry.senderKey !== senderKey) continue;
+    if (countedBy(viewKey, entry)) continue;
     sum += entry.delta;
   }
   return sum;
 }
 
-function retireOverlay(viewKey: string, startedAt: number): void {
+/**
+ * Forget the flips every view's numbers now count. An entry stays while ANY view covering it still
+ * draws an answer from before the confirmation: retiring it on the first view's answer (an account's
+ * inbox, read beside All Inboxes) put the mail back into All Inboxes' Important count until that
+ * view's own answer landed, so the count read 13, 14, 13 after one opened mail (2026-12-18).
+ */
+function retireOverlay(): void {
   for (const [id, entry] of overlay) {
-    if (entry.settledAt !== null && entry.settledAt <= startedAt && coversPair(viewKey, entry.accountId, entry.mailboxId)) {
-      overlay.delete(id);
-    }
+    if (entry.settledAt === null) continue;
+    const behind = [...views.keys()].some((key) => coversPair(key, entry.accountId, entry.mailboxId) && !countedBy(key, entry));
+    if (!behind) overlay.delete(id);
   }
 }
 
@@ -537,6 +556,8 @@ export function loadGroupPage(
   const retryKey = `page:${key}:${mode}`;
   return coalesce(retryKey, async () => {
     const startedIn = epoch;
+    // Before the read: a row it returns is older than any read flag confirmed after this moment.
+    const askedAt = Date.now();
     const held = pageState(key);
     const query = pageQuery(scope, group, sender, unread);
     try {
@@ -551,7 +572,7 @@ export function loadGroupPage(
         const page = await listMailMessages({ ...query, before: held.nextBefore });
         const now = pageState(key);
         setPage(key, {
-          rows: appendOlder(now.rows, page.messages), nextBefore: page.nextBefore ?? null,
+          rows: appendOlder(now.rows, withHeldFlags(page.messages, askedAt)), nextBefore: page.nextBefore ?? null,
           olderLoading: false, retrying: false, error: null, pages: now.pages + 1,
         });
         retrySettled(retryKey);
@@ -564,7 +585,7 @@ export function loadGroupPage(
       let ended = false;
       for (let index = 0; index < want; index += 1) {
         const page = await listMailMessages({ ...query, ...(cursor ? { before: cursor } : {}) });
-        rows = appendOlder(rows, page.messages);
+        rows = appendOlder(rows, withHeldFlags(page.messages, askedAt));
         cursor = page.nextBefore;
         if (!cursor) { ended = true; break; }
       }

@@ -35,6 +35,7 @@ import { closeMailComposer, onMailDraftEvent } from './compose/compose-actions';
 import { loadMailDrafts } from './compose/compose-drafts';
 import { loadProviders } from './mail-providers';
 import { bodyQuoteText } from './mail-quote-text';
+import { withHeldFlag, withHeldFlags } from './mail-flag-hold';
 import { asShownByConsole, mailFlipsInFlight, markReadIfAllowed } from './mail-read-flag';
 import { flipCountedBy, forgetFlipCounted, mailCountsClock } from './mail-seen-clock';
 import { noteRecentFolder, readSelectedPref, writeSelectedPref } from './mail-sidebar-prefs';
@@ -869,7 +870,8 @@ function loadMessagePage(selection: MailSelection, mailboxId: string | null, for
       if (!sameSelection(selection)) return;
       // The server is still asking the provider about these folders; the sync line says so until each ends.
       noteUnreadChecking(page.checking, askedAt);
-      const rows = page.messages ?? [];
+      // A row read before this console's read flag landed carries the flag (`mail-flag-hold.ts`).
+      const rows = withHeldFlags(page.messages ?? [], askedAt);
       // Rows on screen retire the fetch note whatever it said: they are the outcome it was waiting
       // for, and a "fetching" line above a full list is the console describing its own past.
       const key = selectionKey(selection);
@@ -941,6 +943,7 @@ export function loadOlderMailMessages(): Promise<void> {
     try {
       // The same query as page 1 plus the cursor, from the one builder: the cursor was issued for
       // that query, so a second page assembled from different parameters continues a different list.
+      const askedAt = Date.now();
       const page = await listMailMessages({ ...pageQuery(selection, mailboxId), before });
       if (!sameSelection(selection)) return;
       // Appending is also what keeps a row the server has stopped returning: a message read while the
@@ -952,7 +955,7 @@ export function loadOlderMailMessages(): Promise<void> {
       patch({
         messages: [
           ...store.state.messages,
-          ...(page.messages ?? []).filter((one) => !known.has(pairKey(one.accountId, one.messageId))),
+          ...withHeldFlags(page.messages ?? [], askedAt).filter((one) => !known.has(pairKey(one.accountId, one.messageId))),
         ],
         nextBefore: page.nextBefore ?? null,
         olderLoading: false,
@@ -1008,10 +1011,11 @@ export function openMailMessage(
   });
   return run(`message:${pairKey(accountId, messageId)}${retry ? ':retry' : ''}`, async () => {
     try {
+      const askedAt = Date.now();
       const answer = await readMailMessage(accountId, messageId, { retry });
       if (seq !== store.openSeq) return;
       // An answer read before the flag landed says unread; the console already shows it read.
-      const shown = asShownByConsole(answer.message);
+      const shown = asShownByConsole(withHeldFlag(answer.message, askedAt));
       patch({
         open: {
           accountId,
@@ -1070,15 +1074,17 @@ export function openMailDeepLink(accountId: string, messageId: string, options: 
   return run(`deep-link:${pairKey(accountId, messageId)}:${options.markRead !== false}`, async () => {
     const seq = ++store.openSeq;
     try {
+      const askedAt = Date.now();
       const answer = await readMailMessage(accountId, messageId);
+      const message = withHeldFlag(answer.message, askedAt);
       // `selectMailbox` clears the open message, so it goes FIRST and the reader is filled after.
-      selectMailbox(accountId, answer.message.mailboxId);
+      selectMailbox(accountId, message.mailboxId);
       if (seq !== store.openSeq) return;
       patch({
         open: {
           accountId,
           messageId,
-          message: answer.message,
+          message,
           body: answer.body ?? null,
           bodyError: answer.bodyError ?? null,
           loading: false,
@@ -1087,7 +1093,7 @@ export function openMailDeepLink(accountId: string, messageId: string, options: 
         },
       });
       // Inbox source navigation is a read-only preview, not a mail flag action.
-      if (options.markRead !== false) await markReadIfAllowed(answer.message);
+      if (options.markRead !== false) await markReadIfAllowed(message);
     } catch (error) {
       const failure = mailFailure(error);
       log.warn('mail', 'deep link could not be opened', { accountId, messageId, error: failure.message });
@@ -1113,6 +1119,7 @@ export function runMailSearch(query: string): Promise<void> {
   patch({ search: { ...store.state.search, query: trimmed, active: true, loading: true, error: null } });
   return run(`search:${pairKey(accountId ?? '', trimmed)}`, async () => {
     try {
+      const askedAt = Date.now();
       const answer = await searchMail({ ...(accountId ? { accountId } : {}), q: trimmed, limit: PAGE_SIZE });
       if (store.state.search.query !== trimmed) return;
       patch({
@@ -1121,7 +1128,7 @@ export function runMailSearch(query: string): Promise<void> {
           active: true,
           loading: false,
           source: answer.source,
-          messages: answer.messages ?? [],
+          messages: withHeldFlags(answer.messages ?? [], askedAt),
           error: null,
         },
       });

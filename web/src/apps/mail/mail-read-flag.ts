@@ -11,6 +11,7 @@
 import { mailFailure, markMailMessageRead, providerIdOf, type MailMessageDto } from '@/api/mail';
 import { log } from '@/utils/log';
 import { providerFor } from './mail-providers';
+import { confirmFlag, dropFlag, heldFlag, holdFlag } from './mail-flag-hold';
 import { applySeenToGroupedRows, groupedRowOf, replaceGroupedRow } from './mail-groups-store';
 import { forgetFlipCounted, noteFlipCounted } from './mail-seen-clock';
 import {
@@ -96,11 +97,15 @@ export async function markReadIfAllowed(message: MailMessageDto): Promise<void> 
   openReads.set(pair, first);
   const generation = resetGeneration;
   applySeen(message, true);
+  // Held over every list answer older than the write (`mail-flag-hold.ts`): one of those landing
+  // during the retry's wait put the row back to unread, and the retry then saw nothing to do.
+  holdFlag(message, true);
   void (async () => {
     try {
       for (let attempt = 0; ; attempt += 1) {
         try {
           const answer = await markMailMessageRead(message.accountId, message.messageId, true);
+          confirmFlag(message, true);
           replaceMessage(answer.message);
           return;
         } catch (error) {
@@ -108,6 +113,7 @@ export async function markReadIfAllowed(message: MailMessageDto): Promise<void> 
           firstSettled();
           if (!transientFailure(failure)) {
             applySeen(message, false);
+            dropFlag(message, true);
             log.warn('mail', 'read flag refused, rolling the badge back', {
               accountId: message.accountId,
               messageId: message.messageId,
@@ -121,8 +127,10 @@ export async function markReadIfAllowed(message: MailMessageDto): Promise<void> 
             accountId: message.accountId, messageId: message.messageId, attempt: attempt + 1, waitMs, error: failure.message,
           });
           await new Promise((resolve) => setTimeout(resolve, waitMs));
-          // Marked unread meanwhile, or the store was reset (another account set, a sign-out): stop.
-          if (generation !== resetGeneration || !heldSeen(message)) return;
+          // Marked unread meanwhile (a newer hold), or the store was reset (another account set, a
+          // sign-out): stop. The hold, not the row: a row is redrawn from every list answer, and an
+          // answer read before this write still says unread.
+          if (generation !== resetGeneration || heldFlag(message) !== true) return;
         }
       }
     } finally {
@@ -178,11 +186,13 @@ export async function setOpenMessageRead(read: boolean): Promise<void> {
   if (!message || message.flags.includes(SEEN) === read) return;
 
   applySeen(message, read);
+  holdFlag(message, read);
   return markMailMessageRead(message.accountId, message.messageId, read)
-    .then((answer) => { replaceMessage(answer.message); })
+    .then((answer) => { confirmFlag(message, read); replaceMessage(answer.message); })
     .catch((error) => {
       const failure = mailFailure(error);
       applySeen(message, !read);
+      dropFlag(message, read);
       log.warn('mail', 'read flag refused, rolling the badge back', {
         accountId: message.accountId,
         messageId: message.messageId,
@@ -230,8 +240,10 @@ export function setMailMessageRead(message: MailMessageDto, read: boolean): Prom
     const before = countsOf(row);
     markPending(pair, want);
     applySeen(row, want);
+    holdFlag(row, want);
     try {
       const answer = await markMailMessageRead(row.accountId, row.messageId, want);
+      confirmFlag(row, want);
       // The server counts the flip from here on, so no later landing may subtract it again: that double
       // subtraction is what left the sidebar badge one unread low after the next refresh.
       noteFlipCounted(pair);
@@ -248,6 +260,7 @@ export function setMailMessageRead(message: MailMessageDto, read: boolean): Prom
     } catch (error) {
       const failure = mailFailure(error);
       applySeen(row, !want, before);
+      dropFlag(row, want);
       clearPending(pair);
       patch({ flagFailed: { ...store.state.flagFailed, [pair]: flagFailureTitle(want, failure) } });
       // STICKY: a refusal is the one sentence somebody working down a list has to act on, and it used
