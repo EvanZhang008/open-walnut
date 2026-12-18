@@ -38,7 +38,9 @@
  *     needing package ahead of the polyfill breaks a module that loads without it.
  *  2. The forms Bun writes imports in. The warm-up reads the bundle's text, so an import
  *     form it does not know (a new Bun) would put packages back into the turn of the file
- *     that imports them: every mention of a file of the bundle must be one it understands.
+ *     that imports them, or leave an edge out of its graph: every mention of a file of the
+ *     bundle must be one it understands, and every import statement Bun's own scan finds
+ *     in an output must be one it read.
  *
  * Not reached from here, each shown by an example in plugin-bundle-warm.test.ts instead: a
  * package that never finishes or is past its budget, two bundles loading at once, a
@@ -59,8 +61,9 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { isBuiltin } from 'node:module'
 import { bundleEsm } from '../../src/lib/transpile.js'
-import { bundleWarmUp, type BundleGraph } from '../../src/core/plugins/plugin-bundle-gate.js'
+import { bundleFileImports, bundleWarmUp, type BundleGraph } from '../../src/core/plugins/plugin-bundle-gate.js'
 import { resetBundleWarmForTesting, stopBundleWarm, warmBundlePackages, warmBundleRest } from '../../src/core/plugins/plugin-bundle-warm.js'
 import { resumeLeaderClocks, stopLeaderClocks } from '../../src/lib/leader-clocks.js'
 
@@ -718,6 +721,23 @@ describe('the import forms Bun writes', () => {
     expect(staticImports).toBeGreaterThanOrEqual(4)
     expect(mentions).toBe(staticImports + 2 * gatedSites)
     for (const text of texts) expect(count(text, `import("./${stem}-`)).toBe(2 * count(text, gatedSite))
+    // The same read a second way, by Bun's own scan of each output: every import statement it
+    // finds is one the warm-up read, of a package or of a file of the bundle. A statement in a
+    // form the warm-up does not read is an edge its graph misses, and one of a package is
+    // counted nowhere else.
+    const { Transpiler } = (globalThis as unknown as { Bun: { Transpiler: new (options: { loader: 'js' }) => { scanImports(code: string): Array<{ path: string; kind: string }> } } }).Bun
+    const scanner = new Transpiler({ loader: 'js' })
+    let scanned = 0
+    for (const [n, text] of texts.entries()) {
+      const statements = scanner.scanImports(text).filter((one) => one.kind === 'import-statement').map((one) => one.path)
+      const read = bundleFileImports(text)
+      const ofPackages = statements.filter((spec) => !spec.startsWith('.') && !spec.startsWith('/') && !spec.includes(':') && !isBuiltin(spec))
+      expect(sorted(new Set(ofPackages)), files[n]).toEqual(sorted(read.packages))
+      expect(sorted(new Set(statements.filter((spec) => spec.startsWith('./')))), files[n]).toEqual(sorted(new Set(read.files.map((name) => `./${name}`))))
+      scanned += statements.length
+    }
+    // The scan found the statements at all: the nine packages', and the files' four or more.
+    expect(scanned).toBeGreaterThanOrEqual(9 + 4)
     // A side-effect import of a package keeps no binding in what Bun writes: those two are the
     // packages some file imports only for its effect.
     expect(sorted(graph.effectOnly.map((n) => graph.names[n]!))).toEqual(['b-side-effect', 'side-effect-pkg'])

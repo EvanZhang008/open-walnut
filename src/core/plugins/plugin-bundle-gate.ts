@@ -24,7 +24,13 @@
  * 30 MB on the loop is the hold this exists to avoid). So every mention of one of the
  * bundle's own files is counted: one that is neither a static import this reads nor a
  * dynamic import it gates (a Bun that writes them another way) makes the whole bundle
- * fall back to evaluating every package before the entry, as before, and says so.
+ * fall back, and say so: every package before the entry, as before, or, with a package
+ * imported only for its effect, none ahead of the file that imports it
+ * (plugin-bundle-warm.ts). An import of a package in a form this does not read is not
+ * counted (a package has no name to look for, as the bundle's files have). The forms Bun
+ * writes are pinned against Bun's own scan of each output
+ * (tests/core/plugin-bundle-warm-random.test.ts, 'the import forms Bun writes'), so a Bun
+ * that writes another one fails that test before it ships.
  */
 
 import fsp from 'node:fs/promises'
@@ -40,8 +46,9 @@ const log = createSubsystemLogger('plugin-loader')
  * for a file of the bundle `import"./<stem>-<hash>.mjs";` (it writes no `export ... from`:
  * a re-export becomes an import and an export list). Found by a search for the line start
  * and a match there, not Bun.Transpiler.scanImports, which took 0.5 s on the loop for a
- * 19 MB file (a dev host). A miss only means that package is evaluated with the file that
- * imports it. The first group is the statement's bindings: none, an import for its effect.
+ * 19 MB file (a dev host). A missed package is evaluated with the file that imports it; if
+ * it is one imported for its effect, a package that needs it may be evaluated ahead of it.
+ * The first group is the statement's bindings: none, an import for its effect.
  */
 const IMPORT_FROM = /import\s*([^;"'`]*?\bfrom\s*)?["']([^"'\n]+)["'];?[ \t]*\r?$/my
 
@@ -136,8 +143,9 @@ export interface BundleGraph {
   imports: number[][]
   /**
    * How many mentions of the bundle's own files are neither a static import read into
-   * `imports` nor a dynamic import that asks the gate. Not 0: an import may reach a file
-   * without its packages, so every package is evaluated before the entry.
+   * `imports` nor a dynamic import that asks the gate. Not 0: the graph misses edges and
+   * gives no order, so every package is evaluated before the entry, or none ahead of its
+   * file when `effectOnly` holds one.
    */
   unread: number
   /**

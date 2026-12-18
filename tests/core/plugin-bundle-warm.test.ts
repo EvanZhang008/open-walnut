@@ -418,50 +418,26 @@ describe('warmBundlePackages', () => {
     expect(names(made)).toEqual(['pkg-a', 'later'])
   })
 
-  // A package a file imports only for its effect is imported for what evaluating it does (a
-  // polyfill, a loader of the environment), and another package may need that at its own
-  // evaluation. So the fallback keeps the import's order where it knows it (the entry's own
-  // first), and with such a package behind a chunk it evaluates no other package ahead.
-  it('a bundle that falls back to every package before the entry takes the entry\'s own first, in its import\'s order', async () => {
+  // The fallback of a bundle that names its own files in a form this does not read, with no
+  // package imported only for its effect: every package before the entry, the ones the entry
+  // is known to reach first.
+  it('a bundle that falls back to every package before the entry takes first the ones its entry is known to reach, in its statements\' order', async () => {
     const made = record()
-    await polyfillPackages()
-    await fakePackage('pkg-b')
-    // The chunk is read first, so the package that needs the polyfill is the first one found.
+    for (const name of ['pkg-a', 'pkg-b', 'pkg-c']) await fakePackage(name)
+    // The chunk is read first, so its packages are the first ones found.
     const bundle = await writeBundle({
-      later001: `import needs from "pkg-needs";\nimport b from "pkg-b";\n${NOTE('later')}\nexport default [needs, b];\n`,
-      '': `import"pkg-polyfill";\nimport needs from "pkg-needs";\n${NOTE('entry')}\nexport const later = () => import('./{stem}-later001.mjs');\nexport default needs;\n`,
+      later001: `import c from "pkg-c";\nimport b from "pkg-b";\n${NOTE('later')}\nexport default [c, b];\n`,
+      '': `import a from "pkg-a";\nimport b from "pkg-b";\n${NOTE('entry')}\nexport const later = () => import('./{stem}-later001.mjs');\nexport default [a, b];\n`,
     })
 
     expect(await warmBundlePackages(bundle.gate, turns(made))).toEqual({ packages: 3, failed: 0, skipped: 0 })
 
-    expect(names(made)).toEqual(['pkg-polyfill', 'pkg-needs', 'pkg-b'])
+    expect(names(made)).toEqual(['pkg-a', 'pkg-b', 'pkg-c'])
     expect(new Set(made.evaluated.map(([, turn]) => turn)).size).toBe(3)
     const mod = await import(bundle.entry)
-    expect(mod.default).toBe('pkg-needs')
-    expect((await mod.later()).default).toEqual(['pkg-needs', 'pkg-b'])
+    expect(mod.default).toEqual(['pkg-a', 'pkg-b'])
+    expect((await mod.later()).default).toEqual(['pkg-c', 'pkg-b'])
     expect(names(made).slice(3)).toEqual(['entry', 'later'])
-  })
-
-  it('with a package imported only for its effect behind a chunk, a bundle that cannot be read whole evaluates only the entry\'s own before the entry', async () => {
-    const made = record()
-    await polyfillPackages()
-    for (const name of ['pkg-a', 'pkg-effect-entry']) await fakePackage(name)
-    const bundle = await writeBundle({
-      '': `import"pkg-effect-entry";\nimport a from "pkg-a";\n${NOTE('entry')}\nexport const later = () => import('./{stem}-later001.mjs');\n`,
-      later001: `import"pkg-polyfill";\nimport needs from "pkg-needs";\n${NOTE('later')}\nexport default needs;\n`,
-    })
-
-    expect(await warmBundlePackages(bundle.gate, turns(made))).toEqual({ packages: 2, failed: 0, skipped: 0 })
-
-    expect(names(made)).toEqual(['pkg-effect-entry', 'pkg-a'])
-    expect(logged.lines).toContainEqual({
-      level: 'warn',
-      message: 'plugin bundles: the bundle names its own files in a form the warm-up does not read and imports a package only for its effect, so a package may be evaluated with the file that imports it',
-      meta: { entry: path.basename(bundle.entry), unread: 1, packages: 4 },
-    })
-    // The import nothing gated takes its packages itself, in its own order: the one that needs the polyfill finds it.
-    expect((await (await import(bundle.entry)).later()).default).toBe('pkg-needs')
-    expect(names(made).slice(2)).toEqual(['entry', 'pkg-polyfill', 'pkg-needs', 'later'])
   })
 
   // The imports are read in the text Bun writes. One in a form this does not know could
@@ -508,6 +484,127 @@ describe('warmBundlePackages', () => {
     await fsp.rm(gone.gate)
     expect(await warmBundlePackages(gone.gate)).toEqual({ packages: 0, failed: 0, skipped: 0 })
     expect((await (await import(gone.entry)).later()).default).toBe('pkg-b')
+  })
+})
+
+/**
+ * A graph known to miss edges (a file of the bundle named in a form the build did not read)
+ * gives no order, and a package imported only for its effect makes the order matter: one
+ * evaluated ahead of it has failed for good. So the warm-up evaluates no package of such a
+ * bundle, by any way (before the entry, before a chunk an import asks for, in the
+ * background): each layout loads exactly as its twin that no warm-up was attached to.
+ */
+describe('a bundle whose graph misses edges and that imports a package only for its effect', () => {
+  /** A static import the build does not read: not at the start of its line. Bun runs it like any other. */
+  const UNREAD = '/* a form the build does not read */ '
+  const POLYFILL_CHUNK = `import"pkg-polyfill";\n${NOTE('poly')}\n`
+  interface Layout { name: string; files: { [key: string]: string }; walk: string[]; packages: number }
+  const layouts: Layout[] = [
+    {
+      name: 'a chunk reaches the polyfill only through an import the build did not read',
+      files: {
+        '': `${NOTE('entry')}\nexport const later = () => import("./{stem}-later001.mjs");\n`,
+        later001: `${UNREAD}import"./{stem}-poly0001.mjs";\nimport needs from "pkg-needs";\n${NOTE('later')}\nexport default needs;\n`,
+        poly0001: POLYFILL_CHUNK,
+      },
+      walk: ['later'], packages: 2,
+    },
+    {
+      name: 'the entry reaches the polyfill only through an import the build did not read',
+      files: {
+        '': `${UNREAD}import"./{stem}-poly0001.mjs";\nimport needs from "pkg-needs";\n${NOTE('entry')}\nexport default needs;\n`,
+        poly0001: POLYFILL_CHUNK,
+      },
+      walk: [], packages: 2,
+    },
+    {
+      name: 'the entry reaches the polyfill first through an import the build did not read, then through one it read',
+      files: {
+        '': `${UNREAD}import"./{stem}-poly0001.mjs";\nimport"./{stem}-uses0001.mjs";\nimport"./{stem}-also0001.mjs";\n${NOTE('entry')}\n`,
+        poly0001: POLYFILL_CHUNK,
+        uses0001: `import needs from "pkg-needs";\n${NOTE('uses')}\nexport default needs;\n`,
+        also0001: `import"pkg-polyfill";\n${NOTE('also')}\n`,
+      },
+      walk: [], packages: 2,
+    },
+    {
+      name: 'the polyfill and the package that needs it in a chunk the entry names in a form the build did not read',
+      files: {
+        '': `import"pkg-effect-entry";\nimport a from "pkg-a";\n${NOTE('entry')}\nexport const later = () => import('./{stem}-later001.mjs');\n`,
+        later001: `import"pkg-polyfill";\nimport needs from "pkg-needs";\n${NOTE('later')}\nexport default needs;\n`,
+      },
+      walk: ['later'], packages: 4,
+    },
+    {
+      name: 'the polyfill at the entry, a chunk named in a form the build did not read',
+      files: {
+        later001: `import needs from "pkg-needs";\nimport b from "pkg-b";\n${NOTE('later')}\nexport default [needs, b];\n`,
+        '': `import"pkg-polyfill";\nimport needs from "pkg-needs";\n${NOTE('entry')}\nexport const later = () => import('./{stem}-later001.mjs');\nexport default needs;\n`,
+      },
+      walk: ['later'], packages: 3,
+    },
+  ]
+
+  /** One load of a layout under a directory of its own, so that its packages are no module another load evaluated. */
+  async function load(layout: Layout, warmed: boolean) {
+    const root = dir
+    dir = path.join(root, warmed ? 'warmed' : 'plain')
+    try {
+      const made = record()
+      delete (globalThis as { __bundlePolyfilled?: unknown }).__bundlePolyfilled
+      await polyfillPackages()
+      for (const name of ['pkg-a', 'pkg-b', 'pkg-effect-entry']) await fakePackage(name)
+      const bundle = await writeBundle(layout.files)
+      const gate = await import(bundle.gate) as { graph: BundleGraph; packages: Array<() => Promise<unknown>>; before(key: string): unknown }
+      // Every package the warm-up itself imports, by whatever way it came to it.
+      const byWarmUp: string[] = []
+      gate.packages.forEach((evaluate, n) => { gate.packages[n] = () => { byWarmUp.push(gate.graph.names[n]!); return evaluate() } })
+      const hand = handPause()
+      const result = warmed ? await warmBundlePackages(bundle.gate, { ...turns(made), pause: hand.pause }) : null
+      const beforeEntry = names(made)
+      const open = openBundlesForTesting()
+      const failed: string[] = []
+      const mod = await import(bundle.entry).catch((err: Error) => { failed.push(`entry: ${err.message}`); return null }) as { [name: string]: () => Promise<unknown> } | null
+      // As the loader starts the background once the entry is in. Not awaited: one that ran would wait in its pause.
+      if (warmed) void warmBundleRest(bundle.gate)
+      for (const step of layout.walk) await mod?.[step]!().catch((err: Error) => { failed.push(`${step}: ${err.message}`) })
+      await loopTurns()
+      // A gate something is attached to answers a promise, also for a file it does not have (and evaluates nothing for it).
+      const attached = gate.before('no-such-file') !== undefined
+      return { entry: path.basename(bundle.entry), graph: gate.graph, result, beforeEntry, attached, open, failed, ran: names(made), byWarmUp, pauses: hand.asked, turns: made.turn }
+    } finally {
+      dir = root
+    }
+  }
+
+  it.each(layouts)('$name: no package is evaluated ahead, and it loads as with no warm-up', async (layout) => {
+    const plain = await load(layout, false)
+    // A layout tells something only if it loads when left alone, the polyfill before the package that needs it.
+    expect(plain.failed).toEqual([])
+    expect(plain.ran.indexOf('pkg-polyfill')).toBeGreaterThanOrEqual(0)
+    expect(plain.ran.indexOf('pkg-polyfill')).toBeLessThan(plain.ran.indexOf('pkg-needs'))
+    expect(plain.graph.unread).toBe(1)
+    expect(plain.graph.effectOnly.map((n) => plain.graph.names[n])).toContain('pkg-polyfill')
+    logged.lines.length = 0
+
+    const warmed = await load(layout, true)
+
+    // Every import ends as it does when left alone, everything evaluated in the same order, no package by the warm-up.
+    expect(warmed.failed).toEqual([])
+    expect(warmed.ran).toEqual(plain.ran)
+    expect(warmed.byWarmUp).toEqual([])
+    expect(warmed.result).toEqual({ packages: 0, failed: 0, skipped: 0 })
+    expect(warmed.beforeEntry).toEqual([])
+    expect(warmed.turns).toBe(0)
+    // Nothing is attached: a dynamic import of a chunk waits for nothing, and there is no background.
+    expect(warmed.attached).toBe(false)
+    expect(warmed.open).toEqual([])
+    expect(warmed.pauses).toBe(0)
+    expect(logged.lines).toEqual([{
+      level: 'warn',
+      message: 'plugin bundles: the bundle names its own files in a form the warm-up does not read and imports a package only for its effect, so every package of this bundle is evaluated with the file that imports it',
+      meta: { entry: warmed.entry, unread: 1, packages: layout.packages },
+    }])
   })
 })
 

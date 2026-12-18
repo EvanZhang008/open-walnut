@@ -49,13 +49,27 @@
  * fail for good (an ES module's failed evaluation is kept): the background would take them
  * in an order no import of the plugin's takes. So that bundle's packages come only before
  * a file an import asks for, in the import's own order, and the one imported for its
- * effect never for a chunk nothing imports.
+ * effect never for a chunk nothing imports. Known limit: that is looked at once, when the
+ * entry is in. A bundle whose polyfill is in a chunk has no background for that whole
+ * load, also once that chunk was imported: each chunk's packages wait for its first import.
+ *
+ * A bundle that names its own files in a form the build did not read (BundleGraph.unread:
+ * a Bun that writes its imports another way) has a graph that misses edges, and such a
+ * graph gives no order. With a package imported only for its effect in it, no package is
+ * evaluated ahead at all: no gate is attached, so the entry and every chunk import as they
+ * were written, each package with the file that imports it (the one-turn hold of
+ * 2026-11-29 is back for that bundle, and a warn line says so). With none, every package
+ * is evaluated before the entry, as before 2026-12-17.
  *
  * What the code of a plugin can notice:
  *  - the packages before a file come in the order of its statements. Bun alone takes a
  *    CommonJS package ahead of an ES module package the file names before it
  *    (plugin-bundle-gate.ts): here a package that needs at load what an earlier-named
  *    one does finds it done;
+ *  - the packages before a file are all evaluated before the code of any file of the
+ *    bundle it imports, also of one its statements name before the package: a package
+ *    that reads at load what such a file's code sets (a setup module Bun moved to a
+ *    shared chunk) sees it unset;
  *  - a dynamic import of a file starts after the packages still to be evaluated before it,
  *    so of two imports nothing awaits (`void import(a); void import(b)`) the one with none
  *    left can run first;
@@ -168,7 +182,7 @@ interface OpenBundle {
   keyAt: Map<string, number>
   /** Per file: 1 once every package its static graph reaches was evaluated (or threw): an import of it has nothing to wait for. */
   cleared: Uint8Array
-  /** The fallback of a bundle whose imports could not all be read: every package before the entry. */
+  /** The fallback of a bundle whose imports could not all be read and that imports no package only for its effect: every package before the entry. */
   everything: boolean
   yieldTurn: () => Promise<void>
   now: () => number
@@ -315,7 +329,7 @@ async function backgroundGo(open: OpenBundle): Promise<ReleaseTurn | null> {
 async function warm(open: OpenBundle, key: string, background?: { evaluated: number }): Promise<WarmResult> {
   const file = open.keyAt.get(key)
   // A bundle with imports this could not read: every package before the entry, as before the
-  // gate. The entry's own come first and in its import's order, the others as they were found.
+  // gate. The ones the entry is known to reach come first, the others as they were found.
   const everything = key === '' && open.everything
   const behind: { packages: number[]; files: number[] } = file === undefined ? { packages: [], files: [] } : packagesBehind(open.graph, file, open.cleared)
   if (everything) {
@@ -401,21 +415,26 @@ const effectsNotAskedFor = (open: OpenBundle): number[] => (open.graph.effectOnl
  * imports, one per turn, so no turn evaluates them all; and from then on the packages
  * behind each dynamic import of one of the bundle's files, the same way, before that file
  * (`gate` is bundleWarmUp's file, plugin-bundle-gate.ts). Never throws: a bundle whose
- * gate cannot be loaded evaluates its packages with the files that import them.
+ * gate cannot be loaded evaluates its packages with the files that import them, and so
+ * does one whose graph gives no order where an order matters (the header).
  */
 export async function warmBundlePackages(gate: string, options: WarmOptions = {}): Promise<WarmResult> {
   const stem = path.basename(gate).slice(0, -GATE_SUFFIX.length)
   let open: OpenBundle
   try {
     const module = await import(gate) as GateModule
-    const keyAt = new Map(module.graph.keys.map((key, at) => [key, at]))
-    // Every package before the entry is no order any import takes: only for a bundle in which
-    // no package imported for its effect would come before the file that imports it.
-    const entrys = new Set(module.graph.unread > 0 ? packagesBehind(module.graph, keyAt.get('') ?? -1).packages : [])
+    const { graph } = module
+    // A graph that misses edges gives no order, and here an order matters (a package imported
+    // for its effect): nothing is attached, so nothing of this bundle is ever evaluated ahead.
+    if (graph.unread > 0 && (graph.effectOnly ?? []).length > 0) {
+      log.warn('plugin bundles: the bundle names its own files in a form the warm-up does not read and imports a package only for its effect, so every package of this bundle is evaluated with the file that imports it', {
+        entry: `${stem}.mjs`, unread: graph.unread, packages: graph.names.length,
+      })
+      return { packages: 0, failed: 0, skipped: 0 }
+    }
     open = {
-      stem, plugin: options.plugin ?? '', dir: path.dirname(path.resolve(gate)), graph: module.graph, packages: module.packages,
-      keyAt, cleared: new Uint8Array(module.graph.keys.length),
-      everything: module.graph.unread > 0 && (module.graph.effectOnly ?? []).every((n) => entrys.has(n)),
+      stem, plugin: options.plugin ?? '', dir: path.dirname(path.resolve(gate)), graph, packages: module.packages,
+      keyAt: new Map(graph.keys.map((key, at) => [key, at])), cleared: new Uint8Array(graph.keys.length), everything: graph.unread > 0,
       yieldTurn: options.yieldTurn ?? nextTurn, now: options.now ?? sleepLedgerMonoNow, budgetMs: options.budgetMs ?? WARM_BUDGET_MS,
       pause: options.pause ?? pauseOfNewBundles, stopped: false, appBusy: 0,
     }
@@ -427,10 +446,6 @@ export async function warmBundlePackages(gate: string, options: WarmOptions = {}
   }
   if (open.everything) {
     log.warn('plugin bundles: the bundle names its own files in a form the warm-up does not read, so every package is evaluated before the entry', {
-      entry: `${stem}.mjs`, unread: open.graph.unread, packages: open.graph.names.length,
-    })
-  } else if (open.graph.unread > 0) {
-    log.warn('plugin bundles: the bundle names its own files in a form the warm-up does not read and imports a package only for its effect, so a package may be evaluated with the file that imports it', {
       entry: `${stem}.mjs`, unread: open.graph.unread, packages: open.graph.names.length,
     })
   }
