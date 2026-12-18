@@ -37,7 +37,7 @@ import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.
 import { fileThreadMessage, moveThread, setThreadAnswers } from '../../src/core/org/threads-store.js'
 import { pendingStatusNote } from '../../src/core/sessions/status-push.js'
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
-import { runThreadFollowPass } from '../../src/core/org/thread-follow.js'
+import { holdThreadFollowForTest, runThreadFollowPass, settleThreadFollowForTest } from '../../src/core/org/thread-follow.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 let server: Server
@@ -115,6 +115,9 @@ describe('moving the task is the whole handoff', () => {
     await vi.waitFor(async () => {
       expect((await threadsOf(walnut.taskId, '?open=1')).map((t) => t.id)).toContain(filed.id)
     }, { timeout: 30_000, interval: 500 })
+    // The copy is the move's first step; the source closes and both VPs are told after it, in the
+    // same pass (thread-follow.ts runMove): read the move once that pass has ended.
+    await settleThreadFollowForTest()
     const there = (await threadsOf(walnut.taskId)).find((t) => t.id === filed.id)!
     expect(there).toMatchObject({ title: 'Bot lessons', state: 'working', tasks: [research], movedFrom: { task: marina.taskId, title: expect.stringContaining('Marina') } })
     expect(there.messages[0]).toMatchObject({ id: msgId, text: 'what can our org learn from this open-source bot?', answer: { text: 'A research task is on it.' } })
@@ -214,12 +217,21 @@ describe('handing an ask on hands the thread on', () => {
     const target = (await addTask({ title: 'Walnut takes the request', project: 'Walnut' })).task.id
     await startSessionFor(target, 'Walnut')
     const filed = await fileHisWords(marina.taskId, 'Main asked about this; walnut owns it')
-    await api('PATCH', `/tasks/${marina.taskId}/threads/${filed.id}`, { tasks: [target], state: 'working' }, marina.sid)
-    // Main asks Marina VP something; Marina VP hands that request on to the Walnut task.
-    const ask = await api<{ requestId: string }>('POST', '/messages', { to: marina.taskId, title: 'Q', text: 'Who owns this?', expect_reply: true }, main.sid)
-    expect(ask.json.requestId).toMatch(/^rq-/)
-    const sent = await api<{ handedOn?: string[]; thread_handoff?: { moved: Array<{ id: string }> } }>('POST', '/messages',
-      { to: target, title: 'Yours', text: 'Main asks who owns this: you do.', hands_on: ask.json.requestId }, marina.sid)
+    // The task listed below is Walnut's: the follow pass that listing sets off would move the thread
+    // itself, 5 s on, and a hand-off that came later would find nothing to move. Held until it is sent.
+    const release = holdThreadFollowForTest()
+    let sent: { status: number; json: { handedOn?: string[]; thread_handoff?: { moved: Array<{ id: string }> } } }
+    let ask: { status: number; json: { requestId: string } }
+    try {
+      await api('PATCH', `/tasks/${marina.taskId}/threads/${filed.id}`, { tasks: [target], state: 'working' }, marina.sid)
+      // Main asks Marina VP something; Marina VP hands that request on to the Walnut task.
+      ask = await api<{ requestId: string }>('POST', '/messages', { to: marina.taskId, title: 'Q', text: 'Who owns this?', expect_reply: true }, main.sid)
+      expect(ask.json.requestId).toMatch(/^rq-/)
+      sent = await api<{ handedOn?: string[]; thread_handoff?: { moved: Array<{ id: string }> } }>('POST', '/messages',
+        { to: target, title: 'Yours', text: 'Main asks who owns this: you do.', hands_on: ask.json.requestId }, marina.sid)
+    } finally {
+      release()
+    }
     expect(sent.status).toBe(202)
     expect(sent.json.handedOn).toEqual([ask.json.requestId])
     expect(sent.json.thread_handoff?.moved.map((m) => m.id)).toEqual([filed.id])

@@ -457,6 +457,26 @@ export async function moveThreadTo(input: { from: Task; threadId: string; to: st
 const DEBOUNCE_MS = 5_000;
 const SCAN_MS = 10 * 60_000;
 
+/** The running follow loop's test seams (startThreadFollow), null while none runs. */
+let loopSeams: { settle: () => Promise<void>; hold: () => () => void } | null = null;
+
+/**
+ * Tests: run the follow loop's waiting pass now and resolve once no pass waits or runs, so a test
+ * reads a move whole (the copy in, the source closed, both nodes told: moveThread, then tellNodes)
+ * on the loop's own work, never on the debounce's clock or on its first step.
+ */
+export async function settleThreadFollowForTest(): Promise<void> {
+  await loopSeams?.settle();
+}
+
+/**
+ * Tests: the follow loop starts no pass until the returned release (a pass asked for meanwhile runs
+ * then), so a test's own hand-off is not raced by the pass its change set off.
+ */
+export function holdThreadFollowForTest(): () => void {
+  return loopSeams?.hold() ?? (() => {});
+}
+
 /**
  * The primary runs the state rule on every change that can move a thread (a task a thread lists, or
  * one above it; any Org node; a node's threads; a bulk change) and every SCAN_MS, one pass at a time.
@@ -468,19 +488,29 @@ export function startThreadFollow(opts: { debounceMs?: number; firstMs?: number 
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running = false;
   let again = false;
+  /** The pass running now (settleThreadFollowForTest waits for it). */
+  let current: Promise<void> | null = null;
+  /** Holds of a test (holdThreadFollowForTest), and whether a pass was asked for under them. */
+  let held = 0;
+  let heldPass = false;
   const debounce = opts.debounceMs ?? DEBOUNCE_MS;
   const nodeKeys = new Map<string, string>();
   const pass = async (): Promise<void> => {
     if (stopped) return;
+    if (held > 0) { heldPass = true; return; }
     if (running) { again = true; return; }
     running = true;
-    try { await runThreadFollowPass(); } catch (err) {
-      log.task.warn('org threads: follow pass failed', { error: err instanceof Error ? err.message : String(err) });
-    } finally {
-      running = false;
-      if (again && !stopped) { again = false; schedule(); }
-      knownAt();
-    }
+    current = (async () => {
+      try { await runThreadFollowPass(); } catch (err) {
+        log.task.warn('org threads: follow pass failed', { error: err instanceof Error ? err.message : String(err) });
+      } finally {
+        running = false;
+        current = null;
+        if (again && !stopped) { again = false; schedule(); }
+        knownAt();
+      }
+    })();
+    await current;
   };
   // A Known thread settles KNOWN_CLOSE_MS after its waits end: a pass then, not up to SCAN_MS later.
   let knownTimer: ReturnType<typeof setTimeout> | null = null;
@@ -523,9 +553,30 @@ export function startThreadFollow(opts: { debounceMs?: number; firstMs?: number 
   scan.unref?.();
   const first = setTimeout(() => { void pass(); }, opts.firstMs ?? 30_000);
   first.unref?.();
+  const seams = {
+    settle: async (): Promise<void> => {
+      // A pass a change asked for meanwhile is run too; a bounded number of rounds, as settleUserStatusSync.
+      for (let i = 0; i < 8; i++) {
+        if (timer && held === 0) { clearTimeout(timer); timer = null; void pass(); }
+        if (current) { await current; continue; }
+        if (!timer || held > 0) return;
+      }
+    },
+    hold: (): (() => void) => {
+      held++;
+      let done = false;
+      return () => {
+        if (done) return;
+        done = true;
+        if (--held === 0 && heldPass) { heldPass = false; schedule(); }
+      };
+    },
+  };
+  loopSeams = seams;
   return {
     stop: () => {
       stopped = true;
+      if (loopSeams === seams) loopSeams = null;
       clearInterval(scan);
       clearTimeout(first);
       if (timer) clearTimeout(timer);
