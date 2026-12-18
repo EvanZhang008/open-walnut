@@ -294,6 +294,8 @@ export const DAEMON_SOURCE_FILES = [
   // A walnut-net that outlives the daemon (net_survives_restart), taken over by the next one.
   'src/providers/net-adopt.ts',
   'src/providers/net-takeover.ts',
+  // How a walnut-net is ended, and one that outlives its SIGKILL.
+  'src/providers/net-end.ts',
   // The supervisor's net.* commands and its walnut-net download, split out of net-core.ts.
   'src/providers/net-core-commands.ts',
   'src/providers/net-fetch.ts',

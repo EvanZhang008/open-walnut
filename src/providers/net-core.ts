@@ -22,7 +22,9 @@
  * Bundled into the binary daemon and shipped as the net-core.cjs sidecar for the source
  * twin; 'net-v1' is advertised only where it loads. It never signals a process group:
  * it ends its own child with SIGTERM, then SIGKILL (one it took over: `stop` on its socket,
- * then its pid after a start-time check).
+ * then its pid after a start-time check). One that keeps its pid STUCK_AFTER_KILL_MS after the
+ * SIGKILL (it never runs again) is not waited for: the next starts beside it (watchExit 'stuck',
+ * net-end.ts).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -31,8 +33,9 @@ import { fetchNetBinary } from './net-binary.js'
 import { createNetCommands } from './net-core-commands.js'
 import { createNetFetch } from './net-fetch.js'
 import { netChildEnv, previousNetBinary, pruneNetBinaries } from './net-config-core.js'
-import { ensurePrivateDir, LEASE_PROTOCOL, NetConfigRefused, netControlCall, netControlPath, netKeyId, writeFileAtomic, type NetStatus } from './net-control.js'
-import { defaultAdoptIo, holdNet, NET_HOLD_MS, NET_LEASE_SECS, netLogTail, rotateNetLog, runningFile, sha256Text, type AdoptedNet, type AdoptIo, type NetFound } from './net-adopt.js'
+import { controlInode, ensurePrivateDir, LEASE_PROTOCOL, NetConfigRefused, netControlCall, netControlPath, netKeyId, unlinkControlSocket, writeFileAtomic, type NetStatus } from './net-control.js'
+import { defaultAdoptIo, holdNet, isAdoptedNet, NET_HOLD_MS, NET_LEASE_SECS, netLogTail, RESTART_EXIT_MS, rotateNetLog, runningFile, sha256Text, STUCK_AFTER_KILL_MS, type AdoptedNet, type AdoptIo, type NetFound } from './net-adopt.js'
+import { createLingering, endChild } from './net-end.js'
 import { takeOverRunning } from './net-takeover.js'
 
 export { netControlCall, netControlPath, type NetStatus } from './net-control.js'
@@ -49,6 +52,8 @@ const HEALTHY_MS = 60_000
 const LOG_MAX_BYTES = 1024 * 1024
 /** Why the look after a wake or a network change ended a walnut-net (endHung). */
 const HUNG_WHY = 'did not answer two looks on its control socket after this machine woke or its network changed, so it was ended'
+/** Why a walnut-net ended was not waited for (watchExit 'stuck'). */
+const STUCK_WHY = `did not exit ${STUCK_AFTER_KILL_MS / 1000} s after SIGKILL, so a new one starts beside it`
 
 export interface NetDeps {
   spawn: (cmd: string, args: string[], opts: SpawnOptions) => ChildProcess
@@ -131,6 +136,15 @@ export function createNetSupervisor(deps: NetDeps) {
   let taking: Promise<void> | null = null
   // The child two looks after a wake or network change found hung (endHung): its end is a failure (backoff).
   let endedHung: ChildProcess | null = null
+  // Children of this server ended that did not exit after SIGKILL ('stuck'): a new one runs beside
+  // each; their real exit, heard as their parent, is only logged. Others are watched by pid (lingering).
+  const superseded = new Set<ChildProcess>()
+  const lingering = createLingering(io, log)
+  // The inode of the control socket each child listens on (its ready line, or taken over): the only
+  // socket a 'stuck' one's end unlinks, never a successor's.
+  const boundIno = new WeakMap<ChildProcess, number>()
+  // stop() or release() ran: nothing more is watched.
+  let closed = false
   const previousBin = deps.previousBin ?? (() => previousNetBinary(binDir))
   const { haveBin, fetchThenSpawn, cancel: cancelFetch } = createNetFetch({
     bin: deps.bin, fetchBin: deps.fetchBin ?? (() => fetchNetBinary({ dir: binDir, log })), log,
@@ -200,7 +214,17 @@ export function createNetSupervisor(deps: NetDeps) {
       throw new NetConfigRefused(typeof res.error === 'string' ? res.error : 'invalid')
     }
     // A new key, relay or root: it exits 75 and the next one starts on the file.
-    if (res.restart === true) { ready = false; if (adopted) (child as AdoptedNet | null)?.expectRestart(); return }
+    if (res.restart === true) {
+      ready = false
+      if (adopted) (child as AdoptedNet | null)?.expectRestart()
+      else {
+        // Still there RESTART_EXIT_MS on: ended as any other (its 'stuck' too, net-end.ts).
+        const proc = child
+        const t = setTimeout(() => { if (proc && child === proc && proc.exitCode == null && proc.signalCode == null) void endChild(proc, false) }, RESTART_EXIT_MS)
+        t.unref?.()
+      }
+      return
+    }
     applied = want
     try { writeFileAtomic(goodFile, want) } catch { /* best effort */ }
   }
@@ -268,6 +292,8 @@ export function createNetSupervisor(deps: NetDeps) {
             }
             ready = true
             cameUp = true
+            const ino = controlInode(control)
+            if (ino !== null) boundIno.set(proc, ino)
             id = ev.id
             lastError = null
             applied = spawnedWith
@@ -286,13 +312,32 @@ export function createNetSupervisor(deps: NetDeps) {
     proc.stderr?.setEncoding('utf8')
     proc.stderr?.on('data', (d: string) => { appendLog(d); errTail = (errTail + d).slice(-2000) })
     proc.stdin?.on('error', () => { /* it exited */ })
-    proc.on('error', (err) => { lastError = `walnut-net: ${err.message}` })
+    proc.on('error', (err) => { if (child === proc) lastError = `walnut-net: ${err.message}` })
     watchExit(proc, { cameUp: () => cameUp, runsPrevious, errTail: () => errTail, onLease })
   }
 
   /** The child's end, started or taken over: restart it, at once (75) or with the backoff. */
   function watchExit(proc: ChildProcess, at: { cameUp: () => boolean; runsPrevious: boolean; errTail: () => string; onLease: boolean }): void {
+    const since = { at: 0 }
+    // Ended, SIGKILLed and still there STUCK_AFTER_KILL_MS on (net-adopt.ts adoptNet, net-end.ts endChild):
+    // it never runs again, so it never answers again. Its socket is unlinked (its listener still takes
+    // connections, and a new walnut-net refuses to bind where one does) and its end is told now.
+    proc.on('stuck', () => {
+      if (proc !== child || superseded.has(proc)) return
+      const freed = unlinkControlSocket(control, boundIno.get(proc) ?? null)
+      log('warn', 'walnut-net did not exit after SIGKILL; a new one starts beside it', { pid: proc.pid, adopted, freed, afterKillMs: STUCK_AFTER_KILL_MS })
+      if (isAdoptedNet(proc)) { if (!closed && proc.pid) lingering.watch(proc.pid, proc.startedAs) } else { superseded.add(proc); since.at = now() }
+      ended(null, 'SIGKILL', true)
+    })
     proc.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
+      // Its end was told when it was found stuck: its exit now changes nothing of the one beside it.
+      if (superseded.delete(proc)) {
+        log('info', 'walnut-net that did not exit after SIGKILL has now exited', { pid: proc.pid, code, signal, afterKillMs: now() - since.at + STUCK_AFTER_KILL_MS })
+        return
+      }
+      ended(code, signal, false)
+    })
+    function ended(code: number | null, signal: NodeJS.Signals | null, stuck: boolean): void {
       if (child === proc) {
         child = null
         stopHolding?.()
@@ -302,6 +347,8 @@ export function createNetSupervisor(deps: NetDeps) {
       }
       ready = false
       applied = null
+      // A reload in flight was asked of this one: the next reads the file, and a reload asks it afresh.
+      catching = null
       lastExit = { code, signal, at: now() }
       if (stopping) { settleReady(false); return }
       const hung = endedHung === proc
@@ -319,7 +366,8 @@ export function createNetSupervisor(deps: NetDeps) {
       const endedWhy = (proc as Partial<AdoptedNet>).endedWhy
       lastError = endedWhy ? `walnut-net (taken over from the previous Walnut server) ended: ${endedWhy}` : `walnut-net exited (${signal ?? code})${tail ? `: ${tail.slice(-400)}` : ''}`
       if (hung && !endedWhy) lastError = `walnut-net ${HUNG_WHY}`
-      log('warn', 'walnut-net exited', { code, signal, ...(endedWhy || hung ? { why: endedWhy ?? HUNG_WHY } : {}), tail: tail.slice(-400) })
+      if (stuck) lastError = `walnut-net ${STUCK_WHY}`
+      if (!stuck) log('warn', 'walnut-net exited', { code, signal, ...(endedWhy || hung ? { why: endedWhy ?? HUNG_WHY } : {}), tail: tail.slice(-400) })
       // On a lease its stderr is its own log file: the error gets its last lines once read.
       if (at.onLease) {
         const said = lastError
@@ -332,7 +380,7 @@ export function createNetSupervisor(deps: NetDeps) {
       if (!at.cameUp() && code === EXIT_CONFIG && !at.runsPrevious) rollBack()
       if (now() - childStartedAt > HEALTHY_MS) failures = 0
       scheduleRestart()
-    })
+    }
   }
 
   /** The first start's look at what runs on the control socket (net-takeover.ts). */
@@ -342,6 +390,10 @@ export function createNetSupervisor(deps: NetDeps) {
       control, stateDir, io, holdMs, survives: survives(), bin, previousBin, identity, log,
       stopping: () => stopping, hasConfig: () => fs.existsSync(configFile),
       onTick: () => { void rotateNetLog(logFile, LOG_MAX_BYTES) }, fetchNew: fetchThenSpawn, backoff: scheduleRestart, install,
+      linger: (pid, start) => {
+        log('warn', 'walnut-net: the one running did not exit after SIGKILL; a new one starts beside it', { pid, afterKillMs: STUCK_AFTER_KILL_MS })
+        if (!closed) lingering.watch(pid, start)
+      },
     })
   }
 
@@ -360,6 +412,8 @@ export function createNetSupervisor(deps: NetDeps) {
     spawnedWith = readText(configFile)
     applied = spawnedWith && found.hello.configSha === sha256Text(spawnedWith) ? spawnedWith : null
     ready = true
+    const ino = controlInode(control)
+    if (ino !== null) boundIno.set(proc, ino)
     watchExit(proc, { cameUp: () => true, runsPrevious: false, errTail: () => '', onLease: true })
     log('info', 'walnut-net taken over from the previous Walnut server', { pid: found.hello.pid, version: found.hello.version, protocol, reload: applied === null })
     settleReady(true)
@@ -410,15 +464,6 @@ export function createNetSupervisor(deps: NetDeps) {
     return true
   }
 
-  /** End the child: SIGTERM, then SIGKILL after 3 s; `waitExit` waits for its exit, else only for the kill. */
-  function endChild(proc: ChildProcess, waitExit: boolean): Promise<void> {
-    return new Promise<void>((resolve) => {
-      const kill = setTimeout(() => { try { proc.kill('SIGKILL') } catch { /* gone */ } if (!waitExit) resolve() }, 3_000)
-      proc.once('exit', () => { clearTimeout(kill); resolve() })
-      try { proc.kill('SIGTERM') } catch { clearTimeout(kill); resolve() }
-    })
-  }
-
   /** End the child and wait for it; the supervisor keeps running. */
   async function stopChild(): Promise<void> {
     if (timer) { clearTimeout(timer); timer = null }
@@ -430,10 +475,18 @@ export function createNetSupervisor(deps: NetDeps) {
     stopping = was
   }
 
+  /** This supervisor stops: the ones that outlived their SIGKILL are no longer watched. */
+  function forgetLingering(): void {
+    closed = true
+    superseded.clear()
+    lingering.stopAll()
+  }
+
   async function stop(): Promise<void> {
     stopping = true
     if (timer) { clearTimeout(timer); timer = null }
     cancelFetch()
+    forgetLingering()
     if (taking) await taking
     if (child) await endChild(child, false)
   }
@@ -447,6 +500,7 @@ export function createNetSupervisor(deps: NetDeps) {
     stopping = true
     if (timer) { clearTimeout(timer); timer = null }
     cancelFetch()
+    forgetLingering()
     stopHolding?.()
     stopHolding = null
     const proc = child

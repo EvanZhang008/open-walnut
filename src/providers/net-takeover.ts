@@ -12,7 +12,7 @@
  * takes it. Bundled with net-core.ts into the binary daemon and its net-core.cjs sidecar.
  */
 import { netControlCall } from './net-control.js'
-import { adoptNet, clearRunning, judgeRunning, netHello, type AdoptedNet, type AdoptIo, type NetFound } from './net-adopt.js'
+import { adoptNet, clearRunning, judgeRunning, netHello, type AdoptedNet, type AdoptIo, type NetFound, type ProcStart } from './net-adopt.js'
 
 export interface TakeOverDeps {
   control: string
@@ -33,6 +33,8 @@ export interface TakeOverDeps {
   fetchNew: () => void
   /** One still answers after the wait: a start now would be refused, so the backoff tries again. */
   backoff: () => void
+  /** One SIGKILLed that keeps its pid (held in the kernel): the next starts beside it; watched until gone. */
+  linger: (pid: number, start: ProcStart) => void
   log: (level: 'info' | 'warn', msg: string, fields?: Record<string, unknown>) => void
 }
 
@@ -69,7 +71,7 @@ export async function takeOverRunning(t: TakeOverDeps): Promise<void> {
   if (found.kind === 'none') return
   const replace = found.kind === 'replace' ? found : { kind: 'replace' as const, why: 'this host has no network config', stop: true, pid: found.hello.pid, start: found.start }
   t.log('info', 'walnut-net: the one running is not taken over', { why: replace.why })
-  if (!(await clearRunning(replace, control, io, t.stopping)) && !t.stopping()) {
+  if (!(await clearRunning(replace, control, io, t.stopping, t.linger)) && !t.stopping()) {
     t.log('warn', 'walnut-net: the one running did not go; starting a new one after the backoff')
     t.backoff()
   }

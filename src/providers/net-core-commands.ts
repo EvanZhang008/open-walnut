@@ -226,7 +226,9 @@ export function createNetCommands(c: NetCore) {
       // Read after the awaits above: `running` and `node` describe the same moment.
       let node: Record<string, unknown> | null = null
       if (c.ready) {
-        try { node = await netControlCall(c.control, { op: 'status' }, 5_000) } catch (err) { c.lastError = (err as Error).message }
+        // Only about the one asked: a hung one's timeout that lands after the next is up is not the next one's error.
+        const asked = c.child
+        try { node = await netControlCall(c.control, { op: 'status' }, 5_000) } catch (err) { if (c.child === asked) c.lastError = (err as Error).message }
       }
       return {
         available: !!(c.bin() ?? c.previousBin()), enabled, running: !!c.child && c.ready, pid: c.child?.pid ?? null, endpointId: c.id, restarts: c.restarts,

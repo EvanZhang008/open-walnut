@@ -30,7 +30,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import type { ChildProcess } from 'node:child_process'
-import { LEASE_PROTOCOL, netControlCall } from './net-control.js'
+import { controlInode, LEASE_PROTOCOL, netControlCall, unlinkControlSocket } from './net-control.js'
 import { libprocStartTime } from './proc-start-time.js'
 import { processStart } from './detached-registry.js'
 
@@ -42,6 +42,21 @@ export const NET_HOLD_MS = 5_000
 const HELLO_MS = 3_000
 /** How long a walnut-net that is not taken over is given to go away before a new one starts. */
 const GONE_WAIT_MS = 10_000
+/**
+ * A walnut-net SIGKILLed this long ago that still has its pid is held in the kernel: it runs no code
+ * again, so it never answers again, and a new one starts beside it (its control socket unlinked,
+ * net-control.ts unlinkControlSocket). 2026-12-17 23:53Z: one SIGKILLed after a wake lived 49 s more
+ * (its sockets, filtered by a content filter's flow divert, were closed only as it finally exited)
+ * and every host link waited for it. A process that can exit does so within milliseconds of SIGKILL.
+ */
+export const STUCK_AFTER_KILL_MS = 2_000
+/**
+ * A walnut-net that said it restarts (a reload's `restart: true`, exit 75) and still has not exited
+ * this long after is ended as any other (SIGKILL, then STUCK_AFTER_KILL_MS): its own exit closes the
+ * same sockets the 2026-12-17 one was held on. Its normal exit takes up to about 3.2 s (main.rs: 100 ms,
+ * then up to 3 s for its endpoint to close).
+ */
+export const RESTART_EXIT_MS = 5_000
 
 /** What `hello` said (protocol 5). */
 export interface NetHello {
@@ -218,21 +233,34 @@ export async function signalIfSame(io: AdoptIo, pid: number, start: ProcStart | 
  * A walnut-net that is not taken over goes before a new one starts: one on a lease is asked to
  * `stop` (SIGKILL by pid after the start check if it still answers after GONE_WAIT_MS); any other
  * is only waited for. True once nothing answers; false when one still did at the end of the wait,
- * or `quit()` said to stop waiting (the daemon is stopping).
+ * or `quit()` said to stop waiting (the daemon is stopping). One SIGKILLed that keeps its pid
+ * STUCK_AFTER_KILL_MS on with nothing answering is held in the kernel: its control socket is unlinked
+ * (a new walnut-net refuses to bind where its listener still takes connections), `onBeside` is told
+ * its pid, and true lets the new one start beside it.
  */
-export async function clearRunning(found: Extract<NetFound, { kind: 'replace' }>, control: string, io: AdoptIo, quit: () => boolean = () => false): Promise<boolean> {
+export async function clearRunning(found: Extract<NetFound, { kind: 'replace' }>, control: string, io: AdoptIo, quit: () => boolean = () => false, onBeside?: (pid: number, start: ProcStart) => void): Promise<boolean> {
   if (found.stop) await netControlCall(control, { op: 'stop' }, HELLO_MS).catch(() => {})
   const until = Date.now() + GONE_WAIT_MS
-  let killed = false
+  // The listener it answered on: only that socket is unlinked, never a successor's.
+  const ino = controlInode(control)
+  let killedAt = 0
   for (;;) {
     // Gone: nothing answers, and, when its pid is known, that pid has ended (walnut-net closes its
     // endpoint for up to about 3 s after its socket stops answering).
-    if ((await netHello(control, 1_000)) === null && !(found.pid && found.start && (await stillThere(io, found.pid, found.start)))) return true
+    const answered = (await netHello(control, 1_000)) !== null
+    if (!answered && !(found.pid && found.start && (await stillThere(io, found.pid, found.start)))) return true
     if (quit()) return false
     if (Date.now() > until) {
-      // One more short wait after the kill, for its socket to go.
-      if (killed || !found.stop || !found.pid || !(await signalIfSame(io, found.pid, found.start, 'SIGKILL'))) return false
-      killed = true
+      if (!killedAt) {
+        if (!found.stop || !found.pid || !(await signalIfSame(io, found.pid, found.start, 'SIGKILL'))) return false
+        killedAt = Date.now()
+      } else if (Date.now() - killedAt >= STUCK_AFTER_KILL_MS) {
+        // An answer after its SIGKILL is not from that process: left alone, the backoff tries again.
+        if (answered || !found.pid || !found.start) return false
+        unlinkControlSocket(control, ino)
+        onBeside?.(found.pid, found.start)
+        return true
+      }
     }
     await new Promise((r) => setTimeout(r, 200))
   }
@@ -265,9 +293,17 @@ export async function netLogTail(file: string, bytes = 2_000): Promise<string> {
   }
 }
 
-/** A walnut-net this server did not start, handled as its child: pid, kill, 'exit'. */
+/**
+ * A walnut-net this server did not start, handled as its child: pid, kill, 'exit'; or, instead of
+ * 'exit', 'stuck' (no arguments) once it keeps its pid STUCK_AFTER_KILL_MS after a SIGKILL that was
+ * sent (it never runs again): it is no longer watched then, and the supervisor watches its pid
+ * (`startedAs`) until it is gone (net-end.ts).
+ */
 export interface AdoptedNet extends ChildProcess {
-  /** A restart it asked for (a reload's `restart: true`): watched closely, its exit reads as 75. */
+  /**
+   * A restart it asked for (a reload's `restart: true`): watched closely, its exit reads as 75; still
+   * there RESTART_EXIT_MS on, it is SIGKILLed after the start check.
+   */
   expectRestart(): void
   /** Stop watching and holding it, leaving it running (this server's shutdown). */
   release(): void
@@ -280,12 +316,19 @@ export interface AdoptedNet extends ChildProcess {
   /**
    * End it now as hung: a look right after this machine woke or its network changed got no answer
    * on its socket (net-core-commands.ts networkChange). SIGTERM to its pid after the start check,
-   * SIGKILL 3 s on, its exit told once its pid is gone. No `stop` over its socket first: that socket
-   * just did not answer, and asking it would only add its 3 s.
+   * SIGKILL 3 s on, its exit told once its pid is gone ('stuck' when it keeps it after the SIGKILL).
+   * No `stop` over its socket first: that socket just did not answer, and asking it would only add its 3 s.
    */
   endHung(reason: string): void
   /** Why it ended, once it did (its exit code is not this process's to read). */
   endedWhy: string | null
+  /** The start time every signal to its pid is checked against. */
+  startedAs: ProcStart
+}
+
+/** `p` is a walnut-net taken over (it tells its own 'stuck'), not a child this server started. */
+export function isAdoptedNet(p: ChildProcess): p is AdoptedNet {
+  return typeof (p as Partial<AdoptedNet>).endHung === 'function'
 }
 
 /**
@@ -293,8 +336,9 @@ export interface AdoptedNet extends ChildProcess {
  * and `hold`. Its pid gone (or another process under it) is its exit ('exit' with code null, or 75
  * after expectRestart, and `endedWhy`). Two missed hellos in a row: it is hung, so it is ended
  * (`stop` on its socket, SIGTERM to its pid after the start check, SIGKILL 3 s later) and its exit
- * is told only once its pid is gone, so a new one never starts beside it. `kill('SIGTERM')` asks it
- * to `stop` over its socket (by pid after the start check when that gets no answer); `kill('SIGKILL')`
+ * is told only once its pid is gone; one that keeps its pid STUCK_AFTER_KILL_MS after the SIGKILL is
+ * told 'stuck' (it runs no code again, so the supervisor starts the next one beside it).
+ * `kill('SIGTERM')` asks it to `stop` over its socket (by pid after the start check when that gets no answer); `kill('SIGKILL')`
  * signals the pid after the start check. While it is asked to end it is looked at every 200 ms.
  * `lookNow()` asks only whether its pid is still there, so a gone one's exit is told at once.
  */
@@ -302,13 +346,17 @@ export function adoptNet(opts: { control: string; pid: number; start: ProcStart;
   const { control, pid, start, io } = opts
   const proc = new EventEmitter() as AdoptedNet
   proc.endedWhy = null
+  proc.startedAs = start
   let misses = 0
   let done = false
   let restartAsked = false
   let fast = false
-  // When this side began ending it (a hung one, or a kill): SIGKILL 3 s on.
-  let endingSince = 0
+  // When it is SIGKILLed if still there: 3 s after this side began ending it (a hung one, or a kill),
+  // RESTART_EXIT_MS after it said it restarts.
+  let killAfter = 0
   let killed = false
+  // When a SIGKILL was sent (after the start check).
+  let killSentAt = 0
   let why = 'it ended'
   let timer: ReturnType<typeof setTimeout> | null = null
   const exitWith = () => {
@@ -318,15 +366,19 @@ export function adoptNet(opts: { control: string; pid: number; start: ProcStart;
     proc.endedWhy = why
     proc.emit('exit', restartAsked ? 75 : null, null)
   }
+  const pace = () => (fast ? 200 : opts.holdMs)
   const schedule = () => {
     if (done) return
     if (timer) clearTimeout(timer)
-    timer = setTimeout(() => { void tick() }, fast ? 200 : opts.holdMs)
+    timer = setTimeout(() => { void tick() }, pace())
     timer.unref?.()
   }
   const askToEnd = (sig: 'SIGTERM' | 'SIGKILL') => {
-    endingSince ||= Date.now()
-    if (sig === 'SIGKILL') { killed = true; return signalIfSame(io, pid, start, 'SIGKILL') }
+    killAfter ||= Date.now() + 3_000
+    if (sig === 'SIGKILL') {
+      killed = true
+      return signalIfSame(io, pid, start, 'SIGKILL').then((sent) => { if (sent) killSentAt ||= Date.now(); return sent })
+    }
     return netControlCall(control, { op: 'stop' }, HELLO_MS)
       .then((r) => (r.ok === true ? true : signalIfSame(io, pid, start, 'SIGTERM')), () => signalIfSame(io, pid, start, 'SIGTERM'))
   }
@@ -340,7 +392,14 @@ export function adoptNet(opts: { control: string; pid: number; start: ProcStart;
     }
     if (done) return
     if (fast) {
-      if (endingSince && !killed && Date.now() - endingSince > 3_000) await askToEnd('SIGKILL').catch(() => false)
+      if (killAfter && !killed && Date.now() > killAfter) await askToEnd('SIGKILL').catch(() => false)
+      else if (killSentAt && Date.now() - killSentAt >= STUCK_AFTER_KILL_MS) {
+        // It never runs again: told once, then no longer watched here.
+        done = true
+        proc.endedWhy = why
+        proc.emit('stuck')
+        return
+      }
     } else {
       const h = await netHello(control)
       if (done) return
@@ -358,7 +417,7 @@ export function adoptNet(opts: { control: string; pid: number; start: ProcStart;
     if (done) return
     // closer() may have armed one while this tick waited: one timer at a time.
     if (timer) clearTimeout(timer)
-    timer = setTimeout(() => { void tick() }, fast ? 200 : opts.holdMs)
+    timer = setTimeout(() => { void tick() }, pace())
     timer.unref?.()
   }
   const closer = () => { fast = true; if (timer) { clearTimeout(timer); timer = null } schedule() }
@@ -372,14 +431,14 @@ export function adoptNet(opts: { control: string; pid: number; start: ProcStart;
       return true
     },
     unref() { /* holds nothing open but its timer, which is unref'd */ },
-    expectRestart() { restartAsked = true; why = 'it restarted for a new config'; closer() },
+    expectRestart() { restartAsked = true; why = 'it restarted for a new config'; killAfter ||= Date.now() + RESTART_EXIT_MS; closer() },
     release() { done = true; if (timer) { clearTimeout(timer); timer = null } },
     endHung(reason: string) {
-      if (done || endingSince) return
+      if (done || killAfter) return
       why = reason
       // Fast at once: a tick that finds its pid gone meanwhile keeps this reason.
       fast = true
-      endingSince = Date.now()
+      killAfter = Date.now() + 3_000
       void signalIfSame(io, pid, start, 'SIGTERM').catch(() => false).finally(closer)
     },
     lookNow() {

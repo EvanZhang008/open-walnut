@@ -601,7 +601,19 @@ for its next starts; `WALNUT_NET_SURVIVES_RESTART=1` also turns it on:
   so a version bump drops the links once, not twice). Then: no new start, a reload only when the config's SHA-256
   differs, and a watch: `hello` (same pid) and `hold` every 5 s. Its pid gone is its exit; two
   missed hellos end it (`stop`, then SIGTERM and later SIGKILL after the start-time check) and its
-  exit is reported only once the pid is gone, so two never run on one key. An exit restarts with
+  exit is reported only once the pid is gone, so two never run on one key. One that keeps its pid
+  2 s after a SIGKILL that was sent never runs again (2026-12-17: one lived 49 s past its SIGKILL
+  after a wake, its flow-diverted sockets closed only as it finally exited, and every host link
+  waited): its control socket is unlinked, only while the path still names the listener it bound
+  (its listener still takes connections, and a new walnut-net refuses to bind where one does), its
+  end is reported at once and the next starts beside it; its pid is watched until it goes, only to
+  log it (`STUCK_AFTER_KILL_MS`, net-adopt.ts and net-end.ts; the same for a child the daemon
+  started, for one asked to restart that is still there 5 s on, and for one not taken over at the
+  start, clearRunning). Beside it the new one cannot have its UDP port: it binds another and keeps
+  it (a host with no relay is then dialled at a new port; a fixed `bindPort` waits as before). The
+  relay makes the newer connection of a key active (iroh-relay `Clients::register`); should the new
+  one drop while the old is still held, the relay makes the old one active again until it goes.
+  An exit restarts with
   the usual backoff (after a reload that needs a new endpoint: looked at every 200 ms and started
   again at once). A good `hello` is followed by a `hold` at once, before the slower checks, so a
   loaded host's hashing cannot run the lease out.

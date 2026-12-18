@@ -87,6 +87,34 @@ export function writeFileAtomic(file: string, data: string): void {
   fs.renameSync(tmp, file)
 }
 
+/** The inode of the control socket at `socketPath` now (null: none, or not a socket): which listener the path names. */
+export function controlInode(socketPath: string): number | null {
+  try {
+    const st = fs.lstatSync(socketPath)
+    return st.isSocket() ? st.ino : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Unlinks the control socket at `socketPath`, only while it is still the socket of inode `ino` (the one
+ * an ended walnut-net bound: a successor's bind makes a new inode, and nothing but a socket is removed).
+ * For a walnut-net SIGKILLed that has not exited: its listener still takes connections (the kernel
+ * queues them) though it never answers again, and a new walnut-net refuses to bind where a connect
+ * succeeds (native/walnut-net control.rs `bind`). Unlinked, the path is the next one's; the old process
+ * keeps a listener nobody can reach until it exits. Whether one was unlinked.
+ */
+export function unlinkControlSocket(socketPath: string, ino: number | null): boolean {
+  if (ino === null || controlInode(socketPath) !== ino) return false
+  try {
+    fs.unlinkSync(socketPath)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** walnut-net read a config and refused it (it keeps the one it runs). */
 export class NetConfigRefused extends Error {}
 
