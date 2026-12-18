@@ -77,7 +77,7 @@ import { useThreadTasks } from './thread-tasks';
 import { ORIGIN_ALL, fromOrigin, pickBrings, threadOrigin } from './thread-origin';
 import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
 import { ThreadState } from './ThreadState';
-import { CardHeadName, useCardNames, useConversations, useHeadBadge, useStayHeld } from './ConversationStatus';
+import { CardHeadName, useCardNames, useConversations, useHeadBadge, useStayHeld, useStayLive } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
 import { bodyWithoutTitle, drawnOnNodeCard, headTldrOf, sameWords } from './thread-tldr';
 import { cardDescriptionOf } from './thread-description';
@@ -313,8 +313,10 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // With threads_conversation_status on, its word and dot are the thread's status from its conversations, its group and all it drives the list's;
   // while a reply is written the live word wins (the stored conversations say where it stood before). Off: the list's badge itself.
   // Its state, its folded line and its fold read this one badge (the fold reads only its group, the word it stands for and triage).
-  const head = liveHeadOf(t, live), conversations = useConversations(t);
-  const badge = useHeadBadge(threadBadge(head, listed, now, useAtWork(), backingNode(owner), shared), live ? null : conversations);
+  // His reply or choice on its decision holds the head as at his press for the stay (useStayLive): never Working under his hand.
+  const headLive = useStayLive(t.id, live);
+  const head = liveHeadOf(t, headLive), conversations = useConversations(t);
+  const badge = useHeadBadge(threadBadge(head, listed, now, useAtWork(), backingNode(owner), shared), headLive ? null : conversations);
   const origin = threadOrigin(t, name);
   // In a bound room a click on its title reads it whole elsewhere (onReadWhole); in a list, it unfolds in place. In Watching, one line that opens the card in place, so a few watched threads never push Needs you down.
   const [copyOpen, setCopyOpen] = useState(false);

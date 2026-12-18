@@ -24,7 +24,8 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_conversation_status', experimentalOn: () => false }))
 
-const { ConversationWord, useConversations, useHeadBadge, useStayHeld } = await import('../../web/src/components/org/ConversationStatus')
+const { ConversationWord, useConversations, useHeadBadge, useStayHeld, useStayLive } = await import('../../web/src/components/org/ConversationStatus')
+const { liveHeadOf } = await import('../../web/src/components/org/card-live-thread')
 const { boxStatusOf } = await import('../../web/src/components/org/conversation-status')
 const { NO_STAYS, stayAcked, stayChose } = await import('../../web/src/components/org/ack-stay')
 const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
@@ -155,6 +156,31 @@ describe('useStayHeld: any part the switch adds, as drawn before his press', () 
     expect(rows(), 'during the stay').toBe(0)
     await setStays(NO_STAYS)
     expect(rows(), 'after the stay').toBe(1)
+  })
+})
+
+describe('useStayLive: his reply on the decision holds the head\'s state for its stay', () => {
+  it('the turn his reply starts writes words at once: the head keeps its state as at his press, Working only once the stay ends', async () => {
+    const t = thread(before)
+    function Head({ live }: { live: object | null }) {
+      return h('span', { 'data-testid': 'head-state' }, liveHeadOf(t, useStayLive(t.id, live)).state)
+    }
+    const state = () => doc.querySelector('[data-testid="head-state"]')?.textContent ?? ''
+    const put = async (live: object | null) => { await act(async () => { root!.render(h(AckStaysStoreContext.Provider, { value: list.store }, h(Head, { live }))) }) }
+    const words = { writing: true, at: iso(1), seen: 1 }
+    await put(null)
+    expect(state(), 'before his press').toBe('needs')
+    // Another box still waits for him: only the decision box greys (owed), the card drawn as at his reply.
+    await setStays(stayChose(NO_STAYS, t, T0, 'Replied', true))
+    await put(words)
+    expect(state(), 'his reply\'s turn writes during the stay').toBe('needs')
+    await setStays(stayChose(NO_STAYS, t, T0, 'Replied', false))
+    expect(state(), 'greyed whole by his reply').toBe('needs')
+    // His Acknowledge starts no turn: a live answer on such a card reads as it always did.
+    await setStays(stayAcked(NO_STAYS, t, T0))
+    expect(state(), 'a stay that is no reply of his').toBe('working')
+    await setStays(NO_STAYS)
+    expect(state(), 'after the stay: the live word').toBe('working')
   })
 })
 

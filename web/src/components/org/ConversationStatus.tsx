@@ -33,6 +33,18 @@ export function useStayHeld<T>(id: string, value: T): T {
   return drawn;
 }
 
+/**
+ * The live state a card's head reads (card-live-thread.ts liveHeadOf): `live`, or null while his reply
+ * or choice on the decision of thread `id` holds the card as at his press (ack-stay-draw.ts drawStays;
+ * a stay with `said`). The turn his reply starts writes words at once, and the head read them as
+ * Working under his hand (2026-12-18: "Needs you" turned "Working" while another box still waited;
+ * with the switch on the stored conversations went too). Its own word comes when the stay ends.
+ */
+export function useStayLive<L>(id: string, live: L | null): L | null {
+  const said = useAckStaysOf((m) => !!id && !!m.stays.get(id)?.said);
+  return said ? null : live;
+}
+
 /** The thread's conversations with the switch on and request data stored; else null (the card as before). Held for his stay (useStayHeld). */
 export function useConversations(t: OrgThread | undefined): ThreadConversations | null {
   const on = useExperimental('threads_conversation_status');
