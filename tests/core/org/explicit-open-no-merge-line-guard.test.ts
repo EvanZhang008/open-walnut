@@ -20,7 +20,7 @@ import { forNowStopLine } from '../../../src/core/org/card-stop-for-now.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
 import { createdAnswer, heldStateOf, threadsHeldText } from '../../../src/core/org/threads-held.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
-import { mergesAsked } from '../../../src/core/org/reply-card-merged.js'
+import { mergesAsked, onTarget } from '../../../src/core/org/reply-card-merged.js'
 import { cardTagLine, type CardTag } from '../../../src/lib/card-tag.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
@@ -88,6 +88,14 @@ describe('with threads_explicit_open, a join is a call and a merge= line merges 
     const asked = { ...line, words: 'put them together' } as CardTag
     expect(mergeLineRefused(asked)).toBe(false)
     expect(mergesAsked([asked], refuse as never)).toEqual([asked])
+  })
+  it('a line moved onto the thread its own went into carries no latest= there (the target\'s TL;DR is its own)', () => {
+    // Review 1d3df3e9c4: a merge he asked for moved the merged thread's line, its latest= with it, onto the parent.
+    const line: CardTag = { thread: LEAVES, state: 'answered', part: 'Rake them on.', latest: 'Leaves: rake them on.' } as CardTag
+    on(true)
+    expect(onTarget(line, MULCH).latest).toBeUndefined()
+    on(false)
+    expect(onTarget(line, MULCH).latest).toBe('Leaves: rake them on.')
   })
   it('with the switch off the lines come back as given', () => {
     on(false)

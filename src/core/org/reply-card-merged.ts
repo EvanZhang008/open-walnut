@@ -18,7 +18,7 @@ import { joinTurnWords, pieceOf } from '../../lib/card-turn.js';
 import { REPLY_PART_MAX, replyPartText } from './reply-part.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import { threadIdNow, type ThreadsFile } from './threads-model.js';
-import { mergeLineRefused, mergeLineRefusal } from './thread-agent-files-switch.js';
+import { explicitOpenNow, mergeLineRefused, mergeLineRefusal } from './thread-agent-files-switch.js';
 import { lineSlot, mergeDoneAlready } from './reply-card-decision.js';
 import { plainStateLine } from '../../lib/card-merge-line.js';
 
@@ -33,8 +33,9 @@ export const worded = (c: CardTag): boolean => !!replyPartText(c.part) || !!c.su
  * (continues, replaces: request numbers are the node's own, the same after a merge). Pure.
  */
 export function onTarget(c: CardTag, target: string): CardTag {
-  const { title: _title, under: _under, apart: _apart, seen: _seen, words: _words, ...work } = c;
-  return { ...work, thread: target };
+  const { title: _title, under: _under, apart: _apart, seen: _seen, words: _words, latest, ...work } = c;
+  // threads_explicit_open: the target's TL;DR is its own, as through a merged id (reply-card-named.ts namedLatestWhy).
+  return { ...work, ...(latest && !explicitOpenNow() ? { latest } : {}), thread: target };
 }
 
 /** `into` (the line kept on the target) with the words of `from` (a moved line): the target's own state, update and latest stay. Pure. */
@@ -46,7 +47,7 @@ function withWordsOf(into: CardTag, from: CardTag): CardTag {
     ...own, ...(carriedState && !own.state ? { carriedState } : {}),
     ...(part !== undefined ? { part } : {}), ...(turnTotal !== undefined ? { turnTotal } : {}), ...(summary !== undefined ? { summary } : {}),
     ...(continues ? { continues } : {}), ...(replaces ? { replaces } : {}),
-    ...(into.latest ?? latest ? { latest: into.latest ?? latest } : {}),
+    ...(into.latest ?? (explicitOpenNow() ? undefined : latest) ? { latest: into.latest ?? latest } : {}),
   };
 }
 
