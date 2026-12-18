@@ -8,6 +8,7 @@
  * headTldrOf), taken from the thread it went into, each cut short. Additive: a client that knows no
  * `went` draws the record as before. Pure but for the read it is handed.
  */
+import { nothingLeft, withoutCredentials } from '../credential-text.js';
 import type { OrgThread } from './threads-model.js';
 
 /** What the head line reads of the thread a record went into (each cut to WENT_MAX characters). */
@@ -29,11 +30,17 @@ export const WENT_MAX = 280;
 /** Hops followed from a record to the thread that holds its words (a merge into a thread that moved on). */
 const HOPS = 4;
 
+/**
+ * A text as the head line's reader needs it: the credential rule first (it is line based: a line that
+ * is only a code is dropped, and a key is masked whole), its lines kept, then cut (review r1: squashing
+ * the lines first turned "Padlock for the shed" and a code on its own line into one line with the code,
+ * and a cut first left half a key the rule no longer knew).
+ */
 const cut = (s: string | undefined): string | undefined => {
-  const x = s?.replace(/\s+/g, ' ').trim();
-  if (!x) return undefined;
+  const x = withoutCredentials(s?.replace(/\r\n?/g, '\n') ?? '').trim();
+  if (!x || nothingLeft(x)) return undefined;
   const points = Array.from(x);
-  return points.length > WENT_MAX ? `${points.slice(0, WENT_MAX).join('')}…` : x;
+  return points.length > WENT_MAX ? `${points.slice(0, WENT_MAX).join('').trimEnd()}…` : x;
 };
 
 /** A closed record with no words of its own: a merge's record or a move's pointer, no message, opener, summary or latest. Pure. */
@@ -95,5 +102,36 @@ export async function wentWordsFor(
       cur = found.thread;
     }
   }));
+  return out;
+}
+
+/**
+ * The last `went` the server computed for each record, by node and id (review r1: a read past its
+ * deadline sent none, so the line went off and came back on the next read). A late read answers these;
+ * bounded, the oldest out first. In memory only: a restart reads them afresh.
+ */
+const lastWent = new Map<string, WentWords>();
+const LAST_WENT_MAX = 2_000;
+const lastKey = (node: string, id: string): string => `${node}\u0000${id}`;
+
+/** Keep what one read computed for its wordless rows; a row it found none for forgets its old words. */
+export function keepWent(node: string, rows: readonly OrgThread[], went: ReadonlyMap<string, WentWords>): void {
+  for (const t of rows) {
+    if (!wordlessRecord(t)) continue;
+    const key = lastKey(node, t.id);
+    lastWent.delete(key);
+    const w = went.get(t.id);
+    if (w) lastWent.set(key, w);
+  }
+  while (lastWent.size > LAST_WENT_MAX) lastWent.delete(lastWent.keys().next().value!);
+}
+
+/** What a late read answers: the last words computed for each wordless row of `rows` (none for a row never read). */
+export function lastWentFor(node: string, rows: readonly OrgThread[]): Map<string, WentWords> {
+  const out = new Map<string, WentWords>();
+  for (const t of rows) {
+    const w = wordlessRecord(t) ? lastWent.get(lastKey(node, t.id)) : undefined;
+    if (w) out.set(t.id, w);
+  }
   return out;
 }

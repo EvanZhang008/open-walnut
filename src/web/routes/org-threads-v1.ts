@@ -72,7 +72,7 @@ import { movedAway, replyUnread, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE
 import { mergedAway, mergedWords } from '../../core/org/thread-merged-record.js'
 import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
 import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, threadHolder, type AckSkipped, splitThread } from '../../core/org/threads-store.js'
-import { wentWordsFor, wordlessRecord, type WentWords } from '../../core/org/thread-went-words.js'
+import { keepWent, lastWentFor, wentWordsFor, wordlessRecord, type WentWords } from '../../core/org/thread-went-words.js'
 import { nodeThreadsView } from '../../core/org/node-view.js'
 import { opTurn, writtenByTurn } from '../../core/org/turn-wrote.js'
 import { resolveThreadAnswers } from '../../core/org/thread-answers.js'
@@ -304,11 +304,16 @@ function primaryOnly(what: 'get the threads from' | 'reach'): RouteError {
   return new RouteError(503, 'primary_only', `${followerName()} could not ${what} your Mac just now.`)
 }
 
-/** The words a wordless record's head line reads, from where it went (thread-went-words.ts): under a deadline, none when late. */
+/**
+ * The words a wordless record's head line reads, from where it went (thread-went-words.ts), under a
+ * deadline: a late or failed read answers the last words computed for each row (lastWentFor), so the
+ * line never blinks off. Never rejects, so a caller starts it beside its other reads.
+ */
 const WENT_DEADLINE_MS = 1_500
 function wentRead(node: string, rows: readonly OrgThread[]): Promise<Map<string, WentWords>> {
   if (!rows.some(wordlessRecord)) return Promise.resolve(new Map())
-  return withDeadline(wentWordsFor(node, rows, threadHolder), WENT_DEADLINE_MS, () => new Map())
+  const fresh = wentWordsFor(node, rows, threadHolder).then((went) => { keepWent(node, rows, went); return went })
+  return withDeadline(fresh, WENT_DEADLINE_MS, () => lastWentFor(node, rows)).catch(() => lastWentFor(node, rows))
 }
 
 const flag = (v: unknown) => v === '1' || v === 'true'
@@ -418,6 +423,9 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   if (callerSidOrOutside(req) !== undefined && await explicitOpenOn()) threads = threads.filter((t) => !heldAsChat(t))
   const limit = positive(req.query.limit)
   if (limit !== undefined) threads = threads.slice(0, limit)
+  // A merge's record and a move's pointer keep no words: `went`, the words of the thread each went into, for its head line
+  // (thread-went-words.ts). Started here, beside the reads below, so it adds no time of its own.
+  const wentP = wentRead(task.id, threads)
   // `answer_max`: each answer he already reacted to cut to that many characters (`clipped`), so a
   // phone's read fits what the companion carries back from the Mac; an answer his card shows (not
   // reacted to yet) stays whole, and `GET .../threads/:thread` gives one thread whole.
@@ -464,8 +472,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   // is made, the last field, as a copy of every row made it (2026-12-14, his data: 6 ms of a read).
   const { oneCardOn } = await import('../../core/org/one-card.js')
   const oneCardField = await oneCardOn() ? { one_card: true as const } : {}
-  // A merge's record and a move's pointer keep no words: `went`, the words of the thread each went into, for its head line (thread-went-words.ts).
-  const went = await wentRead(task.id, threads)
+  const went = await wentP
   const out = inViewMemo(vm, () => [
     ...threads.map((t) => ({
       ...(parents?.has(t.id) ? { parent: parents.get(t.id) } : {}),
@@ -655,6 +662,8 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
     }
     if (!thread) throw new RouteError(404, 'no_thread', `No thread ${id} on this node.`)
   }
+  // Its `went` (a wordless record's words from where it went), read beside the rest.
+  const wentP = wentRead(task.id, [thread])
   const shared = sharedAnswers(all)
   // This answer holds every message of the thread uncut: his replies on their way in it are seen,
   // before it goes, so the caller's next write already finds them so.
@@ -663,7 +672,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
   const now = Date.now()
   const groupOf = await threadGroupFields(task, now)
   const listedOne = () => listedForHim(all, now).includes(thread)
-  const went = (await wentRead(task.id, [thread])).get(thread.id)
+  const went = (await wentP).get(thread.id)
   res.json({ task_id: task.id, ...mergedFrom, thread: { ...(parent ? { parent } : {}), ...markShared(thread, shared), shown: shownToHim(thread, shared, now), counted: threadsForHim(all).includes(thread), ...(groupOf ? groupOf(thread, listedOne(), shared) : {}), ...(await enteredOne(task.id, thread, listedOne, now)), ...(went ? { went } : {}) } })
 }))
 

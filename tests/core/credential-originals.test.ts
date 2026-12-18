@@ -471,6 +471,7 @@ const MASKERS: Record<string, string> = {
   'src/core/task-deliverable.ts': 'exit: an agent readback',
   'src/core/org/recent-work.ts': 'exit: a team digest',
   'src/core/org/team-asks.ts': 'exit: a team digest',
+  'src/core/org/thread-went-words.ts': "exit: a closed record's head line words, cut on each list read; the last ones kept in memory only",
   'src/core/sessions/last-words.ts': 'exit: a session list line',
   'src/core/sessions/held-notes-list.ts': 'exit: a held note line in the chat, cut on each read',
   'src/core/approvals/asker-context.ts': 'exit: an approval card line',

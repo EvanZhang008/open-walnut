@@ -26,6 +26,8 @@ import { drawnOnChatCard, drawnOnFoldedRow, drawnOnNodeCard, drawnOnPoppedCard, 
 import { latestLine } from '../../web/src/components/org/thread-reply-card-model'
 import { threadGroupOf } from '../../src/core/org/thread-groups'
 import { setDoneKindRead } from '../../src/core/org/thread-done-kind'
+import { WENT_MAX, wentWordsOf } from '../../src/core/org/thread-went-words'
+import type { OrgThread } from '../../src/core/org/threads-model'
 
 const ROOT = path.resolve(__dirname, '../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
@@ -208,6 +210,11 @@ describe('every after-work group and row kind: a line that is not the title, or 
   const ago = (ms: number) => new Date(NOW - ms).toISOString()
   const TITLE = 'Should the dahlia tubers come up before the frost?'
   const ANSWER = 'Lift them this weekend. Dry them for a week, then store them in sand.'
+  // One sentence whose password starts five characters before the server's cut (WENT_MAX).
+  const PANEL = 'so the fan panel signs in with the password '
+  // FAKE_PASSWORD is invented test data, never a real secret.
+  const FAKE_PASSWORD = 'fake-Tr0ub4dor&3'
+  const PAST_CUT = 'The seed trays by the window dry out in the sun, '.repeat(8).slice(0, WENT_MAX - 5 - PANEL.length) + PANEL + FAKE_PASSWORD
   const words = { messages: [{ id: 'tm-1', at: ago(3 * DAY), text: TITLE, via: 'chat', answer: { at: ago(3 * DAY), text: ANSWER } }] }
   const went = { went: { first: TITLE, answer: ANSWER } }
   const closed = (at: number, more: Record<string, unknown> = {}) => ({ closed: { how: 'acked', at: ago(at), by: 'human', ...more } })
@@ -258,6 +265,25 @@ describe('every after-work group and row kind: a line that is not the title, or 
     expect(headTldrOf({ title: 'Dahlias', state: 'answered', ask: 'Lift the dahlias this weekend?', messages: [] }, { drawn: drawnOnFoldedRow() })).toBe('Lift the dahlias this weekend?')
     // An ask that is its title: no words but the title.
     expect(headTldrOf({ title: TITLE, state: 'answered', ask: TITLE, messages: [] }, { drawn: drawnOnFoldedRow() })).toBe(null)
+  })
+  /**
+   * Review r1 of 2026-12-18: the server squashed the lines of `went` and cut it before the credential rule
+   * (line based) could drop a line that is only a code, and a cut halved a password the rule then no
+   * longer knew. The record's line is the line the thread it went into draws itself, code and key out.
+   */
+  it.each([
+    { name: 'an answer whose code is on a line of its own', answer: 'Padlock for the shed\n4839' },
+    { name: 'a description whose code is on a line of its own', reply: 'Padlock for the shed\n4839\nOil the hasp in spring.' },
+    { name: 'a long answer with a password across the cut', answer: PAST_CUT },
+    { name: 'a long description with a password across the cut', reply: PAST_CUT },
+    { name: 'a plain answer', answer: ANSWER },
+  ])('a record reads the line its thread draws: $name', ({ answer, reply }) => {
+    const into = { id: 'th-into', title: TITLE, state: 'answered', createdAt: ago(3 * DAY), updatedAt: ago(3 * DAY), ...(reply ? { reply, replyAt: ago(DAY) } : {}), messages: [{ id: 'tm-1', at: ago(3 * DAY), text: TITLE, via: 'chat', ...(answer ? { answer: { at: ago(3 * DAY), text: answer } } : {}) }] } as unknown as OrgThread
+    const own = headTldrOf(into as never, { drawn: drawnOnFoldedRow(), desc: reply ? { at: ago(DAY) } : null })
+    const record = { ...base, ...merged, went: wentWordsOf(into)! }
+    expect(own, 'the thread draws a line').toBeTruthy()
+    expect(headTldrOf(record as never, { drawn: drawnOnFoldedRow() })).toBe(own)
+    expect(JSON.stringify(record.went)).not.toMatch(/4839|Tr0ub/)
   })
   it('the rows draw it: the merged record row its head line, the list route its `went`', () => {
     const row = read('web/src/components/org/MergedThreadRow.tsx')

@@ -8,7 +8,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { WENT_MAX, wentWordsFor, wentWordsOf, wordlessRecord } from '../../../src/core/org/thread-went-words'
+import { WENT_MAX, keepWent, lastWentFor, wentWordsFor, wentWordsOf, wordlessRecord } from '../../../src/core/org/thread-went-words'
 import { mergedRecord } from '../../../src/core/org/thread-merged-record'
 import type { OrgThread } from '../../../src/core/org/threads-model'
 
@@ -59,6 +59,18 @@ describe('a record with no words of its own', () => {
     expect(Array.from(w.reply!).length).toBe(WENT_MAX + 1)
     expect(wentWordsOf({ messages: [] } as unknown as OrgThread)).toBe(null)
   })
+  it('the credential rule first, its lines kept, then the cut: a code on its own line is out, a password never halved', () => {
+    // FAKE_PASSWORD is invented test data, never a real secret.
+    const FAKE_PASSWORD = 'fake-Tr0ub4dor&3'
+    const t = { ...his('th-g', 'Shed', 'Padlock for the shed\n4839'), reply: 'The shed sits by the hedge, '.repeat(10).slice(0, WENT_MAX - 3) + ' the password ' + FAKE_PASSWORD } as OrgThread
+    const w = wentWordsOf(t)!
+    expect(w.answer).toBe('Padlock for the shed')
+    expect(w.reply).not.toContain('Tr0ub')
+    expect(w.reply!.endsWith('\u2026')).toBe(true)
+    expect(wentWordsOf({ ...his('th-h', 'Shed', 'Padlock for the shed\nand the gate'), title: 'x' } as OrgThread)!.answer).toBe('Padlock for the shed\nand the gate')
+    // A text that is only a code gives no word field at all.
+    expect(wentWordsOf({ id: 'th-i', title: 'x', messages: [], reply: '4839' } as unknown as OrgThread)).toBe(null)
+  })
 })
 
 describe('wentWordsFor follows each record to the thread that holds its words', () => {
@@ -99,12 +111,31 @@ describe('wentWordsFor follows each record to the thread that holds its words', 
   })
 })
 
+describe('a read past its deadline answers the last words computed for each row', () => {
+  it('keeps each wordless row\'s words by node; a row found with none forgets them; other nodes and rows untouched', () => {
+    const a = pointer('th-ka', 'Sow the beans', 'task-crew')
+    const b = pointer('th-kb', 'Sow the peas', 'task-crew')
+    const kept = his('th-kc', 'Leeks', 'In May.')
+    keepWent('lead-k', [a, b, kept], new Map([['th-ka', { answer: 'Two rows.' }], ['th-kb', { answer: 'In March.' }], ['th-kc', { answer: 'x' }]]))
+    expect([...lastWentFor('lead-k', [a, b, kept]).entries()]).toEqual([['th-ka', { answer: 'Two rows.' }], ['th-kb', { answer: 'In March.' }]])
+    expect(lastWentFor('other-node', [a]).size).toBe(0)
+    keepWent('lead-k', [a], new Map())
+    expect([...lastWentFor('lead-k', [a, b]).keys()]).toEqual(['th-kb'])
+  })
+})
+
 describe('the list route and the one-thread route hand `went` to each wordless row', () => {
-  it('reads it under a deadline and spreads it on the row, additive', () => {
+  it('reads it beside the other reads, under a deadline that answers the last words, and spreads it on the row, additive', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../../../src/web/routes/org-threads-v1.ts'), 'utf8')
-    expect(src).toContain('withDeadline(wentWordsFor(node, rows, threadHolder), WENT_DEADLINE_MS, () => new Map())')
-    expect(src).toContain('const went = await wentRead(task.id, threads)')
+    expect(src).toContain('return withDeadline(fresh, WENT_DEADLINE_MS, () => lastWentFor(node, rows)).catch(() => lastWentFor(node, rows))')
+    expect(src).toContain('keepWent(node, rows, went)')
+    // Started as soon as the rows are known, awaited where the rows are made.
+    const list = src.indexOf('const wentP = wentRead(task.id, threads)')
+    expect(list).toBeGreaterThan(src.indexOf('if (limit !== undefined) threads = threads.slice(0, limit)'))
+    expect(list).toBeLessThan(src.indexOf('const poppedRead = '))
+    expect(src).toContain('const went = await wentP')
     expect(src).toContain("...(went.has(t.id) ? { went: went.get(t.id) } : {}),")
-    expect(src).toContain('const went = (await wentRead(task.id, [thread])).get(thread.id)')
+    expect(src.indexOf('const wentP = wentRead(task.id, [thread])')).toBeLessThan(src.indexOf('await ownerSees(req, task.id, thread)'))
+    expect(src).toContain('const went = (await wentP).get(thread.id)')
   })
 })
