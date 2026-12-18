@@ -145,7 +145,7 @@ function threadListAnswer(result: unknown, args: Record<string, unknown>, cap: n
 defineOp({
   name: 'thread_list',
   title: 'List Threads',
-  description: `${THREADS_ABOUT} Lists the open ones of a task (default your own), newest change first, ${THREAD_LIST_PAGE} at a time: each with its id, title, state (new, working, needs: waits on him, answered, pending: handed off), counts, ask, summary (reply), tasks and one line of the newest message; `
+  description: `${THREADS_ABOUT} Lists the open ones of a task (default your own), newest change first, ${THREAD_LIST_PAGE} at a time: each with its id, title, tldr (null: none yet, write one), state (new, working, needs: waits on him, answered, pending: handed off), counts, ask, summary (reply), tasks and one line of the newest message; `
     + 'thread_get reads one with its messages. closed: true (or state "closed") adds the closed ones of the past week (to reopen one); ids, state, offset and limit narrow it; bodies: true adds the messages.',
   input: {
     task: TASK_ARG,

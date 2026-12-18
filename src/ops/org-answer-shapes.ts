@@ -167,6 +167,9 @@ export function threadRow(t: ThreadLike, opts: { bodies?: boolean; bodyMax?: num
   return {
     ...head,
     ...(head?.title ? { title: line(t.title, 80) } : {}),
+    // Its one line (thread_update tldr, stored as latest), null when it has none: the node keeps it
+    // current, so its list says which have none (2026-12-18: a node asked to fill them in could not tell).
+    tldr: t.latest || null,
     ...(t.ask ? { ask: line(t.ask, 100) } : {}),
     // His questions with no answer on record: the rule every refusal of a close names (core/org/thread-owed.ts).
     unanswered: owedQuestions({ ...t, messages } as OwedThread).length,
@@ -233,6 +236,9 @@ export function threadRead(t: ThreadLike, opts: { limit?: number; bodyMax?: numb
   const tasks = Array.isArray(t.tasks) ? t.tasks : []
   return {
     ...threadReceipt(t),
+    // Its one line and its description (thread_update tldr, description), the node's to keep current.
+    tldr: t.latest || null,
+    ...(t.description ? { description: cut(t.description, max) } : {}),
     ...(t.ask ? { ask: t.ask } : {}),
     ...(t.reply ? { reply: t.reply } : {}),
     ...(t.replyAt ? { reply_at: t.replyAt } : {}),

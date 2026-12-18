@@ -16,6 +16,7 @@ import { advanceHintState, planHints } from '../../../src/core/hints/hint-send.j
 import { threadQuestionOf } from '../../../src/core/sessions/status-thread-question.js'
 import type { SessionHintState } from '../../../src/core/types.js'
 import { setReply, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { threadRead, threadRow } from '../../../src/ops/org-answer-shapes.js'
 
 const SID = 'sess-a'
 const at = (m: number) => `2026-12-18T10:${String(m).padStart(2, '0')}:00.000Z`
@@ -194,5 +195,15 @@ describe('the status question opens no thread', () => {
     expect(threadQuestionOf(file, {}, mem).block).not.toContain('FOR_USER_THREAD_NEW')
     on(false)
     expect(threadQuestionOf(file, {}, mem).block).toContain('FOR_USER_THREAD_NEW')
+  })
+})
+
+describe('the node reads each thread\'s one line', () => {
+  it('thread_list and thread_get name it, null when there is none, and thread_get the description', () => {
+    const t = { id: 'th-aaaa01', title: 'Compost', state: 'working', messages: [], latest: 'Turn it weekly.', description: 'How often to turn the heap.' } as unknown as OrgThread
+    expect(threadRow(t).tldr).toBe('Turn it weekly.')
+    expect(threadRow({ ...t, latest: undefined }).tldr).toBeNull()
+    expect(threadRead(t)).toMatchObject({ tldr: 'Turn it weekly.', description: 'How often to turn the heap.' })
+    expect(threadRead({ ...t, latest: undefined }).tldr).toBeNull()
   })
 })
