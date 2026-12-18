@@ -25,6 +25,16 @@ const SHAPES = [
   'A fuse blew, which is why it stopped.', 'A fuse blew. That is why it stopped.', 'A blown fuse led to the stop.',
   'It stopped because of leaves in the filter, a blown fuse and a cut cable.', 'Causes:\n- leaves in the filter\n- a blown fuse',
   'It stopped because its filter was clogged with leaves and ice.', 'A blown fuse is to blame.',
+  // Review round 2 (2026-12-18): a hedge elsewhere, a list cut by a semicolon or "and we", bold or blank-lined
+  // or colon-less list heads, "Sam says that is why", "for this reason", "probably why", prefixes that collide.
+  'The pump stopped because a squirrel chewed the cable; the repair cost is unknown.',
+  'It stopped for two reasons: leaves in the filter; a chewed cable.', 'It stopped because of leaves and we also found a chewed cable.',
+  'It stopped because of leaves; a cracked seal is to blame.',
+  '**Causes:**\n- leaves in the filter\n- frost damage', 'Causes:\n\n- leaves in the filter\n- frost damage',
+  'The causes were\n- leaves in the filter\n- frost damage', 'Why it stopped:\n- leaves in the filter\n- a chewed cable',
+  'A squirrel chewed the cable. Sam says that is why it stopped.', 'A squirrel chewed the cable; for this reason the pump stopped.',
+  'A squirrel chewed the cable. That is probably why the pump stopped.', 'A squirrel chewed the cable, so the pump stopped.',
+  'It stopped because of interference.', 'It stopped because of power instability.', 'Problem: a broken sprinkler.',
   // root cause: bao xian si shao le; zhi suo yi ting, shi bao xian si shao le; bao xian si shao le, dao zhi shui beng ting le
   '\u6839\u56e0\u662f\u4fdd\u9669\u4e1d\u70e7\u4e86\u3002', '\u4e4b\u6240\u4ee5\u505c\uff0c\u662f\u4fdd\u9669\u4e1d\u70e7\u4e86\u3002',
   '\u4fdd\u9669\u4e1d\u70e7\u4e86\uff0c\u5bfc\u81f4\u6c34\u6cf5\u505c\u4e86\u3002', '\u6c34\u6cf5\u505c\u4e86\uff0c\u56e0\u4e3a\u7535\u7ebf\u65ad\u4e86\u3002',
@@ -36,7 +46,7 @@ describe('a cause no reply gave', () => {
   })
   it('is named as written, with the words no reply has', () => {
     expect(causesNoReplyGave('The pump stopped because the fuse blew. It runs.', PUMP)).toEqual(['because the fuse blew (no reply says: fuse, blew)'])
-    expect(causesNoReplyGave('It stopped due to a power cut; the filter was clogged because of leaves.', PUMP)).toEqual(['due to a power cut (no reply says: power, cut)'])
+    expect(causesNoReplyGave('It stopped due to a power cut; the filter was clogged because of leaves.', PUMP)).toEqual(['due to a power cut; the filter was clogged (no reply says: power, cut)'])
     expect(causesNoReplyGave('The rose wilted for two reasons: frost and mice.', ROSE)).toEqual(['reasons: frost and mice (no reply says: frost, mice)'])
   })
 })
@@ -60,9 +70,25 @@ describe('a cause the replies gave, or none', () => {
     ['no cause word', 'The pump runs again.', PUMP],
     ['in Chinese', '\u6c34\u6cf5\u505c\u4e86\uff0c\u56e0\u4e3a\u6ee4\u7f51\u5835\u4e86\u3002', ZH],
     ['in Chinese, other words', '\u56e0\u4e3a\u6ee4\u7f51\u88ab\u5835\u4e86\u3002', ZH],
+    ['then whose words they are', 'The pump stopped because its filter was clogged with leaves, as Sam noted.', PUMP],
+    ['then which reply said it', 'It stopped because its filter was clogged with leaves, which Sam found.', PUMP],
+    ['due to be done', 'A new pump is due to be fitted next week.', PUMP],
+    ['a problem said to be over', 'The issue is resolved now.', PUMP],
+    ['a short form is no sentence end', 'It stopped because of leaves, e.g. in the filter.', PUMP],
+    ['then a new sentence after a capital', 'It stopped because of leaves in the filter. OK. It runs.', PUMP],
     ['in Chinese, not known (yuan yin bu ming)', '\u539f\u56e0\u4e0d\u660e\u3002', ZH],
   ])('%s passes', (name, text, replies) => {
     expect(causesNoReplyGave(text, replies, name === 'from the title' ? ['Pump: leaves in the filter'] : [])).toEqual([])
+  })
+})
+
+describe('a long text', () => {
+  it('is read in a few milliseconds, even full of cause words', () => {
+    const replies = Array.from({ length: 50 }, (_, i) => ({ text: `Reply ${i}: the pump at bed ${i} stopped because its filter was clogged with leaves and twigs.` }))
+    const text = ('It stopped because of leaves because of twigs because of a filter '.repeat(60)).slice(0, 4000)
+    const t0 = performance.now()
+    causesNoReplyGave(text, replies, ['Pump'])
+    expect(performance.now() - t0).toBeLessThan(500)
   })
 })
 
