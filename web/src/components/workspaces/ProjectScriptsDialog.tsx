@@ -10,6 +10,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useDraftValue } from '@/hooks/useDraft';
 import { draftKey } from '@/utils/drafts';
@@ -67,6 +68,8 @@ export function ProjectScriptsDialog({ project, cwd, host, onClose, onSaved }: {
   onClose: () => void;
   onSaved?: (scripts: ProjectScript[]) => void;
 }) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const [answer, setAnswer] = useState<ScriptsAnswer | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [list, setList] = useState<ProjectScript[]>([]);
@@ -274,7 +277,7 @@ export function ProjectScriptsDialog({ project, cwd, host, onClose, onSaved }: {
   );
 
   return createPortal(
-    <div className="app-modal-overlay project-scripts-overlay wn-scrim" role="dialog" aria-modal="true" aria-label={`Scripts of ${project}`} onMouseDown={() => { if (!draftRef.current) onClose(); }}>
+    <div className={`app-modal-overlay project-scripts-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} role="dialog" aria-modal="true" aria-label={`Scripts of ${project}`} onMouseDown={() => { if (!draftRef.current) onClose(); }}>
       <div className="app-modal project-scripts-dialog wn-dialog" data-testid="project-scripts-dialog" onMouseDown={(e) => e.stopPropagation()}>
         <div className="project-scripts-head wn-dialog-head" data-fit-header="">
           <div className="app-modal-title" data-fit-title="">Scripts · {project}</div>

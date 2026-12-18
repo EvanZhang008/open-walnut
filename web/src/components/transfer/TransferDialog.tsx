@@ -13,6 +13,7 @@ import { useDraft } from '@/hooks/useDraft';
 import { draftKey } from '@/utils/drafts';
 import { createPortal } from 'react-dom';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { keepKeysInside } from '@/utils/keep-keys-inside';
 import { MicField, type BoxMicHandle } from '@/components/common/BoxMic';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
@@ -54,6 +55,8 @@ function Group({ label, children, wide }: { label: string; children: ReactNode; 
 }
 
 export function TransferDialog({ options, loadError, form, busy, error, onChange, onSubmit, onClose, onRetryLoad }: Props) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   useServerPlatform();
   useModalOverlay(onClose);
   const customRef = useRef<HTMLInputElement>(null);
@@ -200,7 +203,7 @@ export function TransferDialog({ options, loadError, form, busy, error, onChange
 
   return createPortal(
     <div
-      className="app-modal-overlay wn-scrim"
+      className={`app-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`}
       onMouseDown={onClose}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}

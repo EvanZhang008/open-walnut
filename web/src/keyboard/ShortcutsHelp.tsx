@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { isTypingTarget } from '@/components/tasks/useHomeFilters';
 import { detectKeyEnv, envNote, isHelpChord, shortcutGroups } from './shortcuts';
@@ -40,6 +41,8 @@ export function ShortcutsHelpHost() {
 }
 
 function ShortcutsHelpDialog({ onClose }: { onClose: () => void }) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const env = useMemo(detectKeyEnv, []);
   // A command shows the key the person gave it (Settings > Keyboard shortcuts).
   const overrides = useShortcutOverrides(env);
@@ -50,7 +53,7 @@ function ShortcutsHelpDialog({ onClose }: { onClose: () => void }) {
   useModalOverlay(onClose);
   useDialogFocus(dialogEl, 'Keyboard shortcuts');
   return createPortal(
-    <div className="app-modal-overlay shortcuts-help-overlay wn-scrim" onPointerDown={(e) => { e.stopPropagation(); if (e.target === e.currentTarget) onClose(); }}>
+    <div className={`app-modal-overlay shortcuts-help-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onPointerDown={(e) => { e.stopPropagation(); if (e.target === e.currentTarget) onClose(); }}>
       <div
         ref={setDialogEl}
         className="app-modal shortcuts-help wn-dialog"

@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AVATAR_CHARACTERS, AVATAR_COLORS, parsePreset, presetId, presetSvg, svgDataUri } from '@open-walnut/org-avatars';
 import { ModalOverlayOwner, useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { usePageView } from '@/utils/view-memory';
 import { useDraft } from '@/hooks/useDraft';
 import { draftKey } from '@/utils/drafts';
@@ -53,6 +54,8 @@ interface Props {
 }
 
 export function OrgAvatarDialog({ target, onRename, onClose }: Props) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const modalOwner = useModalOverlay(onClose);
   const task = useStoreTask(target.taskId);
   // A VP has a name of its own; a router or a project's one task is named by its title (unless
@@ -137,7 +140,7 @@ export function OrgAvatarDialog({ target, onRename, onClose }: Props) {
   const titleId = `org-avatar-title-${target.taskId}`;
   return createPortal(
     <ModalOverlayOwner.Provider value={modalOwner}>
-      <div className="app-modal-overlay org-avatar-overlay wn-scrim" onMouseDown={onClose}>
+      <div className={`app-modal-overlay org-avatar-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onMouseDown={onClose}>
         <div className="app-modal org-avatar-dialog wn-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid="org-avatar-dialog"
           ref={box} tabIndex={-1} onMouseDown={(e) => e.stopPropagation()}>
           <header className="org-avatar-head wn-dialog-head" data-fit-header="">

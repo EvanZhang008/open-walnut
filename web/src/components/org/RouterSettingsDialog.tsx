@@ -10,6 +10,7 @@ import type { Task } from '@open-walnut/core';
 import { apiPatch } from '@/api/client';
 import { listMailAccounts } from '@/api/mail';
 import { ModalOverlayOwner, useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useDraftValue } from '@/hooks/useDraft';
 import { draftKey } from '@/utils/drafts';
 import { refreshRouterAreas, routerAreaSources } from './router-area-names';
@@ -31,6 +32,8 @@ interface Props {
 }
 
 export function RouterSettingsDialog({ router, tasks, tasksLoading = false, onClose }: Props) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const modalOwner = useModalOverlay(onClose);
   /** The router as the last save here answered it, until the task list catches up. */
   const [saved, setSaved] = useState<Task | null>(null);
@@ -110,7 +113,7 @@ export function RouterSettingsDialog({ router, tasks, tasksLoading = false, onCl
   const titleId = `router-settings-title-${id}`;
   return createPortal(
     <ModalOverlayOwner.Provider value={modalOwner}>
-      <div className="app-modal-overlay router-settings-overlay wn-scrim" onMouseDown={onClose}>
+      <div className={`app-modal-overlay router-settings-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onMouseDown={onClose}>
         <div
           className="app-modal router-settings-dialog wn-dialog"
           role="dialog"

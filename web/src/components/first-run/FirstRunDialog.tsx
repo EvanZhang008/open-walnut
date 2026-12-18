@@ -19,6 +19,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Config } from '@open-walnut/core';
 import { ModalOverlayOwner, useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useEvent } from '@/hooks/useWebSocket';
 import { fetchConfig } from '@/api/config';
 import { answerFoundHost, connectHost } from '@/api/hosts';
@@ -293,6 +294,8 @@ export function FirstRunDialog({ steps, mode, onClose, onAddByHand }: {
   onClose: (how: { added: boolean; answered: boolean }) => void;
   onAddByHand: () => void;
 }) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const [config, setConfig] = useState<Config | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [index, setIndex] = useState(0);
@@ -356,7 +359,7 @@ export function FirstRunDialog({ steps, mode, onClose, onAddByHand }: {
 
   return createPortal(
     <ModalOverlayOwner.Provider value={owner}>
-      <div className="app-modal-overlay fr-overlay wn-scrim" role="dialog" aria-modal="true" aria-label={mode === 'picker' ? 'Add machines from your SSH config' : 'Set up Walnut'} data-testid="first-run-dialog">
+      <div className={`app-modal-overlay fr-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} role="dialog" aria-modal="true" aria-label={mode === 'picker' ? 'Add machines from your SSH config' : 'Set up Walnut'} data-testid="first-run-dialog">
         <div className="app-modal fr-modal wn-dialog" ref={modalRef} tabIndex={-1}>
           <div className="fr-head wn-dialog-head">
             <div className="app-modal-title">{mode === 'picker' ? 'Remote Hosts' : 'Set up Walnut'}</div>

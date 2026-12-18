@@ -10,6 +10,7 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { CopyButton } from '../../inputs/CopyButton';
 import type { CreatedDevice } from './usePairDevice';
 import '@/styles/devices-ways.css';
@@ -39,6 +40,8 @@ export const SCAN_STEPS_REPAIR = [
 ];
 
 export function PairQrDialog({ name, phase, repair, reach, created, qrDataURL, error, onConfirm, onClose }: Props) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const working = phase === 'working';
   const close = () => { if (!working) onClose(); };
   useModalOverlay(close);
@@ -57,7 +60,7 @@ export function PairQrDialog({ name, phase, repair, reach, created, qrDataURL, e
   const steps = repair ? SCAN_STEPS_REPAIR : SCAN_STEPS_NEW;
 
   return createPortal(
-    <div className="app-modal-overlay wn-scrim" role="dialog" aria-modal="true" aria-label={title} onMouseDown={onBackdrop}>
+    <div className={`app-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} role="dialog" aria-modal="true" aria-label={title} onMouseDown={onBackdrop}>
       <div ref={boxRef} tabIndex={-1} className="app-modal devices-qr-dialog wn-dialog" data-phase={phase} data-qr-for={name} onMouseDown={(e) => e.stopPropagation()}>
         <div className="app-modal-title">{title}</div>
         {reach && phase !== 'shown' && <div className="devices-qr-dialog-sub">{reach}</div>}

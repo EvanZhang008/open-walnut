@@ -97,3 +97,10 @@
   .router-settings-dialog .org-router-label { padding-top: 0; }
   .router-settings-dialog :is(.org-router-actions, .org-router-settings-body > .org-router-error) { padding-left: 0; }
 }
+/* On a phone a tick row is a finger tall, its box in the middle: the box's 44 px target stays in
+   its own row (rows 25 px apart gave the row under it the lower part of each row), and a filter's
+   boxes keep 16 px between them. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :is(.app-shell-navigation, .is-phone-layer) :is(.org-router-check, .router-folder) { box-sizing: border-box; min-height: 44px; align-items: center; }
+  :is(.app-shell-navigation, .is-phone-layer) .org-router-filter { column-gap: 16px; }
+}

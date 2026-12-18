@@ -26,6 +26,11 @@
 .xfer-label-field { margin-bottom: -6px; }
 .xfer-opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; }
 .xfer-opts.is-wide { grid-template-columns: 1fr; }
+/* On a phone held sideways the options stand in columns: a radio's 44 px target stays clear of the
+   column before it. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :is(.app-shell-navigation, .is-phone-layer) .xfer-opts { column-gap: 16px; }
+}
 
 /* The Model pill (TransferLaunchRows.tsx): a button that opens the model picker; the other
    choices are radios (TransferChoice.tsx). */

@@ -14,6 +14,7 @@ import { EmptyState, LoadingState, UnavailableState } from '@/components/common/
 import { createPortal } from 'react-dom';
 import { fetchSessionHistory } from '@/api/sessions';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { log } from '@/utils/log';
 import { fullTime, lineStart, pointInTime } from '@/utils/time';
 import { rawTurnsOf, type RawTurn } from '@/utils/raw-turns';
@@ -77,6 +78,8 @@ function Turn({ turn, index }: { turn: RawTurn; index: number }) {
 }
 
 function RawViewDialog({ sessionId }: { sessionId: string }) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const [turns, setTurns] = useState(TURN_STEP);
   const [state, setState] = useState<{ loading: boolean; error?: string; messages: Parameters<typeof rawTurnsOf>[0] }>({ loading: true, messages: [] });
 
@@ -99,7 +102,7 @@ function RawViewDialog({ sessionId }: { sessionId: string }) {
   const rows = useMemo(() => rawTurnsOf(state.messages), [state.messages]);
 
   return createPortal(
-    <div className="raw-view-backdrop wn-scrim" onPointerDown={(e) => { if (e.target === e.currentTarget) closeSessionRawView(); }}>
+    <div className={`raw-view-backdrop wn-scrim${phone ? ' is-phone-layer' : ''}`} onPointerDown={(e) => { if (e.target === e.currentTarget) closeSessionRawView(); }}>
       <div className="raw-view wn-dialog" role="dialog" aria-label="Raw input and output" data-testid="session-raw-view">
         <div className="raw-view-bar wn-dialog-head">
           {/* The title and the session id read as one title (the head's first child takes the room). */}

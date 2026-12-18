@@ -14,6 +14,7 @@ import { useEffect, useId, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import '@/styles/thread-stack.css';
 
 /** Every thread overlay (confirm, toast) carries this attribute. */
@@ -38,6 +39,8 @@ export interface ThreadConfirmProps {
 }
 
 export function ThreadConfirm({ anchorEl, title, body, confirmLabel, cancelLabel, danger, neutral, onConfirm, onCancel, onDismiss }: ThreadConfirmProps) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const triggerRef = useMemo(() => ({ current: anchorEl }), [anchorEl]);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
@@ -67,7 +70,7 @@ export function ThreadConfirm({ anchorEl, title, body, confirmLabel, cancelLabel
   return createPortal(
     <div
       ref={boxRef}
-      className="thread-confirm wn-overlay"
+      className={`thread-confirm wn-overlay${phone ? ' is-phone-layer' : ''}`}
       role="alertdialog"
       aria-modal="false"
       aria-labelledby={titleId}

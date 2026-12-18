@@ -26,6 +26,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import { createPortal } from 'react-dom';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { fetchSubagentHistory } from '@/api/sessions';
 import { getSubagentCache, setSubagentCache } from '@/cache/session-cache';
 import { TaskGroupPrompt } from './SessionMessage';
@@ -88,9 +89,11 @@ export interface TranscriptTarget {
 export function TranscriptOverlay({
   title, meta, live, onClose, children,
 }: { title: string; meta?: string; live?: boolean; onClose: () => void; children: ReactNode }) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   useModalOverlay(onClose);
   return createPortal(
-    <div className="wf-modal-overlay wn-scrim" onClick={onClose}>
+    <div className={`wf-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onClick={onClose}>
       <div className="wf-modal wn-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="wf-modal-header wn-dialog-head" data-fit-header="">
           {/* Title, live dot and meta read as one title (the head's first child takes the room). */}
