@@ -7,37 +7,87 @@
  * with a small pid range that signal reaches another program's whole group (another test's
  * child, a session's shell).
  *
- * The rule: under tests/, a signal to a negative pid (process.kill(-pid, ...), kill(-pid, ...),
- * killpg, a shell `kill -TERM -$pgid` or `kill -- -$pgid`) goes through
+ * The rule: under tests/, a signal to a process group goes through
  * tests/helpers/own-process-group.ts, which sends it only to a group whose leader is this
  * process's own child not yet reaped, or a process whose command line names the test's own temp
- * folder. A signal 0 (it only asks whether the group has a member) is no such signal.
+ * folder. What counts as one, however it is spelt (`sends`):
+ *   - process.kill or kill with a negated first argument, wherever the minus stands in it
+ *     (`-pid`, `group ? -pid : pid`), or with 0 for it (the caller's own group);
+ *   - killpg; a shell `kill -TERM -$pgid`, `kill -- -$pgid`, `kill 0`;
+ *   - a group's id made for one elsewhere: a negated pid kept in a variable or returned
+ *     (`const g = -pid`), or passed to a spawned kill (`spawn('kill', ['-9', '-' + pgid])`).
+ * What a test only writes down or compares (`expect(calls).toEqual([[-pid, 'SIGKILL']])`) is none.
+ * A signal 0 (it only asks whether the group has a member) is no such signal, call by call: a
+ * probe on a line does not excuse a signal beside it.
  *
- * BEFORE lists the files that sent one with no such check when this guard was written, each with
- * its number of lines: a number here only falls. A new file, or one more line in a listed one, is
- * red; a listed file with fewer lines is red too, until its number is lowered.
+ * BEFORE lists the files that sent one with no such check, each with its number of lines: a
+ * number here only falls. A new file, or one more line in a listed one, is red; a listed file
+ * with fewer lines is red too, until its number is lowered. (2026-12-18: counted again when the
+ * spellings in the list above past the first two were added, the lines they found included.)
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 
 const ROOT = path.resolve(__dirname, '../..')
-/** A signal to a negative pid, as source text spells it. */
-const SHAPES = [
-  /\bprocess\.kill\(\s*-\s*[\w$([]/,
-  /(?<![\w.$])kill\(\s*-\s*[\w$([]/,
+// <shapes> (read as text by the script that counts BEFORE: keep this block free of imports)
+const COMMENT = /^\s*(\/\/|\*|\/\*|#)/
+/** A call of process.kill, or of a bare kill: not a method of anything else (a child's kill takes a signal alone). */
+const KILL_CALL = /(?<![\w.$])(?:process\.)?kill\(/g
+/** Each such call on a line: where it stands, its first argument (whom) and the rest (the signal). */
+function killCalls(line: string): Array<{ from: number; to: number; whom: string; signal: string; ofProcess: boolean }> {
+  const out: Array<{ from: number; to: number; whom: string; signal: string; ofProcess: boolean }> = []
+  for (const m of line.matchAll(KILL_CALL)) {
+    const start = m.index! + m[0].length
+    let depth = 0
+    let comma = -1
+    let i = start
+    for (; i < line.length; i++) {
+      const c = line[i]!
+      if (c === '(' || c === '[' || c === '{') depth++
+      else if (c === ')' || c === ']' || c === '}') { if (depth === 0) break; depth-- }
+      else if (c === ',' && depth === 0 && comma < 0) comma = i
+    }
+    out.push({ from: m.index!, to: i, whom: line.slice(start, comma < 0 ? i : comma).trim(), signal: comma < 0 ? '' : line.slice(comma + 1, i).trim(), ofProcess: m[0].startsWith('process.') })
+  }
+  return out
+}
+/** A minus that negates (at the start, or after `?`, `:`, `(`, `&`, `|`): never one between two values. */
+const NEGATES = /(?:^|[?:(&|])\s*-\s*[\w$(]/
+/** What a shell is told: killpg; a negative pid after `--` or after a signal; 0, the caller's own group. */
+const SHELL_SHAPES = [
   /\bkillpg\b/,
   /\bkill\s+(?:-s\s+\w+\s+|-[A-Za-z0-9]+\s+)?--\s+-/,
   /\bkill\s+(?:-s\s+\w+|-[A-Za-z0-9]+)\s+-(?=["'$({\d])/,
+  /\bkill\s+(?:-s\s+\w+\s+|-[A-Za-z0-9]+\s+)?(?:--\s+)?0(?![\w.])/,
 ]
-/** Signal 0: nothing is sent. */
-const ASKS_ONLY = [/\bkill\(\s*-[^,()]*(?:\([^()]*\))?[^,()]*,\s*0\s*\)/, /\bkill\s+-0\s/]
-const COMMENT = /^\s*(\/\/|\*|\/\*|#)/
+/** A shell's signal 0, with whom it asks of. */
+const SHELL_ASKS = /\bkill\s+(?:-0|-s\s+0)(?![\w.])(?:\s+\S+)?/g
+/** A value negated where one is kept or given back: assigned, an arrow's result, returned. Its name tells whether it is a pid. */
+const NEGATED = /(?:(?<![=!<>])=(?!=)|=>|\breturn\b)\s*-\s*\(?\s*([\w$]+(?:[.!?]+[\w$]+)*)/g
+const PID_NAME = /(?:pid|pgid|pgrp)$/i
+/** kill started as a program with a group for its target: after `--`, or a minus put in front of a value. */
+const SPAWNED_KILL = /\b(?:spawn|spawnSync|execFile|execFileSync)\(\s*(['"`])(?:[\w./]*\/)?kill\1\s*,.*(?:(['"`])--\2|(['"`])-\3\s*\+|`-\$\{|\(\s*-\s*[\w$])/
+
+/** Whether a line of source sends a signal to a process group, or makes the id one is sent to. */
+function sends(line: string): boolean {
+  if (COMMENT.test(line)) return false
+  const calls = killCalls(line)
+  // Call by call: a signal 0 only asks; anything else to a negated pid, or to 0 (the caller's
+  // own group; a bare `kill(0)` with no signal is prose), is sent.
+  if (calls.some((c) => c.signal !== '0' && (NEGATES.test(c.whom) || (c.whom === '0' && (c.ofProcess || c.signal !== ''))))) return true
+  // Outside those calls.
+  let rest = line
+  for (const c of [...calls].reverse()) rest = `${rest.slice(0, c.from)} ${rest.slice(c.to)}`
+  rest = rest.replace(SHELL_ASKS, ' ')
+  if (SHELL_SHAPES.some((s) => s.test(rest)) || SPAWNED_KILL.test(rest)) return true
+  return [...rest.matchAll(NEGATED)].some((m) => PID_NAME.test(m[1]!))
+}
+// </shapes>
 /** The helper that checks, and this file (its examples). */
 const EXEMPT = new Set(['tests/helpers/own-process-group.ts', 'tests/setup/group-signal-ownership-guard.test.ts'])
-const sends = (line: string): boolean => !COMMENT.test(line) && SHAPES.some((s) => s.test(line)) && !ASKS_ONLY.some((s) => s.test(line))
 
-/** The files that sent a group signal with no ownership check when this guard was written, and how many lines each. */
+/** The files that send a group signal with no ownership check, and how many lines each (counted by the shapes above; see the header). */
 const BEFORE: Record<string, number> = {
   'tests/binary/service-entry.test.ts': 3,
   'tests/core/hosts/host-exec-keep-bash.test.ts': 1,
@@ -65,6 +115,7 @@ const BEFORE: Record<string, number> = {
   'tests/helpers/mock-daemon.ts': 1,
   'tests/helpers/net-update-lab.ts': 1,
   'tests/helpers/trigger-daemon.ts': 2,
+  'tests/helpers/witness-machines.ts': 1,
   'tests/integrations/git-sync-temp-leftovers.test.ts': 1,
   'tests/lib/spawn-off-thread.test.ts': 1,
   'tests/providers/acp-survive.test.ts': 1,
@@ -81,7 +132,7 @@ const BEFORE: Record<string, number> = {
   'tests/providers/daemon-session-walnut-twins-e2e.test.ts': 1,
   'tests/providers/daemon-snapshot-wiring.test.ts': 2,
   'tests/providers/daemon-spawn-gate-e2e.test.ts': 1,
-  'tests/providers/daemon-spawn-off-loop.test.ts': 1,
+  'tests/providers/daemon-spawn-off-loop.test.ts': 2,
   'tests/providers/daemon-standalone-no-bash.test.ts': 1,
   'tests/providers/daemon-standin-wait-twins-e2e.test.ts': 3,
   'tests/providers/daemon-start-line-first-e2e.test.ts': 1,
@@ -117,6 +168,7 @@ const BEFORE: Record<string, number> = {
   'tests/providers/workspace-core-fixture.ts': 1,
   'tests/scripts/bridge-monitor/lifecycle.test.ts': 1,
   'tests/scripts/dev-prod-launcher.test.ts': 3,
+  'tests/scripts/kill-scan.ts': 1,
   'tests/scripts/no-pattern-kill-ratchet.test.ts': 1,
   'tests/scripts/onboarding-test-ratchet.test.ts': 2,
   'tests/unit/peers/tool-call-force-color.test.ts': 2,
@@ -143,6 +195,27 @@ describe('a test signals a process group only through the ownership check', () =
       "run('kill -- -' + pgid)",
       'kill -KILL -- -${pgid}',
     ]) expect(sends(line), line).toBe(true)
+    // Each of these once passed this guard (2026-12-18 review): the minus elsewhere in the
+    // argument, the group's id made on another statement or as text, the caller's own group, and
+    // a probe on the same line.
+    for (const line of [
+      "try { process.kill(o.group ? -pid : pid, 'SIGKILL') } catch { /* gone */ }",
+      "process.kill(leader && -leader.pid!, 'SIGTERM')",
+      "const g = -pid; process.kill(g, 'SIGKILL')",
+      'const target = -child.pid!',
+      'const groupOf = (w: { pid: number }) => -w.pid',
+      'return -wrapperPid',
+      "process.kill(0, 'SIGTERM')",
+      "kill(0, 'SIGKILL')",
+      "spawn('kill', ['-9', '-' + pgid])",
+      "spawnSync('/bin/kill', ['-KILL', `-${pgid}`])",
+      "execFileSync('kill', ['-9', '--', String(-pid)])",
+      'kill -TERM 0',
+      "sh('kill 0')",
+      "process.kill(-pid, 0); process.kill(-pid, 'SIGKILL')",
+      "if (groupAlive(pid)) { try { process.kill(-pid, 0); process.kill(-pid, 'SIGTERM') } catch {} }",
+      'kill -0 -$pgid 2>/dev/null && kill -KILL -$pgid',
+    ]) expect(sends(line), line).toBe(true)
     for (const line of [
       'process.kill(-pid, 0)',
       'const groupAlive = (pid: number) => { try { process.kill(-pid, 0); return true } catch { return false } }',
@@ -156,6 +229,24 @@ describe('a test signals a process group only through the ownership check', () =
       "// process.kill(-pid, 'SIGKILL')",
       " * process.kill(-pid, 'SIGKILL') was the old cleanup",
       "it('kill -9 of the process manager', () => {})",
+      // A probe however its pid is spelt, a positive pid however the call is built, and a minus between two values.
+      'process.kill(o.group ? -pid : pid, 0)',
+      'process.kill(0, 0)',
+      "spawn('kill', ['-9', String(pid)])",
+      "spawnSync('kill', ['-TERM', `${pid}`])",
+      'const left = lastPid - firstPid',
+      'const offset = -step',
+      "const flag = '--pid'",
+      'kill -0 "$pid" && kill -TERM "$pid"',
+      'for p in $(pgrep -f vite); do kill -s 0 "$p" && echo alive; done',
+      "['a pgrep list probed with kill -s 0', 'x']",
+      // What the code under test asked for, written down or compared: nothing is sent here.
+      "expect(kills).toEqual([[-child.pid!, 'SIGKILL']])",
+      "expect(kill).toHaveBeenCalledWith(-HUNG_PID, 'SIGKILL')",
+      'if (target === -pid && !gone) return true',
+      "it('signalled while it waits its turn never runs; kill(0) only asks', async () => {})",
+      'const name = `b-${Date.now()}-${process.pid}`',
+      "function kill(pm: Pm): void { pm.dead = true }",
     ]) expect(sends(line), line).toBe(false)
   })
 

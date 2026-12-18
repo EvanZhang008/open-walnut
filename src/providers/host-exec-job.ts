@@ -101,9 +101,10 @@ export interface JobView {
   /** Running, but a stop from this daemon cannot reach it (not followed yet, or its pid unchecked): stop it by hand. */
   unsignalled?: true
   /**
-   * A detached run stopped at its deadline: how long after the deadline its signal went, when that
-   * was a second or more (host-exec-core.ts stop: why it is stopped is on disk first, and that
-   * write was slow). It ran that much longer than its `timeoutMs`.
+   * A detached run stopped at its deadline: how long past the deadline the write of why held its
+   * signal, when that was a second or more (host-exec-core.ts stop: why it is stopped is on disk
+   * first, and that write was slow). It ran at least that much longer than its `timeoutMs`. Time
+   * that passed before the stop was asked (a run adopted after its deadline) is not in it.
    */
   timeoutLateMs?: number
 }
@@ -176,6 +177,8 @@ export interface Job {
   signalled?: true
   /** Ended for a rollback (endForRollback), or let go past its deadline unsignalled (an unverified adoption). */
   endedBy?: 'rollback' | 'let-go'
+  /** Adopted, and its wrapper said it ended at its gate: nothing ran, and it is no job from here (host-exec-core.ts endNeverStarted). */
+  neverStarted?: true
   /** Adopted with no start time to check its pid against: followed, never signalled (a stop cannot reach it). */
   unverified?: true
   /** A detached run still going that this daemon does not follow yet (another daemon does, or its adoption is pending): read only. */

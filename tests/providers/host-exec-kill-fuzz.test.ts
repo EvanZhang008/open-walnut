@@ -9,8 +9,10 @@
  * the plan's steps, whatever is in flight then. Six of every eight seeds die in one of the windows
  * this test once found open: a detached script before its folder is in its place (inside the
  * write of its pid; before the folder's rename) or in its place and not told to go; a detached
- * host_exec run before its pid is in the audit, or on record and not told to go; a stop before
- * its reason is on disk. At one point (end-line-answered) a run's end line is held back and the
+ * host_exec run before its pid is in the audit, or on record and about to be told to go; a stop
+ * before its reason is on disk. A seed of a window must die in it (unless its own plan can take
+ * the point away, host-exec-kill-plan.ts pointMayNotCome): one whose point never came is red, so
+ * a change of the write a point stands for cannot leave its seeds passing untested. At one point (end-line-answered) a run's end line is held back and the
  * run is read once more before the kill: what the first one answers of a run whose end line is
  * not in the audit.
  * What else happens to a seed, by its place in a round of five: one write the first process
@@ -30,8 +32,8 @@
  *   3. A detached script asked again of the second one is the same run: its code, its whole
  *      stdout, run once, never EEXIST; asked once more, the same answer. A script with nothing in
  *      its place at the kill ran nowhere: the second starts it, once. A script in its place whose
- *      wrapper was never told to go never ran, and the second answers exactly that it never
- *      started (255, no output), the same when asked again, and starts nothing.
+ *      wrapper was never told to go never ran, and the second answers exactly that it was not
+ *      started (its wrapper said so as it ended), the same when asked again, and starts nothing.
  *   4. At the moment of the kill, every run folder in its place names its run and its wrapper's
  *      pid in a whole meta.json, and so is every result.json whole.
  *   5. Nothing the killed one left gets in the next one's way: every ask above is answered, and
@@ -40,10 +42,11 @@
  *      `stopping` line), and the second reads the run `killed`.
  *   7. Nothing runs that was not told to go, and nothing is told before it is on record: a script
  *      that ran has its folder in its place, and a detached run that ran has its `spawned` line
- *      in the audit at the kill; a wrapper never told is gone once its process manager is (or,
- *      its process manager alive, once its ask was answered as not started), having run nothing;
- *      a detached run never told reads ended with no exit code on the second, never running; at
- *      the end of the seed every wrapper any process manager started is gone.
+ *      in the audit or its registry entry on disk at the kill; a wrapper never told is gone once
+ *      its process manager is (or, its process manager alive, once its ask was answered as not
+ *      started), having run nothing; a detached run that was started and never told is no job on
+ *      the second, which says it never started and may be run again; at the end of the seed
+ *      every wrapper any process manager started is gone.
  *   8. A script two process managers were asked for at once ran once, and every answer of it is
  *      that run's.
  *
@@ -54,7 +57,7 @@
  * process manager went, and which of the windows the seed landed in.
  *
  * MACHINE SAFETY: every path is a temp dir; the commands are sh builtins and sleep, each ending by
- * itself within 8 s; the only signals are a helper process's SIGKILL of itself and this file's of
+ * itself within 3 s; the only signals are a helper process's SIGKILL of itself and this file's of
  * the helper processes it started (by their handles).
  */
 import { afterAll, describe, expect, it, vi } from 'vitest'
@@ -64,7 +67,7 @@ import path from 'node:path'
 import type { ChildProcess } from 'node:child_process'
 import { guardedPath } from '../setup/exec-guard.js'
 import { startCoreProc, wrapperRuns, wrappersIn, type CoreProc } from '../helpers/host-exec-core-proc-client.js'
-import { FAULTS, KINDS, OTHER_POINTS, WINDOW_POINTS, planCounts, planOf, told, type Op, type Plan } from '../helpers/host-exec-kill-plan.js'
+import { FAULTS, KINDS, OTHER_POINTS, WINDOW_POINTS, planCounts, planOf, pointMayNotCome, told, windowOf, type Op, type Plan } from '../helpers/host-exec-kill-plan.js'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-host-exec-kill-fuzz-')))
 const home = path.join(root, 'home')
@@ -91,18 +94,22 @@ const loop = (o: Op) => `i=0; while [ $i -lt ${o.lines} ]; do echo l-$i; i=$((i+
 function runReq(o: Op, counter: string): Record<string, unknown> {
   const base = { jobId: o.id, taskId: TASK, background: true }
   if (o.kind === 'exits') return { ...base, command: `echo out; exit ${o.code}` }
-  if (o.kind === 'deadline') return { ...base, command: 'echo started; sleep 8', timeoutMs: 300 }
-  if (o.kind === 'stopped') return { ...base, command: 'echo started; sleep 8' }
+  if (o.kind === 'deadline') return { ...base, command: 'echo started; sleep 3', timeoutMs: 300 }
+  if (o.kind === 'stopped') return { ...base, command: 'echo started; sleep 3' }
   // A detached run says it ran (one line per run in `counter`): whether it did is read from that, not from what is said of it.
   if (o.kind === 'detached') return { ...base, command: `echo run >> '${counter}'; ${loop(o)}`, detach: true, endGroup: true }
-  return { ...base, command: `echo run >> '${counter}'; echo started; sleep 8`, detach: true, endGroup: true }
+  return { ...base, command: `echo run >> '${counter}'; echo started; sleep 3`, detach: true, endGroup: true }
 }
 const scriptReq = (o: Op, counter: string) => ({ scriptId: o.id, detach: true, args: [], timeoutMs: 30_000, script: `echo run >> '${counter}'; ${loop(o)}` })
 
 /** What a script's ask is answered when its wrapper was never told to go (host-script-detached.ts release). */
 const NOT_STARTED = /^walnut: the script was not started: /
-/** What the next process manager answers for a script in its place whose wrapper was never told to go: it never started. */
-const NEVER_STARTED = { code: 255, stdout: '', stderr: 'walnut: the login shell never started the script', timedOut: false, truncated: false }
+/** What the next process manager answers for a script in its place whose wrapper said it was never told to go: it was not started. */
+const NEVER_STARTED = { code: null, stdout: '', stderr: 'walnut: the script was not started: the process manager that started it ended before it told its wrapper to go', timedOut: false, truncated: false }
+/** And for one whose wrapper's word is not there to read (a second process manager's wrapper, refused for the same id, wrote its own over it): as a login shell that never got to the script. */
+const NO_WORD_LEFT = { code: 255, stdout: '', stderr: 'walnut: the login shell never started the script', timedOut: false, truncated: false }
+/** What a read of a detached run that never started is refused with. */
+const RUN_NEVER_STARTED = /^no job \S+ on this host: it never started \(.+\), so nothing ran and it may be run again$/
 /** What a detached run's start is refused with when neither record of its pid was made in time. */
 const NOT_ON_RECORD = /^could not start the shell: its pid was not on record within \d+ ms$/
 
@@ -196,6 +203,11 @@ async function oneSeed(seed: number, out: Told): Promise<void> {
   }
   await a.exited
   await heldRead
+  // A seed of a window dies in it: killed with its work over, its window was not tested.
+  const window = windowOf(plan)
+  const mayNot = pointMayNotCome(plan)
+  if (window && !mayNot) expect(out.went, `${why}\na seed of the ${window} window must die there, and its process manager ${out.went}: the write that point stands for is no longer made, or the helper process no longer sees it`).toBe('died at its point')
+  if (window && mayNot && out.went !== 'died at its point') out.went += ` (its plan allows it: ${mayNot})`
   // What the first one left in the audit: the second one appends to it from here on.
   const atKill: Line[] = (() => {
     try { return fs.readFileSync(path.join(stateDir, 'host-exec-audit.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Line) } catch { return [] }
@@ -219,6 +231,8 @@ async function oneSeed(seed: number, out: Told): Promise<void> {
     else if (!fs.existsSync(path.join(root, `s${seed}-${id}.runs`))) untold.add(id)
   }
   const spawnedAtKill = new Set(atKill.filter((l) => l.event === 'spawned').map((l) => String(l.jobId)))
+  // The registry entries at the kill: a run is told to go on its entry too (whichever record is written first).
+  const listedAtKill = new Set((() => { try { return fs.readdirSync(path.join(stateDir, 'detached')) } catch { return [] } })().flatMap((n) => /^host-exec-(.+)\.run$/.exec(n)?.[1] ?? []))
 
   // 7. A script with nothing in its place at the kill was not told to go: its wrapper, if it was
   // started at all, ends by itself, and nothing of the script ran. (The twin's script may be the
@@ -261,7 +275,8 @@ async function oneSeed(seed: number, out: Told): Promise<void> {
         // It ran nowhere: only a script in its place whose wrapper the first one was killed before telling to go
         // (the twin's script may have been put in place and left so after the look at the kill).
         expect(untold.has(o.id) || plan.twin === o.id, `${why}\n${o.id} never ran, and the second process manager answered ${JSON.stringify(result)}`).toBe(true)
-        expect(result, `${why}\n${o.id}, in its place and never told to go: the answer is that it never started`).toEqual(NEVER_STARTED)
+        if (plan.twin === o.id) expect([NEVER_STARTED, NO_WORD_LEFT], `${why}\n${o.id}, in its place and never told to go: the answer is that it never started`).toContainEqual(result)
+        else expect(result, `${why}\n${o.id}, in its place and never told to go: the answer is that it was not started`).toEqual(NEVER_STARTED)
         out.landed.push(`${o.id}: killed once its folder was in its place and before it was told to go`)
       } else {
         expect({ code: result.code, stdout: result.stdout.trim().split('\n'), timedOut: result.timedOut }, `${why}\n${o.id} asked again: ${JSON.stringify(result)}`).toEqual({ code: o.code, stdout: printed(o), timedOut: false })
@@ -282,7 +297,7 @@ async function oneSeed(seed: number, out: Told): Promise<void> {
     const w = detached ? wrapperOf(o.id) : undefined
     if (w) await vi.waitFor(() => expect(fs.existsSync(counter(o)) || !wrapperRuns(w), `${why}\nthe wrapper of ${o.id} (pid ${w.pid}) runs and its command has not started`).toBe(true), { timeout: 20_000, interval: 20 })
     const ran = detached && fs.existsSync(counter(o))
-    if (ran) expect(spawnedAtKill.has(o.id), `${why}\n${o.id} ran, and its \`spawned\` line (its pid) was not in the audit when its process manager was killed`).toBe(true)
+    if (ran) expect(spawnedAtKill.has(o.id) || listedAtKill.has(o.id), `${why}\n${o.id} ran, and neither its \`spawned\` line nor its registry entry (its pid) was on disk when its process manager was killed`).toBe(true)
     if (s.stopAsked && !s.stopAnswered) out.landed.push(`${o.id}: a host_exec_stop asked and not answered at the kill`)
     // 6. A stop the first one answered `killed` of a detached run was on disk before that answer.
     if (detached && s.stopAcknowledged) expect(stopLineOf(o.id), `${why}\n${o.id}: its host_exec_stop was answered killed, and no \`stopping\` line of it is in the audit at the kill`).toBeDefined()
@@ -295,12 +310,20 @@ async function oneSeed(seed: number, out: Told): Promise<void> {
     const line = endLineOf(o.id)
     if (!s.acknowledged && !line && detached && !ran) {
       // 7. Its start was never answered and it never ran (it was not told to go): its wrapper, if one
-      // was started, is gone, and the second reads it ended with no exit code, or does not know it.
+      // was started, is gone, having said so, and the second answers that the run never started
+      // and may be run again. With no wrapper (killed before its spawn) it reads ended with its
+      // process manager, or is not known.
       if (w) await vi.waitFor(() => expect(wrapperRuns(w), `${why}\nthe wrapper of ${o.id} (pid ${w.pid}) still runs: it was not told to go`).toBe(false), { timeout: 20_000, interval: 20 })
-      const v = await b.ask<View>('read', { jobId: o.id, taskId: TASK, wait: 5_000 }).catch(() => null)
-      if (v) {
-        expect(v, `${why}\n${o.id}, never told to go`).toMatchObject({ running: false, exitCode: null })
-        expect(v.daemonEnded === true || v.signal === 'SIGKILL', `${why}\n${o.id}, never told to go, reads ${JSON.stringify(v)}`).toBe(true)
+      const read = await b.ask<View>('read', { jobId: o.id, taskId: TASK, wait: 5_000 }).then((v) => ({ v }), (err: Error) => ({ err }))
+      if ('v' in read) {
+        // Only a wrapper that could not say it ended at its gate reads so: one its own process
+        // manager refused and ended there (neither record of its pid made), killed before that
+        // refusal's end line was written.
+        if (w) expect(plan.fault?.kind === 'record-hangs' && plan.fault.id === o.id, `${why}\n${o.id} was started and never told to go, and the second reads ${JSON.stringify(read.v)}, not that it never started`).toBe(true)
+        expect(read.v, `${why}\n${o.id}, never told to go`).toMatchObject({ running: false, exitCode: null })
+        expect(read.v.daemonEnded === true || read.v.signal === 'SIGKILL', `${why}\n${o.id}, never told to go, reads ${JSON.stringify(read.v)}`).toBe(true)
+      } else if (w) {
+        expect(read.err.message, `${why}\n${o.id}, started and never told to go`).toMatch(RUN_NEVER_STARTED)
       }
       expect(fs.existsSync(counter(o)), `${why}\n${o.id} ran, though it was never told to go`).toBe(false)
       if (w) out.landed.push(`${o.id}: a detached run killed before it was told to go`)

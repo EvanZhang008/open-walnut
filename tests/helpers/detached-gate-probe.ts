@@ -4,8 +4,10 @@
  *
  *   - gateUnder: the wrapper's own text run by each sh a machine may have (/bin/sh, dash,
  *     `bash --posix`, zsh as sh, busybox sh): told to go, its pipe closed without the word, told
- *     another word, the word with no newline, started with no pipe at all, and ended by a signal
- *     while it waits. shellsHere says which of them this machine has, and which it lacks.
+ *     another word, the word with no newline, started with no pipe at all, refused with no folder
+ *     to say so in, and ended by a signal while it waits; each with what it left beside its exit
+ *     file (its own pid, when it ended at its gate) and what it printed. shellsHere says which of
+ *     them this machine has, and which it lacks.
  *   - probeGate: a login shell behind the gate, as a plugin script is run (host-exec-script.ts):
  *     the login profile, the login shell's line and the script each write what their stdin is to
  *     a file of their own. probeKilledStarter: the wrapper's starter, a process of its own, is
@@ -19,10 +21,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { GATE_REFUSED, wrapperArgv } from '../../src/providers/detached-run.js'
+import { GATE_REFUSED, REFUSED_SUFFIX, wrapperArgv } from '../../src/providers/detached-run.js'
 import { commandLineOf, type OwnGroups } from './own-process-group.js'
 
 const HOLDER = fileURLToPath(new URL('./detached-gate-holder.ts', import.meta.url))
+const MACHINE_PROBE = fileURLToPath(new URL('./detached-gate-mac-probe.sh', import.meta.url))
 export const MARK = 'walnut-gate-probe-mark'
 export { GATE_REFUSED }
 
@@ -59,6 +62,10 @@ export interface GateCase {
   status: string | null
   /** What the command wrote of itself (it ran); null: it never ran. */
   ran: string | null
+  /** What it left beside its exit file to say it ended at its gate: `own`, its own pid; `other`, anything else; null, nothing. */
+  said: 'own' | 'other' | null
+  /** What the wrapper printed (its stderr). */
+  heard: string
 }
 export interface GateUnder {
   /** Told `go`: the command runs. */
@@ -73,6 +80,8 @@ export interface GateUnder {
   padded: GateCase
   /** Started with no pipe: its stdin is /dev/null. */
   noPipe: GateCase
+  /** Its pipe closed with nothing said, its exit file named in a folder that is not there (a script's, not in its place yet). */
+  noFolder: GateCase
   /** SIGTERM while it waits. */
   signalled: GateCase
 }
@@ -88,19 +97,25 @@ const SEEN = [
   'exit 7',
 ].join('; ')
 
-function oneCase(sh: ShellHere, dir: string, stdin: 'pipe' | 'ignore', then: (child: ChildProcess) => void, groups?: OwnGroups): Promise<GateCase> {
+function oneCase(sh: ShellHere, dir: string, stdin: 'pipe' | 'ignore', then: (child: ChildProcess) => void, groups?: OwnGroups, exitIn = dir): Promise<GateCase> {
   fs.mkdirSync(dir, { recursive: true })
-  const exit = path.join(dir, 'exit')
+  const exit = path.join(exitIn, 'exit')
   const ran = path.join(dir, 'ran.txt')
+  const heard = path.join(dir, 'heard.txt')
   const w = wrapperArgv('/bin/sh', ['-c', SEEN, 'seen', ran], exit)
+  const err = fs.openSync(heard, 'a')
   // The text is the product's own, run by the sh under test in place of /bin/sh.
-  const child = spawn(sh.cmd, [...sh.args, ...w.args], { cwd: dir, detached: true, stdio: [stdin, 'ignore', 'ignore'], env: { PATH: process.env.PATH, go: 'the-starters-own' } })
+  let child: ChildProcess
+  try {
+    child = spawn(sh.cmd, [...sh.args, ...w.args], { cwd: dir, detached: true, stdio: [stdin, 'ignore', err], env: { PATH: process.env.PATH, go: 'the-starters-own' } })
+  } finally { fs.closeSync(err) }
   groups?.started(child)
   child.stdin?.on('error', () => {})
   const text = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8').trim() } catch { return null } }
+  const said = (): GateCase['said'] => { const by = text(`${exit}${REFUSED_SUFFIX}`); return by === null ? null : by === String(child.pid) ? 'own' : 'other' }
   return new Promise((resolve, reject) => {
     child.once('error', reject)
-    child.once('exit', (code, signal) => resolve({ code, signal, status: text(exit), ran: text(ran) }))
+    child.once('exit', (code, signal) => resolve({ code, signal, status: text(exit), ran: text(ran), said: said(), heard: text(heard) ?? '' }))
     then(child)
   })
 }
@@ -115,6 +130,7 @@ export async function gateUnder(sh: ShellHere, dir: string, groups?: OwnGroups):
     noNewline: await oneCase(sh, at('no-newline'), 'pipe', (c) => c.stdin!.end('go'), groups),
     padded: await oneCase(sh, at('padded'), 'pipe', (c) => c.stdin!.end('go \n'), groups),
     noPipe: await oneCase(sh, at('no-pipe'), 'ignore', () => {}, groups),
+    noFolder: await oneCase(sh, at('no-folder'), 'pipe', (c) => c.stdin!.end(), groups, path.join(at('no-folder'), 'not-there')),
     // Its own child, by its handle, once it is the shell (its command line is the wrapper's): it
     // has nothing to read, so it waits at the gate.
     signalled: await oneCase(sh, at('signalled'), 'pipe', (c) => {
@@ -268,4 +284,24 @@ export function gateShells(): Array<[string, string]> {
   for (const sh of ['/bin/sh', '/bin/dash', '/bin/bash']) if (has(sh)) pairs.push([sh, sh])
   if (has('/bin/zsh')) pairs.push(['/bin/sh', '/bin/zsh'])
   return pairs
+}
+
+export interface MachineProbe { code: number | null; signal: string | null; lines: string[]; printed: string; left: string[] }
+
+/**
+ * The probe written for a machine no test runs on (detached-gate-mac-probe.sh), run here as it is
+ * run there: by /bin/sh, with nothing of this process's environment but a PATH, and `tmp` (a
+ * folder of the caller's own) as its temp dir. `left` is what it left in `tmp`.
+ */
+export function runMachineProbe(o: { tmp: string; home: string; path: string; bun?: string }): Promise<MachineProbe> {
+  fs.mkdirSync(o.tmp, { recursive: true })
+  return new Promise((resolve, reject) => {
+    const p = spawn('/bin/sh', [MACHINE_PROBE], { cwd: o.tmp, stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: o.path, HOME: o.home, TMPDIR: o.tmp, ...(o.bun ? { BUN: o.bun } : {}) } })
+    let out = ''
+    let printed = ''
+    p.stdout!.on('data', (d: Buffer) => { out += d.toString('utf8') })
+    p.stderr!.on('data', (d: Buffer) => { printed += d.toString('utf8') })
+    p.once('error', reject)
+    p.once('close', (code, signal) => resolve({ code, signal, lines: out.split('\n').filter(Boolean), printed, left: fs.readdirSync(o.tmp) }))
+  })
 }

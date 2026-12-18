@@ -7,8 +7,10 @@
  * written at the spawn with the run's start line, its wrapper's pid, then its start time once ps named
  * it, the daemon that follows it and why a stop of it began. The audit only records; its tail
  * (host-exec-recall.ts) still covers the few ms between the spawn and the entry's first write, so a
- * run is adopted from whichever names it. A run whose start line left the audit's tail (a busy host,
- * a run of hours) is still adopted from its entry (2026-11-21, the lead's ask: the registry decides).
+ * run is adopted from whichever names its pid: the tail when its `spawned` line is there, else its
+ * entry (a run is told to go once either is written). A run whose start line left the audit's tail
+ * (a busy host, a run of hours) is still adopted from its entry (2026-11-21, the lead's ask: the
+ * registry decides).
  *
  * The wrapper is signalled only while the process at its pid started when the listed one did, or
  * (the wall clock was stepped since, so ps names another start for the same process) still carries
@@ -72,7 +74,7 @@ export function createAdopter(d: AdoptDeps) {
     JSON.stringify({ at: new Date(d.now()).toISOString(), event: 'ended-by-update', jobId: id, taskId, reason: 'rollback' })
   const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
-  /** Reads the registry again: the runs it lists that the audit's tail does not, and no live daemon follows. */
+  /** Reads the registry again: the runs it lists that the audit's tail leaves to it (recall.leftToRegistry), and no live daemon follows. */
   async function scan(): Promise<void> {
     const out: Orphan[] = []
     const reused = new Set<string>()
@@ -89,7 +91,7 @@ export function createAdopter(d: AdoptDeps) {
         if (now === null || now === e.ownerStart) continue
         reused.add(e.id)
       }
-      if (await d.recall.knows(e.id)) continue
+      if (!(await d.recall.leftToRegistry(e.id))) continue
       out.push({ jobId: e.id, start, pid: e.pid, lstart: e.lstart || null, stopping: e.stopping ?? null, blocked: null })
     }
     fromRegistry = out
@@ -108,7 +110,7 @@ export function createAdopter(d: AdoptDeps) {
     let found: Orphan[] = []
     try { found = await d.recall.orphans(skip, (id) => ownerReused.has(id)) } catch { /* the audit is unreadable: none */ }
     const named = new Set(found.map((o) => o.jobId))
-    for (const o of [...fromRegistry]) if (!named.has(o.jobId) && !skip(o.jobId) && !(await d.recall.knows(o.jobId).catch(() => false))) found.push(o)
+    for (const o of [...fromRegistry]) if (!named.has(o.jobId) && !skip(o.jobId) && (await d.recall.leftToRegistry(o.jobId).catch(() => true))) found.push(o)
     for (const o of found) {
       // Another look started it while this one read the audit.
       if (skip(o.jobId)) continue
@@ -123,11 +125,11 @@ export function createAdopter(d: AdoptDeps) {
 
   /**
    * Adopts what is left, then waits for the adoption of `jobId` alone, at most until `by` (an epoch
-   * ms). A run neither this daemon nor the audit's tail knows is looked for in the registry first.
+   * ms). A run this daemon does not know and the audit's tail leaves to the registry is looked for there first.
    */
   async function adoptedFirst(jobId: unknown, by?: number): Promise<void> {
     const id = typeof jobId === 'string' ? jobId : null
-    if (id !== null && !d.jobs.has(id) && !d.starting.has(id) && !adopting.has(id) && !(await d.recall.knows(id).catch(() => false))) await scan().catch(() => {})
+    if (id !== null && !d.jobs.has(id) && !d.starting.has(id) && !adopting.has(id) && (await d.recall.leftToRegistry(id).catch(() => true))) await scan().catch(() => {})
     await adoptOrphans()
     const p = id !== null ? adopting.get(id) : undefined
     if (!p) return
@@ -208,7 +210,8 @@ export function createAdopter(d: AdoptDeps) {
         job.endedBy = 'let-go'
         return false
       }
-      const child = detachedChild({ exitFile, wrapperAlive, killedBy: () => (job.endedBy === 'let-go' ? null : 'SIGKILL'), signalled: () => job.signalled === true })
+      // Gone with no status, its wrapper is asked whether it ended at its gate: the run then never started (the core's follow).
+      const child = detachedChild({ exitFile, wrapperAlive, wrapperPid: o.pid, killedBy: () => (job.endedBy === 'let-go' ? null : 'SIGKILL'), signalled: () => job.signalled === true })
       void d.follow(job, child, { task: str(o.start.task), host: str(o.start.host) }, true, String(o.start.command ?? ''), null, o.start.allowPrompts === true)
       // A stop the last daemon began goes on (its SIGKILL may never have gone out).
       if (verified && (o.stopping === 'timeout' || o.stopping === 'asked' || o.stopping === 'blocked')) void d.stop(job, o.stopping)

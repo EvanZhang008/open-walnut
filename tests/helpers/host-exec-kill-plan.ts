@@ -33,8 +33,9 @@ export type Kind = typeof KINDS[number]
  * The windows, each a point of tests/helpers/host-exec-core-proc.ts:
  *   meta-write, start   a detached script, before its folder is in its place
  *   pid-written         a detached script in its place, not told to go yet
- *   spawned-before      a detached host_exec run, before its pid is in the audit
- *   spawned-after       a detached host_exec run on record, not told to go yet
+ *   spawned-before      a detached host_exec run, before its pid is in the audit (its registry
+ *                       entry may be on disk by then, and the run told to go on that alone)
+ *   spawned-after       a detached host_exec run on record, as it is about to be told to go
  *   stop-line-before    a stop of a detached run, before its reason is on disk
  */
 export const WINDOW_POINTS = ['meta-write', 'start', 'pid-written', 'spawned-before', 'spawned-after', 'stop-line-before'] as const
@@ -109,6 +110,37 @@ export function planOf(seed: number): Plan {
   if (more === 2) return { seed, ops, kill, twin: pick(scripts).id }
   return { seed, ops, kill }
 }
+
+/**
+ * Why a plan's process manager may never come to its window, else null: such a seed may be killed
+ * with its work over, and every other seed of a window must die in it (both tests hold that, so a
+ * change of the write a point stands for cannot leave a window's seeds passing untested).
+ *   - a script's window with a second process manager asked for a script at the same moment: that
+ *     one may take the id first, and the first then starts nothing of it;
+ *   - a write that breaks before the point: the script whose pid cannot be written is never put
+ *     in its place (start, pid-written); the detached run with neither record made is never told
+ *     (spawned-after) and never stopped (stop-line-before).
+ * The plan's `nth` counts the runs that come to the point, so only too few of them left matters.
+ */
+export function pointMayNotCome(p: Plan): string | null {
+  if (!('point' in p.kill)) return null
+  const { point, nth } = p.kill
+  const left = (kinds: Kind[]): number => {
+    const ops = p.ops.filter((o) => kinds.includes(o.kind))
+    return ops.length - (p.fault && ops.some((o) => o.id === p.fault!.id) ? 1 : 0)
+  }
+  const broken = p.fault ? `the ${p.fault.kind} of ${p.fault.id} leaves fewer than ${nth} to come to it` : ''
+  if (point === 'meta-write' || point === 'start' || point === 'pid-written') {
+    if (p.twin) return `a second process manager is asked for ${p.twin} at the same moment and may take it first`
+    return point !== 'meta-write' && left(['script']) < nth ? broken : null
+  }
+  if (point === 'spawned-after') return left(['detached', 'detached-stopped']) < nth ? broken : null
+  if (point === 'stop-line-before') return left(['detached-stopped']) < nth ? broken : null
+  return null
+}
+/** Whether a plan's moment is one of the windows (WINDOW_POINTS). */
+export const windowOf = (p: Plan): typeof WINDOW_POINTS[number] | null =>
+  'point' in p.kill && (WINDOW_POINTS as readonly string[]).includes(p.kill.point) ? (p.kill.point as typeof WINDOW_POINTS[number]) : null
 
 export const told = (p: Plan): string =>
   `seed ${p.seed} (HOST_EXEC_FUZZ_SEEDS=${p.seed} runs it again): ${p.ops.map((o) => `${o.id} ${o.kind}${o.settle ? ', waited for' : ''}`).join('; ')}; killed ${'point' in p.kill ? `at ${p.kill.point}:${p.kill.nth}` : `after step ${p.kill.afterStep}`}`

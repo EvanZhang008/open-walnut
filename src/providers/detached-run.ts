@@ -58,10 +58,22 @@ export const GATE_REFUSED = 125
  * as it always was, so the login profile and the command see what they always did, and the word's
  * variable (a name no command has) is gone. POSIX sh only: /bin/sh is dash on some hosts, bash
  * 3.2 on a Mac.
+ *
+ * A wrapper that ends there says so first, in a file beside its exit file (REFUSED_SUFFIX) that
+ * holds its own pid: the process manager that started it may be gone, and the next one then reads
+ * "never started" (refusedAt), not a run killed partway. In a subshell, its errors unheard and
+ * its failure ignored: a script's folder may not be in its place yet, and the wrapper ends with
+ * GATE_REFUSED whatever became of that write (also under an errexit an environment brought in).
+ * Not its status in the exit file: a command can end with 125 too.
  */
+export const REFUSED_SUFFIX = '.refused'
+/**
+ * Why a run whose wrapper said so never started, as its answer tells it (a host_exec run's end
+ * line, a script's result): the process manager that started it was gone before the word.
+ */
+export const NEVER_TOLD = 'the process manager that started it ended before it told its wrapper to go'
 const GATE = [
-  `IFS= read -r walnut_detached_gate || exit ${GATE_REFUSED}`,
-  `[ "$walnut_detached_gate" = go ] || exit ${GATE_REFUSED}`,
+  `IFS= read -r walnut_detached_gate && [ "$walnut_detached_gate" = go ] || { (printf '%s\\n' "$$" > "$1${REFUSED_SUFFIX}") 2>/dev/null || :; exit ${GATE_REFUSED}; }`,
   'unset walnut_detached_gate',
   'exec </dev/null',
 ].join('\n')
@@ -142,6 +154,7 @@ export async function openGate(file: string, makeFifo: (file: string) => Promise
  */
 export function createGates(dir: string, makeFifo: (file: string) => Promise<void>) {
   let spare: Promise<Gate> | null = null
+  let closed = false
   const make = async (): Promise<Gate> => {
     await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 })
     return openGate(tempBeside(path.join(dir, 'gate')), makeFifo)
@@ -154,11 +167,12 @@ export function createGates(dir: string, makeFifo: (file: string) => Promise<voi
       spare = null
       // One made ahead that failed is made again now.
       const gate = await (ready ? ready.catch(() => make()) : make())
-      if (!spare) { spare = make(); spare.catch(() => {}) }
+      // None is made ahead once this was closed: nobody would let go of it.
+      if (!spare && !closed) { spare = make(); spare.catch(() => {}) }
       return gate
     },
-    /** Lets go of the one made ahead. */
-    close(): void { const s = spare; spare = null; void s?.then(drop, () => {}) },
+    /** Lets go of the one made ahead, and makes no other. */
+    close(): void { closed = true; const s = spare; spare = null; void s?.then(drop, () => {}) },
   }
 }
 
@@ -178,6 +192,19 @@ export function isWrapperLine(commandLine: string | null, exitFile: string): boo
 const statusOf = (text: string): number | null => {
   const m = /^(\d+)\s*$/.exec(text)
   return m ? Number(m[1]) : null
+}
+
+/**
+ * Whether the wrapper `pid` of the run whose exit status goes to `exitFile` said it ended at its
+ * gate (GATE): it ran nothing. The pid is the one on record for the run; another wrapper's word
+ * (two process managers started one id, and one of them was refused) is not this one's. With no
+ * pid on record (`null`), any wrapper's word: a run is told to go only once its pid is on record.
+ */
+export async function refusedAt(exitFile: string, pid: number | null): Promise<boolean> {
+  let said: string
+  try { said = await fs.promises.readFile(`${exitFile}${REFUSED_SUFFIX}`, 'utf8') } catch { return false }
+  const by = /^(\d+)\s*$/.exec(said)
+  return by !== null && (pid === null || Number(by[1]) === pid)
 }
 
 /** The status the wrapper wrote, or null (none yet, or unreadable). */
@@ -206,6 +233,8 @@ export interface DetachedWatch {
   wrapper?: ChildProcess
   /** For a run adopted after a restart: whether its wrapper still runs (its pid and start time). */
   wrapperAlive?: () => boolean
+  /** For such a run: its wrapper's pid as recorded. Gone with no status, it is asked whether it ended at its gate (refusedAt). */
+  wrapperPid?: number
   /** Whether the run was signalled (exitOf). */
   signalled: () => boolean
   /** The end of a wrapper gone with no status, when this daemon did not see it go (default SIGKILL); null: no signal (it was let go). */
@@ -216,7 +245,7 @@ export interface DetachedWatch {
 
 export type DetachedChild = ChildProcess & {
   stopWatching(): void
-  /** Its wrapper, started here, ended at its gate (GATE_REFUSED): set before 'exit' is told. Nothing ran. */
+  /** Its wrapper ended at its gate (started here: GATE_REFUSED; adopted: it said so, refusedAt): set before 'exit' is told. Nothing ran. */
   refused?: true
 }
 
@@ -258,7 +287,9 @@ export function detachedChild(w: DetachedWatch): DetachedChild {
       if (done) return
       if (status !== null) return finish({ code: null, signal: null }, status)
       if (w.wrapperAlive && !w.wrapperAlive()) {
-        // Gone with no status: killed (SIGKILL), unless it wrote it between the two looks (finish reads it again).
+        // Gone with no status: it ended at its gate and said so (nothing ran), or it was killed
+        // (SIGKILL), unless it wrote its status between the two looks (finish reads it again).
+        if (w.wrapperPid !== undefined && await refusedAt(w.exitFile, w.wrapperPid) && !done) ee.refused = true
         return finish({ code: null, signal: w.killedBy ? w.killedBy() : 'SIGKILL' })
       }
     } finally { looking = false }
@@ -269,9 +300,9 @@ export function detachedChild(w: DetachedWatch): DetachedChild {
   return ee
 }
 
-/** Removes a run's exit file (and its temp file) once its end is recorded elsewhere. */
+/** Removes a run's exit file (its temp file, and what a wrapper that ended at its gate left beside it) once its end is recorded elsewhere. */
 export async function removeExitFile(exitFile: string): Promise<void> {
-  for (const f of [exitFile, `${exitFile}.t`]) {
+  for (const f of [exitFile, `${exitFile}.t`, `${exitFile}${REFUSED_SUFFIX}`]) {
     try { await fs.promises.unlink(f) } catch { /* gone */ }
   }
 }

@@ -26,7 +26,8 @@
  * tests/providers/host-exec-kill-fuzz.test.ts. Here the `stopping` line's append is held the same
  * way: until it is on disk no signal is sent and no answer says the stop.
  *
- * The ratchet at the end holds the shape: one function makes a run read ended, after its line, and
+ * The ratchet at the end holds the shape: a run reads ended only after its end line (endJob; and
+ * endNeverStarted, for a run whose wrapper was never told to go, which is no run at all), and
  * one function stops a run, after its `stopping` line when the run is detached. Its members are
  * the host_exec modules of the process manager by their name and every module that imports the
  * job's type (host-exec-job.ts): a module of another name that builds or ends a job is one too.
@@ -405,6 +406,25 @@ describe('why a detached run is stopped is on disk before the run is signalled a
     expect('timeoutLateMs' in endLines(stateDir, id)[0]!).toBe(false)
   }, 60_000)
 
+  it('a run found again an hour after its deadline is stopped at once and says nothing of a late signal: the time nobody followed it is no slow write', async () => {
+    const stateDir = path.join(root, 'deadline-downtime')
+    const id = 'hx-stop-downtime-01'
+    const first = core(stateDir)
+    const started = await first.run({ jobId: id, taskId: TASK, ...DETACHED, timeoutMs: 60_000 })
+    expect(started).toMatchObject({ running: true })
+    // Its registry entry names its wrapper's start by now: the next process manager knows the wrapper by it, and may stop it.
+    await vi.waitFor(() => expect(fs.readFileSync(path.join(stateDir, 'detached', `host-exec-${id}.run`), 'utf8')).toMatch(/^lstart=.+$/m), { timeout: 30_000, interval: 20 })
+    first.close()
+    // The next process manager, an hour on by its clock: the run's deadline passed long before it looked.
+    const second = core(stateDir, { now: () => Date.now() + 3_600_000 })
+    const ended = await second.read({ jobId: id, taskId: TASK, wait: 60_000 })
+    expect(ended).toMatchObject({ running: false, timedOut: true, killed: false })
+    expect(stoppingLines(stateDir, id)).toHaveLength(1)
+    // Late is what the `stopping` write took once the stop was asked, never how long ago the deadline was.
+    expect('timeoutLateMs' in ended).toBe(false)
+    expect('timeoutLateMs' in endLines(stateDir, id)[0]!).toBe(false)
+  }, 60_000)
+
   it('a process manager that is going (a rollback) signals in the same turn: it has no time to wait in, and no answer tells that stop', async () => {
     const stateDir = path.join(root, 'stop-daemon')
     const id = 'hx-stop-daemon-01'
@@ -417,7 +437,7 @@ describe('why a detached run is stopped is on disk before the run is signalled a
   }, 60_000)
 })
 
-describe('ratchet: one function makes a run read ended, after its end line', () => {
+describe('ratchet: a run reads ended only after its end line, from one function for a run that ran and one for a run never told to go', () => {
   const SRC = path.resolve(__dirname, '../../src')
   const providers = path.join(SRC, 'providers')
   const all = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(path.join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [path.join(dir, e.name)] : []))
@@ -445,9 +465,18 @@ describe('ratchet: one function makes a run read ended, after its end line', () 
     expect(JOB_IMPORT.test("// see ./host-exec-job.js\nimport { x } from './host-exec-jobs.js'\n")).toBe(false)
   })
 
-  it('endedAt is set on a job in one place, endJob, after the end line\'s append was awaited', () => {
+  it('endedAt is set on a job in two places, endJob and (a run whose wrapper was never told to go) endNeverStarted, each after its end line\'s append was awaited', () => {
     const sets = members.flatMap((f) => [...read(f).matchAll(/\.endedAt\s*=(?!=)/g)].map(() => f))
-    expect(sets, 'a second place that makes a run read ended: end it through endJob (host-exec-core.ts), which waits for its end line').toEqual(['host-exec-core.ts'])
+    expect(sets, 'another place that makes a run read ended: end it through endJob (host-exec-core.ts), which waits for its end line').toEqual(['host-exec-core.ts', 'host-exec-core.ts'])
+    // A run that was started and never told: no run at all, said by an end line with an error and nothing else, awaited the same way.
+    const never = bodyOf(read('host-exec-core.ts'), 'async function endNeverStarted(')
+    const neverAwaited = never.indexOf("await endLineWritten(audit({ event: 'end', jobId: job.id, ...who, error: NEVER_TOLD }))")
+    expect(never.indexOf('job.ending = true')).toBeGreaterThan(0)
+    expect(neverAwaited).toBeGreaterThan(never.indexOf('job.ending = true'))
+    for (const after of ['job.endedAt = now()', 'jobs.delete(job.id)', 'adopter.ended(', 'job.waiters.splice(0)']) expect(never.indexOf(after), after).toBeGreaterThan(neverAwaited)
+    // It is called in one place: follow's endOf, for a wrapper that said it was refused.
+    expect(read('host-exec-core.ts').match(/\bendNeverStarted\(/g) ?? []).toHaveLength(2)
+    expect(bodyOf(read('host-exec-core.ts'), 'async function endOf(')).toContain('if (job.detached && (child as DetachedChild).refused) { await endNeverStarted(job, who); settled(); resolve(); return }')
     const body = bodyOf(read('host-exec-core.ts'), 'async function endJob(')
     const decided = body.indexOf('job.ending = true')
     const awaited = body.indexOf('await endLineWritten(audit(line))')
@@ -482,11 +511,12 @@ describe('ratchet: one function makes a run read ended, after its end line', () 
     }
   })
 
-  it('every end line is awaited where it is written: a run that never started, and endJob\'s', () => {
+  it('every end line is awaited where it is written: a run that never started (refused before its spawn, at its gate, or found never told), and endJob\'s', () => {
     const lines = members.flatMap((f) => read(f).split('\n').filter((l) => /event: 'end'/.test(l) && !/^\s*(\/\/|\*)/.test(l)).map((l) => `${f}: ${l.trim().slice(0, 80)}`))
-    expect(lines).toHaveLength(3)
-    // Two of a run that never started (nothing ran: its end is written before its answer)...
+    expect(lines).toHaveLength(4)
+    // Three of a run that never started (nothing ran: its end is written before its answer): two in start, one in endNeverStarted...
     expect(lines.filter((l) => /^host-exec-core\.ts: await endLineWritten\(audit\(\{ event: 'end', jobId: id, \.\.\.who, error: /.test(l))).toHaveLength(2)
+    expect(lines.filter((l) => /^host-exec-core\.ts: await endLineWritten\(audit\(\{ event: 'end', jobId: job\.id, \.\.\.who, error: NEVER_/.test(l))).toHaveLength(1)
     // ... and the one endJob builds and awaits.
     expect(lines.filter((l) => /^host-exec-core\.ts: event: 'end', jobId: job\.id,/.test(l))).toHaveLength(1)
   })

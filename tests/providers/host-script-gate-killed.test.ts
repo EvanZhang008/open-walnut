@@ -12,9 +12,14 @@
  *     place, a host_exec run before and after its pid is in the audit;
  *   - the pipe's other end is the process manager's alone: a run it started after does not keep
  *     the waiting wrapper alive once the process manager is gone;
- *   - what the next one says of each: a script with nothing in its place is started, once; one in
- *     its place that was never told reads as never started (255), kept; a host_exec run reads as
- *     ended with no exit code and no output;
+ *   - a wrapper that ends at its gate says so beside its exit file, and the next one reads that:
+ *     a script with nothing in its place is started, once; one in its place that was never told
+ *     is answered as not started (never as a login shell that failed), kept; a host_exec run is
+ *     no job (it never started, nothing ran), and the same id sent again runs, once;
+ *   - a run told on its registry entry alone, its process manager killed before its `spawned`
+ *     line, is found by that entry and read to its real end;
+ *   - (Linux) the pipe a wrapper waits on is held by its process manager and by the wrapper's
+ *     stdin, and by nothing else: no run started after it has it open;
  *   - two process managers asked for one script id at once run it once and answer the same;
  *   - the worst a cleanup of the temp names can do, wrong about whether their writer is alive: the
  *     start it took the folder from fails and says the script was not started.
@@ -35,7 +40,7 @@ import type { ChildProcess } from 'node:child_process'
 import { guardedPath } from '../setup/exec-guard.js'
 import { ownGroups } from '../helpers/own-process-group.js'
 import { startCoreProc, wrapperRuns, wrappersIn } from '../helpers/host-exec-core-proc-client.js'
-import { gateShells, probeKilledStarter } from '../helpers/detached-gate-probe.js'
+import { gateShells, probeKilledStarter, runMachineProbe, shellsHere } from '../helpers/detached-gate-probe.js'
 import { createHostExec } from '../../src/providers/host-exec-core.js'
 import { GATE_REFUSED } from '../../src/providers/detached-run.js'
 
@@ -90,8 +95,16 @@ const scriptReq = (scriptId: string, counter: string, lines = 2) => ({
 const runReq = (jobId: string, counter: string) => ({ jobId, taskId: TASK, command: `echo run >> '${counter}'; echo out; exit 4`, detach: true, endGroup: true, background: true })
 /** A detached run that goes on (30 s at most), for as long as its test needs one beside another. */
 const siblingReq = (jobId: string) => ({ jobId, taskId: TASK, command: 'echo started; sleep 30', detach: true, endGroup: true, background: true })
-/** What the next process manager answers for a script in its place whose wrapper was never told to go: it never started. */
-const NEVER_STARTED: Result = { code: 255, stdout: '', stderr: 'walnut: the login shell never started the script', timedOut: false, truncated: false }
+const NEVER_TOLD = 'the process manager that started it ended before it told its wrapper to go'
+/** What the next process manager answers for a script in its place whose wrapper said it was never told to go: it was not started. */
+const NEVER_STARTED: Result = { code: null, stdout: '', stderr: `walnut: the script was not started: ${NEVER_TOLD}`, timedOut: false, truncated: false }
+/** And for a detached host_exec run: no job, said so, with why and what may be done. */
+const neverStarted = (id: string) => ({ code: 'unknown_job', message: `no job ${id} on this host: it never started (${NEVER_TOLD}), so nothing ran and it may be run again` })
+const linesOf = (stateDir: string, id: string): Array<Record<string, unknown>> => {
+  try { return fs.readFileSync(path.join(stateDir, 'host-exec-audit.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => l.jobId === id) } catch { return [] }
+}
+/** What a wrapper that ended at its gate left beside its exit file: its own pid. */
+const saidBy = (w: Wrapper): string | null => { try { return fs.readFileSync(`${w.exitFile}.refused`, 'utf8').trim() } catch { return null } }
 
 describe('a detached script whose process manager is killed before it told the script to go', { retry: 0 }, () => {
   for (const [point, what] of [
@@ -123,7 +136,7 @@ describe('a detached script whose process manager is killed before it told the s
     }, 90_000)
   }
 
-  it('killed once its folder is in its place and before the word: its wrapper ends by itself, nothing ran, and the next one answers that it never started, the same when asked again, and starts nothing', async () => {
+  it('killed once its folder is in its place and before the word: its wrapper ends by itself and says so, nothing ran, and the next one answers that it was not started, the same when asked again, and starts nothing', async () => {
     const stateDir = path.join(root, 'script-pid-written')
     const id = 'hs-gk-placed-01'
     const counter = path.join(root, 'script-pid-written.runs')
@@ -135,6 +148,7 @@ describe('a detached script whose process manager is killed before it told the s
     expect(fs.existsSync(counter)).toBe(false)
     // In its place, naming the wrapper that waited.
     expect(JSON.parse(fs.readFileSync(path.join(scriptsOf(stateDir), id, 'meta.json'), 'utf8'))).toMatchObject({ scriptId: id, pid: w.pid, daemonPid: a.pid })
+    expect(saidBy(w)).toBe(String(w.pid))
 
     const b = await processManager(stateDir)
     expect(await b.ask('script', scriptReq(id, counter))).toEqual(NEVER_STARTED)
@@ -230,31 +244,75 @@ describe('a detached script whose process manager is killed before it told the s
 })
 
 describe('a detached host_exec run whose process manager is killed before it told the run to go', { retry: 0 }, () => {
-  for (const [point, what, read] of [
-    // Its registry entry may be on disk by then or not: the next one reads it from one or from its start line alone.
-    ['spawned-before', 'before its pid is in the audit', (v: View) => v.daemonEnded === true || v.signal === 'SIGKILL'],
-    ['spawned-after', 'once its pid is in the audit', (v: View) => v.signal === 'SIGKILL'],
-  ] as const) {
-    it(`killed ${what}: its wrapper ends by itself, nothing ran, and the next one reads it ended with no exit code and no output`, async () => {
+  for (const [point, what, env] of [
+    ['spawned-before', 'before either record of its pid is on disk', { HOST_EXEC_PROC_RECORDS: 'line-first' }],
+    ['spawned-after', 'on record, as it is about to be told to go', {}],
+  ] as Array<[string, string, Record<string, string>]>) {
+    it(`killed ${what}: its wrapper ends by itself and says so, nothing ran, the next one answers that it never started, and the same id sent again runs, once`, async () => {
       const stateDir = path.join(root, `run-${point}`)
       const id = `hx-gk-${point}-01`
       const counter = path.join(root, `run-${point}.runs`)
-      const a = await processManager(stateDir, { HOST_EXEC_PROC_DIE_AT: point })
+      const a = await processManager(stateDir, { HOST_EXEC_PROC_DIE_AT: point, ...env })
       void a.ask('run', runReq(id, counter)).catch(() => {})
       await a.exited
       const w = await a.wrapperOf(id)
       await gone(w)
       expect(fs.existsSync(counter)).toBe(false)
+      expect(saidBy(w)).toBe(String(w.pid))
+      const onRecord = linesOf(stateDir, id).some((l) => l.event === 'spawned') || fs.existsSync(path.join(stateDir, 'detached', `host-exec-${id}.run`))
+      expect(onRecord).toBe(point === 'spawned-after')
 
       const b = await processManager(stateDir)
-      const v = await b.ask<View>('read', { jobId: id, taskId: TASK, wait: 20_000 })
-      expect(v).toMatchObject({ running: false, exitCode: null, output: '', killed: false, timedOut: false })
-      expect(read(v), `how it ended: ${JSON.stringify(v)}`).toBe(true)
+      // Not "ended with its process manager", not "killed": it never started, and may be run again.
+      await expect(b.ask('read', { jobId: id, taskId: TASK, wait: 20_000 })).rejects.toMatchObject(neverStarted(id))
+      await expect(b.ask('read', { jobId: id, taskId: TASK })).rejects.toMatchObject(neverStarted(id))
       expect(fs.existsSync(counter)).toBe(false)
       expect(b.wrappers()).toEqual([])
+      // One that was on record has that in the audit, as a start that failed does: an end line with only why.
+      if (onRecord) {
+        const end = linesOf(stateDir, id).filter((l) => l.event === 'end')
+        expect(end).toHaveLength(1)
+        expect(end[0]).toMatchObject({ error: NEVER_TOLD })
+        expect('ms' in end[0]!).toBe(false)
+        expect(fs.existsSync(path.join(stateDir, 'detached', `host-exec-${id}.run`))).toBe(false)
+      }
+
+      // Safe to run again, and it does: the same id, sent again as a caller whose answer was lost sends it.
+      await b.ask('run', runReq(id, counter))
+      expect(await b.ask<View>('read', { jobId: id, taskId: TASK, wait: 20_000 })).toMatchObject({ running: false, exitCode: 4, output: 'out\n' })
+      expect(fs.readFileSync(counter, 'utf8')).toBe('run\n')
       await b.kill()
     }, 90_000)
   }
+
+  it('told on its registry entry alone, its process manager killed before its `spawned` line: it runs on, and the next one finds it by its entry and reads it to its real end', async () => {
+    const stateDir = path.join(root, 'run-entry-first')
+    const id = 'hx-gk-entry-first-01'
+    const counter = path.join(root, 'run-entry-first.runs')
+    const flag = path.join(root, 'run-entry-first.go')
+    const a = await processManager(stateDir, { HOST_EXEC_PROC_DIE_AT: 'spawned-before', HOST_EXEC_PROC_RECORDS: 'entry-first' })
+    void a.ask('run', { jobId: id, taskId: TASK, command: `echo run >> '${counter}'; while [ ! -e '${flag}' ]; do sleep 0.05; done; echo out; exit 4`, detach: true, endGroup: true, background: true }).catch(() => {})
+    await a.exited
+    const w = await a.wrapperOf(id)
+    // It was told: its command runs, with its start line in the audit and nothing of its pid there.
+    await vi.waitFor(() => expect(fs.existsSync(counter)).toBe(true), { timeout: 30_000, interval: 20 })
+    expect(linesOf(stateDir, id).map((l) => l.event)).toEqual(['start'])
+    expect(fs.readFileSync(path.join(stateDir, 'detached', `host-exec-${id}.run`), 'utf8').split('\n')).toContain(`pid=${w.pid}`)
+    expect(wrapperRuns(w)).toBe(true)
+
+    const b = await processManager(stateDir)
+    const seen = await b.ask<View>('read', { jobId: id, taskId: TASK })
+    expect(seen).toMatchObject({ running: true, detached: true })
+    expect(seen.daemonEnded).toBeUndefined()
+    fs.writeFileSync(flag, '')
+    const ended = await b.ask<View>('read', { jobId: id, taskId: TASK, wait: 20_000 })
+    expect(ended).toMatchObject({ running: false, exitCode: 4, output: 'out\n' })
+    expect(ended.daemonEnded).toBeUndefined()
+    expect(fs.readFileSync(counter, 'utf8')).toBe('run\n')
+    expect(saidBy(w)).toBeNull()
+    await gone(w)
+    await b.kill()
+  }, 90_000)
 
   it('neither record of its pid comes back and the process manager is killed: the waiting wrapper ends, though a run started after it goes on', async () => {
     const stateDir = path.join(root, 'run-hangs')
@@ -276,6 +334,62 @@ describe('a detached host_exec run whose process manager is killed before it tol
   }, 90_000)
 })
 
+describe('the pipe a wrapper waits on is its process manager\'s and its own, and nobody else\'s', { retry: 0 }, () => {
+  /** What a process's descriptors are open on, by number (Linux). */
+  const fdsOf = (pid: number): Record<string, string> => {
+    const out: Record<string, string> = {}
+    for (const fd of fs.readdirSync(`/proc/${pid}/fd`)) { try { out[fd] = fs.readlinkSync(`/proc/${pid}/fd/${fd}`) } catch { /* closed meanwhile */ } }
+    return out
+  }
+  /** The processes of a group, by its leader's pid (Linux: the fifth field of /proc/<pid>/stat, after the name). */
+  const groupOf = (pgid: number): number[] => fs.readdirSync('/proc').filter((n) => /^\d+$/.test(n)).map(Number).filter((pid) => {
+    try { const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8'); return Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[2]) === pgid } catch { return false }
+  })
+  const holders = (pids: number[], pipe: string): string[] => pids.flatMap((pid) => Object.entries(fdsOf(pid)).filter(([, on]) => on === pipe).map(([fd]) => `${pid}:${fd}`))
+
+  // Were the writing end handed down to a run started after (a descriptor not close-on-exec), a
+  // wrapper whose process manager died would never read its pipe's end. Read from /proc, where
+  // every descriptor of a process is listed.
+  it.skipIf(process.platform !== 'linux')('a detached run and a detached script wait at their gates while a run started after them goes on: each pipe is open in the process manager and as its wrapper\'s stdin, and in no process of the later run', async () => {
+    const stateDir = path.join(root, 'pipe-holders')
+    const [runId, scriptId, besideId] = ['hx-gk-holders-01', 'hs-gk-holders-01', 'hx-gk-holders-beside-01']
+    // Neither of the two is ever on record here: both wait for as long as the test takes.
+    const a = await processManager(stateDir, { HOST_EXEC_PROC_FAULT: `record-hangs:${runId}`, HOST_EXEC_PROC_WRITE_WAIT_MS: '600000' })
+    void a.ask('run', runReq(runId, path.join(root, 'pipe-holders.run.runs'))).catch(() => {})
+    const waitingRun = await a.wrapperOf(runId)
+    const b = await processManager(stateDir, { HOST_EXEC_PROC_FAULT: `pid-write-hangs:${scriptId}`, HOST_EXEC_PROC_WRITE_WAIT_MS: '600000' })
+    void b.ask('script', scriptReq(scriptId, path.join(root, 'pipe-holders.script.runs'))).catch(() => {})
+    const waitingScript = await b.wrapperOf(scriptId)
+    // Started after both, one by each process manager: through the pool's thread or node's spawn, as the product starts it.
+    await a.ask('run', siblingReq(besideId))
+    await b.ask('run', siblingReq(`${besideId}-b`))
+    const beside = [await a.wrapperOf(besideId), await b.wrapperOf(`${besideId}-b`)]
+    await vi.waitFor(() => expect(beside.every((w) => groupOf(w.pid).length >= 2), 'each later run has its command running under its wrapper').toBe(true), { timeout: 30_000, interval: 20 })
+    const GATE_FILE = /\/gate\.\d+\.\d+\.t( \(deleted\))?$/
+    const later = beside.flatMap((x) => groupOf(x.pid))
+    expect(later.length).toBeGreaterThanOrEqual(4)
+    for (const [w, pm, kind] of [[waitingRun, a, GATE_FILE], [waitingScript, b, /^(pipe|socket):\[\d+\]$/]] as Array<[Wrapper, { pid: number }, RegExp]>) {
+      const pipe = fdsOf(w.pid)['0']!
+      expect(pipe, `the stdin of the waiting wrapper ${w.pid}`).toMatch(kind)
+      // The wrapper: its stdin, and no other descriptor on it.
+      expect(holders([w.pid], pipe)).toEqual([`${w.pid}:0`])
+      // Its process manager: one descriptor, the end it says the word on (both ends of a named
+      // pipe or of a pipe read the same here; the two ends of a socket pair do not).
+      if (!pipe.startsWith('socket:')) await vi.waitFor(() => expect(holders([pm.pid], pipe)).toHaveLength(1), { timeout: 30_000, interval: 20 })
+      // No process of a run started after it, by either process manager.
+      expect(holders(later, pipe)).toEqual([])
+    }
+    // Nor any other gate's pipe (one a process manager made ahead for its next start).
+    expect(later.flatMap((pid) => Object.entries(fdsOf(pid)).filter(([, on]) => GATE_FILE.test(on)).map(([fd, on]) => `${pid}:${fd} ${on}`))).toEqual([])
+    console.log(`[detached gate] descriptors read from /proc: the waiting run's pipe ${fdsOf(waitingRun.pid)['0']}, the waiting script's ${fdsOf(waitingScript.pid)['0']}; held by their process managers (${a.pid}, ${b.pid}) and their wrappers alone`)
+    await a.kill()
+    await b.kill()
+    await gone(waitingRun)
+    await gone(waitingScript)
+    for (const w of beside) { expect(own.signal(w.pid, 'SIGKILL')).toBe(true); await gone(w) }
+  }, 90_000)
+})
+
 describe('the process that started a wrapper is killed while the wrapper waits (each sh of this machine)', { retry: 0 }, () => {
   for (const [wrapperShell, loginShell] of gateShells()) {
     it(`${wrapperShell} runs the wrapper, ${loginShell} -l the command: the wrapper ends, and nothing ran, the login profile included`, async () => {
@@ -283,4 +397,26 @@ describe('the process that started a wrapper is killed while the wrapper waits (
       expect(await probeKilledStarter({ wrapperShell, loginShell, dir, groups: own })).toEqual({ wrapperGone: true, ran: false })
     }, 60_000)
   }
+})
+
+describe('the probe written for a machine no test runs on (tests/helpers/detached-gate-mac-probe.sh) passes on this one', { retry: 0 }, () => {
+  it('every check passes, the only ones left out name a shell this machine does not have, it prints nothing else and leaves nothing behind', async () => {
+    const probe = await runMachineProbe({ tmp: path.join(root, 'machine-probe'), home, path: PATH, ...(process.versions.bun ? { bun: process.execPath } : {}) })
+    const of = (kind: string) => probe.lines.filter((l) => l.startsWith(`${kind} `))
+    expect(of('FAIL')).toEqual([])
+    // A shell this machine does not have is said, never passed over: bash, zsh and dash, each with one line (zsh with one more, for the login shell).
+    const missing = shellsHere().missing.map((name) => name.split(' ')[0]!).filter((name) => ['bash', 'zsh', 'dash'].includes(name))
+    expect(of('SKIP').map((l) => /^SKIP \d+ (\w+) is not on this machine: /.exec(l)?.[1] ?? l).sort()).toEqual([...missing, ...(missing.includes('zsh') ? ['zsh'] : [])].sort())
+    // Two for the pipe, six for each sh, two for zsh as the login shell, four for ps, eight for bun.
+    const shells = 4 - missing.length
+    const passes = 2 + 6 * shells + (missing.includes('zsh') ? 0 : 2) + 4 + 8
+    expect(of('PASS')).toHaveLength(passes)
+    // Every line is a check with its number, in order, then the result.
+    const checks = probe.lines.slice(0, -1)
+    expect(checks.map((l) => /^(?:PASS|SKIP|FAIL) (\d+) \S/.exec(l)?.[1])).toEqual(checks.map((_, i) => String(i + 1)))
+    expect(probe.lines.at(-1)).toMatch(new RegExp(`^RESULT pass=${passes} fail=0 skip=${of('SKIP').length} \\(`))
+    expect(probe.printed).toBe('')
+    expect({ code: probe.code, signal: probe.signal }).toEqual({ code: 0, signal: null })
+    expect(probe.left).toEqual([])
+  }, 240_000)
 })

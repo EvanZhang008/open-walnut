@@ -864,13 +864,22 @@ the safer side or says it does not know:
   line and its registry entry are written before the run is signalled and before any answer says
   `killed` or `timedOut` (`stop` in `host-exec-core.ts`); a write that fails or is late is warned of,
   each by name, and the run is stopped all the same; a daemon that is going (a rollback) signals at
-  once. A deadline's signal therefore goes that write later than the deadline: when that is a second
-  or more, the run's end says by how much (`timeoutLateMs`).
+  once. A deadline's signal therefore goes that write later than the deadline: when the write held
+  it a second or more, the run's end says by how much (`timeoutLateMs`; time that passed before the
+  stop was asked, as for a run adopted after its deadline, is not counted).
   A detached run starts only once it can be found again: its wrapper waits on a pipe for one word
-  (`GATE` in `detached-run.ts`), said once the run's pid is in the audit (`spawned`) or in its
-  registry entry (`tellToGo` in `host-exec-core.ts`). A daemon killed before the word leaves a wrapper
-  that reads the end of the pipe and ends: nothing ran. With neither record on disk in 10 s the run is
-  not started, and the answer says so.
+  (`GATE` in `detached-run.ts`), said as soon as the run's pid is in the audit (`spawned`) or in its
+  registry entry, whichever is written first (`tellToGo` in `host-exec-core.ts`); the next daemon
+  adopts it from the audit's pid, else from the entry's (`leftToRegistry` in `host-exec-recall.ts`).
+  The pipe is a named pipe made by `mkfifo` through the spawn pool; when the pool has not made it in
+  1 s the daemon makes it itself (`FIFO_OFF_LOOP_MS` in `detached-registry.ts`). With neither record
+  on disk in 10 s, or its deadline passed while it waited, the run is not started, and the answer says
+  so. Only a rollback asked meanwhile refuses it (`daemon_going`): an update leaves a detached run to
+  the next daemon, so a start it overtakes goes on. A daemon killed before the word leaves a wrapper
+  that reads the end of the pipe, writes its pid to `<exit file>.refused` and ends: nothing ran. The
+  next daemon reads that as a run that never started (an end line with only the reason, as a start
+  that failed): `host_exec_read` says so, and the same job id may run again. A wrapper killed before
+  it could write that reads as before (ended with its daemon, or by SIGKILL).
   A run's wrapper is the process at its pid that started when the run's entry says; when ps names
   another start (Linux counts it from a boot time read off the wall clock, so a stepped clock moves
   it), it is still the wrapper while its command line carries the run's own exit file
@@ -886,8 +895,15 @@ the safer side or says it does not know:
   folder of the id already there it fails, and that daemon's wrapper is not told. So a folder in its
   place always names its wrapper's pid. A daemon killed before the rename leaves nothing in the run's
   place and a wrapper that reads the end of the pipe and ends; asked for the same id, the next daemon
-  starts it. One killed between the rename and the word leaves a script that never ran, answered as
-  never started (255) and kept. What is left under a temp name is only removed as litter: a cleanup
+  starts it. One killed between the rename and the word leaves a script that never ran: its wrapper
+  says so in `exit.refused`, and the next daemon answers `the script was not started` and keeps that
+  as the run's result for `RESULT_KEEP_MS` (10 minutes, the time any result is kept for a late ask
+  of the same call; every call has its own id, so a kept answer never blocks a new run). A wrapper
+  killed before it could say so reads as before (255). The wrapper's start time is asked of ps for
+  at most 1 s before the pid is written (`PS_WAIT_MS`); with none the run is recorded by its pid
+  alone and ps is asked again after the word. A run adopted by its command line after a clock step
+  gets the start ps names now written back to `meta.json` and its registry entry, so a rollback's
+  stop script still finds it. What is left under a temp name is only removed as litter: a cleanup
   that is wrong about whether its writer still lives makes that one start fail, answered as not
   started, never a script run twice or a run answered as not run. A deadline or a stop that comes
   before the word is answered as not started too, not as timed out. A folder made by a version older

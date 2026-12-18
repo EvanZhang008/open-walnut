@@ -19,7 +19,9 @@
  *     and the other answers that run;
  *   - whatever fails or comes before the word (a write, a deadline, a rollback) leaves no wrapper
  *     waiting and is answered as not started, never as timed out;
- *   - a detached host_exec run is told only once its pid is in the audit or in its registry entry;
+ *   - a detached host_exec run is told as soon as its pid is in the audit or in its registry
+ *     entry, and the next process manager finds it by whichever is there; an update asked
+ *     meanwhile does not refuse it, a rollback does, and so does its deadline passing;
  *   - a wrapper is known by its start time or, when the wall clock was stepped since, by its
  *     command line;
  *   - told to go, the login profile, the login shell's line and the script see the stdin they
@@ -40,6 +42,7 @@ import { guardedPath } from '../setup/exec-guard.js'
 import { ownGroups } from '../helpers/own-process-group.js'
 import { GATE_REFUSED, gateShells, gateUnder, probeGate, shellsHere, MARK } from '../helpers/detached-gate-probe.js'
 import { createHostExec, type HostExecDeps } from '../../src/providers/host-exec-core.js'
+import { PS_WAIT_MS, RECORD_WAIT_MS } from '../../src/providers/host-script-detached.js'
 import { ROLLBACK_NOTE, processStart } from '../../src/providers/detached-registry.js'
 import { isWrapperLine, wrapperArgv } from '../../src/providers/detached-run.js'
 
@@ -82,7 +85,7 @@ const notStarted = (why: string): Result => ({ code: null, stdout: '', stderr: `
 
 type Then = 'held' | 'fails' | 'hangs'
 interface Hook { match: (a: unknown[]) => boolean; then: Then; on: boolean; once: boolean; gate: Promise<void>; tell: () => void }
-const hooks: Record<'rename' | 'appendFile', Hook[]> = { rename: [], appendFile: [] }
+const hooks: Record<'rename' | 'appendFile' | 'readFile', Hook[]> = { rename: [], appendFile: [], readFile: [] }
 const spied = new Set<string>()
 
 afterEach(() => { vi.restoreAllMocks(); hooks.rename.length = 0; hooks.appendFile.length = 0; spied.clear() })
@@ -98,7 +101,7 @@ afterAll(() => {
  * does: wait for `open()`, fail (a full disk), or never come back. `once`: only the first one;
  * `off()` lets every later one through.
  */
-function hold(fn: 'rename' | 'appendFile', match: (a: unknown[]) => boolean, then: Then, o: { once?: boolean } = {}) {
+function hold(fn: 'rename' | 'appendFile' | 'readFile', match: (a: unknown[]) => boolean, then: Then, o: { once?: boolean } = {}) {
   let open: () => void = () => {}
   const gate = new Promise<void>((r) => { open = r })
   let tell: () => void = () => {}
@@ -283,6 +286,22 @@ describe('a detached script starts only once its folder, naming its wrapper\'s p
     // The other script's wrapper is the only one the second started.
     expect(second.wrappers).toHaveLength(1)
   }, 60_000)
+
+  it('ps does not answer at all (asked through a spawn pool that is stalled): the start waits for it a moment only, then the script runs, its folder naming the pid alone', async () => {
+    const stateDir = path.join(root, 'ps-hangs')
+    const id = 'hs-gate-pshangs-01'
+    const counter = path.join(root, 'ps-hangs.runs')
+    // A start that waited for ps with no bound would be given up once its 2 s to be on record are over.
+    const { core: c, wrappers } = gateCore(stateDir, { extra: { processStart: () => new Promise<string | null>(() => {}), psWaitMs: 50, recordWaitMs: 2_000 } })
+    expect(await c.script(scriptReq(id, counter))).toMatchObject({ code: 5, stdout: 'out-1\nout-2\n' })
+    expect(fs.readFileSync(counter, 'utf8')).toBe('run\n')
+    const meta = metaOf(stateDir, id)
+    expect(meta).toMatchObject({ scriptId: id, pid: wrappers[0]!.pid })
+    expect('lstart' in meta).toBe(false)
+    // What a real start waits: a second, of the ten it has to be on record.
+    expect(PS_WAIT_MS).toBe(1_000)
+    expect(RECORD_WAIT_MS).toBe(10_000)
+  }, 60_000)
 })
 
 describe('a folder with no pid, made by a process manager older than the gate', () => {
@@ -405,6 +424,33 @@ describe('whatever fails or comes before the wrapper is told to go: no wrapper i
     expect(kept).toEqual(answer)
     expect(await c.script(req)).toEqual(answer)
     expect(wrappers).toHaveLength(1)
+    expect(fs.existsSync(counter)).toBe(false)
+  }, 60_000)
+
+  it('its deadline stopped its wrapper, and its folder got into place before this process manager read how the wrapper ended: the wrapper, gone, is not signalled again', async () => {
+    const stateDir = path.join(root, 'deadline-gone')
+    const id = 'hs-gate-deadline-02'
+    const counter = path.join(root, 'deadline-gone.runs')
+    const place = hold('rename', placing(stateDir, id), 'held')
+    // How a wrapper ended is read from its exit file once it is gone, and only then is its run
+    // known as over: that read is held, so the start goes on (the folder is put in its place) in between.
+    const endRead = hold('readFile', (a) => a[0] === path.join(dirOf(stateDir, id), 'exit'), 'held')
+    const at = Date.now()
+    const deadline = timerOf(4_321)
+    const { core: c, wrappers, signals } = gateCore(stateDir, { extra: { now: () => at } })
+    const result = c.script({ ...scriptReq(id, counter), timeoutMs: 4_321 })
+    await place.asked
+    deadline.fire()
+    await ended(wrappers[0]!)
+    await endRead.asked
+    place.open()
+    // The start went on to its end by now: a whole other script ran. The wrapper was reaped, so its
+    // pid is nobody's to signal (2026-12-18: it was sent SIGKILL here, by a pid no longer its own).
+    await otherScriptRan(c, 'deadline-gone')
+    expect(signals).toEqual([[wrappers[0]!.pid, 'SIGTERM']])
+    endRead.open()
+    expect(await result).toEqual(notStarted('its time (4321 ms) was over before it was on record'))
+    expect(signals).toEqual([[wrappers[0]!.pid, 'SIGTERM']])
     expect(fs.existsSync(counter)).toBe(false)
   }, 60_000)
 
@@ -572,6 +618,136 @@ describe('a detached host_exec run starts only once its pid is on record', () =>
     expect(fs.existsSync(counter)).toBe(false)
   }, 60_000)
 
+  it('its registry entry does not come back: its `spawned` line is enough, it runs without waiting for the entry, and the warning comes once the entry had its time', async () => {
+    const stateDir = path.join(root, 'run-entry-hangs')
+    const id = 'hx-gate-entry-hangs-01'
+    const counter = path.join(root, 'run-entry-hangs.runs')
+    hold('rename', entryWrite(stateDir, id), 'hangs')
+    // A wait no run of this file's size sits out: a start that still waited for both would be refused there.
+    const { core: c, warned } = gateCore(stateDir, { extra: { recordWaitMs: 300 } })
+    await c.run(runReq(id, counter))
+    expect(await c.read({ jobId: id, taskId: TASK, wait: 60_000 })).toMatchObject({ running: false, exitCode: 4, output: 'out\n' })
+    expect(fs.readFileSync(counter, 'utf8')).toBe('run\n')
+    const starts = () => warned.filter((w) => /starts with one of its two records missing/.test(w.message))
+    await vi.waitFor(() => expect(starts()).toHaveLength(1), { timeout: 30_000, interval: 20 })
+    expect(starts()[0]!.fields).toEqual({ jobId: id, audit: 'written', registry: 'not written within 300 ms' })
+  }, 60_000)
+
+  it('its `spawned` line is held: its registry entry is enough, and the command runs while the line is still held', async () => {
+    const stateDir = path.join(root, 'run-line-held')
+    const id = 'hx-gate-line-held-01'
+    const counter = path.join(root, 'run-line-held.runs')
+    const line = hold('appendFile', spawnedLine(stateDir, id), 'held')
+    const { core: c } = gateCore(stateDir)
+    const started = c.run(runReq(id, counter))
+    await line.asked
+    await vi.waitFor(() => expect(fs.existsSync(counter)).toBe(true), { timeout: 30_000, interval: 20 })
+    expect(auditOf(stateDir).filter((l) => l.jobId === id).map((l) => l.event)).toEqual(['start'])
+    expect(fs.existsSync(path.join(stateDir, 'detached', `host-exec-${id}.run`))).toBe(true)
+    line.open()
+    expect(await started).toMatchObject({ jobId: id, detached: true })
+    expect(await c.read({ jobId: id, taskId: TASK, wait: 60_000 })).toMatchObject({ running: false, exitCode: 4 })
+    expect(fs.readFileSync(counter, 'utf8')).toBe('run\n')
+  }, 60_000)
+
+  it('told on its registry entry alone (its `spawned` line never written, its start line in the audit): the next process manager still finds it, reads it running, and its stop reaches it', async () => {
+    const stateDir = path.join(root, 'run-entry-only')
+    const id = 'hx-gate-entry-only-01'
+    hold('appendFile', spawnedLine(stateDir, id), 'fails')
+    const first = gateCore(stateDir)
+    await first.core.run({ jobId: id, taskId: TASK, command: 'echo started; sleep 30', detach: true, endGroup: true, background: true })
+    const entry = path.join(stateDir, 'detached', `host-exec-${id}.run`)
+    // Its entry names its pid and, once ps named it, its start; the audit has its start line and no pid.
+    await vi.waitFor(() => expect(fs.readFileSync(entry, 'utf8')).toMatch(/^lstart=.+$/m), { timeout: 30_000, interval: 20 })
+    expect(auditOf(stateDir).filter((l) => l.jobId === id && l.event === 'spawned')).toEqual([])
+    expect(auditOf(stateDir).filter((l) => l.jobId === id && l.event === 'start')).toHaveLength(1)
+    const second = gateCore(stateDir)
+    const seen = await second.core.read({ jobId: id, taskId: TASK })
+    expect(seen).toMatchObject({ running: true, detached: true })
+    expect('unsignalled' in seen).toBe(false)
+    expect(await second.core.kill({ jobId: id, taskId: TASK })).toMatchObject({ killed: true })
+    expect(second.signals[0]).toEqual([first.wrappers[0]!.pid, 'SIGTERM'])
+    expect(await second.core.read({ jobId: id, taskId: TASK, wait: 60_000 })).toMatchObject({ running: false, killed: true })
+  }, 60_000)
+
+  it('its deadline passes while it waits to be on record: it is never told, and the answer says its time was over, not that it timed out', async () => {
+    const stateDir = path.join(root, 'run-deadline')
+    const id = 'hx-gate-deadline-01'
+    const counter = path.join(root, 'run-deadline.runs')
+    const line = hold('appendFile', spawnedLine(stateDir, id), 'held')
+    const entry = hold('rename', entryWrite(stateDir, id), 'held')
+    // This core's clock: the machine's, plus what the test adds while both records are held.
+    let ahead = 0
+    const { core: c, wrappers } = gateCore(stateDir, { extra: { now: () => Date.now() + ahead } })
+    const started = c.run({ ...runReq(id, counter), timeoutMs: 5_000 })
+    started.catch(() => {})
+    await Promise.all([line.asked, entry.asked])
+    ahead = 6_000
+    line.open()
+    entry.open()
+    await expect(started).rejects.toMatchObject({ code: 'spawn_failed', message: 'could not start the shell: its time (5000 ms) was over before it was on record' })
+    await ended(wrappers[0]!)
+    expect(fs.existsSync(counter)).toBe(false)
+    const lines = auditOf(stateDir).filter((l) => l.jobId === id && (l.event === 'start' || l.event === 'end'))
+    expect(lines.map((l) => l.event)).toEqual(['start', 'end'])
+    expect('ms' in lines[1]!).toBe(false)
+    await expect(c.read({ jobId: id, taskId: TASK })).rejects.toMatchObject({ code: 'unknown_job', message: expect.stringMatching(/^no job hx-gate-deadline-01 on this host: it never started \(its time \(5000 ms\) was over before it was on record\), so nothing ran and it may be run again$/) })
+    // To another task it is no job at all, as any run of this one is.
+    await expect(c.read({ jobId: id, taskId: 'gate-other-task-9' })).rejects.toMatchObject({ code: 'unknown_job', message: expect.stringMatching(/^no job hx-gate-deadline-01 on this host \(a finished job /) })
+  }, 60_000)
+
+  // The server sends `resumable` with `detach` (src/core/hosts/host-exec.ts): such a run is a
+  // detached one to an update, which leaves it to the next process manager. 2026-12-18: any end
+  // asked while it waited at its gate refused it, so every update dropped the starts it overtook.
+  for (const [name, update] of [
+    ['a plain update', (c: ReturnType<typeof createHostExec>) => c.endForUpdate('the Walnut server on this host is being updated', 'resumable')],
+    ['a forced update', (c: ReturnType<typeof createHostExec>) => c.endForUpdate('the Walnut server on this host is being replaced')],
+  ] as Array<[string, (c: ReturnType<typeof createHostExec>) => number]>) {
+    it(`${name} asked while a resumable detached run waits at its gate: the run is told all the same, the next process manager adopts it, and its command runs to its end`, async () => {
+      const key = name.replace(/\W+/g, '-')
+      const stateDir = path.join(root, `run-${key}`)
+      const id = `hx-gate-${key}-01`
+      const counter = path.join(root, `run-${key}.runs`)
+      const flag = path.join(root, `run-${key}.go`)
+      const line = hold('appendFile', spawnedLine(stateDir, id), 'held')
+      const first = gateCore(stateDir)
+      const started = first.core.run({ jobId: id, taskId: TASK, command: `echo run >> '${counter}'; while [ ! -e '${flag}' ]; do sleep 0.05; done; echo out; exit 4`, detach: true, endGroup: true, background: true, resumable: true })
+      await line.asked
+      update(first.core)
+      line.open()
+      expect(await started).toMatchObject({ jobId: id, running: true, detached: true, resumable: true })
+      // It lives: its wrapper was not signalled, and its command runs.
+      await vi.waitFor(() => expect(fs.existsSync(counter)).toBe(true), { timeout: 30_000, interval: 20 })
+      expect(first.signals).toEqual([])
+      expect(endOf(first.wrappers[0]!)).toEqual({ exitCode: null, signalCode: null })
+      expect(auditOf(stateDir).filter((l) => l.jobId === id && (l.event === 'end' || l.event === 'ended-by-update'))).toEqual([])
+      // The next process manager follows it to its end.
+      const second = gateCore(stateDir)
+      expect(await second.core.read({ jobId: id, taskId: TASK })).toMatchObject({ running: true, detached: true })
+      expect(auditOf(stateDir).some((l) => l.jobId === id && l.event === 'adopted')).toBe(true)
+      fs.writeFileSync(flag, '')
+      expect(await second.core.read({ jobId: id, taskId: TASK, wait: 60_000 })).toMatchObject({ running: false, exitCode: 4, output: 'out\n' })
+      expect(fs.readFileSync(counter, 'utf8')).toBe('run\n')
+    }, 60_000)
+  }
+
+  it('a rollback asked while a resumable detached run waits at its gate: it is never told (the process manager after this one could not follow it)', async () => {
+    const stateDir = path.join(root, 'run-rollback-resumable')
+    const id = 'hx-gate-rollback-02'
+    const counter = path.join(root, 'run-rollback-resumable.runs')
+    const line = hold('appendFile', spawnedLine(stateDir, id), 'held')
+    const { core: c, wrappers } = gateCore(stateDir)
+    const started = c.run({ ...runReq(id, counter), resumable: true })
+    started.catch(() => {})
+    await line.asked
+    expect(c.endForRollback()).toBe(1)
+    line.open()
+    await expect(started).rejects.toMatchObject({ code: 'daemon_going' })
+    await ended(wrappers[0]!)
+    expect(fs.existsSync(counter)).toBe(false)
+    expect(auditOf(stateDir).filter((l) => l.jobId === id && l.event === 'end')).toHaveLength(1)
+  }, 60_000)
+
   it('a rollback asked while it waits: it is never told, and the answer says this process manager is going', async () => {
     const stateDir = path.join(root, 'run-rollback')
     const id = 'hx-gate-rollback-01'
@@ -621,6 +797,13 @@ describe('a wrapper is known by its start time or, the wall clock stepped since,
     const fromSecond = second.core.script(waitingScriptReq(id, counter, flag)).then((r) => { answered = true; return r })
     await otherScriptRan(second.core, 'stepped')
     expect(answered).toBe(false)
+    // Known by its command line: the start ps names now is what its folder and its registry entry
+    // list from here on (a rollback's stop script compares starts alone, and would leave it).
+    const stepped = `${await processStart(first.wrappers[0]!.pid!)} (the clock was stepped)`
+    await vi.waitFor(() => {
+      expect(metaOf(stateDir, id).lstart).toBe(stepped)
+      expect(fs.readFileSync(path.join(stateDir, 'detached', `host-script-${id}.run`), 'utf8').split('\n')).toContain(`lstart=${stepped}`)
+    }, { timeout: 30_000, interval: 20 })
     fs.writeFileSync(flag, '')
     const result = await fromFirst
     expect(result).toMatchObject({ code: 5, stdout: 'out-1\n' })
@@ -685,7 +868,8 @@ describe('a wrapper is known by its start time or, the wall clock stepped since,
 
 describe('the gate\'s text under each sh a machine may have: told to go, the command runs; anything else, nothing does', () => {
   const { found, missing } = shellsHere()
-  const NOTHING = { code: GATE_REFUSED, signal: null, status: null, ran: null }
+  /** It ended at its gate: no command, no exit file, and its own pid left beside where that file would be, with nothing printed. */
+  const NOTHING = { code: GATE_REFUSED, signal: null, status: null, ran: null, said: 'own', heard: '' }
 
   it('says which shs this machine has: /bin/sh always, and on Linux dash and bash too', () => {
     // Said in the run's output, so a machine that lacks one is seen: the gate was not run under it there.
@@ -701,12 +885,14 @@ describe('the gate\'s text under each sh a machine may have: told to go, the com
       const got = await gateUnder(sh!, path.join(root, `sh-${name.replace(/\W+/g, '-')}`), own)
       // Told: the command ran with /dev/null for its stdin, the word's variable gone, and a
       // variable named `go` its starter exported as it was.
-      expect(got.told).toEqual({ code: 0, signal: null, status: '7', ran: 'tty=no read=eof gate=unset go=the-starters-own' })
+      expect(got.told).toEqual({ code: 0, signal: null, status: '7', ran: 'tty=no read=eof gate=unset go=the-starters-own', said: null, heard: '' })
       // Its pipe's end with no word, another word, the word with no newline or with a space, no pipe at all.
       expect({ closed: got.closed, other: got.other, noNewline: got.noNewline, padded: got.padded, noPipe: got.noPipe })
         .toEqual({ closed: NOTHING, other: NOTHING, noNewline: NOTHING, padded: NOTHING, noPipe: NOTHING })
-      // A stop while it waits ends it there: no trap is set before the word.
-      expect(got.signalled).toEqual({ code: null, signal: 'SIGTERM', status: null, ran: null })
+      // With no folder to say so in (a script's, not in its place yet) it ends the same, and says nothing of it.
+      expect(got.noFolder).toEqual({ ...NOTHING, said: null })
+      // A stop while it waits ends it there: no trap is set before the word, and it says nothing.
+      expect(got.signalled).toEqual({ code: null, signal: 'SIGTERM', status: null, ran: null, said: null, heard: '' })
     }, 60_000)
   }
 })
@@ -771,18 +957,46 @@ describe('ratchet: every wrapper is behind the gate, and is told to go in one pl
     const w = wrapperArgv('/bin/true', ['a'], '/tmp/x.exit')
     expect(w).toEqual({ cmd: '/bin/sh', args: ['-c', w.args[1], 'walnut-detached', '/tmp/x.exit', '/bin/true', 'a'] })
     expect(w.args[1]!.startsWith([
-      'IFS= read -r walnut_detached_gate || exit 125',
-      '[ "$walnut_detached_gate" = go ] || exit 125',
+      `IFS= read -r walnut_detached_gate && [ "$walnut_detached_gate" = go ] || { (printf '%s\\n' "$$" > "$1.refused") 2>/dev/null || :; exit 125; }`,
       'unset walnut_detached_gate',
       'exec </dev/null',
       'x=$1; shift',
     ].join('\n'))).toBe(true)
     expect(GATE_REFUSED).toBe(125)
+    // One way out of the gate without the word, and it is the only place the text names its status.
+    expect(w.args[1]!.match(/exit 125/g) ?? []).toHaveLength(1)
+    // What it leaves there is read back by one function, and goes with the exit file.
+    expect(uses(/\bREFUSED_SUFFIX\b/)).toEqual({ 'providers/detached-run.ts': 4, 'providers/host-exec-core.ts': 2 })
+    expect(uses(/\brefusedAt\(/)).toEqual({ 'providers/detached-run.ts': 2, 'providers/host-exec-recall.ts': 1 })
     // No way to ask for a wrapper without it: one builder, three arguments, one text.
     expect(wrapperArgv.length).toBe(3)
     expect(wrapper.match(/\['-c', /g) ?? []).toHaveLength(1)
     expect(wrapper).toContain("args: ['-c', GATED_WRAPPER, WRAPPER_NAME, exitFile, cmd, ...args]")
     expect(wrapper).toContain('const GATED_WRAPPER = `${GATE}\\n${WRAPPER}`')
+  })
+
+  it('the wrapper\'s text given to the probe of a machine no test runs on is the product\'s own, word for word, and the probe reads nothing else of Walnut', () => {
+    const HELPERS = path.resolve(__dirname, '../helpers')
+    // tests/helpers/detached-gate-wrapper.sh: what `/bin/sh -c` is given, and one newline.
+    expect(fs.readFileSync(path.join(HELPERS, 'detached-gate-wrapper.sh'), 'utf8')).toBe(`${wrapperArgv('/bin/true', [], '/x').args[1]}\n`)
+    // tests/helpers/detached-gate-mac-probe.sh takes that file as it is (no text of its own to drift), and loads node's own modules only.
+    const probe = fs.readFileSync(path.join(HELPERS, 'detached-gate-mac-probe.sh'), 'utf8')
+    expect(probe).toContain('wrapper_file=${1:-$here/detached-gate-wrapper.sh}')
+    expect(probe).toContain('text=$(cat "$wrapper_file")')
+    expect(probe).toContain("const text = fs.readFileSync(wrapperFile, 'utf8').replace(/\\n$/, '')")
+    expect(probe).not.toContain('walnut_detached_gate')
+    const loaded = [...probe.matchAll(/\bfrom '([^']+)'|\brequire\('([^']+)'\)/g)].map((m) => m[1] ?? m[2])
+    expect([...new Set(loaded)].sort()).toEqual(['node:child_process', 'node:fs', 'node:path'])
+    // It signals one pid at a time, each only while that process still names the probe's own folder: no group, no name.
+    const kills = probe.split('\n').filter((l) => /\bkill\b/.test(l) && !/^\s*(#|\/\/)/.test(l)).map((l) => l.trim())
+    expect(kills).toEqual([
+      'case "$(LC_ALL=C "$ps_prog" -ww -o command= -p "$1" 2>/dev/null)" in *"$d"*) kill -9 "$1" 2>/dev/null ;; esac',
+      'waiting=no; [ ! -e "$c/code" ] && kill -0 "$(cat "$c/pid")" 2>/dev/null && waiting=yes',
+      "if (typeof code !== 'number' && ours(w.pid)) process.kill(w.pid, 'SIGKILL')",
+      "if (!pids) { result(false, 'the starter process did not start its wrappers and later children'); try { starter.kill('SIGKILL') } catch {} } else {",
+      "starter.kill('SIGKILL')",
+      "for (const pid of [pids.a, pids.b]) if (ours(pid)) { try { process.kill(pid, 'SIGKILL') } catch {} }",
+    ])
   })
 
   it('a wrapper is started in two places in all of src, each on a pipe its starter holds', () => {
@@ -810,7 +1024,7 @@ describe('ratchet: every wrapper is behind the gate, and is told to go in one pl
 
   it('a script: its pid and start are written into its folder under its temp name, the folder is renamed into its place, and only then it is told; any other way out of release closes the pipe', () => {
     inOrder(bodyOf(scripts, 'async function record('), [
-      'await deps.processStart(run.pid!)',
+      'await writtenWithin(deps.processStart(run.pid!).then(',
       'run.meta.pid = run.pid!',
       'await writeWhole(files(made).meta, JSON.stringify(run.meta))',
       'await fs.promises.rename(made, run.dir)',
@@ -822,13 +1036,15 @@ describe('ratchet: every wrapper is behind the gate, and is told to go in one pl
       'const failed = await writtenWithin(run.recording.then(',
       "if (failed === 'late') { run.gaveUp = true; throw new Error(",
       'if (failed) throw failed',
-      'if (run.ended) return',
+      'if (over()) return',
       'if (run.signalled) throw new Error(whyNotTold(run))',
       "gate.end('go\\n')",
       'delete run.held',
     ])
     const caught = body.slice(body.indexOf('} catch (err) {'))
-    for (const then of ['run.notStarted = why', 'gate?.destroy()', "deps.killGroup(run.pid, 'SIGKILL')"]) expect(caught, then).toContain(then)
+    // A wrapper that is over (by the run's account or the child's own) is neither told nor signalled: its pid is no longer the run's.
+    expect(body).toContain("const over = (): boolean => run.ended || typeof child.exitCode === 'number' || typeof child.signalCode === 'string'")
+    inOrder(caught, ['if (over()) return', 'run.notStarted = why', 'gate?.destroy()', "deps.killGroup(run.pid, 'SIGKILL')"])
     // The folder is made under a temp name and the wrapper started on it before any of that.
     inOrder(bodyOf(scripts, 'async function startNew('), ['const made = tempBeside(dir)', 'await fs.promises.mkdir(made, { mode: 0o700 })', 'child = deps.spawn(', 'void release(run, child, made)'])
     // A wrapper that ended while it was held, or at its gate, is answered as not started, whatever ended it.
@@ -838,14 +1054,22 @@ describe('ratchet: every wrapper is behind the gate, and is told to go in one pl
   it('a host_exec run: it is told only with its `spawned` line or its entry on disk, its wrapper still there and no end asked, and is recorded as a run only after', () => {
     const tell = bodyOf(core, 'async function tellToGo(')
     inOrder(tell, [
-      'const late = await writtenWithin(Promise.all([spawned.then(',
-      'if (lineFailed !== null && entryListed !== true) {',
+      // On record once either is written; not once neither could be, or neither came in time.
+      'for (const written of [line, entry]) void written.then((ok) => { if (ok) resolve(null); else if (--left === 0) resolve(',
+      'const failed = await writtenWithin(onRecord, waitMs)',
+      'if (failed) {',
       "} else if (typeof child.exitCode === 'number' || typeof child.signalCode === 'string') {",
-      '} else if (pending.whenRecorded?.length) {',
+      '} else if (pending.rollback) {',
+      '} else if (job.timeoutMs > 0 && now() >= job.startedAt + job.timeoutMs) {',
       'await gate.tell()',
       'if (refused) {',
       'gate.refuse()',
     ])
+    // Of the ends asked while it waits, only a rollback's refuses it: an update's is left to endsWhenRecorded.
+    expect(tell).not.toContain('whenRecorded?.length')
+    expect(core.match(/\.rollback = true/g) ?? []).toHaveLength(1)
+    expect(bodyOf(core, 'function endForRollback(')).toContain('p.rollback = true')
+    expect(bodyOf(core, 'function endForUpdate(')).not.toContain('rollback')
     const start = bodyOf(core, 'async function start(')
     inOrder(start, [
       "const spawned = audit({ event: 'spawned', jobId: id, pid: job.pid, daemonPid: process.pid })",

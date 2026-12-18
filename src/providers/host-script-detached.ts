@@ -22,8 +22,12 @@
  * So a folder in its place always names its wrapper's pid, and a script runs only once it does.
  * A process manager killed before step 4 leaves nothing in the run's place (asked again, the
  * script starts) and a wrapper that reads the end of its pipe and ends; killed between 4 and 5,
- * a folder whose wrapper ended the same way, which reads as a run whose login shell never started
- * the script (255), kept and never run again. What a killed process leaves under a temp name
+ * a folder whose wrapper ended the same way and said so beside its exit file (detached-run.ts
+ * REFUSED_SUFFIX): the next process manager answers that the script was not started, and keeps
+ * that answer as the run's result (the folder is in its place: the id is taken, and a caller
+ * that wants the script run asks with a new id, as host-script.ts does for every call). A
+ * wrapper that could not say so (killed at its gate) reads as a run whose login shell never
+ * started the script (255), as before. What a killed process leaves under a temp name
  * (`*.t`) is removed by the next prune (removeStaleTemps), a folder taken out of its name first:
  * a prune that is wrong about a writer still at work makes that start fail, with nothing run and
  * said so, never a script that ran twice or a run read as one that did not.
@@ -44,7 +48,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
-import { detachedChild, exitOf, isWrapperLine, readExitFile, wrapperArgv, type DetachedChild } from './detached-run.js'
+import { NEVER_TOLD, detachedChild, exitOf, isWrapperLine, readExitFile, wrapperArgv, type DetachedChild } from './detached-run.js'
 import { ROLLBACK_NOTE, installStopScript, registerRun, registryFile, removeStaleTemps, tempBeside, unregisterRun, writeWhole, writtenWithin } from './detached-registry.js'
 import { SCRIPT_STDERR_TAIL, type ScriptResult } from './host-script-core.js'
 
@@ -57,6 +61,13 @@ const LET_GO_NOTE = 'the host could not confirm this process was still the scrip
  * awake (as host-exec-core.ts END_LINE_WAIT_MS): its wrapper waits at its gate meanwhile.
  */
 export const RECORD_WAIT_MS = 10_000
+/**
+ * How long a start waits for ps to name its wrapper's start time before it goes on without one,
+ * counted awake. ps is asked through the process manager's spawn pool, and a pool that is not
+ * answering must not hold every script's start: the run is then recorded with its pid alone, as
+ * when ps has no answer, and asked again once it was told to go (list).
+ */
+export const PS_WAIT_MS = 1_000
 /** ps with no answer at adoption is asked again this many times, this far apart, before the run is followed unverified. */
 const ADOPT_PS_TRIES = 10
 const ADOPT_PS_RETRY_MS = 1_000
@@ -80,6 +91,8 @@ export interface DetachedScriptDeps {
   now?: () => number
   /** @internal RECORD_WAIT_MS; tests give a shorter one. */
   recordWaitMs?: number
+  /** @internal PS_WAIT_MS; tests give a shorter one. */
+  psWaitMs?: number
 }
 
 export interface DetachedStart {
@@ -255,12 +268,17 @@ export function createDetachedScripts(deps: DetachedScriptDeps) {
     })
   }
 
-  /** Why a run whose wrapper ended at its gate was not told to go, when its start did not give it up itself (release). */
+  /**
+   * Why a run whose wrapper ended at its gate was not told to go, when its start did not give it
+   * up itself (release). One no longer held here was started by an earlier process manager
+   * (fromDisk), which was gone before the word: its wrapper said so (detached-run.ts refusedAt).
+   */
   const whyNotTold = (run: Run): string =>
-    run.rollback ? ROLLBACK_NOTE
-      : run.timedOut ? `its time (${run.meta.timeoutMs} ms) was over before it was on record`
-        : run.signalled ? 'it was stopped before it was on record'
-          : 'its wrapper ended before it was told to go'
+    !run.held ? NEVER_TOLD
+      : run.rollback ? ROLLBACK_NOTE
+        : run.timedOut ? `its time (${run.meta.timeoutMs} ms) was over before it was on record`
+          : run.signalled ? 'it was stopped before it was on record'
+            : 'its wrapper ended before it was told to go'
 
   /**
    * The end of a run whose wrapper was never told to go: nothing ran, and the ask is answered with
@@ -337,6 +355,7 @@ export function createDetachedScripts(deps: DetachedScriptDeps) {
     // a run with no start recorded (ps had none at its start) is followed but never signalled,
     // and let go past its deadline.
     let verified = false
+    let relist = false
     if (alive) {
       let listed: string | null = meta.lstart ?? null
       if (!listed) { try { listed = /^lstart=(.*)$/m.exec(await fs.promises.readFile(registryFile(deps.registryDir, 'host-script', id), 'utf8'))?.[1] ?? null } catch { /* not listed */ } }
@@ -346,10 +365,19 @@ export function createDetachedScripts(deps: DetachedScriptDeps) {
           nowStart = await deps.processStart(pid!)
           if (nowStart === null) await new Promise((r) => setTimeout(r, ADOPT_PS_RETRY_MS))
         }
-        if (nowStart !== null) { verified = nowStart === listed || isWrapperLine(await deps.processCommand(pid!), f.exit); alive = verified } else alive = deps.pidAlive(pid!)
+        if (nowStart !== null) {
+          verified = nowStart === listed || isWrapperLine(await deps.processCommand(pid!), f.exit)
+          alive = verified
+          // Known by its command line alone (the wall clock was stepped): the start ps names now is
+          // what its folder and its registry entry list from here on, as a host_exec run's entry
+          // does (host-exec-adopt.ts). 2026-12-18: they kept the old one, so a rollback's stop
+          // script, which only compares starts, took the run for another program and left it.
+          if (verified && nowStart !== listed) { run.meta.lstart = nowStart; relist = true }
+        } else alive = deps.pidAlive(pid!)
       }
     }
     if (!verified) run.pid = null
+    if (relist) void writeMeta(run).then(() => list(run))
     const letGo = meta.startedAt + meta.timeoutMs + 60_000
     const wrapperAlive = () => {
       if (!alive || pid === null || !deps.pidAlive(pid)) return false
@@ -357,7 +385,10 @@ export function createDetachedScripts(deps: DetachedScriptDeps) {
       run.letGo = true
       return false
     }
-    follow(run, detachedChild({ exitFile: f.exit, wrapperAlive, killedBy: () => (run.letGo ? null : 'SIGKILL'), signalled: () => run.signalled }))
+    // In its place (it was read from there): a wrapper that says it ended at its gate was never
+    // told to go, and that answer is kept in the folder as every result is (endUnstarted).
+    run.placed = true
+    follow(run, detachedChild({ exitFile: f.exit, wrapperAlive, ...(pid !== null ? { wrapperPid: pid } : {}), killedBy: () => (run.letGo ? null : 'SIGKILL'), signalled: () => run.signalled }))
     return run.done
   }
 
@@ -393,14 +424,17 @@ export function createDetachedScripts(deps: DetachedScriptDeps) {
   /**
    * Puts a run on record, its wrapper waiting at its gate: the start time ps names for the wrapper
    * (what a later process manager checks before it adopts or signals that pid; none when ps has no
-   * answer, and the run is then followed and never signalled), meta.json with the pid in the folder
+   * answer within PS_WAIT_MS, and the run is then followed and never signalled until list has
+   * one), meta.json with the pid in the folder
    * under its temp name, and the folder renamed into its place. The rename takes the id: with a
    * folder of the id there already it fails (`lost`). Rejects with why; stops before its next
    * step once the start gave up waiting or the wrapper ended.
    */
   async function record(run: Run, made: string): Promise<void> {
     const over = () => { if (run.gaveUp || run.ended) throw new Error('its start was given up') }
-    const lstart = await deps.processStart(run.pid!).catch(() => null)
+    // 2026-12-18: awaited with no bound, a spawn pool that did not answer gave up every start after RECORD_WAIT_MS.
+    let lstart: string | null = null
+    await writtenWithin(deps.processStart(run.pid!).then((named) => { lstart = named; return null }, () => null), deps.psWaitMs ?? PS_WAIT_MS)
     over()
     run.meta.pid = run.pid!
     if (lstart) run.meta.lstart = lstart
@@ -426,6 +460,11 @@ export function createDetachedScripts(deps: DetachedScriptDeps) {
     const gate = child.stdin
     // The wrapper went before it was told (its end is the run's): nothing to tell.
     gate?.on('error', () => {})
+    // Its wrapper is over: by the run's account (follow) or, first, by the child's own (follow
+    // reads the exit file in between). Its end answers the ask, and its pid, reaped, is no longer
+    // this run's to signal. 2026-12-18: only `run.ended` was asked here, so a wrapper its deadline
+    // had just stopped was sent SIGKILL by its pid after it was gone.
+    const over = (): boolean => run.ended || typeof child.exitCode === 'number' || typeof child.signalCode === 'string'
     let why: string
     try {
       if (run.pid === null) throw new Error('its wrapper did not start')
@@ -436,7 +475,7 @@ export function createDetachedScripts(deps: DetachedScriptDeps) {
       if (failed === 'late') { run.gaveUp = true; throw new Error(`it was not on record within ${waitMs} ms`) }
       if (failed) throw failed
       // Its wrapper ended meanwhile, never told: its end answers the ask (follow).
-      if (run.ended) return
+      if (over()) return
       // A stop came meanwhile (its deadline, a rollback): its wrapper is on its way out, and is not told.
       if (run.signalled) throw new Error(whyNotTold(run))
       gate.end('go\n')
@@ -444,7 +483,7 @@ export function createDetachedScripts(deps: DetachedScriptDeps) {
       void list(run)
       return
     } catch (err) {
-      if (run.ended) return
+      if (over()) return
       why = (err as Error)?.message ?? String(err)
     }
     run.notStarted = why

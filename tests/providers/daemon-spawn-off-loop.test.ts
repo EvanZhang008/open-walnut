@@ -1177,6 +1177,62 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
       } finally { c.close() }
     })
 
+    // The server sends `resumable` with `detach`: to an update such a run is a detached one, left
+    // to the next process manager. 2026-12-18: any end asked while it waited at its gate refused
+    // it (daemon_going, its wrapper killed), so each update dropped the starts it overtook.
+    for (const [name, key, update] of [
+      ['a plain update', 'plain', (c: ReturnType<typeof hostExec>) => c.endForUpdate('the Walnut server on this host is being updated', 'resumable')],
+      ['a forced update', 'forced', (c: ReturnType<typeof hostExec>) => c.endForUpdate('the Walnut server on this host is being replaced')],
+    ] as Array<[string, string, (c: ReturnType<typeof hostExec>) => number]>) {
+      it(`${name} that ends the runs while a resumable detached one starts: it is told to go all the same, the next process manager adopts it, and it runs to its end`, async () => {
+        const stateDir = path.join(root, `state-update-${key}`)
+        const jobId = `hx-offloop-update-${key}`
+        const ran = path.join(root, `update-${key}-ran`)
+        const flag = path.join(root, `update-${key}-flag`)
+        let c: ReturnType<typeof hostExec> | null = null
+        let next: ReturnType<typeof hostExec> | null = null
+        let asked = false
+        c = hostExec(rt, stateDir, {
+          // The update comes after the start was handed to the pool, before its pid came back.
+          spawn: (cmd, args, opts) => {
+            const child = rt.spawn(cmd, args, opts)
+            if (!asked) { asked = true; update(c!) }
+            return child
+          },
+        })
+        let release: () => void = () => {}
+        const opened = new Promise<void>((r) => { release = r })
+        const held: string[] = []
+        const append = fs.promises.appendFile.bind(fs.promises)
+        vi.spyOn(fs.promises, 'appendFile').mockImplementation((async (file: fs.PathLike, data: string, opts?: fs.WriteFileOptions) => {
+          if (String(file).startsWith(stateDir) && String(data).includes('"event":"spawned"')) { held.push(String(file)); await opened }
+          return append(file, data, opts)
+        }) as typeof fs.promises.appendFile)
+        try {
+          const running = c.run({ jobId, command: `echo ran > ${ran}; while [ ! -e ${flag} ]; do sleep 0.05; done; echo after`, cwd: home, background: true, detach: true, endGroup: true, resumable: true })
+          running.catch(() => { /* read below */ })
+          try {
+            await eventually('the run\'s spawned line waits for the disk', () => held.length > 0)
+            expect(asked).toBe(true)
+          } finally { release() }
+          expect(await running).toMatchObject({ jobId, running: true, detached: true, resumable: true })
+          // Its wrapper leads its group: ended at the test's end if it is still there.
+          const wrapperPid = linesOf(stateDir, jobId).find((l) => l.event === 'spawned')?.pid
+          expect(wrapperPid).toEqual(expect.any(Number))
+          own(wrapperPid!, true)
+          await eventually('its command runs', () => written(ran))
+          expect(auditOf(stateDir, jobId).filter((e) => e === 'end' || e === 'ended-by-update')).toEqual([])
+          // The next process manager on this state follows it to its end.
+          next = hostExec(rt, stateDir)
+          expect(await next.read({ jobId })).toMatchObject({ running: true, detached: true })
+          expect(auditOf(stateDir, jobId)).toContain('adopted')
+          fs.writeFileSync(flag, '')
+          await eventually('the run ended', async () => !(await next!.read({ jobId })).running)
+          expect(await next.read({ jobId })).toMatchObject({ running: false, exitCode: 0, signal: null })
+        } finally { fs.writeFileSync(flag, ''); next?.close(); c.close() }
+      })
+    }
+
     it('a detached start that fails ends the run with node\'s error, its end line written, its log closed', async () => {
       const stateDir = path.join(root, 'state-fail')
       const missing = path.join(root, 'no-such-wrapper')

@@ -25,7 +25,8 @@
  *   start-line-after  a host_exec run's start line is in the audit (nothing is spawned yet)
  *   spawned-before    a detached host_exec run's wrapper is spawned, and its `spawned` line (its
  *                     pid) is asked of the audit and not appended
- *   spawned-after     that line is in the audit, and the wrapper is not told to go yet
+ *   spawned-after     the run is on record (that line, or its registry entry) and the word is
+ *                     asked of its wrapper's pipe, and not written: it is not told to go
  *   end-line-before   a host_exec run's end line is asked of the audit, and not appended
  *   end-line-after    a host_exec run's end line is in the audit
  *   end-line-answered a host_exec run's end line is asked of the audit and never appended: this
@@ -41,6 +42,12 @@
  *   record-hangs      that detached run's `spawned` line fails (ENOSPC) and the write of its
  *                     registry entry never comes back: its wrapper waits at its gate while this
  *                     process lives (the audit goes on taking lines)
+ * HOST_EXEC_PROC_RECORDS=line-first | entry-first: which of a detached host_exec run's two records
+ * of its pid is made first (left to the machine when not given). `line-first`: the write of its
+ * registry entry waits until its `spawned` line was asked of the audit, so at spawned-before
+ * neither is on disk. `entry-first`: its `spawned` line waits until its entry is on disk and its
+ * wrapper was told to go on that alone, so at spawned-before the run is going with no pid in the
+ * audit.
  * HOST_EXEC_PROC_CLOCK_STEP=<ms>:<point>[:<n>]: the wall clock is stepped forward by <ms> when this
  * process reaches that point (one of the points above) the n-th time: its `now` jumps, and ps
  * names every process's start <ms> later from then on, as Linux does (a start is counted from a
@@ -69,7 +76,8 @@ const [fault, faultId] = (process.env.HOST_EXEC_PROC_FAULT ?? '').split(':')
 const [stepMs, stepAt, stepNth] = (process.env.HOST_EXEC_PROC_CLOCK_STEP ?? '').split(':')
 /** How far this process's wall clock is ahead of the machine's. */
 let clockOffset = Number(process.env.HOST_EXEC_PROC_CLOCK_OFFSET) || 0
-if (dieAt || fault || stepAt) {
+const records = process.env.HOST_EXEC_PROC_RECORDS
+if (dieAt || fault || stepAt || records) {
   const die = (): Promise<never> => { process.kill(process.pid, 'SIGKILL'); return new Promise<never>(() => {}) }
   let left = Math.max(1, Number(dieNth) || 1)
   let stepLeft = Math.max(1, Number(stepNth) || 1)
@@ -107,12 +115,45 @@ if (dieAt || fault || stepAt) {
     if (file !== audit) return null
     try { return String((JSON.parse(String(text)) as { event?: unknown }).event) } catch { return null }
   }
+  /** A moment of one detached run others wait for (HOST_EXEC_PROC_RECORDS): settled once it came. */
+  const moment = () => {
+    const by = new Map<string, { came: Promise<void>; tell: () => void }>()
+    const of = (id: string) => {
+      let m = by.get(id)
+      if (!m) { let tell: () => void = () => {}; const came = new Promise<void>((r) => { tell = r }); m = { came, tell }; by.set(id, m) }
+      return m
+    }
+    return { came: (id: string) => of(id).came, tell: (id: string) => of(id).tell() }
+  }
+  const lineAsked = moment()
+  const entryWritten = moment()
+  const runOfEntry = (p: unknown): string | null => (typeof p === 'string' && p.startsWith(`${registry}host-exec-`) && p.endsWith('.run') ? path.basename(p).slice('host-exec-'.length, -'.run'.length) : null)
+  // The word was written on a wrapper's pipe (any run's: a test that orders the records starts one).
+  let tellWordSaid: () => void = () => {}
+  const wordSaid = new Promise<void>((r) => { tellWordSaid = r })
   // The modules' own functions, replaced for this process: the core calls them through these objects.
-  type Io = { writeFile: (...a: unknown[]) => Promise<void>; rename: (...a: unknown[]) => Promise<void>; appendFile: (...a: unknown[]) => Promise<void> }
+  type Handle = { write: (...a: unknown[]) => Promise<unknown> }
+  type Io = { writeFile: (...a: unknown[]) => Promise<void>; rename: (...a: unknown[]) => Promise<void>; appendFile: (...a: unknown[]) => Promise<void>; open: (...a: unknown[]) => Promise<Handle> }
   for (const io of new Set([fs.promises as unknown as Io, fsp as unknown as Io])) {
     const writeFile = io.writeFile.bind(io)
     const rename = io.rename.bind(io)
     const appendFile = io.appendFile.bind(io)
+    const open = io.open.bind(io)
+    io.open = async (file, flags, mode) => {
+      const handle = await open(file, flags, mode)
+      // The writing end of a detached run's gate (detached-run.ts openGate): the word goes on it.
+      if (typeof file === 'string' && file.startsWith(registry) && path.basename(file).startsWith('gate.') && flags === fs.constants.O_RDWR) {
+        const write = handle.write.bind(handle)
+        handle.write = async (...a) => {
+          // On record, and about to be told: the process dies with the word unsaid.
+          if (reached('spawned-after', true)) await die()
+          const written = await write(...a)
+          tellWordSaid()
+          return written
+        }
+      }
+      return handle
+    }
     io.writeFile = async (file, data, opts) => {
       // A file written where it stands: a writeFile truncates it first, and the process dies there.
       const meta = name(file) === 'meta.json'
@@ -128,6 +169,8 @@ if (dieAt || fault || stepAt) {
       // The run's folder is whole under its temp name, and the process dies before it is put in place.
       if (reached('start', runFolder(to))) await die()
       if (fault === 'record-hangs' && to === path.join(registry, `host-exec-${faultId}.run`)) return new Promise<void>(() => {})
+      const run = runOfEntry(to)
+      if (run !== null && records === 'line-first') await lineAsked.came(run)
       if (faulted(from, to)) {
         if (fault === 'pid-write-hangs') return new Promise<void>(() => {})
         throw Object.assign(new Error('ENOSPC: no space left on device, rename'), { code: 'ENOSPC' })
@@ -136,6 +179,7 @@ if (dieAt || fault || stepAt) {
       // (a process manager that makes the folder first) its meta.json written into it.
       const placed = runFolder(to) || (meta && inPlace(to) && hasPid(from))
       await rename(from, to)
+      if (run !== null) entryWritten.tell(run)
       // The pid is in place; the process dies before the turn that tells the wrapper to go.
       if (reached('pid-written', placed)) await die()
     }
@@ -145,10 +189,16 @@ if (dieAt || fault || stepAt) {
         write({ held: String((JSON.parse(String(data)) as { jobId?: unknown }).jobId) })
         return new Promise<void>(() => {})
       }
+      if (event === 'spawned') {
+        const run = String((JSON.parse(String(data)) as { jobId?: unknown }).jobId)
+        lineAsked.tell(run)
+        // Its entry is on disk and its wrapper told on that alone before this line is looked at again.
+        if (records === 'entry-first') { await entryWritten.came(run); await wordSaid }
+      }
       if (reached('end-line-before', event === 'end') || reached('stop-line-before', event === 'stopping') || reached('spawned-before', event === 'spawned')) await die()
       if (fault === 'record-hangs' && event === 'spawned' && (JSON.parse(String(data)) as { jobId?: unknown }).jobId === faultId) throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' })
       await appendFile(file, data, opts)
-      if (reached('end-line-after', event === 'end') || reached('start-line-after', event === 'start') || reached('spawned-after', event === 'spawned')) await die()
+      if (reached('end-line-after', event === 'end') || reached('start-line-after', event === 'start')) await die()
     }
   }
 }

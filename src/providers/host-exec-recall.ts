@@ -26,7 +26,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { PromptBlock } from './host-exec-watch.js'
 import type { Job } from './host-exec-job.js'
-import { exitOf, readExitFile } from './detached-run.js'
+import { NEVER_TOLD, exitOf, readExitFile, refusedAt } from './detached-run.js'
 
 /**
  * Only the audit's last part is read at a daemon's first look: far more runs than a daemon keeps
@@ -248,6 +248,8 @@ export function createRecall(d: RecallDeps) {
     if (!r.end && !r.byUpdate && r.start.detach === true && r.pid === undefined) {
       const ran = await endedByItself(id, r)
       if (ran) return ran
+      // Its wrapper said it ended at its gate: nothing ran, and there is no run to read.
+      if (await neverTold(r)) return null
     }
     const j = await jobFromAudit(id, r.start, r.end, r.blocked, r.byUpdate, d, r.byRollback)
     // Kept only while the run's lines are the ones it was built from (a later look may have replaced them).
@@ -265,6 +267,15 @@ export function createRecall(d: RecallDeps) {
     const endedAt = Math.max(j.startedAt, (await statOf(exitFile!))?.mtimeMs ?? j.endedAt ?? j.startedAt)
     const { code, signal } = exitOf(status, false)
     return { ...rest, endedAt, shellExitedAt: endedAt, exitCode: code, signal }
+  }
+  /**
+   * A detached run with no pid and no end on record whose wrapper said it ended at its gate
+   * (detached-run.ts refusedAt): its process manager was gone before the run was on record, and
+   * a run is told to go only once it is.
+   */
+  async function neverTold(r: Run): Promise<boolean> {
+    const exitFile = str(r.start.exitFile)
+    return !r.end && !r.byUpdate && r.start.detach === true && r.pid === undefined && exitFile !== null && (await refusedAt(exitFile, null))
   }
   /** A detached run still going that this daemon does not follow (yet): read from its log, no pid to signal. */
   async function runningOf(id: string, r: Run): Promise<Job | null> {
@@ -286,10 +297,31 @@ export function createRecall(d: RecallDeps) {
       const j = r ? await jobFor(jobId, r) : null
       return kept(j, opts.readBack === true && r?.end ? readBackMs : d.keepMs) ? j : undefined
     },
-    /** Whether the audit's tail names the run `jobId` (its start line is there). */
-    async knows(jobId: string): Promise<boolean> {
+    /**
+     * Whether the run `jobId` is its registry entry's to name (host-exec-adopt.ts): the audit's
+     * tail does not name it, or names it with no pid and no end. Its `spawned` line never got
+     * there, and it was told to go on its entry alone (host-exec-core.ts tellToGo).
+     * 2026-12-18: an entry was read only for a run the tail did not name at all, so a run told
+     * on its entry, its start line still in the tail, was never adopted and read as ended while
+     * it ran.
+     */
+    async leftToRegistry(jobId: string): Promise<boolean> {
       await take()
-      return runs.has(jobId)
+      const r = runs.get(jobId)
+      return !r || (!r.end && !r.byUpdate && r.start.detach === true && r.pid === undefined)
+    },
+    /**
+     * Why the run `jobId` never started, when the audit's tail says so (an end line that says only
+     * that; a wrapper that ended at its gate), else null. With a `taskId`, only of that task's run:
+     * another task's is no job to it, as every run is (the core's `own`).
+     */
+    async notStarted(jobId: string, taskId?: unknown): Promise<string | null> {
+      await take()
+      const r = runs.get(jobId)
+      if (!r) return null
+      if (typeof taskId === 'string' && taskId && r.start.taskId !== taskId) return null
+      if (r.end) return !('ms' in r.end) && typeof r.end.error === 'string' ? r.end.error : null
+      return (await neverTold(r)) ? NEVER_TOLD : null
     },
     /**
      * Detached runs with no end line that no live daemon follows (its owner is gone, or is this
