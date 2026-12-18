@@ -18,13 +18,16 @@
  * green, and stays green across another reload (the viewed time is kept).
  *
  * Chromium and WebKit. The reload fixture session (its sends reach the
- * transcript). The mock CLI's `slow:<ms>` holds the result back and
- * `MOCK_SPEAK_AT:<ms>` sends the first words at that time.
+ * transcript). The mock CLI holds each question's first words (`MOCK_SPEAK_AT:gate`) and its result
+ * (`slow:gate`) until the walk opens them (gate-files.ts turnGates), so every check of a state runs
+ * while that state holds, however slowly the machine draws (on the clock, a loaded machine could
+ * reach a step before the checks of the state ahead of it were done).
  */
 import { expect, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
 import { centreInHistory, installHighlightRules, openThreadsSession, passageRects, readRecord, resetThreadsFixture, selectPassage, sessionPanel, test } from './threads-helpers'
 import { RELOAD_PASSAGE, RELOAD_SESSION } from './threads-fixture'
+import { gateFiles, turnGates } from './gate-files'
 
 const RELOAD_TASK = 'pw-task-threads-reload'
 const READY = 'What does the reader do after a rotation?'
@@ -89,9 +92,12 @@ test.describe('the mark of an asked passage follows its question', () => {
   test.describe.configure({ mode: 'serial' })
   test.setTimeout(300_000)
 
+  const gates = gateFiles(`${Date.now()}-${process.pid}`, 'ask-mark')
   test.beforeEach(async ({ request }) => {
     await resetThreadsFixture(request, RELOAD_SESSION)
   })
+  test.afterEach(() => gates.release())
+  test.afterAll(() => gates.clear())
 
   test('waiting, answering, unread, read; again on a second question; across reloads', async ({ page, request }) => {
     await page.goto('/')
@@ -110,7 +116,8 @@ test.describe('the mark of an asked passage follows its question', () => {
     await selectPassage(page, panel, PHRASE)
     await page.locator('[data-testid="quote-pin-pill"] [data-testid="quote-ask-btn"]').click()
     await expect(card()).toHaveAttribute('data-draft', 'true')
-    await card().locator('.thread-card-input').fill('slow:14000 MOCK_SPEAK_AT:6000 What drains first?')
+    const first = await turnGates(gates, 'first')
+    await card().locator('.thread-card-input').fill(`slow:gate MOCK_SPEAK_AT:gate ${first.words} What drains first?`)
     await card().locator('.thread-card-input').press('Enter')
     await expectState(page, 'thread-mark-waiting-neutral')
     // The card says it waits, not that it answers.
@@ -119,6 +126,9 @@ test.describe('the mark of an asked passage follows its question', () => {
     await expect(card().locator('.thread-card-waiting')).toHaveText(/^(Waiting for the first words…|Queued: waits for the answer running now)$/)
     await expect(waitLines().first()).toBeVisible({ timeout: 10_000 })
     await expect(scanLines()).toHaveCount(0)
+    // The line is drawn once and kept while the marks are derived again (a property, not an
+    // attribute: nothing in the page sees it change).
+    await waitLines().first().evaluate((el) => { (el as HTMLElement & { pwKept?: boolean }).pwKept = true })
     await expectSweeping(waitLines().first())
     expect(await priorityOf(page, 'thread-mark-waiting-neutral'), 'waiting paints above every other state').toBe(7)
     await shot(page, '1-waiting', panel)
@@ -126,6 +136,7 @@ test.describe('the mark of an asked passage follows its question', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     expect(await waitLines().first().evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
     await page.emulateMedia({ reducedMotion: 'no-preference' })
+    expect(await waitLines().first().evaluate((el) => (el as HTMLElement & { pwKept?: boolean }).pwKept ?? false), 'the waiting line is the one drawn at first, never drawn again').toBe(true)
     // The card closes; the answer will land with nobody looking at it.
     await card().locator('.thread-card-input').press('Escape')
     await expect(card()).toHaveCount(0)
@@ -134,6 +145,7 @@ test.describe('the mark of an asked passage follows its question', () => {
     await page.mouse.move(5, 5)
 
     // ── The first words: answering (green, scanning).
+    first.open('speak')
     await expectState(page, 'thread-mark-live-neutral', 30_000)
     await expect(scanLines().first()).toBeVisible()
     await expect(waitLines()).toHaveCount(0)
@@ -143,6 +155,7 @@ test.describe('the mark of an asked passage follows its question', () => {
     await shot(page, '2-answering', panel)
 
     // ── Done, card closed: unread (red), and the tooltip says it.
+    first.open('done')
     await expectState(page, 'thread-mark-unread-neutral', 60_000)
     await expect(scanLines()).toHaveCount(0)
     await expect(waitLines()).toHaveCount(0)
@@ -164,12 +177,14 @@ test.describe('the mark of an asked passage follows its question', () => {
     await selectPassage(page, panel, PHRASE)
     await page.locator('[data-testid="quote-pin-pill"] [data-testid="quote-ask-btn"]').click()
     await expect(card()).toBeVisible()
-    await card().locator('.thread-card-input').fill('slow:40000 MOCK_SPEAK_AT:4000 And after a restart?')
+    const second = await turnGates(gates, 'second')
+    await card().locator('.thread-card-input').fill(`slow:gate MOCK_SPEAK_AT:gate ${second.words} And after a restart?`)
     await card().locator('.thread-card-input').press('Enter')
     await expectState(page, 'thread-mark-waiting-neutral')
     await expect(waitLines().first()).toBeVisible({ timeout: 10_000 })
     await expect(card().locator('.thread-card-status')).toHaveText('Waiting')
     // The first words: the card's head and body say Answering… now.
+    second.open('speak')
     await expectState(page, 'thread-mark-live-neutral', 30_000)
     await expect(card()).not.toHaveAttribute('data-waiting', 'true')
     await expect(card().locator('.thread-card-status')).toHaveText('Answering…')
@@ -189,6 +204,7 @@ test.describe('the mark of an asked passage follows its question', () => {
     await expect.poll(() => statesOfPassage(page), { timeout: 30_000 })
       .toEqual(expect.arrayContaining([expect.stringMatching(/^thread-mark-(waiting|live)-neutral$/)]))
     await shot(page, '5-after-reload-live', panel)
+    second.open('done')
     await expectState(page, 'thread-mark-unread-neutral', 90_000)
     await expect(scanLines()).toHaveCount(0)
     await expect(waitLines()).toHaveCount(0)
