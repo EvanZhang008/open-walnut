@@ -372,15 +372,25 @@ function parseArgs(argv) {
 }
 
 /**
+ * What a test run inherits: this process's own, and the base the run was given as WALNUT_DIFF_BASE.
+ * A ratchet test compares with the tree at that commit (tests/helpers/key-draws-scan.ts atBase);
+ * until 2026-12-18 the runner knew the base (`--base HEAD^` in the land's gate) and the tests did
+ * not, so in a checkout with no ref of the main line such a test compared nothing and passed.
+ */
+export function testEnv(base, env = process.env) {
+  return base ? { ...env, WALNUT_DIFF_BASE: base } : env
+}
+
+/**
  * Runs vitest on `files` with a JSON report; returns { failed: ["file :: test"], crashed: [file], ms, runError }.
  * runError: vitest exited nonzero (an unhandled error or rejection, a crash) with no failing file
  * to explain it. The JSON report leaves those errors out, so only the exit status shows them.
  */
-export function runVitest(files, extra, { config = 'vitest.quick.config.ts', root = ROOT } = {}) {
+export function runVitest(files, extra, { config = 'vitest.quick.config.ts', root = ROOT, base = null } = {}) {
   const report = path.join(os.tmpdir(), `walnut-layer-${process.pid}-${Date.now()}.json`)
   const { cmd, args } = vitestCommand(['run', '--config', config, '--reporter=default', '--reporter=json', `--outputFile.json=${report}`, ...extra, ...files.map((f) => path.join(root, f))])
   const t0 = Date.now()
-  const child = spawnSync(cmd, args, { cwd: ROOT, stdio: 'inherit', env: process.env })
+  const child = spawnSync(cmd, args, { cwd: ROOT, stdio: 'inherit', env: testEnv(base) })
   const ms = Date.now() - t0
   const exit = child.error ? `could not start: ${child.error.message}` : child.signal ? `killed by ${child.signal}` : child.status !== 0 ? `exited ${child.status}` : null
   let r = null
@@ -430,14 +440,14 @@ export function judge(first, again, once = new Set()) {
   return { fails, flaky }
 }
 
-/** One tier's run: the files, then the failing ones once more, alone. */
-function runTier(files, extra, config) {
-  const first = runVitest(files, extra, { config })
+/** One tier's run: the files, then the failing ones once more, alone. `base`: the run's, handed on to the tests. */
+function runTier(files, extra, config, base) {
+  const first = runVitest(files, extra, { config, base })
   const failing = [...new Set([...first.failed.map((f) => f.split(' :: ')[0]), ...first.crashed])].filter((f) => !RUN_ONCE_FILES.has(f))
   let again = { failed: [], crashed: [], ms: 0, runError: null }
   if (failing.length) {
     console.log(`[test-layers] ${failing.length} file(s) failed: running them once more, alone`)
-    again = runVitest(failing, ['--maxWorkers=1', ...extra.filter((a) => !a.startsWith('--maxWorkers'))], { config })
+    again = runVitest(failing, ['--maxWorkers=1', ...extra.filter((a) => !a.startsWith('--maxWorkers'))], { config, base })
   }
   return { ...judge(first, again, RUN_ONCE_FILES), ms: first.ms + again.ms }
 }
@@ -453,11 +463,11 @@ function run(o, files, slowFiles = []) {
   if (!files.length && !slowFiles.length) { console.log('[test-layers] nothing to run'); return 0 }
   console.log(`[test-layers] ${o.layer}: ${files.length} file(s)${slowFiles.length ? `, and ${slowFiles.length} of the change's own outside the quick tier` : ''}`)
   const tiers = []
-  if (files.length) tiers.push(runTier(files, o.extra, 'vitest.quick.config.ts'))
+  if (files.length) tiers.push(runTier(files, o.extra, 'vitest.quick.config.ts', o.base))
   // Files outside the quick tier start real processes: one at a time, as CI runs them, each under
   // its own tier's config (a file a config does not include is "No test files found" there).
   const oneAtATime = ['--maxWorkers=1', ...o.extra.filter((a) => !a.startsWith('--maxWorkers'))]
-  for (const [config, group] of Map.groupBy(slowFiles, slowTierConfig)) tiers.push(runTier(group, oneAtATime, config))
+  for (const [config, group] of Map.groupBy(slowFiles, slowTierConfig)) tiers.push(runTier(group, oneAtATime, config, o.base))
   const fails = tiers.flatMap((t) => t.fails), flaky = tiers.flatMap((t) => t.flaky)
   const n = files.length + slowFiles.length
   const verdict = { layer: o.layer, base: o.base, files: n, ms: tiers.reduce((s, t) => s + t.ms, 0), fails, flaky, ok: fails.length === 0 }

@@ -27,7 +27,31 @@
  *  - a helper around startTransition reached through a variable, and a plugin outside this repo
  *    (the plugin API hands a plugin all four, `pluginApi`);
  *  - a provider that pushes at once (notifications, system health, the Org threads store): not a
- *    background draw, yet each push runs every reader's body in a task a key waits behind.
+ *    background draw, yet each push runs every reader's body in a task a key waits behind;
+ *  - a background draw started inside a library: the scan reads web/src and the plugin roots,
+ *    never node_modules. The router is one (react-router-dom, mounted in web/src/main.tsx): by its
+ *    documented behaviour, not read here, a page switch is drawn as a transition, so a key typed
+ *    right after a switch starts that draw again;
+ *  - `Activity` not written as a tag: `createElement(Activity, ...)`, or the name kept in a
+ *    variable (`const Keep = Activity`). Only `<Activity` is counted, and the check for a name
+ *    handed on as a value covers the three functions, not Activity;
+ *  - a new hook that starts a background draw on its caller's value and is listed without
+ *    `wrapper: true`: its file is red once and listed, and nothing asks for the flag, so its
+ *    callers are never counted. The same for an exported plain function around startTransition
+ *    that other files call;
+ *  - a box drawn through a component other than textarea, input, ChatInput and MicInput
+ *    (tests/helpers/text-box-sites.ts): a library's input is no site, and for the repo's own
+ *    wrappers the site is the wrapper's file, so a new caller changes no count though what a key
+ *    draws is the caller's (SearchField's one row names two of its callers).
+ *
+ * Where the ratchet compares, and where it only prints (what it compares with: atBase in
+ * tests/helpers/key-draws-scan.ts; each run prints the commit, or NOTHING COMPARED):
+ *  - compares: a clone that holds a ref of the main line; a land's gate, on the dev host and on
+ *    GitHub (the layer runner hands the tests its base, scripts/test-layers.mjs); the full tiers
+ *    of a push to main in push-gate.yml (a checkout of two commits: HEAD's first parent);
+ *  - only prints: the two test jobs of ci.yml (a checkout of one commit: no parent, no ref of the
+ *    main line). They pass having compared nothing. Every commit reaches the main line through a
+ *    land's gate, which compares; ci.yml would need its workflow to fetch a base.
  *
  * What runs, not what is declared: tests/web/typing-holds-list-writes.test.ts (real React and the
  * real task store), its random twin, tests/web/typing-hold-wire.test.ts, and
@@ -38,7 +62,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { BODIES, HOME_ROOTS, WRAPPERS, atBase, backgroundSources, boxFiles, drawnFrom, pluginApiHands, scanBackground, subscriptionsOf, type BackgroundScan } from '../helpers/key-draws-scan.ts'
+import { BODIES, HOME_ROOTS, MAIN_LINE_REFS, WRAPPERS, atBase, backgroundSources, baseLine, boxFiles, drawnFrom, pluginApiHands, scanBackground, subscriptionsOf, type BackgroundScan } from '../helpers/key-draws-scan.ts'
 import { boxSites, ownAttributes } from '../helpers/text-box-sites.ts'
 
 /**
@@ -86,13 +110,24 @@ function boxesOff(found: Record<string, number>, reg = REGISTRY): string[] {
     ...Object.keys(reg.boxes).filter((file) => !found[file]).map((file) => `${file}: listed, but draws no box now: take it out`),
   ]
 }
-/** What grew against the main line: a file newly `unread`, a file that restarts more than it did. `base` null: the registry is new there, nothing to compare. */
+/**
+ * What grew against the main line. `base` null: the registry is new there, nothing to compare.
+ *  - a file newly `unread`, and one more box in a file that is `unread` (the label alone stayed
+ *    the same for a new box in such a file: review r2);
+ *  - a file that restarts more than it did;
+ *  - one more draw in the background that is not `held`, over the whole list, whatever its label
+ *    says: the label is a word, the count is not. A new one is held, or pays for itself by
+ *    holding one listed `restarts`.
+ */
 function grewSince(base: Registry | null, reg = REGISTRY): string[] {
   if (!base) return []
   const restarts = (r: Registry, file: string) => (r.background[file] ?? []).filter((e) => e.key === 'restarts').reduce((n, e) => n + e.sites, 0)
+  const notHeld = (r: Registry) => Object.values(r.background).flat().filter((e) => e.key !== 'held').reduce((n, e) => n + e.sites, 0)
   return [
     ...Object.entries(reg.boxes).filter(([file, [, draws]]) => draws === 'unread' && base.boxes[file]?.[1] !== 'unread').map(([file]) => `${file}: listed unread, and the main line does not hold it so. A new box is read before it is listed`),
+    ...Object.entries(reg.boxes).filter(([file, [n, draws]]) => draws === 'unread' && base.boxes[file]?.[1] === 'unread' && n > base.boxes[file]![0]).map(([file, [n]]) => `${file}: ${n} boxes unread, ${base.boxes[file]![0]} on the main line. Read the file's boxes before one more is listed`),
     ...Object.keys(reg.background).filter((file) => restarts(reg, file) > restarts(base, file)).map((file) => `${file}: ${restarts(reg, file)} draws a key restarts, ${restarts(base, file)} on the main line. Hold the new one for the typing`),
+    ...(notHeld(reg) > notHeld(base) ? [`${notHeld(reg)} draws in the background are not held for the typing, ${notHeld(base)} on the main line. Hold the new one, or hold one listed \`restarts\` in its place`] : []),
   ]
 }
 const withFile = (file: string, text: string) => ({ ...backgroundSources(), [file]: text })
@@ -220,18 +255,68 @@ describe('what the largest page bodies read', () => {
 })
 
 /**
- * The ratchet. What is still unread, and what a key still restarts, may only shrink, and that is
- * judged against the registry where this branch left the main line: a number pinned in this file
- * could be raised by the change that needed it raised (review r1). A clone with no main line to
- * compare with judges nothing here and says so.
+ * The ratchet. What is still unread, what a key still restarts, and how many background draws are
+ * not held may only shrink, and that is judged against the registry where this change started: a
+ * number pinned in this file could be raised by the change that needed it raised (review r1).
+ * Every run prints the commit it compared with. A run that was named a base it cannot read fails;
+ * a checkout with no commit to compare with judges nothing and says so (the header lists where).
  */
-describe('what is unread and what restarts only shrink', () => {
+describe('what is unread, what restarts and what is not held only shrink', () => {
   const before = atBase(REGISTRY_FILE)
-  const base = before ? JSON.parse(before) as Registry : null
+  const base = before.text ? JSON.parse(before.text) as Registry : null
 
   it('against the main line', () => {
-    if (!base) console.info(`[key-draws-registry] ${REGISTRY_FILE} is not on the main line this branch left (or no main line is known here): nothing to compare`)
+    console.info(`[key-draws-registry] ${baseLine(REGISTRY_FILE, before)}`)
+    expect(before.unreadable, 'this run was named a base (WALNUT_DIFF_BASE) and no commit of that name is here: the ratchet would compare nothing. Fetch it, or name one that is here').toBeNull()
     expect(grewSince(base), 'only what the main line already lists so may stay so').toEqual([])
+  })
+
+  // What the ratchet compares with, on a made-up clone: `git` answers from a table, '' for the rest.
+  describe('the commit it compares with', () => {
+    const clone = (answers: Record<string, string>) => (args: string[]) => answers[args.join(' ')] ?? ''
+    const FILE = 'tests/web/key-draws-registry.json'
+    const holds = (commit: string) => ({ [`ls-tree --name-only ${commit} -- ${FILE}`]: FILE, [`show ${commit}:${FILE}`]: `{"at":"${commit}"}` })
+
+    it('the base a run was named: where HEAD left it, and the commit itself where the clone is too shallow to say', () => {
+      const land = clone({ 'rev-parse HEAD': 'head', 'rev-parse --verify --quiet HEAD^': 'parent', 'rev-parse --verify --quiet HEAD^^{commit}': 'parent', 'merge-base HEAD parent': 'parent', ...holds('parent') })
+      expect(atBase(FILE, land, 'HEAD^')).toMatchObject({ commit: 'parent', text: '{"at":"parent"}', unreadable: null })
+      const shallow = clone({ 'rev-parse HEAD': 'head', 'rev-parse --verify --quiet abc^{commit}': 'abc', ...holds('abc') })
+      expect(atBase(FILE, shallow, 'abc')).toMatchObject({ commit: 'abc', text: '{"at":"abc"}' })
+    })
+
+    it('a base that was named and is not here is said, never passed over for a ref', () => {
+      const gone = clone({ 'rev-parse HEAD': 'head', 'merge-base HEAD origin/main': 'fork', ...holds('fork') })
+      const read = atBase(FILE, gone, 'no-such-commit')
+      expect(read).toMatchObject({ commit: null, text: null, unreadable: 'no-such-commit' })
+      expect(baseLine(FILE, read)).toBe('NOTHING COMPARED: WALNUT_DIFF_BASE=no-such-commit names no commit here')
+    })
+
+    it('where HEAD left the first ref of the main line that is here', () => {
+      const dev = clone({ 'rev-parse HEAD': 'head', 'merge-base HEAD upstream/main': 'fork', 'merge-base HEAD origin/main': 'older', ...holds('fork') })
+      const read = atBase(FILE, dev, null)
+      expect(read).toMatchObject({ commit: 'fork', from: 'where HEAD left upstream/main', text: '{"at":"fork"}' })
+      expect(baseLine(FILE, read)).toBe(`compared with ${FILE} at fork (where HEAD left upstream/main)`)
+      expect(MAIN_LINE_REFS[0], 'this host\'s own ref of the main line is tried first').toBe('refs/trunk/main')
+    })
+
+    // A run of the main line itself compared the registry with itself (review r2 R2-N1).
+    it('HEAD on the main line, or no ref of it here: HEAD\'s first parent', () => {
+      const onMain = clone({ 'rev-parse HEAD': 'head', 'rev-parse --verify --quiet HEAD^': 'parent', 'merge-base HEAD origin/main': 'head', ...holds('parent'), ...holds('head') })
+      expect(atBase(FILE, onMain, null)).toMatchObject({ commit: 'parent', from: 'the first parent of HEAD (HEAD is on origin/main)' })
+      const bySha = clone({ 'rev-parse HEAD': 'head', 'rev-parse --verify --quiet HEAD^': 'parent', ...holds('parent') })
+      expect(atBase(FILE, bySha, null)).toMatchObject({ commit: 'parent', from: 'the first parent of HEAD (no ref of the main line is here)' })
+      const asHead = clone({ 'rev-parse HEAD': 'head', 'rev-parse --verify --quiet HEAD^': 'parent', 'rev-parse --verify --quiet HEAD^{commit}': 'head', 'merge-base HEAD head': 'head', ...holds('parent') })
+      expect(atBase(FILE, asHead, 'HEAD').commit, 'named HEAD itself').toBe('parent')
+    })
+
+    it('a checkout of one commit compares nothing and says so; a commit without the file is the first land', () => {
+      const one = atBase(FILE, clone({ 'rev-parse HEAD': 'head' }), null)
+      expect(one).toMatchObject({ commit: null, text: null, unreadable: null })
+      expect(baseLine(FILE, one)).toMatch(/^NOTHING COMPARED: no ref of the main line is here, and HEAD has no parent in this clone \(tried refs\/trunk\/main, upstream\/main, origin\/main, main\)$/)
+      const first = atBase(FILE, clone({ 'rev-parse HEAD': 'head', 'merge-base HEAD main': 'fork' }), null)
+      expect(first).toMatchObject({ commit: 'fork', text: null })
+      expect(baseLine(FILE, first)).toBe(`fork (where HEAD left main) holds no ${FILE}: it is new there, nothing to compare`)
+    })
   })
 
   it('a file newly listed unread, and one more restart, are red', () => {
@@ -246,5 +331,29 @@ describe('what is unread and what restarts only shrink', () => {
     expect(grewSince(calmer)).toContain('components/sessions/SessionChatHistory.tsx: 1 draws a key restarts, 0 on the main line. Hold the new one for the typing')
     expect(grewSince(clone()), 'the same as the main line').toEqual([])
     expect(grewSince(null), 'new on the main line').toEqual([])
+  })
+
+  // Review r2 R2-N1: neither moved a label, so neither was seen.
+  it('one more box in a file still unread, and one more draw that is not held under any label, are red', () => {
+    const clone = () => JSON.parse(JSON.stringify(REGISTRY)) as Registry
+    const [unread, [boxes]] = Object.entries(REGISTRY.boxes).find(([, [, draws]]) => draws === 'unread')!
+    const moreHere = clone()
+    moreHere.boxes[unread] = [boxes + 1, 'unread']
+    expect(grewSince(REGISTRY, moreHere)).toContain(`${unread}: ${boxes + 1} boxes unread, ${boxes} on the main line. Read the file's boxes before one more is listed`)
+    // A new draw listed as its box's own answer: no file restarts more, and the count still grew.
+    const oneMore = clone()
+    oneMore.background['components/New.tsx'] = [{ sites: 1, key: 'own-box', what: 'a new search' }]
+    const lines = grewSince(REGISTRY, oneMore)
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatch(/^\d+ draws in the background are not held for the typing, \d+ on the main line\./)
+    // Paid for by holding one that restarts: the count is as it was.
+    const paid = JSON.parse(JSON.stringify(oneMore)) as Registry
+    const [file, entries] = Object.entries(paid.background).find(([, es]) => es.some((e) => e.key === 'restarts' && e.sites === 1))!
+    paid.background[file] = entries.map((e) => (e.key === 'restarts' && e.sites === 1 ? { ...e, key: 'held' as const } : e))
+    expect(grewSince(REGISTRY, paid)).toEqual([])
+    // A new one that is held grows nothing.
+    const held = clone()
+    held.background['components/New.tsx'] = [{ sites: 1, key: 'held', what: 'held for the typing' }]
+    expect(grewSince(REGISTRY, held)).toEqual([])
   })
 })

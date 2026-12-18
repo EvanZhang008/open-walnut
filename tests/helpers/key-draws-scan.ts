@@ -166,19 +166,68 @@ export const BODIES = {
   OrgPage: { file: 'pages/OrgPage.tsx', opens: /^export function OrgPage\(/ },
 } as const;
 
+/** The refs of the main line a clone can hold, in the order they are tried. */
+export const MAIN_LINE_REFS = ['refs/trunk/main', 'upstream/main', 'origin/main', 'main'] as const;
+
+/** What a ratchet was compared with. */
+export interface BaseRead {
+  /** The commit, or null when this clone holds none to compare with. */
+  commit: string | null;
+  /** How it was found, or why none was: for the line every run prints. */
+  from: string;
+  /** The file at that commit; null when the commit holds no such file, or there is no commit. */
+  text: string | null;
+  /** The base this run was named (WALNUT_DIFF_BASE) when no commit of that name is here: a failure wherever it runs. */
+  unreadable: string | null;
+}
+
+const realGit = (args: string[]): string => {
+  try { return execFileSync('git', args, { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; }
+};
+
 /**
- * `file` (from the repo root) as it was where this branch left the main line, or null when it was
- * not there or no main line is known here (a clone without history). A ratchet compares with it:
- * a number pinned in the test's own file can be raised in the change that needs it raised.
+ * `file` (from the repo root) as it was where this change started, for a ratchet: a number pinned
+ * in the test's own file can be raised in the change that needs it raised.
+ *
+ * The commit compared with, first that is found:
+ *  1. the base this run was named, WALNUT_DIFF_BASE (the land's runner hands its own on,
+ *     scripts/test-layers.mjs): where HEAD left it, or the commit itself in a clone too shallow to
+ *     say where. Named and not here: `unreadable`, which the test fails on.
+ *  2. where HEAD left a ref of the main line (MAIN_LINE_REFS).
+ *  3. HEAD's first parent, when HEAD is itself on the main line (a run of the main line would
+ *     compare the file with itself) or no ref of it is here (a checkout by sha that holds its parent).
+ * None of them (a checkout of one commit, no parent, no ref): `commit` is null, nothing is compared.
  */
-export function atBase(file: string): string | null {
-  const git = (args: string[]) => { try { return execFileSync('git', args, { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
-  for (const ref of [process.env.WALNUT_DIFF_BASE, 'refs/trunk/main', 'upstream/main', 'origin/main', 'main']) {
-    const base = ref ? git(['merge-base', 'HEAD', ref]) : '';
-    if (!base) continue;
-    try { return execFileSync('git', ['show', `${base}:${file}`], { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; }
+export function atBase(file: string, git: (args: string[]) => string = realGit, named: string | null = process.env.WALNUT_DIFF_BASE || null): BaseRead {
+  const head = git(['rev-parse', 'HEAD']);
+  const parent = git(['rev-parse', '--verify', '--quiet', 'HEAD^']);
+  const read = (commit: string, from: string): BaseRead => {
+    // Its tree holds the file or not; a commit whose tree cannot be read holds nothing either.
+    const there = git(['ls-tree', '--name-only', commit, '--', file]) !== '';
+    return { commit, from, text: there ? git(['show', `${commit}:${file}`]) : null, unreadable: null };
+  };
+  const firstParent = (why: string): BaseRead => (parent
+    ? read(parent, `the first parent of HEAD (${why})`)
+    : { commit: null, from: `${why}, and HEAD has no parent in this clone (tried ${[named && `WALNUT_DIFF_BASE=${named}`, ...MAIN_LINE_REFS].filter(Boolean).join(', ')})`, text: null, unreadable: null });
+  if (named) {
+    const commit = git(['rev-parse', '--verify', '--quiet', `${named}^{commit}`]);
+    if (!commit) return { commit: null, from: `WALNUT_DIFF_BASE=${named} names no commit here`, text: null, unreadable: named };
+    const left = git(['merge-base', 'HEAD', commit]) || commit;
+    return left === head ? firstParent(`WALNUT_DIFF_BASE=${named} is HEAD or after it`) : read(left, `WALNUT_DIFF_BASE=${named}`);
   }
-  return null;
+  for (const ref of MAIN_LINE_REFS) {
+    const left = git(['merge-base', 'HEAD', ref]);
+    if (!left) continue;
+    return left === head ? firstParent(`HEAD is on ${ref}`) : read(left, `where HEAD left ${ref}`);
+  }
+  return firstParent('no ref of the main line is here');
+}
+
+/** The one line a ratchet prints for what it was compared with. */
+export function baseLine(file: string, base: BaseRead): string {
+  if (!base.commit) return `NOTHING COMPARED: ${base.from}`;
+  const at = `${base.commit.slice(0, 12)} (${base.from})`;
+  return base.text === null ? `${at} holds no ${file}: it is new there, nothing to compare` : `compared with ${file} at ${at}`;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {

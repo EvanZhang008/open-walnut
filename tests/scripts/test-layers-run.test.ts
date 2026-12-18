@@ -26,6 +26,7 @@ beforeAll(() => {
   write('fail.test.mjs', "it('fails', () => { expect(1).toBe(2) })")
   write('unhandled.test.mjs', "it('passes, and leaves a rejection nobody handles', async () => { void Promise.reject(new Error('UNHANDLED')); await new Promise((r) => setTimeout(r, 50)); expect(1).toBe(1) })")
   write('slow-import.test.mjs', "await new Promise((r) => setTimeout(r, 900))\nit('is quick itself', () => { expect(1).toBe(1) })")
+  write('base.test.mjs', "it('is told where the change started', () => { expect(process.env.WALNUT_DIFF_BASE).toBe('the-base-of-this-run') })")
 })
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }))
 
@@ -46,6 +47,22 @@ describe('runVitest and judge', () => {
     expect(r.failed).toEqual(['fail.test.mjs :: fails'])
     expect(r.crashed).toEqual(['missing.test.mjs'])
     expect(r.runError).toBeNull()
+  }, 60_000)
+
+  // A ratchet test compares with the tree where the change started (tests/helpers/key-draws-scan.ts
+  // atBase). The land's gate told the runner (`--base HEAD^`) and the runner told no test, so in a
+  // checkout with no ref of the main line the ratchet compared nothing and passed (2026-12-18).
+  it('the tests are handed the base the run was given, and nothing when it was given none', () => {
+    const saved = process.env.WALNUT_DIFF_BASE
+    delete process.env.WALNUT_DIFF_BASE
+    try {
+      expect(runVitest(['base.test.mjs'], ['--maxWorkers=1'], { config, root: dir, base: 'the-base-of-this-run' }).failed).toEqual([])
+      expect(runIn(['base.test.mjs']).failed, 'no base given: the test sees none').toEqual(['base.test.mjs :: is told where the change started'])
+    } finally {
+      if (saved !== undefined) process.env.WALNUT_DIFF_BASE = saved
+    }
+    const runner = fs.readFileSync(path.join(REPO, 'scripts/test-layers.mjs'), 'utf8')
+    expect(runner.match(/runTier\([^\n]*, o\.base\)/g)?.length, 'scripts/test-layers.mjs run: both tiers are handed the run\'s base').toBe(2)
   }, 60_000)
 
   it('judge: failing again is a failure, passing alone is flaky', () => {
