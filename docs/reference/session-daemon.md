@@ -878,7 +878,10 @@ the safer side or says it does not know:
   the next daemon, so a start it overtakes goes on. A daemon killed before the word leaves a wrapper
   that reads the end of the pipe, writes its pid to `<exit file>.refused` and ends: nothing ran. The
   next daemon reads that as a run that never started (an end line with only the reason, as a start
-  that failed): `host_exec_read` says so, and the same job id may run again. A wrapper killed before
+  that failed): it answers a read of it `unknown_job` with that reason, and the same job id may run
+  again there. The server words every `unknown_job` its own way (`unknownJob` in
+  `host-exec-jobs.ts`, `job_gone` on a call sent again), so the tool's answer does not carry the
+  reason: it says the host no longer holds the job, and to run the command anew without the id. A wrapper killed before
   it could write that reads as before (ended with its daemon, or by SIGKILL).
   A run's wrapper is the process at its pid that started when the run's entry says; when ps names
   another start (Linux counts it from a boot time read off the wall clock, so a stepped clock moves
