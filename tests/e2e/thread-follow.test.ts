@@ -220,6 +220,9 @@ describe('handing an ask on hands the thread on', () => {
     // The task listed below is Walnut's: the follow pass that listing sets off would move the thread
     // itself, 5 s on, and a hand-off that came later would find nothing to move. Held until it is sent.
     const release = holdThreadFollowForTest()
+    // A pass already running when the hold came (set off by the filing above) ends first, so none
+    // reads the listing below.
+    await settleThreadFollowForTest()
     let sent: { status: number; json: { handedOn?: string[]; thread_handoff?: { moved: Array<{ id: string }> } } }
     let ask: { status: number; json: { requestId: string } }
     try {
