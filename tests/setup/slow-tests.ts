@@ -81,6 +81,7 @@ export const SLOW_TEST_FILES = [
   'tests/core/session-store-boot-budget-host.test.ts', // ~1 min (load 65): the same for a host replica's store of a busy dev host's size (8,300 sessions, 45 MB of payload)
   'tests/core/session-prompt-memo-interleave-long.test.ts', // the long run of session-prompt-memo-interleave.test.ts: 6 seeds of 300 steps, the memo on and off, two processes on one store
   'tests/web/session-audit-stop.test.ts', // ~40s: starts the real server and stops it, the audit append held until the stop waits in its step
+  'tests/core/session-prompt-strip-random.test.ts', // ~70 s: a store of a real user's size built, then three seeds of random writes beside the strip pass and a model of the pass before
   'tests/core/completed-task-sessions-boot-budget.test.ts', // ~30s (load 100): builds the session and task stores of a real user's size (8,344 sessions, 8,930 tasks, each session linked by a task) and holds the start's pass over the sessions of COMPLETE tasks to the loop budget
   'tests/core/notes-index-loop-budget.test.ts', // ~45s (load 80): builds a vault of 9,500 notes (34 MB) and 1,500 attachments (60 MB of text), runs a start with the file cold and the notes routes, holding every call on the notes index to the loop budget
   'tests/core/task-store-boot-load-budget.test.ts', // ~15s (load 60): builds a task store of 8,853 rows (35 MB of text) and holds a host replica's boot load to the loop budget, its file cold

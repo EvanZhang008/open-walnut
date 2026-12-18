@@ -12,7 +12,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-prompt-codec
 
 import { WALNUT_HOME } from '../../src/constants.js';
 import {
-  closeDb, decodeSessionRow, getDb, letPromptTextsLeavePayload, promptTextsInPayload, putSessionRow, readSessionPrompts, rowToSession, stripPromptBatch,
+  closeDb, decodeSessionRow, getDb, letPromptTextsLeavePayload, promptTextsInPayload, putSessionRow, promptPassRowidsOffLoop, readSessionPrompts, rowToSession, stripPromptBatch,
 } from '../../src/core/session-db.js';
 import { promptChangesOf, promptChangesSetting, promptSha256, promptsOf, withoutPrompts, withPromptStubs, type SessionPrompts } from '../../src/core/session-prompts.js';
 import { _resetSessionTrackerForTesting } from '../../src/core/session-tracker.js';
@@ -79,7 +79,7 @@ function expectReadsBack(sid: string, want: SessionPrompts, extra: Partial<Sessi
 }
 
 describe('the prompt codec: every shape reads back the same texts', () => {
-  it.each(CASES)('%s', (_name, extra) => {
+  it.each(CASES)('%s', async (_name, extra) => {
     const sid = `s-${Math.random().toString(36).slice(2)}`;
     const record = { ...base(sid), ...extra } as SessionRecord;
     const want = promptsOf(record);
@@ -98,7 +98,8 @@ describe('the prompt codec: every shape reads back the same texts', () => {
     expectReadsBack(sid, want, extra, false);
 
     // Release B's shape (the strip): the payload never holds a text, only the stubs.
-    db.transaction(() => { for (let at = 0, done = false; !done;) { const b = stripPromptBatch(db, at); at = b.lastRowid; done = b.done; } })();
+    const only = await promptPassRowidsOffLoop('strip');
+    db.transaction(() => { for (let at = 0, done = false; !done;) { const b = stripPromptBatch(db, only, at); at = b.lastRowid; done = b.done; } })();
     const b = payloadOf(sid);
     expect(JSON.stringify(b)).not.toMatch(/"appliedAppendSystemPrompt":"|"systemPrompt":"/);
     if (want.appliedAppendSystemPrompt !== undefined) expect(b.appliedAppendSystemPromptRef.sha256).toBe(promptSha256(want.appliedAppendSystemPrompt));

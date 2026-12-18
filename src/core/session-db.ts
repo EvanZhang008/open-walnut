@@ -2050,6 +2050,19 @@ export async function textRefsRowidsOffLoop(): Promise<number[]> {
   return rows.map((r) => Number(r.rid));
 }
 
+/**
+ * The rowids of the rows a strip pass moves (their payload holds a text) or an unsplit pass gives
+ * their texts back (a stub only the table has a text for), read off the loop thread, in order: no
+ * index names them, so finding them reads every row's payload. A store already stripped has none,
+ * and its pass then runs no batch: the first batch's search for them read every payload on the loop,
+ * under the session write lock, at each leader's store open (promptBatch, a cold file: hundreds of ms).
+ */
+export async function promptPassRowidsOffLoop(kind: 'strip' | 'unsplit'): Promise<number[]> {
+  if (!getDb()) return [];
+  const rows = await readSessionRowsOffLoop(`SELECT rowid AS rid FROM sessions WHERE ${kind === 'strip' ? HAS_PROMPT_TEXT : SPLIT_PROMPT_ROW} ORDER BY rowid`);
+  return rows.map((r) => Number(r.rid));
+}
+
 /** The marker a finished strip pass leaves (diagnostics and the rollback check; no reader gates on it). */
 export const PROMPT_SPLIT_MARKER = 'prompt-split-v1';
 
@@ -2057,12 +2070,13 @@ export const PROMPT_SPLIT_MARKER = 'prompt-split-v1';
 export interface PromptBatch { ids: string[]; lastRowid: number; done: boolean; rows: number; bytesMoved: number }
 
 /**
- * One strip batch, in the caller's transaction on `handle`: the next rows after `afterRowid` whose
- * payload still holds a text, each written as the new shape (its texts in the table, the stubs in its
- * payload), until `maxRows` or `budgetMs`. A row whose text-like match was not a prompt is passed by.
+ * One strip batch, in the caller's transaction on `handle`: the next rows of `only` (the rowids
+ * promptPassRowidsOffLoop('strip') read) after `afterRowid` whose payload still holds a text, each
+ * written as the new shape (its texts in the table, the stubs in its payload), until `maxRows` or
+ * `budgetMs`. A row whose text-like match was not a prompt is passed by, and so is one stripped since.
  */
-export function stripPromptBatch(handle: DatabaseType, afterRowid: number, maxRows = 25, budgetMs = 15): PromptBatch {
-  return promptBatch(handle, afterRowid, maxRows, budgetMs, 'strip');
+export function stripPromptBatch(handle: DatabaseType, only: readonly number[], afterRowid: number, maxRows = 25, budgetMs = 15): PromptBatch {
+  return promptBatch(handle, only, afterRowid, maxRows, budgetMs, 'strip');
 }
 
 /**
@@ -2070,15 +2084,20 @@ export function stripPromptBatch(handle: DatabaseType, afterRowid: number, maxRo
  * has a stub without its text get the table's text back in their payload, the old shape any build
  * reads. The table is kept.
  */
-export function unsplitPromptBatch(handle: DatabaseType, afterRowid: number, maxRows = 25, budgetMs = 15): PromptBatch {
-  return promptBatch(handle, afterRowid, maxRows, budgetMs, 'unsplit');
+export function unsplitPromptBatch(handle: DatabaseType, only: readonly number[], afterRowid: number, maxRows = 25, budgetMs = 15): PromptBatch {
+  return promptBatch(handle, only, afterRowid, maxRows, budgetMs, 'unsplit');
 }
 
-function promptBatch(handle: DatabaseType, afterRowid: number, maxRows: number, budgetMs: number, kind: 'strip' | 'unsplit'): PromptBatch {
+function promptBatch(handle: DatabaseType, only: readonly number[], afterRowid: number, maxRows: number, budgetMs: number, kind: 'strip' | 'unsplit'): PromptBatch {
   const t0 = performance.now();
+  const out: PromptBatch = { ids: [], lastRowid: afterRowid, done: true, rows: 0, bytesMoved: 0 };
+  // Each row looked up by its rowid, never a search over the rows between them; the test is asked
+  // again, so a row another write moved since the read is passed by.
+  const pick = only.filter((r) => r > afterRowid).slice(0, maxRows);
+  if (pick.length === 0) return out;
   const where = kind === 'strip' ? HAS_PROMPT_TEXT : SPLIT_PROMPT_ROW;
-  const rows = prepared(handle, `SELECT rowid AS rid, * FROM sessions WHERE rowid > ? AND (${where}) ORDER BY rowid LIMIT ?`).all(afterRowid, maxRows) as Array<Record<string, any>>;
-  const out: PromptBatch = { ids: [], lastRowid: afterRowid, done: rows.length < maxRows, rows: 0, bytesMoved: 0 };
+  const rows = prepared(handle, `SELECT rowid AS rid, * FROM sessions WHERE rowid IN (${pick.map(() => '?').join(', ')}) AND (${where}) ORDER BY rowid`).all(...pick) as Array<Record<string, any>>;
+  let cut = false;
   for (const raw of rows) {
     out.lastRowid = Number(raw.rid);
     const sid = String(raw.claude_session_id);
@@ -2104,9 +2123,11 @@ function promptBatch(handle: DatabaseType, afterRowid: number, maxRows: number, 
     out.ids.push(sid);
     out.rows += 1;
     out.bytesMoved += Math.abs(Buffer.byteLength(before, 'utf8') - Buffer.byteLength(String(row.payload ?? ''), 'utf8'));
-    if (performance.now() - t0 >= budgetMs) { out.done = false; break; }
+    if (performance.now() - t0 >= budgetMs) { cut = raw !== rows[rows.length - 1]; break; }
   }
-  if (rows.length === 0) out.done = true;
+  // The whole pick handled (moved, passed by, or moved since): the next batch starts after it.
+  if (!cut) out.lastRowid = pick[pick.length - 1]!;
+  out.done = !only.some((r) => r > out.lastRowid);
   return out;
 }
 
@@ -2115,20 +2136,19 @@ function promptBatch(handle: DatabaseType, afterRowid: number, maxRows: number, 
  * release A's first pass, and a row a build before the split wrote since) get the stubs of the texts
  * their payload holds, measured by SQLite (no text reaches JS). Only that column changes.
  */
-export function fillTextRefsBatch(handle: DatabaseType, afterRowid: number, maxRows = 25, budgetMs = 15, only?: readonly number[]): PromptBatch {
+export function fillTextRefsBatch(handle: DatabaseType, only: readonly number[], afterRowid: number, maxRows = 25, budgetMs = 15): PromptBatch {
   const t0 = performance.now();
   const out: PromptBatch = { ids: [], lastRowid: afterRowid, done: true, rows: 0, bytesMoved: 0 };
   if (!hasTextRefsColumn(handle)) return out;
   // `only`: the rowids to fill, as read off the loop (textRefsRowidsOffLoop), in order: each looked up
   // by its rowid, never a scan over the rows between them. One filled since is passed by.
-  const pick = only ? only.filter((r) => r > afterRowid).slice(0, maxRows) : null;
-  if (pick?.length === 0) return out;
-  const where = pick ? `rowid IN (${pick.map(() => '?').join(', ')})` : 'rowid > ?';
+  const pick = only.filter((r) => r > afterRowid).slice(0, maxRows);
+  if (pick.length === 0) return out;
   const rows = prepared(handle, `SELECT rid, claude_session_id, has_profile, ${TEXT_SIZE_COLUMNS} FROM (
       SELECT rowid AS rid, claude_session_id, payload, coalesce(${HAS_PROMPT_TEXT} AND json_valid(payload), 0) AS g,
         coalesce(json_valid(payload) AND json_type(payload, '$.profile') = 'object', 0) AS has_profile
-      FROM sessions WHERE ${where} AND ${PROMPT_TEXT_REFS_COLUMN} IS NULL ORDER BY rowid LIMIT ? OFFSET 0)`)
-    .all(...(pick ?? [afterRowid]), maxRows) as Array<Record<string, any>>;
+      FROM sessions WHERE rowid IN (${pick.map(() => '?').join(', ')}) AND ${PROMPT_TEXT_REFS_COLUMN} IS NULL ORDER BY rowid LIMIT ? OFFSET 0)`)
+    .all(...pick, maxRows) as Array<Record<string, any>>;
   const set = prepared(handle, `UPDATE sessions SET ${PROMPT_TEXT_REFS_COLUMN} = ? WHERE claude_session_id = ? AND ${PROMPT_TEXT_REFS_COLUMN} IS NULL`);
   let cut = false;
   for (const r of rows) {
@@ -2141,13 +2161,9 @@ export function fillTextRefsBatch(handle: DatabaseType, afterRowid: number, maxR
     out.rows += 1;
     if (performance.now() - t0 >= budgetMs) { cut = out.rows < rows.length; break; }
   }
-  if (pick) {
-    // The whole pick handled (its rows filled, or filled since): the next batch starts after it.
-    if (!cut) out.lastRowid = pick[pick.length - 1]!;
-    out.done = !only!.some((r) => r > out.lastRowid);
-  } else {
-    out.done = !cut && rows.length < maxRows;
-  }
+  // The whole pick handled (its rows filled, or filled since): the next batch starts after it.
+  if (!cut) out.lastRowid = pick[pick.length - 1]!;
+  out.done = !only.some((r) => r > out.lastRowid);
   return out;
 }
 

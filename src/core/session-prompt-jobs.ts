@@ -9,12 +9,13 @@
  * turn of the event loop (at most 25 rows or 15 ms each): a worker's commits would be foreign
  * commits that drop the cached snapshot. Each batch names its rows, so the snapshot is patched.
  * Idempotent and resumable: a moved row no longer matches, and a restart begins at rowid 0.
- * What a pass or the sweep would find by reading every row (the rows a fill names, the sessions a
- * sweep frees) is read off the loop thread first; each batch then takes its rows by key.
+ * What a pass or the sweep would find by reading every row (the rows a fill, a strip or an unsplit
+ * names, the sessions a sweep frees) is read off the loop thread first; each batch then takes its
+ * rows by key.
  */
 import { log } from '../logging/index.js';
 import {
-  dbGeneration, fillTextRefsBatch, keepPromptTextsInPayload, letPromptTextsLeavePayload, onSessionDbClose, orphanPromptSessionIdsOffLoop, setPromptSplitMarker, stripPromptBatch, sweepSessionPromptsOf, textRefsRowidsOffLoop, unsplitPromptBatch,
+  dbGeneration, fillTextRefsBatch, keepPromptTextsInPayload, letPromptTextsLeavePayload, onSessionDbClose, orphanPromptSessionIdsOffLoop, promptPassRowidsOffLoop, setPromptSplitMarker, stripPromptBatch, sweepSessionPromptsOf, textRefsRowidsOffLoop, unsplitPromptBatch,
   type PromptBatch,
 } from './session-db.js';
 import { forgetServedVersions, noteServedVersion, ownVersion, promptStripGate, type PromptGate } from './session-prompt-gate.js';
@@ -48,17 +49,20 @@ export async function runPromptPass(
 ): Promise<PromptPassResult> {
   const epoch = passEpoch;
   const { runLockedSessionRowJob } = await import('./session-tracker.js');
-  // The fill's rows, read off the loop: none to fill (every store once filled) is no batch at all.
-  const only = kind === 'refs' ? await textRefsRowidsOffLoop() : undefined;
-  const batch = kind === 'strip' ? stripPromptBatch : kind === 'unsplit' ? unsplitPromptBatch
-    : (h: Parameters<typeof fillTextRefsBatch>[0], after: number, n: number, ms: number) => fillTextRefsBatch(h, after, n, ms, only);
+  // The pass's rows, read off the loop: none (every store once filled, or once stripped) is no batch
+  // at all. A row a build before the split writes after this read waits for the next open's pass.
+  const only = kind === 'refs' ? await textRefsRowidsOffLoop() : await promptPassRowidsOffLoop(kind);
+  type Handle = Parameters<typeof fillTextRefsBatch>[0];
+  const batch = kind === 'strip' ? (h: Handle, after: number, n: number, ms: number) => stripPromptBatch(h, only, after, n, ms)
+    : kind === 'unsplit' ? (h: Handle, after: number, n: number, ms: number) => unsplitPromptBatch(h, only, after, n, ms)
+    : (h: Handle, after: number, n: number, ms: number) => fillTextRefsBatch(h, only, after, n, ms);
   const rows = opts.batchRows ?? PROMPT_BATCH_ROWS;
   const budget = opts.budgetMs ?? PROMPT_BATCH_BUDGET_MS;
   const out: PromptPassResult = { rows: 0, batches: 0, bytesMoved: 0, ms: 0, longestBatchMs: 0, swept: 0 };
   const t0 = performance.now();
   let cursor = 0;
   for (;;) {
-    if (only?.length === 0 || epoch !== passEpoch) break;
+    if (only.length === 0 || epoch !== passEpoch) break;
     const b0 = performance.now();
     const b = await runLockedSessionRowJob('prompt-jobs.pass-batch', (h) => {
       const done = batch(h, cursor, rows, budget);

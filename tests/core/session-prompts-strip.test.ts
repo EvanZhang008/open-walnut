@@ -29,7 +29,7 @@ vi.mock('../../src/core/session-prompt-gate.js', async (importOriginal) => {
 
 import { WALNUT_HOME } from '../../src/constants.js';
 import {
-  closeDb, dbGeneration, getDb, PLAIN_SCAN_MAX_TEXT_ROWS, PROMPT_SPLIT_MARKER, promptTextsInPayload, sessionScanStats, TEXT_ROWS_INDEX,
+  closeDb, dbGeneration, getDb, PLAIN_SCAN_MAX_TEXT_ROWS, PROMPT_SPLIT_MARKER, promptPassRowidsOffLoop, promptTextsInPayload, sessionScanStats, stripPromptBatch, TEXT_ROWS_INDEX,
 } from '../../src/core/session-db.js';
 import { runPromptJob, runPromptPass } from '../../src/core/session-prompt-jobs.js';
 import { deployRollbackBuilds, LAST_RELEASE_WITHOUT_SPLIT, noteServedVersion, promptStripGate, servedVersions } from '../../src/core/session-prompt-gate.js';
@@ -246,6 +246,29 @@ describe('strip idempotence (test 2)', () => {
     // The marker's INSERT OR IGNORE is the only statement that ran, and it changed nothing.
     expect(Number(getDb()!.prepare('SELECT total_changes()').pluck().get())).toBe(changes);
     expect(markers()).toBe(1);
+  });
+
+  it('a stripped store: the pass finds its rows off the loop and runs no batch at all', async () => {
+    await seed(7);
+    getDb()!.prepare('UPDATE sessions SET prompt_text_refs = NULL').run();
+    expect((await runPromptPass('strip', { batchRows: 3 })).batches).toBe(3);
+    // The next open's pass: nothing holds a text, so no batch takes the write lock or reads a row.
+    const again = await runPromptPass('strip', { batchRows: 3 });
+    expect(again).toMatchObject({ rows: 0, batches: 0 });
+  });
+
+  it('rows the read named that another write moved since are passed by, the cursor past them', async () => {
+    await seed(5);
+    getDb()!.prepare('UPDATE sessions SET prompt_text_refs = NULL').run();
+    const db = getDb()!;
+    const only = await promptPassRowidsOffLoop('strip');
+    expect(only).toHaveLength(5);
+    // Another pass (another server's) moves the first three before this one's batch runs.
+    db.transaction(() => stripPromptBatch(db, only.slice(0, 3), 0, 25))();
+    const b = db.transaction(() => stripPromptBatch(db, only, 0, 25))();
+    expect(b).toMatchObject({ rows: 2, done: true, lastRowid: only[4] });
+    const none = db.transaction(() => stripPromptBatch(db, only, 0, 25))();
+    expect(none).toMatchObject({ rows: 0, done: true, lastRowid: only[4] });
   });
 });
 

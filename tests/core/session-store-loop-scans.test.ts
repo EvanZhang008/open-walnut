@@ -38,6 +38,7 @@ import * as sessionPrompts from '../../src/core/session-prompts.js'
 import * as oneSessionPerTask from '../../src/core/sessions/one-session-per-task.js'
 import * as engineSwitchMarker from '../../src/core/sessions/engine-switch-marker.js'
 import { buildLateIndexesNow } from '../../src/lib/sqlite-late-index.js'
+import { planOf as planOfIn, readsWholeTable } from '../helpers/sessions-plan.js'
 import { _resetSessionTrackerForTesting, createSessionRecord } from '../../src/core/session-tracker.js'
 
 /** SQL's keywords in capitals, as the code writes them: a log line's "compiled from sessions" is no statement. */
@@ -65,7 +66,7 @@ const NOT_JUDGED: Record<string, string> = {
 const SESSION_DB_STATEMENTS = [
   'applyCompanionSessionCopy', 'applyCopyIn', 'claimStartingRow', 'columnsThatDiffer', 'companionSessionCopyIds', 'fillTextRefsBatch',
   'handOwnRowBack', 'hostJudgedRuntimesInStore', 'JUDGED_HOST_LATE_INDEX', 'loadCopyRows', 'orphanPromptSessionIdsOffLoop',
-  'ownRowsTheLeaderDisowns', 'ownRowWriter', 'ownSessionIdsSql', 'PAYLOAD_LATE_INDEXES', 'plainRowsSql', 'promptBatch',
+  'ownRowsTheLeaderDisowns', 'ownRowWriter', 'ownSessionIdsSql', 'PAYLOAD_LATE_INDEXES', 'plainRowsSql', 'promptBatch', 'promptPassRowidsOffLoop',
   'refreshPromptStubsIn', 'sessionCacheRows', 'sessionCacheRowsSql', 'sessionCopyKeysOffLoop', 'sessionIdentitiesInStore',
   'sessionIdsInStore', 'sessionJudgeInStore', 'sessionTaskAndEngineInStore', 'shadowCheck', 'STATUS_BACKFILL_LATE_INDEX',
   'statusBackfillNeeded', 'statusSnapshotRows', 'storedPromptState', 'sweepSessionPromptsOf', 'textRefsRowidsOffLoop', 'TEXT_ROWS_LATE_INDEX',
@@ -275,43 +276,8 @@ function constLiteral(src: string, lits: Literal[], name: string, from: number, 
 
 interface Judged { file: string; fn: string; line: number; site: 'loop' | 'worker'; sql: string; plan: string; wholeTable: boolean }
 
-function placeholders(sql: string): number {
-  const bare = sql.replace(/'(?:[^']|'')*'/g, "''")
-  let n = 0
-  let numbered = 0
-  for (const m of bare.matchAll(/\?(\d+)?/g)) {
-    if (m[1]) numbered = Math.max(numbered, Number(m[1]))
-    else n++
-  }
-  return Math.max(n, numbered)
-}
-
 function planOf(sql: string): string {
-  const db = sessionDb.getDb()!
-  const rows = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...Array(placeholders(sql)).fill(null)) as Array<{ detail: string }>
-  return rows.map((r) => r.detail).join(' | ')
-}
-
-/** The names the plan gives the sessions table in `sql`: the table and each alias it is given. */
-function tableNames(sql: string): string[] {
-  const names = new Set(['sessions'])
-  const keywords = /^(WHERE|INDEXED|NOT|ORDER|GROUP|LIMIT|JOIN|LEFT|INNER|CROSS|ON|UNION|AS|HAVING|WINDOW|USING)$/i
-  for (const m of sql.matchAll(/\b(?:FROM|JOIN)\s+sessions(?:\s+AS)?\s+(\w+)/gi)) if (!keywords.test(m[1]!)) names.add(m[1]!)
-  return [...names]
-}
-
-/** A plan step that reads every row of sessions. */
-function readsWholeTable(sql: string, plan: string): boolean {
-  const scan = new RegExp(`^SCAN (${tableNames(sql).join('|')})\\b`)
-  return plan.split(' | ').some((step) => {
-    if (!scan.test(step)) return false
-    if (/USING COVERING INDEX/.test(step)) return false
-    // An index read in its order and stopped by a LIMIT reads as many rows as the limit, but only
-    // with nothing to filter (a WHERE can skip any number of rows before the LIMIT fills) and
-    // nothing to sort after the read (a temp b-tree reads every row first).
-    if (/USING INDEX/.test(step) && /\bLIMIT\b/i.test(sql) && !/\b(OFFSET|WHERE)\b/i.test(sql) && !/USE TEMP B-TREE FOR ORDER BY/.test(plan)) return false
-    return true
-  })
+  return planOfIn(sessionDb.getDb()!, sql)
 }
 
 let judged: Judged[] = []
@@ -412,6 +378,11 @@ describe('the session store readers\' statements on the sessions table', () => {
     expect(judge('SELECT * FROM sessions ORDER BY last_active_at DESC LIMIT 10')).toBe(false)
     expect(judge('SELECT * FROM sessions WHERE claude_session_id = ?')).toBe(false)
     expect(judge("SELECT claude_session_id FROM sessions WHERE claude_session_id LIKE 'ab%'")).toBe(false)
+    // A rowid range a filter thins reads on until its LIMIT fills: every row after the cursor when
+    // the filter matches none (the prompt strip's batch, as it was). A bare cursor or rowids by key do not.
+    expect(judge(`SELECT rowid AS rid, * FROM sessions WHERE rowid > ? AND (${sessionPrompts.HAS_PROMPT_TEXT}) ORDER BY rowid LIMIT ?`)).toBe(true)
+    expect(judge('SELECT rowid AS rid, * FROM sessions WHERE rowid > ? ORDER BY rowid LIMIT ?')).toBe(false)
+    expect(judge(`SELECT rowid AS rid, * FROM sessions WHERE rowid IN (?, ?) AND (${sessionPrompts.HAS_PROMPT_TEXT}) ORDER BY rowid`)).toBe(false)
   })
 
   it('tells a read on a worker from one on the loop by where its SQL goes', () => {

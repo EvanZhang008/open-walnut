@@ -11,7 +11,7 @@ import { createMockConstants } from '../helpers/mock-constants.js';
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-prompt-write'));
 
 import { TASKS_DIR, WALNUT_HOME } from '../../src/constants.js';
-import { _sessionDbOpenForTesting, applySessionCopy, closeDb, getDb, keepPromptTextsInPayload, orphanPromptSessionIdsOffLoop, PROMPT_TEXT_REFS_COLUMN, stripPromptBatch, sweepSessionPromptsOf } from '../../src/core/session-db.js';
+import { _sessionDbOpenForTesting, applySessionCopy, closeDb, getDb, keepPromptTextsInPayload, orphanPromptSessionIdsOffLoop, PROMPT_TEXT_REFS_COLUMN, promptPassRowidsOffLoop, stripPromptBatch, sweepSessionPromptsOf } from '../../src/core/session-db.js';
 import { _promptJobArmedForTesting, armPromptJob, disarmPromptJob, PROMPT_SWEEP_BATCH, runPromptPass, sweepSessionPrompts } from '../../src/core/session-prompt-jobs.js';
 import { closeDb as closeTaskDb } from '../../src/core/task-db.js';
 import { _resetForTesting, addTask } from '../../src/core/task-manager.js';
@@ -207,7 +207,8 @@ describe('a writer that starts from a record read without its texts never clears
   it('a row the strip already moved keeps its prompts through status writes: stripped until the gate answers, its text back beside the stub once it is closed (release A\'s shape)', async () => {
     await seed('moved', 'running');
     const db = getDb()!;
-    db.transaction(() => stripPromptBatch(db, 0, 100))();
+    const only = await promptPassRowidsOffLoop('strip');
+    db.transaction(() => stripPromptBatch(db, only, 0, 100))();
     expect(payload('moved').appliedAppendSystemPrompt).toBeUndefined();
     const writes = countPromptWrites();
     // An open whose gate has not answered: the row stays as it is.
@@ -233,7 +234,8 @@ describe('renames and deletes take the prompt rows along', () => {
     expect(await prompts('r-new')).toEqual([PROMPT, PERSONA]);
     // A moved (new-shape) row: the table is its only source.
     const db = getDb()!;
-    db.transaction(() => stripPromptBatch(db, 0, 100))();
+    const only = await promptPassRowidsOffLoop('strip');
+    db.transaction(() => stripPromptBatch(db, only, 0, 100))();
     await renameSessionId('r-new', 'r-third');
     expect(await prompts('r-third')).toEqual([PROMPT, PERSONA]);
     expect(table('r-new')).toEqual({});
