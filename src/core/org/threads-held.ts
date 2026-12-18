@@ -86,8 +86,9 @@ const tldrAsk = (rows: readonly HeldRow[], on: boolean): string => {
   const n = rows.filter((r) => !r.latest).length;
   // A line written before (an old status line, a line from before a combine) can say where it stood then:
   // the node reads each and rewrites what no longer holds (QA 2026-12-18: three cards kept "not started yet" after the work).
-  const stale = ' The line after each title of yours is its TL;DR: rewrite any that no longer says what it is and where it stands now.';
-  return n ? `${stale} ${n} of yours ${n === 1 ? 'has' : 'have'} no TL;DR: write each now in your own words, never a reply's sentence, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.` : `${stale} Rewrite one by thread_update {"id":"<id>","tldr":"..."}.`;
+  // QA cw7 2026-12-18: rewrites at the list tied facts the replies only listed into a cause ("slugs holing the lettuce after rain").
+  const stale = ' The line after each title of yours is its TL;DR: rewrite any that no longer says what it is and where it stands now, giving no cause the replies did not give.';
+  return n ? `${stale} ${n} of yours ${n === 1 ? 'has' : 'have'} no TL;DR: write each now in your own words, never a reply's sentence nor a cause no reply gave, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.` : `${stale} Rewrite one by thread_update {"id":"<id>","tldr":"..."}.`;
 };
 
 const GROUPS: ReadonlyArray<{ head: string; has: (s: ThreadState) => boolean }> = [

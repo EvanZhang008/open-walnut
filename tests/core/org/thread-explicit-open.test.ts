@@ -137,7 +137,7 @@ describe('the open-thread list', () => {
     expect(threadsHeldText(s, true)).toContain('- th-aaaa01 "Compost": Turn it weekly.')
     // One with no line yet: the list says so, and its head asks the node to write it (his #213: maintained like a task).
     expect(threadsHeldText(s, true)).toContain('- th-bbbb01 "Mulch": (no TL;DR yet)')
-    expect(threadsHeldText(s, true)).toContain('1 of yours has no TL;DR: write each now in your own words, never a reply\'s sentence, thread_update {"id":"<id>","tldr":')
+    expect(threadsHeldText(s, true)).toContain('1 of yours has no TL;DR: write each now in your own words, never a reply\'s sentence nor a cause no reply gave, thread_update {"id":"<id>","tldr":')
     expect(threadsHeldText(s, false)).not.toContain('Turn it weekly.')
     expect(threadsHeldText(s, false)).not.toContain('TL;DR')
   })

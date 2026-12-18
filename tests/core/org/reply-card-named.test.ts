@@ -3,7 +3,8 @@
  * title; kept apart, nothing of it on the target, told to thread_split naming both ids; a merge line
  * and a line naming its own id are left as they are. Invented garden data.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
+import { setAgentFiles, setChatFirst, setExplicitOpen } from '../../../src/core/org/thread-agent-files-switch.js'
 import { namedLinesNow } from '../../../src/core/org/reply-card-named.js'
 import { apartStays } from '../../../src/core/org/reply-card-apart.js'
 import type { LineRefusal } from '../../../src/core/org/reply-card-told.js'
@@ -49,5 +50,21 @@ describe('every other line', () => {
     const { now, told } = run([{ ...apartLine, apart: undefined }])
     expect(now).toEqual([{ thread: FENCE, named: SHED, state: 'working', summary: 'Two thin coats.', apart: undefined }])
     expect(told).toEqual([expect.objectContaining({ kind: 'unread', thread: FENCE })])
+  })
+})
+
+describe('threads_explicit_open: a line through a merged id keeps the target\'s TL;DR', () => {
+  // QA cw7 2026-12-18 (r2): a merged thread's latest= in the merging turn became the parent's TL;DR.
+  const line: CardTag = { thread: FENCE, named: SHED, state: 'answered', latest: 'Shed door: two thin coats.' }
+  afterEach(() => { setAgentFiles(false); setChatFirst(false); setExplicitOpen(false) })
+  it('on: its state stays, its latest= is not written on the target, and the session is told where to write it', () => {
+    setAgentFiles(true); setChatFirst(true); setExplicitOpen(true)
+    const { now, told } = run([line])
+    expect(now).toEqual([{ thread: FENCE, named: SHED, state: 'answered' }])
+    expect(told).toHaveLength(1)
+    expect(told[0]!.reason).toContain(`thread_update {"id":"${SHED}","tldr":"..."}`)
+  })
+  it('off: the line is kept as given', () => {
+    expect(run([line])).toEqual({ now: [line], told: [] })
   })
 })
