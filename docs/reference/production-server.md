@@ -49,6 +49,15 @@ wait loop that guesses one still sees the server come up (2026-11-19: a deploy's
 loop polled the then missing `/api/v1/health` 30 times, and every 404 counted toward a log-spike
 alarm). After a land, `walnut-cloud live <commit>` says whether production serves it.
 
+**Which commit is live: `build.webCommit`, not `build.commit` alone.** `build.commit` is the
+running server's own build. A deploy that changes only the web app swaps the bundle under that
+server with no restart, so `build.commit` stays at the last restart while `build.webCommit` names
+the web app served; every commit between the two changed only the web app, so the code the user
+runs is `build.webCommit`'s (2026-12-18: `build.commit` c094a8867 read as "production lacks
+357ae4a10e" while it served it). `walnut-cloud live <commit>` reads it this way; a reader of
+`/api/config` or `/api/system/health` does too. The companion keeps builds by `build.commit`, which
+is right for it: it is the build of the binary.
+
 ## Deploy commands, dry run and rehearsal
 
 ```bash
