@@ -253,6 +253,42 @@ const PORTAL_WITHOUT_PHONE_LAYER = new Set([
   'components/sessions/QuotePinSelectionBar.tsx',
 ]);
 
+/**
+ * The same for a layer whose keys that check cannot see, because a child component or its caller's
+ * children draw them. 2026-12-18: the mail correction card's keys were its two steps', so it stood
+ * off the phone layer unseen (choice rows 24 px, keys with no target). Every portalled layer that is
+ * not a menu joins the phone layer. The ones below were written before this check and none was
+ * measured on a phone yet: the list only shrinks. A menu (`wn-menu`) is left out here: its rows are
+ * not family keys.
+ */
+const PORTAL_LAYER_NOT_MEASURED = new Set([
+  'apps/mail/MailUnsubscribePlanDialog.tsx',
+  'components/common/MicPopover.tsx',
+  'components/inbox/LetterReader.tsx',
+  'components/layout/ScratchpadHost.tsx',
+  'components/notes/CommandPalette.tsx',
+  'components/notes/slash-commands/SlashCommandPortal.tsx',
+  'components/notes/wiki-link/WikiLinkDisambiguation.tsx',
+  'components/org/TopThreadRow.tsx',
+  'components/passwords/PasswordsUnlockSheet.tsx',
+  'components/routines/TriggerPill.tsx',
+  'components/sessions/ProjectStartFlyout.tsx',
+  'components/sessions/QuotePinPopover.tsx',
+  'components/sessions/SessionBrowserChip.tsx',
+  'components/sessions/SessionHeaderLabels.tsx',
+  'components/sessions/SessionServersChip.tsx',
+  'components/sessions/SessionTerminal.tsx',
+  'components/settings/PluginProvenanceFlyout.tsx',
+  'components/settings/PluginUpdateButton.tsx',
+  'components/tasks/FilterChipMenu.tsx',
+  'components/tasks/FilterMenu.tsx',
+  'components/tasks/FilterOverflowMenu.tsx',
+  'components/tasks/LinkHoverCard.tsx',
+  'components/tasks/ViewDropdown.tsx',
+  'components/tasks/WaitingChip.tsx',
+]);
+const isLayerOffPhone = (call: string) => /\bwn-(overlay|scrim)\b/.test(call) && !/\bwn-menu\b/.test(call) && !/is-phone-layer/.test(call);
+
 /** Each `createPortal(...)` call's text, its parentheses balanced. */
 function portalCalls(text: string): string[] {
   const out: string[] = [];
@@ -285,6 +321,18 @@ describe('an overlay portalled to the body joins the phone layer', () => {
     expect(portalCalls(on).some(missesPhoneLayer)).toBe(false);
     // Keys a child draws are not in the call's text: the date picker is named.
     expect(portalCalls('createPortal(<div className="x-pop wn-overlay"><DatePicker inline date={day} /></div>, document.body)').some(missesPhoneLayer)).toBe(true);
+  });
+  it('no new portalled layer that is not a menu stays off it, whoever draws its keys', () => {
+    const now = walk(WEB_SRC, ['.tsx']).map((f) => path.relative(WEB_SRC, f).split(path.sep).join('/')).sort()
+      .filter((rel) => portalCalls(read(rel)).some(isLayerOffPhone))
+      .filter((rel) => !PORTAL_WITHOUT_PHONE_LAYER.has(rel));
+    expect(now.filter((f) => !PORTAL_LAYER_NOT_MEASURED.has(f)), 'a portalled layer: add is-phone-layer on a phone (usePhoneLayout) and measure it there').toEqual([]);
+    expect([...PORTAL_LAYER_NOT_MEASURED].filter((f) => !now.includes(f)), 'joined the phone layer: drop it from the list').toEqual([]);
+    expect(now).not.toContain('apps/mail/MailCorrectPopover.tsx');
+    // The judge: a layer whose body is a component is found; a menu and a layer that joined are not.
+    expect(portalCalls('createPortal(<div className="x-card wn-overlay"><Steps /></div>, document.body)').some(isLayerOffPhone)).toBe(true);
+    expect(portalCalls('createPortal(<div className="x-menu wn-menu wn-overlay"><Rows /></div>, document.body)').some(isLayerOffPhone)).toBe(false);
+    expect(portalCalls("createPortal(<div className={`x-card wn-overlay${phone ? ' is-phone-layer' : ''}`}><Steps /></div>, document.body)").some(isLayerOffPhone)).toBe(false);
   });
   // A flyout whose body is its caller's (`{children}`) shows no key in its own text either: the
   // layers that hold the date picker are named, each with the class of its portalled root.
