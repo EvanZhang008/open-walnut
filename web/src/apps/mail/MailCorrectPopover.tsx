@@ -26,6 +26,7 @@ import {
 } from '@/api/mail-groups';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { log } from '@/utils/log';
 import { LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import {
@@ -108,6 +109,8 @@ type Step = 'where' | 'rule';
 const EMPTY_WORDS = { newName: '', note: '' };
 
 export function MailCorrectPopover({ request }: { request: MailCorrectRequest }) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const cardRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef<HTMLElement | null>(request.anchor);
   anchorRef.current = request.anchor;
@@ -366,7 +369,7 @@ export function MailCorrectPopover({ request }: { request: MailCorrectRequest })
   return createPortal(
     <div
       ref={cardRef}
-      className="mail-correct wn-overlay"
+      className={`mail-correct wn-overlay${phone ? ' is-phone-layer' : ''}`}
       role="dialog"
       aria-modal="false"
       aria-label="Where should this mail go?"

@@ -52,6 +52,18 @@
    mic key, whose target stands 5 px over its field. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   :is(.app-shell-navigation, .is-phone-layer) .mail-correct-actions { row-gap: 16px; margin-top: 8px; }
+  /* A choice is a row a finger takes: 44 px tall, its radio centred on it. */
+  :is(.app-shell-navigation, .is-phone-layer) .mail-correct-choice { min-height: 44px; align-items: center; }
+  :is(.app-shell-navigation, .is-phone-layer) .mail-correct-choice > .wn-check { margin-top: 0; }
+  /* A link inside a sentence: the line it stands in grows to the 44 px it offers. */
+  :is(.app-shell-navigation, .is-phone-layer) .mail-correct-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    vertical-align: middle;
+  }
 }
 
 .mail-correct-link {

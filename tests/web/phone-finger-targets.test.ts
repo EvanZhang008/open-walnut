@@ -302,6 +302,20 @@ describe('an overlay portalled to the body joins the phone layer', () => {
       for (const c of calls) expect(/is-phone-layer/.test(c), `${rel}: add is-phone-layer on a phone`).toBe(true);
     }
   });
+  // A card whose steps are components of their own shows no key in its portal's text either.
+  it('the mail correction card joins it, and its rows and sentence links are 44 px on a phone', () => {
+    const calls = portalCalls(read('apps/mail/MailCorrectPopover.tsx')).filter((c) => /mail-correct wn-overlay/.test(c));
+    expect(calls.length, 'its portalled layer').toBeGreaterThan(0);
+    for (const c of calls) expect(/is-phone-layer/.test(c), 'add is-phone-layer on a phone').toBe(true);
+    const list = phoneDecls('apps/mail/mail-learn.css');
+    const scoped = (d: Decl | undefined) => !!d && d.selectors.every((s) => /^:is\(\.app-shell-navigation,\s*\.is-phone-layer\)\s/.test(s));
+    const row = find(list, /\.mail-correct-choice$/, 'min-height');
+    expect(px44(row?.value) && scoped(row), 'a choice row: 44 px tall').toBe(true);
+    for (const prop of ['min-height', 'min-width']) {
+      const link = find(list, /\.mail-correct-link$/, prop);
+      expect(px44(link?.value) && scoped(link), `a sentence link: ${prop} 44 px`).toBe(true);
+    }
+  });
 });
 
 /**
