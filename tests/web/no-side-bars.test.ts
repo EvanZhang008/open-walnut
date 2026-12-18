@@ -43,6 +43,8 @@ const ALLOWED: Record<string, string> = {
   '.mail-pane-splitter::after': 'a splitter grip, shown only while hovered or dragged',
   '.sheet-width-edge::after': 'the drag grip on a full-screen sheet\'s side, shown only while hovered or dragged',
   '.session-browser-replay-tick::before': 'a tick mark on the replay timeline, not an edge of a box',
+  '.session-taskbar > .is-landing-before::before': 'the drop caret where a dragged Recent session would land, shown only during the drag, not an edge of the chip',
+  '.session-taskbar > .is-landing-after::after': 'the drop caret where a dragged Recent session would land, shown only during the drag, not an edge of the chip',
   '.session-browser-replay-tick.is-on::before': 'a tick mark on the replay timeline, not an edge of a box',
 };
 
