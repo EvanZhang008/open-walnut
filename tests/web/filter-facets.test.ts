@@ -1,10 +1,9 @@
 /**
  * Facet counts (web/src/components/tasks/filter-facets.ts, G28): the one-pass
  * algorithm equals a per-value brute force on every bucket, counts move with
- * the other dimensions, and the owner's density stays under the 8ms budget.
+ * the other dimensions, and its work grows with the tasks, never with the values.
  */
 import { describe, it, expect } from 'vitest';
-import { workClockMs } from '../helpers/wall-clock-cures.js';
 import type { Task, TaskPhase } from '../../src/core/types';
 import { DEFAULT_FILTER_STATE as S0, type FilterState } from '../../web/src/components/tasks/filter-bar-types';
 import { buildFilterEvalContext } from '../../web/src/components/tasks/filter-predicate';
@@ -71,19 +70,28 @@ describe('computeFacetCounts', () => {
     const f = facets(tasks, { ...S0, projects: ['Project 03'] }).project!;
     expect(f['Project 04']).toBe(facets(tasks, S0).project!['Project 04']);
   });
-  it('3400 tasks, 30 projects, 80 tags: median of 5 runs under 8ms', () => {
-    const big = dataset(400, 3000, 30, 80);
+  it('3400 tasks, 30 projects, 80 tags: the work grows with the tasks, never with the values', () => {
+    // The work counted as task fields read, through a Proxy: a number no machine's speed changes, where a
+    // run's milliseconds grow on a slower or busier one. One pass is O(tasks x dims); a count per value
+    // (bruteForceFacetCounts) reads every task again for every project and tag.
     const s: FilterState = { ...S0, projects: ['Project 05'], tagsAny: ['label:tag3'] };
-    const ctx = buildFilterEvalContext(big, s, NOW);
-    computeFacetCounts(big, ctx);
-    const runs: number[] = [];
-    // On this thread's CPU clock: a busy machine takes the thread off its core, which this work never cost.
-    for (let i = 0; i < 5; i++) {
-      const t0 = workClockMs();
-      computeFacetCounts(big, ctx);
-      runs.push(workClockMs() - t0);
-    }
-    runs.sort((a, b) => a - b);
-    expect(runs[2]).toBeLessThan(8);
+    const readsFor = (tasks: Task[]) => {
+      let reads = 0;
+      const watched = tasks.map((t) => new Proxy(t, { get: (target, key, receiver) => { reads += 1; return Reflect.get(target, key, receiver); } }));
+      const ctx = buildFilterEvalContext(watched, s, NOW);
+      reads = 0;
+      computeFacetCounts(watched, ctx);
+      return reads;
+    };
+    const owner = readsFor(dataset(400, 3000, 30, 80));
+    // The same tasks with ten times the projects and tags: the same reads.
+    expect(readsFor(dataset(400, 3000, 300, 800))).toBeLessThanOrEqual(owner * 1.1);
+    // Eight times the tasks: eight times the reads.
+    expect(readsFor(dataset(3200, 24000, 30, 80))).toBeLessThanOrEqual(owner * 8 * 1.25);
+    // And the brute force this replaced fails the first: proof the count sees per-value work.
+    let bruteReads = 0;
+    const tasks = dataset(400, 3000, 30, 80).map((t) => new Proxy(t, { get: (target, key, receiver) => { bruteReads += 1; return Reflect.get(target, key, receiver); } }));
+    bruteForceFacetCounts(tasks, s, undefined, NOW);
+    expect(bruteReads).toBeGreaterThan(owner * 10);
   });
 });

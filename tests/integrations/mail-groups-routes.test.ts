@@ -27,7 +27,7 @@ import type { MailSortEngine } from '../../src/integrations/mail/sort-engine.js'
 import type { GroupsResponse, RulesResponse } from '../../src/integrations/mail/sort-types.js'
 import type { MailEnvelope } from '../../src/integrations/mail/types.js'
 import { startServer, stopServer } from '../../src/web/server.js'
-import { workClockMs } from '../helpers/wall-clock-cures.js'
+import { PluginDatabaseClient } from '../../src/core/plugins/plugin-storage.js'
 import { setPluginFastTextOverride } from '../../src/core/plugins/plugin-fast-text.js'
 import { PATTERN_TOO_BIG, RULE_OFF_TOO_BIG } from '../../src/integrations/mail/sort-regex-safety.js'
 
@@ -307,18 +307,38 @@ describe('GET /groups: the counts invariants (C7)', () => {
     expect(body.groups.some((group) => group.unsubscribable > 0)).toBe(true)
   })
 
-  it('answers well inside 150 ms at 3,000 rows (best of five, warm)', async () => {
+  it('answers from the database\'s own counts at 3,000 rows: what reaches the route is a row per group and sender, never per message', async () => {
     await get(`/groups?${ALL}`)
-    const times: number[] = []
-    // On this thread's CPU clock, which the in-process server answers on: a busy machine takes the
-    // thread off its core, which the route's work never cost.
-    for (let i = 0; i < 5; i += 1) {
-      const started = workClockMs()
-      const { status } = await get(`/groups?${ALL}`)
-      times.push(workClockMs() - started)
-      expect(status).toBe(200)
+    // Every read the plugin's database answers during one request, and the rows it hands back. The
+    // groups are made in SQL (counts, sums, the newest row per group), so the route's own work follows
+    // these rows; a route that read the messages themselves would get one row per message (3,000 here).
+    const reads = async (route: string) => {
+      const proto = PluginDatabaseClient.prototype
+      const seen = { statements: 0, rows: 0 }
+      const count = (name: 'get' | 'all') => {
+        const original = proto[name] as (this: PluginDatabaseClient, ...args: unknown[]) => Promise<unknown>
+        return vi.spyOn(proto, name).mockImplementation(async function (this: PluginDatabaseClient, ...args: unknown[]) {
+          seen.statements += 1
+          const out = await original.apply(this, args)
+          seen.rows += Array.isArray(out) ? out.length : out === undefined ? 0 : 1
+          return out
+        } as never)
+      }
+      const spies = [count('get'), count('all')]
+      try {
+        const { status } = await get(route)
+        expect(status).toBe(200)
+      } finally {
+        for (const spy of spies) spy.mockRestore()
+      }
+      return seen
     }
-    expect(Math.min(...times)).toBeLessThan(150)
+    const all = await reads(`/groups?${ALL}`)
+    const one = await reads(`/groups?${inbox(MARINA)}`)
+    // 75 rows from 9 reads for both inboxes, 50 from 8 for one (2026-12-18): a read per group or per
+    // message would add dozens of reads and thousands of rows; a poll that reads meanwhile adds a few.
+    expect(all.rows, JSON.stringify({ all, one })).toBeLessThan((2 * PER_ACCOUNT) / 10)
+    expect(all.statements, JSON.stringify({ all, one })).toBeLessThanOrEqual(2 * one.statements)
   })
 })
 

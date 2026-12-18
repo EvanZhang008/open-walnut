@@ -4,6 +4,11 @@
  * (`const took = performance.now() - t0` ... `expect(took).toBeLessThan(500)`), a measured
  * field (`expect(r.waitedFor.ms).toBeLessThan(1_500)`), two stamps subtracted
  * (`firstDownAt - startedAt`), or a deadline read off the clock (`expect(Date.now()).toBeLessThan(by)`).
+ * The span may come from a helper that times something and returns it (`const best = (xs) => { ...
+ * ms = Math.min(ms, performance.now() - t0) ... return ms }`, in the file or imported from another),
+ * and a ratio of two such spans under a fixed number is the same bound: a busy machine slows two
+ * passes timed one after the other by different amounts (2026-12-18, thread-layers-one-level: 25.08
+ * against a bound of 24). Only the cures time the two sides so that load cannot tip the ratio.
  *
  * Such a line passes alone and fails on a busy machine: how long a step takes under load
  * says nothing about whether it waited for the wrong thing (2026-12-01, the voice tests).
@@ -26,8 +31,13 @@
  * Read by tests/core/wall-clock-bound-ratchet.test.ts.
  */
 
-/** A clock read: what a span of real time is made from. */
-const CLOCK_READ = String.raw`(?:Date\.now\(\)|performance\.now\(\)|process\.hrtime(?:\.bigint)?\([^)]*\)|new Date\(\)\.getTime\(\))`
+/**
+ * A clock read: what a span of real time is made from. The cures' work clock (workClockMs(), the
+ * thread's CPU clock threadCpuMs()) counts too: workClockMs() is the wall clock where the runtime has
+ * no thread clock, and CPU time grows on a slower machine (2026-12-18: three budgets held it under a
+ * fixed number; they now count the work instead).
+ */
+const CLOCK_READ = String.raw`(?:Date\.now\(\)|performance\.now\(\)|process\.hrtime(?:\.bigint)?\([^)]*\)|new Date\(\)\.getTime\(\)|workClockMs\(\)|threadCpuMs\(\))`
 const CLOCK_READ_RE = new RegExp(CLOCK_READ)
 const CLOCK_READ_ALL = new RegExp(CLOCK_READ, 'g')
 const STAMP_EXPR = new RegExp(String.raw`^(?:await\s+)?${CLOCK_READ}(?:\s*[+-]\s*[\w.]+)*$`)
@@ -80,9 +90,164 @@ function subjectBefore(s: string, at: number): string {
   return m ? (argAt(head, m.index + m[0].length) ?? '') : ''
 }
 
+/**
+ * The cures (tests/helpers/wall-clock-cures.ts): what they return is a pass timed on this machine, best
+ * of several and on the thread's CPU clock where there is one, which a bound may name. growth and
+ * slowerBy return a ratio of two such passes, which a fixed number may bound.
+ */
+const CURES = new Set(['timeBase', 'timePerCall', 'timeOnProcess', 'slowerBy', 'growth'])
+/** The cures that return one pass (a span), which no fixed number may bound. */
+const SPAN_CURES = new Set(['timeBase', 'timePerCall', 'timeOnProcess'])
+/** `function best(`, `const best = (`, `const lag = async () =>`, `const ms = function (`: a helper and its parameters. */
+const FN_DEF = /(?:\bfunction\s*\*?\s*([A-Za-z_$][\w$]*)\s*(?:<[^>()]*>)?\s*\(|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;\n]+)?=\s*(?:async\s+)?(?:function\b[^(\n]*\(|\(|(?=[A-Za-z_$][\w$]*\s*=>)))/g
+/** `ms = Math.min(ms, performance.now() - t0)`, `total += performance.now() - t0`: a statement that gives a name a value. */
+const SET_STATEMENT = /(?:^|[;{]|\b(?:const|let|var)\b)\s*([A-Za-z_$][\w$]*)\s*(?:[-+*/]|\?\?)?=(?![=>])\s*([^;\n]+)/gm
+/** Strings and template literals hold no clock: `pin.indexOf('Date.now() - started')` times nothing. */
+const noStringsIn = (s: string) => s.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g, "''")
+/** Nor do comments: a doc comment's example helper is no helper. */
+const noComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/[^\n]*/g, '$1')
+/** The names an expression reads, not the fields it reads off them (`r.ms` reads `r`). */
+const ownNames = (expr: string) => expr.match(/(?<![\w.$])[A-Za-z_$][\w$]*/g) ?? []
+
+/** From `open` (just past an opening bracket), the index of the bracket that closes it, or -1. */
+function closeOf(s: string, open: number): number {
+  let depth = 0
+  for (let i = open; i < s.length; i++) {
+    const c = s[i]
+    if (c === '(' || c === '[' || c === '{') depth++
+    else if (c === ')' || c === ']' || c === '}') { if (depth === 0) return i; depth-- }
+  }
+  return -1
+}
+
+/**
+ * Whether `expr` is arithmetic on values: names, numbers, operators, Math and Number, clock reads,
+ * and calls `callable` allows. `took / 1_000`, `best(big) / Math.max(best(small), 0.05)` and
+ * `await timeClose(server)` are; `measureLanguage(code).letters`, `new Date(Date.now() - h).toISOString()`
+ * and `(await call('POST', url)).status` are not, so no other work's result reads as a span.
+ */
+function arithmetic(expr: string, callable: (name: string) => boolean): boolean {
+  let x = noStringsIn(expr).replace(new RegExp(CLOCK_READ, 'g'), '0').replace(/\bawait\s+/g, '').trim()
+  // What an allowed call is handed is its own business (`timePerCall(() => render(text))`).
+  for (let from = 0, m: RegExpExecArray | null; (m = /(?<![\w.$])([A-Za-z_$][\w$]*)\s*\(/g.exec(x.slice(from))); ) {
+    const open = from + m.index + m[0].length
+    const close = callable(m[1]) ? closeOf(x, open) : -1
+    if (close > open) x = x.slice(0, open) + x.slice(close)
+    from = open
+  }
+  if (!x || /\bnew\b|['"`{}]|=>/.test(x) || !/^[\w$.\s()*/+\-!,?%[\]]+$/.test(x)) return false
+  return [...x.matchAll(/((?:[A-Za-z_$][\w$]*\.)*)([A-Za-z_$][\w$]*)\s*\(/g)].every(([, owner, n]) =>
+    owner === 'Math.' || (!owner && (n === 'Number' || callable(n))))
+}
+
+/** Each helper `src` defines: its name and its body (a block's inside, or an arrow's expression). */
+function helpersIn(src: string): { name: string; body: string; block: boolean }[] {
+  const out: { name: string; body: string; block: boolean }[] = []
+  for (const m of src.matchAll(FN_DEF)) {
+    const name = m[1] ?? m[2]
+    let at = m.index + m[0].length
+    // Past the parameters: a list in parentheses, or one bare name before `=>`.
+    if (m[0].endsWith('(')) { const close = closeOf(src, at); if (close < 0) continue; at = close + 1 } else at = src.indexOf('=>', at)
+    // Past a return type, to the arrow or the block (`): number =>`, `): Promise<number> {`).
+    const head = /^\s*(?::\s*[^={;\n]+?)?\s*(?:(=>)\s*(\{)?|(\{))/.exec(src.slice(at))
+    // `const x = (a + b) * 2`: no function at all; a `function` goes on to its block.
+    if (!head || (!head[1] && !/\bfunction\b/.test(m[0]))) continue
+    at += head[0].length
+    if (head[2] || head[3]) { const close = closeOf(src, at); if (close > 0) out.push({ name, body: src.slice(at, close), block: true }) } else {
+      const end = src.slice(at).search(/[;\n]/)
+      out.push({ name, body: src.slice(at, end < 0 ? undefined : at + end), block: false })
+    }
+  }
+  return out
+}
+
+/**
+ * The helpers in `src` that time something and return the span: `const best = (xs) => { let ms =
+ * Infinity; for (...) { const t0 = performance.now(); work(xs); ms = Math.min(ms, performance.now() - t0) }
+ * return ms }`, `const since = () => Date.now() - t0`. A helper that reads the clock only for a log line,
+ * to stop a loop at a deadline or to make a timestamp returns no span, and the cures (CURES) are passes
+ * a bound may name. `timers` are helpers known from elsewhere (another helper may call one).
+ */
+export function spanHelpers(src: string, timers: ReadonlySet<string> = new Set()): Set<string> {
+  const found = new Set<string>()
+  const helpers = helpersIn(noStringsIn(noComments(src))).filter((h) => !CURES.has(h.name))
+  for (let grew = true; grew;) {
+    grew = false
+    for (const h of helpers) {
+      if (!found.has(h.name) && returnsSpan(h.body, h.block, new Set([...timers, ...found]))) { found.add(h.name); grew = true }
+    }
+  }
+  return found
+}
+
+/** A call of one of `timers`, never a method of something else (`x.best()`). */
+const callsOneOf = (expr: string, timers: ReadonlySet<string>) =>
+  [...expr.matchAll(/(?<![\w.$])([A-Za-z_$][\w$]*)\s*\(/g)].some(([, n]) => timers.has(n))
+
+/** `body` without the blocks of the functions inside it: what they return is not what it returns. */
+function withoutInnerFunctions(body: string): string {
+  let out = body
+  for (let at = 0, m: RegExpExecArray | null; (m = /=>\s*\{|\bfunction\b[^{;]*\{/.exec(out.slice(at))); ) {
+    const open = at + m.index + m[0].length
+    const close = closeOf(out, open)
+    if (close < 0) break
+    out = out.slice(0, open) + out.slice(close)
+    at = open
+  }
+  return out
+}
+
+/** Whether a helper's body (or an arrow's expression) hands back a span of the clock it read. */
+function returnsSpan(body: string, block: boolean, timers: ReadonlySet<string>): boolean {
+  const sets = [...body.matchAll(SET_STATEMENT)]
+  const stamps = new Set(sets.filter((m) => STAMP_EXPR.test(m[2].trim().replace(/[;,}\s]+$/, ''))).map((m) => m[1]))
+  const spanned = new Set<string>()
+  const isSpanExpr = (e: string) => arithmetic(e, (n) => timers.has(n)) && (CLOCK_DELTA.test(e) || callsOneOf(e, timers)
+    || [...e.matchAll(/([A-Za-z_$][\w$]*)\s*-\s*([A-Za-z_$][\w$]*)/g)].some(([, x, y]) => stamps.has(x) && stamps.has(y))
+    || ownNames(e).some((n) => spanned.has(n)))
+  for (let grew = true; grew;) {
+    grew = false
+    for (const m of sets) {
+      // `ms = Math.min(ms, performance.now() - t0) }`: the statement, not the block that closes after it.
+      const value = m[2].replace(/[\s}]+$/, '')
+      if (!spanned.has(m[1]) && !stamps.has(m[1]) && isSpanExpr(value)) { spanned.add(m[1]); grew = true }
+    }
+  }
+  // What it returns: one value made from the span, never an object or list of them (a field is read by its
+  // name), nor a test of the clock (`return Date.now() - t0 < ms`, a deadline loop's answer).
+  const returned = block ? [...withoutInnerFunctions(body).matchAll(/\breturn\s+([^;\n]+)/g)].map((m) => m[1].replace(/[\s}]+$/, '')) : [body]
+  return returned.some((e) => !/[<>]=?|[!=]==?|&&|\|\||\?(?![?.])/.test(e) && isSpanExpr(e.trim()))
+}
+
+/** What wallClockBounds knows beyond the file: the names it imports that are helpers returning a span. */
+export interface WallClockContext { timers?: ReadonlySet<string> }
+
+/**
+ * The names `src` imports (`import { best, lag as since } from './timing.js'`) that the file they
+ * come from defines as helpers returning a span, each as `src` calls it. `helpersOf(from)` answers
+ * spanHelpers of the file an import path names (empty when it is a package or not found).
+ */
+export function importedTimers(src: string, helpersOf: (from: string) => ReadonlySet<string>): Set<string> {
+  const out = new Set<string>()
+  for (const m of src.matchAll(/\bimport\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g)) {
+    if (!m[2].startsWith('.')) continue
+    const there = helpersOf(m[2])
+    for (const part of m[1].split(',')) {
+      const [orig, alias] = part.replace(/^\s*type\s+/, '').trim().split(/\s+as\s+/)
+      if (orig && there.has(orig.trim())) out.add((alias ?? orig).trim())
+    }
+  }
+  return out
+}
+
 /** Every line of `src` that holds elapsed wall clock under a fixed number. */
-export function wallClockBounds(src: string): WallClockBound[] {
+export function wallClockBounds(src: string, ctx: WallClockContext = {}): WallClockBound[] {
   if (!ANY_BOUND.test(src)) return []
+  // Helpers that return a span: this file's own, and those it imports from another file (importedTimers).
+  const imported = ctx.timers ?? new Set<string>()
+  const timers = spanHelpers(src, imported)
+  for (const n of imported) timers.add(n)
+  const isTimer = (n: string) => timers.has(n)
   const lines = src.split('\n')
   const measured = new Set<string>()
   const bases = new Set<string>()
@@ -103,12 +268,24 @@ export function wallClockBounds(src: string): WallClockBound[] {
   // `const cap = routes(name).length * 500` is still a fixed number.
   // Only the cures' own timers and a call named for timing (`timeIt()`, `measureWork()`) count:
   // `witnessHoldMs(...)` or `routes(name).length * 500` is a fixed number by another name.
-  const RUN_CALL = /(?<![\w.$])(?:[A-Za-z_$][\w$]*\.)*(?:timeBase|timePerCall|slowerBy|growth|(?:time|timed|measure|bench|reference)[A-Z_$][\w$]*)\(/
+  const RUN_CALL_RE = /(?<![\w.$])(?:[A-Za-z_$][\w$]*\.)*(?:timeBase|timePerCall|slowerBy|growth|(?:time|timed|measure|bench|reference)[A-Z_$][\w$]*)\(/
+  // A helper found to return a span is a span timed here whatever its name (`function timeIt()`), not such a pass.
+  const RUN_CALL = { test: (expr: string) => RUN_CALL_RE.test(expr.replace(/(?<![\w.$])([A-Za-z_$][\w$]*)(?=\s*\()/g, (n) => (timers.has(n) ? 'span' : n))) }
   // A stamp: a clock read kept by name (`const t0 = Date.now()`). Two stamps subtracted are a span.
   const stamps = new Set<string>()
+  // What a cure or a call named for timing returned: a pass a bound may name (`cured`). What
+  // timeBase, timePerCall or timeOnProcess returned is one pass, a span no fixed number may bound
+  // (`curedSpans`); growth and slowerBy return a ratio of two passes, which one may.
+  const cured = new Set<string>()
+  const curedSpans = new Set<string>()
+  const spanCure = (n: string) => SPAN_CURES.has(n)
   for (const [name, expr] of assigns) {
     // A run: a call, or an async block the test times (`const aloneMs = (async () => { ... })()`).
-    if (RUN_CALL.test(expr.replace(CLOCK_READ_ALL, '')) || /^\(\s*async\b/.test(expr)) bases.add(name)
+    if (RUN_CALL.test(expr.replace(CLOCK_READ_ALL, '')) || /^\(\s*async\b/.test(expr)) {
+      bases.add(name)
+      cured.add(name)
+      if (callsOneOf(expr, SPAN_CURES) && arithmetic(expr, spanCure)) curedSpans.add(name)
+    }
     // A stamp is a clock read alone, or moved by an offset (`Date.now() + 5_000`); a value worked out
     // from one (`(endsAt - Date.now()) / span`, a fraction) is not.
     else if (STAMP_EXPR.test(expr.trim().replace(/;$/, ''))) stamps.add(name)
@@ -117,7 +294,14 @@ export function wallClockBounds(src: string): WallClockBound[] {
   for (const line of lines) for (const m of line.matchAll(STAMP_SET)) stamps.add(m[1])
   // Two stamps subtracted make a span timed here (`const work = printedAt - startedAt`).
   for (const [name, expr] of assigns) {
-    if ([...expr.matchAll(/([A-Za-z_$][\w$]*)\s*-\s*([A-Za-z_$][\w$]*)/g)].some(([, x, y]) => stamps.has(x) && stamps.has(y))) bases.add(name)
+    if ([...expr.matchAll(/([A-Za-z_$][\w$]*)\s*-\s*([A-Za-z_$][\w$]*)/g)].some(([, x, y]) => stamps.has(x) && stamps.has(y))) {
+      bases.add(name)
+      if (arithmetic(expr, isTimer)) measured.add(name)
+    }
+  }
+  // A statement that gives a name a clock delta (`ms = Math.min(ms, performance.now() - t0)` in a loop).
+  for (const line of lines) {
+    for (const m of noStringsIn(line).matchAll(SET_STATEMENT)) if (CLOCK_DELTA.test(m[2]) && arithmetic(m[2].replace(/[\s}]+$/, ''), isTimer)) measured.add(m[1])
   }
   // Spans gathered in a list (`batchMs.push(performance.now() - batchStart)`) and bounded later
   // (`Math.max(...batchMs)`, `pct(times, 0.99)`); and an event-loop delay histogram
@@ -132,11 +316,18 @@ export function wallClockBounds(src: string): WallClockBound[] {
   for (const [name, expr] of assigns) if (/\bmonitorEventLoopDelay\(/.test(expr)) loopDelays.add(name)
   const timed = (n: string) => measured.has(n) || bases.has(n)
   // A name made from a timed span is timed too (`const limit = 40 * base`), to a fixpoint. A bare
-  // clock read is a stamp, not a span: `const by = Date.now() + 5_000` is a fixed deadline.
+  // clock read is a stamp, not a span: `const by = Date.now() + 5_000` is a fixed deadline. One made
+  // only of spans timed here (`const secs = took / 1000`, `const ratio = big / small`) is such a span
+  // itself; one that names a cure's pass (`const rel = took / base`) is measured against that pass.
+  const namesCure = (expr: string) => ownNames(expr).some((n) => cured.has(n)) || RUN_CALL.test(expr)
+  /** Arithmetic on spans timed here and on what helpers that return one gave, with no cure's pass in it. */
+  const madeOfSpans = (expr: string) => arithmetic(expr, isTimer) && !namesCure(expr)
+    && (callsOneOf(expr, timers) || ownNames(expr).some((n) => measured.has(n)))
   for (let grew = true; grew;) {
     grew = false
     for (const [name, expr] of assigns) {
       if (!bases.has(name) && namesIn(expr).some(timed)) { bases.add(name); grew = true }
+      if (!measured.has(name) && !cured.has(name) && madeOfSpans(expr)) { measured.add(name); grew = true }
     }
   }
   // A loop delay histogram (`h.max`, `h.mean`, `h.percentile(99)`). Under bun every
@@ -152,16 +343,20 @@ export function wallClockBounds(src: string): WallClockBound[] {
       [x, y].some((side) => stamps.has(side.replace(/\[.*$|\..*$/, '')) || /\.(?:at|atMs)$/.test(side)))
     const loopDelay = readsLoopDelay(subject)
     const listed = [...subject.matchAll(/\.\.\.([A-Za-z_$][\w$]*)|([A-Za-z_$][\w$]*)\s*\[/g)].some(([, x, y]) => measured.has(x ?? y))
-    return CLOCK_DELTA.test(subject) || STAMP_DELTA.test(subject) || stampSides || measured.has(subject) || measured.has(last) || SPAN_FIELD.test(last) || loopDelay || listed
+    // A cure's own pass, alone or worked on with no other pass beside it: `expect(await timePerCall(fn)).toBeLessThan(5)`.
+    const curedSpan = arithmetic(subject, spanCure) && !subject.includes('/')
+      && (callsOneOf(subject, SPAN_CURES) || ownNames(subject).some((n) => curedSpans.has(n)))
+    // A span timed here, read through a helper that returns it, or worked into a ratio of two
+    // (`best(big) / best(small)`, `took / 1000`); a ratio to a cure's pass is measured against that pass.
+    return CLOCK_DELTA.test(subject) || STAMP_DELTA.test(subject) || stampSides || measured.has(subject) || measured.has(last) || SPAN_FIELD.test(last) || loopDelay || listed || madeOfSpans(subject) || curedSpan
   }
   /** A deadline read off the clock (`expect(Date.now()).toBeLessThan(by)`) is a span too. */
   const isSpan = (subject: string) => !!subject && (isElapsed(subject) || CLOCK_READ_ONLY.test(subject))
   /** A bound that names no pass timed on this machine and no clock read. */
   const stampDelta = (bound: string) => STAMP_DELTA.test(` ${bound}`)
     || [...bound.matchAll(/([A-Za-z_$][\w$]*)\s*-\s*([A-Za-z_$][\w$]*)/g)].some(([, x, y]) => stamps.has(x) && stamps.has(y))
-  const isFixed = (bound: string | null) => !!bound && !CLOCK_READ_RE.test(bound) && !namesIn(bound).some(timed) && !stampDelta(bound)
-  /** Strings and template literals hold no clock: `pin.indexOf('Date.now() - started')` times nothing. */
-  const noStrings = (s: string) => s.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g, "''")
+  const isFixed = (bound: string | null) => !!bound && !CLOCK_READ_RE.test(bound) && !namesIn(bound).some(timed) && !stampDelta(bound) && !callsOneOf(bound, timers)
+  const noStrings = noStringsIn
   /** TypeScript's non-null `!` and `as T` casts say nothing about time: `endedAt! - t0`, `r.durationMs as number`. */
   const plain = (s: string) => s.replace(/([\w)\]])!(?!=)/g, '$1').replace(/\s+as\s+[A-Za-z_$][\w$.<>[\]|' ]*?(?=\s*(?:[-+*/<>),]|$))/g, '')
 

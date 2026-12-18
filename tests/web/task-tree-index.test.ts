@@ -340,22 +340,33 @@ describe('subtasksOf', () => {
 });
 
 describe('build cost on a real-sized board', () => {
-  // Loose bound: this runs on a machine shared with other test runs.
-  const BOUND_MS = 200;
-  const time = (fn: () => unknown): number => {
-    const t0 = performance.now();
-    fn();
-    return performance.now() - t0;
+  // The work counted as task fields read, through a Proxy: a number no machine's speed changes, where a
+  // build's milliseconds grow on a slower or busier one. The scans these replaced read every task again
+  // for every subtask (150 x 6,578); an index reads each task a few times.
+  // `prepare` runs uncounted on the watched board and hands back the build to count.
+  const readsPerTask = (prepare: (tasks: Task[]) => () => unknown): number => {
+    let reads = 0;
+    const tasks = BOARD.map((t) => new Proxy(t, { get: (target, key, receiver) => { reads += 1; return Reflect.get(target, key, receiver); } }));
+    const build = prepare(tasks);
+    reads = 0;
+    build();
+    return reads / BOARD.length;
   };
 
-  it('builds every index once in well under the bound', () => {
-    const matched = BOARD.filter((t) => !t.parent_task_id && t.status !== 'done');
+  it('builds every index reading each task a few times, never once per subtask', () => {
     const open = (t: Task) => t.status !== 'done';
-    const count = time(() => countSubtasksByParent([...BOARD]));
-    const context = time(() => withSubtaskContext(BOARD, matched, open));
-    const leader = time(() => subtasksOf([...BOARD], BOARD[0].id));
-    expect(count, `countSubtasksByParent took ${count.toFixed(1)}ms`).toBeLessThan(BOUND_MS);
-    expect(context, `withSubtaskContext took ${context.toFixed(1)}ms`).toBeLessThan(BOUND_MS);
-    expect(leader, `subtasksOf index build took ${leader.toFixed(1)}ms`).toBeLessThan(BOUND_MS);
+    const count = readsPerTask((tasks) => () => countSubtasksByParent(tasks));
+    const context = readsPerTask((tasks) => {
+      const matched = tasks.filter((t) => !t.parent_task_id && t.status !== 'done');
+      return () => withSubtaskContext(tasks, matched, open);
+    });
+    const leader = readsPerTask((tasks) => () => subtasksOf(tasks, BOARD[0].id));
+    const old = readsPerTask((tasks) => () => refBuildIndex(tasks));
+    // About 4, 6 and 3 reads a task (2026-12-18); the old scan about 145, one per subtask reference.
+    const MOST = 10;
+    expect(count).toBeLessThanOrEqual(MOST);
+    expect(context).toBeLessThanOrEqual(MOST);
+    expect(leader).toBeLessThanOrEqual(MOST);
+    expect(old).toBeGreaterThan(10 * MOST);
   });
 });

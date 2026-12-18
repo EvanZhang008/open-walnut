@@ -6,7 +6,6 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { workClockMs } from '../helpers/wall-clock-cures.js'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { PluginDatabaseClient } from '../../src/core/plugins/plugin-storage.js'
 import { MAIL_MIGRATIONS, MailDatabase } from '../../src/integrations/mail/db.js'
@@ -80,7 +79,7 @@ async function pending(rev: string): Promise<number> {
 }
 
 describe('the engine backfill', () => {
-  it('sorts all 3,000 rows in 500-row batches, yielding: no batch holds the event loop 50 ms', async () => {
+  it('sorts all 3,000 rows in 500-row batches, yielding: the event loop is given back after every batch', async () => {
     const progress: Array<{ done: number; total: number }> = []
     let sorted = 0
     const events = {
@@ -90,27 +89,31 @@ describe('the engine backfill', () => {
       rulesChanged: () => undefined,
     }
     const engine = new MailSortEngine({ store, dataDir: dir, watch: false, events: events as never })
-    // The synchronous half of each batch, measured directly (classification is the only JS that runs
-    // between two awaits), plus the event loop delay as the process saw it.
+    // Classification is the only JS that runs between two awaits, so how long the loop is held is how
+    // many verdicts run with no yield between them. The runner yields with setImmediate (after each batch,
+    // and inside one every SLICE_MS): count the verdicts in each stretch between two of them, a number no
+    // machine's speed changes, where a span of wall or CPU clock grows on a slower or busier one.
     const verdictOf = engine.verdictOf.bind(engine)
-    const batchMs: number[] = []
-    let batchStart = 0
-    let inBatch = 0
-    engine.verdictOf = (row: ScanRow): Verdict => {
-      if (inBatch === 0) batchStart = workClockMs()
-      const verdict = verdictOf(row)
-      inBatch += 1
-      if (inBatch === RECOMPUTE_BATCH) { batchMs.push(workClockMs() - batchStart); inBatch = 0 }
-      return verdict
+    const stretches: number[] = [0]
+    engine.verdictOf = (row: ScanRow): Verdict => { stretches[stretches.length - 1] = stretches.at(-1)! + 1; return verdictOf(row) }
+    const realSetImmediate = globalThis.setImmediate
+    globalThis.setImmediate = ((...args: Parameters<typeof setImmediate>) => {
+      if (stretches.at(-1)! > 0) stretches.push(0)
+      return realSetImmediate(...args)
+    }) as typeof setImmediate
+    try {
+      await engine.start()
+      await engine.idle()
+    } finally {
+      globalThis.setImmediate = realSetImmediate
     }
-    await engine.start()
-    await engine.idle()
     engine.dispose()
     expect(await pending(engine.rulesRev)).toBe(0)
-    expect(batchMs).toHaveLength(ROWS / RECOMPUTE_BATCH)
-    // Each batch on this thread's CPU clock: what one batch holds the loop for, which a busy machine
-    // (taking the thread off its core) cannot inflate. The loop's own delay histogram can: it was dropped.
-    expect(Math.max(...batchMs)).toBeLessThan(50)
+    const ran = stretches.filter((n) => n > 0)
+    expect(ran.reduce((sum, n) => sum + n, 0)).toBe(ROWS)
+    // At most one batch between two yields: the loop is never held for more than a batch's verdicts.
+    expect(Math.max(...ran), JSON.stringify(ran)).toBeLessThanOrEqual(RECOMPUTE_BATCH)
+    expect(ran.length).toBeGreaterThanOrEqual(ROWS / RECOMPUTE_BATCH)
     expect(progress.map((one) => one.done)).toEqual([500, 1000, 1500, 2000, 2500, 3000])
     expect(progress.every((one) => one.total === ROWS)).toBe(true)
     expect(sorted).toBe(1)

@@ -9,6 +9,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import http from 'node:http'
 import net from 'node:net'
 import { closeHttpServer, HTTP_DRAIN_GRACE_MS } from '../../src/web/http-close.js'
+import { timersRanOut, withTimersStopped } from '../helpers/wall-clock-cures.js'
 
 const servers: http.Server[] = []
 const sockets: net.Socket[] = []
@@ -48,13 +49,17 @@ async function raw(port: number, text: string): Promise<net.Socket> {
   return s
 }
 
-async function timeClose(server: http.Server, opts?: Parameters<typeof closeHttpServer>[1]): Promise<number> {
-  const t0 = Date.now()
-  await closeHttpServer(server, opts)
-  return Date.now() - t0
+/**
+ * Closes `server` with what each case holds open on it, which never ends by itself (a request never
+ * answered, a socket the test keeps, headers never finished, a stream never ended): a close that
+ * waited on it would never settle and the test would fail on its timeout, so settling at all proves
+ * it is bounded, on any machine. `ranOut` names the timers that ran out meanwhile (the grace).
+ */
+async function close(server: http.Server, opts?: Parameters<typeof closeHttpServer>[1]): Promise<number[]> {
+  const { outcome, ranOut } = await timersRanOut(() => closeHttpServer(server, opts))
+  expect(outcome.status).toBe('fulfilled')
+  return ranOut
 }
-
-const BOUND = HTTP_DRAIN_GRACE_MS + 1_500
 
 describe('closeHttpServer', () => {
   it('a request still being answered is cut after the grace', async () => {
@@ -62,14 +67,15 @@ describe('closeHttpServer', () => {
     const held = seen.request('/hang')
     await raw(port, 'GET /hang HTTP/1.1\r\nHost: x\r\n\r\n')
     await held
-    expect(await timeClose(server)).toBeLessThan(BOUND)
+    // Cut by the grace's own timer, once it ran out: the request had its grace first.
+    expect(await close(server)).toContain(HTTP_DRAIN_GRACE_MS)
   })
 
   it('an idle keep-alive socket does not hold it', async () => {
     const { server, port } = await serve()
     const s = await raw(port, 'GET / HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\n\r\n')
     await new Promise<void>((r) => s.once('data', () => r()))
-    expect(await timeClose(server)).toBeLessThan(BOUND)
+    await close(server)
   })
 
   it('a request whose headers never finished does not hold it', async () => {
@@ -77,14 +83,14 @@ describe('closeHttpServer', () => {
     const accepted = seen.connection()
     await raw(port, 'POST /x HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n')
     await accepted
-    expect(await timeClose(server)).toBeLessThan(BOUND)
+    await close(server)
   })
 
   it('an open stream does not hold it', async () => {
     const { server, port } = await serve()
     const s = await raw(port, 'GET /stream HTTP/1.1\r\nHost: x\r\n\r\n')
     await new Promise<void>((r) => s.once('data', () => r()))
-    expect(await timeClose(server)).toBeLessThan(BOUND)
+    await close(server)
   })
 
   it('a short request in flight still gets its answer', async () => {
@@ -108,6 +114,7 @@ describe('closeHttpServer', () => {
     const held = seen.request('/hang')
     await raw(port, 'GET /hang HTTP/1.1\r\nHost: x\r\n\r\n')
     await held
-    expect(await timeClose(server, { dropConnections: true })).toBeLessThan(HTTP_DRAIN_GRACE_MS)
+    // With setTimeout stopped, a close that waited for the grace would never settle: it waits on no timer.
+    await withTimersStopped(() => closeHttpServer(server, { dropConnections: true }))
   })
 })

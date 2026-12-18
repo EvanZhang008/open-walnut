@@ -5,8 +5,8 @@
  * rules file of slow ones is seconds. The scans that classify whole mailboxes (the background
  * re-sort, the rule preview), the labeler's batch and the engine's other many-row re-sorts give the
  * event loop back every SLICE_MS inside a batch, not only between batches (`mapSliced`). Here a row
- * costs 2 ms to classify and a batch holds 150 rows (300 ms of work); a ticker on the loop measures
- * the longest the loop was held. A ratchet lists every place that classifies, with how it gives the
+ * costs at least 2 ms to classify and a batch holds 150 rows (300 ms of work); the test counts the
+ * rows classified between two yields of the loop. A ratchet lists every place that classifies, with how it gives the
  * loop back, so a new many-row loop has to say. One row is never split: it costs its rules times
  * their cost.
  */
@@ -24,29 +24,43 @@ const ROWS: ScanRow[] = Array.from({ length: 150 }, (_, k) => ({
   rowid: k + 1, account_id: 'imap:marina', mailbox_id: 'INBOX', message_id: `INBOX:${k}`, subject: `Subject ${k}`, sent_at: 1_700_000_000_000 + k,
 }) as unknown as ScanRow)
 const ROW_MS = 2
-/** Well under the 300 ms one batch takes unsliced, and well over a slice plus a row on a busy box. */
-const HOLD_LIMIT_MS = SLICE_MS + 60
+/**
+ * The most rows one slice can hold: each row spins at least ROW_MS on the clock the slice is read on,
+ * so SLICE_MS has gone by after this many. A busy machine makes a row take longer and a slice hold
+ * fewer, never more; one batch unsliced holds all 150.
+ */
+const ROWS_PER_SLICE = Math.ceil(SLICE_MS / ROW_MS)
 
+/** Rows classified since the loop was last given back, one entry per stretch, while longestStretch runs. */
+let stretches: number[] | null = null
+
+/** One row's cost: a slow rule set, spinning ROW_MS. */
 function busy(ms: number): void {
+  if (stretches) stretches[stretches.length - 1] = stretches.at(-1)! + 1
   const end = performance.now() + ms
   while (performance.now() < end) { /* the cost of a slow rule set */ }
 }
 
-/** The longest the loop went without running a setImmediate callback while `work` ran. */
-async function longestHold(work: () => Promise<unknown>): Promise<number> {
-  let last = performance.now()
-  let longest = 0
-  let running = true
-  const tick = (): void => {
-    const now = performance.now()
-    longest = Math.max(longest, now - last)
-    last = now
-    if (running) setImmediate(tick)
+/**
+ * The most rows `work` classified with no yield of the loop between them. The scans yield with
+ * setImmediate: every call starts a new stretch. A count no machine's speed raises, where the
+ * milliseconds the loop was held grow on a slower or busier one.
+ */
+async function longestStretch(work: () => Promise<unknown>): Promise<number> {
+  const counted = [0]
+  stretches = counted
+  const realSetImmediate = globalThis.setImmediate
+  globalThis.setImmediate = ((...args: Parameters<typeof setImmediate>) => {
+    if (counted.at(-1)! > 0) counted.push(0)
+    return realSetImmediate(...args)
+  }) as typeof setImmediate
+  try {
+    await work()
+  } finally {
+    globalThis.setImmediate = realSetImmediate
+    stretches = null
   }
-  setImmediate(tick)
-  await work()
-  running = false
-  return longest
+  return Math.max(...counted)
 }
 
 describe('mail sort scans yield inside a batch', () => {
@@ -60,9 +74,9 @@ describe('mail sort scans yield inside a batch', () => {
       },
       verdictOf: (row) => { busy(ROW_MS); return { rowid: row.rowid, group: 'important', reason: 'test', rev: 'rev-s', senderKey: 'k', label: 'Important', basis: basisOf(row) } },
     })
-    const held = await longestHold(() => runner.start('rev-s'))
+    const mostRows = await longestStretch(() => runner.start('rev-s'))
     expect(sorted).toEqual(ROWS.map((row) => row.rowid))
-    expect(held).toBeLessThan(HOLD_LIMIT_MS)
+    expect(mostRows).toBeLessThanOrEqual(ROWS_PER_SLICE)
   })
 
   it('the rule preview holds the loop at most a slice, counts every row, and stops at its deadline mid-batch', async () => {
@@ -75,10 +89,10 @@ describe('mail sort scans yield inside a batch', () => {
     const store = { sort: { scanScope: async (_pairs: unknown, after: number, limit: number) => ROWS.filter((row) => row.rowid > after).slice(0, limit) } } as unknown as MailStore
     const pairs = [{ accountId: 'imap:marina', mailboxId: 'INBOX' }]
     let answer: Awaited<ReturnType<typeof previewMany>> = []
-    const held = await longestHold(async () => { answer = await previewMany({ sort, store }, pairs, [{ when: { subject: 'subject' }, then: 'Updates' }]) })
+    const mostRows = await longestStretch(async () => { answer = await previewMany({ sort, store }, pairs, [{ when: { subject: 'subject' }, then: 'Updates' }]) })
     expect(answer[0]).toMatchObject({ matches: ROWS.length })
     expect(answer[0]!.partial).toBeUndefined()
-    expect(held).toBeLessThan(HOLD_LIMIT_MS)
+    expect(mostRows).toBeLessThanOrEqual(ROWS_PER_SLICE)
 
     // A deadline already passed: the scan stops at its first slice, with `partial`.
     const [cut] = await previewMany({ sort, store }, pairs, [{ when: { subject: 'subject' }, then: 'Updates' }], { budgetMs: 0 })
@@ -128,8 +142,8 @@ describe('every place that classifies gives the loop back', () => {
 
   it('mapSliced keeps order and holds the loop at most a slice', async () => {
     let out: number[] = []
-    const held = await longestHold(async () => { out = await mapSliced(ROWS, (row) => { busy(ROW_MS); return row.rowid }) })
+    const mostRows = await longestStretch(async () => { out = await mapSliced(ROWS, (row) => { busy(ROW_MS); return row.rowid }) })
     expect(out).toEqual(ROWS.map((row) => row.rowid))
-    expect(held).toBeLessThan(HOLD_LIMIT_MS)
+    expect(mostRows).toBeLessThanOrEqual(ROWS_PER_SLICE)
   })
 })

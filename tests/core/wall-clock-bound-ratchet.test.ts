@@ -14,9 +14,9 @@
  */
 import { describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { wallClockBounds } from '../helpers/wall-clock-bound.js'
+import { importedTimers, spanHelpers, wallClockBounds } from '../helpers/wall-clock-bound.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 const SELF = 'tests/core/wall-clock-bound-ratchet.test.ts'
@@ -24,6 +24,23 @@ const SELF = 'tests/core/wall-clock-bound-ratchet.test.ts'
 function testFiles(): string[] {
   return execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' })
     .split('\0').filter((f) => /\.(test|spec)\.(m?[jt]sx?)$/.test(f) && f !== SELF)
+}
+
+/** The helpers returning a span that the file an import names defines (`../helpers/timing.js`), read once each. */
+const helperCache = new Map<string, ReadonlySet<string>>()
+function helpersOf(fromFile: string, spec: string): ReadonlySet<string> {
+  const base = path.resolve(ROOT, path.dirname(fromFile), spec).replace(/\.(m?js|jsx)$/, '')
+  const file = ['.ts', '.tsx', '.mts', '.js', '.mjs', '/index.ts'].map((ext) => base + ext).find((f) => existsSync(f))
+  if (!file) return new Set()
+  if (!helperCache.has(file)) helperCache.set(file, spanHelpers(readFileSync(file, 'utf8')))
+  return helperCache.get(file)!
+}
+
+/** Every bound `file` holds, with the span helpers it imports known. */
+function boundsIn(file: string): string[] {
+  const src = readFileSync(path.join(ROOT, file), 'utf8')
+  const timers = importedTimers(src, (spec) => helpersOf(file, spec))
+  return wallClockBounds(src, { timers }).map((b) => `${file}:${b.line}: ${b.text}`)
 }
 
 describe('no test holds wall clock under a fixed number', () => {
@@ -73,6 +90,49 @@ describe('no test holds wall clock under a fixed number', () => {
     expect(seen('expect(Date.now() - t0).toBeLessThan(1_000) // wall-clock-ok: vi.useFakeTimers drives Date.now here')).toBe(0)
   })
 
+  it('sees a span a helper times and returns, and a ratio of two such spans', () => {
+    const seen = (src: string, timers?: string[]) => wallClockBounds(src, { timers: new Set(timers) }).map((b) => b.line)
+    // The shape that went red at 25.08 under load (2026-12-18, thread-layers-one-level): best of five
+    // timed in a helper, a ratio of two sizes, then the big size alone, both under a fixed number.
+    const bestOfFive = [
+      'const best = (threads: OrgThread[]) => {',
+      '  let ms = Infinity',
+      '  for (let i = 0; i < 5; i++) { const t0 = performance.now(); threadParents(threads); ms = Math.min(ms, performance.now() - t0) }',
+      '  return ms',
+      '}',
+      "it('eight times the threads take far less than sixty-four times as long', () => {",
+      '  best(small)',
+      '  const ratio = best(big) / Math.max(best(small), 0.05)',
+      '  expect(ratio).toBeLessThan(24)',
+      '  expect(best(big)).toBeLessThan(100)',
+      '})',
+    ].join('\n')
+    expect(seen(bestOfFive)).toEqual([9, 10])
+    // Other helper shapes: a function, an arrow with an expression body, two stamps, and one imported.
+    expect(seen('function timeIt(fn) {\n  const t0 = Date.now()\n  fn()\n  return Date.now() - t0\n}\nexpect(timeIt(work)).toBeLessThan(50)')).toEqual([6])
+    expect(seen('const since = () => Date.now() - t0\nexpect(since()).toBeLessThan(1_000)')).toEqual([2])
+    expect(seen('async function run() {\n  const a = performance.now(); await go(); const b = performance.now()\n  return b - a\n}\nexpect(await run()).toBeLessThan(200)')).toEqual([5])
+    expect(seen('expect(await timeClose(server)).toBeLessThan(BOUND)', ['timeClose'])).toEqual([1])
+    expect(seen('const r = slow(big) / slow(small)\nexpect(r).toBeLessThan(3)', ['slow'])).toEqual([2])
+    // A cure's own pass is a span under a fixed number too; its CPU clock grows on a slower machine.
+    expect(seen('expect(await timePerCall(() => render(text))).toBeLessThan(5)')).toEqual([1])
+    expect(seen('const t0 = workClockMs()\nwork()\nexpect(workClockMs() - t0).toBeLessThan(8)')).toEqual([3])
+    // Not a bound: a helper that reads the clock for a log line, to stop a loop at a deadline, or to make
+    // a timestamp; a call named for measuring that times nothing; and what the cures compare.
+    expect(seen('const step = (what) => log(`${what} +${Date.now() - t0}ms`)\nexpect(step("a")).toBeLessThan(3)')).toEqual([])
+    expect(seen('function waitUntil(ok, ms) {\n  const t0 = Date.now()\n  while (Date.now() - t0 < ms) if (ok()) return true\n  return false\n}\nexpect(waitUntil(ready, 500)).toBe(true)')).toEqual([])
+    expect(seen('const ago = (min) => new Date(Date.now() - min * 60_000).toISOString()\nexpect(ago(5) < ago(1)).toBe(true)')).toEqual([])
+    expect(seen('function best() { const t0 = Date.now(); work(); log(Date.now() - t0); return calls.length }\nexpect(best()).toBeLessThan(3)')).toEqual([])
+    expect(seen('expect(measureLanguage(code).letters).toBeLessThan(20)')).toEqual([])
+    // A helper that times something inside a function of its own returns what it returns, not that span.
+    expect(seen('async function start() {\n  const lap = () => { const t0 = Date.now(); go(); return Date.now() - t0 }\n  return cluster\n}\nconst c = await start()\nexpect(c.hosts.length).toBeLessThan(3)')).toEqual([])
+    expect(seen('expect(await growth(input, render, 200)).toBeLessThan(3)\nexpect(await slowerBy(small, big)).toBeLessThan(1_000)')).toEqual([])
+    expect(seen('const base = await timeBase(work)\nconst r = best(big) / base\nexpect(r).toBeLessThan(40)', ['best'])).toEqual([])
+    // A helper file's span helpers, and only the ones a test imports from it.
+    expect([...spanHelpers('export function lap() { const t0 = performance.now(); go(); return performance.now() - t0 }\nexport const at = (s) => new Date(Date.now() - s).toISOString()')]).toEqual(['lap'])
+    expect([...importedTimers("import { lap as clock, other } from './timing.js'\nimport { lap } from 'pkg'", () => new Set(['lap', 'x']))]).toEqual(['clock'])
+  })
+
   it('every monitorEventLoopDelay() is one object under bun, so no histogram can be another\'s control', async () => {
     const { monitorEventLoopDelay } = await import('node:perf_hooks')
     // Node gives each call its own histogram; bun (1.4.4) one shared object. The check above flags
@@ -81,7 +141,7 @@ describe('no test holds wall clock under a fixed number', () => {
   })
 
   it('no test file holds one', () => {
-    const found = testFiles().flatMap((f) => wallClockBounds(readFileSync(path.join(ROOT, f), 'utf8')).map((b) => `${f}:${b.line}: ${b.text}`))
+    const found = testFiles().flatMap(boundsIn)
     expect(found, 'prove what the bound means without a number of milliseconds (tests/helpers/wall-clock-bound.ts)').toEqual([])
   })
 })
