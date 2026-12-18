@@ -853,7 +853,7 @@ function SystemMessageGroup({ blocks, sourceLabel, taskLookup, cardScope, onSess
                 case 'image': {
                   const imgBlock = block as ImageBlock;
                   if (imgBlock.url) {
-                    return <img key={i} className="chat-message-image" src={imgBlock.url} alt="Attached image" />;
+                    return <span key={i} className="picture-item picture-item-bare"><img className="chat-message-image" src={imgBlock.url} alt="Attached image" /></span>;
                   }
                   if (!imgBlock.data || imgBlock.data === '[compacted]') {
                     return <div key={i} className="text-xs text-muted">[image: {imgBlock.mediaType}]</div>;
@@ -1196,8 +1196,8 @@ function ChatMessageBubble({ role, content, blocks, images, taskContext, routeIn
                       const imgBlock = block as ImageBlock;
                       if (imgBlock.url) {
                         return (
-                          <img key={i} className="chat-message-image" src={imgBlock.url} alt="Attached image"
-                            data-lightbox-src={imgBlock.url} onClick={() => openLightbox(imgBlock.url!)} />
+                          <span key={i} className="picture-item picture-item-bare"><img className="chat-message-image" src={imgBlock.url} alt="Attached image"
+                            data-lightbox-src={imgBlock.url} onClick={() => openLightbox(imgBlock.url!)} /></span>
                         );
                       }
                       if (!imgBlock.data || imgBlock.data === '[compacted]') {
@@ -1250,14 +1250,13 @@ function ChatMessageBubble({ role, content, blocks, images, taskContext, routeIn
                   // URL-based images (persisted to disk)
                   if (img.url) {
                     return (
-                      <img
-                        key={i}
+                      <span key={i} className="picture-item picture-item-bare"><img
                         className="chat-message-image"
                         src={img.url}
                         alt={img.name}
                         data-lightbox-src={img.url}
                         onClick={() => openLightbox(img.url!)}
-                      />
+                      /></span>
                     );
                   }
                   // Base64 images (in-memory, current session)

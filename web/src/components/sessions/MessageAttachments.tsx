@@ -119,7 +119,7 @@ export function MessageAttachments({ images, files, clips = [], host, onFileOpen
           {images.map((p) => {
             const src = imageSrc(p, host);
             return (
-              <span key={`i-${p}`} role="listitem" className="message-attachment-image-item">
+              <span key={`i-${p}`} role="listitem" className="message-attachment-image-item picture-item">
                 <img className="message-attachment-image" src={src} data-lightbox-src={src} alt={baseName(p)} title={baseName(p)} loading="lazy" />
               </span>
             );
@@ -150,7 +150,7 @@ export function MessageAttachments({ images, files, clips = [], host, onFileOpen
               <div className="message-attachment-stills" aria-label={`Stills of ${name}`}>
                 {clip.stills.map((s) => {
                   const src = imageSrc(s, host);
-                  return <img key={s} className="message-attachment-still" src={src} data-lightbox-src={src} alt={baseName(s)} title={baseName(s)} loading="lazy" />;
+                  return <span key={s} className="picture-item picture-item-bare"><img className="message-attachment-still" src={src} data-lightbox-src={src} alt={baseName(s)} title={baseName(s)} loading="lazy" /></span>;
                 })}
               </div>
             )}

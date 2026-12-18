@@ -13,7 +13,7 @@ export function QueuedImageThumbs({ urls }: { urls?: readonly string[] }) {
   return (
     <div className="chat-image-previews" style={{ padding: '0 0 8px', justifyContent: 'flex-end' }} data-queued-images="">
       {urls.map((src, i) => (
-        <div key={`${i}-${src}`} className="chat-image-preview">
+        <div key={`${i}-${src}`} className="chat-image-preview picture-item">
           <img src={src} alt="attached image" loading="lazy" data-lightbox-src={src} />
         </div>
       ))}

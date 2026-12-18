@@ -112,6 +112,13 @@ test('a picture whose request failed while its host was away is asked for again 
     expect(seen.asksFor(CHART)[0]).toMatchObject({ host: HOST, session: sid, again: null });
     expect(seen.asksFor(GONE)[0]).toMatchObject({ host: HOST, again: null });
     await expect(chartShown).toHaveCount(0);
+    // The picture named by its path in the words did not come: one quiet line stands in its place
+    // with the path under it, never the browser's broken picture mark beside the file name.
+    const goneBlock = panel.locator('.inline-image-block[data-picture-failed]');
+    await expect(goneBlock).toHaveCount(1);
+    await expect(goneBlock.locator('img.inline-image')).toBeHidden();
+    expect(await goneBlock.evaluate((el) => getComputedStyle(el, '::before').content)).toBe('"Picture not available"');
+    await expect(goneBlock.locator('.inline-image-path')).toBeVisible();
     await expect.poll(() => seen.fullReads).toBeGreaterThan(0);
     await expect(panel.locator('.chat-input-textarea')).toBeEnabled();
     const fullBefore = seen.fullReads;
@@ -142,6 +149,9 @@ test('a picture whose request failed while its host was away is asked for again 
     // it: no picture of the panel is left waiting to be asked for.
     await expect.poll(() => seen.asksFor(GONE).filter((a) => a.again !== null).length).toBeGreaterThan(0);
     await expect(panel.locator('img[data-picture-missed]')).toHaveCount(0);
+    // It still has no file: its line stays, and no picture of the panel draws broken.
+    await expect(goneBlock).toHaveCount(1);
+    await expect(goneBlock.locator('img.inline-image')).toBeHidden();
     // No row was read again for any of it: the rows did not change.
     expect(seen.fullReads).toBe(fullBefore);
     expect(seen.pageErrors).toEqual([]);

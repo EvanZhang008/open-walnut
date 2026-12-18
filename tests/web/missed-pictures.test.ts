@@ -9,16 +9,18 @@ vi.mock('@/api/ws', () => ({ wsClient: { onEvent: () => () => {} } }));
 
 import {
   MISSED_PICTURE_GAP_MS, MISSED_PICTURE_MAX_GAP_MS, MISSED_PICTURE_PROBES, missedPictureGap,
-  noteMissedPicture, notePictureLoaded, pictureHostOf, retryMissedPictures, _missedPictureProbesForTesting,
+  PICTURE_BOX, noteMissedPicture, notePictureFailed, notePictureLoaded, pictureHostOf, retryMissedPictures, _missedPictureProbesForTesting,
   type PictureProbe,
 } from '@/utils/missed-pictures';
 
 const srcOf = (path: string, host = 'devbox') => `/api/local-image?path=${encodeURIComponent(path)}${host ? `&host=${host}` : ''}`;
 
-type Box = { style: { display: string } };
+type Box = { style: { display: string }; dataset: Record<string, string | undefined>; matches: (sel: string) => boolean };
 type Img = HTMLImageElement & { box: Box };
-function fakeImg(src: string, opts: { strip?: boolean } = {}): Img {
-  const box: Box = { style: { display: '' } };
+function fakeImg(src: string, opts: { strip?: boolean; bare?: boolean } = {}): Img {
+  // Rendered text and a component's own pictures stand in a box that says when one did not load
+  // (PICTURE_BOX); a strip's item, and a bare <img>, do not.
+  const box: Box = { style: { display: '' }, dataset: {}, matches: (sel) => sel === PICTURE_BOX && !opts.strip && !opts.bare };
   const attrs: Record<string, string> = { src };
   const img = {
     box,
@@ -30,7 +32,7 @@ function fakeImg(src: string, opts: { strip?: boolean } = {}): Img {
     set src(v: string) { attrs.src = v; },
     // A strip item, or (rendered markdown) just the element around the image.
     closest: (sel: string) => (opts.strip && sel === '.tool-result-image-item' ? box : null),
-    parentElement: opts.strip ? { style: { display: '' } } : box,
+    parentElement: opts.strip ? { style: { display: '' }, matches: () => false } : box,
   };
   return img as unknown as Img;
 }
@@ -95,6 +97,24 @@ describe('which pictures are watched', () => {
     other.box.style.display = 'none';
     notePictureLoaded(other);
     expect(other.box.style.display).toBe('none');
+  });
+
+  it('a picture that failed says so on its box, whatever its address, until it loads; a strip hides its own box and a bare <img> has none', () => {
+    // An upload (no retry for it), a file of this machine and one of another: none may draw broken.
+    for (const src of ['/api/images/1797284033839-8bc79881ce34.jpg', srcOf('/w/a.png', ''), srcOf('/w/a.png')]) {
+      const img = fakeImg(src);
+      notePictureFailed(img);
+      expect(img.box.dataset.pictureFailed, src).toBe('');
+      notePictureLoaded(img);
+      expect(img.box.dataset.pictureFailed, src).toBeUndefined();
+    }
+    for (const opts of [{ strip: true }, { bare: true }]) {
+      const img = fakeImg(srcOf('/w/a.png'), opts);
+      notePictureFailed(img);
+      expect(img.box.dataset.pictureFailed).toBeUndefined();
+    }
+    // The boxes: the block of rendered text, and a component's own (`picture-item`).
+    expect(PICTURE_BOX.split(',').map((x) => x.trim())).toEqual(['.inline-image-block', '.picture-item']);
   });
 });
 

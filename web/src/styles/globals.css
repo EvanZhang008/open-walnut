@@ -7430,6 +7430,31 @@ html .mic-retry-header.wn-menu-heading {
   margin: 8px 0;
 }
 
+/* A picture that did not load (utils/missed-pictures.ts notePictureFailed): one quiet line in its
+   place, in the row state's type (empty-state.css), never the browser's broken picture mark. Its
+   box is the block of rendered text (the path under it stays) or a component's `picture-item`.
+   It shows again by itself once the picture loads. */
+/* A box added only to say so: it draws no box of its own around the picture. */
+.picture-item-bare {
+  display: contents;
+}
+
+.inline-image-block[data-picture-failed] > img,
+.picture-item[data-picture-failed] > img {
+  display: none;
+}
+
+.inline-image-block[data-picture-failed]::before,
+.picture-item[data-picture-failed]::before {
+  content: 'Picture not available';
+  display: block;
+  color: var(--fg-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+}
+
 /* Tool result images container (session panel) */
 .tool-result-images {
   margin: 8px 0;

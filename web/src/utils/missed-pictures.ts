@@ -51,8 +51,33 @@ export function noteMissedPicture(img: HTMLImageElement): void {
   if (img.dataset.pictureMissed === undefined) img.dataset.pictureMissed = '0';
 }
 
+/**
+ * The box one picture stands in, which says so when the picture does not load: a picture of
+ * rendered text with the path under it (markdown.ts renderImageBlock), or a picture a component
+ * draws (`picture-item`: a message's attachments, the chat's pictures). Null for any other <img>:
+ * a strip's picture hides its own box.
+ */
+export const PICTURE_BOX = '.inline-image-block, .picture-item';
+function pictureBoxOf(img: HTMLImageElement): HTMLElement | null {
+  const box = img.parentElement;
+  return box && box.matches(PICTURE_BOX) ? box : null;
+}
+
+/**
+ * A picture failed to load (its file is gone, or its machine is away): its box says so in one
+ * quiet line (globals.css `[data-picture-failed]`), never the browser's broken picture mark with
+ * the file name (2026-12-18: a picture the user sent four days before drew that way on his thread
+ * card). Whatever address it has: an upload has no retry, and still must not draw broken.
+ */
+export function notePictureFailed(img: HTMLImageElement): void {
+  const box = pictureBoxOf(img);
+  if (box) box.dataset.pictureFailed = '';
+}
+
 /** An <img> loaded: it is no longer missed, and the box hidden for it shows again. */
 export function notePictureLoaded(img: HTMLImageElement): void {
+  const said = pictureBoxOf(img);
+  if (said && said.dataset.pictureFailed !== undefined) delete said.dataset.pictureFailed;
   if (img.dataset.pictureMissed === undefined) return;
   delete img.dataset.pictureMissed;
   const box = boxOf(img);
@@ -128,7 +153,7 @@ export function installMissedPictureWatch(doc: Document = document): void {
   if (installed) return;
   installed = true;
   // (error and load do not bubble: they are caught on their way down.)
-  doc.addEventListener('error', (e) => { if (e.target instanceof HTMLImageElement) noteMissedPicture(e.target); }, true);
+  doc.addEventListener('error', (e) => { if (e.target instanceof HTMLImageElement) { noteMissedPicture(e.target); notePictureFailed(e.target); } }, true);
   doc.addEventListener('load', (e) => { if (e.target instanceof HTMLImageElement) notePictureLoaded(e.target); }, true);
   wsClient.onEvent('pictures:may-load', (data: unknown) => {
     const host = (data as { host?: unknown } | null)?.host;
