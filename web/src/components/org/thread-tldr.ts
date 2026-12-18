@@ -8,8 +8,8 @@
  * the whole on hover. Pure.
  *
  * It never says the title again, and a decision box never says the title again as its question
- * (questionSaysTitle). It prefers words no box of the card draws, so a box's sentence is not read twice
- * (tests/web/card-head-tldr-repeat.test.ts, card-headline-guard.test.ts).
+ * (questionSaysTitle). A line some box also starts with stays: the head sums the card up, the boxes are
+ * its conversation (tests/web/card-head-tldr-repeat.test.ts, card-headline-guard.test.ts).
  */
 import { nothingLeft, withoutCredentials } from '../../../../src/core/credential-text';
 import { firstSentence } from '../../../../src/core/org/ask-card-context';
@@ -158,9 +158,6 @@ const wholeOf = (line: string, drawn: readonly Drawn[]): boolean => { const x = 
 /** Two texts say the same words, whole words, case and marks aside. Pure. */
 export const sameWords = (a: string | null | undefined, b: string | null | undefined): boolean => !!a && !!b && same(wordsIn(a), wordsIn(b));
 
-/** The line is said by a text the card draws (a sentence of it, or its words in a row): it would be read twice. */
-const drawnSays = (line: string, drawn: readonly Drawn[]): boolean => { const x = wordsIn(line); return drawn.some((d) => !!d && says(d, x)); };
-
 /** A thread as the head line reads it: its title, ask, state, own `latest`, opener and messages (with the node's answers). */
 export type HeadThread = Described & {
   title: string; ask?: string; state?: string; latest?: string; latest_at?: string;
@@ -189,9 +186,9 @@ function repliesNewestFirst(t: HeadThread): string[] {
  * summary"), never its title again (tldrSaid's whole-word title rule). The candidates, in order: the
  * ask's first line while it waits on him (or the held ask the card passes); the decision box's own
  * words, the summary, the opener (on a thread he opened, his first message), then the newest reply on
- * it, each by sentence. Of these, words no text of the card draws come first (a sentence a box draws
- * is read twice); then one a box draws but not whole; a drawn text whole only when nothing else is left.
- * Null only when the thread has no words but its title. Pure.
+ * it, each by sentence; the first that is not a text the card draws whole (a drawn text whole only when
+ * nothing else is left), so a folded row (drawing nothing) and its open card say the same line. Null only
+ * when the thread has no words but its title. Pure.
  */
 export function headTldrOf(t: HeadThread, { ask, drawn = [], desc }: { ask?: string; drawn?: readonly Drawn[]; desc?: { at?: string } | null } = {}): string | null {
   const kept = said(withoutCredentials(freshLatest(t, desc) ?? '').replace(/\s+/g, ' ').trim());
@@ -203,7 +200,7 @@ export function headTldrOf(t: HeadThread, { ask, drawn = [], desc }: { ask?: str
     ...(asked ? [asked] : []), ...lineSentences(words), ...lineSentences(descriptionOf(t)),
     ...lineSentences(t.opener?.text ?? t.messages?.[0]?.text), ...repliesNewestFirst(t).flatMap(lineSentences),
   ].filter((x) => !tldrSaid(x, t.title));
-  return lines.find((x) => !drawnSays(x, drawn)) ?? lines.find((x) => !wholeOf(x, drawn)) ?? lines[0] ?? null;
+  return lines.find((x) => !wholeOf(x, drawn)) ?? lines[0] ?? null;
 }
 
 /**

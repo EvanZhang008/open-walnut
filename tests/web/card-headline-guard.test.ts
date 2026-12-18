@@ -111,15 +111,12 @@ describe('a stale latest falls to the fallback, as the folded row reads it (revi
   })
 })
 
-describe('the line takes words no box draws before a box\'s sentence (stills review r1)', () => {
-  it('a summary not drawn whole beats the decision box\'s first sentence', () => {
-    const t = { title: 'Should we net the strawberry bed?', state: 'needs', ask: 'Should we net the strawberry bed?', reply: 'Two nets fit the bed. The fine one lasts longer.' }
-    const drawn = drawnOnPopped({ decision: 'Fine mesh keeps the thrushes off. It costs 18 euros.' })
-    expect(headTldrOf(t, { drawn })).toBe('Two nets fit the bed.')
-  })
-  it('with only box words left, a box\'s sentence is the line (never empty)', () => {
-    const t = { title: 'Should we net the strawberry bed?', state: 'needs', ask: 'Should we net the strawberry bed?', reply: 'Two nets fit the bed. The fine one lasts longer.' }
-    expect(headTldrOf(t, { drawn: drawnOnPopped({ decision: t.reply }) })).toBe('Two nets fit the bed.')
+describe('a folded row and its open card say the same line without a latest', () => {
+  it('his shape on a thread of a task below: the decision box\'s words first, folded or open', () => {
+    const t = { title: 'Should we net the strawberry bed?', state: 'needs', ask: 'Should we net the strawberry bed?', reply: 'Two nets fit the bed. The fine one lasts longer.', opener: { text: 'The strawberries are turning red. The blackbirds came twice.' } }
+    const open = headTldrOf(t, { drawn: drawnOnPopped({ decision: t.reply }) })
+    expect(open).toBe('Two nets fit the bed.')
+    expect(headTldrOf(t, { drawn: drawnOnFoldedRow() })).toBe(open)
   })
 })
 

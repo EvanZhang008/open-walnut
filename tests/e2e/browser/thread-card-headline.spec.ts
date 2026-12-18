@@ -46,9 +46,9 @@ const FLAGS = [
 ]
 const ON = Object.fromEntries(FLAGS.map((f) => [f, true]))
 // own, latest, below: task-opened, waiting on his decision; his*: threads he opened (his first message), with latest, with a summary, with neither.
-const T = { closed: 'th-00000000e109', own: 'th-00000000e101', latest: 'th-00000000e102', below: 'th-00000000e103', hisLatest: 'th-00000000e104', hisSummary: 'th-00000000e105', hisBare: 'th-00000000e106', hisStale: 'th-00000000e107', hisSame: 'th-00000000e108' }
+const T = { bare: 'th-00000000e10a', closed: 'th-00000000e109', own: 'th-00000000e101', latest: 'th-00000000e102', below: 'th-00000000e103', hisLatest: 'th-00000000e104', hisSummary: 'th-00000000e105', hisBare: 'th-00000000e106', hisStale: 'th-00000000e107', hisSame: 'th-00000000e108' }
 /** The same threads on the task whose own Threads tab is checked. */
-const T2 = { closed: 'th-00000000e209', own: 'th-00000000e201', latest: 'th-00000000e202', below: 'th-00000000e203', hisLatest: 'th-00000000e204', hisSummary: 'th-00000000e205', hisBare: 'th-00000000e206', hisStale: 'th-00000000e207', hisSame: 'th-00000000e208' }
+const T2 = { bare: 'th-00000000e20a', closed: 'th-00000000e209', own: 'th-00000000e201', latest: 'th-00000000e202', below: 'th-00000000e203', hisLatest: 'th-00000000e204', hisSummary: 'th-00000000e205', hisBare: 'th-00000000e206', hisStale: 'th-00000000e207', hisSame: 'th-00000000e208' }
 /** Threads he opened: titled with his question, his message saying more after it. */
 const HIS = {
   latest: { title: `Do the tomato seedlings need more light ${STAMP}?`, more: 'They look leggy on the kitchen sill.', latest: 'Moved them under the grow lamp' },
@@ -67,6 +67,8 @@ const OPENER = 'The strawberries on the south bed are turning red, and the black
 const SUMMARY = 'Two nets fit the bed: a fine 2 cm mesh at 18 euros that also keeps the thrushes off, and a coarse 5 cm one at 9 euros. '
   + 'The fine one is easier to lift for picking and lasts about five seasons. '.repeat(2) + 'I recommend the fine one.'
 const LATEST = 'Waiting on your pick of the strawberry net'
+// A decision with no words of its own (title = its ask, no summary): its box's head reads "<task> asks" after its status word.
+const BARE = { title: `Cover the seed bed tonight ${STAMP}?`, opener: 'Frost is forecast for tonight. The lettuce seedlings are up.' }
 const made: string[] = []
 const ids = { lead: '', below: '', task: '', taskBelow: '', sid: '' }
 let releaseServer: RestoreServerFlags | undefined
@@ -94,20 +96,27 @@ test.beforeAll(async ({ request }) => {
   const now = Date.now()
   const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
   // His shape: a thread the task opened, waiting on his decision, its title its ask, a long opener and a long summary.
+  // Request data (numbers and named replies, as conversation-status.spec.ts stores them): without it no box draws a
+  // status word, and a gap check over none passes on nothing (QA 12-18 05:10Z).
+  const reply = (name: string, when: string, text: string, more: Record<string, unknown> = {}) => ({ name, at: when, filedAt: when, kind: 'answer', text, from: 'answer', ...more })
+  // His earlier question on it, answered and read, so its decision box and his box each say a status.
+  const asked = (id: string, min: number) => ({ id: `tm-${id.slice(3)}0`, at: at(min + 8), text: 'How long is the bed?', via: 'chat', readAt: at(min + 5), answer: { at: at(min + 6), text: 'Four metres by one.' }, req: 1, round: 'A', replies: [reply('A1', at(min + 6), 'Four metres by one.', { acted: { at: at(min + 5), how: 'ack' } })] })
   const shape = (id: string, title: string, min: number, extra: Record<string, unknown> = {}) => ({
-    id, title, titled: true, state: 'needs', ask: title, createdAt: at(min + 10), updatedAt: at(min), needsAt: at(min), reply: SUMMARY, replyAt: at(min),
-    opener: { text: OPENER, at: at(min + 10), from: 'node', by: 'agent' }, messages: [], user_kind: 'user_own', user_kind_why: 'It spends his own money.', ...extra,
+    id, title, titled: true, state: 'needs', ask: title, createdAt: at(min + 10), updatedAt: at(min), needsAt: at(min), reply: SUMMARY, replyAt: at(min), tno: 1,
+    opener: { text: OPENER, at: at(min + 10), from: 'node', by: 'agent' }, messages: [asked(id, min)], user_kind: 'user_own', user_kind_why: 'It spends his own money.', ...extra,
   })
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   for (const [own, below, x] of [[ids.lead, ids.below, T], [ids.task, ids.taskBelow, T2]] as const) {
     const his = (id: string, h: { title: string; more: string; reply?: string; latest?: string; latestAgo?: number }, min: number) => ({
-      id, title: h.title, titled: true, state: h.reply || h.latest ? 'answered' : 'working', createdAt: at(min + 10), updatedAt: at(min),
+      id, title: h.title, titled: true, state: h.reply || h.latest ? 'answered' : 'working', createdAt: at(min + 10), updatedAt: at(min), tno: 1,
       ...(h.reply ? { reply: h.reply, replyAt: at(min) } : {}), ...(h.latest ? { latest: h.latest, latest_at: at(min + (h.latestAgo ?? 0)) } : {}),
-      messages: [{ id: `tm-${id.slice(3)}1`, at: at(min + 10), text: `${h.title} ${h.more}`, via: 'chat', ...(h.reply ? { answer: { at: at(min), text: h.reply, part: true } } : {}) }],
+      messages: [{ id: `tm-${id.slice(3)}1`, at: at(min + 10), text: `${h.title} ${h.more}`, via: 'chat', ...(h.reply ? { answer: { at: at(min), text: h.reply, part: true } } : {}), req: 1, round: 'A', replies: h.reply ? [reply('A1', at(min), h.reply)] : [] }],
     })
     writeLeadThreads(walnutHome, own, [
       shape(x.own, ASK, 20),
       shape(x.latest, `Net the raspberry canes too ${STAMP}?`, 25, { latest: LATEST, latest_at: at(25) }),
+      // Its request is its opener's (no message of his): the decision box has no words, so its head says "<task> asks".
+      { ...shape(x.bare, BARE.title, 22), reply: undefined, replyAt: undefined, messages: [], opener: { text: BARE.opener, at: at(32), from: 'node', by: 'agent', req: 1, round: 'A', replies: [] } },
       his(x.hisLatest, HIS.latest, 30), his(x.hisSummary, HIS.summary, 35), his(x.hisBare, HIS.bare, 40),
       his(x.hisStale, HIS.stale, 45), his(x.hisSame, HIS.same, 50),
       { ...his(x.closed, HIS.closed, 55), closed: { how: 'acked', at: at(54), by: 'human' } },
@@ -177,6 +186,9 @@ const measured = new Set<string>()
  * Range, a bare text node too. On the same line it is 4 px or more; 0 fails.
  */
 async function gapsAfterStatus(card: Locator): Promise<void> {
+  // Its boxes behind Earlier too (a read one, the opener's "<task> opened this"), opened as he opens them.
+  const earlier = card.getByTestId('org-thread-history')
+  if ((await earlier.count()) && (await earlier.first().getAttribute('aria-expanded')) !== 'true') await earlier.first().click()
   const gaps = await card.locator('[data-testid="org-conversation-status"]').evaluateAll((els) => els.map((el) => {
     const box = el.closest('[data-kind], .org-thread-box, [data-testid="org-thread"]') ?? el.parentElement!
     const kind = el.closest('[data-kind]')?.getAttribute('data-kind') ?? (el.closest('.org-thread-decision, [data-testid*="decision"]') ? 'decision' : 'other')
@@ -239,12 +251,13 @@ async function foldByHim(root: Locator, id: string, title: string): Promise<void
 
 /** Each card's title, by its key in T and T2. */
 const TITLES: Record<keyof typeof T, string> = {
-  closed: HIS.closed.title, own: ASK, latest: `Net the raspberry canes too ${STAMP}?`, below: `Net the blueberries before the thrushes come ${STAMP}?`,
+  bare: BARE.title, closed: HIS.closed.title, own: ASK, latest: `Net the raspberry canes too ${STAMP}?`, below: `Net the blueberries before the thrushes come ${STAMP}?`,
   hisLatest: HIS.latest.title, hisSummary: HIS.summary.title, hisBare: HIS.bare.title, hisStale: HIS.stale.title, hisSame: HIS.same.title,
 }
 
 async function checkAll(root: Locator, x: typeof T): Promise<void> {
   await headlineOf(cardIn(root, x.closed), HIS.closed.title)
+  await headlineOf(cardIn(root, x.bare), BARE.title, 'Frost is forecast for tonight.')
   await headlineOf(cardIn(root, x.own), ASK)
   await headlineOf(cardIn(root, x.latest), `Net the raspberry canes too ${STAMP}?`, LATEST)
   await headlineOf(cardIn(root, x.below), `Net the blueberries before the thrushes come ${STAMP}?`)
