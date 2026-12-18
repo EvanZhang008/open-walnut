@@ -55,21 +55,32 @@ function spawnRole(role: 'api' | 'vite'): ChildProcessWithoutNullStreams {
   return child
 }
 
-/** Resolves once `marker` appears in output written AFTER `from`. */
-function waitFor(marker: string, from: number, child: ChildProcessWithoutNullStreams): Promise<void> {
+/**
+ * Resolves once `marker` appears in what `child` writes from now on. Read off the child's own
+ * streams, not as an offset into `output`: that buffer keeps only its last 40,000 characters, so
+ * once a run had written that much, an offset taken from its length pointed past its end and the
+ * restart's ready line could never be found (2026-12-17: "RESTART_API_READY never came" while the
+ * restarted server answered requests).
+ */
+function waitFor(marker: string, child: ChildProcessWithoutNullStreams): Promise<void> {
   return new Promise((resolve, reject) => {
-    const deadline = setTimeout(() => reject(new Error(`${marker} never came\n${output.slice(-8000)}`)), 180_000)
-    const timer = setInterval(() => {
-      if (output.slice(from).includes(marker)) {
-        clearInterval(timer)
-        clearTimeout(deadline)
-        resolve()
-      } else if (child.exitCode !== null) {
-        clearInterval(timer)
-        clearTimeout(deadline)
-        reject(new Error(`${marker}: fixture exited (${child.exitCode})\n${output.slice(-8000)}`))
-      }
-    }, 200)
+    // Only the tail a marker split across two chunks needs.
+    let seen = ''
+    const onData = (chunk: Buffer | string) => {
+      seen = `${seen}${String(chunk)}`
+      if (seen.includes(marker)) { done(); resolve() } else seen = seen.slice(-marker.length)
+    }
+    const onExit = (code: number | null) => { done(); reject(new Error(`${marker}: fixture exited (${code})\n${output.slice(-8000)}`)) }
+    const deadline = setTimeout(() => { done(); reject(new Error(`${marker} never came\n${output.slice(-8000)}`)) }, 180_000)
+    function done() {
+      clearTimeout(deadline)
+      child.stdout.off('data', onData)
+      child.stderr.off('data', onData)
+      child.off('exit', onExit)
+    }
+    child.stdout.on('data', onData)
+    child.stderr.on('data', onData)
+    child.once('exit', onExit)
   })
 }
 
@@ -82,9 +93,8 @@ async function stop(child: ChildProcessWithoutNullStreams | null): Promise<void>
 }
 
 async function startApi(): Promise<void> {
-  const from = output.length
   api = spawnRole('api')
-  await waitFor('RESTART_API_READY', from, api)
+  await waitFor('RESTART_API_READY', api)
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -94,9 +104,8 @@ test.beforeAll(async ({ browser }) => {
   apiPort = await reservePort()
   vitePort = await reservePort()
   await startApi()
-  const from = output.length
   vite = spawnRole('vite')
-  await waitFor('RESTART_VITE_READY', from, vite)
+  await waitFor('RESTART_VITE_READY', vite)
   // A cold Vite compiles the whole SPA on the first visit, which under machine load outlasts any
   // per-test budget. Pay it once here, so each test times only what it tests.
   const warm = await browser.newPage()
