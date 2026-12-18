@@ -36,6 +36,10 @@ const bed = (id: string, i: number) => ({
   messages: (i % 3 === 2 ? [0] : [0, 1, 2]).map((k) => ({ id: `tm-${hx(0xe000 + i * 4 + k)}`, at: at(60 - i - k * 3), text: `Is row ${k + 1} of bed ${i + 1} weeded?`, via: 'chat', readsNothing: true, answer: { text: `Yes: row ${k + 1} is weeded, the hoe run through twice and the weeds barrowed off.`, at: at(59 - i - k * 3), part: true } })),
 })
 
+/** A short list: a card he folds to one line and a card of one box he greys whole. */
+const FOLD = `Garden folded ${STAMP}`
+const FOLD_BEDS = [[IDS[0]!, 0], [IDS[2]!, 2]] as const
+
 const made: string[] = []
 let releaseServer: RestoreServerFlags | undefined
 test.describe.configure({ mode: 'serial' })
@@ -54,6 +58,11 @@ test.beforeAll(async ({ request }) => {
     fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify({ version: 1, taskId: lead, threads: IDS.map(bed) }))
     await expect.poll(async () => (await threadsOf(request, lead)).length, { timeout: 30_000 }).toBe(IDS.length)
   }
+  made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Fold the beds ${STAMP}`, project: FOLD, source: 'local' })).task.id)
+  const lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: FOLD })).task.id
+  made.push(lead)
+  fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify({ version: 1, taskId: lead, threads: FOLD_BEDS.map(([id, i]) => bed(id, i)) }))
+  await expect.poll(async () => (await threadsOf(request, lead)).length, { timeout: 30_000 }).toBe(FOLD_BEDS.length)
 })
 test.afterAll(async ({ request }) => {
   await releaseServer?.(request)
@@ -179,3 +188,22 @@ for (const width of WIDTHS) {
     if (focus.on === 'org-thread-head') expect(focus.inView, 'a head that took the focus is of a card in his view (the card he reads: its head may stand above the view)').toBe(true)
   })
 }
+
+test('a short list whose card left after the Clear all is folded to one line: its Show key takes the focus, never the page', async ({ page }) => {
+  await preparePage(page, { width: 1440, height: 775, theme: 'light' }, ON, ['threads_sweep', 'threads_request_view', 'threads_organize'])
+  await openLead(page, FOLD, IDS[0]!)
+  await framesDrawn(page, 30)
+  const card = (id: string) => page.locator(`[data-testid="org-rail"] [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+  const [folded, greyed] = [card(IDS[0]!), card(IDS[2]!)]
+  await folded.getByTestId('org-thread-close').click()
+  await expect(folded.getByTestId('org-thread-show'), 'the card folds to one line').toBeVisible()
+  await greyed.locator('[data-testid="org-thread-ack-all"], [data-testid="org-thread-ack"], [data-testid="org-thread-entry-ack"]').first().click()
+  await expect(greyed, 'the card of one box greys whole').toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
+  const kb = (await topKey(page).boundingBox())!
+  await pressAt(page, kb.x + kb.width / 2, kb.y + kb.height / 2)
+  await watched(page)
+  await expect(greyed).toHaveCount(0, { timeout: 15_000 })
+  const on = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset?.testid ?? document.activeElement?.tagName ?? null)
+  console.log(`clear-all-top-boxes: the focus after the Clear all in a short list left with a folded card: ${on}`)
+  expect(on, 'the folded card\'s Show key has the focus').toBe('org-thread-show')
+})

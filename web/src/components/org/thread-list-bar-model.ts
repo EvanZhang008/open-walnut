@@ -81,25 +81,39 @@ export function focusAfterClear(keyStays: boolean, cards: readonly { takes: bool
 /** What the focus rule reads of a list: its cards, and what of a card takes the focus (the list's own way on: ack-stay-focus.ts). */
 export type ClearDoor = Pick<FocusOnward, 'cards' | 'head'>;
 
+/**
+ * What of a card takes the focus when it draws no head: a card folded to one line (thread-fold.tsx
+ * ThreadFoldedItem) has only its Show key (2026-12-18, QA on his data: the one card left after Clear
+ * all was folded, no head took the focus and it stayed on the page).
+ */
+const FOLDED_KEY = '[data-testid="org-thread-show"]';
+
 /** A card or a box greyed in place, on either Threads screen (useAckStay.tsx ackStayAttrs, utils/stay-live.ts STAY_GREYED). */
 const GREYED = `[data-ack-stay], [${Object.keys(STAY_GREYED)[0]}]`;
 
 /**
  * focusAfterClear on the list `list` as it is drawn after the press: `key`, the bar's key when it is
- * still drawn. A copy that plays a card's leaving is no card; a greyed card never takes the focus (a
- * second Enter would act on what he did not see). Nothing is scrolled. Returns what took the focus,
- * or null.
+ * still drawn. A card takes it on its head, or on its Show key when it is folded to one line. A copy
+ * that plays a card's leaving is no card; a greyed card never takes the focus (a second Enter would
+ * act on what he did not see). No card in his view to take it: the first key left in the bar row
+ * (the Organize key), where his press was, never the page. Nothing is scrolled. Returns what took
+ * the focus, or null.
  */
 export function placeFocusAfterClear(list: HTMLElement, key: HTMLElement | null, door: ClearDoor): HTMLElement | null {
   if (key?.isConnected) { key.focus({ preventScroll: true }); return key; }
   const cards = Array.from(list.querySelectorAll<HTMLElement>(door.cards)).filter((c) => !c.hasAttribute('data-copy') && !c.closest(COPY_ROWS));
-  const heads = cards.map((c) => (c.matches(GREYED) ? null : c.querySelector<HTMLElement>(door.head)));
-  const floor = listBarOf(list)?.getBoundingClientRect().bottom;
+  const heads = cards.map((c) => (c.matches(GREYED) ? null : c.querySelector<HTMLElement>(door.head) ?? c.querySelector<HTMLElement>(FOLDED_KEY)));
+  const bar = listBarOf(list);
+  const floor = bar?.getBoundingClientRect().bottom;
   const viewBelowBar = (el: HTMLElement) => { const view = viewOf(el); return { top: Math.max(view.top, floor ?? view.top), bottom: view.bottom }; };
   const seen = (head: HTMLElement): boolean => wholeIn(head.getBoundingClientRect(), viewBelowBar(head));
   const shown = (card: HTMLElement): boolean => { const r = card.getBoundingClientRect(); const v = viewBelowBar(card); return r.height > 0 && r.bottom > v.top && r.top < v.bottom; };
   const to = focusAfterClear(false, heads.map((h, i) => ({ takes: !!h, seen: !!h && seen(h), shown: !!h && shown(cards[i]!)})));
-  if (to.to !== 'card') return null;
+  if (to.to !== 'card') {
+    const other = bar?.querySelector<HTMLElement>('button:not([disabled])') ?? null;
+    other?.focus({ preventScroll: true });
+    return other;
+  }
   const head = heads[to.at]!;
   head.focus({ preventScroll: true });
   return head;

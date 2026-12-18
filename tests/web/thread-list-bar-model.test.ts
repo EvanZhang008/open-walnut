@@ -167,6 +167,26 @@ describe('placeFocusAfterClear: the rule on a drawn list', () => {
     expect(jumps).toEqual([])
   })
 
+  // Every way the Threads list draws a card, and what of it takes the focus: a new kind of card row
+  // must say here what takes it (2026-12-18: a folded card drew no head, the focus stayed on the page).
+  it.each([
+    ['a card drawn whole: its head', `<li data-testid="org-thread" data-thread-id="th-whole" data-top="200"><button data-testid="org-thread-head" data-top="200" id="th-whole-head"></button></li>`, 'th-whole-head'],
+    ['a card folded to one line: its Show key', `<li class="org-thread-folded" data-testid="org-thread" data-thread-id="th-fold" data-top="200"><div data-testid="org-thread-folded"><button data-testid="org-thread-show" data-top="200" id="th-fold-show"></button></div></li>`, 'th-fold-show'],
+  ])('%s', (_name, row, takes) => {
+    const list = draw(row)
+    placeFocusAfterClear(list, null, LIST_ONWARD)
+    expect(focused).toEqual([takes])
+    expect(jumps).toEqual([])
+  })
+
+  it('no card in his view takes it: the key left in the bar row (Organize) does, never the page', () => {
+    const bar = '<div class="thread-list-bar" data-thread-list-bar data-top="100" data-height="36"><button id="organize" data-top="104" data-height="28"></button></div>'
+    const list = draw(cardAt('th-far', 900), bar)
+    expect(placeFocusAfterClear(list, null, LIST_ONWARD)).toBe(doc.getElementById('organize'))
+    expect(focused).toEqual(['organize'])
+    expect(jumps).toEqual([])
+  })
+
   it('a key that has left the page counts as gone', () => {
     const list = draw(cardAt('th-bean', 200), '<div class="thread-list-bar"><button id="key"></button></div>')
     const key = doc.getElementById('key') as unknown as HTMLElement
