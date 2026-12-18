@@ -30,6 +30,30 @@ describe('deploy queue gaps', () => {
     expect(mem).toBeLessThanOrEqual(busy)
   })
 
+  it('every hold of the runner that can outlast the busy stretch gives a busy Mac its window after it (2026-12-18: load 311)', () => {
+    // 2026-12-18 the build waited for Walnut to be out of use until 19:01Z, its busy bound had run out at
+    // 18:48Z meanwhile, and it built at a load of 100 on 14 cores; the load went to 311. Each sleep in
+    // dq_runner either records held_at (when it releases the build, the busy hold counts again from
+    // there) or says why it needs none. A new hold that does neither fails here.
+    const body = SRC.match(/^dq_runner\(\) \{\n([\s\S]*?)\n\}\n/m)?.[1]
+    expect(body, 'dq_runner in deploy-queue.sh').toBeTruthy()
+    const lines = body!.split('\n')
+    // A comment starts at a # after a space or at the line's start (never ${x#y} or ${#x}).
+    const code = (l: string) => l.replace(/(^|\s)#.*$/, '')
+    const sleeps = lines.map((l, i) => [l, i] as const).filter(([l]) => /(^|[;\s(])sleep\s/.test(code(l)))
+    expect(sleeps.length).toBeGreaterThanOrEqual(8)
+    // Its own marker, in the two lines before it or on its line: held_at set to its end, or why none
+    // (a reason of a few words).
+    const marked = (i: number) => lines.slice(Math.max(0, i - 2), i + 1).some((l) => /^\s*held_at=\$\(\(|# no held_at: \S+ \S+ \S+/.test(l))
+    const bare = sleeps.filter(([, i]) => !marked(i))
+    expect(bare.map(([l]) => l.trim()), 'a hold in dq_runner that neither sets held_at nor says "# no held_at: <why>"').toEqual([])
+    // A build thrown away because Walnut came into use is a hold too: the next one waits for a busy Mac.
+    expect(body).toMatch(/Walnut came into use while [^\n]*\n(\s*#[^\n]*\n)*\s*held_at=\$\(date \+%s\)\n\s*continue/)
+    // And held_at moves the busy bounds.
+    expect(SRC).toMatch(/\(\( held_at \+ DQ_WAKE_BUSY > bend \)\) && bend=\$\(\( held_at \+ DQ_WAKE_BUSY \)\)/)
+    expect(SRC).toMatch(/\(\( held_at \+ wmem > mend \)\) && mend=\$\(\( held_at \+ wmem \)\)/)
+  })
+
   it('the gap counts from the last planned server start too: an app update restarts with no deploy', () => {
     // 2026-12-04 06:27Z a deploy restarted production, 06:33Z the Mac app's update restarted it again
     // (no deploy), and the next deploy went at 06:48Z, 15.1 minutes after it: last-restart knew only deploys.

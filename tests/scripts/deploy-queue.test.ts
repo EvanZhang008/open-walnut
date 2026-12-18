@@ -326,6 +326,32 @@ describe.concurrent('the deploy queue', () => {
     await runnerGone(f)
   }, 90_000)
 
+  it('a busy Mac holds a build the in-use wait let go after the busy bound ran out, for its window from then (2026-12-18: load 100 to 311)', async () => {
+    // 2026-12-18 the commit of 18:08:17Z waited for Walnut to be out of use until 19:01Z; its busy bound
+    // (counted from that commit) had run out at 18:48Z, so the build began at once at a load of 100 on
+    // 14 cores with memory at warn, and the load went to 311. Here the busy bound (6 s) runs out inside
+    // the in-use wait (14 s): the busy hold then counts its window (6 s) from the in-use wait's end.
+    const f = fixture()
+    stampNow(f) // production just restarted
+    const t0 = Math.floor(Date.now() / 1000)
+    const use = path.join(f.root, 'in-use')
+    fs.writeFileSync(use, 'input in the web console or the Mac app, 0 min ago')
+    const r = await call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_IN_USE_GAP_SECS: '14', WALNUT_DEPLOY_IN_USE_SETTLE_SECS: '2', WALNUT_DEPLOY_IN_USE_TEST: use, WALNUT_DEPLOY_BUSY_GAP_SECS: '6', WALNUT_DEPLOY_WAKE_BUSY_SECS: '6', WALNUT_DEPLOY_LOAD_TEST: '9999' }).done
+    expect(r.code, r.stderr).toBe(0)
+    // Without the window it built at the in-use wait's end, t0 + 14, at load 9999.
+    expect(deploys(f).filter((d) => d.kind === 'start')[0].at).toBeGreaterThanOrEqual(t0 + 19)
+    const log = fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')
+    const inUse = log.search(/Walnut is in use \(input in the web console or the Mac app, 0 min ago\): the deploy waits/)
+    const busy = log.search(/the Mac is busy \(load 9999, over 4 per CPU\): the deploy waits/)
+    const goes = log.search(/the in-use gap since the last restart is over: the deploy goes/)
+    expect(inUse, log).toBeGreaterThanOrEqual(0)
+    expect(busy, log).toBeGreaterThan(inUse)
+    // The in-use line that lets the build go is said when it goes, not while a busy Mac still holds it.
+    expect(goes, log).toBeGreaterThan(busy)
+    expect(log).not.toMatch(/Walnut is still in use: the build goes now/)
+    await runnerGone(f)
+  }, 90_000)
+
   it('right after a wake the Mac counts as busy whatever its load says, so no build begins in a dark wake or as the lid opens; a wake past its bound holds nothing (2026-12-11 review)', async () => {
     const f = fixture()
     fs.writeFileSync(path.join(f.tmp, 'open-walnut-dev-prod.last-success'), String(Math.floor(Date.now() / 1000) - 3600))
