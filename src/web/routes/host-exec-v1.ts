@@ -73,10 +73,10 @@ async function answer(req: Request, res: Response, next: NextFunction, work: () 
   } catch (err) {
     if (err instanceof HostExecError) {
       const said = await note(true)
-      // The same final answer again (a poll of a gone id, a busy call asked again): logged at info (handled-failure.ts).
-      markHostRefusalRepeat(req, res, err)
       // A busy refusal says when the call's turn comes (host-exec-line.ts): as a header too, for any HTTP client.
       if (typeof err.data.retry_after_ms === 'number') res.set('Retry-After', String(Math.ceil(err.data.retry_after_ms / 1000)))
+      // The same final answer again (a poll of a gone id, a busy call asked again): logged at info (handled-failure.ts).
+      markHostRefusalRepeat(req, res, err)
       res.status(err.status).json({ error: err.message, code: err.code, ...err.data, ...(said ? { note: said } : {}) })
       return
     }
