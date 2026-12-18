@@ -531,7 +531,8 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   still open never puts its request into Done only because it waits on someone else, and nothing
   the old list showed by default is hidden by default. Old group (reason) to new group:
   - Needs you: Needs you (a decision that stands, or the node says it waits on him with no decision
-    stored: Needs you even when he read its words), For your information while a reply is unread.
+    stored: Needs you even when he read its words), For your information while a reply is unread,
+    unless a decision is on it (its ask or choices, a task's held ask read onto it): Needs you then.
     When an older request holds the decision, a follow-up after it keeps its own status: one Needs you.
   - Done / For your information (unread reply, result in): For your information while a reply is
     unread; In progress when its only new words are holding words of up to 120 characters (no card
