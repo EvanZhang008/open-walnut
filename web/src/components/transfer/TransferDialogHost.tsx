@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError } from '@/api/client';
 import { fetchTransferOptions, transferTask, type TransferOptions } from '@/api/transfer';
-import { useNotifications } from '@/contexts/notifications';
+import { useNotificationActions } from '@/contexts/notifications';
 import { openSessionOnHome, openTaskHere } from '@/utils/open-session';
 import { log } from '@/utils/log';
 import { registerTransferHost, TRANSFER_OPEN_EVENT } from './transfer-events';
@@ -38,7 +38,7 @@ function errorText(err: unknown): string {
 
 export function TransferDialogHost() {
   const navigate = useNavigate();
-  const { notify } = useNotifications();
+  const { notify } = useNotificationActions();
   const [state, setState] = useState<TransferState | null>(null);
 
   const load = useCallback((taskId: string) => {

@@ -19,7 +19,7 @@
 import { useEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { useNavigate } from 'react-router-dom';
+import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { PluginBoundary } from '@/components/common/PluginBoundary';
 import { ICON_CLOSE } from '@/components/common/Icons';
 import { PluginBounds } from '@/plugins/PluginBounds';
@@ -83,7 +83,7 @@ export function SessionPluginAppPane({
 }: SessionPluginAppPaneProps) {
   const catalog = useAppCatalog();
   const runtime = useWebPluginRuntime();
-  const routerNavigate = useNavigate();
+  const routerNavigate = useStableNavigate();
   const offered = useMemo(() => sessionPaneApps(catalog.discoverable), [catalog.discoverable]);
   const { key, app } = pickPaneApp(record, offered, catalog.all);
   // The kept App stays a tab while it shows, even when the person hid it from the Apps page.

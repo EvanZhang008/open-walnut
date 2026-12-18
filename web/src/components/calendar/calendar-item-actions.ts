@@ -14,7 +14,7 @@ import type { Task } from '@open-walnut/core';
 import { useTaskStoreActions } from '@/contexts/TasksContext';
 import { useTaskUndo, type UndoablePush } from '@/undo/TaskUndoContext';
 import { calendarRestsWhy } from '@/stores/calendar-rest';
-import { useNotifications } from '@/contexts/notifications';
+import { useNotificationActions } from '@/contexts/notifications';
 import { parseDateLocal } from '@/components/common/DatePicker';
 import { calendarEventNeedsApproval, type CalendarEvent } from '@/api/calendar';
 import {
@@ -94,7 +94,7 @@ export function useCalendarItemActions(): CalendarItemActions {
   const store = useTaskStoreActions();
   const undo = useTaskUndo();
   const confirm = useCalendarWriteConfirmation();
-  const { notify } = useNotifications();
+  const { notify } = useNotificationActions();
   const latest = useRef({ store, undo, confirm, notify });
   latest.current = { store, undo, confirm, notify };
 

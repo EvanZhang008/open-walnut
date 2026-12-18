@@ -2,7 +2,7 @@ import { isPhoneLayout } from '@/hooks/usePhoneLayout';
 import { useCallback, useContext, useEffect, useSyncExternalStore } from 'react';
 import { useMinuteValue } from '@/utils/minute-clock';
 import { clockTime } from '@/utils/time';
-import { RouteShownContext } from '@/contexts/RouteShownContext';
+import { isShown, RouteShownSignalContext, whileShown } from '@/contexts/RouteShownContext';
 import { useEvent } from '@/hooks/useWebSocket';
 import { useActiveSessionCron } from '@/hooks/useSessionStatus';
 import { useHostBack } from '@/hooks/useHostStatus';
@@ -48,33 +48,35 @@ const REASONS: Record<string, string> = {
   'user-disabled': 'Running CLI processes are left alone. Use Terminate to end the session.',
 };
 
-const NOT_SUBSCRIBED = () => {};
-
 /**
- * One session's recovery status. Off its page (the hidden Home page, RouteShownContext false) the
- * reader is not subscribed and reads nothing on an event, so a session also open on Org keeps its
- * own poll alone; the hold it keeps while mounted keeps the last state (a stop still pending) for
- * its return, when it subscribes again and reads at once unless another reader already polls.
+ * One session's recovery status. Off its page (the hidden Home page) the reader is not subscribed
+ * and reads nothing on an event, so a session also open on Org keeps its own poll alone; the hold
+ * it keeps while mounted keeps the last state (a stop still pending) for its return, when it
+ * subscribes again and reads at once unless another reader already polls. The page's show is
+ * watched as its signal, without a draw: a chat panel's body calls this.
  * `host`, the session's host: its link coming back is a read (the host's answer was unavailable).
  */
 export function useSessionSupervision(sid: string, host?: string | null): SupervisionSnapshot {
-  const shown = useContext(RouteShownContext) !== false;
+  const shownSignal = useContext(RouteShownSignalContext);
   // Held for the whole mount: React drops the old subscription before it adds the new one, and a
   // gap with no reader would release the entry and lose what it showed.
   useEffect(() => holdSessionSupervision(sid), [sid]);
-  const subscribe = useCallback((listener: () => void) => (
-    shown ? subscribeSessionSupervision(sid, listener) : NOT_SUBSCRIBED
-  ), [sid, shown]);
+  const subscribe = useCallback((listener: () => void) => whileShown(shownSignal, () => {
+    const stop = subscribeSessionSupervision(sid, listener);
+    // Back on show: what changed while this did not listen is read now.
+    listener();
+    return stop;
+  }), [sid, shownSignal]);
   const read = useCallback(() => getSessionSupervision(sid), [sid]);
   const snapshot = useSyncExternalStore(subscribe, read, read);
   useEvent('session:status-changed', (data) => {
     const event = data as { sessionId?: string; process_status?: string; stopRequestState?: string };
     // On the event only when the record has a stop request (session-tracker.ts), the only records
     // whose stop state can move; an older host's events have none, and say nothing of a stop.
-    if (shown && event.sessionId === sid) refreshSessionSupervisionSoon(sid, event.process_status, event.stopRequestState);
+    if (isShown(shownSignal) && event.sessionId === sid) refreshSessionSupervisionSoon(sid, event.process_status, event.stopRequestState);
   });
-  useEvent('_ws:reconnected', () => { if (shown) refreshSessionSupervisionSoon(sid); });
-  useHostBack(host, () => { if (shown) refreshSessionSupervisionSoon(sid); });
+  useEvent('_ws:reconnected', () => { if (isShown(shownSignal)) refreshSessionSupervisionSoon(sid); });
+  useHostBack(host, () => { if (isShown(shownSignal)) refreshSessionSupervisionSoon(sid); });
   return snapshot;
 }
 

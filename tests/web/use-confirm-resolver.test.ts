@@ -58,6 +58,7 @@ vi.mock('../../web/node_modules/react', () => ({
     return slots.get(i) as { current: T }
   },
   useCallback: <T,>(fn: T) => fn,
+  useMemo: <T,>(make: () => T) => make(),
   useEffect: (fn: () => void | (() => void)) => { queuedEffects.push(fn) },
 }))
 

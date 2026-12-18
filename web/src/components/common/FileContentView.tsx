@@ -28,7 +28,7 @@ import { FileAskNotice } from '@/components/common/FileAskNotice';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import { useSelectionMatches } from '@/hooks/useSelectionMatches';
 import { stableHtml } from '@/hooks/useStableHtml';
-import { useNavigate } from 'react-router-dom';
+import { useStableNavigate } from '@/hooks/useStableNavigate';
 import {
   fetchFileContent, fetchFileContentConditional, rawFileContentUrl, downloadFileUrl, saveFileContent,
   FileSaveConflictError, FileReadError, isNetworkFetchError, isComingBackCode, isWalnutUnreachable, WALNUT_UNREACHABLE_CODE, type FileContentResponse,
@@ -1993,7 +1993,7 @@ export function FileContentView({
   // A file click used to divert here automatically; that was reverted (the app
   // shouldn't navigate away from a session because you clicked a .md). The button
   // only appears once the async vault check confirms this path IS a vault note.
-  const navigate = useNavigate();
+  const navigate = useStableNavigate();
   const [notePath, setNotePath] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;

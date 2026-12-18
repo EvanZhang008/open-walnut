@@ -1,5 +1,6 @@
 import type { ContextType, ReactNode } from 'react';
 import { MemoryRouter, UNSAFE_LocationContext } from 'react-router-dom';
+import { RoutePathname } from '@/contexts/RoutePathname';
 
 // React Router refuses a router inside another, and it decides that by this context alone,
 // so the app's own router starts with none above it.
@@ -13,7 +14,7 @@ const NO_OUTER_ROUTER = null as unknown as ContextType<typeof UNSAFE_LocationCon
 export function AppOwnRouter({ start, children }: { start: string; children: ReactNode }) {
   return (
     <UNSAFE_LocationContext.Provider value={NO_OUTER_ROUTER}>
-      <MemoryRouter initialEntries={[start]}>{children}</MemoryRouter>
+      <MemoryRouter initialEntries={[start]}><RoutePathname>{children}</RoutePathname></MemoryRouter>
     </UNSAFE_LocationContext.Provider>
   );
 }

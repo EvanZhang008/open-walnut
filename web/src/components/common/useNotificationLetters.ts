@@ -17,7 +17,7 @@ import { useHumanInbox } from '@/hooks/useHumanInbox';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { usePageView } from '@/utils/view-memory';
 import { log } from '@/utils/log';
-import { useNotifications } from '@/contexts/notifications';
+import { useNotificationActions } from '@/contexts/notifications';
 import {
   setLetterArchived, setLetterPinned, setLetterRead,
   type LetterEnvelope,
@@ -25,7 +25,7 @@ import {
 import type { RailSection } from './NotificationRail';
 
 export function useNotificationLetters(open: boolean, section: RailSection) {
-  const { markLocalRead } = useNotifications();
+  const { markLocalRead } = useNotificationActions();
   const [showArchived, setShowArchived] = useState(false);
   const [openLetterId, setOpenLetterId] = useState<string | null>(null);
   // Cards remain the default for existing installs; an explicit Split choice is kept.

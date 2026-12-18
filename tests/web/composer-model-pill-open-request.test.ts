@@ -21,7 +21,7 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 // The provider module pulls in the markdown renderer, whose DOMPurify hook needs a
 // real window at import time; the hook under test never notifies.
-vi.mock('@/contexts/notifications', () => ({ useNotifications: () => ({ notify: () => {} }) }))
+vi.mock('@/contexts/notifications', () => ({ useNotificationActions: () => ({ notify: () => {} }) }))
 
 const { useOpenRequest } = await import('../../web/src/components/sessions/ComposerModelPill')
 

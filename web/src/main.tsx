@@ -12,6 +12,7 @@ import { BrowserRouter, useLocation } from 'react-router-dom';
 import { AppErrorBoundary } from './components/common/AppErrorBoundary';
 import { errorText } from './utils/error-text';
 import { ConfirmProvider } from './hooks/useConfirm';
+import { RoutePathname } from './contexts/RoutePathname';
 import { initAppInfo } from './utils/app-info';
 import { browserLogIdentity, initBrowserLogger, sendBrowserReport } from './utils/browser-logger';
 import { initClientBudgets } from './utils/client-budgets';
@@ -391,11 +392,13 @@ function bootApp(start: BootStart): void {
     const renderApp = (generation: number) => root.render(
       <StrictMode>
         <BrowserRouter key={generation}>
-          <ConfirmProvider>
-            <AppErrorBoundary>
-              <Shell />
-            </AppErrorBoundary>
-          </ConfirmProvider>
+          <RoutePathname>
+            <ConfirmProvider>
+              <AppErrorBoundary>
+                <Shell />
+              </AppErrorBoundary>
+            </ConfirmProvider>
+          </RoutePathname>
           <RouterLocationResync />
         </BrowserRouter>
         <MountCommitted />

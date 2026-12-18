@@ -7,12 +7,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { useNotifications } from '@/contexts/notifications';
+import { useNotificationActions } from '@/contexts/notifications';
 import { notePointer, setContentActionsRuntime, type CeoComposerRequest } from '@/utils/content-actions';
 import { CeoComposer } from './CeoComposer';
 
 export function ContentActionsHost() {
-  const { notify } = useNotifications();
+  const { notify } = useNotificationActions();
   const navigate = useNavigate();
   const [composer, setComposer] = useState<{ req: CeoComposerRequest; n: number } | null>(null);
   // The open request, read outside state updaters so `done` runs once, from an event.

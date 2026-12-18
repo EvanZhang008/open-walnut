@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { CalendarEvent, CalendarInfo, CalendarSourceStatus } from '@/api/calendar';
-import { useNotifications } from '@/contexts/notifications';
+import { useNotificationActions } from '@/contexts/notifications';
 import { useEvent } from '@/hooks/useWebSocket';
 import { runWhenVisible } from '@/utils/page-visibility';
 import {
@@ -85,7 +85,7 @@ export function useCalendarEvents(from: string, to: string): UseCalendarEvents {
   });
 
   // Every mounted surface hears a failure; the shared dedupKey leaves one toast.
-  const { notify } = useNotifications();
+  const { notify } = useNotificationActions();
   useEffect(() => subscribeCalendarVisibilityFailures((failure) => {
     const name = failure.title ? `"${failure.title}"` : 'The event';
     notify({

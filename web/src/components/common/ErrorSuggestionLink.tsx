@@ -7,13 +7,13 @@
  *   {sug && <ErrorSuggestionLink {...sug} />}
  */
 
-import { useNavigate } from 'react-router-dom';
+import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { InstallButton } from './InstallButton';
 import { ICON_CHEVRON_RIGHT } from './Icons';
 import type { ErrorSuggestion } from '@/utils/error-suggestions';
 
 export function ErrorSuggestionLink({ suggestion, settingsHash, settingsLabel, installTarget }: ErrorSuggestion) {
-  const navigate = useNavigate();
+  const navigate = useStableNavigate();
 
   return (
     <div className="error-suggestion">

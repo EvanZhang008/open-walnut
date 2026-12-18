@@ -10,12 +10,12 @@
 
 import { useEffect } from 'react';
 import { useTasksContext } from '@/contexts/TasksContext';
-import { useNotifications } from '@/contexts/notifications';
+import { useNotificationActions } from '@/contexts/notifications';
 import { operationErrorWords } from '@/utils/operation-error-words';
 
 export function OperationErrorBridge() {
   const { operationError, clearOperationError } = useTasksContext();
-  const { notify } = useNotifications();
+  const { notify } = useNotificationActions();
 
   useEffect(() => {
     if (!operationError) return;

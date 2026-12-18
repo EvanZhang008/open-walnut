@@ -352,7 +352,8 @@ describe('every page keeps its view choices (utils/view-memory.ts)', () => {
 
   it('each tab shows its own kept view: the snapshot is the tab\'s text, never storage read at render (view-state-tabs)', () => {
     const memory = src('utils/view-memory.ts');
-    expect(memory).toMatch(/useSyncExternalStore\(useCallback\(\(fn\) => showKey\(key, id, fn\), \[key, id\]\), \(\) => snapshotOf\(key, id\)/);
+    // A view kept per id reads that id's own view of the tab's text (ownSnapshotOf): another id's write is not its change.
+    expect(memory).toMatch(/useSyncExternalStore\(\s*useCallback\(\(fn\) => showKey\(key, id, fn\), \[key, id\]\),\s*\(\) => \(id === null \? snapshotOf\(key, null\) : ownSnapshotOf\(key, id\)\)/);
     expect(memory.match(/useSyncExternalStore\(/g)?.length).toBe(1);
     // A plugin's draft lives in the draft store, which another window never changes under a box on screen.
     expect(src('plugins/use-draft.ts')).toMatch(/useDraft\(key, \{ followElsewhere: false \}\)/);

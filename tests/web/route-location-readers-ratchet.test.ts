@@ -5,10 +5,12 @@
  * while Home is away (web/src/contexts/HeldRouteLocation.tsx), so a reader there reads the
  * address Home last showed (the user, "from home to org itake liek 5s"). It does not keep a
  * reader below a memo from drawing for a move: React 19 schedules it anyway (useStableNavigate.ts),
- * so the chat history takes no value from the router at all (the last test). A reader
+ * so the chat history takes no value from the router at all (the last test), and a chat panel's
+ * body reads none either (tests/web/session-panel-draws.test.ts). A reader
  * under Home that asks the pathname whether Home is still on show gets the held "/" and never
  * hears it left: it must read RouteShownContext instead (useFullscreen's route exit, useSheetPlace,
- * HomeCompanionPanel do).
+ * HomeCompanionPanel do). A component that only needs its page reads the pathname as a string
+ * (contexts/RoutePathname.tsx), which a search word does not change.
  *
  * Fails when a file starts or stops calling useLocation, useSearchParams, useNavigationType or
  * useMatch: check where the new reader mounts, then list it.
@@ -37,7 +39,7 @@ const reads = (rel: string) => fs.readFileSync(path.join(WEB, rel), 'utf-8').spl
 const READERS: Record<string, string> = {
   'App.tsx': 'the shell, above Home: decides RouteShownContext',
   'main.tsx': 'the router root',
-  'hooks/useFullscreen.tsx': 'under Home: leaving is read from RouteShownContext, the place is "<away>" while hidden',
+  'contexts/RoutePathname.tsx': 'right under each router: gives its pathname as a string to whoever needs only the page',
   'hooks/useSearchParamsNow.ts': 'route pages only (Org, Memory, Calendar, Apps, popout notes)',
   'components/layout/AppShell.tsx': 'the shell, above Home',
   'components/layout/Sidebar.tsx': 'the shell, above Home',
@@ -74,9 +76,10 @@ const importsRouter = (rel: string) => ROUTER_VALUE.test(fs.readFileSync(path.jo
 /** Files under the chat history that take a value from the router, and why each may. */
 const CHAT_HISTORY_ROUTER: Record<string, string> = {
   'hooks/useStableNavigate.ts': 'reads only the router\'s navigator, one value for the app\'s life',
-  'hooks/useFullscreen.tsx': 'the sheets of a chat (WorkflowProgress, SideQuestionDrawer) and every panel: Home\'s held pathname is to be read without the router\'s context with the rest of MainPage',
-  'components/sessions/SessionPanel.tsx': 'the panel a Walnut subagent\'s chat opens in (BackgroundTasksPanel, lazily): its readers move with the rest of MainPage, and the walk stops there',
+  'hooks/useFullscreen.tsx': 'the sheets of a chat (WorkflowProgress, SideQuestionDrawer) and every panel: the location is read only by a sheet that asks for its page with no pathname provider above it (a test\'s bare router)',
+  'contexts/RoutePathname.tsx': 'the pathname provider itself, mounted right under the router, above every page',
 }
+/** The panel a Walnut subagent's chat opens in (BackgroundTasksPanel, lazily): the walk stops there. */
 const CHAT_HISTORY_STOP = new Set(['components/sessions/SessionPanel.tsx'])
 
 describe('the chat history reads no router location', () => {

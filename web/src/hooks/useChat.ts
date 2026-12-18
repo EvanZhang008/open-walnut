@@ -17,7 +17,7 @@ import {
 } from '@/api/chat';
 import type { StreamingBlock } from './useSessionStream';
 import { mergeAdjacentErrors, type WithErrorCount } from './mergeAdjacentErrors';
-import { useNotifications } from '@/contexts/notifications';
+import { useNotificationActions } from '@/contexts/notifications';
 import { postSystemNotice } from '@/contexts/notifications/system-notice';
 
 const PAGE_SIZE = 100;
@@ -408,7 +408,7 @@ function upsertLastAssistant(
 }
 
 export function useChat(agentId: string = 'general', conversationId: string | null = null): UseChatReturn {
-  const { notify } = useNotifications();
+  const { notify } = useNotificationActions();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [isCompacting, setIsCompacting] = useState(false);

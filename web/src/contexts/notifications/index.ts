@@ -1,4 +1,6 @@
 export { NotificationProvider, useNotifications } from './NotificationProvider';
+export { useNotificationActions } from './notification-context';
+export type { NotificationActions } from './notification-context';
 export type {
   Notification, NotificationInput, NotificationKind, NotificationSeverity, NotificationAction, ToastReason,
 } from './types';

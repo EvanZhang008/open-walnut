@@ -6,7 +6,7 @@ import {
 } from '@/api/sessions';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
 import { wsClient } from '@/api/ws';
-import { useNotifications } from '@/contexts/notifications';
+import { useNotificationActions } from '@/contexts/notifications';
 import { engineCaps } from '@/utils/engine-capabilities';
 import { log } from '@/utils/log';
 
@@ -69,7 +69,7 @@ function subscribeControls(listener: () => void): () => void {
  */
 export function useSessionControls(sessionId: string | undefined, engine: string | undefined) {
   const engineCatalog = useEngineCatalog();
-  const { notify } = useNotifications();
+  const { notify } = useNotificationActions();
   const hasControls = engineCaps(engine, engineCatalog).configModes;
 
   const getSnapshot = useCallback(

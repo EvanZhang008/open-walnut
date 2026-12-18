@@ -6,7 +6,11 @@
  *
  * The same session can be on screen elsewhere (Org) while Home holds it hidden: the hidden copy
  * must not stop the visible one, and coming back asks at once and keeps what it already showed.
- * RouteShownContext null (any page that is not Home) stays shown.
+ * A page that is not Home (no shown signal above it) stays shown.
+ *
+ * Both hooks follow the page's shown signal (RouteShownSignalContext), not the flag's value: a chat
+ * panel's body calls them, and Home going away and coming back must not run it
+ * (tests/web/session-panel-draws.test.ts). Each copy here sits under the page as App.tsx wraps it.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseHTML } from 'linkedom';
@@ -51,7 +55,7 @@ vi.mock('@/hooks/useWebSocket', async () => {
   };
 });
 
-const { RouteShownContext } = await import('../../web/src/contexts/RouteShownContext');
+const { RouteShownContext, RouteShownSignalContext, RouteShownSignalSetter, useRouteShownSignal } = await import('../../web/src/contexts/RouteShownContext');
 const { useSessionServers, SERVERS_POLL_SLOW_MS } = await import('../../web/src/hooks/useSessionServers');
 const { useSessionSupervision } = await import('../../web/src/components/sessions/SessionSupervisionBar');
 const { getSessionSupervision, stopSupervisedSession } = await import('../../web/src/stores/session-supervision-store');
@@ -73,12 +77,20 @@ const seenServers: Record<string, SessionServersState> = {};
 const seenSupervision: Record<string, SupervisionSnapshot> = {};
 function ServersProbe({ name }: { name: string }) { seenServers[name] = useSessionServers(sid, { enabled: true, fast: false }); return null; }
 function SupervisionProbe({ name }: { name: string }) { seenSupervision[name] = useSessionSupervision(sid); return null; }
+/** The home page as App.tsx wraps it: the flag, and the signal moved in the commit that shows or hides it. */
+function HomePage({ shown, children }: { shown: boolean; children: ReturnType<typeof createElement> }) {
+  const signal = useRouteShownSignal(shown);
+  return createElement(Fragment, null,
+    createElement(RouteShownSignalSetter, { signal, shown }),
+    createElement(RouteShownContext.Provider, { value: shown },
+      createElement(RouteShownSignalContext.Provider, { value: signal }, children)));
+}
 /** Every copy under its own page: `shown: false` is the hidden Home page, null a page that is not Home. */
 function Tree({ copies }: { copies: Copy[] }) {
-  return createElement(Fragment, null, ...copies.map((c) => createElement(
-    RouteShownContext.Provider, { key: c.name, value: c.shown },
-    createElement(c.kind === 'servers' ? ServersProbe : SupervisionProbe, { name: c.name }),
-  )));
+  return createElement(Fragment, null, ...copies.map((c) => {
+    const probe = createElement(c.kind === 'servers' ? ServersProbe : SupervisionProbe, { name: c.name });
+    return c.shown === null ? createElement(Fragment, { key: c.name }, probe) : createElement(HomePage, { key: c.name, shown: c.shown }, probe);
+  }));
 }
 
 let root: ReturnType<typeof createRoot> | undefined;

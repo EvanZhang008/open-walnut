@@ -4,15 +4,17 @@
  * The host's daemon owns the scan (GET /api/sessions/:id/servers answers from one
  * pass over its listening sockets), so this only asks: every few seconds while the
  * Web view is open, more slowly while the panel just shows the header's count, and
- * never while the tab is hidden or its page is off show (the hidden Home page,
- * RouteShownContext false; the list it showed stays, and coming back asks at once).
+ * never while the tab is hidden or its page is off show (the hidden Home page; the
+ * list it showed stays, and coming back asks at once). The page's show is watched as
+ * its signal, without a draw: a chat panel's body calls this, and Home going away and
+ * coming back must not run it.
  * A stop removes the row at once and asks again, so a server that ignored SIGTERM
  * comes back into the list rather than vanishing falsely.
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useResetOnChange } from '@/hooks/useResetOnChange';
 import { ApiError } from '@/api/client';
-import { RouteShownContext } from '@/contexts/RouteShownContext';
+import { RouteShownSignalContext, whileShown } from '@/contexts/RouteShownContext';
 import { fetchSessionServers, lastSessionServers, stopSessionServer, type SessionServer, type SessionServersResult } from '@/api/session-servers';
 import { log } from '@/utils/log';
 
@@ -60,8 +62,8 @@ export function useSessionServers(sessionId: string | null | undefined, opts: { 
   const gone = useRef<Map<string, number>>(new Map());
   // The route is absent on an older server: stop asking for this session.
   const missing = useRef(false);
-  const shown = useContext(RouteShownContext) !== false;
-  const enabled = opts.enabled && shown;
+  const shownSignal = useContext(RouteShownSignalContext);
+  const enabled = opts.enabled;
 
   useResetOnChange(sessionId, () => {
     setResult(sessionId ? lastSessionServers(sessionId) ?? null : null); setStopping(new Set()); setStopErrors(new Map());
@@ -69,75 +71,79 @@ export function useSessionServers(sessionId: string | null | undefined, opts: { 
   });
 
   useEffect(() => {
-    if (!sessionId || !enabled || missing.current) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let abort: AbortController | null = null;
-    // Each run owns one generation: a run superseded (tab shown again mid-request) neither
-    // reports nor schedules, so exactly one poll chain lives.
-    let generation = 0;
-    const schedule = () => {
-      if (cancelled) return;
-      timer = setTimeout(run, opts.fast ? SERVERS_POLL_FAST_MS : SERVERS_POLL_SLOW_MS);
-    };
-    const run = () => {
-      if (cancelled) return;
-      if (document.visibilityState === 'hidden') { schedule(); return; }
-      const mine = ++generation;
-      const current = () => !cancelled && mine === generation;
-      const controller = new AbortController();
-      abort = controller;
-      fetchSessionServers(sessionId, controller.signal)
-        .then((res) => {
-          if (!current()) return;
-          // The host has not answered yet (its read goes on, server side): keep what is shown.
-          if (res.pending) return;
-          const listed = new Set(res.servers.map(serverKey));
-          const now = Date.now();
-          for (const [k, until] of [...gone.current]) if (!listed.has(k) || now > until) gone.current.delete(k);
-          // One pid:port is one process: it keeps the start first seen, so a scan whose only
-          // news is an older `ageSec` (every scan) changes nothing and renders nothing.
-          const before = new Map((resultRef.current?.servers ?? []).map((s) => [serverKey(s), s.startedAtMs]));
-          const next = {
-            ...res,
-            servers: res.servers
-              .filter((s) => !gone.current.has(serverKey(s)))
-              .map((s) => {
-                const kept = before.get(serverKey(s));
-                return kept != null ? { ...s, startedAtMs: kept } : s;
-              }),
-          };
-          const json = JSON.stringify({ ...next, servers: next.servers.map(({ ageSec: _age, ...rest }) => rest) });
-          if (json !== lastJson.current) { lastJson.current = json; setResult(next); }
-        })
-        .catch((err: unknown) => {
-          if (!current() || controller.signal.aborted) return;
-          // A 404 naming the session is a record not written yet: ask again. Any other 404
-          // is a server without the route: stop asking.
-          if (err instanceof ApiError && err.status === 404 && (err.body as { code?: unknown } | undefined)?.code !== 'session_not_found') {
-            missing.current = true;
-            return;
-          }
-          log.warn('session-servers', 'list failed', { sessionId, error: err instanceof Error ? err.message : String(err) });
-        })
-        .finally(() => { if (current() && !missing.current) schedule(); });
-    };
-    run();
-    const onVisible = () => {
-      if (document.visibilityState !== 'visible') return;
-      if (timer) clearTimeout(timer);
-      generation++;
-      abort?.abort();
+    if (!sessionId || !enabled) return;
+    // One poll chain per stretch on show: it starts in the commit that shows the page, and ends in the one that hides it.
+    return whileShown(shownSignal, () => {
+      if (missing.current) return;
+      let cancelled = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      let abort: AbortController | null = null;
+      // Each run owns one generation: a run superseded (tab shown again mid-request) neither
+      // reports nor schedules, so exactly one poll chain lives.
+      let generation = 0;
+      const schedule = () => {
+        if (cancelled) return;
+        timer = setTimeout(run, opts.fast ? SERVERS_POLL_FAST_MS : SERVERS_POLL_SLOW_MS);
+      };
+      const run = () => {
+        if (cancelled) return;
+        if (document.visibilityState === 'hidden') { schedule(); return; }
+        const mine = ++generation;
+        const current = () => !cancelled && mine === generation;
+        const controller = new AbortController();
+        abort = controller;
+        fetchSessionServers(sessionId, controller.signal)
+          .then((res) => {
+            if (!current()) return;
+            // The host has not answered yet (its read goes on, server side): keep what is shown.
+            if (res.pending) return;
+            const listed = new Set(res.servers.map(serverKey));
+            const now = Date.now();
+            for (const [k, until] of [...gone.current]) if (!listed.has(k) || now > until) gone.current.delete(k);
+            // One pid:port is one process: it keeps the start first seen, so a scan whose only
+            // news is an older `ageSec` (every scan) changes nothing and renders nothing.
+            const before = new Map((resultRef.current?.servers ?? []).map((s) => [serverKey(s), s.startedAtMs]));
+            const next = {
+              ...res,
+              servers: res.servers
+                .filter((s) => !gone.current.has(serverKey(s)))
+                .map((s) => {
+                  const kept = before.get(serverKey(s));
+                  return kept != null ? { ...s, startedAtMs: kept } : s;
+                }),
+            };
+            const json = JSON.stringify({ ...next, servers: next.servers.map(({ ageSec: _age, ...rest }) => rest) });
+            if (json !== lastJson.current) { lastJson.current = json; setResult(next); }
+          })
+          .catch((err: unknown) => {
+            if (!current() || controller.signal.aborted) return;
+            // A 404 naming the session is a record not written yet: ask again. Any other 404
+            // is a server without the route: stop asking.
+            if (err instanceof ApiError && err.status === 404 && (err.body as { code?: unknown } | undefined)?.code !== 'session_not_found') {
+              missing.current = true;
+              return;
+            }
+            log.warn('session-servers', 'list failed', { sessionId, error: err instanceof Error ? err.message : String(err) });
+          })
+          .finally(() => { if (current() && !missing.current) schedule(); });
+      };
       run();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      cancelled = true;
-      if (timer) clearTimeout(timer);
-      abort?.abort();
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [sessionId, enabled, opts.fast, tick]);
+      const onVisible = () => {
+        if (document.visibilityState !== 'visible') return;
+        if (timer) clearTimeout(timer);
+        generation++;
+        abort?.abort();
+        run();
+      };
+      document.addEventListener('visibilitychange', onVisible);
+      return () => {
+        cancelled = true;
+        if (timer) clearTimeout(timer);
+        abort?.abort();
+        document.removeEventListener('visibilitychange', onVisible);
+      };
+    });
+  }, [sessionId, enabled, opts.fast, tick, shownSignal]);
 
   const refresh = useCallback(() => setTick((n) => n + 1), []);
 

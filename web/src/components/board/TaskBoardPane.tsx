@@ -22,7 +22,7 @@
 import { withRecentHumanInput, recordTaskOpened } from '@/utils/recent-opened';
 import { matchIdRef } from '../../../../src/lib/id-ref';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { ApiError, apiDelete, apiPost, apiPut } from '@/api/client';
 import { buildImageRefsPayload } from '@/api/image-upload';
 import type { ImageAttachment } from '@/api/chat';
@@ -104,7 +104,7 @@ type FrameMsg = Record<string, unknown> & { t: string };
 type BoardSourceEntry = { source: BoardFileSource; label: string };
 
 export function TaskBoardPane({ taskId, barRightSlot, onSendToSession, renderSession, quietEmpty }: TaskBoardPaneProps) {
-  const navigate = useNavigate();
+  const navigate = useStableNavigate();
   const openOnHome = useOpenTask();
   const store = useTasksContextSafe();
   const storeById = useMemo(() => {

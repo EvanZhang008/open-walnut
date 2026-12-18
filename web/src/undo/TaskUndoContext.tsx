@@ -21,7 +21,7 @@ import type { Task } from '@open-walnut/core';
 import { useTasksContext } from '@/contexts/TasksContext';
 import { startDateMs } from '@open-walnut/user-status';
 import { useFocusBarContext } from '@/contexts/FocusBarContext';
-import { useNotifications, type NotificationInput } from '@/contexts/notifications';
+import { useNotificationActions, type NotificationInput } from '@/contexts/notifications';
 import type { FocusTier } from '@/api/focus';
 import { pinRestoreOrder, pinRestoreWrites, type PinSnapshot } from './pin-restore';
 import { tierLabelOf } from '@/components/sessions/task-meta-constants';
@@ -110,7 +110,7 @@ const isDone = (t: Pick<Task, 'status' | 'phase'>) => t.status === 'done' || t.p
 export function TaskUndoProvider({ children }: { children: ReactNode }) {
   const store = useTasksContext();
   const focusBar = useFocusBarContext();
-  const { notify, dismissToast } = useNotifications();
+  const { notify, dismissToast } = useNotificationActions();
   const stackRef = useRef<UndoStack | null>(null);
   if (!stackRef.current) stackRef.current = createUndoStack();
   const stack = stackRef.current;

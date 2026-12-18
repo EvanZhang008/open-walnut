@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { operationErrorWords } from '@/utils/operation-error-words';
 
@@ -159,8 +159,13 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     settleDismissed(s);
   }, []);
 
+  // One value for the provider's life (the three asks never change). A dialog opening or closing
+  // sets this provider's state, and a new object made here on each of its draws drew every reader
+  // in the app, the body of each open chat panel among them, once to open and once to close.
+  const value = useMemo(() => ({ confirm, alert, prompt }), [confirm, alert, prompt]);
+
   return (
-    <ConfirmContext.Provider value={{ confirm, alert, prompt }}>
+    <ConfirmContext.Provider value={value}>
       {children}
       {state && (
         <ConfirmDialog

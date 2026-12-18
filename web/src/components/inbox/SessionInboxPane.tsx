@@ -15,7 +15,7 @@
  * session, and it keeps Escape single-layer in here.
  */
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
-import { useNotifications } from '@/contexts/notifications';
+import { useNotificationActions } from '@/contexts/notifications';
 import { log } from '@/utils/log';
 import {
   setLetterArchived, setLetterPinned, setLetterRead, type LetterEnvelope,
@@ -48,7 +48,7 @@ export function SessionInboxPane({
   const {
     letters, loaded, error, unreadCount, applyChange, refresh, mergeLetter, ownsLetter,
   } = useSessionLetters(sessionId);
-  const { markLocalRead } = useNotifications();
+  const { markLocalRead } = useNotificationActions();
 
   // Read state: patch the shared list AND the feed envelope, so the row, the tab
   // badge and the sidebar bell all drop without waiting for the WS round-trip.

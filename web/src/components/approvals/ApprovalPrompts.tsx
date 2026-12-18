@@ -20,7 +20,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { useSecondNow } from '@/utils/working-clock';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { CORNER_ORDER, CornerSlot, useCornerState } from '@/components/common/corner-stack';
 import { NoticeCard, NoticeStatus } from '@/components/common/NoticeCard';
 import { NoticeClose } from '@/components/common/NoticeClose';
@@ -300,7 +300,7 @@ function StopAsking({ a, s }: { a: Approval; s: ApprovalsState }) {
  * In the corner (and in the dialog it was clicked in) for a while, or until Undo or ×.
  */
 function StoppedAsking({ s, now, inDialog = false }: { s: ApprovalsState; now: number; inDialog?: boolean }) {
-  const navigate = useNavigate();
+  const navigate = useStableNavigate();
   const st = s.stoppedAsking;
   if (!st) return null;
   const what = s.done[st.id]?.what;

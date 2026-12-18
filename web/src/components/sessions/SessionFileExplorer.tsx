@@ -26,7 +26,7 @@ import { createPortal } from 'react-dom';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { isBoolean, usePageView } from '@/utils/view-memory';
-import { useNavigate } from 'react-router-dom';
+import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { useDragGesture } from '@/hooks/useDragGesture';
 import { fetchDirList, fetchDirListMany, downloadFileUrl, fetchReferences, isHostReconnectingListing, isComingBackCode, isWalnutUnreachable, type DirEntry, type DirListResponse, type ReferencesResponse } from '@/api/files';
 import { useHostDisplayLabel } from '@/hooks/useHostDisplayLabel';
@@ -1268,7 +1268,7 @@ export function SessionFileExplorer({ cwd, host, sessionId, initialLine, initial
   }, [root, loadDir, hostHome]);
 
   // ── Right-click menu (Walnut's own, not the browser's) ────────────────────
-  const navigate = useNavigate();
+  const navigate = useStableNavigate();
   const { canReveal, reveal, error: revealError, clearError: clearRevealError } = useRevealFile(host);
   // Files with unsaved edits parked in the draft store (survives closing the pane).
   const draftPaths = useFileDraftPaths(host);

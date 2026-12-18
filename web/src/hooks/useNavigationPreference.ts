@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
-import { useNotifications } from '@/contexts/notifications';
+import { useNotificationActions } from '@/contexts/notifications';
 
 export const TASK_SHORTCUTS_KEY = 'walnut-todo-quick-views-visible';
 /** Tab bar customization: the tabs the user took off it, and whether a tab with nothing in it hides. */
@@ -9,7 +9,7 @@ const CHANGE_EVENT = 'walnut:navigation-preference';
 
 /** One localStorage key as a live string, shared by every component that reads it. */
 function useStoredValue(key: string) {
-  const { notify } = useNotifications();
+  const { notify } = useNotificationActions();
   const read = useCallback(() => {
     try { return localStorage.getItem(key); } catch { return null; }
   }, [key]);

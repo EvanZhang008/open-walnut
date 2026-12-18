@@ -30,7 +30,7 @@ import { useComposerRowFit } from '@/components/chat/ComposerControlsBar';
 import { useHostModelCatalog } from '@/hooks/useModelCatalog';
 import { useShownModel } from './shown-model';
 import { refreshSessionControls } from '@/hooks/useSessionControls';
-import { useNotifications } from '@/contexts/notifications';
+import { useNotificationActions } from '@/contexts/notifications';
 import { log } from '@/utils/log';
 import type { EngineUiCaps } from '@/utils/engine-capabilities';
 import type { SessionRecord } from '@/types/session';
@@ -147,7 +147,7 @@ export function ComposerModelPill({
   sessionId, session, engineUi, onOptimistic, fallbackAssistant, pending, title, openNonce, openServedRef,
   controls, onControl, onProviderSwitch, providerLockReason, onPickerClose, onPickerCancel, pickerNote, sourceNote,
 }: ComposerModelPillProps) {
-  const { notify } = useNotifications();
+  const { notify } = useNotificationActions();
   const [pickerOpen, setPickerOpen] = useState(false);
   // A click on the pill that closes the picker closes it like Escape does (an engine pick switches).
   const togglePicker = () => {

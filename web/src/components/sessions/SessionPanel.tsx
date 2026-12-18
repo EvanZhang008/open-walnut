@@ -7,12 +7,12 @@ import { useShownReadLane } from '@/hooks/useShownReadLane';
 import { sameJson } from '@/utils/same-json';
 import { useState, useContext, useEffect, useLayoutEffect, useCallback, useRef, useMemo, lazy, Suspense, type ReactNode, type MouseEvent as ReactMouseEvent, type MutableRefObject, type CSSProperties, memo } from 'react';
 import { RegionErrorBoundary } from '@/components/common/RegionErrorBoundary';
-import { RouteShownContext } from '@/contexts/RouteShownContext';
+import { isShown, RouteShownSignalContext, whileShown } from '@/contexts/RouteShownContext';
 import { stableHtml } from '@/hooks/useStableHtml';
 import { PauseGlyphIcon, PlayGlyphIcon, WarningTriangleIcon } from '@/components/common/PhoneIcons';
 import { ContextFullBanner } from './ContextFullBanner';
 import { needsContextRecovery } from '@/utils/context-full';
-import { useNavigate } from 'react-router-dom';
+import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { copyTextDeferred } from '@/utils/clipboard';
 import { SessionChatHistory } from './SessionChatHistory';
 import { KeptBox, keptChatKey, useKeptChain, useKeptChatScrollers } from '@/components/common/KeptBox';
@@ -136,7 +136,7 @@ import { runWhenVisible } from '@/utils/page-visibility';
 import { buildInvestigationClip } from '@/utils/investigation-clipboard';
 import { fetchTask, updateTask } from '@/api/tasks';
 import { EditableSessionTitle } from './EditableSessionTitle';
-import { useFocusBarContext } from '@/contexts/FocusBarContext';
+import { useFocusBarActions, useTaskPinTier } from '@/contexts/FocusBarContext';
 import { useStoreTask, useTaskStoreActions } from '@/contexts/TasksContext';
 import type { FocusTier } from '@/api/focus';
 import { fullTime, timeAgo } from '@/utils/time';
@@ -198,7 +198,7 @@ import { minimizeHandler } from './panel-minimize';
 import { taskNeedsAction, taskUserState } from '@/utils/session-status';
 import { nextSessionControlValue, SessionControlPills, sessionModeLabel } from './SessionControlPills';
 import { PermissionModeMenu } from './PermissionModeMenu';
-import { useNotifications } from '@/contexts/notifications';
+import { useNotificationActions } from '@/contexts/notifications';
 import { useConfirm } from '@/hooks/useConfirm';
 import { setActiveSession } from '@/stores/active-session';
 import { markDeniedByMessage } from '@/stores/permission-request-store';
@@ -579,8 +579,10 @@ const RECORD_READ_RESTS = () => experimentalOn('hidden_page_rests');
 
 const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, viewPlace, onClose, onRestoredGone, embedded, inset, headerLeading, focusComposer, inboxRequest, locked, onToggleLock, onMinimize, onTaskCompleted, onLocateTask, onOpenTaskDetail, onSessionClick, onSessionReplaced: onSessionReplacedProp, onOpenForkDraft, phoneLayer, phoneDeepLinkBaseUrl, phoneHostSlot, headerSlot, onHostBoard, headerPillsInMenu = false, plainChat, composerPill, composerBar, emptyHistory, threadsBeside = false, onHistoryShown }: SessionPanelProps & { keptChain?: KeptPanel | null }) {
   countRender('SessionPanelBody');
-  // And by host (`SessionPanelBody@org-node`): a spec can tell the Org node's chat from Home's.
+  // And by host (`SessionPanelBody@org-node`): a spec can tell the Org node's chat from Home's;
+  // and by the chat it shows (`SessionPanelBody@home-column/<session>`): one column from the next.
   countRenderOf('SessionPanelBody', viewPlace);
+  countRenderOf('SessionPanelBody', `${viewPlace}/${sessionId}`);
   // One place decides what "close this panel" means, so every exit (the header
   // button, the error boundary, the missing-session card) goes through the same
   // owner callback.
@@ -594,9 +596,11 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     }
     onSessionReplacedProp(oldId, newId);
   } : undefined), [onSessionReplacedProp]);
-  const navigate = useNavigate();
+  // The navigator alone, and the notifications' actions alone: neither draws this body for a move
+  // of the URL or for a toast raised anywhere (tests/web/session-panel-draws.test.ts).
+  const navigate = useStableNavigate();
   const openTask = useOpenTask();
-  const { notify } = useNotifications();
+  const { notify } = useNotificationActions();
   const confirmDialog = useConfirm();
   const enabledModes = useEnabledModes();
   // A session this page fetched before draws from that copy in the first frame (peekSessionRecord);
@@ -864,12 +868,14 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
 
   // Fetch messages for the UserMessagesSummary. A column of the hidden home page waits to be
   // shown for its full read (SessionChatHistory reads the same, through the same request).
-  const routeShownForHistory = useContext(RouteShownContext) !== false;
+  // The page's shown signal, watched without a draw: the context's value would run this body for
+  // every trip to another page and back, in every column of the hidden home page.
+  const shownSignal = useContext(RouteShownSignalContext);
   const {
     messages: historyMessages, loading: historyLoading,
     phase2Pending: historyPhase2Pending, olderHidden: historyOlderHidden,
     olderWindowed: historyOlderWindowed, initialUserText: historyInitialUserText,
-  } = useSessionHistory(sessionId, 0, routeShownForHistory);
+  } = useSessionHistory(sessionId, 0, shownSignal);
   // A refused send that history shows the server took after all: its restored draft goes.
   useEffect(() => { if (!historyLoading) settleConfirmedDrafts(sessionId, historyMessages); }, [sessionId, historyMessages, historyLoading]);
   // A send whose acknowledgement was lost reads as failed until history shows its
@@ -1042,13 +1048,15 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // same data every other surface renders). Mutations go through the shared
   // optimistic handlers, so a pin/tier/complete here updates the Homepage
   // pinned tiers in the same frame — no private fetch, no config:changed poll.
-  const focusBar = useFocusBarContext();
-  const pinned = session?.taskId ? focusBar.isPinned(session.taskId) : false;
-  const pinnedTier: FocusTier | undefined = pinned && session?.taskId ? focusBar.tierOf(session.taskId) : undefined;
+  // This task's pin alone, not the bar's whole value: another task pinned, or the tier list
+  // changed, does not run this body (FocusBarContext.tsx useTaskPinTier).
+  const pinnedTier: FocusTier | undefined = useTaskPinTier(session?.taskId);
+  const pinned = pinnedTier !== undefined;
 
   // Through the undoable actions (an Undo toast and mod+z), as the task list's are.
   const taskUndo = useTaskUndo();
-  const pinActions = taskUndo ?? focusBar;
+  const focusBarActions = useFocusBarActions();
+  const pinActions = taskUndo ?? focusBarActions;
   const handlePinTask = useCallback((id: string) => {
     pinActions.pin(id).catch((err) => console.error('Pin failed:', err));
   }, [pinActions]);
@@ -1064,7 +1072,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // Fetch session metadata. A shown chat's record read takes the kept connection with its first
   // screen (fetchSession's lane): the header, the mode and the note band draw from it. A panel
   // that moves on lets go of it (`signal`), so a stale read never holds the kept connection.
-  const recordReadLane = useShownReadLane(routeShownForHistory, sessionId);
+  const recordReadLane = useShownReadLane(shownSignal, sessionId);
   useEffect(() => {
     let cancelled = false;
     const letGo = new AbortController();
@@ -1891,12 +1899,12 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // toggle) gives way to it again. tests/web/session-view-open-never-toggles.test.ts.
   const showView = useLeanCallback((view: SessionSplitView) => {
     // A panel on a page that is away never takes full screen from the one on screen.
-    if (!routeShownForHistory) return;
+    if (!isShown(shownSignal)) return;
     if (activeView !== view) { toggleView(view); return; }
     if (inset) return;
     if (!isPhoneLayout() && fullscreenPlace() !== sheetAt) enterFullscreen();
     applyOpenCollapse(view);
-  }, [activeView, toggleView, inset, routeShownForHistory, sheetAt, enterFullscreen, applyOpenCollapse]);
+  }, [activeView, toggleView, inset, shownSignal, sheetAt, enterFullscreen, applyOpenCollapse]);
   // Threads only: the page is the task's Threads, so what covers them gives way: a split view kept
   // from before (closed outright: a Files toggle with a file in it only re-roots its tree), and the
   // chat where it takes a narrow column (a wide one shows it beside the list).
@@ -2044,11 +2052,16 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   useEffect(() => {
     // The task's current chat: an older one of it (an engine switch kept it) is not where the link opens.
     const current = sessionTask?.session_id ? sessionTask.session_id === sessionId : taskSlot === 'live';
-    if (!threadsKept || inset || !routeShownForHistory || !current || !takeThreadsViewAsk(sessionTask?.id)) return;
-    log.info('session-panel', 'threads view opened by a link', { sessionId, taskId: sessionTask?.id ?? '' });
-    showThreadsView();
+    if (!threadsKept || inset || !current) return;
+    // While its page is on show, and again each time it comes back (after that commit, as an
+    // effect of it ran).
+    return whileShown(shownSignal, () => {
+      if (!takeThreadsViewAsk(sessionTask?.id)) return;
+      log.info('session-panel', 'threads view opened by a link', { sessionId, taskId: sessionTask?.id ?? '' });
+      showThreadsView();
+    }, { afterCommit: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [threadsKept, inset, routeShownForHistory, taskSlot, sessionTask?.id, sessionTask?.session_id, showThreadsView, sessionId, threadsAskTick]);
+  }, [threadsKept, inset, shownSignal, taskSlot, sessionTask?.id, sessionTask?.session_id, showThreadsView, sessionId, threadsAskTick]);
   // Threads off (turned off here, on another surface or by an agent, or a view kept over a reload
   // after that) close their view back to the chat; not while the menu's turn-on is on its way.
   useEffect(() => {

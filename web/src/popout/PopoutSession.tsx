@@ -8,7 +8,7 @@ import { DraftSessionPanel } from '@/components/sessions/DraftSessionPanel';
 import { draftComposerKey, type DraftColumn } from '@/components/sessions/draft-column';
 import { discardDraft } from '@/utils/drafts';
 import { TasksProvider } from '@/contexts/TasksContext';
-import { NotificationProvider, useNotifications } from '@/contexts/notifications';
+import { NotificationProvider, useNotificationActions } from '@/contexts/notifications';
 import { FocusBarProvider } from '@/contexts/FocusBarContext';
 import { NotificationToaster } from '@/components/common/NotificationToaster';
 import { OperationErrorBridge } from '@/components/common/OperationErrorBridge';
@@ -39,7 +39,7 @@ function PopoutSessionPanel() {
   const id = params.get('id') ?? '';
   const [fork, setFork] = useState<DraftColumn | null>(null);
   const [forking, setForking] = useState(false);
-  const { notify } = useNotifications();
+  const { notify } = useNotificationActions();
   const confirm = useConfirm();
   const { isKnownProject } = useProjectRegistry();
 

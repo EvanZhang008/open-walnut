@@ -15,7 +15,7 @@
  * (web/src/components/layout/SidebarStatusItems.tsx).
  */
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useStableNavigate } from '@/hooks/useStableNavigate'
 import { afterPhoneOverlayBacks } from '@/hooks/usePhoneOverlayHistory'
 import { PluginBoundary } from '@/components/common/PluginBoundary'
 import { isPopoutPath } from '@/popout/openPopout'
@@ -51,7 +51,9 @@ interface PluginSlotsProps<T extends SurfaceSlotTarget> {
 
 export function PluginSlots<T extends SurfaceSlotTarget>({ target, props, wrap, include, className, onNavigate }: PluginSlotsProps<T>) {
   const ui = usePluginUi()
-  const routerNavigate = useNavigate()
+  // The stable one: slots sit in every chat panel's header, and useNavigate() ran each of them
+  // again on every move of the URL (hooks/useStableNavigate.ts). A slot passes an app path.
+  const routerNavigate = useStableNavigate()
   const navigate = useCallback((path: string) => {
     // A pop-out tab is one task or one session on its own; leaving it would lose it.
     // Open the destination in a tab of its own instead.

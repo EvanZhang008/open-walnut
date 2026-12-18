@@ -44,7 +44,7 @@ import { postSystemNotice } from './system-notice';
 import { firstToastUntilHealed, healedOnce } from './toast-once';
 import { armChime, playChime } from '@/utils/chime';
 // The context lives in a module of its own, so a component can read it without this provider.
-import { NotificationContext } from './notification-context';
+import { NotificationActionsContext, NotificationContext, type NotificationActions } from './notification-context';
 import { pendingAt, useApprovals, type ApprovalsState } from '@/components/approvals/approvals-store';
 import { randomId } from '@/utils/random-id';
 import { operationErrorWords } from '@/utils/operation-error-words';
@@ -732,10 +732,18 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   }), [toasts, feed, healthFeed, loaded, unreadCount, attentionCount, notify, dismissToast, pinToast, markAllRead,
     markLocalRead, dismissFeed, markReadByKey, quiet]);
 
+  // Every action keeps one identity for the provider's life, so this value does too.
+  const actions = useMemo<NotificationActions>(
+    () => ({ notify, dismissToast, pinToast, markAllRead, markLocalRead, dismissFeed, markReadByKey }),
+    [notify, dismissToast, pinToast, markAllRead, markLocalRead, dismissFeed, markReadByKey],
+  );
+
   return (
-    <NotificationContext.Provider value={value}>
-      {children}
-    </NotificationContext.Provider>
+    <NotificationActionsContext.Provider value={actions}>
+      <NotificationContext.Provider value={value}>
+        {children}
+      </NotificationContext.Provider>
+    </NotificationActionsContext.Provider>
   );
 }
 

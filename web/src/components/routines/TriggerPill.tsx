@@ -24,7 +24,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { localHostWords } from '@/utils/host-display-label';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useStableNavigate } from '@/hooks/useStableNavigate';
 import type { Routine } from '@/api/routines';
 import { useTaskTriggers } from '@/hooks/useTaskTriggers';
 import { DisclosureButton } from '@/components/controls';
@@ -259,7 +259,9 @@ export function TriggerPill({ taskId }: TriggerPillProps) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const navigate = useNavigate();
+  // The stable one: a pill sits in every chat panel's header, and useNavigate() ran each of them
+  // again on every move of the URL (hooks/useStableNavigate.ts).
+  const navigate = useStableNavigate();
   const placement = useMenuPlacement(open, triggerRef, menuRef, {
     align: 'start',
     preferSide: 'down',

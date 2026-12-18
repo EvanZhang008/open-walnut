@@ -16,7 +16,7 @@
  */
 import { useState } from 'react';
 import {
-  runOpAction, useNotifications, type Notification, type NotificationAction,
+  runOpAction, useNotificationActions, type Notification, type NotificationAction,
 } from '@/contexts/notifications';
 import { log } from '@/utils/log';
 import { ICON_CHEVRON_RIGHT } from './Icons';
@@ -35,7 +35,7 @@ export function NotificationActionButtons({
 }) {
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { notify } = useNotifications();
+  const { notify } = useNotificationActions();
   if (actions.length === 0) return null;
 
   const run = async (a: NotificationAction, index: number) => {

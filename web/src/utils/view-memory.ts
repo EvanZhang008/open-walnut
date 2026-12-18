@@ -92,6 +92,35 @@ export function snapshotOf(key: string, id: string | null): string | null {
   return mine;
 }
 
+/**
+ * What a mount showing `id` under `key` draws from: that id's own view, as text (null: none kept).
+ * Every id of a key shares one text, and a write of any of them changes it, so a mount that read
+ * the whole text drew again for every other id's write: with a view kept per chat panel, one
+ * panel's split view opening or closing drew the body of every open chat (2026-12-17: leaving
+ * full screen with a view open drew all of them). A mount's own id is the only part it shows.
+ */
+export function ownSnapshotOf(key: string, id: string): string | null {
+  // An id no mount of this tab shows yet is read from storage (as snapshotOf adopts it).
+  const shown = live.has(key) && !!shownIds.get(key)?.get(id);
+  return ownText(key, shown ? live.get(key) ?? null : rawOf(key), id);
+}
+
+/** Each key's texts last read (the tab's and storage's), with every id's view as its own text. */
+const ownTexts = new Map<string, Array<{ text: string | null; views: Map<string, string> }>>();
+
+function ownText(key: string, text: string | null, id: string): string | null {
+  let held = ownTexts.get(key);
+  if (!held) ownTexts.set(key, (held = []));
+  let entry = held.find((e) => e.text === text);
+  if (!entry) {
+    entry = { text, views: new Map(pairsOf(text).map(([k, v]) => [k, JSON.stringify(v)])) };
+    // Two texts at most are in use at once: the tab's own, and storage's for an id about to mount.
+    held.unshift(entry);
+    held.length = Math.min(held.length, 2);
+  }
+  return entry.views.get(id) ?? null;
+}
+
 /** `mine` with `id`'s view as storage holds it now (the id no mount of this tab shows yet). */
 function adoptId(key: string, mine: string | null, stored: string | null, id: string): string | null {
   const theirs = pairsOf(stored).find(([k]) => k === id);
@@ -196,6 +225,12 @@ export function storedView<T>(raw: string | null, id: string | null, accept: (v:
   return accept(v) ? v : undefined;
 }
 
+/** An id's own view from its own text (ownSnapshotOf), when `accept` takes it. */
+function ownView<T>(own: string | null, accept: (v: unknown) => v is T): T | undefined {
+  const v = parse(own);
+  return accept(v) ? v : undefined;
+}
+
 /** Every id's view a key holds, oldest first, as [id, view] pairs (checked by the reader). */
 export function storedViews(raw: string | null): Array<[string, unknown]> {
   return pairsOf(raw);
@@ -204,14 +239,20 @@ export function storedViews(raw: string | null): Array<[string, unknown]> {
 function useView<T>(key: string, id: string | null, initial: T | (() => T), accept: (v: unknown) => v is T): [T, Dispatch<SetStateAction<T>>, () => void] {
   // Every mount of this key in this tab shows one text, and a write from one of them shows in all
   // (two file explorers open on Home, say); another tab's write never does (see the header).
-  const raw = useSyncExternalStore(useCallback((fn) => showKey(key, id, fn), [key, id]), () => snapshotOf(key, id), () => null);
-  const pick = (r: string | null): T => {
-    const v = storedView(r, id, accept);
+  // A view kept per id reads that id's view alone (ownSnapshotOf): another id's write is not its change.
+  const raw = useSyncExternalStore(
+    useCallback((fn) => showKey(key, id, fn), [key, id]),
+    () => (id === null ? snapshotOf(key, null) : ownSnapshotOf(key, id)),
+    () => null,
+  );
+  const orInitial = (v: T | undefined): T => {
     if (v !== undefined) return v;
     return typeof initial === 'function' ? (initial as () => T)() : initial;
   };
+  /** From the key's whole text (what the setter reads). */
+  const pick = (r: string | null): T => orInitial(storedView(r, id, accept));
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `initial` and `accept` are fixed per call site
-  const value = useMemo(() => pick(raw), [raw, id]);
+  const value = useMemo(() => (id === null ? pick(raw) : orInitial(ownView(raw, accept))), [raw, id]);
   const set = useCallback<Dispatch<SetStateAction<T>>>((next) => {
     const prev = pick(shownText(key));
     const v = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;

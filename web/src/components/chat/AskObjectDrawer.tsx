@@ -25,7 +25,7 @@ import { ICON_CHEVRON_LEFT, ICON_CLOSE, ICON_CROSS } from '@/components/common/I
 import { DraftSessionPanel } from '@/components/sessions/DraftSessionPanel';
 import { SessionPanel } from '@/components/sessions/SessionPanel';
 import { draftComposerKey } from '@/components/sessions/draft-column';
-import { useNotifications } from '@/contexts/notifications/NotificationProvider';
+import { useNotificationActions } from '@/contexts/notifications/notification-context';
 import { getEngineCatalog } from '@/hooks/useEngineCatalog';
 import { useEvent } from '@/hooks/useWebSocket';
 import { log } from '@/utils/log';
@@ -454,7 +454,7 @@ export function AskObjectDrawer(props: AskObjectDrawerProps) {
 
   // "Save as task" (Start Task mode): the text becomes a task that carries the object's
   // context, and the drawer closes with a notice that can find it on Home.
-  const { notify } = useNotifications();
+  const { notify } = useNotificationActions();
   const navigate = useNavigate();
   const [saveError, setSaveError] = useState('');
   const onSaveAsTask = useCallback(async (draftId: string, text: string) => {

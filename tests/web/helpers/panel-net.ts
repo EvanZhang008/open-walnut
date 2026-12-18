@@ -1,0 +1,152 @@
+/**
+ * The server a mounted session panel talks to, for tests on a DOM: `fetch` answered from a small
+ * table of made-up garden data, and the socket as a bus the test emits on. No web module is
+ * imported here, so a `vi.mock` factory may load it.
+ *
+ *   vi.mock('@/api/ws', async () => ({ wsClient: (await import('./helpers/panel-net')).wsClient }))
+ *
+ * Every session id a test mounts gets a record, a task and a short history of its own. A send
+ * (`session:send`) is acknowledged and remembered; nothing answers it unless the test emits.
+ */
+
+export interface FakeSession { id: string; taskId: string; title: string }
+
+const now = () => new Date().toISOString()
+const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString()
+
+export const net = {
+  sessions: new Map<string, FakeSession>(),
+  listeners: new Map<string, Set<(data: unknown) => void>>(),
+  rpcs: [] as Array<{ method: string; payload: Record<string, unknown> }>,
+  fetched: [] as string[],
+  unknown: new Set<string>(),
+  queueSeq: 0,
+}
+
+/** A made-up session: its task waters one bed of the garden. The task's id has a real id's shape, so a reference to it in a chat is a link. */
+export function addSession(id: string, bed: string): FakeSession {
+  const n = net.sessions.size + 1
+  const s = { id, taskId: `gardenb${n % 10}-${(0x0a00 + n).toString(16).padStart(4, '0')}`, title: `Water the ${bed} bed` }
+  net.sessions.set(id, s)
+  return s
+}
+
+export function resetNet(): void {
+  net.sessions.clear()
+  net.listeners.clear()
+  net.rpcs.length = 0
+  net.fetched.length = 0
+  net.unknown.clear()
+  net.queueSeq = 0
+}
+
+const recordOf = (s: FakeSession) => ({
+  claudeSessionId: s.id, taskId: s.taskId, title: s.title, cwd: `/garden/${s.taskId}`, mode: 'default', engine: 'claude',
+  process_status: 'stopped', work_status: 'agent_complete', startedAt: minutesAgo(90), lastActiveAt: minutesAgo(5),
+})
+
+/** The task a session works on, as the server lists it. */
+export const taskOf = (s: FakeSession) => ({
+  id: s.taskId, title: s.title, project: 'Garden', category: 'Garden', phase: 'IN_PROGRESS', status: 'in_progress',
+  priority: 'none', source: 'local', created_at: minutesAgo(120), updated_at: minutesAgo(5), description: '', summary: '',
+  note: '', subtasks: [], tags: [], session_ids: [s.id], session_id: s.id,
+})
+
+/** Six rows: three questions and three answers; the last answer names another task (a task link). */
+const historyOf = (s: FakeSession) => Array.from({ length: 6 }, (_, i) => {
+  const user = i % 2 === 0
+  const other = [...net.sessions.values()].find((x) => x.id !== s.id)
+  const link = i === 5 && other ? ` See <task-ref id="${other.taskId}" label="${other.title}"/>.` : ''
+  return {
+    role: user ? 'user' : 'assistant', msgId: `${s.id}-m${i}`, timestamp: minutesAgo(60 - i * 5),
+    text: user ? `How much water for row ${i / 2 + 1} of ${s.title}?` : `Row ${(i - 1) / 2 + 1} gets two litres a day.${link}`,
+  }
+})
+
+const TABLE: Record<string, () => unknown> = {
+  '/api/apps': () => [],
+  '/api/commands': () => ({ commands: [] }),
+  '/api/skills': () => ({ skills: [] }),
+  '/api/tasks/groups': () => ({ groups: [] }),
+  '/api/hosts/status': () => ({ hosts: [] }),
+  '/api/engines': () => ({ engines: [] }),
+  '/api/notifications': () => ({ feed: [], unreadCount: 0 }),
+  '/api/sessions/host-model-catalogs': () => ({ catalogs: {} }),
+  '/api/routines': () => ({ jobs: [] }),
+  '/api/focus/tiers': () => ({ tiers: [] }),
+  '/api/focus/tasks': () => ({ pinned_tasks: [], focus_tasks: [], satellite_tasks: [], wait_tasks: [] }),
+  '/api/tasks': () => ({ tasks: [...net.sessions.values()].map(taskOf), completedHidden: 0 }),
+  '/api/subscription-limits': () => ({ hosts: [] }),
+  '/api/config': () => ({}),
+  '/api/quiet': () => ({}),
+  '/api/stt/status': () => ({}),
+  '/api/v1/me/reply-language': () => ({}),
+  '/api/v1/human-inbox': () => ({ items: [] }),
+  '/api/v1/browser/view': () => ({}),
+  '/api/sessions/git-status': () => ({}),
+  '/api/sessions/status': () => ({}),
+  '/api/page-visits': () => ({}),
+  '/api/v1/tasks/meta/tag-display': () => ({}),
+}
+
+const SESSION_PARTS: Record<string, (s: FakeSession) => unknown> = {
+  '': (s) => ({ session: recordOf(s) }),
+  history: (s) => { const messages = historyOf(s); return { messages, total: messages.length } },
+  workflow: () => ({}),
+  'permission-decisions': () => ({ decisions: [] }),
+  supervision: () => ({}),
+  servers: () => ({ servers: [] }),
+  'slash-commands': () => ({ items: [] }),
+  cost: () => ({}),
+  changes: (s) => ({ sessionId: s.id, groups: [], fileCount: 0, anyPartial: false, light: true }),
+}
+
+function answer(url: string): unknown {
+  const path = url.replace(/^https?:\/\/[^/]+/, '').split('?')[0]!
+  if (path in TABLE) return TABLE[path]!()
+  // A folder of the session's working directory (the Files view): there, and empty.
+  if (path === '/api/files/list') return { path: new URLSearchParams(url.split('?')[1] ?? '').get('path') ?? '/', entries: [] }
+  const sess = /^\/api\/sessions\/([^/]+)(?:\/(.+))?$/.exec(path)
+  if (sess) {
+    const s = net.sessions.get(decodeURIComponent(sess[1]!))
+    const part = SESSION_PARTS[sess[2] ?? '']
+    if (s && part) return part(s)
+  }
+  const task = /^\/api\/tasks\/([^/]+)$/.exec(path)
+  if (task) {
+    const s = [...net.sessions.values()].find((x) => x.taskId === decodeURIComponent(task[1]!))
+    if (s) return { task: taskOf(s) }
+  }
+  if (/^\/api\/usage\/sessions\//.test(path)) return null
+  if (/^\/api\/v1\/tasks\/[^/]+\/board\/owner$/.test(path)) return { open_subtasks: 0 }
+  net.unknown.add(path)
+  return {}
+}
+
+/** `fetch`, answered from the table. An address the table does not know answers `{}` and is kept in `net.unknown`. */
+export const fakeFetch = async (input: unknown): Promise<Response> => {
+  const url = typeof input === 'string' ? input : String((input as { url?: string }).url ?? input)
+  net.fetched.push(url)
+  return new Response(JSON.stringify(answer(url)), { status: 200, headers: { 'content-type': 'application/json' } })
+}
+
+/** The socket: events go to whoever listens, RPCs are remembered and answered plainly. */
+export const wsClient = new Proxy({}, {
+  get: (_t, prop) => {
+    if (prop === 'state') return 'connected'
+    if (prop === 'onEvent') return (name: string, cb: (data: unknown) => void) => { (net.listeners.get(name) ?? net.listeners.set(name, new Set()).get(name)!).add(cb) }
+    if (prop === 'offEvent') return (name: string, cb: (data: unknown) => void) => { net.listeners.get(name)?.delete(cb) }
+    if (prop === 'sendRpc') return async (method: string, payload: Record<string, unknown> = {}) => {
+      net.rpcs.push({ method, payload })
+      if (method === 'session:get-queue') return { messages: [] }
+      if (method === 'session:send') return { messageId: `qm-${++net.queueSeq}`, enqueuedAt: now() }
+      return {}
+    }
+    return () => () => {}
+  },
+})
+
+/** The server says something: every listener of the event hears it. */
+export function emit(name: string, data: unknown): void {
+  for (const cb of [...(net.listeners.get(name) ?? [])]) cb(data)
+}

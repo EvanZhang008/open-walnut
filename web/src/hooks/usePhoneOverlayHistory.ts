@@ -37,7 +37,7 @@
  *   desktop then shows. The store's media listener is not always the first to
  *   see the change: the first release made off phone leaves for all layers.
  */
-import { useCallback, useContext, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { use, useCallback, useContext, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { PHONE_LAYOUT_QUERY, isPhoneLayout, usePhoneLayout } from './usePhoneLayout';
 import { RouteShownContext } from '@/contexts/RouteShownContext';
 import { PhoneLayerParentContext } from './phone-layer-scope';
@@ -608,10 +608,6 @@ function barEqual(a: PhoneOverlayBar | null | undefined, b: PhoneOverlayBar | nu
  */
 export function usePhoneOverlay(o: PhoneOverlayOptions): { close: () => void } {
   const phone = usePhoneLayout();
-  // The home page stays mounted, hidden, under every other route: its layers are
-  // not on screen there, so they hold no entry and never take the top bar
-  // (2026-11-04: the home chat's layer named Routines "Walnut" with a Back button).
-  const onScreen = useContext(RouteShownContext) !== false;
   // A layer opened inside another one's PhoneLayerScope sits on it unless it names its own.
   const scopeParent = useContext(PhoneLayerParentContext);
   const parentId = o.parentId ?? scopeParent ?? undefined;
@@ -623,7 +619,12 @@ export function usePhoneOverlay(o: PhoneOverlayOptions): { close: () => void } {
     () => !parentId || isPhoneOverlayOpen(parentId),
     () => !parentId,
   );
-  const active = o.open && phone && parentOpen && onScreen;
+  // The home page stays mounted, hidden, under every other route: its layers are
+  // not on screen there, so they hold no entry and never take the top bar
+  // (2026-11-04: the home chat's layer named Routines "Walnut" with a Back button).
+  // Read only by a layer that would be up (`use`, not useContext): every chat panel's body
+  // registers one, and on a desktop none of them draws for Home going away and coming back.
+  const active = o.open && phone && parentOpen && use(RouteShownContext) !== false;
 
   useEffect(() => {
     if (!active) return undefined;

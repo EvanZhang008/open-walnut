@@ -14,7 +14,7 @@
  * linkify exactly like they do in chat; the caller supplies the click handler.
  */
 import { useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { AGENT_REF_CHANNEL, claimAgentRef, openAgentRef, parseAgentRef, registerAgentRef, type AgentRef } from '@/utils/agent-ref-open';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
 import { linkAgentHtml } from '../../../../src/lib/agent-html-refs';
@@ -46,7 +46,7 @@ export function LetterBody({ body, format, subject, onClick, bodyUrl, onRefOpen,
   source?: AgentTextSource;
 }) {
   const labelsVersion = useEntityLabelsVersion();
-  const navigate = useNavigate();
+  const navigate = useStableNavigate();
   const file = useAgentFileOpener(source);
   const { cwd, host, images } = file.render;
   const token = useMemo(() => randomId().replace(/-/g, ''), [body, bodyUrl, format]);

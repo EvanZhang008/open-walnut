@@ -6,13 +6,13 @@
  */
 import { useEffect, useRef } from 'react';
 import type { Task } from '@open-walnut/core';
-import { useNotifications } from '@/contexts/notifications';
+import { useNotificationActions } from '@/contexts/notifications';
 import { cleanupNotice, noteSetupStartedToast, setupNotice, takeSetupStartedToast } from './cleanup-notices';
 import { workspaceOf, type TaskWorkspace } from './workspace-text';
 
 /** Toasts each cleanup change of the given tasks as the page sees it. */
 export function useCleanupNotices(tasks: readonly Task[]): void {
-  const { notify, dismissToast } = useNotifications();
+  const { notify, dismissToast } = useNotificationActions();
   const seen = useRef(new Map<string, TaskWorkspace | undefined>());
   useEffect(() => {
     const was = seen.current;

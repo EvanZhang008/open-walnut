@@ -1,8 +1,9 @@
-import { useState, useCallback, useEffect, useLayoutEffect, useContext, useSyncExternalStore } from 'react';
+import { use, useState, useCallback, useEffect, useLayoutEffect, useContext, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
-import { useLocation } from 'react-router-dom';
-import { RouteShownContext } from '@/contexts/RouteShownContext';
+import { UNSAFE_LocationContext } from 'react-router-dom';
+import { RouteShownContext, RouteShownSignalContext } from '@/contexts/RouteShownContext';
+import { RoutePathnameContext } from '@/contexts/RoutePathname';
 import { PluginBoxContext } from '@/contexts/PluginBoxContext';
 import { hasActiveModalOverlay, lockScroll, unlockScroll } from './useModalOverlay';
 import { traceInteraction } from '@/utils/interaction-timer';
@@ -46,11 +47,36 @@ export function yieldFullscreen(reason: string): void {
  */
 export function useSheetPlace(host: string, item: string): string {
   const inPluginBox = useContext(PluginBoxContext);
-  const routeShown = useContext(RouteShownContext);
-  const { pathname } = useLocation();
-  // Under the hidden home page the pathname is held (HeldRouteLocation): away is a place of its own,
-  // so a sheet that does not keep across routes lets go of full screen there, as on a page move.
-  return sheetPlace(host, item, keepsAcrossRoutes(true, routeShown !== null, inPluginBox), routeShown === false ? '<away>' : pathname);
+  const inHomePage = useContext(RouteShownSignalContext) !== null;
+  const keeps = keepsAcrossRoutes(true, inHomePage, inPluginBox);
+  // A home page panel's place is the same on every page, so it reads none: a move of the URL, or
+  // Home going away and coming back, draws nothing in it.
+  const page = useSheetPage(inHomePage, !keeps);
+  return sheetPlace(host, item, keeps, page ?? '');
+}
+
+/**
+ * The page a sheet is on, read only when `wanted`: null otherwise, and then nothing of the route
+ * is read at all, so the component draws for no move of it.
+ *
+ * Every chat panel calls these hooks, and they used to read the router's location and the home
+ * page's shown flag on every render. The router's location is a new object on every move of the
+ * URL (a page switch, an Org node picked, `navigate('/')` when a task link or a session opens on
+ * Home), and React draws every reader of a context whose provider changed, past Home's held copy
+ * (hooks/useStableNavigate.ts): each move ran the body of every open chat, the hidden home page's
+ * included, and Home going away and coming back ran them again (2026-12-17).
+ *
+ * Under the hidden home page the page is `<away>` (the pathname is another page's by then: away
+ * is a place of its own, so a sheet that does not keep across routes lets go of full screen there,
+ * as on a page move). Otherwise it is the router's pathname (RoutePathnameContext: a string, so a
+ * change of the search or the hash alone draws nothing), or the location itself where no provider
+ * gives the pathname (a test's bare router).
+ */
+function useSheetPage(inHomePage: boolean, wanted: boolean): string | null {
+  if (!wanted) return null;
+  // `use`, not useContext: read only on this branch, so a sheet that does not ask is no reader.
+  if (inHomePage && use(RouteShownContext) === false) return '<away>';
+  return use(RoutePathnameContext) ?? use(UNSAFE_LocationContext).location.pathname;
 }
 
 /**
@@ -132,11 +158,10 @@ export interface UseFullscreenOptions {
 export function useFullscreen(options: UseFullscreenOptions = {}) {
   const tab = options.keepAcrossRoutes === true;
   const inPluginBox = useContext(PluginBoxContext);
-  // Off its page (the hidden home page, RouteShownContext) the sheet is away;
-  // outside the home page the context is null and the sheet is always on show.
-  const routeShown = useContext(RouteShownContext);
-  const shown = routeShown ?? true;
-  const keepAcrossRoutes = keepsAcrossRoutes(tab, routeShown !== null, inPluginBox);
+  // In the home page (its shown signal is one object for the page's life: reading it draws
+  // nothing); outside it the sheet is always on show.
+  const inHomePage = useContext(RouteShownSignalContext) !== null;
+  const keepAcrossRoutes = keepsAcrossRoutes(tab, inHomePage, inPluginBox);
   const [id] = useState(newFullscreenId);
   // The tab's sheets share the one owner (fullscreen-owner.ts); a nested or
   // page-wide sheet keeps its own flag.
@@ -144,8 +169,13 @@ export function useFullscreen(options: UseFullscreenOptions = {}) {
   const place = tab ? options.place ?? null : null;
   const ownsTab = useSyncExternalStore(subscribeFullscreen, () => fullscreenHeldBy(id, place), () => false);
   const isFullscreen = tab ? ownsTab : ownFlag;
-  const { pathname } = useLocation();
-  const away = isFullscreen && keepAcrossRoutes && !shown;
+  // Off its page (the hidden home page, RouteShownContext) a full screen sheet that keeps across
+  // routes is away. Only such a sheet reads the flag, and only while it is full screen: a sheet
+  // that is not draws the same on either side, so Home going away draws nothing in it.
+  const away = isFullscreen && keepAcrossRoutes && use(RouteShownContext) === false;
+  // A sheet that leaves full screen on a route change reads its page, and only while full screen.
+  const leavesOnRoute = !keepAcrossRoutes && place === null;
+  const page = useSheetPage(inHomePage, isFullscreen && leavesOnRoute);
   // An away sheet is hidden (in Home by Home's own hide, elsewhere by visibility): its chat's marks must not paint on the page.
   useHidesHighlights(away);
   const phone = usePhoneLayout();
@@ -189,11 +219,17 @@ export function useFullscreen(options: UseFullscreenOptions = {}) {
   // change (`/?s1=…`, the session columns' own deep-link state) is NOT a
   // navigation away and must not collapse a panel the user just expanded. A
   // sheet with a place has the page in it: there the move is a move to another place.
-  // Under the hidden home page the pathname is held (HeldRouteLocation), so leaving
-  // Home is read from `shown`.
+  // Under the hidden home page leaving Home is the page `<away>` (useSheetPage).
+  // The page is read only while the sheet is full screen (nothing to drop otherwise): the one it
+  // went full screen on is kept, and a later one that differs is the move.
+  const enteredOn = useRef<string | null>(null);
   useEffect(() => {
-    if (!keepAcrossRoutes && place === null) leave();
-  }, [pathname, shown, keepAcrossRoutes, place, leave]);
+    if (page === null) { enteredOn.current = null; return; }
+    if (enteredOn.current === null) { enteredOn.current = page; return; }
+    if (enteredOn.current === page) return;
+    enteredOn.current = null;
+    leave();
+  }, [page, leave]);
 
   // ESC key handler + ref-counted body scroll lock (shares count with
   // useModalOverlay), and the column-open yield below. All subscribed only WHILE
