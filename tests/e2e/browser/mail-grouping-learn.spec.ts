@@ -185,6 +185,24 @@ test.describe('rule model down (the default)', () => {
     const card = page.locator(CARD)
     await expect(card).toBeVisible()
     await expect(card.locator('.mail-correct-title')).toHaveText(`This mail is in ${label}. Where should it go?`)
+    // Opened from the reader nothing is picked yet, and no radio is drawn picked: a radio whose
+    // group has nothing chosen matches :indeterminate, which the shared box drew as a solid dot.
+    const radios = card.getByTestId('mail-correct-choice')
+    await expect(radios.first()).toBeVisible()
+    const drawn = await radios.evaluateAll((els) => {
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--accent)'
+      document.body.appendChild(probe)
+      const accent = getComputedStyle(probe).color
+      probe.remove()
+      return {
+        radios: els.length,
+        picked: els.filter((el) => (el as HTMLInputElement).checked).length,
+        inAccent: els.filter((el) => { const cs = getComputedStyle(el); return cs.backgroundColor === accent || cs.borderTopColor === accent }).length,
+      }
+    })
+    expect(drawn.radios).toBeGreaterThan(2)
+    expect({ picked: drawn.picked, inAccent: drawn.inAccent }).toEqual({ picked: 0, inAccent: 0 })
     await shoot(page, SHOTS, 'reader-not-right')
     await card.getByTestId('mail-correct-cancel').click()
     await expect(card).toHaveCount(0)

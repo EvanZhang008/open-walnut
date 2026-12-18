@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { countAll, kindsOf, members, KINDS, WEB_SRC, type Counts } from './choice-controls-scan';
 import { PLUGIN_SRCS } from './ui-standard-scan';
-import { walk } from './css-scan';
+import { scanCss, walk } from './css-scan';
 
 const BASELINE = path.join(__dirname, 'choice-controls-baseline.json');
 const STANDARD = '.claude/skills/walnut-ui-requirements/standard.md';
@@ -94,6 +94,34 @@ describe('choice controls: one component per kind', () => {
     // chip or pick of its own any more; each one is the host's (host-controls.tsx).
     const own = members().filter((m) => m.file.startsWith('../../'));
     expect(own.map((m) => `${m.file}:${m.line} ${m.what}`)).toEqual([]);
+  });
+
+  it('no stylesheet draws a radio chosen while its group has nothing chosen', () => {
+    // A radio whose group has no checked member matches :indeterminate. 2026-12-18, the UI audit:
+    // every radio of the mail correction card was a solid accent dot until one was picked, by the
+    // shared box's `.wn-check:indeterminate`. A rule for that state names the checkbox (or a
+    // progress bar, the one other element with the state).
+    const files = [...walk(WEB_SRC, ['.css']), ...PLUGIN_SRCS.flatMap((dir) => walk(dir, ['.css']))];
+    expect(files.length).toBeGreaterThan(50);
+    const NAMES_ITS_ELEMENT = /\[type=['"]?checkbox['"]?\][^\s>+~]*:indeterminate|:indeterminate[^\s>+~]*\[type=['"]?checkbox['"]?\]|(^|[\s>+~])progress[^\s>+~]*:indeterminate/;
+    const bad = new Set<string>();
+    let seen = 0;
+    for (const file of files) {
+      for (const decl of scanCss(file, fs.readFileSync(file, 'utf8'))) {
+        for (const selector of decl.selectors) {
+          if (!selector.includes(':indeterminate')) continue;
+          seen++;
+          if (!NAMES_ITS_ELEMENT.test(selector)) bad.add(`${path.relative(WEB_SRC, file)}:${decl.line} ${selector}`);
+        }
+      }
+    }
+    expect(seen, 'the checkbox dash rules are still read').toBeGreaterThan(0);
+    expect([...bad]).toEqual([]);
+    // The judge itself: the old rule is refused, a checkbox's and a progress bar's pass.
+    expect(NAMES_ITS_ELEMENT.test('.wn-check:indeterminate')).toBe(false);
+    expect(NAMES_ITS_ELEMENT.test(".wn-group[data-off='true'] .wn-check:indeterminate")).toBe(false);
+    expect(NAMES_ITS_ELEMENT.test(".wn-check[type='checkbox']:indeterminate::after")).toBe(true);
+    expect(NAMES_ITS_ELEMENT.test('progress.bar:indeterminate')).toBe(true);
   });
 
   it('the standard names the components and this test', () => {

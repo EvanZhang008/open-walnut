@@ -706,8 +706,10 @@
   border-radius: 50%;
 }
 
+/* The dash state is a checkbox's alone: a radio whose group has nothing chosen matches
+   :indeterminate too, and is not drawn chosen. */
 .wn-check:checked,
-.wn-check:indeterminate {
+.wn-check[type='checkbox']:indeterminate {
   border-color: var(--accent);
   background: var(--accent);
 }
@@ -1017,7 +1019,7 @@ fieldset.wn-group {
 
 .wn-group[data-off='true'] .toggle-switch.settings-switch[aria-checked='true'],
 .wn-group[data-off='true'] .wn-check:checked,
-.wn-group[data-off='true'] .wn-check:indeterminate {
+.wn-group[data-off='true'] .wn-check[type='checkbox']:indeterminate {
   background-color: var(--fg-muted);
   border-color: var(--fg-muted);
 }
