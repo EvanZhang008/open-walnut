@@ -15,9 +15,10 @@
  * not as the bar), so the key's coming and going moves no card; else there is no row
  * (thread-list-bar-model.ts barRow).
  *
- * After a press on the key the focus follows one rule (thread-list-bar-model.ts focusAfterClear): the
- * key keeps it while it is still drawn, else the first card that stays takes it, in his view; placed
- * again when what took it leaves while the list settles (keepFocusAfterClear).
+ * After a press on the key the focus follows one rule (thread-list-bar-model.ts focusAfterClear),
+ * read once the list stands still: the key keeps it while it is still drawn, else the first card that
+ * stays and is in his view takes it, the list never scrolled for it; placed again when what took it
+ * leaves the page (keepFocusAfterClear).
  */
 import { Children, useLayoutEffect, useReducer, useRef, type ReactNode } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';

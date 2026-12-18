@@ -9,7 +9,7 @@ import type { StayClear } from './ack-stay-release';
 import type { FocusOnward } from './ack-stay-focus';
 import { COPY_ROWS, wholeIn } from './leave-motion-parts';
 import { CLEAR_ALL_WORD } from './stay-words';
-import { listBarOf, scrollPartToTop } from './thread-focus';
+import { listBarOf } from './thread-focus';
 
 /** The row's class (styles/thread-list-bar.css). */
 export const BAR_ROW = 'thread-list-bar';
@@ -53,32 +53,29 @@ export function sumClears(clears: readonly (StayClear | null | undefined)[]): St
 }
 
 /** Where the focus goes after a press on the bar's Clear all (focusAfterClear). */
-export type AfterClear = { to: 'key' } | { to: 'card'; at: number; jump: boolean } | { to: 'none' };
+export type AfterClear = { to: 'key' } | { to: 'card'; at: number } | { to: 'none' };
 
 /**
  * After his press on the bar's Clear all. The key still drawn (a card whose press is on its way to
  * the server keeps its place, so the key counts it still) keeps the focus. The key gone with the
- * last greyed card: the first card of the list that takes the focus and is in his view, with no
- * scroll (the list holds still where he reads); with none in view, the first card of the list that
- * takes it, brought into view by the list's own jump (`jump`), so it lands below the bar. No card
- * left to take it: nowhere.
+ * last greyed card: the first card of the list that takes the focus and whose head is whole in his
+ * view; else the first whose card is in his view at all (its head cut by the view's top: the card he
+ * reads); else nowhere. The list is never scrolled for the focus: the press is in his view, and a
+ * jump to a card out of it moved the list 1,600 px away from where he read (QA 2026-12-17, 800 and
+ * 390 px: the jump went to the list's first card).
  *
- * The rule is read twice: a frame after the press, while the cards the clear let go still play their
- * leaving (`settled` false), and once more when the list stands still. A card that took the focus the
- * first time and is still in his view keeps it (`has`): the focus never moves twice under his eyes.
- * The jump waits for the second reading: a jump made while cards above still fold lands somewhere else.
+ * The rule is read once the list stands still (keepFocusAfterClear), and again only when what took
+ * the focus left the page.
  *
  * `cards`: the list's cards in its order; `takes`, it stays and has a head to focus; `seen`, that head
- * is whole in his view below the bar; `has`, that head has the focus now. Pure.
+ * is whole in his view below the bar; `shown`, some of the card is in that view. Pure.
  */
-export function focusAfterClear(keyStays: boolean, cards: readonly { takes: boolean; seen: boolean; has?: boolean }[], settled = true): AfterClear {
+export function focusAfterClear(keyStays: boolean, cards: readonly { takes: boolean; seen: boolean; shown?: boolean }[]): AfterClear {
   if (keyStays) return { to: 'key' };
-  const has = cards.findIndex((c) => c.takes && c.seen && c.has);
-  if (has >= 0) return { to: 'card', at: has, jump: false };
   const seen = cards.findIndex((c) => c.takes && c.seen);
-  if (seen >= 0) return { to: 'card', at: seen, jump: false };
-  const first = cards.findIndex((c) => c.takes);
-  return first >= 0 ? { to: 'card', at: first, jump: settled } : { to: 'none' };
+  if (seen >= 0) return { to: 'card', at: seen };
+  const shown = cards.findIndex((c) => c.takes && c.shown);
+  return shown >= 0 ? { to: 'card', at: shown } : { to: 'none' };
 }
 
 /** What the focus rule reads of a list: its cards, and what of a card takes the focus (the list's own way on: ack-stay-focus.ts). */
@@ -87,30 +84,24 @@ export type ClearDoor = Pick<FocusOnward, 'cards' | 'head'>;
 /** A card or a box greyed in place, on either Threads screen (useAckStay.tsx ackStayAttrs, utils/stay-live.ts STAY_GREYED). */
 const GREYED = `[data-ack-stay], [${Object.keys(STAY_GREYED)[0]}]`;
 
-/** How the rule is read on a drawn list: the list stands still (`settled`), and what an earlier reading gave the focus and still has it (`held`). */
-export interface ClearReading { settled: boolean; held: HTMLElement | null }
-
 /**
  * focusAfterClear on the list `list` as it is drawn after the press: `key`, the bar's key when it is
  * still drawn. A copy that plays a card's leaving is no card; a greyed card never takes the focus (a
- * second Enter would act on what he did not see). The jump is the list's own, the one every jump to a
- * card uses (thread-focus.ts scrollPartToTop: the card's top below the bar, the list's keeper told).
- * Returns what took the focus, or null.
+ * second Enter would act on what he did not see). Nothing is scrolled. Returns what took the focus,
+ * or null.
  */
-export function placeFocusAfterClear(list: HTMLElement, key: HTMLElement | null, door: ClearDoor, at: ClearReading = { settled: true, held: null }): HTMLElement | null {
+export function placeFocusAfterClear(list: HTMLElement, key: HTMLElement | null, door: ClearDoor): HTMLElement | null {
   if (key?.isConnected) { key.focus({ preventScroll: true }); return key; }
   const cards = Array.from(list.querySelectorAll<HTMLElement>(door.cards)).filter((c) => !c.hasAttribute('data-copy') && !c.closest(COPY_ROWS));
   const heads = cards.map((c) => (c.matches(GREYED) ? null : c.querySelector<HTMLElement>(door.head)));
   const floor = listBarOf(list)?.getBoundingClientRect().bottom;
-  const seen = (head: HTMLElement): boolean => {
-    const view = viewOf(head);
-    return wholeIn(head.getBoundingClientRect(), { top: Math.max(view.top, floor ?? view.top), bottom: view.bottom });
-  };
-  const to = focusAfterClear(false, heads.map((h) => ({ takes: !!h, seen: !!h && seen(h), has: !!h && h === at.held })), at.settled);
+  const viewBelowBar = (el: HTMLElement) => { const view = viewOf(el); return { top: Math.max(view.top, floor ?? view.top), bottom: view.bottom }; };
+  const seen = (head: HTMLElement): boolean => wholeIn(head.getBoundingClientRect(), viewBelowBar(head));
+  const shown = (card: HTMLElement): boolean => { const r = card.getBoundingClientRect(); const v = viewBelowBar(card); return r.height > 0 && r.bottom > v.top && r.top < v.bottom; };
+  const to = focusAfterClear(false, heads.map((h, i) => ({ takes: !!h, seen: !!h && seen(h), shown: !!h && shown(cards[i]!)})));
   if (to.to !== 'card') return null;
-  if (to.jump) scrollPartToTop(list, cards[to.at]!);
   const head = heads[to.at]!;
-  if (head !== at.held) head.focus({ preventScroll: true });
+  head.focus({ preventScroll: true });
   return head;
 }
 
@@ -119,44 +110,48 @@ const KEEP_MS = 3000;
 const LOOK_MS = 100;
 
 /**
- * The focus after a press on the bar's Clear all, in `list`: placed a frame after the press is drawn
- * (the cards that leave play as copies, so what is in his view is read as he sees it), then kept for a
- * moment. When what took it leaves the page while the list settles (a card the clear let go folds to
- * its line, and its head goes with it), the focus has fallen to the page and is placed again by the
- * same rule. Once no copy plays a leaving the list stands still, and the rule is read one more time
- * (focusAfterClear `settled`): a card that has the focus in his view keeps it, one that the leaving
- * took out of his view gives it to the first that is in it, and only now does a jump bring a card up.
- * A focus he moved himself ends it: nothing is pulled back. `keyNow`: the bar's key as drawn now, or
- * null. Returns the stop.
+ * The focus after a press on the bar's Clear all, in `list`: placed once the list stands still, no
+ * copy playing a card's or a box's leaving any more (or the moment is over), never while they play.
+ * A focus placed while they play is read by the leave motion as where he reads (leave-motion-parts.ts
+ * readAt): a head below a box that left made the scroll take the box's place, and what stood above it
+ * in his view came down by its height (2026-12-18, 800 px: 200 px). Then kept for a moment: when what
+ * took it leaves the page (a card let go a moment later, the key with the press it waited for), the
+ * focus has fallen to the page and is placed again by the same rule, once the list stands still again. A
+ * focus he moved himself, while the list settles or after, ends it: nothing is pulled back. `keyNow`:
+ * the bar's key as drawn now, or null. Returns the stop.
  */
 export function keepFocusAfterClear(list: HTMLElement, keyNow: () => HTMLElement | null, door: ClearDoor): () => void {
   if (typeof requestAnimationFrame === 'undefined') { placeFocusAfterClear(list, keyNow(), door); return () => {}; }
   let placed: HTMLElement | null = null;
   let settled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let frame = 0;
   const until = Date.now() + KEEP_MS;
+  const onPage = (a: Element | null) => !a || a === document.body;
   // The timer only looks at where the focus is and whether a copy still plays; what reads the list's layout runs in a frame, never from a timer.
   const look = () => {
     timer = undefined;
+    frame = 0;
     if (!list.isConnected) return;
     const active = document.activeElement;
-    // Fallen to the page only when what took it left the page: on the page with it still drawn, he pressed the pane's ground himself.
-    const fell = (!active || active === document.body) && !placed?.isConnected;
-    if (!fell && active !== placed) return;
     const late = Date.now() >= until;
-    // Still: no copy plays a leaving any more, or its moment is over (a copy that stays for a stay of its own moves nothing).
-    const stands = !settled && (late || !list.querySelector(COPY_ROWS));
-    if (stands) settled = true;
-    if (fell || stands) frame = requestAnimationFrame(place);
-    else if (!late) timer = setTimeout(look, LOOK_MS);
+    if (settled) {
+      // Fallen to the page only when what took it left the page: on the page with it still drawn, he
+      // pressed the pane's ground himself. Fallen, it waits again for the list to stand still.
+      if (!(onPage(active) && !!placed && !placed.isConnected)) { if (active === placed && !late) timer = setTimeout(look, LOOK_MS); return; }
+      settled = false;
+    }
+    // He moved the focus himself while the list settles (anywhere but the page and the key): his.
+    if (!onPage(active) && active !== keyNow()) return;
+    if (late || !list.querySelector(COPY_ROWS)) { settled = true; frame = requestAnimationFrame(place); }
+    else timer = setTimeout(look, LOOK_MS);
   };
   const place = () => {
     frame = 0;
     if (!list.isConnected) return;
-    const active = document.activeElement;
-    placed = placeFocusAfterClear(list, keyNow(), door, { settled, held: placed && active === placed ? placed : null });
+    placed = placeFocusAfterClear(list, keyNow(), door);
     if (Date.now() < until) timer = setTimeout(look, LOOK_MS);
   };
-  let frame = requestAnimationFrame(place);
+  frame = requestAnimationFrame(look);
   return () => { if (frame) cancelAnimationFrame(frame); if (timer !== undefined) clearTimeout(timer); };
 }
