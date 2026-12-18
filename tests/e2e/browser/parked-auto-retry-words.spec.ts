@@ -71,6 +71,16 @@ test('a parked row the server tries again says so, and when; never that retrying
   // Retry still sends it at once; Discard still drops it.
   await expect(panel.locator('.session-msg-failed [data-testid="send-retry"]')).toHaveCount(1)
   await expect(panel.locator('button', { hasText: 'Discard message' })).toHaveCount(1)
+  // The row's keys are the family's, one height and one size of words: the main key, then the
+  // quiet throw-away with the red words (it used to be 11 px bare words beside the 28 px key).
+  const keys = await panel.locator('.session-msg-failed .session-msg-queued-actions button').evaluateAll((els) => els.map((el) => ({
+    cls: el.className, height: Math.round(el.getBoundingClientRect().height), size: getComputedStyle(el).fontSize,
+  })))
+  expect(keys).toHaveLength(2)
+  expect(keys[0]!.cls).toMatch(/\bbtn-primary\b/)
+  expect(keys[1]!.cls).toMatch(/\bbtn-ghost\b/)
+  expect(keys[1]!.cls).toMatch(/\bbtn-danger\b/)
+  expect(new Set(keys.map((k) => `${k.height} ${k.size}`)).size).toBe(1)
   await badge.scrollIntoViewIfNeeded()
   await page.screenshot({ path: `${SHOTS}/parked-auto-retry.png`, clip: (await panel.boundingBox()) ?? undefined })
 })

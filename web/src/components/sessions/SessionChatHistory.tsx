@@ -6436,8 +6436,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         Not sent yet: no connection. It goes out by itself when the connection is back.
       </div>
       <div className="session-msg-queued-actions">
-        <button type="button" onClick={() => onRetryFailed?.(m.queueId)}>Send now</button>
-        <button type="button" onClick={() => onDismissFailed?.(m.queueId)}>Dismiss</button>
+        <button type="button" className="btn btn-sm" onClick={() => onRetryFailed?.(m.queueId)}>Send now</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => onDismissFailed?.(m.queueId)}>Dismiss</button>
       </div>
     </>
   ) : (
@@ -6454,11 +6454,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       </div>
       <div className="session-msg-queued-actions">
         {isFolderGoneReason(m.failedError)
-          ? folderGoneBanner ? null : <ContinueInNewFolderButton sessionId={sessionId} history={folderGoneHistory} className="session-msg-retry-btn" onDone={onFolderMoved} />
+          ? folderGoneBanner ? null : <ContinueInNewFolderButton sessionId={sessionId} history={folderGoneHistory} onDone={onFolderMoved} />
           : <button type="button" className="btn btn-sm btn-primary" data-testid="send-retry" onClick={() => onRetryFailed?.(m.queueId)}>Retry</button>}
-        {m.parked
-          ? <button onClick={() => onDeleteQueued?.(m.queueId)}>Discard message</button>
-          : <button onClick={() => onDismissFailed?.(m.queueId)}>Dismiss</button>}
+        {/* One key, by what it does: a parked message is thrown away (the red words), a failed one's row is dismissed. */}
+        <button type="button" className={`btn btn-sm btn-ghost${m.parked ? ' btn-danger' : ''}`} onClick={() => (m.parked ? onDeleteQueued : onDismissFailed)?.(m.queueId)}>
+          {m.parked ? 'Discard message' : 'Dismiss'}
+        </button>
       </div>
     </>
   );
@@ -6695,8 +6696,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
             <div className="session-msg-received-badge">{m.changing ? 'Deleting…' : 'Queued'}</div>
             {!m.changing && (
               <div className="session-msg-queued-actions">
-                <button onClick={() => setEditingId(m.queueId)}>Edit</button>
-                <button onClick={() => onDeleteQueued?.(m.queueId)}>Delete</button>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditingId(m.queueId)}>Edit</button>
+                <button type="button" className="btn btn-sm btn-ghost btn-danger" onClick={() => onDeleteQueued?.(m.queueId)}>Delete</button>
               </div>
             )}
           </>

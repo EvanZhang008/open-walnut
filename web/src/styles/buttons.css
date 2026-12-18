@@ -189,8 +189,9 @@
 .btn-primary.btn-danger:active:not(:disabled):not([aria-disabled='true']) { background: var(--btn-danger-fill-hover); }
 
 /* ── Quiet key: no fill until hover. Only for an icon alone, the session header's and Home's
-   toolbar tools, the composer's triggers, and a dismissal beside a main action (Cancel, Close,
-   Keep). A text action anywhere else is the plain grey key: a text label with no fill reads as
+   toolbar tools, the composer's triggers, a dismissal beside a main action (Cancel, Close,
+   Keep), and under a chat message every key but the one that sends it on. A text action anywhere
+   else is the plain grey key: a text label with no fill reads as
    bare text, not a button. Its label is --fg-secondary, never --fg-muted. ── */
 .btn-ghost {
   background: transparent;

@@ -15985,6 +15985,8 @@ td.usage-share-col {
 .session-msg-agent-wait-sign-in .setup-copy-wrap { min-width: 0; max-width: 100%; }
 .session-msg-agent-wait-sign-in .setup-command { overflow-wrap: anywhere; text-align: left; }
 
+/* Its keys are the family's (styles/buttons.css): the one that sends the message on is filled, the
+   rest are the quiet key (tests/web/chat-message-keys-guard.test.ts). */
 .session-msg-queued-actions {
   display: flex;
   flex-wrap: wrap;
@@ -15992,22 +15994,6 @@ td.usage-share-col {
   gap: 8px;
   margin-top: 4px;
   padding-right: 4px;
-}
-
-/* The quiet text keys; a real button (.btn, the failed send's Retry) keeps its own look. */
-.session-msg-queued-actions button:not(.btn) {
-  font-size: var(--font-size-xs);
-  color: var(--fg-muted);
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: 2px 6px;
-  border-radius: var(--radius-full);
-}
-
-.session-msg-queued-actions button:not(.btn):hover {
-  background: var(--bg-tertiary);
-  color: var(--fg);
 }
 
 /* Failed: send error — full opacity so the message is clearly visible; its red badge says so. */
@@ -16029,13 +16015,6 @@ td.usage-share-col {
   text-align: right;
 }
 .session-msg-queued-actions .btn { align-self: center; }
-.session-msg-retry-btn {
-  color: var(--accent) !important;
-  font-weight: 600;
-}
-.session-msg-retry-btn:hover {
-  text-decoration: underline;
-}
 /* "Send now" beside a message the host did not take in time (it is retried by itself): the
    family's link in a sentence (buttons.css), only its place is here. */
 .session-msg-send-now-btn { margin-left: 8px; }

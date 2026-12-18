@@ -19,11 +19,10 @@ export function folderGoneButtonLabel(history: CwdGone['history'] | undefined): 
   return history === 'missing' ? 'Start a new conversation in a new folder' : 'Continue in a new folder';
 }
 
-export function ContinueInNewFolderButton({ sessionId, history, onDone, className }: {
+export function ContinueInNewFolderButton({ sessionId, history, onDone }: {
   sessionId: string;
   history?: CwdGone['history'];
   onDone?: (result: ContinueInNewFolderResult) => void;
-  className?: string;
 }) {
   const [state, setState] = useState<'idle' | 'busy' | 'error'>('idle');
   const [failure, setFailure] = useState<string | null>(null);
@@ -44,7 +43,7 @@ export function ContinueInNewFolderButton({ sessionId, history, onDone, classNam
   }, [sessionId, onDone]);
   return (
     <>
-      <button type="button" className={className ?? 'btn btn-sm btn-primary session-retry-btn'} onClick={run} disabled={state === 'busy'}
+      <button type="button" className="btn btn-sm btn-primary session-retry-btn" onClick={run} disabled={state === 'busy'} aria-busy={state === 'busy' || undefined}
         title="Walnut does not recreate the old folder, except this task's own workspace, which it makes again where it was. Otherwise the session moves to this task's own folder, which survives reboots.">
         {state === 'busy' ? 'Moving…' : state === 'error' ? 'Failed, try again' : folderGoneButtonLabel(history)}
       </button>

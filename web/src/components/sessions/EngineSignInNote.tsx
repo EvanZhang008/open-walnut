@@ -44,11 +44,11 @@ export function EngineSignInNote({ signIn, host, sessionId, waits, onRetry, onDi
       {words.shown
         ? <div>{line}<NoticeClose onClose={words.close} label="Hide the words: the message still waits for the sign-in, its buttons stay" testId="engine-sign-in-close" className="queue-note-close" /></div>
         : <div className="session-msg-agent-wait-folded" title={line} data-testid="engine-sign-in-folded">Waiting for a sign-in</div>}
-      {/* The button family (styles/buttons.css): the way on is the one action key, Retry and Discard the quiet ones. */}
+      {/* The button family (styles/buttons.css): the way on is the one action key, Retry and Discard the quiet ones, Discard with the red words. */}
       <div className="session-msg-queued-actions">
         <button type="button" className="btn btn-sm" onClick={open} data-testid="engine-sign-in-open-settings">Open Settings to sign in</button>
         <button type="button" className="btn btn-sm btn-ghost" onClick={onRetry} data-testid="send-retry">Retry</button>
-        <button type="button" className="btn btn-sm btn-ghost" onClick={onDiscard}>Discard</button>
+        <button type="button" className="btn btn-sm btn-ghost btn-danger" onClick={onDiscard}>Discard</button>
       </div>
     </div>
   );

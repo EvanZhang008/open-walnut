@@ -95,8 +95,8 @@ export function LeftQueueNote({ m, turnRunning, quietSince, onSendAgain, onDismi
     <div className="thread-queue-note session-msg-left-queue-note" role="status">
       {line}
       <span className="session-msg-queued-actions session-msg-left-queue-actions">
-        <button type="button" onClick={onSendAgain}>Send again</button>
-        <button type="button" onClick={onDismiss}>Dismiss</button>
+        <button type="button" className="btn btn-sm" onClick={onSendAgain}>Send again</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={onDismiss}>Dismiss</button>
       </span>
     </div>
   );

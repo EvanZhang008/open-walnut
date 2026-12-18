@@ -77,7 +77,7 @@ beside `btn` carries only layout (margin, flex, width).
 | `.btn-round` | a count that opens its list, on a header's line (the Org node's "5 threads", "51 working": the user's pick, 2026-11-23) | the plain key's fill, min-height 24 px, padding 0 10 px, round as every key, 12 px `--fg-secondary` label (`--fg` on hover) |
 | `.btn-primary` | the one main action of a view | `--btn-primary-fill` (the accent 86 % toward black, 80 % in the dark theme, so white reads at 4.5:1 on every accent, a chat's grey included), `--on-accent` text, hover `--btn-primary-fill-hover` (74 %, dark 68 %) |
 | `.btn-danger` | a destructive action | `--btn-danger-text` label (the error red 60 % toward the text colour, 35 % in the dark theme: 4.5:1 on the grey key over every surface) on the plain key; with `.btn-primary` the solid red confirm (Yes, delete, `--btn-danger-fill`) |
-| `.btn-ghost` | ONLY: an icon alone (`.btn-icon`); the session header's tool keys and Home's toolbar keys (New task, Display); the composer's triggers (Bypass, btw, Note, the mode pill); a dismissal beside a main action (Cancel, Close, Keep, Back, Dismiss, Not now). Every other text action (a row's Edit, Refresh, Show all, Retry) is the plain `.btn`: a text label with no fill reads as bare text, and a row never mixes a bare-text Edit beside a grey Remove | no fill until hover, `--fg-secondary` (never `--fg-muted`: a quiet key still reads at a glance); with `.btn-danger` a red label |
+| `.btn-ghost` | ONLY: an icon alone (`.btn-icon`); the session header's tool keys and Home's toolbar keys (New task, Display); the composer's triggers (Bypass, btw, Note, the mode pill); a dismissal beside a main action (Cancel, Close, Keep, Back, Dismiss, Not now); under a chat message (queued, waiting, failed) every key but the one that sends it on (Edit, Delete, Dismiss, Discard, a Retry beside the key that fixes the cause), so the chat stays quiet and at most one key a row is filled (`tests/web/chat-message-keys-guard.test.ts`). Every other text action (a row's Edit, Refresh, Show all, Retry) is the plain `.btn`: a text label with no fill reads as bare text, and a row never mixes a bare-text Edit beside a grey Remove | no fill until hover, `--fg-secondary` (never `--fg-muted`: a quiet key still reads at a glance); with `.btn-danger` a red label |
 | `.btn-icon` | an icon alone | the quiet tool, a circle: 28 px (24 px with `.btn-sm`), its svg 16 px (14 px) |
 | `.btn-link` | an action inside text or at a row's end | `--accent-text`, no box, underline on hover |
 | `.btn-link.btn-link-quiet` | a link among quiet words that must not stand out from them (a light chat card's title and its Latest reply) | `--fg-secondary`, the quiet key's grey (never the off grey), underlined at rest with `.btn-link-inline`; off, the off key's words |
@@ -86,7 +86,8 @@ beside `btn` carries only layout (margin, flex, width).
 **The main key** is never drawn by hand: a key of words that fills itself with the solid accent under
 white words is `btn btn-primary`, small (`btn-sm`) in a row, a toolbar or a popover, dense
 (`btn-sm btn-dense`) on a line of text or beside 24 px keys, and the plain keys of its row are the
-family's too (a dismissal the quiet key, any other the plain key). A key that says it is at work
+family's too (a dismissal the quiet key, any other the plain key; under a chat message every
+other key is quiet, the `.btn-ghost` row above). A key that says it is at work
 carries `aria-busy`. `tests/web/main-key-family-guard.test.ts` holds it, on a `<button>`, an `<a>` and a
 `role="button"` element, and lists the few that stay (a round talk key, a play circle, a badge, today's
 number, the browser side panel's amber key) with what they are.
@@ -95,7 +96,7 @@ number, the browser side panel's amber key) with what they are.
 Copy, Open, Show, Cancel, a row's Run) is `btn btn-sm`, dense on a line of text or beside 24 px keys;
 the main action of its view is `btn btn-primary`, a destructive one carries `btn-danger`, a remove
 with no words is the icon key. A Discard that throws away what was typed or queued, with no confirm,
-carries the red words: on the plain key in a bar of its own, on the quiet key beside a main action. `tests/web/plain-key-family-guard.test.ts` holds it and lists the
+carries the red words: on the plain key in a bar of its own, on the quiet key beside a main action or under a chat message. `tests/web/plain-key-family-guard.test.ts` holds it and lists the
 ones still drawn by hand (menu triggers, state chips, keys over a document or a picture, keys not
 moved yet); the list only gets shorter. A link that is an action is the same key on an `<a>`, and
 no link rule (`a:hover`, a card's `a`) takes its words: `tests/web/anchor-key-words-guard.test.ts`.

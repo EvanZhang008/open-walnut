@@ -68,7 +68,7 @@ const STILL_HAND_MADE: string[] = [
   'phone-needs-you-more', 'phone-search-cancel', 'phone-status-row-btn', 'phone-topbar-text-btn',
   'project-scripts-add', 'project-scripts-link', 'quote-pin-popover-unpin', 'scd-link',
   'session-diff-rendered-lineno',
-  'session-msg-retry-btn', 'session-notes-action', 'stale-build-pill-action',
+  'session-notes-action', 'stale-build-pill-action',
   'task-kebab-walnut-pick', 'thread-asked-inline-btn', 'thread-stack-back',
   'thread-toast-action', 'thread-tree-text-btn', 'top-thread-whole', 'topic-chip-host',
   'trigger-jobs-link', 'unpaired-notice-text-btn',

@@ -50,6 +50,13 @@ export function AgentWaitNote({ reason, waitsFor, local, onRetry, onDiscard }: {
   // place they are.
   const words = useLineClose(`${waitsFor}|${line ?? ''}`);
 
+  // At most one filled key in the note (standard.md, the quiet key under a chat message): while this
+  // computer's own fix is the way on (Install, its running bar, the sign-in key), Retry is quiet;
+  // with none of them, Retry or Send now is the filled one.
+  const installing = view?.kind === 'install' && (!!view.running || starting);
+  const installOffered = view?.kind === 'install' && view.fixable && !installing;
+  const ownFix = installOffered || installing || view?.kind === 'sign-in';
+
   const install = () => {
     const kind = view?.problem?.kind ?? waitsFor;
     setStarting(true);
@@ -81,13 +88,13 @@ export function AgentWaitNote({ reason, waitsFor, local, onRetry, onDiscard }: {
       {view?.kind === 'install' && !view.running && view.failed && <div className="text-sm text-muted" role="alert">{view.failed.text}</div>}
       {error && <div className="text-sm text-muted" role="alert">{error}</div>}
       <div className="session-msg-queued-actions">
-        {view?.kind === 'install' && view.fixable && !view.running && !starting && (
-          <button type="button" className="session-msg-retry-btn" onClick={install}>
+        {installOffered && (
+          <button type="button" className="btn btn-sm" onClick={install}>
             Install Claude Code
           </button>
         )}
-        <button type="button" onClick={onRetry}>{ready ? 'Send now' : 'Retry'}</button>
-        <button type="button" onClick={onDiscard}>Discard</button>
+        <button type="button" className={`btn btn-sm${ownFix ? ' btn-ghost' : ''}`} onClick={onRetry}>{ready ? 'Send now' : 'Retry'}</button>
+        <button type="button" className="btn btn-sm btn-ghost btn-danger" onClick={onDiscard}>Discard</button>
       </div>
     </div>
   );
