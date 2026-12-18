@@ -72,11 +72,16 @@ export async function netNetworkChanged(opts: { onRestarted?: () => void } = {})
  * `onRestarted` runs once the next is up. 2026-12-16 18:22Z: walnut-net hung through a sleep's dark
  * wakes; after the wake the hold's two missed looks, 5 s apart, ended it only 16 s on.
  */
-export function netWakeLook(opts: { onRestarted?: () => void } = {}): Promise<NetSignalLook | null> {
-  return netSignalLook('wake', 'net-wake-check-v1', { wake: true }, opts.onRestarted)
+export function netWakeLook(opts: { onRestarted?: () => void; confirmed?: boolean } = {}): Promise<NetSignalLook | null> {
+  return netSignalLook('wake', 'net-wake-check-v1', { wake: true }, opts.onRestarted, opts.confirmed === true)
 }
 
-async function netSignalLook(signal: 'wake' | 'network', cap: string, params: Record<string, unknown>, onRestarted?: () => void): Promise<NetSignalLook | null> {
+/**
+ * `confirmed`: a wake the clocks or macOS confirm (host-wake-signal.ts HostSignalDetail), never a loop
+ * stall: NET_SIGNAL_LOOK_MIN_MS does not hold it back (2026-12-17 23:52:40Z: the lid opened 8 s after a
+ * dark wake's look, and walnut-net, which stopped answering seconds later, was not looked at again until a network change 22 s on).
+ */
+async function netSignalLook(signal: 'wake' | 'network', cap: string, params: Record<string, unknown>, onRestarted?: () => void, confirmed = false): Promise<NetSignalLook | null> {
   try {
     const local = await link('__local__')
     if (!local.hasCapability(cap)) return null
@@ -87,7 +92,7 @@ async function netSignalLook(signal: 'wake' | 'network', cap: string, params: Re
       if (signal === 'network') last.pending = () => { void netSignalLook(signal, cap, params, onRestarted) }
       return null
     }
-    if (signal === 'wake' && last && now - last.at < NET_SIGNAL_LOOK_MIN_MS) return null
+    if (signal === 'wake' && !confirmed && last && now - last.at < NET_SIGNAL_LOOK_MIN_MS) return null
     const entry: { at: number; inFlight: boolean; pending: (() => void) | null } = { at: now, inFlight: true, pending: null }
     lastLook.set(signal, entry)
     let r: { sent?: boolean; refreshed?: number; why?: string; restarted?: boolean; ready?: boolean }

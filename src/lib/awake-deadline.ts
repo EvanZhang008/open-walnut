@@ -30,7 +30,7 @@
  *
  * No Walnut imports: the CLI bundle and the daemon carry this file.
  */
-import { noteSleepSinceLastLook, sleepIntervals, sleepLedgerMonoNow, sleepLedgerNow, sleptBetween } from './sleep-ledger.js'
+import { noteSleepSinceLastLook, sleepIntervals, sleepLedgerMonoNow, sleepLedgerNow, sleptBetween, wakesWithoutSleep } from './sleep-ledger.js'
 
 /**
  * After a wake, a wait in flight has at least this much awake time left. Each wait around another
@@ -72,6 +72,11 @@ export function sleptSince(mark: AwakeMark): boolean {
   return sleepIntervals(mark.wall, sleepLedgerNow()).length > 0
 }
 
+/** This machine woke since `mark`: from a sleep, or a dark wake that turned full with none (sleep-ledger.ts wakesWithoutSleep). */
+function wokeSince(mark: AwakeMark): boolean {
+  return sleptSince(mark) || wakesWithoutSleep(mark.wall, sleepLedgerNow()).length > 0
+}
+
 /** How long this machine was awake since `mark`, on the monotonic clock (a wall clock step moves none of it). */
 export function awakeSinceMs(mark: AwakeMark): number {
   return Math.max(0, sleepLedgerMonoNow() - mark.mono)
@@ -87,12 +92,14 @@ export function awakeSinceMs(mark: AwakeMark): number {
 export function awakeLeftMs(mark: AwakeMark, ms: number, graceMs = AFTER_WAKE_GRACE_MS): number {
   const wall = sleepLedgerNow()
   const slept = sleepIntervals(mark.wall, wall)
-  if (slept.length === 0) return 0
+  // A full wake that ended a dark wake with no sleep is a wake too: the grace runs from it.
+  const wakes = [...slept.map((s) => s.end), ...wakesWithoutSleep(mark.wall, wall)]
+  if (wakes.length === 0) return 0
   // Awake time on the monotonic clock alone: a step of the wall clock moves none of it.
   const awake = Math.max(0, sleepLedgerMonoNow() - mark.mono)
-  const ceilingLeft = slept[0].end + AWAKE_WALL_FACTOR * ms + AWAKE_WALL_CAP_MS - wall
+  const ceilingLeft = Math.min(...wakes) + AWAKE_WALL_FACTOR * ms + AWAKE_WALL_CAP_MS - wall
   let left = ms - awake
-  if (awake < ms + AFTER_WAKE_EXTRA_MAX_MS) left = Math.max(left, graceMs - (wall - slept[slept.length - 1].end))
+  if (awake < ms + AFTER_WAKE_EXTRA_MAX_MS) left = Math.max(left, graceMs - (wall - Math.max(...wakes)))
   return Math.max(0, Math.ceil(Math.min(left, ceilingLeft)))
 }
 
@@ -104,7 +111,7 @@ export function awakeLeftMs(mark: AwakeMark, ms: number, graceMs = AFTER_WAKE_GR
  * their dial's awake time left, 3 s before the link came back; the dial's own timer had the grace).
  */
 export function awakeBudgetLeftMs(mark: AwakeMark, ms: number, graceMs = AFTER_WAKE_GRACE_MS): number {
-  return sleptSince(mark) ? awakeLeftMs(mark, ms, graceMs) : ms - awakeSinceMs(mark)
+  return wokeSince(mark) ? awakeLeftMs(mark, ms, graceMs) : ms - awakeSinceMs(mark)
 }
 
 export interface AwakeTimer {

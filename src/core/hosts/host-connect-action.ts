@@ -318,12 +318,14 @@ export async function startHostWakeRedial(hosts: () => Record<string, HostDef>):
     // asked now, so a command is not sent into it (2026-11-04: one sent 11 s after a wake was lost).
     // Every link, however lately heard: bytes in flight at the sleep are read on waking (review 4).
     // host-wake-signal.ts counted the signal (noteHostSignal) right before this call: counted once.
-    recheck: (signal) => {
+    recheck: (signal, detail = {}) => {
       // A network change reaches this machine's walnut-net too: it dials every member fresh at
       // once (a wake it sees itself, native/walnut-net node.rs watch_sleep). Either signal looks at
       // it at once: one hung through the sleep is started again now, not after the hold's misses.
+      // A wake the clocks or macOS confirm (detail) is looked at even seconds after a dark wake's look.
+      const confirmed = detail.slept === true || detail.fullWake === true
       void import('./net-link.js')
-        .then(async (m) => { if (signal === 'network') await m.netNetworkChanged({ onRestarted: redialOnNewNet }); else await m.netWakeLook({ onRestarted: redialOnNewNet }) })
+        .then(async (m) => { if (signal === 'network') await m.netNetworkChanged({ onRestarted: redialOnNewNet }); else await m.netWakeLook({ onRestarted: redialOnNewNet, confirmed }) })
         .catch(() => { /* never breaks the signal */ })
       const at = Date.now()
       void import('../../providers/daemon-connection.js')

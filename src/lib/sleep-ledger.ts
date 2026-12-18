@@ -148,6 +148,25 @@ export function lastWokeAt(): number | undefined {
   return intervals.length > 0 ? intervals[intervals.length - 1].end : undefined
 }
 
+/**
+ * Wakes with no sleep before them, in this process only (never on disk): a dark wake that became a
+ * full one in place, the lid opened while the machine ran (host-wake-signal.ts). A wait begun in the
+ * dark wake gets the grace after it, as after a sleep (awake-deadline.ts): the network that ran in the
+ * dark wake is brought up again at the full one (2026-12-17 23:52:40Z: Wi-Fi rejoined 19 s after it).
+ */
+let wakeMarks: number[] = []
+
+/** This machine woke fully at `at` with no sleep the clocks saw (host-wake-signal.ts). */
+export function noteWakeWithoutSleep(at: number = clocks.now()): void {
+  wakeMarks.push(at)
+  if (wakeMarks.length > SLEEP_LEDGER_MAX) wakeMarks = wakeMarks.slice(-SLEEP_LEDGER_MAX)
+}
+
+/** The wakes with no sleep before them in `(from, to]` (wall clock), oldest first. */
+export function wakesWithoutSleep(from: number, to: number): number[] {
+  return wakeMarks.filter((w) => w > from && w <= to)
+}
+
 /** Milliseconds of `[from, to]` (wall clock) this machine was awake. */
 export function awakeBetween(from: number, to: number): number {
   return Math.max(0, to - from) - sleptBetween(from, to)
@@ -274,6 +293,7 @@ export function __resetSleepLedgerForTest(fake: SleepClocks | null = null): void
   lastMono = clocks.monoNow()
   intervals = []
   downIntervals = []
+  wakeMarks = []
   files = null
   ledgerSaveQueued = false
   lastAliveStampAt = 0
