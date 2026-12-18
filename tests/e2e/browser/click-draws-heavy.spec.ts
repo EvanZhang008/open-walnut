@@ -26,15 +26,16 @@
  *
  * Read and printed, not judged yet (CLICK-DRAWS-FRAME): a task that a chat names in a message,
  * renamed on another device, and that task given a new session. The names every message row shows
- * have one version for all (web/src/stores/entity-label-store.ts), so each of the two draws every
- * row of every open chat; what that takes on this page is the number to bring down.
+ * have one version for all (web/src/stores/entity-label-store.ts), so the rename draws every row
+ * of every open chat (the new session drew none here); what that takes on this page is the number
+ * to bring down.
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { REAL_PANEL } from './draft-helpers'
 import { FAST_CORE_ISOLATED_MS, isolatedReferenceWallMs, longTaskBudget } from './cpu-reference'
 import { census } from './heavy-page'
 import { serveProductionBundle } from './production-bundle'
-import { bodyKey, chatKey, drawsDuring, frameRead, HOME_COLUMNS, idle, linkTaskRow, openHeavyHome, ROWS_KEY, type Counts } from './click-draws-page'
+import { bodyKey, chatKey, drawsDuring, frameRead, headersSeen, HOME_COLUMNS, idle, linkTaskRow, openHeavyHome, rest, ROWS_KEY, toggleDraws, watchHeaders, type Counts, type HeaderSeen } from './click-draws-page'
 
 test.use({ viewport: { width: 1312, height: 790 } })
 test.describe.configure({ mode: 'default' })
@@ -45,7 +46,7 @@ const BUDGET = { paint: 100, settled: 300 }
 const CLICK_MS = 20_000
 interface Click { paint: number; settled: number; draws: Counts; reference: number; budget: { paint: number; settled: number } }
 
-/** One mouse click: its times, and every counted draw from the click until the page is idle again. */
+/** One mouse click: its times, and every counted draw from the click until the page is at rest again. */
 async function clickRead(page: Page, browserName: string, target: Locator, after?: () => Promise<void>, at?: { x: number; y: number }): Promise<Click> {
   await idle(page)
   const reference = await isolatedReferenceWallMs(page)
@@ -56,7 +57,7 @@ async function clickRead(page: Page, browserName: string, target: Locator, after
   await target.click({ timeout: CLICK_MS, ...(at ? { position: at } : {}) })
   await page.waitForFunction((i) => ((window as unknown as { __clicks: Array<{ settled: number }> }).__clicks[i]?.settled ?? -1) >= 0, n, { timeout: 30_000 })
   if (after) await after()
-  await idle(page)
+  await rest(page)
   const read = await page.evaluate((i) => {
     const w = window as unknown as { __walnutRenderCounts: Record<string, number>; __clicks: Array<{ paint: number; settled: number; before: Record<string, number> }> }
     const c = w.__clicks[i]!
@@ -79,15 +80,6 @@ const headers = (page: Page) => page.evaluate(() => [...document.querySelectorAl
 }))
 
 const sum = (draws: Counts, keys: readonly string[]) => keys.reduce((n, k) => n + (draws[k] ?? 0), 0)
-
-/**
- * What the task panel shown or hidden draws in each chat on Home, at most: its body once and its
- * history's twice (2026-12-18, both engines' lab page, the same before and after the change this
- * spec came with). The chats get wider or narrower, so it is theirs to draw for; that it takes a
- * body run and two of the history is not fixed yet. A ratchet at what was measured: more fails,
- * and the numbers come down with the fix.
- */
-const TOGGLE_DRAWS = { body: 1, history: 2 }
 
 interface Mode { name: string; tag: string; flags?: Record<string, boolean> }
 // As shipped, and with every experiment on, as the user's own app runs (quiet_rail off: the
@@ -145,7 +137,7 @@ test('a click that changes nothing a chat shows draws no chat, at the user\'s pa
     expect.soft(sum(c.draws, others.map(chatKey)), `${k}: draws of the other chats' histories (${JSON.stringify(c.draws)})`).toBe(0)
     expect.soft(sum(c.draws, others.map(bodyKey)), `${k}: draws of the other chats' panel bodies (${JSON.stringify(c.draws)})`).toBe(0)
   }
-  const foldNotes: Array<{ step: string; before: unknown; after: unknown }> = []
+  const foldNotes: Array<{ step: string; before: unknown; after: unknown; seen: HeaderSeen[] }> = []
 
   for (let round = 0; round < ROUNDS; round++) {
     // The rail's Org entry, then a channel and back, then Home again: Home's chats are not on show
@@ -161,13 +153,16 @@ test('a click that changes nothing a chat shows draws no chat, at the user\'s pa
     // wider and narrower: what their headers fold to before and after is kept beside the draws.
     for (const [k, target] of [['task-panel:rail-hide', taskToggle], ['task-panel:rail-show', taskToggle], ['task-panel:own-hide', todoHide], ['task-panel:show-again', taskToggle]] as const) {
       const before = await headers(page)
+      await watchHeaders(page)
       const c = add(k, await clickRead(page, browserName, target))
-      foldNotes.push({ step: `${k}#${round}`, before, after: await headers(page) })
+      // Every state each title row went through for the click: a chat whose row shows two ran its body twice.
+      foldNotes.push({ step: `${k}#${round}`, before, after: await headers(page), seen: await headersSeen(page) })
       // Known, and driven by the layout: each chat's box changes, so each runs its body and its
-      // history's for the new width (TOGGLE_DRAWS). Held where it was measured, to be lowered.
+      // history's for the new width (toggleDraws). Held where each engine was measured, to be lowered.
+      const most = toggleDraws(browserName, k.endsWith('-hide'))
       for (const sid of HOME_COLUMNS) {
-        expect.soft(c.draws[bodyKey(sid)] ?? 0, `${k}: draws of the chat panel of ${sid} (${JSON.stringify(c.draws)})`).toBeLessThanOrEqual(TOGGLE_DRAWS.body)
-        expect.soft(c.draws[chatKey(sid)] ?? 0, `${k}: draws of the chat history of ${sid} (${JSON.stringify(c.draws)})`).toBeLessThanOrEqual(TOGGLE_DRAWS.history)
+        expect.soft(c.draws[bodyKey(sid)] ?? 0, `${k}: draws of the chat panel of ${sid} (${JSON.stringify(c.draws)})`).toBeLessThanOrEqual(most.body)
+        expect.soft(c.draws[chatKey(sid)] ?? 0, `${k}: draws of the chat history of ${sid} (${JSON.stringify(c.draws)})`).toBeLessThanOrEqual(most.history)
       }
     }
     await expect(todo).toBeVisible()

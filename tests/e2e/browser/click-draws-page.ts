@@ -162,15 +162,95 @@ export async function idle(page: Page): Promise<void> {
 }
 
 
+/**
+ * At rest: idle, and then no counted component drew while three frames and 500 ms went by (cap
+ * 10 s). A step's draws are read here, never at idle alone: a size observer reads a frame after the
+ * layout it follows, and what it then sets is drawn after the main thread went quiet. Read at
+ * idle, such a draw fell into the next step and was held against a click that had no part in it
+ * (WebKit, 2026-12-18: a chat's second draw for the task panel hidden, counted under the Back
+ * that followed).
+ */
+export async function rest(page: Page): Promise<void> {
+  await idle(page)
+  await page.evaluate(() => new Promise<void>((done) => {
+    const counts = (window as unknown as { __walnutRenderCounts: Record<string, number> }).__walnutRenderCounts
+    const total = () => Object.values(counts).reduce((a, b) => a + b, 0)
+    const until = performance.now() + 10_000
+    let last = total()
+    let since = performance.now()
+    let frames = 0
+    const tick = () => {
+      const now = performance.now()
+      const n = total()
+      if (n !== last) { last = n; since = now; frames = 0 }
+      if ((now - since >= 500 && frames >= 3) || now > until) { done(); return }
+      // A frame, then a task of its own: what the frame's observers set has been drawn by then.
+      requestAnimationFrame(() => { frames++; setTimeout(tick, 0) })
+    }
+    tick()
+  }))
+}
+
+/**
+ * What the task panel shown or hidden draws in each chat on Home, at most. The chats get wider or
+ * narrower and their title wraps or fits again, so it is theirs to draw for (the body holds the
+ * title row's band, useTitleRowTight.ts); that it takes a body run and two of the history is not
+ * fixed yet. A ratchet at what each engine was measured to do on 2026-12-18, the same before and
+ * after the change these specs came with: more fails, and the numbers come down with the fix.
+ *  - Chromium: the body once, the history twice, shown or hidden.
+ *  - WebKit: the same when the panel is shown; hidden, the body twice (4 hides of 4 on the front
+ *    end as it was before this branch, 3 of 4 after). A record of how it is, not a number to keep:
+ *    the aim is once, as in Chromium, and it belongs to the work on the task panel's toggle.
+ */
+export const toggleDraws = (browserName: string, hides: boolean): { body: number; history: number } =>
+  ({ body: browserName === 'webkit' && hides ? 2 : 1, history: 2 })
+
+/** One chat's title row as the page held it at some moment: the attributes the panel's body sets from what it measured. */
+export interface HeaderSeen { chat: number; fit: string; band: string; bandPx: string }
+
+/**
+ * Starts a record of every state each Home chat's title row goes through (its fit and its band,
+ * web/src/components/sessions/useTitleRowTight.ts); `headersSeen` ends it and gives the record, in
+ * order. Two states of one chat for one click are two runs of its body.
+ */
+export async function watchHeaders(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __headerTrail?: Array<{ chat: number; fit: string; band: string; bandPx: string }>; __headerWatch?: MutationObserver }
+    w.__headerWatch?.disconnect()
+    const trail: Array<{ chat: number; fit: string; band: string; bandPx: string }> = []
+    w.__headerTrail = trail
+    const rows = [...document.querySelectorAll<HTMLElement>('.main-page-session-column .session-panel .session-panel-header-top')]
+    const state = (row: HTMLElement, chat: number) => ({ chat, fit: row.getAttribute('data-header-fit') ?? '', band: row.getAttribute('data-title-band') ?? '', bandPx: row.style.getPropertyValue('--title-band') })
+    const last = rows.map((row, chat) => JSON.stringify(state(row, chat)))
+    const watch = new MutationObserver(() => {
+      rows.forEach((row, chat) => {
+        const now = state(row, chat)
+        const text = JSON.stringify(now)
+        if (text !== last[chat]) { last[chat] = text; trail.push(now) }
+      })
+    })
+    for (const row of rows) watch.observe(row, { attributes: true, attributeFilter: ['data-header-fit', 'data-title-band', 'style'] })
+    w.__headerWatch = watch
+  })
+}
+
+export async function headersSeen(page: Page): Promise<HeaderSeen[]> {
+  return page.evaluate(() => {
+    const w = window as unknown as { __headerTrail?: Array<{ chat: number; fit: string; band: string; bandPx: string }>; __headerWatch?: MutationObserver }
+    w.__headerWatch?.disconnect()
+    return w.__headerTrail ?? []
+  })
+}
+
 /** Every counted draw so far. */
 export const countsNow = (page: Page): Promise<Counts> => page.evaluate(() => ({ ...(window as unknown as { __walnutRenderCounts: Record<string, number> }).__walnutRenderCounts }))
 
-/** The counted draws an action makes, from before it until the page is idle again. */
+/** The counted draws an action makes, from before it until the page is at rest again. */
 export async function drawsDuring(page: Page, act: () => Promise<void>): Promise<Counts> {
-  await idle(page)
+  await rest(page)
   const before = await countsNow(page)
   await act()
-  await idle(page)
+  await rest(page)
   const after = await countsNow(page)
   const out: Counts = {}
   for (const [k, v] of Object.entries(after)) { const d = v - (before[k] ?? 0); if (d > 0) out[k] = d }

@@ -12,7 +12,7 @@
  * backdrop, typing in a composer, a task link (with the task panel hidden it opens the task's
  * detail over the page, which the next step closes), and the browser's Back and Forward.
  *
- * After every step, once the page is idle:
+ * After every step, once the page is at rest (idle, and no counted draw for a few frames):
  *  1. The page on show is the address's: Home for `/`, the Org page for `/org`, never both.
  *  2. At most one chat is full screen on the page on show, and there is a backdrop exactly when
  *     one is.
@@ -20,14 +20,15 @@
  *  4. A chat of Home the step is not about ran neither its body nor its history's. The chats a
  *     step is about: the one clicked, and one that holds full screen before or after it (its
  *     sheet goes away and comes back with its page). The task panel's toggle makes the chats
- *     wider or narrower, so each may draw for it as often as measured (TOGGLE_DRAWS: known, and
- *     driven by the layout; click-draws-heavy.spec.ts holds the same numbers).
+ *     wider or narrower, so each may draw for it as often as each engine was measured to
+ *     (click-draws-page.ts toggleDraws: known, and driven by the layout; click-draws-heavy.spec.ts
+ *     holds the same numbers).
  *  5. The page threw nothing.
  *
  * PW_CLICK_DRAWS_SEEDS and PW_CLICK_DRAWS_STEPS run other walks.
  */
 import { test, expect, type Page } from '@playwright/test'
-import { bodyKey, chatKey, countsNow, idle, openHeavyHome, type Counts } from './click-draws-page'
+import { bodyKey, chatKey, countsNow, openHeavyHome, rest, toggleDraws, type Counts } from './click-draws-page'
 import { serveProductionBundle } from './production-bundle'
 
 test.use({ viewport: { width: 1312, height: 790 } })
@@ -38,8 +39,6 @@ const SEEDS = (process.env.PW_CLICK_DRAWS_SEEDS ?? '11,23').split(',').map(Numbe
 const STEPS = Number(process.env.PW_CLICK_DRAWS_STEPS ?? 36)
 /** A step whose target cannot be reached fails in this long, as a broken step of the walk. */
 const T = { timeout: 15_000 }
-/** What the task panel shown or hidden draws in each chat on Home, at most (click-draws-heavy.spec.ts TOGGLE_DRAWS). */
-const TOGGLE_DRAWS = { body: 1, history: 2 }
 const NO_DRAWS = { body: 0, history: 0 }
 const WORDS = ['Two litres a day', 'Mulch the row', 'Check for slugs', 'Tie the canes', 'Thin the seedlings', 'Water at dusk']
 
@@ -69,6 +68,8 @@ interface Look {
   backdrops: number
   /** The task detail is up over the page (a task link clicked while the task panel is hidden). */
   detailUp: boolean
+  /** The task panel is on the page: its toggle hides it. */
+  taskPanelShown: boolean
   drafts: Record<string, string | null>
 }
 
@@ -88,6 +89,7 @@ const look = (page: Page): Promise<Look> => page.evaluate(() => {
     fullscreenHeld: full.map(sid),
     backdrops: [...document.querySelectorAll('.open-walnut-fullscreen-backdrop')].filter(onShow).length,
     detailUp: [...document.querySelectorAll('.task-detail-modal-overlay')].some(onShow),
+    taskPanelShown: [...document.querySelectorAll('.todo-panel')].some(onShow),
     drafts: Object.fromEntries(columns.map((p) => [sid(p), (p.querySelector('textarea.chat-input-textarea') as HTMLTextAreaElement | null)?.value ?? null])),
   }
 })
@@ -131,7 +133,9 @@ for (const seed of SEEDS) test(`seed ${seed}: ${STEPS} random clicks, Back and F
         const i = Math.floor(next() * n)
         return { name: `Org channel ${i}`, own: [], others: NO_DRAWS, run: () => channels.nth(i).click(T) }
       }],
-      [2, async () => (onHome && clear && await taskToggle.isVisible() ? { name: 'the task panel\'s toggle', own: [], others: TOGGLE_DRAWS, run: () => taskToggle.click(T) } : null)],
+      [2, async () => (onHome && clear && await taskToggle.isVisible()
+        ? { name: `the task panel's toggle (${at.taskPanelShown ? 'hide' : 'show'})`, own: [], others: toggleDraws(browserName, at.taskPanelShown), run: () => taskToggle.click(T) }
+        : null)],
       [3, async () => {
         const key = sid ? column(sid).locator('.session-panel-expand') : null
         return onHome && clear && sid && key && await key.isVisible() ? { name: `${sid}: the expand key`, own: [sid], others: NO_DRAWS, run: () => key.click(T) } : null
@@ -160,7 +164,9 @@ for (const seed of SEEDS) test(`seed ${seed}: ${STEPS} random clicks, Back and F
   const broken: string[] = []
   let done = 0
   for (let tries = 0; done < STEPS && tries < STEPS * 20; tries++) {
-    await idle(page)
+    // At rest, not only idle: a draw that a size observer brings a frame after a step is that
+    // step's, and is read before the next one starts (click-draws-page.ts rest).
+    await rest(page)
     const before = await look(page)
     const step = await draw(before)
     if (!step) continue
@@ -168,7 +174,7 @@ for (const seed of SEEDS) test(`seed ${seed}: ${STEPS} random clicks, Back and F
     const countsBefore = await countsNow(page)
     let failed = ''
     try { await step.run() } catch (e) { failed = (e as Error).message.split('\n')[0]! }
-    await idle(page)
+    await rest(page)
     const after = await look(page)
     const countsAfter = await countsNow(page)
     // A step that is neither Back nor Forward and moved the history made its newest place.
