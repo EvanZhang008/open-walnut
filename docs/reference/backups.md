@@ -268,10 +268,19 @@ It restores the backup into a new folder under the OS temp dir (never the data f
   boots as a normal one on a restored copy.
 
 It also lists what backups leave out by design, read from the code: the leader-data places the
-backup's rules skip (everything under `cache/`, the applied-ops ledger included, `browser/`,
-`tmp/` recordings and file history, `.git`, `config.yaml.history`), the folders kept on the
-machine that collected them (`health/`, `places/`), and every leader-data place outside the
-data folder (the password vault, the fleet secrets). The list is reported, nothing changes.
+backup leaves out, each with why (`src/core/backup/scan.ts` `LEFT_OUT_BY_DESIGN`: `browser/`,
+`.git`, `config.yaml.history`), the folders kept on the machine that collected them
+(`health/`, `places/`), and every leader-data place outside the data folder (the password
+vault, the fleet secrets). The list is reported, nothing changes.
+
+What a backup takes: everything in the data folder but caches, indexes, scratch and the
+machine's own files (`src/core/backup/scan.ts`). In the folders it skips (`cache/`, `tmp/`),
+it still takes every place the data-location manifest (`src/core/home-manifest/`) classes
+leader-data, since no other copy of them exists: the offline-merge ledger
+(`cache/applied-ops.sqlite`, as a database copy like every other), the outward-op ledgers and
+queues beside it, the voice recordings and the file history in `tmp/`. Before 2026-12-18 no
+backup held them. `tests/core/backup/backup-coverage.test.ts` fails on a leader-data place that
+is neither taken nor named in `LEFT_OUT_BY_DESIGN`.
 
 The drill only reads: the destination is opened through a store that refuses every write and
 the data folder is only walked (the boot writes only into the drill's folder). Like a restore, the command and the schedule hold the backup

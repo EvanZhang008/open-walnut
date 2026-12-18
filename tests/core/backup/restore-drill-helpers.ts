@@ -40,7 +40,8 @@ export async function makeFullHome(home: string): Promise<void> {
   ]);
   makeDb(path.join(home, 'sessions.sqlite'), ['CREATE TABLE sessions (id TEXT PRIMARY KEY, body TEXT)', "INSERT INTO sessions VALUES ('s-1', 'hello')"]);
   makeDb(path.join(home, 'org', 'threads.sqlite'), ['CREATE TABLE threads (id TEXT PRIMARY KEY)', "INSERT INTO threads VALUES ('th-1')"]);
-  makeDb(path.join(home, 'cache', 'applied-ops.sqlite'), ['CREATE TABLE ops (id TEXT PRIMARY KEY)']);
+  // Leader data in cache/: the offline-merge ledger, a WAL database the backup takes as a snapshot.
+  makeDb(path.join(home, 'cache', 'applied-ops.sqlite'), ['PRAGMA journal_mode = WAL', 'CREATE TABLE ops (id TEXT PRIMARY KEY)', "INSERT INTO ops VALUES ('op-1')"]);
   // Rebuildable: never in a backup, never asked for.
   makeDb(path.join(home, 'search.sqlite'), ['CREATE TABLE idx (t TEXT)']);
   await write(home, 'memory/MEMORY.md', '# Memory\n\nThe user likes tea.\n');
@@ -54,11 +55,13 @@ export async function makeFullHome(home: string): Promise<void> {
   await write(home, 'artifacts/notes/long.md', Buffer.from('a line of a long note\n'.repeat(120_000)));
   // A folder of the user's own notes beside Walnut's (an unknown top-level name: leader-data).
   await write(home, 'Recipes/bread.md', 'flour, water, salt\n');
+  // Leader data inside folders the backup otherwise skips: it takes these.
+  await write(home, 'cache/leader-op-outcomes.json', '{}');
+  await write(home, 'tmp/stt-recordings/a.txt', 'voice');
   // What backups leave out by design.
   await write(home, 'browser/t-1/replay.json', '{}');
   await write(home, 'health/steps.json', '[]');
   await write(home, 'places/visits.json', '[]');
-  await write(home, 'tmp/stt-recordings/a.txt', 'voice');
   await write(home, 'cache/history/x.json', '{}');
   await write(home, 'local/backup/machine-id', 'f'.repeat(32));
 }

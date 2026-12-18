@@ -97,20 +97,22 @@ describe.each([
     expect(check(r, 'files').detail).toMatch(/hashed back/);
     expect(Number(/(\d+) hashed back/.exec(check(r, 'files').detail)![1])).toBe(r.snapshot!.fileCount);
     expect(check(r, 'databases').detail).toMatch(/no row counts/);
-    expect(r.databases.map((d) => d.path)).toEqual(['org/threads.sqlite', 'sessions.sqlite', 'tasks/tasks.sqlite']);
+    expect(r.databases.map((d) => d.path)).toEqual(['cache/applied-ops.sqlite', 'org/threads.sqlite', 'sessions.sqlite', 'tasks/tasks.sqlite']);
+    expect(r.databases.find((d) => d.path === 'cache/applied-ops.sqlite')).toMatchObject({ ok: true, rows: 1 });
     expect(r.databases.find((d) => d.path === 'tasks/tasks.sqlite')).toMatchObject({ ok: true, tables: 1, rows: 2 });
     // The must-have list really looked: the user's own notes folder and the stores were required.
     expect(check(r, 'must-have').detail).toMatch(/^(\d+) leader-data files/);
     expect(Number(/^(\d+)/.exec(check(r, 'must-have').detail)![1])).toBeGreaterThanOrEqual(10);
 
     const ids = r.notInBackups.map((e) => e.id);
-    for (const id of ['cache.applied-ops', 'browser-replays', 'health', 'places', 'tmp.stt-recordings', 'state.vault', 'state.secrets-master']) {
+    for (const id of ['browser-replays', 'health', 'places', 'state.vault', 'state.secrets-master']) {
       expect(ids, id).toContain(id);
     }
+    expect(r.notInBackups.find((e) => e.id === 'browser-replays')?.why).toMatch(/never leave this machine/);
     expect(r.notInBackups.find((e) => e.id === 'state.vault')).toMatchObject({ present: true, why: expect.stringMatching(/outside the data home/) });
     expect(r.notInBackups.find((e) => e.id === 'health')).toMatchObject({ present: true, class: 'machine' });
     // What a backup does hold is never listed as left out.
-    for (const id of ['tasks.db', 'secrets', 'config-yaml', 'memory', 'local.backup']) expect(ids, id).not.toContain(id);
+    for (const id of ['tasks.db', 'secrets', 'config-yaml', 'memory', 'local.backup', 'cache.applied-ops', 'cache.leader-op-outcomes', 'tmp.stt-recordings']) expect(ids, id).not.toContain(id);
     expect(await drillFolders()).toEqual([]);
   }, 60_000);
 });
@@ -174,6 +176,19 @@ describe('a damaged backup fails the drill and names the cause', () => {
     expect(mustHave.problems!.join('\n')).toContain('memory: 1 file(s)');
     expect(mustHave.problems!.join('\n')).toContain('memory/MEMORY.md');
     expect(mustHave.problems!.join('\n')).toContain('unlisted:Recipes');
+  }, 60_000);
+
+  it('a backup without the leader data in cache/ and tmp/ (as every one before 2026-12-18): must-have names each', async () => {
+    await runEncryptedBackup(plainCfg, { dataDir: home, store });
+    await writeAlteredSnapshot(repoStore(store, false), null, { drop: (p) => p.includes('cache/') || p.startsWith('tmp/') });
+    const r = await drill(plainCfg);
+    const problems = check(r, 'must-have').problems!.join('\n');
+    expect(check(r, 'must-have').ok).toBe(false);
+    expect(problems).toMatch(/^cache\.applied-ops: 1 file\(s\).*cache\/applied-ops\.sqlite/m);
+    expect(problems).toMatch(/^cache\.leader-op-outcomes: 1 file\(s\)/m);
+    expect(problems).toMatch(/^tmp\.stt-recordings: 1 file\(s\)/m);
+    // What stays out by design is never required: the rest of cache/, browser/.
+    expect(problems).not.toMatch(/cache\/history|browser\//);
   }, 60_000);
 
   it('a file born after the backup is not required in it (the default slack)', async () => {

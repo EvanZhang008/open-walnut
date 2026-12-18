@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { inspectSqliteOffThread } from '../../lib/sqlite.js';
 import { classifyHomePath, homeEntries, homePathClass, outsideHomeEntries, type DataClass } from '../home-manifest/index.js';
-import { EXCLUDED_DIRS, backupTakes } from './scan.js';
+import { EXCLUDED_DIRS, LEFT_OUT_BY_DESIGN, backupTakes, backupWalksInto } from './scan.js';
 import { AVG_CHUNK, MAX_CHUNK, MIN_CHUNK, SMALL_FILE_BYTES, chunkStream } from './repo/chunker.js';
 import { restorePathOf } from './repo/restore.js';
 import { pickReadBackNote } from '../trial-start/read-back.js';
@@ -57,7 +57,7 @@ export function capProblems(all: string[]): string[] {
 }
 
 /** Every regular file under `root`, '/'-separated relative paths (symlinks skipped, as the backup does). */
-async function walkFiles(root: string, skipTop: (name: string) => boolean = () => false): Promise<Map<string, { size: number; bornMs: number; ctimeMs: number }>> {
+async function walkFiles(root: string, walksInto: (relDir: string) => boolean = () => true): Promise<Map<string, { size: number; bornMs: number; ctimeMs: number }>> {
   const out = new Map<string, { size: number; bornMs: number; ctimeMs: number }>();
   let sinceYield = 0;
   const walk = async (rel: string): Promise<void> => {
@@ -69,8 +69,7 @@ async function walkFiles(root: string, skipTop: (name: string) => boolean = () =
     }
     for (const e of entries) {
       const childRel = rel ? `${rel}/${e.name}` : e.name;
-      if (!rel && skipTop(e.name)) continue;
-      if (e.isDirectory()) await walk(childRel);
+      if (e.isDirectory()) { if (walksInto(childRel)) await walk(childRel); }
       else if (e.isFile()) {
         try {
           const st = await fs.stat(path.join(root, childRel));
@@ -127,7 +126,9 @@ async function chunkIdsOf(file: string, size: number, repo: Repository): Promise
 }
 
 /** The backup's own words for why it leaves a place out. */
-function whyLeftOut(rel: string): string {
+function whyLeftOut(id: string, rel: string): string {
+  const reason = LEFT_OUT_BY_DESIGN[id];
+  if (reason) return reason;
   const top = rel.split('/')[0];
   if (EXCLUDED_DIRS.has(top)) return `the backup skips the whole ${top}/ folder`;
   return 'the backup skips files named like this';
@@ -151,7 +152,7 @@ export async function notInBackups(dataDir: string, outsideRoots: Partial<Record
     if (e.class === 'machine' && !EXCLUDED_DIRS.has(e.path)) continue;
     const present = await exists(path.join(dataDir, e.path));
     if (e.legacy && !present) continue;
-    out.push({ id: e.id, place: `~/.open-walnut/${e.path}${e.kind === 'dir' ? '/' : ''}`, class: e.class, what: e.what, why: whyLeftOut(e.path), present });
+    out.push({ id: e.id, place: `~/.open-walnut/${e.path}${e.kind === 'dir' ? '/' : ''}`, class: e.class, what: e.what, why: whyLeftOut(e.id, e.path), present });
   }
   for (const e of outsideHomeEntries()) {
     if (e.class !== 'leader-data') continue;
@@ -178,13 +179,14 @@ export const MUST_HAVE_SLACK_MS = 6 * 3_600_000;
  * something, which the files check (restored tree against that list) cannot.
  * A file missing from the backup whose inode changed after `before` (ctime: a rename
  * keeps the birth time, and moves an old note to a path the backup never saw) is counted
- * as changed since the backup, not as missing. Folders the backup skips whole are not
- * walked: they are in the not-in-backups list.
+ * as changed since the backup, not as missing. Folders the backup skips are walked only
+ * where it takes something inside them (the ledgers in cache/, the recordings in tmp/);
+ * the rest is in the not-in-backups list.
  */
 export async function checkMustHave(dataDir: string, tree: TreeEntry[], snapshotCreatedAt: string, slackMs = MUST_HAVE_SLACK_MS): Promise<DrillCheck> {
   const before = Date.parse(snapshotCreatedAt) - slackMs;
   const inBackup = new Set(tree.map((e) => restorePathOf(e.p)));
-  const live = await walkFiles(dataDir, (name) => EXCLUDED_DIRS.has(name));
+  const live = await walkFiles(dataDir, backupWalksInto);
   const missing = new Map<string, string[]>();
   let expected = 0;
   let found = 0;

@@ -11,7 +11,8 @@
  *  - the old-home rule (home-kept compareKept) counts a change to it (it skipped it);
  *  - the restore drill's must-have list requires it in a backup (it skipped it), and a backup
  *    that holds it passes; its not-in-backups list does not name it (as before);
- *  - the backup itself takes it as it did: its rules (scan.ts) never read the manifest's class.
+ *  - the backup itself takes it as it did, raw. Since 2026-12-18 the backup reads the manifest's
+ *    class only inside the folders it skips (tests/core/backup/backup-coverage.test.ts).
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import fs from 'node:fs'
@@ -79,11 +80,9 @@ describe('the .gitignore is leader data', () => {
     expect((await notInBackups(h, {})).map((e) => e.id)).not.toContain('data-repo-ignore')
   })
 
-  it('the backup takes it as before: its rules do not read the class', async () => {
+  it('the backup takes it as before, raw', async () => {
     const h = home()
     expect(backupTakes('.gitignore')).toBe('raw')
     expect((await scanDataDir(h)).map((e) => e.path)).toContain('.gitignore')
-    const scan = fs.readFileSync(path.join(__dirname, '../../../src/core/backup/scan.ts'), 'utf8')
-    expect(scan).not.toMatch(/home-manifest/)
   })
 })

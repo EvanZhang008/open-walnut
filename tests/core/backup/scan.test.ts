@@ -32,7 +32,8 @@ describe('isExcluded', () => {
   it('excludes rebuildable caches and includes canonical data', () => {
     expect(isExcluded('tmp/backup-staging/x')).toBe(true);
     expect(isExcluded('cache/foo.json')).toBe(true);
-    expect(isExcluded('stt-debug/a.wav')).toBe(true);
+    // The older release's voice recordings: leader data, taken like tmp/stt-recordings.
+    expect(isExcluded('stt-debug/a.wav')).toBe(false);
     expect(isExcluded('.smart-env/multi/x')).toBe(true);
     expect(isExcluded('.git/objects/ab')).toBe(true);
     expect(isExcluded('browser/x')).toBe(true);
@@ -64,12 +65,21 @@ describe('scanDataDir', () => {
     await write('notes/inbox/idea.md', 'hello');
     await write('tmp/scratch.txt');
     await write('cache/blob.bin');
+    // Leader data inside the skipped folders: taken (the ledger as a snapshot, so not here).
+    await write('cache/leader-op-outcomes.json', '{}');
+    await write('cache/applied-ops.sqlite');
+    await write('cache/applied-ops.sqlite-wal');
+    await write('cache/leader-takeover/t1/base.json.gz');
+    await write('tmp/stt-recordings/take.wav');
     await write('notes-search.sqlite');
     await write('sessions.sqlite');
 
     const entries = await scanDataDir(root);
     const paths = entries.map((e) => e.path);
-    expect(paths).toEqual(['auth.json', 'config.yaml', 'notes/inbox/idea.md', 'tasks/tasks.json']);
+    expect(paths).toEqual([
+      'auth.json', 'cache/leader-op-outcomes.json', 'cache/leader-takeover/t1/base.json.gz', 'config.yaml',
+      'notes/inbox/idea.md', 'tasks/tasks.json', 'tmp/stt-recordings/take.wav',
+    ]);
     for (const e of entries) {
       expect(e.size).toBeGreaterThan(0);
       expect(e.mtimeMs).toBeGreaterThan(0);
@@ -85,8 +95,12 @@ describe('findCanonicalSqlite', () => {
     await write('notes-search.sqlite');
     await write('memory-index.sqlite');
     await write('cache/junk.sqlite');
+    // Leader data in cache/: taken. The backup's own kept copies there: never.
+    await write('cache/applied-ops.sqlite');
+    await write('cache/backup-sqlite/cache/applied-ops.sqlite');
+    await write('cache/backup-sqlite/tasks/tasks.sqlite');
     const found = await findCanonicalSqlite(root);
-    expect(found).toEqual(['sessions.sqlite', 'tasks/tasks.sqlite', 'usage.sqlite']);
+    expect(found).toEqual(['cache/applied-ops.sqlite', 'sessions.sqlite', 'tasks/tasks.sqlite', 'usage.sqlite']);
   });
 });
 

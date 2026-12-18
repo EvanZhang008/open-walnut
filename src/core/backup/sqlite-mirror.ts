@@ -31,7 +31,7 @@ import { log } from '../../logging/index.js';
 import { writeFileAtomic } from '../config-file-io.js';
 import { noteDiskWrite } from '../observability/disk-writes.js';
 
-/** Data-dir relative. cache/ is never in a backup (scan.ts EXCLUDED_DIRS) nor in git sync. */
+/** Data-dir relative. Rebuildable: never in a backup (scan.ts takes only the leader data of cache/) nor in git sync. */
 export const MIRROR_DIR = 'cache/backup-sqlite';
 const STATE_SUFFIX = '.mirror.json';
 const STATE_VERSION = 1;

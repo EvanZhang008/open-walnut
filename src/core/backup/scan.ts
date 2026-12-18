@@ -4,13 +4,14 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { homeEntries } from '../home-manifest/index.js';
 import type { BackupDiff, BackupManifest, ManifestEntry } from './types.js';
 
 /**
- * What a backup deliberately leaves behind. Everything here is rebuildable
- * (caches, search indexes) or wrong to ship (git-sync's own repo history,
- * locks, live-written WAL side files — the canonical DBs ride as snapshots
- * instead, see sqlite-snapshot.ts).
+ * Folders a backup skips. Most of what they hold is rebuildable (caches, scratch) or
+ * wrong to ship (git-sync's own repo history); the leader data the manifest names
+ * inside them is taken anyway (TAKEN_IN_SKIPPED below), unless LEFT_OUT_BY_DESIGN
+ * says why not.
  *
  * NOT reusing git-sync's .gitignore: that list also excludes things a backup
  * MUST include (auth.json, canonical sqlite DBs).
@@ -33,6 +34,49 @@ export const EXCLUDED_DIRS = new Set([
   // backed up, and the backup keeps its own dated history of it.
   'config.yaml.history',
 ]);
+
+/**
+ * Leader-data places of the data-location manifest (src/core/home-manifest/) that no
+ * backup takes, by entry id, each with why. Every other leader-data place is in every
+ * backup, inside a skipped folder too: until 2026-12-18 the whole of cache/ and tmp/
+ * was skipped, so the offline-merge ledger (cache/applied-ops.sqlite, about 800 MB),
+ * the outward-op ledgers beside it, the voice recordings and the file history had no
+ * copy anywhere. tests/core/backup/backup-coverage.test.ts fails on a leader-data place
+ * that is neither taken nor named here, and on a name here the backup takes after all.
+ */
+export const LEFT_OUT_BY_DESIGN: Readonly<Record<string, string>> = {
+  'browser-replays': 'pictures of the pages agents saw can show private pages (a DM, a mail), so they never leave this machine (browser-control/replay-store.ts)',
+  'browser-replays.index': 'the steps of those replays, kept beside their pictures in browser/, which never leaves this machine',
+  'data-repo': "git sync's own history of the synced files, gigabytes of packs it rewrites; every backup keeps its own history of each of those files",
+  'config-history': 'config.yaml is in every backup, and the backups keep their own dated history of it',
+};
+
+const topOf = (rel: string): string => rel.split('/')[0];
+
+interface TakenPlace { path: string; dir: boolean; match?: RegExp }
+
+/** The leader-data places inside a skipped folder that a backup takes. */
+const TAKEN_IN_SKIPPED: readonly TakenPlace[] = homeEntries()
+  .filter((e) => e.class === 'leader-data' && e.path !== '' && EXCLUDED_DIRS.has(topOf(e.path)) && !(e.id in LEFT_OUT_BY_DESIGN))
+  .map((e) => ({ path: e.path, dir: e.kind === 'dir', ...(e.match ? { match: e.match } : {}) }));
+
+/** `rel` (inside a skipped folder) is one of TAKEN_IN_SKIPPED, or lies inside one that is a folder. */
+function takenInSkipped(rel: string): boolean {
+  return TAKEN_IN_SKIPPED.some((t) => rel === t.path || (t.dir && rel.startsWith(`${t.path}/`)) || t.match?.test(rel) === true);
+}
+
+/**
+ * Whether a walk of the data dir goes into the folder `relDir`: not into a skipped folder,
+ * unless a place the backup takes is it, lies inside it, or holds it (a family of files
+ * named by a pattern may sit anywhere in its folder: the walk goes through all of it).
+ */
+export function backupWalksInto(relDir: string): boolean {
+  if (EXCLUDED_DIRS.has(topOf(relDir))) {
+    return takenInSkipped(relDir) ||
+      TAKEN_IN_SKIPPED.some((t) => t.path.startsWith(`${relDir}/`) || (t.match !== undefined && topOf(t.path) === topOf(relDir)));
+  }
+  return !isExcluded(relDir);
+}
 
 const EXCLUDED_FILE_RE = [
   /-search\.sqlite/, // rebuildable search indexes (incl. -shm/-wal side files)
@@ -79,15 +123,9 @@ async function walkSqlite(root: string, rel: string, out: string[]): Promise<voi
   }
   for (const entry of entries) {
     const childRel = rel ? `${rel}/${entry.name}` : entry.name;
-    const first = childRel.split('/')[0];
-    if (EXCLUDED_DIRS.has(first)) continue;
     if (entry.isDirectory()) {
-      await walkSqlite(root, childRel, out);
-    } else if (
-      entry.isFile() &&
-      childRel.endsWith('.sqlite') &&
-      !REBUILDABLE_SQLITE_RE.test(childRel)
-    ) {
+      if (backupWalksInto(childRel)) await walkSqlite(root, childRel, out);
+    } else if (entry.isFile() && backupTakes(childRel) === 'snapshot') {
       out.push(childRel);
     }
   }
@@ -108,8 +146,7 @@ const MACHINE_ONLY_FILES = new Set(['local/backup/machine-id', 'local/backup/run
 export const BACKUP_SECRETS_DIR = 'local/backup';
 
 export function isExcluded(relPath: string): boolean {
-  const first = relPath.split('/')[0];
-  if (EXCLUDED_DIRS.has(first)) return true;
+  if (EXCLUDED_DIRS.has(topOf(relPath)) && !takenInSkipped(relPath)) return true;
   if (MACHINE_ONLY_FILES.has(relPath)) return true;
   return EXCLUDED_FILE_RE.some((re) => re.test(relPath));
 }
@@ -121,7 +158,7 @@ export function isExcluded(relPath: string): boolean {
  * the restore drill (restore-drill-checks.ts) asks it what a backup must hold.
  */
 export function backupTakes(relPath: string): 'raw' | 'snapshot' | null {
-  if (relPath.endsWith('.sqlite') && !EXCLUDED_DIRS.has(relPath.split('/')[0]) && !REBUILDABLE_SQLITE_RE.test(relPath)) {
+  if (relPath.endsWith('.sqlite') && !REBUILDABLE_SQLITE_RE.test(relPath) && (!EXCLUDED_DIRS.has(topOf(relPath)) || takenInSkipped(relPath))) {
     return 'snapshot';
   }
   return isExcluded(relPath) ? null : 'raw';
@@ -153,11 +190,10 @@ async function walk(root: string, rel: string, out: ManifestEntry[], opts: ScanO
   }
   for (const entry of entries) {
     const childRel = rel ? `${rel}/${entry.name}` : entry.name;
-    if (isExcluded(childRel)) continue;
     if (opts.withoutBackupSecrets && (childRel === BACKUP_SECRETS_DIR || childRel.startsWith(`${BACKUP_SECRETS_DIR}/`))) continue;
     if (entry.isDirectory()) {
-      await walk(root, childRel, out, opts);
-    } else if (entry.isFile()) {
+      if (backupWalksInto(childRel)) await walk(root, childRel, out, opts);
+    } else if (entry.isFile() && !isExcluded(childRel)) {
       try {
         const st = await fs.stat(path.join(root, childRel));
         out.push({ path: childRel, size: st.size, mtimeMs: Math.floor(st.mtimeMs) });
