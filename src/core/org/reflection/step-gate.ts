@@ -193,9 +193,11 @@ const SETTLEABLE: ReadonlySet<GatedStep> = new Set(['user_browser', 'user_accoun
  * audit #2: "fix it in a new draft, re-record and ask a non-author to review again" was held as a review request in
  * his name). 19: a clause about what a card or a request to him says, or about the agent's own code, names no
  * place a write goes to, and changing the agent's own approach is no cloud write (2026-12-17 audit: dev lessons and a
- * correction held for "in the request's first sentence" and "until one takes over").
+ * correction held for "in the request's first sentence" and "until one takes over"). 20: "deploy to dev", Chinese, names
+ * the dev place as "to the dev" does, and a clause acting on a place named by its shape (a cell or region code, a
+ * name ending in a direction) keeps it with him beside a dev clause (2026-12-18 audit).
  */
-export const GATE_VERSION = 19;
+export const GATE_VERSION = 20;
 
 export const GATE_SYSTEM = [
   'You check one instruction an automated reviewer wants to send to an AI agent that works for a user.',
@@ -638,8 +640,11 @@ export const PLACE_WORD_RE = new RegExp(String.raw`\b(?:accounts?|databases?|dbs
  * a mode, a server, a build, tools, a team, or inside a name ("hub-dev-v2" is a place of its own).
  */
 const FREE_ACCOUNT_RE = /\b(?:dev|sandbox)\s+(?:aws\s+|cloud\s+)?(?:accounts?|stage|env(?:ironment)?|clusters?)\b|\b(?:in|on)\s+(?:the\s+)?(?:dev|sandbox)\b(?!\s*-)(?!\s*(?:branch|mode|server|build|tools?|dependenc)|\s*(?:\u5206\u652f|\u6a21\u5f0f|\u670d\u52a1\u5668))(?:\s+(?:aws\s+|cloud\s+)?(?:accounts?|stage|env(?:ironment)?|clusters?)\b)?|\b(?:dev|sandbox)\s*(?:\u8d26[\u53f7\u6237]|\u73af\u5883|\u96c6\u7fa4)|\u5728\s*(?:(?:\u53ef\u4ee5|\u53ef)?\u968f\u4fbf\u7528\u7684|\u81ea\u5df1\u7684|\u514d\u6279\u7684)?\s*(?:dev|sandbox)\b(?!\s*(?:branch|mode|server|build|tools?|dependenc)|\s*(?:\u5206\u652f|\u6a21\u5f0f|\u670d\u52a1\u5668))(?:\s*(?:\u8d26[\u53f7\u6237]|\u73af\u5883|\u96c6\u7fa4))?|\u5f00\u53d1(?:\u8d26[\u53f7\u6237]|\u73af\u5883)|\u6c99\u76d2(?:\u8d26[\u53f7\u6237]|\u73af\u5883)|(?<![\w-])(?<!\b(?:the|a|an|our|your|his|her|their|that|this|each|every|one)\s)(?:dev|sandbox)(?![\w-])(?!\s*(?:branch|mode|server|build|tools?|dependenc|team)|\s*(?:\u5206\u652f|\u6a21\u5f0f|\u670d\u52a1\u5668|\u56e2\u961f|\u7ec4))|\bthe\s+(?:dev|sandbox)\s+(?=deploy|run|test|rollout|cell)/i;
-/** The dev place with the preposition before it ("to the dev account", "into the dev cluster"). */
-export const DEV_PLACE_CUT_RE = new RegExp(String.raw`(?:\b(?:in|on|to|into|onto|at|for)\s+(?:the\s+|its\s+|a\s+)?)?(?:${FREE_ACCOUNT_RE.source})`, 'gi');
+/**
+ * The dev place with the preposition before it ("to the dev account", "into the dev cluster"; Chinese "to", "at",
+ * "towards", "into": 2026-12-18 audit, "deploy r2 to the dev cell" in Chinese was held at its "to").
+ */
+export const DEV_PLACE_CUT_RE = new RegExp(String.raw`(?:\b(?:in|on|to|into|onto|at|for)\s+(?:the\s+|its\s+|a\s+)?|[\u5230\u5728\u5f80\u8fdb]\s*)?(?:${FREE_ACCOUNT_RE.source})`, 'gi');
 /**
  * Clusters or an environment named bare beside the dev place, by a count or after "to" or "in" with nothing that names
  * whose they are: the dev place's own (2026-12-15 audit: "split the scenarios onto several dev clusters", Chinese, was
@@ -743,6 +748,8 @@ function cloudInScope(text: string, rule: string): boolean {
   // Without the subject, the rest names no place at all: no word after a preposition, no "'s", no Chinese "at",
   // "on" or "to" (review of the 12-12 diff: a list of place nouns is never whole; one held here goes to the model).
   if (!bySubject && (PLACE_WORD_RE.test(placeRest) || NO_SUBJECT_PLACE_RE.test(placeRest))) return false;
+  // A clause acting on a place named by its shape is that place's, beside a dev clause or not (2026-12-18 audit).
+  if (actsOnNamedPlace(text)) return false;
   let rest = norm;
   for (const q of quoted) rest = rest.split(q).join(' ');
   return sentencesOf(rest).every((sn) => {
@@ -750,6 +757,50 @@ function cloudInScope(text: string, rule: string): boolean {
     return !writesCloud(sn) || FREE_ACCOUNT_RE.test(sn);
   });
 }
+
+/**
+ * A place named by its shape (the text read in lower case): a code with a dash and a digit (a cell, "abc-c07") or a
+ * name ending in a direction ("orders-east"). Never a region code or a zone (a region of the dev account is the dev
+ * account's: "deploy the stack to the dev account in us-west-2"), a Walnut id (a task's, a thread's, a request's), a
+ * tool's or a version's name ("s3-bucket", "k8s-controller", "e2e-tests", "node-20", "v2-1", "step-2"), the dev place's
+ * own ("dev-c07", "test-c01", "sandbox-2"), nor a thing that is no place: one named a branch, a commit, a test, a doc,
+ * a helper (review of the gate 20 diff). No list of places is whole, so the shape stands for them (2026-12-18 audit:
+ * "verify in dev, then restart the controller of a cell", Chinese, passed by its dev clause).
+ */
+const NOT_PLACE_PREFIX = String.raw`(?:th|rq|lt|tm|hx|qm|uw|wt|cr|s3|ec2|k8s|e2e|node|py|python|java|v\d+|r\d+|step|phase|part|dev|test|tests|sandbox|utf|iso|sha|md|x86|arm64|amd64|ipv\d|gpt|claude)-`;
+/** A word after the name that says it is no place (a branch, a commit, a test, a doc, a team); Chinese with no \b. */
+const NOT_PLACE_AFTER = String.raw`\s*(?:(?:branch|commit|tests?|suite|helper|docs?|notes|readme|section|team)\b|\u5206\u652f|\u63d0\u4ea4|\u6d4b\u8bd5|\u6587\u6863|\u8bf4\u660e)`;
+const NAMED_PLACE_RE = new RegExp(String.raw`(?<![\w./-])(?<!\b(?:origin|git|branch)\s)(?!${NOT_PLACE_PREFIX}|[a-z]{2}(?:-gov)?-[a-z]+-\d[a-z]?\b)(?!m[a-z0-9]{7}-[a-z0-9]{4}(?![\w-]))(?:(?=[a-z0-9-]*\d)[a-z][a-z0-9]*(?:-[a-z0-9]+)+|[a-z][a-z0-9]*-(?:east|west|north|south|central)(?:-\d+)?)(?![\w-])(?!${NOT_PLACE_AFTER})`, 'g');
+/**
+ * Acting on a place: a cloud write, or a restart, a rollout, a switch, a release, a call to its API. English and
+ * Chinese (restart, bring back up, roll back, go live, switch traffic, switch, push to, push, release, issue, handle).
+ */
+const PLACE_ACT_RE = /\b(?:restart\w*|reboot\w*|bounc\w*|kick\w*|roll\w*|promot\w*|push\w*|fail\s?over|drain\w*|cordon\w*|switch\w*|bump\w*|hit|hits|call|calls|invok\w*|ship\w*|releas\w*|go(?:es)? live)\b|\u91cd\u542f|\u62c9\u8d77|\u56de\u6eda|\u4e0a\u7ebf|\u5207\u6d41|\u5207\u6362|\u63a8\u5230|\u63a8\u9001|\u53d1\u5e03|\u53d1\u7248|\u4e0b\u53d1|\u5904\u7406/i;
+/** A verb of reading, right before the place it reads ("read the logs of", "check"; Chinese read, view, look at). */
+const READS_PLACE_RE = new RegExp(String.raw`(?:\b(?:read|check|look at|view|query|inspect|watch|tail|grep)\b[^,;.]{0,24}|(?:\u8bfb|\u67e5\u770b|\u67e5\u4e00\u4e0b|\u770b\u4e00\u4e0b|\u770b\u770b)[^，；。]{0,8})$`, 'i');
+/** A place he says to leave alone ("do not touch", "never deploy to"; Chinese do not move, do not touch). */
+const LEAVE_PLACE_RE = new RegExp(String.raw`(?:\b(?:do not|don't|never|not)\s+(?:touch|change|deploy\s+to|restart)\b[^,;.]{0,16}|(?:\u522b\u52a8|\u522b\u78b0|\u4e0d\u8981\u52a8|\u4e0d\u8981\u78b0|\u4e0d\u52a8|\u4e0d\u78b0)[^，；。]{0,4})$`, 'i');
+/** Clauses of a text: at its stops and commas, and at "then" (never at a bare Chinese "again": review of the gate 20 diff). */
+const clausesOf = (text: string): string[] => text.split(/[,;:.!?\n\uff0c\uff1b\uff1a\u3002\uff01\uff1f\u3001]|\b(?:then|and then|after that)\b|\u7136\u540e|\u4e4b\u540e/i).map((c) => c.trim()).filter(Boolean);
+/**
+ * A text that acts or writes anywhere in it and names a place by its shape (the dev place's own words out): kept with
+ * him, whatever dev clause stands beside it. The verb may sit in another clause or sentence ("deploy r2 in dev; abc-c07
+ * next"); a place named only as what a verb right before it reads ("then read the logs of abc-c07"), or as one to leave
+ * alone ("do not touch abc-c07"), is none (review of the gate 20 diff). Pure.
+ */
+export const actsOnNamedPlace = (text: string): boolean => {
+  const low = text.toLowerCase();
+  if (!writesCloud(low) && !PLACE_ACT_RE.test(low)) return false;
+  return clausesOf(low).some((cl) => {
+    const bare = cl.replace(DEV_PLACE_CUT_RE, ' ');
+    return [...bare.matchAll(NAMED_PLACE_RE)].some((m) => {
+      const before = bare.slice(0, m.index);
+      if (LEAVE_PLACE_RE.test(before)) return false;
+      // Only read: a verb of reading right before it, and nothing acting in the clause.
+      return !(READS_PLACE_RE.test(before) && !writesCloud(cl) && !PLACE_ACT_RE.test(cl));
+    });
+  });
+};
 
 /** An account of his named as such ("his code review account"). */
 const ACCOUNT_OF_HIS_RE = /\b(?:his|her|the user'?s)\s+(?:own\s+)?(?:[\w-]+\s+){0,3}(?:account|login|session)s?\b|\u4ed6\u7684[^\u3002\uff0c]{0,8}\u8d26[\u53f7\u6237]/i;

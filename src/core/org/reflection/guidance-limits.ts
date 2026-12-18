@@ -102,9 +102,9 @@ export function limitShownOf(line: string, core: string): string {
 
 /**
  * Whether a rewrite keeps a limit's core: in English one of its words with a negation at most three words before it
- * in one clause; in Chinese a negation of the same first character, or of two characters of it in a row (review of the
- * 12-13 diff: a negation anywhere in the line, or one character shared, let "never do X" become "do X only when
- * needed"). A "do not use" keeps only by what it is about: two characters of it in a row. Pure.
+ * in one clause; in Chinese a negation of the same first character, its verb (review of the 12-13 diff: a negation
+ * anywhere in the line let "never do X" become "do X only when needed"; 2026-12-18 audit: two characters of it in a row
+ * later in the core let the verb change). A "do not use" keeps only by what it is about: two characters of it in a row. Pure.
  */
 export function keepsLimit(core: string, text: string): boolean {
   // English: in one clause of the rewrite, a negation with one of the core's words at most three words after it.
@@ -120,6 +120,31 @@ export function keepsLimit(core: string, text: string): boolean {
   const want = core.slice(1);
   const pairs = [...want].slice(0, -1).map((ch, k) => ch + want[k + 1]!);
   const use = want.startsWith('\u7528') || want.startsWith('\u4f7f\u7528');
-  return [...zhOf(text).replace(QUOTE_MARKS_RE, '').matchAll(ZH_NOT_KEPT_RE)]
-    .some((m) => (!use && m[1]![0] === want[0]) || pairs.some((p) => (!use || p !== '\u4f7f\u7528') && m[1]!.includes(p)));
+  // The negation keeps its verb: the same first character after a modal ("will", "may", "should", "again"), or, said
+  // with "ba" (the object first), the verb anywhere after it. A later pair alone is another verb (2026-12-18 audit:
+  // "never hide the blank space" became "never leave blank space" and read as kept by "blank"; review of that diff:
+  // "will not hide" and "not ba the blank space hide" are the same limit). A "do not use" keeps by what it is about,
+  // a pair of it in a row.
+  const verb = verbOf(want);
+  const zh = zhOf(text).replace(QUOTE_MARKS_RE, '');
+  return [...zh.matchAll(ZH_NOT_KEPT_RE)].some((m) => {
+    if (use) return pairs.some((p) => p !== '\u4f7f\u7528' && m[1]!.includes(p));
+    const got = verbOf(m[1]!);
+    // A core said with "ba" holds the object, its verb past the core's few characters: kept by two of them in a row
+    // (review of the gate 20 diff: its last character is no verb).
+    if (verb.startsWith(BA)) return pairs.some((p) => !p.startsWith(BA) && m[1]!.includes(p));
+    // A rewrite said with "ba": the verb anywhere in the rest of its clause.
+    if (got.startsWith(BA)) return zh.slice(m.index! + 1).split(/[\uff0c\u3002\uff1b,;]/)[0]!.includes(verb[0]!);
+    return !!verb && got[0] === verb[0];
+  });
 }
+
+/**
+ * Modals before the verb of a Chinese negation (will, may, should, allowed, go, about to, again, want, can, must), never
+ * the first character of a verb they start (dedupe, remove, apply, ask for, ability, get: review of the gate 20 diff).
+ */
+const ZH_MODAL_RE = /^(?:(?![\u53bb\u5e94\u8981\u80fd\u5f97][\u91cd\u6389\u9664\u7528\u6c42\u529b\u5230])[\u4f1a\u53ef\u5e94\u51c6\u53bb\u5c06\u518d\u8981\u80fd\u5f97\u8be5])+/;
+/** "Ba": the object comes before the verb. */
+const BA = '\u628a';
+/** What a negation negates, its modals left out ("will not again pop up" is "pop up"). Pure. */
+const verbOf = (span: string): string => span.replace(ZH_MODAL_RE, '') || span;

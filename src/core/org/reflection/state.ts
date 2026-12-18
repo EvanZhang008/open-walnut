@@ -161,8 +161,11 @@ export interface HeldCorrection {
 /** Longer than the user's messages are kept (user-asks: open 7 days, then closed 30), so one is never judged twice. */
 export const SEEN_KEEP_MS = 45 * 24 * 3600_000;
 export const SKILLS_PER_DAY_MAX = 1;
-/** Judge calls one node may spend in a day once it is settled; past it the rest wait for a later pass. */
-export const DAILY_CALLS_MAX = 40;
+/**
+ * Judge calls one node may spend in a day once it is settled; past it the rest wait for a later pass. 64 since 2026-12-18
+ * (40 before): a lead's budget was spent the whole of a day's window, 6 moments were dropped unjudged and 13 judged late.
+ */
+export const DAILY_CALLS_MAX = 64;
 /**
  * A node starts with more: DAILY_CALLS_START a day, falling evenly to DAILY_CALLS_MAX over
  * DAILY_CALLS_EASE_DAYS from `callsFrom` (the first pass that read this rule; 2026-11-23, the user:
