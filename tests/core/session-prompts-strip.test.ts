@@ -282,6 +282,31 @@ describe('strip idempotence (test 2)', () => {
     expect((await getSessionByClaudeId('s-0'))?.appliedAppendSystemPrompt).toBe(`${PROMPT}back`);
   });
 
+  it('a row whose payload is not JSON is no row of any pass, and reading their lists does not fail', async () => {
+    const ids = await seed(3);
+    await createSessionRecord('broken', '', 'demo', '/w', {});
+    const db = getDb()!;
+    // Not JSON, with both texts' and both stubs' keys in it: every pass's first filter matches it.
+    const bad = '{"appliedAppendSystemPrompt":"cut, "appliedAppendSystemPromptRef":{"bytes":3},"profile":{"systemPrompt":"x","systemPromptRef":{"bytes":1}';
+    db.prepare('UPDATE sessions SET payload = ?, prompt_text_refs = NULL WHERE claude_session_id = ?').run(bad, 'broken');
+    // Rows a build before the split wrote: their column unset, their texts in the payload.
+    db.prepare("UPDATE sessions SET prompt_text_refs = NULL WHERE claude_session_id <> 'broken'").run();
+    const rowid = Number(db.prepare('SELECT rowid FROM sessions WHERE claude_session_id = ?').pluck().get('broken'));
+    const fill = await runPromptPass('refs', { budgetMs: NO_TIME_CUT_MS });
+    expect(fill.rows, 'the fill reads the broken row as one with no text').toBe(4);
+    const listed = await promptPassRowidsOffLoop('strip');
+    expect(listed).toHaveLength(3);
+    expect(listed).not.toContain(rowid);
+    expect((await runPromptPass('strip', { budgetMs: NO_TIME_CUT_MS })).rows).toBe(3);
+    expect(ids.filter(holdsText)).toEqual([]);
+    const split = await promptPassRowidsOffLoop('unsplit');
+    expect(split).toHaveLength(3);
+    expect(split).not.toContain(rowid);
+    expect((await runPromptPass('unsplit', { budgetMs: NO_TIME_CUT_MS })).rows).toBe(3);
+    expect(Number((db.prepare(SPLIT_PROMPT_ROWS_SQL).get() as { n: number }).n)).toBe(0);
+    expect(db.prepare('SELECT payload FROM sessions WHERE claude_session_id = ?').pluck().get('broken')).toBe(bad);
+  });
+
   it('rows the read named that another write moved since are passed by, the cursor past them', async () => {
     await seed(5);
     getDb()!.prepare('UPDATE sessions SET prompt_text_refs = NULL').run();

@@ -51,9 +51,16 @@ export const HAS_PROMPT_TEXT = `instr(payload, 'ystemPrompt":"') > 0`;
  * parse finds it (session-db.ts promptBatch). HAS_PROMPT_TEXT first, so a payload without the
  * substring is never parsed. A row whose only match is another object's `systemPrompt` string is
  * not one: listed, it would cost a batch at every open and be passed by.
+ *
+ * The JSON functions sit behind CASE WHEN json_valid: json_type and json_extract fail the whole
+ * statement on a payload that is not JSON, and SQLite does not promise which side of an AND it
+ * evaluates first; a CASE evaluates its THEN only once its WHEN is true. Such a row is no row of
+ * either pass.
  */
-export const STRIP_PROMPT_ROW = `(${HAS_PROMPT_TEXT} AND json_valid(payload)`
-  + ` AND (json_type(payload, '$.appliedAppendSystemPrompt') = 'text' OR json_type(payload, '$.profile.systemPrompt') = 'text'))`;
+const IF_JSON = (sql: string) => `(CASE WHEN json_valid(payload) THEN ${sql} ELSE 0 END)`;
+export const STRIP_PROMPT_ROW = `(${HAS_PROMPT_TEXT} AND ${IF_JSON(
+  `(json_type(payload, '$.appliedAppendSystemPrompt') = 'text' OR json_type(payload, '$.profile.systemPrompt') = 'text')`,
+)})`;
 /**
  * A row of the new shape: a stub whose text its payload does not hold and only the table has (only
  * a build from the split on reads it). A stub written beside its text (`inline`) is not one: its
@@ -61,8 +68,8 @@ export const STRIP_PROMPT_ROW = `(${HAS_PROMPT_TEXT} AND json_valid(payload)`
  * a substring: a stripped payload with a `systemPrompt` string in some other object is still split.
  */
 const SPLIT_REF = (ref: string, field: string) =>
-  `(instr(payload, '"${ref.split('.').pop()}"') > 0 AND json_valid(payload) AND json_type(payload, '$.${ref}') = 'object'`
-  + ` AND coalesce(json_extract(payload, '$.${ref}.inline'), 0) <> 1 AND coalesce(json_type(payload, '$.${field}'), '') <> 'text')`;
+  `(instr(payload, '"${ref.split('.').pop()}"') > 0 AND ${IF_JSON(`(json_type(payload, '$.${ref}') = 'object'`
+  + ` AND coalesce(json_extract(payload, '$.${ref}.inline'), 0) <> 1 AND coalesce(json_type(payload, '$.${field}'), '') <> 'text')`)})`;
 export const SPLIT_PROMPT_ROW = `(${SPLIT_REF('appliedAppendSystemPromptRef', 'appliedAppendSystemPrompt')} OR ${SPLIT_REF('profile.systemPromptRef', 'profile.systemPrompt')})`;
 /** Does a sessions file hold any row of the new shape? (read only; the rollback check, the leader switch) */
 export const SPLIT_PROMPT_ROWS_SQL = `SELECT count(*) AS n FROM sessions WHERE ${SPLIT_PROMPT_ROW}`;

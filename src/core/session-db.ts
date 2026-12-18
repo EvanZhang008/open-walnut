@@ -2176,7 +2176,7 @@ export function fillTextRefsBatch(handle: DatabaseType, only: readonly number[],
   if (pick.length === 0) return out;
   const rows = prepared(handle, `SELECT rid, claude_session_id, has_profile, ${TEXT_SIZE_COLUMNS} FROM (
       SELECT rowid AS rid, claude_session_id, payload, coalesce(${HAS_PROMPT_TEXT} AND json_valid(payload), 0) AS g,
-        coalesce(json_valid(payload) AND json_type(payload, '$.profile') = 'object', 0) AS has_profile
+        coalesce(CASE WHEN json_valid(payload) THEN json_type(payload, '$.profile') = 'object' END, 0) AS has_profile
       FROM sessions WHERE rowid IN (${pick.map(() => '?').join(', ')}) AND ${PROMPT_TEXT_REFS_COLUMN} IS NULL ORDER BY rowid LIMIT ? OFFSET 0)`)
     .all(...pick, maxRows) as Array<Record<string, any>>;
   const set = prepared(handle, `UPDATE sessions SET ${PROMPT_TEXT_REFS_COLUMN} = ? WHERE claude_session_id = ? AND ${PROMPT_TEXT_REFS_COLUMN} IS NULL`);
@@ -2491,10 +2491,13 @@ function mergeByRowid(a: Record<string, any>[], b: Record<string, any>[]): Recor
  * Each text's UTF-8 size and the persona's blankness (the same characters as isBlankText), for a
  * select whose rows have `payload` and the guard `g`.
  */
+// Each JSON function behind its own CASE WHEN g (g: the payload is JSON): json_type fails the whole
+// statement on a payload that is not, and SQLite does not promise which side of an AND it evaluates
+// first; a CASE evaluates its THEN only once its WHEN is true.
 const TEXT_SIZE_COLUMNS = [
-  `CASE WHEN g AND json_type(payload, '$.appliedAppendSystemPrompt') = 'text' THEN length(CAST(json_extract(payload, '$.appliedAppendSystemPrompt') AS BLOB)) END AS aasp_bytes`,
-  `CASE WHEN g AND json_type(payload, '$.profile.systemPrompt') = 'text' THEN length(CAST(json_extract(payload, '$.profile.systemPrompt') AS BLOB)) END AS persona_bytes`,
-  `CASE WHEN g AND json_type(payload, '$.profile.systemPrompt') = 'text' THEN trim(json_extract(payload, '$.profile.systemPrompt'), ${BLANK_CHARS_SQL}) = '' END AS persona_blank`,
+  `CASE WHEN g THEN (CASE WHEN json_type(payload, '$.appliedAppendSystemPrompt') = 'text' THEN length(CAST(json_extract(payload, '$.appliedAppendSystemPrompt') AS BLOB)) END) END AS aasp_bytes`,
+  `CASE WHEN g THEN (CASE WHEN json_type(payload, '$.profile.systemPrompt') = 'text' THEN length(CAST(json_extract(payload, '$.profile.systemPrompt') AS BLOB)) END) END AS persona_bytes`,
+  `CASE WHEN g THEN (CASE WHEN json_type(payload, '$.profile.systemPrompt') = 'text' THEN trim(json_extract(payload, '$.profile.systemPrompt'), ${BLANK_CHARS_SQL}) = '' END) END AS persona_blank`,
 ].join(', ');
 
 /**
