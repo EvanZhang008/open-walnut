@@ -160,7 +160,7 @@ import { useFoldStore } from './useFoldStore';
 import {
   LS_JUMP_SECTIONS_KEY, LS_STATUS_SECTIONS_KEY, STATUS_SECTION_ORDER, buildStatusSections, drawnSectionOf, isBackground, isWatched, stateSectionNoNeeds, stateSectionOf, type DrawnSectionKey, type StatusSectionKey, type StatusSectionsModel,
 } from './status-sections';
-import { EXIT_GRACE_MS, graceClosedSince, inCompletionGrace, inParkingGrace, newDrawnStates, noteDrawnStates } from './exit-grace';
+import { EXIT_GRACE_MS, inCompletionGrace, inParkingGrace, newDrawnStates, noteDrawnStates } from './exit-grace';
 import { WORKER_FOLD_KEEP, foldHostOf, foldLeaderOf, foldSections, useWorkerFold, withId, type FoldedSections, type WorkerFoldView } from './worker-fold';
 import type { WorkerFoldCtl } from './WorkerFoldTree';
 import { isProjectJump, projectJumpHolds, projectJumpSection, startProjectJump, type ProjectJump } from './project-jump';
@@ -3341,7 +3341,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     // stayed on the board. A heavy first mount makes that gap a second or more
     // (a task parked just before the page loaded stuck in its Focus tier).
     let closedSinceRender = false;
-    const now = Date.now();
+    const closedAfterRender = (at: number, elapsed: number) => elapsed >= GRACE_MS && at + GRACE_MS > graceRenderAt;
     for (const task of tasks) {
       // A row already held whose server echo stamps it later than the optimistic write
       // did moves the batch's deadline to that stamp: else the clear runs while the row
@@ -3351,27 +3351,31 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
         const until = new Date(task.completed_at).getTime() + GRACE_MS;
         if (until > graceDeadlineRef.current && until - Date.now() < GRACE_MS * 2) { graceDeadlineRef.current = until; extended = true; }
       }
-      // Only a task this page drew open joins the batch (exit-grace.ts): one done when the page first had it has nothing to fade.
-      if (task.status === 'done' && task.completed_at && !recentlyCompletedRef.current.has(task.id)) {
+      // Only a task this page drew open joins the batch: one done when the page first had it has nothing to fade.
+      if (task.status === 'done' && task.completed_at && !recentlyCompletedRef.current.has(task.id) && drawnRef.current.open.has(task.id)) {
         const completedAt = new Date(task.completed_at).getTime();
-        if (inCompletionGrace(task, drawnRef.current, now)) {
+        const elapsed = Date.now() - completedAt;
+        if (elapsed >= 0 && elapsed < GRACE_MS) {
           recentlyCompletedRef.current.add(task.id);
           // ONE shared deadline for the whole batch: latest completion + GRACE_MS.
           graceDeadlineRef.current = Math.max(graceDeadlineRef.current, completedAt + GRACE_MS);
           extended = true;
-        } else if (drawnRef.current.open.has(task.id) && graceClosedSince(completedAt, graceRenderAt, now)) closedSinceRender = true;
+        } else if (closedAfterRender(completedAt, elapsed)) closedSinceRender = true;
       }
-      // A task just parked joins the same batch (it is about to leave the list too): only one this page drew before it was parked.
-      if (task.phase === 'WAITING' && task.phase_changed_at) {
+      // A task just parked joins the same batch (it is about to leave the list too).
+      if (task.phase === 'WAITING' && task.phase_changed_at && (recentlyParkedRef.current.has(task.id) || drawnRef.current.unparked.has(task.id))) {
         const parkedAt = new Date(task.phase_changed_at).getTime();
         if (recentlyParkedRef.current.has(task.id)) {
           const until = parkedAt + GRACE_MS;
-          if (until > graceDeadlineRef.current && until - now < GRACE_MS * 2) { graceDeadlineRef.current = until; extended = true; }
-        } else if (inParkingGrace(task, drawnRef.current, now)) {
-          recentlyParkedRef.current.add(task.id);
-          graceDeadlineRef.current = Math.max(graceDeadlineRef.current, parkedAt + GRACE_MS);
-          extended = true;
-        } else if (drawnRef.current.unparked.has(task.id) && graceClosedSince(parkedAt, graceRenderAt, now)) closedSinceRender = true;
+          if (until > graceDeadlineRef.current && until - Date.now() < GRACE_MS * 2) { graceDeadlineRef.current = until; extended = true; }
+        } else {
+          const elapsed = Date.now() - parkedAt;
+          if (elapsed >= 0 && elapsed < GRACE_MS) {
+            recentlyParkedRef.current.add(task.id);
+            graceDeadlineRef.current = Math.max(graceDeadlineRef.current, parkedAt + GRACE_MS);
+            extended = true;
+          } else if (closedAfterRender(parkedAt, elapsed)) closedSinceRender = true;
+        }
       }
     }
     // Reopened tasks leave the batch immediately (they're visible again anyway).

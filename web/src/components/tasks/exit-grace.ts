@@ -24,17 +24,11 @@ export const newDrawnStates = (): DrawnStates => ({ open: new Set(), unparked: n
 
 const isDone = (t: Pick<Task, 'status' | 'phase'>): boolean => t.status === 'done' || t.phase === 'COMPLETE';
 
-/** Notes what the page drew (call after a render with its tasks is committed, after the batch
- *  effect read the states before it), and forgets a task no longer in the list. */
+/** Notes what the page drew (call after a render with its tasks is committed). */
 export function noteDrawnStates(drawn: DrawnStates, tasks: readonly Pick<Task, 'id' | 'status' | 'phase'>[]): void {
-  const present = new Set<string>();
   for (const t of tasks) {
-    present.add(t.id);
     if (!isDone(t)) drawn.open.add(t.id);
     if (t.phase !== 'WAITING') drawn.unparked.add(t.id);
-  }
-  for (const set of [drawn.open, drawn.unparked]) {
-    for (const id of set) if (!present.has(id)) set.delete(id);
   }
 }
 
@@ -43,12 +37,6 @@ const inWindow = (at: string | undefined | null, now: number): boolean => {
   const elapsed = now - new Date(at).getTime();
   return elapsed >= 0 && elapsed < EXIT_GRACE_MS;
 };
-
-/** A window that closed between the render that drew the task held and the effect after it: the
- *  render's memos still hold it and no timer will redraw it, so the effect redraws once. */
-export function graceClosedSince(at: number, renderAt: number, now: number): boolean {
-  return now - at >= EXIT_GRACE_MS && at + EXIT_GRACE_MS > renderAt;
-}
 
 /** A done task the page drew open, completed inside the window. */
 export function inCompletionGrace(t: Pick<Task, 'id' | 'status' | 'phase' | 'completed_at'>, drawn: DrawnStates, now: number): boolean {
