@@ -394,8 +394,10 @@ async function switchTimed(page: Page, sel: string, click: () => Promise<void>):
 
 /** Home to /org with four chats open on Home, per arrival, on 2026-12-09 (1x, before -> after): the
  *  node's message rows drew 2.6-2.9 -> 1.0 times each, hidden Home's panels 10 -> 4 times, the Org page 4
- *  -> 1, the node's chat panel 12-13 -> 11-12 (that one a ceiling, it barely moved). */
-const ORG_ARRIVAL = { rowDrawsPerRow: 2, homePanelDraws: 6, orgPageDraws: 2, chatPanelDraws: 14 }
+ *  -> 1, the node's chat panel 12-13 -> 11-12 (that one a ceiling, it barely moved).
+ *  2026-12-18: hidden Home's panels 4 -> 0. A panel reads neither Home's shown flag nor the router's
+ *  location on a draw any more, so Home going away runs no panel's body (tests/web/session-panel-draws.test.ts). */
+const ORG_ARRIVAL = { rowDrawsPerRow: 2, homePanelDraws: 0, orgPageDraws: 2, chatPanelDraws: 14 }
 
 /** Four long chats open on Home, as the user keeps them, over the user's list; the Org page visited
  *  once (its code loaded, Main picked, as a returning user's Org opens on it) and Home shown again. */

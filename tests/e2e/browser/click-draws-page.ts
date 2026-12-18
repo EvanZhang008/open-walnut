@@ -29,9 +29,16 @@ const PANEL_COUNT_KEY = 'session_panels'
 /** A task of the list that a chat on Home links to (a task link is drawn for an id shaped as a real one). */
 export const LINK_TASK = { id: 'gardenb1-0a01', title: 'Water the bean bed' }
 
-/** A chat history's draw count key, and a home column's panel body's (web/src/utils/render-count.ts). */
+/** LINK_TASK's row as the list answers it, with `change` laid over it (a frame about it carries the whole row). */
+export const linkTaskRow = (change: Record<string, unknown> = {}): Record<string, unknown> & { id: string } => ({
+  id: LINK_TASK.id, title: LINK_TASK.title, status: 'todo', phase: 'TODO', priority: 'none', project: 'Project 1', source: 'local',
+  description: '', summary: '', note: '', subtasks: [], tags: [], session_ids: [], ...change,
+})
+
+/** A chat history's draw count key, a home column's panel body's, and a chat's message rows' (web/src/utils/render-count.ts). */
 export const chatKey = (sid: string) => `SessionChatHistory@${sid}`
 export const bodyKey = (sid: string) => `SessionPanelBody@home-column/${sid}`
+export const ROWS_KEY = 'SessionMessageBubble@'
 
 function denseTasks(n: number): Array<Record<string, unknown>> {
   const at = new Date().toISOString()
@@ -73,7 +80,68 @@ export async function instrument(page: Page): Promise<void> {
         requestAnimationFrame(frame)
       }))
     }, true)
+
+    // The app's socket, kept for a frame the spec plays as the server's (`frameRead`). Subclassed
+    // before any route is set: Playwright's route then opens its server side through this class,
+    // so a frame dispatched on it goes the way a server's does (task-list-stub.ts).
+    const Native = window.WebSocket
+    let socket: WebSocket | null = null
+    window.WebSocket = class extends Native {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols)
+        if (new URL(String(url), window.location.href).pathname === '/ws') socket = this
+      }
+    }
+    // The frame played, then every animation frame watched until the page is at rest again.
+    ;(window as unknown as { __play: (name: string, data: Record<string, unknown>) => Promise<unknown> }).__play = (name, data) => new Promise((done) => {
+      if (!socket) { done({ error: 'the app opened no socket' }); return }
+      const before = { ...w.__walnutRenderCounts }
+      const moved = () => Object.entries(w.__walnutRenderCounts).some(([k, v]) => v !== (before[k] ?? 0))
+      const t0 = performance.now()
+      socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'event', name, seq: 1, data }) }))
+      let prev = t0
+      let busy = t0
+      let block = 0
+      let drew = -1
+      const frame = () => {
+        const at = performance.now()
+        block = Math.max(block, at - prev)
+        if (at - prev > 50) busy = at
+        if (drew < 0 && moved()) drew = at
+        prev = at
+        // At rest: no block for 150 ms, a second after the frame was played (it reaches the app through the route).
+        if ((at - busy >= 150 && at - t0 >= 1_000) || at - t0 > 8_000) {
+          const draws: Record<string, number> = {}
+          for (const [k, v] of Object.entries(w.__walnutRenderCounts)) { const d = v - (before[k] ?? 0); if (d > 0) draws[k] = d }
+          done({ shown: drew < 0 ? -1 : Math.round(drew - t0), settled: Math.round(busy - t0), block: Math.round(block), draws })
+          return
+        }
+        requestAnimationFrame(frame)
+      }
+      requestAnimationFrame(frame)
+    })
   })
+}
+
+/** What a frame from the server costs the page: see `frameRead`. */
+export interface FrameRead { shown: number; settled: number; block: number; draws: Counts }
+
+/**
+ * One event frame played as the server's (`task:updated` for a task renamed on another device),
+ * and what the page did for it, read in the page from every animation frame until it is at rest:
+ *  - `draws`: how often each counted component's body ran;
+ *  - `block`: the longest time between two frames, ms: how long the page stood still for it
+ *    (about 16 when it did not);
+ *  - `shown`: ms from the frame played to the first frame after anything counted drew (-1: nothing
+ *    drew), and `settled`: to the end of the last block over 50 ms. Both hold the frame's way
+ *    through the route, a few ms.
+ */
+export async function frameRead(page: Page, name: string, data: Record<string, unknown>): Promise<FrameRead> {
+  await idle(page)
+  const read = await page.evaluate(([n, d]) => (window as unknown as { __play: (name: string, data: unknown) => Promise<FrameRead & { error?: string }> }).__play(n as string, d), [name, data] as const)
+  if (read.error) throw new Error(read.error)
+  await idle(page)
+  return read
 }
 
 /** Until the main thread has been free of blocks over 50 ms for 600 ms (cap 10 s). */
@@ -118,7 +186,7 @@ export async function drawsDuring(page: Page, act: () => Promise<void>): Promise
 export async function openHeavyHome(page: Page, flags?: Record<string, boolean>): Promise<void> {
   const mode = { flags }
   const at = new Date().toISOString()
-  const linked = { id: LINK_TASK.id, title: LINK_TASK.title, status: 'todo', phase: 'TODO', priority: 'none', project: 'Project 1', source: 'local', created_at: at, updated_at: at, description: '', summary: '', note: '', subtasks: [], tags: [], session_ids: [] }
+  const linked = linkTaskRow({ created_at: at, updated_at: at })
   const tasks = withOrgWork([...denseTasks(TASKS), linked, ...heavyOrg()])
   await isolateUiPrefs(page)
   await instrument(page)

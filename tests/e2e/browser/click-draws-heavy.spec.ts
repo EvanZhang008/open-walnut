@@ -23,13 +23,18 @@
  *
  * Judged: a click that changes nothing a chat shows runs that chat's body zero times. A count does
  * not move with the machine's load, so it is held exactly.
+ *
+ * Read and printed, not judged yet (CLICK-DRAWS-FRAME): a task that a chat names in a message,
+ * renamed on another device, and that task given a new session. The names every message row shows
+ * have one version for all (web/src/stores/entity-label-store.ts), so each of the two draws every
+ * row of every open chat; what that takes on this page is the number to bring down.
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { REAL_PANEL } from './draft-helpers'
 import { FAST_CORE_ISOLATED_MS, isolatedReferenceWallMs, longTaskBudget } from './cpu-reference'
 import { census } from './heavy-page'
 import { serveProductionBundle } from './production-bundle'
-import { bodyKey, chatKey, drawsDuring, HOME_COLUMNS, idle, openHeavyHome, type Counts } from './click-draws-page'
+import { bodyKey, chatKey, drawsDuring, frameRead, HOME_COLUMNS, idle, linkTaskRow, openHeavyHome, ROWS_KEY, type Counts } from './click-draws-page'
 
 test.use({ viewport: { width: 1312, height: 790 } })
 test.describe.configure({ mode: 'default' })
@@ -133,6 +138,13 @@ test('a click that changes nothing a chat shows draws no chat, at the user\'s pa
     expect.soft(c.draws['SessionPanelBody@home-column'] ?? 0, `${k}: draws of the home page's chat panels (${JSON.stringify(c.draws)})`).toBe(0)
     expect.soft(sum(c.draws, homeChats), `${k}: draws of the home page's chat histories (${JSON.stringify(c.draws)})`).toBe(0)
   }
+  /** The chats on Home, by column, as they are now (a chat opened from the taskbar takes a column). */
+  const chatsShown = () => page.locator(REAL_PANEL).evaluateAll((els) => els.map((e) => e.closest('[data-session-id]')?.getAttribute('data-session-id') ?? ''))
+  /** One chat's full screen is not the others': neither their histories nor their bodies run for it. */
+  const othersDrewNothing = (k: string, c: Click, others: string[]) => {
+    expect.soft(sum(c.draws, others.map(chatKey)), `${k}: draws of the other chats' histories (${JSON.stringify(c.draws)})`).toBe(0)
+    expect.soft(sum(c.draws, others.map(bodyKey)), `${k}: draws of the other chats' panel bodies (${JSON.stringify(c.draws)})`).toBe(0)
+  }
   const foldNotes: Array<{ step: string; before: unknown; after: unknown }> = []
 
   for (let round = 0; round < ROUNDS; round++) {
@@ -161,9 +173,10 @@ test('a click that changes nothing a chat shows draws no chat, at the user\'s pa
     await expect(todo).toBeVisible()
 
     // Full screen and back by the backdrop (its gutter, beside the sheet): the other three chats are not part of it.
-    const others = HOME_COLUMNS.slice(1).map(chatKey)
+    const others = (await chatsShown()).slice(1)
+    expect(others.filter(Boolean), 'three more chats on Home beside the one that goes full screen').toHaveLength(3)
     const enter = add('fullscreen:enter', await clickRead(page, browserName, panel.locator('.session-panel-expand'), () => expect(panel).toHaveClass(/open-walnut-fullscreen/)))
-    expect.soft(sum(enter.draws, others), `fullscreen:enter: draws of the other chats' histories (${JSON.stringify(enter.draws)})`).toBe(0)
+    othersDrewNothing('fullscreen:enter', enter, others)
     // While one chat is full screen, can another chat's expand key be reached at all? By the
     // mouse (what is on top at its centre), and by the keyboard (focus, then Enter). Where it
     // can, the take is made and its draws read: the taker's own body, and the holder's.
@@ -204,14 +217,14 @@ test('a click that changes nothing a chat shows draws no chat, at the user\'s pa
       }
     }
     const leave = add('fullscreen:backdrop', await clickRead(page, browserName, backdrop, () => expect(panel).not.toHaveClass(/open-walnut-fullscreen/), { x: 4, y: 4 }))
-    expect.soft(sum(leave.draws, others), `fullscreen:backdrop: draws of the other chats' histories (${JSON.stringify(leave.draws)})`).toBe(0)
+    othersDrewNothing('fullscreen:backdrop', leave, others)
     // With a view open beside the chat (Files): leaving closes the view too, a write of that panel's kept view.
     const filesChip = panel.locator('[data-header-id="files"]').first()
     if (await filesChip.isVisible()) {
       const files = add('fullscreen:files-open', await clickRead(page, browserName, filesChip, () => expect(panel).toHaveClass(/open-walnut-fullscreen/)))
-      expect.soft(sum(files.draws, others), `fullscreen:files-open: draws of the other chats' histories (${JSON.stringify(files.draws)})`).toBe(0)
+      othersDrewNothing('fullscreen:files-open', files, others)
       const leaveView = add('fullscreen:backdrop-with-view', await clickRead(page, browserName, backdrop, () => expect(panel).not.toHaveClass(/open-walnut-fullscreen/), { x: 4, y: 4 }))
-      expect.soft(sum(leaveView.draws, others), `fullscreen:backdrop-with-view: draws of the other chats' histories (${JSON.stringify(leaveView.draws)})`).toBe(0)
+      othersDrewNothing('fullscreen:backdrop-with-view', leaveView, others)
       // One panel left full screen and closed its view: at most that one panel's body ran.
       expect.soft(leaveView.draws['SessionPanelBody@home-column'] ?? 0, `fullscreen:backdrop-with-view: panel bodies run, one panel's own at most (${JSON.stringify(leaveView.draws)})`).toBeLessThanOrEqual(3)
     } else if (round === 0) console.log(`CLICK-DRAWS-NOTE ${browserName}${mode.tag} the Files chip is folded away at this width: its steps are left out`)
@@ -225,14 +238,36 @@ test('a click that changes nothing a chat shows draws no chat, at the user\'s pa
     expect.soft(linked.draws['SessionPanelBody@home-column'] ?? 0, `task-link: panel bodies run (${JSON.stringify(linked.draws)})`).toBe(0)
 
     // A closed chat opened from the taskbar's "more" menu: it takes a column; the chats that stay are not part of it.
-    const stayed = await page.locator(REAL_PANEL).evaluateAll((els) => els.map((e) => e.closest('[data-session-id]')?.getAttribute('data-session-id') ?? ''))
+    const stayed = await chatsShown()
     await page.getByTestId('session-taskbar-recent-more').click({ timeout: CLICK_MS })
     const row = page.locator('.session-taskbar-more-row .session-taskbar-open').first()
     await expect(row).toBeVisible()
     const opened = add('taskbar-open', await clickRead(page, browserName, row))
-    const still = await page.locator(REAL_PANEL).evaluateAll((els) => els.map((e) => e.closest('[data-session-id]')?.getAttribute('data-session-id') ?? ''))
+    const still = await chatsShown()
     const kept = stayed.filter((s) => s && still.includes(s))
     expect.soft(sum(opened.draws, kept.map(chatKey)), `taskbar-open: draws of the histories of the chats that stayed, ${JSON.stringify(kept)} (${JSON.stringify(opened.draws)})`).toBe(0)
+  }
+
+  // The task a chat names in a message is renamed on another device, then given a new session
+  // (what happens each time the user starts work on a task a chat links to). Read on Home with its
+  // chats as the rounds left them; printed for the number, judged by nothing yet.
+  let row = linkTaskRow()
+  for (const [k, change] of [
+    ['linked-task:renamed', { title: 'Water the bean bed twice' }],
+    ['linked-task:new-session', { session_id: 'pw-click-draws-new-session', session_ids: ['pw-click-draws-new-session'] }],
+  ] as const) {
+    row = { ...row, ...change, updated_at: new Date().toISOString() }
+    const reference = await isolatedReferenceWallMs(page)
+    const read = await frameRead(page, 'task:updated', { task: row })
+    const rows = Object.fromEntries(Object.entries(read.draws).filter(([key]) => key.startsWith(ROWS_KEY)).map(([key, n]) => [key.slice(ROWS_KEY.length), n]))
+    console.log(`CLICK-DRAWS-FRAME ${browserName}${mode.tag} ${k} ${JSON.stringify({
+      shown: read.shown, settled: read.settled, block: read.block, reference,
+      rows: Object.values(rows).reduce((a, b) => a + b, 0), rowsByChat: rows,
+      panels: read.draws.SessionPanelBody ?? 0, histories: read.draws.SessionChatHistory ?? 0, home: read.draws.MainPage ?? 0, list: read.draws.TodoPanel ?? 0,
+      linksWithTheNewName: await page.locator('.main-page-session-column a.task-link', { hasText: 'Water the bean bed twice' }).count(),
+    })}`)
+    // The read is of something: the frame reached the page, and the page drew for it.
+    expect.soft(read.shown, `${k}: the frame reached the page and something counted drew for it (${JSON.stringify(read.draws)})`).toBeGreaterThanOrEqual(0)
   }
 
   const worst = (key: 'paint' | 'settled') => Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, Math.max(...v.map((c) => c[key]))]))
