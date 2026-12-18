@@ -64,19 +64,16 @@ final class OrgThreadsDrawPerfTests: XCTestCase {
         for t in s.open { _ = OrgThreadModel.unread(t, shared: shared, replyIsCard: true) }
     }
 
-    private static func median(_ all: [OrgThread]) -> Double {
-        draw(all)
-        return PerfGate.median(PerfGate.passes(9) { _ in PerfGate.ms { draw(all) } })
-    }
-
     func testOneDrawDoesNotGrowWithTheAnswersWords() throws {
         let long = try Self.threads(longWords: true)
         let short = try Self.threads(longWords: false)
         let bytes = long.reduce(0) { $0 + $1.messages.reduce(0) { $0 + ($1.answer?.text.utf8.count ?? 0) } }
         XCTAssertGreaterThan(bytes, 800_000, "the fixture holds the real task's words")
         XCTAssertFalse(OrgThreadModel.sharedAnswers(long).isEmpty, "the fixture holds replies filed under two threads")
-        let longMs = Self.median(long)
-        let shortMs = Self.median(short)
+        Self.draw(long)
+        Self.draw(short)
+        let longMs = PerfGate.median(PerfGate.passes(9) { _ in PerfGate.ms { Self.draw(long) } })
+        let shortMs = PerfGate.median(PerfGate.passes(9) { _ in PerfGate.ms { Self.draw(short) } })
         print("[perf] one Threads draw, \(Self.threadCount) threads: long answers \(String(format: "%.1f", longMs)) ms, short \(String(format: "%.1f", shortMs)) ms, \(bytes) bytes")
         // Before the fix: 2.5x to 6x (debug and release on a Mac). A ratio of two medians, so a slow
         // shared runner slows both sides alike (it holds on CI: tests/scripts/ci-ios.test.ts).
