@@ -12,15 +12,34 @@
  * outside it is still taken, which is what a modal is for.
  */
 
-const NOT_TYPING_INPUTS = new Set(['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'color', 'file', 'image']);
+/** An <input> of one of these types takes no typed text and holds no caret. */
+const NOT_TYPING_INPUTS = new Set(['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'color', 'file', 'image', 'hidden']);
 
-/** A control that takes typed text. */
-export function isTypingField(el: Element | null): boolean {
+const tagOf = (el: Element): string => String(el.tagName ?? '').toUpperCase();
+
+/**
+ * A place the person types text in, with a caret of its own: a text box, an input that takes
+ * typed text, an editable region. THE rule for it: what leaves a caret where it is
+ * (selection-release.ts), what gives a lost caret back (composer-caret-keep.ts) and what counts a
+ * key as typed (typing-integrity.ts) all ask here, so a change to what counts lands on all of them
+ * (2026-12-18: there were four copies and they disagreed on reset, image and hidden inputs).
+ *
+ * Read from the element's own tag and properties, so it answers without a DOM (node-env tests).
+ */
+export function isTypingPlace(el: Element | null | undefined): boolean {
   if (!el) return false;
-  const tag = el.tagName;
-  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  if (tag === 'INPUT') return !NOT_TYPING_INPUTS.has(((el as HTMLInputElement).type || 'text').toLowerCase());
+  const tag = tagOf(el);
+  if (tag === 'TEXTAREA') return true;
+  if (tag === 'INPUT') return !NOT_TYPING_INPUTS.has(String((el as HTMLInputElement).type || 'text').toLowerCase());
   return (el as HTMLElement).isContentEditable === true;
+}
+
+/**
+ * A control that takes the person's typing: a typing place, or a <select>, which holds no caret
+ * and still takes the keys typed at it (so it is here, and not in the caret's rule above).
+ */
+export function isTypingField(el: Element | null | undefined): boolean {
+  return !!el && (tagOf(el) === 'SELECT' || isTypingPlace(el));
 }
 
 /**

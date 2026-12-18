@@ -86,46 +86,6 @@ export function pressKeepsSelection(target: EventTarget | null): boolean {
   return !!el?.closest(`[${KEEP_SELECTION_ATTR}]`);
 }
 
-/** An <input> of one of these types holds no caret: a press on it types nothing. */
-const UNTYPED_INPUT_TYPES = new Set(['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']);
-
-/**
- * Is `el` a place the person types in: a text box, a field that takes typed text, or an
- * editable region? Read from the element's own tag and properties, so it answers without a DOM
- * (node-env tests) like every predicate in this file.
- */
-export function isTypingPlace(el: Element | null | undefined): boolean {
-  if (!el) return false;
-  if (el.tagName === 'TEXTAREA') return true;
-  if (el.tagName === 'INPUT') return !UNTYPED_INPUT_TYPES.has(String((el as HTMLInputElement).type ?? '').toLowerCase());
-  return (el as HTMLElement).isContentEditable === true;
-}
-
-/**
- * Remove the page's selection (a passage picked in a reply, a file, a diff), unless the focus is
- * in a place the person types in. THE way to clear the selection: a `removeAllRanges()` anywhere
- * else is refused by tests/web/selection-release.test.ts.
- *
- * 2026-12-18: in WebKit (the Mac app) the caret of a focused text box is part of the page's one
- * selection. Removing every range took the caret out of the box: the box stayed focused, keys
- * still reached it, and nothing typed entered it until it was clicked again. The mic removed the
- * selection when a recording ended without words (a refused microphone, no sound, an empty or
- * failed transcription), so words typed into the composer after that were lost.
- *
- * With the focus in a typing place there is no passage to give back: the engines this app runs in
- * keep one selection for the page, and it went into the box when the box took the focus.
- *
- * Returns whether the selection was removed.
- */
-export function releasePageSelection(
-  sel: Pick<Selection, 'removeAllRanges'> | null | undefined = typeof window === 'undefined' ? null : window.getSelection(),
-  focused: Element | null | undefined = typeof document === 'undefined' ? null : document.activeElement,
-): boolean {
-  if (!sel || isTypingPlace(focused)) return false;
-  sel.removeAllRanges();
-  return true;
-}
-
 /** True when a non-collapsed selection intersects `node`. */
 export function selectionIntersects(node: Node | null): boolean {
   if (!node || typeof window === 'undefined') return false;

@@ -50,7 +50,7 @@ import {
   type PressSelection,
 } from '@/utils/context-menu';
 import { rowAnchorOf, scrollMovedRow, type RowAnchor } from '@/utils/cursor-menu-scroll';
-import { releasePageSelection } from '@/utils/selection-guard';
+import { releasePageSelection } from '@/utils/selection-release';
 import { Chip, MenuCaret } from '@/components/controls';
 
 export { normalizeContextMenuItems };

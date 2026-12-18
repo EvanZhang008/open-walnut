@@ -23,6 +23,8 @@
  * the caret where the person put it.
  */
 
+import { isTypingPlace } from './focus-unless-typing';
+
 /** Keys within this long after typing in a box still belong to it. */
 export const KEEP_MS = 2_000;
 
@@ -31,14 +33,6 @@ interface Typed { box: HTMLTextAreaElement; key: string; at: number; start: numb
 let typed: Typed | null = null;
 let installed = false;
 let onRestore: ((via: 'mount' | 'key', key: string, kept: boolean) => void) | null = null;
-
-function isTextBox(el: Element | null): boolean {
-  if (!el) return false;
-  const tag = el.tagName;
-  if (tag === 'TEXTAREA') return true;
-  if (tag === 'INPUT') return !['checkbox', 'radio', 'button', 'submit', 'range', 'color', 'file'].includes((el as HTMLInputElement).type);
-  return (el as HTMLElement).isContentEditable === true;
-}
 
 /** The caret sits nowhere a person put it: the body, or nothing. */
 function caretOnNothing(doc: Document): boolean {
@@ -79,7 +73,7 @@ function giveBack(box: HTMLTextAreaElement, via: 'mount' | 'key'): void {
 
 function note(box: EventTarget | null, now: number): void {
   // Typing in any other text box (a search field, an input) is the person's new place.
-  if (!(box instanceof HTMLTextAreaElement)) { if (isTextBox(box as Element | null)) typed = null; return; }
+  if (!(box instanceof HTMLTextAreaElement)) { if (isTypingPlace(box as Element | null)) typed = null; return; }
   const key = box.dataset.draftKey;
   if (!key) { typed = null; return; }
   typed = { box, key, at: now, start: box.selectionStart, end: box.selectionEnd };
@@ -106,7 +100,7 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
     if (typeof k.key !== 'string') return;
     if (k.key === 'Tab' || k.key === 'Escape') { typed = null; return; }
     if (k.key.length !== 1 || k.metaKey || k.ctrlKey || k.altKey || k.isComposing) return;
-    if (isTextBox(k.target as Element | null)) return;
+    if (isTypingPlace(k.target as Element | null)) return;
     const t = lostBox(doc, now());
     if (!t) return;
     if (t.box.isConnected) {

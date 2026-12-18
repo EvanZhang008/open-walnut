@@ -65,7 +65,8 @@ import {
   targetInEditable, type SelectionQuote,
 } from '@/utils/selection-quote';
 import { type TextQuote } from '@/utils/text-quote-anchor';
-import { pressKeepsSelection, releasePageSelection } from '@/utils/selection-guard';
+import { pressKeepsSelection } from '@/utils/selection-guard';
+import { releasePageSelection } from '@/utils/selection-release';
 import {
   SELECTION_HOLD_EVENT, SELECTION_RELEASE_EVENT, type SelectionHoldDetail,
 } from '@/utils/selection-hold';

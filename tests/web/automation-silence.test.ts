@@ -272,6 +272,7 @@ describe('the WebKit voice specs, the one place a test browser may make an Audio
     'tests/e2e/browser/drawing-narration-layout.webkit.spec.ts': 'the walkthrough pill keeps its place in WebKit, from a synthetic mic',
     'tests/e2e/browser/mic-press-first-frame.webkit.spec.ts': 'the press on the mic draws before the microphone is asked for, from a synthetic mic',
     'tests/e2e/browser/mic-stall.webkit.spec.ts': 'the mic warning in WebKit, from a synthetic mic',
+    'tests/e2e/browser/mic-typing-caret.webkit.spec.ts': 'typing goes on after a take that ended without words, from a synthetic mic',
     'tests/e2e/browser/quick-bar-voice.webkit.spec.ts': 'the quick bar closed mid-take in WebKit, from a synthetic mic',
     'tests/e2e/browser/send-waits-for-dictation.webkit.spec.ts': 'send waits for dictation, from a synthetic mic',
     'tests/e2e/browser/session-voice-selection.webkit.spec.ts': 'the quote pill hold while dictating, from a synthetic mic',

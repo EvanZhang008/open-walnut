@@ -9,14 +9,20 @@
  * Held here:
  *   the one door (releasePageSelection) leaves the selection alone while the focus is in a place
  *   the person types in, and removes it everywhere else;
+ *   the press-time clear (releaseSelectionAtPress) goes through it: a selection in the place being
+ *   typed in stays when the press leaves the focus there, and goes in the press's frame when the
+ *   press took the focus away;
  *   no other place in the page's sources clears the selection, and every place that sets it
  *   somewhere is listed with why it cannot take the caret out of a box being typed in
  *   (selection-change-scan.ts reads the sources: a new place fails until it goes through the door
- *   or is listed).
- * The engines themselves: tests/e2e/browser/mic-typing-caret.spec.ts and its .webkit twin.
+ *   or, when it sets the selection somewhere, is listed).
+ * What a place the person types in is: tests/web/focus-unless-typing.test.ts.
+ * The engines themselves: tests/e2e/browser/mic-typing-caret.spec.ts, press-clears-selection.spec.ts
+ * and their .webkit twins.
  */
 import { describe, expect, it } from 'vitest'
-import { isTypingPlace, releasePageSelection } from '../../web/src/utils/selection-guard'
+import { isTypingPlace } from '../../web/src/utils/focus-unless-typing'
+import { releasePageSelection, releaseSelectionAtPress } from '../../web/src/utils/selection-release'
 import { RELEASE, RELEASE_MODULE, changeLabel, releaseCalls, selectionChangeMentions, selectionChanges, selectionChangesIn } from './selection-change-scan'
 
 const element = (tagName: string, more: Record<string, unknown> = {}): Element => ({ tagName, ...more }) as unknown as Element
@@ -51,6 +57,7 @@ describe('the one door: releasePageSelection', () => {
     ['a checkbox', element('INPUT', { type: 'checkbox' })],
     ['a slider', element('INPUT', { type: 'range' })],
     ['a file picker', element('INPUT', { type: 'file' })],
+    ['a list to pick from', element('SELECT')],
     ['a region that is not editable', element('DIV', { isContentEditable: false })],
     ['a framed page', element('IFRAME')],
   ]
@@ -64,6 +71,66 @@ describe('the one door: releasePageSelection', () => {
   it('does nothing, and does not throw, with no selection to remove', () => {
     expect(releasePageSelection(null, element('BODY'))).toBe(false)
     expect(releasePageSelection(undefined, null)).toBe(false)
+  })
+})
+
+describe('the press-time clear: releaseSelectionAtPress', () => {
+  const WORDS = { nodeName: 'the words in the editor' } as unknown as Node
+  const OTHER = { nodeName: 'other words' } as unknown as Node
+  const EDITOR = element('DIV', { isContentEditable: true })
+  const BODY = element('BODY')
+  /** A selection of some words, the focus on `focus`, and the frame the press asks for kept to run by hand. */
+  const press = (focus: Element | null) => {
+    const sel = { removed: 0, removeAllRanges() { sel.removed++ }, isCollapsed: false, anchorNode: WORDS as Node | null, anchorOffset: 0, focusNode: WORDS as Node | null, focusOffset: 5 }
+    const at = { focus }
+    const frames: Array<() => void> = []
+    releaseSelectionAtPress(sel, (run) => { frames.push(run) }, () => at.focus)
+    return { sel, at, frames, frame: () => { for (const run of frames.splice(0)) run() } }
+  }
+
+  it('a selection outside a typing place goes at the press, with nothing left for the frame', () => {
+    const p = press(BODY)
+    expect(p.sel.removed).toBe(1)
+    expect(p.frames).toEqual([])
+  })
+
+  it('a selection in the place being typed in stays at the press', () => {
+    expect(press(EDITOR).sel.removed).toBe(0)
+  })
+
+  it('and stays in the press\'s frame when the press left the focus there (a format key)', () => {
+    const p = press(EDITOR)
+    p.frame()
+    expect(p.sel.removed).toBe(0)
+  })
+
+  it('and goes in the press\'s frame when the press took the focus away', () => {
+    const p = press(EDITOR)
+    p.at.focus = BODY
+    expect(p.sel.removed, 'not before the frame').toBe(0)
+    p.frame()
+    expect(p.sel.removed).toBe(1)
+  })
+
+  it('and stays when the press moved the focus to another typing place', () => {
+    const p = press(EDITOR)
+    p.at.focus = element('TEXTAREA')
+    p.frame()
+    expect(p.sel.removed).toBe(0)
+  })
+
+  it.each([
+    ['began at other words', { anchorNode: OTHER }],
+    ['began at another place in the same words', { anchorOffset: 2 }],
+    ['ends at other words', { focusNode: OTHER }],
+    ['ends at another place in the same words', { focusOffset: 9 }],
+    ['is a caret now', { isCollapsed: true }],
+  ])('a selection that %s by the frame is not the one the press found: it stays', (_name, now) => {
+    const p = press(EDITOR)
+    p.at.focus = BODY
+    Object.assign(p.sel, now)
+    p.frame()
+    expect(p.sel.removed).toBe(0)
   })
 })
 
@@ -117,7 +184,7 @@ describe('every place in the page that changes the selection', () => {
   const labels = (how: string) => changes.filter((c) => c.how === how).map(changeLabel).sort()
 
   it('the selection is cleared in one place, the door', () => {
-    expect(labels('clears'), `a clear takes the caret out of a focused text box in WebKit: call ${RELEASE}() (${RELEASE_MODULE}), which leaves a box being typed in alone`)
+    expect(labels('clears'), `a call that leaves the page with no selection takes the caret out of a focused text box in WebKit: call ${RELEASE}() (${RELEASE_MODULE}), which leaves a box being typed in alone. A clear is never listed in MOVES`)
       .toEqual([`${RELEASE_MODULE} ${RELEASE}: removeAllRanges`])
   })
 
@@ -128,7 +195,7 @@ describe('every place in the page that changes the selection', () => {
 
   it('every place that sets the selection somewhere is listed with why it cannot take the caret out of a box being typed in', () => {
     const listed = MOVES.flatMap((m) => m.calls.map((call) => `${m.file} ${call}`)).sort()
-    expect(labels('moves'), 'a new place that sets the selection: clear through the door, or list it in MOVES with why it cannot run while the person types in another box').toEqual(listed)
+    expect(labels('moves'), `a new place that sets the selection somewhere (a range put there, a caret placed): list it in MOVES with why it cannot run while the person types in another box. Only that kind is listed: code that removes the selection calls ${RELEASE}()`).toEqual(listed)
     for (const m of MOVES) expect(m.why.length, m.file).toBeGreaterThan(20)
   })
 
@@ -158,6 +225,30 @@ describe('the scan reads every way a change of the selection is written', () => 
     ['in an arrow with no braces, a range added on the next line', 'function f() { const sel = getSelection()!; const clear = () => sel.removeAllRanges(); sel.addRange(new Range()); return clear }'],
   ])('a clear %s', (_name, source) => {
     expect(read(source).filter((l) => l.includes('removeAllRanges'))).toEqual([expect.stringMatching(/removeAllRanges clears$/)])
+  })
+
+  it.each([
+    ['removeRange', 'function f() { const sel = getSelection()!; sel.removeRange(sel.getRangeAt(0)) }', ['f: removeRange clears']],
+    ['collapse(null)', 'function f() { getSelection()?.collapse(null) }', ['f: collapse clears']],
+    ['collapse(undefined)', 'function f() { const sel = document.getSelection(); sel?.collapse(undefined) }', ['f: collapse clears']],
+    ['setPosition(null)', 'function f(s: Selection) { s.setPosition(null) }', ['f: setPosition clears']],
+    ['setPosition(null) in brackets, cast', 'function f(s: Selection) { s.setPosition((null as unknown) as Node) }', ['f: setPosition clears']],
+  ])('%s leaves no selection: a clear, never a move', (_name, source, want) => {
+    expect(read(source)).toEqual(want)
+  })
+
+  it('a clear followed by a call that only shares a name with a selection\'s is still a clear', () => {
+    // A range collapsed, a class extended: nothing is put back on the page's selection.
+    expect(read('function f(r: Range) { const sel = getSelection()!; sel.removeAllRanges(); r.collapse(true); done() }')).toEqual(['f: removeAllRanges clears'])
+    expect(read('function f() { const sel = getSelection()!; sel.removeAllRanges(); const Kit = Base.extend({ name: "kit" }); return Kit }')).toEqual(['f: removeAllRanges clears'])
+    expect(read('function f(editor: { setPosition(n: number): void }) { getSelection()?.empty(); editor.setPosition(0) }')).toEqual(['f: empty clears'])
+    // A clear followed by another clear puts nothing back either.
+    expect(read('function f() { const sel = getSelection()!; sel.removeAllRanges(); sel.collapse(null) }')).toEqual(['f: removeAllRanges clears', 'f: collapse clears'])
+  })
+
+  it('a clear with the page\'s selection set right after, by a shared name, is a move', () => {
+    expect(read('function f(n: Node) { const sel = getSelection()!; sel.removeAllRanges(); sel.collapse(n, 0) }')).toEqual(['f: removeAllRanges moves', 'f: collapse moves'])
+    expect(read('function f(a: Range, b: Range) { const sel = getSelection()!; sel.removeRange(a); sel.addRange(b) }')).toEqual(['f: removeRange moves', 'f: addRange moves'])
   })
 
   it('empty() on the page\'s selection is a clear; on anything else it is not read', () => {

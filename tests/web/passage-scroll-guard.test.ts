@@ -41,7 +41,7 @@ describe('bringing a passage on screen', () => {
     expect(ask.indexOf('armPin(')).toBeGreaterThan(-1);
     expect(ask.indexOf('armPin(')).toBeLessThan(ask.indexOf('clearSelection(inFrame)'));
     const passage = ask.slice(ask.indexOf('askPassage:'));
-    // The clear is the page's one way to release a selection (selection-guard.ts releasePageSelection).
+    // The clear is the page's one way to release a selection (selection-release.ts releasePageSelection).
     expect(passage.indexOf('releasePageSelection(')).toBeGreaterThan(-1);
     expect(passage.indexOf('armPin(')).toBeLessThan(passage.indexOf('releasePageSelection('));
     expect(s).toMatch(/const armed = armedPinRef\.current;[\s\S]{0,300}p\.nudge\?\.\(top - at\)/);

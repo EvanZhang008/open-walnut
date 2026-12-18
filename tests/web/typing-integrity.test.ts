@@ -46,6 +46,19 @@ describe('isTypedKey', () => {
   it('a key inside a widget that says it owns its keys does not count', () => {
     expect(isTypedKey(key(box({ inside: '[data-owns-keys]' })))).toBe(false)
   })
+  // The one rule for a place the person types in (focus-unless-typing.ts isTypingPlace, its table in
+  // focus-unless-typing.test.ts). 2026-12-18: this file had a copy of its own, which counted a reset,
+  // an image and a hidden input as text boxes.
+  it.each([
+    ['a text input', 'text', true],
+    ['an input with no type', undefined, true],
+    ['a reset input', 'reset', false],
+    ['an image input', 'image', false],
+    ['a hidden input', 'hidden', false],
+    ['a checkbox', 'checkbox', false],
+  ])('a key on %s', (_name, type, counts) => {
+    expect(isTypedKey(key({ ...box({ tag: 'INPUT' }), type } as unknown as HTMLElement))).toBe(counts)
+  })
 })
 
 describe('dropShape: a dropped key says what its box looked like', () => {

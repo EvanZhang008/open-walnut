@@ -38,7 +38,7 @@ import {
 import { liveLineBars, overflowClipOf, paintLiveBars, textRectsOf, type BoxLike, type PaintedBar } from '@/utils/thread-live-lines';
 import { MARK_STATE_TIP, markStateRank, type ThreadMarkState } from '@/utils/thread-mark-state';
 import { log } from '@/utils/log';
-import { releasePageSelection } from '@/utils/selection-guard';
+import { releasePageSelection } from '@/utils/selection-release';
 
 export interface ThreadMarkSpec {
   key: string;

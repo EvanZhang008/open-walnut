@@ -32,7 +32,7 @@ import { onDraftSettled, subscribeDraft } from '@/utils/drafts';
 import { nextSamePassageKeys } from '@/utils/thread-same-passage';
 import { VIEWED_PREFIX, readViewed, writeViewed } from '@/utils/thread-viewed-store';
 import { log } from '@/utils/log';
-import { releasePageSelection } from '@/utils/selection-guard';
+import { releasePageSelection } from '@/utils/selection-release';
 import { usePanelWidthTier } from '@/hooks/usePanelWidthTier';
 
 

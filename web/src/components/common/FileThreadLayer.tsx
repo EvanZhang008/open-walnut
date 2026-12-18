@@ -49,7 +49,7 @@ import {
 import { FileQuestionRail } from '@/components/common/FileQuestionRail';
 import { rafThrottle } from '@/utils/thread-mark-hit';
 import { log } from '@/utils/log';
-import { releasePageSelection } from '@/utils/selection-guard';
+import { releasePageSelection } from '@/utils/selection-release';
 import { ContextMenu } from '@/components/common/ContextMenu';
 import type { PreviewChannel } from './preview-frame';
 import { FrameMarkGroup, toTop, unionOf, type FrameMarkSpec } from './preview-marks';

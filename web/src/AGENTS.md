@@ -136,15 +136,21 @@ show inline after the open ones, other completed hits that show the query fold i
   its one listed file. A new opener is a plain `openCapture(...)` call with both arguments, and
   gets its own taken-back case (`tests/web/capture-open.test.ts`,
   `tests/web/capture-press-taken-back.test.ts`; `tests/e2e/browser/mic-press-first-frame*.spec.ts`).
-- **The page's selection is cleared through `releasePageSelection()`** (`utils/selection-guard.ts`),
-  never by a `removeAllRanges()` of your own. In WebKit the caret of a focused text box is part of
+- **The page's selection is cleared through `releasePageSelection()`** (`utils/selection-release.ts`),
+  never by a `removeAllRanges()` of your own, nor by any other call that leaves no selection
+  (`removeRange`, `empty`, `collapse(null)`). In WebKit the caret of a focused text box is part of
   the page's one selection: removing every range takes the caret out of the box, which stays
   focused and takes no more typing until it is clicked (2026-12-18: the mic did this when a take
   ended without words, and the words typed into the composer next were lost). The door leaves the
-  selection alone while the focus is in a place the person types in. Code that sets the selection
-  somewhere (a caret placed in its own editor, a selection put back at the person's press) is
-  listed with its reason in `tests/web/selection-release.test.ts`, which reads the sources and
-  fails on a new place; `tests/e2e/browser/mic-typing-caret*.spec.ts` hold it in the engines.
+  selection alone while the focus is in a place the person types in (`isTypingPlace` in
+  `utils/focus-unless-typing.ts`, the one rule for what such a place is). The press-time clear in
+  `main.tsx` goes through `releaseSelectionAtPress()`: a selection in the place being typed in
+  stays when the press leaves the focus there, and goes in the press's frame when the press took
+  the focus away. Code that sets the selection somewhere (a caret placed in its own editor, a
+  selection put back at the person's press) is listed with its reason in
+  `tests/web/selection-release.test.ts`, which reads the sources and fails on a new place;
+  `tests/e2e/browser/mic-typing-caret*.spec.ts` and `press-clears-selection*.spec.ts` hold it in
+  the engines.
 - Optimistic bubble dedup is two-tier (`optimistic-dedup.ts`): non-committed messages only dedup
   against history since the turn watermark; committed against all. Id-first
   (`walnutMessageId`), then count-based multiset text matching.

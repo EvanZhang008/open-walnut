@@ -27,7 +27,8 @@ import { installPressServed } from './utils/press-served';
 import { keepBootTimings, reportBootLoad } from './utils/boot-load-report';
 import { initMainThreadTracer, startPhase, endPhase, tracePhase } from './utils/main-thread-tracer';
 import { setLatePrefsHost } from './utils/ui-prefs-sync';
-import { pressKeepsSelection, releasePageSelection, selectionIntersects } from './utils/selection-guard';
+import { pressKeepsSelection, selectionIntersects } from './utils/selection-guard';
+import { releaseSelectionAtPress } from './utils/selection-release';
 import { initSessionStatusStore } from './stores/init-session-status-store';
 import { initRecapTipStore } from './stores/recap-tip-store';
 import { resendAfterResetWhen } from './api/client';
@@ -345,7 +346,9 @@ function bootApp(start: BootStart): void {
     // the press IS the user acting on the passage they just selected. This handler
     // was measured deselecting it the instant they reached for voice input.
     if (pressKeepsSelection(e.target)) return;
-    releasePageSelection(sel);
+    // Through the one door: a selection in the place being typed in waits for what the press does
+    // to the focus, and goes in the press's frame when the focus left (selection-release.ts).
+    releaseSelectionAtPress(sel);
   }, true);
 
   // The mount waits for the app's own code only (shellReady, asked at the top of this file, so it

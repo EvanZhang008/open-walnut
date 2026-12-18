@@ -23,6 +23,8 @@
  * Cheap: a few counters per key; a stack is read only when something is lost.
  */
 
+import { isTypingPlace } from './focus-unless-typing';
+
 const WINDOW_MS = 30_000;
 const REPORT_QUIET_MS = 5 * 60_000;
 /** A key with no input event this long after its keydown counts as dropped. */
@@ -100,14 +102,9 @@ function ownsItsKeys(el: HTMLElement): boolean {
   return el.classList?.contains('xterm-helper-textarea') === true || !!el.closest?.('[data-owns-keys]');
 }
 
+/** A typing place (focus-unless-typing.ts isTypingPlace) whose keys are the page's to count. */
 function isTextBox(target: EventTarget | null): boolean {
-  if (!isElement(target)) return false;
-  const el = target;
-  if (ownsItsKeys(el)) return false;
-  const tag = el.tagName.toUpperCase();
-  if (tag === 'TEXTAREA') return true;
-  if (tag === 'INPUT') return !['checkbox', 'radio', 'button', 'submit', 'range', 'color', 'file'].includes((el as HTMLInputElement).type);
-  return el.isContentEditable === true;
+  return isElement(target) && !ownsItsKeys(target) && isTypingPlace(target);
 }
 
 /** Where in the code a call came from: a few frames past this module's own. */

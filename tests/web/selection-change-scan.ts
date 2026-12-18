@@ -8,14 +8,16 @@
  * and the words typed into the composer after that were lost).
  *
  * The rule the test holds (tests/web/selection-release.test.ts):
- *   a clear (removeAllRanges or empty with no range put back right after) is written in one
- *   place, releasePageSelection in web/src/utils/selection-guard.ts, which leaves the selection
- *   alone while the focus is in a place the person types in;
+ *   a clear is written in one place, releasePageSelection in web/src/utils/selection-release.ts,
+ *   which leaves the selection alone while the focus is in a place the person types in. A clear
+ *   is a call that leaves the page with no selection: removeAllRanges, removeRange or empty with
+ *   no range put back on the page's selection right after, and collapse or setPosition given
+ *   null (or undefined) for its node;
  *   every other change (a selection set somewhere: addRange, setBaseAndExtent, a removeAllRanges
  *   with its addRange right after) is listed there by the function it is written in, with why it
  *   cannot take the caret out of a box being typed in.
- * So a new place that changes the selection fails until it clears through the one door or is
- * listed with its reason.
+ * So a new place that changes the selection fails until it clears through the one door or, when
+ * it sets the selection somewhere, is listed with its reason. A clear is never listed.
  *
  * What is read: the page's sources and the plugins this repository holds (the files
  * capture-open-scan.ts reads), as code and as text inside strings; and, as text, the files the
@@ -27,6 +29,12 @@
  *   getSelection() in the same file nor typed `Selection` there (the names are shared with ranges
  *   and with the notes editor's own objects, so they are read only on a receiver known to be the
  *   page's selection);
+ *   a collapse or setPosition whose node is null only when it runs (`sel.collapse(node)` with a
+ *   node that may be null): it is read as the selection set somewhere;
+ *   a clear whose next two statements set another document's selection (a framed page's): it is
+ *   read as a move of this one;
+ *   a removeRange of one range of several (only an engine that keeps several ranges has that, and
+ *   the app runs in none): it is read as a clear;
  *   a method name built at run time (`sel[name]()`), and a selection method reached through
  *   Reflect or another object that holds it;
  *   other ways to take a caret out of a box: blur(), a focus moved elsewhere, a range of the live
@@ -41,15 +49,17 @@ import { insideOf, scannedFiles } from './capture-open-scan'
 const ROOT = path.resolve(__dirname, '../..')
 
 /** Where the one clear is written. */
-export const RELEASE_MODULE = 'web/src/utils/selection-guard.ts'
+export const RELEASE_MODULE = 'web/src/utils/selection-release.ts'
 export const RELEASE = 'releasePageSelection'
 
 /** Methods only a Selection has: read on any receiver. */
 const ALWAYS = new Set(['removeAllRanges', 'removeRange', 'addRange', 'setBaseAndExtent', 'selectAllChildren', 'collapseToStart', 'collapseToEnd', 'deleteFromDocument'])
 /** Methods a Selection shares its names with: read only on a receiver known to be the page's selection. */
 const BY_RECEIVER = new Set(['empty', 'collapse', 'extend', 'modify', 'setPosition'])
-/** A clear: every range goes. */
-const CLEARS = new Set(['removeAllRanges', 'empty'])
+/** A clear: every range goes (the engines the app runs in keep one range, so removing it is removing all). */
+const CLEARS = new Set(['removeAllRanges', 'removeRange', 'empty'])
+/** A clear too when its node is null: the selection collapsed to nothing. */
+const TO_NOTHING = new Set(['collapse', 'setPosition'])
 /** A range put back, or the selection set somewhere: after a clear, it makes the pair a move. */
 const SETS = new Set(['addRange', 'setBaseAndExtent', 'selectAllChildren', 'collapse', 'extend', 'setPosition'])
 /** The same names inside text (script kept in a string, a served file). */
@@ -113,16 +123,35 @@ export function selectionChangesIn(file: string, source: string): SelectionChang
     const r = inner(receiver)
     return isGetSelectionCall(r) || (ts.isIdentifier(r) && names.has(r.text))
   }
-  /** The name of a Selection method this node calls, or '' (a call of something else, or no call). */
-  const methodCalled = (n: ts.Node): string => {
-    if (!ts.isCallExpression(n)) return ''
+  /** A method name read as the page's selection's: one only a selection has, or a shared one on a receiver known to be it. */
+  const onSelection = (method: string, receiver: ts.Expression): boolean =>
+    ALWAYS.has(method) || (BY_RECEIVER.has(method) && isSelection(receiver))
+  /** The method this node calls and what it is called on, or null (a call of something else, or no call). */
+  const methodCall = (n: ts.Node): { method: string; receiver: ts.Expression; call: ts.CallExpression } | null => {
+    if (!ts.isCallExpression(n)) return null
     const callee = inner(n.expression)
-    if (ts.isPropertyAccessExpression(callee)) return callee.name.text
-    if (ts.isElementAccessExpression(callee) && ts.isStringLiteralLike(callee.argumentExpression)) return callee.argumentExpression.text
-    return ''
+    if (ts.isPropertyAccessExpression(callee)) return { method: callee.name.text, receiver: callee.expression, call: n }
+    if (ts.isElementAccessExpression(callee) && ts.isStringLiteralLike(callee.argumentExpression)) return { method: callee.argumentExpression.text, receiver: callee.expression, call: n }
+    return null
   }
-  const setsSelection = (n: ts.Node): boolean =>
-    SETS.has(methodCalled(n)) || !!ts.forEachChild(n, (child) => setsSelection(child) || undefined)
+  /** `null` or `undefined` written as an argument: the node of a collapse that leaves no selection. */
+  const isNothing = (arg: ts.Expression | undefined): boolean => {
+    if (!arg) return false
+    const a = inner(arg)
+    return a.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(a) && a.text === 'undefined')
+  }
+  /** Does this call leave the page with no selection? */
+  const leavesNothing = (method: string, call: ts.CallExpression): boolean =>
+    CLEARS.has(method) || (TO_NOTHING.has(method) && isNothing(call.arguments[0]))
+  /**
+   * Is the page's selection set somewhere in this statement? A shared name counts only on the
+   * page's selection: `range.collapse(true)` or `Base.extend({})` after a clear puts nothing back.
+   */
+  const setsSelection = (n: ts.Node): boolean => {
+    const c = methodCall(n)
+    if (c && SETS.has(c.method) && onSelection(c.method, c.receiver) && !leavesNothing(c.method, c.call)) return true
+    return !!ts.forEachChild(n, (child) => setsSelection(child) || undefined)
+  }
   /** After a clear: is a range put back in what is left of its statement list (the next two statements)? */
   const putBackRightAfter = (call: ts.Node): boolean => {
     let statement: ts.Node = call
@@ -140,14 +169,14 @@ export function selectionChangesIn(file: string, source: string): SelectionChang
     const access = ts.isPropertyAccessExpression(n) ? { name: n.name.text, receiver: n.expression }
       : ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression) ? { name: n.argumentExpression.text, receiver: n.expression }
         : null
-    if (access && (ALWAYS.has(access.name) || (BY_RECEIVER.has(access.name) && isSelection(access.receiver)))) {
+    if (access && onSelection(access.name, access.receiver)) {
       let top: ts.Node = n
       while (ts.isParenthesizedExpression(top.parent) || ts.isNonNullExpression(top.parent) || ts.isAsExpression(top.parent)) top = top.parent
-      const called = ts.isCallExpression(top.parent) && top.parent.expression === top
+      const call = ts.isCallExpression(top.parent) && top.parent.expression === top ? top.parent : null
       // A shared name that is only read (the notes editor's `selection.empty` is a flag) is no change.
-      if (called || ALWAYS.has(access.name)) {
-        const how: SelectionChange['how'] = !called ? 'named'
-          : CLEARS.has(access.name) && !putBackRightAfter(top.parent) ? 'clears' : 'moves'
+      if (call || ALWAYS.has(access.name)) {
+        const how: SelectionChange['how'] = !call ? 'named'
+          : leavesNothing(access.name, call) && !putBackRightAfter(call) ? 'clears' : 'moves'
         out.push({ file, line: lineOf(n), inside: insideOf(n), method: access.name, how })
       }
     }

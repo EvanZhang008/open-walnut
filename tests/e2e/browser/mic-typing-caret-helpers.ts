@@ -22,7 +22,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { SyntheticMicOptions } from './fake-mic'
 import type { Dictation, EngineLane } from './stt-failure-helpers'
-import { openPressComposer, stopTake } from './mic-press-first-frame-helpers'
+import { micAskedCount, openPressComposer, stopTake } from './mic-press-first-frame-helpers'
 
 const BEFORE = 'typed before '
 const AFTER = 'typed after'
@@ -131,9 +131,17 @@ export function registerMicTypingCaretScenarios(): void {
       const word = `word${n} `
       await page.keyboard.type(word)
       typed += word
+      // This press's own refusal, not the one before it: the microphone was asked for the nth
+      // time (the synthetic mic refuses in that call), the starting look it put up is gone, and
+      // the bubble says why. Then the page has run what follows that draw.
+      await expect.poll(() => micAskedCount(page), { message: `press ${n} asked for the microphone`, timeout: 20_000 }).toBe(n)
+      await expect(d.mic).not.toHaveClass(/mic-starting|mic-recording|mic-transcribing/, { timeout: 20_000 })
       await expect(d.bubble).toBeVisible({ timeout: 20_000 })
       await settled(page)
+      await expect(d.textarea, `the word typed with press ${n} is in the box`).toHaveValue(typed)
     }
-    await expect(d.textarea).toHaveValue(typed)
+    // After the last refusal has landed: the box still takes typing.
+    await page.keyboard.type('after')
+    await expect(d.textarea).toHaveValue(`${typed}after`)
   })
 }

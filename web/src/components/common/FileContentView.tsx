@@ -87,7 +87,7 @@ import { usePreviewFrame } from '@/components/common/preview-frame';
 import { previewFrameName } from '@/components/common/preview-page-storage';
 import { openPopout } from '@/popout/openPopout';
 import { log } from '@/utils/log';
-import { releasePageSelection } from '@/utils/selection-guard';
+import { releasePageSelection } from '@/utils/selection-release';
 import { useHidesHighlights } from '@/hooks/useHidesHighlights';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { useLineClose, useNoticeDismiss } from '@/utils/notice-dismiss';

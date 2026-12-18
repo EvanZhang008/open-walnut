@@ -11,7 +11,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { focusUnlessTyping, isTypingField } from '@/utils/focus-unless-typing';
+import { focusUnlessTyping, isTypingField, isTypingPlace } from '@/utils/focus-unless-typing';
 
 interface FakeEl {
   tagName: string;
@@ -73,6 +73,58 @@ describe('focusUnlessTyping', () => {
     expect(isTypingField(el({ tagName: 'DIV', isContentEditable: true }))).toBe(true);
     expect(isTypingField(el({ tagName: 'BUTTON' }))).toBe(false);
     expect(isTypingField(null)).toBe(false);
+  });
+});
+
+/**
+ * What counts as a place the person types in, cell by cell: `place` is isTypingPlace (a caret of
+ * its own), `field` is isTypingField (a typing place, or a select).
+ *
+ * 2026-12-18: this rule was written four times (here, the selection's release, the caret keeper
+ * and the typing record) and the copies disagreed. They are one now, and the rows marked "was" are
+ * the cells a copy answered the other way: composer-caret-keep.test.ts and
+ * typing-integrity.test.ts hold the same rows through those two.
+ */
+describe('what counts as a place the person types in', () => {
+  const TABLE: Array<[string, FakeEl | null, { place: boolean; field: boolean }]> = [
+    ['a text box', { tagName: 'TEXTAREA' }, { place: true, field: true }],
+    ['an input with no type', { tagName: 'INPUT' }, { place: true, field: true }],
+    ['an input with an empty type', { tagName: 'INPUT', type: '' }, { place: true, field: true }],
+    ['a text input', { tagName: 'INPUT', type: 'text' }, { place: true, field: true }],
+    ['a search input', { tagName: 'INPUT', type: 'search' }, { place: true, field: true }],
+    ['an email input', { tagName: 'INPUT', type: 'email' }, { place: true, field: true }],
+    ['a password input', { tagName: 'INPUT', type: 'password' }, { place: true, field: true }],
+    ['a number input', { tagName: 'INPUT', type: 'number' }, { place: true, field: true }],
+    ['a date input', { tagName: 'INPUT', type: 'date' }, { place: true, field: true }],
+    ['an input whose type is written in capitals', { tagName: 'INPUT', type: 'TEXT' }, { place: true, field: true }],
+    ['a text box whose tag is written in small letters', { tagName: 'textarea' }, { place: true, field: true }],
+    ['an editable region', { tagName: 'DIV', isContentEditable: true }, { place: true, field: true }],
+    // No caret, so not a typing place; its keys are its own, so a typing field.
+    ['a select', { tagName: 'SELECT' }, { place: false, field: true }],
+    // Was a typing field, and a text box for the caret keeper and the typing record.
+    ['a hidden input', { tagName: 'INPUT', type: 'hidden' }, { place: false, field: false }],
+    // Were text boxes for the caret keeper and the typing record.
+    ['a reset input', { tagName: 'INPUT', type: 'reset' }, { place: false, field: false }],
+    ['an image input', { tagName: 'INPUT', type: 'image' }, { place: false, field: false }],
+    // Was a text box for the caret keeper and the typing record, which read the type as written.
+    ['a checkbox whose type is written in capitals', { tagName: 'INPUT', type: 'CHECKBOX' }, { place: false, field: false }],
+    ['a checkbox', { tagName: 'INPUT', type: 'checkbox' }, { place: false, field: false }],
+    ['a radio button', { tagName: 'INPUT', type: 'radio' }, { place: false, field: false }],
+    ['a button input', { tagName: 'INPUT', type: 'button' }, { place: false, field: false }],
+    ['a submit input', { tagName: 'INPUT', type: 'submit' }, { place: false, field: false }],
+    ['a slider', { tagName: 'INPUT', type: 'range' }, { place: false, field: false }],
+    ['a colour picker', { tagName: 'INPUT', type: 'color' }, { place: false, field: false }],
+    ['a file picker', { tagName: 'INPUT', type: 'file' }, { place: false, field: false }],
+    ['a button', { tagName: 'BUTTON' }, { place: false, field: false }],
+    ['a link', { tagName: 'A' }, { place: false, field: false }],
+    ['a region that is not editable', { tagName: 'DIV', isContentEditable: false }, { place: false, field: false }],
+    ['the page itself', { tagName: 'BODY' }, { place: false, field: false }],
+    ['a framed page', { tagName: 'IFRAME' }, { place: false, field: false }],
+    ['nothing', null, { place: false, field: false }],
+  ];
+  it.each(TABLE)('%s', (_name, one, want) => {
+    const el = one as unknown as Element | null;
+    expect({ place: isTypingPlace(el), field: isTypingField(el) }).toEqual(want);
   });
 });
 

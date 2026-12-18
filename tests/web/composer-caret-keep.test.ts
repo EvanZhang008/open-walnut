@@ -55,9 +55,40 @@ function typedThenReplaced(pressElsewhere: boolean) {
   return fresh
 }
 
+/** Typed in the composer, then an input event somewhere else, then the composer is replaced: does the new box take the caret? */
+function typedThenInputElsewhere(elsewhere: { tagName: string; type?: string; isContentEditable?: boolean }) {
+  const doc = new FakeDoc()
+  let t = 0
+  stop = initComposerCaretKeep({ doc: doc as unknown as Document, now: () => t })
+  const old = new FakeBox(doc, 'draft:home')
+  doc.fire('input', old)
+  t = 50
+  doc.fire('input', elsewhere)
+  t = 100
+  old.isConnected = false
+  doc.activeElement = doc.body
+  const fresh = new FakeBox(doc, 'draft:home')
+  caretBackOnMount(fresh as unknown as HTMLTextAreaElement, 200)
+  return fresh
+}
+
 describe('composer caret keep', () => {
   it('a box replaced while the person types takes the caret back', () => {
     expect(typedThenReplaced(false).focused).toBe(true)
+  })
+  // The one rule for a place the person types in (focus-unless-typing.ts isTypingPlace, its table in
+  // focus-unless-typing.test.ts). 2026-12-18: this file had a copy of its own, which read a reset,
+  // an image and a hidden input as text boxes the person had moved to.
+  it.each([
+    ['a text input', { tagName: 'INPUT', type: 'text' }, false],
+    ['a search input', { tagName: 'INPUT', type: 'search' }, false],
+    ['an editable region', { tagName: 'DIV', isContentEditable: true }, false],
+    ['a reset input', { tagName: 'INPUT', type: 'reset' }, true],
+    ['an image input', { tagName: 'INPUT', type: 'image' }, true],
+    ['a hidden input', { tagName: 'INPUT', type: 'hidden' }, true],
+    ['a checkbox', { tagName: 'INPUT', type: 'checkbox' }, true],
+  ])('input on %s after typing in the composer: is the caret still the composer\'s to take back', (_name, elsewhere, takesBack) => {
+    expect(typedThenInputElsewhere(elsewhere).focused).toBe(takesBack)
   })
   it('a press outside the box first (a Save button) keeps the person\'s choice: the new box stays unfocused', () => {
     expect(typedThenReplaced(true).focused).toBe(false)
