@@ -64,6 +64,7 @@
  * bespoke migration of titles/timestamps.
  */
 
+import { importNoteFor } from './imported-mode.js';
 import os from 'node:os';
 import { log } from '../../logging/index.js';
 import { bus, EventNames } from '../event-bus.js';
@@ -1248,7 +1249,7 @@ async function importCandidate(
       // engine drives which history reader the UI uses — a codex record read as
       // claude renders an empty transcript.
       ...(importedEngine ? { engine: importedEngine } : {}),
-      human_note: `Imported ${opts.onRequest ? 'on request' : 'automatically'} — started outside Walnut (${candidate.origin}).`,
+      human_note: importNoteFor(!!opts.onRequest, candidate.origin),
     });
   } catch (err) {
     // importSessionRecord throws on an id that raced in — remove the task we

@@ -12,10 +12,13 @@ import { createMockConstants } from '../../helpers/mock-constants.js';
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-woken-prompt'));
 
-const opener = vi.hoisted(() => ({ text: '' as string | undefined }));
-vi.mock('../../../src/core/sessions/session-request-notify.js', async (orig) => ({
-  ...(await orig<typeof import('../../../src/core/sessions/session-request-notify.js')>()),
-  readLastTurn: vi.fn(async () => (opener.text === undefined ? undefined : { words: undefined, openedBy: { role: 'user', text: opener.text } })),
+const opener = vi.hoisted(() => ({ text: '' as string | undefined, fail: false }));
+vi.mock('../../../src/core/sessions/turn-end-transcript.js', async (orig) => ({
+  ...(await orig<typeof import('../../../src/core/sessions/turn-end-transcript.js')>()),
+  turnEndTranscript: vi.fn(async () => {
+    if (opener.fail) throw new Error('host unreachable');
+    return { messages: opener.text === undefined ? [] : [{ role: 'user', text: opener.text }, { role: 'assistant', text: 'ToolSearch', kind: 'tool' }] };
+  }),
 }));
 
 import { buildWalnutMessage } from '../../../src/core/peers/walnut-message-tag.js';
@@ -43,6 +46,7 @@ beforeEach(() => {
   _resetWokenPromptNotices();
   fs.rmSync(WALNUT_HOME, { recursive: true, force: true });
   opener.text = '';
+  opener.fail = false;
 });
 afterEach(() => {
   closeDb();
@@ -115,11 +119,21 @@ describe('the prompt reaches the task that woke the session', () => {
     expect(await told('req-2')).toEqual([]);
   });
 
-  it('its parent hears "blocked" from the subtask notice already: not told twice', async () => {
+  it('its parent is told too: its subtask notice only rides its next turn', async () => {
     const { lead, woken } = await setup();
     await updateTaskRaw(woken.id, () => ({ parent_task_id: lead.id }));
     opener.text = note(lead.id, 'Go on.');
-    expect((await tellWakersOfPrompt({ sessionId: WOKEN_SID, requestId: 'req-3', toolName: 'Bash' })).told).toEqual([]);
+    expect((await tellWakersOfPrompt({ sessionId: WOKEN_SID, requestId: 'req-3', toolName: 'Bash' })).told).toEqual([lead.id]);
+  });
+
+  it('a read that fails is tried again at the CLI\'s next re-ask', async () => {
+    const { lead } = await setup();
+    opener.text = note(lead.id, 'Go on.');
+    opener.fail = true;
+    expect((await tellWakersOfPrompt({ sessionId: WOKEN_SID, requestId: 'req-5', toolName: 'Bash' })).told).toEqual([]);
+    opener.fail = false;
+    expect((await tellWakersOfPrompt({ sessionId: WOKEN_SID, requestId: 'req-5', toolName: 'Bash' })).told).toEqual([lead.id]);
+    expect(await told('req-5')).toHaveLength(1);
   });
 
   it('no transcript, no task: nothing sent, nothing thrown', async () => {

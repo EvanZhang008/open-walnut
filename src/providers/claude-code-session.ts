@@ -1024,24 +1024,41 @@ type OpeningWrite = {
   held?: () => void
 }
 
-/** The mode a cold resume names. Walnut's own Auto fallback (an Auto nobody chose) and the
- *  placeholder an import wrote (core/sessions/imported-mode.ts) are not pinned: the resume
- *  resolves the engine's settings afresh. */
+/** The mode a cold resume names from the record alone. Walnut's own Auto fallback (an Auto nobody
+ *  chose) and the placeholder an import wrote (core/sessions/imported-mode.ts) are not pinned:
+ *  undefined. Pure; every resume asks {@link resumeModeFor}, which settles the placeholder. */
 export function recordedModeToResume(
-  record: Pick<SessionRecord, 'modeChosen' | 'modeFromImport' | 'human_note'> & { mode?: SessionMode; claudeSessionId?: string },
+  record: Pick<SessionRecord, 'modeChosen' | 'modeFromImport' | 'human_note'> & { mode?: SessionMode },
 ): SessionMode | undefined {
-  if (importedModeUnchosen(record)) {
-    // A row imported before the mark existed is known by its placeholder 'default', which this
-    // resume replaces with the mode its CLI reports: the mark keeps it unchosen after that.
-    if (record.modeFromImport == null && record.claudeSessionId) {
-      const sid = record.claudeSessionId
-      void trackerLater(({ updateSessionRecord }) => updateSessionRecord(sid, { modeFromImport: true }))
-        .catch((err) => log.session.warn('the imported mode mark was not saved', { sessionId: sid, error: err instanceof Error ? err.message : String(err) }))
-    }
-    return undefined
-  }
+  if (importedModeUnchosen(record)) return undefined
   const fallbackAuto = record.modeChosen !== true && record.mode !== undefined && SESSION_MODE_CLI_MAP[record.mode] === 'auto'
   return fallbackAuto ? undefined : record.mode
+}
+
+/**
+ * The mode a cold resume of `record` names, and whether an import's placeholder made it name none
+ * on purpose (`unnamed`: the CLI reads the engine's settings, and no in-memory mode stands in). An imported
+ * record's placeholder is settled by the engine's settings on its host: when a settings layer
+ * names a mode the resume names none (the CLI reads that one), else it names 'default', the
+ * engine's own default, never Walnut's Auto fallback, which nobody chose for a session started
+ * outside Walnut; an unread setting reads as 'default' too. Never more than the user set.
+ */
+export async function resumeModeFor(
+  record: Pick<SessionRecord, 'modeChosen' | 'modeFromImport' | 'human_note' | 'host' | 'cwd'> & { mode?: SessionMode; claudeSessionId?: string },
+): Promise<{ mode?: SessionMode; unnamed: boolean }> {
+  // Not an import's placeholder: the record's mode as before (an in-memory fallback may still apply).
+  if (!importedModeUnchosen(record)) return { mode: recordedModeToResume(record), unnamed: false }
+  // A row imported before the mark existed is known by its placeholder 'default', which this
+  // resume replaces with the mode its CLI reports: the mark keeps it unchosen after that.
+  if (record.modeFromImport == null && record.claudeSessionId) {
+    const sid = record.claudeSessionId
+    void trackerLater(({ updateSessionRecord }) => updateSessionRecord(sid, { modeFromImport: true }))
+      .catch((err) => log.session.warn('the imported mode mark was not saved', { sessionId: sid, error: err instanceof Error ? err.message : String(err) }))
+  }
+  const { resolveClaudeLaunchMode } = await import('./claude-launch-mode.js')
+  const choice = await resolveClaudeLaunchMode(execHostOf(record) ?? undefined, record.cwd ?? undefined).catch(() => null)
+  if (!choice || choice.degraded || choice.source === 'fallback') return { mode: 'default', unnamed: false }
+  return { unnamed: true }
 }
 
 /**
@@ -17568,8 +17585,11 @@ export class SessionRunner {
     resumeSessionAt?: string
     appendSystemPrompt?: string
     mode?: SessionMode
+    /** The resume names no mode on purpose (resumeModeFor): the CLI reads the engine's settings. */
+    modeUnnamed?: boolean
   }> {
     let resolvedMode: SessionMode | undefined
+    let modeUnnamed = false
     let resolvedModel: string | undefined
     let resolvedEffort: import('../core/types.js').SessionEffort | undefined
     let resolvedSubagentModel: string | undefined
@@ -17643,7 +17663,7 @@ export class SessionRunner {
       if (record?.profile?.areaId && record.profile.areaPolicyVersion !== 1) throw new Error('The area session policy version is not supported')
       // record.mode is the durable mode (a PATCH persists it first; CLI-reported
       // changes are written back), so a cold --resume must carry it.
-      if (record?.mode) resolvedMode = recordedModeToResume(record)
+      if (record?.mode) ({ mode: resolvedMode, unnamed: modeUnnamed } = await resumeModeFor(record))
       if (record?.effort) {
         resolvedEffort = record.effort
       }
@@ -17739,7 +17759,7 @@ export class SessionRunner {
     return {
       model: resolvedModel, effort: resolvedEffort, subagentModel: resolvedSubagentModel, profile: resolvedProfile,
       lane: resolvedLane, resumeSessionAt: resolvedResumeSessionAt,
-      appendSystemPrompt: resolvedAppendSystemPrompt, mode: resolvedMode,
+      appendSystemPrompt: resolvedAppendSystemPrompt, mode: resolvedMode, modeUnnamed,
     }
   }
 
@@ -18285,7 +18305,7 @@ export class SessionRunner {
     const profile = await this.resumeSpawnProfile(sessionId, storedProfile, { respawn: true })
     const refreshedRecord = await getSessionByClaudeId(sessionId)
     const savedMode = refreshedRecord?.mode ?? record.mode
-    const resumeMode = modeOverride ?? recordedModeToResume({ ...record, ...(refreshedRecord ?? {}), mode: savedMode })
+    const resumeMode = modeOverride ?? (await resumeModeFor({ ...record, ...(refreshedRecord ?? {}), mode: savedMode })).mode
     log.session.info('reinitialize: respawning fresh CLI (no turn)', { sessionId, taskId: record.taskId, host: record.host, model, mode: resumeMode })
     // This spawn carries --resume-session-at → the CLI truncates again. Record
     // the cut that creates, AWAITED (bounded) so the anchor is read before the
@@ -19132,6 +19152,7 @@ export class SessionRunner {
         resumeSessionAt: resolvedResumeAt,
         appendSystemPrompt: resolvedResumePrompt,
         mode: recordMode,
+        modeUnnamed: recordModeUnnamed,
       } = await this.resolveResumeArgs(sessionId)
       // A notice rides the line only when the CLI taking it needs it: a live CLI runs on the stored prompt (stale-notice.ts).
       if (await dropStaleNotices(sessionId, msgs, resolvedResumePrompt)) combined = joinQueuedRows(msgs.map((m) => m.message))
@@ -19383,7 +19404,7 @@ export class SessionRunner {
 
           // Fall back to record.mode when no explicit mode provided — prevents
           // mode silently reverting to 'default' on --resume (send() treats undefined as default).
-          const resumeMode = mode ?? recordedModeToResume(record)
+          const resumeMode = mode ?? (await resumeModeFor(record)).mode
           log.session.info('resuming session via CLI', { sessionId, taskId: record.taskId, messageLength: combined.length, model: resolvedModel, mode: resumeMode })
           // Cold resume in the rewind death window: this spawn carries
           // --resume-session-at → the CLI truncates again. Record the cut that
@@ -19454,7 +19475,9 @@ export class SessionRunner {
       // Fall back to the record's mode, then targetSession._mode, so the mode never
       // silently reverts to 'default'. The record comes first: a mode PATCHed while
       // no CLI was live is persisted there but never reached the in-memory session.
-      const existingResumeMode = mode ?? recordMode ?? (targetSession.mode !== 'auto' ? targetSession.mode : undefined)
+      // A record that names no mode on purpose (an import's placeholder: resumeModeFor) never falls back
+      // to the in-memory one, which holds that same placeholder.
+      const existingResumeMode = mode ?? recordMode ?? (recordModeUnnamed || targetSession.mode === 'auto' ? undefined : targetSession.mode)
       log.session.info('resuming session via CLI (existing target)', { sessionId, taskId: targetSession.taskId, messageLength: combined.length, host: resumeHost, model: resolvedModel, mode: existingResumeMode })
       // Same death-window bookkeeping as the no-target cold resume above,
       // awaited for the same ordering invariant.

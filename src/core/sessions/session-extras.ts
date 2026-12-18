@@ -549,7 +549,8 @@ export async function executeCompactSession(
 
   // Update session mode and send the execute message.
   const { pickedModeFields } = await import('./imported-mode.js');
-  await updateSessionRecord(actualPlanSessionId, { mode: execMode, ...(input.mode ? { modeChosen: true, ...pickedModeFields(sourceRecord) } : {}) });
+  // Walnut sets the execution's mode here, chosen or not: an import's placeholder is gone (imported-mode.ts).
+  await updateSessionRecord(actualPlanSessionId, { mode: execMode, ...pickedModeFields(sourceRecord), ...(input.mode ? { modeChosen: true } : {}) });
   const planMessage = buildPlanExecutionMessage(planResult.planFile, planResult.content, input.instructions);
   const { sendMessageToSession } = await import('../session-message-queue.js');
   await sendMessageToSession(actualPlanSessionId, planMessage, {

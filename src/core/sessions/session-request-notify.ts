@@ -23,7 +23,7 @@
 import { log } from '../../logging/index.js';
 import { cutEnd } from '../text-cut.js';
 import { isContextFullText } from './context-full.js';
-import { buildWalnutMessage, escapeBody, parseWalnutMessage } from '../peers/walnut-message-tag.js';
+import { buildWalnutMessage, escapeBody, isWalnutFrame, parseWalnutMessage } from '../peers/walnut-message-tag.js';
 import type { EnvelopeHandedOn } from '../peers/envelope-kit.js';
 import { clause } from '../../utils/format.js';
 import { opensTurnRow, saidRow, turnEndTranscript } from './turn-end-transcript.js';
@@ -77,7 +77,7 @@ export function turnStarterOf(userRow: TranscriptRow | undefined, parentTaskId?:
   if (envelope.kind === 'trigger') return 'a trigger';
   if (envelope.kind === 'notification') return 'a Walnut notice';
   // Walnut's own frame around a line no task wrote (send-frame.ts): hooks, nudges, wake clocks.
-  if (envelope.kind === 'peer-note' && /^Walnut \(/.test(envelope.attrs.from ?? '')) return 'a Walnut notice';
+  if (envelope.kind === 'peer-note' && isWalnutFrame(envelope.attrs.from)) return 'a Walnut notice';
   if (envelope.kind === 'peer-note' || envelope.kind === 'reply') {
     return parentTaskId && envelope.attrs['from-task'] === parentTaskId ? 'your message' : 'another task';
   }

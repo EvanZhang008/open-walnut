@@ -165,3 +165,8 @@ export function parseWalnutMessages(text: string): { envelopes: ParsedWalnutMess
   }
   return { envelopes, outside: outside + rest };
 }
+
+/** A peer note Walnut framed around a line no task wrote (sessions/send-frame.ts: hooks, nudges, wake clocks). */
+export function isWalnutFrame(from: string | undefined): boolean {
+  return /^Walnut \(/.test(from ?? '');
+}

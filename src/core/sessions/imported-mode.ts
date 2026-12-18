@@ -21,7 +21,11 @@
  */
 import type { SessionMode, SessionRecord } from '../types.js';
 
-/** The note external-session-import.ts writes on every record it imports. */
+/** The note external-session-import.ts writes on every record it imports, and the rows from before
+ *  the mark are known by. One writer, one reader: both here. */
+export function importNoteFor(onRequest: boolean, origin: string): string {
+  return `Imported ${onRequest ? 'on request' : 'automatically'} — started outside Walnut (${origin}).`;
+}
 const IMPORT_NOTE = /^Imported (automatically|on request) — started outside Walnut \(/;
 
 export function importNoteOf(note: string | undefined): boolean {

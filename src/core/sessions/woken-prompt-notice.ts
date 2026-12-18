@@ -11,13 +11,13 @@
  * Nothing here allows a tool or answers a prompt.
  *
  * Who woke it is read from the turn's opening line, the transcript row that started it
- * (session-request-notify.ts readLastTurn): every peer note in it from another task, unless
+ * (read live, never a cached copy from an earlier turn): every peer note in it from another task, unless
  * the user's own words are in that line too (he started it with them). A waker that already
  * hears of this edge is left out: an asker holding an open request (the request watch tells
- * it the target waits on a human) and the task's parent (its subtask notice says "blocked").
+ * it the target waits on a human).
  */
 import { log } from '../../logging/index.js';
-import { buildWalnutMessage, parseWalnutMessages } from '../peers/walnut-message-tag.js';
+import { buildWalnutMessage, isWalnutFrame, parseWalnutMessages } from '../peers/walnut-message-tag.js';
 import { hintBlocksIn } from '../hints/hint-format.js';
 
 export interface TurnWaker { taskId: string; sessionId?: string; requestId?: string }
@@ -35,7 +35,7 @@ export function turnWakersOf(openerText: string | undefined, ownTaskId?: string)
     if (e.kind !== 'peer-note' && e.kind !== 'reply') continue;
     const taskId = e.attrs['from-task'];
     // A script's note names no task; Walnut's own frame (send-frame.ts) is no task's word.
-    if (!taskId || e.attrs.anonymous === 'true' || /^Walnut \(/.test(e.attrs.from ?? '')) continue;
+    if (!taskId || e.attrs.anonymous === 'true' || isWalnutFrame(e.attrs.from)) continue;
     if (taskId === ownTaskId || wakers.has(taskId)) continue;
     wakers.set(taskId, {
       taskId,
@@ -67,35 +67,55 @@ export function wokenPromptNoticeText(input: {
   });
 }
 
-/** Prompts already told about, by request id (the CLI asks again every 60 s with the same id). */
+/** Prompts already told about, and those being told now, by request id (the CLI asks again every
+ *  60 s with the same id: a read that failed or timed out is tried again then). */
 const told = new Set<string>();
+const telling = new Set<string>();
 
-export function _resetWokenPromptNotices(): void { told.clear(); }
+export function _resetWokenPromptNotices(): void { told.clear(); telling.clear(); }
+
+/** How long the read of the turn's opening line may take; past it the next re-ask tries again. */
+export const OPENER_READ_MS = 30_000;
+
+/** The line that opened the session's current turn, read live; null when that read failed or ran out of time. */
+async function openingLine(sessionId: string): Promise<string | undefined | null> {
+  const { turnEndTranscript } = await import('./turn-end-transcript.js');
+  const { lastTurnOf } = await import('./session-request-notify.js');
+  // Never a cached copy: one from before this turn opened names the wrong waker.
+  const read = turnEndTranscript(sessionId, { notBefore: Date.now() });
+  read.catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const out = await Promise.race([
+    read.then((t) => ({ t }), () => null),
+    new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), OPENER_READ_MS); timer.unref?.(); }),
+  ]).finally(() => clearTimeout(timer));
+  if (!out) return null;
+  return lastTurnOf(out.t?.messages)?.openedBy?.text;
+}
 
 /**
  * A prompt just came in on `sessionId` (server.ts session:permission-request): tell the tasks whose
  * notes started its turn. Best effort and never throws: a notice that cannot go leaves the prompt
- * where it already is, in the user's Needs you.
+ * where it already is, in the user's Needs you, and the CLI's next re-ask tries again.
  */
 export async function tellWakersOfPrompt(input: {
   sessionId: string; taskId?: string; requestId: string; toolName: string;
 }): Promise<{ told: string[] }> {
-  if (told.has(input.requestId)) return { told: [] };
-  told.add(input.requestId);
-  if (told.size > 2000) told.clear();
+  if (told.has(input.requestId) || telling.has(input.requestId)) return { told: [] };
+  telling.add(input.requestId);
   try {
     const { getSessionByClaudeId } = await import('../session-tracker.js');
     const record = await getSessionByClaudeId(input.sessionId).catch(() => undefined);
     const taskId = input.taskId || record?.taskId;
-    if (!taskId) return { told: [] };
-    const { readLastTurn } = await import('./session-request-notify.js');
-    const opener = (await readLastTurn(input.sessionId, { notBefore: Date.now() }))?.openedBy;
-    const wakers = turnWakersOf(opener?.text, taskId);
-    if (wakers.length === 0) return { told: [] };
+    if (!taskId) return settled(input.requestId, []);
+    const opener = await openingLine(input.sessionId);
+    if (opener === null) return { told: [] };
+    const wakers = turnWakersOf(opener, taskId);
+    if (wakers.length === 0) return settled(input.requestId, []);
     const { listTasks } = await import('../task-manager.js');
     const everything = await listTasks();
     const task = everything.find((t) => t.id === taskId);
-    if (!task || task.phase === 'COMPLETE') return { told: [] };
+    if (!task || task.phase === 'COMPLETE') return settled(input.requestId, []);
     const { pendingRequestsForTarget } = await import('../session-requests.js');
     const pending = await pendingRequestsForTarget({ sessionId: input.sessionId, taskId }).catch(() => []);
     const { standsAbove } = await import('./ask-answer.js');
@@ -103,9 +123,9 @@ export async function tellWakersOfPrompt(input: {
     const { NOTICE_SOURCE } = await import('./subtask-notices.js');
     const sent: string[] = [];
     for (const w of wakers) {
-      // One voice per edge: its parent hears "blocked", an asker with an open request hears the
-      // request's own notice (session-hooks/builtins.ts session-request-watch).
-      if (w.taskId === task.parent_task_id) continue;
+      // An asker with an open request hears the request's own notice that its target waits on a
+      // human (session-hooks/builtins.ts session-request-watch). A parent is told here all the same:
+      // its subtask notice "blocked" only rides its next turn, and an idle parent would never hear it.
       if (pending.some((r) => (w.requestId && r.id === w.requestId) || (w.sessionId && r.fromSessionId === w.sessionId))) continue;
       const waker = everything.find((t) => t.id === w.taskId);
       if (!waker || waker.phase === 'COMPLETE') continue;
@@ -116,9 +136,18 @@ export async function tellWakersOfPrompt(input: {
       sent.push(waker.id);
     }
     if (sent.length > 0) log.session.info('a prompt in a turn another task started was told to that task', { sessionId: input.sessionId, taskId, tool: input.toolName, wakers: sent });
-    return { told: sent };
+    return settled(input.requestId, sent);
   } catch (err) {
     log.session.warn('the task that woke a session was not told of its prompt', { sessionId: input.sessionId, error: err instanceof Error ? err.message : String(err) });
     return { told: [] };
+  } finally {
+    telling.delete(input.requestId);
   }
+}
+
+/** The prompt is decided for good: its re-asks tell nobody again. */
+function settled(requestId: string, sent: string[]): { told: string[] } {
+  told.add(requestId);
+  if (told.size > 2000) told.delete(told.values().next().value!);
+  return { told: sent };
 }

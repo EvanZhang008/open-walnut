@@ -172,9 +172,11 @@ export async function persistSessionModeChange(
 ): Promise<SessionRecord> {
   const { updateSessionRecord, emitSessionStatusChanged } = await import('../session-tracker.js');
   // A mode change is a choice the next ACP start honours (acp-recorded-mode.ts).
-  // An imported session's mode is a choice from here on (imported-mode.ts).
+  // An imported session's mode is a choice from here on (imported-mode.ts), except a mirror that is
+  // nobody's choice (an ACP collaboration-mode mirror passes modeChosen: false).
   const { pickedModeFields } = await import('./imported-mode.js');
-  const updated = await updateSessionRecord(sessionId, { modeChosen: true, autoPermissionDenial: null, ...pickedModeFields(existingRecord), ...updates, mode });
+  const picked = updates.modeChosen === false ? {} : pickedModeFields(existingRecord);
+  const updated = await updateSessionRecord(sessionId, { modeChosen: true, autoPermissionDenial: null, ...picked, ...updates, mode });
   emitSessionStatusChanged(updated, {}, ['*']);
 
   await reconcileModeSlots(updated, sessionId, existingRecord.mode, mode);
@@ -1597,7 +1599,8 @@ export async function executeContinueSession(sessionId: string): Promise<Execute
   if (!session.planCompleted && !session.fromPlanSessionId) {
     throw new SessionControlError('Not a plan or execution session', 400);
   }
-  await updateSessionRecord(session.claudeSessionId, { mode: 'bypass' });
+  const { pickedModeFields } = await import('./imported-mode.js');
+  await updateSessionRecord(session.claudeSessionId, { mode: 'bypass', ...pickedModeFields(session) });
 
   const needsInterrupt = session.process_status !== 'stopped';
   const message = 'Execute the plan. Implement all steps as planned.';
