@@ -1,0 +1,131 @@
+/**
+ * host_exec's line (src/core/hosts/host-exec-line.ts). 2026-12-18: one task's subagents called
+ * host_exec at once at its own full four (cap=task); each call waited 20 s, was refused, and was
+ * sent again 15 to 20 s later, 810 refusals in a day. Here: many calls of one task at a cap of 4
+ * are each answered once, get the places in the order they came as the holders end, and a call
+ * refused because its own wait was short, sent again only after its retry_after_ms, is never
+ * refused again. Fake timers: every run ends at its deadline, the worst case the projection names.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MAX_RUNNING_PER_TASK, confirmPlace, release, resetRefreshesForTest, running } from '../../../src/core/hosts/host-exec-slots.js'
+import { RESEND_GAP_MS, lineLengthForTest, resetLineForTest, waitInLine, type LineAnswer } from '../../../src/core/hosts/host-exec-line.js'
+
+const RUN_MS = 15_000
+const HOLDER_ENDS = [10_000, 20_000, 30_000, 40_000]
+const hooks = { recheck: async () => {}, look: async () => {}, lookEveryMs: 2_000, pollMs: 1_000 }
+
+/** A run of task T that already holds a place and ends (its answer comes) after `endsIn`. */
+function holder(id: string, endsIn: number): void {
+  running.set(id, { taskId: 'T', owner: 'T', host: 'h', until: Date.now() + endsIn, at: 0, waitOnly: false, inCall: true })
+  setTimeout(() => release(id), endsIn)
+}
+
+interface Seen { placed: string[]; refused: Array<{ id: string; at: number; retryAfterMs: number }>; answers: Map<string, number> }
+
+/**
+ * One call of task T that may wait `waitMs`. Given a place, its run is sent at once and ends at its
+ * deadline (RUN_MS); refused, `onRefused` decides what its caller does next.
+ */
+function call(seen: Seen, id: string, waitMs: number, onRefused?: (retryAfterMs: number) => void): Promise<LineAnswer> {
+  const p = waitInLine({ jobId: id, taskId: 'T', owner: 'T', host: 'h', waitOnly: false, short: false, quick: false, inCall: true, runMs: RUN_MS, waitUntil: Date.now() + waitMs, pendingMs: 75_000 }, hooks)
+  void p.then((a) => {
+    seen.answers.set(id, (seen.answers.get(id) ?? 0) + 1)
+    if ('place' in a) {
+      seen.placed.push(id)
+      confirmPlace(id, { taskId: 'T', owner: 'T', host: 'h', until: Date.now() + RUN_MS, at: Date.now(), waitOnly: false, inCall: true, runMs: RUN_MS })
+      setTimeout(() => release(id), RUN_MS)
+    } else {
+      expect(a.full).toBe('task')
+      seen.refused.push({ id, at: Date.now(), retryAfterMs: a.retryAfterMs })
+      onRefused?.(a.retryAfterMs)
+    }
+  })
+  return p
+}
+
+const fresh = (): Seen => ({ placed: [], refused: [], answers: new Map() })
+
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(async () => {
+  // Every call here has a bounded wait: let each one end before the next test, so none of them
+  // wakes there and takes one of its places.
+  await vi.advanceTimersByTimeAsync(10 * 60_000)
+  vi.useRealTimers(); running.clear(); resetLineForTest(); resetRefreshesForTest()
+})
+
+describe('host_exec\'s line at a full cap', () => {
+  it('twelve calls at once at a cap of 4 that may wait: each answered once, none refused, places in the order they came', async () => {
+    expect(MAX_RUNNING_PER_TASK).toBe(4)
+    HOLDER_ENDS.forEach((ms, i) => holder(`held-${i}`, ms))
+    const seen = fresh()
+    const ids = Array.from({ length: 12 }, (_, i) => `c${i}`)
+    for (const id of ids) void call(seen, id, 140_000)
+    // A call that comes later never takes a freed place ahead of one already waiting.
+    await vi.advanceTimersByTimeAsync(5_000)
+    void call(seen, 'late', 140_000)
+    await vi.advanceTimersByTimeAsync(200_000)
+    expect(seen.refused).toEqual([])
+    expect(seen.placed).toEqual([...ids, 'late'])
+    expect([...seen.answers.values()].every((n) => n === 1)).toBe(true)
+    expect(seen.answers.size).toBe(13)
+    expect(lineLengthForTest()).toBe(0)
+  })
+
+  it('calls that may wait only 6 s are refused once each with retry_after_ms; sent again then, each runs', async () => {
+    HOLDER_ENDS.forEach((ms, i) => holder(`held-${i}`, ms))
+    const t0 = Date.now()
+    const seen = fresh()
+    const ids = Array.from({ length: 12 }, (_, i) => `c${i}`)
+    for (const id of ids) {
+      void call(seen, id, 6_000, (retryAfterMs) => {
+        // Its caller sends it again (a new call, a new job id) only once retry_after_ms has passed.
+        setTimeout(() => void call(seen, `${id}-again`, 6_000, () => { throw new Error(`${id} refused again`) }), retryAfterMs)
+      })
+    }
+    await vi.advanceTimersByTimeAsync(400_000)
+    // Nothing freed within 6 s: each first call was refused, once, at the end of its wait.
+    expect(seen.refused.map((r) => r.id).sort()).toEqual([...ids].sort())
+    for (const r of seen.refused) expect(r.at - t0).toBe(6_000)
+    // The first in line is due when the first holder ends; each later one no sooner than the one before.
+    const byId = new Map(seen.refused.map((r) => [r.id, r.retryAfterMs]))
+    expect(byId.get('c0')).toBe(HOLDER_ENDS[0] - 6_000)
+    const due = ids.map((id) => byId.get(id)!)
+    expect(due).toEqual([...due].sort((a, b) => a - b))
+    // Every call sent again after its retry_after_ms ran: no second refusal, each answered once.
+    expect(seen.placed.sort()).toEqual(ids.map((id) => `${id}-again`).sort())
+    expect(seen.refused).toHaveLength(12)
+    expect([...seen.answers.values()].every((n) => n === 1)).toBe(true)
+  })
+
+  it('a refused call asked again within the resend gap keeps its turn ahead of a call that came later', async () => {
+    holder('held-0', 10_000)
+    for (let i = 1; i < MAX_RUNNING_PER_TASK; i++) holder(`held-${i}`, 300_000)
+    const seen = fresh()
+    void call(seen, 'first', 6_000, () => {
+      // The host's gateway asks again a second later, under a new relay.
+      setTimeout(() => void call(seen, 'first-again', 6_000), 1_000)
+    })
+    await vi.advanceTimersByTimeAsync(5_000)
+    void call(seen, 'later', 60_000)
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(RESEND_GAP_MS).toBeGreaterThan(1_000)
+    expect(seen.placed).toEqual(['first-again'])
+    expect(seen.answers.has('later')).toBe(false)
+    expect(seen.refused.map((r) => r.id)).toEqual(['first'])
+  })
+
+  it('a refused call\'s kept turn lapses after the gap: it holds a freed place from the calls behind it no longer', async () => {
+    // The first holder ends at 7 s, while the call refused at 6 s still has its turn kept (to 9 s).
+    holder('held-0', 7_000)
+    for (let i = 1; i < MAX_RUNNING_PER_TASK; i++) holder(`held-${i}`, 300_000)
+    const seen = fresh()
+    void call(seen, 'gone', 6_000)
+    await vi.advanceTimersByTimeAsync(5_000)
+    void call(seen, 'later', 60_000)
+    await vi.advanceTimersByTimeAsync(2_500)
+    expect(seen.refused.map((r) => r.id)).toEqual(['gone'])
+    expect(seen.placed).toEqual([])
+    await vi.advanceTimersByTimeAsync(6_000 + RESEND_GAP_MS - 7_500 + 1_000)
+    expect(seen.placed).toEqual(['later'])
+  })
+})

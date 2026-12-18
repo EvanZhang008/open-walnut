@@ -71,6 +71,8 @@ export interface Slot {
   /** Its output's size as the last refresh saw it, and since when it has not grown (refreshes only see so much). */
   bytes?: number
   quietSince?: number
+  /** How long its run may hold the place once sent (its deadline and the reply margin): when a place still being started frees (host-exec-line.ts). */
+  runMs?: number
 }
 
 export const running = new Map<string, Slot>()
@@ -117,6 +119,22 @@ export function slotFreed(ms: number): Promise<void> {
     const timer = setTimeout(done, Math.max(1, ms))
     slotWaiters.add(done)
   })
+}
+
+/**
+ * A place taken in the line (host-exec-line.ts waitInLine) now holds a run the host was sent: its
+ * deadline from now on. Only the line takes a new place; this only says what the taken one holds.
+ */
+export function confirmPlace(jobId: string, slot: Slot): void {
+  running.set(jobId, slot)
+}
+
+/**
+ * A run the host still runs that this server does not count (the same job id asked again, or a
+ * restart between): it holds a place already, so it is counted without waiting in the line.
+ */
+export function adoptRun(jobId: string, slot: Slot): void {
+  if (!running.has(jobId)) running.set(jobId, slot)
 }
 
 /** How many live places `pred` picks; a place past its deadline is freed on the way. `pred` gets the count's one now. */
@@ -166,6 +184,14 @@ const besideNow = (r: Slot, mark: 'besideTask' | 'besideHost', now: number) => r
 /** A cap's own places, apart from the places beside it (MAX_CALLS_BESIDE_PER_TASK). */
 const inTaskCap = (owner: string) => (r: Slot, now: number) => r.owner === owner && !besideNow(r, 'besideTask', now)
 const inHostCap = (host: string, waitOnly: boolean) => (r: Slot, now: number) => onHost(host, waitOnly)(r) && !besideNow(r, 'besideHost', now)
+
+/** The places that fill `cap` (its own places, not the ones beside it): whose ends free a place in it (host-exec-line.ts). */
+export function inCapOf(cap: Cap, owner: string, host: string): (r: Slot, now: number) => boolean {
+  return cap === 'task' ? inTaskCap(owner) : inHostCap(host, cap === 'host-waits')
+}
+
+/** How many runs `cap` holds before it is full. */
+export const capSize = (cap: Cap): number => cap === 'task' ? MAX_RUNNING_PER_TASK : cap === 'host' ? MAX_RUNNING_PER_HOST : MAX_WAITING_PER_HOST
 
 /** Which cap a new run would pass over now: its caller's (placeOwner), its host's for its kind (work or waits), or none. */
 export function capReached(owner: string, host: string, waitOnly: boolean): Cap | null {
@@ -367,12 +393,6 @@ export function holdersSaid(holders: Holder[], taskId: string, max = 8, owner = 
     ...(others.length ? [`another task's run is that task's to stop: task_send ${others.length === 1 ? 'it' : 'its task'} if it looks stuck`] : []),
   ]
   return ` Held by: ${shown}${more}. To free one: ${ways.join('; ')}.`
-}
-
-/** The sentence a full cap's refusal ends with: who holds it and how to free one, else to come back later. */
-export function capRefusalTail(holders: Holder[], taskId: string, owner = taskId): string {
-  const said = holdersSaid(holders, taskId, 8, owner)
-  return said ? `${said} Or try again in a few minutes.` : ' Try again in a few minutes.'
 }
 
 /** Tests: forget the shared looks, and drop the answer of any look still on its way. */

@@ -13,8 +13,9 @@
  *     nothing; a call naming its grant (`grant_id`) runs under that grant only, and never makes
  *     a grant or asks the user;
  *   - at most 4 runs at once per task and 8 per host, a run that only waits (resumable) not
- *     counted for its host (host-exec-slots.ts); a call at a cap waits a little for a
- *     slot (takeSlot) before it is refused, so a burst from parallel agents runs, queued;
+ *     counted for its host (host-exec-slots.ts); a call at a cap waits in a line for a
+ *     slot (takeSlot, host-exec-line.ts), so a burst from parallel agents runs in the order it
+ *     came, and one refused is told when its turn comes (retry_after_ms);
  *     a run with a short deadline (foreground or background) still finds a place beside runs no call waits on (placeFor);
  *   - a foreground run ends by 10 minutes (the host kills its process group), a
  *     background one by 2 hours; only the tail of the output comes back (256 KB),
@@ -68,10 +69,18 @@ export { HostExecError, callerOf, hostAwayError, hostLostError, hostName, sameMa
 export { assertStillGranted, grantFor, isOwnHost }
 
 // The places the caps count (host-exec-slots.ts): a run that only waits takes none of its host's.
-import { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, BESIDE_MAX_MS, besideMarks, besideSaid, capPlaces, ownPace, placeFor, type Place, capRefusalTail, holdersOf, holdersSaid, ownerSaid, placeOwner, lookGeneration, noteSeen, refreshHostOnce, release, resetRefreshesForTest, running, sendBegins, slotFreed, wakeWaiters, type Slot } from './host-exec-slots.js'
+import { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, BESIDE_MAX_MS, besideMarks, besideSaid, capPlaces, ownPace, durationSaid, type Place, holdersOf, holdersSaid, ownerSaid, placeOwner, lookGeneration, noteSeen, refreshHostOnce, release, resetRefreshesForTest, running, sendBegins, adoptRun, confirmPlace, wakeWaiters, type Slot } from './host-exec-slots.js'
+// The calls waiting at a full cap, served in the order they came (host-exec-line.ts).
+import { resetLineForTest, waitInLine } from './host-exec-line.js'
 export { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST }
-/** The longest a call waits at a cap for a slot (less for a relayed call, budgetLeft). */
+/** The longest a call that names no deadline of its own waits at a cap for a slot (an older client). */
 const SLOT_WAIT_MAX_MS = 20_000
+/**
+ * The longest a call with a deadline waits in the line at a cap (less for a relayed call, budgetLeft;
+ * a foreground run keeps half of what is left). 2026-12-18: 20 s, then a refusal and the agent's
+ * resend, for every call of one task's subagents at its full four: 810 refusals in a day.
+ */
+const LINE_WAIT_MAX_MS = 4 * 60_000
 /** While it waits: a look at the count this often, and at the hosts' own lists this often. */
 const SLOT_POLL_MS = 1_000
 const SLOT_REFRESH_MS = 2_000
@@ -475,16 +484,17 @@ async function refreshRunning(pred: (r: Slot) => boolean, within: number): Promi
 }
 
 /**
- * A slot for `jobId` under both caps, taken in the same step as the count (2026-11-04: the count
- * and the slot were apart by a dial, so 16 calls at once all passed a cap of 2). At a cap the call
- * waits for a slot, at most SLOT_WAIT_MAX_MS and half of what its answer time leaves, asking the
- * hosts now and then which runs still go (a background job nobody read again may have ended).
+ * A slot for `jobId` under both caps, taken in the line (host-exec-line.ts waitInLine: in the same
+ * step as the count, and in the order the calls came). At a cap the call waits in the line, at most
+ * LINE_WAIT_MAX_MS (SLOT_WAIT_MAX_MS for a caller with no deadline) and half of what its answer time
+ * leaves, asking the hosts now and then which runs still go (a background job nobody read again may
+ * have ended). Refused, it says when its turn comes (retry_after_ms).
  * A run that only waits (`waitOnly`, resumable) counts toward its host's waits, not its work (host-exec-slots.ts).
  * A short run (`short`: its deadline is at most BESIDE_MAX_MS, foreground or background; placeFor),
  * or a quick one (`quick`: the caller's word that it usually ends in seconds; for BESIDE_MAX_MS), may take one of the places beside a full cap, once a look at the hosts found the cap still full (a
  * background job nobody read may have ended), so long runs never refuse short commands.
  */
-async function takeSlot(caller: Caller, host: string, jobId: string, since: number, waitOnly: boolean, background: boolean, short: boolean, quick: boolean, recheck: () => Promise<unknown>): Promise<{ ms: number; place: Place }> {
+async function takeSlot(caller: Caller, host: string, jobId: string, since: number, waitOnly: boolean, background: boolean, short: boolean, quick: boolean, runMs: number, recheck: () => Promise<unknown>): Promise<{ ms: number; place: Place }> {
   const t0 = Date.now()
   // A refresh may use at most half of what is left, so the run itself still fits.
   const share = () => Math.min(DIAL_MS + LIST_MS, (budgetLeft(caller, since) - START_MIN_LEFT_MS) / 2)
@@ -493,65 +503,65 @@ async function takeSlot(caller: Caller, host: string, jobId: string, since: numb
   // 6 s of its 12, not 4: fewer of the gateway's asks again, 2026-12-09).
   const left0 = budgetLeft(caller, since) - START_MIN_LEFT_MS
   const slotShare = background ? left0 - BACKGROUND_START_MARGIN_MS : left0 / 2
-  const waitUntil = Date.now() + Math.max(0, Math.min(SLOT_WAIT_MAX_MS, slotShare))
-  let refreshAt = 0
+  // A caller that said when it stops waiting waits in the line for most of it; one that did not
+  // (an older client) as long as before (host-exec-line.ts).
+  const most = Number.isFinite(left0) ? LINE_WAIT_MAX_MS : SLOT_WAIT_MAX_MS
+  const waitUntil = Date.now() + Math.max(0, Math.min(most, slotShare))
   const owner = placeOwner(caller)
-  const inCall = !background && !waitOnly
-  let looked = false
-  for (;;) {
+  const got = await waitInLine({
+    jobId, taskId: caller.taskId, owner, host, waitOnly, short, quick, inCall: !background && !waitOnly, runMs, waitUntil,
+    pendingMs: DIAL_MS + 2 * REPLY_MARGIN_MS,
+  }, {
     // A revoke or the host's hard stop while it waits answers as that at once (403), never as a
     // full host after the whole wait, and asks the host nothing more.
-    await recheck()
-    const place = placeFor(owner, host, waitOnly, short, quick)
-    if (typeof place === 'object' && (place.full === null || looked)) {
-      running.set(jobId, { taskId: caller.taskId, owner, host, until: Date.now() + DIAL_MS + 2 * REPLY_MARGIN_MS, at: Date.now(), pending: true, waitOnly, inCall, ...besideMarks(place) })
-      return { ms: Date.now() - t0, place }
-    }
-    // The cap that is full: the one that refuses, or the one a place beside would pass.
-    const full = typeof place === 'string' ? place : place.full!
-    if (Date.now() >= refreshAt) {
-      refreshAt = Date.now() + SLOT_REFRESH_MS
-      await refreshRunning(capPlaces(full, owner, host), share())
-      looked = true
-      continue
-    }
-    const left = waitUntil - Date.now()
-    if (left <= 0) {
-      // Worded for both callers: one that hears this at once, and one whose host's gateway
-      // asked again until its call's time ran out (gateway-core.ts busyRelayAgainMs).
-      const late = 'and no slot came free in time for this call; nothing ran'
-      // The caps count host_exec runs, wherever they run (2026-11-05 review: "on other hosts" for four runs on __local__).
-      // Every cap names the runs that hold it, whose they are, how long they ran and were silent,
-      // and how to free one (2026-12-09: 471 refusals of a full clouddev named none, and three of
-      // its eight places were held for two hours by test runs that had hung).
-      const holders = holdersOf(capPlaces(full, owner, host), jobId)
-      // A long run or a wait at its caller's own full places, or a long run at its host's, all live, is told so (ownPace): the alarm counts it apart.
-      const paced = ownPace(full, waitOnly, short, quick, holders) ? { ownPace: true } : undefined
-      const data: Record<string, unknown> = { cap: full, ...paced, ...(holders.length ? { running: holders } : {}) }
-      // The request log's 429 line names neither the caller's task nor who held the places, and
-      // its repeats log at info (handled-failure.ts busyKey): this line keeps both for the
-      // investigation (2026-12-11: a full clouddev's refusals could not be traced to their holders).
-      const ownerField = owner !== caller.taskId ? { owner } : undefined
-      // `run`: the kind of run the caller asked for, the one that decides a place beside a full cap
-      // (placeFor). 2026-12-15: a relay dropped the land queue's quick on the way, its one-second
-      // polls arrived as long runs and waited at clouddev's full cap, and no line said so.
-      const run = waitOnly ? 'wait' : short ? 'short' : quick ? 'quick' : 'long'
-      log.session.info('host exec: cap full, nothing ran', {
-        taskId: caller.taskId, ...ownerField, host, jobId, cap: full, ...paced, run, background, waitedMs: Date.now() - t0,
-        holders: holders.slice(0, 12).map((h) => `${h.jobId} ${h.taskId} on ${h.host}${h.waitOnly ? ' waits' : ''}${h.ranMs !== undefined ? ` ${Math.round(h.ranMs / 1000)}s` : ''}`),
-        ...(holders.length > 12 ? { moreHolders: holders.length - 12 } : {}),
-      })
-      if (full === 'task') {
-        const beside = (short || quick) && !waitOnly ? besideSaid('task', owner, host) : ''
-        const how = holdersSaid(holders, caller.taskId, 8, owner) || ' Wait for one (host_exec_read) or stop one (host_exec_stop), then run it again.'
-        throw new HostExecError(`${ownerSaid(caller)} already runs ${MAX_RUNNING_PER_TASK} host_exec commands${beside}, the most it may run at once on all hosts together, ${late}.${how}`, 429, 'busy', data)
-      }
-      if (full === 'host-waits') throw new HostExecError(`${await hostName(host)} already runs ${MAX_WAITING_PER_HOST} host_exec commands that only wait (resumable), the most it runs at once for all tasks, ${late}.${capRefusalTail(holders, caller.taskId, owner)}`, 429, 'busy', data)
-      const beside = (short || quick) && !waitOnly ? besideSaid('host', owner, host) : ''
-      throw new HostExecError(`${await hostName(host)} already runs ${MAX_RUNNING_PER_HOST} host_exec commands${beside}, the most it runs at once for all tasks, ${late}.${capRefusalTail(holders, caller.taskId, owner)}`, 429, 'busy', data)
-    }
-    await slotFreed(Math.min(left, SLOT_POLL_MS, Math.max(1, refreshAt - Date.now())))
+    recheck,
+    look: (full) => refreshRunning(capPlaces(full, owner, host), share()),
+    lookEveryMs: SLOT_REFRESH_MS, pollMs: SLOT_POLL_MS,
+  })
+  if ('place' in got) return { ms: got.waitedMs, place: got.place }
+  const { full, retryAfterMs } = got
+  // Worded for both callers: one that hears this at once, and one whose host's gateway
+  // asked again until its call's time ran out (gateway-core.ts busyRelayAgainMs).
+  const late = `and no slot came free in time for this call${got.ahead ? ` (${got.ahead} earlier ${got.ahead === 1 ? 'call waits' : 'calls wait'} for it in line ahead of this one)` : ''}; nothing ran`
+  // The caps count host_exec runs, wherever they run (2026-11-05 review: "on other hosts" for four runs on __local__).
+  // Every cap names the runs that hold it, whose they are, how long they ran and were silent,
+  // and how to free one (2026-12-09: 471 refusals of a full clouddev named none, and three of
+  // its eight places were held for two hours by test runs that had hung).
+  const holders = holdersOf(capPlaces(full, owner, host), jobId)
+  // A long run or a wait at its caller's own full places, or a long run at its host's, all live, is told so (ownPace): the alarm counts it apart.
+  const paced = ownPace(full, waitOnly, short, quick, holders) ? { ownPace: true } : undefined
+  // retry_after_ms: when this call's turn comes (host-exec-line.ts turnAt), so its caller sends it
+  // again once, then, not in rounds (2026-12-18: 810 refusals of one task's subagents in a day).
+  const data: Record<string, unknown> = { cap: full, ...paced, ...(holders.length ? { running: holders } : {}), retry_after_ms: retryAfterMs }
+  // The request log's 429 line names neither the caller's task nor who held the places, and
+  // its repeats log at info (handled-failure.ts busyKey): this line keeps both for the
+  // investigation (2026-12-11: a full clouddev's refusals could not be traced to their holders).
+  const ownerField = owner !== caller.taskId ? { owner } : undefined
+  // `run`: the kind of run the caller asked for, the one that decides a place beside a full cap
+  // (placeFor). 2026-12-15: a relay dropped the land queue's quick on the way, its one-second
+  // polls arrived as long runs and waited at clouddev's full cap, and no line said so.
+  const run = waitOnly ? 'wait' : short ? 'short' : quick ? 'quick' : 'long'
+  log.session.info('host exec: cap full, nothing ran', {
+    taskId: caller.taskId, ...ownerField, host, jobId, cap: full, ...paced, run, background, waitedMs: Date.now() - t0, retryAfterMs, ahead: got.ahead,
+    holders: holders.slice(0, 12).map((h) => `${h.jobId} ${h.taskId} on ${h.host}${h.waitOnly ? ' waits' : ''}${h.ranMs !== undefined ? ` ${Math.round(h.ranMs / 1000)}s` : ''}`),
+    ...(holders.length > 12 ? { moreHolders: holders.length - 12 } : {}),
+  })
+  const again = retrySaid(retryAfterMs, got.retryCapped)
+  if (full === 'task') {
+    const beside = (short || quick) && !waitOnly ? besideSaid('task', owner, host) : ''
+    const how = holdersSaid(holders, caller.taskId, 8, owner) || ' Wait for one (host_exec_read) or stop one (host_exec_stop), then run it again.'
+    throw new HostExecError(`${ownerSaid(caller)} already runs ${MAX_RUNNING_PER_TASK} host_exec commands${beside}, the most it may run at once on all hosts together, ${late}.${how}${again}`, 429, 'busy', data)
   }
+  if (full === 'host-waits') throw new HostExecError(`${await hostName(host)} already runs ${MAX_WAITING_PER_HOST} host_exec commands that only wait (resumable), the most it runs at once for all tasks, ${late}.${holdersSaid(holders, caller.taskId, 8, owner)}${again}`, 429, 'busy', data)
+  const beside = (short || quick) && !waitOnly ? besideSaid('host', owner, host) : ''
+  throw new HostExecError(`${await hostName(host)} already runs ${MAX_RUNNING_PER_HOST} host_exec commands${beside}, the most it runs at once for all tasks, ${late}.${holdersSaid(holders, caller.taskId, 8, owner)}${again}`, 429, 'busy', data)
+}
+
+/** The refusal's last sentence: when to send the call again (retry_after_ms), and never sooner. */
+function retrySaid(ms: number, capped: boolean): string {
+  return capped
+    ? ` No place is due for it within ${durationSaid(ms)} (retry_after_ms: the runs ahead of it have long deadlines, and may end sooner); do not send it again before then.`
+    : ` Its turn comes in ${durationSaid(ms)} at the latest (retry_after_ms: when the runs ahead of it reach their deadlines; they may end sooner); do not send it again before then.`
 }
 
 /**
@@ -770,7 +780,7 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
   const cap = background ? BACKGROUND_MAX_MS : FOREGROUND_MAX_MS
   const timeoutMs = Math.min(typeof params.timeout_ms === 'number' && params.timeout_ms > 0 ? params.timeout_ms : (background ? cap : 2 * 60_000), cap)
   // A run whose deadline is short, or one its caller calls quick, may go beside a full cap (host-exec-slots.ts placeFor).
-  const { ms: slotMs, place } = await takeSlot(caller, host, jobId, t0, waitOnly, background, timeoutMs <= BESIDE_MAX_MS, params.quick === true, () => assertStillGranted(caller.taskId, host, grantId, pinned !== null))
+  const { ms: slotMs, place } = await takeSlot(caller, host, jobId, t0, waitOnly, background, timeoutMs <= BESIDE_MAX_MS, params.quick === true, timeoutMs + REPLY_MARGIN_MS, () => assertStillGranted(caller.taskId, host, grantId, pinned !== null))
   // Too little time left to start it and get the answer back before the caller gives up: start nothing.
   const tooLate = async () => new HostExecError(`There was not time to start the command on ${await hostName(host)} and answer before your call gives up; nothing ran. Try again.`, 503, 'host_offline')
   let conn: HostLink
@@ -820,7 +830,7 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
     release(jobId) // nothing was sent: the slot is free
     throw keep ? keepMod.keepRefusal(err, await hostName(host), keptDir) : err
   }
-  running.set(jobId, { taskId: caller.taskId, owner: placeOwner(caller), host, until: Date.now() + timeoutMs + REPLY_MARGIN_MS, at: Date.now(), waitOnly, startedAt: Date.now(), inCall: !background && !waitOnly, ...besideMarks(place) })
+  confirmPlace(jobId, { taskId: caller.taskId, owner: placeOwner(caller), host, until: Date.now() + timeoutMs + REPLY_MARGIN_MS, at: Date.now(), waitOnly, startedAt: Date.now(), inCall: !background && !waitOnly, runMs: timeoutMs + REPLY_MARGIN_MS, ...besideMarks(place) })
   call.jobId = jobId
   // This task's runs there, for host_exec_list (an older host does not say whose a job is).
   const noteRun = () => {
@@ -1031,7 +1041,7 @@ async function sameJob(caller: Caller, host: string, jobId: string, t0: number, 
     throw daemonError(reply, 'the host could not read the job')
   }
   // Still running: it holds a slot here too (a call with the same id at once, or the server restarted).
-  if (reply.running === true && !running.has(jobId)) running.set(jobId, { taskId: caller.taskId, owner: placeOwner(caller), host, until: Date.now() + BACKGROUND_MAX_MS + REPLY_MARGIN_MS, at: 0, waitOnly: reply.resumable === true, ...(typeof reply.ms === 'number' ? { startedAt: Date.now() - reply.ms } : {}) })
+  if (reply.running === true) adoptRun(jobId, { taskId: caller.taskId, owner: placeOwner(caller), host, until: Date.now() + BACKGROUND_MAX_MS + REPLY_MARGIN_MS, at: 0, waitOnly: reply.resumable === true, ...(typeof reply.ms === 'number' ? { startedAt: Date.now() - reply.ms } : {}) })
   log.session.info('host exec: the same job id again, answered with its run', { taskId: caller.taskId, host, jobId })
   const out = { ...await jobAnswer(host, jobId, reply), sameJob: true, ...(other !== undefined ? { sameJobCommand: (await redact(other)).text } : {}) }
   return waitedFor ? { ...out, waitedFor: await waits.shownWait(reply, out, waitedFor, waits.readAtOf(conn, host, caller, jobId, t0)) } : out
@@ -1045,6 +1055,7 @@ export function hostExecSlotsForTest(): number {
 /** Tests: forget the in-flight runs. */
 export function resetHostExecForTest(): void {
   running.clear()
+  resetLineForTest()
   resetRefreshesForTest()
   wakeWaiters()
 }

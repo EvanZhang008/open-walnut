@@ -4,7 +4,7 @@
  * lands and test runs, two only waiting for a land's result, and 47 calls were refused busy.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BESIDE_MAX_MS, MAX_CALLS_BESIDE_PER_HOST, MAX_CALLS_BESIDE_PER_TASK, MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, besideSaid, capReached, placeFor, capRefusalTail, countRunning, holdersOf, holdersSaid, noteSeen, onHost, otherTasksRun, placeOwner, TEST_RUN_PREFIX, TRIGGER_CALLER_SID, refreshHostOnce, resetRefreshesForTest, running, type Slot } from '../../../src/core/hosts/host-exec-slots.js'
+import { BESIDE_MAX_MS, MAX_CALLS_BESIDE_PER_HOST, MAX_CALLS_BESIDE_PER_TASK, MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, besideSaid, capReached, placeFor, countRunning, holdersOf, holdersSaid, noteSeen, onHost, otherTasksRun, placeOwner, TEST_RUN_PREFIX, TRIGGER_CALLER_SID, refreshHostOnce, resetRefreshesForTest, running, type Slot } from '../../../src/core/hosts/host-exec-slots.js'
 
 function take(id: string, taskId: string, host: string, waitOnly: boolean, until = Date.now() + 60_000, owner = taskId): void {
   const slot: Slot = { taskId, owner, host, until, at: 0, waitOnly }
@@ -278,17 +278,15 @@ describe('a full cap says who holds it (2026-12-09: 471 refusals of a full host 
     expect(holdersSaid(held, 'alpha')).toBe(' Held by: hx-stuck on big (task beta, running 120 min, no output for 110 min); hx-new on big (this task, running 2 min);'
       + ' hx-wait on big (this task, running 30 min, only waits). To free one: stop one of this task\'s with host_exec_stop (or wait for it with host_exec_read);'
       + ' another task\'s run is that task\'s to stop: task_send it if it looks stuck.')
-    expect(capRefusalTail(held, 'alpha')).toMatch(/if it looks stuck\. Or try again in a few minutes\.$/)
   })
 
-  it('says at most eight, counting the rest, and with no sent run known only to come back later', () => {
+  it('says at most eight, counting the rest, and nothing with no sent run known', () => {
     const now = Date.now()
     for (let i = 0; i < 12; i++) running.set(`hx-${i}`, { taskId: 'alpha', owner: 'alpha', host: 'big', until: now + MIN, at: 0, waitOnly: true })
     const said = holdersSaid(holdersOf((r) => r.host === 'big', '', now), 'alpha')
     expect(said).toContain('; and 4 more.')
     expect(said).not.toContain('another task')
     expect(holdersSaid([], 'alpha')).toBe('')
-    expect(capRefusalTail([], 'alpha')).toBe(' Try again in a few minutes.')
   })
 
   it('a run is silent from the first look that repeats its size; output that grows starts the count again; a detached run is never silent', () => {
