@@ -72,7 +72,19 @@ const newestFirst = (a: HeldRow, b: HeldRow): number => b.updatedAt.localeCompar
 const onTask = (r: HeldRow): string => (r.task ? ` (task ${JSON.stringify(cut(r.task.title, TASK_CUT))} ${r.task.id})` : '');
 const rowOf = (t: OrgThread, task?: HeldRow['task']): HeldRow => ({ id: t.id, title: t.title, state: t.state, updatedAt: t.updatedAt, ...(task ? { task } : {}), ...(t.latest ? { latest: t.latest } : {}) });
 /** A row's one line after its title, with threads_explicit_open on ('' else, or with none). */
-const tldrOf = (r: HeldRow, on: boolean): string => (on && r.latest ? `: ${cut(r.latest, LATEST_CUT)}` : '');
+const tldrOf = (r: HeldRow, on: boolean): string => (!on ? '' : r.latest ? `: ${cut(r.latest, LATEST_CUT)}` : r.task ? '' : `: ${NO_TLDR}`);
+/**
+ * An own thread with no one line yet (opened before threads_explicit_open, or by his message): the list
+ * says so, and its head asks the node to write each (2026-12-18, the user: "is this thread itself not
+ * supposed to be updated ... like a task, regularly maintained? This TL;DR, at least?"). A thread of a
+ * task below is that task's to keep.
+ */
+export const NO_TLDR = '(no TL;DR yet)';
+/** The head's ask for the own threads with no one line, or ''. Pure. */
+const tldrAsk = (rows: readonly HeldRow[], on: boolean): string => {
+  const n = on ? rows.filter((r) => !r.latest).length : 0;
+  return n ? ` ${n} of yours ${n === 1 ? 'has' : 'have'} no TL;DR: write each now, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.` : '';
+};
 
 const GROUPS: ReadonlyArray<{ head: string; has: (s: ThreadState) => boolean }> = [
   { head: 'Waiting on him (his Needs you)', has: (s) => s === 'needs' },
@@ -116,7 +128,7 @@ export function threadsHeldText(s: ThreadsHeldState, tldr = explicitOpenNow()): 
   const maxBytes = tldr ? THREADS_HELD_TLDR_MAX_BYTES : THREADS_HELD_MAX_BYTES;
   const counts = GROUPS.map((g) => all.filter((r) => g.has(r.state)).length);
   const head = `Your ${all.length} open threads (thread_get reads one): ${counts[0]} waiting on him, ${counts[1]} answered, ${counts[2]} working or waiting`
-    + `${s.below.length ? ` (${s.below.length} held by tasks below)` : ''}; ${s.closedDay} closed in the last 24 hours. Check a new subject against them.`;
+    + `${s.below.length ? ` (${s.below.length} held by tasks below)` : ''}; ${s.closedDay} closed in the last 24 hours. Check a new subject against them.${tldrAsk(s.own, tldr)}`;
   const pile = s.stale?.() ?? null;
   const lines = GROUPS.flatMap((g) => {
     const rows = all.filter((r) => g.has(r.state)).sort(newestFirst);

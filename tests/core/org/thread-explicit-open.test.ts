@@ -130,8 +130,11 @@ describe('the open-thread list', () => {
   it('each line carries its one line with the switch on, and not off', () => {
     const s = heldStateOf('task-1', threads, [], Date.parse(at(10)))
     expect(threadsHeldText(s, true)).toContain('- th-aaaa01 "Compost": Turn it weekly.')
-    expect(threadsHeldText(s, true)).toContain('- th-bbbb01 "Mulch"\n')
+    // One with no line yet: the list says so, and its head asks the node to write it (his #213: maintained like a task).
+    expect(threadsHeldText(s, true)).toContain('- th-bbbb01 "Mulch": (no TL;DR yet)')
+    expect(threadsHeldText(s, true)).toContain('1 of yours has no TL;DR: write each now, thread_update {"id":"<id>","tldr":')
     expect(threadsHeldText(s, false)).not.toContain('Turn it weekly.')
+    expect(threadsHeldText(s, false)).not.toContain('TL;DR')
   })
   it('his chat held while the turn runs is no row and no news; a thread the node made of his chat is no news to it', () => {
     const adopted = { ...provisional('th-cccc01', 4), chatOnly: undefined, forNow: undefined, title: 'Kitchen scraps', latest: 'Eggshells are fine.', chatOpenedBy: 'task:task-1' } as OrgThread
