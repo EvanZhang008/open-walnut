@@ -5,6 +5,12 @@
  *
  * A lead keeps: a pending thread handed to a working task, a working-state thread whose two tasks are
  * parked, a thread that needs him, a closed one, and a thread whose decision a task asks. Invented data.
+ *
+ * The tasks' statuses are written here by hand, so the server's own status pass is stopped once its
+ * start's pass has run: its sweep derives every status again each minute (a task with no turn running
+ * reads Waiting, and a session's ask with no session is dropped), and a file that ran past a minute
+ * on a loaded host read the busy task as Waiting and the asking task with no askedIn (2026-12-18,
+ * red 1 of 5; tests/core/status-by-hand-sync-guard.test.ts).
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -18,6 +24,7 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { settleUserStatusSync, stopUserStatusSync } from '../../src/core/user-status-sync.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 let base = ''
@@ -60,6 +67,8 @@ beforeAll(async () => {
   await fs.writeFile(path.join(dir, `${ids.lead}.json`), JSON.stringify({ version: 1, taskId: ids.lead, threads }))
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  await settleUserStatusSync()
+  stopUserStatusSync()
   await work(ids.busy, 'working')
   await work(ids.parked1, 'waiting')
   await work(ids.parked2, 'waiting')
