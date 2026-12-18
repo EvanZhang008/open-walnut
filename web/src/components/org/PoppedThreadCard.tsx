@@ -53,7 +53,7 @@ import { FROM_BELOW, ownerName, threadOrigin } from './thread-origin';
 import { ThreadState } from './ThreadState';
 import { CardHeadName, useCardNames, useConversations, useHeadBadge } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
-import { drawnOnPoppedCard } from './thread-tldr';
+import { drawnOnPoppedCard, headTldrOf, questionRepeatsHead } from './thread-tldr';
 import { ThreadLetterAnswer, answersLetter } from './ThreadLetterAnswer';
 import { ThreadOptions } from './OrgInlineAnswer';
 import { HeldField } from './stay-said';
@@ -196,16 +196,19 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const mayHold = useHoldsPresses();
   // The card's one field, in its decision box when it waits on his decision: the same words and send.
   const field = <ReplyComposer placeholder={DECISION_FIELD} draftKey={draftKey('thread-follow', t.id)} sessionId={null} taskId={owner.task_id} testId="org-thread-popped-input" sendTestId="org-thread-popped-send" holdHeight={choiceHeld || cardHeld} holdOnSend={mayHold} onSend={reply('reply')} />;
-  // The decision box's parts: its question (this card has no title of its own), its description once, its choices and its field.
+  // Every whole text the card draws besides its title (its question row only while it decides nothing): its line says none again whole (thread-tldr.ts).
+  const headDrawn = drawnOnPoppedCard(boxed ? { ask: decides ? null : askRow, detail: heldWords?.detail, boxes } : { ask: askRow, detail, summary: card?.summary.whole ? card.summary.text : null });
+  // The head's line with the switch on (its title is drawn then too): the decision box says neither again as its question.
+  const headLine = names ? headTldrOf(t, { ...(t.heldAsk?.ask ? { ask: t.heldAsk.ask } : {}), drawn: headDrawn }) : null;
+  const question = t.heldAsk?.ask || t.ask?.trim() || t.title;
+  // The decision box's parts: its question (the switch off, this card has no title of its own: the question stands for it), its description once, its choices and its field.
   const decision: DecisionParts | undefined = decides ? {
-    question: <AgentText compact inline {...threadSummarySource(t)} text={t.heldAsk?.ask || t.ask?.trim() || t.title} shortLinks testId="org-thread-popped-ask" />,
+    ...(names && questionRepeatsHead(question, t.title, headLine) ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={question} shortLinks testId="org-thread-popped-ask" /> }),
     ...(heldWords?.detail?.trim() ? { description: heldWords.detail } : {}),
     controls: letter ? <ThreadLetterAnswer t={t} leave={leave} /> : <><ThreadOptions thread={t} onAnswer={reply('choice')} /><HeldField threadId={t.id} field={field} /></>,
     // His choice held greyed: what he sent and the stay's word stand where the field was (stay-said.tsx), not over the options.
     ...(letter ? {} : { stayInField: true as const }),
   } : undefined;
-  // Every whole text the card draws besides its title (its question row is its decision's question when it decides): its TLDR says none again (thread-tldr.ts).
-  const headDrawn = drawnOnPoppedCard(boxed ? { ask: askRow, detail: heldWords?.detail, boxes } : { ask: askRow, detail, summary: card?.summary.whole ? card.summary.text : null });
   // Started folded by its word (threads_fold_by_state): its line says the news as the node's own cards' does.
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} {...(fold.byState ? { latest: replyCard ? latestLine(t, card?.summary.whole ? card.summary : null)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;
   return (

@@ -77,9 +77,9 @@ import { useThreadTasks } from './thread-tasks';
 import { ORIGIN_ALL, fromOrigin, pickBrings, threadOrigin } from './thread-origin';
 import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
 import { ThreadState } from './ThreadState';
-import { CardHeadName, useConversations, useHeadBadge } from './ConversationStatus';
+import { CardHeadName, useCardNames, useConversations, useHeadBadge } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
-import { drawnOnNodeCard } from './thread-tldr';
+import { drawnOnNodeCard, headTldrOf, sameWords } from './thread-tldr';
 import { PoppedThreadCard } from './PoppedThreadCard';
 import { noteInTriage } from './thread-triage';
 import { useThreadLists } from './useThreadLists';
@@ -276,6 +276,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const boxed = useExperimental('threads_card_boxes') && replyCard;
   // In a Threads list with the sweep on (threads_sweep, thread-sweep-frame.tsx): its frame takes the sweep's focus, its foot says what Enter does.
   const sweepOn = useExperimental('threads_sweep') && inList && !copy;
+  // Its head names it, its title and its line (threads_conversation_status, amendment 1): its decision box says neither again.
+  const names = useCardNames();
   // Its decision is asked in a task (core/org/thread-task-ask.ts): the card says where, not Needs you.
   const asked = !closed && !!t.askedIn;
   const letter = answersLetter(t);
@@ -409,13 +411,16 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // threads_fold_by_state: it starts folded by its word, never while its answer is on its way (thread-fold.tsx).
   const fold = useThreadFold(t, badge, foldable && !copy, { focused, place: foldPlace, live: !!liveNow, sid: liveSid, latest: latest?.from === 'latest', inList });
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} latest={latest?.text} unread={fold.byState && hasUnreadReply(t, {}, now)} byDefault={fold.byDefault} writing={!!live?.writing} />;
-  // Every whole text the card draws besides its title: its head's TLDR never says one of them again (thread-tldr.ts drawnOnNodeCard).
+  // Every whole text the card draws besides its title: its head's line is none of them whole (thread-tldr.ts drawnOnNodeCard).
   // Folded in Watching it draws its head alone; its latest line counts only while the head draws it.
   const headDrawn = drawnOnNodeCard({
     folded, body: bodyWhole, latest: fold.latestHeld ? null : headLatest?.text, boxes: boxed ? boxes : null,
-    decision: decisionKind ? { questions: [held?.ask, heldQuestion, t.ask], detail: heldWords?.detail, summary: desc?.text } : null,
+    decision: decisionKind ? { detail: heldWords?.detail, summary: desc?.text } : null,
     held: held && !boxed ? heldText : null,
   });
+  // The head's line (headTldrOf, the one CardHeadName draws): its latest line is not drawn again under it, nor its decision's question.
+  const headLine = names ? headTldrOf(t, { drawn: headDrawn }) : null;
+  const latestShown = !!headLatest && !fold.latestHeld && !sameWords(headLatest.text, headLine);
   const close = (copy ? (copyOpen ? () => setCopyOpen(false) : undefined) : foldable ? fold.fold : undefined);
   return (
     <li ref={copy ? copy.setNodeRef : fold.cardRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : head.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...stayAttrs} {...sweepFrameAttrs(sweepOn)}>
@@ -443,8 +448,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         <span className="org-thread-title" data-testid="org-thread-title">{t.title}</span>
         {/* Its TLDR under the title, whatever it holds (threads_conversation_status, amendment 1). */}
         <CardHeadName t={t} drawn={headDrawn} />
-        {/* Only a latest line of its own: the description's first sentence would stand right above itself (the folded row keeps it). */}
-        {headLatest && !fold.latestHeld ? <ThreadLatest text={headLatest.text} from={headLatest.from} /> : fold.room && <LiveLatestRoom />}
+        {/* Only a latest line of its own, and not the head's line above it again (the folded row keeps it). */}
+        {latestShown && headLatest ? <ThreadLatest text={headLatest.text} from={headLatest.from} /> : (!headLatest || fold.latestHeld) && fold.room && <LiveLatestRoom />}
       </button>
       {/* Its id (developer switch), beside the head, never inside it: the jump is its own control. */}
       <ThreadIdMark id={t.id} node={owner?.id} />
@@ -475,7 +480,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {!boxed && youAsked && <ThreadYouAsked ask={youAsked} t={t} now={now} onOpen={(id) => { setOpenAt(id); setOpen(true); }} />}
       {boxed ? (
         // Its follow-ups as boxes (boxes above), with its decision or without, in one tree so each box and its field stay as its kind changes.
-        <CardDecisionBoxes kind={decisionKind} t={t} owner={owner} boxes={boxes} {...(heldItem ? { heldItem } : {})} heldWords={heldWords} leave={leave} onFollowUp={onFollowUp} state={state} {...(askSlot ? { askSlot } : {})} box={boxProps} threadTools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} snooze={false} />} />
+        <CardDecisionBoxes kind={decisionKind} t={t} owner={owner} boxes={boxes} {...(heldItem ? { heldItem } : {})} heldWords={heldWords} leave={leave} onFollowUp={onFollowUp} state={state} {...(askSlot ? { askSlot } : {})} box={boxProps} {...(names ? { head: { line: headLine } } : {})} threadTools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} snooze={false} />} />
       ) : replyCard && (drawn || (bodyDesc && !asked && !held && !known)) ? (
         // The body every card draws the same (thread-reply-body.tsx): its entries (the live words the newest), or its description.
         <ThreadReplyBody t={t} entries={entries} holding={holding} desc={bodyDesc} name={name} now={now} state={state} leave={leave} ackEach={entryAcks(t, { entries: entries.length, holding: holding.length, needs })} cardAck={cardAck} decision={needs} tasks={tasks} {...(compact ? { compact } : {})} />

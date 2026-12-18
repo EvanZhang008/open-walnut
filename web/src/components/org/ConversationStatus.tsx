@@ -47,16 +47,17 @@ export const useCardNames = (): boolean => useExperimental('threads_conversation
 
 /**
  * A card head's name of its thread with the switch on (amendment 1; thread-tldr.ts): `title` on a card
- * whose head draws none of its own (a thread of a task below), then its TLDR, one line cut with an
- * ellipsis, the whole in place on hover (utils/truncation-peek.ts: no native title). `drawn`: the words
- * the card draws whole besides its title, from its kind's helper (drawnOnNodeCard, drawnOnPoppedCard,
- * drawnOnChatCard; only theirs is taken, never a list of the card's own making): a TLDR the title or
- * any of them already says is left out (headTldrOf). Off: nothing.
+ * whose head draws none of its own (a thread of a task below), then its line (headTldrOf: its stored
+ * `latest`, else the fallback; never empty while the thread has words besides its title), one line cut
+ * with an ellipsis, the whole in place on hover (utils/truncation-peek.ts: no native title). `drawn`:
+ * the words the card draws whole besides its title, from its kind's helper (drawnOnNodeCard,
+ * drawnOnPoppedCard, drawnOnChatCard; only theirs is taken, never a list of the card's own making).
+ * Off: nothing.
  */
 export function CardHeadName({ t, title = false, ask, drawn, className = '' }: { t: OrgThread; title?: boolean; ask?: string; drawn: CardDrawn; className?: string }) {
   const on = useCardNames();
   // The card makes its list anew on every render: the memo reads its words.
-  const said = drawn.map((d) => d ?? '').join('\u0000');
+  const said = [...drawn, drawn.decisionWords].map((d) => d ?? '').join('\u0000');
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `said` stands for `drawn`
   const tldr = useMemo(() => (on ? headTldrOf(t, { ...(ask ? { ask } : {}), drawn }) : null), [on, t, ask, said]);
   if (!on) return null;

@@ -23,9 +23,10 @@
 
 /* The head of a box of the node's own words, and the earlier summary's. */
 .org-thread-box-label { font-size: var(--font-size-xs); line-height: 16px; color: var(--fg-muted); }
-/* A conversation's status word (threads_conversation_status) leads the head row, before the node's quiet head. */
+/* A conversation's status word (threads_conversation_status) leads the head row, before the node's quiet head.
+   Its gap is always kept: the head after it is often a bare text node, which :only-child does not see
+   (2026-12-18: "Needs you" read glued to "<task> opened this"); alone in its row the gap shows nothing. */
 .org-conversation-status { display: inline-flex; vertical-align: top; margin-right: 8px; }
-.org-conversation-status:only-child { margin-right: 0; }
 
 /* The answer, whole, from the box's own edge. */
 .org-thread-box .org-thread-desc { padding-right: 0; }

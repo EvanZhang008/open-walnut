@@ -2,15 +2,14 @@
  * The one line under a card's title that says what the thread is about (experiment
  * threads_conversation_status, amendment 1 of 2026-12-15; the user: "I don't even know what thread
  * this belongs to ... the thread name needs to be carefully maintained, also the description or
- * TLDR"). Its thread's `ask` one-liner while the thread waits on him (state needs; an answered
- * decision leaves its `ask` behind, a stale question), or the held ask the card passes; else the first
- * sentence of its summary (`reply`); none when the thread has neither. The card cuts it to one line with an ellipsis, the whole on hover. Who keeps
- * the title and this line current is the server's (a later slice). Pure.
+ * TLDR"). Since 2026-12-18 (the user: a title and the line under it on every card, always) the line
+ * is the thread's own maintained `latest`, else a fallback chain that is never empty while the
+ * thread has words other than its title (headTldrOf). The card cuts it to one line with an ellipsis,
+ * the whole on hover. Pure.
  *
- * It never says again what its card already draws (2026-12-17: a Board choice's card read its question
- * twice, its title and a TLDR that was its ask, which is also its title): `headTldrOf` reads it against
- * the title, always, and against the words each card kind draws whole, which each kind lists with its
- * own helper below (tests/web/card-head-tldr-repeat.test.ts runs every kind).
+ * It never says the title again, and a decision box never says the title or this line again as its
+ * question (questionRepeatsHead). A line some box also starts with stays: the head sums the card up,
+ * the boxes are its conversation (tests/web/card-head-tldr-repeat.test.ts, card-headline-guard.test.ts).
  */
 import { nothingLeft, withoutCredentials } from '../../../../src/core/credential-text';
 import { firstSentence } from '../../../../src/core/org/ask-card-context';
@@ -47,8 +46,9 @@ export type Drawn = string | null | undefined;
  * card head takes only this, so a card never hands it a list of its own making (`[]` says it draws
  * nothing, which a card with words never does).
  */
-export type CardDrawn = readonly Drawn[] & { readonly __cardDrawn: true };
-const cardDrawn = (x: Drawn[]): CardDrawn => x as Drawn[] & { readonly __cardDrawn: true };
+export type CardDrawn = readonly Drawn[] & { readonly __cardDrawn: true; readonly decisionWords?: Drawn };
+/** `decisionWords`: the decision box's own words (its description), a candidate for the line after the ask. */
+const cardDrawn = (x: Drawn[], decisionWords?: Drawn): CardDrawn => Object.assign(x, { __cardDrawn: true as const, ...(decisionWords ? { decisionWords } : {}) });
 
 /**
  * Words as a repeat is read: a credential masked as on the TLDR, a link's target, Markdown's leading
@@ -135,10 +135,62 @@ export function tldrSaid(tldr: string, title: string, drawn: readonly Drawn[] = 
   return drawn.some((d) => !!d && says(d, x));
 }
 
-/** The TLDR a card head draws: its thread's (tldrOf), unless it says what the card already draws (tldrSaid). Pure. */
-export function headTldrOf(t: Described & { title: string; ask?: string; state?: string }, { ask, drawn = [] }: { ask?: string; drawn?: readonly Drawn[] } = {}): string | null {
-  const x = tldrOf(t, ask);
-  return x && !tldrSaid(x, t.title, drawn) ? x : null;
+/** A text's sentences as the line draws them: each line, then each sentence in it, its marks off; a code or a password masked first. */
+function lineSentences(s: string | null | undefined): string[] {
+  const out: string[] = [];
+  for (const line of withoutCredentials(s ?? '').split('\n')) {
+    let rest = line.replace(/^[#>*\-\s]+/, '').trim();
+    while (rest) {
+      const m = /^.*?(?:[.!?]+(?=\s|$)|[\u3002\uff01\uff1f]+)/u.exec(rest);
+      const piece = m ? m[0] : rest;
+      const words = said(piece.replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim());
+      if (words) out.push(words);
+      rest = rest.slice(piece.length).trim();
+    }
+  }
+  return out;
+}
+
+/** The line is the whole of a text the card draws (the same words, nothing more): a box that says more keeps it under the head. */
+const wholeOf = (line: string, drawn: readonly Drawn[]): boolean => { const x = wordsIn(line); return drawn.some((d) => !!d && same(wordsIn(d), x)); };
+
+/** Two texts say the same words, whole words, case and marks aside. Pure. */
+export const sameWords = (a: string | null | undefined, b: string | null | undefined): boolean => !!a && !!b && same(wordsIn(a), wordsIn(b));
+
+/**
+ * The line under a card's title: the thread's own TLDR (2026-12-18, the user: the thread must have its
+ * own one-line summary, always shown, kept up to date as a task is). Its stored `latest` (the one line
+ * its agent keeps on every card line and thread_update: src/core/org/thread-latest-write.ts) whenever it
+ * has one, whatever the boxes say; it gives way only when it is word-for-word the title. A thread with
+ * none (older threads, a writer that never gave one) takes the approved fallback ("while the thread
+ * waits on your decision, it says what you decide; otherwise the first sentence of its summary"),
+ * never empty while the thread has words other than its title and never its title again (tldrSaid's
+ * whole-word title rule). In order: the ask's first line while it waits on him (or the held ask the
+ * card passes); the first sentence of the decision box's own words, then of the summary, that the
+ * title does not say; the opener's (on a thread he opened, his first message). A line a box of the card starts with stays (the head sums the card
+ * up, the box is the conversation); one that is a drawn text whole gives way to the next, and is the
+ * line only when nothing else is left. Pure.
+ */
+export function headTldrOf(t: Described & { title: string; ask?: string; state?: string; latest?: string; opener?: { text?: string }; messages?: readonly { text?: string }[] }, { ask, drawn = [] }: { ask?: string; drawn?: readonly Drawn[] } = {}): string | null {
+  const kept = said(withoutCredentials(t.latest ?? '').replace(/\s+/g, ' ').trim());
+  if (kept && !sameWords(kept, t.title)) return kept;
+  const own = withoutCredentials((ask ?? (t.state === 'needs' ? t.ask : undefined)) ?? '').trim();
+  const asked = own ? said(askLine(own)) : null;
+  const words = (drawn as Partial<CardDrawn>).decisionWords;
+  const lines = [...(asked ? [asked] : []), ...lineSentences(words), ...lineSentences(descriptionOf(t)), ...lineSentences(t.opener?.text ?? t.messages?.[0]?.text)]
+    .filter((x) => !tldrSaid(x, t.title));
+  return lines.find((x) => !wholeOf(x, drawn)) ?? lines[0] ?? null;
+}
+
+/**
+ * A decision box's question says again what the card's head says: the title (tldrSaid's whole-word
+ * rule, a question reworded too) or the head's line (the same words). Then the box draws no question
+ * line: the head says it (2026-12-18, the user's card read its title a second time as its question). Pure.
+ */
+export function questionRepeatsHead(question: string | null | undefined, title: string, line: string | null): boolean {
+  const q = question?.trim();
+  if (!q) return false;
+  return tldrSaid(q, title) || (!!line && same(wordsIn(q), wordsIn(line)));
 }
 
 /** A card's boxes as drawn open: each box's own words and the decision box's (behind Earlier: not drawn until he opens it). */
@@ -147,28 +199,30 @@ const openBoxTexts = (b: OpenBoxes | null | undefined): Drawn[] => (b ? [b.decis
 
 /**
  * What the node's own card draws whole besides its title (OrgThreads.tsx ThreadCard): its body's
- * summary, its head's latest line, its open boxes, its decision's question, background and summary
- * (thread-card-decision.tsx: the question unless the title says it, the held decision's detail, the
- * summary a box with no words takes), and a held ask drawn without boxes (its question and detail).
- * Folded (its copy in Watching, one line until he opens it) it draws its head alone: its latest line,
- * nothing of its decision, body or held ask, so its TLDR is read against that line only.
+ * summary, its head's latest line, its open boxes, its decision's background and summary (the held
+ * decision's detail, the summary a box with no words takes), and a held ask drawn without boxes (its
+ * question and detail). Its decision's question is not in it: the box drops a question the head says
+ * (questionRepeatsHead), never the head a line the question says. The decision box's own words (its
+ * detail, else its box's text) are a candidate for the line. Folded (its copy in Watching, one line
+ * until he opens it) it draws its head alone: its latest line, nothing of its decision, body or held ask.
  */
 export function drawnOnNodeCard(x: {
   folded?: boolean; body?: Drawn; latest?: Drawn; boxes?: OpenBoxes | null;
-  decision?: { questions: readonly Drawn[]; detail?: Drawn; summary?: Drawn } | null;
+  decision?: { detail?: Drawn; summary?: Drawn } | null;
   held?: Drawn;
 }): CardDrawn {
   if (x.folded) return cardDrawn([x.latest]);
-  return cardDrawn([x.body, x.latest, ...openBoxTexts(x.boxes), ...(x.decision ? [...x.decision.questions, x.decision.detail, x.decision.summary] : []), x.held]);
+  return cardDrawn([x.body, x.latest, ...openBoxTexts(x.boxes), ...(x.decision ? [x.decision.detail, x.decision.summary] : []), x.held], x.decision ? (x.decision.detail || x.boxes?.decision?.text) : undefined);
 }
 
 /**
  * What a thread of a task below draws whole besides its title (PoppedThreadCard.tsx): its question
- * row, which is its decision box's question when it decides; its detail (the held decision's, else the
- * summary); its reply body's summary; its open boxes.
+ * row (only while it decides nothing: a decision says its question in its box, which drops one the
+ * head says); its detail (the held decision's, else the summary); its reply body's summary; its open
+ * boxes. With a decision box, its own words (the detail, else the box's text) are a candidate for the line.
  */
 export function drawnOnPoppedCard(x: { ask?: Drawn; detail?: Drawn; summary?: Drawn; boxes?: OpenBoxes | null }): CardDrawn {
-  return cardDrawn([x.ask, x.detail, x.summary, ...openBoxTexts(x.boxes)]);
+  return cardDrawn([x.ask, x.detail, x.summary, ...openBoxTexts(x.boxes)], x.boxes?.decision ? (x.detail || x.boxes.decision.text) : undefined);
 }
 
 /** What the chat card draws whole besides its title (sessions/chat-thread-card.tsx): its words, full or light. */

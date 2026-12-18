@@ -330,8 +330,10 @@ test('X: one decision box: the question once, the summary once above the options
   // The title says the question: no question line of its own.
   await expect(card.getByTestId('action-summary')).toHaveCount(0)
   // The summary once, whole, in the decision box above the options; the ask's detail, which it says, not again.
+  // The head's one line may start as the summary does (2026-12-18, the approved rule: the head sums the card up): counted apart.
   const body = await card.innerText()
-  expect(body.split('held 60 degrees for weeks').length - 1).toBe(1)
+  const line = (await card.getByTestId('org-thread-tldr').allInnerTexts()).join('\n')
+  expect(body.split('held 60 degrees for weeks').length - 1 - (line.split('held 60 degrees for weeks').length - 1)).toBe(1)
   expect(body).not.toContain('the right bin is still green. The log')
   expect(await flatText(card)).toEqual([])
   await expect(box).toContainText('Spreading this week feeds the vegetable beds')
@@ -821,8 +823,10 @@ test('N (card V): a thread\'s own decision: every box has its field of one look,
     const boxes = boxesOf(card)
     // The decision was asked before his follow-up: it is the first box, his follow-up after it.
     await expect(boxes.first()).toHaveAttribute('data-kind', 'decision')
-    // Its question, which the title does not say, in the box (B1).
-    await expect(box.getByTestId('org-thread-decision-question')).toHaveText('Deep, flat or some of each?')
+    // Its question, which the title does not say, said once: the head's line under the title (2026-12-18, the approved
+    // rule), so the box draws no question line of its own (thread-tldr.ts questionRepeatsHead).
+    await expect(card.getByTestId('org-thread-tldr')).toHaveText('Deep, flat or some of each?')
+    await expect(box.getByTestId('org-thread-decision-question')).toHaveCount(0)
     // The card's tools in its foot: Snooze and the Watch eye, outside the box.
     await expect(card.getByTestId('org-thread-watch')).toHaveCount(1)
     // One field look in every box (S2): the follow-up box's field as tall as the decision's, its send key there at rest.
