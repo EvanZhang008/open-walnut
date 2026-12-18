@@ -35,6 +35,12 @@ import { projectDisplayName } from '@/utils/project-display';
  * `settle` (the write answered): a list read another writer's bulk event starts
  * mid-rename must not draw the rows back under the old name. `undo` is for a
  * failed write.
+ *
+ * The rows are the ones the store holds now (`liveTasks()`), not the list on screen:
+ * that one waits while he types, and the new name is typed in a box whose Enter runs
+ * this before what waited is shown. From the list on screen, a task the server had
+ * moved out of the project meanwhile was moved here too, and nothing put it right
+ * (review r3 R3-I1).
  */
 function moveLoadedTasks(
   store: TasksContextValue | null,
@@ -46,7 +52,7 @@ function moveLoadedTasks(
   const fromLower = from.trim().toLowerCase();
   const forward: Record<string, Partial<Task>> = {};
   const back: Record<string, Partial<Task>> = {};
-  for (const task of store.tasks) {
+  for (const task of store.liveTasks()) {
     if ((task.project ?? '').toLowerCase() !== fromLower) continue;
     forward[task.id] = { project: to };
     back[task.id] = { project: task.project };

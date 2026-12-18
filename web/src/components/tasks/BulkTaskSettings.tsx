@@ -49,11 +49,16 @@ export function useBulkTaskSettings(): BulkTaskSettingsHandle {
   const confirm = useConfirm();
   const picker = useCursorFlyout<{ field: PluginTaskField; ids: string[]; common: CommonValue; scope: BulkScope }>();
 
+  // The rows the store holds now (liveTasks), not the list on screen: that one waits while he
+  // types, and the press that opens the menu is handled before what waited is shown. From the
+  // list on screen, a task the server had moved out of the project meanwhile was pinned with the
+  // others, and one it had made there was left out (review r3 R3-I1).
   const membersOf = (scope: BulkScope): Task[] => {
     if (!store) return [];
+    const held = store.liveTasks();
     return scope.kind === 'folder'
-      ? folderMemberTasks(store.tasks, folderSubtreeIds(scope.groupId, store.folderMeta))
-      : projectMemberTasks(store.tasks, scope.project);
+      ? folderMemberTasks(held, folderSubtreeIds(scope.groupId, store.folderMeta))
+      : projectMemberTasks(held, scope.project);
   };
 
   const tierOptions = (): TierPillOption[] => [

@@ -142,35 +142,157 @@
     }
   },
   "handlersReadingShownList": {
-    "about": "Handlers outside the store that read the list on screen (a function handed to useLeanCallback or useCallback that reads the context's tasks). Each is listed with what it does with it. A new one fails until it reads the store's own list (liveTasks(), the actions' storedTasks(), has() or get()) or is listed here with its reason. Not seen by the scan: a list handed down as a prop, kept in a ref, or read through a helper.",
+    "about": "Handlers outside the store that read the list on screen later than the draw, by name (tests/helpers/list-writes-scan.ts says which forms it follows and which it cannot see). Each file is listed with what its handlers do with the list. A new one fails until it reads the store's own list (liveTasks(), the actions' storedTasks(), has() or get()) or is listed here with its reason. A handler that takes a whole collection from the list (the rows of a project, of a folder) and writes it reads the store's own list: three did not (the project pane's delete, the project menu's rename and delete, the bulk settings of a folder or project menu) and were moved to liveTasks() on 2026-12-18. handedDown: a component and the prop it is handed the list under, for a list that reaches it in a way the scan cannot follow (through an object, or a child that is a function); none is needed today, the task list panel is reached through the pop-out, which hands it the list as it is.",
+    "handedDown": [],
     "files": {
-      "pages/OrgPage.tsx": {
-        "count": 5,
-        "what": "opens and finds: which session or node a task or a chat row belongs to. No task write is worked out from the list"
-      },
-      "popout/ExtTaskDetail.tsx": {
-        "count": 1,
-        "what": "opens a linked task; one the list does not show opens through the main window"
-      },
       "components/board/TaskBoardPane.tsx": {
-        "count": 1,
-        "what": "opens a task chip by the id the list resolves"
+        "handlers": [
+          "openStoredFile",
+          "openTask"
+        ],
+        "what": "open a task chip by the id the list resolves, and read a task's title for the name of a file it wrote. No write is worked out from the list"
       },
-      "components/tasks/PhoneTaskDetailHead.tsx": {
-        "count": 2,
-        "what": "asks whether the store holds the row, then writes through the store, else by the plain call. A row the server made while he typed reads as not held and takes the plain call: the server gets the write, the list follows by its echo"
+      "components/board/kanban/KanbanCardEditor.tsx": {
+        "handlers": [
+          "titleOf"
+        ],
+        "what": "reads one task's title by id for a card's link. No task write"
       },
-      "components/sessions/TaskQuickActions.tsx": {
-        "count": 1,
-        "what": "the same question before a write: store or plain call"
+      "components/chat/AskWalnutSlot.tsx": {
+        "handlers": [
+          "selectAgent",
+          "useEffect"
+        ],
+        "what": "which agent the slot shows: finds the picked task by id and drops a pick the list no longer shows; a pick the store holds and the list does not show yet is kept (it asks storedTasks() for that). No task write"
+      },
+      "components/org/OrgNodeDetail.tsx": {
+        "handlers": [
+          "doneShown",
+          "onContactBoard"
+        ],
+        "what": "counts the rows done in the last window, once a minute, and finds a contact's task or its parent by id to open its board. No task write"
+      },
+      "components/org/OrgRouterSetup.tsx": {
+        "handlers": [
+          "saveNow"
+        ],
+        "what": "saves the router's links: of the links he picked, the ones whose lead the list on screen still shows. A lead that stopped being one while he typed keeps its link until the next save. Not a task write"
+      },
+      "components/org/OrgTaskRail.tsx": {
+        "handlers": [
+          "renderAsks"
+        ],
+        "what": "a function handed down that draws the asks from the list when its panel calls it: called while drawing, counted as later because the scan cannot tell"
       },
       "components/sessions/DraftSessionPanel.tsx": {
-        "count": 1,
-        "what": "the same question before moving a draft's task to another project"
+        "handlers": [
+          "moveBoundTask"
+        ],
+        "what": "asks the list on screen whether the store holds the row before a write by id: through the store when it does, else by the plain call. A row the server made while he typed reads as not held and takes the plain call: the server gets the write, and the list follows by its echo (moving a draft's task to another project)"
       },
-      "components/tasks/ProjectDetailPane.tsx": {
-        "count": 1,
-        "what": "OPEN (found 2026-12-18 by this scan, not fixed): the rows it moves to the Inbox on a project delete are picked from the list on screen as it was when the handler was made, so a task the server made in that project meanwhile is not in the local patch; the server moves it and its update brings it"
+      "components/sessions/EditableSessionTitle.tsx": {
+        "handlers": [
+          "save"
+        ],
+        "what": "asks the list on screen whether the store holds the row before a write by id: through the store when it does, else by the plain call. A row the server made while he typed reads as not held and takes the plain call: the server gets the write, and the list follows by its echo (a session's title, which is its task's)"
+      },
+      "components/sessions/TaskQuickActions.tsx": {
+        "handlers": [
+          "storeFor"
+        ],
+        "what": "asks the list on screen whether the store holds the row before a write by id: through the store when it does, else by the plain call. A row the server made while he typed reads as not held and takes the plain call: the server gets the write, and the list follows by its echo"
+      },
+      "components/tasks/AdoptWorkerFlyout.tsx": {
+        "handlers": [
+          "pick"
+        ],
+        "what": "checks once more, against the list on screen, that the row he picked can still be adopted, then writes by id through the store (reparentTask, which works from the store's own rows). A row that stopped being a candidate while he typed in the flyout's search passes the check, and the server decides"
+      },
+      "components/tasks/PhoneTaskDetailHead.tsx": {
+        "handlers": [
+          "commit",
+          "setPhase"
+        ],
+        "what": "asks the list on screen whether the store holds the row before a write by id: through the store when it does, else by the plain call. A row the server made while he typed reads as not held and takes the plain call: the server gets the write, and the list follows by its echo (the title and the phase of the task a phone shows)"
+      },
+      "components/tasks/ReleaseWorkerFlyout.tsx": {
+        "handlers": [
+          "pick"
+        ],
+        "what": "the same check before a worker is released, by id"
+      },
+      "components/tasks/TaskDetailPane.tsx": {
+        "handlers": [
+          "canRelease",
+          "inStore"
+        ],
+        "what": "asks whether the store holds the task, and a worker, before it offers the store's own writes for them. The same question as above"
+      },
+      "components/tasks/TodoPanel.tsx": {
+        "handlers": [
+          "byId",
+          "confirmProjectMove",
+          "handleDissolveGroup",
+          "handleDragEnd",
+          "handleDragOver",
+          "handleDragStart",
+          "handleLabelDrop",
+          "handlePinnedDragEnd",
+          "handlePinnedDragStart",
+          "handleUnparent",
+          "jumpToNextRunning",
+          "parentOf",
+          "requestFileIntoFolder",
+          "requestMoveFolder",
+          "revealAncestorsRef.current",
+          "setPhaseOrComplete",
+          "syncCustomSepAnchors",
+          "useEffect",
+          "useEffect",
+          "useEffect",
+          "useEffect",
+          "useEffect",
+          "useEffect",
+          "useEffect",
+          "useEvent",
+          "useLayoutEffect"
+        ],
+        "what": "the task list panel, which is handed the list as a prop. Its drags find the dragged row, the row under it and a folder's project by id, then hand the store what he did (reorder, moveTask and reparentTask work the order out from the store's own rows). requestMoveFolder counts the rows a folder move would take off their provider, for its confirm; the move itself names the folder. handleLabelDrop adds the project names the list shows to the project order before it moves one. handleDissolveGroup hands the folder's rows as drawn to ungroupTasks only where no onDeleteFolder is wired: no surface is wired so today (Home deletes the folder by id, the pop-out wires neither). setPhaseOrComplete tells the store what its row showed (drawnDone). The effects open, fold, scroll and select from the list they were drawn with. byId, parentOf and the unnamed event handler find rows by id to reveal one (that handler asks storedTasks() first)"
+      },
+      "pages/MainPage.tsx": {
+        "handlers": [
+          "useEffect",
+          "useEffect",
+          "useEffect",
+          "useEffect"
+        ],
+        "what": "effects that keep the selected task, the open panel and the restored task in step with the list, and log its size. No task write is worked out from the list"
+      },
+      "pages/OrgPage.tsx": {
+        "handlers": [
+          "closePanel",
+          "nodeOf",
+          "openSession",
+          "sameSession",
+          "select",
+          "start",
+          "useEffect",
+          "useEffect",
+          "useEffect"
+        ],
+        "what": "opens and finds: which session, node or slot a task or a chat row belongs to, and what a closed panel forgets. No task write is worked out from the list"
+      },
+      "popout/ExtHomeTasks.tsx": {
+        "handlers": [
+          "onOpenSession"
+        ],
+        "what": "finds the task of a session to open it"
+      },
+      "popout/ExtTaskDetail.tsx": {
+        "handlers": [
+          "open"
+        ],
+        "what": "opens a linked task; one the list does not show opens through the main window"
       }
     }
   }

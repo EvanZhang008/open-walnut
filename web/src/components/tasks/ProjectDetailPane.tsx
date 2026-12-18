@@ -155,8 +155,11 @@ export function ProjectDetailPane({ project, tasks, onClose, style }: ProjectDet
     const settleRegistry = removeProjectLocal(displayName);
     // Only a LOCAL claim has a knowable destination (Inbox); a cascade can land
     // its tasks in the plugin's fallback project instead, so let the refetch say.
+    // The rows the store holds now (liveTasks), not the list on screen: that one waits while he
+    // types, and the one this handler was made with is older still. A task the server moved out
+    // of the project meanwhile was put in the Inbox here, where nothing would put it right.
     const moved = !isClaimed && tasksStore
-      ? tasksStore.tasks.filter((t) => (t.project ?? '').toLowerCase() === entryName.toLowerCase())
+      ? tasksStore.liveTasks().filter((t) => (t.project ?? '').toLowerCase() === entryName.toLowerCase())
       : [];
     // Held until the delete answers, so a list read another writer starts meanwhile
     // does not draw the rows back under the project being deleted.

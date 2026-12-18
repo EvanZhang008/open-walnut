@@ -89,7 +89,7 @@ const patchTasksLocal = vi.fn((patches: Record<string, { project?: string }>, op
   order.push(`patch-tasks:${Object.entries(patches).map(([id, p]) => `${id}=${p.project}`).join(',')}${opts?.pending ? ':pending' : ''}`)
   return () => { order.push('settle-tasks') }
 })
-let tasksStore: { tasks: { id: string; project: string }[]; patchTasksLocal: typeof patchTasksLocal } | null = null
+let tasksStore: { tasks: { id: string; project: string }[]; liveTasks: () => { id: string; project: string }[]; patchTasksLocal: typeof patchTasksLocal } | null = null
 vi.mock('@/contexts/TasksContext', () => ({ useTasksContextSafe: () => tasksStore }))
 
 const { useProjectActions } = await import('@/hooks/useProjectActions')
@@ -108,14 +108,15 @@ beforeEach(() => {
   renameProject.mockImplementation(async () => { order.push('request-rename'); return {} })
   // Two tasks in the project under test plus one outside it, so a patch that
   // ignored the project filter would show up.
-  tasksStore = {
-    tasks: [
-      { id: 't1', project: 'Marina' },
-      { id: 't2', project: 'marina' }, // identity is case-insensitive
-      { id: 't3', project: 'Lagoon' },
-    ],
-    patchTasksLocal,
-  }
+  const rows = [
+    { id: 't1', project: 'Marina' },
+    { id: 't2', project: 'marina' }, // identity is case-insensitive
+    { id: 't3', project: 'Lagoon' },
+  ]
+  // The hook takes the rows to move from the store's own list (liveTasks). Here nothing waits for
+  // his typing, so it is the list on screen; one older than the other is
+  // tests/web/project-writes-move-store-rows.test.ts.
+  tasksStore = { tasks: rows, liveTasks: () => rows, patchTasksLocal }
 })
 
 describe('useProjectActions.rename', () => {
