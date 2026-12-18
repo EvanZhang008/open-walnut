@@ -489,10 +489,10 @@ describe('missingFromStore', () => {
     expect(missingFromStore('', stored)).toBe(false);
   });
 
-  it('the board asks it, with the store\'s own list, before it loads the archive', async () => {
-    const fs = await import('node:fs');
-    const path = await import('node:path');
-    const hook = fs.readFileSync(path.join(import.meta.dirname, '../../web/src/components/board/kanban/useKanbanBoard.ts'), 'utf8');
+  // A registration, not a proof: it reads useKanbanBoard.ts as text and is red when that line is
+  // reworded. No test here mounts the board's hook; what the answer is, case by case, is the test above.
+  it('the board asks it, with the store\'s own list, before it loads the archive (the call site, as text)', async () => {
+    const hook = (await import('node:fs')).readFileSync(new URL('../../web/src/components/board/kanban/useKanbanBoard.ts', import.meta.url), 'utf8');
     const asked = hook.indexOf('if (!missingFromStore(missing, liveTasks?.() ?? [])) return;');
     expect(asked, 'useKanbanBoard.ts asks missingFromStore with liveTasks()').toBeGreaterThan(0);
     expect(asked, 'before ensureAll()').toBeLessThan(hook.indexOf('ensureAll();'));

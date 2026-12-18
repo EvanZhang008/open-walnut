@@ -11,7 +11,15 @@
  *
  * What it asserts is what does not depend on the machine, the draws: held, no key of a burst runs
  * the page's body (but the one draw at the burst's bound); not held, each write does. The times
- * are printed, never judged. More rounds and the slow comparisons:
+ * are printed, never judged.
+ *
+ * It runs in real time, so the keys of a stretch are one burst only while the host keeps up: a
+ * stall of the quiet gap between two keys ends the burst there, and the page then draws for it
+ * with no fault in the hold. Whether a stretch was one burst is read from the watch itself (it
+ * tells `paused` and `bound`), never from how long anything took. A stretch that was not one
+ * burst says nothing about the hold: its counts are not judged, and the test ends as skipped with
+ * NO CONCLUSION and the reason, never as passed (review r2: such a stall was a red with no fault).
+ * More rounds and the slow comparisons:
  *
  *   TYPING_BURST=1 bun run test:focus tests/web/typing-burst-key-times.test.ts
  *
@@ -63,7 +71,18 @@ const BUDGET_MS = 50
 /** The long comparisons, on request. */
 const FULL = !!process.env.TYPING_BURST
 
-interface Round { held: boolean; writes: number; burstMs: number; keys: number; over: number; p50: number; p95: number; max: number; pageDraws: number; listDraws: number }
+interface Round { held: boolean; writes: number; burstMs: number; keys: number; over: number; p50: number; p95: number; max: number; pageDraws: number; listDraws: number; pauses: number; bounds: number; looseWrites: number }
+
+/** What the watch told during a stretch: how often a burst ended (`pauses`) and reached its bound. */
+function told(s: TypingStore) {
+  const news = { pauses: 0, bounds: 0 }
+  const off = s.typing.onTyping((n) => { if (n === 'paused') news.pauses++; else if (n === 'bound') news.bounds++ })
+  return { news, off }
+}
+/** Why a round's draws say nothing about the hold, or null when its keys were one burst. */
+const notOneBurst = (r: Round): string | null => (r.pauses || r.looseWrites
+  ? `the keys were not one burst (the watch told ${r.pauses} pause(s), ${r.looseWrites} write(s) came while nobody typed): the host stalled between two keys`
+  : null)
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, ms)))
 const pick = (sorted: number[], p: number) => Math.round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] ?? 0)
@@ -93,8 +112,11 @@ async function round(held: boolean, burstMs: number, withWrites: boolean): Promi
   const times: number[] = []
   const before = { ...s.draws }
   let writes = 0
+  let looseWrites = 0
   const t0 = performance.now()
-  const writer = withWrites ? setInterval(() => { write(s, ++writes) }, WRITE_GAP_MS) : undefined
+  // The first key comes before the first write: a write that meets nobody typing after that came in a gap of the burst.
+  const writer = withWrites ? setInterval(() => { if (!s.typing.typingNow()) looseWrites++; write(s, ++writes) }, WRITE_GAP_MS) : undefined
+  const watch = told(s)
   try {
     for (let k = 0; k * KEY_GAP_MS < burstMs; k++) {
       await sleep(t0 + k * KEY_GAP_MS - performance.now())
@@ -105,18 +127,25 @@ async function round(held: boolean, burstMs: number, withWrites: boolean): Promi
     }
   } finally {
     clearInterval(writer)
+    watch.off()
   }
   const drawn = { page: s.draws.page - before.page, list: s.draws.list - before.list }
   await sleep(700)
   await s.unmount()
   const sorted = [...times].sort((a, b) => a - b)
-  return { held, writes, burstMs, keys: times.length, over: times.filter((t) => t > BUDGET_MS).length, p50: pick(sorted, 0.5), p95: pick(sorted, 0.95), max: Math.round(sorted.at(-1) ?? 0), pageDraws: drawn.page, listDraws: drawn.list }
+  return { held, writes, burstMs, keys: times.length, over: times.filter((t) => t > BUDGET_MS).length, p50: pick(sorted, 0.5), p95: pick(sorted, 0.95), max: Math.round(sorted.at(-1) ?? 0), pageDraws: drawn.page, listDraws: drawn.list, ...watch.news, looseWrites }
+}
+
+/** Ends the test as skipped, with the reason on the log: its counts were of no single burst. */
+function noConclusion(ctx: { skip: (note?: string) => void }, why: string): void {
+  console.log(`NO CONCLUSION ${why}`)
+  ctx.skip(`no conclusion: ${why}`)
 }
 
 describe('keys in a typing burst while the server writes the list (a model: see the head of this file)', () => {
   afterEach(() => { vi.doUnmock('@/hooks/useHeldWhileTyping') })
 
-  it('a burst with a write every 2 s: held, no key runs the page; not held, every write does', async () => {
+  it('a burst with a write every 2 s: held, no key runs the page; not held, every write does', async (ctx) => {
     const rounds: Round[] = []
     if (FULL) console.log('BURST noise ' + JSON.stringify(await round(true, 4_000, false)))
     for (let i = 0; i < (FULL ? 3 : 1); i++) {
@@ -127,16 +156,24 @@ describe('keys in a typing burst while the server writes the list (a model: see 
       }
     }
     for (const r of rounds) expect(r.writes, `the round met writes: ${JSON.stringify(r)}`).toBeGreaterThanOrEqual(2)
-    for (const r of rounds.filter((x) => x.held)) expect(r.pageDraws, `held, round ${JSON.stringify(r)}`).toBe(0)
+    // Without the hold a write draws whether the keys were one burst or not.
     for (const r of rounds.filter((x) => !x.held)) expect(r.pageDraws, `not held, round ${JSON.stringify(r)}`).toBeGreaterThanOrEqual(r.writes)
+    const held = rounds.filter((x) => x.held)
+    for (const r of held.filter((x) => !notOneBurst(x))) expect(r.pageDraws, `held, round ${JSON.stringify(r)}`).toBe(0)
+    const broke = held.map(notOneBurst).find((why) => why !== null)
+    if (broke) noConclusion(ctx, broke)
   }, 240_000)
 
-  it('typing past the hold\'s bound without a pause: what waited is let through once, in one draw', async () => {
+  it('typing past the hold\'s bound without a pause: what waited is let through once, in one draw', async (ctx) => {
     const ms = TYPING_HOLD_MAX_MS + (FULL ? 10_000 : 2_500)
     for (const held of FULL ? [true, false] : [true]) {
       const r = await round(held, ms, true)
       console.log(`BURST ${ms / 1000}s ` + JSON.stringify(r))
-      if (held) expect(r.pageDraws, JSON.stringify(r)).toBe(1)
+      if (!held) continue
+      const broke = notOneBurst(r)
+      if (broke) noConclusion(ctx, broke)
+      expect(r.bounds, `the burst reached its bound once: ${JSON.stringify(r)}`).toBe(1)
+      expect(r.pageDraws, JSON.stringify(r)).toBe(1)
     }
   }, 240_000)
 })
@@ -158,22 +195,28 @@ describe('the moments a key can still be slow (the same model)', () => {
   const burst = async (keys: number) => { for (let k = 0; k < keys; k++) await keyDue(s, performance.now() + KEY_GAP_MS) }
   const pause = () => sleep(TYPING_QUIET_MS + 700)
 
-  it('a: the first key of a burst lands in a write\'s draw already under way; the keys after it run nothing', async () => {
+  it('a: the first key of a burst lands in a write\'s draw already under way; the keys after it run nothing', async (ctx) => {
     await start()
     const first: number[] = []
     const after: number[] = []
+    let stalled = 0
     for (const [n, offset] of OFFSETS.entries()) {
       const before = { ...s.draws }
       const at = performance.now()
       write(s, n + 1)
       first.push(await keyDue(s, at + offset))
       const held = s.draws.page
+      const watch = told(s)
       for (let k = 0; k < 4; k++) after.push(await keyDue(s, performance.now() + KEY_GAP_MS))
+      watch.off()
+      // The five keys were one burst unless the watch told a pause among them (the host stalled).
+      if (watch.news.pauses) { stalled++; await pause(); continue }
       expect(s.draws.page - held, `write ${n + 1}: the four keys after the first`).toBe(0)
       expect(s.draws.page - before.page, 'not typing yet when the write came: at most its one draw, begun or dropped').toBeLessThanOrEqual(1)
       await pause()
     }
     console.log('MOMENT a first key, due this long after the write ' + JSON.stringify({ offsets: OFFSETS, ms: ms(first), laterKeysMax: Math.max(...ms(after)) }))
+    if (stalled) noConclusion(ctx, `in ${stalled} of ${OFFSETS.length} rounds the watch told a pause among five keys ${KEY_GAP_MS} ms apart: the host stalled`)
   }, 120_000)
 
   it('b: the first key after a pause of just over the quiet gap lands in the release', async () => {
@@ -206,7 +249,7 @@ describe('the moments a key can still be slow (the same model)', () => {
     console.log('MOMENT c first key, due this long after the frame of the send ' + JSON.stringify({ offsets: OFFSETS, ms: ms(times) }))
   }, 120_000)
 
-  it('d: a prediction that runs out while he types lets nothing through; the answer to his own create draws once', async () => {
+  it('d: a prediction that runs out while he types lets nothing through; the answer to his own create draws once', async (ctx) => {
     await start()
     // A timer's doing: held like a server write (it went through the page's own setter before).
     await burst(2)
@@ -215,8 +258,12 @@ describe('the moments a key can still be slow (the same model)', () => {
     write(s, 1)
     const before = { ...s.draws }
     const across: number[] = []
+    const watch = told(s)
     for (let k = 0; k < 8; k++) across.push(await keyDue(s, performance.now() + KEY_GAP_MS))
-    expect(s.draws.page - before.page, 'the prediction ran out under eight keys').toBe(0)
+    watch.off()
+    const stalled = watch.news.pauses > 0
+    const ranOutDraws = s.draws.page - before.page
+    if (!stalled) expect(ranOutDraws, 'the prediction ran out under eight keys').toBe(0)
     await pause()
     // His own create, answered while he types on: the row takes its real id, in a draw of its own.
     m.server.createMs = 300
@@ -226,7 +273,8 @@ describe('the moments a key can still be slow (the same model)', () => {
     const answered: number[] = []
     for (let k = 0; k < 8; k++) answered.push(await keyDue(s, performance.now() + KEY_GAP_MS))
     expect(s.draws.page - made.page, 'the create and its answer: the page\'s own writes').toBeGreaterThanOrEqual(1)
-    console.log('MOMENT d ' + JSON.stringify({ predictionRanOut: { keysMax: Math.max(...ms(across)), pageDraws: 0 }, createAnswered: { keys: ms(answered), pageDraws: s.draws.page - made.page } }))
+    console.log('MOMENT d ' + JSON.stringify({ predictionRanOut: { keysMax: Math.max(...ms(across)), pageDraws: ranOutDraws }, createAnswered: { keys: ms(answered), pageDraws: s.draws.page - made.page } }))
     await pause()
+    if (stalled) noConclusion(ctx, `the watch told a pause among eight keys ${KEY_GAP_MS} ms apart: the host stalled`)
   }, 120_000)
 })

@@ -300,13 +300,17 @@ describe('pickNotShownYet', () => {
     expect(pickNotShownYet(null, shown, shown)).toBe(false);
   });
 
-  it('the slot asks it before it resets a pick', async () => {
+  // A registration, not a proof. It reads AskWalnutSlot.tsx as text: it says the pick effect has
+  // the statement that returns on the answer, ahead of the reset, and it is red when that line is
+  // reworded. It cannot say the effect behaves: no test here mounts the slot (the component draws
+  // the whole chat). What the answer is, for each case, is the test above.
+  it('the slot asks it before it resets a pick (the call site, as text)', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');
     const slot = fs.readFileSync(path.join(import.meta.dirname, '../../web/src/components/chat/AskWalnutSlot.tsx'), 'utf8');
     const effect = slot.slice(slot.indexOf('if (selectedTaskId === MAIN_PICK && !isGeneral)'), slot.indexOf('const next = resolveSelection(selectedTaskId, askTasks, hasSession);'));
-    const asked = effect.indexOf('pickNotShownYet(selectedTaskId, tasks, taskStore?.storedTasks())');
-    expect(asked, 'AskWalnutSlot.tsx: the pick effect asks pickNotShownYet').toBeGreaterThan(0);
+    const asked = effect.indexOf('if (selectedTaskId !== MAIN_PICK && pickNotShownYet(selectedTaskId, tasks, taskStore?.storedTasks())) return;');
+    expect(asked, 'AskWalnutSlot.tsx: the pick effect returns on what pickNotShownYet answers').toBeGreaterThan(0);
     expect(asked, 'and before the reset to Main').toBeLessThan(effect.indexOf('setSelectedTaskId(MAIN_PICK)', effect.indexOf('if (isGeneral)')));
   });
 });

@@ -248,7 +248,13 @@ describe('only the task list is held, never the page', () => {
     // the first draft) act on the live list while he is elsewhere: MainPage is never under a hold.
     expect(page).toMatch(/\nexport function MainPage\(\{ visible = true, navigateRef \}: MainPageProps\) \{\n  countRender\('MainPage'\);/)
   })
-  it('the task list finds a new task\'s parent in the store, and draws a released list\'s order in the commit that brings it', () => {
+  // A registration, not a proof. It reads TodoPanel.tsx as text: it says the handler looks the
+  // parent up in the store's own rows, and that a released list is ordered in its own commit, and
+  // it is red when either line is reworded. It cannot say the panel behaves: no test here mounts
+  // TodoPanel. The store's side (its own list holds what the server made while the list on screen
+  // waits) is the case 'the store hands a write the list it holds, and a move works from it, while
+  // the list on screen waits' in tests/web/typing-holds-list-writes.test.ts.
+  it('the task list finds a new task\'s parent in the store, and draws a released list\'s order in the commit that brings it (the call sites, as text)', () => {
     const panel = fs.readFileSync(path.join(WEB, 'components/tasks/TodoPanel.tsx'), 'utf8')
     // Every row the store holds, on screen yet or not: a parent made while the list was held (for
     // an absence, or for his typing) is found, so its child does not land under a closed parent.
