@@ -25,6 +25,7 @@ const HOST = 'remote-dev';
 /** The strip's guess for the bare name, and a whole path the host has no file for. */
 const CHART = `${CWD}/chart.png`;
 const GONE = '/home/dev/shots/gone.png';
+const SENT_GONE = '/home/dev/shots/sent-gone.png';
 // What the image route answers once the host is back: a small chart, so the picture is plain to see.
 const CHART_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120">
   <rect width="240" height="120" fill="#f4f1ea"/>
@@ -40,6 +41,8 @@ const ROWS = [
   { role: 'assistant', text: 'Saved the chart as chart.png', timestamp: '2026-01-01T00:00:01.000Z', msgId: 'a1' },
   { role: 'user', text: 'And the old one?', timestamp: '2026-01-01T00:00:02.000Z', msgId: 'u2' },
   { role: 'assistant', text: `The old one was at ${GONE} before the cleanup`, timestamp: '2026-01-01T00:00:03.000Z', msgId: 'a2' },
+  // A picture the person attached (the header a send writes: src/lib/attachment-headers.ts), whose file is gone.
+  { role: 'user', text: `The user attached an image. Read this file for visual context:\n${SENT_GONE}\n\nThis is what I saw`, timestamp: '2026-01-01T00:00:04.000Z', msgId: 'u3' },
 ];
 
 /** The session, its history and the image route, mocked; what the page asked of them. */
@@ -119,6 +122,11 @@ test('a picture whose request failed while its host was away is asked for again 
     await expect(goneBlock.locator('img.inline-image')).toBeHidden();
     expect(await goneBlock.evaluate((el) => getComputedStyle(el, '::before').content)).toBe('"Picture not available"');
     await expect(goneBlock.locator('.inline-image-path')).toBeVisible();
+    // His own attached picture that did not come says the same in its tile.
+    const sentItem = panel.locator('.message-attachment-image-item[data-picture-failed]');
+    await expect(sentItem).toHaveCount(1);
+    await expect(sentItem.locator('img')).toBeHidden();
+    expect(await sentItem.evaluate((el) => getComputedStyle(el, '::before').content)).toBe('"Picture not available"');
     await expect.poll(() => seen.fullReads).toBeGreaterThan(0);
     await expect(panel.locator('.chat-input-textarea')).toBeEnabled();
     const fullBefore = seen.fullReads;
