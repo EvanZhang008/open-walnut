@@ -11,7 +11,10 @@ import { causesNoReplyGave } from '../../../src/core/org/thread-compact-causes.j
 import { growth } from '../../helpers/wall-clock-cures.js'
 
 const PUMP = [{ text: 'The pump stopped.' }, { text: 'It stopped because its filter was clogged with leaves.' }, { text: 'Cleaned the filter; it runs again.' }]
-const ROSE = [{ text: 'The rose looks weak.' }, { text: 'The soil was dry.' }, { text: 'Aphids were on the stems too; soap spray on them.' }]
+const ROSE = [{ text: 'The rose looks weak.' }, { text: 'It wilts because the soil was dry.' }, { text: 'Aphids on the stems are another reason; soap spray on them.' }]
+// Facts with no cause in any reply (QA 2026-12-18): a cause made of them is the node's own.
+const LETTUCE = [{ text: 'The lettuce has holes.' }, { text: 'It rained every night this week.' }, { text: 'Slugs at dusk; beer traps are out.' }]
+const FROST = [{ text: 'The beans are slow because of too much shade and cold nights.' }, { text: 'A frost on the night of 2 May turned the tips black.' }]
 const HOSE = [{ text: 'Ordered a new hose.' }, { text: 'It ships on 2 May and is due to arrive on 9 May.' }]
 // shui beng ting le, yin wei lv wang du le (the pump stopped because the filter clogged)
 const ZH = [{ text: '\u6c34\u6cf5\u505c\u4e86\uff0c\u56e0\u4e3a\u6ee4\u7f51\u5835\u4e86\u3002' }]
@@ -47,8 +50,17 @@ describe('a cause no reply gave', () => {
   })
   it('is named as written, with the words no reply has', () => {
     expect(causesNoReplyGave('The pump stopped because the fuse blew. It runs.', PUMP)).toEqual(['because the fuse blew (no reply says: fuse, blew)'])
-    expect(causesNoReplyGave('It stopped due to a power cut; the filter was clogged because of leaves.', PUMP)).toEqual(['due to a power cut; the filter was clogged (no reply says: power, cut)'])
+    expect(causesNoReplyGave('It stopped due to a power cut; the filter was clogged because of leaves.', PUMP)).toEqual(['due to a power cut (no reply says: power, cut)'])
     expect(causesNoReplyGave('The rose wilted for two reasons: frost and mice.', ROSE)).toEqual(['reasons: frost and mice (no reply says: frost, mice)'])
+  })
+})
+
+describe('a cause made of facts no reply gave as a cause', () => {
+  it.each([
+    'The holes come from slugs.', 'The holes are because of slugs, which come out after the rain.', 'Slugs are causing the holes.',
+    'The nightly rain brought out the slugs that holed the lettuce.', 'Slugs are all over the bed because it rained every night.',
+  ])('%j is refused', (text) => {
+    expect(causesNoReplyGave(text, LETTUCE)).toEqual([expect.stringMatching(/\(no reply gives it as a cause\)$/)])
   })
 })
 
@@ -77,9 +89,12 @@ describe('a cause the replies gave, or none', () => {
     ['a problem said to be over', 'The issue is resolved now.', PUMP],
     ['a short form is no sentence end', 'It stopped because of leaves, e.g. in the filter.', PUMP],
     ['then a new sentence after a capital', 'It stopped because of leaves in the filter. OK. It runs.', PUMP],
+    ['a list with "including" and other words for what a reply said', 'The beans are slow because of too much shade and cold nights, including frost on the night of 2 May that blackened the tips.', FROST],
+    ['then a step told as a gerund', 'The pump stopped because its filter was clogged with leaves, and cleaning the filter fixed it.', PUMP],
+    ['then, past a semicolon, a sentence of its own', 'It stopped because of leaves in the filter; the gardener ordered a new hose.', PUMP],
     ['in Chinese, not known (yuan yin bu ming)', '\u539f\u56e0\u4e0d\u660e\u3002', ZH],
   ])('%s passes', (name, text, replies) => {
-    expect(causesNoReplyGave(text, replies, name === 'from the title' ? ['Pump: leaves in the filter'] : [])).toEqual([])
+    expect(causesNoReplyGave(text, replies, name === 'from the title' ? ['Pump stopped because of leaves in the filter'] : [])).toEqual([])
   })
 })
 
