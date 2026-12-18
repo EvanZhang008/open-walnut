@@ -71,7 +71,11 @@ function pictureBoxOf(img: HTMLImageElement): HTMLElement | null {
  */
 export function notePictureFailed(img: HTMLImageElement): void {
   const box = pictureBoxOf(img);
-  if (box) box.dataset.pictureFailed = '';
+  if (!box) return;
+  box.dataset.pictureFailed = '';
+  // The box hides it, and a lazy image with no box is never requested: one whose address changes
+  // later (its host becomes known, a newer version of the file) must still be asked for.
+  img.loading = 'eager';
 }
 
 /** An <img> loaded: it is no longer missed, and the box hidden for it shows again. */

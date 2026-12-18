@@ -928,11 +928,14 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const [fetchedTask, setFetchedTask] = useState<import('@open-walnut/core').Task | null>(null);
   // How this mount's own reads stand, for a view that draws from the task (task-view-state.ts):
   // the session's record (a kept copy is shown meanwhile, and may be a step behind), and the
-  // task's own record. Retry there starts both over.
-  const [recordRead, setRecordRead] = useState<'reading' | 'read' | 'failed'>('reading');
-  const [taskReadFailed, setTaskReadFailed] = useState(false);
+  // task's own record. Retry there reads again the one that failed.
+  // Each is kept with the session (or task) it is about: a panel that moves to another session
+  // reads `reading` until that one's own read answers.
+  const [recordReadOf, setRecordRead] = useState<{ sid: string; state: 'reading' | 'read' | 'failed' }>({ sid: sessionId, state: 'reading' });
+  const recordRead = recordReadOf.sid === sessionId ? recordReadOf.state : 'reading';
+  const [taskReadOf, setTaskRead] = useState<{ id: string; state: 'reading' | 'failed' | 'gone' }>({ id: '', state: 'reading' });
   const [recordReadRound, setRecordReadRound] = useState(0);
-  const readRecordAgain = useCallback(() => setRecordReadRound((n) => n + 1), []);
+  const [taskReadRound, setTaskReadRound] = useState(0);
   const storeTask = useStoreTask(session?.taskId);
   // Writers and a row lookup only: the whole list would draw this panel again for every task's update.
   const taskStore = useTaskStoreActions();
@@ -945,6 +948,22 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     () => panelTaskCopy(storeTask, fetchedTask, linkedTaskId),
     [storeTask, fetchedTask, linkedTaskId],
   );
+  // The task's own record (title, pin state, what the board's list leaves out), read as soon as
+  // the session names its task and tried again when it fails: a read that failed once used to
+  // leave the panel without its task for good when the list had not brought it either.
+  useEffect(() => {
+    if (!linkedTaskId) return;
+    setTaskRead({ id: linkedTaskId, state: 'reading' });
+    return readTaskRecord(
+      () => fetchTask(linkedTaskId),
+      (t) => setFetchedTask(t),
+      (err, gone) => {
+        log.warn('session-panel', gone ? 'task record read: no such task' : 'task record read failed after retries', { sessionId, taskId: linkedTaskId, error: String(err) });
+        setTaskRead({ id: linkedTaskId, state: gone ? 'gone' : 'failed' });
+      },
+    );
+  }, [sessionId, linkedTaskId, taskReadRound]);
+  const taskRead = sessionTask ? 'read' : taskReadOf.id === linkedTaskId ? taskReadOf.state : 'reading';
   // The keys acting on this column read it while the board's first list is still on the way.
   useEffect(() => noteShownTask(sessionId, sessionTask), [sessionId, sessionTask]);
   // A leader's Threads (SessionThreadsPane): offered in the ⋮ menu, off until the user turns them
@@ -990,11 +1009,17 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const taskView = taskViewState({
     view: activeView,
     record: recordRead,
-    namesTask: !!session?.taskId,
-    task: sessionTask ? 'read' : taskReadFailed ? 'failed' : 'reading',
+    namesTask: !!linkedTaskId,
+    task: taskRead,
     threadsKept: threadsKept || threadsOpening.current,
     threadsKnown,
   });
+  // Retry reads again what failed: the task's own record, or the conversation's when that names no task yet.
+  const taskViewFailed = taskView === 'failed' ? (linkedTaskId ? 'task' as const : 'record' as const) : null;
+  const readTaskViewAgain = useCallback(() => {
+    if (linkedTaskId) setTaskReadRound((n) => n + 1);
+    else setRecordReadRound((n) => n + 1);
+  }, [linkedTaskId]);
   // The session ran in its task's workspace and that was removed: the terminal's folder is gone.
   const terminalFolderGone = useMemo(() => {
     const ws = workspaceOf(sessionTask as never);
@@ -1101,9 +1126,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     setLoading(!known);
     setMissing(false);
     setFetchedTask(null);
-    setRecordRead('reading');
-    setTaskReadFailed(false);
-    let stopTaskRead: (() => void) | undefined;
+    setRecordRead({ sid: sessionId, state: 'reading' });
     const load = (attempt: number) => {
       fetchSession(sessionId, { lane: recordReadLane(), signal: letGo.signal }).then((s) => {
         if (!cancelled) {
@@ -1126,7 +1149,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           // — a dead column otherwise re-runs this 30-retry loop on every reload
           // and reads as "new sessions are broken".
           if (s === null) setMissing(true);
-          setRecordRead(s ? 'read' : 'failed');
+          setRecordRead({ sid: sessionId, state: s ? 'read' : 'failed' });
           // The server accepts a unique id PREFIX (the UI displays only 8 chars,
           // so prefixes reach us via deep links). Adopt the canonical id so the
           // column — and the WS stream/RPCs keyed off it — use the full id from
@@ -1147,22 +1170,6 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           if (s?.host) {
             terminalPrewarm(sessionId).catch(() => { /* best-effort; open will still work */ });
           }
-          // The task's own record (title, pin state, what the board's list leaves out), tried
-          // again when it fails: a read that failed once used to leave the panel without its
-          // task for good when the list had not brought it either.
-          if (s?.taskId) {
-            const taskId = s.taskId;
-            stopTaskRead?.();
-            stopTaskRead = readTaskRecord(
-              () => fetchTask(taskId),
-              (t) => { if (!cancelled) setFetchedTask(t); },
-              (err) => {
-                if (cancelled) return;
-                log.warn('session-panel', 'task record read failed after retries', { sessionId, taskId, error: String(err) });
-                setTaskReadFailed(true);
-              },
-            );
-          }
         }
       }).catch((err) => {
         if (cancelled) return;
@@ -1179,12 +1186,12 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             sessionId, error: String(err),
           });
           setLoading(false);
-          setRecordRead('failed');
+          setRecordRead({ sid: sessionId, state: 'failed' });
         }
       });
     };
     load(0);
-    return () => { cancelled = true; letGo.abort(); if (retryTimer) clearTimeout(retryTimer); stopTaskRead?.(); };
+    return () => { cancelled = true; letGo.abort(); if (retryTimer) clearTimeout(retryTimer); };
   }, [sessionId, recordReadLane, recordReadRound]);
 
   // A task the store does not hold (a plugin's own task, Task.plugin_only, opened in its
@@ -4294,7 +4301,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                     {/* Threads or Board kept for this place while the task is not in hand: what the
                         column waits for, or that the read failed, never an empty column. */}
                     {(activeView === 'threads' || activeView === 'board') && (taskView === 'waits' || taskView === 'failed') && (
-                      <TaskViewWaiting view={activeView} failed={taskView === 'failed'} onRetry={readRecordAgain} barRightSlot={chatBarSlot} />
+                      <TaskViewWaiting view={activeView} failed={taskViewFailed} onRetry={readTaskViewAgain} barRightSlot={chatBarSlot} />
                     )}
                     {activeView === 'board' && session?.taskId && (
                       <TaskBoardPane

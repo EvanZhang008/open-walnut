@@ -7439,7 +7439,7 @@ html .mic-retry-header.wn-menu-heading {
   display: contents;
 }
 
-.inline-image-block[data-picture-failed] > img,
+.inline-image-block[data-picture-failed] > img.inline-image,
 .picture-item[data-picture-failed] > img {
   display: none;
 }
@@ -7453,6 +7453,11 @@ html .mic-retry-header.wn-menu-heading {
   font-weight: 400;
   line-height: 1.45;
   text-align: left;
+}
+
+/* A video's stills are a row of small tiles: one that did not load leaves the row, without a line each. */
+.message-attachment-stills .picture-item[data-picture-failed]::before {
+  content: none;
 }
 
 /* Tool result images container (session panel) */

@@ -22,8 +22,8 @@ export interface TaskViewFacts {
   record: 'reading' | 'read' | 'failed';
   /** The record names a task. */
   namesTask: boolean;
-  /** The task itself (from the board's list or its own record): in hand, on its way, or every try failed. */
-  task: 'read' | 'reading' | 'failed';
+  /** The task itself (from the board's list or its own record): in hand, on its way, every try failed, or no such task (deleted). */
+  task: 'read' | 'reading' | 'failed' | 'gone';
   /** Threads: the task keeps them, or their turn-on is on its way. */
   threadsKept: boolean;
   /** Threads: the page knows whether Threads are on at all (a first load reads them off until its config answers). */
@@ -43,6 +43,8 @@ export function taskViewState(f: TaskViewFacts): TaskViewState | null {
   if (f.view === 'board') return 'draws';
   if (f.task === 'reading') return 'waits';
   if (f.task === 'failed') return 'failed';
+  // The task the record names is no more: nothing to wait for, and no Retry could bring it.
+  if (f.task === 'gone') return 'closes';
   if (f.threadsKept) return 'draws';
   return f.threadsKnown ? 'closes' : 'waits';
 }
@@ -50,15 +52,18 @@ export function taskViewState(f: TaskViewFacts): TaskViewState | null {
 /** The waits between tries of a task read that failed. */
 export const TASK_READ_RETRY_MS: readonly number[] = [1000, 2000, 4000];
 
+/** The server has no such task (a 404): asking again changes nothing. */
+export const taskIsGone = (err: unknown): boolean => (err as { status?: unknown } | null)?.status === 404;
+
 /**
  * Read a task's record, again after each of TASK_READ_RETRY_MS while the read fails. `onTask`
- * hears the record; `onFailed` hears that every try failed (a later `again()` starts over).
- * Returns the stop: nothing is heard after it.
+ * hears the record; `onFailed` hears that every try failed, or at once that there is no such
+ * task (`gone`). Returns the stop: nothing is heard after it.
  */
 export function readTaskRecord<T>(
   read: () => Promise<T>,
   onTask: (task: T) => void,
-  onFailed: (err: unknown) => void,
+  onFailed: (err: unknown, gone: boolean) => void,
   wait: (fn: () => void, ms: number) => unknown = setTimeout,
   unwait: (timer: unknown) => void = (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
 ): () => void {
@@ -69,8 +74,9 @@ export function readTaskRecord<T>(
       (task) => { if (!stopped) onTask(task); },
       (err) => {
         if (stopped) return;
+        const gone = taskIsGone(err);
         const ms = TASK_READ_RETRY_MS[n];
-        if (ms === undefined) { onFailed(err); return; }
+        if (gone || ms === undefined) { onFailed(err, gone); return; }
         timer = wait(() => { if (!stopped) attempt(n + 1); }, ms);
       },
     );

@@ -38,6 +38,8 @@ describe('what a view that draws from the task does', () => {
     expect(taskViewState(facts({ namesTask: false }))).toBe('closes')
     expect(taskViewState(facts({ view: 'board', namesTask: false }))).toBe('closes')
     expect(taskViewState(facts({ threadsKept: false }))).toBe('closes')
+    // The task the record names was deleted: no Retry could bring it.
+    expect(taskViewState(facts({ task: 'gone' }))).toBe('closes')
     // A kept copy with no task may be a step behind: it closes nothing before the fresh read.
     expect(taskViewState(facts({ record: 'reading', namesTask: false }))).not.toBe('closes')
   })
@@ -51,10 +53,16 @@ describe('what a view that draws from the task does', () => {
   it('has an answer for every state of a task view, and none for a view that draws from the session alone', () => {
     for (const view of PANEL_VIEWS) {
       for (const record of ['reading', 'read', 'failed'] as const) for (const namesTask of [true, false])
-        for (const task of ['read', 'reading', 'failed'] as const) for (const threadsKept of [true, false]) for (const threadsKnown of [true, false]) {
+        for (const task of ['read', 'reading', 'failed', 'gone'] as const) for (const threadsKept of [true, false]) for (const threadsKnown of [true, false]) {
           const state = taskViewState({ view, record, namesTask, task, threadsKept, threadsKnown })
-          if (TASK_VIEWS.includes(view)) expect(['draws', 'waits', 'failed', 'closes'], `${view}`).toContain(state)
-          else expect(state, view).toBeNull()
+          if (!TASK_VIEWS.includes(view)) { expect(state, view).toBeNull(); continue }
+          // Never nothing: a state with no pane and no words would be the empty column again.
+          expect(state, view).not.toBeNull()
+          // A read still on its way never closes the view, and never reads as a failure.
+          if (!namesTask && record === 'reading') expect(state, view).toBe('waits')
+          if (namesTask && view === 'threads' && task === 'reading') expect(state, view).toBe('waits')
+          // Only a read that gave up offers Retry.
+          if (state === 'failed') expect(namesTask ? task === 'failed' : record === 'failed', view).toBe(true)
         }
     }
     expect(taskViewState(facts({ view: null }))).toBeNull()
@@ -87,11 +95,22 @@ describe('the task read is tried again', () => {
     const c = clock()
     let calls = 0
     const heard: string[] = []
-    readTaskRecord(() => { calls++; return Promise.reject(new Error('down')) }, () => heard.push('task'), () => heard.push('failed'), c.wait, c.unwait)
+    readTaskRecord(() => { calls++; return Promise.reject(new Error('down')) }, () => heard.push('task'), (_e, gone) => heard.push(gone ? 'gone' : 'failed'), c.wait, c.unwait)
     for (let i = 0; i < TASK_READ_RETRY_MS.length; i++) { await settle(); expect(heard).toEqual([]); c.due[i].fn() }
     await settle()
     expect(heard).toEqual(['failed'])
     expect(calls).toBe(TASK_READ_RETRY_MS.length + 1)
+  })
+
+  it('a task that is no more is said at once, with no further try', async () => {
+    const c = clock()
+    let calls = 0
+    const heard: string[] = []
+    readTaskRecord(() => { calls++; return Promise.reject(Object.assign(new Error('Not found'), { status: 404 })) }, () => heard.push('task'), (_e, gone) => heard.push(gone ? 'gone' : 'failed'), c.wait, c.unwait)
+    await settle()
+    expect(heard).toEqual(['gone'])
+    expect(calls).toBe(1)
+    expect(c.due).toHaveLength(0)
   })
 
   it('hears nothing after its stop', async () => {
@@ -122,11 +141,11 @@ describe('the panel draws by that rule', () => {
   it('a task view draws its pane only when the rule says so, and a state in its place otherwise', () => {
     expect(panel).toContain("{activeView === 'threads' && taskView === 'draws' && sessionTask && (")
     expect(panel).toContain("{(activeView === 'threads' || activeView === 'board') && (taskView === 'waits' || taskView === 'failed') && (")
-    expect(panel).toMatch(/<TaskViewWaiting view=\{activeView\} failed=\{taskView === 'failed'\} onRetry=\{readRecordAgain\}/)
+    expect(panel).toMatch(/<TaskViewWaiting view=\{activeView\} failed=\{taskViewFailed\} onRetry=\{readTaskViewAgain\}/)
     // The view closes only by the rule: no effect closes it while the task is still on its way.
     expect(panel).toContain("if (activeView !== 'threads' || threadsOpening.current || taskView !== 'closes') return;")
-    // The task read is not dropped on its first failure.
-    expect(panel).not.toMatch(/fetchTask\([^)]*\)\.then\([\s\S]{0,120}\.catch\(\(\) => \{\}\)/)
-    expect(panel).toContain('stopTaskRead = readTaskRecord(')
+    // The task read goes through the reader that tries again: the panel calls fetchTask nowhere else.
+    expect(panel.match(/\bfetchTask\(/g)).toHaveLength(1)
+    expect(panel).toMatch(/return readTaskRecord\(\s*\(\) => fetchTask\(linkedTaskId\),/)
   })
 })

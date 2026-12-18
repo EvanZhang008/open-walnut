@@ -105,6 +105,8 @@ describe('which pictures are watched', () => {
       const img = fakeImg(src);
       notePictureFailed(img);
       expect(img.box.dataset.pictureFailed, src).toBe('');
+      // Hidden by its box, it is no longer lazy: a later address of it is still asked for.
+      expect(img.loading, src).toBe('eager');
       notePictureLoaded(img);
       expect(img.box.dataset.pictureFailed, src).toBeUndefined();
     }
@@ -112,6 +114,7 @@ describe('which pictures are watched', () => {
       const img = fakeImg(srcOf('/w/a.png'), opts);
       notePictureFailed(img);
       expect(img.box.dataset.pictureFailed).toBeUndefined();
+      expect(img.loading).toBe('lazy');
     }
     // The boxes: the block of rendered text, and a component's own (`picture-item`).
     expect(PICTURE_BOX.split(',').map((x) => x.trim())).toEqual(['.inline-image-block', '.picture-item']);

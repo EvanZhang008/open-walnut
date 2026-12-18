@@ -66,7 +66,7 @@ test.afterAll(async ({ request }) => {
   if (ids.task) await request.delete(`/api/tasks/${ids.task}`).catch(() => {})
 })
 
-test('a panel reopened on its Threads view says what it waits for, offers Retry when the task read failed, and draws the threads once it is read', async ({ page }) => {
+test('a panel reopened on its Threads view says what it waits for, offers Retry when the task read failed, and draws the threads once it is read', async ({ page, request }) => {
   await isolateUiPrefs(page)
   const reads = await holdTaskReads(page)
   await seedColumns(page, [ids.sid])
@@ -103,6 +103,7 @@ test('a panel reopened on its Threads view says what it waits for, offers Retry 
   await expect(waiting.getByTestId('task-view-unavailable')).toBeVisible({ timeout: 30_000 })
   await expect(waiting).toHaveAttribute('data-state', 'failed')
   await expect(waiting.getByTestId('task-view-unavailable')).toContainText("Couldn't load this task")
+  await expect(waiting.getByTestId('task-view-unavailable')).toHaveAttribute('data-failed', 'task')
   expect(reads.ownReads).toBeGreaterThanOrEqual(4)
   const retry = waiting.getByRole('button', { name: 'Retry' })
   await expect(retry).toBeVisible()
@@ -119,9 +120,16 @@ test('a panel reopened on its Threads view says what it waits for, offers Retry 
   await expect(waiting).toHaveCount(0)
   await expect(panel.getByTestId('session-threads-chip')).toHaveAttribute('aria-pressed', 'true')
 
-  // The list arrives: nothing changes for the pane.
+  // The list arrives: the pane stays as it is.
   reads.release()
   reads.hold = false
   await expect(pane.getByText(`The plum tree ${STAMP}`).first()).toBeVisible()
   await expect(waiting).toHaveCount(0)
+
+  // Threads turned off for the task (by an agent, or on another surface): the view can never draw
+  // here, so it closes back to the chat instead of standing empty or waiting.
+  await call(request, 'patch', `/api/tasks/${ids.task}`, { threads_on: false })
+  await expect(pane).toHaveCount(0, { timeout: 30_000 })
+  await expect(waiting).toHaveCount(0)
+  await expect(panel.locator('.chat-input-textarea')).toBeVisible()
 })
