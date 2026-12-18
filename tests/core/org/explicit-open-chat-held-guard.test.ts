@@ -12,7 +12,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { setAgentFiles, setChatFirst, setExplicitOpen, heldAsChat } from '../../../src/core/org/thread-agent-files-switch.js'
+import { setAgentFiles, setChatFirst, setExplicitOpen, heldAsChat, notOnHeldChat } from '../../../src/core/org/thread-agent-files-switch.js'
 import { threadsTidyOf } from '../../../src/core/org/thread-capture.js'
 import { heldStateOf, threadsHeldText } from '../../../src/core/org/threads-held.js'
 import { threadQuestionOf } from '../../../src/core/sessions/status-thread-question.js'
@@ -37,7 +37,8 @@ const READERS: Record<string, string> = {
   'src/core/org/thread-agent-files-switch.ts': 'the rule itself',
   'src/core/org/thread-capture.ts': 'the tidy reminder',
   'src/core/sessions/status-thread-question.ts': 'the status question\'s rows and near subjects',
-  'src/core/sessions/status-threads.ts': 'the status answer\'s lines and marks (a brake: never written)',
+  'src/core/sessions/status-threads.ts': 'the status answer\'s lines and marks (a brake: never written, notOnHeldChat)',
+  'src/core/org/threads-held.ts': 'the open-thread list, its change note and a create\'s receipt (here and on the tasks it names)',
   'src/web/routes/org-threads-v1.ts': 'thread_list for a session',
 }
 
@@ -66,6 +67,13 @@ describe('his chat held while a turn runs is offered to no session', () => {
     on(false)
     expect(JSON.stringify([...threadQuestionOf(file(), {}, mem, undefined, NOW).refs.values()])).toContain('th-c4a7000001')
   })
+  it('a status answer\'s line or mark naming it is never written (the brake)', () => {
+    on(true)
+    const items = [{ id: 'th-c4a7000001', title: 'Okay on tomatoes' }, { id: 'th-0a1d000001', title: 'Compost' }]
+    expect(notOnHeldChat(file().threads, items).map((l) => l.id)).toEqual(['th-0a1d000001'])
+    on(false)
+    expect(notOnHeldChat(file().threads, items)).toHaveLength(2)
+  })
   it('the tidy reminder names it for no title', () => {
     on(true)
     expect(JSON.stringify(threadsTidyOf(file(), NOW))).not.toContain('th-c4a7000001')
@@ -78,7 +86,7 @@ describe('his chat held while a turn runs is offered to no session', () => {
       for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
         const rel = `${dir}/${e.name}`
         if (e.isDirectory()) walk(rel)
-        else if (rel.endsWith('.ts') && /\bheldAsChat\b/.test(fs.readFileSync(path.join(ROOT, rel), 'utf8'))) found.push(rel)
+        else if (rel.endsWith('.ts') && /\b(heldAsChat|notOnHeldChat)\b/.test(fs.readFileSync(path.join(ROOT, rel), 'utf8'))) found.push(rel)
       }
     }
     walk('src')

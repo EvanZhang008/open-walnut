@@ -19,7 +19,7 @@
  * The refs live in memory between the question and its answer only, so a thread opened meanwhile
  * never shifts them.
  */
-import { explicitOpenNow, heldAsChat } from '../org/thread-agent-files-switch.js';
+import { explicitOpenNow, notOnHeldChat } from '../org/thread-agent-files-switch.js';
 import { log } from '../../logging/index.js';
 import { newSubjectsOnly } from '../org/thread-same-subject.js';
 import type { Task } from '../types.js';
@@ -440,8 +440,7 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
       const now = <T extends { id: string }>(of: readonly T[]) => linesNow(cur, of, (l) => l.id, (l, id) => ({ ...l, id })).lines;
       // threads_explicit_open: no line or mark of the answer writes his chat held while a turn runs, which
       // would make it a thread (thread-chat-only-write.ts); only thread_create does (heldAsChat).
-      const chat = new Set(cur.threads.filter(heldAsChat).map((t) => t.id));
-      const notChat = <T extends { id: string }>(of: readonly T[]) => (chat.size ? of.filter((l) => !chat.has(l.id)) : [...of]);
+      const notChat = <T extends { id: string }>(of: readonly T[]) => notOnHeldChat(cur.threads, of);
       const a = { lines: notChat(now(said.lines)), marks: { ...(said.marks.titles ? { titles: notChat(now(said.marks.titles)) } : {}), ...(said.marks.seen ? { seen: notChat(now(said.marks.seen)) } : {}) } };
       const p = planThreadWrites(cur, a.lines, opened, a.marks, !from, from ? undefined : op, undefined, vouched);
       held = p.held;

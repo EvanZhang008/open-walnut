@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import { chatOpenRefusal, openForChat, takenByOpen } from '../../../src/core/org/thread-explicit-open.js'
-import { applyDescription } from '../../../src/core/org/thread-latest-write.js'
+import { applyDescription, latestFollowsState } from '../../../src/core/org/thread-latest-write.js'
 import { THREAD_DESCRIPTION_MAX } from '../../../src/core/org/threads-model-facts.js'
 import { setAgentFiles, setChatFirst, setExplicitOpen, explicitOpenNow } from '../../../src/core/org/thread-agent-files-switch.js'
 import { AGENT_FILES_TAG_RULE, AGENT_OPENS_MARK, AGENT_OPENS_TAG_RULE, ONE_MATTER_TAG_RULE } from '../../../src/core/org/thread-rules.js'
@@ -48,6 +48,7 @@ describe('the open', () => {
     const { file: next, out } = openForChat(file, input, 'th-aaaa01', 'task:task-1', at(5), fresh)
     expect(next.threads).toHaveLength(2)
     expect(out.thread).toMatchObject({ id: 'th-aaaa01', title: 'Compost', titled: true, state: 'working', latest: 'Turn it weekly.', description: 'How often to turn the heap.' })
+    expect(out.thread.chatOpenedBy, 'the node is the one that made it a thread').toBe('task:task-1')
     expect(out.thread.forNow).toBeUndefined()
     expect(out.thread.chatOnly).toBeUndefined()
     expect(out.took.map((m) => m.id)).toEqual(['tm-aaaa01'])
@@ -81,7 +82,12 @@ describe('the one line', () => {
     setReply(t, 'Every week or two.', 'task:task-1', undefined)
     expect(t.latest).toBe('Turn it weekly.')
     expect(t.latest_at).toBeUndefined()
+    // A state move after it that gives no line keeps it too (thread-latest-write.ts latestFollowsState).
+    const before = { taskId: 't', threads: [{ ...t, id: 'th-aaaa01', state: 'answered' }] } as unknown as ThreadsFile
+    const moved = { taskId: 't', threads: [{ ...t, id: 'th-aaaa01', state: 'working' }] } as unknown as ThreadsFile
+    expect(latestFollowsState(before, moved).threads[0]!.latest).toBe('Turn it weekly.')
     on(false)
+    expect(latestFollowsState(before, moved).threads[0]!.latest).toBeUndefined()
     const u = { latest: 'Turn it weekly.', latest_at: at(1) } as OrgThread
     setReply(u, 'Every week or two.', 'task:task-1', undefined)
     expect(u.latest).toBeUndefined()
@@ -128,21 +134,21 @@ describe('the open-thread list', () => {
     expect(threadsHeldText(s, false)).not.toContain('Turn it weekly.')
   })
   it('his chat held while the turn runs is no row and no news; a thread the node made of his chat is no news to it', () => {
-    const adopted = { ...provisional('th-cccc01', 4), chatOnly: undefined, forNow: undefined, title: 'Kitchen scraps', latest: 'Eggshells are fine.' } as OrgThread
-    const told = heldStateOf('task-1', threads, [], Date.parse(at(10)), false, true)
+    const adopted = { ...provisional('th-cccc01', 4), chatOnly: undefined, forNow: undefined, title: 'Kitchen scraps', latest: 'Eggshells are fine.', chatOpenedBy: 'task:task-1' } as OrgThread
+    const told = heldStateOf('task-1', threads, [], Date.parse(at(10)), false, (t) => !!t.chatOnly)
     const toldKey = heldIdentity(told, undefined, undefined)!
-    const now = heldStateOf('task-1', [...threads, provisional('th-dddd01', 5), adopted], [], Date.parse(at(11)), false, true)
+    const now = heldStateOf('task-1', [...threads, provisional('th-dddd01', 5), adopted], [], Date.parse(at(11)), false, (t) => !!t.chatOnly)
     expect(now.own.map((r) => r.id)).not.toContain('th-dddd01')
     expect(threadsHeldText(now, true)).not.toContain('th-dddd01')
     expect(heldIdentity(now, toldKey, 5, at(10)), 'nothing changed through someone else').toBe(toldKey)
     // The switch off: the list as before, the held chat a row of it.
-    expect(heldStateOf('task-1', [...threads, provisional('th-dddd01', 5)], [], Date.parse(at(11)), false, false).own.map((r) => r.id)).toContain('th-dddd01')
+    expect(heldStateOf('task-1', [...threads, provisional('th-dddd01', 5)], [], Date.parse(at(11)), false, () => false).own.map((r) => r.id)).toContain('th-dddd01')
   })
   it('a change through someone else names each new thread with its one line', () => {
-    const told = heldStateOf('task-1', threads, [], Date.parse(at(10)), false, true)
+    const told = heldStateOf('task-1', threads, [], Date.parse(at(10)), false, (t) => !!t.chatOnly)
     const toldKey = heldIdentity(told, undefined, undefined)!
     const byHim = { id: 'th-eeee02', title: 'Leaves', state: 'new', messages: [], opener: { text: 'x', at: at(11), from: 'task', by: 'task:other' }, createdAt: at(11), updatedAt: at(11), latest: 'Rake them into the heap.' } as unknown as OrgThread
-    const now = heldStateOf('task-1', [...threads, byHim], [], Date.parse(at(12)), false, true)
+    const now = heldStateOf('task-1', [...threads, byHim], [], Date.parse(at(12)), false, (t) => !!t.chatOnly)
     expect(threadsHeldDelta(now, toldKey, at(10), true)).toContain('+ th-eeee02 "Leaves": Rake them into the heap.')
     expect(threadsHeldDelta(now, toldKey, at(10), false)).not.toContain('Rake them')
   })

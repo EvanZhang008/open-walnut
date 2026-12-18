@@ -15,6 +15,7 @@
 import { cutToWidth, LATEST_MAX } from '../../lib/thread-latest.js';
 import { cutEnd, headOutOfMarkup } from '../text-cut.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
+import { explicitOpenNow } from './thread-agent-files-switch.js';
 import { THREAD_DESCRIPTION_MAX } from './threads-model-facts.js';
 import { clipTo } from './thread-answer-max.js';
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
@@ -105,6 +106,8 @@ export function onlyLatestMoved(cur: OrgThread, next: OrgThread): boolean {
  * so nothing changes. Pure.
  */
 export function latestFollowsState(before: ThreadsFile, after: ThreadsFile): ThreadsFile {
+  // threads_explicit_open: `latest` is the thread's TL;DR, kept current by the node, never taken off by a state move.
+  if (explicitOpenNow()) return after;
   const was = new Map(before.threads.map((t) => [t.id, t] as const));
   let moved = false;
   const threads = after.threads.map((t) => {

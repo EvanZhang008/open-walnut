@@ -525,6 +525,12 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
    * thread-reply-view.ts descriptionOf). Additive: an older version keeps it unread.
    */
   description?: string;
+  /**
+   * Who opened it for his chat with thread_create (threads_explicit_open, thread-explicit-open.ts): a
+   * thread his message made holds no opener, so the open-thread list reads here that it is the node's
+   * own and no news to it (threads-held.ts). Additive: an older version keeps it unread.
+   */
+  chatOpenedBy?: ThreadWriter;
   state: ThreadState;
   /** The node's latest answer or result, Markdown, one or two lines. */
   reply?: string;
@@ -1096,6 +1102,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.splitOut !== undefined && !isStr(next.splitOut)) delete next.splitOut;
   if (next.forNow !== undefined && !isStr(next.forNow)) delete next.forNow;
   if (next.description !== undefined && (!isStr(next.description) || !next.description.trim())) delete next.description;
+  if (next.chatOpenedBy !== undefined && (!isStr(next.chatOpenedBy) || !next.chatOpenedBy)) delete next.chatOpenedBy;
   // The chat-only mark rides on forNow: without it, it goes too.
   if (next.chatOnly !== undefined && (!isStr(next.chatOnly) || next.forNow === undefined)) delete next.chatOnly;
   if (next.apart !== undefined && !(next.apart && typeof next.apart === 'object' && isStr(next.apart.reason) && Array.isArray(next.apart.from))) delete next.apart;

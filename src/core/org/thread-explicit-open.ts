@@ -58,7 +58,7 @@ export function openForChat(file: ThreadsFile, input: ChatOpenInput, taken: stri
   const base = taken ? file.threads.find((t) => t.id === taken) : undefined;
   const cur = base ?? fresh();
   const { forNow: _f, chatOnly: _c, ...rest } = cur;
-  const next = { ...rest, title: clipTo(input.title, THREAD_TITLE_MAX), titled: true, state: 'working', updatedAt: at, by } as OrgThread;
+  const next = { ...rest, title: clipTo(input.title, THREAD_TITLE_MAX), titled: true, state: 'working', updatedAt: at, by, ...(base ? { chatOpenedBy: by } : {}) } as OrgThread;
   applyDescription(next, input.description);
   applyLatest(next, cur, input.tldr, at);
   noteTitleTaken(next, by, at);

@@ -30,6 +30,11 @@ export const explicitOpenNow = (): boolean => openFlag.now() && chatFirstNow();
  * question titled such a message and its answer made "Sounds good" a thread). Pure but for the switches.
  */
 export const heldAsChat = (t: { chatOnly?: unknown }): boolean => explicitOpenNow() && !!t.chatOnly;
+/** `items` (lines or marks by thread id) without those naming his held chat among `threads` (heldAsChat). Pure but for the switches. */
+export function notOnHeldChat<T extends { id: string }>(threads: ReadonlyArray<{ id: string; chatOnly?: unknown }>, items: readonly T[]): T[] {
+  const held = new Set(threads.filter(heldAsChat).map((t) => t.id));
+  return held.size ? items.filter((l) => !held.has(l.id)) : [...items];
+}
 /** All three read from the config now; answers explicitOpenNow. */
 export const explicitOpenOn = async (): Promise<boolean> => { await chatFirstOn(); return explicitOpenNow(); };
 /** Each switch as the config reads it (session prompt-inputs.ts readSwitches), and as a test sets it: one setter per switch. */

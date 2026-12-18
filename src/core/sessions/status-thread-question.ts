@@ -88,7 +88,9 @@ export function threadQuestionOf(whole: ThreadsFile, task: Pick<Task, 'org_role'
   // only for a message of his joined there by timing, which only this check shows on his card
   // (the threads inspection, item 6: five of his words on a decision card were off it for 13 hours);
   // a line for it writes nothing (patchForLine).
-  // threads_explicit_open: his chat held while the turn runs is no thread to ask about, nor a subject near one (heldAsChat).
+  // threads_explicit_open: his chat held while the turn runs is no thread to ask about, no subject near
+  // one, and no words of his to place (heldAsChat): placing it is the reply's lines' or thread_create's
+  // alone, and his words listed would name its id. So none of the question's reads sees it (review r2 #5).
   const file: ThreadsFile = whole.threads.some(heldAsChat) ? { ...whole, threads: whole.threads.filter((t) => !heldAsChat(t)) } : whole;
   const asked = (t: OrgThread) => openNotWaiting(t) || (t.state === 'needs' && !t.closed && !t.movedTo && !!joinedToAsk(t));
   // The thread Walnut opened for the task's own question, while it asks (ask_threads), is listed as

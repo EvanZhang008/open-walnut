@@ -405,7 +405,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   // threads_explicit_open: his chat Walnut holds while a turn runs (`chatOnly`) is no thread a session
   // may list and take over (QA 2026-12-18: a session found one by thread_list and titled it): it opens
   // one with thread_create. His own client still reads them all.
-  if (callerSidOrOutside(req) !== undefined) threads = threads.filter((t) => !heldAsChat(t))
+  if (callerSidOrOutside(req) !== undefined && await explicitOpenOn()) threads = threads.filter((t) => !heldAsChat(t))
   const limit = positive(req.query.limit)
   if (limit !== undefined) threads = threads.slice(0, limit)
   // `answer_max`: each answer he already reacted to cut to that many characters (`clipped`), so a

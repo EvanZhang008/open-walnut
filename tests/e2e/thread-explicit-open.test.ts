@@ -115,6 +115,13 @@ describe('a thread for his chat is opened by one call', () => {
     await say('and coffee grounds?')
     const waiting = (await chatOnlyIds())
     expect(waiting).toHaveLength(2)
+    // A thread the session opens for something else: its receipt offers neither held message as one to join.
+    const other = await create({ from: 'node', title: 'Leaf mould', text: 'Leaf mould notes.', reply: 'Leaf mould: pile wet leaves in a bag, ready in a year.', state: 'answered' })
+    expect(other.status, JSON.stringify(other.json)).toBe(201)
+    const offered = JSON.stringify(other.json.open_threads ?? [])
+    for (const id of waiting) expect(offered, 'his held chat is no thread to join').not.toContain(id)
+    expect(offered).toContain(compost)
+    await asSession('PATCH', `/tasks/${flow.taskId}/threads/${other.json.thread.id}`, { state: 'done' })
     const r = await create({ from: 'chat', title: 'Kitchen scraps', tldr: 'Eggshells are fine, crushed.', description: 'Which kitchen scraps can go on the heap.' })
     expect(r.status, JSON.stringify(r.json)).toBe(201)
     expect((await thread(r.json.thread.id))!.messages.map((m) => m.text)).toEqual(['what about eggshells?'])
