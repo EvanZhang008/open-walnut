@@ -279,7 +279,7 @@ describe('the same card', () => {
 })
 
 describe('the lesson backlog', () => {
-  it('keeps a lesson with his own words past the backfill window, his first; a lesson the check holds is never written', async () => {
+  it('keeps every lesson past the backfill window, his own words first; a lesson the check holds is never written', async () => {
     const day = (daysAgo: number) => localDate(NOW - daysAgo * 24 * 3600_000)
     const entry = (text: string, quote: string) => ({ at: iso(0), signal: 'frustration', task: { id: worker.id, title: worker.title }, corrected: 'sent',
       finding: { ...JSON.parse(answer()).finding, guidance: text, user_quote: quote }, rule: { kind: 'none', text: `not added (day_full): ${text}` } })
@@ -291,7 +291,8 @@ describe('the lesson backlog', () => {
     await write(day(BACKFILL_DAYS + 3), [entry('Make the ack button blue.', 'Ack button should be blue'), entry('An old lesson of nobody.', '')])
     await write(day(1), [entry('Open his account yourself with walnut browser.', 'do it'), entry('A new lesson.', '')])
     const all = await droppedLessons(vp.id, NOW)
-    expect(all.map((l) => l.text)).toEqual(['Make the ack button blue.', 'Open his account yourself with walnut browser.', 'A new lesson.'])
+    // Since 2026-12-18 a lesson without his words stays too (it never leaves the backlog by age).
+    expect(all.map((l) => l.text)).toEqual(['Make the ack button blue.', 'Open his account yourself with walnut browser.', 'An old lesson of nobody.', 'A new lesson.'])
     await backfillDropped(vp, 'Marina VP', { callModel: async () => '{}', replyLanguage: async () => null }, NOW)
     const { readGuidance } = await import('../../../src/core/org/reflection/records.js')
     const lines = (await readGuidance(vp.id)).map((l) => l.text)

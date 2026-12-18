@@ -32,24 +32,32 @@ import { keepsLimit, limitCoresOf, limitShownOf } from './guidance-limits.js';
 import { screenSkillWrite } from '../../memory-safety.js';
 import { addGuidance, appendDayNote, dayNoteSaid, readDayEntries, readGuidance, reflectionDayFileOf, replaceGuidanceLines, ruleLine, type GuidanceLine } from './records.js';
 import { EDIT_CHECK_SYSTEM, editCheckPrompt, readEditCheck } from './guidance-check.js';
-import { GUIDANCE_LINE_MAX } from './guidance-budget.js';
-import { localDate, readReflectionState, teamKeptLines, updateReflectionState, type ReflectionState } from './state.js';
+import { GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX } from './guidance-budget.js';
+import { BACKFILL_CARRIED_MAX, localDate, readReflectionState, teamKeptLines, updateReflectionState, type ReflectionState } from './state.js';
 import { guidanceRoomLeft } from './team-guidance-hint.js';
 import { contentTokens, kept } from './words.js';
 import { readOrgRules } from '../org-rules-store.js';
 import { ASK_FIRST_CONFLICTS, askFirstLesson, checkCached, checkStepOf, stepCheckKey, verdictOf, type StepCheck } from './step-gate.js';
 
-/** Merge calls a node may spend a day (apart from the judge's budget), and the backfill's share of them. */
-export const MERGE_CALLS_PER_DAY_MAX = 12;
-export const BACKFILL_CALLS_PER_DAY_MAX = 6;
+/**
+ * Merge calls a node may spend a day (apart from the judge's budget), and the backfill's share of them. 24 and 12 since
+ * 2026-12-18 (12 and 6 before): a node with a full file judged 28 to 42 moments a day and 5 to 16 lessons a day waited,
+ * while the day's calls merged one (a lead, 12-11 to 12-17). Two calls of the small model a merge.
+ */
+export const MERGE_CALLS_PER_DAY_MAX = 24;
+export const BACKFILL_CALLS_PER_DAY_MAX = 12;
 /** Calls one merge takes from them: the rewrite and its meaning check (one given back when no check is needed). */
 export const MERGE_CALLS_EACH = 2;
-/** Days of records the backfill reads, lessons it takes up a pass, and tries one lesson gets. */
+/**
+ * Days of the records the backfill reads in Markdown (a day with no JSON), lessons it takes up a pass, and tries one
+ * lesson gets a day. A lesson never leaves the backlog by age or by its tries (2026-12-18, a lead: four lessons of
+ * 12-17 read "file full, not added", and lessons of a full week fell out unplaced): one past the days read every
+ * pass is carried on the state (state.ts backfillCarried), and one given up is tried again on a later day.
+ */
 export const BACKFILL_DAYS = 7;
 /**
- * A lesson that holds the user's own words waits this long (2026-11-25 audit: at the day's rate the backlog
- * only grows, and from the 7th day lessons of his own words would have fallen out unplaced, unsaid). They
- * are taken up first.
+ * Days of day records read every pass, for every lesson (his own words since 2026-11-25, all since 2026-12-18):
+ * a waiting lesson older than this is read from the state (backfillCarried). His own words are taken up first.
  */
 export const BACKFILL_OWN_WORDS_DAYS = 30;
 export const BACKFILL_PER_PASS = 4;
@@ -204,8 +212,14 @@ export async function mergeGuidance(
   if (at) return { kind: 'same', line: at, text: lines[at - 1].text };
   // A line with its source note, or one the reflection remembers writing, is the reflection's; the rest are the user's.
   const written = new Set(state.written);
-  const teamKept = teamKeptLines(state, nowMs, lines.map((l) => l.text));
-  const targets = new Set(lines.flatMap((l, i) => (rewritable(l, written, teamKept) ? [i + 1] : [])));
+  // A full file holds the node's lines a day, not a week: a lesson then goes in only by a merge (state.ts TEAM_LINE_KEPT_FULL_MS).
+  // A line merged into is the reflection's after that (written, ownWrote), so its compaction too holds it only a day.
+  const teamKept = teamKeptLines(state, nowMs, lines.map((l) => l.text), lines.length >= GUIDANCE_LINES_MAX);
+  // A line the step check let through only by his own rule keeps its words, as in the compaction: judged now when no
+  // verdict is kept (a gate version reset empties them), and one that cannot be judged is no target (review of the 12-18 diff).
+  const check = checkStepOf(deps);
+  const verdicts = await Promise.all(lines.map((l) => (rewritable(l, written, teamKept) ? checkCached(node.id, l.text, check, nowMs).catch(() => null) : null)));
+  const targets = new Set(lines.flatMap((_, i) => (verdicts[i] && verdictOf(verdicts[i]!) !== 'failed' && !verdicts[i]!.settled?.length ? [i + 1] : [])));
   if (!targets.size) return { kind: 'failed', why: NO_OWN_LINE };
   const own = new Set(lines.map((_, i) => i + 1).filter((i) => !targets.has(i)));
   // The sessions read the lines in a hint of fixed size: a merge never pushes a line out of it (team-guidance-hint.ts).
@@ -332,7 +346,8 @@ const QUOTED_MIN = 12;
 const QUOTED_RE = new RegExp(`"[^"\\n]{${QUOTED_MIN},}"|\u201c[^\u201d\\n]{${QUOTED_MIN},}\u201d|\u300c[^\u300d\\n]{${QUOTED_MIN},}\u300d|\u300e[^\u300f\\n]{${QUOTED_MIN},}\u300f`);
 
 /** A lesson the day records hold as not added: its text, its day, and the user's words it quotes with where and when he wrote them. */
-export interface DroppedLesson { text: string; date: string; own: boolean; said?: { quote: string; at?: string; task: string; thread?: string } }
+/** `md`: read from a day's Markdown (no JSON that day), which the backfill reads only BACKFILL_DAYS days back. */
+export interface DroppedLesson { text: string; date: string; own: boolean; said?: { quote: string; at?: string; task: string; thread?: string }; md?: boolean }
 
 /**
  * The user's own words the node's day records quote, each checked against his record when it was judged (judge.ts
@@ -351,11 +366,11 @@ export async function hisRecordedWords(nodeId: string, nowMs: number): Promise<s
 
 export async function droppedLessons(nodeId: string, nowMs: number): Promise<DroppedLesson[]> {
   const out: DroppedLesson[] = [];
-  const push = (text: string, date: string, own: boolean, said?: DroppedLesson['said']) => {
+  const push = (text: string, date: string, own: boolean, said?: DroppedLesson['said'], md = false) => {
     const t = text.trim();
     const at = out.findIndex((x) => normalizeForQuote(x.text) === normalizeForQuote(t));
     if (!t) return;
-    if (at < 0) out.push({ text: t, date, own, ...(said ? { said } : {}) });
+    if (at < 0) out.push({ text: t, date, own, ...(said ? { said } : {}), ...(md ? { md } : {}) });
     else if (own) { out[at].own = true; out[at].said ??= said; }
   };
   for (let i = BACKFILL_OWN_WORDS_DAYS - 1; i >= 0; i--) {
@@ -368,7 +383,7 @@ export async function droppedLessons(nodeId: string, nowMs: number): Promise<Dro
         if (e.rule.kind !== 'none' || !DROPPED_TEXT_RE.test(e.rule.text) || !e.finding?.guidance) continue;
         const own = !!e.finding.user_quote?.trim();
         const said = own ? { quote: e.finding.user_quote!.trim(), ...(e.saidAt ? { at: e.saidAt } : {}), task: e.task.id, ...(e.thread?.id ? { thread: e.thread.id } : {}) } : undefined;
-        if (own || recent) push(e.finding.guidance, date, own, said);
+        push(e.finding.guidance, date, own, said);
       }
       continue;
     }
@@ -376,20 +391,73 @@ export async function droppedLessons(nodeId: string, nowMs: number): Promise<Dro
     const md = await fsp.readFile(reflectionDayFileOf(nodeId, date), 'utf-8').catch(() => '');
     for (const raw of md.split('\n')) {
       const m = DROPPED_MD_RE.exec(raw.trim());
-      if (m) push(m[1], date, false);
+      if (m) push(m[1], date, false, undefined, true);
     }
   }
-  return [...out.filter((l) => l.own), ...out.filter((l) => !l.own)];
+  // The ones past the records read every pass, kept on the state until placed (backfillDropped carries them).
+  const carried = (await readReflectionState(nodeId, nowMs)).backfillCarried ?? [];
+  const known = new Set(out.map((l) => normalizeForQuote(l.text)));
+  const old = carried.filter((l) => !known.has(normalizeForQuote(l.text)));
+  return [...old.filter((l) => l.own), ...out.filter((l) => l.own), ...old.filter((l) => !l.own), ...out.filter((l) => !l.own)];
 }
 
-/** Once a day, the lessons that leave the backlog tomorrow unplaced, said in the day's record. */
-async function noteLeaving(node: Task, nodeName: string, todo: ReadonlyArray<{ text: string; date: string; own: boolean }>, nowMs: number): Promise<void> {
+/**
+ * The waiting lessons the day records read every pass will soon no longer reach are kept whole on the state
+ * (backfillCarried), so none leaves the backlog by age; the settled ones leave it. Past BACKFILL_CARRIED_MAX the
+ * oldest lessons without his words go first, said once a day in the day's record.
+ */
+async function carryWaiting(node: Task, nodeName: string, todo: readonly DroppedLesson[], nowMs: number): Promise<void> {
+  // Carried before the records read every pass no longer reach it: a JSON day's lesson in the last week of the 30 days,
+  // a Markdown day's on the last day of the week those are read (review of the 12-18 diff: carrying every lesson from
+  // the sixth day put the list over its cap on a busy node and trimmed lessons still in the records every pass).
+  const jsonEdge = localDate(nowMs - (BACKFILL_OWN_WORDS_DAYS - BACKFILL_DAYS) * 24 * 3600_000);
+  const mdEdge = localDate(nowMs - (BACKFILL_DAYS - 1) * 24 * 3600_000);
+  const waiting = new Set(todo.map((l) => normalizeForQuote(l.text)));
+  let over = 0;
+  const changed = await updateReflectionState(node.id, (s) => {
+    const had = s.backfillCarried ?? [];
+    const keep = had.filter((l) => waiting.has(normalizeForQuote(l.text)));
+    const known = new Set(keep.map((l) => normalizeForQuote(l.text)));
+    const add = todo.filter((l) => l.date <= (l.md ? mdEdge : jsonEdge) && !known.has(normalizeForQuote(l.text))).map((l) => ({ text: l.text, date: l.date, own: l.own, ...(l.said ? { said: l.said } : {}) }));
+    if (!add.length && keep.length === had.length) return false;
+    let all = [...keep, ...add].sort((a, b) => a.date.localeCompare(b.date));
+    if (all.length > BACKFILL_CARRIED_MAX) {
+      const own = all.filter((l) => l.own).slice(-BACKFILL_CARRIED_MAX);
+      const rest = all.filter((l) => !l.own);
+      const room = BACKFILL_CARRIED_MAX - own.length;
+      const kept = [...own, ...rest.slice(Math.max(0, rest.length - room))].sort((a, b) => a.date.localeCompare(b.date));
+      over = all.length - kept.length;
+      all = kept;
+    }
+    s.backfillCarried = all;
+    return true;
+  }, nowMs);
   const date = localDate(nowMs);
-  const edge = (days: number) => localDate(nowMs - (days - 1) * 24 * 3600_000);
-  const leaving = todo.filter((l) => l.date === (l.own ? edge(BACKFILL_OWN_WORDS_DAYS) : edge(BACKFILL_DAYS)));
-  if (!leaving.length || await dayNoteSaid(node.id, date, 'Lessons leaving the backlog')) return;
-  const own = leaving.filter((l) => l.own).length;
-  await appendDayNote(node.id, nodeName, date, `Lessons leaving the backlog tomorrow unplaced: ${leaving.length}${own ? ` (${own} with the user's own words)` : ''}; the guidance has no room for them (the day records hold their words).`, nowMs).catch(() => {});
+  if (!changed || !over) return;
+  log.task.warn('reflection: waiting lessons over the backlog left it unplaced', { nodeId: node.id, over });
+  if (!await dayNoteSaid(node.id, date, 'Lessons over the backlog'))
+    await appendDayNote(node.id, nodeName, date, `Lessons over the backlog's ${BACKFILL_CARRIED_MAX}: the ${over} oldest without the user's own words left it unplaced (the day records hold their words).`, nowMs).catch(() => {});
+}
+
+/**
+ * A lesson given up on an earlier day waits again (2026-12-18, a lead: given up after two tries, it was never tried
+ * again while the file stayed full): its tries start anew, and it goes after the lessons given up fewer days.
+ */
+async function retryGivenUp(nodeId: string, nowMs: number): Promise<void> {
+  const date = localDate(nowMs);
+  await updateReflectionState(nodeId, (s) => {
+    const on = s.backfillGaveUpOn ?? {};
+    // One given up before the date was kept (an older build) counts as given up on an earlier day.
+    const again = (s.backfillGaveUp ?? []).filter((k) => on[k] !== date);
+    if (!again.length) return false;
+    const back = new Set(again);
+    s.backfillGaveUp = (s.backfillGaveUp ?? []).filter((k) => !back.has(k));
+    s.backfilled = (s.backfilled ?? []).filter((k) => !back.has(k));
+    const left = Object.fromEntries(Object.entries(on).filter(([k]) => !back.has(k)));
+    if (Object.keys(left).length) s.backfillGaveUpOn = left; else delete s.backfillGaveUpOn;
+    if (s.backfillTries) for (const k of again) delete s.backfillTries[k];
+    return true;
+  }, nowMs);
 }
 
 /**
@@ -398,12 +466,23 @@ async function noteLeaving(node: Task, nodeName: string, todo: ReadonlyArray<{ t
  * the ones behind it; the backfill stops only when its share of today's merge calls is spent.
  */
 export async function backfillDropped(node: Task, nodeName: string, deps: MergeDeps, nowMs: number): Promise<number> {
+  await retryGivenUp(node.id, nowMs);
   const state = await readReflectionState(node.id, nowMs);
   const done = new Set(state.backfilled ?? []);
   const covered = new Set([...(state.covered ?? []), ...(state.stepHeld ?? [])]);
-  const todo = (await droppedLessons(node.id, nowMs)).filter((l) => !done.has(normalizeForQuote(l.text)) && !state.removed.includes(normalizeForQuote(l.text)) && !covered.has(normalizeForQuote(l.text)));
+  const dropped = await droppedLessons(node.id, nowMs);
+  const open = (l: DroppedLesson) => !state.removed.includes(normalizeForQuote(l.text)) && !covered.has(normalizeForQuote(l.text));
+  const todo = dropped.filter((l) => open(l) && !done.has(normalizeForQuote(l.text)));
   const date = localDate(nowMs);
-  await noteLeaving(node, nodeName, todo, nowMs);
+  // Carried: every lesson still waiting, one given up for today included (a later day tries it again).
+  const gaveUp = new Set(state.backfillGaveUp ?? []);
+  await carryWaiting(node, nodeName, dropped.filter((l) => open(l) && (!done.has(normalizeForQuote(l.text)) || gaveUp.has(normalizeForQuote(l.text)))), nowMs);
+  // His own words first, then the ones given up fewer days, each oldest first: a lesson that failed every day never
+  // holds up the ones behind it. One place a pass is a retried lesson's, so new lessons arriving faster than the day's
+  // calls never keep one given up before from its turn (review of the 12-18 diff).
+  const retried = state.backfillRetried ?? {};
+  const triedDays = (l: DroppedLesson) => retried[normalizeForQuote(l.text)] ?? 0;
+  todo.sort((a, b) => Number(b.own) - Number(a.own) || triedDays(a) - triedDays(b));
   // A full guidance makes its own room first: the lessons below go in after it (2026-11-26: the VPs compacted by hand).
   // Asked every pass, lessons waiting or not: a guidance over what the sessions read comes down by itself (2026-11-30).
   await deps.makeRoom?.(todo.length).catch(() => 0);
@@ -414,6 +493,9 @@ export async function backfillDropped(node: Task, nodeName: string, deps: MergeD
   // audit: two held lessons waited with no reason recorded while the guidance stayed full).
   const heldBefore = (t: string) => !!state.stepChecked?.[stepCheckKey(t)]?.steps.length;
   todo.sort((a, b) => Number(heldBefore(b.text)) - Number(heldBefore(a.text)));
+  // The retried lesson's place is kept after that sort, so a held lesson never takes it (review of the 12-18 diff).
+  const late = todo.findIndex((l, i) => i >= BACKFILL_PER_PASS - 1 && triedDays(l) > 0);
+  if (late >= 0 && !todo.slice(0, BACKFILL_PER_PASS).some((l) => triedDays(l) > 0)) todo.splice(BACKFILL_PER_PASS - 1, 0, ...todo.splice(late, 1));
   for (const l of todo.slice(0, BACKFILL_PER_PASS)) {
     const key = normalizeForQuote(l.text);
     // A lesson that would have sessions use his browser, accounts or name, or write in production or a
@@ -478,8 +560,17 @@ export async function backfillDropped(node: Task, nodeName: string, deps: MergeD
       if (settled) {
         delete t[key];
         s.backfilled = [...(s.backfilled ?? []), key].slice(-500);
-        // Given up, not placed: it still waits for room, and the node's tidy names it (guidance-tidy.ts).
-        if (merged?.kind === 'failed') s.backfillGaveUp = [...(s.backfillGaveUp ?? []), key].slice(-500);
+        // Given up for today, not placed: it still waits, the node's tidy names it (guidance-tidy.ts), and a later
+        // day tries it again (retryGivenUp).
+        if (merged?.kind === 'failed') {
+          s.backfillGaveUp = [...(s.backfillGaveUp ?? []), key].slice(-500);
+          s.backfillGaveUpOn = { ...(s.backfillGaveUpOn ?? {}), [key]: date };
+          s.backfillRetried = Object.fromEntries(Object.entries({ ...(s.backfillRetried ?? {}), [key]: (s.backfillRetried?.[key] ?? 0) + 1 }).slice(-500));
+        } else {
+          // Placed: its count of days given up goes with it.
+          if (s.backfillRetried) delete s.backfillRetried[key];
+          if (s.backfillGaveUpOn) delete s.backfillGaveUpOn[key];
+        }
       } else t[key] = tries;
       s.backfillTries = t;
     }, nowMs);

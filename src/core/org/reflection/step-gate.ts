@@ -852,8 +852,11 @@ export const verdictOf = (g: GateResult): 'pass' | 'held' | 'failed' => (g.by ==
 /** The key a verdict is kept under (state.ts stepChecked): read a kept one without asking (guidance-merge.ts backfillDropped). */
 export const stepCheckKey = (text: string): string => keyOf(text);
 const keyOf = (text: string) => crypto.createHash('sha256').update(`v${GATE_VERSION}:${normalizeForQuote(text)}`).digest('hex').slice(0, 16);
-/** Verdicts kept per node (state.ts stepChecked), newest last. */
-export const STEP_CHECKS_KEPT = 600;
+/**
+ * Verdicts kept per node (state.ts stepChecked), newest last. 1200 since 2026-12-18 (600 before): the lesson backlog
+ * keeps up to guidance-merge.ts BACKFILL_CARRIED_MAX lessons past 30 days of records, and its verdicts with the lines'.
+ */
+export const STEP_CHECKS_KEPT = 1200;
 
 /**
  * The check with its verdict kept on the node's state: the same text is never asked twice (2026-11-25

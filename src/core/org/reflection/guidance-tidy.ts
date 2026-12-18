@@ -149,9 +149,11 @@ export async function askTidy(node: Task, nodeName: string, deps: TidyDeps, nowM
   // (2026-11-24 audit: "80 wait" counted the same lesson from several tasks and days).
   const held = new Set(state.stepHeld ?? []);
   const lessons = distinctWaiting((await droppedLessons(node.id, nowMs)).filter((l) => !done.has(normalizeForQuote(l.text)) && !held.has(normalizeForQuote(l.text))).map((l) => l.text), texts);
-  // Listed only when the step check passed it (each asked about once): the node may write a listed one.
+  // Listed only when the step check passed it (each asked about once): the node may write a listed one. Only the ones
+  // the day's covered calls can read are asked about: the backlog no longer leaves by age, and asking for each of
+  // hundreds would spend a call apiece after a gate version reset (review of the 12-18 diff).
   const queued: string[] = [];
-  for (const l of lessons) {
+  for (const l of lessons.slice(0, COVERED_BATCH * 2)) {
     const g = await checkCached(node.id, l, checkStepOf(deps), nowMs).catch(() => null);
     // A held one is only not listed: the backfill holds it, rewrites it or writes his words, and says why
     // (guidance-merge.ts holdLesson; 11-27 audit: a hold here wrote no reason and skipped the rewrite).

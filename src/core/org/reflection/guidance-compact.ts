@@ -189,6 +189,8 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
     // A line holding his own words, or one written lately, stays as it is (2026-12-08 audit: a line quoting him was
     // said as a paraphrase, and lessons a node had just put back were said shorter again; 2026-12-09 audit: one pass
     // merged its own merges twice more, and a lesson written 35 minutes before was said shorter).
+    // A week, full file or not: saying a line the node put back shorter is what this hold prevents (a merge, which adds a
+    // lesson to a line, holds it a day on a full file: state.ts TEAM_LINE_KEPT_FULL_MS; review of the 12-18 diff).
     const teamKept = new Set([...teamKeptLines(state, nowMs, lines.map((l) => l.text)), ...ownRecentLines(state, nowMs), ...madeNow]);
     const targets = new Set(lines.flatMap((l, i) => (rewritable(l, written, teamKept) && verdicts[i] && verdictOf(verdicts[i]!) !== 'failed' && !verdicts[i]!.settled?.length ? [i + 1] : [])));
     if (!targets.size) {

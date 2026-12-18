@@ -53,6 +53,18 @@ export interface ReflectionState {
   mergedLessons?: Array<{ lesson: string; line: string }>;
   /** Failed tries of a dropped lesson the backfill has not settled yet (normalized lesson: count). */
   backfillTries?: Record<string, number>;
+  /**
+   * Of `backfillGaveUp`, the local date each was given up on (normalized lesson: date). One given up on an earlier
+   * day waits again and is tried anew (2026-12-18, a lead: a lesson given up after two tries was never tried again).
+   */
+  backfillGaveUpOn?: Record<string, string>;
+  /** Days each waiting lesson was given up on so far (normalized lesson: count): the ones given up least go first. */
+  backfillRetried?: Record<string, number>;
+  /**
+   * Waiting lessons older than the day records the backfill reads every pass, kept here whole until placed, held or
+   * said elsewhere (2026-12-18, a lead: lessons fell out of the backlog unplaced after 7 days while the file was full).
+   */
+  backfillCarried?: Array<{ text: string; date: string; own: boolean; said?: { quote: string; at?: string; task: string; thread?: string } }>;
   /** The user's standing rules (USER.md) the guidance was last checked against, line by line (guidance-align.ts). */
   aligned?: { rules: string[]; short?: number };
   /** Today's align calls: at most ALIGN_CALLS_PER_DAY_MAX. */
@@ -322,6 +334,10 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     ...(r.cardCorrected && typeof r.cardCorrected === 'object' ? { cardCorrected: Object.fromEntries(Object.entries(r.cardCorrected as Record<string, unknown>)
       .filter((e): e is [string, string] => typeof e[1] === 'string' && nowMs - Date.parse(e[1]) < CARD_CORRECTION_GAP_MS * 4)) } : {}),
     ...(r.backfillTries && typeof r.backfillTries === 'object' ? { backfillTries: Object.fromEntries(Object.entries(r.backfillTries).filter(([, n]) => Number.isFinite(n))) } : {}),
+    ...(r.backfillGaveUpOn && typeof r.backfillGaveUpOn === 'object' ? { backfillGaveUpOn: Object.fromEntries(Object.entries(r.backfillGaveUpOn as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string').slice(-500)) } : {}),
+    ...(r.backfillRetried && typeof r.backfillRetried === 'object' ? { backfillRetried: Object.fromEntries(Object.entries(r.backfillRetried as Record<string, unknown>).filter((e): e is [string, number] => Number.isFinite(e[1])).slice(-500)) } : {}),
+    ...(Array.isArray(r.backfillCarried) ? { backfillCarried: (r.backfillCarried as unknown[]).filter((x): x is NonNullable<ReflectionState['backfillCarried']>[number] => !!x && typeof (x as { text?: unknown }).text === 'string' && typeof (x as { date?: unknown }).date === 'string' && typeof (x as { own?: unknown }).own === 'boolean'
+      && ((x as { said?: unknown }).said === undefined || (typeof (x as { said: { quote?: unknown } }).said.quote === 'string' && typeof (x as { said: { task?: unknown } }).said.task === 'string'))).slice(-2 * BACKFILL_CARRIED_MAX) } : {}),
   };
 }
 
@@ -470,6 +486,20 @@ function stampsOf(raw: readonly unknown[]): Array<{ key: string; at: string }> {
  * waiting lesson is kept for room (guidance-merge.ts BACKFILL_DAYS), so no lesson falls out while a kept line holds the room.
  */
 export const TEAM_LINE_KEPT_MS = 7 * 24 * 3600_000;
+/**
+ * The hold of a merge while the file holds its most lines (records.ts GUIDANCE_LINES_MAX): a day, as the reflection's
+ * own lines (OWN_LINE_KEPT_MS); the compaction, which says lines shorter, keeps the week. A full file takes no new
+ * line, so a lesson goes in only by a merge; a
+ * week's hold on every line the node touched left no line to merge into (2026-12-18, a lead: the node's daily tidy
+ * stamped 13 of 15 lines, and every lesson of the week was not added). Lines holding the user's own words, his own
+ * lines (no source note) and lines his rule let through stay as they are whatever the hold.
+ */
+export const TEAM_LINE_KEPT_FULL_MS = 24 * 3600_000;
+/**
+ * Waiting lessons kept whole on the state past the records read every pass (backfillCarried): guidance-merge.ts
+ * carryWaiting trims to it, his words kept first, and says so; reading the state bounds it only at twice that.
+ */
+export const BACKFILL_CARRIED_MAX = 300;
 
 /**
  * Lines the node wrote or put back (normalized), stamped now. A key already noted keeps its first time: the same
@@ -489,8 +519,9 @@ export async function noteTeamWrote(nodeId: string, keys: readonly string[], now
  * those that came in since the mark (a line put back during this pass, before the next pass notes it; review).
  * The reflection's own writes move the mark as they happen (applyOwnGuidanceWrite), so they are never among them. Pure.
  */
-export function teamKeptLines(s: Pick<ReflectionState, 'teamWrote' | 'guidanceSeen'>, nowMs: number, lines: readonly string[] = []): Set<string> {
-  const out = new Set((s.teamWrote ?? []).filter((x) => Date.parse(x.at) > nowMs - TEAM_LINE_KEPT_MS).map((x) => x.key));
+export function teamKeptLines(s: Pick<ReflectionState, 'teamWrote' | 'guidanceSeen'>, nowMs: number, lines: readonly string[] = [], full = false): Set<string> {
+  const hold = full ? TEAM_LINE_KEPT_FULL_MS : TEAM_LINE_KEPT_MS;
+  const out = new Set((s.teamWrote ?? []).filter((x) => Date.parse(x.at) > nowMs - hold).map((x) => x.key));
   if (s.guidanceSeen) {
     const seen = new Set(s.guidanceSeen.lines.map(normalizeForQuote));
     for (const l of lines) if (!seen.has(normalizeForQuote(l))) out.add(normalizeForQuote(l));
